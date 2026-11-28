@@ -16,5 +16,5 @@ for the capture configuration.
    store has and your own author.
 
    ```sh
-   scribe entry add --tag <tag> --author <name> --related session:<id> '<words>'
+   scribe --provider <provider> entry add --tag <tag> --author <name> --related session:<id> '<words>'
    ```

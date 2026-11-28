@@ -61,10 +61,10 @@ or delete. Every act follows the same order.
 
      | Tag | Write path for a new entry |
      | --- | --- |
-     | Non-action memory tag (`preferences` or a configured memory tag) | Use `scribe entry add --spoken` with the human's quote. |
+     | Non-action memory tag (`preferences` or a configured memory tag) | Use `scribe --provider <provider> entry add --spoken` with the human's quote. |
      | Action tag (such as `standard`) | Use the action-tag route with the human's words as `--quote` where required. |
      | `handoff` | Write a new handoff. |
-     | `require_evidence` tag (such as `finding`) | Use `scribe entry add --evidence <pointer>` to record your finding; include `--quote <their words>` when the tag also sets `require_quote = true`. |
+     | `require_evidence` tag (such as `finding`) | Use `scribe --provider <provider> entry add --evidence <pointer>` to record your finding; include `--quote <their words>` when the tag also sets `require_quote = true`. |
 
      Reserve `--spoken` for non-action memory tags. An action, `handoff` or
      `require_evidence` tag refuses it with `not_memory_tag`.
@@ -91,13 +91,15 @@ or delete. Every act follows the same order.
 
 ## Commands
 
-Use your own author name for `<name>`.
+Use your own author name for `<name>`. Each command checks `--instruction` against
+the transcript of `--provider <provider>` (see SKILL.md), so pass that flag before
+the subcommand.
 
 ```sh
-scribe proposal settle <p-id> --approve --author <name> --session <id> --instruction '<their words>'
-scribe proposal settle <p-id> --reject --author <name> --session <id> --instruction '<their words>'
-scribe entry retire <e-id> --author <name> --reason '<why>' --session <id> --instruction '<their words>'
-scribe entry forget <e-id> --author <name> --session <id> --instruction '<their words>' --confirm
+scribe --provider <provider> proposal settle <p-id> --approve --author <name> --session <id> --instruction '<their words>'
+scribe --provider <provider> proposal settle <p-id> --reject --author <name> --session <id> --instruction '<their words>'
+scribe --provider <provider> entry retire <e-id> --author <name> --reason '<why>' --session <id> --instruction '<their words>'
+scribe --provider <provider> entry forget <e-id> --author <name> --session <id> --instruction '<their words>' --confirm
 scribe session deactivate <id> --author <name> --reason '<why>'
 ```
 

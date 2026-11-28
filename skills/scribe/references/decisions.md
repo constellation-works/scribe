@@ -15,7 +15,9 @@ to it so shared search can find it. Use the `decision` tag (aliases `decisions`,
 Do not copy an Orbit decision request into an open item. It is already in
 the user's queue there. Do not mine chat or session transcripts for missed
 decisions: the session pass, routines and Orbit jobs do not write either
-record.
+record. Commands that name a session or check a quote read that session's
+transcripts for `--provider <provider>` (see SKILL.md), so the examples below
+pass it.
 
 ## Ask the user
 
@@ -25,7 +27,7 @@ preferred. An action for the user has no options. Say what is blocked while
 waiting; use `nothing` when nothing is blocked.
 
 ```sh
-scribe entry add --tag open-item --author <model> --project <project> \
+scribe --provider <provider> entry add --tag open-item --author <model> --project <project> \
   --asked-by <session-name> --blocked '<what waits meanwhile>' \
   [--option '<option in full>' ... --recommended <n> --why '<why>'] \
   [--answer-in any|session:<id>|hand] \
@@ -53,7 +55,7 @@ The session where the user answers records their exact words and the session whe
 they typed them. Scribe checks the quote against that host's transcript.
 
 ```sh
-scribe entry answer open-item-<n> --author <model> \
+scribe --provider <provider> entry answer open-item-<n> --author <model> \
   --quote '<their words>' --related session:<where they typed>
 ```
 
@@ -97,7 +99,7 @@ When the user decided, record their exact words and only a reason they actually
 gave:
 
 ```sh
-scribe entry add --tag decision --author <model> --project <project> \
+scribe --provider <provider> entry add --tag decision --author <model> --project <project> \
   --decided-by user --quote '<their words>' \
   --related session:<where they typed> --related task:<record> \
   [--option '<option>' ... --recommended <n>] [--reason-quote '<their reason>'] \
@@ -108,7 +110,7 @@ scribe entry add --tag decision --author <model> --project <project> \
 When an agent decided, record its session name and rationale:
 
 ```sh
-scribe entry add --tag decision --author <model> --project <project> \
+scribe --provider <provider> entry add --tag decision --author <model> --project <project> \
   --decided-by <session-name> --rationale '<why>' \
   --related session:<id> --related task:<record> \
   [--option '<option>' ... --recommended <n>] \

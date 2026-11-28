@@ -13,7 +13,7 @@ about them.
 - **Only in an interactive session the human is in.** There, when the work
   surfaces an idea or a correction to a standard, write the
   entry yourself, unasked, under a `free` tag:
-  `scribe entry add --tag <tag> --author <name> --related session:<id> '<words>'`.
+  `scribe --provider <provider> entry add --tag <tag> --author <name> --related session:<id> '<words>'`.
   A statement an active entry of the same tag and project already covers is
   refused with code `already_covered` and names that entry; nothing is written.
 - **Canceling your entry.** Tell the human in one visible line, for example

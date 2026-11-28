@@ -23,7 +23,7 @@ With no mode named, ask which. Then, as the last acts of your turn:
      8 characters from a typed turn in this session.
 
    ```sh
-   scribe entry add --tag handoff --author <name> --project <project> \
+   scribe --provider <provider> entry add --tag handoff --author <name> --project <project> \
      --related session:<this session id> --mode <continue-or-new> \
      '## State
    ...

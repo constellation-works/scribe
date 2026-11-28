@@ -36,10 +36,11 @@ for example “add that to my preferences” or “remember this in my preferenc
 write under your own author. Use this session's id and their exact words
 from one typed turn. Write your one-sentence statement as the content.
 Pass `--project global` for every repository or `--project <project>` for
-this one.
+this one. Pass `--provider <provider>` (see SKILL.md): the quote is checked
+against this session's transcript.
 
 ```sh
-scribe entry add --tag preferences --author <name> --project <project> \
+scribe --provider <provider> entry add --tag preferences --author <name> --project <project> \
   --related session:<this session id> --quote '<their exact words>' \
   --spoken '<your one-sentence statement>'
 ```
