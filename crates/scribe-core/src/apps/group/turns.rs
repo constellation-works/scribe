@@ -141,19 +141,14 @@ pub fn codex<E: PortError>(
 /// [`HookError`]: a store error or the redactor.
 pub fn messages<E: PortError>(
     ctx: &Ctx<'_, E>,
-    provider: Provider,
+    _provider: Provider,
     session: &SessionId,
     messages: &[transcript::Message],
 ) -> Result<Option<HookOutcome>, HookError<E>> {
     if !ctx.store.captures_group_turns(session)? {
         return Ok(None);
     }
-    save(
-        ctx,
-        provider,
-        session,
-        &group_messages(session, messages.iter()),
-    )
+    save(ctx, session, &group_messages(session, messages.iter()))
 }
 
 fn codex_messages(session: &SessionId, turns: &[TypedTurn]) -> Vec<message::NewMessage> {
