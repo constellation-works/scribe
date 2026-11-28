@@ -1,5 +1,11 @@
 # Capture controls
 
+Contents
+- [Cataloging sessions](#cataloging-sessions)
+- [Annotating a turn](#annotating-a-turn)
+- [Settlement and deletion by the human](#settlement-and-deletion-by-the-human)
+- [Hook status and model work](#hook-status-and-model-work)
+
 ## Cataloging sessions
 
 The human types `/scribe on`, `/scribe off` or `/scribe status` in chat.
@@ -18,16 +24,32 @@ The human types these lines (in Codex, `$scribe` in place of `/scribe`):
 - `/scribe catalog <id>` to catalog a past session as theirs. Its windows run
   on the next `scribe-session-pass` Orbit job run.
 
-If they ask you to catalog a past session, run
-`scribe --provider <provider> session catalog <id> --author <name>`
-under your own author. It writes the switch and runs no window: they run at
-the next session pass, or now with the `orbit job run scribe-session-catalog`
-command it prints.
+In Antigravity, direct CLI calls for `session catalog` and `session rebuild`
+are refused before the catalog switch or rebuild begins. They report
+`antigravity has no direct CLI model transport; use the Orbit jobs
+scribe-session-pass, scribe-session-catalog or scribe-session-rebuild`, and do
+not print a job command. Use the Orbit jobs directly instead. For a catalog,
+the job checks and writes the switch, then runs its windows:
 
-`scribe session rebuild <id> --author <name> --confirm` checks a rebuild's refusals (`confirm_required`, `session_busy`,
-`session_forgotten`, `transcript_missing`) and prints the
-`scribe-session-rebuild` job command; a failed run keeps its checkpoint, and
-running the job again resumes it.
+```sh
+orbit job run scribe-session-catalog --input '{"session":"<id>","author":"<name>","provider":"antigravity"}'
+```
+
+For a rebuild, the job performs the rebuild checks and processes the transcript:
+
+```sh
+orbit job run scribe-session-rebuild --input '{"session":"<id>","author":"<name>","confirm":true}'
+```
+
+For Claude Code or Codex transcripts, run
+`scribe --provider <provider> session catalog <id> --author <name>` under your
+own author. It writes the switch but runs no window; run the job command it
+prints, or let the next session pass pick it up.
+
+For Claude Code or Codex, `scribe session rebuild <id> --author <name>
+--confirm` checks the rebuild refusals (`confirm_required`, `session_busy`,
+`session_forgotten`, `transcript_missing`) and prints the job command. A failed
+job keeps its checkpoint, and running it again resumes the rebuild.
 
 A catalog switch is an on switch: its passes write memory the same way
 `/scribe on` passes do. A session that is off gets no pass and no memory. Its
