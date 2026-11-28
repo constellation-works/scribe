@@ -32,9 +32,6 @@ use scribe_store::{MemoryContext, Stem};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-/// The JSON schema of a profile answer (2_design.md §15.6).
-pub const PROFILE_SCHEMA: &str = r#"{"type":"object","properties":{"profile":{"type":"string","description":"the whole profile.md: the seven sections in order, each a '## ' heading, Pinned copied exactly; at most 6000 characters"},"milestones":{"type":"array","items":{"type":"object","properties":{"now":{"type":["string","null"],"description":"the stem of the passed now item this promotes, or null for a profile change"},"date":{"type":"string","description":"YYYY-MM-DD"},"title":{"type":"string","maxLength":80},"text":{"type":"string","maxLength":400}},"required":["now","date","title","text"],"additionalProperties":false}}},"required":["profile","milestones"],"additionalProperties":false}"#;
-
 /// The profile's section headings, in order.
 pub const HEADINGS: [&str; 7] = [
     "Role and work",
@@ -48,11 +45,6 @@ pub const HEADINGS: [&str; 7] = [
 
 /// The longest profile the job writes, in characters.
 pub const PROFILE_CHARS: usize = 6000;
-
-/// The shipped instruction text of a profile refresh (`[instructions] profile`
-/// replaces it).
-pub const PROFILE_INSTRUCTIONS: &str = "You keep {user}'s profile: one short document saying who \
-     they are now, rebuilt from their recent sessions.";
 
 /// One session the profile job reads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,4 +203,14 @@ pub struct ApplyRefreshRequest {
     /// instead of failing, so an Orbit job can run one conditional retry.
     #[serde(default)]
     pub allow_retry: bool,
+}
+
+/// `text` cut to `max` characters, with [`crate::window::CUT_MARK`] when it was cut.
+pub fn bounded(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(max).collect();
+    cut.push_str(crate::window::CUT_MARK);
+    cut
 }

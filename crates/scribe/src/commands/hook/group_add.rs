@@ -78,7 +78,6 @@ pub(super) fn run_with_transcript_reader(
             named,
             session,
             cwd: &payload.cwd,
-            provider: ctx.provider(),
         },
         &mut read_past,
     )?;

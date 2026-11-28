@@ -37,8 +37,7 @@
 //! (STD-02 R5).
 
 use crate::models::{
-    LinkedRecord, PassMessage, PreviousRecord, SESSION_BUDGET, SegmentHeading, SessionAnswer,
-    SessionRequest,
+    LinkedRecord, PassMessage, PreviousRecord, SegmentHeading, SessionAnswer, SessionWindowInput,
 };
 use crate::record::{Label, Project};
 use crate::session::{
@@ -108,8 +107,6 @@ pub struct PassMeta {
 
 /// Inputs for the session model's request for one window.
 pub struct RequestInput<'a> {
-    /// The configured session model.
-    pub model: &'a str,
     /// The session's record before this window.
     pub previous: Option<&'a SessionRecord>,
     /// Context from linked sessions, built by [`linked_context`].
@@ -147,9 +144,8 @@ pub fn linked_context(links: &[SessionLink], records: &[SessionRecord]) -> Vec<L
 
 /// Build the session-model request for one pass window.
 #[must_use]
-pub fn request(input: RequestInput<'_>) -> SessionRequest {
+pub fn request(input: RequestInput<'_>) -> SessionWindowInput {
     let RequestInput {
-        model,
         previous,
         linked,
         window,
@@ -158,10 +154,8 @@ pub fn request(input: RequestInput<'_>) -> SessionRequest {
         final_pass,
         voice,
     } = input;
-    SessionRequest {
+    SessionWindowInput {
         voice,
-        model: model.to_owned(),
-        budget: SESSION_BUDGET,
         previous: previous.map(|r| PreviousRecord {
             title: r.title.clone(),
             summary: r.summary.clone(),
@@ -212,7 +206,7 @@ pub fn request(input: RequestInput<'_>) -> SessionRequest {
 pub fn check(
     answer: SessionAnswer,
     conversation: &[PassMessage],
-    request: &SessionRequest,
+    request: &SessionWindowInput,
 ) -> Result<Distilled, Invalid> {
     let mut checked = scribe_tools::session_distill::check(answer, conversation, request)?;
     checked.candidates = candidates::check(checked.candidates, request);
@@ -223,7 +217,7 @@ pub fn check(
 pub fn repair(
     answer: SessionAnswer,
     conversation: &[PassMessage],
-    request: &SessionRequest,
+    request: &SessionWindowInput,
 ) -> Result<Distilled, Invalid> {
     let mut checked = scribe_tools::session_distill::repair(answer, conversation, request)?;
     checked.candidates = candidates::check(checked.candidates, request);

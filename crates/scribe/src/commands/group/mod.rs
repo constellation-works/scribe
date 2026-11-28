@@ -44,7 +44,7 @@ pub(crate) enum GroupCommand {
     /// Remove the calling session from its seat
     #[command(after_help = leave::LEAVE_EXAMPLES)]
     Leave(LeaveArgs),
-    /// Summarize and close the group from its opener, seat holder or a quote
+    /// Close the group with a supplied summary or explicit --no-summary
     #[command(after_help = close::CLOSE_EXAMPLES)]
     Close(CloseArgs),
     /// Read bounded evidence for drafting a close summary

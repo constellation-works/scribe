@@ -79,10 +79,7 @@ policy() {
       # The use cases reach files and scribe.db only through the store. Its
       # tests may stage database states with rusqlite: dev-dependencies are
       # exempt (cargo metadata dependencies with kind == "dev" are skipped).
-      # rustix and tempfile are allowed for providers/, whose model adapters
-      # supervise process groups and hand the codex child its schema in a
-      # private temporary directory.
-      BANNED="clap tracing-subscriber anstream anstyle termcolor terminal_size crossterm owo-colors colored rusqlite cw-sqlite"
+      BANNED="clap tracing-subscriber anstream anstyle termcolor terminal_size crossterm owo-colors colored rusqlite cw-sqlite rustix tempfile"
       ;;
     scribe)
       # The CLI reaches scribe.db through scribe_core::Store; its tests may
@@ -168,7 +165,7 @@ done
 # The core's root modules are its places (ARCHITECTURE.md). lib.rs declares a
 # file module (`mod x;`, any visibility, not test-only) only for one of them,
 # so a new root module fails until it is given a place here and in the docs.
-ROOT_PLACES="apps composition config providers runtime"
+ROOT_PLACES="apps composition config runtime"
 
 # Retired paths stay retired (R17). List a path here when you delete a module.
 for retired in \
@@ -600,7 +597,7 @@ def ban_std(path, modules, msg):
 
 # The crate edges keep the use cases out of scribe-store, and rusqlite out
 # of every crate but the store. std::fs, std::env and std::process are
-# enforced by clippy.toml; only std::net stays as a source guard (STD-02 R6).
+# enforced by clippy.toml; std::net stays as a source guard (STD-02 R6).
 ban_std(CORE, ["net"], "scribe-core opens no socket")
 
 # scribe-core's app order: an app imports only lower apps, through their mod.rs.
@@ -674,65 +671,12 @@ if app_hits:
 ban_crate(CORE, r"crate::cases(::|[^A-Za-z0-9_]|$)", "cases/ is retired: a use case lives in its app under apps/")
 ban(CLI, r"scribe_core::cases(::|[^A-Za-z0-9_]|$)", "cases/ is retired: call the app's exec through scribe_core::apps::<app>")
 
-# Only memory refresh, group close, their apps' mod.rs files, and
-# runtime/errors.rs name providers, the Models port or ModelError.
-models_port = r"crate::providers(::|[^A-Za-z0-9_]|$)|(^|[^A-Za-z0-9_])(Models|ModelError|ModelsOnce|ModelsEach)([^A-Za-z0-9_]|$)"
-model_exempt = {
-    "apps/memory/mod.rs",
-    "apps/memory/refresh.rs",
-    "apps/group/mod.rs",
-    "apps/group/close.rs",
-    "runtime/errors.rs",
-}
-for sub in (os.path.join(CORE, "apps"), os.path.join(CORE, "runtime")):
-    for fp in iter_rs_files(sub):
-        rel = os.path.relpath(fp, CORE)
-        if rel in model_exempt:
-            continue
-        ban_crate(
-            fp,
-            models_port,
-            f"{fp[len('crates/'):]} names the Models port: only memory refresh and group close call a model",
-        )
-
-# The providers know nothing of the apps or the runtime that call them.
-ban_crate(
-    os.path.join(CORE, "providers"),
-    r"crate::(apps|runtime)(::|[^A-Za-z0-9_]|$)",
-    "providers must not import the apps or the runtime",
-)
-
 # scribe-tools: no socket, no scribe_core, no Store::write, no clock, no randomness.
 ban_std(TOOLS, ["net"], "scribe-tools opens no socket")
 ban(TOOLS, r"scribe_core(::|[^A-Za-z0-9_]|$)", "scribe-tools must not name scribe_core: the core calls the tools")
 ban(TOOLS, r"Store::write|\.write\(\s*\|", "scribe-tools must not write the store")
 ban(TOOLS, CLOCK_RX, "scribe-tools must not read the clock: take the time as an argument")
 ban(TOOLS, r"(^|[^A-Za-z0-9_])(rand|fastrand|getrandom|uuid)::", "scribe-tools must not draw randomness")
-
-# The model shapes must not import their callers (direct or grouped imports).
-models_rs = os.path.join(CORE, "providers", "models.rs")
-ban_crate(
-    models_rs,
-    r"crate::(memory|group)(::|[^A-Za-z0-9_]|$)",
-    "the model shapes must not import their callers",
-)
-if os.path.isfile(models_rs):
-    scanned = read_scanned(models_rs, ["providers", "models"])
-    port_hits = []
-    raw_lines = read_raw(models_rs).splitlines()
-    for stmt in scanned.use_stmts:
-        if stmt.is_test_only:
-            continue
-        for segs, _alias in stmt.paths:
-            res = lex.resolve_path(segs, stmt.mod_path)
-            if res and res[0] in ("memory", "group"):
-                shown = raw_lines[stmt.line - 1] if stmt.line <= len(raw_lines) else ""
-                port_hits.append(f"{models_rs}:{stmt.line}:{shown}")
-                break
-    if port_hits:
-        print("\n".join(port_hits), file=sys.stderr)
-        err("the model shapes must not import their callers")
-
 
 def reaches_db_files(segs):
     """True when a flattened `use` path matches `(crate|self|super)* (super|db)::files`."""
@@ -769,18 +713,6 @@ for shape, desc in (("db/codec", "converts bytes"), ("repository/audit", "writes
             err(io_msg)
     ban(fp, r"(^|[^A-Za-z0-9_])cw_fs([^A-Za-z0-9_]|$)", io_msg)
     ban(fp, r"(^|[^A-Za-z0-9_])cw_sqlite([^A-Za-z0-9_]|$)", f"store/{shape}.rs {desc}; it must not open SQLite")
-
-# rustix and tempfile serve the model processes: only providers/ names them.
-if os.path.isdir(CORE):
-    for entry in sorted(os.listdir(CORE)):
-        if entry in ("tests", "providers"):
-            continue
-        p = os.path.join(CORE, entry)
-        ban(
-            p,
-            r"(^|[^A-Za-z0-9_])(rustix|tempfile)::",
-            f"{p[len('crates/'):]}: only providers/ uses rustix and tempfile",
-        )
 
 # Composition builds the context the apps run against; it imports no app.
 ban_crate(

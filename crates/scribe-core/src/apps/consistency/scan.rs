@@ -9,7 +9,7 @@ use crate::apps::session;
 use crate::apps::tag::ConfigReads;
 use crate::consistency::{self, ReapplyReport};
 use crate::runtime::{Ctx, PortError};
-use crate::{Config, EntryFilter, Proposal, Provider, Redactor, SessionFilter, SessionId, Store};
+use crate::{Config, EntryFilter, Proposal, Redactor, SessionFilter, SessionId, Store};
 
 /// The command path in the audit log.
 pub const COMMAND: &str = "consistency scan";
@@ -82,22 +82,15 @@ pub struct ScanOutcome {
     pub notices: Vec<String>,
 }
 
-/// What `consistency scan` runs.
-pub struct ScanInput {
-    /// The provider whose config the scan reads.
-    pub provider: Provider,
-}
-
 /// Scan.
 ///
 /// # Errors
 ///
 /// [`ScanError`]: the config, the redactor, or a store error.
-pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: ScanInput) -> Result<ScanOutcome, ScanError<E>> {
-    let ScanInput { provider } = input;
+pub fn run<E: PortError>(ctx: &Ctx<'_, E>) -> Result<ScanOutcome, ScanError<E>> {
     let store = ctx.store;
     let now = ctx.clock.now();
-    let config = store.read().tags().config()?.for_transcript(provider);
+    let config = store.read().tags().config()?;
     // Fail closed before any write (the reapply below writes entries) when
     // a configured [redact] env name has no value in this environment.
     let redactor = ctx.redaction.redactor(&config).map_err(ScanError::Port)?;

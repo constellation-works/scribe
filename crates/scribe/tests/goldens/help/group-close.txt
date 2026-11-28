@@ -1,4 +1,4 @@
-Summarize and close the group from its opener, seat holder or a quote
+Close the group with a supplied summary or explicit --no-summary
 
 Usage: scribe group close [OPTIONS] <ID>
 

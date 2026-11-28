@@ -26,12 +26,12 @@ Scribe is pre-1.0. It runs on Linux and macOS; a Windows host is not supported.
 You:     Keep the public API stable. #scribe
 scribe:  After the reply, stores your sentence and a short statement of it.
 You:     /scribe on
-scribe:  Catalogs this session.
+scribe:  Marks this session for cataloging.
 Agent:   scribe search "stable"
 scribe:  Finds the entry, and quotes your sentence.
 ```
 
-`/scribe on` is the Claude Code command. Codex accepts the same marker, and an exact `$scribe on`. Both installs are in the [guide](docs/guide.md).
+`/scribe on` is the Claude Code command. Codex accepts the same marker, and an exact `$scribe on`. Both installs are in the [guide](docs/guide.md). Orbit jobs run the activities for session distillation, profile refresh and group summaries.
 
 ## Quick start
 
@@ -80,7 +80,7 @@ scribe group show <slug> --json
 - [Changelog](CHANGELOG.md) — notable changes.
 - [Agent skill](skills/scribe/SKILL.md) — how an agent reads and writes the records.
 - [Orbit plugin](plugin/.orbit-plugin/README.md) — the routine tools and their install.
-- [Codex Orbit package](plugin/orbit-codex/README.md) — the Codex-backed plugin variant.
+- [Codex Orbit package](plugin/orbit-codex/README.md) — the generated variant with additional Codex path settings.
 
 ## Contributing
 

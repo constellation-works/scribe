@@ -12,8 +12,7 @@ use scribe_core::composition::Context;
 use scribe_core::composition::Env as AppEnv;
 use scribe_core::control::{self, Switch};
 use scribe_core::models::{
-    ModelError, NewSegmentAnswer, SegmentAnswer, SessionAnswer, SessionHeader, SessionRequest,
-    TermAnswer,
+    NewSegmentAnswer, SegmentAnswer, SessionAnswer, SessionHeader, SessionWindowInput, TermAnswer,
 };
 use scribe_core::testing::StoreTestReads;
 use scribe_core::testing::ViewTestReads;
@@ -28,12 +27,15 @@ const DEFINED: &str = "by graduate to level 4 I mean a crew that merges without 
 
 /// The distill activity's fixed answer, and how many windows asked for it.
 struct FakeModels {
-    answer: Result<SessionAnswer, ModelError>,
+    answer: Result<SessionAnswer, (&'static str, &'static str)>,
     asked: RefCell<usize>,
 }
 
 impl FakeModels {
-    fn session(&self, request: &SessionRequest) -> Result<SessionAnswer, ModelError> {
+    fn session(
+        &self,
+        request: &SessionWindowInput,
+    ) -> Result<SessionAnswer, (&'static str, &'static str)> {
         *self.asked.borrow_mut() += 1;
         self.answer.clone().map(|mut answer| {
             if answer
@@ -62,7 +64,7 @@ impl FakeModels {
         })
     }
 
-    fn session_header(&self) -> Result<SessionHeader, ModelError> {
+    fn session_header(&self) -> Result<SessionHeader, (&'static str, &'static str)> {
         self.answer.clone().map(|answer| SessionHeader {
             title: answer.title,
             summary: answer.summary,
@@ -211,7 +213,7 @@ impl Setup {
                 continue;
             }
             let basis = json!(prepared.basis);
-            let request: SessionRequest =
+            let request: SessionWindowInput =
                 serde_json::from_value(prepared.window_request.clone().unwrap()).unwrap();
             let apply = |input: serde_json::Value| {
                 let Outcome::PassApplied(applied) = step(Command::PassApply(
@@ -243,11 +245,11 @@ impl Setup {
                         ApplyStatus::Idle | ApplyStatus::Written | ApplyStatus::Failed => applied,
                     }
                 }
-                Err(err) => {
+                Err((code, reason)) => {
                     let Outcome::PassFailed(failed) = step(Command::PassFail(
                         Box::new(
                             serde_json::from_value(json!({
-                                "basis": basis, "error_code": err.code(), "reason": err.to_string(),
+                                "basis": basis, "error_code": code, "reason": reason,
                             }))
                             .unwrap(),
                         ),
@@ -302,7 +304,7 @@ fn answer() -> SessionAnswer {
     }
 }
 
-fn fake(answer: Result<SessionAnswer, ModelError>) -> FakeModels {
+fn fake(answer: Result<SessionAnswer, (&'static str, &'static str)>) -> FakeModels {
     FakeModels {
         answer,
         asked: RefCell::new(0),
@@ -371,7 +373,7 @@ fn a_failed_catalog_resumes_without_moving_since_or_who_cataloged_it() {
     let setup = Setup::new();
     let recent = setup.stamp(time::Duration::hours(1));
     setup.write_at(&[("u-1", &recent, &format!("Crews. {DEFINED}."))]);
-    let failing = fake(Err(ModelError::Malformed(String::from("not JSON"))));
+    let failing = fake(Err(("model_malformed", "not JSON")));
     let failed = setup.run(&failing, None).unwrap();
     assert!(failed.switch_written);
     assert_eq!(failed.passes[0].result, "failed");

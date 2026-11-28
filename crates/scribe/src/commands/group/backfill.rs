@@ -14,9 +14,6 @@ pub(crate) struct BackfillArgs {
 }
 
 pub(super) fn run(args: BackfillArgs, ctx: &Context) -> Result<Output, CliError> {
-    let command = Command::Backfill {
-        id: args.id,
-        provider: ctx.provider(),
-    };
+    let command = Command::Backfill { id: args.id };
     Ok(output(exec(ctx, command)?))
 }

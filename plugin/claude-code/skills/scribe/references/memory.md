@@ -16,7 +16,9 @@ Run `scribe memory show <id> --json` to read one item and its source sessions.
 - **Milestones.** Raise one only when the conversation goes there.
 - **The profile** is rebuilt weekly by the `scribe-memory-refresh` Orbit job
   (`orbit job run scribe-memory-refresh`, or via `scribe memory prepare --json`
-  and `scribe memory apply`). When the human says something in it is wrong,
+  and `scribe memory apply`). Orbit runs the configured `profile_refresh_crew`.
+  `[instructions] profile` supplies local guidance in the prepared inputs.
+  When the human says something in it is wrong,
   tell them to edit `memory/profile.md`: the next refresh takes the edit as
   their correction. Lines under `## Pinned` are never rewritten.
 - **Wrong or forgotten.** When the human asks scribe to forget a `now`

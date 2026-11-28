@@ -1,16 +1,15 @@
 # Scribe's Codex-enabled Orbit package
 
-This generated variant of `plugin/.orbit-plugin` adds the narrow startup writes
-needed by the Codex CLI. It has the same `scribe` identity, tools and disabled
+This generated variant of `plugin/.orbit-plugin` retains the additional Codex path settings
+and narrow filesystem grants. It has the same `scribe` identity, tools and disabled
 routine defaults. It replaces the default Orbit package rather than installing a
 second Scribe plugin. Both Claude and Codex sessions can then use the same store.
 The separate native Codex package is `plugin/codex`.
 
 Use an Orbit build supporting `spec.permissions.fs.write_files`; older builds
-refuse the manifest. Authenticate the Codex CLI normally first. The existing
+refuse the manifest. The existing
 `installation_id` file must be a user-owned regular file with one hard link,
-without symlink components or group/other write access. Scribe copies no auth
-and never creates or changes the permissions of provider files for setup.
+without symlink components or group/other write access. Prepare the paths before enabling the package.
 
 First register this variant **without grants** in the intended Orbit workspace.
 For an existing Scribe install, the widened upgrade disables the plugin and
@@ -26,7 +25,7 @@ orbit config set plugins.scribe.codex_home /home/<user>/.codex
 orbit config set plugins.scribe.codex_runtime_tmp /home/<user>/.codex/tmp
 orbit config set plugins.scribe.codex_installation_id /home/<user>/.codex/installation_id
 orbit plugin validate plugin/orbit-codex/.orbit-plugin --render
-orbit plugin enable scribe --grant fs,network,env_pass
+orbit plugin enable scribe --grant fs
 ```
 
 On a fresh setup, copy the tree as above and run `orbit plugin add "$CODEX_SRC"`
@@ -38,8 +37,8 @@ so configure them only after registration.
 Inspect and accept the rendered filesystem grants:
 Codex's state root is read-only except for its `tmp` subtree and the exact
 `installation_id` file. Its auth, configuration and transcripts receive no write
-grant. No unsandboxed permission is requested. `codex` and `claude` must both be
-reachable from the scheduler's execution environment.
+grant. The backend requires only `scribe`. Orbit's configured crews own
+activity execution.
 
 The three Codex paths have no default, by design: each is a grant the operator
 names, and an exact-file write has no harmless placeholder. Until all three are
@@ -47,13 +46,13 @@ configured, Orbit lists the package `enabled` but `inactive`, refused with
 `'{{config.codex_home}}' references {{config.codex_home}}, but the plugin
 declares no default for config key 'codex_home'` (or the same for the other
 two keys). To recover, either set the three paths as above, or go back to the
-Claude-only package, which loads with nothing configured and keeps routines and
+default package, which loads with nothing configured and keeps routines and
 settings:
 
 ```sh
 SCRIBE_SRC="$(mktemp -d)/.orbit-plugin"   # a copy outside the repository, same name
 cp -R plugin/.orbit-plugin "$SCRIBE_SRC"
-orbit plugin upgrade scribe "$SCRIBE_SRC" --grant fs,network,env_pass
+orbit plugin upgrade scribe "$SCRIBE_SRC" --grant fs
 ```
 
 Existing routine enablement, pause state and schedules are preserved during an

@@ -21,8 +21,7 @@
 //!   [`consistency`]; reading a Claude Code transcript in [`transcript`]; the
 //!   quote check in [`verbatim`]; the check of an instruction Daniel typed
 //!   for an agent's write (word lists, freshness, interactive entry points)
-//!   in [`instruction`]; and every model call as a typed request, in
-//!   [`models`], carried by the [`Models`] port in [`providers`];
+//!   in [`instruction`]; and the Orbit activity shapes in [`models`];
 //! - persistence in `store`, the `scribe-store` crate: the file-backed
 //!   [`Store`], its formats, the audit log ([`AuditEvent`]) and the
 //!   filesystem mechanisms, and nothing else;
@@ -145,12 +144,13 @@ pub mod message {
     pub use scribe_store::{MessageMatch, MessageSearch, NewMessage};
 }
 
-/// The model request and answer shapes (`providers/models.rs`), with the
-/// [`Models`] port and its [`ModelError`](providers::ModelError) from
-/// [`providers`] at their old paths.
+/// Pure request and answer shapes used by Orbit activities.
 pub mod models {
-    pub use crate::providers::models::*;
-    pub use crate::providers::{ModelError, Models};
+    pub use scribe_tools::group_close::CloseEvidence;
+    pub use scribe_tools::memory_refresh::{
+        HEADINGS, PROFILE_CHARS, ProfileAnswer, ProfileMilestoneAnswer, ProfileSession,
+    };
+    pub use scribe_tools::session_distill::*;
 }
 
 /// `pass` at its old path: the session pass (`apps/session`), its claim
@@ -177,8 +177,6 @@ pub(crate) mod record {
     pub use crate::apps::tag::rules::patch;
     pub use scribe_store::record::*;
 }
-
-pub mod providers;
 
 pub(crate) mod runtime;
 
@@ -337,9 +335,7 @@ pub use apps::tag::TagVerbs;
 
 pub use apps::tag::rules::{check_agent_author, check_description};
 
-pub use config::{
-    Config, ConfigError, ModelIds, RedactorFromConfig, SessionsConfig, unresolved_redact_env,
-};
+pub use config::{Config, ConfigError, RedactorFromConfig, SessionsConfig, unresolved_redact_env};
 
 pub use entry::{
     AgentEntry, AnswerIn, Cite, ContentFrom, Decision, Entry, EntryError, EntryFilter, EntryId,
@@ -351,8 +347,6 @@ pub use entry::{
 pub use error::{Error, Result, WriteRefusal};
 
 pub use handoff::{HANDOFF_TAG, HandoffError, HandoffSessionError};
-
-pub use models::Models;
 
 pub use proposal::{
     Admitted, CONTEXT_CHARS, CONTEXT_SENTENCES, ClosedReason, EntryCandidate, Proposal,

@@ -13,8 +13,8 @@ use scribe_core::composition::Context;
 use scribe_core::composition::Env as AppEnv;
 use scribe_core::control::{self, Switch};
 use scribe_core::models::{
-    ModelError, NewSegmentAnswer, SegmentAnswer, SessionAnswer, SessionHeader,
-    SessionHeaderRequest, SessionRequest, TermAnswer,
+    NewSegmentAnswer, SegmentAnswer, SessionAnswer, SessionHeader, SessionHeaderRequest,
+    SessionWindowInput, TermAnswer,
 };
 use scribe_core::testing::StoreTestReads;
 use scribe_core::testing::ViewTestReads;
@@ -32,14 +32,17 @@ const NEVER_SAID: &str = "this session was never switched on and must stay unrea
 /// Fixed responses, answering the first session request with `first`, when set,
 /// and every other with `answer`, keeping each request.
 struct Answers {
-    first: RefCell<Option<Result<SessionAnswer, ModelError>>>,
-    answer: Result<SessionAnswer, ModelError>,
-    asked: RefCell<Vec<SessionRequest>>,
+    first: RefCell<Option<Result<SessionAnswer, (&'static str, &'static str)>>>,
+    answer: Result<SessionAnswer, (&'static str, &'static str)>,
+    asked: RefCell<Vec<SessionWindowInput>>,
     compressed: RefCell<Vec<SessionHeaderRequest>>,
 }
 
 impl Answers {
-    fn window(&self, request: &SessionRequest) -> Result<SessionAnswer, ModelError> {
+    fn window(
+        &self,
+        request: &SessionWindowInput,
+    ) -> Result<SessionAnswer, (&'static str, &'static str)> {
         self.asked.borrow_mut().push(request.clone());
         self.first
             .take()
@@ -67,7 +70,10 @@ impl Answers {
             })
     }
 
-    fn header(&self, request: &SessionHeaderRequest) -> Result<SessionHeader, ModelError> {
+    fn header(
+        &self,
+        request: &SessionHeaderRequest,
+    ) -> Result<SessionHeader, (&'static str, &'static str)> {
         self.compressed.borrow_mut().push(request.clone());
         self.answer.clone().map(|a| SessionHeader {
             title: a.title,
@@ -201,11 +207,11 @@ fn drive(
             }
             let request = serde_json::from_value(prepared.window_request.clone().unwrap()).unwrap();
             let answered = responses.window(&request);
-            let on_failure = |err: ModelError| {
+            let on_failure = |(code, reason): (&str, &str)| {
                 let failure = FailInput {
                     basis: prepared.basis.clone(),
-                    error_code: Some(err.code().into()),
-                    reason: Some(err.to_string()),
+                    error_code: Some(code.into()),
+                    reason: Some(reason.into()),
                     errors: Vec::new(),
                 };
                 let Outcome::PassFailed(Some(payload)) =
@@ -336,7 +342,7 @@ fn line(kind: &str, uuid: &str, text: &str) -> serde_json::Value {
            "message": {"role": kind, "content": text}})
 }
 
-fn fixed(answer: Result<SessionAnswer, ModelError>) -> Answers {
+fn fixed(answer: Result<SessionAnswer, (&'static str, &'static str)>) -> Answers {
     Answers {
         first: RefCell::new(None),
         answer,
@@ -441,10 +447,8 @@ fn an_invalid_answer_keeps_the_previous_record_and_the_pass_due() {
     over.summary = format!("{}\n## Injected", "s".repeat(1201));
     for bad in [
         Ok(over),
-        Err(ModelError::Timeout {
-            budget: std::time::Duration::from_secs(120),
-        }),
-        Err(ModelError::Malformed(String::from("not JSON"))),
+        Err(("model_timeout", "activity timed out")),
+        Err(("model_malformed", "not JSON")),
     ] {
         setup
             .ctx

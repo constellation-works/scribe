@@ -8,7 +8,7 @@ status: Draft
 feature: scribe
 doc_role: design
 type: design
-summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads local provider transcripts); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the five replacement Orbit jobs are built, and only the §19.5 `providers/` deletion and model-config migration (ORB-28144) remain) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs; no app flow calls `Models`.
+summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads local provider transcripts); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the replacement jobs and §19.5 adapter deletion and config migration are built) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs.
 tags: [scribe, plugin, architecture]
 paths: ["crates/**", "plugin/**", "scripts/**", "Makefile"]
 related_features: [scribe]
@@ -83,12 +83,10 @@ explicitly, and a conformance test in `plugin/.orbit-plugin/tests/` asserts
 that no tool is advertised. `scribe.ask`, the one advertised tool until
 ORB-27911, is removed
 ([4_decisions.md](./4_decisions.md#ask-the-orbit-task-search-and-the-tmux-popup-are-removed)).
-The mutating tools run only from the
-plugin's routines (Runner capability). Permissions: `fs.read` on the store root,
-the transcripts directory and the Codex state directory; `fs.write` on the store
-root and `{{plugin_state}}`; `network: any` for the model; `env_pass` for the model
-credential names ([§8](#8-models)). The `orbit_tools` grant `ask` used for
-task evidence went with it.
+The mutating tools run from the plugin's Orbit jobs. The exec backend reads
+the store and transcript roots, writes the store and `{{plugin_state}}`, and
+declares `network: none` and `env_pass: []`. Orbit runs the model activities
+through the configured crews ([§8](#8-models)).
 
 **The Claude Code package** is `plugin/claude-code/`
 (`.claude-plugin/plugin.json`, `hooks/hooks.json`), installed with
@@ -355,6 +353,9 @@ Removed by ORB-27911 ([the removal decision](./4_decisions.md#ask-the-orbit-task
 reads the store with the CLI's list and show commands.
 
 ## 2. Layering
+
+This section records the early slices. The [architecture spec](./specs/architecture.md)
+describes the current crates and the [Orbit activity boundary](#192-core-split-deterministic-scribe-boundary-vs-orbit-agent_loop-jobs).
 
 The template's two crates and tiers stay
 ([4_decisions.md](./4_decisions.md#a-domain-library-crate-and-a-cli-crate)).
@@ -710,11 +711,7 @@ the word is its name, and `tag list` warns. Two config entries that claim one
 word are refused. No config syntax removes a shipped tag except claiming its
 name
 ([4_decisions.md](./4_decisions.md#config-tags-merge-with-the-shipped-set)).
-`[sources]` with `discussions_readonly`, a list of
-directories `ask` reads as extra discussion evidence and never writes
-(default: the constellation almanac's `15-discussions`, when present); `[models]` with `ask`, `distill`, `session`, `consistency`,
-`referent` and `credentials` (the variables model calls are given, default
-`CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY`); `[catalog]` with
+`[catalog]` with
 `every_minutes` (20), `every_turns` (10), `window_messages` (40) and
 `window_chars` (15000), all positive integers, and from S9 `segment_windows`
 (3, [§5.5](#55-the-log-segments-and-sealing)); from S10 `[sessions]` with
@@ -740,7 +737,7 @@ writes are audited
 title, text fields and terms (from S8 also each segment's heading and text,
 and `active_change.reason`), a proposal's `reason` and quotes, or (from
 S12) a store tag's description, the store masks
-the live values of the variables in `[redact] env` and `[models] credentials`
+the live values of the default and configured `[redact] env` variables
 and high-confidence credential shapes (`Authorization: Bearer …`,
 `ghp_`/`github_pat_`, `sk-ant-`/`sk-`, `AKIA…`, `xox[bp]-`, PEM
 private-key blocks); a `[redact] env` name with no value in the writer's
@@ -2051,7 +2048,8 @@ proposals'.
 
 ## 8. Models
 
-> **After [§19](#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved):** `ask` ([ORB-27911]), `models.referent` ([ORB-26530]), and the model steps of `Stop` and `consistency scan` ([ORB-27911] step 2a) are already removed. The five callers named in [specs/architecture.md](./specs/architecture.md#providers-interim) (`session pass`, `session catalog`, `session rebuild`, `memory refresh`, `group close`) now run through deterministic `prepare`/`apply` CLI and plugin primitives and Orbit `agent_loop` jobs; no app flow calls `Models`. Only the §19.5 `providers/` deletion and `[models]` config migration ([ORB-28144]) remain.
+Scribe's deterministic commands prepare, verify and write records. Orbit runs
+the model activities described in [§19](#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved).
 
 **Settings the shipped Orbit jobs use.** No scribe command calls a model. Each
 model step is an Orbit `agent_loop` activity, and the crew that runs it is a
@@ -2067,69 +2065,11 @@ that is unset or blank falls back to `haiku` in the prepare tool.
 | Memory profile refresh (`memory refresh`) | `profile_refresh_crew` | `haiku` | `scribe-memory-refresh`: `scribe_profile_refresh` (and `refresh_retry`) | 120 s wall clock; step 300 s |
 | Group close summary | `group_summary_crew` | `haiku` | `scribe-group-close`: `scribe_group_summarize` | 120 s wall clock; step 300 s |
 
-The crews are Orbit's: a crew names the provider, model and effort, so the
-model ids, `[models] provider` and the credential names no longer choose
-a model for these calls. The settings are the plugin's, not `config.toml`'s.
-
-**Retired in-process settings.** The `Models` port, `ClaudeCliModels` and the
-Codex adapter in `crates/scribe-core/src/providers/` have no caller in any app
-flow; [§19.5](#195-deletions-and-configuration-migration-after-approval) deletes them, with the
-`[models]` migration ([ORB-28144]). Until then `config.toml` still loads
-`[models]` and `[codex.models]`, with these meanings:
-
-| Key | Status |
-|---|---|
-| `models.referent`, `codex.models.referent` | Retired with the referent call (§14.6). Loads with a warning that the key is unused. |
-| `models.annotation`, `models.consistency` (and the `codex.models` twins) | Retired ([ORB-27911] step 2a). Accepted, checked and ignored. |
-| `models.ask` | Retired with `ask` ([ORB-27911]). Parsed and validated, and no job reads it: the group summary's model is `group_summary_crew`. |
-| `models.session` | Parsed, and copied into the prepared window request's `model` field, but the activity takes its model from `session_distill_crew`; it chooses nothing. |
-| `models.profile` | Parsed and validated; the refresh's model is `profile_refresh_crew`. |
-| `models.provider` (the transport, `claude` or `codex`) and `models.credentials` | Still read: by the retired adapter's composition, and by redaction, which masks the configured credential names. They set no model for a shipped job. |
-| `models.distill` | Never a `config.toml` key and no flow calls it. |
-
-The adapter's own details below are as built for the retired in-process calls
-(S3) and stay as history until [§19.5](#195-deletions-and-configuration-migration-after-approval)
-deletes the code. No shipped job runs `claude -p` from scribe: Orbit starts the
-agent, with its own sandbox and environment.
-
-`ClaudeCliModels` ran `claude -p --safe-mode --tools "" --model <id> --output-format json --json-schema <schema-json>`
-with the prompt on stdin, in its own process group, from a cleared
-environment holding only `PATH`, `HOME`, `LANG` and the credential names
-Daniel configures (`CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`;
-STD-05 R10), killed and reaped at the budget (STD-03 R11–R13).
-`--safe-mode` turns off the hooks and plugins of the user's Claude Code setup,
-so a model call never fires `scribe hook`; `--tools ""` removes the built-in
-tools, so the model never receives tools. `--bare` is not used: it reads only
-`ANTHROPIC_API_KEY`, and Daniel's login is OAuth. S3 checks both flags against
-a real `claude -p` run. Why the CLI rather than an HTTP client:
-[4_decisions.md](./4_decisions.md#models-are-called-through-the-claude-cli).
-Tests use a fake `Models` implementation; no test calls a model.
-
-As built (S3), now in `crates/scribe-core/src/providers/cli.rs`: the argv is exactly
-`-p --safe-mode --tools "" --model <id> --output-format json --json-schema
-<schema>` (`--tools ""` is one empty argument); the environment is `PATH`,
-`HOME`, `LANG`, then each name in `[models] credentials` that is set, and
-never a `SCRIBE_*` name even when configured (STD-05 R11). The child leads
-its own process group; its stdin is written from a thread and its stdout
-(1 MiB) and stderr (64 KiB) drained while it runs. At the budget the group
-gets SIGTERM, then SIGKILL after a 1-second grace; on every path, a clean
-exit included, the group is swept with SIGKILL and the child reaped before
-the call returns. The leader's exit is observed with `waitid(WNOWAIT)`,
-which leaves it unreaped, so the group id is never signalled after it could
-be reused (STD-03 R14). The answer is the result object's
-`structured_output`, else its `result` text parsed as JSON (a ```` ```json ````
-fence is unwrapped); `is_error: true`, a non-zero exit (with the last line
-of stderr, or of stdout when stderr is empty), output that is not JSON or not
-the schema's shape, and no `claude` on `PATH` are each a `ModelError`, which
-the referent turns into the guessed fallback. Every failure's text is masked
-before it is cut to 200 characters, and before any answer error is shown: the
-values of every configured secret name (`[models]` and `[codex_models]`
-credentials and `[redact] env`, as persisted text uses) and the credential
-shapes of STD-05 R14 become `[redacted:…]` markers. The baseline variables
-and the Codex home path are not masked. A stream cut at its 64 KiB or 1 MiB
-limit drops its partial last line, which may hold only the start of a
-credential. Tests run a fake `claude` shell script on `PATH` under a temporary
-`HOME`, recording its argv, environment and process group.
+Orbit crews choose the provider, model and effort. Configure the four crew
+settings in the Orbit plugin. Scribe carries `[user] name` and the active
+`[instructions]` overrides to the activities. Its `config.toml` contains
+redaction settings and rejects the retired model tables. See the
+[migration in §19.5](#195-deletions-and-configuration-migration-after-approval).
 
 Mutating commands — every `hook` event that writes, `session pass`,
 `consistency scan` — are audited through the template's `AuditGuard`. Audit
@@ -2228,9 +2168,8 @@ none.
 - **Lexical retrieval misses paraphrase.** "merge strategy" will not find an
   entry that only says "squash". BM25 over a few thousand short entries is
   the start; [3_vision.md](./3_vision.md) records when to revisit.
-- **The model sees Daniel's records.** Entries and session summaries go to
-  Anthropic through the Claude CLI, as the sessions themselves already do.
-  Nothing else leaves the host.
+- **The activity sees prepared inputs.** An Orbit crew receives the bounded
+  input for its session, memory or group operation.
 - **An unrelated pair is judged again.** `unrelated` labels are not
   stored, so a pair the model found unrelated is offered on every scan
   until one entry stops being active; the cap of 40 pairs, newest first,
@@ -5891,8 +5830,8 @@ idempotent: a second run with nothing new writes nothing.
    session after the cursor, no hand edit and no passed item; then no later
    step runs and nothing is written.
 2. `refresh` runs the `scribe_profile_refresh` `agent_loop` activity on that
-   crew, with no tools (120 s activity wall clock, 300 s step timeout). No
-   model id is configured: `[models] profile` no longer selects a model.
+   crew, with no tools (120 s activity wall clock, 300 s step timeout). The crew
+   selects the model.
 3. `apply` (`scribe.memory-refresh-apply`, 60 s) takes the answer and the
    basis and runs the output checks below and the write under the lock. When
    a check refuses (`profile_shape`, `profile_pinned`, `profile_too_long`,
@@ -6190,8 +6129,7 @@ so no kind is ever unreadable outside the binary.
 | `[user] name` | how prompts name the user | none: "the user" |
 | `[tags.<name>]` `description`, `aliases`, `stale_after_days`, `action`, `require_quote`, `ask_first` | a tag's settings, as today | `preference` and `standard` as in §15.2 |
 | `[tags.<name>.capture]` `from`, `route`, `triggers`, `criteria`, `not`, `max_open` | what a catcher catches and what a catch becomes | as in §15.2; a new tag captures nothing until it has triggers |
-| `[instructions] session`, `session_header`, `profile`, `group_summary` (`annotation`, `ask`, `consistency`, `removal` are accepted, checked and ignored since ORB-27911) | the user's own guidance, nonempty after trimming and at most 4,000 characters each, with no control characters other than newlines and tabs, added to that prompt in a delimited "the user's instructions" block placed **before** the fixed output contract; an ignored key is checked the same way but reaches no model | empty |
-| `[models] provider`, `session`, `annotation`, `ask`, `consistency`, `profile` | which model each call uses (timeouts are fixed in code, as today) | today's (Claude Code: `claude-sonnet-5-5` for `ask`, `claude-haiku-5-5` for the rest; Codex: `gpt-6-luna` for every call); `profile`: `claude-sonnet-5-5` under Claude Code, `gpt-6-luna` under Codex (the approved Luna default) |
+| `[instructions] session`, `session_header`, `profile`, `group_summary` (`annotation`, `consistency`, `removal` are accepted, checked and ignored since ORB-27911) | the user's own guidance, nonempty after trimming and at most 4,000 characters each, with no control characters other than newlines and tabs, added to that prompt in a delimited "the user's instructions" block placed **before** the fixed output contract; an ignored key is checked the same way but reaches no model | empty |
 | `[sessions] inactive_after_days`, cadence keys | as today | as today |
 
 **What stays fixed in code:**
@@ -7462,7 +7400,7 @@ Drafted on [ORB-28068] after Daniel answered `open-item-19` with `"let's go with
 
 ### 19.1 Scope and starting boundary
 
-Following [ORB-27911] (`ask`, the tmux popup, and the model steps in `Stop` and `consistency scan` removed) and [specs/architecture.md](./specs/architecture.md#providers-interim), the five original callers invoked a model in-process through `crates/scribe-core/src/providers/` (`Models`, `ClaudeCliModels`, `cli/codex.rs`, `models.rs`):
+Following [ORB-27911] (`ask`, the tmux popup, and the model steps in `Stop` and `consistency scan` removed), the five original callers invoked a model in-process through `crates/scribe-core/src/providers/` (`Models`, `ClaudeCliModels`, `cli/codex.rs`, `models.rs`):
 
 | Caller | App flow | Current trigger | What the model produces |
 |---|---|---|---|
@@ -7505,7 +7443,7 @@ Under [specs/architecture.md](./specs/architecture.md), **scribe starts no model
                                             +--------------------------------------+
 ```
 
-This boundary preserves every security and correctness guarantee of the current in-process callers:
+This boundary preserves every security and correctness guarantee of the former in-process callers:
 
 1. **No raw store or transcript writes by the agent.** The `agent_loop` activities run with `fsProfile: reviewer`, `require_response_envelope: true`, `on_denial: terminate`, `output_schema_json` matching the existing contract schema, and no tool grants (`tools: []` plus a `tool_disallow_list` covering all mutating Orbit tools). They never read `scribe.db` directly, never read raw transcripts outside the bounded prepared window, and never bypass provenance checks.
 2. **Offline plugin backend (`network: none`).** Once `scribe` stops spawning `claude` and `codex`, `plugin/.orbit-plugin/plugin.yaml` removes `claude` from `requires.programs` (keeping `[scribe]`), narrows `permissions.network` from `any` to `none`, and empties `permissions.env_pass` (no `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` enters `scribe plugin call`). `permissions.fs` retains `read: ["{{config.root}}", "{{config.transcripts}}", "{{config.codex_home}}"]` and `write: ["{{config.root}}", "{{plugin_state}}"]` so the deterministic `plugin.tool_call` steps continue to read transcripts and commit to `scribe.db` on any host.
@@ -7636,13 +7574,21 @@ Current surfaces:
 
 ### 19.5 Deletions and configuration migration (after approval)
 
-The Orbit jobs are in place; what remains ([ORB-28144]):
+[ORB-28144] closes open-item-19 after the replacement jobs landed. Scribe
+deleted its model adapters and their process and filesystem exceptions. The
+plugin backend requires only `scribe` and declares `network: none` and
+`env_pass: []`. The generated Codex package and its generator stay per
+[§19.7](#197-decisions-on-the-open-questions).
 
-1. Delete `crates/scribe-core/src/providers/` (`Models`, `ClaudeCliModels`, `cli/codex.rs`, `models.rs`).
-2. Update `scripts/check-dependency-direction.sh` and `ARCHITECTURE.md` to remove the `providers/` exceptions (`std::process`, `std::fs`, and the five-caller allowlist; remove `rustix`/`tempfile` from `scribe-core` dependencies if nothing else uses them).
-3. In `config.rs`, deprecate `[models]` and `[codex.models]` (accepting them with load warnings during transition) and move the default credential names (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) into `[redact] env` defaults so redaction continues to mask them without `[models]` ([specs/architecture.md](./specs/architecture.md#providers-interim)). Keep `[user] name` so `prepare` carries it to Orbit activities.
-4. Remove `claude` from `plugin/.orbit-plugin/plugin.yaml` `requires.programs`, set `permissions.network: none`, clear `permissions.env_pass`, and keep `plugin/orbit-codex/.orbit-plugin/` and `scripts/sync-orbit-packages.py` for now ([§19.7](#197-decisions-on-the-open-questions), decision 3).
-5. Update `skills/scribe/` (`session-groups.md`, `memory.md`, `capture-controls.md`, `store-maintenance.md`), `README.md`, CLI help, goldens, and `4_decisions.md`.
+The approved transition originally accepted retired model tables with a
+warning. The later adoption of STD-14@1 §§R1–R2 applies before Scribe's
+first release tag, so `[models]` and `[codex.models]` now fail config load.
+On each host, move custom names from both tables' `credentials` lists into
+`[redact] env`, then remove both tables and any `[instructions] ask` key.
+The redactor automatically masks `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`
+and `OPENAI_API_KEY` when present. Explicit redaction names still require a
+value in the writing process. `[user] name` and the active instruction
+overrides still reach Orbit activities.
 
 ### 19.6 Concerns & Honest Limitations
 
@@ -7657,7 +7603,7 @@ Daniel answered the four questions on 2026-11-25 in the chief's chat, each as a 
 
 1. **Crew / model routing for `agent_loop` activities.** Asked: Haiku-tier for `scribe_session_distill` and `scribe_session_header_compress`, Sonnet-tier for `scribe_profile_refresh` and `scribe_group_summarize`, or dedicated scribe crews. Daniel: "configurable. let's go with haiku for both for now. if we see issue, we can revise later". The crew of each `agent_loop` activity is a setting, and all four default to a Haiku-tier crew.
 2. **Disposition of `[instructions]` in `config.toml`.** Asked: retire `[instructions]` (`session`, `session_header`, `profile`) once prompts live in `plugin/.orbit-plugin/activities/*.yaml`, or have `prepare` emit them so user overrides in `~/.scribe/config.toml` still customize the `agent_loop` prompt. Daniel: "keep". `[instructions]` stays, and `prepare` carries the overrides to the activity.
-3. **Retiring `plugin/orbit-codex/.orbit-plugin/`.** Asked: retire it and `scripts/sync-orbit-packages.py` when `providers/` is deleted, since `codex_runtime_tmp` and `codex_installation_id` write grants are then unnecessary. Daniel: "keep for now". Both stay; [§19.5](#195-deletions-and-configuration-migration-after-approval) item 4 no longer retires them.
+3. **Retiring `plugin/orbit-codex/.orbit-plugin/`.** Asked: retire it and `scripts/sync-orbit-packages.py` when `providers/` is deleted, since `codex_runtime_tmp` and `codex_installation_id` write grants are then unnecessary. Daniel: "keep for now". Both stay; [§19.5](#195-deletions-and-configuration-migration-after-approval) records the shipped change.
 4. **Omitted `--summary` on `scribe group close <id>`.** Asked: fail closed (`exit 2`, pointing to `scribe group evidence <id>` + `--summary` and `orbit job run scribe-group-close`), with `--no-summary` for an explicit close without one. Daniel: "yes". As in [§19.3](#193-replacing-each-of-the-five-callers).
 
 Daniel approved §19 on 2026-11-25 with these four answers ("Approve"); its `agent_loop` condition is answered in [§19.2](#192-core-split-deterministic-scribe-boundary-vs-orbit-agent_loop-jobs).
@@ -7736,7 +7682,7 @@ Daniel approved §19 on 2026-11-25 with these four answers ("Approve"); its `age
 - [ORB-28068] — drafted §19 (approved 2026-11-25): replace the five remaining model callers
   (`session pass`, `session catalog`, `session rebuild`, `memory refresh`,
   `group close` summary) with deterministic `prepare`/`apply` primitives and
-  Orbit `agent_loop` jobs; the five callers now run through the replacement jobs and no app flow calls `Models`, with only the §19.5 `providers/` deletion and model-config migration ([ORB-28144]) remaining.
+  Orbit `agent_loop` jobs, followed by the adapter deletion and model-config migration ([ORB-28144]).
 - [ORB-27911] — deleted `ask`, the tmux popup and the in-process model
   steps that could go without a job; holds Daniel's words that §19 carries out.
 - [ORB-28109] — the scribe captain's assignment of 2026-11-25; Daniel's
@@ -7764,26 +7710,12 @@ replay. Unsupported metadata returns a nonblocking refusal. Descriptor-rooted
 no-follow reads validate the opened file before parsing, bounded at 64 MiB.
 `archived_sessions` remains discoverable for post-archive final passes.
 
-Provider-tagged controls (store format 7) route shared passes and rebuilds.
-Codex defaults to Luna (`gpt-6-luna`) for session, referent, ask and consistency
-work. `[codex.models]` overrides those choices; `[models]` preserves Claude/global
-routing unless explicitly changed. `--provider codex` selects Codex for global
-CLI ask/consistency. `models/codex.rs` reuses the existing supervisor, disables
-hook/plugin/tool capabilities and external instructions, uses strict structured
-output with optional fields normalized on the wire, validates the result, refuses
-tool events and has no fallback. Provider credentials stay in the provider's
-existing store. Model temp artifacts/logs/sqlite state live in private scratch
-and are reclaimed by RAII.
-
-The default Orbit plugin optionally accepts `codex_home`; it grants read access to
-active/archive transcripts and existing auth, exposes no new agent-callable
-write tool, and preserves existing routine schedules and Claude-only config.
-Luna-backed Orbit execution uses `plugin/orbit-codex/.orbit-plugin`, generated
-from the default package. It additionally requires `codex_runtime_tmp` and
-`codex_installation_id`: one directory write and one exact-file write for the
-provider's startup state. Auth/config/transcripts receive no write grant. The
-same identity, tools, jobs and disabled routine defaults are preserved. Explicit
-settings and consent are required; no provider-specific logic enters Orbit.
+Provider-tagged controls route transcript reads for passes and rebuilds.
+Orbit picks the activity model from its crew settings. The default Orbit
+plugin optionally accepts `codex_home` to read active and archived
+transcripts. The generated `plugin/orbit-codex/.orbit-plugin` variant stays
+available with its existing narrowly scoped provider paths. Both packages
+have the same identity, tools, jobs and disabled routine defaults.
 See the [Codex plugin section in the guide](../../guide.md#codex-plugin) for
 current installation/trust prerequisites and the explicit same-OS-user
 accident-guard limitation.
@@ -7812,9 +7744,9 @@ indices identify messages within the conversation.
 Transcript list/show, group join and backfill, and the existing typed
 group-add flow can read these logs. The provider has no direct model
 transport. The CLI reports the Orbit session jobs when Antigravity needs
-model work, and model transport config refuses the provider. The Orbit
-jobs use their configured crews. Orbit plugin configuration has a separate
-delivery task.
+model work, and the `[models]` and `[codex.models]` tables are retired and
+rejected by config loading. The Orbit jobs use their configured crews. Orbit
+plugin configuration has a separate delivery task.
 
 ### Antigravity lifecycle hooks
 

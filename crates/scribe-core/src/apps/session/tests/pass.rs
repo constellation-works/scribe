@@ -1,6 +1,6 @@
 use crate::entry::Speaker;
 use crate::models::{
-    NewSegmentAnswer, PassMessage, SegmentAnswer, SessionAnswer, SessionRequest, TermAnswer,
+    NewSegmentAnswer, PassMessage, SegmentAnswer, SessionAnswer, SessionWindowInput, TermAnswer,
 };
 use crate::pass::{self, Invalid, PassMeta, WINDOW_CHARS};
 use crate::session::{SegmentOrigin, SegmentState, SessionStatus};
@@ -144,7 +144,6 @@ fn answer() -> SessionAnswer {
 fn check(answer: SessionAnswer, conversation: &[PassMessage]) -> Result<pass::Distilled, Invalid> {
     let previous = answer.open.as_ref().map(|_| session("s-1", T0));
     let request = pass::request(pass::RequestInput {
-        model: "fake",
         previous: previous.as_ref(),
         linked: Vec::new(),
         window: pass::window(conversation, None, WINDOW_CHARS),
@@ -379,7 +378,6 @@ fn the_request_carries_the_previous_record_the_window_and_what_to_reuse() {
     let previous = session("s-1", T0);
     let window = pass::window(&conversation, Some("a-1"), WINDOW_CHARS);
     let request = pass::request(pass::RequestInput {
-        model: "claude-haiku-5-5",
         previous: Some(&previous),
         linked: Vec::new(),
         window,
@@ -388,7 +386,6 @@ fn the_request_carries_the_previous_record_the_window_and_what_to_reuse() {
         final_pass: true,
         voice: crate::voice::Voice::default(),
     });
-    assert_eq!(request.budget, crate::models::SESSION_BUDGET);
     let prompt = request.prompt();
     for part in [
         "--- user · u-5 ---",
@@ -406,12 +403,11 @@ fn the_request_carries_the_previous_record_the_window_and_what_to_reuse() {
 
 /// The request for `window` after a record whose open segment is near the
 /// segment budget and ends at `last`.
-fn overflow_request(last: &str, window: &[&str]) -> SessionRequest {
+fn overflow_request(last: &str, window: &[&str]) -> SessionWindowInput {
     let mut previous = session("s-1", T0);
     previous.log[0].text = "o".repeat(800);
     previous.log[0].last_message = Some(last.to_owned());
     pass::request(pass::RequestInput {
-        model: "fake",
         previous: Some(&previous),
         linked: Vec::new(),
         window: pass::Window {
@@ -539,7 +535,6 @@ fn a_claim_needs_a_subject_and_a_context_within_their_bounds() {
         .collect();
     let conversation = pass::conversation(&turns);
     let mut request = pass::request(pass::RequestInput {
-        model: "fake",
         previous: None,
         linked: Vec::new(),
         window: pass::window(&conversation, None, WINDOW_CHARS),

@@ -168,23 +168,6 @@ fn a_config_that_declares_decisions_makes_it_work_like_any_config_tag() {
 }
 
 #[test]
-fn a_config_naming_the_retired_referent_model_loads_with_a_warning() {
-    let fx = Fixture::new();
-    write_config(&fx, "[models]\nreferent = \"claude-haiku-5-5\"\n");
-    let out = fx.check(Cli(&["tag", "list", "--json"]), Success);
-    let err = text(&out.stderr);
-    assert!(
-        err.contains("config key models.referent is unused"),
-        "{err}"
-    );
-    assert_eq!(
-        err.matches("models.referent").count(),
-        1,
-        "warned once: {err}"
-    );
-}
-
-#[test]
 fn entries_under_decisions_in_a_store_without_that_tag_stay_readable_and_settleable() {
     // A store from before the tag stopped shipping: entries under
     // `decisions`, no config naming it.

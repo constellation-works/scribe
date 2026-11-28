@@ -68,7 +68,7 @@ pub fn run<E: PortError>(
     notes.session(session.as_str());
     let now = ctx.clock.now();
     let started = std::time::Instant::now();
-    let config = store.read().tags().config()?.for_transcript(provider);
+    let config = store.read().tags().config()?;
     // Resolve the alias once: consent, close and audit all bind to this
     // canonical id, so a slug reused after a close cannot redirect them.
     let group = store.read().groups().get(&id)?;

@@ -4,8 +4,6 @@ use crate::config::Config;
 fn an_empty_config_is_the_defaults() {
     let config = Config::parse("").unwrap();
     assert_eq!(config, Config::default());
-    assert_eq!(config.models.ask, "claude-sonnet-5-5");
-    assert!(config.warnings.is_empty());
     assert_eq!(config.catalog.every_minutes.get(), 20);
     assert_eq!(
         config.secret_names(),
@@ -25,10 +23,6 @@ fn a_full_config_is_read_whole() {
 aliases = ["Ritual"]
 description = "things done every time"
 stale_after_days = 30
-
-[models]
-ask = "claude-opus-5-5"
-credentials = ["ANTHROPIC_API_KEY"]
 
 [catalog]
 every_minutes = 5
@@ -56,56 +50,27 @@ env = ["GITHUB_TOKEN", "ANTHROPIC_API_KEY"]
         config.tags.resolve("ritual").unwrap().name.as_str(),
         "rituals"
     );
-    assert_eq!(config.models.ask, "claude-opus-5-5");
-    assert_eq!(
-        config.models.session, "claude-haiku-5-5",
-        "an unset key keeps its default"
-    );
     assert_eq!(config.catalog.every_turns.get(), 3);
     assert_eq!(
         config.secret_names(),
-        ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GITHUB_TOKEN"]
+        [
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "ANTHROPIC_API_KEY",
+            "OPENAI_API_KEY",
+            "GITHUB_TOKEN"
+        ]
     );
 }
 
 #[test]
-fn a_referent_model_still_loads_with_a_warning_that_it_is_unused() {
-    let config =
-        Config::parse("[models]\nreferent = \"x\"\n\n[codex.models]\nreferent = \"y\"\n").unwrap();
-    assert_eq!(config.warnings.len(), 2, "{:?}", config.warnings);
-    assert!(config.warnings[0].contains("models.referent is unused"));
-    assert!(config.warnings[1].contains("codex.models.referent is unused"));
-    assert!(
-        config
-            .warnings
-            .iter()
-            .all(|w| w.contains("models.annotation"))
-    );
-}
-
-#[test]
-fn removal_is_an_instruction_key_that_no_model_table_takes() {
-    // 4_decisions.md "The consistency scan and Stop call no model": the
-    // accepted keys differ per table. `removal` names an instruction text.
+fn removal_remains_an_instruction_key() {
     let kept = r#"
-[models]
-annotation = "x"
-consistency = "y"
-
-[codex.models]
-annotation = "x"
-consistency = "y"
-
 [instructions]
 annotation = "Keep it."
 consistency = "Keep it."
 removal = "Keep it."
 "#;
     assert!(Config::parse(kept).is_ok());
-    for table in ["models", "codex.models"] {
-        let err = Config::parse(&format!("[{table}]\nremoval = \"x\"\n")).unwrap_err();
-        assert!(err.message.contains("removal"), "{table}: {err}");
-    }
     let err = Config::parse("[instructions]\nremoval = \" \"\n").unwrap_err();
     assert!(err.message.contains("removal"), "{err}");
 }
@@ -113,9 +78,11 @@ removal = "Keep it."
 #[test]
 fn an_unknown_key_or_bad_value_is_refused_naming_it() {
     // STD-02 R28: refused at load, never defaulted.
-    let err = Config::parse("[models]\nask = \"x\"\nanswer = \"y\"\n").unwrap_err();
-    assert!(err.message.contains("answer"), "{err}");
-    assert_eq!(err.line, Some(3));
+    for (text, key) in [("[models]", "models"), ("[codex.models]", "codex")] {
+        let err = Config::parse(text).unwrap_err();
+        assert!(err.message.contains(key), "{err}");
+        assert_eq!(err.line, Some(1));
+    }
     let err = Config::parse("[catalog]\nevery_minutes = 0\n").unwrap_err();
     assert_eq!(err.line, Some(2), "{err}");
     let err = Config::parse("[tags.Bad]\n").unwrap_err();
@@ -198,20 +165,6 @@ fn sessions_inactive_after_days_defaults_to_120_and_must_be_a_positive_integer()
     }
     let err = Config::parse("[sessions]\nactive_days = 3\n").unwrap_err();
     assert!(err.message.contains("active_days"), "{err}");
-}
-
-#[test]
-fn provider_model_tables_preserve_explicit_ids_and_transports() {
-    let config = Config::parse("[models]\nprovider='codex'\nask='custom-global'\n[codex.models]\nprovider='claude-code'\nsession='explicit-claude'\n").unwrap();
-    assert_eq!(config.models.provider, crate::Provider::Codex);
-    assert_eq!(config.models.ask, "custom-global");
-    assert_eq!(config.models.session, "gpt-6-luna");
-    let codex = config.for_provider(crate::Provider::Codex).unwrap();
-    assert_eq!(codex.models.provider, crate::Provider::ClaudeCode);
-    assert_eq!(codex.models.session, "explicit-claude");
-    assert_eq!(codex.models.ask, "claude-sonnet-5-5");
-    assert!(Config::parse("[codex.models]\nprovider='unknown'\n").is_err());
-    assert!(Config::parse("[codex.models]\nsession=''\n").is_err());
 }
 
 #[test]
@@ -623,7 +576,7 @@ fn unresolved_redact_env_names_only_the_unset_redact_names() {
     );
     assert!(
         unresolved_redact_env(&Config::default(), |_| None).is_empty(),
-        "the default credentials are alternatives, not [redact] env names"
+        "the default masks apply when their variables are present"
     );
 }
 
@@ -645,18 +598,5 @@ fn antigravity_is_a_transcript_provider_only() {
         Provider::ALL
             .iter()
             .all(|provider| err.contains(provider.as_str()))
-    );
-    for table in ["models", "codex.models"] {
-        let err = Config::parse(&format!("[{table}]\nprovider = \"antigravity\"")).unwrap_err();
-        assert!(err.message.contains(&format!("{table}.provider")));
-        assert!(
-            err.message
-                .contains("antigravity has no direct CLI model transport")
-        );
-    }
-    assert!(
-        Config::default()
-            .for_provider(Provider::Antigravity)
-            .is_err()
     );
 }

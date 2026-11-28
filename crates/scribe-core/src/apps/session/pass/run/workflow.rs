@@ -728,12 +728,7 @@ fn prepare_one<E: PortError>(
         result.cursor.advance();
         return Ok(result);
     };
-    let config = ctx
-        .store
-        .read()
-        .tags()
-        .config()?
-        .for_transcript(switch.provider);
+    let config = ctx.store.read().tags().config()?;
     // A transcript-only CLI pass can determine whether it needs model work
     // before resolving any credential variables for settlement or preparation.
     let transcript_only = cli_provider == Some(Provider::Antigravity);
@@ -780,7 +775,7 @@ fn prepare_one<E: PortError>(
     if transcript_only {
         if matches!(&data, Ok(Some((data, offset))) if *offset < data.conversation.len()) {
             return Err(PassRunError::Input(
-                crate::config::ANTIGRAVITY_MODEL_TRANSPORT,
+                crate::runtime::errors::ANTIGRAVITY_ORBIT_JOBS,
             ));
         }
         settlement_redactor = ctx
@@ -924,12 +919,7 @@ pub(crate) fn apply<E: PortError>(
     let found = ctx.store.read().sessions().loaded()?;
     let previous = found.records.iter().find(|r| &r.id == id);
     let known = Known::new(&found.records);
-    let config = ctx
-        .store
-        .read()
-        .tags()
-        .config()?
-        .for_transcript(basis.switch.provider);
+    let config = ctx.store.read().tags().config()?;
     let redactor = ctx
         .redaction
         .redactor(&config)

@@ -17,8 +17,7 @@ spec:
     orbit: ">=0.40.0 <1.0.0"
     host_api: 1
     platforms: [linux, macos]
-    # Program requirements are retained until the provider cleanup in §19.5.
-    programs: [scribe, claude]
+    programs: [scribe]
 
   backend:
     type: exec
@@ -33,13 +32,8 @@ spec:
       # Claude Code's transcripts, which session-pass reads.
       read: ["{{config.root}}", "{{config.transcripts}}", "{{config.codex_home}}"]
       write: ["{{config.root}}", "{{plugin_state}}"]
-    # Retained until the provider cleanup in §19.5.
-    network: any
-    # The model credential names config.toml lists by default (§8). A
-    # `[redact] env` name in the store's config.toml must be added here
-    # too: without a value in the routine's environment, the mutating
-    # routine tools refuse (redact_env_unset) rather than write unmasked.
-    env_pass: [CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, OPENAI_API_KEY]
+    network: none
+    env_pass: []
 
   config:
     schema: schemas/config.json
@@ -58,7 +52,7 @@ spec:
       # Claude Code's projects directory, an absolute path; session-pass
       # answers `not_configured` until it is set.
       transcripts: ""
-      # Optional Codex provider state: active/archive rollouts and existing auth.
+      # Optional Codex transcript root: active and archived rollouts.
       codex_home: ""
 
   tools:

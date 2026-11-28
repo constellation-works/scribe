@@ -35,17 +35,12 @@ pub struct GroupBackfilled {
     pub skipped: usize,
 }
 
-/// Backfill group `id`. `provider` is the calling provider, whose config
-/// redacts.
+/// Backfill group `id`.
 ///
 /// # Errors
 ///
 /// [`GroupError`]: the group is closed, a store error, or a port.
-pub fn run<E: PortError>(
-    ctx: &Ctx<'_, E>,
-    id: &str,
-    provider: Provider,
-) -> Result<GroupBackfilled, GroupError<E>> {
+pub fn run<E: PortError>(ctx: &Ctx<'_, E>, id: &str) -> Result<GroupBackfilled, GroupError<E>> {
     let store = ctx.store;
     let group = store.read().groups().get(id)?;
     if group.closed.is_some() {
@@ -87,7 +82,7 @@ pub fn run<E: PortError>(
         });
         batches.push((session.clone(), turns));
     }
-    let counts = store.backfill_group_turns(&group.id, &batches, &redactor(ctx, provider)?)?;
+    let counts = store.backfill_group_turns(&group.id, &batches, &redactor(ctx)?)?;
     for ((member, (_, turns)), stored) in report.members.iter_mut().zip(&batches).zip(counts) {
         member.stored = stored;
         member.skipped = turns.len() - stored;

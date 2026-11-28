@@ -334,7 +334,7 @@ fn capture_prompt<E: HookPortError>(
         let (slug, named) = match line {
             GroupLine::Join(slug) => {
                 let project = ctx.transcripts.project_of(Path::new(cwd));
-                let redactor = redactor(ctx, provider)?;
+                let redactor = redactor(ctx)?;
                 return Ok(
                     match group::join_project_group(
                         ctx.store,
@@ -370,7 +370,7 @@ fn capture_prompt<E: HookPortError>(
                     .iter()
                     .flat_map(|g| g.members().into_iter().map(|id| id.to_string()))
                     .collect();
-                let redactor = redactor(ctx, provider)?;
+                let redactor = redactor(ctx)?;
                 let result = ctx
                     .store
                     .read()
@@ -412,7 +412,7 @@ fn capture_prompt<E: HookPortError>(
                 field,
                 value,
             } => {
-                let redactor = redactor(ctx, provider)?;
+                let redactor = redactor(ctx)?;
                 let result = ctx.store.read().sessions().resolve(&named).and_then(|id| {
                     session::update_session_metadata(ctx.store, &id, &field, &value, &redactor)
                         .map(|()| id)
@@ -427,7 +427,6 @@ fn capture_prompt<E: HookPortError>(
                 named: &named,
                 session: &session,
                 cwd,
-                provider,
             },
             read_past,
         );
@@ -645,10 +644,7 @@ fn reply(echoes: Vec<Echo>, outcomes: Vec<HookOutcome>) -> HookReply {
 }
 
 /// The redactor for the provider's config.
-fn redactor<E: HookPortError>(
-    ctx: &Ctx<'_, E>,
-    provider: Provider,
-) -> Result<crate::Redactor, HookError<E>> {
-    let config = ctx.store.read().tags().config()?.for_transcript(provider);
+fn redactor<E: HookPortError>(ctx: &Ctx<'_, E>) -> Result<crate::Redactor, HookError<E>> {
+    let config = ctx.store.read().tags().config()?;
     ctx.redaction.redactor(&config).map_err(HookError::Port)
 }

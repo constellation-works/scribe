@@ -6,7 +6,7 @@ updated_date: 2026-11-28
 last_validated: 2026-11-02
 status: Draft
 stage: building
-next: 2_design.md §19 Orbit jobs built; only §19.5 providers/ deletion and model-config migration (ORB-28144) remain; S7 discussions unfiled
+next: S7 discussions unfiled
 feature: scribe
 doc_role: overview
 type: design

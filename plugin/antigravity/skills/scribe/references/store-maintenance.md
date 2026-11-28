@@ -76,6 +76,14 @@ scribe entry add --tag preferences --author <name> --project <project> \
 - To change what is caught, suggest a `[tags.<tag>.capture]` edit in config.
   Leave the store intact.
 
+## Model settings and redaction
+
+Set activity crews in the Orbit plugin. Scribe rejects `[models]` and
+`[codex.models]`. When the human upgrades a host, move any custom
+credential variable names from those tables to `[redact] env` and remove
+the retired tables. Scribe masks its default credential values when present.
+`redact_env_unset` means the writing process needs the named variable values.
+
 ## Stale sessions
 
 Treat a session as stale when a feature was removed, replaced or renamed, or

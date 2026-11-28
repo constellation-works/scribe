@@ -4,7 +4,7 @@ mod repair;
 
 use super::{
     Budgets, NewSegmentAnswer, PassMessage, SegmentAnswer, SessionAnswer, SessionHeader,
-    SessionHeaderRequest, SessionRequest,
+    SessionHeaderRequest, SessionWindowInput,
 };
 use crate::text::verbatim;
 use crate::voice::Voice;
@@ -122,7 +122,7 @@ pub struct CheckedSegment {
 pub fn check(
     answer: SessionAnswer,
     conversation: &[PassMessage],
-    request: &SessionRequest,
+    request: &SessionWindowInput,
 ) -> Result<Distilled, Invalid> {
     check_with_budgets(answer, conversation, request, BUDGETS)
 }
@@ -135,7 +135,7 @@ pub fn check(
 pub fn compression_request(
     answer: &SessionAnswer,
     conversation: &[PassMessage],
-    request: &SessionRequest,
+    request: &SessionWindowInput,
     voice: Voice,
 ) -> Option<SessionHeaderRequest> {
     let refusal = check(answer.clone(), conversation, request).err()?;
@@ -163,8 +163,6 @@ pub fn compression_request(
     )
     .ok()?;
     Some(SessionHeaderRequest {
-        model: request.model.clone(),
-        budget: request.budget,
         header: SessionHeader {
             title: answer.title.clone(),
             summary: answer.summary.clone(),
@@ -180,7 +178,7 @@ pub fn compression_request(
 fn check_with_budgets(
     answer: SessionAnswer,
     conversation: &[PassMessage],
-    request: &SessionRequest,
+    request: &SessionWindowInput,
     budgets: Budgets,
 ) -> Result<Distilled, Invalid> {
     check_with_rules(answer, conversation, request, budgets, false)
@@ -191,7 +189,7 @@ fn check_with_budgets(
 fn check_with_rules(
     mut answer: SessionAnswer,
     conversation: &[PassMessage],
-    request: &SessionRequest,
+    request: &SessionWindowInput,
     budgets: Budgets,
     repairable: bool,
 ) -> Result<Distilled, Invalid> {

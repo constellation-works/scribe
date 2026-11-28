@@ -59,7 +59,7 @@ scribe  ->  scribe-core  ->  scribe-store
 | Crate | Owns | Internal dependencies | Banned |
 |---|---|---|---|
 | `scribe` (binary) | Argument declarations, the mapping from arguments to an app command, rendering, exit codes. The only stdout, stderr and terminal access. | `scribe-core` | `rusqlite`, `cw-sqlite`, `scribe-store`, `scribe-tools` |
-| `scribe-core` | The apps, the runtime they share, and composition. | `scribe-store`, `scribe-tools` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite` |
+| `scribe-core` | The apps, the runtime they share, and composition. | `scribe-store`, `scribe-tools` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `rustix`, `tempfile` |
 | `scribe-store` | The data root and `scribe.db`, one repository per record, and the record shapes (`contracts`). The only crate that touches the data root. | none | `clap`, `tracing-subscriber`, any terminal crate, direct `rusqlite` |
 | `scribe-tools` | The functions that hooks and activities need, each subject whole in one place: finding, reading and parsing transcripts, window building, marker and payload parsing, project lookup. It has its own `fs` module and uses `scribe-store` as needed. | `scribe-store` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `tempfile`, `std::net`, `std::process`, `std::env` |
 
@@ -98,8 +98,8 @@ Invariants:
 - No handler opens the store, resolves a path, reads a transcript, reads an
   environment variable or decides anything about a record. If a handler needs
   an `if` about a record's state, that branch belongs in the app.
-- Composition, the model adapters, the host ports and the audit guard are
-  in the core (see [Composition](#composition), [Providers](#providers-interim)
+- Composition, the host ports and the audit guard are
+  in the core (see [Composition](#composition), [Orbit activities](#orbit-activities)
   and [Runtime](#runtime)).
 - Hook payload parsing is `scribe-tools/src/payload.rs`. Project resolution
   is `scribe-tools/src/project.rs`: it reads git metadata from disk, so it
@@ -140,7 +140,7 @@ the app that owns the operation.
 ## `scribe-core`
 
 ```
-lib.rs               pub mod apps, composition, providers; the store's shapes and the moved modules re-exported
+lib.rs               pub mod apps, composition; the store's shapes and the moved modules re-exported
 apps/
   <app>/
     mod.rs           Command (with audit and subject), Outcome, Error, exec, run: dispatch only
@@ -157,7 +157,6 @@ composition/host/    the runtime port traits implemented on Context: the clock, 
 config.rs            config.toml shapes and parsing
 config/tags.rs       tag and capture config, including the shipped-tag merge
 config/voice.rs      the prompt half of voice
-providers/           interim: the Models port, its shapes (models.rs) and adapters (cli.rs, cli/)
 ```
 
 ### Apps
@@ -250,7 +249,7 @@ sees it.
   console decision. It passes both the selected values and snapshot down, and
   the core does not consult the terminal snapshot. Tests build an `Env` by
   hand. Redactor construction uses a separate source: `Context::redactor` reads
-  the configured `[redact] env` names live from the process environment when it
+  default and configured `[redact] env` names live from the process environment when it
   builds a redactor.
 - `Context::resolve` selects the data directory (`--root` > `SCRIBE_ROOT` >
   `$HOME/.scribe`), opens a `Store` handle and resolves host paths and provider
@@ -260,33 +259,19 @@ sees it.
   store-backed config access (for example, tag configuration parses a supplied
   config file and uses built-in defaults when the file is absent).
   `Context::redactor` builds a redactor
-  on demand from the supplied config and live process values for its configured
+  on demand from the supplied config and live process values for the default and configured
   `[redact] env` names.
 - Outside `composition.rs`, nothing in the core reads an environment variable
-  or discovers a path. Outside `composition.rs` and `providers/`, nothing in
+  or discovers a path. Outside `composition.rs`, nothing in
   the core touches a file: it reaches the data root through the store and
   every other file through `scribe-tools`.
 
-### Providers (interim)
+### Orbit activities
 
-Scribe's own model calls are being removed (ORB-27911). Session pass,
-session catalog, session rebuild, group close and memory refresh use
-deterministic prepare/apply flows and Orbit jobs, as approved in §19 of the
-design; the provider adapters remain until their deletion (ORB-28144).
-
-Until then:
-
-- `core/providers/` holds everything about calling a model: the `Models`
-  port (`providers/mod.rs`), the remaining adapter inputs
-  (`providers/models.rs`), and the CLI adapters with their process
-  supervision (`providers/cli.rs`, `providers/cli/`).
-- Only `providers/` spawns a process. No session command reaches the
-  provider adapter any more. The guard script lists the allowed imports by
-  path.
-- When a caller's job exists, its import goes. When the last one goes, the
-  folder is deleted with the `[models]` config section. The credential names
-  in `[models] credentials` also select what redaction masks: they move to
-  `[redact] env` in the same change.
+Scribe's deterministic commands prepare bounded inputs and apply verified
+answers. The request and answer shapes live in `scribe-tools`. Orbit owns
+model execution and crew selection for session pass, catalog, rebuild, group
+close and memory refresh. See [design §19](../2_design.md#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved).
 
 ## `scribe-store`
 
@@ -439,7 +424,7 @@ request.
 | `checks/{entry,records}` | — | `apps/entry/rules` |
 | `checks/{group,memory,tag,admin}` | — | the app of the same name |
 | `checks/candidates` | — | `apps/proposal/rules` |
-| `models` | — | `core/providers/` |
+| `models` | — | Orbit activity shapes in `scribe-tools`; model adapters deleted in §19.5 |
 | `config` | — | `core/config.rs` |
 | `error` | — | amended: `store/error.rs` (the store's `Error`, which every store call returns); the apps' `CommandError` is `core/runtime/errors.rs` |
 | `redact` | — | `store/redact.rs` |
@@ -483,7 +468,7 @@ becomes `mod.rs`; the rest become flow files named for their command
 | Files | To |
 |---|---|
 | `app.rs` | `scribe-core/src/composition.rs` |
-| `models.rs`, `models/codex.rs` | `scribe-core/src/providers/` |
+| `models.rs`, `models/codex.rs` | Deleted in §19.5 of the design |
 | `commands/ports.rs` | the clock to `scribe-core/src/runtime/host.rs`; transcript discovery and reads to `scribe-tools/src/transcript/` |
 | `audit_middleware.rs` | `scribe-core/src/runtime/audit.rs` |
 | `commands/hook/payload.rs` | `scribe-tools/src/payload.rs` |
@@ -500,9 +485,8 @@ denied workspace-wide in `Cargo.toml`) and
 `clippy.toml` holds the path boundaries (resolved regardless of import
 spelling), with lint expectations only on boundary owners, each scoped to the
 approved operation and never to a whole module. The store file adapter
-(`scribe-store/src/db/files.rs`) and the provider CLI adapter
-(`scribe-core/src/providers/cli.rs`, on `supervise`'s `Command::spawn`
-statement) scope their expectations to individual statements; the host
+(`scribe-store/src/db/files.rs`) scopes its expectations to individual
+statements. The host
 file-system adapter (`scribe-tools/src/fs.rs`), composition
 (`scribe-core/src/composition.rs`) and the console module
 (`scribe/src/output/common/console.rs`) scope theirs to the item (a wrapped
@@ -540,16 +524,12 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   `clippy::print_stdout` and `clippy::print_stderr` at the crate root, and
   `Cargo.toml` denies `clippy::dbg_macro`. These independent macro lints remain
   active in the helpers;
-- `std::process::Command::{output,status,spawn}` (only `scribe-core/src/providers/cli.rs`,
-  statement-scoped on `supervise`'s `Command::spawn` call so other disallowed
-  paths remain banned across `providers/cli.rs` and `providers/cli/codex.rs`);
+- `std::process::Command::{output,status,spawn}` are banned in production code.
 - `std::process::exit` (also denied outside `main` by the independent
   `clippy::exit` lint, including in modules with disallowed-method expectations;
   the disallowed-path lint covers `main`, so commands exit through normal
   error handling and `ExitCode`);
-- `std::sync::mpsc::channel` (banned with no production exemption, including
-  in `providers/cli.rs` and `providers/cli/codex.rs`; the provider drain
-  carries its single result on capacity-one `std::sync::mpsc::sync_channel`);
+- `std::sync::mpsc::channel` is banned in production code.
 - `rusqlite::Connection::open` and its `open_with_flags` forms (banned with no
   production exemption since `scribe-store` opens `scribe.db` through
   `cw-sqlite`).
@@ -569,17 +549,9 @@ rules:
 - the app order: an app imports only apps below it, and only through
   `apps::<app>::` paths that `mod.rs` exports; a relative `super::` path
   counts as the `crate::` path it names;
-- the core's root modules are `apps`, `composition`, `config`, `providers`
-  and `runtime`: `lib.rs` declares a file module only for one of them;
+- the core's root modules are `apps`, `composition`, `config` and `runtime`: `lib.rs` declares a file module only for one of them;
 - no `apps/common`, `apps/shared` or `apps/util`;
-- no `std::net` in `scribe-core` or `scribe-tools`, only `providers/` names
-  `rustix` and `tempfile`, and `composition.rs` imports no app;
-- only the listed model callers name `providers`, `Models`, `ModelError`,
-  `ModelsOnce` or `ModelsEach`: `apps/memory/refresh.rs`,
-  `apps/group/close.rs`, their apps' `mod.rs` files, and
-  `runtime/errors.rs`; the flows no longer invoke an in-process model — the
-  remaining `ModelError` references are in `apps/group/mod.rs` and
-  `runtime/errors.rs`; `providers/` imports no app and no runtime;
+- no `std::net` in `scribe-core` or `scribe-tools`, and `composition.rs` imports no app;
 - the binary names no `scribe_store`, `scribe_tools` or
   `scribe_core::runtime` path;
 - in `scribe-tools`, nothing names `scribe_core`, calls `Store::write`,
@@ -609,7 +581,7 @@ Daniel's approval (his rule of 2026-11-23); guards go in the script.
    app gets `Command`, `Outcome`, `Error`, `run` and `exec`. Handlers in the
    binary call `exec`. The app order guard arrives.
 3. **Composition out of the binary.** `app.rs`, the port implementations,
-   the audit guard and the model adapters move into the core. After this
+   the audit guard moves into the core. The model adapters were moved and later deleted in §19.5. After this
    step the binary depends on nothing but `scribe-core`, and its tiers table
    in `ARCHITECTURE.md` is one row.
 4. **Store layout.** `db/`, `repository/` and an empty `contracts/`; use-case
@@ -677,7 +649,6 @@ invariants.
 
 ## Not decided here
 
-- The remaining model callers and their Orbit jobs and tools (open-item-19).
 - What the consistency scan
   keeps (open-item-19).
 

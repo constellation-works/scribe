@@ -13,7 +13,7 @@
     },
     "codex_home": {
       "type": "string",
-      "description": "Optional absolute Codex state directory (~/.codex or CODEX_HOME) for active/archive transcript discovery and existing auth. Empty disables Codex discovery; Claude configuration remains valid. Model-backed Orbit execution also needs the Codex-enabled package and its narrow runtime write settings; read access alone is insufficient. Scribe never copies credentials."
+      "description": "Optional absolute Codex state directory (~/.codex or CODEX_HOME) for active and archived transcripts. Empty disables Codex transcript discovery. Orbit's configured crews select the activity models."
     },
     "group_summary_crew": {
       "type": "string",

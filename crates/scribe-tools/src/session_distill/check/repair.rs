@@ -2,7 +2,7 @@
 
 use super::{BUDGETS, Distilled, Invalid, SEGMENT_CHARS, check, check_with_rules};
 use crate::session_distill::{
-    Budgets, NewSegmentAnswer, PassMessage, SegmentAnswer, SessionAnswer, SessionRequest,
+    Budgets, NewSegmentAnswer, PassMessage, SegmentAnswer, SessionAnswer, SessionWindowInput,
 };
 
 /// Repair only header lengths, segment text lengths and starts outside the
@@ -12,7 +12,7 @@ use crate::session_distill::{
 pub fn repair(
     mut answer: SessionAnswer,
     conversation: &[PassMessage],
-    request: &SessionRequest,
+    request: &SessionWindowInput,
 ) -> Result<Distilled, Invalid> {
     check_with_rules(
         answer.clone(),

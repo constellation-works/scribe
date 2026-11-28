@@ -458,7 +458,6 @@ fn memory_refresh_apply(input: &Value, config: &Value) -> PluginReply {
         Err(reply) => return reply,
     };
     let command = Command::Apply {
-        provider: routine.provider(),
         request: Box::new(request),
         routine: true,
     };

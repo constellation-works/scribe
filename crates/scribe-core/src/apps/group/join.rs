@@ -125,7 +125,7 @@ pub fn run<E: PortError>(
         earlier_turns: &earlier,
         snapshot_at,
     };
-    let changed = store.join_group(join, &redactor(ctx, provider)?)?;
+    let changed = store.join_group(join, &redactor(ctx)?)?;
     if !changed {
         notices.push("session already holds this seat".into());
     }

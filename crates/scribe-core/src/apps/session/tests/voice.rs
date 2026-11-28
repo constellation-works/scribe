@@ -3,32 +3,30 @@
 
 use crate::entry::Speaker;
 use crate::models::{
-    Budgets, FiringTurn, PROFILE_INSTRUCTIONS, PassMessage, ProfileRequest,
-    SESSION_HEADER_INSTRUCTIONS, SESSION_INSTRUCTIONS, SessionHeader, SessionHeaderRequest,
-    TagCriteria,
+    Budgets, FiringTurn, PassMessage, SESSION_HEADER_INSTRUCTIONS, SESSION_INSTRUCTIONS,
+    SessionHeader, SessionHeaderRequest, TagCriteria,
 };
 use crate::pass;
 use crate::tag::TagTable;
 use crate::voice::{ModelUse, UserName, Voice};
-use std::time::Duration;
 
 /// The shipped instruction text of `model_use`.
 fn shipped(model_use: ModelUse) -> &'static str {
     match model_use {
         ModelUse::Session => SESSION_INSTRUCTIONS,
         ModelUse::SessionHeader => SESSION_HEADER_INSTRUCTIONS,
-        ModelUse::Profile => PROFILE_INSTRUCTIONS,
+        ModelUse::Profile => {
+            unreachable!("profile prepare is covered by the memory workflow tests")
+        }
     }
 }
 
 /// The prompt `model_use` sends, voiced with `voice`. The session request
 /// asks for claims and memory, so every optional part of it is rendered.
 fn prompt(model_use: ModelUse, voice: Voice, _shipped_tags: bool) -> String {
-    let budget = Duration::from_secs(5);
     match model_use {
         ModelUse::Session => {
             let mut request = pass::request(pass::RequestInput {
-                model: "m",
                 previous: None,
                 linked: Vec::new(),
                 window: pass::Window {
@@ -80,8 +78,6 @@ fn prompt(model_use: ModelUse, voice: Voice, _shipped_tags: bool) -> String {
             request.prompt()
         }
         ModelUse::SessionHeader => SessionHeaderRequest {
-            model: String::from("m"),
-            budget,
             header: SessionHeader {
                 title: String::from("title"),
                 summary: String::from("summary"),
@@ -98,20 +94,9 @@ fn prompt(model_use: ModelUse, voice: Voice, _shipped_tags: bool) -> String {
             voice,
         }
         .prompt(),
-        ModelUse::Profile => ProfileRequest {
-            model: String::from("m"),
-            budget,
-            profile: crate::memory::profile::template(),
-            corrections: None,
-            hints: Vec::new(),
-            sessions: Vec::new(),
-            now: Vec::new(),
-            passed: Vec::new(),
-            milestones: Vec::new(),
-            preferences: Vec::new(),
-            voice,
+        ModelUse::Profile => {
+            unreachable!("profile prepare is covered by the memory workflow tests")
         }
-        .prompt(),
     }
 }
 
@@ -124,7 +109,7 @@ fn named(name: &str) -> Voice {
 
 #[test]
 fn no_shipped_prompt_names_a_person_and_each_says_the_user() {
-    for model_use in ModelUse::ALL {
+    for model_use in [ModelUse::Session, ModelUse::SessionHeader] {
         let prompt = prompt(model_use, Voice::default(), true);
         assert!(!prompt.contains("Daniel"), "{model_use:?}: {prompt}");
         // The header retry rewrites prose and names no one.
@@ -139,7 +124,7 @@ fn no_shipped_prompt_names_a_person_and_each_says_the_user() {
 
 #[test]
 fn a_configured_name_replaces_the_user_in_every_prompt() {
-    for model_use in ModelUse::ALL {
+    for model_use in [ModelUse::Session, ModelUse::SessionHeader] {
         let prompt = prompt(model_use, named("Sam"), false);
         assert!(!prompt.contains("Daniel"), "{model_use:?}: {prompt}");
         assert!(
@@ -154,7 +139,7 @@ fn a_configured_name_replaces_the_user_in_every_prompt() {
 
 #[test]
 fn an_instruction_override_reaches_the_request_and_the_contract_stays() {
-    for model_use in ModelUse::ALL {
+    for model_use in [ModelUse::Session, ModelUse::SessionHeader] {
         let custom = "Catch only what {user} says about release dates. {User} decides.";
         for user in [UserName::default(), UserName::named("Sam").unwrap()] {
             let default = prompt(
@@ -213,7 +198,6 @@ fn session_with_shipped_rules(voice: Voice) -> String {
         }
     });
     let mut request = pass::request(pass::RequestInput {
-        model: "m",
         previous: None,
         linked: Vec::new(),
         window: pass::Window {

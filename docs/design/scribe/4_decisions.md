@@ -8,7 +8,7 @@ status: Draft
 feature: scribe
 doc_role: decisions
 type: design
-summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and only two default tags, why hooks call the binary, why models run through the claude CLI and which model does what, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the provider spawn adapter keeps its spawn lint expectation statement-scoped under STD-02 R6 and R35 and STD-03 R2, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, and why pre-release migrations and file-store archives stay until Daniel exports them.
+summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and only two default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, and why pre-release migrations and file-store archives stay until Daniel exports them.
 tags: [scribe, decisions]
 paths: ["Cargo.toml", "crates/**", "plugin/**", "Makefile"]
 related_features: [scribe]
@@ -324,6 +324,8 @@ Advertise the mutating routine tools to agents. That would enlarge the agent cap
 
 ## Models are called through the claude CLI
 
+**Superseded by:** [Scribe prepares and verifies model work that Orbit runs](#scribe-prepares-and-verifies-model-work-that-orbit-runs)
+
 **Recorded:** 2026-11 · [ORB-21747]
 **Code anchors:** `crates/scribe-core/src/providers/cli.rs::ClaudeCliModels`
 
@@ -361,7 +363,7 @@ ids and credential names come from `config.toml`.
 **Recorded:** 2026-11 · [ORB-21747] · **Overridable by Daniel**
 **Code anchors:** `crates/scribe-core/src/config.rs::ModelIds` (model defaults); the later removal decision supersedes `ask`.
 
-**Superseded by:** [ask, the Orbit task search and the tmux popup are removed](#ask-the-orbit-task-search-and-the-tmux-popup-are-removed) (in part)
+**Superseded by:** [Scribe prepares and verifies model work that Orbit runs](#scribe-prepares-and-verifies-model-work-that-orbit-runs); [ask, the Orbit task search and the tmux popup are removed](#ask-the-orbit-task-search-and-the-tmux-popup-are-removed) (in part)
 
 > In part (2026-11-24, [ORB-27911]): `ask` is removed. `models.ask` stays only as the group close
 > summary's model until step 2 removes the in-process model calls.
@@ -529,6 +531,8 @@ proposal or changes an entry's status.
   `#scribe forget` stays his alone.
 
 ## Persisted free text passes one redactor
+
+**Superseded by:** [Scribe prepares and verifies model work that Orbit runs](#scribe-prepares-and-verifies-model-work-that-orbit-runs) (credential-name source)
 
 **Recorded:** 2026-11 · [ORB-21747]
 **Code anchors:** `crates/scribe-store/src/redact.rs::Redactor`
@@ -2893,6 +2897,8 @@ Daniel chose on 2026-11-15, between the candidate shapes in ORB-24030:
   `.claude/skills/orchestration-session/references/learnings.md`.
 
 ## Codex defaults to Luna and shares the domain
+
+**Superseded by:** [Scribe prepares and verifies model work that Orbit runs](#scribe-prepares-and-verifies-model-work-that-orbit-runs) (model routing)
 
 **Code anchors:** `crates/scribe-core/src/providers/cli/codex.rs`, `crates/scribe-core/src/providers/models.rs`
 
@@ -5485,6 +5491,8 @@ Keep the model-backed `ask`, Orbit task adapter and tmux popup. That retains the
 
 ## The consistency scan and Stop call no model
 
+**Superseded by:** [Scribe prepares and verifies model work that Orbit runs](#scribe-prepares-and-verifies-model-work-that-orbit-runs) (model config and routing)
+
 **Recorded:** 2026-11-24 · [ORB-27911] · **Daniel's direction**
 **Code anchors:** `crates/scribe-core/src/apps/hook/annotation.rs` (`run`, `hints`); `crates/scribe-core/src/apps/consistency/scan.rs` (`run`); `crates/scribe-core/src/apps/consistency/rules.rs` (`stale_candidates`)
 
@@ -5917,6 +5925,8 @@ cw-sqlite” diagnostic.
   does not weaken the SQLite boundary.
 
 ## Provider spawn lint expectation stays statement-scoped
+
+**Superseded by:** [Scribe prepares and verifies model work that Orbit runs](#scribe-prepares-and-verifies-model-work-that-orbit-runs)
 
 **Recorded:** 2026-11-26 · [ORB-28889]
 **Standard:** [STD-02@8 §R6 and §R35](../../standards/STD-02-rust-architecture-and-errors/STD-02.md), [STD-03@2 §R2](../../standards/STD-03-concurrency-and-process-safety/STD-03.md)
@@ -6361,6 +6371,8 @@ Each boundary below is a deviation from STD-02@10 §R44 and is retained as state
 
 ## Antigravity is a transcript-only provider
 
+**Superseded by:** [Scribe prepares and verifies model work that Orbit runs](#scribe-prepares-and-verifies-model-work-that-orbit-runs) (model config and routing)
+
 **Recorded:** 2026-11-28 · ORB-29933 (ORB-30023 settlement, option A)
 
 Antigravity joins Claude Code and Codex as a local transcript source. The
@@ -6374,3 +6386,53 @@ or in model config refuses the request before spawning a model process
 or resolving model credentials. In particular, an Antigravity-origin
 request cannot silently select the Claude CLI. The native Antigravity
 plugin owns lifecycle hooks (ORB-29934).
+
+## Scribe prepares and verifies model work that Orbit runs
+
+**Recorded:** 2026-11-28 · ORB-28144 · Daniel's direction on [ORB-27911] and approval on [ORB-28109]
+**Code anchors:** `crates/scribe-core/src/config.rs`, `plugin/.orbit-plugin/plugin.yaml`, `clippy.toml`
+
+### Context
+
+Daniel's direction on [ORB-27911]:
+
+> "scribe should just be a cli tool, exposing tools for agents to
+> query/update. Any operations that require agent invocations (e.g. session
+> pass; delete "ask" entirely, not needed) should be executed as orbit
+> jobs with agent_invoke activities, passing the transcript data or
+> whatever."
+
+On November 25, Daniel answered "Approve" to §19 with his four answers
+([ORB-28109]). He said "configurable. let's go with haiku for both for now.
+if we see issue, we can revise later" for crews, "keep" for
+`[instructions]`, "keep for now" for the generated Codex Orbit package, and
+"yes" for refusing an unspecified group close summary.
+
+### Decision
+
+Orbit runs the four schema-bound activities through configurable crews that
+default to Haiku. Scribe prepares inputs and applies answers after verifying
+their provenance, shape, bounds, redaction and optimistic checks. The
+Scribe binary spawns no child and the exec backend has no network or
+environment grants. Group close requires a supplied summary or explicit
+`--no-summary`. The generated Codex Orbit package stays.
+
+### Alternatives
+
+Keep the CLI model adapters as another execution path. That would retain a
+second model boundary and the grants for its process, credentials and
+network access.
+
+### Consequences
+
+- `[instructions]` overrides for the activities and `[user] name` still
+  reach the prepared inputs.
+- The three default credential variables remain redacted when their values
+  are present. Explicit `[redact] env` variables still require values for
+  writes.
+- Cost: a host with custom model credential names must move them to
+  `[redact] env` before removing `[models]` and `[codex.models]`.
+  The approved design called for accepting the old tables with a warning.
+  As Daniel noted on November 26 in ORB-28144, Scribe now adopts STD-14@1
+  §§R1–R2. Following the workspace standard, config load refuses those tables. The retired
+  `[instructions] ask` key goes with the model settings.

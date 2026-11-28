@@ -446,9 +446,10 @@ pub(crate) fn run<E: PortError>(
             Outcome::CatalogBegun(Box::new(catalog::begin_job(ctx, input, provider)?))
         }
         Command::Rebuild(_) if provider == Provider::Antigravity => {
-            return Err(
-                WriteError::Usage(crate::config::ANTIGRAVITY_MODEL_TRANSPORT.to_owned()).into(),
-            );
+            return Err(WriteError::Usage(
+                crate::runtime::errors::ANTIGRAVITY_ORBIT_JOBS.to_owned(),
+            )
+            .into());
         }
         Command::Rebuild(input) => Outcome::Passed(Box::new(rebuild::check(ctx, &input)?)),
         Command::RebuildPrepare(input) => {

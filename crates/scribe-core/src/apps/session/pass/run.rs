@@ -14,7 +14,7 @@ pub(crate) use workflow::{
 };
 
 use crate::control;
-use crate::models::SessionRequest;
+use crate::models::SessionWindowInput;
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState};
 use crate::{
@@ -164,7 +164,7 @@ struct Conversation {
 }
 
 struct Window {
-    request: SessionRequest,
+    request: SessionWindowInput,
     project: Project,
     offset: usize,
     end: usize,
@@ -395,7 +395,6 @@ impl<E: PortError> Job<'_, E> {
             terms.extend(record.terms.iter().map(|t| t.term.clone()));
         }
         let mut request = pass::request(pass::RequestInput {
-            model: &self.config.models.session,
             previous,
             linked,
             window,

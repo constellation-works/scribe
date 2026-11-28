@@ -19,7 +19,7 @@ mod window;
 pub use block::{is_empty, text, warnings};
 pub use refresh::{
     ApplyRefreshOutcome, ApplyRefreshRequest, Basis, PreparedProfileInputs, PreparedRefresh,
-    ProfileInputs, REFRESH_BUDGET, REFRESH_SESSIONS, REFRESH_SUMMARY_CHARS, REFRESH_VERBATIM_CHARS,
+    ProfileInputs, REFRESH_SESSIONS, REFRESH_SUMMARY_CHARS, REFRESH_VERBATIM_CHARS,
     REFRESH_VERBATIM_SESSIONS, RefreshCursor, RefreshWritten,
 };
 pub use rules::check_sensitive_drafts;
@@ -83,8 +83,6 @@ pub enum Command {
     /// `memory apply` / `scribe.memory-refresh-apply`: verifies and commits a
     /// supplied `ProfileAnswer` against its prepared [`Basis`].
     Apply {
-        /// The provider whose `[models]` credentials apply to redaction.
-        provider: Provider,
         /// The prepared basis/cursor/stems and unchecked answer.
         request: Box<ApplyRefreshRequest>,
         /// Whether the plugin's routine tool runs it: its audit lines then
@@ -252,7 +250,7 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     guarded(ctx, audit, || {
         if matches!(command, Command::Refresh) && ctx.provider() == Provider::Antigravity {
             return Err(CommandError::Usage(
-                crate::config::ANTIGRAVITY_MODEL_TRANSPORT.to_owned(),
+                crate::runtime::errors::ANTIGRAVITY_ORBIT_JOBS.to_owned(),
             ));
         }
         Ok(run(&ctx.core(), command)?)
@@ -288,9 +286,9 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
             Outcome::RefreshedNothingNew
         }
         Command::Prepare => Outcome::Prepared(Box::new(refresh::prepare(ctx)?)),
-        Command::Apply {
-            provider, request, ..
-        } => Outcome::Applied(Box::new(refresh::apply(ctx, provider, &request)?)),
+        Command::Apply { request, .. } => {
+            Outcome::Applied(Box::new(refresh::apply(ctx, &request)?))
+        }
     })
 }
 

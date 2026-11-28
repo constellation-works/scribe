@@ -2,8 +2,7 @@
 //! host. It reads selected configuration and log values and captures a
 //! separate process snapshot for the terminal decision
 //! ([`Env::from_process`]), picks the data directory, constructs the store,
-//! and hands the apps resolved values (STD-02 R3); it composes the model adapter
-//! ([`ClaudeCliModels`](crate::providers::ClaudeCliModels)) and knows nothing
+//! and hands the apps resolved values (STD-02 R3). It knows nothing
 //! about argument parsing or rendering. Outside this module, nothing in the
 //! core reads an environment variable or uses `std::fs` (`clippy.toml`).
 //!
@@ -13,10 +12,8 @@
 mod host;
 
 use crate::config::{
-    ANTHROPIC_API_KEY, ANTIGRAVITY_MODEL_TRANSPORT, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY,
-    RedactorFromConfig,
+    ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY, RedactorFromConfig,
 };
-use crate::providers::{CODEX_HOME, ClaudeCliModels, LANG, PATH, allowed_env};
 use crate::runtime::audit::AuditHost;
 pub use crate::runtime::audit::InstructionNote;
 use crate::runtime::errors::CommandError;
@@ -74,6 +71,21 @@ pub const CLAUDE_CONFIG_DIR: EnvVar = EnvVar::global(
     "Where Claude Code keeps its state, and so its transcripts under `projects`.",
 )
 .with_default("`$HOME/.claude`");
+
+/// `PATH`: the directories the runtime is searched for on. `init` refuses a
+/// runtime that is not executable on it.
+pub(crate) const PATH: EnvVar = EnvVar::global(
+    "PATH",
+    "The directories searched for the `claude` or `codex` program. `init` refuses a runtime that is not executable on them.",
+);
+
+/// `CODEX_HOME`: Codex's state directory, which Codex transcripts are read
+/// from.
+pub(crate) const CODEX_HOME: EnvVar = EnvVar::global(
+    "CODEX_HOME",
+    "Codex's state directory. Codex transcripts are read from its `sessions` and `archived_sessions`.",
+)
+.with_default("`$HOME/.codex`");
 
 /// `CLAUDE_CODE_ENTRYPOINT`: set by Claude Code on its hooks, `cli` when a
 /// person types into the session and `sdk-cli` for `claude -p`.
@@ -133,7 +145,6 @@ pub const ENV_VARS: &[EnvVar] = &[
     ANTIGRAVITY_APP_DATA_DIR,
     ANTIGRAVITY_CONVERSATION_ID,
     PATH,
-    LANG,
     CLAUDE_CODE_OAUTH_TOKEN,
     ANTHROPIC_API_KEY,
     OPENAI_API_KEY,
@@ -570,8 +581,8 @@ impl Context {
         /// `[redact] env` name has no value here (a plugin routine whose
         /// `env_pass` does not carry it, for instance): persisting text then
         /// would store the very value the operator configured scribe to mask,
-        /// unmasked and without warning (STD-05 R13). The model credentials
-        /// are not checked: they are alternatives, so one may be unset.
+        /// unmasked and without warning (STD-05 R13). Default masks apply
+        /// when their variables are present.
         ///
         /// # Errors
         ///
@@ -589,45 +600,6 @@ impl Context {
                 env_var(name)
             }))
         }
-    }
-
-    /// The model adapter for `config`: `claude` run with `PATH`, `HOME`,
-    /// `LANG` and the configured credential variables from this process's
-    /// environment, and nothing else (STD-05 R10). Its failure reports mask
-    /// every configured secret, as persisted text does (STD-05 R14).
-    ///
-    /// # Errors
-    ///
-    /// When the transcript or configured model provider has no CLI transport.
-    pub fn models(&self, config: &Config) -> Result<ClaudeCliModels, CommandError> {
-        if self.provider == Provider::Antigravity || config.models.provider == Provider::Antigravity
-        {
-            return Err(CommandError::Usage(ANTIGRAVITY_MODEL_TRANSPORT.to_owned()));
-        }
-        let mut credentials = config.models.credentials.clone();
-        let codex_home = CODEX_HOME.name_for(APP);
-        if config.models.provider == Provider::Codex {
-            credentials.push(codex_home.clone());
-        }
-        let mut env = allowed_env(&credentials, |name| env_var_os(name));
-        if config.models.provider == Provider::Codex
-            && let Some(root) = self.codex_transcripts.as_ref().and_then(|p| p.parent())
-        {
-            env.retain(|(key, _)| key != codex_home.as_str());
-            env.push((
-                OsString::from(codex_home.as_str()),
-                root.as_os_str().to_owned(),
-            ));
-        }
-        let named = if config.models.provider == Provider::Codex {
-            Vec::new()
-        } else {
-            config.models.credentials.clone()
-        };
-        Ok(ClaudeCliModels::new(env)
-            .with_provider(config.models.provider)
-            .with_credentials(&named)
-            .with_redactor(Redactor::from_config(config, |name| env_var(name))))
     }
 
     state_accessor! {
@@ -669,9 +641,8 @@ pub(crate) fn current_exe() -> Result<PathBuf, CommandError> {
 }
 
 // Each variable scribe names is declared once as an `EnvVar` (its name,
-// meaning, default and the flag it overrides): here, in the provider module
-// that reads it (PATH, LANG, CODEX_HOME), or in the kit (`cw_app::env`, for
-// ROOT, HOME and the terminal variables). Reads go through `read` or
+// meaning, default and the flag it overrides): here, in config for default
+// redaction, or in `cw_app::env` for shared variables. Reads go through `read` or
 // `EnvVar::name_for`, and [`ENV_VARS`] is the usage table's source.
 
 /// The usage table of [`ENV_VARS`] as Markdown: a header, then one row per
