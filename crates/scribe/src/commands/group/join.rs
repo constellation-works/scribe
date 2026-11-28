@@ -33,14 +33,15 @@ fn seat_name(value: &str) -> Result<Label, scribe_core::RecordError> {
 }
 
 pub(super) fn run(args: JoinArgs, ctx: &Context) -> Result<Output, CliError> {
+    let (provider, session) = ctx.caller_identity();
     let command = Command::Join(GroupJoinInput {
-        session: ctx.caller(),
+        session,
         id: args.id,
         seat: args.seat,
         author: args.author,
         role: args.role,
         replace: args.replace,
-        provider: ctx.provider(),
+        provider,
     });
     Ok(output(exec(ctx, command)?))
 }

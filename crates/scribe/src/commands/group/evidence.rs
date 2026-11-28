@@ -15,9 +15,10 @@ pub(crate) struct EvidenceArgs {
 }
 
 pub(super) fn run(args: EvidenceArgs, ctx: &Context) -> Result<Output, CliError> {
+    let (provider, session) = ctx.caller_identity();
     let command = Command::Evidence {
-        session: ctx.caller(),
-        provider: ctx.provider(),
+        session,
+        provider,
         id: args.id,
         quote: args.quote,
     };

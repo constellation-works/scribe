@@ -165,6 +165,12 @@ pub struct Env {
     /// `CLAUDE_CODE_ENTRYPOINT`: `cli` in an interactive Claude Code
     /// session, `sdk-cli` for every `claude -p` run (2_design.md §12.5).
     pub claude_entrypoint: Option<OsString>,
+    /// `CLAUDE_CODE_SESSION_ID`: the calling Claude Code session.
+    pub claude_code_session_id: Option<OsString>,
+    /// `CODEX_THREAD_ID`: the calling Codex session.
+    pub codex_thread_id: Option<OsString>,
+    /// `ANTIGRAVITY_CONVERSATION_ID`: the calling Antigravity session.
+    pub antigravity_conversation_id: Option<OsString>,
     /// `SCRIBE_LOG`, the log filter the binary's tracing reads, as set.
     pub log: Option<OsString>,
     /// The whole process environment, for the binary's one terminal decision
@@ -186,9 +192,56 @@ impl Env {
             codex_home: read(&CODEX_HOME),
             antigravity_app_data_dir: read(&ANTIGRAVITY_APP_DATA_DIR),
             claude_entrypoint: read(&CLAUDE_CODE_ENTRYPOINT),
+            claude_code_session_id: read(&CLAUDE_CODE_SESSION_ID),
+            codex_thread_id: read(&CODEX_THREAD_ID),
+            antigravity_conversation_id: read(&ANTIGRAVITY_CONVERSATION_ID),
             log: read(&LOG),
             terminal: capture_process(),
         }
+    }
+}
+
+/// The calling session environment values captured by composition, in provider
+/// resolution order. Empty values count as unset; an invalid selected ID does
+/// not fall through to another provider.
+#[derive(Clone, Debug, Default)]
+struct CallerSessions {
+    claude_code: Option<OsString>,
+    codex: Option<OsString>,
+    antigravity: Option<OsString>,
+}
+
+impl CallerSessions {
+    fn from_env(env: &Env) -> Self {
+        Self {
+            claude_code: env.claude_code_session_id.clone(),
+            codex: env.codex_thread_id.clone(),
+            antigravity: env.antigravity_conversation_id.clone(),
+        }
+    }
+
+    fn resolve(&self, explicit_provider: Option<Provider>) -> (Provider, Option<SessionId>) {
+        let provider = explicit_provider.unwrap_or_else(|| {
+            if self.claude_code.as_ref().is_some_and(|id| !id.is_empty()) {
+                Provider::ClaudeCode
+            } else if self.codex.as_ref().is_some_and(|id| !id.is_empty()) {
+                Provider::Codex
+            } else if self.antigravity.as_ref().is_some_and(|id| !id.is_empty()) {
+                Provider::Antigravity
+            } else {
+                Provider::ClaudeCode
+            }
+        });
+        let session = match provider {
+            Provider::ClaudeCode => Self::session_id(&self.claude_code),
+            Provider::Codex => Self::session_id(&self.codex),
+            Provider::Antigravity => Self::session_id(&self.antigravity),
+        };
+        (provider, session)
+    }
+
+    fn session_id(value: &Option<OsString>) -> Option<SessionId> {
+        value.as_deref()?.to_str()?.parse().ok()
     }
 }
 
@@ -201,6 +254,9 @@ pub struct Context {
     codex_archived: Option<PathBuf>,
     antigravity_roots: Vec<PathBuf>,
     provider: Provider,
+    caller_sessions: CallerSessions,
+    caller_provider: Provider,
+    caller_session: Option<SessionId>,
     /// Whether this process runs under an interactive Claude Code session
     /// (`cli` or `claude-desktop`): only then does `SessionStart` inject
     /// the memory page (2_design.md §13.6).
@@ -241,6 +297,8 @@ impl Context {
     /// [`CommandError::NoDataDir`] when nothing names a data directory.
     pub fn resolve(root_flag: Option<&Path>, env: &Env) -> Result<Self, CommandError> {
         let root = resolve_root(root_flag, env)?;
+        let caller_sessions = CallerSessions::from_env(env);
+        let (caller_provider, caller_session) = caller_sessions.resolve(None);
         tracing::debug!(root = %root.display(), "resolved data directory");
         Ok(Self {
             store: Store::open(root),
@@ -259,6 +317,9 @@ impl Context {
                 .map(|d| d.join("archived_sessions")),
             antigravity_roots: antigravity_roots(env),
             provider: Provider::ClaudeCode,
+            caller_sessions,
+            caller_provider,
+            caller_session,
             interactive: env
                 .claude_entrypoint
                 .as_deref()
@@ -281,17 +342,39 @@ impl Context {
             codex_archived: None,
             antigravity_roots: Vec::new(),
             provider: Provider::ClaudeCode,
+            caller_sessions: CallerSessions::default(),
+            caller_provider: Provider::ClaudeCode,
+            caller_session: None,
             interactive: false,
             instruction: Arc::default(),
             audit_committed: Arc::default(),
         }
     }
 
-    /// The calling session, as the provider's session variable names it
-    /// ([`caller_env`]), or `None` when it is unset or not a session id.
+    /// The calling session resolved for group commands, or `None` when its
+    /// provider's session ID is unavailable or invalid.
     #[must_use]
     pub fn caller(&self) -> Option<SessionId> {
-        env_var(caller_env(self.provider).name_for(APP)).and_then(|s| s.parse().ok())
+        self.caller_session.clone()
+    }
+
+    /// Resolve the caller provider from an explicit selection or the captured
+    /// host session IDs. An explicit provider never falls back to another
+    /// provider's ID.
+    #[must_use]
+    pub fn with_caller_provider(&self, explicit_provider: Option<Provider>) -> Self {
+        let (caller_provider, caller_session) = self.caller_sessions.resolve(explicit_provider);
+        Self {
+            caller_provider,
+            caller_session,
+            ..self.clone()
+        }
+    }
+
+    /// The caller identity used by group commands.
+    #[must_use]
+    pub fn caller_identity(&self) -> (Provider, Option<SessionId>) {
+        (self.caller_provider, self.caller_session.clone())
     }
 
     /// The Claude Code session this process runs under
@@ -318,8 +401,11 @@ impl Context {
     /// A provider-scoped view sharing the same store.
     #[must_use]
     pub fn with_provider(&self, provider: Provider) -> Self {
+        let (caller_provider, caller_session) = self.caller_sessions.resolve(Some(provider));
         Self {
             provider,
+            caller_provider,
+            caller_session,
             ..self.clone()
         }
     }
