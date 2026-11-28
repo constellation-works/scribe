@@ -17,7 +17,7 @@ related_artifacts: [ORB-21747, ORB-21744, ORB-23892, ORB-26219, ORB-26240, ORB-2
 
 # scribe — Vision
 
-The open questions below are speculative; passages marked as answered or
+The open questions below are speculative. Passages marked as answered or
 amended record decisions already made. The implementation plan is in the
 [slice plan](./2_design.md#10-slice-plan).
 
@@ -44,10 +44,9 @@ amended record decisions already made. The implementation plan is in the
    settled with `#scribe approve`. If the queue grows, does it want a
    digest (an Orbit notice, a mail through orbit-decision-mail) rather than
    a session-start line?
-6. **Session records as evidence.** They are model summaries, so search
-   labels them and never quotes them as Daniel's words. Should search show
-   the underlying transcript lines instead, which would mean keeping a
-   parsed copy of each opted-in transcript?
+6. **Session records as evidence.** Session headers and segments are model
+   summaries. `scribe search --kind message` can already find stored
+   transcript turns. Should a summary hit also link to the turns it covers?
 
 7. **A view for humans.** The tmux popup was removed (ORB-27911): Daniel
    called it "just bad way to do things". If a human view is wanted again,
@@ -114,10 +113,11 @@ Agents read and write through the CLI and the scribe skill.
 - Scanning or cataloging sessions on scribe's own initiative. Backfill
   catalogs only sessions Daniel names.
 
-  Amended 2026-11-21 ([ORB-26240]) for **interactive sessions only**: every
-  session a human types in feeds the personal memory base and, when it is
-  not switched on, leaves a light catalog entry (title, date, short
-  summary), unless he types `/scribe private`
+  Amended 2026-11-21 ([ORB-26240]) for **interactive sessions only**, then
+  parked by [ORB-26256]: the proposal would have fed the personal memory
+  base from every session a human types in and, when it was not switched on,
+  left a light catalog entry (title, date, short summary), unless he typed
+  `/scribe private`
   ([2_design.md §13.12](./2_design.md#1312-a-personal-base-and-a-work-layer-per-session),
   [§13.15](./2_design.md#1315-what-a-session-that-is-not-switched-on-leaves)).
   Daniel, chief's chat, 2026-11-21: "I am fine with using personal as the
