@@ -136,12 +136,54 @@ fn unverified_or_missing_transcripts_are_refused_and_stop_applies_verified_turns
     );
     assert!(!support::has_control(&f.root()));
 
-    // Once the log has the typed line, Stop applies it.
+    // Once the log has the typed line, Stop applies it and reports the answer.
     agy.typed("/scribe on");
     agy.write();
     let stop = Agy::hook(&f, "stop", &agy.stop("/scribe on", false));
-    assert_eq!(stop, json!({}), "a control answer never asks to continue");
+    assert!(user_markdown(&stop).contains("scribe: on"), "{stop}");
+    assert!(
+        stop.get("decision").is_none(),
+        "a control answer never asks to continue: {stop}"
+    );
     assert_eq!(support::control(&f.root())["sessions"][ID]["on"], true);
+}
+
+#[test]
+fn refused_stops_report_the_reason_without_asking_to_continue() {
+    let f = support::Fixture::new();
+    let mut agy = Agy::new(&f);
+    // No log yet: the refusal reaches the user and never continues the turn.
+    let waiting = Agy::hook(&f, "stop", &agy.stop("/scribe on", false));
+    assert!(
+        user_markdown(&waiting).contains("waiting for the Antigravity transcript"),
+        "{waiting}"
+    );
+    for key in ["decision", "reason", "terminationBehavior"] {
+        assert!(waiting.get(key).is_none(), "{key}: {waiting}");
+    }
+
+    agy.typed("hello");
+    agy.write();
+    // A log outside the configured roots fails the transcript check.
+    let mut outside = agy.stop("hello", false);
+    outside["transcriptPath"] = json!(f.elsewhere("transcript.jsonl"));
+    let refused = Agy::hook(&f, "stop", &outside);
+    assert!(
+        user_markdown(&refused).contains("not recorded"),
+        "{refused}"
+    );
+    assert!(refused.get("decision").is_none(), "{refused}");
+
+    // A payload without a conversation id is refused too, and writes nothing.
+    let mut anonymous = agy.stop("hello", false);
+    anonymous.as_object_mut().unwrap().remove("conversationId");
+    let anonymous = Agy::hook(&f, "stop", &anonymous);
+    assert!(
+        user_markdown(&anonymous).contains("conversationId"),
+        "{anonymous}"
+    );
+    assert!(anonymous.get("decision").is_none(), "{anonymous}");
+    assert!(!support::has_control(&f.root()), "a refused Stop wrote");
 }
 
 #[test]

@@ -7847,5 +7847,8 @@ restores its handoff as that system message.
 then runs the Stop hook. Its marker hand-over becomes
 `{"decision": "continue", "reason": <hand-over>}`; with
 `continuationActive: true` nothing is handed over, so the continuation never
-asks for another. Cites, group turns and the pass cadence work as under
-Claude Code.
+asks for another. Any other Stop message (a refusal such as a missing
+transcript, a failed provenance check, a marker echo or a replayed control
+answer) is an `injectSteps` step with `metadata.user_markdown` and no
+`decision`, so the user sees it and the agent is not asked to continue.
+Cites, group turns and the pass cadence work as under Claude Code.

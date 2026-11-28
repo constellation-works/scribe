@@ -404,8 +404,10 @@ runs `scribe --provider antigravity hook <event>`. The wrapper uses
   log does not show yet is refused, and Stop applies it once the log has it.
 - `Stop` runs `hook stop`. Unrecorded `#scribe` markers are handed to the
   agent with `{"decision": "continue", "reason": ...}`, once. A stop with
-  `continuationActive: true` hands nothing over, so it never loops. A
-  switched-on conversation's pass is marked due by the same cadence as
+  `continuationActive: true` hands nothing over, so it never loops. Any other
+  stop message, such as a refusal (a missing transcript or an unverified
+  check) or a replayed control answer, is shown to you in `user_markdown` with
+  no `decision`. A switched-on conversation's pass is marked due by the same cadence as
   Claude Code. Antigravity has no `SessionEnd`; `hook session-end` refuses it.
 
 ## Claude Code package
