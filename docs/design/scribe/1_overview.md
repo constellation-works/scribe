@@ -2,7 +2,7 @@
 title: scribe — Overview
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-11-26
+updated_date: 2026-11-28
 last_validated: 2026-11-02
 status: Draft
 stage: building
@@ -14,7 +14,7 @@ summary: A standalone Rust CLI and Orbit plugin that records explicit preference
 tags: [scribe]
 paths: ["crates/**", "plugin/**"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21744, ORB-21404, ORB-23849, ORB-23892, ORB-25977, ORB-25980, ORB-25983, ORB-25987, ORB-27638, ORB-27655, ORB-27656, ORB-27911]
+related_artifacts: [ORB-21747, ORB-21744, ORB-21404, ORB-23849, ORB-23892, ORB-25977, ORB-25980, ORB-25983, ORB-25987, ORB-27638, ORB-27655, ORB-27656, ORB-27657, ORB-27911]
 ---
 
 # scribe — Overview
@@ -241,6 +241,7 @@ can override.
 - [ORB-27638] — designed the `decision` and `open-item` records.
 - [ORB-27655] — built the decision and open-item entry records.
 - [ORB-27656] — built open-item answer, close and state commands.
+- [ORB-27657] — added open items to the brief and labels to search.
 - [ORB-27911] — removed `ask`, the tmux popup and in-process model calls.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

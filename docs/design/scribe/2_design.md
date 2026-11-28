@@ -2,13 +2,13 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-11-27
+updated_date: 2026-11-28
 last_validated: 2026-11-24
 status: Draft
 feature: scribe
 doc_role: design
 type: design
-summary: How the scribe plugin is bounded (one binary; Daniel writes through hooks, agents read and write through the CLI taught by one skill, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads Claude Code and Codex sessions only); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the five replacement Orbit jobs are built, and only the §19.5 `providers/` deletion and model-config migration (ORB-28144) remain) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs; no app flow calls `Models`.
+summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads Claude Code and Codex sessions only); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the five replacement Orbit jobs are built, and only the §19.5 `providers/` deletion and model-config migration (ORB-28144) remain) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs; no app flow calls `Models`.
 tags: [scribe, plugin, architecture]
 paths: ["crates/**", "plugin/**", "scripts/**", "Makefile"]
 related_features: [scribe]
@@ -47,9 +47,9 @@ STD-01 grammar:
 
 | Entry point | Called by | Does |
 |---|---|---|
-| `scribe hook <event>` | Claude Code hooks (the `plugin/claude-code/` package) | Reads the hook's JSON on stdin; captures `#scribe` instructions, switches cataloging on and off, marks session passes due. The only path that writes Daniel's entries (`author.kind: daniel`) and settles proposals about them. |
+| `scribe hook <event>` | Claude Code and Codex hooks (the `plugin/claude-code/` and `plugin/codex/` packages) | Reads the hook's JSON on stdin. Captures `#scribe` instructions, switches cataloging on and off, marks session passes due, and handles the user's typed settlement lines. User-authored entries carry `author.kind: user`. |
 | `scribe plugin call` | Orbit's exec backend (`plugin/.orbit-plugin/`) | Reads the Orbit tool request on stdin, writes the `{"ok", …}` envelope on stdout. Serves the routines' tools. |
-| `scribe <noun> <verb>` | Daniel at a terminal, scripts, and agents through a shell (from S11) | Read-only `entry list/show`, `session list/show`, `proposal list`, `tag list`, plus `session pass` (Daniel runs it by hand) and `consistency scan` (its routine's job). From S8–S14: `scribe search`, list filters, the agent write verbs ([§1.1](#11-the-cli-agent-surface)), `session rebuild`, `session activate/deactivate`, `session catalog`, `transcript list/show` and `tmux` (the tmux popup, [§1.2](#12-the-tmux-popup)). |
+| `scribe <noun> <verb>` and top-level commands | Daniel at a terminal, scripts, and agents through a shell (from S11) | Includes `entry list/show`, `session list/show`, `proposal list`, `tag list`, `session pass`, `consistency scan`, `scribe search`, and the agent write verbs ([§1.1](#11-the-cli-agent-surface)), including `session rebuild`, `session activate/deactivate` and `session catalog`. `transcript list/show` reads transcripts. |
 
 **The Orbit plugin tree** is `plugin/.orbit-plugin/`: `plugin.yaml`
 (`schemaVersion: 2`, `kind: Plugin`, `metadata.name: scribe`), `bin/scribe-plugin`
@@ -94,9 +94,9 @@ task evidence went with it.
 (`.claude-plugin/plugin.json`, `hooks/hooks.json`), installed with
 `claude plugin install`. It registers `UserPromptSubmit`, `Stop`,
 `SessionStart` and `SessionEnd`, each running `scribe hook <event>` with a
-10-second timeout (30 seconds for `UserPromptSubmit`, which may call Haiku,
-[§4.3](#43-resolving-this-and-it)). It ships no MCP server and no slash
-command file: `/scribe` is intercepted by the `UserPromptSubmit` hook
+10-second timeout (30 seconds for `UserPromptSubmit`). It ships a
+[`/scribe` command file](../../../plugin/claude-code/commands/scribe.md).
+The `UserPromptSubmit` hook handles the typed control line
 ([§5.1](#51-switching-on-and-off)). Orbit's plugin manifest has no hook or
 command key, which is why this is a separate package
 ([4_decisions.md](./4_decisions.md#hooks-call-the-scribe-binary-directly-not-orbit)).
@@ -7408,9 +7408,8 @@ shipped. No entry is rewritten.
 
 ### 18.10 The skill
 
-The scribe skill is planned to gain a `references/decisions.md` page
-(STD-11: the router names it, the reference holds the procedure), carrying
-§18.2–§18.6 as instructions:
+The scribe skill's [`references/decisions.md`](../../../plugin/claude-code/skills/scribe/references/decisions.md)
+now carries §18.2–§18.6 as instructions:
 
 - when an item is written, its fields, and that the message to Daniel then
   names only `open-item-<n>`;
@@ -7422,11 +7421,11 @@ The scribe skill is planned to gain a `references/decisions.md` page
   record to reverse;
 - the two limits of §18.8.
 
-The router line: "Something waits for Daniel, or a decision outlives its
-task → [decisions](references/decisions.md)". The formation skill in the
-constellation repository replaces its trial section with a pointer to that
-reference, keeping only formation roles (the aide lists; the chief and
-captains ask).
+The [skill router](../../../plugin/claude-code/skills/scribe/SKILL.md)
+points agents to this page when managing open items or decisions that
+outlive their task. The formation skill in the constellation repository
+replaces its trial section with a pointer to that reference, keeping only
+formation roles (the aide lists; the chief and captains ask).
 
 **The intake collision.** The standards plugin's decision intake keeps its
 purpose under another tag name, `design-decision` (one `TAGS` entry in the
