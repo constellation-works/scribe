@@ -1,4 +1,6 @@
-//! Payloads and rendering for `scribe hook`.
+//! Payloads and rendering for `scribe hook`: Claude Code's and Codex's hook
+//! JSON, and Antigravity's (`injectSteps`, `terminationBehavior`,
+//! `decision`).
 
 use super::common::console::Sink;
 use super::common::table::Result;
@@ -29,6 +31,43 @@ struct HookJson<'a> {
     hook_specific_output: Option<HookSpecificJson<'a>>,
 }
 
+/// An Antigravity system message step: `systemMessage` reaches the model,
+/// `metadata.user_markdown` the user.
+#[derive(Serialize)]
+struct AntigravitySystemMessage<'a> {
+    #[serde(rename = "systemMessage")]
+    system_message: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    metadata: Option<AntigravityMetadata<'a>>,
+}
+
+#[derive(Serialize)]
+struct AntigravityMetadata<'a> {
+    user_markdown: &'a str,
+}
+
+#[derive(Serialize)]
+struct AntigravityStep<'a> {
+    #[serde(rename = "systemMessage")]
+    system_message: AntigravitySystemMessage<'a>,
+}
+
+/// The JSON an Antigravity hook prints; `{}` when it has nothing to say.
+#[derive(Default, Serialize)]
+struct AntigravityJson<'a> {
+    #[serde(rename = "injectSteps", skip_serializing_if = "Vec::is_empty")]
+    inject_steps: Vec<AntigravityStep<'a>>,
+    #[serde(
+        rename = "terminationBehavior",
+        skip_serializing_if = "Option::is_none"
+    )]
+    termination_behavior: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    decision: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'a str>,
+}
+
 /// A hook's reply: one line of Claude Code hook JSON, or nothing when the
 /// hook has nothing to say. The mode is ignored: Claude Code reads this, so
 /// the sink it goes through is one that writes compact JSON.
@@ -54,5 +93,69 @@ pub(crate) fn emit<O: Write, E: Write>(sink: &mut Sink<O, E>, reply: &HookReply)
             additional_context: context,
         }),
     };
+    sink.emit_text(&json, |_| String::new())
+}
+
+/// An Antigravity hook's reply: one line of its hook JSON, always printed.
+///
+/// - `SessionStart` injects the brief and the start lines as one system
+///   message.
+/// - `PreInvocation` (the `UserPromptSubmit` reply) answers a `/scribe`
+///   command to the user and terminates the invocation, so it spends no
+///   model turn; otherwise it injects the echoes, the agent's notes as the
+///   system message and the user's lines as `user_markdown`.
+/// - `Stop` asks the agent to continue only to record handed-over
+///   `#scribe` markers, with the hand-over as the reason.
+pub(crate) fn emit_antigravity<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    reply: &HookReply,
+) -> Result {
+    let mut json = AntigravityJson::default();
+    let joined;
+    match reply.event {
+        "Stop" => {
+            if let Some(context) = reply.context.as_deref() {
+                json.decision = Some("continue");
+                json.reason = Some(context);
+            }
+        }
+        "SessionStart" => {
+            joined = [reply.message.as_deref(), reply.context.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            if !joined.is_empty() {
+                json.inject_steps.push(AntigravityStep {
+                    system_message: AntigravitySystemMessage {
+                        system_message: &joined,
+                        metadata: None,
+                    },
+                });
+            }
+        }
+        _ => {
+            if let Some(block) = reply.block.as_deref() {
+                json.inject_steps.push(AntigravityStep {
+                    system_message: AntigravitySystemMessage {
+                        system_message: "",
+                        metadata: Some(AntigravityMetadata {
+                            user_markdown: block,
+                        }),
+                    },
+                });
+                json.termination_behavior = Some("terminate");
+            } else if reply.message.is_some() || reply.context.is_some() {
+                json.inject_steps.push(AntigravityStep {
+                    system_message: AntigravitySystemMessage {
+                        system_message: reply.context.as_deref().unwrap_or_default(),
+                        metadata: reply.message.as_deref().map(|message| AntigravityMetadata {
+                            user_markdown: message,
+                        }),
+                    },
+                });
+            }
+        }
+    }
     sink.emit_text(&json, |_| String::new())
 }

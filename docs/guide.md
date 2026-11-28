@@ -370,9 +370,43 @@ metadata, settings, skills, and tool output.
 Antigravity is transcript-only. For model work, use the Orbit jobs
 `scribe-session-pass`, `scribe-session-catalog`, and `scribe-session-rebuild`
 on a host configured to read the transcripts. Setting `provider = "antigravity"`
-in `[models]` or `[codex.models]` is refused. `scribe init` and `scribe hook`
-refuse Antigravity. The native lifecycle integration is tracked separately
-in ORB-29934.
+in `[models]` or `[codex.models]` is refused. `scribe init` refuses
+Antigravity; its lifecycle hooks come from the native plugin below.
+
+## Antigravity package
+
+`plugin/antigravity/` is a native Antigravity plugin: `plugin.json`, a
+root-level `hooks.json`, `bin/scribe-hook` and a mirrored copy of the scribe
+skill. Install it from a checkout with `make update-plugins` (it runs
+`agy plugin install ./plugin/antigravity` when `agy` is on `PATH`), or by hand:
+
+```sh
+agy plugin validate plugin/antigravity --strict
+agy plugin install ./plugin/antigravity
+```
+
+The hooks run in the plugin folder as `sh ./bin/scribe-hook <event>`, which
+runs `scribe --provider antigravity hook <event>`. The wrapper uses
+`SCRIBE_BIN` (an absolute path), then `scribe` on `PATH`, then
+`~/.cargo/bin/scribe`. Without a binary it prints `{}` and records nothing.
+
+- `SessionStart` runs `hook session-start` and injects the brief, open
+  proposals and open items as one system message.
+- `PreInvocation` runs `hook user-prompt-submit`. The prompt counts only when
+  the conversation log's last host-attributed `<USER_REQUEST>` has the same
+  text as `lastUserInput`; the log's words are applied. A
+  `/scribe on|off|status|group|catalog|continue` line answers in
+  `user_markdown` and ends the invocation with
+  `terminationBehavior: "terminate"`, so it spends no model turn. A
+  `#scribe` marker or settling line is echoed without ending it. Each typed
+  turn applies once: the ingestion cursor holds the last turn processed, so a
+  later invocation of the same turn prints `{}`. A scribe line in a prompt the
+  log does not show yet is refused, and Stop applies it once the log has it.
+- `Stop` runs `hook stop`. Unrecorded `#scribe` markers are handed to the
+  agent with `{"decision": "continue", "reason": ...}`, once. A stop with
+  `continuationActive: true` hands nothing over, so it never loops. A
+  switched-on conversation's pass is marked due by the same cadence as
+  Claude Code. Antigravity has no `SessionEnd`; `hook session-end` refuses it.
 
 ## Claude Code package
 

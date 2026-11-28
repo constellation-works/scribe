@@ -3,6 +3,7 @@
 //! audit guard, so a payload that cannot be read or decoded is still one
 //! failure line with its code.
 
+use super::antigravity::{AntigravityInput, AntigravityPayload, refused as antigravity_refused};
 use super::{
     CodexInput, CodexStop, Command, Outcome, PromptInput, ReadPast, SessionStartInput, StopInput,
     refused, run,
@@ -37,8 +38,17 @@ pub enum Event<'i> {
     Stop(Stdin),
     /// `hook session-end`.
     SessionEnd(Stdin),
-    /// An Antigravity lifecycle event is refused before reading stdin.
-    Antigravity(HookEvent),
+    /// Any of the four under Antigravity: `event` is the verb, whose
+    /// Antigravity event (`PreInvocation` for `user-prompt-submit`) the
+    /// payload must name. Antigravity has no `SessionEnd`.
+    Antigravity {
+        /// The hook event.
+        event: HookEvent,
+        /// The stdin.
+        input: Stdin,
+        /// Reads a named session's past transcript.
+        read_past: ReadPast<'i, CommandError>,
+    },
     /// Any of the four under Codex: `event` is the hook event the payload
     /// must name.
     Codex {
@@ -100,7 +110,7 @@ impl Event<'_> {
             Self::UserPromptSubmit { .. } => HookEvent::UserPromptSubmit,
             Self::Stop(_) => HookEvent::Stop,
             Self::SessionEnd(_) => HookEvent::SessionEnd,
-            Self::Codex { event, .. } | Self::Antigravity(event) => *event,
+            Self::Codex { event, .. } | Self::Antigravity { event, .. } => *event,
         };
         Some(AuditMeta {
             command: event.command(),
@@ -132,19 +142,17 @@ fn session_end(input: &[u8]) -> Result<SessionId, CommandError> {
     session(&payload.session_id)
 }
 
-fn unsupported_antigravity() -> CommandError {
-    CommandError::Usage(String::from(
-        "scribe hook does not support antigravity lifecycle events; use the native Antigravity plugin (plugin/antigravity/)",
-    ))
-}
-
 /// Run `event` against `ctx`.
 pub(super) fn run_event(ctx: &Context, event: Event<'_>) -> Result<Outcome, CommandError> {
-    if ctx.provider() == Provider::Antigravity {
-        return Err(unsupported_antigravity());
-    }
     match event {
-        Event::Antigravity(_) => Err(unsupported_antigravity()),
+        Event::Antigravity {
+            event,
+            input,
+            read_past,
+        } => antigravity_event(ctx, event, &input?, read_past),
+        _ if ctx.provider() == Provider::Antigravity => Err(CommandError::Usage(String::from(
+            "an Antigravity hook runs through its own entry point (plugin/antigravity/)",
+        ))),
         Event::SessionStart(input) => session_start(ctx, &input?),
         Event::UserPromptSubmit { input, read_past } => {
             let input = input?;
@@ -174,6 +182,7 @@ pub(super) fn run_event(ctx: &Context, event: Event<'_>) -> Result<Outcome, Comm
                 cwd: payload.cwd,
                 provider: ctx.provider(),
                 host: ctx.host(),
+                hand_off: true,
             });
             Ok(run(&ctx.core(), command)?)
         }
@@ -239,6 +248,55 @@ fn codex(
         host: ctx.host(),
         session_end,
         stop,
+        read_past,
+    });
+    Ok(run(&ctx.core(), command)?)
+}
+
+/// An Antigravity hook: the camelCase payload, the event check and
+/// `SessionStart` here, then the hook app's `Antigravity` command.
+fn antigravity_event(
+    ctx: &Context,
+    event: HookEvent,
+    input: &[u8],
+    read_past: ReadPast<'_, CommandError>,
+) -> Result<Outcome, CommandError> {
+    // The Antigravity event each verb reads, and the reply's event.
+    let (name, reply_event) = match event {
+        HookEvent::SessionStart => ("SessionStart", "SessionStart"),
+        HookEvent::UserPromptSubmit => ("PreInvocation", super::EVENT),
+        HookEvent::Stop => ("Stop", "Stop"),
+        HookEvent::SessionEnd => {
+            return Err(CommandError::Usage(String::from(
+                "Antigravity has no SessionEnd hook; its plugin registers SessionStart, PreInvocation and Stop",
+            )));
+        }
+    };
+    let payload: AntigravityPayload = decode(input)?;
+    if payload.hook_event_name.as_deref() != Some(name) {
+        return Ok(Outcome::Replied(Box::new(antigravity_refused(
+            reply_event,
+            "Antigravity hookEventName is missing or does not match this entry point",
+        ))));
+    }
+    if event == HookEvent::SessionStart {
+        let session = session(payload.conversation_id.as_deref().unwrap_or_default())?;
+        let command = Command::SessionStart(SessionStartInput {
+            session: &session,
+            transcript_path: payload.transcript_path.as_deref(),
+            source: None,
+            cwd: payload.cwd(),
+            // The native plugin runs only in an interactive conversation.
+            interactive: true,
+            provider: ctx.provider(),
+        });
+        return Ok(run(&ctx.core(), command)?);
+    }
+    let command = Command::Antigravity(AntigravityInput {
+        stop: event == HookEvent::Stop,
+        payload: &payload,
+        provider: ctx.provider(),
+        host: ctx.host(),
         read_past,
     });
     Ok(run(&ctx.core(), command)?)

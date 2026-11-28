@@ -7813,5 +7813,39 @@ Transcript list/show, group join and backfill, and the existing typed
 group-add flow can read these logs. The provider has no direct model
 transport. The CLI reports the Orbit session jobs when Antigravity needs
 model work, and model transport config refuses the provider. The Orbit
-jobs use their configured crews. Native lifecycle support and Orbit
-plugin configuration have separate delivery tasks.
+jobs use their configured crews. Orbit plugin configuration has a separate
+delivery task.
+
+### Antigravity lifecycle hooks
+
+ORB-29934 adds the native plugin `plugin/antigravity/` (`plugin.json`, a
+root-level `hooks.json` naming one `scribe` hook set, `bin/scribe-hook` and
+the mirrored skill). Its `SessionStart`, `PreInvocation` and `Stop` handlers
+run `scribe --provider antigravity hook session-start|user-prompt-submit|stop`
+with Antigravity's camelCase payload (`conversationId`, `transcriptPath`,
+`cwd` or the first of `workspacePaths`, `lastUserInput`, `hookEventName`,
+and on `Stop` `continuationActive`). A payload whose `hookEventName` does
+not match the verb is refused; `hook session-end` refuses Antigravity, which
+has no such event. The adapter is `apps/hook/antigravity.rs`; the CLI
+renders its reply in Antigravity's hook protocol.
+
+`SessionStart` runs as an interactive start and injects its lines and the
+brief as one `injectSteps` system message, or prints `{}`. `PreInvocation`
+never trusts `lastUserInput`: the checked log's last typed turn (a
+top-level `<USER_REQUEST>`) must have the same text, and the log's words
+are what runs. A prompt with a scribe line that the log does not show yet
+is refused and left to `Stop`; one without prints `{}`. The session's
+ingestion cursor, shared with Codex in `codex_cursors` and keyed by session,
+holds the last typed turn processed, so a turn applies once however many
+invocations it has, and a session with no cursor never replays history.
+A `/scribe` control line answers in `metadata.user_markdown` with
+`terminationBehavior: "terminate"`; markers and settling lines are echoed
+in an `injectSteps` system message without terminating. `/scribe continue`
+restores its handoff as that system message.
+
+`Stop` replays the typed turns after the cursor through the prompt hook,
+then runs the Stop hook. Its marker hand-over becomes
+`{"decision": "continue", "reason": <hand-over>}`; with
+`continuationActive: true` nothing is handed over, so the continuation never
+asks for another. Cites, group turns and the pass cadence work as under
+Claude Code.

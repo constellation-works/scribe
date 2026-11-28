@@ -1,0 +1,19 @@
+#!/bin/sh
+# Antigravity runs hook commands in the plugin folder, possibly with a GUI
+# PATH without ~/.cargo/bin. Prefer an explicit executable, then PATH, then
+# the standard user installation. A missing binary answers `{}` so the
+# conversation continues unrecorded; never bypass trust.
+set -eu
+if [ -n "${SCRIBE_BIN:-}" ]; then
+    case "$SCRIBE_BIN" in /*) bin=$SCRIBE_BIN ;; *) bin= ;; esac
+elif command -v scribe >/dev/null 2>&1; then
+    bin=$(command -v scribe)
+else
+    bin=${HOME:-}/.cargo/bin/scribe
+fi
+if [ -z "$bin" ] || [ ! -x "$bin" ]; then
+    cat >/dev/null
+    printf '%s\n' '{}'
+    exit 0
+fi
+exec "$bin" --provider antigravity hook "$1"

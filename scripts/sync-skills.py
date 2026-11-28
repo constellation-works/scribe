@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mirror the canonical skill directory in both provider packages."""
+"""Mirror the canonical skill directory in every provider package."""
 import argparse
 import pathlib
 import sys
@@ -23,7 +23,7 @@ if not (canonical / "SKILL.md").is_file():
     sys.exit("canonical skill is missing: skills/scribe/SKILL.md")
 source = {path: (canonical / path).read_bytes() for path in sorted(files(canonical))}
 failed = False
-for provider in ("claude-code", "codex"):
+for provider in ("claude-code", "codex", "antigravity"):
     mirror = root / "plugin" / provider / "skills/scribe"
     present = files(mirror)
     for relative in sorted(present - source.keys()):

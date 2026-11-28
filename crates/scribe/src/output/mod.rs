@@ -184,6 +184,8 @@ pub(crate) enum Output {
     GroupBackfill(GroupBackfill),
     /// A hook's reply.
     Hook(HookReply),
+    /// An Antigravity hook's reply, in Antigravity's hook protocol.
+    AntigravityHook(HookReply),
     /// A session pass's report.
     Pass(PassReport),
     /// A session pass prepare or apply result.
@@ -214,7 +216,9 @@ impl Output {
 impl RenderOutput for Output {
     fn sink_style(&self) -> SinkStyle {
         match self {
-            Self::Hook(_) | Self::Plugin(_) => SinkStyle::MachineCompactJson,
+            Self::Hook(_) | Self::AntigravityHook(_) | Self::Plugin(_) => {
+                SinkStyle::MachineCompactJson
+            }
             Self::GroupEvidence(_) | Self::PassStep(_) => SinkStyle::MachinePrettyJson,
             Self::GroupBackfill(_) => SinkStyle::Compact,
             Self::Init(_)
@@ -255,6 +259,7 @@ impl RenderOutput for Output {
             Self::GroupEvidence(value) => group::emit_evidence(sink, value),
             Self::GroupBackfill(report) => group::emit_backfill(sink, shorts, report),
             Self::Hook(reply) => hook::emit(sink, reply),
+            Self::AntigravityHook(reply) => hook::emit_antigravity(sink, reply),
             Self::Pass(report) => session::emit_pass(sink, shorts, report),
             Self::PassStep(value) => session::emit_pass_step(sink, value),
             Self::Scan(report) => consistency::emit_scan(sink, shorts, report),
@@ -273,6 +278,7 @@ impl RenderOutput for Output {
             | Self::GroupEvidence(_)
             | Self::GroupBackfill(_)
             | Self::Hook(_)
+            | Self::AntigravityHook(_)
             | Self::Scan(_)
             | Self::Plugin(_) => Ok(()),
         }

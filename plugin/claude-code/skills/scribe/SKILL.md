@@ -1,6 +1,6 @@
 ---
 name: scribe
-description: Reads recorded preferences and opted-in session history with citations, and writes attributed agent notes. It applies at every interactive project session start, and to requests for lookups, capture, handoffs, session refresh, groups, store maintenance and scribe setup for Codex or Claude Code. The Orbit skill handles task and friction records.
+description: Reads recorded preferences and opted-in session history with citations, and writes attributed agent notes. It applies at every interactive project session start, and to requests for lookups, capture, handoffs, session refresh, groups, store maintenance and scribe setup for Codex, Claude Code or Antigravity. The Orbit skill handles task and friction records.
 ---
 
 Read the human's recorded preferences and session history with verbatim citations.
@@ -9,8 +9,9 @@ Use scribe for attributed records and session capture.
 Use the installed `scribe` binary. The store is `$SCRIBE_ROOT`, otherwise
 `~/.scribe`. Pass `--root <directory>` to select a different store explicitly.
 For model-backed commands select `--provider codex` in Codex or
-`--provider claude-code` in Claude Code. List, show and search share the same
-store without a model call. Use `--help` for filters and write arguments.
+`--provider claude-code` in Claude Code. Antigravity has no model transport;
+use `--provider antigravity` for its transcripts. List, show and search share
+the same store without a model call. Use `--help` for filters and write arguments.
 
 ## Start of a session: read preferences, present the brief
 
@@ -30,8 +31,8 @@ answer it first and do this right after.
    Find work decisions with `orbit search` or on their Orbit task, with the
    human's words quoted. Find design decisions in the feature's
    `4_decisions.md`. Leave preferences and action-tag entries out of the brief.
-3. Read the brief. In an interactive Claude Code session the `SessionStart`
-   hook gives it to you as context, the block that starts `# scribe brief`.
+3. Read the brief. In an interactive Claude Code or Antigravity session the
+   `SessionStart` hook gives it to you as context, the block that starts `# scribe brief`.
    In Codex, or when it is missing, run
    `scribe brief --project <project> --json`.
 

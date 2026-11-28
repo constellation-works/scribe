@@ -1,0 +1,25 @@
+{
+  "scribe": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "sh ./bin/scribe-hook session-start",
+        "timeout": 10
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "sh ./bin/scribe-hook user-prompt-submit",
+        "timeout": 180
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "sh ./bin/scribe-hook stop",
+        "timeout": 180
+      }
+    ]
+  }
+}

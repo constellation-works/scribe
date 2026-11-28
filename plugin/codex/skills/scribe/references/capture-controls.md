@@ -36,7 +36,7 @@ turns; those are group-only (`session-groups.md`).
 
 ## Annotating a turn
 
-In Claude Code and Codex, every `#scribe` in the human's typed turn, inside a
+In Claude Code, Codex and Antigravity, every `#scribe` in the human's typed turn, inside a
 sentence or opening a line (`#scribe idea: …`, `#scribe add this to preferences`),
 marks it. After your reply, scribe hands the marked line to you in your
 context, with the command that records it; it calls no model. Record nothing
@@ -81,9 +81,9 @@ the human's typed line can forget a session.
 
 ## Hook status and model work
 
-Codex verifies per-content host user provenance. Unsupported transcripts,
-automation/subagents and missing metadata record
-nothing. Before the host persists a prompt, recording may be pending until
+Codex verifies per-content host user provenance, Antigravity the log's last
+`<USER_REQUEST>`. Unsupported transcripts, automation/subagents and missing
+metadata record nothing. Before the host persists a prompt, recording may be pending until
 Stop verifies it. Relay the hook's actual status. These checks prevent
 accidents. They do not authenticate a process running as the same OS user.
 
