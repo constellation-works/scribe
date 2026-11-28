@@ -2,7 +2,7 @@
 title: scribe — Vision
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-11-26
+updated_date: 2026-11-28
 last_validated: 2026-11-02
 status: Draft
 feature: scribe
@@ -12,13 +12,14 @@ summary: Where the scribe plugin may go after its slices — more providers (Cla
 tags: [scribe]
 paths: ["crates/**", "plugin/**"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21744, ORB-23892, ORB-26219, ORB-26240, ORB-26256]
+related_artifacts: [ORB-21747, ORB-21744, ORB-23892, ORB-26219, ORB-26240, ORB-26256, ORB-27911]
 ---
 
 # scribe — Vision
 
-Speculative. Nothing here is designed or committed; the plan is the slice
-plan in [2_design.md §10](./2_design.md#10-slice-plan).
+The open questions below are speculative; passages marked as answered or
+amended record decisions already made. The implementation plan is in the
+[slice plan](./2_design.md#10-slice-plan).
 
 ## 1. Open Questions
 
@@ -146,5 +147,6 @@ Agents read and write through the CLI and the scribe skill.
 - [ORB-26219] — designed the descriptive memory and amended §4 for it.
 - [ORB-26240] — amended §4 and question 9 for the personal base and light
   catalog entries.
+- [ORB-27911] — removed `ask`, the tmux popup and in-process model calls.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
