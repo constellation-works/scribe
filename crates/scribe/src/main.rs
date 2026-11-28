@@ -36,10 +36,13 @@ fn main() -> ExitCode {
     // and the same snapshot.
     let console = output::Console::detect(&env.terminal, cli.global.requested_format());
     output::init_logging(env.log.as_deref());
+    let explicit_provider = cli.global.provider;
     let outcome = scribe_core::composition::Context::resolve(cli.global.root.as_deref(), &env)
         .map_err(error::CliError::from)
         .and_then(|ctx| {
-            let ctx = ctx.with_provider(cli.global.provider.unwrap_or_default());
+            let ctx = ctx
+                .with_provider(explicit_provider.unwrap_or_default())
+                .with_caller_provider(explicit_provider);
             let output = commands::run(cli.command, &ctx)?;
             let shorts = if console.shortens_ids() {
                 commands::short_ids(&output, &ctx)

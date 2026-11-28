@@ -11,9 +11,7 @@ pub(super) const LEAVE_EXAMPLES: &str = "Example: scribe group leave";
 pub(crate) struct LeaveArgs {}
 
 pub(super) fn run(LeaveArgs {}: LeaveArgs, ctx: &Context) -> Result<Output, CliError> {
-    let command = Command::Leave {
-        session: ctx.caller(),
-        provider: ctx.provider(),
-    };
+    let (provider, session) = ctx.caller_identity();
+    let command = Command::Leave { session, provider };
     Ok(output(exec(ctx, command)?))
 }

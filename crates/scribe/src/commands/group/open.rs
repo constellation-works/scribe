@@ -28,14 +28,15 @@ pub(crate) struct OpenArgs {
 }
 
 pub(super) fn run(args: OpenArgs, ctx: &Context) -> Result<Output, CliError> {
+    let (provider, session) = ctx.caller_identity();
     let command = Command::Open(GroupOpenInput {
-        session: ctx.caller(),
+        session,
         title: args.title,
         kind: args.kind,
         project: args.project,
         related: args.related,
         quote: args.quote,
-        provider: ctx.provider(),
+        provider,
         notes: ctx,
     });
     Ok(output(exec(ctx, command)?))

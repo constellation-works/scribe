@@ -6903,8 +6903,11 @@ There is no terminal command for this: no CLI path records Daniel's consent
 **Regrouping and metadata.** A single typed line `/scribe group move <session-id> <slug>` moves a named member to an open project group, creating the group if necessary. The old membership is removed and the new one added in one transaction; all stored turns and the capture cursor follow. `/scribe group remove <session-id>` removes membership as `group leave` does: group-only turns are erased, while cataloged turns remain. Both accept unique session prefixes. A single typed `/scribe session update <session-id> project <slug>` or `/scribe session update <session-id> title <text>` changes that recorded field without a model call or rebuild. Project labels follow the existing project validation; titles are redacted. A later catalog pass can replace the title as it normally does. These lines use the same typed-turn and provenance checks as group add; peer, scheduled, harness and pasted lines do not act. Audit targets carry session ids and error codes, not field values. No terminal command grants this user consent.
 
 **Opening consent.** The opener is the provider’s calling session
-(`CLAUDE_CODE_SESSION_ID` for Claude Code, `CODEX_THREAD_ID` with
-`--provider codex`). Scribe checks the supplied quote against the user’s
+(`CLAUDE_CODE_SESSION_ID` for Claude Code, `CODEX_THREAD_ID` for Codex, or
+`ANTIGRAVITY_CONVERSATION_ID` for Antigravity). For group commands without an
+explicit `--provider`, composition resolves these variables in that order;
+an explicit provider uses only its own variable and never falls back. Scribe
+checks the supplied quote against the user’s
 own words in a typed turn of its local transcript. Claude history copied
 from a different session, pasted material and agent-originated turns cannot
 authorize an open. Codex uses host-attributed user input. The audit line

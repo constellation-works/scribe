@@ -352,12 +352,15 @@ Select Antigravity with `--provider antigravity`. Scribe reads
 `~/.gemini/antigravity-cli`, `~/.gemini/antigravity`, and
 `~/.gemini/antigravity-ide` roots. Inside Antigravity,
 `ANTIGRAVITY_CONVERSATION_ID` identifies the calling session for group
-commands. List and show work from any shell with access to the same roots.
+commands. Group commands infer the caller from `CLAUDE_CODE_SESSION_ID`, then
+`CODEX_THREAD_ID`, then `ANTIGRAVITY_CONVERSATION_ID`. An explicit
+`--provider` selects only that provider's session variable and does not fall
+back. List and show work from any shell with access to the same roots.
 
 ```sh
 scribe --provider antigravity transcript list --since 2026-11-01 --json
 scribe --provider antigravity transcript show <id> --json
-scribe --provider antigravity group join <group> --as reviewer --author aide
+scribe group join <group> --as reviewer --author aide
 ```
 
 Only the `<USER_REQUEST>` in a host-attributed explicit user input supplies

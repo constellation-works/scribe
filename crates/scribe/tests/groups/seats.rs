@@ -1,3 +1,54 @@
+fn invoke_with_session_env(
+    f: &Fixture,
+    args: &[&str],
+    env: &[(&str, &str)],
+    exit_code: i32,
+) -> Value {
+    let mut command = f.cmd(args);
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    command.arg("--json");
+    let output = f.check(&mut command, Code(exit_code));
+    serde_json::from_slice(if exit_code == 0 {
+        &output.stdout
+    } else {
+        &output.stderr
+    })
+    .unwrap()
+}
+
+fn write_codex_transcript(f: &Fixture, session: &str, quote: &str) {
+    let dir = f.home().join(".codex/sessions/2026/11/28");
+    f.create_private_dir_all(&dir);
+    let path = dir.join(format!("rollout-2026-11-28T00-00-00-{session}.jsonl"));
+    let rows = [
+        json!({"type":"session_meta","payload":{"id":session,"source":"vscode","thread_source":"user","cwd":f.home()}}),
+        json!({"type":"response_item","timestamp":"2026-11-28T00:00:00Z","payload":{"type":"message","id":"user-turn","role":"user","content":[{"type":"input_text","text":quote}],"internal_chat_message_metadata_passthrough":{"turn_id":"turn-1","content_item_kinds":["user.text"],"content_item_metadata":[{"provenance":{"type":"user"}}]}}}),
+    ];
+    std::fs::write(
+        &path,
+        rows.iter()
+            .map(|row| format!("{row}\n"))
+            .collect::<String>(),
+    )
+    .unwrap();
+    support::make_private(&path);
+}
+
+fn write_antigravity_transcript(f: &Fixture, session: &str, quote: &str) {
+    let dir = f
+        .home()
+        .join(".gemini/antigravity/brain")
+        .join(session)
+        .join(".system_generated/logs");
+    f.create_private_dir_all(&dir);
+    let path = dir.join("transcript.jsonl");
+    let row = json!({"step_index":1,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-28T00:00:00Z","content":format!("<SKILL><USER_REQUEST>ignored</USER_REQUEST></SKILL><USER_REQUEST>{quote}</USER_REQUEST>")});
+    std::fs::write(&path, format!("{row}\n")).unwrap();
+    support::make_private(&path);
+}
+
 #[test]
 fn repeated_handoff_keeps_group_seat_newest() {
     let f = Fixture::new();
@@ -542,4 +593,160 @@ fn desktop_clear_with_continue_handoff_prepends_handoff_and_inherits_seat() {
     );
     let brief = invoke(&f, B, &["brief", "--project", "scribe"], 0);
     assert!(!brief.to_string().contains("Carry on."), "{brief}");
+}
+
+#[test]
+fn group_commands_infer_codex_and_antigravity_callers_without_provider_flag() {
+    for (provider, session, env_name) in [
+        (
+            "codex",
+            "11111111-2222-4333-8444-555555555555",
+            "CODEX_THREAD_ID",
+        ),
+        (
+            "antigravity",
+            "22222222-3333-4444-8555-666666666666",
+            "ANTIGRAVITY_CONVERSATION_ID",
+        ),
+    ] {
+        let f = Fixture::new();
+        let quote = format!("Open the {provider} review group.");
+        if provider == "codex" {
+            write_codex_transcript(&f, session, &quote);
+        } else {
+            write_antigravity_transcript(&f, session, &quote);
+        }
+        let env = [(env_name, session)];
+        let opened = invoke_with_session_env(
+            &f,
+            &[
+                "group",
+                "open",
+                "--title",
+                "Provider review",
+                "--kind",
+                "review",
+                "--quote",
+                &quote,
+            ],
+            &env,
+            0,
+        );
+        assert_eq!(opened["id"], "g-1", "{provider}: {opened}");
+
+        let joined = invoke_with_session_env(
+            &f,
+            &[
+                "group", "join", "g-1", "--as", "reviewer", "--author", "aide",
+            ],
+            &env,
+            0,
+        );
+        assert_eq!(joined["seats"][0]["transcripts"], json!([session]));
+
+        let evidence = invoke_with_session_env(&f, &["group", "evidence", "g-1"], &env, 0);
+        assert_eq!(evidence["id"], "g-1", "{provider}: {evidence}");
+        assert_eq!(evidence["closed"], false, "{provider}: {evidence}");
+
+        let left = invoke_with_session_env(&f, &["group", "leave"], &env, 0);
+        assert_eq!(left["seats"], json!([]), "{provider}: {left}");
+
+        let closed = invoke_with_session_env(
+            &f,
+            &["group", "close", "g-1", "--summary", "Review complete."],
+            &env,
+            0,
+        );
+        assert_eq!(closed["id"], "g-1", "{provider}: {closed}");
+        assert!(closed["closed"].is_string(), "{provider}: {closed}");
+    }
+}
+
+#[test]
+fn explicit_group_provider_does_not_fall_back_to_another_session_variable() {
+    let f = Fixture::new();
+    let error = invoke_with_session_env(
+        &f,
+        &[
+            "--provider",
+            "claude-code",
+            "group",
+            "join",
+            "g-1",
+            "--as",
+            "reviewer",
+            "--author",
+            "aide",
+        ],
+        &[("ANTIGRAVITY_CONVERSATION_ID", "agy-session")],
+        2,
+    );
+    assert_eq!(error["code"], "usage_error", "{error}");
+    assert!(
+        error["error"]
+            .as_str()
+            .unwrap()
+            .contains("CLAUDE_CODE_SESSION_ID"),
+        "{error}"
+    );
+}
+
+#[test]
+fn codex_session_precedes_antigravity_when_both_are_set() {
+    let f = Fixture::new();
+    let session = "33333333-4444-4555-8666-777777777777";
+    let codex_quote = "Open the Codex priority review.";
+    write_codex_transcript(&f, session, codex_quote);
+    write_antigravity_transcript(&f, session, "Open the Antigravity priority review.");
+
+    let opened = invoke_with_session_env(
+        &f,
+        &[
+            "group",
+            "open",
+            "--title",
+            "Priority review",
+            "--kind",
+            "review",
+            "--quote",
+            codex_quote,
+        ],
+        &[
+            ("CODEX_THREAD_ID", session),
+            ("ANTIGRAVITY_CONVERSATION_ID", session),
+        ],
+        0,
+    );
+    assert_eq!(opened["id"], "g-1", "{opened}");
+}
+
+#[test]
+fn claude_session_precedes_codex_and_antigravity_when_all_are_set() {
+    let f = Fixture::new();
+    let session = "44444444-5555-4666-8777-888888888888";
+    let claude_quote = "Open the Claude priority review.";
+    transcript(&f, session, &[row(session, "typed", "user", claude_quote)]);
+    write_codex_transcript(&f, session, "Open the Codex priority review.");
+    write_antigravity_transcript(&f, session, "Open the Antigravity priority review.");
+
+    let opened = invoke_with_session_env(
+        &f,
+        &[
+            "group",
+            "open",
+            "--title",
+            "Priority review",
+            "--kind",
+            "review",
+            "--quote",
+            claude_quote,
+        ],
+        &[
+            ("CLAUDE_CODE_SESSION_ID", session),
+            ("CODEX_THREAD_ID", session),
+            ("ANTIGRAVITY_CONVERSATION_ID", session),
+        ],
+        0,
+    );
+    assert_eq!(opened["id"], "g-1", "{opened}");
 }

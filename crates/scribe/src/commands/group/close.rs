@@ -34,11 +34,12 @@ impl CloseArgs {
 }
 
 pub(super) fn run(args: CloseArgs, ctx: &Context) -> Result<Output, CliError> {
+    let (provider, session) = ctx.caller_identity();
     let command = Command::Close(GroupCloseInput {
-        session: ctx.caller(),
+        session,
         id: args.id,
         quote: args.quote,
-        provider: ctx.provider(),
+        provider,
         summary: match args.summary {
             Some(s) if s == "-" => {
                 use std::io::Read;
