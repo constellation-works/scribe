@@ -4256,6 +4256,12 @@ pub mod models {
     pub struct ProfileAnswer;
 }
 
+/// The CLI refuses unsupported model transports before building a process.
+pub mod config {
+    /// Refusal stub.
+    pub const ANTIGRAVITY_MODEL_TRANSPORT: &str = "Antigravity is transcript-only";
+}
+
 /// Provider transport selection stub.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Provider {
@@ -4263,6 +4269,8 @@ pub enum Provider {
     ClaudeCode,
     /// Codex CLI.
     Codex,
+    /// Transcript-only provider.
+    Antigravity,
 }
 
 /// Redactor stub.

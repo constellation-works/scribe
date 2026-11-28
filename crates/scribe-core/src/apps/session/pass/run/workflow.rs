@@ -5,6 +5,7 @@ use super::{
     PassRunError, PortError, Redactor, SessionControl, SessionId, Window, control, memory, pass,
     refuse_forgotten,
 };
+use crate::Provider;
 use crate::apps::tag::ConfigReads;
 use crate::models::{SessionAnswer, SessionHeader, SessionWindowInput};
 use serde::{Deserialize, Serialize};
@@ -626,20 +627,21 @@ pub(crate) fn prepare<E: PortError>(
             cursor
         }
     };
-    prepare_one(ctx, host, &input.selection, cursor, false)
+    prepare_one(ctx, host, &input.selection, cursor, None)
 }
 
 pub(crate) fn settle_only<E: PortError>(
     ctx: &Ctx<'_, E>,
     host: &Label,
     selection: SessionPassInput,
+    provider: Provider,
 ) -> Result<PassReport, PassRunError<E>> {
     let mut cursor = select(ctx, &selection)?;
     let mut passes = Vec::new();
     let mut forced = Vec::new();
     let mut pending = 0;
     loop {
-        let prepared = prepare_one(ctx, host, &selection, cursor, true)?;
+        let prepared = prepare_one(ctx, host, &selection, cursor, Some(provider))?;
         cursor = prepared.cursor;
         passes.extend(prepared.settled);
         if prepared.done {
@@ -687,7 +689,7 @@ fn prepare_one<E: PortError>(
     host: &Label,
     selection: &SessionPassInput,
     cursor: Cursor,
-    settle_only: bool,
+    cli_provider: Option<Provider>,
 ) -> Result<Prepared, PassRunError<E>> {
     let mut result = Prepared {
         done: false,
@@ -731,11 +733,17 @@ fn prepare_one<E: PortError>(
         .read()
         .tags()
         .config()?
-        .for_provider(switch.provider);
-    let redactor = ctx
-        .redaction
-        .redactor(&config)
-        .map_err(PassRunError::Port)?;
+        .for_transcript(switch.provider);
+    // A transcript-only CLI pass can determine whether it needs model work
+    // before resolving any credential variables for settlement or preparation.
+    let transcript_only = cli_provider == Some(Provider::Antigravity);
+    let redactor = if transcript_only {
+        Redactor::default()
+    } else {
+        ctx.redaction
+            .redactor(&config)
+            .map_err(PassRunError::Port)?
+    };
     let previous = found.records.iter().find(|r| r.id == id);
     let corrupt = found
         .skipped
@@ -758,23 +766,41 @@ fn prepare_one<E: PortError>(
     let data = match corrupt {
         Some((_, skipped)) => Err(PassError::new("store_corrupt", skipped.error.to_string())),
         None => job.read_transcript(),
-    };
+    }
+    .map(|data| {
+        data.map(|data| {
+            let offset = pass::start_after(
+                &data.conversation,
+                previous.and_then(|p| p.scribed_through.as_deref()),
+            );
+            (data, offset)
+        })
+    });
+    let settlement_redactor;
+    if transcript_only {
+        if matches!(&data, Ok(Some((data, offset))) if *offset < data.conversation.len()) {
+            return Err(PassRunError::Input(
+                crate::config::ANTIGRAVITY_MODEL_TRANSPORT,
+            ));
+        }
+        settlement_redactor = ctx
+            .redaction
+            .redactor(&config)
+            .map_err(PassRunError::Port)?;
+        job.redactor = &settlement_redactor;
+    }
     let selected = data.and_then(|data| {
-        let Some(data) = data else {
+        let Some((data, offset)) = data else {
             return job
                 .nothing_new(previous, true)
                 .map(|payload| Preparation::Settled(Box::new(payload)));
         };
-        let offset = pass::start_after(
-            &data.conversation,
-            previous.and_then(|p| p.scribed_through.as_deref()),
-        );
         if offset >= data.conversation.len() {
             return job
                 .nothing_new(previous, false)
                 .map(|payload| Preparation::Settled(Box::new(payload)));
         }
-        if settle_only {
+        if cli_provider.is_some() {
             return Ok(Preparation::NeedsModel);
         }
         let known = Known::new(&found.records);
@@ -903,7 +929,7 @@ pub(crate) fn apply<E: PortError>(
         .read()
         .tags()
         .config()?
-        .for_provider(basis.switch.provider);
+        .for_transcript(basis.switch.provider);
     let redactor = ctx
         .redaction
         .redactor(&config)

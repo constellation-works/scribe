@@ -176,10 +176,20 @@ pub fn is_link_refusal(e: &io::Error) -> bool {
 /// When a component is missing, is a link, or cannot be opened.
 #[cfg(unix)]
 pub fn open_beneath(root: &Path, parts: &[Component<'_>]) -> io::Result<File> {
+    open_beneath_no_follow(&canonicalize(root)?, parts)
+}
+
+/// Like [`open_beneath`], but the root itself must also be a directory rather
+/// than a symbolic link.
+///
+/// # Errors
+///
+/// When a component is missing, is a link, or cannot be opened.
+#[cfg(unix)]
+pub(crate) fn open_beneath_no_follow(root: &Path, parts: &[Component<'_>]) -> io::Result<File> {
     use rustix::fs::{Mode, OFlags, open, openat};
-    let root = canonicalize(root)?;
     let mut dir = open(
-        &root,
+        root,
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     )?;
@@ -217,6 +227,63 @@ pub fn open_beneath(root: &Path, parts: &[Component<'_>]) -> io::Result<File> {
     )]
     let opened = std::fs::File::open(path);
     opened.map(File)
+}
+
+/// Stream child names from a directory handle opened beneath `root`, without
+/// following links in the root itself or any component of `subdir`.
+///
+/// # Errors
+///
+/// When the relative subdirectory is invalid, cannot be opened or listed, or
+/// this host lacks descriptor-relative opens.
+#[cfg(unix)]
+pub fn read_dir_beneath(
+    root: &Path,
+    subdir: &Path,
+) -> io::Result<impl Iterator<Item = io::Result<OsString>>> {
+    use std::os::unix::ffi::OsStrExt;
+    let parts: Vec<_> = subdir.components().collect();
+    if parts
+        .iter()
+        .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid subdirectory",
+        ));
+    }
+    let file = open_beneath_no_follow(root, &parts)?;
+    let names = rustix::fs::Dir::read_from(&file.0)?;
+    Ok(names.map(|entry| {
+        let entry = entry?;
+        Ok(std::ffi::OsStr::from_bytes(entry.file_name().to_bytes()).to_owned())
+    }))
+}
+
+/// Descriptor-relative directory reads are unsupported off Unix.
+///
+/// # Errors
+///
+/// Always.
+#[cfg(not(unix))]
+pub fn read_dir_beneath(
+    _root: &Path,
+    _subdir: &Path,
+) -> io::Result<std::iter::Empty<io::Result<OsString>>> {
+    Err(unsupported_transcripts())
+}
+
+#[cfg(not(unix))]
+pub(crate) fn open_beneath_no_follow(_root: &Path, _parts: &[Component<'_>]) -> io::Result<File> {
+    Err(unsupported_transcripts())
+}
+
+#[cfg(not(unix))]
+fn unsupported_transcripts() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "safe Antigravity transcript access requires Unix",
+    )
 }
 
 /// Open `path` read-only. `NOFOLLOW` refuses a link at the last name, and

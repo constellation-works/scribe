@@ -99,6 +99,7 @@ pub fn check<E: PortError>(
     let spoken = match provider {
         Provider::ClaudeCode => instruction::claude_conversation(&bytes),
         Provider::Codex => instruction::codex_conversation(&bytes, session)?,
+        Provider::Antigravity => instruction::antigravity_conversation(&bytes, session)?,
     };
     // The turn is identified once found, whether or not it then passes:
     // a refusal's audit line names it too.

@@ -47,7 +47,7 @@ pub fn claude<E: PortError>(
         };
         let batch = ClaudeGroupTurns::parse(&window.bytes, session);
         let redactor = if batch.has_user_messages() {
-            let config = ctx.store.read().tags().config()?.for_provider(provider);
+            let config = ctx.store.read().tags().config()?.for_transcript(provider);
             ctx.redaction.redactor(&config).map_err(HookError::Port)?
         } else {
             Redactor::default()
@@ -135,10 +135,15 @@ pub fn codex<E: PortError>(
 }
 
 fn codex_messages(session: &SessionId, turns: &[TypedTurn]) -> Vec<message::NewMessage> {
-    turns
-        .iter()
-        .filter_map(|turn| {
-            let input = &turn.message;
+    group_messages(session, turns.iter().map(|turn| &turn.message))
+}
+
+fn group_messages<'a>(
+    session: &SessionId,
+    messages: impl Iterator<Item = &'a transcript::Message>,
+) -> Vec<message::NewMessage> {
+    messages
+        .filter_map(|input| {
             if is_control(&input.text()) {
                 return None;
             }
@@ -193,15 +198,21 @@ pub fn typed_turns<E>(
     session: &SessionId,
     bytes: &[u8],
 ) -> Result<Vec<message::NewMessage>, HookError<E>> {
-    if provider == Provider::Codex {
-        let rollout =
-            crate::codex::parse(bytes).map_err(|reason| HookError::TranscriptRefused {
-                id: session.clone(),
-                reason,
-            })?;
-        return Ok(codex_messages(session, &rollout.typed));
+    let refused = |reason| HookError::TranscriptRefused {
+        id: session.clone(),
+        reason,
+    };
+    match provider {
+        Provider::ClaudeCode => Ok(crate::instruction::claude_group_turns(bytes, session)),
+        Provider::Codex => {
+            let rollout = crate::codex::parse(bytes).map_err(refused)?;
+            Ok(codex_messages(session, &rollout.typed))
+        }
+        Provider::Antigravity => {
+            let messages = transcript::antigravity::parse(bytes).map_err(refused)?;
+            Ok(group_messages(session, messages.iter()))
+        }
     }
-    Ok(crate::instruction::claude_group_turns(bytes, session))
 }
 
 fn save<E>(
@@ -213,7 +224,7 @@ fn save<E>(
     if messages.is_empty() {
         return Ok(None);
     }
-    let config = ctx.store.read().tags().config()?.for_provider(provider);
+    let config = ctx.store.read().tags().config()?.for_transcript(provider);
     let redactor = ctx.redaction.redactor(&config).map_err(HookError::Port)?;
     let inserted = ctx
         .store

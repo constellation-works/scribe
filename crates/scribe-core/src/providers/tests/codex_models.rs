@@ -225,3 +225,18 @@ fn codex_transport_notifications_require_a_successful_validated_completion() {
         );
     }
 }
+
+#[test]
+fn antigravity_refuses_a_model_call_at_the_adapter_boundary() {
+    let adapter = ClaudeCliModels::new(Vec::new()).with_provider(Provider::Antigravity);
+    let err = adapter.session_header(&request()).unwrap_err();
+    assert!(matches!(err, ModelError::Unavailable(_)));
+    let message = err.to_string();
+    for job in [
+        "scribe-session-pass",
+        "scribe-session-catalog",
+        "scribe-session-rebuild",
+    ] {
+        assert!(message.contains(job), "{message}");
+    }
+}

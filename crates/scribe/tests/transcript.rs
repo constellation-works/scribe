@@ -16,6 +16,7 @@ use crate::support::command::Exit::Code;
 use crate::support::command::Input::Cli;
 use crate::support::command::{Json, Text};
 use serde_json::json;
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use support::Fixture;
 use support::command::Exit::Success;
@@ -225,4 +226,354 @@ fn cataloged_transcript_alias_round_trips_and_json_keeps_provider_id() {
     assert!(plain.starts_with("s-3\t"), "{plain}");
     let shown: serde_json::Value = fx.check(&["show", "s-3", "--json"], Json);
     assert_eq!(shown["session"], ID);
+}
+
+#[test]
+fn antigravity_lists_all_local_roots_and_surveys_only_supported_turns() {
+    use subject::antigravity_input;
+
+    let fx = Fixture::new();
+    let explicit = fx.elsewhere("app-data");
+    let default = fx.home().join(".gemini");
+    let assistant = json!({
+        "step_index": 2, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+        "created_at": "2026-11-15T11:00:00Z", "content": "I will.", "thinking": "internalorchid"
+    });
+    fx.antigravity_log(
+        &explicit,
+        "agy-explicit",
+        &[antigravity_input(1, "Keep apricot notes."), assistant],
+    );
+    for name in ["antigravity-cli", "antigravity", "antigravity-ide"] {
+        fx.antigravity_log(
+            &default.join(name),
+            name,
+            &[antigravity_input(1, "Keep logs.")],
+        );
+    }
+    let bad = fx.antigravity_log(
+        &default.join("antigravity-cli"),
+        "agy-broken",
+        &[antigravity_input(1, "No partial reads.")],
+    );
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&bad)
+        .unwrap()
+        .write_all(b"{")
+        .unwrap();
+
+    let mut list = fx.cmd(&[
+        "--provider",
+        "antigravity",
+        "transcript",
+        "list",
+        "--since",
+        "2026-11-01",
+        "--min-turns",
+        "1",
+        "--json",
+    ]);
+    list.env("ANTIGRAVITY_APP_DATA_DIR", &explicit);
+    let listed = fx.check(&mut list, Json);
+    let ids: Vec<_> = listed["transcripts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["session"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "agy-explicit",
+            "antigravity",
+            "antigravity-cli",
+            "antigravity-ide"
+        ]
+    );
+
+    let mut show = fx.cmd(&[
+        "--provider",
+        "antigravity",
+        "transcript",
+        "show",
+        "agy-e",
+        "--json",
+    ]);
+    show.env("ANTIGRAVITY_APP_DATA_DIR", &explicit);
+    let shown = fx.check(&mut show, Json);
+    assert_eq!(shown["session"], "agy-explicit");
+    assert_eq!(shown["user_turns"], 1);
+    assert_eq!(shown["user_first_turns"].as_array().unwrap().len(), 1);
+    let shown = shown.to_string();
+    assert!(shown.contains("Keep apricot notes."), "{shown}");
+    assert!(
+        !shown.contains("injectedorchid") && !shown.contains("internalorchid"),
+        "{shown}"
+    );
+    let bad = fx.check(
+        Cli(&[
+            "--provider",
+            "antigravity",
+            "transcript",
+            "show",
+            "agy-broken",
+            "--json",
+        ]),
+        Code(1),
+    );
+    let error: serde_json::Value = serde_json::from_slice(&bad.stderr).unwrap();
+    assert_eq!(error["code"], "provenance_failed");
+    assert!(
+        !fx.root().exists(),
+        "transcript reads must not create the store"
+    );
+}
+
+#[test]
+fn antigravity_group_join_and_backfill_save_only_the_callers_typed_turns() {
+    use subject::antigravity_input;
+
+    let fx = Fixture::new();
+    let root = fx.home().join(".gemini/antigravity");
+    let opener = "agy-opener";
+    let caller = "agy-member";
+    let quote = "Open a release review";
+    fx.antigravity_log(&root, opener, &[antigravity_input(1, quote)]);
+    let first = antigravity_input(1, "Keep memberorchid notes.");
+    fx.antigravity_log(&root, caller, std::slice::from_ref(&first));
+
+    let mut open = fx.cmd(&[
+        "--provider",
+        "antigravity",
+        "group",
+        "open",
+        "--title",
+        "Release review",
+        "--kind",
+        "review",
+        "--quote",
+        quote,
+    ]);
+    open.env("ANTIGRAVITY_CONVERSATION_ID", opener);
+    fx.check(&mut open, Success);
+    let mut join = fx.cmd(&[
+        "--provider",
+        "antigravity",
+        "group",
+        "join",
+        "g-1",
+        "--as",
+        "reviewer",
+        "--author",
+        "aide",
+    ]);
+    join.env("ANTIGRAVITY_CONVERSATION_ID", caller)
+        .env("CLAUDE_CODE_SESSION_ID", "wrong-caller");
+    fx.check(&mut join, Success);
+
+    let search = |word| {
+        fx.check(
+            Cli(&[
+                "search", word, "--kind", "message", "--group", "g-1", "--json",
+            ]),
+            Json,
+        )["total"]
+            .clone()
+    };
+    assert_eq!(search("memberorchid"), 1);
+    assert_eq!(search("injectedorchid"), 0);
+
+    fx.antigravity_log(
+        &root,
+        caller,
+        &[first, antigravity_input(2, "Keep backfillorchid notes.")],
+    );
+    fx.check(
+        Cli(&["--provider", "antigravity", "group", "backfill", "g-1"]),
+        Success,
+    );
+    assert_eq!(search("memberorchid"), 1);
+    assert_eq!(search("backfillorchid"), 1);
+    assert_eq!(search("injectedorchid"), 0);
+}
+
+#[test]
+fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
+    use scribe_core::apps::session::{CatalogBeginInput, Command, exec};
+    use scribe_core::composition::Context;
+    use subject::antigravity_input;
+
+    let fx = Fixture::new();
+    let root = fx.home().join(".gemini/antigravity-ide");
+    let id = "agy-model";
+    fx.antigravity_log(&root, id, &[antigravity_input(1, "Keep passorchid notes.")]);
+    let target = fx.elsewhere("project");
+    fx.create_private_dir_all(&target);
+    let invoked = fx.elsewhere("claude-called");
+    // Any Claude subprocess is a bug. Record it in the child HOME even when
+    // Scribe uses an environment allowlist.
+    let path = fx.fake_program(
+        "claude",
+        "#!/bin/sh\nprintf called > \"$HOME/../claude-called\"\n",
+    );
+    let require_refusal = |args: &[&str], expected, messages: &[&str]| {
+        let mut cmd = fx.cmd(args);
+        cmd.env("PATH", &path)
+            .env("ANTHROPIC_API_KEY", "fixture-credential")
+            .env("CLAUDE_CODE_OAUTH_TOKEN", "fixture-token");
+        let out = fx.check(&mut cmd, Code(expected));
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        for message in messages {
+            assert!(stderr.contains(message), "{stderr}");
+        }
+        assert!(!stderr.contains("fixture-credential") && !stderr.contains("fixture-token"));
+    };
+    let routing = [
+        "antigravity has no direct CLI model transport",
+        "scribe-session-pass",
+        "scribe-session-catalog",
+        "scribe-session-rebuild",
+    ];
+    require_refusal(
+        &[
+            "--provider",
+            "antigravity",
+            "session",
+            "catalog",
+            id,
+            "--author",
+            "aide",
+        ],
+        2,
+        &routing,
+    );
+    require_refusal(
+        &[
+            "--provider",
+            "antigravity",
+            "session",
+            "rebuild",
+            id,
+            "--author",
+            "aide",
+            "--confirm",
+        ],
+        2,
+        &routing,
+    );
+    require_refusal(
+        &["--provider", "antigravity", "memory", "refresh"],
+        2,
+        &routing,
+    );
+    require_refusal(
+        &[
+            "init",
+            "--target",
+            target.to_str().unwrap(),
+            "--provider",
+            "antigravity",
+        ],
+        2,
+        &[
+            "scribe init does not support antigravity",
+            "plugin/antigravity/",
+        ],
+    );
+    assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
+    for verb in ["session-start", "user-prompt-submit", "stop", "session-end"] {
+        require_refusal(
+            &["--provider", "antigravity", "hook", verb],
+            2,
+            &[
+                "scribe hook does not support antigravity",
+                "plugin/antigravity/",
+            ],
+        );
+    }
+
+    // Orbit's deterministic begin can still admit an Antigravity transcript.
+    // A direct pass then refuses the pending model work ahead of redaction.
+    let ctx = Context::at(fx.root(), None).with_antigravity_home(Some(root));
+    exec(
+        &ctx,
+        Command::CatalogBegin(
+            CatalogBeginInput {
+                session: id.parse().unwrap(),
+                author: "aide".parse().unwrap(),
+                project: None,
+                provider: Some(scribe_core::Provider::Antigravity),
+            },
+            ctx.provider(),
+        ),
+    )
+    .unwrap();
+    fx.config("[redact]\nenv = [\"UNSET_REDACTOR_TEST\"]\n");
+    require_refusal(
+        &[
+            "--provider",
+            "antigravity",
+            "session",
+            "pass",
+            "--session",
+            id,
+        ],
+        2,
+        &routing,
+    );
+    fx.config("[models]\nprovider = \"antigravity\"\n");
+    require_refusal(
+        &["--provider", "antigravity", "transcript", "show", id],
+        1,
+        &routing,
+    );
+    assert!(!invoked.exists(), "an Antigravity command invoked Claude");
+}
+
+#[test]
+fn typed_group_add_from_claude_reads_antigravity_members() {
+    use subject::antigravity_input;
+    use support::command::Expectation;
+
+    let fx = Fixture::new();
+    let root = fx.home().join(".gemini/antigravity-cli");
+    let member = "agy-past";
+    fx.antigravity_log(
+        &root,
+        member,
+        &[antigravity_input(1, "Keep addorchid notes.")],
+    );
+    let project = fx.home().join(".claude/projects/-work");
+    fx.create_private_dir_all(&project);
+    let path = project.join(format!("{SESSION}.jsonl"));
+    let prompt = format!("/scribe group add planning {member}");
+    let input = json!({
+        "type": "user", "uuid": "u-1", "sessionId": SESSION,
+        "timestamp": "2026-11-15T10:00:00Z", "cwd": fx.home(),
+        "message": {"role": "user", "content": prompt}
+    });
+    std::fs::write(&path, format!("{input}\n")).unwrap();
+    support::make_private(&path);
+    let payload = json!({
+        "session_id": SESSION, "prompt": prompt, "transcript_path": path, "cwd": fx.home()
+    });
+    let out = Success
+        .stdin(payload.to_string().as_bytes())
+        .observe(&mut fx.cmd(&["hook", "user-prompt-submit"]));
+    let reply = String::from_utf8(out.stdout).unwrap();
+    assert!(reply.contains("1 typed turn stored"), "{reply}");
+    let found = fx.check(
+        Cli(&[
+            "search",
+            "addorchid",
+            "--kind",
+            "message",
+            "--group",
+            "planning",
+            "--json",
+        ]),
+        Json,
+    );
+    assert_eq!(found["total"], 1);
 }

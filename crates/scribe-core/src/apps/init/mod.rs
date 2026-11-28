@@ -97,7 +97,7 @@ pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError
                 skill,
                 skill_files,
             } => {
-                ctx.require_runtime()?;
+                ctx.require_runtime(provider)?;
                 let binary = crate::composition::current_exe()?;
                 Outcome::Initialized(Box::new(install::init_project_with_skill_files(
                     target,

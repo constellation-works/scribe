@@ -249,7 +249,14 @@ impl From<Error<crate::runtime::errors::CommandError>> for crate::runtime::error
 /// [`Error`]: a refusal, the config, the redactor, or the store.
 pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     let audit = Audit::declared(command.audit(), || command.subject(ctx));
-    guarded(ctx, audit, || Ok(run(&ctx.core(), command)?))
+    guarded(ctx, audit, || {
+        if matches!(command, Command::Refresh) && ctx.provider() == Provider::Antigravity {
+            return Err(CommandError::Usage(
+                crate::config::ANTIGRAVITY_MODEL_TRANSPORT.to_owned(),
+            ));
+        }
+        Ok(run(&ctx.core(), command)?)
+    })
 }
 
 /// Run `command` against `ctx`: dispatch only.

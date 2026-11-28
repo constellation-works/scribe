@@ -738,6 +738,31 @@ pub fn codex_conversation(bytes: &[u8], session: &SessionId) -> Result<Vec<Spoke
         .collect())
 }
 
+/// Antigravity conversation from a provider-checked log. Only the host's
+/// explicit user request envelope can supply typed words.
+pub fn antigravity_conversation(bytes: &[u8], session: &SessionId) -> Result<Vec<Spoken>, Error> {
+    let messages = transcript::antigravity::parse(bytes).map_err(|why| {
+        refuse(
+            WriteRefusal::InstructionNotFound,
+            format!("cannot read session {session}'s Antigravity transcript: {why}"),
+        )
+    })?;
+    Ok(messages
+        .into_iter()
+        .map(|message| {
+            let typed = transcript::user_turn(&message)
+                .map(|turn| own_words(&turn.own))
+                .filter(|own| !own.trim().is_empty());
+            Spoken {
+                message,
+                typed,
+                entrypoint: None,
+                interactive: true,
+            }
+        })
+        .collect())
+}
+
 /// The `source` of the rollout's first `session_meta` line, when it is a
 /// string.
 fn codex_source(bytes: &[u8]) -> Option<String> {

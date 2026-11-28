@@ -5,4 +5,5 @@
     reason = "transcript unit tests open temporary files directly to count read syscalls"
 )]
 
+mod antigravity;
 mod claude;

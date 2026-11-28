@@ -13,7 +13,8 @@
 mod host;
 
 use crate::config::{
-    ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY, RedactorFromConfig,
+    ANTHROPIC_API_KEY, ANTIGRAVITY_MODEL_TRANSPORT, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY,
+    RedactorFromConfig,
 };
 use crate::providers::{CODEX_HOME, ClaudeCliModels, LANG, PATH, allowed_env};
 use crate::runtime::audit::AuditHost;
@@ -93,6 +94,18 @@ pub const CODEX_THREAD_ID: EnvVar = EnvVar::global(
     "The Codex session a command runs in, which `group` names as the caller for Codex.",
 );
 
+/// `ANTIGRAVITY_APP_DATA_DIR`: an additional Antigravity transcript root.
+pub const ANTIGRAVITY_APP_DATA_DIR: EnvVar = EnvVar::global(
+    "ANTIGRAVITY_APP_DATA_DIR",
+    "Where Antigravity keeps its state and transcripts under `brain`, searched alongside the existing `$HOME/.gemini/antigravity-cli`, `antigravity` and `antigravity-ide` directories.",
+);
+
+/// `ANTIGRAVITY_CONVERSATION_ID`: the calling Antigravity session.
+pub const ANTIGRAVITY_CONVERSATION_ID: EnvVar = EnvVar::global(
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "The Antigravity conversation a command runs in, which `group` names as the caller.",
+);
+
 /// `COMPUTERNAME`: the host name on Windows, which records carry as their host
 /// label. Elsewhere the host name comes from the system.
 pub const COMPUTERNAME: EnvVar = EnvVar::global(
@@ -117,6 +130,8 @@ pub const ENV_VARS: &[EnvVar] = &[
     CLAUDE_CODE_ENTRYPOINT,
     CLAUDE_CODE_SESSION_ID,
     CODEX_THREAD_ID,
+    ANTIGRAVITY_APP_DATA_DIR,
+    ANTIGRAVITY_CONVERSATION_ID,
     PATH,
     LANG,
     CLAUDE_CODE_OAUTH_TOKEN,
@@ -145,6 +160,8 @@ pub struct Env {
     pub claude_config_dir: Option<OsString>,
     /// Optional Codex state directory.
     pub codex_home: Option<OsString>,
+    /// Optional Antigravity application data directory.
+    pub antigravity_app_data_dir: Option<OsString>,
     /// `CLAUDE_CODE_ENTRYPOINT`: `cli` in an interactive Claude Code
     /// session, `sdk-cli` for every `claude -p` run (2_design.md §12.5).
     pub claude_entrypoint: Option<OsString>,
@@ -167,6 +184,7 @@ impl Env {
             home: read(&HOME),
             claude_config_dir: read(&CLAUDE_CONFIG_DIR),
             codex_home: read(&CODEX_HOME),
+            antigravity_app_data_dir: read(&ANTIGRAVITY_APP_DATA_DIR),
             claude_entrypoint: read(&CLAUDE_CODE_ENTRYPOINT),
             log: read(&LOG),
             terminal: capture_process(),
@@ -181,6 +199,7 @@ pub struct Context {
     transcripts: Option<PathBuf>,
     codex_transcripts: Option<PathBuf>,
     codex_archived: Option<PathBuf>,
+    antigravity_roots: Vec<PathBuf>,
     provider: Provider,
     /// Whether this process runs under an interactive Claude Code session
     /// (`cli` or `claude-desktop`): only then does `SessionStart` inject
@@ -238,6 +257,7 @@ impl Context {
                 .map(PathBuf::from)
                 .or_else(|| env.home.clone().map(|h| PathBuf::from(h).join(".codex")))
                 .map(|d| d.join("archived_sessions")),
+            antigravity_roots: antigravity_roots(env),
             provider: Provider::ClaudeCode,
             interactive: env
                 .claude_entrypoint
@@ -259,6 +279,7 @@ impl Context {
             transcripts,
             codex_transcripts: None,
             codex_archived: None,
+            antigravity_roots: Vec::new(),
             provider: Provider::ClaudeCode,
             interactive: false,
             instruction: Arc::default(),
@@ -309,6 +330,15 @@ impl Context {
         self.codex_archived = root.map(|r| r.join("archived_sessions"));
         self
     }
+
+    /// Explicit Antigravity application data root for plugin callers. `None`
+    /// clears the roots and never falls back to process environment values.
+    #[must_use]
+    pub fn with_antigravity_home(mut self, root: Option<PathBuf>) -> Self {
+        self.antigravity_roots = root.into_iter().collect();
+        self
+    }
+
     /// All permitted transcript roots for this provider, including archives.
     pub(crate) fn transcript_roots(&self) -> Vec<&Path> {
         match self.provider {
@@ -317,6 +347,11 @@ impl Context {
                 .codex_transcripts
                 .iter()
                 .chain(&self.codex_archived)
+                .map(PathBuf::as_path)
+                .collect(),
+            Provider::Antigravity => self
+                .antigravity_roots
+                .iter()
                 .map(PathBuf::as_path)
                 .collect(),
         }
@@ -385,10 +420,15 @@ impl Context {
         /// # Errors
         ///
         /// [`CommandError::Usage`] when it is not.
-        fn require_runtime(&self) -> Result<(), CommandError> {
-            let program = match self.provider {
+        fn require_runtime(&self, provider: Provider) -> Result<(), CommandError> {
+            let program = match provider {
                 Provider::Codex => "codex",
                 Provider::ClaudeCode => "claude",
+                Provider::Antigravity => {
+                    return Err(CommandError::Usage(
+                        crate::config::ANTIGRAVITY_INIT_UNSUPPORTED.to_owned(),
+                    ));
+                }
             };
             let found = read(&PATH).is_some_and(|path| {
                 std::env::split_paths(&path).any(|dir| {
@@ -423,14 +463,12 @@ impl Context {
     }
 
     state_accessor! {
-        /// Where Claude Code keeps session transcripts:
-        /// `$CLAUDE_CONFIG_DIR/projects`, else `$HOME/.claude/projects`. `None`
-        /// when neither is set, which makes every transcript fail the
-        /// provenance check.
+        /// The selected provider's primary transcript root, when configured.
         fn transcripts(&self) -> Option<&Path> {
             match self.provider {
                 Provider::ClaudeCode => self.transcripts.as_deref(),
                 Provider::Codex => self.codex_transcripts.as_deref(),
+                Provider::Antigravity => self.antigravity_roots.first().map(PathBuf::as_path),
             }
         }
     }
@@ -471,7 +509,15 @@ impl Context {
     /// `LANG` and the configured credential variables from this process's
     /// environment, and nothing else (STD-05 R10). Its failure reports mask
     /// every configured secret, as persisted text does (STD-05 R14).
-    pub fn models(&self, config: &Config) -> ClaudeCliModels {
+    ///
+    /// # Errors
+    ///
+    /// When the transcript or configured model provider has no CLI transport.
+    pub fn models(&self, config: &Config) -> Result<ClaudeCliModels, CommandError> {
+        if self.provider == Provider::Antigravity || config.models.provider == Provider::Antigravity
+        {
+            return Err(CommandError::Usage(ANTIGRAVITY_MODEL_TRANSPORT.to_owned()));
+        }
         let mut credentials = config.models.credentials.clone();
         let codex_home = CODEX_HOME.name_for(APP);
         if config.models.provider == Provider::Codex {
@@ -492,10 +538,10 @@ impl Context {
         } else {
             config.models.credentials.clone()
         };
-        ClaudeCliModels::new(env)
+        Ok(ClaudeCliModels::new(env)
             .with_provider(config.models.provider)
             .with_credentials(&named)
-            .with_redactor(Redactor::from_config(config, |name| env_var(name)))
+            .with_redactor(Redactor::from_config(config, |name| env_var(name))))
     }
 
     state_accessor! {
@@ -513,6 +559,7 @@ pub(crate) const fn caller_env(provider: Provider) -> EnvVar {
     match provider {
         Provider::ClaudeCode => CLAUDE_CODE_SESSION_ID,
         Provider::Codex => CODEX_THREAD_ID,
+        Provider::Antigravity => ANTIGRAVITY_CONVERSATION_ID,
     }
 }
 
@@ -628,6 +675,27 @@ pub fn transcripts_dir(env: &Env) -> Option<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| non_empty(&env.home).map(|home| PathBuf::from(home).join(".claude")))
         .map(|dir| dir.join("projects"))
+}
+
+fn antigravity_roots(env: &Env) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(root) = env
+        .antigravity_app_data_dir
+        .as_ref()
+        .filter(|dir| !dir.is_empty())
+    {
+        roots.push(PathBuf::from(root));
+    }
+    if let Some(home) = env.home.as_ref().filter(|home| !home.is_empty()) {
+        let gemini = Path::new(home).join(".gemini");
+        for name in ["antigravity-cli", "antigravity", "antigravity-ide"] {
+            let root = gemini.join(name);
+            if !roots.contains(&root) && scribe_tools::fs::symlink_metadata(&root).is_ok() {
+                roots.push(root);
+            }
+        }
+    }
+    roots
 }
 
 #[cfg(unix)]

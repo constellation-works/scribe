@@ -117,6 +117,10 @@ pub(crate) const OPENAI_API_KEY: EnvVar = EnvVar::global(
 /// uses; it and every other value are refused (§12.5).
 pub const INTERACTIVE_ENTRYPOINTS: &[&str] = &["cli", "claude-desktop"];
 
+pub(crate) const ANTIGRAVITY_MODEL_TRANSPORT: &str = "antigravity has no direct CLI model transport; use the Orbit jobs scribe-session-pass, scribe-session-catalog or scribe-session-rebuild";
+
+pub(crate) const ANTIGRAVITY_INIT_UNSUPPORTED: &str = "scribe init does not support antigravity; use the native Antigravity plugin (plugin/antigravity/)";
+
 /// How often an opted-in session gets a pass: `[catalog]` in `config.toml`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cadence {
@@ -149,7 +153,7 @@ pub struct ConfigError {
 /// The model each use runs, by id (docs/design/scribe/2_design.md §8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelIds {
-    /// Executable transport; independent of the transcript provider.
+    /// Executable transport, or Antigravity when direct transport is disabled.
     pub provider: crate::Provider,
     /// Summarizes a group on close; named for the removed `ask`, whose
     /// model it was (ORB-27911 step 2 decides its future).
@@ -272,14 +276,30 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Resolve model routing for the originating transcript. Global jobs use
-    /// Claude defaults unless their caller explicitly selects Codex.
-    pub fn for_provider(&self, provider: crate::Provider) -> Self {
-        let mut config = self.clone();
-        if provider == crate::Provider::Codex {
-            config.models = self.codex_models.clone();
+    /// Resolve direct CLI model routing for the originating provider.
+    ///
+    /// # Errors
+    ///
+    /// When the transcript provider or selected model provider has no CLI transport.
+    pub fn for_provider(&self, provider: crate::Provider) -> Result<Self, ConfigError> {
+        let config = self.clone().for_transcript(provider);
+        if config.models.provider == crate::Provider::Antigravity {
+            return Err(ConfigError {
+                line: None,
+                message: ANTIGRAVITY_MODEL_TRANSPORT.to_owned(),
+            });
         }
-        config
+        Ok(config)
+    }
+
+    /// Settings used for transcript processing and Orbit preparation.
+    pub(crate) fn for_transcript(mut self, provider: crate::Provider) -> Self {
+        match provider {
+            crate::Provider::ClaudeCode => {}
+            crate::Provider::Codex => self.models.clone_from(&self.codex_models),
+            crate::Provider::Antigravity => self.models.provider = provider,
+        }
+        self
     }
 
     /// What a request for `model_use` is voiced with: `[user] name` and
@@ -331,8 +351,15 @@ impl Config {
         .flatten()
         .cloned()
         .collect();
-        let models = raw.models.resolve(ModelIds::default());
-        let codex_models = raw.codex.models.resolve(ModelIds::codex());
+        let models = raw
+            .models
+            .resolve(ModelIds::default(), "models.provider")
+            .map_err(unlocated)?;
+        let codex_models = raw
+            .codex
+            .models
+            .resolve(ModelIds::codex(), "codex.models.provider")
+            .map_err(unlocated)?;
         for name in models
             .credentials
             .iter()
@@ -507,23 +534,26 @@ struct RawModels {
 }
 
 impl RawModels {
-    fn resolve(self, default: ModelIds) -> ModelIds {
+    fn resolve(self, default: ModelIds, key: &str) -> Result<ModelIds, String> {
         let provider = self.provider.unwrap_or(default.provider);
         let defaults = if provider != default.provider {
             match provider {
                 crate::Provider::Codex => ModelIds::codex(),
                 crate::Provider::ClaudeCode => ModelIds::default(),
+                crate::Provider::Antigravity => {
+                    return Err(format!("{key}: {ANTIGRAVITY_MODEL_TRANSPORT}"));
+                }
             }
         } else {
             default
         };
-        ModelIds {
+        Ok(ModelIds {
             provider,
             ask: self.ask.unwrap_or(defaults.ask),
             session: self.session.unwrap_or(defaults.session),
             profile: self.profile.unwrap_or(defaults.profile),
             credentials: self.credentials.unwrap_or(defaults.credentials),
-        }
+        })
     }
 }
 

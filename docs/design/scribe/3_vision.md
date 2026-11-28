@@ -8,7 +8,7 @@ status: Draft
 feature: scribe
 doc_role: vision
 type: design
-summary: Where the scribe plugin may go after its slices — more providers (Claude Code and Codex only, decided 2026-11-21), cross-host stores, better retrieval, an opt-in import of orbit-office decisions, a view for humans now the tmux popup is removed — and what it deliberately leaves out.
+summary: Where the scribe plugin may go after its slices — more local transcript providers, cross-host stores, better retrieval, an opt-in import of orbit-office decisions, a view for humans now the tmux popup is removed — and what it deliberately leaves out.
 tags: [scribe]
 paths: ["crates/**", "plugin/**"]
 related_features: [scribe]
@@ -23,10 +23,9 @@ amended record decisions already made. The implementation plan is in the
 
 ## 1. Open Questions
 
-1. **Other providers.** Claude Code and Codex are supported. Claude Code
-   uses provider hooks; Codex reads its rollout through its hook adapter.
-   What provider should come next, and what hook or transcript contract
-   would preserve the user-typed provenance rule?
+1. **Other providers.** Claude Code and Codex use provider hooks.
+   Antigravity supports local transcript reads. Any further provider would
+   need a hook or transcript contract that preserves typed provenance.
 2. **Two hosts.** Sessions run on the Mac and on dk-server-1, each with its
    own `~/.scribe`. Should one host own the store and the other forward
    `#scribe` writes to it (over the SSH transport Daniel already uses), or
@@ -56,7 +55,7 @@ amended record decisions already made. The implementation plan is in the
    cross-host store (question 2), or does the skill learn to reach the Mac
    over SSH?
 9. **Memory for a user who lives elsewhere.** Answered 2026-11-21: scribe
-   reads Claude Code and Codex sessions only. Daniel, of a regular user
+   then read Claude Code and Codex sessions only. Daniel, of a regular user
    ("She is bounded to chatGPT and resistant to change because of
    memory"), then: "no hosted server - I am not managing other's memory.
    claude code and codex support only then. so be it". There is no

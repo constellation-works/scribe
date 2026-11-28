@@ -775,7 +775,7 @@ fn admit<E: PortError>(
         .find(|(found, _)| *found == id)
         .map(|(_, path)| path)
         .ok_or_else(|| RebuildError::TranscriptMissing(id.clone()))?;
-    let config = store.read().tags().config()?.for_provider(provider);
+    let config = store.read().tags().config()?.for_transcript(provider);
     let redactor = ctx
         .redaction
         .redactor(&config)

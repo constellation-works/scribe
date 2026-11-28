@@ -259,7 +259,7 @@ pub fn run<E: PortError>(
     }
 
     let config = match store.read().tags().config() {
-        Ok(config) => config.for_provider(provider),
+        Ok(config) => config.for_transcript(provider),
         Err(err) => {
             out.echoes.push(format!(
                 "scribe: could not hand over #scribe in your message — {err}; will retry at the next reply"

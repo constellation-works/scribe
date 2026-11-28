@@ -478,7 +478,7 @@ pub(crate) fn redactor<E>(
     ctx: &Ctx<'_, E>,
     provider: Provider,
 ) -> Result<crate::Redactor, GroupError<E>> {
-    let config = ctx.store.read().tags().config()?.for_provider(provider);
+    let config = ctx.store.read().tags().config()?.for_transcript(provider);
     ctx.redaction.redactor(&config).map_err(GroupError::Port)
 }
 
@@ -493,7 +493,7 @@ pub(crate) fn typed_turns<E>(
 }
 
 /// Missing or unverifiable evidence leaves the seat occupied. A predecessor
-/// can be from either provider in this host's store. Only the predecessor's
+/// can be from any provider in this host's store. Only the predecessor's
 /// own transcript is checked: another session's duplicate id elsewhere in the
 /// tree is not evidence about it, while a duplicate of the predecessor's own
 /// id still refuses.
@@ -502,7 +502,7 @@ pub(crate) fn ended<E: PortError>(
     session: &SessionId,
 ) -> Result<bool, GroupError<E>> {
     let mut found = false;
-    for provider in [Provider::ClaudeCode, Provider::Codex] {
+    for provider in Provider::ALL {
         if let Some(path) = ctx
             .transcripts
             .locate_own(provider, session)

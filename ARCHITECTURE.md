@@ -165,7 +165,7 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError>
   subject through `Command::Apply { routine: true, .. }`.
 - **The context is `composition::Context`.** The binary builds it once with
   `Context::resolve(root, &Env::from_process())` and `with_provider`. It holds
-  the opened `Store`, the Claude and Codex transcript roots, the provider,
+  the opened `Store`, the Claude Code, Codex and Antigravity transcript roots, the provider,
   whether the process is interactive, and the audit state of the running
   command: the instruction note it acts on, and whether a stepwise command
   already committed its line. `exec` lends the ports to `run` as a
@@ -209,7 +209,8 @@ so the guard holds each to the same order.
   that a flow receives.
 - `composition.rs` is the one place that resolves anything about the host.
   `Env::from_process()` reads `SCRIBE_ROOT`, `HOME`, `CLAUDE_CONFIG_DIR`,
-  `CODEX_HOME`, `CLAUDE_CODE_ENTRYPOINT` and `SCRIBE_LOG` individually for
+  `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT` and
+  `SCRIBE_LOG` individually for
   host context, configuration and logging. It also captures the full process
   environment once as `cw_app::Env`. The binary probes help width from this
   snapshot before parsing; after parsing, `Console::detect` uses the same

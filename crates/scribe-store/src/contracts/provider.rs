@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 
-/// Supported host transcript and model transports.
+/// Supported transcript providers, some of which also offer a CLI model transport.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Provider {
     /// Claude Code transcripts and the Claude CLI.
@@ -14,14 +14,21 @@ pub enum Provider {
     /// Codex desktop transcripts and the Codex CLI.
     #[serde(rename = "codex")]
     Codex,
+    /// Antigravity CLI and IDE transcripts.
+    #[serde(rename = "antigravity")]
+    Antigravity,
 }
 
 impl Provider {
+    /// All supported transcript providers.
+    pub const ALL: [Self; 3] = [Self::ClaudeCode, Self::Codex, Self::Antigravity];
+
     /// Stable persisted spelling.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::ClaudeCode => "claude-code",
             Self::Codex => "codex",
+            Self::Antigravity => "antigravity",
         }
     }
 }
@@ -38,7 +45,10 @@ impl FromStr for Provider {
         match s {
             "claude-code" => Ok(Self::ClaudeCode),
             "codex" => Ok(Self::Codex),
-            _ => Err(String::from("provider must be claude-code or codex")),
+            "antigravity" => Ok(Self::Antigravity),
+            _ => Err(String::from(
+                "provider must be claude-code, codex or antigravity",
+            )),
         }
     }
 }

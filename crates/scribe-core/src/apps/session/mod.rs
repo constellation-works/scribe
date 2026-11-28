@@ -404,7 +404,9 @@ fn activity_subject(ctx: &Context, id: &SessionRef, author: &AuthorName) -> Audi
 /// [`Error`]: the flow's own error, as it was before the app moved.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
     let audit = Audit::declared(command.audit(), || command.subject(ctx));
-    guarded(ctx, audit, || Ok(run(&ctx.core(), command)?))
+    guarded(ctx, audit, || {
+        Ok(run(&ctx.core(), ctx.provider(), command)?)
+    })
 }
 
 /// Run `command` against `ctx` with no audit line, as the binary's catalog
@@ -415,19 +417,20 @@ pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError
 /// As [`exec`].
 #[cfg(any(test, feature = "test-support"))]
 pub fn exec_unaudited(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
-    guarded(ctx, None, || Ok(run(&ctx.core(), command)?))
+    guarded(ctx, None, || Ok(run(&ctx.core(), ctx.provider(), command)?))
 }
 
 /// Run `command` against `ctx`: dispatch only.
 pub(crate) fn run<E: PortError>(
     ctx: &Ctx<'_, E>,
+    provider: Provider,
     command: Command<'_>,
 ) -> Result<Outcome, Error<E>> {
     Ok(match command {
         Command::List(input) => Outcome::Listed(Box::new(list::list(ctx, *input)?)),
         Command::Show { id, segment } => Outcome::Shown(Box::new(show::show(ctx, &id, segment)?)),
         Command::Pass(input, host) => {
-            Outcome::Passed(Box::new(pass::settle_only(ctx, &host, input)?))
+            Outcome::Passed(Box::new(pass::settle_only(ctx, &host, input, provider)?))
         }
         Command::PassPrepare(input, host) => {
             Outcome::PassPrepared(Box::new(pass::prepare(ctx, &host, input)?))
@@ -441,6 +444,11 @@ pub(crate) fn run<E: PortError>(
         Command::Catalog(input) => Outcome::Passed(Box::new(catalog::run(ctx, input)?)),
         Command::CatalogBegin(input, provider) => {
             Outcome::CatalogBegun(Box::new(catalog::begin_job(ctx, input, provider)?))
+        }
+        Command::Rebuild(_) if provider == Provider::Antigravity => {
+            return Err(
+                WriteError::Usage(crate::config::ANTIGRAVITY_MODEL_TRANSPORT.to_owned()).into(),
+            );
         }
         Command::Rebuild(input) => Outcome::Passed(Box::new(rebuild::check(ctx, &input)?)),
         Command::RebuildPrepare(input) => {

@@ -144,6 +144,15 @@ pub(crate) struct HookArgs {}
 /// Run one `hook` verb on the payload read from stdin: the hook app decodes
 /// it, inside the audit guard `audit` names.
 pub(super) fn run(command: HookCommand, ctx: &Context) -> Result<Output, CliError> {
+    let hook = match command {
+        HookCommand::SessionStart(_) => HookEvent::SessionStart,
+        HookCommand::UserPromptSubmit(_) => HookEvent::UserPromptSubmit,
+        HookCommand::Stop(_) => HookEvent::Stop,
+        HookCommand::SessionEnd(_) => HookEvent::SessionEnd,
+    };
+    if ctx.provider() == scribe_core::Provider::Antigravity {
+        return Ok(replied(exec(ctx, Event::Antigravity(hook))?));
+    }
     #[cfg(test)]
     let input = match tests::group_add::take_hook_input() {
         Some(input) => Ok(input),
@@ -154,14 +163,8 @@ pub(super) fn run(command: HookCommand, ctx: &Context) -> Result<Output, CliErro
     let mut read_past =
         |provider, id: &_, path: &_| group_add::read_past(&ctx.with_provider(provider), id, path);
     let event = if ctx.provider() == scribe_core::Provider::Codex {
-        let event = match command {
-            HookCommand::SessionStart(_) => HookEvent::SessionStart,
-            HookCommand::UserPromptSubmit(_) => HookEvent::UserPromptSubmit,
-            HookCommand::Stop(_) => HookEvent::Stop,
-            HookCommand::SessionEnd(_) => HookEvent::SessionEnd,
-        };
         Event::Codex {
-            event,
+            event: hook,
             input,
             read_past: &mut read_past,
         }

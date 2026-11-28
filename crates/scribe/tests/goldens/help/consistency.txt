@@ -17,7 +17,7 @@ Options:
 
 Global options:
       --provider <PROVIDER>
-          Transcript provider for hooks, discovery and catalog; picks [models] or [codex.models] for model calls [default: claude-code; allowed: claude-code, codex]
+          Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
 
       --root <DIR>
           Data directory [default: $SCRIBE_ROOT, else ~/.scribe]

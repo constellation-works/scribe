@@ -8,7 +8,7 @@ status: Draft
 feature: scribe
 doc_role: design
 type: design
-summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads Claude Code and Codex sessions only); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the five replacement Orbit jobs are built, and only the §19.5 `providers/` deletion and model-config migration (ORB-28144) remain) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs; no app flow calls `Models`.
+summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads local provider transcripts); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the five replacement Orbit jobs are built, and only the §19.5 `providers/` deletion and model-config migration (ORB-28144) remain) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs; no app flow calls `Models`.
 tags: [scribe, plugin, architecture]
 paths: ["crates/**", "plugin/**", "scripts/**", "Makefile"]
 related_features: [scribe]
@@ -369,7 +369,7 @@ The note domain is deleted in S1 and replaced by:
 | `proposal` | `Proposal`, its id, kind, state and quotes | none |
 | `record` | the metadata every record shares: `Project`, `Topic`, `Related`; list selection (`Listing`) | none |
 | `config` | parsing `config.toml` text into tags, models, cadence and redaction settings | none (takes text) |
-| `transcript` | parsing a Claude Code transcript (JSONL) into typed messages, dropping tool payloads and synthetic turns | none (takes bytes) |
+| `transcript` | parsing provider transcripts into typed messages, dropping tool payloads and synthetic turns | none (takes bytes) |
 | `verbatim` | the one quote check ([§6.4](#64-the-verbatim-check)) | none |
 | `search` | tokenizing and BM25 ranking over entries and session units ([§6.2](#62-retrieval-model-free)) | none |
 | `consistency` | candidate pairing, staleness, proposal validation | none |
@@ -1729,7 +1729,7 @@ picks. scribe never scans or catalogs on its own
 
 **Choosing: `scribe transcript list`.** `scribe transcript list --since
 <date> [--until <date>] [--project <slug>]… [--min-turns <n>] [--limit
-<n>]` lists the Claude Code transcripts under the projects directory that
+<n>]` lists the selected provider's transcripts that
 have no record and no switch, model-free, newest first. A row is
 `{session, project, project_mentions, cwd, started, ended, bytes,
 daniel_turns, first_prompt}`: `daniel_turns` counts Daniel's typed turns
@@ -6873,8 +6873,8 @@ A named transcript that is present but fails its check instead returns
 `scribe: group add refused — transcript for session <id> refused: <reason>;
 nothing changed` (`provenance_failed`). That failure is audited against the
 typing session, not the named session. A named session need not have been
-recorded. Both supported providers are searched, including archived
-Codex rollouts, regardless of the caller’s provider. When its transcript is still
+recorded. All supported transcript providers are searched, including archived
+Codex rollouts and Antigravity logs, regardless of the caller’s provider. When its transcript is still
 on disk, its typed turns are stored with the selection a member's own turns get (a typed turn, not an agent
 or harness turn, nor a copied history) whatever their age, and its capture
 cursor is set after the last of them, so a later capture neither repeats them
@@ -7784,3 +7784,31 @@ settings and consent are required; no provider-specific logic enters Orbit.
 See the [Codex plugin section in the guide](../../guide.md#codex-plugin) for
 current installation/trust prerequisites and the explicit same-OS-user
 accident-guard limitation.
+
+## Antigravity transcript provider
+
+ORB-29933 adds the persisted provider spelling `antigravity`. On the CLI,
+`ANTIGRAVITY_CONVERSATION_ID` supplies the current session id. Composition
+searches `ANTIGRAVITY_APP_DATA_DIR` and the existing Antigravity CLI, desktop
+and IDE roots under `$HOME/.gemini`. Sandbox callers supply their own root
+through `Context::with_antigravity_home`. The override replaces discovery
+roots, including when the caller supplies `None`.
+
+The exact suffix `brain/<conversation-id>/.system_generated/logs/transcript.jsonl`
+binds the checked file to its session. Discovery enumerates only the
+`brain` directory. The configured root and the components beneath it are
+opened without following links, and the transcript's ownership and mode
+are verified on the open handle. Duplicate logs across roots are ambiguous.
+A malformed JSONL row refuses the entire read. Conversation keeps only
+`USER_EXPLICIT`/`USER_INPUT` request bodies and `MODEL`/`PLANNER_RESPONSE`
+content. Only a top-level `<USER_REQUEST>` confers human provenance.
+Metadata, settings changes and skill wrappers are stripped. Thinking,
+tool calls and generic tool output do not enter the conversation. Step
+indices identify messages within the conversation.
+
+Transcript list/show, group join and backfill, and the existing typed
+group-add flow can read these logs. The provider has no direct model
+transport. The CLI reports the Orbit session jobs when Antigravity needs
+model work, and model transport config refuses the provider. The Orbit
+jobs use their configured crews. Native lifecycle support and Orbit
+plugin configuration have separate delivery tasks.

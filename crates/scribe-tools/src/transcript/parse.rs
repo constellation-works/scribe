@@ -294,6 +294,8 @@ impl<'de> Deserialize<'de> for LooseBool {
 struct RawLine<'a> {
     #[serde(rename = "type", default, borrow)]
     kind: MaybeStr<'a>,
+    #[serde(default)]
+    step_index: Option<IgnoredAny>,
     #[serde(default, borrow)]
     uuid: MaybeStr<'a>,
     #[serde(default, borrow)]
@@ -619,16 +621,16 @@ pub fn survey_with_cwd(bytes: &[u8]) -> (Survey, Option<String>) {
     (survey_from(&analysis.messages, bytes.len()), analysis.cwd)
 }
 
-/// One pass over `bytes`: Codex is detected from the first parseable line,
+/// One pass over `bytes`: non-Claude formats are detected from the first parseable line,
 /// and Claude lines are deserialized into a typed borrowed view, so no
 /// `serde_json::Value` DOM is built per line.
-fn analyze(bytes: &[u8], with_line_indices: bool, detect_codex: bool) -> Analysis {
+fn analyze(bytes: &[u8], with_line_indices: bool, detect_provider: bool) -> Analysis {
     let mut seen = std::collections::HashSet::new();
     let mut messages = Vec::new();
     let mut refused = Vec::new();
     let mut line_indices = with_line_indices.then(Vec::new);
     let mut cwd: Option<String> = None;
-    let mut decided = !detect_codex;
+    let mut decided = !detect_provider;
     for (line_index, line) in bytes.split(|&b| b == b'\n').enumerate() {
         let raw = match serde_json::from_slice::<RawLine<'_>>(line) {
             Ok(raw) => raw,
@@ -641,6 +643,14 @@ fn analyze(bytes: &[u8], with_line_indices: bool, detect_codex: bool) -> Analysi
         };
         if !decided {
             decided = true;
+            if raw.step_index.is_some() {
+                return Analysis {
+                    messages: super::antigravity::parse(bytes).unwrap_or_default(),
+                    refused: Vec::new(),
+                    line_indices: None,
+                    cwd: None,
+                };
+            }
             if matches!(
                 raw.kind.as_deref(),
                 Some("session_meta" | "response_item" | "turn_context")

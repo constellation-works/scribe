@@ -159,8 +159,16 @@ impl ClaudeCliModels {
         prompt: String,
         budget: Duration,
     ) -> Result<Value, ModelError> {
-        if self.provider == Provider::Codex {
-            return codex::call(&self.env, &self.redactor, model, schema, prompt, budget);
+        match self.provider {
+            Provider::Codex => {
+                return codex::call(&self.env, &self.redactor, model, schema, prompt, budget);
+            }
+            Provider::Antigravity => {
+                return Err(ModelError::Unavailable(
+                    crate::config::ANTIGRAVITY_MODEL_TRANSPORT.to_owned(),
+                ));
+            }
+            Provider::ClaudeCode => {}
         }
         let ran = supervise(
             self.command(&argv(model, schema)),
