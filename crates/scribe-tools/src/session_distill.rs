@@ -11,10 +11,6 @@ pub use check::{
 use scribe_store::entry::Speaker;
 pub use scribe_store::{MemoryContext, PendingContext};
 use std::fmt::Write as _;
-use std::time::Duration;
-
-/// How long the session model may take for one session (2_design.md §5.2).
-pub const SESSION_BUDGET: Duration = Duration::from_secs(120);
 
 /// The `memory` and `signal` properties the session schema gains when memory is
 /// requested (2_design.md §13.3).
@@ -26,7 +22,7 @@ pub const SESSION_SCHEMA: &str = r#"{"type":"object","properties":{"title":{"typ
 /// The JSON schema of a compression-only session header answer.
 pub const SESSION_HEADER_SCHEMA: &str = r#"{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string","description":"shortened summary; aim for at most 900 characters, hard limit 1200"},"goals":{"type":"string"},"next":{"type":"array","items":{"type":"string"},"description":"shortened next steps; aim for at most 750 characters in all, hard limit 1000"}},"required":["title","summary","goals","next"],"additionalProperties":false}"#;
 
-/// The shipped instruction text of a [`SessionRequest`]
+/// The shipped instruction text of a [`SessionWindowInput`]
 /// (`[instructions] session` replaces it).
 pub const SESSION_INSTRUCTIONS: &str = "You keep the record of one coding session between {user} \
      and an AI assistant. Read the record so far, if any, and the conversation's new messages, \
@@ -133,12 +129,6 @@ pub struct LinkedRecord {
 /// (2_design.md §5.3).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SessionWindowInput {
-    /// The model id (`models.session`).
-    #[serde(skip)]
-    pub model: String,
-    /// How long the call may take.
-    #[serde(skip)]
-    pub budget: Duration,
     /// The record so far; `None` on the first window of the first pass.
     pub previous: Option<PreviousRecord>,
     /// The latest records of the sessions this one links to, as context:
@@ -190,9 +180,6 @@ pub struct SessionWindowInput {
     #[serde(flatten)]
     pub voice: Voice,
 }
-
-/// The interim provider adapter uses the same window as the Orbit activity.
-pub type SessionRequest = SessionWindowInput;
 
 /// One of the user's turns that fired a trigger of a capture tag.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -619,12 +606,6 @@ pub struct SessionHeader {
 /// Shorten a refused header without sending the conversation or segments.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SessionHeaderRequest {
-    /// The same session model as the original request.
-    #[serde(skip)]
-    pub model: String,
-    /// How long the retry may take.
-    #[serde(skip)]
-    pub budget: Duration,
     /// Only the original answer's prose header fields.
     pub header: SessionHeader,
     /// The hard character budgets.
@@ -696,7 +677,7 @@ pub struct TermAnswer {
     pub message: String,
 }
 
-/// The model's answer to a [`SessionRequest`], unchecked: the pass checks
+/// The model's answer to a [`SessionWindowInput`], unchecked: the pass checks
 /// its budgets and shape and runs every term through the verbatim check.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]

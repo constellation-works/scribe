@@ -985,7 +985,7 @@ basis (the latest revision, the profile file's hash, the cursor and the
 item it returns `nothing_new` and the job runs no later step and writes
 nothing. Otherwise the job runs the `scribe_profile_refresh` activity on the
 crew prepare returns from the plugin key `profile_refresh_crew` (default
-`haiku`), once and without the lock; `[models] profile` selects no model.
+`haiku`), once and without the lock.
 Apply then writes under the lock only if nothing changed meanwhile (the
 basis; else `memory_changed`). The answer is
 refused whole when the profile does not have the seven headings
@@ -1151,13 +1151,6 @@ action = true                    # an action tag: work items for a consumer
 require_quote = false            # agents' entries must quote Daniel (memory and action tags)
 ask_first = false                # agents ask before writing (action tags only)
 
-[models]
-ask = "claude-sonnet-5-5"
-session = "claude-haiku-5-5"
-referent = "claude-haiku-5-5"
-profile = "claude-sonnet-5-5"    # memory refresh; gpt-6-luna under Codex
-credentials = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"]
-
 [catalog]
 every_minutes = 20
 every_turns = 10
@@ -1184,9 +1177,16 @@ name = "Sam"
 
 [instructions]                   # replaces a model use's shipped instruction text
 session = "You write {user}'s session record from the messages below."
-# also: session_header, profile, group_summary; annotation, ask, consistency
+# also: session_header, profile, group_summary; annotation, consistency
 # and removal load and are checked but unused
 ```
+
+*`[redact] env`.* Scribe masks the live values of `CLAUDE_CODE_OAUTH_TOKEN`,
+`ANTHROPIC_API_KEY` and `OPENAI_API_KEY` whenever those variables are set.
+Every name explicitly listed in `env` must have a nonempty value in the
+writing process. The retired `[models]` and `[codex.models]` tables fail
+config load. Before updating each host, add their custom credential names
+to `[redact] env` and remove the old tables.
 
 *`[user]` and `[instructions]`.* Every model prompt opens with its use's
 instruction text (what to do and what to catch) and continues with the
@@ -1618,7 +1618,7 @@ exits 0.
   `fsync` of the directory, in its write's transaction. Lock acquisition gives up after
   10 seconds with `store_locked`, naming the holder.
 - **Redaction** (S2). Before a write, `Redactor` replaces each live
-  value of the variables in `[redact] env` and `[models] credentials` with
+  value of the default and configured `[redact] env` variables with
   `[redacted:<NAME>]`, and each high-confidence credential shape
   (`Authorization: Bearer …`, `ghp_`/`github_pat_`, `sk-ant-`/`sk-`,
   `AKIA…`, `xox[bp]-`, PEM private-key blocks) with a labelled marker, in
@@ -1707,6 +1707,4 @@ transcript refuses replay. Bootstrap starts in the current verified hook turn,
 not at the beginning of a historical transcript. An earlier typed opt-in alone
 does not activate a newly installed hook in a different turn.
 
-Config adds `[codex.models]` (all uses default `gpt-6-luna`, transport `codex`).
-Both model tables accept an explicit `provider` and per-use ids. Existing
-`[models]` defaults and persisted entry/session shapes remain compatible.
+Orbit's configured crews select the models for every transcript provider.

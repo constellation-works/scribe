@@ -3,7 +3,9 @@
 //! checks under its lock before reserving an entry id.
 
 use crate::claim::{PassClaim, claim_covers, own_lines, own_span, statement_tokens};
-use crate::models::{EntryCandidateAnswer, FiringTurn, PassMessage, SessionRequest, TagCriteria};
+use crate::models::{
+    EntryCandidateAnswer, FiringTurn, PassMessage, SessionWindowInput, TagCriteria,
+};
 use crate::tag::{TagDef, TagTable};
 use crate::{
     Admitted, Cite, Entry, EntryCandidate, EntryStatus, Outcome, OutcomeState, Project, Proposal,
@@ -136,7 +138,7 @@ pub fn admission(tags: &TagTable, tag: &TagName, speaker: Speaker, own: &str) ->
 #[must_use]
 pub fn check(
     answers: Vec<EntryCandidateAnswer>,
-    request: &SessionRequest,
+    request: &SessionWindowInput,
 ) -> Vec<EntryCandidateAnswer> {
     let writes = |tag: &str| {
         request
@@ -381,7 +383,7 @@ fn words(text: &str) -> BTreeSet<String> {
 pub fn candidate_exclusions(
     entries: &[Entry],
     proposals: &[Proposal],
-    request: &SessionRequest,
+    request: &SessionWindowInput,
 ) -> Vec<String> {
     let query = words(
         &request
@@ -425,7 +427,7 @@ pub fn candidate_exclusions(
 pub fn write_exclusions(
     entries: &[Entry],
     project: &Project,
-    request: &SessionRequest,
+    request: &SessionWindowInput,
 ) -> Vec<String> {
     if request.write_limit == 0 {
         return Vec::new();

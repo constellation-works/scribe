@@ -1,6 +1,6 @@
 Settle due or named sessions when no new window needs distillation
 
-Settles eligible sessions deterministically and prints the Orbit job command when new windows need distillation.
+Settles eligible sessions deterministically and prints the Orbit job command when new windows need distillation. Orbit runs the configured session distill and header crews.
 
 Usage: scribe session pass [OPTIONS]
 

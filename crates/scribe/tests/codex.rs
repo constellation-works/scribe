@@ -261,7 +261,7 @@ fn codex_windows_seal_resume_and_rebuild() {
     c.write();
     c.hook(&f, "Stop", "t", "");
     let config = f.root().join("config.toml");
-    std::fs::write(&config,"[catalog]\nwindow_messages=2\nsegment_windows=1\n[codex.models]\nsession='explicit-luna-id'\n").unwrap();
+    std::fs::write(&config, "[catalog]\nwindow_messages=2\nsegment_windows=1\n").unwrap();
     support::make_private(&config);
     let first = cli_pass(&f);
     assert_eq!(first["passes"][0]["result"], "written");

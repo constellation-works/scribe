@@ -36,7 +36,6 @@ pub(super) fn run(ApplyArgs {}: ApplyArgs, ctx: &Context) -> Result<Output, CliE
         ))
     })?;
     let command = Command::Apply {
-        provider: ctx.provider(),
         request: Box::new(request),
         routine: false,
     };

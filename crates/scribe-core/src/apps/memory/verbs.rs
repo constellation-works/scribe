@@ -7,14 +7,14 @@ use crate::apps::tag::ConfigReads;
 use crate::apps::tag::check_agent_author;
 use crate::entry::EntryStatus;
 use crate::memory::{self, Milestone, NowItem, Stem, profile};
-use crate::models::{MemoryContext, ProfileRequest, ProfileSession};
 use crate::repository::{HistoryRow, MemoryCommit};
 use crate::store::refusal;
 use crate::store::{bare, not_found};
 use crate::{AuthorName, MemoryShown, Redactor, Result, SessionId, Store, WriteRefusal};
+use scribe_tools::memory_refresh::ProfileSession;
 use scribe_tools::memory_refresh::{ApplyRefreshRequest, Basis};
 use std::collections::BTreeSet;
-use time::{Date, OffsetDateTime};
+use time::OffsetDateTime;
 
 /// The most sessions one refresh reads.
 pub const REFRESH_SESSIONS: usize = 40;
@@ -68,46 +68,6 @@ impl ProfileInputs {
     #[must_use]
     pub fn nothing_new(&self) -> bool {
         self.sessions.is_empty() && self.corrections.is_none() && self.passed.is_empty()
-    }
-
-    /// The model request for these inputs.
-    #[must_use]
-    pub fn request(
-        &self,
-        model: String,
-        budget: std::time::Duration,
-        voice: crate::voice::Voice,
-    ) -> ProfileRequest {
-        let ctx = |stem: &Stem, date: Date, title: &str| MemoryContext {
-            stem: stem.to_string(),
-            date: crate::record::nullable_date::format(date),
-            title: title.to_owned(),
-        };
-        ProfileRequest {
-            model,
-            budget,
-            profile: self.profile.clone(),
-            corrections: self.corrections.clone(),
-            hints: self.hints.clone(),
-            sessions: self.sessions.clone(),
-            now: self
-                .now
-                .iter()
-                .map(|n| ctx(&n.stem, n.date, &n.title))
-                .collect(),
-            passed: self
-                .passed
-                .iter()
-                .map(|n| ctx(&n.stem, n.date, &n.title))
-                .collect(),
-            milestones: self
-                .milestones
-                .iter()
-                .map(|m| ctx(&m.stem, m.date, &m.title))
-                .collect(),
-            preferences: self.preferences.clone(),
-            voice,
-        }
     }
 }
 

@@ -41,8 +41,6 @@ pub struct GroupAddInput<'i> {
     pub session: &'i SessionId,
     /// The prompt's working directory.
     pub cwd: &'i str,
-    /// The provider whose hook this is.
-    pub provider: Provider,
 }
 
 /// Apply a typed `group add` line, reading each named session's past
@@ -61,7 +59,6 @@ pub fn run<E: HookPortError>(
         named,
         session,
         cwd,
-        provider,
     } = *input;
     if named.len() > MAX_SESSIONS {
         return Ok(refusal(
@@ -73,7 +70,7 @@ pub fn run<E: HookPortError>(
             session,
         ));
     }
-    let config = ctx.store.read().tags().config()?.for_transcript(provider);
+    let config = ctx.store.read().tags().config()?;
     let redactor = ctx.redaction.redactor(&config).map_err(HookError::Port)?;
     // Joined time is taken before any transcript is read, so a turn appended
     // while the snapshots are read is never dated before the membership.

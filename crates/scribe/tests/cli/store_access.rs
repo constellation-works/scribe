@@ -165,7 +165,7 @@ fn an_invalid_config_is_refused_naming_the_file_and_line() {
     let fx = Fixture::seeded();
     std::fs::write(
         fx.root().join("config.toml"),
-        "[models]\nask = \"x\"\nanswer = 1\n",
+        "[catalog]\nevery_turns = 2\nunknown = 1\n",
     )
     .unwrap();
     let out = fx.check(&["tag", "list", "--json"], Code(1));

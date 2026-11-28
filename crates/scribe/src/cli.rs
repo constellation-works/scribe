@@ -26,6 +26,8 @@ Examples:
   scribe search \"merge policy\" --kind session --since 2026-11-01
   scribe entry list | cut -f1,6
 
+Orbit jobs run the activities for session distillation, profile refresh and group summaries.
+
 Exit status: 0 on success, 1 when a command fails, 2 on a usage error.";
 
 /// Read the user's recorded preferences, and the records of the sessions they cataloged.

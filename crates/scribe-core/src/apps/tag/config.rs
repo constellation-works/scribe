@@ -67,19 +67,14 @@ impl<A: Access> ConfigReads for Tags<'_, A> {
 }
 
 impl crate::composition::Context {
-    /// Config with provider-specific model defaults resolved.
+    /// The store configuration.
     ///
     /// # Errors
     ///
     /// When the store or `config.toml` cannot be read.
     #[cfg(any(test, feature = "test-support"))]
     pub fn config(&self) -> Result<Config, crate::CommandError> {
-        Ok(self
-            .store()
-            .read()
-            .tags()
-            .config()?
-            .for_transcript(self.provider()))
+        Ok(self.store().read().tags().config()?)
     }
 }
 

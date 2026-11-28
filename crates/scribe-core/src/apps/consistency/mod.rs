@@ -7,7 +7,7 @@ mod scan;
 #[cfg(test)]
 mod tests;
 
-pub use scan::{COMMAND, Deactivated, DeactivationFailed, ScanError, ScanInput, ScanOutcome};
+pub use scan::{COMMAND, Deactivated, DeactivationFailed, ScanError, ScanOutcome};
 
 use crate::composition::Context;
 use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
@@ -17,7 +17,7 @@ use crate::runtime::{Ctx, PortError};
 /// A `consistency` command.
 pub enum Command {
     /// `consistency scan`.
-    Scan(ScanInput),
+    Scan,
 }
 
 impl Command {
@@ -28,7 +28,7 @@ impl Command {
     #[must_use]
     pub fn audit(&self) -> Option<AuditMeta> {
         match self {
-            Self::Scan(_) => Some(AuditMeta {
+            Self::Scan => Some(AuditMeta {
                 command: COMMAND,
                 stepwise: false,
             }),
@@ -39,7 +39,7 @@ impl Command {
     #[must_use]
     pub fn subject(&self, _ctx: &Context) -> AuditSubject {
         match self {
-            Self::Scan(_) => AuditSubject::default(),
+            Self::Scan => AuditSubject::default(),
         }
     }
 }
@@ -113,6 +113,6 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
 /// Run `command` against `ctx`: dispatch only.
 pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Outcome, Error<E>> {
     match command {
-        Command::Scan(input) => Ok(Outcome::Scanned(Box::new(scan::run(ctx, input)?))),
+        Command::Scan => Ok(Outcome::Scanned(Box::new(scan::run(ctx)?))),
     }
 }

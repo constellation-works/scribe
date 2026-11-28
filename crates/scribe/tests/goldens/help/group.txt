@@ -7,7 +7,7 @@ Commands:
   join      Join a named seat under your own author name
   backfill  Store earlier typed turns for each current seat holder
   leave     Remove the calling session from its seat
-  close     Summarize and close the group from its opener, seat holder or a quote
+  close     Close the group with a supplied summary or explicit --no-summary
   evidence  Read bounded evidence for drafting a close summary
   show      Show one group, its references and its seat chains
   list      List groups newest first with their rosters

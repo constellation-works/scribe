@@ -147,7 +147,7 @@ pub fn run<E: PortError>(
     } = input;
     if provider == Provider::Antigravity {
         return Err(CatalogError::Usage(
-            crate::config::ANTIGRAVITY_MODEL_TRANSPORT.to_owned(),
+            crate::runtime::errors::ANTIGRAVITY_ORBIT_JOBS.to_owned(),
         ));
     }
     check_agent_author(author)?;
@@ -307,7 +307,7 @@ pub fn begin<E: PortError>(
         }
     };
     let store = ctx.store;
-    let config = store.read().tags().config()?.for_transcript(provider);
+    let config = store.read().tags().config()?;
     let _redactor = ctx
         .redaction
         .redactor(&config)

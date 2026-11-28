@@ -237,7 +237,7 @@ where
             ));
         }
     }
-    let group_outcomes: Vec<HookOutcome> = group::codex_turns(ctx, provider, &id, &rollout.typed)?
+    let group_outcomes: Vec<HookOutcome> = group::codex_turns(ctx, &id, &rollout.typed)?
         .into_iter()
         .collect();
     // Ends without a replay: Stop runs (or the reply is silent), after the

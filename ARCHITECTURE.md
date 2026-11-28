@@ -29,7 +29,7 @@ scribe  ->  scribe-core  ->  scribe-store
 | Crate | Owns | Internal dependencies | Banned |
 |-------|------|-----------------------|--------|
 | `scribe` (binary) | Argument declarations, the grouped root help, the mapping from arguments to an app's `Command`, rendering and exit codes. Rendered command payloads use the kit's `cw-cli` sink. Scribe writes startup help and version to locked stdout, usage errors to stderr, and logging to stderr; the kit's terminal probe supplies help width and the post-parse console decision. It reads no environment variable: composition reads selected host, configuration and log values and passes them alongside a `cw-app` process snapshot for the terminal decision. It declares no audit and decides nothing about a record. | `scribe-core` only | `rusqlite`, `cw-sqlite` |
-| `scribe-core` | The apps (`apps/<app>/`), the `runtime/` they run against, composition (`composition.rs`, which reads selected host, configuration and log variables and separately captures the full process environment as the terminal snapshot, and declares fixed variables in the environment usage table as `cw-app` `EnvVar`s), the config (`config.rs`) and, for now, the model adapters (`providers/`). Configured redaction variables are read live when composition builds the redactor. Only `apps/init/install.rs` names `cw-fs` (the project scaffold's atomic writes and lock). | `scribe-store`, `scribe-tools` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite` |
+| `scribe-core` | The apps (`apps/<app>/`), the `runtime/` they run against, composition (`composition.rs`, which reads selected host, configuration and log variables and separately captures the full process environment as the terminal snapshot, and declares fixed variables in the environment usage table as `cw-app` `EnvVar`s) and the config (`config.rs`). Configured redaction variables are read live when composition builds the redactor. Only `apps/init/install.rs` names `cw-fs` (the project scaffold's atomic writes and lock). | `scribe-store`, `scribe-tools` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `rustix`, `tempfile` |
 | `scribe-store` | The data root and `scribe.db`, one repository per record, and the record shapes (`contracts/`). The only crate that touches the data root. Its file layer is the kit's `cw-fs` (durable writes, owner-only checks, capped reads, the advisory lock) and its SQLite open, configuration, migration and WAL-checkpoint layer is the kit's `cw-sqlite` (using `cw-sqlite`'s re-exported `rusqlite`); the store keeps no copy. | — | `clap`, `tracing-subscriber`, any terminal crate, direct `rusqlite` |
 | `scribe-tools` | The functions hooks and activities are built from, each subject whole in one place: transcripts found, read and parsed, the pass window, `#scribe` markers and control lines, hook payloads, project lookup, the origin guard and the text primitives. Its own `fs.rs` is its only file access. | `scribe-store` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `tempfile` |
 
@@ -38,8 +38,7 @@ Dev-dependencies are exempt: the tests of `scribe-core` and `scribe` stage
 database states with `rusqlite`, and use `tempfile` for their roots. The
 script checks `[dependencies]`, `[build-dependencies]`,
 `[target.<cfg>.dependencies]` and `[target.<cfg>.build-dependencies]`, never
-`[dev-dependencies]` or `[target.<cfg>.dev-dependencies]`. In the core,
-`rustix` and `tempfile` are normal dependencies for `providers/` only.
+`[dev-dependencies]` or `[target.<cfg>.dev-dependencies]`.
 
 The binary's normal dependencies are `scribe-core`, the argument, output and
 host crates (`clap`, `serde`, `serde_json`, `thiserror`, `time`, `tracing`,
@@ -117,7 +116,7 @@ common < entry < export < group < hook < init < mark < memory < proposal < searc
 ## `scribe-core`
 
 ```
-lib.rs               pub mod apps, composition, providers; the store's shapes and the moved modules re-exported
+lib.rs               pub mod apps, composition; the store's shapes and the moved modules re-exported
 apps/<app>/
   mod.rs             Command (with audit and subject), Outcome, Error, exec, run: dispatch only
   <flow>.rs          one file per command or hook event
@@ -133,11 +132,10 @@ composition/host/    the runtime port traits implemented on Context
 config.rs            config.toml shapes and parsing
 config/tags.rs       tag and capture config, including the shipped-tag merge
 config/voice.rs      the prompt half of voice
-providers/           interim: the Models port, its shapes (models.rs) and the CLI adapters (cli.rs, cli/)
 ```
 
 The core's root modules are its places: `apps`, `composition`, `config`,
-`providers` and `runtime`. `lib.rs` declares a file module only for one of
+and `runtime`. `lib.rs` declares a file module only for one of
 them, and the guard fails a new one until it is given a place here and in
 [the script](scripts/check-dependency-direction.sh).
 
@@ -200,7 +198,7 @@ import is read as the `crate::` path it names, and a grouped import is read
 as the paths it names (`crate::{apps::entry::X}`, `crate::apps::{entry::X}`),
 so the guard holds each to the same order.
 
-### Runtime, composition and providers
+### Runtime and composition
 
 - `runtime` is `pub(crate)`: the binary never names it. It holds four
   subjects: the context (`Ctx` and its ports), id resolution, error mapping
@@ -218,8 +216,7 @@ so the guard holds each to the same order.
   The snapshot can include and reread those same variables, as well as
   configured redaction variables present in the process when captured.
   Redactor construction uses a separate source: `Context::redactor` reads the
-  configured `[redact] env` names live from the process environment when it
-  builds a redactor. `Context::resolve` selects the data directory
+  default and configured `[redact] env` names live when it builds a redactor. `Context::resolve` selects the data directory
   (`--root` > `SCRIBE_ROOT` > `$HOME/.scribe`), opens a `Store` handle and
   resolves the transcript roots and provider state. `Context::at` wraps the
   root and optional transcripts supplied by the plugin. Neither constructor
@@ -227,18 +224,13 @@ so the guard holds each to the same order.
   configuration read it on demand through the store-backed config access
   (for example, tag configuration parses a supplied config file and uses
   built-in defaults when the file is absent).
-  `Context::models` reads its allowed process values when building the model
-  adapter.
   `composition/host/` implements `runtime`'s ports on the `Context` (STD-02
   R42), so `runtime` never imports `composition`.
-- `providers/` is interim while ORB-27911 removes Scribe's own model calls.
-  Session pass, session catalog, session rebuild, group close and memory
-  refresh use deterministic prepare/apply/begin/finish flows; Orbit jobs
-  perform their model work. The provider adapters remain until their deletion
-  (ORB-28144). Group close reads evidence, drafts outside the store, then
-  applies the supplied summary atomically. The CLI compares the evidence
-  digest only when `--if-evidence` is supplied; the plugin apply tool always
-  requires it.
+- Session pass, catalog, rebuild, group close and memory refresh use deterministic
+  prepare and apply operations. The request and answer shapes live in
+  `scribe-tools`. Orbit runs the activities and chooses their crews. Group
+  close commits a supplied summary atomically. The CLI checks the evidence
+  digest when `--if-evidence` is supplied, and the plugin always requires it.
 
 ## `scribe-store`
 
@@ -444,12 +436,7 @@ express. "Module" includes any file added later.
   handle types and on each `std::fs` operation it forwards),
   `scribe-core/src/composition.rs` (item-scoped on the helpers that read an
   environment variable, resolve the working directory, take the `cw-app`
-  snapshot and read `PATH` metadata), `scribe-core/src/providers/cli.rs`
-  (statement-level on `supervise`'s `Command::spawn` call only; its drain
-  result travels on capacity-one `std::sync::mpsc::sync_channel`, which is not
-  a banned path, so `std::sync::mpsc::channel` and other disallowed methods
-  remain banned throughout `providers/cli.rs` and `providers/cli/codex.rs`),
-  and `scribe/src/output/common/console.rs` (item-scoped on the helpers that
+  snapshot and read `PATH` metadata), and `scribe/src/output/common/console.rs` (item-scoped on the helpers that
   return the locked or raw `std::io::{stdout,stderr}` handles, STD-02 R15; `main`
   and the rest of the binary have no exemption and receive captured values).
   `scripts/tests/check-gates.sh` compiles each adapter with its real
@@ -483,16 +470,9 @@ express. "Module" includes any file added later.
 - **App order:** every directory under `apps/` is in the order above; an app
   imports only lower apps, through their `mod.rs`; no common, shared
   or util app.
-- **The host and sockets, in the core:** `composition.rs` imports no app;
-  only `providers/` names `rustix` and `tempfile`; nothing opens a socket
-  (`std::net`).
-- **The model callers:** the dependency guard allows only
-  `apps/memory/refresh.rs`, `apps/group/close.rs`, their apps' `mod.rs` files,
-  and `runtime/errors.rs` to name `providers`, `Models`, `ModelError`,
-  `ModelsOnce` or `ModelsEach`. The flows no longer invoke an in-process
-  model; the remaining `ModelError` references are in `apps/group/mod.rs` and
-  `runtime/errors.rs`. `providers/` imports no app and no runtime, and the
-  model shapes import none of their callers.
+- **The host and sockets, in the core:** `composition.rs` imports no app,
+  `rustix` and `tempfile` are banned in production core dependencies, and
+  `std::net` is banned. Clippy bans subprocess execution across production code.
 - **The store:** only `db/` names `cw_sqlite` or `rusqlite` (through
   `cw_sqlite::rusqlite`), and no scribe source sets journal mode,
   `synchronous`, `busy_timeout`, `user_version`, `secure_delete`,

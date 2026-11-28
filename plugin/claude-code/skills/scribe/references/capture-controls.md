@@ -87,8 +87,9 @@ metadata record nothing. Before the host persists a prompt, recording may be pen
 Stop verifies it. Relay the hook's actual status. These checks prevent
 accidents. They do not authenticate a process running as the same OS user.
 
-Orbit chooses the session-pass, catalog and rebuild models by the
-`session_distill_crew` and `session_header_crew` settings.
+Orbit runs session-pass, catalog and rebuild activities using the
+`session_distill_crew` and `session_header_crew` plugin settings.
+`[instructions] session` and `session_header` supply local guidance.
 
 Stop and SessionEnd mark opted-in sessions due. `scribe session pass` settles
 sessions with no new window and prints the job command when there is more work.

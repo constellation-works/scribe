@@ -315,9 +315,7 @@ fn both_hook_commands_are_audited_under_their_command_path() {
         project: None,
         provider: Provider::ClaudeCode,
     });
-    let scan = consistency::Command::Scan(consistency::ScanInput {
-        provider: Provider::ClaudeCode,
-    });
+    let scan = consistency::Command::Scan;
     for (audit, path, stepwise) in [
         (
             Event::UserPromptSubmit {

@@ -430,7 +430,7 @@ fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
         assert!(!stderr.contains("fixture-credential") && !stderr.contains("fixture-token"));
     };
     let routing = [
-        "antigravity has no direct CLI model transport",
+        "antigravity is a transcript-only provider",
         "scribe-session-pass",
         "scribe-session-catalog",
         "scribe-session-rebuild",
@@ -516,12 +516,6 @@ fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
             id,
         ],
         2,
-        &routing,
-    );
-    fx.config("[models]\nprovider = \"antigravity\"\n");
-    require_refusal(
-        &["--provider", "antigravity", "transcript", "show", id],
-        1,
         &routing,
     );
     assert!(!invoked.exists(), "an Antigravity command invoked Claude");

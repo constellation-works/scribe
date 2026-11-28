@@ -8,6 +8,9 @@
 use crate::SessionId;
 use std::path::PathBuf;
 
+/// Guidance for an Antigravity CLI request that would need an Orbit activity.
+pub(crate) const ANTIGRAVITY_ORBIT_JOBS: &str = "antigravity is a transcript-only provider; run model work through the Orbit jobs scribe-session-pass, scribe-session-catalog, scribe-session-rebuild or scribe-memory-refresh";
+
 /// Why a read did not run.
 #[derive(Debug)]
 pub enum ReadError<E> {
@@ -181,9 +184,6 @@ pub enum CommandError {
         /// The transcripts directory that was searched.
         dir: std::path::PathBuf,
     },
-    /// A model call failed.
-    #[error(transparent)]
-    Model(#[from] crate::models::ModelError),
 }
 
 impl CommandError {
@@ -205,7 +205,6 @@ impl CommandError {
             Self::TranscriptRefused { .. } => "provenance_failed",
             Self::SessionCataloged(_) => "session_cataloged",
             Self::TranscriptNotFound { .. } => "transcript_not_found",
-            Self::Model(e) => e.code(),
         }
     }
 }

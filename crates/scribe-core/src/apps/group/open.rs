@@ -91,13 +91,7 @@ pub fn run<E: PortError>(
     // The opener's earlier typed turns are group record from its first
     // line. A transcript that cannot be read as turns stores none.
     let earlier = typed_turns(provider, consent.session(), &bytes)?;
-    let opened = store.open_group(
-        draft,
-        &consent,
-        &earlier,
-        ctx.clock.now(),
-        &redactor(ctx, provider)?,
-    )?;
+    let opened = store.open_group(draft, &consent, &earlier, ctx.clock.now(), &redactor(ctx)?)?;
     for id in opened.still_open {
         notices.push(format!("warning: group {id} is still open in this project"));
     }

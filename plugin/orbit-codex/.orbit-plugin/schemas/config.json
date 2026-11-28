@@ -13,7 +13,7 @@
     },
     "codex_home": {
       "type": "string",
-      "description": "Absolute existing Codex state directory, read-only for existing auth/config/transcripts. Required by this package; use the default Orbit package for Claude-only installations.",
+      "description": "Absolute existing Codex state directory, read-only for transcripts. Required by this package; use the default Orbit package for installations without these dedicated paths.",
       "minLength": 1,
       "pattern": "^/"
     },
@@ -39,7 +39,7 @@
     },
     "codex_runtime_tmp": {
       "type": "string",
-      "description": "Absolute existing tmp directory inside codex_home; Codex needs this narrow directory write at startup.",
+      "description": "Absolute existing tmp directory inside codex_home. This package retains a write grant for it.",
       "minLength": 1,
       "pattern": "^/"
     },

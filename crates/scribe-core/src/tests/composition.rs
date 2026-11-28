@@ -99,25 +99,3 @@ fn antigravity_root_override_replaces_resolved_roots_including_when_unset() {
         "ANTIGRAVITY_CONVERSATION_ID"
     );
 }
-
-#[test]
-fn antigravity_model_adapter_is_refused_for_either_origin_or_transport() {
-    use crate::composition::Context;
-    use crate::{Config, Provider};
-
-    let dir = tempfile::tempdir().unwrap();
-    let ctx = Context::at(dir.path().to_path_buf(), None);
-    let mut config = Config::default();
-    let no_transport = |ctx: &Context, config: &Config| {
-        let err = ctx
-            .models(config)
-            .expect_err("no Antigravity model adapter");
-        assert!(
-            err.to_string()
-                .contains("antigravity has no direct CLI model transport")
-        );
-    };
-    no_transport(&ctx.with_provider(Provider::Antigravity), &config);
-    config.models.provider = Provider::Antigravity;
-    no_transport(&ctx, &config);
-}

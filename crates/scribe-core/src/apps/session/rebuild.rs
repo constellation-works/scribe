@@ -21,7 +21,7 @@ use super::pass::{
 };
 use super::rules::refuse_busy;
 use crate::apps::tag::ConfigReads;
-use crate::models::{SessionAnswer, SessionHeader, SessionRequest};
+use crate::models::{SessionAnswer, SessionHeader, SessionWindowInput};
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState, Unreadable};
 use crate::store::forgotten_refusal;
@@ -674,7 +674,6 @@ impl Admitted {
             terms.extend(record.terms.iter().map(|t| t.term.clone()));
         }
         let request = pass::request(pass::RequestInput {
-            model: &self.config.models.session,
             previous,
             linked,
             window,
@@ -702,7 +701,7 @@ struct Transcript {
 }
 
 struct Window {
-    request: SessionRequest,
+    request: SessionWindowInput,
     offset: usize,
     end: usize,
     through: String,
@@ -775,7 +774,7 @@ fn admit<E: PortError>(
         .find(|(found, _)| *found == id)
         .map(|(_, path)| path)
         .ok_or_else(|| RebuildError::TranscriptMissing(id.clone()))?;
-    let config = store.read().tags().config()?.for_transcript(provider);
+    let config = store.read().tags().config()?;
     let redactor = ctx
         .redaction
         .redactor(&config)
@@ -802,7 +801,7 @@ fn stored_mark(tx: &crate::Tx<'_>, id: &SessionId) -> Result<(SessionRecord, Opt
 }
 
 /// Bind the window's messages, the cwd and the transcript through its end.
-fn digest(data: &Transcript, request: &SessionRequest, through: &str) -> String {
+fn digest(data: &Transcript, request: &SessionWindowInput, through: &str) -> String {
     let upto = data
         .messages
         .iter()
@@ -1076,7 +1075,7 @@ pub(crate) fn apply<E: PortError>(
             }
             let mut reply = RebuildApplied::new(RebuildStatus::RetryWindow, cursor);
             reply.correction = Some(refusal.clone());
-            let request = SessionRequest {
+            let request = SessionWindowInput {
                 correction: Some(refusal),
                 ..window.request
             };

@@ -34,7 +34,7 @@ orbit plugin validate plugin/.orbit-plugin --render
 PLUGIN_SRC="$(mktemp -d)/.orbit-plugin"   # outside the repository, same name
 cp -R plugin/.orbit-plugin "$PLUGIN_SRC"
 orbit plugin add "$PLUGIN_SRC"
-orbit plugin enable scribe --grant fs,network,env_pass
+orbit plugin enable scribe --grant fs
 ```
 
 `orbit plugin enable` also seeds the routines into the workspace repository's
@@ -47,7 +47,7 @@ claude plugin marketplace update scribe-local
 claude plugin update scribe@scribe-local
 PLUGIN_SRC="$(mktemp -d)/.orbit-plugin"   # a fresh copy of the current tree
 cp -R plugin/.orbit-plugin "$PLUGIN_SRC"
-orbit plugin upgrade scribe "$PLUGIN_SRC" --grant fs,network,env_pass
+orbit plugin upgrade scribe "$PLUGIN_SRC" --grant fs
 ```
 
 `claude plugin update` applies on the next Claude Code restart.
@@ -104,25 +104,28 @@ job command when new windows need distillation. `scribe session pass-prepare`
 and `scribe session pass-apply` accept the same JSON as the plugin tools on
 stdin and emit their results on stdout.
 
-The grants are: `fs` (read and write the store root, read the transcripts
-directory), `network` (the `claude` CLI) and `env_pass`
-(`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`). The `root` default,
-`/var/tmp`, means unset: Orbit grants writes only to a directory that
-exists, and scribe never opens a store there. If the store's
-`config.toml` names extra variables under `[redact] env`, add those
-names to `env_pass` in `plugin.yaml` as well: a routine that cannot see
-a configured redact name's value refuses (`redact_env_unset`) rather
-than write text it was told to mask.
+The backend needs the `fs` grant to read transcripts and read and write the
+store. The `root` default, `/var/tmp`, means unset. Orbit grants writes only
+to an existing directory, and scribe never opens a store at that default.
+Orbit's configured crews run the model activities in their own environments.
+
+Scribe's shipped exec backend passes no environment variables through
+`env_pass`. Scribe masks the default credential names when it can read their
+values and applies built-in credential-pattern redaction. If you explicitly
+list a variable in `[redact] env`, a write refuses with `redact_env_unset`
+when the writing process cannot read its value. A plugin installation that
+needs those exact-value masks must explicitly grant its own `env_pass` for
+the named variables.
 
 ## Tests
 
 ```sh
 cargo test -p scribe --test plugin        # envelope behaviour and the manifest contract
 PATH="$PWD/target/debug:$PATH" orbit plugin test plugin/.orbit-plugin \
-  --grant fs,network,env_pass  # the YAML goldens
+  --grant fs  # the YAML goldens
 ```
 
 The default package reads opted-in Codex transcripts when `codex_home` is
 configured. The [generated Codex package](../orbit-codex/README.md) remains
-available with its existing grants. Session-pass activities use Orbit's
+available with its additional Codex filesystem grants. Session-pass activities use Orbit's
 crew settings for both transcript providers.

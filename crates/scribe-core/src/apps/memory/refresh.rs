@@ -8,20 +8,18 @@ pub use super::verbs::{
     ProfileInputs, REFRESH_SESSIONS, REFRESH_SUMMARY_CHARS, REFRESH_VERBATIM_CHARS,
     REFRESH_VERBATIM_SESSIONS, RefreshWritten,
 };
+use crate::WriteRefusal;
 use crate::apps::tag::ConfigReads;
 use crate::memory::Stem;
-use crate::models::{MemoryContext, PROFILE_CHARS, PROMPT_MESSAGE_CHARS, bounded};
+use crate::models::MemoryContext;
 use crate::runtime::{Ctx, PortError};
-use crate::{Provider, WriteRefusal};
-use std::time::Duration;
+use scribe_tools::memory_refresh::{PROFILE_CHARS, bounded};
+use scribe_tools::window::PROMPT_MESSAGE_CHARS;
 use time::Date;
 
 pub use scribe_tools::memory_refresh::{
     ApplyRefreshRequest, Basis, PreparedProfileInputs, PreparedRefresh, RefreshCursor,
 };
-
-/// `memory refresh`'s model budget, fixed (2_design.md §15.6).
-pub const REFRESH_BUDGET: Duration = Duration::from_secs(120);
 
 /// Result of `memory apply` / `scribe.memory-refresh-apply`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,7 +61,7 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
         session: session.to_string(),
     });
     let prepared_inputs = PreparedProfileInputs {
-        // The same bounds the in-process prompt applied (STD-08 R1).
+        // Bound the profile and hints sent to the activity (STD-08 R1).
         profile: bounded(&inputs.profile, PROFILE_CHARS),
         corrections: inputs.corrections,
         hints: inputs
@@ -114,10 +112,9 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
 /// false), the config, the redactor, or the store.
 pub fn apply<E: PortError>(
     ctx: &Ctx<'_, E>,
-    provider: Provider,
     request: &ApplyRefreshRequest,
 ) -> Result<ApplyRefreshOutcome, Error<E>> {
-    let config = ctx.store.read().tags().config()?.for_transcript(provider);
+    let config = ctx.store.read().tags().config()?;
     let redactor = ctx.redaction.redactor(&config).map_err(Error::Port)?;
     match ctx
         .store

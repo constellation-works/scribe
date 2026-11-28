@@ -2,7 +2,7 @@
 # channel, SQLite-open and standard-stream boundaries, resolved by Clippy
 # regardless of path spelling. Allowed boundary owners carry
 # `#[expect(..., reason = "...")]` scoped to the approved operation itself — the
-# statement in scribe-store's db/files.rs and scribe-core's providers/cli.rs,
+# statement in scribe-store's db/files.rs,
 # the item (a field, a function or a binding) in scribe-tools' fs.rs,
 # scribe-core's composition.rs and scribe's output/common/console.rs. No module
 # carries a module-wide `#![expect(...)]`, so a path outside its owner's
@@ -49,14 +49,14 @@ disallowed-methods = [
     { path = "std::env::vars_os", reason = "capture environment variables in scribe_core::composition and pass values down" },
     { path = "std::env::current_dir", reason = "resolve the working directory in scribe_core::composition and pass it down" },
     { path = "std::env::home_dir", reason = "resolve the home directory in scribe_core::composition and pass it down" },
-    { path = "std::env::temp_dir", reason = "resolve temporary roots in scribe_core::composition (or use tempfile in providers/) instead of discovering a host temp directory" },
+    { path = "std::env::temp_dir", reason = "resolve temporary roots in scribe_core::composition instead of discovering a host temp directory" },
     # the process environment as a snapshot (cw-app), captured once by composition; the CLI crate receives it
     { path = "cw_app::env::Env::capture", reason = "capture the process environment once in scribe_core::composition::Env::from_process and pass it down" },
 
-    # std::process — children run through the supervised process adapter in scribe_core::providers::cli (STD-03 R11-R15)
-    { path = "std::process::Command::output", reason = "run child processes through scribe_core::providers::cli's bounded supervisor" },
-    { path = "std::process::Command::status", reason = "run child processes through scribe_core::providers::cli's bounded supervisor" },
-    { path = "std::process::Command::spawn", reason = "run child processes through scribe_core::providers::cli's bounded supervisor" },
+    # std::process — Scribe runs no child process (STD-03 R11-R15)
+    { path = "std::process::Command::output", reason = "Scribe runs no child process; agents run through Orbit" },
+    { path = "std::process::Command::status", reason = "Scribe runs no child process; agents run through Orbit" },
+    { path = "std::process::Command::spawn", reason = "Scribe runs no child process; agents run through Orbit" },
     { path = "std::process::exit", reason = "return an error or ExitCode and let main exit through normal command error handling" },
 
     # std::sync::mpsc — unbounded channels lack backpressure (STD-03)

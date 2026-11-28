@@ -74,7 +74,7 @@ pub(crate) enum MemoryCommand {
     Restore(RestoreArgs),
     /// Run deterministic refresh checks or point to the Orbit refresh job
     ///
-    /// Replays any open memory journal, succeeds when nothing is new, and otherwise directs you to the scribe-memory-refresh Orbit job.
+    /// Replays any open memory journal, succeeds when nothing is new, and otherwise directs you to the scribe-memory-refresh Orbit job. Orbit runs the configured profile_refresh_crew.
     #[command(after_help = refresh::REFRESH_EXAMPLES)]
     Refresh(RefreshArgs),
     /// Prepare bounded profile refresh inputs and optimistic basis

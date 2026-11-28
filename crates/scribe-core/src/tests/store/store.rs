@@ -499,7 +499,7 @@ fn a_session_is_shown_with_its_switch() {
 #[test]
 fn a_corrupt_config_refuses_every_read_naming_the_file() {
     let dir = private_tempdir();
-    put(dir.path(), "config.toml", "[models]\nanswer = \"x\"\n");
+    put(dir.path(), "config.toml", "[catalog]\nunknown = \"x\"\n");
     let err = Store::open(dir.path()).list_tags().unwrap_err();
     assert_eq!(err.code(), "config_invalid");
     assert!(err.to_string().contains("config.toml"), "{err}");

@@ -47,7 +47,7 @@ pub fn claude<E: PortError>(
         };
         let batch = ClaudeGroupTurns::parse(&window.bytes, session);
         let redactor = if batch.has_user_messages() {
-            let config = ctx.store.read().tags().config()?.for_transcript(provider);
+            let config = ctx.store.read().tags().config()?;
             ctx.redaction.redactor(&config).map_err(HookError::Port)?
         } else {
             Redactor::default()
@@ -124,14 +124,13 @@ fn checked<T, E>(
 /// [`HookError`]: a store error or the redactor.
 pub fn codex<E: PortError>(
     ctx: &Ctx<'_, E>,
-    provider: Provider,
     session: &SessionId,
     turns: &[TypedTurn],
 ) -> Result<Option<HookOutcome>, HookError<E>> {
     if !ctx.store.captures_group_turns(session)? {
         return Ok(None);
     }
-    save(ctx, provider, session, &codex_messages(session, turns))
+    save(ctx, session, &codex_messages(session, turns))
 }
 
 /// Capture `session`'s typed `messages` (an Antigravity log's user turns),
@@ -240,14 +239,13 @@ pub fn typed_turns<E>(
 
 fn save<E>(
     ctx: &Ctx<'_, E>,
-    provider: Provider,
     session: &SessionId,
     messages: &[message::NewMessage],
 ) -> Result<Option<HookOutcome>, HookError<E>> {
     if messages.is_empty() {
         return Ok(None);
     }
-    let config = ctx.store.read().tags().config()?.for_transcript(provider);
+    let config = ctx.store.read().tags().config()?;
     let redactor = ctx.redaction.redactor(&config).map_err(HookError::Port)?;
     let inserted = ctx
         .store

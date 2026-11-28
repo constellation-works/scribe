@@ -201,7 +201,7 @@ mkdir -p "$rel/crates/scribe-core/src/apps/entry/rules" "$rel/crates/scribe-core
 printf 'use super::entry::Entry;\n' >"$rel/crates/scribe-core/src/apps/session/mod.rs"
 printf 'use super::rules::Rule;\n' >"$rel/crates/scribe-core/src/apps/entry/flow.rs"
 printf 'use super::super::Command;\n' >"$rel/crates/scribe-core/src/apps/entry/rules/check.rs"
-printf '//! core\npub mod apps;\npub mod composition;\npub mod providers;\npub(crate) mod config;\npub(crate) mod runtime;\n#[cfg(test)]\nmod extra;\n' \
+printf '//! core\npub mod apps;\npub mod composition;\npub(crate) mod config;\npub(crate) mod runtime;\n#[cfg(test)]\nmod extra;\n' \
   >"$rel/crates/scribe-core/src/lib.rs"
 expect pass check-dependency-direction.sh "$rel" "legal relative imports within an app, and the root places"
 
@@ -231,10 +231,9 @@ for spec in \
   'apps/entry/mod.rs|use super::tag::rules::*;' \
   'apps/entry/mod.rs|use super::tag::{rules::*};' \
   $'apps/entry/mod.rs|use super::tag::{\n    helper, // ok\n    rules::helper,\n};' \
-  'apps/tag/mod.rs|use crate::{apps::nosuch::Command};' \
-  'providers/models.rs|use super::super::apps::session::Entry;'; do
+  'apps/tag/mod.rs|use crate::{apps::nosuch::Command};'; do
   bad=$(tree "rel-up-$n")
-  mkdir -p "$bad/crates/scribe-core/src/providers" "$bad/crates/scribe-core/src/$(dirname "${spec%%|*}")"
+  mkdir -p "$bad/crates/scribe-core/src/$(dirname "${spec%%|*}")"
   printf '%s\n' "${spec#*|}" >"$bad/crates/scribe-core/src/${spec%%|*}"
   expect fail check-dependency-direction.sh "$bad" "an upward or reaching import in ${spec%%|*}: $(echo "${spec#*|}" | tr -s '\n ' ' ')"
 done
@@ -282,20 +281,6 @@ fi
 raw_place=$(tree root-raw-place)
 printf '//! core\npub mod apps;\npub mod r#config;\n' >"$raw_place/crates/scribe-core/src/lib.rs"
 expect pass check-dependency-direction.sh "$raw_place" "a raw spelling of a listed root place \`pub mod r#config;\`"
-
-# The Models port may not depend on its callers.
-port=$(tree port-clean)
-mkdir -p "$port/crates/scribe-core/src/providers"
-printf 'use crate::voice::Voice;\n' >"$port/crates/scribe-core/src/providers/models.rs"
-expect pass check-dependency-direction.sh "$port" "a port using a lower-level module"
-printf 'use crate::{voice::{group, Voice}};\n' >"$port/crates/scribe-core/src/providers/models.rs"
-expect pass check-dependency-direction.sh "$port" "a nested name that is not a caller module"
-for module in memory group; do
-  printf 'use crate::%s::Item;\n' "$module" >"$port/crates/scribe-core/src/providers/models.rs"
-  expect fail check-dependency-direction.sh "$port" "a port importing $module"
-  printf 'use crate::{voice::Voice,\n    %s::Item};\n' "$module" >"$port/crates/scribe-core/src/providers/models.rs"
-  expect fail check-dependency-direction.sh "$port" "a port importing $module in a group"
-done
 
 # Inside scribe-store, db/codec.rs and repository/audit.rs do no file I/O:
 # neither names db/files.rs, cw-fs or cw-sqlite (std::fs is enforced by
@@ -803,17 +788,15 @@ fi
 # 2. Top-level module cycles inside a crate (direct, relative super::, grouped, 3-node)
 #    plus clean acyclic twins and comment/string non-cycles.
 cyc_top_ok=$(tree cycle-top-clean)
-mkdir -p "$cyc_top_ok/crates/scribe-core/src/providers"
 printf '//! config\n' >"$cyc_top_ok/crates/scribe-core/src/config.rs"
-printf '//! providers\nuse crate::config;\n' >"$cyc_top_ok/crates/scribe-core/src/providers/mod.rs"
-expect pass check-dependency-direction.sh "$cyc_top_ok" "acyclic top-level modules (providers -> config)"
+printf '//! composition\nuse crate::config;\n' >"$cyc_top_ok/crates/scribe-core/src/composition.rs"
+expect pass check-dependency-direction.sh "$cyc_top_ok" "acyclic top-level modules (composition -> config)"
 
-for import in 'use crate::providers;' 'use super::providers;' 'use crate::{providers};'; do
+for import in 'use crate::composition;' 'use super::composition;' 'use crate::{composition};'; do
   cyc_top_bad=$(tree "cycle-top-$n")
-  mkdir -p "$cyc_top_bad/crates/scribe-core/src/providers"
   printf '//! config\n%s\n' "$import" >"$cyc_top_bad/crates/scribe-core/src/config.rs"
-  printf '//! providers\nuse crate::config;\n' >"$cyc_top_bad/crates/scribe-core/src/providers/mod.rs"
-  expect fail check-dependency-direction.sh "$cyc_top_bad" "top-level module cycle config <-> providers via $import"
+  printf '//! composition\nuse crate::config;\n' >"$cyc_top_bad/crates/scribe-core/src/composition.rs"
+  expect fail check-dependency-direction.sh "$cyc_top_bad" "top-level module cycle config <-> composition via $import"
   if ! grep -Fq "scribe-core import cycle:" "$work/out"; then
     echo "check-gates: FAIL: missing scribe-core import cycle diagnostic for $import" >&2
     fail=1
@@ -824,23 +807,22 @@ done
 # be scanned. Check the full cycle and both source locations.
 for case in alias grouped; do
   cyc=$(tree "cycle-regression-$case")
-  mkdir -p "$cyc/crates/scribe-core/src/providers"
-  printf 'use crate::config::Config;\n' >"$cyc/crates/scribe-core/src/providers/mod.rs"
+  printf 'use crate::config::Config;\n' >"$cyc/crates/scribe-core/src/composition.rs"
   if [ "$case" = alias ]; then
-    printf 'pub use providers::ProviderValue as RuntimeValue;\n' >"$cyc/crates/scribe-core/src/lib.rs"
+    printf 'pub use composition::HostValue as RuntimeValue;\n' >"$cyc/crates/scribe-core/src/lib.rs"
     printf 'use crate::RuntimeValue;\n' >"$cyc/crates/scribe-core/src/config.rs"
   else
-    printf 'use std::fmt; use crate::{providers::ProviderValue};\n' >"$cyc/crates/scribe-core/src/config.rs"
+    printf 'use std::fmt; use crate::{composition::HostValue};\n' >"$cyc/crates/scribe-core/src/config.rs"
   fi
   expect fail check-dependency-direction.sh "$cyc" "cycle through $case import"
-  for evidence in 'scribe-core import cycle: config -> providers -> config' \
-    'crates/scribe-core/src/config.rs:1' 'crates/scribe-core/src/providers/mod.rs:1'; do
+  for evidence in 'scribe-core import cycle: composition -> config -> composition' \
+    'crates/scribe-core/src/config.rs:1' 'crates/scribe-core/src/composition.rs:1'; do
     if ! grep -Fq "$evidence" "$work/out"; then
       echo "check-gates: FAIL: missing $evidence for $case cycle" >&2
       fail=1
     fi
   done
-  printf 'struct ProviderValue;\n' >"$cyc/crates/scribe-core/src/providers/mod.rs"
+  printf 'struct HostValue;\n' >"$cyc/crates/scribe-core/src/composition.rs"
   expect pass check-dependency-direction.sh "$cyc" "acyclic control for $case import"
 done
 
@@ -914,10 +896,9 @@ if ! grep -Fq "scribe import cycle:" "$work/out"; then
 fi
 
 cyc_comment=$(tree cycle-comment-clean)
-mkdir -p "$cyc_comment/crates/scribe-core/src/providers"
-printf '// use crate::providers;\n/* use crate::providers; */\nconst S: &str = r#"use crate::providers;"#;\n' \
+printf '// use crate::composition;\n/* use crate::composition; */\nconst S: &str = r#"use crate::composition;"#;\n' \
   >"$cyc_comment/crates/scribe-core/src/config.rs"
-printf '//! providers\nuse crate::config;\n' >"$cyc_comment/crates/scribe-core/src/providers/mod.rs"
+printf '//! composition\nuse crate::config;\n' >"$cyc_comment/crates/scribe-core/src/composition.rs"
 expect pass check-dependency-direction.sh "$cyc_comment" "commented and raw-string cycle-like imports"
 
 # 3. Module cycles inside a layer without a declared order (scribe::output::common)
@@ -1348,7 +1329,6 @@ expect pass check-dependency-direction.sh "$mod_rname_cfg_any" "mod r#name; unde
 # strings, test-only cfgs, and raw identifiers are handled uniformly.
 lex_sec2_clean=$(store_tree lex-sec2-clean)
 mkdir -p "$lex_sec2_clean/crates/scribe-core/src/apps/entry" \
-  "$lex_sec2_clean/crates/scribe-core/src/providers" \
   "$lex_sec2_clean/crates/scribe-store/src/contracts"
 cat >"$lex_sec2_clean/crates/scribe-core/src/config.rs" <<'EOF'
 //! config
@@ -1362,10 +1342,6 @@ cat >"$lex_sec2_clean/crates/scribe-core/src/apps/entry/mod.rs" <<'EOF'
 const S: &str = "use crate::apps::session::Entry;";
 #[cfg(any(feature = "test-support", test))]
 use super::session::Entry;
-EOF
-cat >"$lex_sec2_clean/crates/scribe-core/src/providers/models.rs" <<'EOF'
-/* use crate::{memory}; */
-const S: &str = "use crate::group::Item;";
 EOF
 cat >"$lex_sec2_clean/crates/scribe-store/src/contracts/entry.rs" <<'EOF'
 /* use crate::{db, repository}; */
@@ -4135,205 +4111,6 @@ expect_clippy fail "$store_clippy" "clippy::disallowed-methods" \
   "a raw SQLite open through the cw-sqlite re-export in the file adapter"
 if ! grep -Fq "open scribe.db through cw-sqlite" "$work/out"; then
   echo "check-gates: FAIL: missing raw SQLite open diagnostic" >&2
-  fail=1
-fi
-
-# Compile the actual provider CLI adapter with the pinned dependencies. The
-# clean twin passes with only supervise's spawn statement exempted; adding a
-# direct exit, swapping drain's sync_channel(1) for an unbounded channel, or
-# calling mpsc::channel in the codex submodule each fail under the same lint
-# config.
-cli_clippy="$work/clippy-provider-cli"
-mkdir -p "$cli_clippy/src/cli"
-cp "$REPO_ROOT/clippy.toml" "$cli_clippy/clippy.toml"
-cp "$REPO_ROOT/crates/scribe-core/src/providers/cli.rs" "$cli_clippy/src/cli.rs"
-cp "$REPO_ROOT/crates/scribe-core/src/providers/cli/codex.rs" "$cli_clippy/src/cli/codex.rs"
-{
-  printf '[workspace]\nresolver = "3"\n\n[package]\nname = "provider-cli-fixture"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n'
-  grep -E '^(cw-app|serde|serde_json|tempfile) = ' "$REPO_ROOT/Cargo.toml"
-  printf "\n[target.'cfg(unix)'.dependencies]\n"
-  grep -E '^rustix = ' "$REPO_ROOT/Cargo.toml"
-  printf '\n[lints]\nworkspace = true\n\n%s\n' "$clippy_lints"
-} >"$cli_clippy/Cargo.toml"
-cp "$REPO_ROOT/Cargo.lock" "$cli_clippy/Cargo.lock"
-cat >"$cli_clippy/src/lib.rs" <<'EOF'
-//! Provider CLI adapter fixture.
-#![allow(dead_code)]
-
-mod cli;
-
-/// Model port stubs.
-pub mod models {
-    use serde::Deserialize;
-    use std::time::Duration;
-
-    /// Group summary budget stub.
-    pub const ASK_BUDGET: Duration = Duration::from_secs(90);
-    /// Profile schema stub.
-    pub const PROFILE_SCHEMA: &str = "{}";
-    /// Session header schema stub.
-    pub const SESSION_HEADER_SCHEMA: &str = "{}";
-
-    /// Model error stub.
-    #[derive(Debug)]
-    pub enum ModelError {
-        /// Timed out.
-        Timeout {
-            /// Elapsed budget.
-            budget: Duration,
-        },
-        /// Unavailable binary.
-        Unavailable(String),
-        /// Non-zero exit or error output.
-        Failed(String),
-        /// Malformed answer.
-        Malformed(String),
-    }
-
-    /// Group close evidence stub.
-    pub struct CloseEvidence;
-    impl CloseEvidence {
-        /// Prompt stub.
-        pub fn prompt(&self) -> String {
-            String::new()
-        }
-    }
-
-    /// Session request stub.
-    pub struct SessionRequest {
-        /// Model id.
-        pub model: String,
-        /// Call budget.
-        pub budget: Duration,
-    }
-    impl SessionRequest {
-        /// Schema stub.
-        pub fn schema(&self) -> String {
-            String::new()
-        }
-        /// Prompt stub.
-        pub fn prompt(&self) -> String {
-            String::new()
-        }
-    }
-
-    /// Session header request stub.
-    pub struct SessionHeaderRequest {
-        /// Model id.
-        pub model: String,
-        /// Call budget.
-        pub budget: Duration,
-    }
-    impl SessionHeaderRequest {
-        /// Prompt stub.
-        pub fn prompt(&self) -> String {
-            String::new()
-        }
-    }
-
-    /// Profile request stub.
-    pub struct ProfileRequest {
-        /// Model id.
-        pub model: String,
-        /// Call budget.
-        pub budget: Duration,
-    }
-    impl ProfileRequest {
-        /// Prompt stub.
-        pub fn prompt(&self) -> String {
-            String::new()
-        }
-    }
-
-    /// Session answer stub.
-    #[derive(Deserialize)]
-    pub struct SessionAnswer;
-    /// Session header answer stub.
-    #[derive(Deserialize)]
-    pub struct SessionHeader;
-    /// Profile answer stub.
-    #[derive(Deserialize)]
-    pub struct ProfileAnswer;
-}
-
-/// The CLI refuses unsupported model transports before building a process.
-pub mod config {
-    /// Refusal stub.
-    pub const ANTIGRAVITY_MODEL_TRANSPORT: &str = "Antigravity is transcript-only";
-}
-
-/// Provider transport selection stub.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Provider {
-    /// Claude CLI.
-    ClaudeCode,
-    /// Codex CLI.
-    Codex,
-    /// Transcript-only provider.
-    Antigravity,
-}
-
-/// Redactor stub.
-#[derive(Clone, Debug)]
-pub struct Redactor;
-
-impl Redactor {
-    /// Construct a stub redactor.
-    pub fn new<I, K, V>(_: I) -> Self
-    where
-        I: IntoIterator<Item = (K, V)>,
-    {
-        Self
-    }
-
-    /// Return text unchanged in the compile-only lint fixture.
-    pub fn mask(&self, text: &str) -> String {
-        text.to_owned()
-    }
-}
-
-/// Models trait stub.
-pub trait Models {
-    /// Session distillation stub.
-    fn session(&self, request: &models::SessionRequest) -> Result<models::SessionAnswer, models::ModelError>;
-    /// Session header stub.
-    fn session_header(&self, request: &models::SessionHeaderRequest) -> Result<models::SessionHeader, models::ModelError>;
-    /// Group summary stub.
-    fn group_summary(&self, model: &str, evidence: &models::CloseEvidence) -> Result<String, models::ModelError>;
-    /// Profile rebuild stub.
-    fn profile(&self, request: &models::ProfileRequest) -> Result<models::ProfileAnswer, models::ModelError>;
-}
-
-EOF
-expect_clippy pass "$cli_clippy" "" "the production provider CLI adapter with scoped spawn expectation"
-cat >>"$cli_clippy/src/cli.rs" <<'EOF'
-
-fn forbidden_exit() -> ! { std::process::exit(1) }
-EOF
-expect_clippy fail "$cli_clippy" "clippy::exit" "direct exit in the production provider CLI adapter"
-cp "$REPO_ROOT/crates/scribe-core/src/providers/cli.rs" "$cli_clippy/src/cli.rs"
-sed 's/mpsc::sync_channel(1)/mpsc::channel()/' "$REPO_ROOT/crates/scribe-core/src/providers/cli.rs" >"$cli_clippy/src/cli.rs"
-if cmp -s "$REPO_ROOT/crates/scribe-core/src/providers/cli.rs" "$cli_clippy/src/cli.rs"; then
-  echo "check-gates: FAIL: did not rewrite drain sync_channel(1) for negative fixture" >&2
-  fail=1
-fi
-expect_clippy fail "$cli_clippy" "clippy::disallowed-methods" \
-  "an unbounded mpsc::channel() in the provider drain"
-if ! grep -Fq "use a bounded channel (std::sync::mpsc::sync_channel)" "$work/out"; then
-  echo "check-gates: FAIL: missing bounded-channel diagnostic for drain" >&2
-  fail=1
-fi
-cp "$REPO_ROOT/crates/scribe-core/src/providers/cli.rs" "$cli_clippy/src/cli.rs"
-cat >>"$cli_clippy/src/cli/codex.rs" <<'EOF'
-
-fn forbidden_channel() {
-    let _ = std::sync::mpsc::channel::<()>();
-}
-EOF
-expect_clippy fail "$cli_clippy" "clippy::disallowed-methods" \
-  "an unbounded mpsc::channel() in the provider codex submodule"
-if ! grep -Fq "use a bounded channel (std::sync::mpsc::sync_channel)" "$work/out"; then
-  echo "check-gates: FAIL: missing bounded-channel diagnostic for codex submodule" >&2
   fail=1
 fi
 

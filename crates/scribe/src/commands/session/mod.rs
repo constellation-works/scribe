@@ -74,7 +74,7 @@ pub(crate) enum SessionCommand {
     Show(ShowArgs),
     /// Settle due or named sessions when no new window needs distillation
     ///
-    /// Settles eligible sessions deterministically and prints the Orbit job command when new windows need distillation.
+    /// Settles eligible sessions deterministically and prints the Orbit job command when new windows need distillation. Orbit runs the configured session distill and header crews.
     #[command(after_help = pass::PASS_EXAMPLES)]
     Pass(pass::PassArgs),
     /// Prepare one session window or settle a session without a model

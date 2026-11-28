@@ -1,7 +1,6 @@
 use super::{Seed, private_tempdir, seed};
 use crate::MemoryVerbs;
 use crate::ProposalVerbs;
-use crate::Provider;
 use crate::apps::memory::{
     ApplyRefreshOutcome, ApplyRefreshRequest, Command as MemoryCommand, Error as MemoryError,
     Outcome as MemoryOutcome, PreparedRefresh, WindowMemory as PassMemory, WindowMemoryTestWrites,
@@ -283,7 +282,6 @@ fn apply_request(
     let MemoryOutcome::Applied(outcome) = crate::apps::memory::run(
         &ctx,
         MemoryCommand::Apply {
-            provider: Provider::ClaudeCode,
             request: Box::new(request),
             routine: false,
         },

@@ -217,8 +217,8 @@ them. It no longer reads a file store: one whose records never moved is
 refused, so migrate it with an earlier build first. `scribe export <dir>`
 writes the records out as Markdown files, or `--as jsonl` for one file per
 table; neither includes the archives. Memory stays files under
-`memory/`. `config.toml` holds configured tags, models, catalog cadence,
-session age and redaction. The layout and every key are in the
+`memory/`. `config.toml` holds configured tags, catalog cadence, session age,
+redaction and activity instructions. The layout and every key are in the
 [store spec](design/scribe/specs/store.md).
 
 A store that another user owns or could write, a linked file, and a record
@@ -290,8 +290,6 @@ rollout has to identify a main user thread and carry per-content user
 provenance with a host turn id. User roles alone, injected skills, repository
 instructions, tools, automation and subagents do not supply that provenance.
 Unknown transcript versions fail closed with a nonblocking recording refusal.
-The model transport is written against the Codex request shape named in
-`crates/scribe-core/src/providers/cli/codex.rs`. It is not a stable transcript API.
 
 `UserPromptSubmit` may arrive before its transcript item exists. It then
 reports pending verification. Stop processes matching host-attributed inputs,
@@ -312,28 +310,6 @@ scribe --provider codex transcript list --since 2026-11-01 --min-turns 1 --json
 scribe --provider codex transcript show <id> --json
 scribe session pass --session <id> --json
 ```
-
-Interim Codex catalog and rebuild model work defaults to Luna (`gpt-6-luna`), with no fallback. Override it
-in the private store's `config.toml`. Missing keys keep the defaults in
-`ModelIds::codex()` (`crates/scribe-core/src/config.rs`):
-
-```toml
-[codex.models]
-provider = "codex"                 # or explicit "claude-code" transport
-ask = "gpt-6-luna"
-session = "gpt-6-luna"
-credentials = ["OPENAI_API_KEY"]   # an existing Codex login also works
-```
-
-`[models]` keeps the Claude defaults. It also accepts `provider = "codex"` for
-global routing, and then defaults its model ids to Luna. The `annotation` and `consistency` keys still load
-but are unused. `--provider codex` selects the Codex
-model table for those CLI calls. An explicit id is honored. Model children run
-ephemeral, without your instructions, plugins, hooks, shell, apps, web search
-or tools, from a private temporary directory. The supervisor bounds time and
-output and terminates the process group. Schemas are validated, tool items are
-refused, secrets are masked in diagnostics, and temporary schemas and logs are
-removed. A missing CLI, login or model is an error, not a fall back to Claude.
 
 Configure `codex_home` in the [Orbit plugin](../plugin/.orbit-plugin/README.md)
 to read Codex transcripts. The [generated variant](../plugin/orbit-codex/README.md)
@@ -369,8 +345,8 @@ metadata, settings, skills, and tool output.
 
 Antigravity is transcript-only. For model work, use the Orbit jobs
 `scribe-session-pass`, `scribe-session-catalog`, and `scribe-session-rebuild`
-on a host configured to read the transcripts. Setting `provider = "antigravity"`
-in `[models]` or `[codex.models]` is refused. `scribe init` refuses
+on a host configured to read the transcripts. The retired `[models]` and
+`[codex.models]` tables are rejected by config loading. `scribe init` refuses
 Antigravity; its lifecycle hooks come from the native plugin below.
 
 ## Antigravity package
@@ -468,7 +444,7 @@ the previous session. When its newest active handoff has mode `continue`, the
 hook puts that body before the brief, carries the recording switch and writes
 a `continues` link. If the ancestry is missing, type
 `/scribe continue <handoff-id>`. A `new` handoff starts with the ordinary
-brief. No hook calls a model. The pass does.
+brief. Orbit runs session distillation when a pass needs it.
 Each write and refusal leaves one audit line in `scribe.db` with ids, the
 `--author` name and error codes only.
 
@@ -501,10 +477,16 @@ for sessions on the machine where the data directory lives.
 ## Settings
 
 Each variable scribe reads by name is listed here, generated from its
-declaration in `scribe_core::composition` (`make goldens` fails when this copy
-drifts). The default model credentials are listed. Other names that
-`config.toml` sets, such as further model credentials and `[redact] env`, are
-read as configured and are not listed.
+declarations in `scribe_core::composition` and `scribe_core::config`.
+Scribe masks the three default credential variables when present. It also
+reads names listed in `[redact] env` and refuses writes when any explicit
+name has no value in the writing process.
+
+When updating each host, move custom credential variable names from
+`[models] credentials` and `[codex.models] credentials` into `[redact] env`.
+Remove both retired tables and any retired `[instructions] ask` key before
+running the new binary. Keep `[user] name` and the current activity guidance
+keys. Choose activity crews in the Orbit plugin settings.
 
 <!-- env-table:start -->
 | Variable | Meaning | Default | Flag |
@@ -525,10 +507,9 @@ read as configured and are not listed.
 | `ANTIGRAVITY_APP_DATA_DIR` | Where Antigravity keeps its state and transcripts under `brain`, searched alongside the existing `$HOME/.gemini/antigravity-cli`, `antigravity` and `antigravity-ide` directories. | — | — |
 | `ANTIGRAVITY_CONVERSATION_ID` | The Antigravity conversation a command runs in, which `group` names as the caller. | — | — |
 | `PATH` | The directories searched for the `claude` or `codex` program. `init` refuses a runtime that is not executable on them. | — | — |
-| `LANG` | The locale a model call runs under. | — | — |
-| `CLAUDE_CODE_OAUTH_TOKEN` | The Claude Code sign-in token, the first default model credential: a Claude model call gets it in its environment. | — | — |
-| `ANTHROPIC_API_KEY` | An Anthropic API key, the second default model credential for Claude. A model call gets it in its environment. | — | — |
-| `OPENAI_API_KEY` | The OpenAI API key, the default model credential for Codex. A Codex model call gets it in its environment. | — | — |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code sign-in token. Scribe masks its value when set. | — | — |
+| `ANTHROPIC_API_KEY` | Anthropic API key. Scribe masks its value when set. | — | — |
+| `OPENAI_API_KEY` | OpenAI API key. Scribe masks its value when set. | — | — |
 | `COMPUTERNAME` | The host name on Windows, which records carry as their host label. | — | — |
 <!-- env-table:end -->
 
@@ -574,8 +555,8 @@ crates/scribe-core/    domain library, including store/
 crates/scribe/         the scribe binary
 plugin/claude-code/    Claude Code hooks and the /scribe command
 plugin/codex/          Codex plugin
-plugin/.orbit-plugin/  Orbit plugin (Claude-oriented)
-plugin/orbit-codex/    Orbit plugin variant for Codex model calls
+plugin/.orbit-plugin/  Orbit plugin
+plugin/orbit-codex/    generated Orbit plugin with additional Codex path settings
 skills/scribe/         canonical skill, embedded by scribe init
 docs/design/scribe/    design, decisions and specs
 scripts/               gates run by make ci-fast (structure, README links, feature board)

@@ -31,7 +31,6 @@ use crate::apps::tag::ConfigReads;
 use crate::composition::Context;
 use crate::group::{GroupAdded, GroupAddition, SeatStart};
 use crate::message::NewMessage;
-use crate::models::ModelError;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
 use crate::runtime::errors::CommandError;
@@ -48,12 +47,10 @@ pub enum Command<'i> {
     Open(GroupOpenInput<'i>),
     /// `group join`.
     Join(GroupJoinInput),
-    /// `group backfill`: the group (an id, prefix or slug) and the provider.
+    /// `group backfill`: the group (an id, prefix or slug).
     Backfill {
         /// Group id, unique prefix, or project group slug.
         id: String,
-        /// The provider whose sessions' transcripts are read.
-        provider: Provider,
     },
     /// `group leave`.
     Leave {
@@ -189,19 +186,11 @@ pub enum Error<E> {
     },
     /// A usage error.
     Usage(String),
-    /// The model call failed.
-    Model(ModelError),
 }
 
 impl<E> From<crate::Error> for Error<E> {
     fn from(err: crate::Error) -> Self {
         Self::Core(err)
-    }
-}
-
-impl<E> From<ModelError> for Error<E> {
-    fn from(err: ModelError) -> Self {
-        Self::Model(err)
     }
 }
 
@@ -226,7 +215,6 @@ impl From<Error<crate::runtime::errors::CommandError>> for crate::runtime::error
             Error::Read { what, source } => Self::Read { what, source },
             Error::TranscriptRefused { id, reason } => Self::TranscriptRefused { id, reason },
             Error::Usage(message) => Self::Usage(message),
-            Error::Model(e) => Self::Model(e),
         }
     }
 }
@@ -342,10 +330,8 @@ pub(crate) fn run<E: PortError>(
             let joined = join::run(ctx, input)?;
             (joined.id, joined.changed, joined.notices)
         }
-        Command::Backfill { id, provider } => {
-            return Ok(Outcome::Backfilled(Box::new(backfill::run(
-                ctx, &id, provider,
-            )?)));
+        Command::Backfill { id } => {
+            return Ok(Outcome::Backfilled(Box::new(backfill::run(ctx, &id)?)));
         }
         Command::Leave { session, provider } => {
             let session = calling(session, provider)?;
@@ -476,11 +462,8 @@ pub(crate) fn locate<E: PortError>(
 }
 
 /// The redactor for the provider's config.
-pub(crate) fn redactor<E>(
-    ctx: &Ctx<'_, E>,
-    provider: Provider,
-) -> Result<crate::Redactor, GroupError<E>> {
-    let config = ctx.store.read().tags().config()?.for_transcript(provider);
+pub(crate) fn redactor<E>(ctx: &Ctx<'_, E>) -> Result<crate::Redactor, GroupError<E>> {
+    let config = ctx.store.read().tags().config()?;
     ctx.redaction.redactor(&config).map_err(GroupError::Port)
 }
 

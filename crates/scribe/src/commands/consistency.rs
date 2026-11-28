@@ -34,7 +34,7 @@ use crate::output::{
     ProposalPayload, ReappliedPayload, ScanReport,
 };
 use clap::{Args, Subcommand};
-use scribe_core::apps::consistency::{self as app, Command, Outcome, ScanInput, exec};
+use scribe_core::apps::consistency::{self as app, Command, Outcome, exec};
 use scribe_core::composition::Context;
 
 /// The command path in the audit log.
@@ -83,10 +83,7 @@ pub(super) fn run(command: ConsistencyCommand, ctx: &Context) -> Result<Output, 
 
 /// Scan (the consistency app's `scan`).
 pub(in crate::commands) fn scan(ctx: &Context) -> Result<Output, CliError> {
-    let input = ScanInput {
-        provider: ctx.provider(),
-    };
-    let Outcome::Scanned(outcome) = exec(ctx, Command::Scan(input))?;
+    let Outcome::Scanned(outcome) = exec(ctx, Command::Scan)?;
     let outcome = *outcome;
     let report = ScanReport {
         reapplied: outcome

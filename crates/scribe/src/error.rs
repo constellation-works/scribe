@@ -36,9 +36,6 @@ pub(crate) enum CliError {
     /// cause.
     #[error("{0}")]
     PassFailed(String),
-    /// A model call failed.
-    #[error(transparent)]
-    Model(#[from] scribe_core::models::ModelError),
     /// Writing the result to stdout failed for a reason other than a closed pipe.
     #[error("cannot write output")]
     Output(#[source] io::Error),
@@ -53,7 +50,6 @@ impl CliError {
             Self::Command(e) => e.code(),
             Self::Read { .. } => "io_error",
             Self::PassFailed(_) => "session_pass_failed",
-            Self::Model(e) => e.code(),
             Self::Output(_) => "output_error",
         }
     }
@@ -87,7 +83,6 @@ impl CliError {
             | Self::Command(_)
             | Self::Read { .. }
             | Self::PassFailed(_)
-            | Self::Model(_)
             | Self::Output(_) => None,
         }
     }
@@ -100,7 +95,6 @@ impl From<CommandError> for CliError {
             CommandError::Core(e) => Self::Core(e),
             CommandError::Usage(message) => Self::Usage(message),
             CommandError::Read { what, source } => Self::Read { what, source },
-            CommandError::Model(e) => Self::Model(e),
             other @ (CommandError::NoDataDir
             | CommandError::RedactEnvUnset(_)
             | CommandError::HookPayload(_)
