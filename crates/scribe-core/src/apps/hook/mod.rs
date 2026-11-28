@@ -1,13 +1,15 @@
 //! The `hook` app: the provider lifecycle hooks (`scribe hook …`;
 //! 2_design.md §4, §5, §14) — SessionStart, UserPromptSubmit, Stop and
-//! SessionEnd under Claude Code, and the Codex adapter — with the `/scribe`
-//! controls, the `#scribe` settling lines and the Stop hand-over they run.
+//! SessionEnd under Claude Code, and the Codex and Antigravity adapters —
+//! with the `/scribe` controls, the `#scribe` settling lines and the Stop
+//! hand-over they run.
 //!
 //! A hook decodes nothing: the binary decodes the payload and builds the
 //! [`Command`]. Every run replies with a [`HookReply`], whose `outcomes`
 //! the audit guard writes one line each for.
 
 mod annotation;
+mod antigravity;
 mod codex;
 mod continuation;
 mod group_add;
@@ -23,6 +25,7 @@ mod stop;
 mod tests;
 mod user_prompt_submit;
 
+pub use antigravity::{AntigravityInput, AntigravityPayload};
 pub use codex::{CodexInput, CodexStop, refused};
 pub use group_add::{GroupAddInput, MAX_SESSIONS};
 pub use reply::{HookPortError, HookReply, PROVENANCE_FAILED, chain, quote};
@@ -64,6 +67,9 @@ pub enum Command<'i, E> {
     /// A Codex lifecycle event other than `SessionStart`. A verified
     /// `UserPromptSubmit` turn's `#scribe` markers are echoed in its reply.
     Codex(CodexInput<'i, E, ReadPast<'i, E>>),
+    /// An Antigravity `PreInvocation` or `Stop`, its prompt verified
+    /// against the conversation log.
+    Antigravity(AntigravityInput<'i, E>),
 }
 
 /// What a `hook` command returns.
@@ -141,6 +147,7 @@ pub(crate) fn run<E: HookPortError>(
                 reply
             }
         }
+        Command::Antigravity(input) => antigravity::run(ctx, input)?,
     };
     Ok(Outcome::Replied(Box::new(reply)))
 }

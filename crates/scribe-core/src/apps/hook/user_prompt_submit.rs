@@ -458,10 +458,10 @@ fn capture_prompt<E: HookPortError>(
         Vec::new()
     };
     // Markers (§14.6): echoed here, written nothing; the Stop of this turn
-    // catalogs them. Under Codex the adapter echoes them once the typed
-    // turn is verified (the CLI's `codex.rs`, [`mark_echoes`]), since its
-    // Stop replays turns through here.
-    let mark_echoes = if provider == Provider::Codex {
+    // catalogs them. Under Codex and Antigravity the adapter echoes them
+    // once the typed turn is verified (`codex.rs`, `antigravity.rs`,
+    // [`mark_echoes`]), since its Stop replays turns through here.
+    let mark_echoes = if matches!(provider, Provider::Codex | Provider::Antigravity) {
         Vec::new()
     } else {
         marked(prompt)

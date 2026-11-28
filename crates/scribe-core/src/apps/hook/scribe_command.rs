@@ -90,9 +90,9 @@ pub fn run<E: HookPortError>(ctx: &Ctx<'_, E>, input: &ScribeCommandInput<'_>) -
         return run_catalog(ctx, provider, switch, target);
     }
     if let Switch::Continue(id) = switch {
-        if provider != Provider::ClaudeCode {
+        if provider == Provider::Codex {
             return blocked(
-                "scribe: handoff continuation requires Claude Code".to_owned(),
+                "scribe: handoff continuation requires Claude Code or Antigravity".to_owned(),
                 vec![HookOutcome {
                     target: target(),
                     error_code: Some("handoff_session"),

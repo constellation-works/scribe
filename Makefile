@@ -37,7 +37,7 @@ help:
 	@echo "  make standards-check  Run the vendored standards check (docs/standards/check.sh)"
 	@echo "  make feature-board    Regenerate docs/design/FEATURES.md"
 	@echo "  make ci               Everything above; what CI runs"
-	@echo "  make update-plugins   Refresh the installed Claude Code and Codex plugins from this checkout"
+	@echo "  make update-plugins   Refresh the installed Claude Code, Codex and Antigravity plugins from this checkout"
 	@echo "  make build | fmt | install | clean"
 
 build:
@@ -209,6 +209,12 @@ update-plugins:
 		codex plugin add $(PLUGIN_ID) --json; \
 	else \
 		echo "update-plugins: codex is not on PATH; skipped." >&2; \
+	fi
+	@if command -v agy >/dev/null 2>&1; then \
+		set -ex; \
+		agy plugin install ./plugin/antigravity; \
+	else \
+		echo "update-plugins: agy is not on PATH; skipped." >&2; \
 	fi
 
 clean:

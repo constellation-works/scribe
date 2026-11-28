@@ -1,0 +1,183 @@
+//! Synthetic Antigravity conversation logs and the plugin's hook payloads.
+
+use crate::support;
+use crate::support::Fixture;
+use crate::support::command::Exit::Success;
+use crate::support::command::{Expectation, Input};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+
+pub(super) const ID: &str = "c0ffee00-2222-4333-8444-555555555555";
+
+pub(super) const MARKED: &str = "I always want short status updates #scribe preferences";
+
+impl Fixture {
+    #[track_caller]
+    pub(crate) fn check<'a, E: Expectation>(
+        &self,
+        input: impl Into<Input<'a>>,
+        expect: E,
+    ) -> E::Output {
+        input
+            .into()
+            .run(self, &["--provider", "antigravity"], expect)
+    }
+}
+
+/// One conversation log under the default `~/.gemini/antigravity` root.
+pub(super) struct Agy {
+    pub(super) path: PathBuf,
+    pub(super) cwd: PathBuf,
+    rows: Vec<Value>,
+}
+
+impl Agy {
+    pub(super) fn new(f: &Fixture) -> Self {
+        let dir = f
+            .home()
+            .join(".gemini/antigravity/brain")
+            .join(ID)
+            .join(".system_generated/logs");
+        f.create_private_dir_all(&dir);
+        let cwd = f.elsewhere("work/scribe");
+        std::fs::create_dir_all(&cwd).unwrap();
+        Self {
+            path: dir.join("transcript.jsonl"),
+            cwd,
+            rows: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, source: &str, kind: &str, content: String) {
+        let step = self.rows.len() + 1;
+        self.rows.push(json!({
+            "step_index": step, "source": source, "type": kind, "status": "DONE",
+            "created_at": "2026-11-28T10:00:00Z", "content": content
+        }));
+    }
+
+    /// A typed turn: a top-level `<USER_REQUEST>`.
+    pub(super) fn typed(&mut self, text: &str) {
+        self.push(
+            "USER_EXPLICIT",
+            "USER_INPUT",
+            format!("<USER_REQUEST>{text}</USER_REQUEST>"),
+        );
+    }
+
+    /// A request nested in a skill wrapper: never typed.
+    pub(super) fn injected(&mut self, text: &str) {
+        self.push(
+            "USER_EXPLICIT",
+            "USER_INPUT",
+            format!("<SKILL><USER_REQUEST>{text}</USER_REQUEST></SKILL>"),
+        );
+    }
+
+    pub(super) fn reply(&mut self, text: &str) {
+        self.push("MODEL", "PLANNER_RESPONSE", text.to_owned());
+    }
+
+    pub(super) fn write(&self) {
+        let body: String = self.rows.iter().map(|r| format!("{r}\n")).collect();
+        std::fs::write(&self.path, body).unwrap();
+        support::make_private(&self.path);
+    }
+
+    /// The payload every Antigravity hook receives, for `event`.
+    pub(super) fn payload(&self, event: &str, last: &str) -> Value {
+        json!({
+            "conversationId": ID,
+            "workspacePaths": [self.cwd],
+            "transcriptPath": self.path,
+            "artifactDirectoryPath": self.cwd.join("artifacts"),
+            "modelName": "synthetic-model",
+            "lastUserInput": last,
+            "hookEventName": event,
+            "cwd": self.cwd,
+        })
+    }
+
+    /// A `PreInvocation` payload for invocation `n` of the turn.
+    pub(super) fn invocation(&self, last: &str, n: u64) -> Value {
+        let mut payload = self.payload("PreInvocation", last);
+        payload["invocationNum"] = json!(n);
+        payload["initialNumSteps"] = json!(self.rows.len());
+        payload
+    }
+
+    /// A `Stop` payload.
+    pub(super) fn stop(&self, last: &str, continuation_active: bool) -> Value {
+        let mut payload = self.payload("Stop", last);
+        payload["executionNum"] = json!(1);
+        payload["terminationReason"] = json!("TERMINATION_REASON_COMPLETED");
+        payload["error"] = json!("");
+        payload["fullyIdle"] = json!(true);
+        payload["continuationActive"] = json!(continuation_active);
+        payload
+    }
+
+    /// Run `hook <verb>` on `payload`; its stdout is always one JSON object.
+    pub(super) fn hook(f: &Fixture, verb: &str, payload: &Value) -> Value {
+        let out = f.check(
+            &["hook", verb],
+            Success.stdin(payload.to_string().as_bytes()),
+        );
+        let text = support::text(&out.stdout);
+        assert_eq!(text.lines().count(), 1, "{text}");
+        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"))
+    }
+}
+
+/// The text the reply injects for the model.
+pub(super) fn injected_system(reply: &Value) -> &str {
+    reply["injectSteps"][0]["systemMessage"]["systemMessage"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{reply}"))
+}
+
+/// The text the reply shows the user.
+pub(super) fn user_markdown(reply: &Value) -> &str {
+    reply["injectSteps"][0]["systemMessage"]["metadata"]["user_markdown"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{reply}"))
+}
+
+pub(super) fn marks_json(f: &Fixture) -> Vec<Value> {
+    match support::exported(&f.root(), "marks.json") {
+        Some(doc) => serde_json::from_str::<Value>(&doc).unwrap()["marks"]
+            .as_array()
+            .unwrap()
+            .clone(),
+        None => Vec::new(),
+    }
+}
+
+pub(super) fn open_proposal(f: &Fixture) {
+    support::seed_records(
+        &f.root(),
+        &[r#"{
+  "format": 31,
+  "proposals": [
+    {
+      "id": "p-1",
+      "kind": "stale",
+      "older": "rituals-1",
+      "candidate": null,
+      "newer": null,
+      "reason": "Past its review date.",
+      "quotes": [{"entry": "rituals-1", "text": "run the full gate"}],
+      "state": "open",
+      "opened_at": "2026-11-16T12:00:00Z",
+      "settled_at": null,
+      "settled_by": null,
+      "author": {"kind": "scribe", "name": "consistency"},
+      "updated_by": null,
+      "settled_author": null,
+      "closed_reason": null,
+      "instruction": null
+    }
+  ]
+}"#],
+    );
+}

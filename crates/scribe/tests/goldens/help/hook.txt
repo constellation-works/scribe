@@ -35,6 +35,8 @@ Global options:
 
 These run from provider packages or scribe init hooks, not by hand.
 Use --provider codex for Codex; the default is claude-code.
+Use --provider antigravity for the Antigravity plugin: user-prompt-submit
+reads PreInvocation, and session-end is refused (Antigravity has none).
 
 Examples:
   scribe hook session-start < <payload.json>

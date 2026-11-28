@@ -236,6 +236,7 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
         }
         Output::Init(_)
         | Output::Hook(_)
+        | Output::AntigravityHook(_)
         | Output::Plugin(_)
         | Output::PassStep(_)
         | Output::GroupEvidence(_) => false,

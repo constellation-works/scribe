@@ -52,6 +52,9 @@ pub struct StopInput<'i> {
     pub provider: Provider,
     /// This host, as records name it.
     pub host: Label,
+    /// Whether the turn's `#scribe` markers are handed to the agent; false
+    /// on an Antigravity stop that ends a continuation, so it never loops.
+    pub hand_off: bool,
 }
 
 /// A user message with the hashes its text can match: the whole text, and
@@ -83,6 +86,7 @@ pub fn run<E: PortError>(
         cwd,
         provider,
         host,
+        hand_off,
     } = input;
     let session = session.clone();
     let mut reply = HookReply {
@@ -120,9 +124,10 @@ pub fn run<E: PortError>(
         Vec::new()
     };
     outcomes.extend(fill_cites(ctx, provider, transcript_path, &session)?);
-    if !outcomes
-        .iter()
-        .any(|o| o.error_code == Some(PROVENANCE_FAILED))
+    if hand_off
+        && !outcomes
+            .iter()
+            .any(|o| o.error_code == Some(PROVENANCE_FAILED))
     {
         let cataloged = annotation::run(
             ctx,

@@ -656,7 +656,8 @@ pub struct SessionControl {
 /// Every session's switch, keyed by session id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ControlState {
-    /// Last verified Codex instruction message processed in each session.
+    /// Last verified typed message processed in each Codex or Antigravity
+    /// session (its ingestion cursor; ids only).
     pub codex_cursors: BTreeMap<SessionId, String>,
     /// Sessions with a switch or a pending continuation link.
     pub sessions: BTreeMap<SessionId, SessionControl>,

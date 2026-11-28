@@ -136,16 +136,27 @@ pub fn run<E: PortError>(
         })?;
     // Codex: the rollout's verified typed inputs and assistant text, and
     // the session's cwd; the dispatcher already checked its identity.
-    let (messages, codex_cwd, line_indices) = if provider == Provider::Codex {
-        match crate::codex::parse(&bytes) {
+    // Antigravity: the log's host-attributed requests, and the payload's
+    // cwd; the checked path already bound the log to the session.
+    let (messages, codex_cwd, line_indices) = match provider {
+        Provider::Codex => match crate::codex::parse(&bytes) {
             Ok(rollout) if rollout.session == *session => {
                 (rollout.messages, Some(rollout.cwd), None)
             }
             _ => return Ok(out),
+        },
+        Provider::Antigravity => match transcript::antigravity::parse(&bytes) {
+            Ok(messages) => (
+                messages,
+                Some(payload_cwd.clone().unwrap_or_default()),
+                None,
+            ),
+            Err(_) => return Ok(out),
+        },
+        Provider::ClaudeCode => {
+            let (messages, line_indices) = transcript::parse_with_line_indices(&bytes);
+            (messages, None, line_indices)
         }
-    } else {
-        let (messages, line_indices) = transcript::parse_with_line_indices(&bytes);
-        (messages, None, line_indices)
     };
     let marked: Vec<(usize, Vec<Mark>)> = messages
         .iter()

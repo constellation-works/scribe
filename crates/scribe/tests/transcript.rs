@@ -482,16 +482,12 @@ fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
         ],
     );
     assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
-    for verb in ["session-start", "user-prompt-submit", "stop", "session-end"] {
-        require_refusal(
-            &["--provider", "antigravity", "hook", verb],
-            2,
-            &[
-                "scribe hook does not support antigravity",
-                "plugin/antigravity/",
-            ],
-        );
-    }
+    // The other hook verbs run under the native plugin (tests/antigravity.rs).
+    require_refusal(
+        &["--provider", "antigravity", "hook", "session-end"],
+        2,
+        &["Antigravity has no SessionEnd hook"],
+    );
 
     // Orbit's deterministic begin can still admit an Antigravity transcript.
     // A direct pass then refuses the pending model work ahead of redaction.

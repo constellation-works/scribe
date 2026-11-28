@@ -40,6 +40,8 @@ use scribe_core::composition::Context;
 pub(super) const HOOK_EXAMPLES: &str = "\
 These run from provider packages or scribe init hooks, not by hand.
 Use --provider codex for Codex; the default is claude-code.
+Use --provider antigravity for the Antigravity plugin: user-prompt-submit
+reads PreInvocation, and session-end is refused (Antigravity has none).
 
 Examples:
   scribe hook session-start < <payload.json>
@@ -150,9 +152,6 @@ pub(super) fn run(command: HookCommand, ctx: &Context) -> Result<Output, CliErro
         HookCommand::Stop(_) => HookEvent::Stop,
         HookCommand::SessionEnd(_) => HookEvent::SessionEnd,
     };
-    if ctx.provider() == scribe_core::Provider::Antigravity {
-        return Ok(replied(exec(ctx, Event::Antigravity(hook))?));
-    }
     #[cfg(test)]
     let input = match tests::group_add::take_hook_input() {
         Some(input) => Ok(input),
@@ -162,7 +161,14 @@ pub(super) fn run(command: HookCommand, ctx: &Context) -> Result<Output, CliErro
     let input = payload::read_stdin();
     let mut read_past =
         |provider, id: &_, path: &_| group_add::read_past(&ctx.with_provider(provider), id, path);
-    let event = if ctx.provider() == scribe_core::Provider::Codex {
+    let antigravity = ctx.provider() == scribe_core::Provider::Antigravity;
+    let event = if antigravity {
+        Event::Antigravity {
+            event: hook,
+            input,
+            read_past: &mut read_past,
+        }
+    } else if ctx.provider() == scribe_core::Provider::Codex {
         Event::Codex {
             event: hook,
             input,
@@ -179,7 +185,13 @@ pub(super) fn run(command: HookCommand, ctx: &Context) -> Result<Output, CliErro
             HookCommand::SessionEnd(HookArgs {}) => Event::SessionEnd(input),
         }
     };
-    Ok(replied(exec(ctx, event)?))
+    let outcome = exec(ctx, event)?;
+    Ok(if antigravity {
+        let Outcome::Replied(reply) = outcome;
+        Output::AntigravityHook(*reply)
+    } else {
+        replied(outcome)
+    })
 }
 
 /// A hook outcome as its output: the reply.

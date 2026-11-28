@@ -126,6 +126,7 @@ fn run_stop<E: HookPortError>(
             cwd: payload.cwd,
             provider,
             host: host.clone(),
+            hand_off: true,
         },
     )
 }

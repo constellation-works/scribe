@@ -21,7 +21,9 @@ pub use backfill::{BackfilledMember, GroupBackfilled};
 pub use close::{CLOSE_COMMAND, GroupCloseInput, GroupClosed};
 pub use join::{GroupJoinInput, GroupJoined};
 pub use open::{GroupOpenInput, GroupOpened};
-pub use turns::{claude as claude_turns, codex as codex_turns, past as past_turns};
+pub use turns::{
+    claude as claude_turns, codex as codex_turns, messages as message_turns, past as past_turns,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub use verbs::{CloseGroupOutcome, GroupVerbs};
 
