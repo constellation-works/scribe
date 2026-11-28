@@ -374,6 +374,11 @@ fn typed_turns(provider: Provider, session: &SessionId, bytes: &[u8]) -> TypedTu
             .filter(|turn| turn.interactive || turn.entrypoint.is_none())
             .filter_map(|turn| Some((turn.message.at, turn.typed?)))
             .collect(),
+        Provider::Antigravity => crate::transcript::antigravity::parse(bytes)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|message| Some((message.at, crate::transcript::user_turn(message)?.own)))
+            .collect(),
         Provider::Codex => {
             let Ok(rollout) = crate::codex::parse(bytes) else {
                 return Vec::new();

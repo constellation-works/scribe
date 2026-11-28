@@ -649,6 +649,6 @@ fn redactor<E: HookPortError>(
     ctx: &Ctx<'_, E>,
     provider: Provider,
 ) -> Result<crate::Redactor, HookError<E>> {
-    let config = ctx.store.read().tags().config()?.for_provider(provider);
+    let config = ctx.store.read().tags().config()?.for_transcript(provider);
     ctx.redaction.redactor(&config).map_err(HookError::Port)
 }

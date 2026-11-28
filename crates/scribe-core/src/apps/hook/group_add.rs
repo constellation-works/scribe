@@ -73,7 +73,7 @@ pub fn run<E: HookPortError>(
             session,
         ));
     }
-    let config = ctx.store.read().tags().config()?.for_provider(provider);
+    let config = ctx.store.read().tags().config()?.for_transcript(provider);
     let redactor = ctx.redaction.redactor(&config).map_err(HookError::Port)?;
     // Joined time is taken before any transcript is read, so a turn appended
     // while the snapshots are read is never dated before the membership.
@@ -155,7 +155,7 @@ fn additions<E: HookPortError>(
     // refuses it, never treated as membership only.
     let mut refused: std::collections::BTreeMap<SessionId, Vec<(std::path::PathBuf, Provider)>> =
         std::collections::BTreeMap::new();
-    for provider in [Provider::ClaudeCode, Provider::Codex] {
+    for provider in Provider::ALL {
         let found: Discovered = ctx.transcripts.discovered(provider)?;
         for (id, path) in found.files {
             match files.entry(id) {

@@ -7,10 +7,10 @@ use super::{
     CodexInput, CodexStop, Command, Outcome, PromptInput, ReadPast, SessionStartInput, StopInput,
     refused, run,
 };
-use crate::SessionId;
 use crate::composition::Context;
 use crate::runtime::audit::{AuditMeta, AuditSubject};
 use crate::runtime::errors::CommandError;
+use crate::{Provider, SessionId};
 use scribe_tools::payload::{
     self, PromptPayload, SessionEndPayload, SessionStartPayload, StopPayload,
 };
@@ -37,6 +37,8 @@ pub enum Event<'i> {
     Stop(Stdin),
     /// `hook session-end`.
     SessionEnd(Stdin),
+    /// An Antigravity lifecycle event is refused before reading stdin.
+    Antigravity(HookEvent),
     /// Any of the four under Codex: `event` is the hook event the payload
     /// must name.
     Codex {
@@ -98,7 +100,7 @@ impl Event<'_> {
             Self::UserPromptSubmit { .. } => HookEvent::UserPromptSubmit,
             Self::Stop(_) => HookEvent::Stop,
             Self::SessionEnd(_) => HookEvent::SessionEnd,
-            Self::Codex { event, .. } => *event,
+            Self::Codex { event, .. } | Self::Antigravity(event) => *event,
         };
         Some(AuditMeta {
             command: event.command(),
@@ -130,9 +132,19 @@ fn session_end(input: &[u8]) -> Result<SessionId, CommandError> {
     session(&payload.session_id)
 }
 
+fn unsupported_antigravity() -> CommandError {
+    CommandError::Usage(String::from(
+        "scribe hook does not support antigravity lifecycle events; use the native Antigravity plugin (plugin/antigravity/)",
+    ))
+}
+
 /// Run `event` against `ctx`.
 pub(super) fn run_event(ctx: &Context, event: Event<'_>) -> Result<Outcome, CommandError> {
+    if ctx.provider() == Provider::Antigravity {
+        return Err(unsupported_antigravity());
+    }
     match event {
+        Event::Antigravity(_) => Err(unsupported_antigravity()),
         Event::SessionStart(input) => session_start(ctx, &input?),
         Event::UserPromptSubmit { input, read_past } => {
             let input = input?;

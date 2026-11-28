@@ -128,7 +128,7 @@ pub fn show<E: PortError>(
         .tags()
         .config()
         .map_err(CatalogError::Core)?
-        .for_provider(provider);
+        .for_transcript(provider);
     Ok(survey(ctx, &id, &bytes, &config))
 }
 
@@ -153,7 +153,7 @@ pub fn list<E: PortError>(
         .tags()
         .config()
         .map_err(CatalogError::Core)?
-        .for_provider(provider);
+        .for_transcript(provider);
     let cataloged = cataloged(ctx).map_err(CatalogError::Core)?;
     let since_start = since_start(input.since);
     let mut warnings = Vec::new();

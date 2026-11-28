@@ -67,7 +67,7 @@ pub fn run<E: PortError>(
             continue;
         };
         let mut turns = None;
-        for found_in in [Provider::ClaudeCode, Provider::Codex] {
+        for found_in in Provider::ALL {
             if let Ok(Some(path)) = locate(ctx, found_in, session)
                 && let Ok(Some(bytes)) = ctx.transcripts.read_checked(found_in, &path, session)
                 && let Ok(found) = group_turns::typed_turns::<E>(found_in, session, &bytes)

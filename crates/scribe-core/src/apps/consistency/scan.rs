@@ -97,7 +97,7 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: ScanInput) -> Result<ScanOutco
     let ScanInput { provider } = input;
     let store = ctx.store;
     let now = ctx.clock.now();
-    let config = store.read().tags().config()?.for_provider(provider);
+    let config = store.read().tags().config()?.for_transcript(provider);
     // Fail closed before any write (the reapply below writes entries) when
     // a configured [redact] env name has no value in this environment.
     let redactor = ctx.redaction.redactor(&config).map_err(ScanError::Port)?;

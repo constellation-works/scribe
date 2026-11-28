@@ -109,22 +109,23 @@ pub fn init_project_with_skill_files(
     skill: &str,
     skill_files: &[(&str, &str)],
 ) -> Result<InitReport> {
+    let (config_dir, skill_dir, hook_file) = match provider {
+        Provider::Codex => (".codex", ".agents/skills/scribe", "hooks.json"),
+        Provider::ClaudeCode => (".claude", ".claude/skills/scribe", "settings.json"),
+        Provider::Antigravity => {
+            return Err(Error::InitConflict {
+                path: target.to_path_buf(),
+                reason: crate::config::ANTIGRAVITY_INIT_UNSUPPORTED.to_owned(),
+            });
+        }
+    };
     check_path(target, true)?;
     let target =
         host_fs::canonicalize(target).map_err(|e| Error::io("resolve project", target, e))?;
-    let config_dir = target.join(match provider {
-        Provider::Codex => ".codex",
-        Provider::ClaudeCode => ".claude",
-    });
-    let skill_dir = target.join(match provider {
-        Provider::Codex => ".agents/skills/scribe",
-        Provider::ClaudeCode => ".claude/skills/scribe",
-    });
+    let config_dir = target.join(config_dir);
+    let skill_dir = target.join(skill_dir);
     let skill_path = skill_dir.join("SKILL.md");
-    let hook_path = config_dir.join(match provider {
-        Provider::Codex => "hooks.json",
-        Provider::ClaudeCode => "settings.json",
-    });
+    let hook_path = config_dir.join(hook_file);
     let receipt_path = config_dir.join("scribe-init.json");
     for path in [&skill_path, &hook_path, &receipt_path] {
         check_descendants(&target, path)?;
@@ -250,8 +251,8 @@ pub fn init_project_with_skill_files(
         };
         files.push(InitFile { path, status });
     }
-    let next = match provider {
-        Provider::Codex => vec![
+    let next = if provider == Provider::Codex {
+        vec![
             String::from(
                 "Restart or resume Codex in this project. Review and trust the current scribe hooks in Settings > Hooks (desktop) or /hooks (CLI).",
             ),
@@ -261,15 +262,16 @@ pub fn init_project_with_skill_files(
             String::from(
                 "Stop marks catalog passes due; run scribe --provider codex session pass from an authorized scheduler or shell. No scheduler is enabled by init.",
             ),
-        ],
-        Provider::ClaudeCode => vec![
+        ]
+    } else {
+        vec![
             String::from(
                 "Restart Claude Code in this project and review its hooks. Authenticate the Claude CLI. Type /scribe on to enable cataloging; skill discovery alone does not enable recording.",
             ),
             String::from(
                 "Run scribe session pass from an authorized scheduler or shell; init enables no scheduler.",
             ),
-        ],
+        ]
     };
     Ok(InitReport {
         provider,

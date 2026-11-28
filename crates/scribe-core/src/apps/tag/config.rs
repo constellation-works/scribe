@@ -79,7 +79,7 @@ impl crate::composition::Context {
             .read()
             .tags()
             .config()?
-            .for_provider(self.provider()))
+            .for_transcript(self.provider()))
     }
 }
 

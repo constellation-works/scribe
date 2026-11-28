@@ -12,6 +12,7 @@
 //! The functions take a [`Scope`], the resolved roots and provider, never
 //! the caller's context: composition resolves the roots and passes them down.
 
+pub mod antigravity;
 #[cfg(unix)]
 mod attribution;
 mod claude;
@@ -47,10 +48,13 @@ impl<'a> Scope<'a> {
 
     /// The root `path` lies under, if any.
     fn root_of(&self, path: &Path) -> Option<&'a Path> {
-        self.roots
-            .iter()
-            .copied()
-            .find(|root| path.starts_with(root))
+        self.roots.iter().copied().find(|root| {
+            if self.provider == Provider::Antigravity {
+                antigravity::session_for(root, path).is_some()
+            } else {
+                path.starts_with(root)
+            }
+        })
     }
 }
 
@@ -273,6 +277,20 @@ pub fn check(
     path: &Path,
     session: &SessionId,
 ) -> Result<TranscriptState, String> {
+    if scope.provider == Provider::Antigravity {
+        return read_checked(scope, path, session)
+            .map(|bytes| {
+                if bytes.is_some() {
+                    TranscriptState::Present
+                } else {
+                    TranscriptState::Missing
+                }
+            })
+            .map_err(|e| match e {
+                Unreadable::Refused(why) => why,
+                Unreadable::Io(e) => e.to_string(),
+            });
+    }
     let root = scope.root_of(path);
     let found = check_transcript(path, session, root)?;
     let codex_name = path
@@ -372,13 +390,25 @@ pub fn open_checked(
 ) -> Result<Option<(File, Metadata)>, Unreadable> {
     let refused = |why: &str| Unreadable::Refused(String::from(why));
     let root = scope.root_of(path);
-    check_shape(path, session, root).map_err(Unreadable::Refused)?;
-    let codex_name = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .is_some_and(|s| s.starts_with("rollout-"));
-    if codex_name != (scope.provider == Provider::Codex) {
-        return Err(refused("transcript provider does not match --provider"));
+    if scope.provider == Provider::Antigravity {
+        if root
+            .and_then(|root| antigravity::session_for(root, path))
+            .as_ref()
+            != Some(session)
+        {
+            return Err(refused(
+                "the Antigravity transcript must be under a configured root and named for the conversation id",
+            ));
+        }
+    } else {
+        check_shape(path, session, root).map_err(Unreadable::Refused)?;
+        let codex_name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.starts_with("rollout-"));
+        if codex_name != (scope.provider == Provider::Codex) {
+            return Err(refused("transcript provider does not match --provider"));
+        }
     }
     let file = match open_transcript(scope, path) {
         Ok(file) => file,
@@ -424,7 +454,11 @@ fn open_transcript(scope: &Scope<'_>, path: &Path) -> std::io::Result<File> {
     if parts.is_empty() || parts.iter().any(|p| !matches!(p, Component::Normal(_))) {
         return Err(invalid(String::from("invalid transcript path")));
     }
-    fs::open_beneath(root, &parts)
+    if scope.provider == Provider::Antigravity {
+        fs::open_beneath_no_follow(root, &parts)
+    } else {
+        fs::open_beneath(root, &parts)
+    }
 }
 
 /// Validate the open `file` and read its bytes. The owner and write-bit check
@@ -443,12 +477,12 @@ fn read_opened(
         )));
     }
     private_to_this_user(&meta).map_err(invalid)?;
-    if rollout == Rollout::Header {
+    if rollout == Rollout::Header && scope.provider != Provider::Antigravity {
         let mut bytes = Vec::new();
         file.take(64 * 1024).read_to_end(&mut bytes)?;
         return Ok(bytes);
     }
-    if scope.provider != Provider::Codex {
+    if scope.provider == Provider::ClaudeCode {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
         return Ok(bytes);
@@ -457,7 +491,16 @@ fn read_opened(
     let mut bytes = Vec::new();
     (&mut file).take(MAX + 1).read_to_end(&mut bytes)?;
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX {
-        return Err(invalid(String::from("Codex transcript exceeds 64 MiB")));
+        let name = if scope.provider == Provider::Antigravity {
+            "Antigravity"
+        } else {
+            "Codex"
+        };
+        return Err(invalid(format!("{name} transcript exceeds 64 MiB")));
+    }
+    if scope.provider == Provider::Antigravity {
+        antigravity::parse(&bytes).map_err(invalid)?;
+        return Ok(bytes);
     }
     if rollout == Rollout::Unparsed {
         return Ok(bytes);
@@ -573,15 +616,27 @@ fn discovered_only(
     let mut all = std::collections::BTreeMap::new();
     let mut refused = Vec::new();
     for root in scope.roots.iter().copied() {
-        let found = discover(root, scope.provider, only)?;
+        let found = match scope.provider {
+            Provider::Antigravity => antigravity::discover(root, scope, only)?,
+            provider @ (Provider::ClaudeCode | Provider::Codex) => discover(root, provider, only)?,
+        };
         for (id, path) in found.files {
             if all.insert(id, path).is_some() {
                 return Err(DiscoverError::Refused(String::from(
-                    "session exists in both active and archived transcript roots",
+                    if scope.provider == Provider::Antigravity {
+                        "session exists in multiple Antigravity transcript roots"
+                    } else {
+                        "session exists in both active and archived transcript roots"
+                    },
                 )));
             }
         }
         refused.extend(found.refused);
+    }
+    if scope.provider == Provider::Antigravity {
+        for (id, _) in &refused {
+            all.remove(id);
+        }
     }
     Ok(Discovered {
         files: all.into_iter().collect(),
@@ -594,9 +649,11 @@ fn discovered_only(
 /// belonging to another session elsewhere in the tree is not an error here;
 /// a duplicate of `id` itself still is.
 pub fn locate_own(scope: &Scope<'_>, id: &SessionId) -> Result<Option<PathBuf>, DiscoverError> {
-    Ok(discovered_only(scope, Some(id))?
-        .files
-        .into_iter()
-        .next()
-        .map(|(_, path)| path))
+    let found = discovered_only(scope, Some(id))?;
+    let candidates = if scope.provider == Provider::Antigravity && !found.refused.is_empty() {
+        found.refused
+    } else {
+        found.files
+    };
+    Ok(candidates.into_iter().next().map(|(_, path)| path))
 }

@@ -344,6 +344,33 @@ enablement and schedules on upgrade.
 Lifecycle and trust: [Codex hooks](https://learn.chatgpt.com/docs/hooks).
 Packaging: [Build plugins](https://developers.openai.com/plugins/build/plugins#bundled-mcp-servers-and-lifecycle-hooks).
 
+## Antigravity transcripts
+
+Select Antigravity with `--provider antigravity`. Scribe reads
+`brain/<conversation-id>/.system_generated/logs/transcript.jsonl` below
+`ANTIGRAVITY_APP_DATA_DIR` and the existing
+`~/.gemini/antigravity-cli`, `~/.gemini/antigravity`, and
+`~/.gemini/antigravity-ide` roots. Inside Antigravity,
+`ANTIGRAVITY_CONVERSATION_ID` identifies the calling session for group
+commands. List and show work from any shell with access to the same roots.
+
+```sh
+scribe --provider antigravity transcript list --since 2026-11-01 --json
+scribe --provider antigravity transcript show <id> --json
+scribe --provider antigravity group join <group> --as reviewer --author aide
+```
+
+Only the `<USER_REQUEST>` in a host-attributed explicit user input supplies
+typed words. Group join and backfill use these words and skip injected
+metadata, settings, skills, and tool output.
+
+Antigravity is transcript-only. For model work, use the Orbit jobs
+`scribe-session-pass`, `scribe-session-catalog`, and `scribe-session-rebuild`
+on a host configured to read the transcripts. Setting `provider = "antigravity"`
+in `[models]` or `[codex.models]` is refused. `scribe init` and `scribe hook`
+refuse Antigravity. The native lifecycle integration is tracked separately
+in ORB-29934.
+
 ## Claude Code package
 
 `plugin/claude-code/` registers four hooks that run the `scribe` binary on
@@ -392,7 +419,7 @@ checks and reads a transcript on disk before storing its typed turns; if no
 transcript exists, the session gets membership only.
 If a present transcript fails its checks or cannot be read, the hook refuses
 the whole line before writing membership; it does not treat that transcript as
-absent. A Codex transcript that cannot be parsed also refuses the line. Claude
+absent. An unreadable Codex or Antigravity transcript also refuses the line. Claude
 Code skips lines that are not valid JSON, so a transcript with no parseable
 lines can still be added with zero typed turns. A session already in another
 group also refuses the whole line. It is a typed line only; there is no
@@ -458,6 +485,8 @@ read as configured and are not listed.
 | `CLAUDE_CODE_ENTRYPOINT` | Set by Claude Code on its hooks: `cli` in an interactive session, `sdk-cli` for `claude -p`. Only `cli` and `claude-desktop` get the memory page at session start. | — | — |
 | `CLAUDE_CODE_SESSION_ID` | The Claude Code session a command runs in. `group` names it as the caller, and `entry add` reads it for a quote-less refresh. | — | — |
 | `CODEX_THREAD_ID` | The Codex session a command runs in, which `group` names as the caller for Codex. | — | — |
+| `ANTIGRAVITY_APP_DATA_DIR` | Where Antigravity keeps its state and transcripts under `brain`, searched alongside the existing `$HOME/.gemini/antigravity-cli`, `antigravity` and `antigravity-ide` directories. | — | — |
+| `ANTIGRAVITY_CONVERSATION_ID` | The Antigravity conversation a command runs in, which `group` names as the caller. | — | — |
 | `PATH` | The directories searched for the `claude` or `codex` program. `init` refuses a runtime that is not executable on them. | — | — |
 | `LANG` | The locale a model call runs under. | — | — |
 | `CLAUDE_CODE_OAUTH_TOKEN` | The Claude Code sign-in token, the first default model credential: a Claude model call gets it in its environment. | — | — |

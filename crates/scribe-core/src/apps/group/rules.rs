@@ -52,6 +52,7 @@ impl GroupConsent {
         let spoken = match provider {
             Provider::ClaudeCode => instruction::claude_session_conversation(bytes, &session),
             Provider::Codex => instruction::codex_conversation(bytes, &session)?,
+            Provider::Antigravity => instruction::antigravity_conversation(bytes, &session)?,
         };
         let mut quote_found = false;
         let mut clipped = false;

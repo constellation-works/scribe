@@ -239,7 +239,8 @@ sees it.
 `composition.rs` is the one place that resolves anything about the host.
 
 - `Env::from_process()` reads `SCRIBE_ROOT`, `HOME`, `CLAUDE_CONFIG_DIR`,
-  `CODEX_HOME`, `CLAUDE_CODE_ENTRYPOINT` and `SCRIBE_LOG` individually for
+  `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT` and
+  `SCRIBE_LOG` individually for
   host context, configuration and logging. It also captures the full process
   environment once as `cw_app::Env` for terminal color, width and format; this
   snapshot can include and reread those same variables, as well as configured

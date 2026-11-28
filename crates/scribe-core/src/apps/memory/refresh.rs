@@ -117,7 +117,7 @@ pub fn apply<E: PortError>(
     provider: Provider,
     request: &ApplyRefreshRequest,
 ) -> Result<ApplyRefreshOutcome, Error<E>> {
-    let config = ctx.store.read().tags().config()?.for_provider(provider);
+    let config = ctx.store.read().tags().config()?.for_transcript(provider);
     let redactor = ctx.redaction.redactor(&config).map_err(Error::Port)?;
     match ctx
         .store

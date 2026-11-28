@@ -206,7 +206,7 @@ fn provider_model_tables_preserve_explicit_ids_and_transports() {
     assert_eq!(config.models.provider, crate::Provider::Codex);
     assert_eq!(config.models.ask, "custom-global");
     assert_eq!(config.models.session, "gpt-6-luna");
-    let codex = config.for_provider(crate::Provider::Codex);
+    let codex = config.for_provider(crate::Provider::Codex).unwrap();
     assert_eq!(codex.models.provider, crate::Provider::ClaudeCode);
     assert_eq!(codex.models.session, "explicit-claude");
     assert_eq!(codex.models.ask, "claude-sonnet-5-5");
@@ -624,5 +624,39 @@ fn unresolved_redact_env_names_only_the_unset_redact_names() {
     assert!(
         unresolved_redact_env(&Config::default(), |_| None).is_empty(),
         "the default credentials are alternatives, not [redact] env names"
+    );
+}
+
+#[test]
+fn antigravity_is_a_transcript_provider_only() {
+    use crate::Provider;
+
+    assert_eq!("antigravity".parse(), Ok(Provider::Antigravity));
+    assert_eq!(
+        serde_json::to_string(&Provider::Antigravity).unwrap(),
+        "\"antigravity\""
+    );
+    assert_eq!(
+        serde_json::from_str::<Provider>("\"antigravity\"").unwrap(),
+        Provider::Antigravity
+    );
+    let err = "unknown".parse::<Provider>().unwrap_err();
+    assert!(
+        Provider::ALL
+            .iter()
+            .all(|provider| err.contains(provider.as_str()))
+    );
+    for table in ["models", "codex.models"] {
+        let err = Config::parse(&format!("[{table}]\nprovider = \"antigravity\"")).unwrap_err();
+        assert!(err.message.contains(&format!("{table}.provider")));
+        assert!(
+            err.message
+                .contains("antigravity has no direct CLI model transport")
+        );
+    }
+    assert!(
+        Config::default()
+            .for_provider(Provider::Antigravity)
+            .is_err()
     );
 }
