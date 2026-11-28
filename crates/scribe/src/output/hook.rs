@@ -105,7 +105,9 @@ pub(crate) fn emit<O: Write, E: Write>(sink: &mut Sink<O, E>, reply: &HookReply)
 ///   model turn; otherwise it injects the echoes, the agent's notes as the
 ///   system message and the user's lines as `user_markdown`.
 /// - `Stop` asks the agent to continue only to record handed-over
-///   `#scribe` markers, with the hand-over as the reason.
+///   `#scribe` markers, with the hand-over as the reason. Its message (a
+///   refusal, a failed check, a marker echo or a replayed control answer)
+///   reaches the user as `user_markdown` and never asks for a continuation.
 pub(crate) fn emit_antigravity<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     reply: &HookReply,
@@ -114,6 +116,16 @@ pub(crate) fn emit_antigravity<O: Write, E: Write>(
     let joined;
     match reply.event {
         "Stop" => {
+            if let Some(message) = reply.message.as_deref() {
+                json.inject_steps.push(AntigravityStep {
+                    system_message: AntigravitySystemMessage {
+                        system_message: "",
+                        metadata: Some(AntigravityMetadata {
+                            user_markdown: message,
+                        }),
+                    },
+                });
+            }
             if let Some(context) = reply.context.as_deref() {
                 json.decision = Some("continue");
                 json.reason = Some(context);
