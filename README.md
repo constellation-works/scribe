@@ -44,22 +44,24 @@ The installer requires `curl` and either `sha256sum` or `shasum` (`shasum -a 256
   set -eu
   tag=vX.Y.Z
   url="https://github.com/constellation-works/scribe/releases/download/$tag"
-  curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output install.sh "$url/install.sh"
-  curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output install.sh.sha256 "$url/install.sh.sha256"
+  work=$(mktemp -d "${TMPDIR:-/tmp}/scribe-install.XXXXXX")
+  trap 'rm -rf "$work"' EXIT
+  curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$work/install.sh" "$url/install.sh"
+  curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$work/install.sh.sha256" "$url/install.sh.sha256"
   if command -v sha256sum >/dev/null 2>&1; then
-    actual=$(sha256sum < install.sh)
+    actual=$(sha256sum < "$work/install.sh")
   else
-    actual=$(shasum -a 256 < install.sh)
+    actual=$(shasum -a 256 < "$work/install.sh")
   fi
-  expected=$(cat install.sh.sha256)
+  expected=$(cat "$work/install.sh.sha256")
   [ "${actual%% *}" = "$expected" ] || { echo 'Installer SHA-256 mismatch' >&2; exit 1; }
-  sh install.sh "$tag"
+  sh "$work/install.sh" "$tag"
   scribe brief
   scribe entry list --tag preferences --status active
 )
 ```
 
-1. Replace `vX.Y.Z` with a tag from the [releases](https://github.com/constellation-works/scribe/releases) and run the block above. The checksum comes from the same release as the installer: it detects corruption but does not independently authenticate a compromised release. The [installer](install.sh) checks the binary's SHA-256 before it replaces anything, then installs `scribe` to `~/.cargo/bin`. Set `SCRIBE_INSTALL_DIR` to choose another directory, and put it on `PATH`.
+1. Replace `vX.Y.Z` with a tag from the [releases](https://github.com/constellation-works/scribe/releases) and run the block above. The block keeps the installer and its checksum in a private temporary directory and removes it on exit, so it never touches files in your current directory. The checksum comes from the same release as the installer: it detects corruption but does not independently authenticate a compromised release. The [installer](install.sh) checks the binary's SHA-256 before it replaces anything, then installs `scribe` to `~/.cargo/bin`. Set `SCRIBE_INSTALL_DIR` to choose another directory, and put it on `PATH`.
 2. Read the page from `scribe brief`. An empty data directory still prints it.
 3. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
 4. To mark a sentence or catalog a session, install the Claude Code, Codex or Antigravity package using the [guide](docs/guide.md).

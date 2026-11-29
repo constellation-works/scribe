@@ -37,6 +37,8 @@ chmod +x "$fixture/bin/curl"
 
 # Exercise the exact README bootstrap offline, including a tampered installer.
 mkdir "$fixture/bootstrap"
+printf 'caller installer\n' > "$fixture/bootstrap/install.sh"
+printf 'caller checksum\n' > "$fixture/bootstrap/install.sh.sha256"
 printf '#!/bin/sh\nprintf ran > "$BOOTSTRAP_MARKER"\n' > "$fixture/assets/install.sh"
 if command -v sha256sum >/dev/null 2>&1; then
     sha256sum < "$fixture/assets/install.sh" | cut -d ' ' -f 1 > "$fixture/assets/install.sh.sha256"
@@ -51,6 +53,12 @@ export PATH="$fixture/bin:$PATH"
 export EXPECTED_TAG=vX.Y.Z EXPECTED_ASSET=install.sh FIXTURE_ASSETS="$fixture/assets"
 (cd "$fixture/bootstrap" && sh "$fixture/bootstrap.sh")
 test -f "$BOOTSTRAP_MARKER"
+check_caller_files() {
+    test "$(cat "$fixture/bootstrap/install.sh")" = 'caller installer'
+    test "$(cat "$fixture/bootstrap/install.sh.sha256")" = 'caller checksum'
+    test "$(find "$fixture/bootstrap" -mindepth 1 | wc -l | tr -d ' ')" = 3
+}
+check_caller_files
 printf 'printf tampered > "$BOOTSTRAP_MARKER"\n' >> "$fixture/assets/install.sh"
 if (cd "$fixture/bootstrap" && sh "$fixture/bootstrap.sh") > "$fixture/bootstrap-error" 2>&1; then
     printf 'Bootstrap accepted an invalid installer checksum\n' >&2
@@ -58,12 +66,14 @@ if (cd "$fixture/bootstrap" && sh "$fixture/bootstrap.sh") > "$fixture/bootstrap
 fi
 grep -F 'Installer SHA-256 mismatch' "$fixture/bootstrap-error"
 test "$(cat "$BOOTSTRAP_MARKER")" = ran
+check_caller_files
 mv "$fixture/assets/install.sh.sha256" "$fixture/assets/saved-checksum"
 if (cd "$fixture/bootstrap" && sh "$fixture/bootstrap.sh") > "$fixture/bootstrap-error" 2>&1; then
     printf 'Bootstrap accepted a failed checksum download\n' >&2
     exit 1
 fi
 test "$(cat "$BOOTSTRAP_MARKER")" = ran
+check_caller_files
 
 export PATH="$fixture/bin:$PATH"
 export EXPECTED_TAG="$version" EXPECTED_ASSET="$asset" FIXTURE_ASSETS="$fixture/assets"
