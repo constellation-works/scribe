@@ -4517,6 +4517,40 @@ if ! grep -Fq "missing next" "$work/out"; then
   fail=1
 fi
 
+# STD-06 R2, R5: 1_overview.md is the entry, and a retired 1_scope.md is refused, never rendered.
+board_four="$work/board-four"
+board_scaffold "$board_four" "$board_template"
+touch "$board_four/docs/design/feature-x/2_design.md" "$board_four/docs/design/feature-x/3_vision.md" \
+  "$board_four/docs/design/feature-x/4_decisions.md"
+expect_board pass "$board_four" "a feature with all four permitted numbered docs"
+
+board_scope_only="$work/board-scope-only"
+board_scaffold "$board_scope_only" "$board_template"
+mv "$board_scope_only/docs/design/feature-x/1_overview.md" "$board_scope_only/docs/design/feature-x/1_scope.md"
+expect_board fail "$board_scope_only" "a feature whose only entry is a retired 1_scope.md"
+if ! grep -Fq "feature-x/1_scope.md" "$work/out"; then
+  echo "check-gates: FAIL: board fixture lacks its 1_scope.md diagnostic" >&2
+  fail=1
+fi
+
+board_scope_beside="$work/board-scope-beside"
+board_scaffold "$board_scope_beside" "$board_template"
+cp "$board_scope_beside/docs/design/feature-x/1_overview.md" "$board_scope_beside/docs/design/feature-x/1_scope.md"
+expect_board fail "$board_scope_beside" "a stray 1_scope.md beside a 1_overview.md"
+if ! grep -Fq "feature-x/1_scope.md" "$work/out"; then
+  echo "check-gates: FAIL: board fixture lacks its stray 1_scope.md diagnostic" >&2
+  fail=1
+fi
+
+board_no_overview="$work/board-no-overview"
+board_scaffold "$board_no_overview" "$board_template"
+mv "$board_no_overview/docs/design/feature-x/1_overview.md" "$board_no_overview/docs/design/feature-x/2_design.md"
+expect_board fail "$board_no_overview" "a feature with no 1_overview.md"
+if ! grep -Fq "missing 1_overview.md" "$work/out"; then
+  echo "check-gates: FAIL: board fixture lacks its missing-overview diagnostic" >&2
+  fail=1
+fi
+
 if [[ "$fail" -eq 0 ]]; then
   echo "check-gates: ok ($n cases)"
 fi
