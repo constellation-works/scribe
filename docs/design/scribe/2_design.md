@@ -6055,18 +6055,28 @@ with phase 4):
     reader retries with `immutable=1`. That is safe there, because no
     writer can exist, and the reader labels its output `read-only copy`.
 
-**Per-session locks and rebuild checkpoints.** Two locks are held across
-model calls, which no SQLite transaction may be:
+**Per-session locks and rebuild checkpoints.** The only per-session OS lock
+is the Codex ingestion lock, `locks/codex-<id>.lock` (`.codex-<id>.lock`
+before phase 6). `Store::lock_codex_ingestion` takes it with `cw_fs::Lock`
+to serialise Codex ingestion of one session across lifecycle hooks. It is an
+advisory lock file that holds no data. Rebuild concurrency is separate from it.
 
-- `.codex-<id>.lock`, which serialises Codex ingestion of one session
-  (`Store::lock_codex_ingestion`);
-- `.<id>.rebuild.lock`, beside the record, which serialises `session
-  rebuild` (`Store::lock_rebuild`).
+`session rebuild` takes no lock. The Orbit job `scribe-session-rebuild` runs
+with `max_active_runs: 1`, and every step rechecks the session's forgotten and
+busy state. Apply and finish do that inside their own `scribe.db` write
+transaction. Finish writes the record only while the visible `updated` still
+matches the mark that prepare read. If the record has moved, finish rebases the
+checkpoint onto the newer revision, and the loop folds in the newer messages
+([§19.3.4](#1934-session-rebuild-scribe-session-rebuild-job)). The checkpoint is
+a private `rebuild_checkpoints` row from phase 6. It replaces the file
+`.<id>.rebuild.md`, a partial rebuilt record.
 
-Both stay as OS advisory lock files in a `locks/` directory of the root
-(`cw_fs::Lock` stays for them alone). They hold no data. The rebuild
-checkpoint `.<id>.rebuild.md` (a partial rebuilt record) becomes a
-`rebuild_checkpoints` row from phase 6.
+*Historical.* Before phase 6 the per-session rebuild lock was
+`.<id>.rebuild.lock`, beside the record. Phase 6 moved it to
+`locks/rebuild-<id>.lock`. That lock serialised `session rebuild`
+(`Store::lock_rebuild`) across the model calls. ORB-28143 retired it with the
+job, and no build creates or reads it. Rebuild's concurrency now comes from
+`max_active_runs: 1` and the write-time checks above, not from an OS lock.
 
 **The cost, and its remedy.** The store is no longer greppable, diffable or
 openable in an editor, except for memory. `scribe export` is read-only, and
@@ -6452,7 +6462,7 @@ Daniel's words, with its reason.
 | `pickups.json` | `pickups` rows | phase 7 |
 | `audit.jsonl` (1,296 lines) | `audit` rows | phase 7: every line imported with its format; torn lines counted and reported, as `audit_events` does |
 | `.lock` | removed | phase 7; SQLite's locking replaces it, and memory files follow the journal order of §15.6 |
-| `.codex-<id>.lock`, `.<id>.rebuild.lock` | kept as lock files, moved to `locks/` | phase 6; they serialise work across model calls and hold no data |
+| `.codex-<id>.lock`, `.<id>.rebuild.lock` | kept as lock files, moved to `locks/` | phase 6; they hold no data. The rebuild lock was retired by ORB-28143, so only `.codex-<id>.lock` remains (§15.7) |
 | `sessions/…/.<id>.rebuild.md` (rebuild checkpoints) | `rebuild_checkpoints` rows | phase 6; `store migrate` refuses while one exists, so the user finishes or discards it first |
 | `scribe-init.json`, `.scribe-init.lock` (in the provider's config directory, outside the store) | unchanged | none: they belong to `scribe init`, not the store |
 | `config.toml` | stays the user's file | phase 2 adds `[user]` and `[instructions]`; route `agent`, any `[memory]` key, `instructions.memory_pairs` and `from = "daniel"` are refused as `config_invalid` (STD-14@1) |
