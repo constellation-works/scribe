@@ -214,9 +214,9 @@ procedure.
 ## Data directory
 
 `--root <dir>`, else `$SCRIBE_ROOT`, else `~/.scribe`. Entries, proposals,
-tags, pickups, annotation marks, the audit log and session records are rows in
-`scribe.db`. Earlier builds moved a file store in at its first write and
-kept the old files in `pre-sqlite-<date>/` (and converted issues in
+tags, pickups, annotation marks and session records are rows in
+`scribe.db`; the audit log is `audit.jsonl` beside it. Earlier builds moved a
+file store in at its first write and kept the old files in `pre-sqlite-<date>/` (and converted issues in
 `pre-issue-<date>/`). This build's first write, or `scribe store migrate`,
 imports those directories into `scribe.db`'s archive tables and removes
 them. It no longer reads a file store: one whose records never moved is
@@ -460,8 +460,8 @@ hook puts that body before the brief, carries the recording switch and writes
 a `continues` link. If the ancestry is missing, type
 `/scribe continue <handoff-id>`. A `new` handoff starts with the ordinary
 brief. Orbit runs session distillation when a pass needs it.
-Each write and refusal leaves one audit line in `scribe.db` with ids, the
-`--author` name and error codes only.
+Each write and refusal leaves one audit line in `audit.jsonl` beside
+`scribe.db` with ids, the `--author` name and error codes only.
 
 Install from this checkout after `make install`:
 

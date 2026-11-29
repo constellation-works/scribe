@@ -89,6 +89,7 @@ Mutating commands and refusals leave audit lines in `audit.jsonl` beside `scribe
 - [Architecture](ARCHITECTURE.md) — crate layers and what may call what.
 - [Architecture spec](docs/design/scribe/specs/architecture.md) — the approved layout by app that the code is moving to.
 - [Changelog](CHANGELOG.md) — notable changes.
+- [Releasing](RELEASING.md) — how a release is prepared, tagged and promoted.
 - [Agent skill](skills/scribe/SKILL.md) — how an agent reads and writes the records.
 - [Orbit plugin](plugin/.orbit-plugin/README.md) — the routine tools and their install.
 - [Codex Orbit package](plugin/orbit-codex/README.md) — the generated variant with additional Codex path settings.
