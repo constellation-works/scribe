@@ -5375,12 +5375,18 @@ max_open = 10                     # open claims this tag may hold
   (§11.3), so no other tag could open a claim. Once the user can add
   catchers, one noisy catcher would starve `preference` the same way.
 
-**The shipped set: `preference` and `standard`.**
+**The shipped catchers: `preference`, `standard` and `rule`.**
+
+Daniel, 2026-11-29: "I think "rule" can be a good default tag in scribe".
+An existing store tag `rules` with alias `rule` takes precedence over the
+unmodified shipped definition, retaining its own settings and entries. An
+explicitly modified configured `rule` retains the usual config precedence.
 
 | Tag | From | Route | Triggers | Qualifies | Not |
 |---|---|---|---|---|---|
 | `preferences` (alias `preference`, `pref`; description "A standing rule the user wants agents to follow."; `stale_after_days = 180`) | user | propose | "always", "never", "should not", "from now on", "I prefer", "by default" | a standing rule from the user that applies beyond the work at hand | a choice about one page or task; an acknowledgement; a one-off command |
 | `standard` (`action = true`, `require_quote = true`, description "A rule for how code or docs are written across the user's projects, in the user's words.", no `stale_after_days`: it never goes stale, as today) | user | propose | "as a standard", "our standard", "every repo", "all repos", "across repos", "house style", "convention" | a rule for how code or docs are written across the user's projects | a rule for one repository or one change; a preference about how agents talk or work |
+| `rule` (alias `rules`; operating rules for agents across sessions and hosts, in the user's words, with scope and source; code and documentation rules belong under `standard`) | user | propose | Same capture settings as `standard` | Same as `standard` | Same as `standard` |
 
 - **`preference` is the alias it is today.** The shipped tag keeps the
   name `preferences`, and `preference` (Daniel's word) stays one of its

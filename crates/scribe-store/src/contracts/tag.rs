@@ -4,7 +4,7 @@
 //! Tags come from `config.toml` (`[tags.<name>]`), merged over the shipped
 //! defaults and agent-created `tags.json`. The shipped set includes
 //! `decision`, `handoff`, `open-item`, `preferences` and the action tag
-//! `standard`. Declaring `[tags.<name>]`
+//! `standard` and `rule`. Declaring `[tags.<name>]`
 //! adds a new tag and overrides only the fields set on a shipped tag. A
 //! config word that collides with a shipped name or alias wins: that shipped
 //! tag loses the word, and `tag list` warns ("Config tags merge with the
@@ -17,7 +17,7 @@
 //! A tag's capture rules make it a catcher (2_design.md §15.2: `from`,
 //! `route`, `triggers`, `criteria`, `not`, `max_open`): they decide which
 //! turns, the user's, the assistant's or both, the session pass may claim
-//! under it, and what a claim becomes. `preferences` and `standard` ship
+//! under it, and what a claim becomes. `preferences`, `standard` and `rule` ship
 //! rules, the shipped values below, and config overrides them field by
 //! field; any other catcher is config alone (specs/catchers.md). Pure values
 //! and no I/O (STD-02 R5).
@@ -269,6 +269,7 @@ impl CaptureRules {
     /// The rules scribe ships for the tag named `name`; empty for any other.
     #[must_use]
     pub fn shipped(name: &str) -> Self {
+        let name = if name == "rule" { "standard" } else { name };
         SHIPPED_CAPTURE
             .iter()
             .find(|(tag, ..)| *tag == name)
@@ -390,6 +391,7 @@ impl TagTable {
         let mut tags: Vec<TagDef> = Self::shipped_preferences()
             .into_iter()
             .chain(Self::shipped_handoff())
+            .chain(Self::shipped_rule())
             .chain(Self::shipped(crate::entry::DECISION_TAG))
             .chain(Self::shipped(crate::entry::OPEN_ITEM_TAG))
             .collect();
@@ -408,6 +410,7 @@ impl TagTable {
     pub fn shipped(name: &str) -> Option<TagDef> {
         match name {
             "preferences" => Self::shipped_preferences(),
+            "rule" => Self::shipped_rule(),
             crate::handoff::HANDOFF_TAG => Self::shipped_handoff(),
             crate::entry::DECISION_TAG => Self::shipped_agent_record(
                 name,
@@ -478,6 +481,21 @@ impl TagTable {
             })
         })()
         .ok()
+    }
+
+    /// The shipped operating rule tag, with the same capture settings as standard.
+    #[must_use]
+    pub fn shipped_rule() -> Option<TagDef> {
+        Some(TagDef {
+            name: "rule".parse().ok()?,
+            aliases: vec!["rules".parse().ok()?],
+            description: Some("An operating rule for agents across sessions and hosts, in the user's words: what to do or never do, where it applies, and its source. A rule for how code or docs are written is a standard.".to_owned()),
+            stale_after_days: None,
+            action: None,
+            require_quote: false,
+            require_evidence: false,
+            capture: CaptureRules::shipped("rule"),
+        })
     }
 
     /// The shipped action tag named `name`, as scribe defines it.

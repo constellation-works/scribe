@@ -84,6 +84,20 @@
     {
       "author": null,
       "source": "config",
+      "name": "rule",
+      "aliases": [
+        "rules"
+      ],
+      "description": "An operating rule for agents across sessions and hosts, in the user's words: what to do or never do, where it applies, and its source. A rule for how code or docs are written is a standard.",
+      "stale_after_days": null,
+      "configured": true,
+      "entries": 0,
+      "action": null,
+      "route": "propose"
+    },
+    {
+      "author": null,
+      "source": "config",
       "name": "standard",
       "aliases": [],
       "description": "A rule for how code or docs are written across the user's projects, in the user's words.",
@@ -99,7 +113,7 @@
       "route": "propose"
     }
   ],
-  "total": 7,
+  "total": 8,
   "truncated": false,
   "warnings": []
 }

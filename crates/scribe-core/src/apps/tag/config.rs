@@ -50,13 +50,17 @@ impl<A: Access> ConfigReads for Tags<'_, A> {
 
     fn definition(&self, word: &str) -> Result<(TagDef, &'static str)> {
         let configured = self.configured()?.tags;
-        if let Some(def) = configured.resolve(word) {
-            return Ok((def.clone(), "config"));
-        }
         let (table, _) = merge_tags(self, &configured)?;
         table
             .resolve(word)
-            .map(|def| (def.clone(), "store"))
+            .map(|def| {
+                let source = if configured.get(&def.name).is_some() {
+                    "config"
+                } else {
+                    "store"
+                };
+                (def.clone(), source)
+            })
             .ok_or_else(|| {
                 refusal(
                     WriteRefusal::TagNotFound,

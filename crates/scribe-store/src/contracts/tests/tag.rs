@@ -18,6 +18,7 @@ fn the_defaults_include_the_agent_written_records() {
             "handoff",
             "open-item",
             "preferences",
+            "rule",
             "standard"
         ]
     );
@@ -114,6 +115,7 @@ fn the_shipped_catchers_are_exactly_preference_and_standard() {
             "handoff",
             "open-item",
             "preferences",
+            "rule",
             "standard"
         ]
     );
@@ -126,7 +128,7 @@ fn the_shipped_catchers_are_exactly_preference_and_standard() {
         table.resolve("preference").map(|t| t.name.as_str()),
         Some("preferences")
     );
-    for tag in ["preferences", "standard"] {
+    for tag in ["preferences", "standard", "rule"] {
         let rules = CaptureRules::shipped(tag);
         assert_eq!(rules.from(), Some(CaptureFrom::User), "{tag}");
         assert_eq!(rules.route(), Some(CaptureRoute::Propose), "{tag}");

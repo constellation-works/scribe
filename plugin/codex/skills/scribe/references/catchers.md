@@ -3,7 +3,7 @@
 Read a catcher's rules with `scribe tag show <tag>`. The
 `[tags.<tag>.capture]` config gives whose turns the session pass reads
 (`from`), its triggers, and whether a catch is proposed for approval or
-written at once (`route`). `preferences` and `standard` ship. Other
+written at once (`route`). `preferences`, `standard` and `rule` ship. Other
 catchers, such as `issue` for incidents, are configured separately.
 See `docs/design/scribe/specs/catchers.md` in the scribe source repository
 for the capture configuration.

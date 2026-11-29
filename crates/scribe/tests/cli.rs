@@ -240,11 +240,78 @@ fn an_empty_store_lists_nothing_on_stdout_and_says_why_on_stderr() {
             "handoff",
             "open-item",
             "preferences",
+            "rule",
             "standard"
         ],
         "the shipped tags"
     );
+    let data = json(&fx.check(&["tag", "list", "--json"], Success).stdout);
+    let rule = data["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "rule")
+        .unwrap();
+    assert_eq!(rule["aliases"], serde_json::json!(["rules"]));
+    assert!(
+        rule["description"]
+            .as_str()
+            .unwrap()
+            .contains("operating rule")
+    );
     assert!(!fx.root().exists(), "a read never creates the store");
+}
+
+#[test]
+fn legacy_rules_store_tag_wins_and_its_entries_remain_readable() {
+    let fx = Fixture::new();
+    fx.check(
+        &[
+            "tag",
+            "add",
+            "notes",
+            "--author",
+            "agent",
+            "--description",
+            "Existing rules",
+        ],
+        Success,
+    );
+    fx.check(
+        &[
+            "entry",
+            "add",
+            "--tag",
+            "notes",
+            "--author",
+            "agent",
+            "Keep this rule",
+        ],
+        Success,
+    );
+    support::sql(
+        &fx.root(),
+        "UPDATE agent_tags SET name = 'rules', aliases = '[\"rule\"]' WHERE name = 'notes'; UPDATE entries SET id = 'rules-1', tag = 'rules' WHERE id = 'notes-1';",
+    );
+    let tags = json(&fx.check(&["tag", "list", "--json"], Success).stdout);
+    let matching: Vec<_> = tags["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["name"] == "rule" || t["name"] == "rules")
+        .collect();
+    assert_eq!(matching.len(), 1);
+    assert_eq!(matching[0]["name"], "rules");
+    assert_eq!(matching[0]["description"], "Existing rules");
+    for word in ["rule", "rules"] {
+        let entries = json(
+            &fx.check(&["entry", "list", "--tag", word, "--json"], Success)
+                .stdout,
+        );
+        assert_eq!(entries["entries"][0]["id"], "rules-1");
+        let tag = json(&fx.check(&["tag", "show", word, "--json"], Success).stdout);
+        assert_eq!(tag["tag"], "rules");
+    }
 }
 
 #[test]
@@ -354,7 +421,7 @@ fn a_limited_list_says_it_was_cut_in_the_payload_and_on_stderr() {
 fn piped_output_is_one_undecorated_line_per_record() {
     // STD-01 R9, R12: no escapes, no header, N records → N lines; stderr silent.
     let fx = Fixture::seeded();
-    for ((args, _), (rows, fields)) in LISTS.iter().zip([(4, 8), (2, 7), (2, 9), (7, 10)]) {
+    for ((args, _), (rows, fields)) in LISTS.iter().zip([(4, 8), (2, 7), (2, 9), (8, 10)]) {
         let out = environment(
             &fx,
             args,

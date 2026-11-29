@@ -242,6 +242,7 @@ fn declaring_a_new_tag_keeps_all_shipped_tags_and_their_defaults() {
             "open-item",
             "preferences",
             "remind",
+            "rule",
             "standard"
         ]
     );
@@ -387,6 +388,7 @@ fn the_mac_preferences_and_remind_config_reads_as_the_shipped_preferences_tag() 
             "open-item",
             "preferences",
             "remind",
+            "rule",
             "standard"
         ]
     );

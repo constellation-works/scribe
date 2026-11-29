@@ -287,6 +287,7 @@ fn stored_remind_and_finding_entries_stay_readable_searchable_and_asked_without_
             "handoff",
             "open-item",
             "preferences",
+            "rule",
             "standard"
         ]
     );

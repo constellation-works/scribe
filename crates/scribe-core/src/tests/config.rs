@@ -42,6 +42,7 @@ env = ["GITHUB_TOKEN", "ANTHROPIC_API_KEY"]
             "open-item",
             "preferences",
             "rituals",
+            "rule",
             "standard"
         ],
         "a [tags] table merges with the shipped tags"
@@ -360,6 +361,7 @@ fn a_partial_preferences_table_keeps_shipped_aliases_description_and_stale_days(
             "open-item",
             "preferences",
             "remind",
+            "rule",
             "standard"
         ]
     );
@@ -472,6 +474,7 @@ fn a_shipped_word_yields_to_config_and_two_config_entries_do_not() {
             "open-item",
             "preferences",
             "remind",
+            "rule",
             "standard"
         ]
     );

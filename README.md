@@ -49,6 +49,8 @@ scribe entry list --tag preferences --status active
 4. To mark a sentence or catalog a session, install the Claude Code, Codex or Antigravity package. The steps are in the [guide](docs/guide.md).
 5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.
 
+The shipped catchers include `preferences` (alias `preference`), `standard`, and `rule` (alias `rules`). `rule` records operating rules for agents; rules for code or documentation belong under `standard`.
+
 ## Session groups
 
 A group links sessions working together and captures typed user turns while open. Type `/scribe group <slug>` in Claude Code or Antigravity (or `$scribe group <slug>` in Codex) to open a project group if absent and join on an automatic short-session-id seat with role `member`, and `/scribe group add <slug> <session-id>...` to add named sessions to it, including the session typing the line only when its ID is named. If a named session has a transcript on disk, scribe checks and reads it before storing its typed turns; if no transcript exists, scribe adds membership only. A present transcript that fails verification or cannot be read causes the hook to refuse the entire line without changes. A Codex transcript that cannot be parsed is also refused; for Claude Code, invalid JSON lines are skipped, so a transcript with no parseable lines can still be added with zero typed turns. Agents join with `scribe group join <slug> --author <name>` without `--as` or `--role`. For a named-seat group, open it from the session where you asked for it, quoting your typed words, and join each seat under its own author; `<id>` accepts a group id, unique prefix, or open project slug.

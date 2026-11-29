@@ -17,7 +17,20 @@ impl MergeStore for TagTable {
     fn merge_store(&self, stored: &[StoreTag]) -> Result<(Self, Vec<String>), TagError> {
         let mut tags = self.tags().to_vec();
         let mut warnings = Vec::new();
+        // An existing store tag named rules with alias rule predates the
+        // shipped default. Keep its identity so its entries remain reachable.
+        let legacy_rule = stored.iter().any(|tag| {
+            tag.name.as_str() == "rules" && tag.aliases.iter().any(|a| a.as_str() == "rule")
+        }) && TagTable::shipped_rule()
+            .is_some_and(|shipped| self.get(&shipped.name) == Some(&shipped));
+        if legacy_rule {
+            tags.retain(|tag| tag.name.as_str() != "rule");
+        }
         for tag in stored {
+            if legacy_rule && tag.name.as_str() == "rules" {
+                tags.push(tag.definition());
+                continue;
+            }
             if let Some(configured) = self.resolve(tag.name.as_str()) {
                 warnings.push(format!(
                     "store tag {} is shadowed by config tag {}",
