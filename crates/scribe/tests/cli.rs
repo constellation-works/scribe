@@ -601,6 +601,20 @@ fn a_missing_record_fails_with_exit_one_and_says_how_to_find_ids() {
 }
 
 #[test]
+fn a_missing_session_names_the_store_its_sessions_live_in() {
+    // STD-02 R26: a not-found error names the place searched. The fixture's
+    // sessions have moved into scribe.db, so `sessions/` is never read.
+    let fx = Fixture::seeded();
+    let out = fx.check(&["session", "show", "absent-session"], Capture);
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = text(&out.stderr);
+    let searched = format!("under {}", fx.root().join("scribe.db").display());
+    assert!(stderr.contains(&searched), "names scribe.db: {stderr}");
+    let unused = format!("under {}", fx.root().join("sessions").display());
+    assert!(!stderr.contains(&unused), "not the unused dir: {stderr}");
+}
+
+#[test]
 fn in_json_mode_an_error_is_one_json_object_on_stderr() {
     let fx = Fixture::new();
     let out = fx.check(&["entry", "show", "decisions-7", "--json"], Code(1));
