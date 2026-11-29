@@ -44,6 +44,28 @@ installed="$SCRIBE_INSTALL_DIR/scribe"
 test "$("$installed" --version)" = "scribe ${version#v}"
 cmp "$artifact" "$installed"
 
+# Run with a PATH lacking checksum tools to cover the installer's prerequisite refusal.
+system_grep=$(command -v grep)
+system_uname=$(command -v uname)
+export SYSTEM_GREP="$system_grep" SYSTEM_UNAME="$system_uname"
+mkdir "$fixture/no-checksum-bin"
+cp "$fixture/bin/curl" "$fixture/no-checksum-bin/curl"
+cat > "$fixture/no-checksum-bin/grep" <<'WRAPPER'
+#!/bin/sh
+exec "$SYSTEM_GREP" "$@"
+WRAPPER
+cat > "$fixture/no-checksum-bin/uname" <<'WRAPPER'
+#!/bin/sh
+exec "$SYSTEM_UNAME" "$@"
+WRAPPER
+chmod +x "$fixture/no-checksum-bin/grep" "$fixture/no-checksum-bin/uname"
+if PATH="$fixture/no-checksum-bin" /bin/sh install.sh "$version" > "$fixture/missing-checksum-error" 2>&1; then
+    printf 'Installer accepted a PATH without a checksum utility\n' >&2
+    exit 1
+fi
+grep -F 'sha256sum or shasum is required' "$fixture/missing-checksum-error"
+cmp "$artifact" "$installed"
+
 # A bad download must fail before replacing the previously installed binary.
 printf 'damaged\n' >> "$fixture/assets/$asset"
 if sh install.sh "$version" > "$fixture/error" 2>&1; then
