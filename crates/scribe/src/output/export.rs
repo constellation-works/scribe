@@ -37,6 +37,11 @@ pub(crate) fn show<O: Write, E: Write>(
     now: OffsetDateTime,
     report: &ExportPayload,
 ) -> Result {
+    for location in &report.skipped {
+        sink.warn(&format!(
+            "skipped {location}; inspect the source and repair it before exporting again"
+        ));
+    }
     emit_detail(sink, now, report, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => {

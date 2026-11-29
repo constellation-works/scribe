@@ -203,6 +203,46 @@ fn exports_skip_a_torn_audit_line_after_a_successful_append() {
         assert_eq!(rows[0]["status"], "failure");
         assert_eq!(rows[1]["status"], "success");
         assert_eq!(std::fs::read(&log).unwrap(), live);
+
+        for mode in ["default", "auto"] {
+            let target = fx.elsewhere(&format!("{format}-{mode}"));
+            let mut args = vec!["export", "--as", format, target.to_str().unwrap()];
+            if mode == "auto" {
+                args.extend(["--format", "auto"]);
+            }
+            let output = fx.check(Cli(&args), Success);
+            let stderr = text(&output.stderr);
+            assert!(
+                stderr.contains(&format!("{}:{damaged_line}", resolved_log.display())),
+                "{stderr}"
+            );
+            assert!(
+                stderr.contains("warning: skipped") && stderr.contains("repair"),
+                "{stderr}"
+            );
+            let paths = text(&output.stdout);
+            let paths: Vec<_> = paths.lines().collect();
+            assert!(paths.contains(&"audit.jsonl"), "{paths:?}");
+            assert!(
+                paths.iter().all(|path| target.join(path).is_file()),
+                "{paths:?}"
+            );
+            let audit = std::fs::read_to_string(target.join("audit.jsonl")).unwrap();
+            assert_eq!(audit.lines().count(), 2, "{audit}");
+        }
+    }
+}
+
+#[test]
+fn clean_exports_have_no_skipped_warning() {
+    let fx = Fixture::seeded();
+    for format in ["markdown", "jsonl"] {
+        let target = fx.elsewhere(format);
+        let output = fx.check(
+            Cli(&["export", "--as", format, target.to_str().unwrap()]),
+            Success,
+        );
+        assert!(!text(&output.stderr).contains("warning: skipped"));
     }
 }
 
