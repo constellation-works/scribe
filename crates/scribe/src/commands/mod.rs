@@ -32,6 +32,7 @@ mod transcript;
 use clap::{Args, Subcommand};
 use scribe_core::composition::Context;
 use scribe_core::{AuthorKind, DateRange, Skipped};
+use std::io::{self, Read};
 use time::Date;
 
 use crate::error::CliError;
@@ -207,6 +208,14 @@ impl From<AuthorKindArg> for AuthorKind {
     }
 }
 
+/// Why a bounded read of stdin gave no bytes.
+enum StdinError {
+    /// More than the cap was on stdin.
+    Overrun,
+    /// Reading stdin failed.
+    Read(io::Error),
+}
+
 /// Display names for session ids in non-JSON output, unique across stored
 /// sessions, group members and local transcripts. Cataloged sessions use their
 /// stable aliases; others use prefixes. Failed reads leave full ids available.
@@ -298,6 +307,22 @@ pub(crate) fn run(command: Command, ctx: &Context) -> Result<Output, CliError> {
 /// `YYYY-MM-DD`; anything else is a usage error (exit 2).
 pub(crate) fn day_parser(text: &str) -> Result<Date, String> {
     scribe_core::parse_day(text)
+}
+
+/// Read the whole of stdin, refusing more than `cap` bytes rather than
+/// handing a truncated prefix to a parser. Each caller maps the two failures
+/// to its own error.
+fn read_stdin_bounded(cap: u64) -> Result<Vec<u8>, StdinError> {
+    let mut raw = Vec::new();
+    io::stdin()
+        .lock()
+        .take(cap.saturating_add(1))
+        .read_to_end(&mut raw)
+        .map_err(StdinError::Read)?;
+    if u64::try_from(raw.len()).unwrap_or(u64::MAX) > cap {
+        return Err(StdinError::Overrun);
+    }
+    Ok(raw)
 }
 
 /// A list's output: the records, the files skipped, and its notice.

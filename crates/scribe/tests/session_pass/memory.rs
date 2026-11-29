@@ -1,4 +1,19 @@
 #[test]
+fn memory_apply_refuses_more_than_one_mib_on_stdin() {
+    let s = memory_setup();
+    let mut raw = b"{}".to_vec();
+    raw.resize(1024 * 1024 + 1, b' ');
+    let out = s.run_any(&["memory", "apply", "--json"], &raw);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
+    let stderr = text(&out.stderr);
+    assert!(stderr.contains("usage_error"), "{stderr}");
+    assert!(
+        stderr.contains("memory apply input exceeds 1 MiB"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn a_pass_writes_a_dated_now_item_as_its_file_and_keeps_an_undated_one_pending() {
     let s = memory_setup();
     s.scribe("/scribe on");

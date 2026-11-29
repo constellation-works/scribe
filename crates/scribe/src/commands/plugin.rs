@@ -25,10 +25,9 @@ use clap::{Args, Subcommand};
 use scribe_core::composition::{self, Context};
 use serde::Deserialize;
 use serde_json::Value;
-use std::io::Read;
 use std::path::PathBuf;
 
-use super::{consistency, session};
+use super::{StdinError, consistency, read_stdin_bounded, session};
 use crate::error::CliError;
 use crate::output::{Output, PluginError, PluginReply};
 pub(super) const PLUGIN_EXAMPLES: &str = "\
@@ -126,15 +125,21 @@ enum Transcripts {
 pub(super) fn run(command: PluginCommand) -> Result<Output, CliError> {
     match command {
         PluginCommand::Call(CallArgs {}) => {
-            let mut raw = Vec::new();
-            std::io::stdin()
-                .take(MAX_ENVELOPE)
-                .read_to_end(&mut raw)
-                .map_err(|source| CliError::Read {
-                    what: String::from("stdin"),
-                    source,
-                })?;
-            Ok(Output::Plugin(call(&raw)))
+            let reply = match read_stdin_bounded(MAX_ENVELOPE) {
+                Ok(raw) => call(&raw),
+                Err(StdinError::Overrun) => failure(
+                    "invalid_envelope",
+                    format!("stdin is larger than {} MiB", MAX_ENVELOPE / 1024 / 1024),
+                    false,
+                ),
+                Err(StdinError::Read(source)) => {
+                    return Err(CliError::Read {
+                        what: String::from("stdin"),
+                        source,
+                    });
+                }
+            };
+            Ok(Output::Plugin(reply))
         }
     }
 }
