@@ -112,12 +112,11 @@ impl Command {
         Some(AuditMeta {
             command,
             mode: match self {
-                Self::Refresh => crate::runtime::audit::Mode::Stepwise,
+                Self::Refresh | Self::Prepare => crate::runtime::audit::Mode::Stepwise,
                 Self::Forget { .. } => crate::runtime::audit::Mode::Single,
                 Self::Ack { .. }
                 | Self::Restore { .. }
                 | Self::Apply { .. }
-                | Self::Prepare
                 | Self::Show { .. } => crate::runtime::audit::Mode::Items,
             },
         })
@@ -261,11 +260,32 @@ impl From<Error<crate::runtime::errors::CommandError>> for crate::runtime::error
 /// [`Error`]: a refusal, the config, the redactor, or the store.
 pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     let audit = Audit::declared(command.audit(), || command.subject(ctx));
-    execute(ctx, audit, |_handle| {
+    execute(ctx, audit, |handle| {
         if matches!(command, Command::Refresh) && ctx.provider() == Provider::Antigravity {
             return Err(CommandError::Usage(
                 crate::runtime::errors::ANTIGRAVITY_ORBIT_JOBS.to_owned(),
             ));
+        }
+        if matches!(command, Command::Prepare | Command::Refresh) {
+            let ((prepared, batch), cleanup) = ctx.store().transaction_and_cleanup(|| {
+                let prepared = refresh::prepare(&ctx.core())?;
+                let batch = if ctx.store().pending_recovery() {
+                    Some(handle.admit([cw_app::Item::wrote(None)])?)
+                } else {
+                    None
+                };
+                Ok::<_, CommandError>((prepared, batch))
+            })?;
+            if let Some(batch) = batch {
+                batch.committed();
+            }
+            cleanup?;
+            return if matches!(command, Command::Prepare) {
+                Ok(Outcome::Prepared(Box::new(prepared)))
+            } else {
+                refresh::check_deterministic(prepared)?;
+                Ok(Outcome::RefreshedNothingNew)
+            };
         }
         Ok(run(&ctx.core(), command)?)
     })

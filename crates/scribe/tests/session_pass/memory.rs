@@ -333,6 +333,64 @@ fn memory_rules_prints_the_fixed_rules() {
 }
 
 #[test]
+fn prepare_and_refresh_admit_pending_journal_recovery() {
+    for verb in ["prepare", "refresh"] {
+        for refused in [false, true] {
+            let s = Setup::new();
+            memory_json(&s, &["prepare"]);
+            assert!(support::audit_lines(&s.fx.root()).is_empty());
+            support::sql(
+                &s.fx.root(),
+                "INSERT INTO memory_journal (created, ops, done) VALUES ('2026-11-29T00:00:00Z', '[{\"path\":\"profile.md\",\"content\":\"recovered\\n\"}]', 0)",
+            );
+            let audit = s.fx.root().join("audit.jsonl");
+            if refused {
+                s.fx.create_private_dir_all(&audit);
+            }
+            let out = s.run_any(&["memory", verb, "--json"], b"");
+            let profile = s.fx.root().join("memory/profile.md");
+            if refused {
+                assert!(
+                    text(&out.stderr).contains("audit_start_failed"),
+                    "{}",
+                    text(&out.stderr)
+                );
+                assert!(!profile.exists());
+                std::fs::remove_dir(&audit).unwrap();
+                let retry = s.run_any(&["memory", verb, "--json"], b"");
+                assert!(!text(&retry.stderr).contains("audit_start_failed"));
+            }
+            assert_eq!(std::fs::read_to_string(profile).unwrap(), "recovered\n");
+            let lines = support::audit_lines(&s.fx.root());
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert_eq!(lines[0]["status"], "success");
+        }
+    }
+}
+
+#[test]
+fn refresh_keeps_recovery_audit_when_a_model_is_needed() {
+    let s = memory_setup();
+    s.scribe("/scribe on");
+    pass_on(&s);
+    let before = support::audit_lines(&s.fx.root()).len();
+    support::sql(
+        &s.fx.root(),
+        "INSERT INTO memory_journal (created, ops, done) VALUES ('2026-11-29T00:00:00Z', '[{\"path\":\"profile.md\",\"content\":\"recovered\\n\"}]', 0)",
+    );
+    let out = s.run_any(&["memory", "refresh", "--json"], b"");
+    assert_eq!(out.status.code(), Some(2));
+    assert!(text(&out.stderr).contains("needs a model run"));
+    let lines = support::audit_lines(&s.fx.root());
+    assert_eq!(lines.len(), before + 1, "{lines:?}");
+    assert_eq!(lines[before]["status"], "success");
+    assert_eq!(
+        std::fs::read_to_string(s.fx.root().join("memory/profile.md")).unwrap(),
+        "recovered\n"
+    );
+}
+
+#[test]
 fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
     let s = memory_setup();
     s.config(
