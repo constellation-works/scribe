@@ -602,9 +602,14 @@ Rebuild also checks after acquiring its per-session lock.
   `control.json`, `proposals.json`, `tags.json`, `marks.json`,
   `pickups.json`, `audit.jsonl`). Since phase 8 no build reads them back as
   a store. Both exports read logical records from the kit log. Paired
-  starts and outcomes count once, and unmatched starts count as unknown. Malformed
-  audit lines are omitted and reported in `skipped` as the log path and line
-  number; newer audit formats are refused. Export does not alter the live log. JSONL writes
+  starts and outcomes count once, and unmatched starts count as unknown. A
+  terminated audit line that does not read is omitted and reported in `skipped`
+  as the log path and line number. The kit log's reader takes no lock and reads
+  only through the last LF, so an unterminated final fragment (left by a crash
+  or short write mid-append) is omitted and not reported. A later append closes
+  it with an LF, and from then on it is a terminated corrupt row that `skipped`
+  reports at its line. Newer audit formats are refused. Export does not alter
+  the live log. JSONL writes
   one file per nonempty table, including groups, seats and membership chains. Neither format
   writes the archive tables; reading them takes SQL against `scribe.db`.
 

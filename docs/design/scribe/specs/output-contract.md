@@ -485,7 +485,10 @@ a write: audited as `store migrate`.
 "files", "skipped"}`, `format` `markdown` or `jsonl`, `files` the paths
 written relative to `dir`, `skipped` the records that did not read. Each
 skipped record also produces a stderr warning in every mode; a corrupt audit
-row is identified by its log path and physical line number. Plain
+row is identified by its log path and physical line number. An unterminated
+final audit fragment is not a skipped record: it is omitted without a warning
+until a later append terminates it, and then it is reported like any other
+corrupt row. Plain
 prints one path per line; the table prints `dir`, `format`, `sessions`,
 `files` (a count) and `skipped`. It reads only and is not audited. Neither
 format writes the archive tables (phase 8).
