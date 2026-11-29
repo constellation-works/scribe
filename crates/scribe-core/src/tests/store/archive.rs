@@ -89,14 +89,23 @@ fn entry(n: u32, session: &str, words: &str) -> Entry {
 /// archive a phase-7 move left of the same records, a `control.json` and
 /// an `audit.jsonl` whose first line concerns `s-1`.
 fn store_with_archive(root: &Path) -> Store {
+    archive_store(
+        root,
+        vec![
+            entry(1, "s-1", "typed in the forgotten session"),
+            entry(2, "s-2", KEPT_ENTRY_WORDS),
+            entry(3, "s-2", ENTRY_WORDS),
+        ],
+        &[],
+    )
+}
+
+/// [`store_with_archive`] over `entries`, with `extra_audit` lines appended
+/// to the archived audit file.
+fn archive_store(root: &Path, entries: Vec<Entry>, extra_audit: &[Value]) -> Store {
     let sessions = vec![
         record("s-1", SESSION_WORDS),
         record("s-2", KEPT_SESSION_WORDS),
-    ];
-    let entries = vec![
-        entry(1, "s-1", "typed in the forgotten session"),
-        entry(2, "s-2", KEPT_ENTRY_WORDS),
-        entry(3, "s-2", ENTRY_WORDS),
     ];
     let store = seed(
         root,
@@ -127,7 +136,7 @@ fn store_with_archive(root: &Path) -> Store {
         &format!("{ARCHIVE}/control.json"),
         br#"{"format": 26, "codex_cursors": {}, "sessions": {"s-1": {"on": false, "due": false}, "s-2": {"on": false, "due": false}}}"#,
     );
-    let audit = format!(
+    let mut audit = format!(
         "{}\n{}\n",
         serde_json::json!({
             "format": 3,
@@ -153,6 +162,9 @@ fn store_with_archive(root: &Path) -> Store {
             "note": "an unrelated extra",
         }),
     );
+    for line in extra_audit {
+        audit.push_str(&format!("{line}\n"));
+    }
     put(root, &format!("{ARCHIVE}/audit.jsonl"), audit.as_bytes());
     store
 }
@@ -285,6 +297,99 @@ fn forgetting_an_entry_erases_its_text_from_the_archive_and_keeps_others() {
     assert!(holds(&root, KEPT_SESSION_WORDS));
     assert!(holds(&root, SESSION_WORDS));
     assert_eq!(kinds(&root)["audit"], 2);
+}
+
+/// An idea the session pass wrote, with `outcome`.
+fn idea(n: u32, words: &str, outcome: crate::Outcome) -> Entry {
+    let mut e = entry(n, "s-2", words);
+    e.author = crate::Author::session_pass();
+    e.stated_by = Some(crate::Author::session_pass());
+    e.said = String::new();
+    e.content_from = crate::entry::ContentFrom::Message {
+        role: crate::entry::Speaker::User,
+        message: String::from("m-1"),
+        at: T0,
+    };
+    e.quote = Some(format!("quote of {words}"));
+    e.outcome = Some(outcome);
+    e
+}
+
+/// Forgetting an entry erases the archived audit lines that carry its
+/// outcome reason or removal quote, and keeps a line that carries only the
+/// task id of another idea's outcome (a stored outcome holds a reason or a
+/// task id, never both, so two ideas are forgotten).
+#[test]
+fn forgetting_an_entry_erases_audit_lines_with_its_free_texts_but_not_its_task_id() {
+    const REASON: &str = "parked until the migration lands";
+    const REMOVAL: &str = "drop that rule, it no longer applies";
+    const TASK: &str = "ORB-4242";
+    let audit_line = |note: &str| {
+        serde_json::json!({
+            "format": 1,
+            "at": "2026-10-02T12:00:00Z",
+            "command": "hook stop",
+            "status": "success",
+            "target": null,
+            "error_code": null,
+            "duration_ms": 3,
+            "note": note,
+        })
+    };
+    let mut parked = idea(
+        3,
+        ENTRY_WORDS,
+        crate::Outcome {
+            state: crate::OutcomeState::Parked,
+            reason: Some(REASON.to_owned()),
+            task: None,
+        },
+    );
+    parked.status = crate::EntryStatus::Retired;
+    parked.inactive_since = Some(T0);
+    parked.retirement_reason = Some(String::from("no longer wanted"));
+    parked.removal_instruction = Some(crate::Instruction {
+        session: id("s-2"),
+        message: String::from("m-2"),
+        at: T0,
+        quote: Some(REMOVAL.to_owned()),
+    });
+    let tasked = idea(
+        4,
+        "the tasked idea words",
+        crate::Outcome {
+            state: crate::OutcomeState::Task,
+            reason: None,
+            task: Some(TASK.to_owned()),
+        },
+    );
+    let dir = private_tempdir();
+    let root = dir.path().join("store");
+    let store = archive_store(
+        &root,
+        vec![
+            entry(1, "s-1", "typed in the forgotten session"),
+            parked,
+            tasked,
+        ],
+        &[
+            audit_line(&format!("noted {REASON} today")),
+            audit_line(&format!("noted {REMOVAL} today")),
+            audit_line(&format!("tracked as {TASK}")),
+        ],
+    );
+    for n in [3, 4] {
+        store
+            .settle(
+                &Settle::Forget(format!("preferences-{n}").parse().unwrap()),
+                &cite("s-2"),
+                T0,
+            )
+            .unwrap();
+    }
+    assert!(!holds(&root, REASON), "the outcome reason is erased");
+    assert!(!holds(&root, REMOVAL), "the removal quote is erased");
+    assert!(holds(&root, TASK), "a line naming only the task id is kept");
 }
 
 /// A session forgotten while its archive was still files (before phase 8)
