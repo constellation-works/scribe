@@ -47,6 +47,9 @@ columns retain their natural widths when possible; at extremely small widths
 columns and headers may also be cut or omitted to fit. A table without a known
 width and plain and JSON output retain their full fields and usual order.
 
+A change that is not built yet alters which columns are cut and which are
+left out on a terminal, for every list: [terminal-tables.md](terminal-tables.md).
+
 Precedence: flag > `SCRIBE_FORMAT` > auto. An unrecognized environment
 value means auto. Off a terminal there are no escapes and no truncation; on
 a terminal list generally cuts its last free-text column to the width, and `show`

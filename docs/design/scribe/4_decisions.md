@@ -2,7 +2,7 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-11-27
+updated_date: 2026-11-29
 last_validated: 2026-11-02
 status: Draft
 feature: scribe
@@ -6443,3 +6443,27 @@ network access.
   As Daniel noted on November 26 in ORB-28144, Scribe now adopts STD-14@1
   §§R1–R2. Following the workspace standard, config load refuses those tables. The retired
   `[instructions] ask` key goes with the model settings.
+
+## Width in a terminal table goes to prose, and columns a detail view shows may be left out
+
+**Recorded:** 2026-11-29 · ORB-30262 · first version approved by Daniel on 2026-11-29; after review he approved a stated drop order the same day, and the 80-column fit waits for him; not built
+
+A review of every list on a 140-column terminal found one-line rows whose
+width went to the wrong columns: `session list` cut `TITLE` to 14 characters
+beside a 73-column `TOPICS`, and `proposal list` cut `REASON` to 7 beside a
+55-column `ADMITTED`. The cause was the rule that only the last free-text
+column is cut.
+
+Decided in [specs/terminal-tables.md](specs/terminal-tables.md): every
+free-text column of a list is truncatable and shares one cap, each list names
+its optional columns and the order they go in, every list fits an 80-column
+terminal, and `search` cites a session by its display id. The fit itself is the kit's and is added there, never
+written in scribe (ORB-30261).
+
+The alternative was to keep one truncatable column per table and hard-code
+caps for the others, as `search` does for `TITLE` at 40 columns. Each cap is
+a guess that is wrong at some width.
+
+Cost: the columns a list shows on a terminal depend on its width, and scribe
+waits on a kit change. A reader who needs a left-out column runs the detail
+command or passes `--json`; stderr names what was left out.
