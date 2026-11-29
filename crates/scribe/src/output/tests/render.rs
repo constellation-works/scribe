@@ -140,6 +140,71 @@ fn the_plain_form_is_one_tab_separated_line_per_record_with_text_flattened() {
 }
 
 #[test]
+fn entry_tables_fit_terminal_and_keep_content_readable() {
+    use unicode_width::UnicodeWidthStr;
+
+    let mut first = entry(
+        "preferences-1",
+        "Readable content with enough words to fill a terminal column",
+    );
+    first.project = "a-very-long-project-name-界".repeat(2);
+    first.topics = vec!["wide-topic-界".repeat(5)];
+    first.author.kind = "agent";
+    first.author.name = "an-extremely-long-agent-name".repeat(2);
+    first.state = Some("withdrawn");
+    let mut second = entry("open-item-2", "Another readable entry with some text");
+    second.topics.clear();
+    second.state = Some("open");
+    let records = entries(vec![first, second]);
+    for width in [1, 10, 40, 80, 100, 120] {
+        let mut sink = sink_at(Mode::Table, Some(width));
+        list(&mut sink, &ShortIds::default(), &records, 2, &[], None).unwrap();
+        let text = written(sink);
+        assert_eq!(text.lines().count(), 3, "{text}");
+        assert!(
+            text.lines().all(|line| line.width() <= width),
+            "width {width}: {text}"
+        );
+        if width >= 80 {
+            assert!(text.contains("Readable content"), "width {width}: {text}");
+            assert!(text.contains("withdrawn"), "{text}");
+        }
+    }
+    let piped = render_list(Mode::Table, &records, 2, &[]);
+    assert!(piped.contains("wide-topic-界"));
+    assert!(piped.contains("an-extremely-long-agent-name"));
+    assert!(piped.contains("Readable content with enough words to fill a terminal column"));
+    let plain = render_list(Mode::Plain, &records, 2, &[]);
+    assert!(plain.lines().all(|line| line.split('\t').count() == 9));
+    let json = render_list(Mode::Json, &records, 2, &[]);
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        value["entries"][0]["content"],
+        "Readable content with enough words to fill a terminal column"
+    );
+    assert_eq!(value["entries"][0]["state"], "withdrawn");
+}
+
+#[test]
+fn entry_terminal_table_omits_empty_optional_columns() {
+    let mut item = entry("preferences-1", "Readable content");
+    item.project.clear();
+    item.topics.clear();
+    let records = entries(vec![item]);
+    let mut sink = sink_at(Mode::Table, Some(120));
+    list(&mut sink, &ShortIds::default(), &records, 1, &[], None).unwrap();
+    let text = written(sink);
+    assert!(!text.contains("PROJECT"), "{text}");
+    assert!(!text.contains("TOPICS"), "{text}");
+    assert!(text.contains("AUTHOR"), "{text}");
+    let piped = render_list(Mode::Table, &records, 1, &[]);
+    assert!(
+        piped.contains("PROJECT") && piped.contains("TOPICS"),
+        "{piped}"
+    );
+}
+
+#[test]
 fn the_shared_table_timestamp_formatter_uses_the_stored_utc_date() {
     // The full instant stays in piped, JSON and show output (render.rs).
     assert_eq!(table_date(datetime!(2026-10-20 11:02:00 UTC)), "2026-10-20");
