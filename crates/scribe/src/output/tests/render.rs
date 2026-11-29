@@ -1314,6 +1314,23 @@ fn an_entry_show_wraps_its_content_under_the_value() {
 }
 
 #[test]
+fn a_narrow_entry_show_places_values_below_labels() {
+    use unicode_width::UnicodeWidthStr;
+
+    let record = Record::Entry(Box::new(entry("preferences-1", PROSE)));
+    for width in [18, 19] {
+        let (out, _) = shown_at(width, &record);
+        assert!(out.lines().all(|line| line.width() <= width), "{out}");
+        let content = out.split_once("content\n").unwrap().1;
+        let words: Vec<_> = content
+            .split_whitespace()
+            .take(PROSE.split_whitespace().count())
+            .collect();
+        assert_eq!(words, PROSE.split_whitespace().collect::<Vec<_>>(), "{out}");
+    }
+}
+
+#[test]
 fn a_group_show_wraps_its_summary_and_prints_one_seat_per_line() {
     let record = Record::Group(Box::new(group("g-1", Some(PROSE))));
     let (wrapped, whole) = shown_at(40, &record);

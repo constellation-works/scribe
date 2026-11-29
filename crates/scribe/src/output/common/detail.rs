@@ -127,6 +127,17 @@ pub(crate) fn field(out: &mut Detail, label: &str, value: &str) -> fmt::Result {
 /// [`field`] with the value in `role`'s color where color is on.
 pub(crate) fn field_role(out: &mut Detail, label: &str, value: &str, role: Role) -> fmt::Result {
     let width = LABEL_WIDTH.max(label.chars().count() + 1);
+    // The kit only wraps with at least eight columns available. Give the
+    // value a line of its own when the label would leave less room.
+    if out
+        .width
+        .is_some_and(|terminal| terminal.saturating_sub(width) < 8)
+    {
+        writeln!(out, "{}", wrap_lines(label, out.width, 0))?;
+        let value = wrap_lines(value, out.width, 0);
+        out.spans.push(TextSpan::new(value).role(role));
+        return writeln!(out);
+    }
     write!(out, "{label:<width$}")?;
     let value = wrap_lines(value, out.width, width);
     out.spans.push(TextSpan::new(value).role(role));

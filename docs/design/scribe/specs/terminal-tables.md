@@ -61,8 +61,10 @@ columns:
 5. **`search` cites a session by its display id** (`s-46`) in a table, as
    its plain form does today. `session list` and `transcript list` keep the
    eight-character id they show.
-6. **A detail value is wrapped at word boundaries** under its own start. A
-   value that is a list of records prints one record per line.
+6. **A detail value is wrapped at word boundaries** under its own start. If
+   the label leaves fewer than eight columns, the value starts on the next
+   line without an indent. A value that is a list of records prints one record
+   per line.
 
 ## 2. Lists
 
@@ -140,7 +142,8 @@ the value's start:
 `entry show`, `group show`, `tag show`, `session show`, `proposal show` and
 `transcript show`. The section bodies of `session show` (summary, goals,
 next, handoffs, log) wrap with no indent. The kit's `wrap` does the
-wrapping; scribe has no wrapper of its own. The views that are not named
+wrapping; scribe has no wrapper of its own. The kit does not wrap when the
+entire terminal is narrower than eight columns. The views that are not named
 (`memory show`, `store` and `export` reports) are drawn as before.
 
 `group show` prints `seats` one seat per line on a terminal. With no width it
@@ -183,8 +186,8 @@ seats       0-advisor (advisor): s-1060 [handoff: -]
   width. At 80 columns `TOPICS` is absent and stderr names it.
 - A session cite printed by `search` in a table is accepted by
   `scribe session show`.
-- A wrapped detail value has no line wider than the terminal, and prints
-  whole with no width.
+- At eight columns or more, a wrapped detail value has no line wider than
+  the terminal, and prints whole with no width.
 
 ## Task References
 
