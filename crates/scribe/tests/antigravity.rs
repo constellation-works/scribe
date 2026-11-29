@@ -218,6 +218,43 @@ fn markers_echo_once_and_stop_hands_them_off_unless_continuing() {
         "{reason}"
     );
     assert!(reason.contains("short status updates"), "{reason}");
+    assert!(reason.contains("--provider antigravity"), "{reason}");
+
+    // Execute the command the handoff gave the agent. It must verify the
+    // quote against Antigravity's transcript and record the marked preference.
+    let command = reason
+        .split("scribe entry add ")
+        .nth(1)
+        .and_then(|command| command.split(". If it marks nothing").next())
+        .unwrap()
+        .replace("<name>", "antigravity-test")
+        .replace("<their words>", "I always want short status updates")
+        .replace("<statement>", "The user prefers concise status updates.");
+    let command = format!("{} entry add {command}", support::BIN);
+    let mut shell = std::process::Command::new("/bin/sh");
+    shell
+        .arg("-c")
+        .arg(command)
+        .env_clear()
+        .env("HOME", f.home())
+        .env("SCRIBE_ROOT", f.root());
+    let out = f.check(&mut shell, Success);
+    assert!(
+        text(&out.stdout).contains("preferences-1"),
+        "{}",
+        text(&out.stdout)
+    );
+    let entry = support::exported(&f.root(), "entries/preferences/preferences-1.md")
+        .expect("the emitted command records the preference");
+    assert!(
+        entry.contains("I always want short status updates"),
+        "{entry}"
+    );
+    assert!(
+        entry.contains("The user prefers concise status updates."),
+        "{entry}"
+    );
+
     let marks = marks_json(&f);
     assert_eq!(marks.len(), 1);
     assert_eq!(marks[0]["code"], "agent_handoff");
