@@ -43,7 +43,10 @@ answer it first and do this right after.
      (as can `## Open items`);
    - `## Open items`: the open and answered items across projects, open first
      then oldest, each with its id, state, asker and question; it can alone
-     trigger the brief injection in `SessionStart`;
+     trigger the brief injection in `SessionStart`. If the text brief shows
+     an overflow line, run the listed command and use its output to include
+     every open and answered item before presenting the brief:
+     `scribe entry list --tag open-item --state open --state answered`;
    - `## Recent sessions`: the last five, this project's first and without this
      session's own, each a dated title with its id;
    - `## Open claims`: every open claim, grouped by tag and dated with its id
