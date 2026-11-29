@@ -134,14 +134,17 @@ user's file could pass for one of Daniel's records.
 ├── marks.json                           0600, optional (introduced at format 22); after the move an empty format stamp
 ├── scribe.db                            0600, SQLite in WAL mode, created by the first write that needs it (phase 4)
 ├── scribe.db-wal, scribe.db-shm         0600, kept after the last connection (PERSIST_WAL)
-├── audit.jsonl                    0600, kit audit starts and outcomes
-├── .audit.lock                    kit append lock
-├── audit.jsonl                          0600, the audit log until the move (formats 1–26); one an interrupted move left is archived by the next write (phase 8)
+├── audit.jsonl                          0600, kit audit starts and outcomes
+├── .audit.lock                          kit append lock
 └── .lock                                0600, the store lock before phase 7; an existing file stays at the root (the move neither archives nor removes it)
 ```
 
 The `control.json` format stamp after the move is described in
 [Documents in scribe.db (phase 7)](#documents-in-scribedb-phase-7).
+
+The live root `audit.jsonl` is the kit audit log, not a file-store leftover;
+store writes do not archive or remove it. An `audit.jsonl` inside an existing
+`pre-sqlite-*` directory is retained as part of that archive.
 
 The root is `--root` > `SCRIBE_ROOT` > `~/.scribe`. A missing root, a
 missing subdirectory or a missing optional file is empty, not an error.
@@ -161,10 +164,12 @@ opened, configured, checkpointed and migrated through the kit's `cw-sqlite`
 Only `scribe-store`'s `db/` opens it. It holds the session pass's
 messages (phase 4) and memory's rows (phase 5): the pending `now`
 candidates, removed items' history, the profile revisions and cursor, the
-memory journal and each pass window's signal; the sessions (phase 6); and
-entries, claims, agent tags, marks, pickups and the audit log (phase 7);
-and the file store's imported archives (phase 8).
-Only `config.toml` and `memory/`'s files remain as primary data files outside the database.
+memory journal and each pass window's signal; sessions (phase 6); entries,
+claims, agent tags, marks and pickups (phase 7); and imported file-store
+archives (phase 8). Command auditing uses the kit-managed
+`<root>/audit.jsonl`, outside `scribe.db`.
+Other primary data outside the database are `config.toml`, `memory/`'s
+files and the kit audit log.
 
 - **Privacy.** `scribe.db`, `scribe.db-wal` and `scribe.db-shm` are checked
   through `cw-sqlite` and `cw-fs` on every open, read or write: a link, another user's
