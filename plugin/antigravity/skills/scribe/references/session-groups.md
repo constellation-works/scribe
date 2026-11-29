@@ -25,11 +25,11 @@ For open, join, leave and close in Codex, put `--provider codex` before
   the group and seat, or when the brief that started the session names them. A
   new seat takes `--role`, which defaults to the seat name and then stays fixed.
 - **Project group seat.** For a project group, omit `--as` and `--role` to take
-  the automatic seat:
-  the 8-character short session id, then the full session id, then the full
-  session id with a numeric suffix. It never displaces a seat already held
-  in the group. If this session already holds a seat, `group join` without
-  `--as` keeps that seat. The role is `member`.
+  the automatic seat: the 8-character short session id, then the full session
+  id, then the full session id with a numeric suffix (`-2`, `-3`, ...; an id
+  longer than 116 characters contributes only its first 116). It never
+  displaces a seat already held. If this session already holds a seat,
+  `group join` without `--as` keeps that seat. The role is `member`.
 - **Seat changes.** A session holds one seat at a time; joining the seat it already holds changes
   nothing. A seat held by another session is refused (`seat_occupied`) unless
   its holder has been idle for a day or, in Claude Code, this session was cleared
@@ -115,9 +115,11 @@ For open, join, leave and close in Codex, put `--provider codex` before
   `project` as its kind and the working directory's project. Each typed join
   records under author `user`.
 - **Automatic seat.** When the session needs a new seat, Scribe tries its
-  8-character short id, then its full session id, then its full session id with
-  a numeric suffix, using the first name not already held in the group. It never
-  displaces a held seat; the role is `member`.
+  8-character short id, then its full session id, then the full session id with
+  a numeric suffix (`-2`, `-3`, and so on), using the first name not already
+  held in the group. A numbered name uses the first 116 characters of the id,
+  which is the whole id when it is shorter. It never displaces a held seat; the
+  role is `member`.
 - **Agent join.** An agent joining a project group with
   `scribe group join <slug> --author <name>` (prefix `--provider codex` before
   `group` in Codex) can omit `--as` and `--role` to take those defaults.
