@@ -16,6 +16,13 @@ mod tests;
 mod verbs;
 mod window;
 
+use crate::composition::Context;
+use crate::memory::NowItem;
+use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
+use crate::runtime::errors::CommandError;
+use crate::runtime::{Ctx, PortError};
+use crate::{AuthorName, MemoryShown, Provider, SessionId};
+
 pub use block::{is_empty, text, warnings};
 pub use refresh::{
     ApplyRefreshOutcome, ApplyRefreshRequest, Basis, PreparedProfileInputs, PreparedRefresh,
@@ -24,18 +31,12 @@ pub use refresh::{
 };
 pub use rules::check_sensitive_drafts;
 pub use show::Shown;
+pub use window::{WindowMemory, plan_window};
+
 #[cfg(any(test, feature = "test-support"))]
 pub use verbs::MemoryVerbs;
 #[cfg(any(test, feature = "test-support"))]
 pub use window::WindowMemoryTestWrites;
-pub use window::{WindowMemory, plan_window};
-
-use crate::composition::Context;
-use crate::memory::NowItem;
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
-use crate::runtime::errors::CommandError;
-use crate::runtime::{Ctx, PortError};
-use crate::{AuthorName, MemoryShown, Provider, SessionId};
 
 /// A `memory` command.
 pub enum Command {

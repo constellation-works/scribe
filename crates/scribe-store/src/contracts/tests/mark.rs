@@ -1,5 +1,6 @@
-use crate::{MarkRecord, MarkState};
 use time::macros::datetime;
+
+use crate::{MarkRecord, MarkState};
 
 // --- marks.json records ---------------------------------------------------
 

@@ -2,15 +2,17 @@
 
 mod check;
 
+use scribe_store::entry::Speaker;
+use std::fmt::Write as _;
+
 use crate::voice::Voice;
+
 pub use crate::window::{CUT_MARK, PROMPT_MESSAGE_CHARS, PassMessage};
 pub use check::{
     BUDGETS, CheckedSegment, Distilled, Invalid, SAID_CHARS, SEGMENT_CHARS, TERM_CHARS, check,
     compression_request, merge_terms, repair,
 };
-use scribe_store::entry::Speaker;
 pub use scribe_store::{MemoryContext, PendingContext};
-use std::fmt::Write as _;
 
 /// The `memory` and `signal` properties the session schema gains when memory is
 /// requested (2_design.md §13.3).

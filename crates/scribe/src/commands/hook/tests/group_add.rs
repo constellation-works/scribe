@@ -1,14 +1,15 @@
 //! Deterministic checks for typed group additions.
 
-use crate::commands::hook::group_add::{self, run_with_transcript_reader};
-use crate::commands::hook::group_turns;
-use crate::output::Output;
 use scribe_core::GroupVerbs;
 use scribe_core::SessionId;
 use scribe_core::apps::hook::PromptPayload;
 use scribe_core::composition::Context;
 use scribe_core::testing::StoreTestReads;
 use serde_json::json;
+
+use crate::commands::hook::group_add::{self, run_with_transcript_reader};
+use crate::commands::hook::group_turns;
+use crate::output::Output;
 
 const A: &str = "00000000-0000-4000-8000-000000000001";
 const B: &str = "00000000-0000-4000-8000-000000000002";

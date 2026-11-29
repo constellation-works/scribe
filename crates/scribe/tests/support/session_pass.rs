@@ -1,6 +1,13 @@
 #[path = "session_pass/setup.rs"]
 mod setup;
 
+use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::ffi::OsString;
+use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
 use crate::support;
 use crate::support::command::Exit::Capture;
 use crate::support::command::Input::Cli;
@@ -12,13 +19,8 @@ use crate::support::{
     pass::{self, ActivityFailure},
     text,
 };
-use serde_json::{Value, json};
+
 pub(super) use setup::{Responses, Setup, answer, line};
-use std::cell::RefCell;
-use std::ffi::OsString;
-use std::os::unix::process::ExitStatusExt;
-use std::path::PathBuf;
-use std::process::{Command, Output};
 
 pub(super) const ON: &str = "5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f";
 

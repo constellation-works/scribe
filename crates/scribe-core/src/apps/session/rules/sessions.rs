@@ -3,11 +3,12 @@
 //! and the due rule a switched-on session's cadence applies
 //! (`Cadence::pass_due`). Pure values and no I/O (STD-02 R5).
 
+use std::collections::{BTreeMap, BTreeSet};
+use time::{Duration, OffsetDateTime};
+
 use crate::session::{
     Cadence, LinkError, LinkType, SessionControl, SessionId, SessionLink, SessionRecord,
 };
-use std::collections::{BTreeMap, BTreeSet};
-use time::{Duration, OffsetDateTime};
 
 impl Cadence {
     /// The due rule the `Stop` hook applies after each reply: a session that

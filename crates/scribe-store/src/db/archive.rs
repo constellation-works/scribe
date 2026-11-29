@@ -3,13 +3,14 @@
 //! the file store left, imported once and kept as JSON so `forget` can
 //! erase from them without a file decoder.
 
-use super::{db_error, stamp};
-use crate::error::{Error, Result};
 use cw_sqlite::rusqlite::Connection;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 use time::OffsetDateTime;
+
+use super::{db_error, stamp};
+use crate::error::{Error, Result};
 
 /// Version 20 (phase 8): `archives`, one row per imported directory, and
 /// `archive_records`, one row per archived file (one per line of an

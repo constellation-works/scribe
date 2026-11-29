@@ -5,14 +5,15 @@
 //! `--kind message` searches the messages in `scribe.db` instead, ranked by
 //! FTS5's `bm25()` (§15.7).
 
-use super::{DateArgs, ListNotice, list_output};
-use crate::error::CliError;
-use crate::output::{HitPayload, Output, Records};
 use clap::Args;
 use scribe_core::composition::Context;
 use scribe_core::search::{DEFAULT_LIMIT, RecordKind, SearchQuery};
 use scribe_core::{Project, TagName, Topic};
 use std::num::NonZeroUsize;
+
+use super::{DateArgs, ListNotice, list_output};
+use crate::error::CliError;
+use crate::output::{HitPayload, Output, Records};
 
 pub(super) const SEARCH_EXAMPLES: &str = "\
 Ranks each entry, each session header and each segment of a session's log

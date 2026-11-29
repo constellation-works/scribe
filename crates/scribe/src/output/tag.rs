@@ -1,16 +1,17 @@
 //! Payloads and rendering for `scribe tag`.
 
+use cw_cli::{Column, Mode, Role};
+use scribe_core::TagSummary;
+use serde::Serialize;
+use std::fmt::{self, Write as _};
+use std::io::Write;
+
 use super::common::console::Sink;
 use super::common::detail::{Detail, emit_detail, field};
 use super::common::record::{
     AuthorPayload, OriginPayload, WarningPayload, envelope, origin_text, strings,
 };
 use super::common::table::{Cell, Result, cut, joined, left, one_line, right, table, timestamp};
-use cw_cli::{Column, Mode, Role};
-use scribe_core::TagSummary;
-use serde::Serialize;
-use std::fmt::{self, Write as _};
-use std::io::Write;
 
 /// An action tag's switch and counts, where the user decides to flip it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

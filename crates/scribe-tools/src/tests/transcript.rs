@@ -1,6 +1,7 @@
+use serde_json::json;
+
 use crate::entry::Speaker;
 use crate::transcript;
-use serde_json::json;
 
 const TRANSCRIPT: &str = r#"{"type":"session-owner","sessionId":"s-1"}
 {"type":"user","uuid":"u-1","timestamp":"2026-11-01T10:00:00.250Z","message":{"role":"user","content":"hello\n#scribe preferences: one"}}

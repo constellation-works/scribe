@@ -2,9 +2,10 @@
 //! session-start brief read it (ORB-27707 step 3d). Read-only: no lock, no
 //! write, no replay.
 
+use std::path::Path;
+
 use crate::MemoryView;
 use crate::memory;
-use std::path::Path;
 
 /// The warnings a read of `view` from the store at `root` carries.
 #[must_use]

@@ -2,10 +2,11 @@
 //! chain and the close itself. The close's flow and its refusals are the
 //! caller's (`scribe-core`'s group app).
 
-use super::{GroupRows, HOLDS_SEAT, ReadGroupRows, RowError, Rows, db_error, stamp};
-use crate::{Error, Related};
 use cw_sqlite::rusqlite::{self, OptionalExtension, params};
 use time::OffsetDateTime;
+
+use super::{GroupRows, HOLDS_SEAT, ReadGroupRows, RowError, Rows, db_error, stamp};
+use crate::{Error, Related};
 
 const MEMBERS: &str = "SELECT gm.session FROM group_members gm WHERE gm.group_id = ?1
                    AND NOT EXISTS (SELECT 1 FROM sessions s

@@ -1,14 +1,15 @@
 //! Tag config decoding, capture overrides and shipped alias resolution.
 
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::num::NonZeroU32;
+
 use super::{ConfigError, MAX_OPEN_CANDIDATES, line_of};
 use crate::entry::TagName;
 use crate::tag::{
     ActionTag, CAPTURE_TEXT_CHARS, CaptureFrom, CaptureRoute, CaptureRules, Rule, RuleOrigin,
     TagDef, TagError, TagTable,
 };
-use serde::Deserialize;
-use std::collections::BTreeMap;
-use std::num::NonZeroU32;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

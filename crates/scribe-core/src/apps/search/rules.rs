@@ -16,6 +16,10 @@
 //!
 //! No I/O (STD-02 R5).
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroUsize;
+use time::OffsetDateTime;
+
 use crate::entry::{ContentFrom, Entry, EntryStatus, Speaker, TagName};
 use crate::message::MessageSearch;
 use crate::record::{Author, DateRange, Project, Topic};
@@ -26,9 +30,6 @@ use crate::voice::{
     INSTRUCTION_YOURS, UserName, approved_line, captured_whose, day, instruction_theirs,
     outcome_text, speaker_of, stated_quote, stated_whose_of, words_label,
 };
-use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroUsize;
-use time::OffsetDateTime;
 
 /// How many hits a search returns unless told otherwise.
 pub const DEFAULT_LIMIT: usize = 20;

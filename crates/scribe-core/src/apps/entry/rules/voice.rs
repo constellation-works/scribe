@@ -4,9 +4,10 @@
 //!
 //! No I/O (STD-02 R5).
 
+use time::OffsetDateTime;
+
 use crate::config::voice::UserName;
 use crate::entry::{ContentFrom, Entry, Speaker};
-use time::OffsetDateTime;
 
 /// Whose instruction a line the user reads names: `entry show`, `record
 /// search` and `proposal list` speak to them.

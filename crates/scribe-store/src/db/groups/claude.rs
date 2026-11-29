@@ -1,12 +1,13 @@
 //! Incremental Claude group capture, scoped to one membership position.
 
+use cw_sqlite::rusqlite::{self, Connection, OptionalExtension};
+use std::path::Path;
+
 use super::{CaptureState, GroupRows, ReadGroupRows, RowError, Rows, capture_state};
 use crate::ClaudeSeen;
 use crate::SessionId;
 use crate::db::db_error;
 use crate::error::Result;
-use cw_sqlite::rusqlite::{self, Connection, OptionalExtension};
-use std::path::Path;
 
 pub(in crate::db) const V15: &str = "
 CREATE TABLE group_claude_progress (

@@ -19,16 +19,18 @@
 //! Bytes in, messages out: no I/O (STD-02 R5). A survey of the same bytes
 //! counts Daniel's turns the way a pass does, for `transcript list`.
 
-use crate::control;
-use crate::entry::Speaker;
-pub use crate::markers::slash_command_args;
-use crate::origin;
 use serde::Deserialize;
 use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use std::borrow::Cow;
 use std::fmt;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+
+use crate::control;
+use crate::entry::Speaker;
+use crate::origin;
+
+pub use crate::markers::slash_command_args;
 
 /// How far `first_prompt` and each preview turn are cut, in characters.
 pub const PROMPT_CHARS: usize = 300;

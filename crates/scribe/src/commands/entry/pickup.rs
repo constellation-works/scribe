@@ -1,8 +1,9 @@
-use super::output;
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::apps::entry::{self, Command, exec};
 use scribe_core::composition::Context;
+
+use super::output;
+use crate::{error::CliError, output::Output};
 
 pub(super) const PICKUP_EXAMPLES: &str = "\
 Examples:

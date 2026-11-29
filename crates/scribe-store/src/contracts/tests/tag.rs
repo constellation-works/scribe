@@ -1,7 +1,8 @@
-use crate::entry::TagName;
-use crate::tag::{TagDef, TagError, TagTable};
 use std::num::NonZeroU32;
 use time::macros::date;
+
+use crate::entry::TagName;
+use crate::tag::{TagDef, TagError, TagTable};
 
 fn name(s: &str) -> TagName {
     s.parse().unwrap()

@@ -3,16 +3,18 @@
 //! `scribe_tools::transcript`, scoped to the context, with a listing failure
 //! as a [`CommandError`].
 
-use crate::SessionId;
-use crate::composition::Context;
-use crate::runtime::errors::CommandError;
 #[cfg(unix)]
 use scribe_tools::transcript::ClaudeRead;
 use scribe_tools::transcript::{self, DiscoverError, Discovered, Scope};
+use std::path::{Path, PathBuf};
+
+use crate::SessionId;
+use crate::composition::Context;
+use crate::runtime::errors::CommandError;
+
 /// What the provenance check found, and why [`read_checked`] gave no bytes
 /// for a transcript that exists: the core port's types.
 pub(crate) use scribe_tools::transcript::{TranscriptState as Transcript, Unreadable};
-use std::path::{Path, PathBuf};
 
 /// The transcript roots and provider `ctx` reads as.
 fn scope(ctx: &Context) -> Scope<'_> {

@@ -1,8 +1,9 @@
+use serde_json::Value;
+
 use crate::support;
 use crate::support::command::Exit::{Capture, Success};
 use crate::support::command::{Expectation, Input};
 use crate::support::{Fixture, make_private, text};
-use serde_json::Value;
 
 pub(super) const SESSION: &str = "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02";
 

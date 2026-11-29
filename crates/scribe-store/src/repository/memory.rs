@@ -16,6 +16,9 @@
 //!   archives them with the other files the file store left (§15.7,
 //!   phase 8), and a read only counts them.
 
+use std::path::{Path, PathBuf};
+use time::OffsetDateTime;
+
 use super::Memory;
 use super::{Access, ReadWrite};
 use crate::db::files;
@@ -25,8 +28,6 @@ use crate::error::{Error, Result};
 use crate::{MemoryContext, PendingContext};
 use crate::{Milestone, NowItem, Pending, ProfileView, Refusal, Stem};
 use crate::{RECORD_EXT, SessionId, Skipped, Store, WriteRefusal};
-use std::path::{Path, PathBuf};
-use time::OffsetDateTime;
 
 pub use crate::MEMORY_DIR;
 

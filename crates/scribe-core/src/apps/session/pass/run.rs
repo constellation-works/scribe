@@ -3,7 +3,19 @@
 
 mod workflow;
 
+use serde::Serialize;
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use crate::control;
 use crate::models::PassMessage;
+use crate::models::SessionWindowInput;
+use crate::runtime::resolve::refuse_forgotten;
+use crate::runtime::{Ctx, PortError, TranscriptState};
+use crate::{
+    Config, Label, Project, Provider, Redactor, SessionControl, SessionId, SessionRecord, memory,
+    pass, transcript,
+};
 
 pub use workflow::{
     ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, CatalogSelection, FailInput,
@@ -12,18 +24,6 @@ pub use workflow::{
 pub(crate) use workflow::{
     apply, fail, mask_value, masked_input, model_code, prepare, seal, settle_only,
 };
-
-use crate::control;
-use crate::models::SessionWindowInput;
-use crate::runtime::resolve::refuse_forgotten;
-use crate::runtime::{Ctx, PortError, TranscriptState};
-use crate::{
-    Config, Label, Project, Provider, Redactor, SessionControl, SessionId, SessionRecord, memory,
-    pass, transcript,
-};
-use serde::Serialize;
-use std::collections::BTreeSet;
-use std::path::Path;
 
 /// `session pass`'s audit command name.
 pub const PASS_COMMAND: &str = "session pass";

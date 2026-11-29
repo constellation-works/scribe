@@ -18,6 +18,12 @@
 //!   command could not commit without waiting is spooled to a file and
 //!   drained here by the next write, keyed by its file name (`spool`).
 
+use cw_sqlite::rusqlite::types::Value as Sql;
+use cw_sqlite::rusqlite::{self, Connection, params_from_iter};
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
+use time::OffsetDateTime;
+
 use super::codec::{self, AUDIT_FORMAT};
 use super::sessions::{Col, columns, export_sql_value, from_sql, object, quoted};
 use super::{db_error, stamp};
@@ -28,11 +34,6 @@ use crate::entry::{Entry, EntryId};
 use crate::error::{Error, Result};
 use crate::proposal::{Proposal, ProposalId};
 use crate::tag::StoreTag;
-use cw_sqlite::rusqlite::types::Value as Sql;
-use cw_sqlite::rusqlite::{self, Connection, params_from_iter};
-use serde_json::{Map, Value};
-use std::path::{Path, PathBuf};
-use time::OffsetDateTime;
 
 /// Allow withdrawn claims and reserve the ids of erased handoff entries.
 pub(super) const V14: &str = "

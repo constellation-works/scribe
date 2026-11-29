@@ -1,9 +1,10 @@
-use crate::transcript::{self, Scope, TranscriptState, Unreadable, antigravity};
-use crate::{SessionId, Speaker};
 use scribe_store::Provider;
 use serde_json::{Value, json};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+
+use crate::transcript::{self, Scope, TranscriptState, Unreadable, antigravity};
+use crate::{SessionId, Speaker};
 
 fn log(root: &Path, id: &str) -> PathBuf {
     root.join("brain")

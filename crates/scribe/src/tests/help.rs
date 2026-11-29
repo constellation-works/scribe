@@ -1,8 +1,7 @@
-use std::collections::BTreeSet;
-use std::ffi::OsString;
-
 use clap::CommandFactory;
 use clap::error::ErrorKind;
+use std::collections::BTreeSet;
+use std::ffi::OsString;
 
 use crate::cli::Cli;
 use crate::help::{self, ROOT_GROUPS};

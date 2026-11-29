@@ -2,14 +2,15 @@
 //! identity, while the log's source, type and request envelope supply the
 //! provenance of each human turn.
 
-use super::{DiscoverError, Discovered, Message, Scope, Unreadable, open_checked};
-use crate::{SessionId, Speaker, fs};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+use super::{DiscoverError, Discovered, Message, Scope, Unreadable, open_checked};
+use crate::{SessionId, Speaker, fs};
 
 const REQUEST: &str = "USER_REQUEST";
 const WRAPPERS: [&str; 4] = [

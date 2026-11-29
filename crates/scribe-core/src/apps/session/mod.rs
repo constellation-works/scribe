@@ -21,34 +21,8 @@ mod tests;
 mod verbs;
 mod view;
 
-pub use activity::{
-    ActivateInput, ActivityWritten, DeactivateInput, SessionRef, parse_session_ref,
-};
-pub use catalog::{
-    Begun, CatalogBeginInput, CatalogBegun, CatalogError, CatalogInput, resolve_transcript,
-};
-pub use list::{ListInput, Listed};
-pub use pass::{
-    ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, CATALOG_COMMAND, CatalogSelection,
-    FailInput, PASS_COMMAND, PASS_START_BY_SECONDS, PassPayload, PassReport, PassRunError,
-    PrepareInput, Prepared, SessionPassInput,
-};
-#[cfg(any(test, feature = "test-support"))]
-pub use pass::{ClaimsWritten, PassVerbs, PassWindow, PassWrite, PassWritten, short_reason};
-#[cfg(any(test, feature = "test-support"))]
-pub use rebuild::{Finished, Mark, RebuildVerbs};
-pub use rebuild::{
-    REBUILD_COMMAND, RebuildApplied, RebuildApplyInput, RebuildBasis, RebuildCursor, RebuildError,
-    RebuildFinishInput, RebuildFinished, RebuildInput, RebuildPrepareInput, RebuildPrepared,
-    RebuildStatus,
-};
-pub use show::Shown;
-pub use verbs::HandoffSelection;
-#[cfg(any(test, feature = "test-support"))]
-pub use verbs::SessionVerbs;
-pub use view::{SessionList, SessionView, list_sessions, session_view};
-
-pub(crate) use continuation::{ClearedPredecessor, cleared_predecessor, try_cleared_predecessor};
+use std::num::NonZeroU32;
+use time::OffsetDateTime;
 
 use crate::activity::{ActiveOutcome, SetActive};
 use crate::composition::Context;
@@ -57,8 +31,35 @@ use crate::runtime::errors::CommandError;
 use crate::runtime::errors::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
 use crate::{Author, AuthorName, Provider, Redactor, SessionId, SessionLink, Store, control};
-use std::num::NonZeroU32;
-use time::OffsetDateTime;
+
+pub use activity::{
+    ActivateInput, ActivityWritten, DeactivateInput, SessionRef, parse_session_ref,
+};
+pub use catalog::{
+    Begun, CatalogBeginInput, CatalogBegun, CatalogError, CatalogInput, resolve_transcript,
+};
+pub(crate) use continuation::{ClearedPredecessor, cleared_predecessor, try_cleared_predecessor};
+pub use list::{ListInput, Listed};
+pub use pass::{
+    ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, CATALOG_COMMAND, CatalogSelection,
+    FailInput, PASS_COMMAND, PASS_START_BY_SECONDS, PassPayload, PassReport, PassRunError,
+    PrepareInput, Prepared, SessionPassInput,
+};
+pub use rebuild::{
+    REBUILD_COMMAND, RebuildApplied, RebuildApplyInput, RebuildBasis, RebuildCursor, RebuildError,
+    RebuildFinishInput, RebuildFinished, RebuildInput, RebuildPrepareInput, RebuildPrepared,
+    RebuildStatus,
+};
+pub use show::Shown;
+pub use verbs::HandoffSelection;
+pub use view::{SessionList, SessionView, list_sessions, session_view};
+
+#[cfg(any(test, feature = "test-support"))]
+pub use pass::{ClaimsWritten, PassVerbs, PassWindow, PassWrite, PassWritten, short_reason};
+#[cfg(any(test, feature = "test-support"))]
+pub use rebuild::{Finished, Mark, RebuildVerbs};
+#[cfg(any(test, feature = "test-support"))]
+pub use verbs::SessionVerbs;
 
 /// `session deactivate`'s command path in the audit log.
 pub const DEACTIVATE_COMMAND: &str = "session deactivate";

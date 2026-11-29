@@ -11,14 +11,15 @@
 mod migrate;
 pub mod rules;
 
-#[cfg(any(test, feature = "test-support"))]
-pub use migrate::MigrateTestWrites;
+use std::path::{Path, PathBuf};
 
 use crate::composition::Context;
 use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
 use crate::runtime::errors::CommandError;
 use crate::{ExportCounts, ExportFormat, Imported};
-use std::path::{Path, PathBuf};
+
+#[cfg(any(test, feature = "test-support"))]
+pub use migrate::MigrateTestWrites;
 
 /// A `store` command: `store migrate`, or `export`.
 pub enum Command<'i> {

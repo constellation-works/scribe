@@ -17,6 +17,7 @@ mod sessions;
 // The store facade's tests, named as they were inside the store.
 #[allow(clippy::module_inception)]
 mod store;
+
 pub(crate) use scribe_store::testing::{
     SESSION_BODY, Seed, entry_text, on_disk, private_tempdir, seed, session_text,
 };

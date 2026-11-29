@@ -1,7 +1,8 @@
+use std::path::Path;
+
 use crate::apps::session::{CatalogBeginInput, Command};
 use crate::composition::Context;
 use crate::{AuthorName, Provider, SessionId};
-use std::path::Path;
 
 const CODEX_ID: &str = "11111111-2222-4333-8444-555555555555";
 

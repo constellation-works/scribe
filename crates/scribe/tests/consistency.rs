@@ -21,10 +21,11 @@
 mod subject;
 mod support;
 
-use crate::support::command::Input::Cli;
-use crate::support::command::Text;
 use serde_json::{Value, json};
 use std::path::Path;
+
+use crate::support::command::Input::Cli;
+use crate::support::command::Text;
 use subject::*;
 use support::{Fixture, make_private, text};
 

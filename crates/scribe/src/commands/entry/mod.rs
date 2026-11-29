@@ -12,6 +12,12 @@ mod retire;
 mod show;
 mod update;
 
+use clap::Subcommand;
+use clap::builder::{PossibleValuesParser, TypedValueParser};
+use scribe_core::composition::Context;
+use scribe_core::{EntryStatus, ItemState};
+
+use crate::{error::CliError, output::Output};
 use add::AddArgs;
 use answer::AnswerArgs;
 use close::CloseArgs;
@@ -21,12 +27,6 @@ use pickup::PickupArgs;
 use retire::RetireArgs;
 use show::ShowArgs;
 use update::UpdateArgs;
-
-use crate::{error::CliError, output::Output};
-use clap::Subcommand;
-use clap::builder::{PossibleValuesParser, TypedValueParser};
-use scribe_core::composition::Context;
-use scribe_core::{EntryStatus, ItemState};
 
 #[cfg(test)]
 pub(super) use output::criteria;

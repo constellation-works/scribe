@@ -2,6 +2,9 @@
 //! turn, consistency proposals and the recovery of interrupted approvals
 //! (2_design.md §11, §12).
 
+use std::num::NonZeroU64;
+use time::OffsetDateTime;
+
 use super::rules::proposals::{CandidateEntry, is_approved_candidate};
 use crate::apps::entry::{required_message, required_reason};
 use crate::apps::tag::ConfigReads;
@@ -17,8 +20,6 @@ use crate::{
     ProposalKind, ProposalState, Redactor, Result, Store, Tx, WriteRefusal,
 };
 use crate::{SessionForget, SessionId};
-use std::num::NonZeroU64;
-use time::OffsetDateTime;
 
 /// Inputs for opening an agent proposal.
 pub struct ProposalAddInput<'i> {

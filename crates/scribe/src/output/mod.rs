@@ -26,11 +26,12 @@ mod store;
 mod tag;
 mod transcript;
 
+use scribe_core::ShortIds;
+use std::io::Write;
+
 use crate::error::CliError;
 use common::console::{RenderOutput, SinkStyle, emit_list_diagnostics, notice};
-use scribe_core::ShortIds;
 use session::ActiveColumn;
-use std::io::Write;
 
 pub(crate) use brief::BriefPayload;
 pub(crate) use common::console::{

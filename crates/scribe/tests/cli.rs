@@ -11,14 +11,16 @@
 #[path = "support/cli.rs"]
 mod subject;
 mod support;
+
 #[cfg(unix)]
 mod unix {
     //! Modes, links and read-only state (STD-01 R31, STD-05 R7–R9).
-    use super::Capture;
-    use super::support::{Fixture, make_private, snapshot, text};
     use std::fs::{self, Permissions};
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::Path;
+
+    use super::Capture;
+    use super::support::{Fixture, make_private, snapshot, text};
 
     fn chmod(path: &Path, mode: u32) {
         fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();

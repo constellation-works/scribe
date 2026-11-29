@@ -6,6 +6,9 @@
 mod tests;
 pub(crate) mod transcripts;
 
+use std::path::{Path, PathBuf};
+use time::OffsetDateTime;
+
 use super::Context;
 #[cfg(unix)]
 use crate::ClaudeCapturePosition;
@@ -16,8 +19,6 @@ use crate::runtime::{
     AuditNotes, Clock, Ctx, Discovered, Redaction, TranscriptState, Transcripts, Unreadable,
 };
 use crate::{Config, Project, Provider, Redactor, SessionId};
-use std::path::{Path, PathBuf};
-use time::OffsetDateTime;
 use transcripts as payload;
 
 impl Context {

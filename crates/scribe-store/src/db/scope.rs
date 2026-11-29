@@ -18,14 +18,15 @@
 //! and waits on SQLite's lock for the lock wait, as a second writer did on
 //! the store lock.
 
-use super::{db_error, write_error};
-use crate::error::Result;
 use cw_sqlite::Writer as SqliteWriter;
 use cw_sqlite::rusqlite::{self, Connection};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Instant;
+
+use super::{db_error, write_error};
+use crate::error::Result;
 
 /// The writer connection of the store write in progress on this thread.
 struct Active {

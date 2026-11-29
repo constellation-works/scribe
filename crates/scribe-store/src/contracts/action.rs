@@ -1,10 +1,11 @@
 //! The pickup shape the store keeps in `pickups.json`
 //! (docs/design/scribe/2_design.md §4.6).
 
-use crate::entry::EntryId;
-use crate::record::{Author, Related};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
+
+use crate::entry::EntryId;
+use crate::record::{Author, Related};
 
 /// A consumer's note on an action entry: it picked the entry up, with the
 /// record it made (`result`), or, with `rejected`, that Daniel rejected

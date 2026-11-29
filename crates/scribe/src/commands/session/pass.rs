@@ -1,8 +1,5 @@
 //! Arguments and JSON I/O for the session app's deterministic pass commands.
 
-use super::passed;
-use crate::error::CliError;
-use crate::output::Output;
 use clap::Args;
 use scribe_core::SessionId;
 use scribe_core::apps::session::{
@@ -12,6 +9,10 @@ use scribe_core::apps::session::{
 use scribe_core::composition::Context;
 use serde_json::Value;
 use std::io::Read;
+
+use super::passed;
+use crate::error::CliError;
+use crate::output::Output;
 
 /// Redact, flatten and bound a failure reason, as a pass report has it.
 #[cfg(test)]

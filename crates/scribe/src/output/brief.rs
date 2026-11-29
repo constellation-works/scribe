@@ -1,14 +1,15 @@
 //! Payloads and rendering for `scribe brief`.
 
+use cw_cli::Mode;
+use serde::Serialize;
+use std::fmt::Write as _;
+use std::io::Write;
+
 use super::common::console::{Sink, notice};
 use super::common::detail::emit_detail;
 use super::common::record::Timestamp;
 use super::common::table::Result;
 use super::memory::MemoryBlockPayload;
-use cw_cli::Mode;
-use serde::Serialize;
-use std::fmt::Write as _;
-use std::io::Write;
 
 /// One session in the brief.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

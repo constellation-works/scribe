@@ -5,8 +5,9 @@
 //! (docs/design/scribe/specs/architecture.md); the session app's pass builds
 //! its request from them.
 
-use crate::transcript::{Message, user_turn};
 use scribe_store::entry::Speaker;
+
+use crate::transcript::{Message, user_turn};
 
 /// The most characters of one message a prompt carries. A longer message is
 /// cut and the cut is marked (STD-03 R15); the span the model returns is

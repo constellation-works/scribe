@@ -11,13 +11,6 @@
 
 mod host;
 
-use crate::config::{
-    ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY, RedactorFromConfig,
-};
-use crate::runtime::audit::AuditHost;
-pub use crate::runtime::audit::InstructionNote;
-use crate::runtime::errors::CommandError;
-use crate::{Config, Label, Provider, Redactor, SessionId, Store, unresolved_redact_env};
 use cw_app::env::{
     CLICOLOR_FORCE, COLUMNS, EnvVar, FORMAT as KIT_FORMAT, HOME, NO_COLOR, ROOT as KIT_ROOT, TERM,
 };
@@ -27,6 +20,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
+
+use crate::config::{
+    ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY, RedactorFromConfig,
+};
+use crate::runtime::audit::AuditHost;
+use crate::runtime::errors::CommandError;
+use crate::{Config, Label, Provider, Redactor, SessionId, Store, unresolved_redact_env};
+
+pub use crate::runtime::audit::InstructionNote;
 
 /// Define an accessor of the context's state: public to the binary's tests
 /// (`test-support`), which read the store and the clock they run against,

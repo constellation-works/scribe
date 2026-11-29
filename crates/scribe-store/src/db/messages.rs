@@ -1,5 +1,11 @@
 //! Message rows and their full-text index.
 
+use cw_sqlite::rusqlite::{self, Connection};
+use std::path::Path;
+use std::time::{Duration, Instant};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
 use super::scope::Tx;
 use super::{
     DB_FILE, database, db_error, from_sqlite_error, is_forgotten, memory, open_writer, scope,
@@ -10,11 +16,6 @@ use crate::entry::Speaker;
 use crate::error::{Error, Result};
 use crate::message::{MessageMatch, MessageSearch, NewMessage};
 use crate::session::SessionId;
-use cw_sqlite::rusqlite::{self, Connection};
-use std::path::Path;
-use std::time::{Duration, Instant};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 /// What a message write does when the `(session, message)` row exists. It
 /// also fixes the row's provenance: [`Replace`](Self::Replace) writes a

@@ -6,12 +6,14 @@
     clippy::disallowed_types,
     reason = "integration tests stage files, databases, environment and child processes directly"
 )]
+
 #[path = "support/init.rs"]
 mod subject;
 mod support;
 
-use crate::support::command::Exit::Code;
 use serde_json::{Value, json};
+
+use crate::support::command::Exit::Code;
 use subject::install;
 use support::{Fixture, text};
 

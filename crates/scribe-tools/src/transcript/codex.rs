@@ -3,11 +3,12 @@
 //! Host content metadata, rather than a role or hook payload claim, identifies
 //! typed user text. Same-user file forgery remains outside this accident guard.
 
-use super::Message;
-use crate::{SessionId, Speaker};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+use super::Message;
+use crate::{SessionId, Speaker};
 
 /// One host-attributed human input, separate from injected skill instructions.
 #[derive(Clone, Debug)]

@@ -1,5 +1,9 @@
 //! The deterministic sides of the session-pass job.
 
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use time::OffsetDateTime;
+
 use super::{
     Config, Conversation, Ctx, Job, Known, Label, MemoryTally, PassError, PassPayload, PassReport,
     PassRunError, PortError, Redactor, SessionControl, SessionId, Window, control, memory, pass,
@@ -8,9 +12,6 @@ use super::{
 use crate::Provider;
 use crate::apps::tag::ConfigReads;
 use crate::models::{SessionAnswer, SessionHeader, SessionWindowInput};
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use time::OffsetDateTime;
 
 /// How long after a job's first prepare a later session or window may start:
 /// a window may take two 120-second activity attempts and the job must end

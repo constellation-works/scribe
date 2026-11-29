@@ -17,6 +17,8 @@
 //! blocked as a `/scribe` line always is. Audit outcomes carry session ids and
 //! error codes only.
 
+use std::path::Path;
+
 use super::reply::{HookPortError, HookReply, USER_PROMPT_SUBMIT_EVENT as EVENT};
 use crate::apps::group as group_app;
 use crate::apps::group::HookError;
@@ -26,7 +28,6 @@ use crate::message::NewMessage;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, Discovered};
 use crate::{Provider, SessionId, Store};
-use std::path::Path;
 
 /// The most sessions one line may name: each is a transcript read.
 pub const MAX_SESSIONS: usize = 32;

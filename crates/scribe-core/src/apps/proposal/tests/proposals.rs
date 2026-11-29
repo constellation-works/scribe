@@ -1,7 +1,8 @@
+use time::macros::datetime;
+
 use crate::consistency::Draft;
 use crate::proposal::{CandidateEntry, EntryCandidate, ProposalKind, ProposalState};
 use crate::{Cite, Label, Speaker};
-use time::macros::datetime;
 
 #[test]
 fn only_an_approved_candidate_can_materialize_an_entry() {

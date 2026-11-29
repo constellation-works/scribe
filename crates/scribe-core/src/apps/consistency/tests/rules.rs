@@ -1,9 +1,10 @@
-use crate::consistency;
-use crate::entry::Entry;
-use crate::proposal::ProposalKind;
 use scribe_store::fixtures::entry;
 use time::macros::{date, datetime};
 use time::{Duration, OffsetDateTime};
+
+use crate::consistency;
+use crate::entry::Entry;
+use crate::proposal::ProposalKind;
 
 const T0: OffsetDateTime = datetime!(2026-10-01 09:00 UTC);
 

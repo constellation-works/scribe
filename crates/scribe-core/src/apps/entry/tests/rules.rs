@@ -2,12 +2,13 @@
 //! per-tag counts and the quote check
 //! (2_design.md §4.6).
 
+use scribe_store::fixtures::{T0, entry};
+use time::Duration;
+
 use crate::action::{self, CANCEL_WINDOW, Pickup, STUCK_AFTER};
 use crate::entry::{Entry, EntryStatus, Speaker};
 use crate::record::{Author, AuthorName};
 use crate::transcript::Message;
-use scribe_store::fixtures::{T0, entry};
-use time::Duration;
 
 fn agent(id: &str) -> Entry {
     let mut e = entry(id, T0);

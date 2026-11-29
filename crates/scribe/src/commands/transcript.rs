@@ -6,14 +6,15 @@
 //! line, and they work on a read-only root. `list` is how the user picks a
 //! past session to catalog; `show` is the preview.
 
-use super::{DateArgs, ListNotice, day_parser};
-use crate::error::CliError;
-use crate::output::{Output, Record, Records, TranscriptPayload, WarningPayload};
 use clap::{Args, Subcommand};
 use scribe_core::apps::transcript::{Command, ListInput, Listed, Outcome, Surveyed, exec};
 use scribe_core::composition::Context;
 use scribe_core::{DateRange, Project, SessionId};
 use time::Date;
+
+use super::{DateArgs, ListNotice, day_parser};
+use crate::error::CliError;
+use crate::output::{Output, Record, Records, TranscriptPayload, WarningPayload};
 
 /// The default `--min-turns`: long sessions only.
 const DEFAULT_MIN_TURNS: u32 = 20;

@@ -1,10 +1,11 @@
 //! Install the binary-embedded generic skill and selected provider hooks.
 
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::apps::init::{Command, Outcome, exec};
 use scribe_core::composition::Context;
 use std::path::PathBuf;
+
+use crate::{error::CliError, output::Output};
 
 macro_rules! skill_files {
     ($($path:literal),+ $(,)?) => {

@@ -67,15 +67,16 @@
 mod tags;
 pub mod voice;
 
+use cw_app::env::EnvVar;
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::num::{NonZeroU32, NonZeroUsize};
+
 use crate::record::{Label, Project, is_kebab};
 use crate::tag::TagTable;
 use tags::RawTag;
 
-use cw_app::env::EnvVar;
 pub use scribe_tools::window::{WINDOW_CHARS, WINDOW_MESSAGES, WindowLimits};
-use serde::Deserialize;
-use std::collections::BTreeMap;
-use std::num::{NonZeroU32, NonZeroUsize};
 
 /// Default windows before sealing an open segment.
 pub const SEGMENT_WINDOWS: std::num::NonZeroU32 = match std::num::NonZeroU32::new(3) {

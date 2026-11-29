@@ -6,7 +6,7 @@
 mod capture;
 pub(super) mod close;
 
-pub use close::CloseGroupOutcome;
+use time::OffsetDateTime;
 
 use super::rules::{check_additions, check_join, check_new_group, check_project_slug};
 #[cfg(any(test, feature = "test-support"))]
@@ -24,7 +24,8 @@ use crate::{
     ClaudeCapturePosition, ClaudeGroupCapture, Project, Redactor, Result, SessionId, Store,
     WriteRefusal,
 };
-use time::OffsetDateTime;
+
+pub use close::CloseGroupOutcome;
 
 /// The group membership verbs, implemented for [`Store`].
 pub trait GroupVerbs {

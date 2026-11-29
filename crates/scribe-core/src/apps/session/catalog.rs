@@ -2,6 +2,10 @@
 //! on with `cataloged_by`. Its windows run as the `scribe-session-catalog`
 //! Orbit job, which begins with the same switch write.
 
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::path::PathBuf;
+
 use super::pass::{CatalogSelection, PassPayload, PassReport};
 use crate::apps::tag::ConfigReads;
 use crate::control::{self, CatalogGate};
@@ -11,9 +15,6 @@ use crate::{
     Author, AuthorName, Project, Provider, SessionControl, SessionFilter, SessionId,
     check_agent_author,
 };
-use serde::{Deserialize, Serialize};
-use serde_json::json;
-use std::path::PathBuf;
 
 /// What `session catalog` runs.
 pub struct CatalogInput<'i> {

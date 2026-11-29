@@ -1,11 +1,12 @@
 //! Typed decision and open-item fields (2_design.md §18).
 
-use super::EntryId;
-use crate::record::AuthorName;
-use crate::session::SessionId;
 use serde::{Deserialize, Serialize};
 use std::{fmt, str::FromStr};
 use time::OffsetDateTime;
+
+use super::EntryId;
+use crate::record::AuthorName;
+use crate::session::SessionId;
 
 /// The tag of a decision entry.
 pub const DECISION_TAG: &str = "decision";

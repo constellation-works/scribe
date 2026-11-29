@@ -13,10 +13,11 @@
 //! ([`fs::open_no_follow`]). Anything
 //! else gives no name, and the basename answers.
 
-use crate::fs::{self, File};
 use scribe_store::record::Project;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+
+use crate::fs::{self, File};
 
 /// The largest Git metadata file read for a project name. A real config or
 /// pointer is far smaller; a larger file is refused rather than read.

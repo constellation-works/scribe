@@ -25,6 +25,16 @@ mod stop;
 mod tests;
 mod user_prompt_submit;
 
+use std::path::Path;
+
+use crate::apps::group::HookError;
+use crate::composition::Context;
+use crate::message::NewMessage;
+use crate::runtime::Ctx;
+use crate::runtime::audit::{Audit, Audited, Line, guarded};
+use crate::runtime::errors::CommandError;
+use crate::{Provider, SessionId};
+
 pub use antigravity::{AntigravityInput, AntigravityPayload};
 pub use codex::{CodexInput, CodexStop, refused};
 pub use group_add::{GroupAddInput, MAX_SESSIONS};
@@ -34,15 +44,6 @@ pub use session_start::SessionStartInput;
 pub use stdin::{Event, HookEvent, Stdin};
 pub use stop::StopInput;
 pub use user_prompt_submit::{EVENT, PromptInput};
-
-use crate::apps::group::HookError;
-use crate::composition::Context;
-use crate::message::NewMessage;
-use crate::runtime::Ctx;
-use crate::runtime::audit::{Audit, Audited, Line, guarded};
-use crate::runtime::errors::CommandError;
-use crate::{Provider, SessionId};
-use std::path::Path;
 
 /// Reads a named session's past transcript for `/scribe group add`: its
 /// typed turns, or `None` when it has no transcript.

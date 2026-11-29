@@ -33,6 +33,8 @@
 //! prompt: a refusal or a store failure is a reply, not an error exit, so
 //! the rest of the prompt still reaches the agent.
 
+use std::path::Path;
+
 use super::continuation;
 use super::group_add::{self, GroupAddInput};
 use super::proposal_command;
@@ -49,7 +51,6 @@ use crate::message::NewMessage;
 use crate::runtime::Ctx;
 use crate::runtime::audit::HookOutcome;
 use crate::{Label, Provider, SessionId, annotation};
-use std::path::Path;
 
 /// The hook event this replies to.
 pub use super::reply::USER_PROMPT_SUBMIT_EVENT as EVENT;

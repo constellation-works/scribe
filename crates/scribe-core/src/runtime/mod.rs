@@ -14,14 +14,16 @@ pub mod resolve;
 #[cfg(test)]
 mod tests;
 
+use std::path::{Path, PathBuf};
+use time::OffsetDateTime;
+
 #[cfg(unix)]
 use crate::ClaudeCapturePosition;
 use crate::{Config, Project, Provider, Redactor, SessionId, Store};
+
 #[cfg(unix)]
 pub use scribe_tools::transcript::ClaudeRead;
 pub use scribe_tools::transcript::{Discovered, TranscriptState, Unreadable};
-use std::path::{Path, PathBuf};
-use time::OffsetDateTime;
 
 /// The store and the ports a use case runs against. Composition's context
 /// lends one per command; `E` is its port error, handed back unchanged.

@@ -11,14 +11,14 @@
 
 mod read;
 
-pub use read::{ListInput, Listed, Surveyed};
-
 use crate::apps::session::CatalogError;
 use crate::composition::Context;
 use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
 use crate::runtime::errors::CommandError;
 use crate::runtime::{Ctx, PortError};
 use crate::{Provider, SessionId};
+
+pub use read::{ListInput, Listed, Surveyed};
 
 /// A `transcript` command.
 pub enum Command<'i> {

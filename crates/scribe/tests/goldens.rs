@@ -17,13 +17,14 @@
 mod subject;
 mod support;
 
-use crate::support::command::with_env;
-use crate::support::command::{Json, Text};
 use scribe_core::TagVerbs;
 use scribe_core::testing::StoreTestReads;
 use scribe_core::{EntryVerbs, ProposalVerbs};
 use serde_json::{Value, json};
 use std::path::PathBuf;
+
+use crate::support::command::with_env;
+use crate::support::command::{Json, Text};
 use subject::*;
 use support::command::Exit::{Capture, Success};
 use support::{Fixture, text};

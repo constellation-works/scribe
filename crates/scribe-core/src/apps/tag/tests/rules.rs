@@ -1,10 +1,11 @@
 //! The per-tag counts `tag list` shows (2_design.md §4.6).
 
+use scribe_store::fixtures::{T0, entry};
+use time::Duration;
+
 use crate::action::{self, Pickup};
 use crate::entry::{Entry, EntryStatus};
 use crate::record::{Author, AuthorName};
-use scribe_store::fixtures::{T0, entry};
-use time::Duration;
 
 fn agent(id: &str) -> Entry {
     let mut e = entry(id, T0);

@@ -3,6 +3,8 @@
 //! Stop, a Codex rollout's typed turns, and a past session's turns when it
 //! joins.
 
+use std::path::Path;
+
 use super::HookError;
 use super::verbs::GroupVerbs;
 use crate::apps::tag::ConfigReads;
@@ -10,7 +12,6 @@ use crate::control::is_control;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, PortError, Unreadable};
 use crate::{Provider, SessionId, codex::TypedTurn, message, transcript};
-use std::path::Path;
 
 /// Capture `session`'s new Claude transcript records at `path`, when it is
 /// an open group member; one outcome when turns were stored.

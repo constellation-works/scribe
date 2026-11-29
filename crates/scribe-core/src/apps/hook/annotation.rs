@@ -30,6 +30,9 @@
 //! its user messages are the host-attributed typed inputs, its cwd the
 //! session's, and a `$scribe` skill control is skipped as a `/scribe` one is.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
 use super::reply::{chain, quote};
 use crate::annotation::MODEL_FAILED;
 use crate::annotation::{self, AGENT_HANDOFF, Mark};
@@ -45,8 +48,6 @@ use crate::runtime::{Ctx, PortError, TranscriptState};
 use crate::transcript::{self, Message};
 use crate::{Label, TagTable};
 use crate::{Provider, SessionId, Speaker};
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 /// What `run` hands over: one session's Stop.
 pub struct AnnotationInput<'i> {

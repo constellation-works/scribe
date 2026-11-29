@@ -1,9 +1,10 @@
 //! Observations shared by subject checks. A fixture supplies the isolated
 //! command. The observation owns its process lifetime and exit contract.
 
-use super::{ChildGuard, Fixture, text};
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
+
+use super::{ChildGuard, Fixture, text};
 
 pub trait Expectation {
     type Output;

@@ -6,13 +6,14 @@
 //! The serde shapes are persisted in `proposals.json` (STD-02 R16): every key
 //! is required and an unknown one is refused.
 
-use crate::entry::{Cite, EntryId, Instruction, Speaker, TagName};
-use crate::record::{Author, Label, Project, nullable};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::num::NonZeroU64;
 use std::str::FromStr;
 use time::OffsetDateTime;
+
+use crate::entry::{Cite, EntryId, Instruction, Speaker, TagName};
+use crate::record::{Author, Label, Project, nullable};
 
 /// The longest context paragraph a pass claim carries, in characters
 /// (2_design.md §15.3).

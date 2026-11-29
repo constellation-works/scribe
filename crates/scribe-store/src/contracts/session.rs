@@ -22,13 +22,14 @@
 //! `children`) and the parent record is never rewritten for them. Its
 //! `check_link` refuses an unknown target, a self-link and a cycle.
 
-use crate::record::{Author, DateRange, Label, Listing, Project, Related, Topic, Topics, nullable};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::num::{NonZeroU32, NonZeroUsize};
 use std::str::FromStr;
 use time::OffsetDateTime;
+
+use crate::record::{Author, DateRange, Label, Listing, Project, Related, Topic, Topics, nullable};
 
 /// The longest `active_change.reason`, in characters.
 pub const REASON_CHARS: usize = 300;

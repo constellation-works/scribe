@@ -3,15 +3,6 @@
 
 mod run;
 
-pub use run::{
-    ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, CATALOG_COMMAND, CatalogSelection,
-    FailInput, PASS_COMMAND, PASS_START_BY_SECONDS, PassError, PassPayload, PassReport,
-    PassRunError, PrepareInput, Prepared, SessionPassInput, short_reason,
-};
-pub(crate) use run::{
-    apply, fail, mask_value, masked_input, model_code, prepare, seal, settle_only, window_warnings,
-};
-
 use crate::apps::memory::check_sensitive_drafts;
 use crate::apps::memory::{WindowMemory, plan_window};
 use crate::apps::proposal::{
@@ -25,6 +16,15 @@ use crate::pass::{
 use crate::{
     Author, EntryId, Error, MemoryWritten, Proposal, ProposalId, ProposalKind, ProposalState,
     Redactor, Result, SessionId, SessionLink, SessionRecord, Store, Tx, control,
+};
+
+pub use run::{
+    ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, CATALOG_COMMAND, CatalogSelection,
+    FailInput, PASS_COMMAND, PASS_START_BY_SECONDS, PassError, PassPayload, PassReport,
+    PassRunError, PrepareInput, Prepared, SessionPassInput, short_reason,
+};
+pub(crate) use run::{
+    apply, fail, mask_value, masked_input, model_code, prepare, seal, settle_only, window_warnings,
 };
 
 /// What the candidate write path changed under the store lock.

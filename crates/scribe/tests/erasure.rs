@@ -10,16 +10,17 @@
 mod subject;
 mod support;
 
-use crate::support::command::Input::Cli;
 use rusqlite::Connection;
 use scribe_core::RebuildVerbs;
 use scribe_core::testing::ViewTestReads;
 use scribe_core::{Redactor, Store};
 use serde_json::json;
+use time::format_description::well_known::Rfc3339;
+
+use crate::support::command::Input::Cli;
 use subject::*;
 use support::command::Exit::Success;
 use support::{Fixture, seed_records};
-use time::format_description::well_known::Rfc3339;
 
 fn entry_routes() {
     for via_hook in [false, true] {

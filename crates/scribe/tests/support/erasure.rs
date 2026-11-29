@@ -1,8 +1,3 @@
-use crate::support;
-use crate::support::command::Exit::{Capture, Success};
-use crate::support::command::Input::Cli;
-use crate::support::command::{Expectation, Input};
-use crate::support::{Fixture, make_private, seed_records, text};
 use rusqlite::{Connection, OpenFlags};
 use scribe_core::message::NewMessage;
 use scribe_core::testing::StoreTestReads;
@@ -15,6 +10,12 @@ use std::process::Output;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use time::macros::datetime;
+
+use crate::support;
+use crate::support::command::Exit::{Capture, Success};
+use crate::support::command::Input::Cli;
+use crate::support::command::{Expectation, Input};
+use crate::support::{Fixture, make_private, seed_records, text};
 
 pub(super) const SOURCE: &str = "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02";
 

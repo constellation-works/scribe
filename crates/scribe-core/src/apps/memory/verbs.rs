@@ -3,6 +3,11 @@
 //! Each decides inside one store write, over the memory rows and the files
 //! as the open journals leave them ([`Memory::commit`](crate::repository::Memory::commit)).
 
+use scribe_tools::memory_refresh::ProfileSession;
+use scribe_tools::memory_refresh::{ApplyRefreshRequest, Basis};
+use std::collections::BTreeSet;
+use time::OffsetDateTime;
+
 use crate::apps::tag::ConfigReads;
 use crate::apps::tag::check_agent_author;
 use crate::entry::EntryStatus;
@@ -11,10 +16,6 @@ use crate::repository::{HistoryRow, MemoryCommit};
 use crate::store::refusal;
 use crate::store::{bare, not_found};
 use crate::{AuthorName, MemoryShown, Redactor, Result, SessionId, Store, WriteRefusal};
-use scribe_tools::memory_refresh::ProfileSession;
-use scribe_tools::memory_refresh::{ApplyRefreshRequest, Basis};
-use std::collections::BTreeSet;
-use time::OffsetDateTime;
 
 /// The most sessions one refresh reads.
 pub const REFRESH_SESSIONS: usize = 40;

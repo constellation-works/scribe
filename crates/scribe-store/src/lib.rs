@@ -72,6 +72,7 @@ mod redact;
 pub mod repository;
 #[cfg(feature = "test-support")]
 mod seed;
+
 /// The session shapes (the store's contracts) and the log check the store
 /// applies to every record it reads or writes (`db/log.rs`), at one path:
 /// `scribe_store::session::SessionRecord`, `scribe_store::session::check_log`.
@@ -79,60 +80,20 @@ pub mod session {
     pub use crate::contracts::session::*;
     pub use crate::db::log::{LogError, check_log};
 }
+
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
-pub use contracts::action::Pickup;
-pub use contracts::audit::{AUDIT_FILE, AuditEvent, AuditStatus, IssueAudit};
-pub use contracts::group::number as group_number;
-pub use contracts::group::{ClaudeSeen, Group, LastGroup, NewGroup, Seat, SeatHold};
-pub use contracts::mark::{AGENT_HANDOFF, MAX_ATTEMPTS, MODEL_FAILED, MarkRecord, MarkState};
-pub use contracts::memory::{
-    MemoryContext, Milestone, MilestoneFront, NowFront, NowItem, NowKind, Pending, PendingContext,
-    ProfileView, Raised, Refusal, SLUG_CHARS, Stem, TEXT_CHARS, TITLE_CHARS,
-};
-pub use contracts::message::{MessageMatch, MessageSearch, NewMessage};
-pub use contracts::proposal::{
-    Admitted, CONTEXT_CHARS, CONTEXT_SENTENCES, ClosedReason, EntryCandidate,
-    INSTRUCTED_SAID_PREFIX, Proposal, ProposalError, ProposalId, ProposalKind, ProposalState,
-    Quote, SUBJECT_CHARS,
-};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
 use contracts::tag;
-pub use contracts::tag::{
-    ActionTag, CAPTURE_TEXT_CHARS, CaptureFrom, CaptureRoute, CaptureRules, FINDING_TAG, Rule,
-    RuleOrigin, StoreTag, TagDef, TagError, TagTable,
-};
-pub use db::documents::{ExportCounts, ExportFormat};
-pub use db::locks::SessionLock;
-pub use db::write::{ImportFacts, Imported};
-pub use db::{ClaudeCapturePosition, ClaudeGroupCapture, DB_FILE};
-pub use error::{Error, Result, WriteRefusal, forgotten_refusal, refusal};
-pub use provider::Provider;
-pub use redact::{MIN_SECRET_CHARS, REDACTED_FIELDS, Redactor};
-pub use repository::entries::EntryList;
-pub use repository::memory::{
-    MILESTONES_DIR, MemoryShown, MemoryStep, MemoryView, MemoryWritten, NOW_DIR, PROFILE_FILE,
-    ProfileRevision,
-};
-pub use repository::memory::{bare, not_found};
-pub use repository::sessions::{
-    LOCKS_DIR, LoadedSessions, SessionErasure, SessionForget, SessionRow,
-};
-pub use repository::{Snapshot, Tx};
-
-// The entry and handoff shapes, as modules: callers name them by path
-// (`scribe_store::entry::Entry`, `scribe_store::handoff::MAX_CHARS`).
-pub use contracts::{entry, handoff, provider, record};
-
 // The group shapes at the path the store's code names them by.
 use contracts::group;
-
 // The message shapes at the path the store's code names them by.
 use contracts::message;
-
 // The proposal shapes at the path the store's code names them by.
 use contracts::proposal;
-
 // The store's own tests reach the audit record shape at its old path.
 #[cfg(test)]
 use repository::audit;
@@ -159,8 +120,46 @@ use crate::entry::{Window, WindowTurn};
 use crate::record::AuthorName;
 #[cfg(test)]
 use crate::session::ShortIds;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+
+pub use contracts::action::Pickup;
+pub use contracts::audit::{AUDIT_FILE, AuditEvent, AuditStatus, IssueAudit};
+pub use contracts::group::number as group_number;
+pub use contracts::group::{ClaudeSeen, Group, LastGroup, NewGroup, Seat, SeatHold};
+pub use contracts::mark::{AGENT_HANDOFF, MAX_ATTEMPTS, MODEL_FAILED, MarkRecord, MarkState};
+pub use contracts::memory::{
+    MemoryContext, Milestone, MilestoneFront, NowFront, NowItem, NowKind, Pending, PendingContext,
+    ProfileView, Raised, Refusal, SLUG_CHARS, Stem, TEXT_CHARS, TITLE_CHARS,
+};
+pub use contracts::message::{MessageMatch, MessageSearch, NewMessage};
+pub use contracts::proposal::{
+    Admitted, CONTEXT_CHARS, CONTEXT_SENTENCES, ClosedReason, EntryCandidate,
+    INSTRUCTED_SAID_PREFIX, Proposal, ProposalError, ProposalId, ProposalKind, ProposalState,
+    Quote, SUBJECT_CHARS,
+};
+pub use contracts::tag::{
+    ActionTag, CAPTURE_TEXT_CHARS, CaptureFrom, CaptureRoute, CaptureRules, FINDING_TAG, Rule,
+    RuleOrigin, StoreTag, TagDef, TagError, TagTable,
+};
+pub use db::documents::{ExportCounts, ExportFormat};
+pub use db::locks::SessionLock;
+pub use db::write::{ImportFacts, Imported};
+pub use db::{ClaudeCapturePosition, ClaudeGroupCapture, DB_FILE};
+pub use error::{Error, Result, WriteRefusal, forgotten_refusal, refusal};
+pub use provider::Provider;
+pub use redact::{MIN_SECRET_CHARS, REDACTED_FIELDS, Redactor};
+pub use repository::entries::EntryList;
+pub use repository::memory::{
+    MILESTONES_DIR, MemoryShown, MemoryStep, MemoryView, MemoryWritten, NOW_DIR, PROFILE_FILE,
+    ProfileRevision,
+};
+pub use repository::memory::{bare, not_found};
+pub use repository::sessions::{
+    LOCKS_DIR, LoadedSessions, SessionErasure, SessionForget, SessionRow,
+};
+pub use repository::{Snapshot, Tx};
+// The entry and handoff shapes, as modules: callers name them by path
+// (`scribe_store::entry::Entry`, `scribe_store::handoff::MAX_CHARS`).
+pub use contracts::{entry, handoff, provider, record};
 
 /// The configuration file's name under the data directory.
 pub const CONFIG_FILE: &str = "config.toml";

@@ -8,13 +8,13 @@ pub mod rules;
 #[cfg(test)]
 mod tests;
 
-pub use query::Searched;
-
 use crate::composition::Context;
 use crate::runtime::errors::CommandError;
 use crate::runtime::errors::ReadError;
 use crate::runtime::{Ctx, PortError};
 use crate::search::SearchQuery;
+
+pub use query::Searched;
 
 /// A `search` command: the query, scoped to the sessions of `group` when
 /// given (an id, prefix or slug).

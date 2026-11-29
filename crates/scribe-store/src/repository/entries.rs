@@ -2,6 +2,9 @@
 //! items in `scribe.db`, their listing and lookup, and a forget's erasure
 //! of an entry or of a session's handoffs.
 
+use std::path::PathBuf;
+use time::OffsetDateTime;
+
 use super::Entries;
 use super::ids::resolve;
 use super::{Access, ReadWrite};
@@ -13,8 +16,6 @@ use crate::record::Listing;
 use crate::{
     ENTRIES_DIR, Entry, EntryFilter, EntryId, Proposal, RECORD_EXT, SessionId, Skipped, Store,
 };
-use std::path::PathBuf;
-use time::OffsetDateTime;
 
 impl<A: Access> Entries<'_, A> {
     /// The entry an exact id or a unique prefix of at least four characters

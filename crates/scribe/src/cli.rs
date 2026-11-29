@@ -5,12 +5,13 @@
 //! `<id>`, never real ids or tracker numbers (STD-01 R23). The root page
 //! lists those nouns under headings (`help`).
 
-use crate::commands::Command;
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, FromArgMatches, Parser};
 use cw_cli::Format;
 use std::ffi::OsString;
 use std::path::PathBuf;
+
+use crate::commands::Command;
 
 /// Help heading for the flags every command accepts.
 const GLOBAL: &str = "Global options";

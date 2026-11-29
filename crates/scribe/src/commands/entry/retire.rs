@@ -1,8 +1,9 @@
-use super::output;
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::apps::entry::{Command, exec};
 use scribe_core::composition::Context;
+
+use super::output;
+use crate::{error::CliError, output::Output};
 
 pub(super) const RETIRE_EXAMPLES: &str = "\
 The user's entry retires only on their instruction: --session and --instruction.

@@ -17,16 +17,10 @@ mod tests;
 mod turns;
 mod verbs;
 
-pub use backfill::{BackfilledMember, GroupBackfilled};
-pub use close::{CLOSE_COMMAND, GroupCloseInput, GroupClosed};
-pub use join::{GroupJoinInput, GroupJoined};
-pub use open::{GroupOpenInput, GroupOpened};
-pub use turns::{
-    claude as claude_turns, codex as codex_turns, messages as message_turns, past as past_turns,
-};
-#[cfg(any(test, feature = "test-support"))]
-pub use verbs::{CloseGroupOutcome, GroupVerbs};
+use std::path::PathBuf;
+use time::OffsetDateTime;
 
+use self::Error as GroupError;
 use crate::apps::tag::ConfigReads;
 use crate::composition::Context;
 use crate::group::{GroupAdded, GroupAddition, SeatStart};
@@ -36,10 +30,18 @@ use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guard
 use crate::runtime::errors::CommandError;
 use crate::runtime::{Ctx, PortError, Unreadable, resolve};
 use crate::{Project, Provider, Redactor, Related, SessionId, Store, transcript};
-use Error as GroupError;
-use std::path::PathBuf;
-use time::OffsetDateTime;
 use turns as group_turns;
+
+pub use backfill::{BackfilledMember, GroupBackfilled};
+pub use close::{CLOSE_COMMAND, GroupCloseInput, GroupClosed};
+pub use join::{GroupJoinInput, GroupJoined};
+pub use open::{GroupOpenInput, GroupOpened};
+pub use turns::{
+    claude as claude_turns, codex as codex_turns, messages as message_turns, past as past_turns,
+};
+
+#[cfg(any(test, feature = "test-support"))]
+pub use verbs::{CloseGroupOutcome, GroupVerbs};
 
 /// A `group` command.
 pub enum Command<'i> {

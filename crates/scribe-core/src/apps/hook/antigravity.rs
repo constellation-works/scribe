@@ -17,6 +17,10 @@
 //! `#scribe` markers only when `continuationActive` is false, so the
 //! continuation it asks for never asks for another.
 
+use serde::Deserialize;
+use serde_json::Value;
+use std::path::PathBuf;
+
 use super::reply::{HookPortError, HookReply, PROVENANCE_FAILED};
 use super::stop::{self, StopInput};
 use super::user_prompt_submit::{self, EVENT, PromptInput, mark_echoes};
@@ -29,9 +33,6 @@ use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, TranscriptState};
 use crate::transcript::{self, Message};
 use crate::{Label, Provider, SessionId, Speaker, capture};
-use serde::Deserialize;
-use serde_json::Value;
-use std::path::PathBuf;
 
 /// The fields of an Antigravity hook payload scribe uses; the rest
 /// (`artifactDirectoryPath`, `modelName`, `invocationNum`, ...) are ignored.

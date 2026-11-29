@@ -21,9 +21,6 @@
 //! `session pass`, then runs its windows and keeps that attribution
 //! (4_decisions.md "The user writes only through their typed prompt").
 
-use super::passed;
-use crate::error::CliError;
-use crate::output::Output;
 use clap::Args;
 #[cfg(test)]
 use scribe_core::Author;
@@ -32,6 +29,10 @@ use scribe_core::apps::session as app;
 use scribe_core::apps::session::{CatalogInput, Command, exec};
 use scribe_core::composition::Context;
 use scribe_core::{AuthorName, Project, SessionId};
+
+use super::passed;
+use crate::error::CliError;
+use crate::output::Output;
 
 /// A catalog begun: its switch, whether this run wrote it, and the bytes.
 #[cfg(test)]

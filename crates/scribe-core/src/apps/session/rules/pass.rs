@@ -36,6 +36,11 @@
 //! The pass writes no other entries, whatever the transcript holds. No I/O
 //! (STD-02 R5).
 
+use scribe_tools::window::Window;
+use std::num::NonZeroU32;
+use time::OffsetDateTime;
+
+use crate::apps::proposal::candidates;
 use crate::models::{
     LinkedRecord, PassMessage, PreviousRecord, SegmentHeading, SessionAnswer, SessionWindowInput,
 };
@@ -43,12 +48,8 @@ use crate::record::{Label, Project};
 use crate::session::{
     Segment, SegmentOrigin, SegmentState, SessionId, SessionLink, SessionRecord, SessionStatus,
 };
-use scribe_tools::window::Window;
-use std::num::NonZeroU32;
-use time::OffsetDateTime;
 
 pub use crate::apps::proposal::admission;
-use crate::apps::proposal::candidates;
 pub use crate::apps::proposal::{
     MAX_CANDIDATES, MAX_COLLECTED, candidate_drafts, candidate_exclusions, capture_request,
     write_exclusions,

@@ -1,7 +1,8 @@
-use crate::fixtures::{T0, session};
-use crate::session::{SessionFilter, SessionId, SessionOrder, SessionStatus};
 use std::num::NonZeroUsize;
 use time::Duration;
+
+use crate::fixtures::{T0, session};
+use crate::session::{SessionFilter, SessionId, SessionOrder, SessionStatus};
 
 #[test]
 fn session_ids_are_safe_file_names() {

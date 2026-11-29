@@ -1,6 +1,7 @@
+use scribe_core::apps::tag::Outcome;
+
 use crate::commands::{ListNotice, list_output};
 use crate::output::{Output, Record, Records, TagPayload, TagShowPayload};
-use scribe_core::apps::tag::Outcome;
 
 /// A `tag` outcome as its output.
 pub(super) fn output(outcome: Outcome) -> Output {

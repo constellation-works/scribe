@@ -1,5 +1,11 @@
 //! Payloads and rendering for `scribe group`.
 
+use cw_cli::{Column, Mode};
+use scribe_core::ShortIds;
+use serde::Serialize;
+use std::fmt::Write as _;
+use std::io::Write;
+
 use super::common::console::Sink;
 use super::common::detail::{emit_detail, field};
 use super::common::record::{WarningPayload, envelope};
@@ -7,11 +13,6 @@ use super::common::table::{
     Cell, Result, cut, left, one_line, or_dash, plain_line, right, shown_cite, shown_id, table,
     table_date_string,
 };
-use cw_cli::{Column, Mode};
-use scribe_core::ShortIds;
-use serde::Serialize;
-use std::fmt::Write as _;
-use std::io::Write;
 
 /// The full field list: `group show` labels and the tab-separated line.
 const GROUP_COLUMNS: [&str; 10] = [

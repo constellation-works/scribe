@@ -1,15 +1,16 @@
 //! Erase forgotten sessions and entries from already-imported archive rows.
 
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::path::Path;
+
 use crate::db::archive::{self as rows, ArchiveRow};
 use crate::db::{Conn as Connection, docs};
 use crate::entry::{Entry, EntryId};
 use crate::error::{Error, Result};
 use crate::proposal::Proposal;
 use crate::session::SessionId;
-use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
-use std::path::Path;
 
 /// The tag converted issue records carry.
 const ISSUE_TAG: &str = "issue";

@@ -1,10 +1,11 @@
+use time::macros::datetime;
+
 use crate::entry::{Cite, Speaker};
 use crate::proposal::{
     ClosedReason, EntryCandidate, Proposal, ProposalKind, ProposalState,
     close_retired_tag_candidates,
 };
 use crate::record::{Author, AuthorKind, Label, Project};
-use time::macros::datetime;
 
 #[test]
 fn close_retired_tag_candidates_closes_only_open_candidates_outside_the_tag_table() {

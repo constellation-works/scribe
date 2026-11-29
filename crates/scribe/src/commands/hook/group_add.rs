@@ -17,11 +17,6 @@
 //! blocked as a `/scribe` line always is. Audit outcomes carry session ids and
 //! error codes only.
 
-use super::group_turns;
-#[cfg(test)]
-use crate::error::CliError;
-#[cfg(test)]
-use crate::output::Output;
 use scribe_core::CommandError;
 use scribe_core::SessionId;
 #[cfg(test)]
@@ -31,6 +26,12 @@ use scribe_core::apps::hook::{self, GroupAddInput};
 use scribe_core::composition::Context;
 use scribe_core::message::NewMessage;
 use std::path::Path;
+
+use super::group_turns;
+#[cfg(test)]
+use crate::error::CliError;
+#[cfg(test)]
+use crate::output::Output;
 
 /// Apply a typed `group add` line.
 #[cfg(test)]

@@ -8,14 +8,15 @@
 //! Every session starts off. Restoring a handoff can leave an off switch
 //! holding a pending link. Only an on switch schedules a pass.
 
+use std::collections::{BTreeMap, BTreeSet};
+use time::OffsetDateTime;
+
 use super::activity::CatalogedBy;
 use crate::control::Switch;
 use crate::record::Author;
 use crate::session::{
     Cadence, ControlState, LinkError, SessionControl, SessionId, SessionLink, check_link,
 };
-use std::collections::{BTreeMap, BTreeSet};
-use time::OffsetDateTime;
 
 /// What [`switch`] did.
 #[derive(Clone, Debug, PartialEq, Eq)]

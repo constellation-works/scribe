@@ -1,8 +1,9 @@
+use serde_json::{Value, json};
+use std::process::Output;
+
 use crate::support::command::Exit::Capture;
 use crate::support::command::{Expectation, Input};
 use crate::support::{Fixture, text};
-use serde_json::{Value, json};
-use std::process::Output;
 
 const CLAUDE: &str = "#!/bin/sh\n\
     echo call >> \"$HOME/claude-calls\"\n\

@@ -7,11 +7,12 @@
 //! stay within [`MAX_CHARS`] so it fits one screen. Pure values, no I/O
 //! (STD-02 R5).
 
+use scribe_store::handoff::{HANDOFF_TAG, HEADINGS, MAX_CHARS};
+use std::collections::BTreeSet;
+
 use crate::entry::{Entry, EntryStatus};
 use crate::record::{Related, RelatedKind};
 use crate::session::SessionId;
-use scribe_store::handoff::{HANDOFF_TAG, HEADINGS, MAX_CHARS};
-use std::collections::BTreeSet;
 
 /// Why a handoff body was refused. Each variant names the exact fault.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

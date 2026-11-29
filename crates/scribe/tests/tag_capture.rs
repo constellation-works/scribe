@@ -13,9 +13,10 @@
 mod subject;
 mod support;
 
+use serde_json::{Value, json};
+
 use crate::support::command::Exit::Code;
 use crate::support::command::{Json, Text};
-use serde_json::{Value, json};
 use subject::*;
 use support::command::Exit::{Capture, Success};
 use support::{Fixture, snapshot, text};

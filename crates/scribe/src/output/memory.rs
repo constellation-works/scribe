@@ -1,13 +1,14 @@
 //! Payloads and rendering for `scribe memory`.
 
-use super::common::console::{Sink, notice};
-use super::common::detail::{Detail, emit_detail, field, or_none};
-use super::common::record::{OriginPayload, Timestamp, origin_text};
-use super::common::table::{Cell, Result, one_line, plain_line, table, timestamp, yes_no};
 use cw_cli::{Column, Mode, Table};
 use serde::Serialize;
 use std::fmt::{self, Write as _};
 use std::io::Write;
+
+use super::common::console::{Sink, notice};
+use super::common::detail::{Detail, emit_detail, field, or_none};
+use super::common::record::{OriginPayload, Timestamp, origin_text};
+use super::common::table::{Cell, Result, one_line, plain_line, table, timestamp, yes_no};
 
 /// One memory file (`memory show <id>`, and the writes on one;
 /// docs/design/scribe/specs/output-contract.md). Field names are a

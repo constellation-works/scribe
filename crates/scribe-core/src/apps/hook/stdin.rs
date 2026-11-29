@@ -3,6 +3,12 @@
 //! audit guard, so a payload that cannot be read or decoded is still one
 //! failure line with its code.
 
+use scribe_tools::payload::{
+    self, PromptPayload, SessionEndPayload, SessionStartPayload, StopPayload,
+};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
 use super::antigravity::{AntigravityInput, AntigravityPayload, refused as antigravity_refused};
 use super::{
     CodexInput, CodexStop, Command, Outcome, PromptInput, ReadPast, SessionStartInput, StopInput,
@@ -12,11 +18,6 @@ use crate::composition::Context;
 use crate::runtime::audit::{AuditMeta, AuditSubject};
 use crate::runtime::errors::CommandError;
 use crate::{Provider, SessionId};
-use scribe_tools::payload::{
-    self, PromptPayload, SessionEndPayload, SessionStartPayload, StopPayload,
-};
-use serde::de::DeserializeOwned;
-use serde_json::Value;
 
 /// A hook's stdin as the binary read it: the bytes, or why they could not be
 /// read (an I/O error, or a payload over the size limit).

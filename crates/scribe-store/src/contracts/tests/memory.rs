@@ -1,5 +1,6 @@
-use crate::Stem;
 use time::macros::date;
+
+use crate::Stem;
 
 #[test]
 fn a_stem_is_the_date_and_a_slug_of_the_title() {

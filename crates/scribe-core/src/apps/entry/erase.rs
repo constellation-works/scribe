@@ -3,8 +3,9 @@
 //! claims it raised withdrawn. The session app's forget runs it inside its
 //! write, at the step [`crate::repository::Sessions::erase`] gives it.
 
-use crate::{Entry, EntryId, Proposal, Result, SessionId, Tx};
 use time::OffsetDateTime;
+
+use crate::{Entry, EntryId, Proposal, Result, SessionId, Tx};
 
 /// Erase session handoffs and withdraw claims in the same write.
 ///

@@ -1,6 +1,8 @@
 //! Entry verbs: notes written with agent provenance, and the decision and
 //! open-item records (2_design.md §12, §18).
 
+use time::OffsetDateTime;
+
 use super::rules::{
     check_decision, check_decision_redaction, check_decision_size, check_decision_update,
     check_evidence, check_handoff, check_handoff_related, check_handoff_related_update,
@@ -19,7 +21,6 @@ use crate::{
     ItemAnswer, ItemClosure, ItemState, Label, Redactor, RelatedKind, Result, SessionId, Store,
     TagName, Topics, Tx, WriteRefusal,
 };
-use time::OffsetDateTime;
 
 /// The entry verbs, implemented for [`Store`]. Authors always describe the
 /// agent channel.

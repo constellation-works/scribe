@@ -2,9 +2,10 @@
 //! named seats, a new group's draft, the seat a session holds, and what a
 //! member's Claude capture has seen of a message id.
 
-use crate::{Project, Related, SessionId};
 use serde::Serialize;
 use std::collections::BTreeSet;
+
+use crate::{Project, Related, SessionId};
 
 /// The group metadata and summary carried by a project brief.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]

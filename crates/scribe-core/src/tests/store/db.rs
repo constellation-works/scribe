@@ -3,6 +3,10 @@
 //! writer processes (a harness of child processes of this test binary,
 //! never load on a real host).
 
+use scribe_store::fixtures::T0;
+use std::path::Path;
+use std::time::Duration;
+
 use super::private_tempdir;
 use crate::GroupVerbs;
 use crate::ProposalVerbs;
@@ -14,9 +18,6 @@ use crate::store::db::{self, DB_FILE};
 use crate::store::{AuditEvent, AuditStatus, Redactor, Store};
 use crate::testing::StoreTestInternals;
 use crate::testing::ViewTestReads;
-use scribe_store::fixtures::T0;
-use std::path::Path;
-use std::time::Duration;
 
 const SECRET: &str = "sk-live-0123456789abcdef";
 

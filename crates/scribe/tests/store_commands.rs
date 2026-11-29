@@ -10,10 +10,11 @@
 mod subject;
 mod support;
 
+use serde_json::Value;
+
 use crate::support::command::Exit::Code;
 use crate::support::command::Input::Cli;
 use crate::support::command::with_env;
-use serde_json::Value;
 use subject::*;
 use support::command::Exit::{Capture, Success};
 use support::{Fixture, text};

@@ -15,6 +15,14 @@ mod tests;
 mod update;
 mod verbs;
 
+use crate::composition::Context;
+use crate::consistency::{Draft, ReapplyReport, Settle, Settled};
+use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
+use crate::runtime::errors::CommandError;
+use crate::runtime::errors::{ReadError, WriteError};
+use crate::runtime::{Ctx, PortError};
+use crate::{AuthorName, Cite, Proposal, ProposalFilter, Redactor, Store};
+
 pub use list::ListInput;
 pub use rules::candidates;
 pub use rules::candidates::{
@@ -24,16 +32,9 @@ pub use rules::candidates::{
 pub use rules::{checked_outcome, has_context_and_subject, open_under, pass_entry, written_from};
 pub use settle::ProposalSettleInput;
 pub use verbs::ProposalAddInput;
+
 #[cfg(any(test, feature = "test-support"))]
 pub use verbs::{ProposalChangeInput, ProposalVerbs, SessionForgetOutcome};
-
-use crate::composition::Context;
-use crate::consistency::{Draft, ReapplyReport, Settle, Settled};
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
-use crate::runtime::errors::CommandError;
-use crate::runtime::errors::{ReadError, WriteError};
-use crate::runtime::{Ctx, PortError};
-use crate::{AuthorName, Cite, Proposal, ProposalFilter, Redactor, Store};
 
 /// A `proposal` command.
 pub enum Command<'i> {

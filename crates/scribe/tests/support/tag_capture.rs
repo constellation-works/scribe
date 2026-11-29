@@ -1,9 +1,10 @@
+use serde_json::Value;
+
 use crate::support::command::Exit::Success;
 use crate::support::command::Input::Cli;
 use crate::support::command::Json;
 use crate::support::command::{Expectation, Input};
 use crate::support::{Fixture, make_private};
-use serde_json::Value;
 
 pub(super) const SHIPPED_TRIGGERS: [&str; 6] = [
     "always",

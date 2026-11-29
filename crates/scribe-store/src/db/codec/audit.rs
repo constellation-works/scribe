@@ -2,8 +2,9 @@
 //! format version so a reader can refuse a newer one (STD-03 R10). Bytes in,
 //! events out: no I/O.
 
-use crate::contracts::audit::AuditEvent;
 use serde::{Deserialize, Serialize};
+
+use crate::contracts::audit::AuditEvent;
 
 /// The newest audit line format. Bump it, and keep reading the old one, when
 /// the line's shape changes (STD-02 R16). Format 2 adds `author`; a format 1

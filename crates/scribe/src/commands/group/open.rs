@@ -1,9 +1,10 @@
-use super::outcome::output;
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::apps::group::{Command, GroupOpenInput, exec};
 use scribe_core::composition::Context;
 use scribe_core::{Project, Related};
+
+use super::outcome::output;
+use crate::{error::CliError, output::Output};
 
 pub(super) const OPEN_EXAMPLES: &str = "Example: scribe group open --title 'Release review' --kind review --quote 'open a release review'";
 

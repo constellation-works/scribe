@@ -2,10 +2,11 @@
 //! JSON, and Antigravity's (`injectSteps`, `terminationBehavior`,
 //! `decision`).
 
-use super::common::console::Sink;
-use super::common::table::Result;
 use serde::Serialize;
 use std::io::Write;
+
+use super::common::console::Sink;
+use super::common::table::Result;
 
 pub(crate) use scribe_core::apps::hook::HookReply;
 

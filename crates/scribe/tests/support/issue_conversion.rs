@@ -1,8 +1,9 @@
+use serde_json::Value;
+
 use crate::support::command::Exit::Capture;
 use crate::support::command::with_env;
 use crate::support::command::{Expectation, Input};
 use crate::support::{Fixture, make_private, text};
-use serde_json::Value;
 
 pub(super) const ISSUE: &str = include_str!("../fixtures/issue-store/issue-1.md");
 

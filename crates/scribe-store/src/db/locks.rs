@@ -6,10 +6,11 @@
 //! The per-session locks are lock files in `locks/`, held across model
 //! calls, which no SQLite transaction may be.
 
+use time::OffsetDateTime;
+
 use super::codec::encode_checkpoint;
 use crate::Store;
 use crate::{Result, SessionId, SessionRecord};
-use time::OffsetDateTime;
 
 /// Serializes rebuilders of one session without holding the store lock over
 /// model calls. The OS releases it on interruption.

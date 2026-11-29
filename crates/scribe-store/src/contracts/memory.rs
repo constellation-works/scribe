@@ -4,12 +4,13 @@
 //! it, and the codes a refused element is counted by. The memory app checks
 //! and plans them.
 
-use crate::record::nullable;
-use crate::session::SessionId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
 use time::{Date, OffsetDateTime};
+
+use crate::record::nullable;
+use crate::session::SessionId;
 
 /// The longest title, in characters.
 pub const TITLE_CHARS: usize = 80;

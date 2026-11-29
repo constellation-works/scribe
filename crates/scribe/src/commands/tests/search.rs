@@ -1,14 +1,15 @@
 //! Unit tests for `search`: the hint's command passes each filter value as one
 //! literal word, both in a POSIX shell and to the real parser.
 
-use crate::cli::Cli;
-use crate::commands::DateArgs;
-use crate::commands::search::message_command;
 use clap::Parser;
 use scribe_core::Project;
 use scribe_core::search::SearchQuery;
 use std::num::NonZeroUsize;
 use std::path::Path;
+
+use crate::cli::Cli;
+use crate::commands::DateArgs;
+use crate::commands::search::message_command;
 
 fn query(project: Option<&str>) -> SearchQuery {
     SearchQuery {

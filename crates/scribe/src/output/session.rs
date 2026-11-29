@@ -1,13 +1,6 @@
 //! Payloads and rendering for `scribe session` (records, logs, handoffs and
 //! pass reports).
 
-use super::common::console::{Sink, notice};
-use super::common::detail::{Detail, emit_detail, field, field_role, joined_lines};
-use super::common::record::{AuthorPayload, Timestamp, WarningPayload, author, envelope, strings};
-use super::common::table::{
-    Cell, Result, cut, due_role, joined, left, list_shorts, list_timestamp, one_line, or_dash,
-    plain_line, right, shown_id, table, timestamp, yes_no,
-};
 use cw_cli::{Column, Mode, Role};
 use scribe_core::activity::{ActiveChange, CatalogedBy};
 use scribe_core::{
@@ -17,6 +10,14 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 use std::io::Write;
+
+use super::common::console::{Sink, notice};
+use super::common::detail::{Detail, emit_detail, field, field_role, joined_lines};
+use super::common::record::{AuthorPayload, Timestamp, WarningPayload, author, envelope, strings};
+use super::common::table::{
+    Cell, Result, cut, due_role, joined, left, list_shorts, list_timestamp, one_line, or_dash,
+    plain_line, right, shown_id, table, timestamp, yes_no,
+};
 
 pub(crate) use scribe_core::apps::session::{PassPayload, PassReport};
 

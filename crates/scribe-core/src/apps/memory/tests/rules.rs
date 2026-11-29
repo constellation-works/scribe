@@ -1,3 +1,8 @@
+use scribe_store::fixtures::T0;
+use std::collections::BTreeSet;
+use time::Date;
+use time::macros::date;
+
 use crate::entry::Speaker;
 use crate::memory::{
     self, Checked, Draft, ElementKind, Milestone, NowItem, NowKind, PassChange, Pending,
@@ -5,10 +10,6 @@ use crate::memory::{
 };
 use crate::models::{MemoryAnswer, PassMessage};
 use crate::session::SessionId;
-use scribe_store::fixtures::T0;
-use std::collections::BTreeSet;
-use time::Date;
-use time::macros::date;
 
 const TURN: &str = "My sister's wedding is on december 12 and I'm still on the seating.";
 const QUOTE: &str = "My sister's wedding is on december 12";

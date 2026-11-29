@@ -1,7 +1,8 @@
 //! Project attribution from path mentions in transcript bytes.
 
-use crate::record::Project;
 use std::collections::BTreeMap;
+
+use crate::record::Project;
 
 /// How often each configured project's paths occur in `bytes`, summed per
 /// project. Counts are non-overlapping within one path. Every project is

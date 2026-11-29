@@ -32,6 +32,8 @@
 
 pub mod profile;
 
+use time::{Date, Duration, OffsetDateTime};
+
 use crate::Redactor;
 use crate::entry::Speaker;
 use crate::models::{MemoryAnswer, PassMessage};
@@ -40,11 +42,11 @@ use crate::store::{
     Milestone, NowItem, NowKind, Pending, ProfileView, Refusal, Stem, TEXT_CHARS, TITLE_CHARS,
 };
 use crate::text::has_phrase;
+use crate::transcript;
+
 pub use crate::text::{
     FINANCE_WORDS, SENSITIVE_WORDS, SensitiveKind, finance_word, sensitive_word,
 };
-use crate::transcript;
-use time::{Date, Duration, OffsetDateTime};
 
 /// The most memory elements one pass invocation takes per session, across
 /// its windows; a refused element uses its slot (§15.5).

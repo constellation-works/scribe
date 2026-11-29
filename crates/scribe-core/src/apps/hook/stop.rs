@@ -26,6 +26,8 @@
 //! only to count turns for cadence. Markers are cataloged also for a session
 //! that is off or was never switched on.
 
+use std::path::Path;
+
 use super::annotation::{self, AnnotationInput};
 use super::reply::{HookReply, PROVENANCE_FAILED};
 use crate::apps::entry;
@@ -38,7 +40,6 @@ use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState};
 use crate::transcript::{self, Message};
 use crate::{Cite, Label, Provider, SessionId, Speaker, pass};
-use std::path::Path;
 
 /// What `hook stop` runs on: its parsed payload.
 pub struct StopInput<'i> {

@@ -1,8 +1,9 @@
-use super::outcome::output;
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::apps::memory::{Command, exec};
 use scribe_core::composition::Context;
+
+use super::outcome::output;
+use crate::{error::CliError, output::Output};
 
 pub(super) const REFRESH_EXAMPLES: &str = "\
 Runs the deterministic part of memory refresh: replays any open memory

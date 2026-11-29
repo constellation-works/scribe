@@ -21,17 +21,19 @@ mod parse;
 #[cfg(all(test, unix))]
 mod tests;
 
-use crate::fs::{self, File, Metadata};
-// Transcript bytes read into typed messages (the domain's `transcript`
-// until ORB-27921 PR 5-12), at this module's path.
-pub use attribution::{attribute, mention_counts};
-pub use parse::*;
 #[cfg(unix)]
 use scribe_store::ClaudeCapturePosition;
 use scribe_store::Provider;
 use scribe_store::session::SessionId;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+
+use crate::fs::{self, File, Metadata};
+
+// Transcript bytes read into typed messages (the domain's `transcript`
+// until ORB-27921 PR 5-12), at this module's path.
+pub use attribution::{attribute, mention_counts};
+pub use parse::*;
 
 /// Where a provider's transcripts are, and which provider's they are.
 pub struct Scope<'a> {

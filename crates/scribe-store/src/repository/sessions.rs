@@ -14,6 +14,11 @@
 
 mod export;
 
+use std::collections::BTreeMap;
+use std::num::NonZeroU64;
+use std::path::PathBuf;
+use time::OffsetDateTime;
+
 use super::Sessions;
 use super::ids::resolve;
 use super::memory::{MemoryFiles, MemoryRows, MemoryStep};
@@ -30,10 +35,6 @@ use crate::{
     CONTROL_FILE, ControlState, DB_FILE, MemoryWritten, RECORD_EXT, Redactor, Related,
     SESSIONS_DIR, SessionId, SessionRecord, Skipped, Store,
 };
-use std::collections::BTreeMap;
-use std::num::NonZeroU64;
-use std::path::PathBuf;
-use time::OffsetDateTime;
 
 pub use crate::session::SessionForget;
 

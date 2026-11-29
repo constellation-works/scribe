@@ -3,6 +3,8 @@
 //! approved candidate becomes, closing candidates whose tag retired, and
 //! which proposals a filter selects. The shapes are the store's contracts.
 
+use time::OffsetDateTime;
+
 use crate::ContentFrom;
 use crate::entry::{Entry, EntryId, Instruction, NewEntry, Speaker};
 use crate::proposal::{
@@ -11,7 +13,6 @@ use crate::proposal::{
 };
 use crate::record::{Author, AuthorKind, DateRange, Topics};
 use crate::tag::TagTable;
-use time::OffsetDateTime;
 
 /// The entry an approved candidate becomes (`Proposal::candidate_entry`).
 pub trait CandidateEntry {

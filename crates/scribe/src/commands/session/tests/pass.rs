@@ -3,8 +3,6 @@
 //! kept when the answer is invalid, terms kept only when verbatim from
 //! Daniel's turns, and a session never switched on never read.
 
-use crate::commands::session::pass::short_reason;
-use crate::output::PassPayload;
 use scribe_core::PassVerbs;
 use scribe_core::apps::session::{
     self, ApplyInput, ApplyStatus, Command, FailInput, Outcome, PassReport, PrepareInput,
@@ -22,6 +20,9 @@ use scribe_core::{Redactor, SessionId};
 use serde_json::json;
 use std::cell::RefCell;
 use std::path::PathBuf;
+
+use crate::commands::session::pass::short_reason;
+use crate::output::PassPayload;
 
 const ON: &str = "0a1b2c3d-0000-4000-8000-00000000000a";
 const NEVER: &str = "0a1b2c3d-0000-4000-8000-00000000000b";

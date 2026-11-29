@@ -5,15 +5,17 @@
     clippy::disallowed_types,
     reason = "integration tests stage files, databases, environment and child processes directly"
 )]
+
 #[path = "agent_writes/records.rs"]
 mod records;
 #[path = "support/agent_writes.rs"]
 mod subject;
 mod support;
 
+use scribe_core::ProposalVerbs;
+
 use crate::support::command::Exit::Code;
 use crate::support::command::Input::Cli;
-use scribe_core::ProposalVerbs;
 use subject::*;
 use support::command::Exit::{Capture, Success};
 use support::{Fixture, text};

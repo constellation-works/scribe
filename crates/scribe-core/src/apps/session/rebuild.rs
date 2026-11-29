@@ -15,6 +15,12 @@
 //! new. No lock is held across steps: the job's `max_active_runs: 1` and
 //! these optimistic checks replace the old `rebuild-<id>.lock` (§19.6).
 
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use time::OffsetDateTime;
+
 use super::pass::{
     ActivityAnswer, PassError, PassPayload, PassReport, mask_value, masked_input, model_code, seal,
     short_reason, window_warnings,
@@ -30,11 +36,6 @@ use crate::{
     check_agent_author, pass, transcript,
 };
 use crate::{Error, Redactor, Result, SessionRecord, Store};
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use std::collections::BTreeSet;
-use std::path::PathBuf;
-use time::OffsetDateTime;
 
 /// The topics and terms offered to the model, at most.
 const MAX_LISTED: usize = 200;

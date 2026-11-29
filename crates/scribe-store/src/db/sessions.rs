@@ -23,11 +23,6 @@
 //! The functions take a connection or a transaction the caller opened; the
 //! store holds its lock around every write.
 
-use super::log::check_log;
-use super::memory::read;
-use super::{DB_FILE, db_error, is_forgotten, optimize_fts, stamp};
-use crate::error::{Error, Result};
-use crate::session::{ControlState, SessionControl, SessionId, SessionRecord};
 use cw_sqlite::rusqlite::types::Value as Sql;
 use cw_sqlite::rusqlite::{self, Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Value};
@@ -35,6 +30,12 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
+
+use super::log::check_log;
+use super::memory::read;
+use super::{DB_FILE, db_error, is_forgotten, optimize_fts, stamp};
+use crate::error::{Error, Result};
+use crate::session::{ControlState, SessionControl, SessionId, SessionRecord};
 
 pub(crate) use crate::error::forgotten_refusal;
 

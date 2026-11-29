@@ -1,13 +1,14 @@
 //! Entry invariant checks for SQLite and the entry Markdown codec.
 
+use serde::Serialize;
+use std::path::Path;
+
 use super::{FORMAT, shape};
 #[cfg(feature = "test-support")]
 use super::{parse_frontmatter, split_frontmatter};
 use crate::Author;
 use crate::entry::Entry;
 use crate::error::{Error, Result};
-use serde::Serialize;
-use std::path::Path;
 
 const ENTRY_KIND: &str = "entry";
 

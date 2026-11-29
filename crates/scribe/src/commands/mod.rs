@@ -29,14 +29,13 @@ mod store;
 mod tag;
 mod transcript;
 
-use crate::error::CliError;
-use crate::output::{Output, Records, WarningPayload};
 use clap::{Args, Subcommand};
-#[cfg(test)]
-pub(crate) use scribe_core::RunLimits;
 use scribe_core::composition::Context;
 use scribe_core::{AuthorKind, DateRange, Skipped};
 use time::Date;
+
+use crate::error::CliError;
+use crate::output::{Output, Records, WarningPayload};
 
 pub(crate) use consistency::ConsistencyCommand;
 pub(crate) use entry::EntryCommand;
@@ -44,6 +43,8 @@ pub(crate) use hook::HookCommand;
 pub(crate) use memory::MemoryCommand;
 pub(crate) use plugin::PluginCommand;
 pub(crate) use proposal::ProposalCommand;
+#[cfg(test)]
+pub(crate) use scribe_core::RunLimits;
 pub(crate) use session::SessionCommand;
 pub(crate) use store::StoreCommand;
 pub(crate) use tag::TagCommand;

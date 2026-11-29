@@ -2,8 +2,6 @@
 //! (2_design.md §14.6), echoed and left for Stop, never recorded here and
 //! never sent to a model.
 
-use crate::commands::hook::user_prompt_submit::run;
-use crate::output::Output;
 use scribe_core::EntryFilter;
 use scribe_core::GroupVerbs;
 use scribe_core::composition::Context;
@@ -11,6 +9,9 @@ use scribe_core::composition::Env as AppEnv;
 use scribe_core::testing::StoreTestReads;
 use scribe_core::testing::ViewTestReads;
 use serde_json::json;
+
+use crate::commands::hook::user_prompt_submit::run;
+use crate::output::Output;
 
 const SESSION: &str = "5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f";
 const SPOKEN: &str = "I recommend we squash-merge agent PRs and keep merge commits for releases.";

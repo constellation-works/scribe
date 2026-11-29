@@ -13,12 +13,13 @@
 //! carries its own `format` so a reader can refuse a newer one (STD-03 R10);
 //! a crash can leave a torn last line, which a reader skips.
 
+use std::path::PathBuf;
+
 use super::Audit;
 use super::{Access, ReadWrite};
 use crate::Store;
 use crate::db::{self, docs};
 use crate::error::{Error, Result};
-use std::path::PathBuf;
 
 pub use crate::contracts::audit::{AUDIT_FILE, AuditEvent, AuditStatus, IssueAudit};
 pub(crate) use crate::db::codec::AUDIT_FORMAT;

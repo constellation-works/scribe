@@ -1,6 +1,7 @@
-use crate::commands::entry::criteria;
 use scribe_core::{AuthorKind, EntryFilter, EntryStatus};
 use std::num::NonZeroUsize;
+
+use crate::commands::entry::criteria;
 
 #[test]
 fn criteria_are_the_flags_that_set_each_filter_and_never_the_limit() {

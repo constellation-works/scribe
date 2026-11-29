@@ -1,9 +1,10 @@
 mod links {
+    use scribe_store::fixtures::{T0, session};
+    use std::collections::{BTreeMap, BTreeSet};
+
     use crate::session::{
         LinkError, LinkType, SessionId, SessionLink, check_link, children, tree_order,
     };
-    use scribe_store::fixtures::{T0, session};
-    use std::collections::{BTreeMap, BTreeSet};
 
     fn id(s: &str) -> SessionId {
         s.parse().unwrap()
@@ -109,10 +110,11 @@ mod links {
     }
 }
 
-use crate::session::{Cadence, SessionControl};
 use scribe_store::fixtures::T0;
 use std::num::NonZeroU32;
 use time::Duration;
+
+use crate::session::{Cadence, SessionControl};
 
 fn on(due: bool) -> SessionControl {
     SessionControl {

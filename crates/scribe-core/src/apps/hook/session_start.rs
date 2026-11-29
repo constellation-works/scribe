@@ -5,6 +5,10 @@
 //! with a continue handoff restores it before the brief (§16.7). On other
 //! starts the same-project reminder is advisory and changes no switch.
 
+use std::collections::BTreeMap;
+use std::path::Path;
+use time::OffsetDateTime;
+
 use super::continuation;
 use super::reply::HookReply;
 use crate::apps::brief;
@@ -15,9 +19,6 @@ use crate::group::SeatStart;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, PortError, TranscriptState};
 use crate::{ProposalState, Provider, SessionFilter, SessionId, TagName};
-use std::collections::BTreeMap;
-use std::path::Path;
-use time::OffsetDateTime;
 
 /// The hook event this runs for.
 const EVENT: &str = "SessionStart";

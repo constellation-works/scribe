@@ -20,14 +20,15 @@
 mod subject;
 mod support;
 
-use crate::support::command::Exit::{Capture, Success};
-use crate::support::command::Input::Cli;
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use subject::*;
-use support::{Fixture, make_private, text};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+
+use crate::support::command::Exit::{Capture, Success};
+use crate::support::command::Input::Cli;
+use subject::*;
+use support::{Fixture, make_private, text};
 
 #[test]
 fn session_and_instruction_come_together_or_not_at_all() {

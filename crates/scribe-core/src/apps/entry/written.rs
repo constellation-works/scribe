@@ -1,12 +1,13 @@
 //! What an entry write reports: the entry, whether it changed, its action
 //! state and notices.
 
+use time::OffsetDateTime;
+
 use crate::action::{self, ActionState, Pickup};
 use crate::apps::tag::ConfigReads;
 use crate::runtime::Ctx;
 use crate::runtime::errors::WriteError;
 use crate::{Entry, TagTable};
-use time::OffsetDateTime;
 
 /// What an entry command needs to report action state: the tag table, the
 /// pickups and the time.

@@ -1,5 +1,12 @@
 //! Payloads and rendering for `scribe entry`.
 
+use cw_cli::{Column, Mode};
+use scribe_core::{ContentFrom, Entry, ShortIds};
+use serde::Serialize;
+use std::fmt::{self, Write as _};
+use std::io::Write;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
 use super::common::color::role_for_status;
 use super::common::console::Sink;
 use super::common::detail::{Detail, emit_detail, field, field_role, joined_lines};
@@ -11,12 +18,6 @@ use super::common::table::{
     Cell, Result, cut, joined, left, list_timestamp, one_line, or_dash, plain_line, right,
     shown_id, table, timestamp,
 };
-use cw_cli::{Column, Mode};
-use scribe_core::{ContentFrom, Entry, ShortIds};
-use serde::Serialize;
-use std::fmt::{self, Write as _};
-use std::io::Write;
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// Where an entry's content came from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

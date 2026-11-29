@@ -28,14 +28,15 @@
 //! A scan runs in one store transaction with its audit lines, so a failure
 //! rolls back every change and writes only its failure line.
 
+use clap::{Args, Subcommand};
+use scribe_core::apps::consistency::{self as app, Command, Outcome, exec};
+use scribe_core::composition::Context;
+
 use crate::error::CliError;
 use crate::output::{
     CoveredPayload, DeactivatedPayload, DeactivationFailure, MemoryScanPayload, Output,
     ProposalPayload, ReappliedPayload, ScanReport,
 };
-use clap::{Args, Subcommand};
-use scribe_core::apps::consistency::{self as app, Command, Outcome, exec};
-use scribe_core::composition::Context;
 
 /// The command path in the audit log.
 pub(in crate::commands) const COMMAND: &str = app::COMMAND;

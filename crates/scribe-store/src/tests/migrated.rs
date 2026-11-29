@@ -1,8 +1,9 @@
 //! Compatibility with a store migrated by the phase 6–7 implementation.
 
+use std::path::Path;
+
 use crate::store::{ExportFormat, Store};
 use crate::testing::private_tempdir;
-use std::path::Path;
 
 fn compare_tree(expected: &Path, actual: &Path) {
     let mut names: Vec<_> = std::fs::read_dir(expected)

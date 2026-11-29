@@ -1,11 +1,12 @@
+use std::path::PathBuf;
+use time::macros::datetime;
+
 use crate::apps::entry::{EntryWritten, Outcome as Output};
 use crate::apps::hook::{HookReply, Outcome as HookOutput};
 use crate::runtime::audit::{AuditGuard, AuditMeta, HookOutcome};
 use crate::runtime::errors::CommandError as CliError;
-use scribe_core::testing::StoreTestReads;
-use scribe_core::{AuditStatus, Store};
-use std::path::PathBuf;
-use time::macros::datetime;
+use crate::testing::StoreTestReads;
+use crate::{AuditStatus, Store};
 
 const ADD: AuditMeta = AuditMeta {
     command: "hook user-prompt-submit",
