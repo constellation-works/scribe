@@ -1,0 +1,141 @@
+# Releasing scribe
+
+How to cut a scribe release. Release preparation (steps 1–6) is ordinary work an authorized task can do. Tagging, publishing and promoting to `main` (steps 7–10) belong to Daniel alone; an agent never runs them.
+
+## Branches
+
+- `agent-main` is the development branch. Releases are prepared and tagged here.
+- `main` is the production branch. It receives only release promotions and hotfixes.
+- Every release ends with a pull request that merges the tagged `agent-main` commit into `main` with a merge commit, never a squash or rebase, and a check that `main` holds exactly that tree.
+
+## Versioning
+
+Pre-1.0 semver, `0.<minor>.<patch>`. A breaking change bumps minor (`0.3.1 → 0.4.0`); anything else bumps patch (`0.3.0 → 0.3.1`). The first release is `0.3.0`, the version already in `Cargo.toml`.
+
+**Breaking:**
+
+- Removing or renaming a CLI command, flag or possible value.
+- Changing a `--json` field, the list envelope, or the `--format plain` shape ([STD-01 §R10](docs/standards/STD-01-cli-surface/STD-01.md)).
+- A store format or SQLite migration that an older build cannot read (`FORMAT` in [db/codec.rs](crates/scribe-store/src/db/codec.rs), or a migration in [db/mod.rs](crates/scribe-store/src/db/mod.rs)).
+- A change to the plugin hook payload, the Orbit plugin tool schemas under `plugin/`, or the CLI calls they make, that an installed older plugin cannot absorb.
+- Rejecting a `config.toml` key or value that was valid before.
+- Removing a shipped tag, skill or Orbit routine.
+
+**Not breaking:** internal refactors, new optional fields and flags, new tags, wording changes in help and prose, and rejecting input that was already invalid by spec. When in doubt, ask Daniel; do not promote a change to breaking on your own.
+
+## Release checklist
+
+### 1. Survey the merged work
+
+```sh
+git fetch origin --tags
+git log v<prev>..HEAD --pretty='%h%x09%s' --no-merges   # first release: git log --no-merges
+git log v<prev>..HEAD --pretty='%s' --no-merges | grep -oE '\[ORB-[0-9]+\]' | sort -u
+```
+
+Use the last tag whose version files match it. Wait until in-flight feature work has landed, or Daniel says the queue is settled. List the breaking candidates from the definition above and have Daniel confirm them; the bump follows his answer.
+
+### 2. Compile `CHANGELOG.md`
+
+Task work never edits `CHANGELOG.md` ([AGENTS.md](AGENTS.md)). A release-preparation task Daniel authorizes (tagged `release`, titled `Prepare … v<X.Y.Z>`) compiles it:
+
+- Rename the content of `## Unreleased` into `## <X.Y.Z>` and keep an empty `## Unreleased` heading above it.
+- Under it, `### Breaking Changes` (minor bumps and the first release; one bullet each, with the migration as a phrase) and `### Highlights` (3 to 6 user-facing items).
+- It is a short consumer-facing note, not a commit log. Cite task IDs as pointers.
+- Released sections are frozen; never reflow them.
+
+### 3. Align versions
+
+`Cargo.toml` `[workspace.package].version` is the source. Every other file carries the same version:
+
+| File | Field |
+|---|---|
+| `Cargo.toml` | `[workspace.package].version` |
+| `Cargo.lock` | the four `scribe*` packages; run `cargo update --workspace`, which must move no third-party crate |
+| `plugin/antigravity/plugin.json` | `version` |
+| `plugin/claude-code/.claude-plugin/plugin.json` | `version` |
+| `plugin/codex/plugin.json` | `version` |
+| `plugin/.claude-plugin/marketplace.json` | the plugin entry's `version` |
+| `plugin/.orbit-plugin/plugin.yaml` | `version` |
+| `plugin/orbit-codex/.orbit-plugin/plugin.yaml` | `version` (generated; see `scripts/sync-orbit-packages.py`) |
+
+Check for drift before committing:
+
+```sh
+v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+grep -rn --include='*.json' --include='*.yaml' -E '"?version"?: *"?[0-9]+\.[0-9]+\.[0-9]+' plugin | grep -v "$v"   # prints nothing
+git grep -n "$v" -- Cargo.lock | head
+```
+
+Leave other `0.X.Y` strings alone.
+
+### 4. Run the validation gate
+
+```sh
+make ci          # ci-fast, ci-lint, test, goldens
+sh docs/standards/check.sh
+```
+
+`make ci` includes `standards-check`, `fmt-check`, `readme-links` and the feature-board check. After a help or output change, review `make goldens UPDATE=1` as a contract change.
+
+### 5. Merge the release-prep PR
+
+Open the release-prep PR against `agent-main`, merge it, and confirm `agent-main` CI is green on Ubuntu and macOS. Do not tag before it is.
+
+### 6. Hand off to Daniel
+
+Report the proposed version, what ships and the breaking changes. Stop here; the rest is Daniel's.
+
+### 7. Tag (Daniel only)
+
+On the prepared `agent-main` commit:
+
+```sh
+git tag -a v<X.Y.Z> -m "scribe v<X.Y.Z>"
+git push origin v<X.Y.Z>
+```
+
+Tags are annotated. Never force-push a release commit or move a tag.
+
+### 8. Publish the GitHub Release (Daniel only)
+
+Create the Release from the tag with the compiled `## <X.Y.Z>` section of `CHANGELOG.md` as its notes.
+
+### 9. Promote to `main` (Daniel only)
+
+Promote the tagged commit, never the `agent-main` tip:
+
+```sh
+git fetch origin &&
+tag=v<X.Y.Z> &&
+release=$(git rev-parse --verify "refs/tags/$tag^{commit}") &&
+git merge-base --is-ancestor "$release" origin/agent-main &&
+test "$(git merge-tree --write-tree origin/main "$release" | head -n 1)" = "$(git rev-parse "$release^{tree}")" &&
+git push origin "$release:refs/heads/promote/$tag"
+```
+
+Then `gh pr create --base main --head promote/v<X.Y.Z>` and merge it with **Create a merge commit**. The gate needs Git 2.38 or later. If it stops, nothing was pushed: a failed ancestor check means the tag is not on `agent-main`; a failed tree check means `main` holds content the release lacks, usually a hotfix to back-port first.
+
+Confirm in the same session:
+
+```sh
+git fetch origin &&
+promoted=$(git rev-parse --verify 'origin/main^2') &&
+git merge-base --is-ancestor "$promoted" origin/agent-main &&
+git diff --quiet "$promoted" origin/main &&
+echo "promoted $promoted"
+```
+
+`promoted` must equal the tagged commit. Never force-push `main`.
+
+### 10. Refresh operator machines (as needed)
+
+```sh
+make install && make update-plugins
+```
+
+Restart each harness afterwards.
+
+## Hotfixes
+
+Fix on `agent-main` first, release a patch from there, and promote it like any release. A fix that must reach `main` sooner goes through a pull request to `main` and is back-ported to `agent-main` before the next promotion.
