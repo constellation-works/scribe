@@ -12,7 +12,7 @@ use std::fmt::{self, Write as _};
 use std::io::Write;
 
 use super::common::console::{Sink, notice};
-use super::common::detail::{Detail, emit_detail, field, field_role, joined_lines};
+use super::common::detail::{Detail, emit_wrapped_detail, field, field_role, joined_lines};
 use super::common::record::{AuthorPayload, Timestamp, WarningPayload, author, envelope, strings};
 use super::common::table::{
     Cell, Result, cut, due_role, joined, left, list_shorts, list_timestamp, one_line, or_dash,
@@ -527,7 +527,7 @@ pub(crate) fn show<O: Write, E: Write>(
     shorts: &ShortIds,
     session: &SessionPayload,
 ) -> Result {
-    emit_detail(sink, session, |out, mode| match mode {
+    emit_wrapped_detail(sink, session, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => session_plain(out, shorts, session),
         Mode::Table => session_detail(out, session),
@@ -540,7 +540,7 @@ pub(crate) fn show_handoffs<O: Write, E: Write>(
     shorts: &ShortIds,
     session: &SessionHandoffsPayload,
 ) -> Result {
-    emit_detail(sink, session, |out, mode| match mode {
+    emit_wrapped_detail(sink, session, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => session_handoffs_plain(out, shorts, session),
         Mode::Table => session_handoffs_detail(out, session),
@@ -857,7 +857,7 @@ fn session_detail(out: &mut Detail, s: &SessionPayload) -> fmt::Result {
     ] {
         writeln!(out)?;
         writeln!(out, "## {name}")?;
-        writeln!(out, "{}", or_dash(text))?;
+        out.body(or_dash(text))?;
     }
     session_log(out, s)
 }
@@ -884,17 +884,16 @@ fn session_handoffs(out: &mut Detail, handoffs: &[HandoffPayload]) -> fmt::Resul
     writeln!(out, "## Handoffs")?;
     for h in handoffs {
         writeln!(out)?;
-        writeln!(
-            out,
+        out.body(&format!(
             "### {} · {} · {}",
             h.id,
             author(&h.author),
             timestamp(h.created)
-        )?;
+        ))?;
         if let Some(mode) = h.handoff_mode {
             writeln!(out, "mode: {}", mode.as_str())?;
         }
-        writeln!(out, "{}", h.content.trim_end())?;
+        out.body(h.content.trim_end())?;
     }
     Ok(())
 }
@@ -909,21 +908,20 @@ fn session_log(out: &mut Detail, s: &SessionPayload) -> fmt::Result {
     }
     // The table of contents: one line per segment.
     for segment in log {
-        writeln!(
-            out,
+        out.body(&format!(
             "{:>3}  {:<6}  {}  {}  {}",
             segment.n,
             segment.state,
             timestamp(segment.from),
             timestamp(segment.to),
             one_line(&segment.heading)
-        )?;
+        ))?;
     }
     if s.log_text {
         for segment in log {
             writeln!(out)?;
-            writeln!(out, "### {}. {}", segment.n, segment.heading)?;
-            writeln!(out, "{}", or_dash(&segment.text))?;
+            out.body(&format!("### {}. {}", segment.n, segment.heading))?;
+            out.body(or_dash(&segment.text))?;
         }
     }
     Ok(())

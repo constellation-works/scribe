@@ -8,7 +8,7 @@ use std::io::Write;
 
 use super::common::color::role_for_status;
 use super::common::console::Sink;
-use super::common::detail::{Detail, emit_detail, field, field_role, joined_lines};
+use super::common::detail::{Detail, emit_wrapped_detail, field, field_role, joined_lines};
 use super::common::record::{
     AuthorPayload, CitePayload, InstructionPayload, Timestamp, WarningPayload, admitted, author,
     date, envelope, strings,
@@ -343,7 +343,7 @@ pub(crate) fn show<O: Write, E: Write>(
     shorts: &ShortIds,
     entry: &EntryPayload,
 ) -> Result {
-    emit_detail(sink, entry, |out, mode| match mode {
+    emit_wrapped_detail(sink, entry, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => entry_plain(out, shorts, entry),
         Mode::Table => entry_detail(out, entry),

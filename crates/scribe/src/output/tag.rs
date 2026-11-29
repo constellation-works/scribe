@@ -7,7 +7,7 @@ use std::fmt::{self, Write as _};
 use std::io::Write;
 
 use super::common::console::Sink;
-use super::common::detail::{Detail, emit_detail, field};
+use super::common::detail::{Detail, emit_wrapped_detail, field};
 use super::common::record::{
     AuthorPayload, OriginPayload, WarningPayload, envelope, origin_text, strings,
 };
@@ -198,7 +198,7 @@ pub(crate) fn show<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     tag: &scribe_core::StoreTag,
 ) -> Result {
-    emit_detail(sink, tag, |out, mode| match mode {
+    emit_wrapped_detail(sink, tag, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => writeln!(
             out,
@@ -249,7 +249,7 @@ pub(crate) fn show_rules<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     tag: &TagShowPayload,
 ) -> Result {
-    emit_detail(sink, tag, |out, mode| match mode {
+    emit_wrapped_detail(sink, tag, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => tag_rules(out, tag, false),
         Mode::Table => tag_rules(out, tag, true),

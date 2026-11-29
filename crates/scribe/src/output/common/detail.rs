@@ -1,7 +1,7 @@
 //! Shared detail-view builder and field formatting helpers for single-record
 //! output (STD-01 R15).
 
-use cw_cli::{Mode, Role, Sink, TextSpan};
+use cw_cli::{Mode, Role, Sink, TextSpan, wrap};
 use serde::Serialize;
 use std::fmt::{self, Write as _};
 use std::io::Write;
@@ -14,9 +14,23 @@ const LABEL_WIDTH: usize = 12;
 #[derive(Default)]
 pub(crate) struct Detail {
     spans: Vec<TextSpan>,
+    /// The terminal's width when the view wraps its values, else `None`.
+    width: Option<usize>,
 }
 
 impl Detail {
+    /// The width values wrap to, or `None` when they are never wrapped.
+    pub(crate) fn width(&self) -> Option<usize> {
+        self.width
+    }
+
+    /// `text` and a line break, wrapped at word boundaries with no indent;
+    /// a section body.
+    pub(crate) fn body(&mut self, text: &str) -> fmt::Result {
+        let text = wrap_lines(text, self.width, 0);
+        writeln!(self, "{text}")
+    }
+
     fn into_spans(self) -> Vec<TextSpan> {
         self.spans
     }
@@ -43,8 +57,44 @@ where
     T: Serialize,
     F: FnOnce(&mut Detail, Mode) -> fmt::Result,
 {
+    emit(sink, payload, None, build)
+}
+
+/// [`emit_detail`] for a view whose values wrap to the terminal's width: at
+/// word boundaries, each later line under the value's start. With no width
+/// (a pipe) nothing wraps (docs/design/scribe/specs/terminal-tables.md §3).
+pub(crate) fn emit_wrapped_detail<O, E, T, F>(
+    sink: &mut Sink<O, E>,
+    payload: &T,
+    build: F,
+) -> cw_cli::Result<()>
+where
+    O: Write,
+    E: Write,
+    T: Serialize,
+    F: FnOnce(&mut Detail, Mode) -> fmt::Result,
+{
+    let width = sink.terminal().width();
+    emit(sink, payload, width, build)
+}
+
+fn emit<O, E, T, F>(
+    sink: &mut Sink<O, E>,
+    payload: &T,
+    width: Option<usize>,
+    build: F,
+) -> cw_cli::Result<()>
+where
+    O: Write,
+    E: Write,
+    T: Serialize,
+    F: FnOnce(&mut Detail, Mode) -> fmt::Result,
+{
     let mode = sink.terminal().mode();
-    let mut detail = Detail::default();
+    let mut detail = Detail {
+        spans: Vec::new(),
+        width,
+    };
     // Json mode writes the payload and never reads the view.
     if mode != Mode::Json {
         // Writing to a `Detail` cannot fail.
@@ -63,11 +113,21 @@ pub(crate) fn field(out: &mut Detail, label: &str, value: &str) -> fmt::Result {
 /// [`field`] with the value in `role`'s color where color is on.
 pub(crate) fn field_role(out: &mut Detail, label: &str, value: &str, role: Role) -> fmt::Result {
     let width = LABEL_WIDTH.max(label.chars().count() + 1);
-    let indent = format!("\n{}", " ".repeat(width));
     write!(out, "{label:<width$}")?;
-    out.spans
-        .push(TextSpan::new(value.replace('\n', &indent)).role(role));
+    let value = wrap_lines(value, out.width, width);
+    out.spans.push(TextSpan::new(value).role(role));
     writeln!(out)
+}
+
+/// `text` with each of its lines wrapped by the kit to `width` columns, the
+/// first of them after `indent` columns already written, and every later
+/// line, wrapped or not, starting with `indent` spaces.
+fn wrap_lines(text: &str, width: Option<usize>, indent: usize) -> String {
+    let joiner = format!("\n{}", " ".repeat(indent));
+    text.split('\n')
+        .map(|line| wrap(line, width, indent))
+        .collect::<Vec<_>>()
+        .join(&joiner)
 }
 
 pub(crate) fn or_none(items: &[String]) -> String {
