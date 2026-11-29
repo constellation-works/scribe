@@ -46,6 +46,7 @@ The installer requires `curl` and either `sha256sum` or `shasum` (`shasum -a 256
   url="https://github.com/constellation-works/scribe/releases/download/$tag"
   work=$(mktemp -d "${TMPDIR:-/tmp}/scribe-install.XXXXXX")
   trap 'rm -rf "$work"' EXIT
+  trap 'exit 1' HUP INT TERM
   curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$work/install.sh" "$url/install.sh"
   curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$work/install.sh.sha256" "$url/install.sh.sha256"
   if command -v sha256sum >/dev/null 2>&1; then

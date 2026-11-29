@@ -23,8 +23,14 @@ while [ "$1" != "--output" ]; do shift; done
 output=$2
 url=$3
 case "$url" in
-    https://github.com/constellation-works/scribe/releases/download/"$EXPECTED_TAG"/"$EXPECTED_ASSET" | \
+    https://github.com/constellation-works/scribe/releases/download/"$EXPECTED_TAG"/"$EXPECTED_ASSET")
+        cp "$FIXTURE_ASSETS/${url##*/}" "$output"
+        ;;
     https://github.com/constellation-works/scribe/releases/download/"$EXPECTED_TAG"/"$EXPECTED_ASSET".sha256)
+        if [ "${CURL_MODE:-download}" = interrupt ]; then
+            kill -TERM "$PPID"
+            exit 0
+        fi
         cp "$FIXTURE_ASSETS/${url##*/}" "$output"
         ;;
     *)
@@ -37,6 +43,8 @@ chmod +x "$fixture/bin/curl"
 
 # Exercise the exact README bootstrap offline, including a tampered installer.
 mkdir "$fixture/bootstrap"
+mkdir "$fixture/bootstrap-tmp"
+mkdir "$fixture/home"
 printf 'caller installer\n' > "$fixture/bootstrap/install.sh"
 printf 'caller checksum\n' > "$fixture/bootstrap/install.sh.sha256"
 printf '#!/bin/sh\nprintf ran > "$BOOTSTRAP_MARKER"\n' > "$fixture/assets/install.sh"
@@ -49,30 +57,46 @@ awk '/^## Quick start$/ { quick=1; next } quick && /^```sh$/ { block=1; next } b
 printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/scribe"
 chmod +x "$fixture/bin/scribe"
 export BOOTSTRAP_MARKER="$fixture/bootstrap/ran"
+export HOME="$fixture/home"
 export PATH="$fixture/bin:$PATH"
 export EXPECTED_TAG=vX.Y.Z EXPECTED_ASSET=install.sh FIXTURE_ASSETS="$fixture/assets"
-(cd "$fixture/bootstrap" && sh "$fixture/bootstrap.sh")
+(cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh "$fixture/bootstrap.sh")
 test -f "$BOOTSTRAP_MARKER"
+test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
 check_caller_files() {
     test "$(cat "$fixture/bootstrap/install.sh")" = 'caller installer'
     test "$(cat "$fixture/bootstrap/install.sh.sha256")" = 'caller checksum'
     test "$(find "$fixture/bootstrap" -mindepth 1 | wc -l | tr -d ' ')" = 3
 }
 check_caller_files
+
+# Interrupt the exact README entry point during its checksum download. The
+# installer is already staged, but the signal trap must still clean it up.
+printf 'not-run' > "$BOOTSTRAP_MARKER"
+if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=interrupt sh "$fixture/bootstrap.sh") > "$fixture/bootstrap-interrupted" 2>&1; then
+    printf 'Bootstrap succeeded after SIGTERM during the checksum download\n' >&2
+    exit 1
+fi
+test "$(cat "$BOOTSTRAP_MARKER")" = 'not-run'
+test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
+printf 'ran' > "$BOOTSTRAP_MARKER"
+
 printf 'printf tampered > "$BOOTSTRAP_MARKER"\n' >> "$fixture/assets/install.sh"
-if (cd "$fixture/bootstrap" && sh "$fixture/bootstrap.sh") > "$fixture/bootstrap-error" 2>&1; then
+if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh "$fixture/bootstrap.sh") > "$fixture/bootstrap-error" 2>&1; then
     printf 'Bootstrap accepted an invalid installer checksum\n' >&2
     exit 1
 fi
 grep -F 'Installer SHA-256 mismatch' "$fixture/bootstrap-error"
 test "$(cat "$BOOTSTRAP_MARKER")" = ran
+test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
 check_caller_files
 mv "$fixture/assets/install.sh.sha256" "$fixture/assets/saved-checksum"
-if (cd "$fixture/bootstrap" && sh "$fixture/bootstrap.sh") > "$fixture/bootstrap-error" 2>&1; then
+if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh "$fixture/bootstrap.sh") > "$fixture/bootstrap-error" 2>&1; then
     printf 'Bootstrap accepted a failed checksum download\n' >&2
     exit 1
 fi
 test "$(cat "$BOOTSTRAP_MARKER")" = ran
+test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
 check_caller_files
 
 export PATH="$fixture/bin:$PATH"
