@@ -43,8 +43,6 @@ pub(crate) use hook::HookCommand;
 pub(crate) use memory::MemoryCommand;
 pub(crate) use plugin::PluginCommand;
 pub(crate) use proposal::ProposalCommand;
-#[cfg(test)]
-pub(crate) use scribe_core::RunLimits;
 pub(crate) use session::SessionCommand;
 pub(crate) use store::StoreCommand;
 pub(crate) use tag::TagCommand;

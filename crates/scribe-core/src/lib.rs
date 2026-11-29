@@ -288,7 +288,6 @@ pub use record::{
     Author, AuthorKind, AuthorName, DateRange, Label, Listing, Project, RecordError, Related,
     RelatedKind, Topic, Topics, parse_day,
 };
-pub use runtime::RunLimits;
 pub use runtime::audit::{Audit, AuditMeta, AuditSubject};
 pub use runtime::errors::CommandError;
 #[cfg(not(test))]

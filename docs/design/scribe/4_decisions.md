@@ -1959,6 +1959,10 @@ bound workspace, or the plugin's `task_workspaces`. A failure is logged and
 > configuration — an absolute existing `antigravity_home` that this process can read
 > and that is not a symbolic link, with `transcripts` and `codex_home` empty or absent.
 
+> **Updated (2026-11-29, [ORB-30525]):** The session-pass start deadline now lives in
+> the workflow cursor's `start_by` field (`crates/scribe-core/src/apps/session/pass/run/workflow.rs`);
+> the unused `RunLimits` type was deleted.
+
 ### Context
 
 [2_design.md §1](./2_design.md#1-boundary-and-surfaces) sizes the backend at
