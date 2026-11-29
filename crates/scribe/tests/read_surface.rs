@@ -370,6 +370,46 @@ fn entry_list_filters_by_topics_related_dates_and_author() {
 }
 
 #[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn entry_list_preserves_ids_except_when_the_terminal_is_too_narrow() {
+    let fx = Fixture::seeded();
+    let terminal = |width: &str| {
+        let command = r#""$SCRIBE_TEST_BIN" entry list --tag preferences"#;
+        let mut script = std::process::Command::new("script");
+        if cfg!(target_os = "macos") {
+            script.args(["-q", "/dev/null", "/bin/sh", "-c", command]);
+        } else {
+            script.args(["-q", "-e", "-c", command, "/dev/null"]);
+        }
+        let out = fx.check(
+            script
+                .env_clear()
+                .env("HOME", fx.home())
+                .env("SCRIBE_ROOT", fx.root())
+                .env("SCRIBE_TEST_BIN", support::BIN)
+                .env("COLUMNS", width)
+                .env("PATH", "/usr/bin:/bin")
+                .env("SHELL", "/bin/sh")
+                .stdin(std::process::Stdio::null()),
+            Success,
+        );
+        text(&out.stdout).replace('\r', "")
+    };
+    let narrow = terminal("10");
+    assert_eq!(narrow.lines().nth(1), Some("preferenc…"), "{narrow}");
+    let exact = terminal("13");
+    assert_eq!(exact.lines().nth(1), Some("preferences-1"), "{exact}");
+
+    let plain = fx.check(&["entry", "list", "--tag", "preferences"], Success);
+    assert_eq!(
+        text(&plain.stdout).split('\t').next(),
+        Some("preferences-1")
+    );
+    let json = ok_json(&fx, &["entry", "list", "--tag", "preferences"]);
+    assert_eq!(ids(&json, "entries", "id"), ["preferences-1"]);
+}
+
+#[test]
 fn entry_list_tag_alias_selects_its_configured_tag() {
     let fx = Fixture::seeded();
     let canonical = ok_json(&fx, &["entry", "list", "--tag", "preferences"]);

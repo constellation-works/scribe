@@ -5,6 +5,17 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -r "$work"' EXIT
 
+# The fixture commits must not inherit the caller's Git configuration or hooks.
+for name in ${!GIT_@}; do
+  unset "$name"
+done
+mkdir -p "$work/home" "$work/xdg"
+: > "$work/gitconfig"
+export HOME="$work/home"
+export XDG_CONFIG_HOME="$work/xdg"
+export GIT_CONFIG_GLOBAL="$work/gitconfig"
+export GIT_CONFIG_NOSYSTEM=1
+
 # Extract only the local preflight; never fetch or push in this test.
 awk '/^git merge-base --is-ancestor "\$release" origin\/agent-main &&$/ { found=1 }
      found && /^git push origin / { exit }
