@@ -8,6 +8,9 @@ import re
 
 DESIGN = Path(__file__).resolve().parent.parent / "docs" / "design"
 STAGES = ("idea", "designing", "building", "shipped", "parked")
+ENTRY = "1_overview.md"
+# STD-06 R2: the only numbered files a feature folder may hold at its top level.
+PERMITTED = ("1_overview.md", "2_design.md", "3_vision.md", "4_decisions.md")
 
 
 def entry_fields(path):
@@ -31,16 +34,25 @@ def entry_fields(path):
     return fields
 
 
+def entry_doc(directory):
+    """The entry doc, 1_overview.md (STD-06 R5), after refusing stray numbered docs (STD-06 R2)."""
+    for path in sorted(directory.iterdir()):
+        numbered = re.fullmatch(r"[0-9]+_.+", path.name)
+        if path.is_file() and numbered and path.name not in PERMITTED:
+            allowed = ", ".join(PERMITTED)
+            raise ValueError(f"{directory.name}/{path.name}: not a permitted numbered doc; allowed: {allowed}")
+    path = directory / ENTRY
+    if not path.is_file():
+        raise ValueError(f"{directory.name}: missing {ENTRY}, the feature's entry doc (STD-06 R5)")
+    return path
+
+
 def render():
     features = {stage: [] for stage in STAGES}
     for directory in sorted(DESIGN.iterdir()):
         if not directory.is_dir() or directory.name.startswith(("_", ".")):
             continue
-        entries = [directory / name for name in ("1_scope.md", "1_overview.md")]
-        entries = [path for path in entries if path.is_file()]
-        if len(entries) != 1:
-            raise ValueError(f"{directory.name}: expected exactly one design entry document")
-        path = entries[0]
+        path = entry_doc(directory)
         fields = entry_fields(path)
         features[fields["stage"]].append((path.relative_to(DESIGN), fields))
 
