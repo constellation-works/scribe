@@ -8,7 +8,9 @@ use std::io::Write;
 use super::common::console::{Sink, notice};
 use super::common::detail::{Detail, emit_detail, field, or_none};
 use super::common::record::{OriginPayload, Timestamp, origin_text};
-use super::common::table::{Cell, Result, one_line, plain_line, table, timestamp, yes_no};
+use super::common::table::{
+    Cell, Result, cut, left, one_line, plain_line, table, timestamp, yes_no,
+};
 
 /// One memory file (`memory show <id>`, and the writes on one;
 /// docs/design/scribe/specs/output-contract.md). Field names are a
@@ -479,12 +481,15 @@ fn memory_detail(out: &mut Detail, m: &MemoryPayload) -> fmt::Result {
     Ok(())
 }
 
+/// `VALUE` and `MEANING` share the width. On a terminal the kit leaves out
+/// `MEANING`, then `ORIGIN`, while they would be cut below their readable
+/// width; `--json` carries both whole. `RULE` never goes.
 fn memory_rule_columns() -> Vec<Column> {
     vec![
-        Column::new("RULE"),
-        Column::new("VALUE"),
-        Column::new("ORIGIN"),
-        Column::new("MEANING").truncatable(),
+        left("RULE"),
+        cut("VALUE"),
+        left("ORIGIN").optional(1),
+        cut("MEANING").optional(0),
     ]
 }
 

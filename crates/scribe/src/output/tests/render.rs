@@ -1118,3 +1118,59 @@ fn a_search_table_cites_a_session_by_display_id_and_shares_title_and_snippet() {
         "{piped}"
     );
 }
+
+/// `memory rules` as a terminal `width` columns wide draws it: stdout and
+/// stderr.
+fn rules_at(width: usize) -> (String, String) {
+    let record = Record::MemoryRules(Box::new(crate::output::MemoryRulesPayload::new()));
+    let mut sink = sink_at(Mode::Table, Some(width));
+    show(&mut sink, &ShortIds::default(), &record).unwrap();
+    sink.finish().unwrap();
+    let (out, err) = sink.into_parts();
+    (
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+    )
+}
+
+#[test]
+fn memory_rules_fits_80_columns_cutting_value_and_meaning_and_leaving_out_meaning_then_origin() {
+    use unicode_width::UnicodeWidthStr;
+
+    for width in [80, 90, 110, 140] {
+        let (out, _) = rules_at(width);
+        assert_eq!(out.lines().count(), 7, "{width}:\n{out}");
+        for line in out.lines() {
+            assert!(line.width() <= width, "{width}: {line:?}");
+        }
+        let shown = headers(&out);
+        assert!(shown.starts_with(&[String::from("RULE"), String::from("VALUE")]));
+    }
+
+    // origin are the columns the notice names.
+    // At 80 columns every column stays, with `VALUE` and `MEANING` cut to one
+    // width; the longest value is cut, not left out.
+    let (out, err) = rules_at(80);
+    assert_eq!(
+        headers(&out),
+        ["RULE", "VALUE", "ORIGIN", "MEANING"],
+        "{out}"
+    );
+    assert!(out.contains("user_says"), "{out}");
+    assert!(out.contains('…'), "{out}");
+    assert!(left_out(&err).is_empty(), "{err}");
+    // Narrower, `MEANING` goes first, then `ORIGIN`; `RULE` and `VALUE` stay.
+    let (out, err) = rules_at(50);
+    assert_eq!(headers(&out), ["RULE", "VALUE", "ORIGIN"], "{out}");
+    assert_eq!(left_out(&err), ["MEANING"], "{err}");
+    let (out, err) = rules_at(30);
+    assert_eq!(headers(&out), ["RULE", "VALUE"], "{out}");
+    assert_eq!(left_out(&err), ["ORIGIN", "MEANING"], "{err}");
+    // Piped, nothing is left out or cut.
+    let piped = render_show(
+        Mode::Table,
+        &Record::MemoryRules(Box::new(crate::output::MemoryRulesPayload::new())),
+    );
+    assert_eq!(headers(&piped), ["RULE", "VALUE", "ORIGIN", "MEANING"]);
+    assert!(!piped.contains('…'), "{piped}");
+}
