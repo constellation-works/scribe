@@ -9,11 +9,15 @@
     },
     "transcripts": {
       "type": "string",
-      "description": "Claude Code's projects directory, an absolute path (~/.claude/projects, or $CLAUDE_CONFIG_DIR/projects). The session steps (scribe.session-pass-prepare, -apply and -fail, scribe.session-catalog-begin and scribe.session-rebuild-*) read the transcripts of sessions switched on with /scribe on there; until it is set (the default is empty), they answer not_configured unless codex_home is set."
+      "description": "Claude Code's projects directory, an absolute path (~/.claude/projects, or $CLAUDE_CONFIG_DIR/projects). The session steps (scribe.session-pass-prepare, -apply and -fail, scribe.session-catalog-begin and scribe.session-rebuild-*) read the transcripts of sessions switched on with /scribe on there; until it is set (the default is empty), they answer not_configured unless codex_home or antigravity_home is set."
     },
     "codex_home": {
       "type": "string",
       "description": "Optional absolute Codex state directory (~/.codex or CODEX_HOME) for active and archived transcripts. Empty disables Codex transcript discovery. Orbit's configured crews select the activity models."
+    },
+    "antigravity_home": {
+      "type": "string",
+      "description": "Optional absolute Antigravity app-data directory (for example ~/.gemini/antigravity-cli) for that install's transcripts. Empty disables Antigravity transcript discovery. One directory only, never ~/.gemini as a whole, and read-only. Orbit's configured crews select the activity models."
     },
     "group_summary_crew": {
       "type": "string",

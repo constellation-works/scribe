@@ -95,6 +95,42 @@ fn the_routine_tools_refuse_any_input_key() {
 }
 
 #[test]
+fn an_antigravity_only_plugin_call_reads_the_fixture_transcript() {
+    let s = Setup::new();
+    let id = "c0ffee00-2222-4333-8444-555555555555";
+    let home = s.fx.home().join(".gemini/antigravity-cli");
+    let dir = home.join("brain").join(id).join(".system_generated/logs");
+    s.fx.create_private_dir_all(&dir);
+    let path = dir.join("transcript.jsonl");
+    let row = json!({
+        "step_index": 1,
+        "source": "USER_EXPLICIT",
+        "type": "USER_INPUT",
+        "status": "DONE",
+        "created_at": "2026-11-15T10:00:00Z",
+        "content": "<USER_REQUEST>Keep addorchid notes.</USER_REQUEST>"
+    });
+    std::fs::write(&path, format!("{row}\n")).unwrap();
+    support::make_private(&path);
+    let reply = s.reply(
+        "scribe.session-catalog-begin",
+        json!({"session": id, "author": "opus"}),
+        json!({
+            "root": s.fx.root(),
+            "transcripts": "",
+            "codex_home": "",
+            "antigravity_home": home,
+        }),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(reply["output"]["session"], id, "{reply}");
+    assert_eq!(reply["output"]["wrote_switch"], true, "{reply}");
+    let state = support::control(&s.fx.root());
+    assert_eq!(state["sessions"][id]["provider"], "antigravity");
+    assert_eq!(state["sessions"][id]["on"], true);
+}
+
+#[test]
 fn a_malformed_envelope_is_one_error_envelope() {
     let s = Setup::new();
     assert_eq!(error_code(&s.reply_raw(b"not json")), "invalid_envelope");

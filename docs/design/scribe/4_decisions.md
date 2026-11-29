@@ -1955,6 +1955,10 @@ bound workspace, or the plugin's `task_workspaces`. A failure is logged and
 > `codex_home` with `transcripts` empty or absent — which runs those steps with no Claude
 > transcripts directory ([plugin envelope](./specs/output-contract.md#plugin-envelope)).
 
+> In part (2026-11-28, [ORB-30037]): the same exception covers an Antigravity-only
+> configuration — an absolute existing `antigravity_home` that this process can read
+> and that is not a symbolic link, with `transcripts` and `codex_home` empty or absent.
+
 ### Context
 
 [2_design.md §1](./2_design.md#1-boundary-and-surfaces) sizes the backend at

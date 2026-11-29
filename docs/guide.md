@@ -344,10 +344,17 @@ typed words. Group join and backfill use these words and skip injected
 metadata, settings, skills, and tool output.
 
 Antigravity is transcript-only. For model work, use the Orbit jobs
-`scribe-session-pass`, `scribe-session-catalog`, and `scribe-session-rebuild`
-on a host configured to read the transcripts. The retired `[models]` and
-`[codex.models]` tables are rejected by config loading. `scribe init` refuses
-Antigravity; its lifecycle hooks come from the native plugin below.
+`scribe-session-pass`, `scribe-session-catalog`, and `scribe-session-rebuild`.
+Those jobs run in Orbit's sandbox, so they do not search `$HOME`. Set
+`antigravity_home` in the [Orbit plugin](../plugin/.orbit-plugin/README.md)
+to one absolute app-data directory, for example
+`/home/<user>/.gemini/antigravity-cli`, never `~/.gemini` as a whole. The
+grant is read-only and the default is empty, which leaves Antigravity
+transcripts out of the plugin. The same setting exists on the
+[generated Codex package](../plugin/orbit-codex/README.md). The retired
+`[models]` and `[codex.models]` tables are rejected by config loading.
+`scribe init` refuses Antigravity; its lifecycle hooks come from the native
+plugin below.
 
 ## Antigravity package
 

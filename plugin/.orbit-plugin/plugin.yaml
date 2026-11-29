@@ -30,7 +30,7 @@ spec:
     fs:
       # The store, which the routine tools write; and
       # Claude Code's transcripts, which session-pass reads.
-      read: ["{{config.root}}", "{{config.transcripts}}", "{{config.codex_home}}"]
+      read: ["{{config.root}}", "{{config.transcripts}}", "{{config.codex_home}}", "{{config.antigravity_home}}"]
       write: ["{{config.root}}", "{{plugin_state}}"]
     network: none
     env_pass: []
@@ -54,6 +54,9 @@ spec:
       transcripts: ""
       # Optional Codex transcript root: active and archived rollouts.
       codex_home: ""
+      # Optional Antigravity app-data directory, read-only. One directory
+      # such as ~/.gemini/antigravity-cli, never ~/.gemini as a whole.
+      antigravity_home: ""
 
   tools:
     - name: session-pass-prepare

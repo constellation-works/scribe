@@ -40,6 +40,12 @@ Codex's state root is read-only except for its `tmp` subtree and the exact
 grant. The backend requires only `scribe`. Orbit's configured crews own
 activity execution.
 
+`antigravity_home` is optional and defaults to empty in this package, the
+same as in the default package. Set it to one Antigravity app-data directory
+(for example `/home/<user>/.gemini/antigravity-cli`, never `~/.gemini` as a
+whole) when those transcripts should be read. The grant is read-only. It is
+not one of the three required Codex paths below.
+
 The three Codex paths have no default, by design: each is a grant the operator
 names, and an exact-file write has no harmless placeholder. Until all three are
 configured, Orbit lists the package `enabled` but `inactive`, refused with

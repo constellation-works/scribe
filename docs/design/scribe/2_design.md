@@ -7446,7 +7446,7 @@ Under [specs/architecture.md](./specs/architecture.md), **scribe starts no model
 This boundary preserves every security and correctness guarantee of the former in-process callers:
 
 1. **No raw store or transcript writes by the agent.** The `agent_loop` activities run with `fsProfile: reviewer`, `require_response_envelope: true`, `on_denial: terminate`, `output_schema_json` matching the existing contract schema, and no tool grants (`tools: []` plus a `tool_disallow_list` covering all mutating Orbit tools). They never read `scribe.db` directly, never read raw transcripts outside the bounded prepared window, and never bypass provenance checks.
-2. **Offline plugin backend (`network: none`).** Once `scribe` stops spawning `claude` and `codex`, `plugin/.orbit-plugin/plugin.yaml` removes `claude` from `requires.programs` (keeping `[scribe]`), narrows `permissions.network` from `any` to `none`, and empties `permissions.env_pass` (no `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` enters `scribe plugin call`). `permissions.fs` retains `read: ["{{config.root}}", "{{config.transcripts}}", "{{config.codex_home}}"]` and `write: ["{{config.root}}", "{{plugin_state}}"]` so the deterministic `plugin.tool_call` steps continue to read transcripts and commit to `scribe.db` on any host.
+2. **Offline plugin backend (`network: none`).** Once `scribe` stops spawning `claude` and `codex`, `plugin/.orbit-plugin/plugin.yaml` removes `claude` from `requires.programs` (keeping `[scribe]`), narrows `permissions.network` from `any` to `none`, and empties `permissions.env_pass` (no `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` enters `scribe plugin call`). `permissions.fs` retains `read: ["{{config.root}}", "{{config.transcripts}}", "{{config.codex_home}}", "{{config.antigravity_home}}"]` and `write: ["{{config.root}}", "{{plugin_state}}"]` so the deterministic `plugin.tool_call` steps continue to read transcripts and commit to `scribe.db` on any host.
 3. **All verification remains deterministic code.** Verbatim term and candidate quotes, `own_span` and trigger-admission rechecks, `Pinned` byte-identity, `profile::check` entry-link and sensitive gates, sealed-segment immutability, redaction, memory journals, and audit rows all execute inside `apply` under the `scribe.db` write transaction.
 4. **Pure preparation and validation in `scribe-tools`.** Per [specs/architecture.md](./specs/architecture.md#scribe-tools), the pure request-serialization shapes (`SessionRequest` / `SessionHeaderRequest` / `ProfileRequest` / `CloseEvidence` payloads) and pure answer-shape / repair helpers live in `scribe-tools`, while store-coupled load/commit flows live in `apps/{session,memory,group}/`.
 
@@ -7713,7 +7713,8 @@ no-follow reads validate the opened file before parsing, bounded at 64 MiB.
 Provider-tagged controls route transcript reads for passes and rebuilds.
 Orbit picks the activity model from its crew settings. The default Orbit
 plugin optionally accepts `codex_home` to read active and archived
-transcripts. The generated `plugin/orbit-codex/.orbit-plugin` variant stays
+transcripts, and `antigravity_home` to read one Antigravity app-data
+directory. The generated `plugin/orbit-codex/.orbit-plugin` variant stays
 available with its existing narrowly scoped provider paths. Both packages
 have the same identity, tools, jobs and disabled routine defaults.
 See the [Codex plugin section in the guide](../../guide.md#codex-plugin) for
@@ -7727,7 +7728,14 @@ ORB-29933 adds the persisted provider spelling `antigravity`. On the CLI,
 searches `ANTIGRAVITY_APP_DATA_DIR` and the existing Antigravity CLI, desktop
 and IDE roots under `$HOME/.gemini`. Sandbox callers supply their own root
 through `Context::with_antigravity_home`. The override replaces discovery
-roots, including when the caller supplies `None`.
+roots, including when the caller supplies `None`. The Orbit plugin's
+optional `antigravity_home` (default empty, read-only) is that root for
+`scribe-session-pass`, `scribe-session-catalog`, `scribe-session-rebuild`
+and `scribe-group-close`. It names one app-data directory, such as
+`~/.gemini/antigravity-cli`, never `~/.gemini` as a whole. A non-empty
+value must be an absolute existing directory this process can read and
+must not be a symbolic link. With `transcripts` and `codex_home` empty,
+that setting alone runs those jobs.
 
 The exact suffix `brain/<conversation-id>/.system_generated/logs/transcript.jsonl`
 binds the checked file to its session. Discovery enumerates only the
@@ -7745,8 +7753,8 @@ Transcript list/show, group join and backfill, and the existing typed
 group-add flow can read these logs. The provider has no direct model
 transport. The CLI reports the Orbit session jobs when Antigravity needs
 model work, and the `[models]` and `[codex.models]` tables are retired and
-rejected by config loading. The Orbit jobs use their configured crews. Orbit
-plugin configuration has a separate delivery task.
+rejected by config loading. The Orbit jobs use their configured crews and
+read `antigravity_home` when it is set, as described above.
 
 ### Antigravity lifecycle hooks
 

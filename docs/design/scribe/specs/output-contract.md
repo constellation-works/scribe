@@ -1241,7 +1241,7 @@ Removed with `scribe question ask` and the Orbit tool `scribe.ask`
 
 `scribe plugin call` reads Orbit's exec envelope (`{"schema_version": 1,
 "tool": "scribe.<verb>", "input", "context": {"config": {"root",
-"transcripts", "codex_home", "group_summary_crew", "profile_refresh_crew",
+"transcripts", "codex_home", "antigravity_home", "group_summary_crew", "profile_refresh_crew",
 "session_distill_crew", "session_header_crew"}, …}}`) on stdin and prints exactly one
 compact line, in every mode, then exits 0. The plugin tools are
 `scribe.session-pass-prepare`, `scribe.session-pass-apply`,
@@ -1273,18 +1273,30 @@ returns `ok: false` with code `group_evidence_changed`.
 **Configuration.** For every tool, `root` must be an absolute store path. A
 `root` that is missing, empty, relative or the manifest's `/var/tmp` default
 is `not_configured`. A non-empty `codex_home` must be absolute, or the call is
-`not_configured`, and every tool checks it the same way. `transcripts`, Claude
+`not_configured`, and every tool checks it the same way. A non-empty
+`antigravity_home` must be an absolute existing directory this process can
+read and must not be a symbolic link, or the call is `not_configured`; every
+tool checks it the same way. `transcripts`, Claude
 Code's projects directory, must be absolute for the session-pass,
 session-catalog-begin and session-rebuild tools unless
-`codex_home` is set and `transcripts` is empty or absent. That Codex-only
+`codex_home` or `antigravity_home` is set and `transcripts` is empty or absent.
+A Codex-only
 configuration runs the pass, catalog-begin and rebuild steps with no Claude
 transcripts directory, reading the Codex rollouts under `codex_home` (its
-`sessions` and `archived_sessions`). A relative `transcripts` is
-`not_configured` even with `codex_home`.
+`sessions` and `archived_sessions`). Antigravity-only (`antigravity_home` set,
+`transcripts` and `codex_home` empty or absent) runs those steps against
+`brain/<conversation-id>/.system_generated/logs/transcript.jsonl` under that
+one app-data directory. When both homes are set and `transcripts` is empty,
+the default provider is Codex; an explicit `provider` of `antigravity` still
+reads the Antigravity root. A relative `transcripts` is
+`not_configured` even with either home set.
 `scribe.consistency-scan`, `scribe.memory-refresh-prepare` and
 `scribe.memory-refresh-apply` read no transcripts and
-do not check it. The Codex-enabled package (`plugin/orbit-codex/.orbit-plugin/`)
-also describes `codex_home` as required in its own schema; these rules hold for
+do not check `transcripts`. They still reject a non-empty `codex_home` or
+`antigravity_home` that fails the checks above. The Codex-enabled package
+(`plugin/orbit-codex/.orbit-plugin/`)
+also describes `codex_home` as required in its own schema; `antigravity_home`
+stays optional with an empty default in both packages. These rules hold for
 both packages.
 
 **Errors.** The `code` is `invalid_envelope`, `unknown_tool`, `invalid_input`

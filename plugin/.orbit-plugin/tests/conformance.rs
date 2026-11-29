@@ -289,7 +289,20 @@ fn the_default_package_declares_a_default_for_every_config_key_its_grants_render
     let base = manifest();
     let defaults = declared_defaults(&base);
     let keys = fs_config_keys(&base);
-    assert_eq!(keys, ["root", "transcripts", "codex_home", "root"]);
+    assert_eq!(
+        keys,
+        [
+            "root",
+            "transcripts",
+            "codex_home",
+            "antigravity_home",
+            "root"
+        ]
+    );
+    assert_eq!(
+        base["spec"]["config"]["defaults"]["antigravity_home"].as_str(),
+        Some("")
+    );
     for key in &keys {
         assert!(defaults.contains(&key.as_str()), "no default for {key}");
     }
@@ -313,5 +326,27 @@ fn the_codex_package_leaves_only_its_three_provider_paths_without_a_default() {
     assert_eq!(
         undefaulted,
         ["codex_home", "codex_runtime_tmp", "codex_installation_id"]
+    );
+    assert_eq!(
+        codex["spec"]["config"]["defaults"]["antigravity_home"].as_str(),
+        Some("")
+    );
+    let reads: Vec<_> = codex["spec"]["permissions"]["fs"]["read"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(reads.contains(&"{{config.antigravity_home}}"));
+    let writes: Vec<_> = codex["spec"]["permissions"]["fs"]["write"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(
+        !writes
+            .iter()
+            .any(|entry| entry.contains("antigravity_home"))
     );
 }
