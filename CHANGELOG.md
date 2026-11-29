@@ -31,10 +31,11 @@ this release loses.
   --page`, a `[memory]` config table, `instructions.memory_pairs`,
   `route = "agent"` and `from = "daniel"` now exit 2 or fail with
   `config_invalid`; use `from = "user"` and `--author-kind user`.
-- **Audit moves to `audit.jsonl` (ORB-28629):** every command runs through
-  `cw-app` and records kit audit starts and outcomes in `audit.jsonl` beside
-  `scribe.db`. The SQLite audit table is dropped (schema 21, store format
-  32), and an old `audit.jsonl` is not imported.
+- **Audit moves to the store root's `audit.jsonl` (ORB-28629, ORB-30423,
+  ORB-30425, ORB-30441, ORB-30442):** every command runs through `cw-app`
+  and records kit audit starts and outcomes beside `scribe.db`. The SQLite
+  audit table is dropped (schema 21, store format 32), and an old
+  `audit.jsonl` is not imported. Export skips torn audit lines.
 - **File store no longer read (ORB-26657):** a store whose records never
   moved into SQLite is refused; migrate it with an earlier build first.
 - **Terminal tables (ORB-30273, ORB-30359):** table-mode output uses the
@@ -55,8 +56,11 @@ this release loses.
   open claims and open items (ORB-27657); the `decision` and `open-item`
   records settle with `entry answer` (ORB-27655, ORB-27656); `rule` ships
   as a third default tag (ORB-30199).
-- **Terminal tables (ORB-30257, ORB-30273, ORB-30274, ORB-30341):** lists
-  share the width and fit 80 columns, `entry list` rows no longer break, and
-  every `show` view wraps long values.
+- **Terminal tables (ORB-30257, ORB-30273, ORB-30274, ORB-30341, ORB-30439,
+  ORB-30443):** lists share the width and fit 80 columns, `entry list` rows
+  no longer break, every `show` view wraps long values, and narrow tables
+  retain fixed entry IDs. Instruction summaries use the short UTC time form.
 - **Engineering:** the STD-12@6 source-style sweep (ORB-30239) and vendored
   standards at STD-01@6, STD-02@11, STD-06@5 and STD-12@6 (ORB-30356).
+- **Release binaries (ORB-30457):** install locked binaries for macOS and
+  Linux with the checksum-verifying `install.sh` script.
