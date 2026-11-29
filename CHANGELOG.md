@@ -22,9 +22,9 @@ this release loses.
 - **`scribe issue` removed (ORB-26651):** every `issue` verb, `issue stats`,
   `search --kind issue`, `question ask --kind issue`, the `scribe.ask` scope
   kind `issue`, `#scribe forget <issue-id>` and the codes `issue_not_found`,
-  `occurrence_not_found`, `issue_forgotten` and `reserved_tag`. Stored
-  issues convert to `issue` entries on the first write, with no model call,
-  and their files move to `pre-issue-<date>/`.
+  `occurrence_not_found`, `issue_forgotten` and `reserved_tag`. Existing SQLite
+  issue entries stay readable. On the first write, leftover `issues/` files
+  and files in `pre-issue-<date>/` are archived, not converted to live entries.
 - **`scribe record search` removed (ORB-26646):** run `scribe search` with
   the same arguments, flags and output.
 - **Superseded inputs refused (ORB-28930, ORB-28931):** `memory show
@@ -32,16 +32,17 @@ this release loses.
   `route = "agent"` and `from = "daniel"` now exit 2 or fail with
   `config_invalid`; use `from = "user"` and `--author-kind user`.
 - **Audit moves to the store root's `audit.jsonl` (ORB-28629, ORB-30423,
-  ORB-30425, ORB-30441, ORB-30442):** every command runs through `cw-app`
-  and records kit audit starts and outcomes beside `scribe.db`. The SQLite
-  audit table is dropped (schema 21, store format 32), and an old
-  `audit.jsonl` is not imported. Export skips torn audit lines.
+  ORB-30425, ORB-30441, ORB-30442):** audited writes record kit starts and
+  outcomes beside `scribe.db`; reads leave no audit log. Before upgrading,
+  export with the current build to preserve existing audit history: the
+  SQLite audit table is dropped (schema 21, store format 32). The kit-owned
+  root `audit.jsonl` is not imported. Export skips torn audit lines.
 - **File store no longer read (ORB-26657):** a store whose records never
   moved into SQLite is refused; migrate it with an earlier build first.
 - **Terminal tables (ORB-30273, ORB-30359):** table-mode output uses the
   short UTC time form (`HH:MM` today, `MM-DD HH:MM` otherwise) and drops
-  optional columns on narrow terminals. Piped, `--format plain` and
-  `--json` output are unchanged.
+  optional columns on narrow terminals. Piped output (default `--format auto`)
+  and `--json` output are unchanged.
 
 ### Highlights
 
@@ -58,8 +59,10 @@ this release loses.
   as a third default tag (ORB-30199).
 - **Terminal tables (ORB-30257, ORB-30273, ORB-30274, ORB-30341, ORB-30439,
   ORB-30443):** lists share the width and fit 80 columns, `entry list` rows
-  no longer break, every `show` view wraps long values, and narrow tables
-  retain fixed entry IDs. Instruction summaries use the short UTC time form.
+  no longer break, every `show` view wraps long values, and narrow `entry list`
+  tables keep entry IDs whole when they fit, shortening one only when the ID
+  alone exceeds the terminal width. Instruction summaries use the short UTC
+  time form.
 - **Engineering:** the STD-12@6 source-style sweep (ORB-30239) and vendored
   standards at STD-01@6, STD-02@11, STD-06@5 and STD-12@6 (ORB-30356).
 - **Release binaries (ORB-30457):** install locked binaries for macOS and
