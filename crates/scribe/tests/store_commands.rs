@@ -155,6 +155,74 @@ fn export_writes_every_session_and_writes_nothing_to_the_store() {
 }
 
 #[test]
+fn exports_skip_a_torn_audit_line_after_a_successful_append() {
+    use std::io::Write as _;
+
+    let fx = Fixture::seeded();
+    leave_archive(&fx);
+    // Record a valid failure before the interrupted append.
+    fx.check(&["migrate", "--json"], Code(1));
+    let log = fx.root().join("audit.jsonl");
+    let before = std::fs::read(&log).unwrap();
+    let damaged_line = before.iter().filter(|&&b| b == b'\n').count() + 1;
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&log)
+        .unwrap()
+        .write_all(b"{\"format\":")
+        .unwrap();
+    switch_off(&fx);
+    fx.check(&["migrate", "--json"], Success);
+    let live = std::fs::read(&log).unwrap();
+    assert!(
+        live.windows(b"{\"format\":\n".len())
+            .any(|w| w == b"{\"format\":\n")
+    );
+
+    for format in ["markdown", "jsonl"] {
+        let target = fx.elsewhere(format);
+        let out = json(&fx.check(
+            Cli(&["export", "--as", format, target.to_str().unwrap(), "--json"]),
+            Success,
+        ));
+        assert_eq!(out["sessions"], 3, "{out}");
+        assert_eq!(out["audit_lines"], 2, "{out}");
+        assert_eq!(
+            out["skipped"],
+            serde_json::json!([format!("{}:{damaged_line}", log.display())])
+        );
+        let rows: Vec<Value> = std::fs::read_to_string(target.join("audit.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["status"], "failure");
+        assert_eq!(rows[1]["status"], "success");
+        assert_eq!(std::fs::read(&log).unwrap(), live);
+    }
+}
+
+#[test]
+fn exports_refuse_a_newer_audit_format_even_after_a_corrupt_line() {
+    let fx = Fixture::seeded();
+    fx.check(&["migrate", "--json"], Code(1));
+    let log = fx.root().join("audit.jsonl");
+    std::fs::write(&log, b"broken\n{\"format\":999}\n").unwrap();
+    for format in ["markdown", "jsonl"] {
+        let target = fx.elsewhere(format);
+        let out = fx.check(
+            Cli(&["export", "--as", format, target.to_str().unwrap(), "--json"]),
+            Code(1),
+        );
+        let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(error["code"], "store_too_new", "{error}");
+        assert!(!target.exists());
+    }
+    assert_eq!(std::fs::read(&log).unwrap(), b"broken\n{\"format\":999}\n");
+}
+
+#[test]
 fn jsonl_export_pairs_a_failure_while_the_database_is_locked() {
     let fx = Fixture::seeded();
     leave_archive(&fx);

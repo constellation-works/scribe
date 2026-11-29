@@ -67,7 +67,16 @@ impl Store {
             .map_err(|e| Error::from_audit(&audit.path(), e))?;
         let mut log = Vec::new();
         for record in records {
-            let record = record.map_err(|e| Error::from_audit(&audit.path(), e))?;
+            let record = match record {
+                Ok(record) => record,
+                Err(cw_app::Error::Corrupt { path, line, .. }) => {
+                    let mut location = path.into_os_string();
+                    location.push(format!(":{line}"));
+                    out.skipped.push(location.into());
+                    continue;
+                }
+                Err(error) => return Err(Error::from_audit(&audit.path(), error)),
+            };
             let row = ExportAudit {
                 format: cw_app::audit::FORMAT,
                 author: record.self_reported_actor.as_deref(),
@@ -138,7 +147,8 @@ impl Store {
                     &codec::encode_control(&path, &loaded.control)?,
                 )?;
                 out.sessions = records.len();
-                out.skipped = loaded.skipped.into_iter().map(|(_, s)| s.path).collect();
+                out.skipped
+                    .extend(loaded.skipped.into_iter().map(|(_, s)| s.path));
                 self.export_documents(target, &mut write, &mut out)?;
             }
         }
