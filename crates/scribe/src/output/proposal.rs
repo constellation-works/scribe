@@ -7,7 +7,7 @@ use std::fmt::{self, Write as _};
 use std::io::Write;
 
 use super::common::console::Sink;
-use super::common::detail::{Detail, emit_detail, field};
+use super::common::detail::{Detail, emit_wrapped_detail, field};
 use super::common::record::{
     AuthorPayload, CitePayload, InstructionPayload, Timestamp, WarningPayload, admitted, envelope,
 };
@@ -116,7 +116,7 @@ pub(crate) fn show<O: Write, E: Write>(
     shorts: &ShortIds,
     proposal: &ProposalPayload,
 ) -> Result {
-    emit_detail(sink, proposal, |out, mode| match mode {
+    emit_wrapped_detail(sink, proposal, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => writeln!(
             out,

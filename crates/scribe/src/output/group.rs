@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::io::Write;
 
 use super::common::console::Sink;
-use super::common::detail::{emit_detail, field};
+use super::common::detail::{emit_wrapped_detail, field};
 use super::common::record::{WarningPayload, envelope};
 use super::common::table::{
     Cell, Result, cut, left, one_line, or_dash, plain_line, right, shown_cite, shown_id, table,
@@ -72,7 +72,7 @@ pub(crate) fn show<O: Write, E: Write>(
     shorts: &ShortIds,
     group: &scribe_core::group::Group,
 ) -> Result {
-    emit_detail(sink, group, |out, mode| match mode {
+    emit_wrapped_detail(sink, group, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => writeln!(out, "{}", plain_line(&group_row(group, Some(shorts)))),
         Mode::Table => {
@@ -81,7 +81,16 @@ pub(crate) fn show<O: Write, E: Write>(
                 .take(GROUP_COLUMNS.len() - 1)
                 .zip(group_row(group, Some(shorts)))
             {
-                field(out, &label.to_ascii_lowercase(), &cell.text)?;
+                let label = label.to_ascii_lowercase();
+                if label == "seats" && out.width().is_some() {
+                    field(
+                        out,
+                        &label,
+                        or_dash(&seat_lines(group, Some(shorts)).join("\n")),
+                    )?;
+                } else {
+                    field(out, &label, &cell.text)?;
+                }
             }
             if let Some(summary) = &group.summary {
                 field(out, "summary", summary)?;
@@ -161,11 +170,10 @@ fn group_list_row(g: &scribe_core::group::Group) -> Vec<Cell> {
     .collect()
 }
 
-/// A group's full field list; `shorts` prints each seat's sessions as short
-/// ids, for a terminal.
-fn group_row(g: &scribe_core::group::Group, shorts: Option<&ShortIds>) -> Vec<Cell> {
-    let seats = g
-        .seats
+/// One line per seat: its name and role, its sessions, and its
+/// newest handoff.
+fn seat_lines(g: &scribe_core::group::Group, shorts: Option<&ShortIds>) -> Vec<String> {
+    g.seats
         .iter()
         .map(|s| {
             let chain = s
@@ -182,8 +190,13 @@ fn group_row(g: &scribe_core::group::Group, shorts: Option<&ShortIds>) -> Vec<Ce
                 s.newest_handoff.as_deref().unwrap_or("-")
             )
         })
-        .collect::<Vec<_>>()
-        .join("; ");
+        .collect()
+}
+
+/// A group's full field list; `shorts` prints each seat's sessions as short
+/// ids, for a terminal.
+fn group_row(g: &scribe_core::group::Group, shorts: Option<&ShortIds>) -> Vec<Cell> {
+    let seats = seat_lines(g, shorts).join("; ");
     [
         g.id.clone(),
         one_line(&g.title),

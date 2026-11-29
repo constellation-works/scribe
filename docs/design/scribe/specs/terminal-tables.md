@@ -1,14 +1,14 @@
 ---
 type: design
-summary: "Spec (lists built, detail views not built): which columns keep the width in scribe's terminal tables, which are left out and in what order, the 80-column fit, and wrapped values in detail views"
+summary: "Spec (built): which columns keep the width in scribe's terminal tables, which are left out and in what order, the 80-column fit, and wrapped values in detail views"
 last_validated: 2026-11-29
 ---
 
 # Spec: Terminal tables
 
 Rules 1 to 5 and the lists of section 2 are built [ORB-30273], and
-`memory rules` [ORB-30341]. Rule 6 and
-the detail views of section 3 are not built yet. It changes only what a
+`memory rules` [ORB-30341]. Rule 6 and the detail views of section 3 are
+built [ORB-30274]. It changes only what a
 person sees on a terminal.
 Plain output, JSON and every stored record are untouched, and the
 [output contract](output-contract.md) stays the reference for those.
@@ -134,15 +134,17 @@ session:s-46#9   session   9.299  2026-11-23  Session ids, lost #scribe lines an
 
 ## 3. Detail views
 
-Not built yet.
-
-Every `show` drawn by the shared detail layout wraps a value wider than the
-terminal at word boundaries, each later line indented to the value's start:
+Built [ORB-30274]. Every `show` drawn by the shared detail layout wraps a
+value wider than the terminal at word boundaries, each later line indented to
+the value's start:
 `entry show`, `group show`, `tag show`, `session show`, `proposal show` and
 `transcript show`. The section bodies of `session show` (summary, goals,
-next, handoffs, log) wrap with no indent.
+next, handoffs, log) wrap with no indent. The kit's `wrap` does the
+wrapping; scribe has no wrapper of its own. The views that are not named
+(`memory show`, `store` and `export` reports) are drawn as before.
 
-`group show` prints `seats` one seat per line:
+`group show` prints `seats` one seat per line on a terminal. With no width it
+keeps its seats in one value, as `--format table` through a pipe does today:
 
 ```
 seats       0-advisor (advisor): s-1060 [handoff: -]
@@ -187,6 +189,7 @@ seats       0-advisor (advisor): s-1060 [handoff: -]
 ## Task References
 
 - [ORB-30341] — Found that `memory rules` could not fit 80 columns on fixed columns, declared its prose and optional columns, and built it.
+- [ORB-30274] — Built rule 6 and the detail views of section 3: every named `show` wraps its values with the kit's `wrap`, and `group show` prints one seat per line.
 - [ORB-30273] — Built rules 1 to 5 and the lists of section 2 on the kit's table fit, and removed `entry list`'s own fitting.
 - [ORB-30272] — Built the kit's table fit rules and text wrapper in cw-cli.
 - [ORB-30262] — Designed which columns keep the width in terminal tables, their drop order, the 80-column fit and wrapped detail values.

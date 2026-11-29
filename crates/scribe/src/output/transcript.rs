@@ -8,7 +8,7 @@ use std::fmt::{self, Write as _};
 use std::io::Write;
 
 use super::common::console::Sink;
-use super::common::detail::{Detail, emit_detail, field};
+use super::common::detail::{Detail, emit_wrapped_detail, field};
 use super::common::record::{Timestamp, WarningPayload, envelope};
 use super::common::table::{
     Cell, Result, cut, left, list_shorts, one_line, optional_list_timestamp, plain_line, right,
@@ -71,7 +71,7 @@ pub(crate) fn show<O: Write, E: Write>(
     shorts: &ShortIds,
     transcript: &TranscriptPayload,
 ) -> Result {
-    emit_detail(sink, transcript, |out, mode| match mode {
+    emit_wrapped_detail(sink, transcript, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => {
             writeln!(
