@@ -19,7 +19,6 @@
 //!   newer build wrote is refused by version;
 //! - the memory files' codec (`now` items and milestones).
 
-mod audit;
 mod entry;
 
 use serde::{Deserialize, Serialize};
@@ -36,10 +35,6 @@ use crate::session::{
     ControlState, HEADER_SECTIONS, LOG_SECTION, SessionControl, SessionId, SessionRecord,
 };
 
-#[cfg(test)]
-pub(crate) use audit::AuditLine;
-pub use audit::decode_formatted;
-pub(crate) use audit::{AUDIT_FORMAT, encode_line};
 pub use entry::encode_entry;
 pub(crate) use entry::{checked_entry, validate_entry};
 
@@ -48,7 +43,7 @@ pub(crate) use entry::decode_entry;
 
 /// The newest store format: the format this build writes in exports and
 /// stamps, and the newest it accepts.
-pub(crate) const FORMAT: u32 = 31;
+pub(crate) const FORMAT: u32 = 32;
 
 /// What the frontmatter's `kind` says a Markdown record is.
 const SESSION_KIND: &str = "session";

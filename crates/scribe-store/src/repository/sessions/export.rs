@@ -1,6 +1,6 @@
 //! Read-only store export to a new or empty directory.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::db::documents::{ExportCounts, ExportFormat};
@@ -27,8 +27,15 @@ const DOC_EXPORT_TABLES: &[(&str, &str)] = &[
     ("agent_tags", "name"),
     ("marks", "position"),
     ("pickups", "position"),
-    ("audit", "id"),
 ];
+
+#[derive(serde::Serialize)]
+struct ExportAudit<'a> {
+    format: u32,
+    author: Option<&'a str>,
+    #[serde(flatten)]
+    record: &'a cw_app::Record,
+}
 
 impl Store {
     /// `scribe export`: write every record to `target`, a directory that is
@@ -47,38 +54,29 @@ impl Store {
             ExportFormat::Jsonl if !self.root_exists()? => Some(Vec::new()),
             ExportFormat::Jsonl => {
                 let db = db::read_export(&self.root, SESSION_EXPORT_TABLES, DOC_EXPORT_TABLES)?;
-                let (spooled, _) = self.spooled_audit()?;
                 if !db.sessions_moved || !db.docs_moved {
                     self.refuse_file_store()?;
                 }
                 self.check_stamp()?;
-                let mut rows = db.rows;
-                if !spooled.is_empty() {
-                    let drained: BTreeSet<&str> = rows
-                        .iter()
-                        .filter(|(table, _)| *table == "audit")
-                        .filter_map(|(_, row)| row.get("spool").and_then(serde_json::Value::as_str))
-                        .collect();
-                    let spool_dir = self.root.join(crate::db::write::AUDIT_SPOOL_DIR);
-                    let mut pending = Vec::with_capacity(spooled.len());
-                    for (name, format, event) in &spooled {
-                        if !drained.contains(name.as_str()) {
-                            pending.push((
-                                "audit",
-                                crate::db::docs::audit_export_row(
-                                    &spool_dir.join(name),
-                                    *format,
-                                    event,
-                                    name,
-                                )?,
-                            ));
-                        }
-                    }
-                    rows.extend(pending);
-                }
-                Some(rows)
+                Some(db.rows)
             }
         };
+        let audit = cw_app::AuditLog::new(self.audit_root()?);
+        let records = audit
+            .read(cw_app::Cap::bytes(1024 * 1024 * 1024))
+            .map_err(|e| Error::from_audit(&audit.path(), e))?;
+        let mut log = Vec::new();
+        for record in records {
+            let record = record.map_err(|e| Error::from_audit(&audit.path(), e))?;
+            let row = ExportAudit {
+                format: cw_app::audit::FORMAT,
+                author: record.self_reported_actor.as_deref(),
+                record: &record,
+            };
+            serde_json::to_writer(&mut log, &row).map_err(|e| Error::corrupt(audit.path(), e))?;
+            log.push(b'\n');
+            out.audit_lines += 1;
+        }
         prepare_target(target)?;
         let mut files = Vec::new();
         let mut write = |rel: String, bytes: &[u8]| -> Result<()> {
@@ -116,7 +114,6 @@ impl Store {
                 out.sessions = lines("sessions");
                 out.entries = lines("entries");
                 out.claims = lines("claims");
-                out.audit_lines = lines("audit");
                 for (table, bytes) in tables {
                     write(format!("{table}.jsonl"), &bytes)?;
                 }
@@ -144,6 +141,9 @@ impl Store {
                 out.skipped = loaded.skipped.into_iter().map(|(_, s)| s.path).collect();
                 self.export_documents(target, &mut write, &mut out)?;
             }
+        }
+        if as_format == ExportFormat::Markdown || !log.is_empty() {
+            write(cw_app::audit::FILE.to_owned(), &log)?;
         }
         out.files = files;
         Ok(out)

@@ -142,7 +142,10 @@ fn mismatched_provenance_and_newer_tag_documents_fail_closed_without_writes() {
         Capture,
     );
     assert_eq!(json(&out.stderr)["code"], "store_too_new");
-    assert_eq!(support::snapshot(&fx.root()), before);
+    assert_eq!(
+        changed(&before, &support::snapshot(&fx.root())),
+        [fx.root().join("audit.jsonl")]
+    );
 }
 
 #[test]

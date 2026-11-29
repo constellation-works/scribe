@@ -16,9 +16,9 @@ mod tests;
 mod verbs;
 mod window;
 
-use crate::composition::Context;
+use crate::composition::{Context, execute};
 use crate::memory::NowItem;
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
+use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::runtime::{Ctx, PortError};
 use crate::{AuthorName, MemoryShown, Provider, SessionId};
@@ -111,16 +111,30 @@ impl Command {
         // that follows does not roll them back.
         Some(AuditMeta {
             command,
-            stepwise: matches!(self, Self::Refresh),
+            mode: match self {
+                Self::Refresh => crate::runtime::audit::Mode::Stepwise,
+                Self::Forget { .. } => crate::runtime::audit::Mode::Single,
+                Self::Ack { .. }
+                | Self::Restore { .. }
+                | Self::Apply { .. }
+                | Self::Prepare
+                | Self::Show { .. } => crate::runtime::audit::Mode::Items,
+            },
         })
     }
 
     /// The record and agent this command names, resolved before it runs so
     /// a refusal is attributable too. Exhaustive like [`Command::audit`].
     #[must_use]
-    pub fn subject(&self, _ctx: &Context) -> AuditSubject {
+    pub fn subject(&self, ctx: &Context) -> AuditSubject {
         let of = |id: &str, author: &AuthorName| AuditSubject {
-            target: Some(format!("memory:{}", id.trim())),
+            target: ctx
+                .store()
+                .read()
+                .memory()
+                .file(id)
+                .ok()
+                .map(|shown| format!("memory:{}", shown_id(&shown))),
             author: Some(author.as_str().to_owned()),
         };
         match self {
@@ -240,15 +254,14 @@ impl From<Error<crate::runtime::errors::CommandError>> for crate::runtime::error
     }
 }
 
-/// Run `command` against `ctx`, inside the audit guard when
-/// [`Command::audit`] declares one.
+/// Dispatch the command through the kit with its declared audit policy.
 ///
 /// # Errors
 ///
 /// [`Error`]: a refusal, the config, the redactor, or the store.
 pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     let audit = Audit::declared(command.audit(), || command.subject(ctx));
-    guarded(ctx, audit, || {
+    execute(ctx, audit, |_handle| {
         if matches!(command, Command::Refresh) && ctx.provider() == Provider::Antigravity {
             return Err(CommandError::Usage(
                 crate::runtime::errors::ANTIGRAVITY_ORBIT_JOBS.to_owned(),

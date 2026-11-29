@@ -110,6 +110,17 @@ pub fn init_project_with_skill_files(
     skill: &str,
     skill_files: &[(&str, &str)],
 ) -> Result<InitReport> {
+    install(target, provider, binary, skill, skill_files, || Ok(()))
+}
+
+pub(super) fn install(
+    target: &Path,
+    provider: Provider,
+    binary: &Path,
+    skill: &str,
+    skill_files: &[(&str, &str)],
+    admit: impl FnOnce() -> Result<()>,
+) -> Result<InitReport> {
     let (config_dir, skill_dir, hook_file) = match provider {
         Provider::Codex => (".codex", ".agents/skills/scribe", "hooks.json"),
         Provider::ClaudeCode => (".claude", ".claude/skills/scribe", "settings.json"),
@@ -234,6 +245,12 @@ pub fn init_project_with_skill_files(
         (hook_path, hook_bytes, hook_before),
         (receipt_path, receipt_bytes, old),
     ]);
+    if plans
+        .iter()
+        .any(|(_, bytes, before)| before.as_ref() != Some(bytes))
+    {
+        admit()?;
+    }
     let mut files = Vec::new();
     let mut changed = false;
     for (path, bytes, before) in plans {

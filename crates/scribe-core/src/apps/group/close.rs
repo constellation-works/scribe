@@ -1,19 +1,18 @@
 //! `scribe group close` (ORB-27707 step 3c): summarize and close a group from
 //! its opener, a seat holder or a typed quote.
 
-use super::verbs::CloseGroupOutcome;
 use super::verbs::close as flow;
 use super::{Error as GroupError, checked_transcript};
 use crate::apps::tag::ConfigReads;
 use crate::group::{GroupCloser, GroupConsent};
-use crate::runtime::{AuditNotes, Ctx, PortError};
+use crate::runtime::{Ctx, PortError};
 use crate::{Provider, SessionId, WriteRefusal};
 
 /// The audited command name.
 pub const CLOSE_COMMAND: &str = "group close";
 
 /// What `group close` runs.
-pub struct GroupCloseInput<'i> {
+pub struct GroupCloseInput {
     /// The calling session, from the provider's session variable
     /// ([`Context::caller`](crate::composition::Context::caller)); `None`
     /// refuses the command as a usage error.
@@ -28,8 +27,6 @@ pub struct GroupCloseInput<'i> {
     pub summary: Option<String>,
     /// Optional optimistic evidence digest.
     pub if_evidence: Option<String>,
-    /// Where the instruction and the committed audit are noted.
-    pub notes: &'i dyn AuditNotes,
 }
 
 /// What `group close` did.
@@ -51,7 +48,8 @@ pub struct GroupClosed {
 /// error, or a port.
 pub fn run<E: PortError>(
     ctx: &Ctx<'_, E>,
-    input: GroupCloseInput<'_>,
+    input: GroupCloseInput,
+    handle: &crate::runtime::audit::Admission<'_>,
 ) -> Result<GroupClosed, GroupError<E>> {
     let GroupCloseInput {
         session,
@@ -60,21 +58,20 @@ pub fn run<E: PortError>(
         provider,
         summary,
         if_evidence,
-        notes,
     } = input;
     let session = super::calling(session, provider)?;
     let store = ctx.store;
     let mut notices = Vec::new();
-    notes.session(session.as_str());
+    // The provider identifies the caller independently of transcript availability.
+    ctx.notes.session(session.as_str());
     let now = ctx.clock.now();
-    let started = std::time::Instant::now();
     let config = store.read().tags().config()?;
     // Resolve the alias once: consent, close and audit all bind to this
     // canonical id, so a slug reused after a close cannot redirect them.
     let group = store.read().groups().get(&id)?;
     let consent = consent(ctx, provider, &session, quote, &group.id)?;
     if let Some(consent) = &consent {
-        notes.message(consent.message());
+        ctx.notes.message(consent.message());
     }
     let closer = consent
         .as_ref()
@@ -83,6 +80,7 @@ pub fn run<E: PortError>(
         transcript_guard(ctx, provider, &session)?;
     }
     let redactor = ctx.redaction.redactor(&config).map_err(GroupError::Port)?;
+    let mut batch = None;
     let outcome = flow::apply(
         store,
         &group.id,
@@ -90,21 +88,17 @@ pub fn run<E: PortError>(
         now,
         &redactor,
         summary.as_deref(),
-        (if_evidence.as_deref(), |group_id| crate::AuditEvent {
-            at: now,
-            command: CLOSE_COMMAND.to_owned(),
-            status: crate::AuditStatus::Success,
-            target: Some(group_id.to_owned()),
-            error_code: None,
-            author: None,
-            instruction_session: Some(session.as_str().to_owned()),
-            instruction_message: consent.as_ref().map(|c| c.message().to_owned()),
-            issue: None,
-            duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        (if_evidence.as_deref(), |group_id| {
+            let item = cw_app::Item::wrote(Some(group_id.to_owned())).on_instruction(
+                Some(session.to_string()),
+                consent.as_ref().map(|c| c.message().to_owned()),
+            );
+            batch = Some(handle.admit([item])?);
+            Ok(())
         }),
     )?;
-    if matches!(&outcome, CloseGroupOutcome::Closed { .. }) {
-        notes.committed();
+    if let Some(batch) = batch {
+        batch.committed();
     }
     let (id, changed) = outcome.into_result()?;
     if !changed {

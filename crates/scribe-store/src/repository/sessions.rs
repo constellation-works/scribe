@@ -140,6 +140,12 @@ impl<A: Access> Sessions<'_, A> {
         self.store.resolve_session(input)
     }
 
+    /// Resolve against the store and the supplied transcript IDs. An unknown
+    /// selector is an error, including when it looks like a full ID.
+    pub fn resolve_with(&self, input: &SessionId, transcripts: &[String]) -> Result<SessionId> {
+        self.store.resolve_session_with(input, true, transcripts)
+    }
+
     /// [`Sessions::resolve_or_handoff`], returning an id matching no known
     /// session as typed. Reads only.
     pub fn resolve_or_typed(&self, input: &SessionId) -> Result<SessionId> {

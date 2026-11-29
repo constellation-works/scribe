@@ -16,11 +16,6 @@
     reason = "test-support helpers stage and inspect store directories directly on disk"
 )]
 
-/// Store internals of `audit` that scribe-core's store tests reach.
-pub mod audit {
-    pub use crate::repository::audit::{AuditEvent, AuditStatus, IssueAudit, decode_formatted};
-}
-
 pub mod redact {
     //! The redaction fixtures and field lists the redactor's tests share: the
     //! store's (`tests/redact.rs`) and scribe-core's, which build the redactor
@@ -161,8 +156,9 @@ pub mod codec {
 pub mod db {
     /// Store internals of `db::docs` that scribe-core's store tests reach.
     pub mod docs {
-        pub use crate::db::docs::{put_audit, put_entry, serialized};
+        pub use crate::db::docs::{put_entry, serialized};
     }
+    pub use crate::db::write::CRASH_BEFORE_REMOVAL;
     pub use crate::db::{
         DB_FILE, REMOVE_GROUP_CAPTURE_SCHEMA, db_error, execute, memory_view, meta,
         open_new_writer, open_writer, pending_read,
@@ -174,20 +170,14 @@ pub mod memory {
     pub use crate::repository::memory::CRASH_AFTER_COMMIT;
 }
 
-/// Store internals of `write` that scribe-core's store tests reach.
-pub mod write {
-    pub use crate::db::write::{AUDIT_SPOOL_DIR, BEFORE_SPOOL_DRAIN};
-}
-
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
-use std::path::PathBuf;
 
 use crate::group::Group;
 use crate::message::{MessageSearch, NewMessage};
 use crate::{
-    AuditEvent, ControlState, Entry, EntryFilter, EntryId, EntryList, Proposal, Redactor, Result,
-    SessionId, Store,
+    ControlState, Entry, EntryFilter, EntryId, EntryList, Proposal, Redactor, Result, SessionId,
+    Store,
 };
 
 /// The body of [`session_text`]'s record: every header section filled.
@@ -211,8 +201,6 @@ pub struct Seed {
     pub marks: Vec<crate::MarkRecord>,
     /// The pickups.
     pub pickups: Vec<crate::Pickup>,
-    /// The audit lines, each with its format.
-    pub audit: Vec<(u32, crate::AuditEvent)>,
 }
 
 /// The store reads and writes the tests call by their pre-2c-4c names.
@@ -240,10 +228,6 @@ pub trait StoreTestReads {
     fn search_messages(&self, tokens: &[String]) -> Result<MessageSearch>;
     /// [`crate::repository::Messages::put`] in a [`Store::write`].
     fn write_messages(&self, messages: &[NewMessage], redactor: &Redactor) -> Result<usize>;
-    /// [`crate::repository::Audit::events`].
-    fn audit_events(&self) -> Result<(Vec<AuditEvent>, usize)>;
-    /// [`crate::repository::Audit::path`].
-    fn audit_path(&self) -> PathBuf;
 }
 
 impl StoreTestReads for Store {
@@ -280,12 +264,6 @@ impl StoreTestReads for Store {
     fn write_messages(&self, messages: &[NewMessage], redactor: &Redactor) -> Result<usize> {
         self.write(|tx| tx.messages().put(messages, redactor))
     }
-    fn audit_events(&self) -> Result<(Vec<AuditEvent>, usize)> {
-        self.read().audit().events()
-    }
-    fn audit_path(&self) -> PathBuf {
-        self.read().audit().path()
-    }
 }
 
 /// The store's own methods its tests in scribe-core call, by their names:
@@ -306,8 +284,6 @@ pub trait StoreTestInternals {
     fn entry(&self, id: &crate::EntryId) -> Result<crate::Entry>;
     /// Every claim. (`Store::proposals`).
     fn proposals(&self) -> Result<Vec<crate::Proposal>>;
-    /// The audit log, and how many lines did not read. (`Store::audit_events`).
-    fn audit_events(&self) -> Result<(Vec<crate::AuditEvent>, usize)>;
     /// The entries `filter` selects. (`Store::list_entries`).
     fn list_entries(&self, filter: &crate::EntryFilter) -> Result<crate::EntryList>;
     /// The on/off state. (`Store::control`).
@@ -379,8 +355,6 @@ pub trait StoreTestInternals {
     ) -> Result<(Vec<crate::MemoryContext>, Vec<crate::PendingContext>)>;
     /// Every session record. (`Store::load_sessions`).
     fn load_sessions(&self) -> Result<crate::LoadedSessions>;
-    /// Record one audit event. (`Store::record_audit`).
-    fn record_audit(&self, event: &crate::AuditEvent) -> Result<()>;
     /// Run a pass window's memory step outside a session write.
     /// (`Store::write_window_memory`).
     fn write_window_memory<F>(
@@ -419,9 +393,6 @@ impl StoreTestInternals for Store {
     }
     fn proposals(&self) -> Result<Vec<crate::Proposal>> {
         Store::proposals(self)
-    }
-    fn audit_events(&self) -> Result<(Vec<crate::AuditEvent>, usize)> {
-        Store::audit_events(self)
     }
     fn list_entries(&self, filter: &crate::EntryFilter) -> Result<crate::EntryList> {
         Store::list_entries(self, filter)
@@ -519,9 +490,6 @@ impl StoreTestInternals for Store {
     fn load_sessions(&self) -> Result<crate::LoadedSessions> {
         Store::load_sessions(self)
     }
-    fn record_audit(&self, event: &crate::AuditEvent) -> Result<()> {
-        Store::record_audit(self, event)
-    }
     fn write_window_memory<F>(
         &self,
         step: crate::MemoryStep<F>,
@@ -606,9 +574,6 @@ pub fn seed(root: &std::path::Path, seed: &Seed) -> super::Store {
             db::docs::put_tags(conn, path, &seed.tags, fail)?;
             db::docs::put_marks(conn, path, &seed.marks, fail)?;
             db::docs::put_pickups(conn, path, &seed.pickups, fail)?;
-            for (format, event) in &seed.audit {
-                db::docs::put_audit(conn, path, *format, event, None, fail)?;
-            }
             Ok(())
         })
         .unwrap();

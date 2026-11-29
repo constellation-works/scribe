@@ -44,13 +44,19 @@ pub enum Outcome {
 /// Why a `mark` command did not run.
 pub type Error = crate::Error;
 
+impl crate::runtime::audit::Audited for Outcome {
+    fn lines(&self) -> Vec<crate::runtime::audit::Line> {
+        Vec::new()
+    }
+}
+
 /// Run `command` against `runtime`.
 ///
 /// # Errors
 ///
 /// An ambiguous or too-short prefix, or a store error.
 pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
-    Ok(run(&ctx.core(), command)?)
+    crate::composition::execute(ctx, None, |_| Ok(run(&ctx.core(), command)?))
 }
 
 /// Run `command` against `ctx`: dispatch only.

@@ -125,7 +125,7 @@ fn a_format_23_claim_reads_with_no_context_shows_its_statement_as_an_older_claim
     s.scribe("/scribe on");
     s.run(&["session", "pass", "--session", ON], b"");
     let doc = support::proposals_doc(&s.fx.root());
-    assert_eq!(doc["format"], 31);
+    assert_eq!(doc["format"], 32);
     assert!(doc["proposals"][0]["candidate"]["context"].is_string());
     let conn = rusqlite::Connection::open(s.fx.root().join("scribe.db")).unwrap();
     conn.execute(
@@ -162,7 +162,7 @@ fn a_format_23_claim_reads_with_no_context_shows_its_statement_as_an_older_claim
         json!({"kind": "scribe", "name": "session-pass"})
     );
     let doc = support::proposals_doc(&s.fx.root());
-    assert_eq!(doc["format"], 31);
+    assert_eq!(doc["format"], 32);
     assert_eq!(doc["proposals"][0]["candidate"]["context"], Value::Null);
     assert_eq!(doc["proposals"][0]["candidate"]["statement"], statement);
 }

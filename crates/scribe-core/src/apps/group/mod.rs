@@ -22,11 +22,11 @@ use time::OffsetDateTime;
 
 use self::Error as GroupError;
 use crate::apps::tag::ConfigReads;
-use crate::composition::Context;
+use crate::composition::{Context, execute};
 use crate::group::{GroupAdded, GroupAddition, SeatStart};
 use crate::message::NewMessage;
 use crate::runtime::audit::HookOutcome;
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
+use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::runtime::{Ctx, PortError, Unreadable, resolve};
 use crate::{Project, Provider, Redactor, Related, SessionId, Store, transcript};
@@ -44,9 +44,9 @@ pub use turns::{
 pub use verbs::{CloseGroupOutcome, GroupVerbs};
 
 /// A `group` command.
-pub enum Command<'i> {
+pub enum Command {
     /// `group open`.
-    Open(GroupOpenInput<'i>),
+    Open(GroupOpenInput),
     /// `group join`.
     Join(GroupJoinInput),
     /// `group backfill`: the group (an id, prefix or slug).
@@ -63,7 +63,7 @@ pub enum Command<'i> {
         provider: Provider,
     },
     /// `group close`.
-    Close(GroupCloseInput<'i>),
+    Close(GroupCloseInput),
     /// Read bounded evidence for an authorized closer.
     Evidence {
         /// The calling session.
@@ -81,7 +81,7 @@ pub enum Command<'i> {
     List,
 }
 
-impl Command<'_> {
+impl Command {
     /// What the audit log records for this command, or `None` when it is
     /// not audited: a read writes nothing, not even an audit line (STD-01
     /// R31). Exhaustive, so a new command cannot compile without deciding
@@ -98,7 +98,15 @@ impl Command<'_> {
         };
         Some(AuditMeta {
             command,
-            stepwise: matches!(self, Self::Close(_)),
+            mode: match self {
+                Self::Open(_) | Self::Leave { .. } => crate::runtime::audit::Mode::Single,
+                Self::Close(_) => crate::runtime::audit::Mode::Stepwise,
+                Self::Join(_)
+                | Self::Backfill { .. }
+                | Self::List
+                | Self::Show(_)
+                | Self::Evidence { .. } => crate::runtime::audit::Mode::Items,
+            },
         })
     }
 
@@ -278,15 +286,16 @@ pub(crate) fn refusal(session: &SessionId, code: &'static str) -> HookOutcome {
     }
 }
 
-/// Run `command` against `ctx`, inside the audit guard when
-/// [`Command::audit`] declares one.
+/// Dispatch the command through the kit with its declared audit policy.
 ///
 /// # Errors
 ///
 /// [`Error`]: the flow's own error, as it was before the app moved.
-pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
+pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     let audit = Audit::declared(command.audit(), || command.subject(ctx));
-    guarded(ctx, audit, || Ok(run(&ctx.core(), command)?))
+    execute(ctx, audit, |handle| {
+        Ok(run(&ctx.core_with_notes(handle), command, handle)?)
+    })
 }
 
 /// Run `command` against `ctx`: dispatch only.
@@ -321,7 +330,8 @@ pub(crate) fn calling<E>(
 
 pub(crate) fn run<E: PortError>(
     ctx: &Ctx<'_, E>,
-    command: Command<'_>,
+    command: Command,
+    handle: &crate::runtime::audit::Admission<'_>,
 ) -> Result<Outcome, Error<E>> {
     let (id, changed, notices) = match command {
         Command::Open(input) => {
@@ -340,7 +350,7 @@ pub(crate) fn run<E: PortError>(
             (leave::run(ctx, &session)?, true, Vec::new())
         }
         Command::Close(input) => {
-            let closed = close::run(ctx, input)?;
+            let closed = close::run(ctx, input, handle)?;
             (closed.id, closed.changed, closed.notices)
         }
         Command::Evidence {

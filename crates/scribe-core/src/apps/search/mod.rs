@@ -34,15 +34,20 @@ pub enum Outcome {
 /// Why a `search` command did not run.
 pub type Error<E> = ReadError<E>;
 
-/// Run `command` against `ctx`, inside the audit guard when `audit` names
-/// one.
+impl crate::runtime::audit::Audited for Outcome {
+    fn lines(&self) -> Vec<crate::runtime::audit::Line> {
+        Vec::new()
+    }
+}
+
+/// Dispatch the command through the kit with its declared audit policy.
 ///
 /// # Errors
 ///
 /// [`ReadError::Usage`] for a query with no terms or an unknown group, or a
 /// store error.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
-    Ok(run(&ctx.core(), command)?)
+    crate::composition::execute(ctx, None, |_| Ok(run(&ctx.core(), command)?))
 }
 
 /// Run `command` against `ctx`: dispatch only.

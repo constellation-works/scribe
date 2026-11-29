@@ -7,8 +7,8 @@ mod scan;
 #[cfg(test)]
 mod tests;
 
-use crate::composition::Context;
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
+use crate::composition::{Context, execute};
+use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::runtime::{Ctx, PortError};
 
@@ -30,7 +30,7 @@ impl Command {
         match self {
             Self::Scan => Some(AuditMeta {
                 command: COMMAND,
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
         }
     }
@@ -99,15 +99,14 @@ impl Audited for Outcome {
 /// Why a `consistency` command did not run.
 pub type Error<E> = ScanError<E>;
 
-/// Run `command` against `ctx`, inside the audit guard when
-/// [`Command::audit`] declares one.
+/// Dispatch the command through the kit with its declared audit policy.
 ///
 /// # Errors
 ///
 /// [`ScanError`]: the config, the redactor, or a store error.
 pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     let audit = Audit::declared(command.audit(), || command.subject(ctx));
-    guarded(ctx, audit, || Ok(run(&ctx.core(), command)?))
+    execute(ctx, audit, |_handle| Ok(run(&ctx.core(), command)?))
 }
 
 /// Run `command` against `ctx`: dispatch only.

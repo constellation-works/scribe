@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::group::GroupCloser;
 use crate::message::NewMessage;
 use crate::store::db::{self, DB_FILE};
-use crate::store::{AuditEvent, AuditStatus, Redactor, Store};
+use crate::store::{Redactor, Store};
 use crate::testing::StoreTestInternals;
 use crate::testing::ViewTestReads;
 
@@ -109,7 +109,7 @@ fn the_first_write_creates_an_owner_only_wal_database_at_the_current_schema() {
         .unwrap();
     assert_eq!(written, 1);
     let (version, store_id) = db::meta(dir.path()).unwrap().unwrap();
-    assert_eq!(version, 20);
+    assert_eq!(version, 21);
     assert_eq!(store_id.len(), 32);
     // PERSIST_WAL: both companions outlive the last connection.
     for name in [DB_FILE, "scribe.db-wal", "scribe.db-shm"] {
@@ -355,7 +355,7 @@ fn schema_nine_checkpoint_reports_a_neutral_holder_when_a_writer_is_active() {
             &Redactor::default(),
         )
         .unwrap();
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 20);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 21);
 }
 
 #[test]
@@ -536,7 +536,7 @@ fn concurrent_writer_processes_all_commit_under_wal_and_busy_timeout() {
         .search_messages(&tokens("merge"))
         .unwrap();
     assert_eq!(found.matches.len(), WRITERS * WINDOWS * 3);
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 20);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 21);
 }
 
 #[test]
@@ -1685,19 +1685,7 @@ fn close_group_commits_audit_with_closing_record_without_holding_write_lock_acro
         )
         .unwrap();
 
-    let audit_for = |group_id: &str, session: &crate::SessionId| AuditEvent {
-        at: T0,
-        command: "group close".to_owned(),
-        status: AuditStatus::Success,
-        target: Some(group_id.to_owned()),
-        error_code: None,
-        author: None,
-        instruction_session: Some(session.as_str().to_owned()),
-        instruction_message: None,
-        issue: None,
-        duration_ms: 1,
-    };
-
+    let mut admitted = Vec::new();
     let digest = store
         .close_evidence_digest(&id, GroupCloser::Session(&opener))
         .unwrap()
@@ -1712,7 +1700,10 @@ fn close_group_commits_audit_with_closing_record_without_holding_write_lock_acro
             T0,
             &Redactor::default(),
             Some("Summary of secret phrase work."),
-            (Some(&digest), |group_id| audit_for(group_id, &opener)),
+            (Some(&digest), |group_id| {
+                admitted.push(group_id.to_owned());
+                Ok(())
+            }),
         )
         .unwrap()
         .into_result()
@@ -1726,22 +1717,7 @@ fn close_group_commits_audit_with_closing_record_without_holding_write_lock_acro
         group.summary.as_deref(),
         Some("Summary of secret phrase work.")
     );
-    let (events, torn) = store.audit_events().unwrap();
-    assert_eq!(torn, 0);
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].command, "group close");
-    assert_eq!(events[0].status, AuditStatus::Success);
-    assert_eq!(events[0].target.as_deref(), Some(id.as_str()));
-    assert_eq!(events[0].error_code, None);
-    assert_eq!(events[0].author, None);
-    assert_eq!(
-        events[0].instruction_session.as_deref(),
-        Some(opener.as_str())
-    );
-    assert_eq!(events[0].instruction_message, None);
-    let serialized = serde_json::to_string(&events).unwrap();
-    assert!(!serialized.contains("Summary of secret phrase work."));
-    assert!(!serialized.contains("secret phrase in turn"));
+    assert_eq!(admitted.as_slice(), std::slice::from_ref(&id));
 
     // Retry returns changed=false without calling the model or adding an audit row.
     let (retry_id, retry_changed) = store
@@ -1758,7 +1734,7 @@ fn close_group_commits_audit_with_closing_record_without_holding_write_lock_acro
         .unwrap();
     assert_eq!(retry_id, id);
     assert!(!retry_changed);
-    assert_eq!(store.audit_events().unwrap().0.len(), 1);
+    assert_eq!(admitted.len(), 1);
 
     // If writing the audit row fails inside the final write, closed and summary roll back too.
     let second_id = store
@@ -1770,17 +1746,6 @@ fn close_group_commits_audit_with_closing_record_without_holding_write_lock_acro
             &Redactor::default(),
         )
         .unwrap();
-    let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
-    conn.execute_batch(
-        "CREATE TRIGGER abort_group_close_audit BEFORE INSERT ON audit
-         WHEN NEW.command = 'group close'
-         BEGIN
-             SELECT RAISE(ABORT, 'injected audit failure');
-         END;",
-    )
-    .unwrap();
-    drop(conn);
-
     let err = store
         .close_group_with_outcome(
             &second_id,
@@ -1788,7 +1753,9 @@ fn close_group_commits_audit_with_closing_record_without_holding_write_lock_acro
             T0,
             &Redactor::default(),
             Some("Rolled back summary."),
-            (None, |group_id| audit_for(group_id, &second_opener)),
+            (None, |_| {
+                Err(Error::corrupt(dir.path(), "injected audit failure"))
+            }),
         )
         .unwrap_err();
     let source = std::error::Error::source(&err).unwrap().to_string();
@@ -1797,7 +1764,7 @@ fn close_group_commits_audit_with_closing_record_without_holding_write_lock_acro
     let still_open = store.group(&second_id).unwrap();
     assert!(still_open.closed.is_none());
     assert!(still_open.summary.is_none());
-    assert_eq!(store.audit_events().unwrap().0.len(), 1);
+    assert_eq!(admitted.len(), 1);
 }
 
 #[test]
@@ -1995,18 +1962,7 @@ fn quoted_close_consent_authorizes_only_its_own_group_and_operation() {
     let opener: crate::SessionId = "session-opener".parse().unwrap();
     let quoter: crate::SessionId = "session-quoter".parse().unwrap();
     let redactor = Redactor::default();
-    let audit = |group_id: &str| AuditEvent {
-        at: T0,
-        command: "group close".to_owned(),
-        status: AuditStatus::Success,
-        target: Some(group_id.to_owned()),
-        error_code: None,
-        author: None,
-        instruction_session: Some(quoter.as_str().to_owned()),
-        instruction_message: None,
-        issue: None,
-        duration_ms: 1,
-    };
+    let audit = |_: &str| Ok(());
     let try_close = |id: &str, consent: &GroupConsent| {
         store.close_group_with_outcome(
             id,
@@ -2106,18 +2062,7 @@ fn quoted_close_consent_for_a_closed_group_does_not_reach_its_reused_alias() {
             T0,
             &redactor,
             Some("Done."),
-            (None, |id| AuditEvent {
-                at: T0,
-                command: "group close".to_owned(),
-                status: AuditStatus::Success,
-                target: Some(id.to_owned()),
-                error_code: None,
-                author: None,
-                instruction_session: None,
-                instruction_message: None,
-                issue: None,
-                duration_ms: 1,
-            }),
+            (None, |_| Ok(())),
         )
         .unwrap();
     let replacement = store
@@ -2223,7 +2168,7 @@ fn schema_seventeen_replaces_trial_registrations_and_preserves_trial_rows() {
             &Redactor::default(),
         )
         .unwrap();
-    assert_eq!(db::meta(root).unwrap().unwrap().0, 20);
+    assert_eq!(db::meta(root).unwrap().unwrap().0, 21);
     read_trial();
     let conn = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
     let names: String = conn
@@ -2267,7 +2212,7 @@ fn schema_nineteen_marks_possible_restorations_and_preserves_existing_marks() {
         store
             .write_messages(&[message("upgrade", "m", "upgrade")], &Redactor::default())
             .unwrap();
-        assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 20);
+        assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 21);
         let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
         let marks: Vec<(i64, i64)> = conn
             .prepare("SELECT position, restarted FROM group_members ORDER BY position")
@@ -2290,7 +2235,7 @@ fn schema_nineteen_marks_possible_restorations_and_preserves_existing_marks() {
 }
 
 #[test]
-fn group_rows_read_pending_write_and_commit_with_audit() {
+fn group_rows_read_pending_write_and_commit() {
     let dir = private_tempdir();
     let store = Store::open(dir.path());
     let opener: crate::SessionId = "pending-opener".parse().unwrap();
@@ -2299,18 +2244,6 @@ fn group_rows_read_pending_write_and_commit_with_audit() {
         kind: "work".to_owned(),
         project: crate::Project::sanitized("checkout"),
         related: Vec::new(),
-    };
-    let event = AuditEvent {
-        at: T0,
-        command: "group close".to_owned(),
-        status: AuditStatus::Success,
-        target: None,
-        error_code: None,
-        author: None,
-        instruction_session: None,
-        instruction_message: None,
-        issue: None,
-        duration_ms: 1,
     };
     let n = store
         .write(|tx| {
@@ -2325,7 +2258,6 @@ fn group_rows_read_pending_write_and_commit_with_audit() {
                 );
                 rows.set_closed(n, T0, Some("done"))?;
                 assert!(!rows.header(n)?.unwrap().open);
-                tx.audit().record(&event)?;
                 Ok(n)
             })
         })
@@ -2337,5 +2269,4 @@ fn group_rows_read_pending_write_and_commit_with_audit() {
             .read_rows(|rows| Ok(rows.header(n)?.unwrap().open))
             .unwrap()
     );
-    assert_eq!(store.audit_events().unwrap().0.len(), 1);
 }

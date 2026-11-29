@@ -31,6 +31,8 @@ pub use scribe_tools::transcript::{Discovered, TranscriptState, Unreadable};
 pub struct Ctx<'a, E> {
     /// The data root.
     pub store: &'a Store,
+    /// Instruction notes for this invocation.
+    pub notes: &'a dyn AuditNotes,
     /// The time a run stamps its records with.
     pub clock: &'a dyn Clock,
     /// The provider transcripts on this host.
@@ -200,8 +202,11 @@ pub trait AuditNotes {
     fn session(&self, session: &str);
     /// The message that carried the instruction.
     fn message(&self, message: &str);
-    /// The command's audit line was committed with its write.
-    fn committed(&self);
+}
+
+impl AuditNotes for () {
+    fn session(&self, _: &str) {}
+    fn message(&self, _: &str) {}
 }
 
 /// How much one run of a routine command may do: at most `max` units

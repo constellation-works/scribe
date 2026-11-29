@@ -123,7 +123,7 @@ fn a_record_from_a_newer_build_is_refused_whole_and_left_alone() {
     ] {
         let path = fx.root().join(file);
         let original = std::fs::read_to_string(&path).unwrap();
-        let newer = original.replacen("\"format\": 31", "\"format\": 999", 1);
+        let newer = original.replacen("\"format\": 32", "\"format\": 999", 1);
         assert_ne!(newer, original, "{file}");
         std::fs::write(&path, &newer).unwrap();
         let out = fx.check(args, Capture);

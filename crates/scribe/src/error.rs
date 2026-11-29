@@ -67,24 +67,44 @@ impl CliError {
     /// R21). A remedy must be runnable as written (STD-02 R26), so this one
     /// reminds the reader to keep the same data directory.
     pub(crate) fn hint(&self) -> Option<&'static str> {
-        match self {
-            Self::Core(scribe_core::Error::EntryNotFound { .. }) => {
+        match self.core_error() {
+            Some(scribe_core::Error::EntryNotFound { .. }) => {
                 Some("run 'scribe entry list' with the same --root to see existing ids")
             }
-            Self::Core(scribe_core::Error::SessionNotFound { .. }) => {
+            Some(scribe_core::Error::SessionNotFound { .. }) => {
                 Some("run 'scribe session list' with the same --root to see existing ids")
             }
-            Self::Command(CommandError::SegmentNotFound { .. }) => Some(
-                "run 'scribe session show' on the same id, without --segment, to see its segments",
-            ),
-            // The core enum is #[non_exhaustive], so it needs this arm.
-            Self::Core(_)
-            | Self::Usage(_)
-            | Self::Command(_)
-            | Self::Read { .. }
-            | Self::PassFailed(_)
-            | Self::Output(_) => None,
+            _ if matches!(
+                self.command_error(),
+                Some(CommandError::SegmentNotFound { .. })
+            ) =>
+            {
+                Some(
+                    "run 'scribe session show' on the same id, without --segment, to see its segments",
+                )
+            }
+            _ => None,
         }
+    }
+
+    pub(crate) fn core_error(&self) -> Option<&scribe_core::Error> {
+        if let Self::Core(error) = self {
+            return Some(error);
+        }
+        if let Some(CommandError::Core(error)) = self.command_error() {
+            return Some(error);
+        }
+        None
+    }
+
+    pub(crate) fn command_error(&self) -> Option<&CommandError> {
+        let Self::Command(error) = self else {
+            return None;
+        };
+        if let CommandError::Kit(kit) = error {
+            return kit.downcast_ref();
+        }
+        Some(error)
     }
 }
 
@@ -95,7 +115,8 @@ impl From<CommandError> for CliError {
             CommandError::Core(e) => Self::Core(e),
             CommandError::Usage(message) => Self::Usage(message),
             CommandError::Read { what, source } => Self::Read { what, source },
-            other @ (CommandError::NoDataDir
+            other @ (CommandError::Kit(_)
+            | CommandError::NoDataDir
             | CommandError::RedactEnvUnset(_)
             | CommandError::HookPayload(_)
             | CommandError::SessionPassStep { .. }

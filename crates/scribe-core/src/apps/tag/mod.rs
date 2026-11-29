@@ -13,8 +13,8 @@ mod tests;
 mod update;
 mod verbs;
 
-use crate::composition::Context;
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
+use crate::composition::{Context, execute};
+use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::runtime::errors::WriteError;
 use crate::runtime::{Ctx, PortError};
@@ -60,20 +60,29 @@ impl Command {
             Self::List | Self::Show(_) => None,
             Self::Add(_) => Some(AuditMeta {
                 command: "tag add",
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Single,
             }),
             Self::Update { .. } => Some(AuditMeta {
                 command: "tag update",
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
         }
     }
 
-    /// The record and agent this command names: none, since the tag
-    /// commands name theirs in their audit lines.
+    /// The canonical tag when it exists and the author making the change.
     #[must_use]
-    pub fn subject(&self, _ctx: &Context) -> AuditSubject {
-        AuditSubject::default()
+    pub fn subject(&self, ctx: &Context) -> AuditSubject {
+        let (name, author) = match self {
+            Self::List | Self::Show(_) => return AuditSubject::default(),
+            Self::Add(input) => (&input.name, &input.author),
+            Self::Update { name, author, .. } => (name, author),
+        };
+        AuditSubject {
+            target: show::show(&ctx.core(), name.as_str())
+                .ok()
+                .map(|shown| shown.def.name.to_string()),
+            author: Some(author.as_str().to_owned()),
+        }
     }
 }
 
@@ -105,15 +114,14 @@ impl Audited for Outcome {
 /// Why a `tag` command did not run.
 pub type Error<E> = WriteError<E>;
 
-/// Run `command` against `ctx`, inside the audit guard when
-/// [`Command::audit`] declares one.
+/// Dispatch the command through the kit with its declared audit policy.
 ///
 /// # Errors
 ///
 /// [`Error`]: a refusal, the redactor, or a store error.
 pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
     let audit = Audit::declared(command.audit(), || command.subject(ctx));
-    guarded(ctx, audit, || Ok(run(&ctx.core(), command)?))
+    execute(ctx, audit, |_handle| Ok(run(&ctx.core(), command)?))
 }
 
 /// Run `command` against `ctx`: dispatch only.

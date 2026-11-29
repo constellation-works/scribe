@@ -5,7 +5,7 @@
 //! log values individually and captures the full process environment once;
 //! parsing probes help width from that snapshot; after parsing, the console
 //! probe, requested format and same snapshot determine the output mode. It resolves the context, runs
-//! the command (audited in `commands::run`) and renders. See ARCHITECTURE.md
+//! the command through its app, renders, and settles the audit outcome. See ARCHITECTURE.md
 //! for the layers and docs/design/scribe/ for the design.
 
 // Nothing in this crate uses `print!`: the output module writes to locked
@@ -23,6 +23,10 @@ mod output;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    scribe_core::after_output(run)
+}
+
+fn run() -> ExitCode {
     let args: Vec<_> = std::env::args_os().collect();
     // Selected values are read individually; composition also captures one full
     // environment snapshot for help width and the post-parse console decision.

@@ -9,7 +9,7 @@
 
 use crate::instruction::{self, Act, Instructed, Request, Target};
 use crate::runtime::errors::WriteError;
-use crate::runtime::{AuditNotes, Ctx, PortError, Unreadable, resolve};
+use crate::runtime::{Ctx, PortError, Unreadable, resolve};
 use crate::{Provider, SessionId, WriteRefusal};
 
 /// The instruction a write is run on, as the flags carry it.
@@ -21,18 +21,20 @@ pub struct Instruction<'i> {
     pub quote: Option<&'i str>,
     /// The provider whose transcripts hold the session.
     pub provider: Provider,
-    /// Where the audit line's instruction fields are noted.
-    pub notes: &'i dyn AuditNotes,
 }
 
-/// Note `--session` for the command's audit line, resolved across the store
-/// and the transcripts on disk, or as typed when it does not resolve. Call
-/// it first, so a refusal before the check is attributed too.
+/// Note the authorizing session only once its identity is known.
 pub fn note<E: PortError>(ctx: &Ctx<'_, E>, instruction: &Instruction<'_>) {
-    if let Some(session) = instruction.session {
-        let session = resolve::session_or_typed(ctx, instruction.provider, session)
-            .unwrap_or_else(|_| session.clone());
-        instruction.notes.session(session.as_str());
+    if let Some(input) = instruction.session {
+        let transcripts = resolve::transcript_session_ids(ctx, instruction.provider);
+        if let Ok(session) = ctx
+            .store
+            .read()
+            .sessions()
+            .resolve_with(input, &transcripts)
+        {
+            ctx.notes.session(session.as_str());
+        }
     }
 }
 
@@ -104,7 +106,7 @@ pub fn check<E: PortError>(
     // The turn is identified once found, whether or not it then passes:
     // a refusal's audit line names it too.
     if let Some(message) = instruction::located_message(&spoken, quote) {
-        instruction.notes.message(message);
+        ctx.notes.message(message);
     }
     let request = Request {
         session,

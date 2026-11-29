@@ -1,6 +1,6 @@
 //! A hook's stdin as its command: the payload decoded
 //! (`scribe_tools::payload`) and the event's input built from it, inside the
-//! audit guard, so a payload that cannot be read or decoded is still one
+//! itemized kit invocation, so a payload that cannot be read or decoded is still one
 //! failure line with its code.
 
 use scribe_tools::payload::{
@@ -115,7 +115,7 @@ impl Event<'_> {
         };
         Some(AuditMeta {
             command: event.command(),
-            stepwise: false,
+            mode: crate::runtime::audit::Mode::Hook,
         })
     }
 

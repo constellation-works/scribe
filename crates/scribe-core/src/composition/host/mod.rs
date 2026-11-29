@@ -26,9 +26,20 @@ impl Context {
     pub(crate) fn core(&self) -> Ctx<'_, CommandError> {
         Ctx {
             store: self.store(),
+            notes: &(),
             clock: self,
             transcripts: self,
             redaction: self,
+        }
+    }
+
+    pub(crate) fn core_with_notes<'a>(
+        &'a self,
+        notes: &'a dyn AuditNotes,
+    ) -> Ctx<'a, CommandError> {
+        Ctx {
+            notes,
+            ..self.core()
         }
     }
 
@@ -38,20 +49,6 @@ impl Context {
     #[must_use]
     pub fn short_ids(&self, extra: impl IntoIterator<Item = String>) -> crate::ShortIds {
         crate::runtime::resolve::short_ids(&self.core(), self.provider(), extra)
-    }
-}
-
-impl AuditNotes for Context {
-    fn session(&self, session: &str) {
-        self.note_instruction_session(session);
-    }
-
-    fn message(&self, message: &str) {
-        self.note_instruction_message(message);
-    }
-
-    fn committed(&self) {
-        self.note_audit_committed();
     }
 }
 

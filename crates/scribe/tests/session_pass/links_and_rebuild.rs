@@ -718,3 +718,35 @@ fn rebuild_compresses_an_overlong_third_window_header_even_when_open_is_omitted(
     assert_eq!(record["log"][0]["origin"], "rebuild");
     assert!(!support::has_checkpoint(&setup.fx.root(), ON));
 }
+
+#[test]
+fn a_catalog_switch_stays_audited_when_post_commit_archive_cleanup_fails() {
+    use scribe_core::apps::session::{CatalogInput, Command, exec};
+    use scribe_core::composition::Context;
+    use scribe_core::testing::db::CRASH_BEFORE_REMOVAL;
+
+    let s = Setup::new();
+    s.fx.create_private_dir_all(&s.fx.root().join("pre-sqlite-fixture"));
+    let file = s.fx.root().join("pre-sqlite-fixture/old.txt");
+    std::fs::write(&file, "archive").unwrap();
+    support::make_private(&file);
+    let ctx = Context::at(s.fx.root(), Some(s.project.parent().unwrap().to_owned()));
+    let id = ON.parse().unwrap();
+    let author = "opus".parse().unwrap();
+    CRASH_BEFORE_REMOVAL.with(|flag| flag.set(true));
+    let result = exec(
+        &ctx,
+        Command::Catalog(CatalogInput {
+            id: &id,
+            author: &author,
+            project: None,
+            provider: scribe_core::Provider::ClaudeCode,
+        }),
+    );
+    assert_eq!(result.err().unwrap().code(), "io_error");
+    assert_eq!(support::control(&s.fx.root())["sessions"][ON]["on"], true);
+    let records = support::audit_lines(&s.fx.root());
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0]["status"], "success");
+    assert_eq!(records[0]["target"], format!("session:{ON}"));
+}

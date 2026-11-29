@@ -733,3 +733,84 @@ fn typed_multiline_group_controls_dispatch_through_hook_and_ignore_later_lines()
 
 // Backfill on open and join: a member's capture starts at its own transcript's
 // first line, not at its join time.
+
+#[test]
+fn a_group_add_rolls_back_all_members_when_the_kit_refuses_admission() {
+    let f = Fixture::new();
+    let typing = transcript(&f, A, &[row(A, "u", "user", QUOTE)]);
+    f.create_private_dir_all(&f.root().join("audit.jsonl"));
+    let payload = json!({"session_id": A, "transcript_path": typing, "cwd": f.home(),
+        "prompt": format!("/scribe group add planning {B} {C}")});
+    let command = ["hook", "user-prompt-submit", "--json"];
+    let out = f.check(
+        &mut f.cmd(&command),
+        Code(1).stdin(payload.to_string().as_bytes()),
+    );
+    let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["code"], "audit_start_failed");
+    assert_eq!(invoke(&f, A, &["group", "list"], 0)["total"], 0);
+    std::fs::remove_dir(f.root().join("audit.jsonl")).unwrap();
+    hook(&f, &command, payload, &[]);
+    let rows = support::audit_lines(&f.root());
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(rows.iter().all(|row| row["status"] == "success"));
+}
+
+#[test]
+fn a_failed_hook_commit_settles_both_members_as_failures() {
+    let f = Fixture::new();
+    let typing = transcript(&f, A, &[row(A, "u", "user", QUOTE)]);
+    invoke(
+        &f,
+        A,
+        &[
+            "entry",
+            "add",
+            "--tag",
+            "preferences",
+            "--author",
+            "opus",
+            "review release notes",
+        ],
+        0,
+    );
+    let conn = rusqlite::Connection::open(f.root().join(scribe_core::DB_FILE)).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE required_member(id INTEGER PRIMARY KEY);
+         CREATE TABLE checked_member(id INTEGER REFERENCES required_member(id) DEFERRABLE INITIALLY DEFERRED);
+         CREATE TRIGGER check_join_commit AFTER INSERT ON group_members BEGIN
+             INSERT INTO checked_member VALUES (1);
+         END;",
+    ).unwrap();
+    drop(conn);
+    let log = f.root().join("audit.jsonl");
+    let before = std::fs::read_to_string(&log).unwrap();
+    let payload = json!({"session_id": A, "transcript_path": typing, "cwd": f.home(),
+        "prompt": format!("/scribe group add planning {B} {C}")});
+    let out = f.check(
+        &mut f.cmd(&["hook", "user-prompt-submit", "--json"]),
+        Code(1).stdin(payload.to_string().as_bytes()),
+    );
+    let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["code"], "store_database");
+    assert_eq!(invoke(&f, A, &["group", "list"], 0)["total"], 0);
+    let raw = std::fs::read_to_string(&log).unwrap();
+    let rows: Vec<Value> = raw
+        .strip_prefix(&before)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 4);
+    for (index, session) in [B, C].into_iter().enumerate() {
+        let start = &rows[index];
+        let end = &rows[index + 2];
+        assert_eq!(start["phase"], "started");
+        assert_eq!(end["phase"], "outcome");
+        assert_eq!(start["id"], end["id"]);
+        assert_eq!(start["target"], format!("session:{session}"));
+        assert_eq!(end["target"], start["target"]);
+        assert_eq!(end["status"], "failure");
+        assert_eq!(end["error_code"], "store_database");
+    }
+}

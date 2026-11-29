@@ -331,34 +331,17 @@ None.
 
 use std::fs;
 use std::path::Path;
-use std::time::Duration;
-use time::OffsetDateTime;
 
 use super::{Seed, entry_text, private_tempdir, seed};
 use crate::TagVerbs;
 use crate::entry::{EntryFilter, EntryStatus};
 use crate::session::SessionFilter;
+use crate::store::Store;
 use crate::store::db;
-use crate::store::{AuditEvent, AuditStatus, Store};
 use crate::testing::StoreTestInternals;
 use crate::testing::ViewTestReads;
 use crate::{EntryVerbs, ProposalVerbs};
 use crate::{PassVerbs, RebuildVerbs, SessionVerbs};
-
-fn event(command: &str) -> AuditEvent {
-    AuditEvent {
-        at: OffsetDateTime::UNIX_EPOCH,
-        command: command.to_owned(),
-        status: AuditStatus::Success,
-        target: None,
-        error_code: None,
-        author: None,
-        instruction_session: None,
-        instruction_message: None,
-        issue: None,
-        duration_ms: 0,
-    }
-}
 
 /// A session record as stored, in the file format, so a test can tell a
 /// write changed nothing.
@@ -517,74 +500,6 @@ fn a_linked_entries_directory_is_refused_not_followed() {
         .list_entries(&EntryFilter::default())
         .unwrap_err();
     assert_eq!(err.code(), "store_symlink", "got {err:?}");
-}
-
-#[test]
-fn record_audit_keeps_one_line_per_event_and_creates_the_directory() {
-    let dir = private_tempdir();
-    let root = dir.path().join("data");
-    let store = Store::open(&root);
-    store
-        .record_audit(&event("hook user-prompt-submit"))
-        .unwrap();
-    store
-        .record_audit(&event("hook user-prompt-submit"))
-        .unwrap();
-    let (events, torn) = store.audit_events().unwrap();
-    assert_eq!(events.len(), 2, "got {events:?}");
-    assert_eq!(torn, 0);
-}
-
-/// Template defect 1: a locked write waited twice, once for the write and
-/// again for its audit line, and the line was lost with a warning. A line
-/// recorded while another writer holds `scribe.db` now waits for nothing:
-/// it is spooled, every read sees it, and the next write drains it.
-#[test]
-fn record_audit_never_waits_for_a_writer_and_the_next_write_drains_the_spool() {
-    let dir = private_tempdir();
-    let store = Store::open(dir.path()).with_lock_wait(Duration::from_secs(5));
-    let on = |store: &Store, id: &str| {
-        store
-            .update_control(|state| {
-                crate::control::switch(
-                    state,
-                    &id.parse().unwrap(),
-                    &crate::control::Switch::On,
-                    time::macros::datetime!(2026-11-01 10:00 UTC),
-                )
-            })
-            .unwrap();
-    };
-    on(&store, "s-1");
-    store
-        .record_audit(&event("hook user-prompt-submit"))
-        .unwrap();
-    let holder = db::open_new_writer(dir.path(), Duration::from_secs(1)).unwrap();
-    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
-    let started = std::time::Instant::now();
-    store.record_audit(&event("entry add")).unwrap();
-    assert!(
-        started.elapsed() < Duration::from_secs(1),
-        "the line waited {:?}",
-        started.elapsed()
-    );
-    let spool = dir.path().join(crate::store::write::AUDIT_SPOOL_DIR);
-    assert_eq!(fs::read_dir(&spool).unwrap().count(), 1);
-    let (events, _) = store.audit_events().unwrap();
-    assert_eq!(
-        events
-            .iter()
-            .map(|e| e.command.as_str())
-            .collect::<Vec<_>>(),
-        ["hook user-prompt-submit", "entry add"]
-    );
-    holder.execute_batch("ROLLBACK").unwrap();
-    drop(holder);
-    store.record_audit(&event("entry update")).unwrap();
-    on(&store, "s-2");
-    assert_eq!(fs::read_dir(&spool).unwrap().count(), 0, "drained");
-    let (events, _) = store.audit_events().unwrap();
-    assert_eq!(events.len(), 3, "each line once: {events:?}");
 }
 
 #[test]

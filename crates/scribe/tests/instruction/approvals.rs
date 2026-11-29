@@ -380,6 +380,26 @@ fn a_refusal_after_the_instruction_turn_is_found_audits_its_message_id() {
 }
 
 #[test]
+fn provider_message_ids_pass_through_the_kit_identifier_check() {
+    let fx = store_with_candidates();
+    let words = "approve p-9, a different claim";
+    for (id, expected) in [
+        ("a".repeat(128), "a".repeat(128)),
+        ("b".repeat(129), "<invalid>".to_owned()),
+        ("private words".to_owned(), "<invalid>".to_owned()),
+    ] {
+        claude(&fx, Some("cli"), &[(&id, "user", words, 2)]);
+        assert_eq!(run(&fx, &settle("p-1", "--approve", words)).0, Some(1));
+        let lines = audit_lines(&fx, "proposal settle");
+        assert_eq!(lines.last().unwrap()["instruction_message"], expected);
+        if expected == "<invalid>" {
+            let raw = std::fs::read_to_string(fx.root().join("audit.jsonl")).unwrap();
+            assert!(!raw.contains(&id));
+        }
+    }
+}
+
+#[test]
 fn retiring_an_instructed_approval_keeps_the_approval_apart_from_the_retirement() {
     let fx = store_with_candidates();
     let approve = "approve p-1, that is how I want reviews";

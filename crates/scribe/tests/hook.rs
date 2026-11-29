@@ -285,7 +285,27 @@ fn a_mixed_prompt_notes_each_line_by_whether_it_was_recorded() {
     payload["prompt"] = json!(
         "#scribe approve p-1\n#scribe approve p-99\nstand-up moves to ten #scribe preferences"
     );
+    let log = fx.root().join("audit.jsonl");
+    let before = std::fs::read_to_string(&log).unwrap_or_default();
     let out = hook_ok(&fx, "user-prompt-submit", &payload);
+    let raw = std::fs::read_to_string(&log).unwrap();
+    let items: Vec<Value> = raw
+        .strip_prefix(&before)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(items.len(), 4, "{items:?}");
+    for i in 0..2 {
+        assert_eq!(items[i]["phase"], "started");
+        assert_eq!(items[i + 2]["phase"], "outcome");
+        assert!(items[i]["id"].is_string());
+        assert_eq!(items[i]["id"], items[i + 2]["id"]);
+        assert_eq!(items[i]["target"], items[i + 2]["target"]);
+    }
+    assert_ne!(items[0]["id"], items[1]["id"]);
+    assert_eq!(items[2]["status"], "success");
+    assert_eq!(items[3]["status"], "failure");
     let reply = reply(&out);
     let context = reply["hookSpecificOutput"]["additionalContext"]
         .as_str()
@@ -430,11 +450,13 @@ fn the_audit_log_holds_ids_and_codes_never_what_was_said() {
                 "command",
                 "duration_ms",
                 "error_code",
+                "euid",
                 "format",
                 "instruction_message",
                 "instruction_session",
-                "issue",
+                "self_reported_actor",
                 "status",
+                "surface",
                 "target"
             ]
         );
@@ -567,6 +589,12 @@ fn a_payload_that_is_not_hook_json_fails_with_a_stable_code() {
     assert!(out.stdout.is_empty());
     let err: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(err["code"], "hook_payload_invalid");
+    let raw = std::fs::read_to_string(fx.root().join("audit.jsonl")).unwrap();
+    let row: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(row["status"], "failure");
+    assert_eq!(row["error_code"], "hook_payload_invalid");
+    assert_eq!(row["phase"], "standalone");
+    assert!(row["id"].is_null(), "{row}");
 }
 
 #[test]

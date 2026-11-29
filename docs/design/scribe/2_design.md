@@ -2072,7 +2072,7 @@ redaction settings and rejects the retired model tables. See the
 [migration in §19.5](#195-deletions-and-configuration-migration-after-approval).
 
 Mutating commands — every `hook` event that writes, `session pass`,
-`consistency scan` — are audited through the template's `AuditGuard`. Audit
+`consistency scan` — run through `cw_app::exec`. Audit
 lines hold ids and error codes only; `said`, `content` and model text never
 enter the audit log. A hook run writes one line per entry written
 (`target` the entry id), per refusal and per failed line (`target`
@@ -6031,7 +6031,7 @@ with phase 4):
   concurrent sessions take `BEGIN IMMEDIATE` with `cw-sqlite`'s clock-bounded
   lock wait equal to today's `lock_wait`, and a timeout is still
   `Error::Locked`.
-- **One commit per write.** A write and its audit row commit together. This
+- **One commit per write.** The kit admits starts for the actual writes inside the transaction before commit. This
   removes two gaps of the file store:
   - the approval gap that `reapply_approved` repairs (§7);
   - the gap that lets a failed command write success lines for closures
@@ -7453,7 +7453,7 @@ This boundary preserves every security and correctness guarantee of the former i
 
 1. **No raw store or transcript writes by the agent.** The `agent_loop` activities run with `fsProfile: reviewer`, `require_response_envelope: true`, `on_denial: terminate`, `output_schema_json` matching the existing contract schema, and no tool grants (`tools: []` plus a `tool_disallow_list` covering all mutating Orbit tools). They never read `scribe.db` directly, never read raw transcripts outside the bounded prepared window, and never bypass provenance checks.
 2. **Offline plugin backend (`network: none`).** Once `scribe` stops spawning `claude` and `codex`, `plugin/.orbit-plugin/plugin.yaml` removes `claude` from `requires.programs` (keeping `[scribe]`), narrows `permissions.network` from `any` to `none`, and empties `permissions.env_pass` (no `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` enters `scribe plugin call`). `permissions.fs` retains `read: ["{{config.root}}", "{{config.transcripts}}", "{{config.codex_home}}", "{{config.antigravity_home}}"]` and `write: ["{{config.root}}", "{{plugin_state}}"]` so the deterministic `plugin.tool_call` steps continue to read transcripts and commit to `scribe.db` on any host.
-3. **All verification remains deterministic code.** Verbatim term and candidate quotes, `own_span` and trigger-admission rechecks, `Pinned` byte-identity, `profile::check` entry-link and sensitive gates, sealed-segment immutability, redaction, memory journals, and audit rows all execute inside `apply` under the `scribe.db` write transaction.
+3. **All verification remains deterministic code.** Verbatim term and candidate quotes, `own_span` and trigger-admission rechecks, `Pinned` byte-identity, `profile::check` entry-link and sensitive gates, sealed-segment immutability, redaction, memory journals, and admission of audit starts all execute inside `apply` under the `scribe.db` write transaction.
 4. **Pure preparation and validation in `scribe-tools`.** Per [specs/architecture.md](./specs/architecture.md#scribe-tools), the pure request-serialization shapes (`SessionRequest` / `SessionHeaderRequest` / `ProfileRequest` / `CloseEvidence` payloads) and pure answer-shape / repair helpers live in `scribe-tools`, while store-coupled load/commit flows live in `apps/{session,memory,group}/`.
 
 ### 19.3 Replacing each of the five callers
@@ -7483,7 +7483,7 @@ The `scribe-session-pass` routine (`*/5 * * * *`, seeded `enabled: false`, `poli
    - **`distill`** dispatches `scribe_session_distill` only when `needs_model` is true and collects its `SessionAnswer`. The job uses fan-in to carry structured outputs and to reach the failure tool when a provider step fails.
    - **`apply` (`plugin.tool_call`: `scribe.session-pass-apply`)**: a model-free iteration carries its cursor forward. With an answer:
      - Runs `pass::check` against the re-read transcript slice up to `window_end_uuid` and the `window_request`.
-     - **Valid**: validates candidates, memory elements, redaction, `current.updated == expected_updated`, and sealed segments; commits `write_pass_window` (and `control::settle` when `last_window` is `true`, keeping `due: true` on intermediate windows); records `session pass` audit rows; returns `{status: "written", ...}`.
+     - **Valid**: validates candidates, memory elements, redaction, `current.updated == expected_updated`, and sealed segments; commits `write_pass_window` (and `control::settle` when `last_window` is `true`, keeping `due: true` on intermediate windows); admits `session pass` audit items; returns `{status: "written", ...}`.
      - **Header-only budget overrun**: returns `{status: "retry_header", header_request}` without touching `scribe.db`.
      - **Other refusal**: returns `{status: "retry_window", correction, window_request}` without writing to `scribe.db`.
      - **Store or transcript error** (a failed commit, a transcript that fails its provenance check after prepare): records `control::fail` and returns `{status: "failed", error_code}` with the error's code, so the next run moves on to the sessions behind it. Prepare does the same for such an error while preparing.

@@ -54,6 +54,14 @@ fn phase_seven_store_loads_and_exports_unchanged() {
         )
         .unwrap();
     }
+    let db_path = root.join("scribe.db");
+    let count = |query: &str| -> i64 {
+        cw_sqlite::rusqlite::Connection::open(&db_path)
+            .unwrap()
+            .query_row(query, [], |row| row.get(0))
+            .unwrap()
+    };
+    assert_eq!(count("SELECT count(*) FROM audit"), 5);
     let store = Store::open(&root);
     assert_eq!(store.load_sessions().unwrap().records.len(), 1);
     assert_eq!(store.load_entries().unwrap().0.len(), 2);
@@ -71,7 +79,7 @@ fn phase_seven_store_loads_and_exports_unchanged() {
                 exported.claims,
                 exported.audit_lines
             ),
-            (1, 2, 1, 5)
+            (1, 2, 1, 0)
         );
         compare_tree(&fixture.join(name), &target);
     }
@@ -94,6 +102,10 @@ fn phase_seven_store_loads_and_exports_unchanged() {
     assert_eq!(store.load_sessions().unwrap().records.len(), 1);
     assert_eq!(store.load_entries().unwrap().0.len(), 2);
     assert_eq!(store.proposals().unwrap().len(), 1);
+    assert_eq!(
+        count("SELECT count(*) FROM sqlite_master WHERE name='audit'"),
+        0
+    );
     assert_eq!(
         store
             .read()

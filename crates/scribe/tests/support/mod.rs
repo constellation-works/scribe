@@ -409,7 +409,7 @@ pub fn make_private(path: &Path) {
 pub fn entry_text(n: usize, content: &str) -> String {
     format!(
         "---
-format: 31
+format: 32
 kind: entry
 id: preferences-{n}
 tag: preferences

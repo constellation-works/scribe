@@ -5,7 +5,7 @@ use time::OffsetDateTime;
 use crate::group::{CloseEvidence, GroupCloser};
 use crate::repository::ReadGroupRows;
 use crate::store::refusal;
-use crate::{AuditEvent, Redactor, Related, Result, Store, WriteRefusal};
+use crate::{Redactor, Related, Result, Store, WriteRefusal};
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Snapshot {
@@ -88,7 +88,7 @@ pub(in crate::apps::group) fn apply(
     now: OffsetDateTime,
     redactor: &Redactor,
     answer: Option<&str>,
-    expected_and_audit: (Option<&str>, impl FnOnce(&str) -> AuditEvent),
+    expected_and_audit: (Option<&str>, impl FnOnce(&str) -> Result<()>),
 ) -> Result<CloseGroupOutcome> {
     let (expected, audit) = expected_and_audit;
     let groups = store.read().groups();
@@ -140,7 +140,7 @@ pub(in crate::apps::group) fn apply(
                 }
             }
             rows.set_closed(n, now, summary.as_deref())?;
-            tx.audit().record(&audit(&group.id))?;
+            audit(&group.id)?;
             Ok(true)
         })
     })?;

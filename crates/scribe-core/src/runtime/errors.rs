@@ -91,6 +91,9 @@ impl<E> From<crate::Error> for WriteError<E> {
 /// an app's refusal reach the caller, and the audit line, alike.
 #[derive(Debug, thiserror::Error)]
 pub enum CommandError {
+    /// The command chokepoint returned a classified error.
+    #[error(transparent)]
+    Kit(#[from] cw_base::Error),
     /// The store refused or failed.
     #[error(transparent)]
     Core(#[from] crate::Error),
@@ -192,6 +195,7 @@ impl CommandError {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Kit(e) => e.code(),
             Self::Core(e) => e.code(),
             Self::Usage(_) => "usage_error",
             Self::NoDataDir => "no_data_dir",
@@ -243,5 +247,27 @@ impl From<ReadError<CommandError>> for CommandError {
             ReadError::TranscriptNotFound { id, dir } => Self::TranscriptNotFound { id, dir },
             ReadError::TranscriptRefused { id, reason } => Self::TranscriptRefused { id, reason },
         }
+    }
+}
+
+impl From<CommandError> for cw_base::Error {
+    fn from(err: CommandError) -> Self {
+        if let CommandError::Kit(error) = err {
+            return error;
+        }
+        let code = err.code();
+        let kind = match code {
+            "usage_error" | "id_ambiguous" => cw_base::Kind::Usage,
+            "store_locked" => cw_base::Kind::Busy,
+            "io_error" => cw_base::Kind::Io,
+            "store_too_new" => cw_base::Kind::Incompatible,
+            "store_corrupt" => cw_base::Kind::Corrupt,
+            "entry_not_found" | "session_not_found" | "proposal_not_found" => {
+                cw_base::Kind::NotFound
+            }
+            "config_invalid" | "no_data_dir" | "redact_env_unset" => cw_base::Kind::Config,
+            _ => cw_base::Kind::Refused,
+        };
+        Self::new(kind, code, err)
     }
 }

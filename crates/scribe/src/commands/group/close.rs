@@ -56,7 +56,6 @@ pub(super) fn run(args: CloseArgs, ctx: &Context) -> Result<Output, CliError> {
             other => other,
         },
         if_evidence: args.if_evidence,
-        notes: ctx,
     });
     Ok(output(exec(ctx, command)?))
 }

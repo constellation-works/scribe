@@ -25,8 +25,8 @@ mod verbs;
 mod verify;
 mod written;
 
-use crate::composition::Context;
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
+use crate::composition::{Context, execute};
+use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::runtime::errors::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
@@ -133,31 +133,31 @@ impl Command<'_> {
             Self::List(_) | Self::Show(_) => None,
             Self::Add(_) => Some(AuditMeta {
                 command: "entry add",
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Single,
             }),
             Self::Update { .. } => Some(AuditMeta {
                 command: "entry update",
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
             Self::Retire { .. } => Some(AuditMeta {
                 command: "entry retire",
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
             Self::Forget { .. } => Some(AuditMeta {
                 command: "entry forget",
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
             Self::Pickup(_) => Some(AuditMeta {
                 command: "entry pickup",
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
             Self::Answer { .. } => Some(AuditMeta {
                 command: "entry answer",
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
             Self::Close { .. } => Some(AuditMeta {
                 command: "entry close",
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
         }
     }
@@ -247,8 +247,7 @@ impl From<Error<crate::runtime::errors::CommandError>> for crate::runtime::error
     }
 }
 
-/// Run `command` against `ctx`, inside the audit guard when
-/// [`Command::audit`] declares one.
+/// Dispatch the command through the kit with its declared audit policy.
 ///
 /// # Errors
 ///
@@ -256,7 +255,9 @@ impl From<Error<crate::runtime::errors::CommandError>> for crate::runtime::error
 /// or a store error.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
     let audit = Audit::declared(command.audit(), || command.subject(ctx));
-    guarded(ctx, audit, || Ok(run(&ctx.core(), command)?))
+    execute(ctx, audit, |handle| {
+        Ok(run(&ctx.core_with_notes(handle), command)?)
+    })
 }
 
 /// Run `command` against `ctx`: dispatch only.

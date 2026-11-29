@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use time::{Date, Month};
 
 use crate::commands::transcript::{ListArgs, ShowArgs, TranscriptCommand};
-use crate::error::CliError;
 use crate::output::{Output, Record, Records};
 
 const LONG: &str = "sess-long-0001";
@@ -343,8 +342,8 @@ fn show_prints_the_first_five_turns_and_resolves_a_unique_prefix() {
     )
     .unwrap_err();
     assert!(matches!(
-        missing,
-        CliError::Command(scribe_core::CommandError::TranscriptNotFound { .. })
+        missing.command_error(),
+        Some(scribe_core::CommandError::TranscriptNotFound { .. })
     ));
     assert_eq!(missing.code(), "transcript_not_found");
 }

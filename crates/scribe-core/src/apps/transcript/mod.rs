@@ -12,8 +12,8 @@
 mod read;
 
 use crate::apps::session::CatalogError;
-use crate::composition::Context;
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
+use crate::composition::{Context, execute};
+use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::runtime::{Ctx, PortError};
 use crate::{Provider, SessionId};
@@ -79,8 +79,7 @@ impl Audited for Outcome {
 /// Why a `transcript` command did not run: a catalog-style read error.
 pub type Error<E> = CatalogError<E>;
 
-/// Run `command` inside the audit guard when [`Command::audit`] declares
-/// one. Both commands are reads, so no line is written.
+/// Dispatch the command through the kit with its declared audit policy.
 ///
 /// # Errors
 ///
@@ -89,7 +88,7 @@ pub type Error<E> = CatalogError<E>;
 /// store error.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
     let audit = Audit::declared(command.audit(), || command.subject(ctx));
-    guarded(ctx, audit, || Ok(run(&ctx.core(), command)?))
+    execute(ctx, audit, |_handle| Ok(run(&ctx.core(), command)?))
 }
 
 /// Run `command` against `ctx`: dispatch only.

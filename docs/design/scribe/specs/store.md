@@ -10,7 +10,7 @@ The store never exposes a torn file, never rewrites a file a newer build
 wrote, never trusts state another user could have written, and never serves
 a record under an id its file does not carry. The design is
 [2_design.md §3](../2_design.md#3-storage); this spec is what the code does.
-The code writes format <!-- current-format -->31 in exports and stamps, and refuses a stamp newer than <!-- current-format -->31. Since phase 8 it reads no record file: every record is a row of `scribe.db`, and the files a file store left are imported into its archive tables (see [The file store's archives in scribe.db](#the-file-stores-archives-in-scribedb-phase-8)). The format history below says what each format added; no build reads a format-22 or older file now. Format 31 adds the optional `decision` and `item` entry objects. SQLite schema 17 adds their nullable JSON columns and replaces the trial tag registrations. Format 30 permits withdrawn claims, deleted citations and legacy memory items retired with their sources erased. Format 29 adds groups and seats in SQLite schema 9. SQLite schema 11 adds group turn capture and closing summaries. SQLite schema 12 adds optional `groups.slug` and a unique partial index for open slugs. Format 28 adds an optional `handoff_mode` (`continue` or `new`) to entries; SQLite schema 7 adds its nullable column, and older databases read it as null until the next write migrates them. SQLite schema 8 removes stale rebuild checkpoints for forgotten sessions; export omits them before that migration runs. Schema 10 records completion of the required WAL cleanup, retrying after a busy reader, a busy writer, or interruption, including on stores already at schema 9. Format 26 moves the
+The code writes format <!-- current-format -->32 in exports and stamps, and refuses a stamp newer than <!-- current-format -->32. Since phase 8 it reads no record file: every record is a row of `scribe.db`, and the files a file store left are imported into its archive tables (see [The file store's archives in scribe.db](#the-file-stores-archives-in-scribedb-phase-8)). The format history below says what each format added; no build reads a format-22 or older file now. Format 32 exports logical kit audit records. Schema 21 drops the SQLite audit table and its registration. Format 31 adds the optional `decision` and `item` entry objects. SQLite schema 17 adds their nullable JSON columns and replaces the trial tag registrations. Format 30 permits withdrawn claims, deleted citations and legacy memory items retired with their sources erased. Format 29 adds groups and seats in SQLite schema 9. SQLite schema 11 adds group turn capture and closing summaries. SQLite schema 12 adds optional `groups.slug` and a unique partial index for open slugs. Format 28 adds an optional `handoff_mode` (`continue` or `new`) to entries; SQLite schema 7 adds its nullable column, and older databases read it as null until the next write migrates them. SQLite schema 8 removes stale rebuild checkpoints for forgotten sessions; export omits them before that migration runs. Schema 10 records completion of the required WAL cleanup, retrying after a busy reader, a busy writer, or interruption, including on stores already at schema 9. Format 26 moves the
 sessions into `scribe.db`
 ([2_design.md §15.7](../2_design.md#157-storage), phase 6): records,
 switches, Codex cursors and rebuild checkpoints become rows (schema version
@@ -22,13 +22,8 @@ introduced moving the other kinds into `scribe.db`; the format-27 release
 wrote the format stamps, including `control.json`, at 27. The builds of
 phases 6–7 moved every kind still in files at the first eligible store
 write transaction, sessions first. The current
-format-<!-- current-format -->31 build (phase 8) has no file decoder: it refuses a store whose
-records never moved, and stamps at <!-- current-stamp -->31 after its first write. A
-standalone audit line is inserted without waiting, or spooled under
-`audit-spool/` while the documents are not in `scribe.db` or another writer
-holds the database, and the next
-eligible transaction drains the spool; see
-[Documents in scribe.db](#documents-in-scribedb-phase-7). Format 25
+format-<!-- current-format -->32 build (phase 8) has no file decoder: it refuses a store whose
+records never moved, and stamps at <!-- current-stamp -->32 after its first write. The kit serializes audit appends under its separate lock. Format 25
 changes no stored document: it adds the memory files of
 [2_design.md §15.5](../2_design.md#155-memory-one-fixed-shape) (`memory/profile.md`,
 `memory/now/<stem>.md`, `memory/milestones/<stem>.md`), and the first
@@ -139,7 +134,8 @@ user's file could pass for one of Daniel's records.
 ├── marks.json                           0600, optional (introduced at format 22); after the move an empty format stamp
 ├── scribe.db                            0600, SQLite in WAL mode, created by the first write that needs it (phase 4)
 ├── scribe.db-wal, scribe.db-shm         0600, kept after the last connection (PERSIST_WAL)
-├── audit-spool/<nanos>-<pid>-<n>.json   0600, one audit line a busy database could not take yet (phase 7), drained by the next write
+├── audit.jsonl                    0600, kit audit starts and outcomes
+├── .audit.lock                    kit append lock
 ├── audit.jsonl                          0600, the audit log until the move (formats 1–26); one an interrupted move left is archived by the next write (phase 8)
 └── .lock                                0600, the store lock before phase 7; an existing file stays at the root (the move neither archives nor removes it)
 ```
@@ -273,7 +269,7 @@ older build set back keeps its tables.
 | `agent_tags` | `name TEXT PRIMARY KEY`; the fields `tags.json` held | `tag add`, `tag update` (version 5) |
 | `marks` | `position INTEGER PRIMARY KEY`; the fields of one `marks.json` record | the `Stop` hook's marker outcomes (version 5) |
 | `pickups` | `position INTEGER PRIMARY KEY`; the fields of one `pickups.json` record | `entry pickup` (version 5) |
-| `audit` | `id INTEGER PRIMARY KEY`; `format INTEGER NOT NULL`, the line's own format (1–5); the event's fields (`issue` as JSON text, `NULL` for none); `spool TEXT UNIQUE`, the spool file a line was drained from or the `audit.jsonl:<offset>:<sha256>` key of an imported log line, else `NULL` | every audited command; the phase 6–7 move; the spool drain (version 5) |
+| Retired `audit` table | Versions 5–20 held command audit rows. Schema 21 drops the table after the operator’s one current-binary export. | The kit owns the live log. |
 | `deleted_handoffs` | `id TEXT PRIMARY KEY NOT NULL` | session forget reserves erased handoff ids (version 14) |
 | `pending_archive_forgets` | `id INTEGER PRIMARY KEY`; `entry TEXT NOT NULL` (`<tag>-<n>`); `salt TEXT NOT NULL`, 64 hex characters; `digests TEXT NOT NULL`, JSON array of `{len, sha256}` salted SHA-256 digests of erased texts and any matched legacy issue source tokens (never cleartext); `created TEXT NOT NULL` | before phase 8, committed in the entry forget's transaction when archives existed or were pending move-aside, and drained after commit (version 6). No build writes one since phase 8: a row an older build left is replayed against the archive records, then deleted, by the write that imports an archive |
 | `archives` | `name TEXT PRIMARY KEY NOT NULL`, `GLOB 'pre-sqlite-*'` or `'pre-issue-*'` (the directory's name); `imported TEXT NOT NULL`; `files INTEGER NOT NULL`, `>= 0`, the files imported | the archive import, one row per directory; a directory with a row is only removed, never imported again (version 20) |
@@ -308,8 +304,7 @@ Close is split into evidence preparation, drafting and apply. `group evidence`
 and `scribe.group-close-prepare` authorize the closer and read a bounded
 snapshot without a write lock or audit row. The caller drafts the summary
 outside the store transaction. `group close` and `scribe.group-close-apply`
-then recheck authorization and commit the closed timestamp, summary and success
-audit in one writer transaction. When the CLI supplies `--if-evidence`, the
+then recheck authorization and admit the success before committing the closed timestamp and summary. When the CLI supplies `--if-evidence`, the
 transaction compares the current snapshot digest and refuses with
 `group_evidence_changed` if it changed while the summary was drafted; omitting
 that optional flag skips the comparison. The plugin apply tool requires the
@@ -317,7 +312,7 @@ digest. A refusal or transaction failure leaves an open group open.
 
 ### Decisions and open items
 
-Format 31 adds two nullable entry fields. A structured `decision` entry has
+Format 32 exports logical kit audit records. Schema 21 drops the SQLite audit table and its registration. Format 31 adds two nullable entry fields. A structured `decision` entry has
 `decision: {decided_by, rationale, reason_quote, options, recommended, supersedes,
 settles}`. A structured `open-item` has `item: {asked_by, options, recommended,
 why, blocked, answer_in, answer, closed}`. A new item starts with `answer` and
@@ -335,7 +330,7 @@ Other tag registrations stay as written.
 
 `entry answer` sets `item.answer` (`{words, session, at, recorded_by}`) and
 `entry close` sets `item.closed` (`{at, by, decision, note}`) and retires the
-entry, each in one `Store::write` transaction with its audit row. Answering
+entry, each in one `Store::write` transaction after admitting its audit start. Answering
 or closing a trial entry writes its first `item` object: an action item
 (`options` empty) with `asked_by` its author, `blocked` `not recorded (trial
 entry)` and `answer_in` `any`; its prose and metadata stay as written. The
@@ -529,24 +524,12 @@ Rebuild also checks after acquiring its per-session lock.
   changes nothing. A step inside a larger write is a savepoint. A busy
   database past the lock wait (10 seconds) is `store_locked`, waited for
   once.
-- **One command, one transaction.** A command that calls no model (the
-  direct write verbs, `#scribe` in the prompt hook, `session-end`, `init`,
-  `store migrate`) runs whole as one transaction with its audit lines, so a
-  write and its line commit together: an approval writes its claim, its
-  entry and its line or none of them, and `reapply_approved` is left with
-  nothing to repair. A command that calls a model (`session pass`,
-  `catalog`, `rebuild`, `consistency scan`, the `Stop` hook,
-  `memory refresh`, the routine tools) holds no transaction across the
-  call, and commits each step with its own lines.
-- **Audit lines that cannot wait.** A line recorded outside a write
-  transaction is inserted without waiting. When another writer holds the
-  database, or the store has not moved, it is written to `audit-spool/` as
-  one file of its own, created `0600` under a name no other line has; every
-  read merges the spool. The next eligible store write transaction drains
-  the spool into `audit` (a drained file's name is kept in `spool`, so a crash
-  before its removal never counts a line twice), then removes the spool
-  files after commit. A refused command therefore waits once and loses no
-  line, and writes no warning before its error.
+- **Command audit.** Every app runs through `cw_app::exec`. For a single mutation the kit
+  appends a start before dispatch. For an atomic event, Scribe admits the ordered writes
+  and refusals before committing. A failed append rolls the transaction back. Each
+  item has its own ID. An empty batch takes no log lock. The surface settles outcomes
+  after rendering, and unmatched starts read as unknown. A stepwise operation marks
+  its committed batch before reporting a later failure.
 - **The move** (phases 6–7; history). The first eligible store write transaction moved every kind
   still in files, sessions first: every record must read (one that does not
   refuses the move with `store_corrupt` and nothing moves); each kind's row
@@ -554,7 +537,7 @@ Rebuild also checks after acquiring its per-session lock.
   format, and a torn line is counted and left in the moved file. After the
   commit the files went to `pre-sqlite-<yyyy-mm-dd>/`. `control.json`,
   `proposals.json`, `tags.json`, `marks.json` and `pickups.json` are
-  written as empty stamps, at format <!-- current-stamp -->31 by this build (after a new
+  written as empty stamps, at format <!-- current-stamp -->32 by this build (after a new
   store's first write and after an archive import), so older builds refuse the
   store instead of writing files beside the database. The format-27 release
   wrote these stamps at 27, the format-28 release at 28, and the format-29
@@ -600,8 +583,8 @@ Rebuild also checks after acquiring its per-session lock.
   The format-28 release kept that migration path and stamped `control.json`
   at 28 after the move. Format 29 adds groups and seats. The format-29 to
   format-30 builds kept the move. The current
-  format-<!-- current-format -->31 build (phase 8) removes it and stamps `control.json` at <!-- current-stamp -->31. After the first write `control.json` holds only that stamp, with an
-  empty `sessions` and `codex_cursors`, so its `format` is <!-- current-stamp -->31.
+  format-<!-- current-format -->32 build (phase 8) removes it and stamps `control.json` at <!-- current-stamp -->32. After the first write `control.json` holds only that stamp, with an
+  empty `sessions` and `codex_cursors`, so its `format` is <!-- current-stamp -->32.
   Format 28 adds optional `handoff_mode`
   (`continue` or `new`) to entries; SQLite schema 7 adds its nullable column.
   Phase 8 removes `store/format.rs`, its upgrade registry (`UPGRADES`) and
@@ -610,16 +593,12 @@ Rebuild also checks after acquiring its per-session lock.
   decoder for a rebuild checkpoint row, the stamp check and the memory
   files' codec. A persisted-shape change is a database migration.
 - **`scribe export <dir>`** writes records into a separate directory. `--as markdown` writes the
-  file store's files at format <!-- current-format -->31 (`sessions/`, `entries/<tag>/<id>.md`,
+  file store's files at format <!-- current-format -->32 (`sessions/`, `entries/<tag>/<id>.md`,
   `control.json`, `proposals.json`, `tags.json`, `marks.json`,
   `pickups.json`, `audit.jsonl`). Since phase 8 no build reads them back as
-  a store. Each exported audit line keeps its original audit
-  format and decoded event. `--as jsonl` writes one `<table>.jsonl` per
-  table with rows, including groups, seats and membership chains. Groups have no legacy Markdown file representation. JSONL works on any store whose records moved
-  into `scribe.db`, and merges any
-  pending `audit-spool/` events not yet drained into `audit.jsonl` (with
-  `id: null` and `spool` set to the spool filename), skipping spool files
-  already present in the `audit` table's `spool` column. Neither format
+  a store. Both exports read logical records from the kit log. Paired
+  starts and outcomes count once, and unmatched starts count as unknown. JSONL writes
+  one file per nonempty table, including groups, seats and membership chains. Neither format
   writes the archive tables; reading them takes SQL against `scribe.db`.
 
 ### The file store's archives in scribe.db (phase 8)
@@ -659,7 +638,7 @@ version 20) and removes the files
   made.
 - **Files an interrupted move left.** When the records are in `scribe.db`
   but the root still holds `sessions/`, `entries/`, `issues/`,
-  `audit.jsonl`, a JSON document with content (an empty one is a stamp),
+  a JSON document with content (an empty one is a stamp),
   a root `.codex-*.lock` or a format-24 `memory/m-<n>.md`, the write
   imports them as one more archive, `pre-sqlite-<date>` (with a `.2`, `.3`
   suffix when that name is taken), kinded as above, and removes them after
@@ -1360,7 +1339,7 @@ exits 0.
   other refusal (a link, loose modes, a newer format, an I/O error) fails
   the whole command rather than skipping the file
   ([4_decisions.md](../4_decisions.md#one-malformed-record-makes-its-file-corrupt)).
-- **Format.** One `FORMAT` (<!-- current-format -->31, in `scribe-store`'s `db/codec.rs`) versions every
+- **Format.** One `FORMAT` (<!-- current-format -->32, in `scribe-store`'s `db/codec.rs`) versions every
   exported document and the stamps. A change to an exported document's
   shape bumps it; a persisted-shape change appends a database migration in
   `scribe-store`'s `db/mod.rs`. A newer stamp is refused (`store_too_new`) and left

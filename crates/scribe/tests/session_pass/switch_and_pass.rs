@@ -4,7 +4,7 @@ fn a_seeded_switch_is_read_without_writes_and_a_pass_writes_the_retry_state() {
     setup.config("");
     // The retired file-store decoders are gone: the switch is seeded as a
     // current-format control document, which is strict about every field.
-    let doc = json!({"format": 31, "codex_cursors": {}, "sessions": {ON: {
+    let doc = json!({"format": 32, "codex_cursors": {}, "sessions": {ON: {
         "provider": "claude-code", "on": true, "since": "2026-11-03T05:00:00Z",
         "due": true, "final": false, "consecutive_failures": 0,
         "retry_after": null, "pending_links": [], "cataloged_by": null}}});
@@ -15,7 +15,7 @@ fn a_seeded_switch_is_read_without_writes_and_a_pass_writes_the_retry_state() {
     assert_eq!(setup.control_bytes(), before, "a read writes nothing");
     setup.pass();
     let current = support::control(&setup.fx.root());
-    assert_eq!(current["format"], 31);
+    assert_eq!(current["format"], 32);
     assert_eq!(current["sessions"][ON]["consecutive_failures"], 0);
     assert_eq!(current["sessions"][ON]["retry_after"], Value::Null);
     assert_eq!(current["sessions"][ON]["pending_links"], json!([]));
@@ -166,7 +166,7 @@ fn stop_marks_due_by_turns_and_minutes_and_session_end_marks_final_without_a_mod
     // By minutes: on since long ago, never passed, no new turns needed.
     let minutes = Setup::new();
     minutes.config("[catalog]\nevery_turns = 50\nevery_minutes = 5\n");
-    let control = json!({"format": 31, "codex_cursors": {}, "sessions": {ON: {
+    let control = json!({"format": 32, "codex_cursors": {}, "sessions": {ON: {
         "provider": "claude-code", "on": true, "since": "2026-01-01T00:00:00Z",
         "due": false, "final": false, "consecutive_failures": 0,
         "retry_after": null, "pending_links": [], "cataloged_by": null}}});
@@ -252,7 +252,7 @@ fn a_pass_writes_one_record_of_daniels_terms_and_never_reads_a_session_never_swi
     // The record is written at format 23: a header and one open segment
     // holding this pass's segment text.
     let file = setup.record_text();
-    assert!(file.starts_with("---\nformat: 31\n"), "{file}");
+    assert!(file.starts_with("---\nformat: 32\n"), "{file}");
     assert!(file.contains("\n## Log\n### 1. "), "{file}");
     assert!(!file.contains("## Outcome"), "{file}");
     assert_eq!(record["active"], true);
@@ -462,7 +462,7 @@ fn session_names_a_switched_on_session_whose_due_was_cleared_and_passes_it() {
     let setup = Setup::new();
     // A session stranded as an earlier give-up rule left it: on, not due,
     // no record.
-    let control = json!({"format": 31, "codex_cursors": {}, "sessions": {ON: {
+    let control = json!({"format": 32, "codex_cursors": {}, "sessions": {ON: {
         "provider": "claude-code", "on": true, "since": "2026-11-03T05:00:00Z",
         "due": false, "final": false, "consecutive_failures": 0,
         "retry_after": null, "pending_links": [], "cataloged_by": null}}});

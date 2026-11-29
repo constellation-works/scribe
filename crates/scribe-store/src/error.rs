@@ -22,6 +22,9 @@ use crate::session::{LinkError, SessionId};
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
+    /// Admission failed before the transaction could commit.
+    #[error(transparent)]
+    Audit(#[from] cw_base::Error),
     /// Project scaffold would overwrite an unowned or modified artifact.
     #[error("cannot initialize {}: {reason}", path.display())]
     InitConflict {
@@ -213,11 +216,40 @@ pub enum Error {
 }
 
 impl Error {
+    pub(crate) fn from_audit(path: &std::path::Path, error: cw_app::Error) -> Self {
+        match error {
+            cw_app::Error::Fs(e) => e.into(),
+            cw_app::Error::NewerFormat {
+                path,
+                found,
+                supported,
+                ..
+            }
+            | cw_app::Error::NewerLog {
+                path,
+                found,
+                supported,
+            } => Self::NewerFormat {
+                path,
+                found,
+                supported,
+            },
+            other @ (cw_app::Error::NoDataDir { .. }
+            | cw_app::Error::Timestamp(_)
+            | cw_app::Error::Encode(_)
+            | cw_app::Error::Corrupt { .. }
+            | cw_app::Error::UnknownLog { .. }
+            | cw_app::Error::NotItemized
+            | cw_app::Error::AlreadyAdmitted) => Self::corrupt(path, other),
+        }
+    }
+
     /// A stable `snake_case` code for this failure, for machine output
     /// (STD-01 R19). Adding a code is fine; changing one is a breaking change.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Audit(error) => error.code(),
             Self::InitConflict { .. } => "init_conflict",
             Self::AgentWrite { kind, .. } => kind.code(),
             Self::EntryNotFound { .. } => "entry_not_found",

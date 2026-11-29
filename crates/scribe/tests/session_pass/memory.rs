@@ -35,7 +35,7 @@ fn a_pass_writes_a_dated_now_item_as_its_file_and_keeps_an_undated_one_pending()
     assert_eq!(shown["sources"], json!([ON]));
     // The memory write stamps control.json at the memory format.
     let control: Value = support::control(&s.fx.root());
-    assert_eq!(control["format"], 31);
+    assert_eq!(control["format"], 32);
 
     // The same window again writes nothing new.
     let before = std::fs::read(&file).unwrap();
@@ -261,8 +261,8 @@ fn a_newer_store_and_obsolete_memory_inputs_are_refused() {
     let control = s.fx.root().join("control.json");
     let text_now = std::fs::read_to_string(&control).unwrap();
     let mut newer_stamp: Value = serde_json::from_str(&text_now).unwrap();
-    assert_eq!(newer_stamp["format"], 31, "{text_now}");
-    newer_stamp["format"] = json!(32);
+    assert_eq!(newer_stamp["format"], 32, "{text_now}");
+    newer_stamp["format"] = json!(33);
     std::fs::write(&control, newer_stamp.to_string()).unwrap();
     let newer = s.run_any(&["memory", "refresh", "--json"], b"");
     assert_ne!(newer.status.code(), Some(0));

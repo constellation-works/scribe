@@ -232,7 +232,7 @@ pub(super) fn write_verbatim(
     let sha = scribe_core::capture::prompt_sha256(prompt);
     let message = message.map_or_else(|| String::from("null"), |m| format!("\"{m}\""));
     let text = format!(
-        "---\nformat: 31\nkind: entry\nid: preferences-{n}\ntag: preferences\nstatus: active\n\
+        "---\nformat: 32\nkind: entry\nid: preferences-{n}\ntag: preferences\nstatus: active\n\
          project: scribe\ntopics: []\nrelated: []\nprovider: claude-code\nhost: host\n\
          author: {{kind: user, name: user}}\nupdated_by: null\n\
          created: 2026-01-02T03:04:05Z\nupdated: 2026-01-02T03:04:05Z\ninactive_since: null\n\
@@ -319,7 +319,7 @@ pub(super) fn write_session(
     let active = if active { "true" } else { "false" };
     let body = format!(
         "---
-format: 31
+format: 32
 kind: session
 id: {id}
 status: open
@@ -367,7 +367,7 @@ Recorded work.
 pub(super) fn write_switch_on(fx: &Fixture, session: &str) {
     let body = format!(
         r#"{{
-  "format": 31,
+  "format": 32,
   "sessions": {{
     "{session}": {{"provider": "claude-code", "on": true, "since": "2026-11-16T12:00:00Z", "due": false, "final": false, "consecutive_failures": 0, "retry_after": null, "pending_links": [], "cataloged_by": null}}
   }}
@@ -381,7 +381,7 @@ pub(super) fn write_open_proposal(fx: &Fixture) {
     support::seed_records(
         &fx.root(),
         &[r#"{
-  "format": 31,
+  "format": 32,
   "proposals": [
     {
       "id": "p-1",

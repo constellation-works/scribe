@@ -25,8 +25,8 @@ use std::num::NonZeroU32;
 use time::OffsetDateTime;
 
 use crate::activity::{ActiveOutcome, SetActive};
-use crate::composition::Context;
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
+use crate::composition::{Context, execute};
+use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::runtime::errors::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
@@ -116,23 +116,23 @@ impl Command<'_> {
             Self::List(_) | Self::Show { .. } => None,
             Self::Rebuild(_) | Self::RebuildPrepare(_) => Some(AuditMeta {
                 command: REBUILD_COMMAND,
-                stepwise: true,
+                mode: crate::runtime::audit::Mode::SessionStep,
             }),
             Self::RebuildApply(_) | Self::RebuildFinish(_) => Some(AuditMeta {
                 command: REBUILD_COMMAND,
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
             // The catalog job's windows are audited as the catalog.
             Self::PassPrepare(input, _) if input.selection.catalog.is_some() => Some(AuditMeta {
                 command: CATALOG_COMMAND,
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
             Self::PassApply(input, _)
                 if input.basis.as_ref().is_some_and(|b| b.catalog().is_some()) =>
             {
                 Some(AuditMeta {
                     command: CATALOG_COMMAND,
-                    stepwise: false,
+                    mode: crate::runtime::audit::Mode::Items,
                 })
             }
             Self::PassFail(input, _)
@@ -140,26 +140,26 @@ impl Command<'_> {
             {
                 Some(AuditMeta {
                     command: CATALOG_COMMAND,
-                    stepwise: false,
+                    mode: crate::runtime::audit::Mode::Items,
                 })
             }
             Self::Pass(..) | Self::PassPrepare(..) | Self::PassApply(..) | Self::PassFail(..) => {
                 Some(AuditMeta {
                     command: PASS_COMMAND,
-                    stepwise: false,
+                    mode: crate::runtime::audit::Mode::Items,
                 })
             }
             Self::Deactivate(_) => Some(AuditMeta {
                 command: DEACTIVATE_COMMAND,
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
             Self::Activate(_) => Some(AuditMeta {
                 command: ACTIVATE_COMMAND,
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
             Self::Catalog(_) | Self::CatalogBegin(..) => Some(AuditMeta {
                 command: CATALOG_COMMAND,
-                stepwise: true,
+                mode: crate::runtime::audit::Mode::SessionStep,
             }),
         }
     }
@@ -170,7 +170,12 @@ impl Command<'_> {
     pub fn subject(&self, ctx: &Context) -> AuditSubject {
         match self {
             Self::PassPrepare(input, _) if input.selection.catalog.is_some() => catalog_subject(
-                input.selection.sessions.first(),
+                input
+                    .selection
+                    .sessions
+                    .first()
+                    .and_then(|id| resolved_id(ctx, id))
+                    .as_ref(),
                 input.selection.catalog.as_ref(),
             ),
             // Apply and fail name the author only: a subject's target would
@@ -397,15 +402,14 @@ fn activity_subject(ctx: &Context, id: &SessionRef, author: &AuthorName) -> Audi
     }
 }
 
-/// Run `command` against `ctx`, inside the audit guard when
-/// [`Command::audit`] declares one.
+/// Dispatch the command through the kit with its declared audit policy.
 ///
 /// # Errors
 ///
 /// [`Error`]: the flow's own error, as it was before the app moved.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
     let audit = Audit::declared(command.audit(), || command.subject(ctx));
-    guarded(ctx, audit, || {
+    execute(ctx, audit, |_handle| {
         Ok(run(&ctx.core(), ctx.provider(), command)?)
     })
 }
@@ -418,7 +422,9 @@ pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError
 /// As [`exec`].
 #[cfg(any(test, feature = "test-support"))]
 pub fn exec_unaudited(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
-    guarded(ctx, None, || Ok(run(&ctx.core(), ctx.provider(), command)?))
+    execute(ctx, None, |_handle| {
+        Ok(run(&ctx.core(), ctx.provider(), command)?)
+    })
 }
 
 /// Run `command` against `ctx`: dispatch only.
@@ -582,9 +588,7 @@ fn pass_line(pass: &PassPayload) -> Option<Line> {
 /// One line per settled or failed pass and per persisted target.
 fn pass_lines(report: &PassReport) -> Vec<Line> {
     let mut lines: Vec<Line> = report.passes.iter().filter_map(pass_line).collect();
-    let failed = lines
-        .iter()
-        .any(|line| line.status == crate::AuditStatus::Failure);
+    let failed = lines.iter().any(|line| line.error_code.is_some());
     if report.switch_written && !failed {
         let target = report
             .passes

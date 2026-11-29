@@ -739,15 +739,20 @@ fn transcript_enrollment_state_matrix() {
                         None
                     };
                     assert_eq!(reply.outcomes[0].error_code, expected_error, "{row}");
-                    let db = rusqlite::Connection::open(root.join("scribe.db")).unwrap();
-                    let audits: Vec<(String, String, Option<String>, Option<String>)> = db
-                        .prepare(
-                            "SELECT command, status, target, error_code FROM audit ORDER BY id",
-                        )
+                    let audits: Vec<_> = cw_app::AuditLog::new(&root)
+                        .read(cw_app::Cap::bytes(1_000_000))
                         .unwrap()
-                        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
-                        .unwrap()
-                        .map(Result::unwrap)
+                        .into_iter()
+                        .map(|record| {
+                            let r = record.unwrap();
+                            let status = serde_json::to_value(r.status).unwrap();
+                            (
+                                r.command,
+                                status.as_str().unwrap().to_owned(),
+                                r.target,
+                                r.error_code,
+                            )
+                        })
                         .collect();
                     let mut expected = vec![(
                         "hook user-prompt-submit".to_owned(),
@@ -783,6 +788,7 @@ fn transcript_enrollment_state_matrix() {
                             expected_members.insert(SENTINEL.parse().unwrap());
                         }
                         assert_eq!(groups[0].members(), expected_members, "{row}");
+                        let db = rusqlite::Connection::open(root.join("scribe.db")).unwrap();
                         let cursor: Option<String> = db
                             .query_row(
                                 "SELECT turn_cursor FROM group_members WHERE session = ?1",

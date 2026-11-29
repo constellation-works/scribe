@@ -126,7 +126,7 @@ runtime/
   mod.rs             Ctx, the port traits (Clock, Transcripts, Redaction, AuditNotes), RunLimits
   resolve.rs         id and session resolution
   errors.rs          CommandError, read and write error mapping
-  audit.rs           the audit guard around a mutating command, InstructionNote and AuditHost
+  audit.rs           command audit declarations, ordered effects and instruction notes
 composition.rs       Env, Context: selected configuration and log values, the separate process snapshot the terminal decision reads, and the resolved roots, store, provider and audit state
 composition/host/    the runtime port traits implemented on Context
 config.rs            config.toml shapes and parsing
@@ -153,24 +153,22 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError>
   commits stepwise, or `None` for a read (STD-01 R31), and
   `Command::subject(&Context)`, which gives the record and author, resolved
   before the command runs so a refusal is attributable too. Both are
-  exhaustive matches. `exec` calls `Audit::declared` on them and runs the
-  command inside `runtime::audit::guarded` (`runtime/audit.rs`). The guard
-  exists before the command runs and records when it is dropped, so a command
-  that returns early or panics is still logged, as a failure. `exec_unaudited`
-  (test-support only) runs the same command with no guard. The hook app
+  exhaustive matches. `exec` calls `Audit::declared` on them and dispatches through
+  `cw_app::exec` in `composition/execute.rs`. Single mutations start before dispatch.
+  Itemized commands admit their ordered effects inside the store transaction before commit.
+  The surface settles pending outcomes after output. The hook app
   declares on its `Event`, and `HookEvent` names the four events for Claude
   Code and Codex alike. The plugin's routine `memory-refresh-apply` keeps its empty
   subject through `Command::Apply { routine: true, .. }`.
 - **The context is `composition::Context`.** The binary builds it once with
   `Context::resolve(root, &Env::from_process())` and `with_provider`. It holds
   the opened `Store`, the Claude Code, Codex and Antigravity transcript roots, the provider,
-  whether the process is interactive, and the audit state of the running
-  command: the instruction note it acts on, and whether a stepwise command
-  already committed its line. `exec` lends the ports to `run` as a
+  whether the process is interactive, and the invocation surface. The kit audit handle
+  belongs to one invocation. `exec` lends the ports to `run` as a
   `Ctx<'_, CommandError>` (`ctx.core()`, `composition/host/`): the store, the
   clock, the transcripts and the redactor, all implemented on the `Context`.
   Only `composition.rs` reads the environment.
-- **`run` is `exec` without the guard,** `pub(crate)`, on the `Ctx` that
+- **`run` is `exec` without surface dispatch,** `pub(crate)`, on the `Ctx` that
   `exec` lends. Other apps call it.
 - **A flow loads, plans, commits:** it reads what it needs from one
   `store.read()` snapshot, plans with its app's rules and the tools, and
@@ -202,7 +200,7 @@ so the guard holds each to the same order.
 
 - `runtime` is `pub(crate)`: the binary never names it. It holds four
   subjects: the context (`Ctx` and its ports), id resolution, error mapping
-  (`CommandError`, the one error every `exec` returns) and the audit guard.
+  (`CommandError`, the one error every `exec` returns) and command audit declarations.
   `Ctx` is the borrowed view of `store`, `clock`, `transcripts` and `redaction`
   that a flow receives.
 - `composition.rs` is the one place that resolves anything about the host.
@@ -240,7 +238,7 @@ db/                  the connection, schema and migrations (through `cw-sqlite`)
                      files.rs (the store's use of the kit's cw-fs: read caps, the root link), locks,
                      the codec, the archive import, the log check (log.rs)
 repository/          one per record: entries, sessions, messages, proposals, tags,
-                     groups, memory, marks, pickups, audit, and id resolution (ids.rs)
+                     groups, memory, marks, pickups, and id resolution (ids.rs)
 contracts/           record shapes
 error.rs             Error, Result, WriteRefusal and the refusal codes
 digest.rs            the content hashes records carry
@@ -254,8 +252,7 @@ testing.rs           test support (test-support)
   inside one snapshot or one write.
 - **A snapshot only reads.** `read()` hands out `ReadOnly` repositories;
   only a `write(|tx| …)`'s `ReadWrite` repositories write, inside that
-  transaction. The audit guard's line outside a write goes through
-  `Store::record_audit`.
+  transaction. The kit admits the command’s audit starts before commit.
 - **`contracts/` holds shapes only:** type definitions, a constructor or
   parser that enforces the type's own invariant, serde and `Display`, and
   own-shape methods. It imports nothing from `db/` or `repository/`, has no
@@ -265,9 +262,9 @@ testing.rs           test support (test-support)
   - `db/`:
     `archive < files < log < scope < codec < locks < memory < messages < groups < sessions < docs < import < write < documents`
   - `contracts/`:
-    `audit < provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal`
+    `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal`
   - `repository/`:
-    `sealed < ids < memory < audit < entries < groups < marks < messages < pickups < proposals < sessions < tags`
+    `sealed < ids < memory < entries < groups < marks < messages < pickups < proposals < sessions < tags`
 - **The app owns product rules.** The calling app evaluates a rule requiring
   atomicity inside the store's transaction. The store owns format and
   persistence checks such as these:
@@ -379,7 +376,7 @@ so a shipped build never compiles it:
   `Store::seed_records` (`seed.rs`), and `testing`. `testing` holds
   `StoreTestReads`, the shared helpers, and the store internals the core's
   store tests reach: `StoreTestInternals` and modules named after the store's
-  own (`audit`, `codec`, `db`, `memory`, `redact`, `write`).
+  own (`codec`, `db`, `memory`, `redact`, `write`).
 - `scribe-core`: turns on the store's, re-exports `testing`, and exposes the
   `*Verbs` traits and the unaudited entry points tests drive
   (`apps::session::exec_unaudited`, `apps::hook::exec_unaudited`,
@@ -479,7 +476,7 @@ express. "Module" includes any file added later.
   `PersistWal` or `wal_checkpoint` itself; `db/files.rs` names nothing of the
   store but its error; no module of the store re-implements a file mechanism:
   `cw-fs` is the file layer, and only the store and `apps/init/install.rs`
-  name it; `db/codec.rs` and `repository/audit.rs` do no file I/O (neither
+  name it; `db/codec.rs` does no file I/O (it never
   names `db/files.rs`, `cw-fs` or `cw-sqlite`); `contracts/` imports no `db`
   or `repository`, has no `check_*` function and reads no clock.
 - **The tools:** nothing names `scribe_core` or `std::net`, calls

@@ -15,9 +15,9 @@ mod tests;
 mod update;
 mod verbs;
 
-use crate::composition::Context;
+use crate::composition::{Context, execute};
 use crate::consistency::{Draft, ReapplyReport, Settle, Settled};
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
+use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::runtime::errors::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
@@ -68,15 +68,15 @@ impl Command<'_> {
             Self::List(_) | Self::Show(_) => None,
             Self::Add(_) => Some(AuditMeta {
                 command: "proposal add",
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
             Self::Update { .. } => Some(AuditMeta {
                 command: "proposal update",
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
             Self::Settle(_) => Some(AuditMeta {
                 command: "proposal settle",
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Items,
             }),
         }
     }
@@ -169,8 +169,7 @@ impl From<Error<crate::runtime::errors::CommandError>> for crate::runtime::error
     }
 }
 
-/// Run `command` against `ctx`, inside the audit guard when
-/// [`Command::audit`] declares one.
+/// Dispatch the command through the kit with its declared audit policy.
 ///
 /// # Errors
 ///
@@ -178,7 +177,9 @@ impl From<Error<crate::runtime::errors::CommandError>> for crate::runtime::error
 /// redactor, or a store error.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
     let audit = Audit::declared(command.audit(), || command.subject(ctx));
-    guarded(ctx, audit, || Ok(run(&ctx.core(), command)?))
+    execute(ctx, audit, |handle| {
+        Ok(run(&ctx.core_with_notes(handle), command)?)
+    })
 }
 
 /// Run `command` against `ctx`: dispatch only.

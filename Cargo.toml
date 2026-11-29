@@ -22,16 +22,13 @@ repository = "https://github.com/constellation-works/scribe"
 [workspace.dependencies]
 # The cw-kit (https://github.com/constellation-works/satellites): file access
 # for a private data directory (cw-fs), SQLite open/configure/migrate
-# (cw-sqlite) and the output sink (cw-cli). cw-app is named for the captured
-# `Env` that cw-cli's terminal decision reads and for the `EnvVar` declarations
-# of the variables scribe reads (composition's usage table); scribe's audit guard
-# is not the kit's. No release is published yet, so the workspace pins one commit
-# of the satellites `agent-main` for every kit crate; moving the pin is a
-# change of its own.
-cw-fs = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
-cw-sqlite = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
-cw-cli = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
-cw-app = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
+# (cw-sqlite), the output sink (cw-cli), command execution and audit (cw-app),
+# and the shared command error type (cw-base). Pin all kit crates together.
+cw-base = { git = "https://github.com/constellation-works/satellites", rev = "bf57df2d9d1a35ac29d360eb64f34496e432d720" }
+cw-fs = { git = "https://github.com/constellation-works/satellites", rev = "bf57df2d9d1a35ac29d360eb64f34496e432d720" }
+cw-sqlite = { git = "https://github.com/constellation-works/satellites", rev = "bf57df2d9d1a35ac29d360eb64f34496e432d720" }
+cw-cli = { git = "https://github.com/constellation-works/satellites", rev = "bf57df2d9d1a35ac29d360eb64f34496e432d720" }
+cw-app = { git = "https://github.com/constellation-works/satellites", rev = "bf57df2d9d1a35ac29d360eb64f34496e432d720" }
 scribe-store = { path = "crates/scribe-store" }
 scribe-tools = { path = "crates/scribe-tools" }
 scribe-core = { path = "crates/scribe-core" }
