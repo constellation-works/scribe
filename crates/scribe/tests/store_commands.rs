@@ -298,6 +298,69 @@ fn an_unterminated_audit_tail_is_unreported_until_an_append_terminates_it() {
 }
 
 #[test]
+fn a_valid_audit_tail_missing_only_its_lf_is_exported_once_an_append_terminates_it() {
+    let fx = Fixture::seeded();
+    leave_archive(&fx);
+    // A valid record is a start line and an outcome line. Lose only the
+    // outcome's LF: a short append that wrote the whole JSON value and
+    // stopped before the delimiter.
+    fx.check(&["migrate", "--json"], Code(1));
+    let log = fx.root().join("audit.jsonl");
+    let full = std::fs::read(&log).unwrap();
+    assert_eq!(full.last(), Some(&b'\n'));
+    let torn = &full[..full.len() - 1];
+    std::fs::write(&log, torn).unwrap();
+    let statuses = |target: &std::path::Path| -> Vec<String> {
+        let audit = std::fs::read_to_string(target.join("audit.jsonl")).unwrap();
+        audit
+            .lines()
+            .map(|line| {
+                let row: Value = serde_json::from_str(line).unwrap();
+                row["status"].as_str().unwrap().to_owned()
+            })
+            .collect()
+    };
+
+    // Unterminated, the valid outcome is ignored like any other fragment: the
+    // start stands alone as an unknown record and nothing is skipped.
+    for format in ["markdown", "jsonl"] {
+        let target = fx.elsewhere(&format!("{format}-before"));
+        let out = json(&fx.check(
+            Cli(&["export", "--as", format, target.to_str().unwrap(), "--json"]),
+            Success,
+        ));
+        assert_eq!(out["skipped"], serde_json::json!([]), "{out}");
+        assert_eq!(statuses(&target), ["unknown"], "{out}");
+        assert_eq!(std::fs::read(&log).unwrap(), torn, "export leaves the log");
+    }
+
+    // The next append adds only the missing LF, so the tail is a terminated
+    // row that validates normally: it pairs with its start and is exported,
+    // not skipped as corrupt.
+    fx.check(&["migrate", "--json"], Code(1));
+    let appended = std::fs::read(&log).unwrap();
+    assert_eq!(
+        appended.get(torn.len()),
+        Some(&b'\n'),
+        "the append closes it"
+    );
+    for format in ["markdown", "jsonl"] {
+        let target = fx.elsewhere(&format!("{format}-after"));
+        let out = json(&fx.check(
+            Cli(&["export", "--as", format, target.to_str().unwrap(), "--json"]),
+            Success,
+        ));
+        assert_eq!(out["skipped"], serde_json::json!([]), "{out}");
+        assert_eq!(statuses(&target), ["failure", "failure"], "{out}");
+        assert_eq!(
+            std::fs::read(&log).unwrap(),
+            appended,
+            "export leaves the log"
+        );
+    }
+}
+
+#[test]
 fn clean_exports_have_no_skipped_warning() {
     let fx = Fixture::seeded();
     for format in ["markdown", "jsonl"] {
