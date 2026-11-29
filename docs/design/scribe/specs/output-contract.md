@@ -1128,6 +1128,9 @@ not change, `sessions` the sessions read, `backlog` those left for later runs,
 line (the last two counts); the table prints the fields one per line. A
 refused answer with `allow_retry` false exits 1 with its `profile_*` code and
 writes nothing; `memory_changed` when memory changed while the model ran.
+`memory apply` reads at most 1 MiB (1,048,576 bytes) on stdin; a larger input
+exits 2 with `usage_error` (`memory apply input exceeds 1 MiB`) before it is
+parsed or applied, and writes nothing. Exactly 1 MiB is read in full.
 
 `memory rules` prints memory's fixed rules, read-only and unaudited. JSON
 is `{"rules": [{"rule", "value", "origin": {"source", "file", "line"},
@@ -1280,7 +1283,12 @@ Removed with `scribe question ask` and the Orbit tool `scribe.ask`
 "tool": "scribe.<verb>", "input", "context": {"config": {"root",
 "transcripts", "codex_home", "antigravity_home", "group_summary_crew", "profile_refresh_crew",
 "session_distill_crew", "session_header_crew"}, …}}`) on stdin and prints exactly one
-compact line, in every mode, then exits 0. The plugin tools are
+compact line, in every mode, then exits 0. The envelope is read up to 1 MiB
+(1,048,576 bytes), for every plugin tool. A larger stdin is refused before it
+is parsed or dispatched with the reply `{"ok": false, "error": {"code":
+"invalid_envelope", "message": "stdin is larger than 1 MiB", "retryable":
+false}}` and exit 0; unlike `memory apply`, this is not a usage error. Exactly
+1 MiB is read in full. The plugin tools are
 `scribe.session-pass-prepare`, `scribe.session-pass-apply`,
 `scribe.session-pass-fail`, `scribe.session-catalog-begin`,
 `scribe.session-rebuild-prepare`, `scribe.session-rebuild-apply`,
@@ -1336,7 +1344,8 @@ also describes `codex_home` as required in its own schema; `antigravity_home`
 stays optional with an empty default in both packages. These rules hold for
 both packages.
 
-**Errors.** The `code` is `invalid_envelope`, `unknown_tool`, `invalid_input`
+**Errors.** The `code` is `invalid_envelope` (also stdin over 1 MiB, above),
+`unknown_tool`, `invalid_input`
 (unknown keys included; the no-arg tools take `{}`), `not_configured` (above),
 `internal_error` (a routine that returned no report), a model code or a store
 code. The session-pass steps never answer `session_pass_failed`: that code

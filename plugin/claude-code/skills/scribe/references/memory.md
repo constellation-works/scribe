@@ -21,6 +21,9 @@ Run `scribe memory show <id> --json` to read one item and its source sessions.
   When the human says something in it is wrong,
   tell them to edit `memory/profile.md`: the next refresh takes the edit as
   their correction. Lines under `## Pinned` are never rewritten.
+- **Direct apply.** `scribe memory apply` reads its request on stdin, capped at
+  1 MiB. A larger request exits 2 with `usage_error` and writes nothing;
+  resending the same bytes fails the same way.
 - **Wrong or forgotten.** When the human asks scribe to forget a `now`
   item or milestone, run `scribe memory forget <id> --author <name>
   --confirm`; it cannot be undone.
