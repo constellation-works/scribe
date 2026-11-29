@@ -354,6 +354,10 @@ fn forgetting_an_entry_erases_audit_lines_with_its_free_texts_but_not_its_task_i
         at: T0,
         quote: Some(REMOVAL.to_owned()),
     });
+    // Simulate an older archive copy that lacks text still present on the live entry.
+    let mut archived_parked = parked.clone();
+    archived_parked.outcome.as_mut().unwrap().reason = None;
+    archived_parked.removal_instruction.as_mut().unwrap().quote = None;
     let tasked = idea(
         4,
         "the tasked idea words",
@@ -378,6 +382,10 @@ fn forgetting_an_entry_erases_audit_lines_with_its_free_texts_but_not_its_task_i
             audit_line(&format!("tracked as {TASK}")),
         ],
     );
+    let archived_entry_path = format!("{ARCHIVE}/entries/preferences/preferences-3.md");
+    let archived_entry =
+        codec::encode_entry(&root.join(&archived_entry_path), &archived_parked).unwrap();
+    put(&root, &archived_entry_path, &archived_entry);
     for n in [3, 4] {
         store
             .settle(
