@@ -6,6 +6,8 @@ The Orbit evidence below cites tasks (`ORB-`) and Orbit's own design conventions
 
 **R1–R3.** Orbit grew 43 feature folders across four agent families. Where they followed one layout, any agent could find the design, the open questions and the decisions without asking; where they did not, the same knowledge sat in READMEs, roadmaps and task artifacts that nobody read twice. A stable slug matters because it is the join key to the tracker (R12): renaming a folder silently orphans every task tagged with the old name.
 
+**R2.** A consistent feature scaffold keeps overview, design and decisions available throughout delivery while retaining each feature as a standalone record (scribe standard-31, scribe standard-32). The scope track let a feature live in one `1_scope.md` that grew past 1,300 lines in Orbit, with no design or decisions doc to split into; scaffolding the three docs up front gives that content a place. Adopters migrate through the drift process: the sync task for v5 files a conformance task for R2, covering existing scope docs, scope templates, board generators and conventions text.
+
 **R4–R6.** On 2026-10-25 the owner reported trouble keeping track of all the features and where they stood. Orbit's design docs had one state field, `status: Draft/Accepted`, and it recorded doc approval. 29 of 43 were `Draft`, and that told a reader nothing about delivery: auto-concurrency was marked `Draft` while its entry summary said "partly implemented", and path-leases opened with "nothing is implemented" while its own §2 listed implemented parts. Delivery state lived in prose banners that had to be read one by one and drifted independently. A separate `stage` field with five fixed values, plus one `next` line, made the state queryable and the next step visible.
 
 **R4.** Scribe standard-10 (agent entry recording the owner's direction to add `updated_date` and `created_date` to all frontmatters). R4 required `last_updated` and no creation date, so a design doc could not record when it was created. The two dates now carry the names in the entry, and `last_updated` is replaced (scribe standard-10).
@@ -15,6 +17,8 @@ The Orbit evidence below cites tasks (`ORB-`) and Orbit's own design conventions
 **R8.** Two sources of the same fact drift. The Orbit backfill (constellation-works/orbit#6242) found human-decision-channel's banner still saying "proposed" after its core had landed.
 
 **R9.** A hand-maintained board goes stale within a week, which is the failure the board is meant to fix. Generating it from the docs and checking it in CI (STD-04 §R11) means the board can only be wrong if a doc is, and a missing stage stops the change that adds the folder.
+
+A standalone feature board gives readers one predictable location and avoids embedding the board in an already lengthy index (scribe standard-30).
 
 **R10–R11.** Orbit once ran a separate decision store with ids and a lifecycle. Measured over 210 records, 39% were cited from code, 55% only from other docs and 24% from nowhere; the store cost ten CLI subcommands and an MCP write path whose supersede half-worked. It was retired by ORB-10726, which moved the bodies into each feature's `4_decisions.md`. The two doors are the admission test that came out of that review (CONVENTIONS §4a, §4b): the code-anchored door keeps entries that explain surprising code, and the second door keeps standing preferences, which a code-citation-only test had wrongly discarded. The `Cost:` line is the cheapest test of whether a decision was real.
 

@@ -6,3 +6,6 @@ Version history of [STD-06](STD-06.md). Adopting repos pin the `version:` in its
 - **Editorial (2026-11-23, version unchanged):** the frontmatter drops `status`, which nothing read (ORB-27289).
 - v2 (2026-11-25): R4 frontmatter: `created_date` and `updated_date` (YYYY-MM-DD) replace `last_updated`; `last_validated`, where present, stays (scribe standard-10).
 - v3 (2026-11-27): R15 (public design docs do not quote a person's chat words; approvals are recorded as facts naming role or owner, date, and decision; binds new and changed text only, review-only) (scribe standard-29)
+- v4 (2026-11-27): Require the feature board at docs/design/FEATURES.md (scribe standard-30).
+- v5 (2026-11-28): Replace the scope track with a common feature scaffold and migrate scope documents (scribe standard-31, scribe standard-32). Adopters' scope templates, board generators and conventions text retire with the track.
+- **Editorial (2026-11-29, version unchanged):** Frontmatter `binds` set to the values the owner approved (ORB-29717, from ORB-29563's proposed diff); editorial, version unchanged.
