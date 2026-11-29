@@ -46,7 +46,7 @@ scribe entry list --tag preferences --status active
 1. Install with the block above. `make install` copies the `scribe` binary to `~/.cargo/bin`.
 2. Read the page from `scribe brief`. An empty data directory still prints it.
 3. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
-4. To mark a sentence or catalog a session, install the Claude Code, Codex or Antigravity integration using the [guide](docs/guide.md).
+4. To mark a sentence or catalog a session, install the Claude Code, Codex or Antigravity package using the [guide](docs/guide.md).
 5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.
 
 ## Features
