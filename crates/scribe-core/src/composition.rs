@@ -611,6 +611,30 @@ impl Context {
     }
 }
 
+/// Confirm `path` is an existing directory this process can list, and not a
+/// symbolic link. Plugin settings use this for an opted-in transcript root
+/// before they attach it to a [`Context`].
+///
+/// Only the final component is checked, matching `O_NOFOLLOW` on the
+/// configured root. Ancestors may be links, which is how temporary directories
+/// and ordinary home layouts stay usable.
+///
+/// # Errors
+///
+/// [`std::io::Error`] with [`std::io::ErrorKind::NotFound`] when `path` is
+/// missing, [`std::io::ErrorKind::InvalidInput`] when it is a symbolic link or
+/// not a directory, and the directory listing's error when it cannot be read.
+pub fn readable_directory(path: &Path) -> std::io::Result<()> {
+    let meta = scribe_tools::fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "the path is a symbolic link or not a directory",
+        ));
+    }
+    scribe_tools::fs::read_dir(path).map(|_| ())
+}
+
 /// The variable a provider sets to the calling session's id: what `group`
 /// reads to know who calls.
 pub(crate) const fn caller_env(provider: Provider) -> EnvVar {

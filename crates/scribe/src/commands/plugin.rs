@@ -25,7 +25,7 @@ use super::{consistency, session};
 use crate::error::CliError;
 use crate::output::{Output, PluginError, PluginReply};
 use clap::{Args, Subcommand};
-use scribe_core::composition::Context;
+use scribe_core::composition::{self, Context};
 use serde::Deserialize;
 use serde_json::Value;
 use std::io::Read;
@@ -115,8 +115,9 @@ struct RoutineInput {}
 enum Transcripts {
     /// This directory, or none.
     Fixed(Option<PathBuf>),
-    /// The `transcripts` setting, which a `codex_home` setting may leave
-    /// empty: the context then reads Codex's transcripts only.
+    /// The `transcripts` setting, which `codex_home` or `antigravity_home`
+    /// may leave empty: the context then reads that provider's transcripts
+    /// only. When both homes are set, Codex stays the default provider.
     CodexFallback,
 }
 
@@ -258,33 +259,36 @@ fn routine_reply(command: &'static str, result: Result<Output, CliError>) -> Plu
     }
 }
 
-/// The routine's [`Context`] over the plugin's `root` and `codex_home`
-/// settings, or the reply that refuses them.
+/// The routine's [`Context`] over the plugin's `root`, `codex_home` and
+/// `antigravity_home` settings, or the reply that refuses them.
 fn routine_context(config: &Value, transcripts: Transcripts) -> Result<Context, PluginReply> {
     let root = store_root(config)?;
     let codex_home = codex_home(config)?;
-    let (transcripts, codex_only) = match transcripts {
-        Transcripts::Fixed(dir) => (dir, false),
+    let antigravity_home = antigravity_home(config)?;
+    let transcripts_empty = config
+        .get("transcripts")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .is_empty();
+    let (transcripts, only) = match transcripts {
+        Transcripts::Fixed(dir) => (dir, None),
         Transcripts::CodexFallback => match transcripts_dir(config) {
-            Ok(dir) => (Some(dir), false),
-            Err(_)
-                if codex_home.is_some()
-                    && config
-                        .get("transcripts")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .is_empty() =>
-            {
-                (None, true)
+            Ok(dir) => (Some(dir), None),
+            Err(_) if transcripts_empty && codex_home.is_some() => {
+                (None, Some(scribe_core::Provider::Codex))
+            }
+            Err(_) if transcripts_empty && antigravity_home.is_some() => {
+                (None, Some(scribe_core::Provider::Antigravity))
             }
             Err(reply) => return Err(reply),
         },
     };
-    let routine = Context::at(root, transcripts).with_codex_home(codex_home);
-    Ok(if codex_only {
-        routine.with_provider(scribe_core::Provider::Codex)
-    } else {
-        routine
+    let routine = Context::at(root, transcripts)
+        .with_codex_home(codex_home)
+        .with_antigravity_home(antigravity_home);
+    Ok(match only {
+        Some(provider) => routine.with_provider(provider),
+        None => routine,
     })
 }
 
@@ -381,18 +385,52 @@ fn session_pass_error(err: CliError) -> PluginReply {
 
 /// Optional explicit provider state root shared by every plugin model path.
 fn codex_home(config: &Value) -> Result<Option<PathBuf>, PluginReply> {
+    optional_root(
+        config,
+        "codex_home",
+        "Codex's state directory, an absolute path such as /home/<user>/.codex",
+        false,
+    )
+}
+
+/// Optional Antigravity app-data directory. Empty disables discovery. A
+/// non-empty value must be an absolute existing directory this process can
+/// read, and not a symbolic link.
+fn antigravity_home(config: &Value) -> Result<Option<PathBuf>, PluginReply> {
+    optional_root(
+        config,
+        "antigravity_home",
+        "an absolute Antigravity app-data directory such as /home/<user>/.gemini/antigravity-cli",
+        true,
+    )
+}
+
+/// The absolute path `key` names, or `None` when it is absent or empty.
+/// `checked` also requires an existing readable directory that is not a link.
+fn optional_root(
+    config: &Value,
+    key: &str,
+    help: &str,
+    checked: bool,
+) -> Result<Option<PathBuf>, PluginReply> {
     match config
-        .get("codex_home")
+        .get(key)
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
     {
-        Some(_) => setting_path(
-            config,
-            "codex_home",
-            "",
-            "Codex's state directory, an absolute path such as /home/<user>/.codex",
-        )
-        .map(Some),
+        Some(_) => {
+            let path = setting_path(config, key, "", help)?;
+            if checked {
+                composition::readable_directory(&path).map_err(|err| {
+                    failure(
+                        "not_configured",
+                        format!("set [plugins.scribe] {key} to a directory, not a symlink ({err})"),
+                        false,
+                    )
+                })?;
+            }
+            Ok(Some(path))
+        }
         None => Ok(None),
     }
 }
@@ -559,8 +597,21 @@ fn group_close(input: &Value, config: &Value, apply: bool) -> PluginReply {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::disallowed_methods,
+        reason = "unit tests stage host directories for the antigravity_home checks"
+    )]
+
     use super::*;
     use serde_json::json;
+
+    struct RestoreMode<'a>(&'a std::path::Path, std::fs::Permissions);
+
+    impl Drop for RestoreMode<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(self.0, self.1.clone());
+        }
+    }
 
     fn locked() -> scribe_core::Error {
         scribe_core::Error::Locked {
@@ -655,5 +706,92 @@ mod tests {
         let set = json!({"root": root, "transcripts": dir});
         let routine = routine_context(&set, Transcripts::CodexFallback).unwrap();
         assert_eq!(routine.provider(), scribe_core::Provider::ClaudeCode);
+    }
+
+    fn error_code(reply: Result<Context, PluginReply>) -> String {
+        let Err(PluginReply::Error(error)) = reply else {
+            panic!("expected an error reply");
+        };
+        assert_eq!(error.code, "not_configured");
+        error.code.to_owned()
+    }
+
+    #[test]
+    fn antigravity_home_alone_wires_the_context_and_empty_roots_stay_unconfigured() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("root");
+        let agy = temp.path().join("agy");
+        std::fs::create_dir(&agy).unwrap();
+        let only = json!({
+            "root": root,
+            "transcripts": "",
+            "codex_home": "",
+            "antigravity_home": agy,
+        });
+        let routine = routine_context(&only, Transcripts::CodexFallback).unwrap();
+        assert_eq!(routine.provider(), scribe_core::Provider::Antigravity);
+        assert_eq!(routine.transcripts(), Some(agy.as_path()));
+
+        let both = json!({
+            "root": root,
+            "transcripts": "",
+            "codex_home": temp.path().join("codex"),
+            "antigravity_home": agy,
+        });
+        let routine = routine_context(&both, Transcripts::CodexFallback).unwrap();
+        assert_eq!(routine.provider(), scribe_core::Provider::Codex);
+        assert_eq!(
+            routine
+                .with_provider(scribe_core::Provider::Antigravity)
+                .transcripts(),
+            Some(agy.as_path())
+        );
+
+        for config in [
+            json!({
+                "root": root,
+                "transcripts": "",
+                "codex_home": "",
+                "antigravity_home": "",
+            }),
+            json!({"root": root}),
+        ] {
+            assert_eq!(
+                error_code(routine_context(&config, Transcripts::CodexFallback)),
+                "not_configured"
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn antigravity_home_fails_closed_on_relative_missing_linked_and_unreadable_paths() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("root");
+        let refuse = |home: &std::path::Path| {
+            let config = json!({"root": root, "transcripts": "", "antigravity_home": home});
+            error_code(routine_context(&config, Transcripts::CodexFallback))
+        };
+        assert_eq!(refuse(std::path::Path::new("rel")), "not_configured");
+        assert_eq!(refuse(&temp.path().join("missing")), "not_configured");
+
+        let file = temp.path().join("file");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(refuse(&file), "not_configured");
+
+        let real = temp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = temp.path().join("link");
+        symlink(&real, &link).unwrap();
+        assert_eq!(refuse(&link), "not_configured");
+
+        let closed = temp.path().join("closed");
+        std::fs::create_dir(&closed).unwrap();
+        let mode = std::fs::metadata(&closed).unwrap().permissions();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let _restore = RestoreMode(&closed, mode);
+        assert_eq!(refuse(&closed), "not_configured");
     }
 }

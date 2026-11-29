@@ -58,8 +58,9 @@ Orbit config and check one call:
 ```toml
 [plugins.scribe]
 root = "/home/<user>/.scribe"     # absolute; every tool answers not_configured until set
-transcripts = "/home/<user>/.claude/projects"   # optional when codex_home is set
+transcripts = "/home/<user>/.claude/projects"   # optional when codex_home or antigravity_home is set
 codex_home = "/home/<user>/.codex"             # optional Codex active and archived transcripts
+antigravity_home = "/home/<user>/.gemini/antigravity-cli"  # optional; one app-data directory, read-only
 session_distill_crew = "haiku"
 session_header_crew = "haiku"
 ```
@@ -126,6 +127,11 @@ PATH="$PWD/target/debug:$PATH" orbit plugin test plugin/.orbit-plugin \
 ```
 
 The default package reads opted-in Codex transcripts when `codex_home` is
-configured. The [generated Codex package](../orbit-codex/README.md) remains
-available with its additional Codex filesystem grants. Session-pass activities use Orbit's
-crew settings for both transcript providers.
+configured, and opted-in Antigravity transcripts when `antigravity_home` is
+set to one app-data directory (for example `~/.gemini/antigravity-cli`, never
+`~/.gemini` as a whole). Both default to empty, so a Claude-only install
+needs no new setting. The grant is read-only. The
+[generated Codex package](../orbit-codex/README.md) remains available with
+its additional Codex filesystem grants and the same optional
+`antigravity_home`. Session-pass activities use Orbit's crew settings for
+these transcript providers.
