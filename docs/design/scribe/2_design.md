@@ -47,7 +47,7 @@ STD-01 grammar:
 
 | Entry point | Called by | Does |
 |---|---|---|
-| `scribe hook <event>` | Claude Code and Codex hooks (the `plugin/claude-code/` and `plugin/codex/` packages) | Reads the hook's JSON on stdin. Captures `#scribe` instructions, switches cataloging on and off, marks session passes due, and handles the user's typed settlement lines. User-authored entries carry `author.kind: user`. |
+| `scribe hook <event>` | Claude Code, Codex and Antigravity hooks (the `plugin/claude-code/`, `plugin/codex/` and `plugin/antigravity/` packages) | Reads the hook's JSON on stdin. Captures `#scribe` instructions, switches cataloging on and off, marks session passes due, and handles the user's typed settlement lines. User-authored entries carry `author.kind: user`. |
 | `scribe plugin call` | Orbit's exec backend (`plugin/.orbit-plugin/`) | Reads the Orbit tool request on stdin, writes the `{"ok", …}` envelope on stdout. Serves the routines' tools. |
 | `scribe <noun> <verb>` and top-level commands | Daniel at a terminal, scripts, and agents through a shell (from S11) | Includes `entry list/show`, `session list/show`, `proposal list`, `tag list`, `session pass`, `consistency scan`, `scribe search`, and the agent write verbs ([§1.1](#11-the-cli-agent-surface)), including `session rebuild`, `session activate/deactivate` and `session catalog`. `transcript list/show` reads transcripts. |
 

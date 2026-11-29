@@ -433,6 +433,80 @@ fn shipped_antigravity_examples_name_the_provider_for_transcript_checks() {
     );
 }
 
+#[test]
+fn public_entry_points_name_the_shipped_antigravity_routes() {
+    // The README, the guide and the design's entry table send an Antigravity
+    // user to the package this checkout ships: the install commands name its
+    // folder, the events the guide names run the hook verbs its hooks.json
+    // calls, and the typed controls the guide lists are the ones answered above.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let doc = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
+    let readme = doc("README.md");
+    let guide = doc("docs/guide.md");
+    let design = doc("docs/design/scribe/2_design.md");
+    let makefile = doc("Makefile");
+
+    let package = root.join("plugin/antigravity");
+    for file in [
+        "plugin.json",
+        "hooks.json",
+        "bin/scribe-hook",
+        "skills/scribe/SKILL.md",
+    ] {
+        assert!(
+            package.join(file).is_file(),
+            "plugin/antigravity/{file} is not shipped"
+        );
+    }
+    for route in [
+        "agy plugin validate plugin/antigravity --strict",
+        "agy plugin install ./plugin/antigravity",
+    ] {
+        assert!(guide.contains(route), "the guide lacks `{route}`");
+    }
+    assert!(
+        makefile.contains("agy plugin install ./plugin/antigravity"),
+        "make update-plugins does not install the Antigravity package"
+    );
+
+    let hooks: Value =
+        serde_json::from_str(&std::fs::read_to_string(package.join("hooks.json")).unwrap())
+            .unwrap();
+    for (event, verb) in [
+        ("SessionStart", "session-start"),
+        ("PreInvocation", "user-prompt-submit"),
+        ("Stop", "stop"),
+    ] {
+        let route = format!("`{event}` runs `hook {verb}`");
+        assert!(guide.contains(&route), "the guide lacks `{route}`");
+        assert_eq!(
+            hooks["scribe"][event][0]["command"],
+            format!("sh ./bin/scribe-hook {verb}"),
+            "{event}"
+        );
+    }
+
+    assert!(
+        guide.contains("`/scribe on|off|status|group|catalog|continue`"),
+        "the guide does not list the Antigravity typed controls"
+    );
+    assert!(
+        guide.lines().any(|line| line == "## Antigravity package"),
+        "the guide has no Antigravity package section for the links to name"
+    );
+    assert!(
+        readme.contains("install the Claude Code, Codex or Antigravity package"),
+        "the README quick start omits the Antigravity package"
+    );
+    assert!(
+        design
+            .lines()
+            .any(|line| line.starts_with("| `scribe hook <event>` |")
+                && line.contains("`plugin/antigravity/`")),
+        "the design entry table omits the Antigravity hook package"
+    );
+}
+
 /// The commands in the `sh` fences of one reference, with `\` continuations joined.
 fn shell_commands(markdown: &str) -> Vec<String> {
     let mut commands = Vec::new();
