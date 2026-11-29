@@ -325,7 +325,7 @@ pub fn run<E: PortError>(
         }
     };
     for (result, say) in results.into_iter().zip(says) {
-        echo(&mut out, session, result, say);
+        echo(&mut out, session, provider, result, say);
     }
     Ok(out)
 }
@@ -380,7 +380,13 @@ fn requires_quote(mark: &Mark, tags: &TagTable) -> bool {
 }
 
 /// The echo and audit outcome of one recorded marker.
-fn echo(out: &mut Cataloged, session: &SessionId, result: MarkResult, say: Say) {
+fn echo(
+    out: &mut Cataloged,
+    session: &SessionId,
+    provider: Provider,
+    result: MarkResult,
+    say: Say,
+) {
     match (result, say) {
         (MarkResult::Already(_), _) => {
             // A marker a concurrent Stop settled: audited by that Stop.
@@ -406,18 +412,23 @@ fn echo(out: &mut Cataloged, session: &SessionId, result: MarkResult, say: Say) 
             // The agent gets the line whole, as typed: its quote must match the
             // user's words character for character. Only the user's echo above
             // is flattened and cut.
+            let provider = if provider == Provider::Antigravity {
+                " --provider antigravity"
+            } else {
+                ""
+            };
             let context = if evidence {
                 if quote_required {
                     // Some memory tags ask the agent to retain a result with
                     // both the user's exact words and the result's evidence.
                     format!(
-                        "scribe: the user marked a line with #scribe for you to record — \"{said}\". If it marks a result to keep, and you can point to its evidence, record it with the user's exact words and a nonempty evidence pointer (a path, task, run, experiment or commit): scribe entry add {hints} --author <name> --related session:{session} --quote '<their words>' --evidence '<pointer>' '<statement>'. If it marks nothing, record nothing."
+                        "scribe: the user marked a line with #scribe for you to record — \"{said}\". If it marks a result to keep, and you can point to its evidence, record it with the user's exact words and a nonempty evidence pointer (a path, task, run, experiment or commit): scribe entry add {hints} --author <name> --related session:{session}{provider} --quote '<their words>' --evidence '<pointer>' '<statement>'. If it marks nothing, record nothing."
                     )
                 } else {
                     // An evidence-only tag records the agent's own result;
                     // it takes the pointer that shows the result.
                     format!(
-                        "scribe: the user marked a line with #scribe for you to record — \"{said}\". If it marks a result to keep, and you can point to its evidence, record it as your finding with a nonempty evidence pointer (a path, task, run, experiment or commit): scribe entry add {hints} --author <name> --related session:{session} --evidence '<pointer>' '<statement>'. If it marks nothing, record nothing."
+                        "scribe: the user marked a line with #scribe for you to record — \"{said}\". If it marks a result to keep, and you can point to its evidence, record it as your finding with a nonempty evidence pointer (a path, task, run, experiment or commit): scribe entry add {hints} --author <name> --related session:{session}{provider} --evidence '<pointer>' '<statement>'. If it marks nothing, record nothing."
                     )
                 }
             } else {
@@ -427,7 +438,7 @@ fn echo(out: &mut Cataloged, session: &SessionId, result: MarkResult, say: Say) 
                     "'<statement>'"
                 };
                 format!(
-                    "scribe: the user marked a line with #scribe for you to record — \"{said}\". If it marks something to keep, record it as theirs with their exact words: scribe entry add {hints} --author <name> --related session:{session} --quote '<their words>' {statement}. If it marks nothing, record nothing."
+                    "scribe: the user marked a line with #scribe for you to record — \"{said}\". If it marks something to keep, record it as theirs with their exact words: scribe entry add {hints} --author <name> --related session:{session}{provider} --quote '<their words>' {statement}. If it marks nothing, record nothing."
                 )
             };
             out.context.push(context);

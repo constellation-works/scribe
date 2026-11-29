@@ -787,6 +787,9 @@ the turn's project; each hashtag on the line is a `--topic`. When the hint
 is an action tag or `handoff`, which refuse `--spoken` (`not_memory_tag`),
 the command ends `--quote '<their words>' '<statement>'` instead. When the hint
 is a `require_evidence` tag, the Stop context includes the evidence pointer.
+For an Antigravity transcript, each generated `entry add` command also passes
+`--provider antigravity` after `--related session:<id>`, so quote verification
+reads the provider that supplied the marker.
 For an evidence-only tag, it says to record a result as the agent's finding
 with a nonempty pointer (a path, task, run, experiment or commit), using
 `scribe entry add --tag <tag> --project <project> [--topic <topic>]...

@@ -5535,7 +5535,8 @@ marker to the main agent in its reply's `additionalContext`, with the
 `scribe entry add` command that records it with Daniel's quoted words
 (`--tag` from the marker's hint, `--project`, `--topic`, and `--spoken`
 unless the hinted tag is an action, evidence or handoff tag, which refuse
-it), and records the
+it). For Antigravity markers, the command also names `--provider antigravity`
+so quote verification reads the transcript that supplied the marker. Stop records the
 marker final as `refused` with code `agent_handoff`; a marker an older
 scribe left `pending` is handed over at its next Stop. `scribe mark retry`
 goes; `scribe mark list` stays, listing markers with no entry from scribe.
