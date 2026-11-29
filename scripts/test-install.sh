@@ -35,6 +35,36 @@ esac
 FETCH
 chmod +x "$fixture/bin/curl"
 
+# Exercise the exact README bootstrap offline, including a tampered installer.
+mkdir "$fixture/bootstrap"
+printf '#!/bin/sh\nprintf ran > "$BOOTSTRAP_MARKER"\n' > "$fixture/assets/install.sh"
+if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum < "$fixture/assets/install.sh" | cut -d ' ' -f 1 > "$fixture/assets/install.sh.sha256"
+else
+    shasum -a 256 < "$fixture/assets/install.sh" | cut -d ' ' -f 1 > "$fixture/assets/install.sh.sha256"
+fi
+awk '/^## Quick start$/ { quick=1; next } quick && /^```sh$/ { block=1; next } block && /^```$/ { exit } block { print }' README.md > "$fixture/bootstrap.sh"
+printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/scribe"
+chmod +x "$fixture/bin/scribe"
+export BOOTSTRAP_MARKER="$fixture/bootstrap/ran"
+export PATH="$fixture/bin:$PATH"
+export EXPECTED_TAG=vX.Y.Z EXPECTED_ASSET=install.sh FIXTURE_ASSETS="$fixture/assets"
+(cd "$fixture/bootstrap" && sh "$fixture/bootstrap.sh")
+test -f "$BOOTSTRAP_MARKER"
+printf 'printf tampered > "$BOOTSTRAP_MARKER"\n' >> "$fixture/assets/install.sh"
+if (cd "$fixture/bootstrap" && sh "$fixture/bootstrap.sh") > "$fixture/bootstrap-error" 2>&1; then
+    printf 'Bootstrap accepted an invalid installer checksum\n' >&2
+    exit 1
+fi
+grep -F 'Installer SHA-256 mismatch' "$fixture/bootstrap-error"
+test "$(cat "$BOOTSTRAP_MARKER")" = ran
+mv "$fixture/assets/install.sh.sha256" "$fixture/assets/saved-checksum"
+if (cd "$fixture/bootstrap" && sh "$fixture/bootstrap.sh") > "$fixture/bootstrap-error" 2>&1; then
+    printf 'Bootstrap accepted a failed checksum download\n' >&2
+    exit 1
+fi
+test "$(cat "$BOOTSTRAP_MARKER")" = ran
+
 export PATH="$fixture/bin:$PATH"
 export EXPECTED_TAG="$version" EXPECTED_ASSET="$asset" FIXTURE_ASSETS="$fixture/assets"
 export SCRIBE_INSTALL_DIR="$fixture/install"
