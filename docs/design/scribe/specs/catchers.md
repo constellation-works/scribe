@@ -1,6 +1,6 @@
 ---
 type: design
-summary: "Spec: catchers — the [tags.<tag>.capture] fields (from, route, triggers, criteria, not, max_open), how the session pass applies them, the shipped preferences and standard catchers, and example catchers (orbit, todo, issue, idea) that are config only"
+summary: "Spec: catchers — the [tags.<tag>.capture] fields (from, route, triggers, criteria, not, max_open), how the session pass applies them, the shipped preferences, standard and rule catchers, and example catchers (orbit, todo, issue, idea) that are config only"
 last_validated: 2026-11-26
 ---
 
@@ -18,11 +18,11 @@ is config only: no code change, no format step.
 
 ## Why This Exists
 
-Phase 2 of §15.9 made the shipped set two catchers, `preferences` and
+Phase 2 of §15.9 made the shipped set `preferences` and
 `standard`, and moved `idea` and the issue record kind to config examples
 (Daniel: "it should be a tag"; "No, example only"). This page is where those
 examples live and where the fields are defined for anyone writing their
-own.
+own. `rule` was added to the shipped set later.
 
 ## Fields
 
@@ -91,6 +91,10 @@ opens no claim under any route, and may name any tag, catcher or not.
 |---|---|---|---|---|---|
 | `preferences` (aliases `preference`, `pref`; "A standing rule {user} wants agents to follow."; stale after 180 days) | user | propose | "always", "never", "should not", "from now on", "I prefer", "by default" | a standing rule from the user that applies beyond the work at hand | a choice about one page or task; an acknowledgement; a one-off command |
 | `standard` (`action = true`, `require_quote = true`; "A rule for how code or docs are written across {user}'s projects, in {user}'s words."; never stale) | user | propose | "as a standard", "our standard", "every repo", "all repos", "across repos", "house style", "convention" | a rule for how code or docs are written across the user's projects | a rule for one repository or one change; a preference about how agents talk or work |
+
+`rule` (alias `rules`) holds operating rules for agents across sessions and hosts, in the user's words, including scope and source. Rules for code or documentation belong under `standard`. It ships with the same capture settings as `standard`.
+
+An existing store tag `rules` with alias `rule` takes precedence over the unmodified shipped definition and retains its settings and entries.
 
 ## Example catchers
 

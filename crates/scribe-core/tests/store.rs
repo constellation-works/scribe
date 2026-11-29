@@ -128,6 +128,7 @@ fn the_fixture_reads_whole_and_reading_writes_nothing() {
             (String::from("open-item"), 0, true),
             (String::from("preferences"), 1, true),
             (String::from("rituals"), 1, false),
+            (String::from("rule"), 0, true),
             (String::from("standard"), 0, true),
         ]
     );

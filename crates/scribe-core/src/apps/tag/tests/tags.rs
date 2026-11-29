@@ -21,6 +21,7 @@ fn a_summary_counts_entries_per_tag_and_keeps_unconfigured_ones() {
             ("open-item", 0, true),
             ("preferences", 2, true),
             ("rituals", 1, false),
+            ("rule", 0, true),
             ("standard", 0, true)
         ]
     );
