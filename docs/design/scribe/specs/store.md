@@ -12,7 +12,7 @@ a record under an id its file does not carry. The design is
 [2_design.md §3](../2_design.md#3-storage); this spec is what the code does.
 The code writes format <!-- current-format -->32 in exports and stamps, and refuses a stamp newer than <!-- current-format -->32. Since phase 8 it reads no record file: every record is a row of `scribe.db`, and the files a file store left are imported into its archive tables (see [The file store's archives in scribe.db](#the-file-stores-archives-in-scribedb-phase-8)). The format history below says what each format added; no build reads a format-22 or older file now. Format 32 exports logical kit audit records. Schema 21 drops the SQLite audit table and its registration. Format 31 adds the optional `decision` and `item` entry objects. SQLite schema 17 adds their nullable JSON columns and replaces the trial tag registrations. Format 30 permits withdrawn claims, deleted citations and legacy memory items retired with their sources erased. Format 29 adds groups and seats in SQLite schema 9. SQLite schema 11 adds group turn capture and closing summaries. SQLite schema 12 adds optional `groups.slug` and a unique partial index for open slugs. Format 28 adds an optional `handoff_mode` (`continue` or `new`) to entries; SQLite schema 7 adds its nullable column, and older databases read it as null until the next write migrates them. SQLite schema 8 removes stale rebuild checkpoints for forgotten sessions; export omits them before that migration runs. Schema 10 records completion of the required WAL cleanup, retrying after a busy reader, a busy writer, or interruption, including on stores already at schema 9. Format 26 moves the
 sessions into `scribe.db`
-([2_design.md §15.7](../2_design.md#157-storage), phase 6): records,
+([2_design.md §15.7](../2_design.md#157-storage-one-sqlite-database), phase 6): records,
 switches, Codex cursors and rebuild checkpoints become rows (schema version
 3); the first write that touches a session moves the session files to
 `pre-sqlite-<date>/` (a write that touches no session leaves them in files),
@@ -123,7 +123,6 @@ user's file could pass for one of Daniel's records.
 ├── control.json                         0600, optional; after the move only the format stamp
 ├── pre-sqlite-<yyyy-mm-dd>/             0700, the files the phase 6–7 move took in (`sessions/`, `entries/`, the JSON documents, `audit.jsonl`, `.codex-<id>.lock`); imported into the archive tables and removed by the next write (phase 8)
 ├── locks/codex-<id>.lock                0600, the Codex ingestion lock of a session (phase 6)
-├── locks/rebuild-<id>.lock              0600, the rebuild lock of a session (phase 6)
 ├── proposals.json                       0600, optional until the move (formats 1–26); after it an empty format stamp
 ├── tags.json                            0600, optional (introduced at format 5, S12); after the move an empty format stamp
 ├── pickups.json                         0600, optional (introduced at format 8); after the move an empty format stamp
@@ -142,6 +141,10 @@ user's file could pass for one of Daniel's records.
 The `control.json` format stamp after the move is described in
 [Documents in scribe.db (phase 7)](#documents-in-scribedb-phase-7).
 
+The phase 6 rebuild lock, `locks/rebuild-<id>.lock`, is not in the tree: the
+job replaced it with optimistic checks (ORB-28143), so no lock is held across
+its steps.
+
 The live root `audit.jsonl` is the kit audit log, not a file-store leftover;
 store writes do not archive or remove it. An `audit.jsonl` inside an existing
 `pre-sqlite-*` directory is retained as part of that archive.
@@ -158,7 +161,7 @@ metadata (see
 
 ## scribe.db (phase 4)
 
-The SQLite database of [2_design.md §15.7](../2_design.md#157-storage),
+The SQLite database of [2_design.md §15.7](../2_design.md#157-storage-one-sqlite-database),
 opened, configured, checkpointed and migrated through the kit's `cw-sqlite`
 (which compiles bundled SQLite with FTS5 on and re-exports `rusqlite`).
 Only `scribe-store`'s `db/` opens it. It holds the session pass's
@@ -243,7 +246,7 @@ imported (see
 Its statements use `IF NOT EXISTS`, so a step replayed on a database an
 older build set back keeps its tables.
 
-### Tables (version 20)
+### Tables (version 21)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
@@ -444,7 +447,8 @@ forgotten checkpoints even before a write removes them.
 
 A forgotten session takes no record, message, group, rebuild or switch write.
 Explicit passes, catalogs and `/scribe on` report `session_forgotten`.
-Rebuild also checks after acquiring its per-session lock.
+Rebuild also checks again before it writes, since no lock is held across its
+steps (ORB-28143).
 
 ### Sessions in scribe.db (phase 6)
 
@@ -499,9 +503,9 @@ Rebuild also checks after acquiring its per-session lock.
   after the commit and close the journal (§15.6). A crash after the commit
   leaves the journal open for the next memory or pass write to replay; a
   failure before it writes nothing.
-- **Locks.** The Codex ingestion lock and the rebuild lock are
-  `locks/codex-<id>.lock` and `locks/rebuild-<id>.lock`, created `0600` in a
-  `0700` directory and kept after release.
+- **Locks.** The Codex ingestion lock is `locks/codex-<id>.lock`, created
+  `0600` in a `0700` directory and kept after release. The phase 6 rebuild
+  lock (`locks/rebuild-<id>.lock`) was retired with the job (ORB-28143).
 - **`scribe export <dir>`** writes every session to a missing or empty
   directory, created `0700`, reading the store only (no lock, no write):
   `--as markdown` (the default) as `sessions/<yyyy>/<mm>/<id>.md` record
@@ -1413,9 +1417,10 @@ exits 0.
   rebuild began. Checkpoints use the same format-4 session shape; their
   `updated` pins that visible revision rather than the checkpoint write time.
   No new persisted field or store version is needed. Each rebuilt segment
-  has `origin: rebuild`. A per-session `locks/rebuild-<id>.lock` serializes
-  rebuilders without holding a write transaction over model calls. The lock file
-  remains after release; ordinary reads skip it. A changed visible revision
+  has `origin: rebuild`. Phase 6 serialized rebuilders with a per-session
+  `locks/rebuild-<id>.lock`, without holding a write transaction over model
+  calls; the job replaced that lock with optimistic checks (ORB-28143), so no
+  lock is held across its steps. A changed visible revision
   causes rebuild to read the transcript again and fold in newer messages
   before retrying replacement. A successful replacement removes its
   checkpoint in the transaction that writes the record. It records `rebuilt_by` (format 6) with the `--author` that ran it. Identity, creation time, links and activity/catalog fields

@@ -580,8 +580,10 @@ boundaries), vendored under [docs/standards/](standards/README.md).
 rules. The top of the tree:
 
 ```text
-crates/scribe-core/    domain library, including store/
 crates/scribe/         the scribe binary
+crates/scribe-core/    apps, runtime and composition
+crates/scribe-store/   scribe.db, repositories and record contracts
+crates/scribe-tools/   transcript, marker, payload and window functions for hooks and activities
 plugin/claude-code/    Claude Code hooks and the /scribe command
 plugin/codex/          Codex plugin
 plugin/.orbit-plugin/  Orbit plugin
