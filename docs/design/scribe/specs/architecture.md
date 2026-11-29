@@ -459,7 +459,7 @@ becomes `mod.rs`; the rest become flow files named for their command
 | `documents`, `sessions`, `memory`, `tags`, `marks`, `pickups`, `candidates`, `ids` | the repository of that record; id resolution helpers stay beside it |
 | command audit | `composition/execute.rs` and the kit audit log |
 | `lib.rs` list and view types | `contracts/` when a command returns them, else the repository |
-| `init` | `scribe-core/src/apps/admin/` |
+| `init` | `scribe-core/src/apps/init/` (amended: the plan said `apps/admin/`) |
 | `seed`, `testing` | unchanged, behind `test-support` |
 
 ### `scribe` (binary)
@@ -615,8 +615,9 @@ invariants.
 - **`run` stays `pub(crate)`.** Tests use `exec`, `exec_unaudited` and the
   `test-support` entry points.
 - **The app order is a total order** (`tag < mark < memory < entry <
-  proposal < session < group < search < brief < consistency < hook <
-  admin`), as the imports set it (#425–#431).
+  proposal < session < transcript < group < search < brief < consistency <
+  hook < init < store`), as the imports set it (#425–#431). The app that
+  was `admin` in the plan is `init`.
 - **The store's error is `store/error.rs`**, not `core/runtime/errors.rs`
   (#449). Every store call returns it, and the store sits below the core.
 - **`voice` is split** (#454): the prompt half is `core/config/voice.rs`,
