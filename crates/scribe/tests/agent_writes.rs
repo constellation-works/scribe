@@ -555,5 +555,48 @@ fn all_agent_verbs_require_author_and_ambiguous_prefixes_exit_two() {
     assert_eq!(json(&out.stderr)["code"], "id_ambiguous");
 }
 
+#[test]
+fn a_single_write_stays_audited_when_post_commit_archive_cleanup_fails() {
+    use scribe_core::apps::tag::{Command, TagAddInput, exec};
+    use scribe_core::composition::Context;
+    use scribe_core::testing::db::CRASH_BEFORE_REMOVAL;
+
+    let fx = Fixture::new();
+    // The first write imports this archive and removes it after its commit;
+    // the injected failure makes that removal fail once.
+    fx.create_private_dir_all(&fx.root().join("pre-sqlite-fixture"));
+    let file = fx.root().join("pre-sqlite-fixture/old.txt");
+    std::fs::write(&file, "archive").unwrap();
+    support::make_private(&file);
+    let ctx = Context::at(fx.root(), None);
+    let add = || {
+        Command::Add(TagAddInput {
+            name: "finding".parse().unwrap(),
+            aliases: Vec::new(),
+            description: "Staged for the cleanup-failure check.".to_owned(),
+            stale_after_days: None,
+            author: "opus".parse().unwrap(),
+        })
+    };
+
+    CRASH_BEFORE_REMOVAL.with(|flag| flag.set(true));
+    let failed = exec(&ctx, add()).err().unwrap();
+    assert_eq!(failed.code(), "io_error");
+
+    // The tag committed before the cleanup failed, so a retry finds it.
+    let retry = exec(&ctx, add()).err().unwrap();
+    assert_eq!(retry.code(), "tag_conflict");
+
+    // The committed add is audited as a success, not as the cleanup failure.
+    let records = support::audit_lines(&fx.root());
+    assert_eq!(records.len(), 2, "{records:?}");
+    assert_eq!(records[0]["command"], "tag add");
+    assert_eq!(records[0]["status"], "success");
+    assert_eq!(records[0]["target"], "finding");
+    assert_eq!(records[1]["command"], "tag add");
+    assert_eq!(records[1]["status"], "failure");
+    assert_eq!(records[1]["error_code"], "tag_conflict");
+}
+
 include!("agent_writes/proposals.rs");
 include!("agent_writes/authorship_and_findings.rs");
