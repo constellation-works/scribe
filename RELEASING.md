@@ -62,10 +62,10 @@ Task work never edits `CHANGELOG.md` ([AGENTS.md](AGENTS.md)). A release-prepara
 Check for drift before committing:
 
 ```sh
-v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-grep -rn --include='*.json' --include='*.yaml' -E '"?version"?: *"?[0-9]+\.[0-9]+\.[0-9]+' plugin | grep -v "$v"   # prints nothing
-git grep -n "$v" -- Cargo.lock | head
+python3 scripts/check-release-versions.py
 ```
+
+The gate compares each version in the Cargo.lock and manifest rows above with `[workspace.package].version` for exact equality. It prints `release-versions: ok` only when every one matches. A missing key, an unreadable file, a different value or a prefix match such as `0.3.01` fails, and the diagnostic names the file or lockfile package. Its regression cases are in `scripts/tests/check-release-versions.sh`.
 
 Leave other `0.X.Y` strings alone.
 
