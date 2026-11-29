@@ -255,7 +255,10 @@ one-based number. An open item adds `state` before its fields and, once
 set, `answer` and `answered` (time, session and recorder), then `closed`
 (time and closer), `closed_decision` and `closed_note`. Plain and table
 list rows retain their existing columns; a list holding an open item adds
-a last `STATE` column (`-` for other entries).
+a last `STATE` column (`-` for other entries). The `AUTHOR` column is the
+entry's author, not the item's asker; read the asker from `item.asked_by` in
+`entry list --json`, which is where the skill sends an agent that expands the
+brief's overflow line.
 The `related` array can contain `doc:<repo>/<path>#<anchor>` references.
 When `decisions` resolves to the shipped `decision` tag, `ask --tag decisions`
 also includes entries filed under the historical `decisions` name.

@@ -256,4 +256,40 @@ fn the_brief_overflow_list_reaches_an_answered_item_beyond_ten_open_ones() {
         both.iter().any(|s| s == "open-item-11 answered"),
         "{both:?}"
     );
+
+    // The text list shows the entry author, not the asker, so the skill sends
+    // an agent to the JSON list: every item there, including those past the
+    // brief's ten lines, carries its own asker, distinct from its author.
+    let all = json(
+        &fx.check(
+            Cli(&[
+                "entry",
+                "list",
+                "--tag",
+                "open-item",
+                "--state",
+                "open",
+                "--state",
+                "answered",
+                "--json",
+            ]),
+            Success,
+        )
+        .stdout,
+    );
+    let entries = all["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 11, "{all}");
+    for entry in entries {
+        assert_eq!(entry["item"]["asked_by"], "0-chief", "{entry}");
+        assert_eq!(entry["author"]["name"], "opus", "{entry}");
+    }
+
+    let skill = include_str!("../../../../../skills/scribe/SKILL.md")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        skill.contains("--state answered --json") && skill.contains("`item.asked_by`"),
+        "the skill's overflow step must send the agent to the JSON asker"
+    );
 }
