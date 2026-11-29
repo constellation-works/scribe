@@ -8,6 +8,8 @@ created_date: 2026-11-22
 updated_date: 2026-11-26
 last_validated: 2026-11-22
 related: [STD-08-economy, STD-09-project-docs]
+binds:
+  globs: ["**/SKILL.md", "AGENTS.md", "CLAUDE.md", "**/AGENTS.md", "**/CLAUDE.md", "**/GEMINI.md"]
 ---
 
 # Agent context files
