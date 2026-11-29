@@ -8,12 +8,13 @@ Contents:
 A group is a named piece of shared work across the sessions on this host. Its
 id is `g-<n>`. Use its id, a unique prefix, or a project group slug wherever
 a command takes a group selector.
-For open, join, leave and close in Codex, put `--provider codex` before
-`group` so scribe can find the calling session.
+In Codex or Antigravity, put `--provider codex` or `--provider antigravity`
+before `group` (`<provider>` in SKILL.md) so scribe can find the calling session
+and read its transcript for quote checks.
 
 ## Group commands
 
-- **Open.** `scribe group open --title '<title>' --kind <kind> [--project <project>]
+- **Open.** `scribe --provider <provider> group open --title '<title>' --kind <kind> [--project <project>]
   [--related <ref>] --quote '<their words>'`, with `--related` repeated for each
   task, PR or repository. Open a group only when the human asks: the quote must
   be a verbatim span of one of the human's typed turns in this session.
@@ -121,8 +122,8 @@ For open, join, leave and close in Codex, put `--provider codex` before
   which is the whole id when it is shorter. It never displaces a held seat; the
   role is `member`.
 - **Agent join.** An agent joining a project group with
-  `scribe group join <slug> --author <name>` (prefix `--provider codex` before
-  `group` in Codex) can omit `--as` and `--role` to take those defaults.
+  `scribe group join <slug> --author <name>` (prefix `--provider <provider>` before
+  `group` in Codex or Antigravity) can omit `--as` and `--role` to take those defaults.
 
 To add past sessions, give the human `/scribe group add <slug> <session-id>...`
 to type, naming the sessions to add. It creates the project group when absent

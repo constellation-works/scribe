@@ -9,7 +9,7 @@ shipped `handoff` tag, naming this session in `--related` and quoting their
 request word for word from one of their typed turns in this session:
 
 ```sh
-scribe entry add --tag handoff --author <name> --project <project> \
+scribe --provider <provider> entry add --tag handoff --author <name> --project <project> \
   --related session:<this session id> [--mode continue|new] --quote '<their request>' \
   '## State
 ...
@@ -25,6 +25,8 @@ scribe entry add --tag handoff --author <name> --project <project> \
 ...'
 ```
 
+- **Provider.** The quote check reads this session's transcript for
+  `--provider <provider>` (see SKILL.md).
 - **Quote check.** A supplied `--quote` must quote a typed turn verbatim for
   at least 8 characters. For self-refresh, `--mode continue|new` may be used
   without a quote when `CLAUDE_CODE_SESSION_ID` matches the related session

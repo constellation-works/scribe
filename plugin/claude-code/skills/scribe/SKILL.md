@@ -13,6 +13,11 @@ For model-backed commands select `--provider codex` in Codex or
 use `--provider antigravity` for its transcripts. List, show and search share
 the same store without a model call. Use `--help` for filters and write arguments.
 
+Quote and `--instruction` checks read the transcripts of the provider named by
+`--provider`, which defaults to `claude-code`. The references' examples therefore
+write `--provider <provider>` before the subcommand, where `<provider>` is
+`codex`, `claude-code` or `antigravity` for the session you run in.
+
 ## Start of a session: read preferences, present the brief
 
 On the first turn of every interactive session in a project, read the

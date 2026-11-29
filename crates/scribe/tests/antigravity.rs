@@ -14,6 +14,7 @@ mod subject;
 mod support;
 
 use crate::support::command::Exit::{Capture, Code, Success};
+use crate::support::command::Text;
 use serde_json::{Value, json};
 use subject::*;
 use support::text;
@@ -334,4 +335,92 @@ fn session_end_is_refused_and_the_plugin_bundle_is_valid() {
     );
     assert_eq!(ran.status.code(), Some(0), "{}", text(&ran.stderr));
     assert_eq!(text(&ran.stdout).trim(), "{}");
+}
+
+#[test]
+fn skill_handoff_quote_verifies_against_an_antigravity_only_transcript() {
+    // The shipped handoff example, run with the provider its references name:
+    // the quote is read from this Antigravity conversation and the write lands.
+    let f = support::Fixture::new();
+    let mut agy = Agy::new(&f);
+    agy.typed("please hand this session off to the next one");
+    agy.write();
+    let related = format!("session:{ID}");
+    let body = "## State\n(none)\n## In flight\n(none)\n## Next\n(none)\n## Waiting on you\n(none)\n## Do not touch\n(none)\n## Pointers\n(none)";
+    let args = [
+        "entry",
+        "add",
+        "--tag",
+        "handoff",
+        "--author",
+        "antigravity-test",
+        "--project",
+        "scribe",
+        "--related",
+        related.as_str(),
+        "--quote",
+        "hand this session off",
+        body,
+    ];
+    let out = f.check(&args, Text);
+    assert!(out.contains("handoff-1"), "{out}");
+}
+
+#[test]
+fn shipped_antigravity_examples_name_the_provider_for_transcript_checks() {
+    // A quote, an instruction or a session reference is checked against the
+    // transcripts of `--provider`, which defaults to Claude Code. Each example
+    // the Antigravity mirror ships for those commands must name the provider.
+    let references = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugin/antigravity/skills/scribe/references");
+    let mut checked = 0;
+    for file in std::fs::read_dir(&references).unwrap() {
+        let path = file.unwrap().path();
+        let markdown = std::fs::read_to_string(&path).unwrap();
+        for command in shell_commands(&markdown) {
+            let checks = ["--quote", "--instruction", "session:"];
+            if !checks.iter().any(|needle| command.contains(needle)) {
+                continue;
+            }
+            checked += 1;
+            assert!(
+                command.contains("--provider "),
+                "{}: {command}",
+                path.display()
+            );
+        }
+    }
+    assert!(
+        checked >= 8,
+        "only {checked} transcript-checked examples were found"
+    );
+}
+
+/// The commands in the `sh` fences of one reference, with `\` continuations joined.
+fn shell_commands(markdown: &str) -> Vec<String> {
+    let mut commands = Vec::new();
+    let mut in_shell = false;
+    let mut open: Option<String> = None;
+    for line in markdown.lines() {
+        if line.trim_start().starts_with("```") {
+            in_shell = line.trim() == "```sh";
+            open = None;
+            continue;
+        }
+        if !in_shell {
+            continue;
+        }
+        let text = line.trim();
+        let command = match open.take() {
+            Some(head) => format!("{head} {text}"),
+            None if text.starts_with("scribe ") => text.to_owned(),
+            None => continue,
+        };
+        if let Some(head) = command.strip_suffix('\\') {
+            open = Some(head.trim_end().to_owned());
+        } else {
+            commands.push(command);
+        }
+    }
+    commands
 }
