@@ -481,17 +481,19 @@ Nothing moves from files since phase 8, so the moved counts are 0 and
 the table prints one field per line (`audit torn` only when not 0). It is
 a write: audited as `store migrate`.
 
-**Export** (phase 6, `export <dir>`): `{"dir", "format", "sessions",
-"files", "skipped"}`, `format` `markdown` or `jsonl`, `files` the paths
-written relative to `dir`, `skipped` the records that did not read. Each
-skipped record also produces a stderr warning in every mode; a corrupt audit
-row is identified by its log path and physical line number. An unterminated
-final audit fragment is not a skipped record: it is omitted without a warning
-until a later append terminates it, and then it is reported like any other
-corrupt row. Plain
-prints one path per line; the table prints `dir`, `format`, `sessions`,
-`files` (a count) and `skipped`. It reads only and is not audited. Neither
-format writes the archive tables (phase 8).
+**Export** (phase 6, `export <dir>`): JSON `{"dir", "format", "sessions",
+"entries", "claims", "audit_lines", "files", "skipped"}`; `sessions`,
+`entries`, `claims` and `audit_lines` are numeric counts. `format` is
+`markdown` or `jsonl`, `files` contains the paths written relative to `dir`,
+and `skipped` contains the records that did not read. Each skipped record
+also produces a stderr warning in every mode; a corrupt audit row is
+identified by its log path and physical line number. An unterminated final
+audit fragment is not a skipped record: it is omitted without a warning until
+a later append terminates it, and then it is reported like any other corrupt
+row. Plain prints one path per line; the table prints `dir`, `format`,
+`sessions`, `entries`, `claims`, `audit lines`, `files` (a count) and
+`skipped`. It reads only and is not audited. Neither format writes the
+archive tables (phase 8).
 
 **Issue** (format 17) is removed in phase 2 (2_design.md §15.9) with the
 `issue` noun: `issue list|show|add|occur|update|move|search|stats` exit 2
