@@ -2992,7 +2992,7 @@ computing `candidate_limit`) and in `consistency scan`
 the effective tag table as `rejected` with `settled_author: {kind: scribe,
 name: tag-retired}`, `settled_by: null`, and `closed_reason: tag_retired`. Each
 close writes one audit line (`target` `p-<n>`), `proposal list` displays
-`CLOSED_REASON` in table and plain output, and closed candidates stay in the
+it as `closed_reason` in plain output and under `CLOSED REASON` in the table, and closed candidates stay in the
 suppression set.
 
 ### 11.4 Issues

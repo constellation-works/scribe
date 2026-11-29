@@ -5,7 +5,6 @@ use scribe_core::{ContentFrom, Entry, ShortIds};
 use serde::Serialize;
 use std::fmt::{self, Write as _};
 use std::io::Write;
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::common::color::role_for_status;
 use super::common::console::Sink;
@@ -312,7 +311,6 @@ pub(crate) fn list<O: Write, E: Write>(
 ) -> Result {
     let json = envelope("entries", items, total, warnings);
     let mode = sink.terminal().mode();
-    let width = sink.terminal().width();
     sink.emit(&json, |_| {
         // A STATE column, last so the other columns keep their places, only
         // when the list holds an open item (2_design.md §18.5).
@@ -335,10 +333,6 @@ pub(crate) fn list<O: Write, E: Write>(
                     items.iter().map(|entry| entry_row(entry, mode)).collect(),
                 )
             };
-        let (columns, rows) = match (mode, width) {
-            (Mode::Table, Some(width)) => fit_entries(rows, width),
-            _ => (columns, rows),
-        };
         table(mode, columns, rows)
     })
 }
@@ -356,131 +350,19 @@ pub(crate) fn show<O: Write, E: Write>(
     })
 }
 
+/// On a terminal the kit leaves out `TOPICS`, then `PROJECT`, then `AUTHOR`
+/// while `CONTENT` would be cut below its readable width.
 fn entry_columns() -> Vec<Column> {
     vec![
         left("ID"),
         left("STATUS"),
-        left("PROJECT"),
-        left("TOPICS"),
+        left("PROJECT").optional(1),
+        left("TOPICS").optional(0),
         left("CREATED"),
         cut("CONTENT"),
-        left("AUTHOR"),
+        left("AUTHOR").optional(2),
         right("AGE"),
     ]
-}
-
-// Preserve useful content before optional metadata. When even the fixed columns
-// cannot fit, cut them too, so an unusually narrow terminal still never wraps.
-fn fit_entries(mut rows: Vec<Vec<Cell>>, limit: usize) -> (Vec<Column>, Vec<Vec<Cell>>) {
-    let mut headers = vec![
-        "ID", "STATUS", "PROJECT", "TOPICS", "CREATED", "CONTENT", "AUTHOR", "AGE",
-    ];
-    if rows.first().is_some_and(|row| row.len() == 9) {
-        headers.push("STATE");
-    }
-    let mut indices: Vec<usize> = (0..headers.len()).collect();
-    for optional in [3, 2] {
-        if rows
-            .iter()
-            .all(|row| row[optional].text.is_empty() || row[optional].text == "-")
-        {
-            indices.retain(|&i| i != optional);
-        }
-    }
-    let natural: Vec<usize> = headers
-        .iter()
-        .enumerate()
-        .map(|(i, header)| {
-            rows.iter()
-                .map(|row| UnicodeWidthStr::width(cw_cli::escape(&row[i].text).as_ref()))
-                .fold(header.len(), usize::max)
-        })
-        .collect();
-    let needed = |indices: &[usize]| -> usize {
-        indices
-            .iter()
-            .map(|&i| {
-                if i == 5 {
-                    natural[i].clamp(7, 20)
-                } else {
-                    natural[i]
-                }
-            })
-            .sum::<usize>()
-            + 2 * indices.len().saturating_sub(1)
-    };
-    for optional in [3, 2, 6] {
-        if needed(&indices) > limit {
-            indices.retain(|&i| i != optional);
-        }
-    }
-    // On very small screens omit columns from the right until gutters fit.
-    while indices.len() > 1 && 2 * (indices.len() - 1) >= limit {
-        indices.pop();
-    }
-    let mut widths: Vec<usize> = indices.iter().map(|&i| natural[i]).collect();
-    let mut excess =
-        (widths.iter().sum::<usize>() + 2 * indices.len().saturating_sub(1)).saturating_sub(limit);
-    // Content yields first to the natural fixed widths, then fixed widths if
-    // the screen is too small to accommodate them.
-    for wanted in [5, 0, 1, 4, 7, 8, 2, 3, 6] {
-        if let Some(pos) = indices.iter().position(|&i| i == wanted) {
-            let give = excess.min(widths[pos]);
-            widths[pos] -= give;
-            excess -= give;
-        }
-    }
-    let kept: Vec<(usize, usize)> = indices
-        .into_iter()
-        .zip(widths)
-        .filter(|&(_, width)| width > 0)
-        .collect();
-    let (indices, widths): (Vec<_>, Vec<_>) = kept.into_iter().unzip();
-    let columns = indices
-        .iter()
-        .zip(&widths)
-        .map(|(&i, &width)| {
-            let header = clip(headers[i], width);
-            if i == 7 {
-                Column::new(header).right()
-            } else {
-                Column::new(header)
-            }
-        })
-        .collect();
-    for row in &mut rows {
-        for (&i, &width) in indices.iter().zip(&widths) {
-            row[i].text = clip(cw_cli::escape(&row[i].text).as_ref(), width);
-        }
-    }
-    let rows = rows
-        .into_iter()
-        .map(|row| indices.iter().map(|&i| row[i].clone()).collect())
-        .collect();
-    (columns, rows)
-}
-
-fn clip(text: &str, width: usize) -> String {
-    if UnicodeWidthStr::width(text) <= width {
-        return text.to_owned();
-    }
-    if width == 0 {
-        return String::new();
-    }
-    let mut out = String::new();
-    let mut used = 0;
-    for c in text.chars() {
-        let w = c.width().unwrap_or(0);
-        if used + w > width - 1 {
-            break;
-        }
-        out.push(c);
-        used += w;
-    }
-    if !out.ends_with('…') {
-        out.push('…');
-    }
-    out
 }
 
 fn entry_row(e: &EntryPayload, mode: Mode) -> Vec<Cell> {

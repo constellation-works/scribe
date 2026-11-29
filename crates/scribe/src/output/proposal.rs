@@ -141,14 +141,14 @@ fn claim_context(candidate: &scribe_core::EntryCandidate) -> Option<String> {
 fn proposal_columns() -> Vec<Column> {
     vec![
         left("ID"),
-        left("KIND"),
+        left("KIND").optional(3),
         left("STATE"),
         left("OLDER"),
-        left("NEWER"),
+        left("NEWER").optional(2),
         left("OPENED"),
         cut("REASON"),
-        cut("ADMITTED"),
-        left("CLOSED_REASON"),
+        cut("ADMITTED").optional(0),
+        left("CLOSED REASON").optional(1),
     ]
 }
 

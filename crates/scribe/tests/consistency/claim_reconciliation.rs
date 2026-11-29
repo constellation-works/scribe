@@ -118,7 +118,7 @@ fn consistency_scan_closes_retired_tag_candidates_without_a_model_call() {
         ]),
         Text,
     );
-    assert!(rejected_table.contains("CLOSED_REASON"), "{rejected_table}");
+    assert!(rejected_table.contains("CLOSED REASON"), "{rejected_table}");
     assert_eq!(
         rejected_table.matches("tag_retired").count(),
         16,

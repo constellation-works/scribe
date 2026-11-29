@@ -593,7 +593,7 @@ fn pass_closes_retired_tag_candidates_before_cap_and_suppresses_their_quotes() {
         ]),
         Text,
     );
-    assert!(rejected_table.contains("CLOSED_REASON"), "{rejected_table}");
+    assert!(rejected_table.contains("CLOSED REASON"), "{rejected_table}");
     assert_eq!(
         rejected_table.matches("tag_retired").count(),
         16,

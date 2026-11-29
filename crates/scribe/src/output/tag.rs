@@ -261,13 +261,13 @@ fn tag_columns() -> Vec<Column> {
         left("NAME"),
         right("ENTRIES"),
         right("STALE DAYS"),
-        left("ALIASES"),
+        left("ALIASES").optional(5),
         cut("DESCRIPTION"),
-        left("SOURCE"),
-        left("ACTION"),
-        right("RETIRED"),
-        right("REJECTED"),
-        left("ROUTE"),
+        left("SOURCE").optional(4),
+        left("ACTION").optional(3),
+        right("RETIRED").optional(2),
+        right("REJECTED").optional(1),
+        left("ROUTE").optional(0),
     ]
 }
 

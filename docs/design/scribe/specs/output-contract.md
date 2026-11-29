@@ -22,7 +22,7 @@ ones.
 channel is `user`, not `daniel`: an author's `kind` (and the user's `name`)
 in `--json`, the plain `author` column, `--author-kind user` (the retired
 `daniel` alias is refused as a usage error), the error code `user_only` (was `daniel_only`), and the
-labels `user_turns`, `user_first_turns`, `USER_TURNS` and `user_asked`
+labels `user_turns`, `user_first_turns`, `USER_TURNS` (now the table header `USER TURNS`) and `user_asked`
 (were `daniel_turns`, `daniel_first_turns`, `DANIEL_TURNS` and
 `daniel_asked`). The only reader, the skill, ships in
 the same package. The text below keeps the older tokens where it
@@ -40,20 +40,22 @@ agents break silently when the machine form drifts.
 | `plain` | auto off a terminal | one tab-separated line per record, no header; `show` prints its record's list line only, so a script or agent that wants a `show`'s detail from a pipe passes `--json` or `--format table` |
 | `json` | `--json`, `--format json`, or `SCRIBE_FORMAT=json` | one document: the list envelope for `list`, one record object for `show` |
 
-For `entry list` on a terminal with a known width, the table omits empty
-`TOPICS` and `PROJECT`, then drops `TOPICS`, `PROJECT`, and `AUTHOR` in that
-order as needed to reserve up to 20 display columns for `CONTENT`. Fixed
-columns retain their natural widths when possible; at extremely small widths
-columns and headers may also be cut or omitted to fit. A table without a known
-width and plain and JSON output retain their full fields and usual order.
-
-A change that is not built yet alters which columns are cut and which are
-left out on a terminal, for every list: [terminal-tables.md](terminal-tables.md).
+On a terminal with a known width, every list is fitted by the kit
+([terminal-tables.md](terminal-tables.md)): its free-text columns are
+truncatable and cut to one shared width, a column with no value in any row
+(every cell `-`) is left out, its optional columns are left out in the order
+the spec's section 2 gives while prose would be cut below 20 columns, and
+past that columns are left out from the right, so no line is wider than the
+terminal. One stderr notice, `left out to fit the terminal: <HEADER>, ...`,
+names the columns left out to fit. `entry list` leaves out `TOPICS`, then
+`PROJECT`, then `AUTHOR`. A table without a known width (`--format table`
+through a pipe) and plain and JSON output keep every column, whole, in the
+usual order.
 
 Precedence: flag > `SCRIBE_FORMAT` > auto. An unrecognized environment
 value means auto. Off a terminal there are no escapes and no truncation; on
-a terminal list generally cuts its last free-text column to the width, and `show`
-or `--json` has it whole. When stdout is a terminal, a trimmed positive
+a terminal a list cuts its free-text columns to one shared width, and `show`
+or `--json` has them whole. When stdout is a terminal, a trimmed positive
 integer in `COLUMNS` sets the width; an unset, empty, zero or invalid value
 falls back to the terminal's own size (`TIOCGWINSZ` on stdout). The kit's
 terminal decision reads both widths only, and with neither no table is cut.
@@ -86,12 +88,12 @@ proposal's quote line).
 | `session list` | `id status due project topics updated title` (`due` is `yes` or `no`) |
 | `session list --tree` | `id parent status due project topics updated title` (`parent` is the session the row nests under, its `spawned_from` link else its first `continues` link, or `-`) |
 | `session list --include-inactive` | `id status active due project topics updated title` (`active` is `yes` or `no`); without the flag the columns are unchanged, inactive sessions are left out, and when any matched the notice `<n> inactive session(s) also match and are hidden; --include-inactive lists them` goes to stderr. With `--tree` too, `active` follows `status` |
-| `proposal list` | `id kind state older newer opened_at reason admitted closed_reason` (format 11: `admitted` is `trigger "<phrase>" matched "<words>"; criteria: <criteria or ->` for a candidate a capture rule admitted, else `-`; `closed_reason` is `tag_retired` when scribe closed it without Daniel, `instructed` when an agent rejected it on Daniel's checked instruction (format 13), `covered` when an approved candidate's entry was missing and an active entry covers it (format 15), `withdrawn` when a typed session forget erased the source, else `-`; format 14: for a candidate with a statement, `reason` is the statement, and the table prints `Daniel's words: "<quote>"` on a row under it in the same column, while plain joins them as `<statement> \| Daniel's words: "<quote>"`; the single-proposal detail a proposal write prints (`proposal add`, `update`, `settle`) and `proposal show <id>` prints adds `statement` and `subject` fields before `quote` in the table, and its JSON carries both on `candidate`; format 24 (2_design.md §15.3): for a candidate with a context, `reason` is the context (plain `<context> \| The user's words: "<quote>"`), and an older claim's (a statement and no context) is `older claim: <statement>`; the detail prints `subject` and then `context` (the context, or `older claim: <statement>`) before `quote`, and for an open candidate a `settle` field, `#scribe approve <id> or #scribe reject <id>`, so a claim is settled from `proposal show` without opening its session; (ORB-26246) a candidate an agent settled on Daniel's instruction adds `<approved\|rejected> by <agent> on your instruction "<quote>" (<session>, <date>)`: plain joins it after the reason with ` \| `, the table prints it on a row under, in the same column, and a proposal write's detail adds it as an `instruction` field) |
+| `proposal list` | `id kind state older newer opened_at reason admitted closed_reason` (table header `CLOSED REASON`; format 11: `admitted` is `trigger "<phrase>" matched "<words>"; criteria: <criteria or ->` for a candidate a capture rule admitted, else `-`; `closed_reason` is `tag_retired` when scribe closed it without Daniel, `instructed` when an agent rejected it on Daniel's checked instruction (format 13), `covered` when an approved candidate's entry was missing and an active entry covers it (format 15), `withdrawn` when a typed session forget erased the source, else `-`; format 14: for a candidate with a statement, `reason` is the statement, and the table prints `Daniel's words: "<quote>"` on a row under it in the same column, while plain joins them as `<statement> \| Daniel's words: "<quote>"`; the single-proposal detail a proposal write prints (`proposal add`, `update`, `settle`) and `proposal show <id>` prints adds `statement` and `subject` fields before `quote` in the table, and its JSON carries both on `candidate`; format 24 (2_design.md §15.3): for a candidate with a context, `reason` is the context (plain `<context> \| The user's words: "<quote>"`), and an older claim's (a statement and no context) is `older claim: <statement>`; the detail prints `subject` and then `context` (the context, or `older claim: <statement>`) before `quote`, and for an open candidate a `settle` field, `#scribe approve <id> or #scribe reject <id>`, so a claim is settled from `proposal show` without opening its session; (ORB-26246) a candidate an agent settled on Daniel's instruction adds `<approved\|rejected> by <agent> on your instruction "<quote>" (<session>, <date>)`: plain joins it after the reason with ` \| `, the table prints it on a row under, in the same column, and a proposal write's detail adds it as an `instruction` field) |
 | `tag list` | `name entries stale_after_days aliases description`, (S12) `source` (`config` or `store`), then `action` (`free` or `ask-first`, with `,quote` when the tag requires a quote), `retired` and `rejected` (counts of agent entries); the last three are `-` for a tag that is not an action tag; (format 11) then `route` (the tag's capture route, `propose` or `write`, or `-` when it has no capture rules) |
 | `tag show <tag>` (format 11) | one `<field>\t<value>\t<origin>` line each for `tag`, `source`, `aliases`, `description`, `stale_after_days`, `action` (`free`/`ask-first`, with `,quote`, or `-`), then the capture rules `from`, `route`, `triggers` (quoted, comma separated), `criteria`, `not` and (phase 2) `max_open`; `origin` is `shipped`, `config <file>:<line>` or `none` (an unset rule's value is `-`), and `-` for the first six. The table prints `<field> <value>  (<origin>)` |
-| `scribe search` (S11) | `cite kind score updated title snippet` (`score` to three decimals; the table cuts `title` to 40 characters and fits `snippet` to the width; (ORB-26246) an entry an agent approved on Daniel's instruction ends its snippet, in every mode, with ` \| approved by <agent> on your instruction "<quote>" (<session>, <date>)`) |
+| `scribe search` (S11) | `cite kind score updated title snippet` (`score` to three decimals; the table cites a session by its display id, `session:s-<n>` or `session:s-<n>#<n>` as the plain line does, which `session show` accepts, and `title` and `snippet` share the width on a terminal; (ORB-26246) an entry an agent approved on Daniel's instruction ends its snippet, in every mode, with ` \| approved by <agent> on your instruction "<quote>" (<session>, <date>)`) |
 | `memory show <id>` (format 25) | `<id>\t<kind>\t<date or ->\t<title or ->` (`kind` `profile`, `now` or `milestone`), then one `text\t<line>` line per line of its text; the table prints the item's fields one per line (`id kind date now_kind title text sources updated raised`, `-` when empty). `memory show` with no id prints the memory block (below), not rows |
-| `transcript list` *(S14)* | `session project user_turns bytes started ended first_prompt` |
+| `transcript list` *(S14)* | `session project user_turns bytes started ended first_prompt` (table headers `USER TURNS` and `FIRST PROMPT`) |
 
 Decision hit titles identify the decider (`decision, by the user` or `decision, by <agent>`); legacy decisions without a decider say `decision, decider unknown`. Open-item titles include their state (`open-item, <state>`). Hidden records retain the existing visibility rules.
 

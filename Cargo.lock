@@ -114,10 +114,12 @@ dependencies = [
 [[package]]
 name = "cw-app"
 version = "0.1.0"
-source = "git+https://github.com/constellation-works/satellites?rev=79c755a6615ca4da7063738a3326fbb3c96dea1f#79c755a6615ca4da7063738a3326fbb3c96dea1f"
+source = "git+https://github.com/constellation-works/satellites?rev=e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d#e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d"
 dependencies = [
  "cw-base",
  "cw-fs",
+ "getrandom",
+ "rustix",
  "serde",
  "serde_json",
  "thiserror",
@@ -127,7 +129,7 @@ dependencies = [
 [[package]]
 name = "cw-base"
 version = "0.1.0"
-source = "git+https://github.com/constellation-works/satellites?rev=79c755a6615ca4da7063738a3326fbb3c96dea1f#79c755a6615ca4da7063738a3326fbb3c96dea1f"
+source = "git+https://github.com/constellation-works/satellites?rev=e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d#e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d"
 dependencies = [
  "thiserror",
  "time",
@@ -136,7 +138,7 @@ dependencies = [
 [[package]]
 name = "cw-cli"
 version = "0.1.0"
-source = "git+https://github.com/constellation-works/satellites?rev=79c755a6615ca4da7063738a3326fbb3c96dea1f#79c755a6615ca4da7063738a3326fbb3c96dea1f"
+source = "git+https://github.com/constellation-works/satellites?rev=e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d#e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d"
 dependencies = [
  "clap",
  "cw-app",
@@ -153,7 +155,7 @@ dependencies = [
 [[package]]
 name = "cw-fs"
 version = "0.1.0"
-source = "git+https://github.com/constellation-works/satellites?rev=79c755a6615ca4da7063738a3326fbb3c96dea1f#79c755a6615ca4da7063738a3326fbb3c96dea1f"
+source = "git+https://github.com/constellation-works/satellites?rev=e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d#e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d"
 dependencies = [
  "cw-base",
  "rustix",
@@ -164,7 +166,7 @@ dependencies = [
 [[package]]
 name = "cw-sqlite"
 version = "0.1.0"
-source = "git+https://github.com/constellation-works/satellites?rev=79c755a6615ca4da7063738a3326fbb3c96dea1f#79c755a6615ca4da7063738a3326fbb3c96dea1f"
+source = "git+https://github.com/constellation-works/satellites?rev=e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d#e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d"
 dependencies = [
  "cw-base",
  "cw-fs",

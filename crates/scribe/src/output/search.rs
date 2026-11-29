@@ -4,7 +4,6 @@ use cw_cli::{Column, Mode, Role};
 use scribe_core::ShortIds;
 use serde::Serialize;
 use std::io::Write;
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::common::console::Sink;
 use super::common::record::{
@@ -13,9 +12,6 @@ use super::common::record::{
 use super::common::table::{
     Cell, Result, cut, left, list_timestamp, one_line, right, shown_cite, table,
 };
-
-/// The widest title a hit's table row shows, in display columns.
-const TITLE_CELL_COLUMNS: usize = 40;
 
 /// One `scribe search` hit (docs/design/scribe/specs/output-contract.md).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -100,59 +96,28 @@ pub(crate) fn list<O: Write, E: Write>(
 fn hit_columns() -> Vec<Column> {
     vec![
         left("CITE"),
-        left("KIND"),
-        right("SCORE"),
-        left("UPDATED"),
-        left("TITLE"),
+        left("KIND").optional(1),
+        right("SCORE").optional(0),
+        left("UPDATED").optional(2),
+        cut("TITLE"),
         cut("SNIPPET"),
     ]
 }
 
-/// A hit's row, the same in the table and the plain line, except that the
-/// table cuts the title to [`TITLE_CELL_COLUMNS`] so the snippet keeps room.
-/// A hidden record's cite is muted in the table.
+/// A hit's row, the same in the table and the plain line. A session cite
+/// shows the session's display id (`session:s-46#9`), which `session show`
+/// accepts. A hidden record's cite is muted in the table.
 fn hit_row(h: &HitPayload, mode: Mode, shorts: &ShortIds) -> Vec<Cell> {
-    let title = one_line(&h.title);
     let hidden = h.active == Some(false) || !matches!(h.status, "active" | "open" | "final");
     vec![
         Cell {
-            text: if mode == Mode::Plain {
-                shown_cite(&h.cite, shorts)
-            } else {
-                h.cite.clone()
-            },
+            text: shown_cite(&h.cite, shorts),
             role: if hidden { Role::Muted } else { Role::Neutral },
         },
         Cell::plain(h.kind),
         Cell::plain(format!("{:.3}", h.score.as_f64().unwrap_or_default())),
         Cell::plain(list_timestamp(h.updated, mode)),
-        Cell::plain(if mode == Mode::Table {
-            cap_title(&title)
-        } else {
-            title
-        }),
+        Cell::plain(one_line(&h.title)),
         Cell::plain(one_line(&h.snippet)),
     ]
-}
-
-/// A hit's title as its table row shows it: cut to [`TITLE_CELL_COLUMNS`]
-/// display columns, ending in one `…` when anything was cut. The cap is
-/// scribe's own so the snippet keeps room; fitting a terminal is the kit's.
-fn cap_title(title: &str) -> String {
-    if title.width() <= TITLE_CELL_COLUMNS {
-        return title.to_owned();
-    }
-    let keep = TITLE_CELL_COLUMNS - 1;
-    let mut used = 0;
-    let mut cut = String::new();
-    for c in title.chars() {
-        let w = c.width().unwrap_or(0);
-        if used + w > keep {
-            break;
-        }
-        used += w;
-        cut.push(c);
-    }
-    cut.push('…');
-    cut
 }
