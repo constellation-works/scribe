@@ -261,9 +261,12 @@ fn proposal_row(
     ]
 }
 
-/// How a candidate settled on the user's checked instruction reads:
-/// `approved by <aide> on your instruction "<quote>" (<session>, <date>)`,
-/// or `rejected by …`; `None` for one they settled by typing, or still open.
+/// How a candidate settled on the user's checked instruction reads. Table
+/// output ends with `(<session>, <time>)`, using short UTC (`HH:MM` on the
+/// invocation's UTC day, else `MM-DD HH:MM`); plain output uses
+/// `(<session>, <date>)`, with the instruction's calendar date. The line
+/// begins `approved by <aide> ...` or `rejected by …`; `None` when settled by
+/// typing, or still open.
 fn settled_line(
     p: &ProposalPayload,
     shorts: Option<&ShortIds>,
