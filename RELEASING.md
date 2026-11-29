@@ -105,7 +105,48 @@ Review and publish the draft release the tag workflow created. Do not create the
 
 - `install.sh`;
 - `scribe-<target>` and `scribe-<target>.sha256` for each of the four targets, eight files in all;
-- checksums that match: download the assets and run `sha256sum < scribe-<target>` against each `.sha256` file, or run `sh install.sh v<X.Y.Z>` on a clean directory with `SCRIBE_INSTALL_DIR` set.
+- checksums that match for all four binaries before publishing. Sign in to GitHub CLI with an account that has push access to this repository, then download the authenticated draft assets and compare every pair:
+
+  ```sh
+  set -eu
+  tag=v0.3.0 # Replace with the draft release tag being checked.
+  assets_dir=$(mktemp -d)
+  trap 'rm -r "$assets_dir"' EXIT
+
+  gh auth status --hostname github.com
+  draft=$(gh release view "$tag" --repo constellation-works/scribe --json isDraft --jq .isDraft)
+  test "$draft" = true
+  gh release download "$tag" --repo constellation-works/scribe --dir "$assets_dir"
+
+  if command -v sha256sum >/dev/null 2>&1; then
+    checksum() { sha256sum; }
+  elif command -v shasum >/dev/null 2>&1; then
+    checksum() { shasum -a 256; }
+  else
+    echo "sha256sum or shasum is required" >&2
+    exit 1
+  fi
+
+  for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+    asset="scribe-$target"
+    binary="$assets_dir/$asset"
+    checksum_file="$binary.sha256"
+    if [ ! -s "$binary" ] || [ ! -s "$checksum_file" ]; then
+      echo "missing draft asset pair for $asset" >&2
+      exit 1
+    fi
+    expected=$(cat "$checksum_file")
+    actual=$(checksum < "$binary")
+    actual=${actual%% *}
+    test "$actual" = "$expected" || {
+      echo "SHA-256 mismatch: $asset" >&2
+      exit 1
+    }
+    echo "verified $asset"
+  done
+  ```
+
+  The draft-state check and authenticated download ensure this inspects the unpublished release assets. Any missing pair or mismatch stops the check. After publishing, `sh install.sh v<X.Y.Z>` may be used as an optional smoke check for only the current machine's target; it does not replace the four-pair draft check.
 
 Replace the generated notes with the compiled `## <X.Y.Z>` section of `CHANGELOG.md`, then publish. The README Quick start installs from this release, so publish before announcing.
 
