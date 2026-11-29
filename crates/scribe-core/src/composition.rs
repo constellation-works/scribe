@@ -618,9 +618,9 @@ impl Context {
 ///
 /// Only the final component is checked, matching `O_NOFOLLOW` on the
 /// configured root. Ancestors may be links, which is how temporary directories
-/// and ordinary home layouts stay usable. A trailing separator is dropped
-/// before that check: on Unix, `lstat` of `link/` follows a symlink to a
-/// directory and would report the target, not the link.
+/// and ordinary home layouts stay usable. A trailing separator or `.` component
+/// is dropped before that check: on Unix, `lstat` of `link/` or `link/.` follows
+/// a symlink to a directory and would report the target, not the link.
 ///
 /// # Errors
 ///
@@ -639,13 +639,15 @@ pub fn readable_directory(path: &Path) -> std::io::Result<()> {
     scribe_tools::fs::read_dir(checked.as_ref()).map(|_| ())
 }
 
-/// `path` with trailing separators removed, so [`readable_directory`] stats
-/// the final component itself.
+/// `path` with a trailing separator or `.` component removed, so
+/// [`readable_directory`] stats the final component itself.
 ///
 /// On Unix a trailing separator is an empty final component, and `lstat`
-/// follows a symlink in the component before it. The root path is unchanged.
+/// follows a symlink in the component before it. A trailing `.` resolves
+/// through the same symlink. [`Path::components`] drops both, so the rebuilt
+/// path names the link. The root path is unchanged.
 fn path_for_symlink_check(path: &Path) -> Cow<'_, Path> {
-    if !has_trailing_separator(path) {
+    if !ends_in_separator_or_dot(path) {
         return Cow::Borrowed(path);
     }
     let trimmed: PathBuf = path.components().collect();
@@ -656,13 +658,11 @@ fn path_for_symlink_check(path: &Path) -> Cow<'_, Path> {
     }
 }
 
-/// Whether `path` ends in a platform separator (`/` or, on Windows, `\`).
-fn has_trailing_separator(path: &Path) -> bool {
-    path.as_os_str()
-        .to_string_lossy()
-        .chars()
-        .next_back()
-        .is_some_and(std::path::is_separator)
+/// Whether the final component of `path` is empty (a trailing platform
+/// separator, `/` or on Windows `\`) or `.`.
+fn ends_in_separator_or_dot(path: &Path) -> bool {
+    let text = path.as_os_str().to_string_lossy();
+    matches!(text.rsplit(std::path::is_separator).next(), Some("" | "."))
 }
 
 /// The variable a provider sets to the calling session's id: what `group`
