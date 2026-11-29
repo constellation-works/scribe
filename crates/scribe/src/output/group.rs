@@ -135,8 +135,8 @@ fn group_list_columns() -> Vec<Column> {
     vec![
         left("ID"),
         cut("TITLE"),
-        left("KIND"),
-        left("PROJECT"),
+        left("KIND").optional(0),
+        left("PROJECT").optional(1),
         left("OPENED"),
         left("CLOSED"),
         right("SEATS"),

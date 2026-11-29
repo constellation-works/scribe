@@ -94,12 +94,12 @@ pub(crate) fn show<O: Write, E: Write>(
 fn transcript_columns() -> Vec<Column> {
     vec![
         left("SESSION"),
-        left("PROJECT"),
-        right("USER_TURNS"),
-        right("BYTES"),
+        left("PROJECT").optional(3),
+        right("USER TURNS").optional(2),
+        right("BYTES").optional(0),
         left("STARTED"),
-        left("ENDED"),
-        cut("FIRST_PROMPT"),
+        left("ENDED").optional(1),
+        cut("FIRST PROMPT"),
     ]
 }
 

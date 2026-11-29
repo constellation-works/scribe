@@ -1,12 +1,14 @@
 ---
 type: design
-summary: "Spec (not built): which columns keep the width in scribe's terminal tables, which are left out and in what order, the 80-column fit, and wrapped values in detail views"
+summary: "Spec (lists built, detail views not built): which columns keep the width in scribe's terminal tables, which are left out and in what order, the 80-column fit, and wrapped values in detail views"
 last_validated: 2026-11-29
 ---
 
 # Spec: Terminal tables
 
-Nothing here is built. It changes only what a person sees on a terminal.
+Rules 1 to 5 and the lists of section 2 are built [ORB-30273]. Rule 6 and
+the detail views of section 3 are not built yet. It changes only what a
+person sees on a terminal.
 Plain output, JSON and every stored record are untouched, and the
 [output contract](output-contract.md) stays the reference for those.
 
@@ -19,7 +21,8 @@ table never runs past the terminal [ORB-30261].
 
 Scribe takes the kit's additions (one cap shared by every cut column,
 optional columns with a stated order, columns of no values left out, no row
-ever wider than the terminal, and a text wrapper) by moving its kit pin.
+ever wider than the terminal, and a text wrapper) by moving its kit pin, to
+satellites `e8e3eb5` [ORB-30272].
 
 ## Why This Exists
 
@@ -121,6 +124,8 @@ session:s-46#9   session   9.299  2026-11-23  Session ids, lost #scribe lines an
 
 ## 3. Detail views
 
+Not built yet.
+
 Every `show` drawn by the shared detail layout wraps a value wider than the
 terminal at word boundaries, each later line indented to the value's start:
 `entry show`, `group show`, `tag show`, `session show`, `proposal show` and
@@ -167,6 +172,8 @@ seats       0-advisor (advisor): s-1060 [handoff: -]
 
 ## Task References
 
+- [ORB-30273] — Built rules 1 to 5 and the lists of section 2 on the kit's table fit, and removed `entry list`'s own fitting.
+- [ORB-30272] — Built the kit's table fit rules and text wrapper in cw-cli.
 - [ORB-30262] — Designed which columns keep the width in terminal tables, their drop order, the 80-column fit and wrapped detail values.
 - [ORB-30261] — Designed the kit's table fit rules and text wrapper this spec builds on.
 - [ORB-30257] — Fixed `entry list` rows that wrapped and cut `CONTENT` to a few characters, inside scribe.

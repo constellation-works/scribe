@@ -3,12 +3,34 @@ use cw_cli::{Format, Mode, Probe, Sink, Terminal};
 use scribe_core::ShortIds;
 use time::macros::datetime;
 
-use crate::output::common::record::{AuthorPayload, CitePayload, WarningPayload};
+use crate::output::common::record::{
+    AuthorPayload, CitePayload, InstructionPayload, WarningPayload,
+};
 use crate::output::common::table::table_date;
 use crate::output::entry::{ContentFromPayload, EntryPayload};
-use crate::output::session::{HandoffPayload, SessionHandoffsPayload};
+use crate::output::proposal::ProposalPayload;
+use crate::output::search::HitPayload;
+use crate::output::session::{HandoffPayload, SessionHandoffsPayload, SessionPayload, TreeRow};
 use crate::output::tag::TagPayload;
+use crate::output::transcript::TranscriptPayload;
 use crate::output::{Record, Records, list, show};
+
+/// A project of 26 characters, the width the spec's fit is stated for.
+const LONG_PROJECT: &str = "constellation-works/scribe";
+
+const SESSION_A: &str = "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02";
+const SESSION_B: &str = "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01";
+
+/// One list with fixture-like data: its records, the shorts it renders with,
+/// how many lines its table has, and its optional columns in the order they
+/// go.
+struct Fit {
+    name: &'static str,
+    records: Records,
+    shorts: ShortIds,
+    lines: usize,
+    optional: &'static [&'static str],
+}
 
 fn entry(id: &str, content: &str) -> EntryPayload {
     let at = datetime!(2026-01-02 03:04:05 UTC);
@@ -483,4 +505,616 @@ fn the_group_plain_line_and_show_keep_every_field_and_dash_an_absent_summary() {
         "{shown}"
     );
     assert!(shown.contains("first-session -> second-session"), "{shown}");
+}
+
+// Terminal tables (docs/design/scribe/specs/terminal-tables.md): every list
+// fits the terminal, shares the width between its prose columns and leaves
+// out its optional columns in the order the spec's section 2 gives.
+
+/// What a sink at terminal `width` wrote to stdout and to stderr.
+fn at_width(width: usize, records: &Records, shorts: &ShortIds) -> (String, String) {
+    let mut sink = sink_at(Mode::Table, Some(width));
+    list(&mut sink, shorts, records, records.len(), &[], None).unwrap();
+    sink.finish().unwrap();
+    let (out, err) = sink.into_parts();
+    (
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+    )
+}
+
+/// The headers the kit's stderr notice names.
+fn left_out(stderr: &str) -> Vec<String> {
+    stderr
+        .lines()
+        .find_map(|line| line.split_once("left out to fit the terminal: "))
+        .map(|(_, names)| names.split(", ").map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+/// The headers of a table, split on the two-space gutter.
+fn headers(stdout: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .split("  ")
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The display columns `from..to` of a line of narrow characters, trimmed;
+/// `to` past the end takes the rest.
+fn columns_of(line: &str, from: usize, to: usize) -> String {
+    let taken: String = line
+        .chars()
+        .skip(from)
+        .take(to.saturating_sub(from))
+        .collect();
+    taken.trim_end().to_owned()
+}
+
+fn session_payload(id: &str, title: &str, topics: &[&str]) -> SessionPayload {
+    let at = datetime!(2026-11-02 19:40:00 UTC);
+    SessionPayload {
+        id: id.to_owned(),
+        short_id: None,
+        status: "open",
+        forgotten: None,
+        project: String::from(LONG_PROJECT),
+        topics: topics.iter().map(|t| (*t).to_owned()).collect(),
+        related: Vec::new(),
+        links: Vec::new(),
+        children: Vec::new(),
+        terms: Vec::new(),
+        provider: String::from("claude-code"),
+        host: String::from("host"),
+        created: at,
+        updated: at,
+        title: title.to_owned(),
+        cwd: String::from("/work"),
+        started: at,
+        on_since: at,
+        scribed_through: None,
+        passes: 1,
+        next_open: 0,
+        summary: String::new(),
+        goals: String::new(),
+        outcome: String::new(),
+        next: String::new(),
+        on: true,
+        due: true,
+        active: true,
+        keep_active: false,
+        active_change: None,
+        cataloged_by: None,
+        rebuilt_by: None,
+        log: None,
+        handoffs: None,
+        log_text: false,
+    }
+}
+
+fn fixture_sessions() -> Vec<SessionPayload> {
+    let mut parent = session_payload(SESSION_B, "Scribe store layout", &["design"]);
+    parent.status = "final";
+    parent.due = false;
+    vec![
+        session_payload(
+            SESSION_A,
+            "Merge policy for agent PRs",
+            &["release", "merge-policy"],
+        ),
+        parent,
+    ]
+}
+
+fn session_shorts() -> ShortIds {
+    let mut shorts = ShortIds::new([SESSION_A, SESSION_B]);
+    shorts.set_aliases([
+        (SESSION_A.to_owned(), String::from("s-3")),
+        (SESSION_B.to_owned(), String::from("s-1")),
+    ]);
+    shorts
+}
+
+fn proposal(id: &str, kind: &'static str, reason: &str) -> ProposalPayload {
+    ProposalPayload {
+        candidate: None,
+        id: id.to_owned(),
+        kind,
+        older: String::from("decisions-1"),
+        newer: None,
+        reason: reason.to_owned(),
+        quotes: Vec::new(),
+        state: "open",
+        opened_at: datetime!(2026-11-15 10:00:00 UTC),
+        settled_at: None,
+        settled_by: None,
+        author: AuthorPayload {
+            kind: "agent",
+            name: String::from("opus"),
+        },
+        settled_author: None,
+        updated_by: None,
+        closed_reason: None,
+        instruction: None,
+    }
+}
+
+/// A candidate claim admitted by a trigger, stated by scribe beside the
+/// user's words, and settled on the user's instruction: its table shows two
+/// continuation rows under it.
+fn instructed_candidate(id: &str) -> ProposalPayload {
+    let candidate: scribe_core::EntryCandidate = serde_json::from_value(serde_json::json!({
+        "tag": "preferences",
+        "role": "user",
+        "quote": "ok that makes sense. then let's keep the whole history in an append-only log, not one rewritten outcome.",
+        "context": null,
+        "statement": "The user prefers that session records keep the whole session's history in an append-only log rather than one rewritten outcome.",
+        "subject": null,
+        "evidence": null,
+        "cite": {
+            "session": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c03",
+            "message": "m-1",
+            "at": "2026-11-15T10:00:00Z",
+            "prompt_sha256": "0".repeat(64),
+            "line": 1,
+            "cwd": "/work"
+        },
+        "project": LONG_PROJECT,
+        "provider": "claude-code",
+        "host": "host",
+        "admitted": {
+            "trigger": "let's keep",
+            "matched": "let's keep",
+            "criteria": "A standing rule from the user that applies beyond the work at hand."
+        }
+    }))
+    .unwrap();
+    ProposalPayload {
+        candidate: Some(candidate),
+        older: String::from("preferences-2"),
+        state: "rejected",
+        settled_author: Some(AuthorPayload {
+            kind: "agent",
+            name: String::from("opus"),
+        }),
+        closed_reason: Some("instructed"),
+        instruction: Some(InstructionPayload {
+            session: String::from("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c03"),
+            message: String::from("m-2"),
+            at: datetime!(2026-11-15 10:05:00 UTC),
+            quote: Some(String::from("reject p-6, the popup can list more")),
+        }),
+        ..proposal(id, "candidate", "")
+    }
+}
+
+fn hit(kind: &'static str, cite: &str, title: &str, snippet: &str) -> HitPayload {
+    HitPayload {
+        kind,
+        cite: cite.to_owned(),
+        id: cite.to_owned(),
+        segment: None,
+        message: None,
+        score: serde_json::Number::from_f64(2.548).unwrap(),
+        title: title.to_owned(),
+        snippet: snippet.to_owned(),
+        project: String::from(LONG_PROJECT),
+        topics: Vec::new(),
+        author: None,
+        active: Some(true),
+        updated: datetime!(2026-11-02 19:40:00 UTC),
+        status: "active",
+        evidence: None,
+        as_of: None,
+    }
+}
+
+fn tag(name: &str, description: Option<&str>) -> TagPayload {
+    TagPayload {
+        author: None,
+        source: Some("config"),
+        name: name.to_owned(),
+        aliases: vec![format!("{name}s")],
+        description: description.map(str::to_owned),
+        stale_after_days: Some(180),
+        configured: true,
+        entries: 2,
+        action: None,
+        route: None,
+    }
+}
+
+fn transcript(session: &str, prompt: &str) -> TranscriptPayload {
+    TranscriptPayload {
+        session: session.to_owned(),
+        project: String::from(LONG_PROJECT),
+        project_mentions: std::collections::BTreeMap::new(),
+        cwd: String::from("/work"),
+        started: Some(datetime!(2026-10-15 09:00:00 UTC)),
+        ended: Some(datetime!(2026-10-16 09:00:00 UTC)),
+        bytes: 372_000,
+        user_turns: 12,
+        first_prompt: prompt.to_owned(),
+        user_first_turns: None,
+    }
+}
+
+fn mark(session: &str, message: &str) -> scribe_core::annotation::MarkRecord {
+    scribe_core::annotation::MarkRecord {
+        session: scribe_core::SessionId::try_from(session.to_owned()).unwrap(),
+        message: message.to_owned(),
+        prompt_sha256: "0".repeat(64),
+        marker: 1,
+        outcome: scribe_core::annotation::MarkState::Refused,
+        entry: None,
+        code: Some(String::from("agent_handoff")),
+        attempts: 2,
+        at: datetime!(2026-11-15 10:00:00 UTC),
+    }
+}
+
+/// Every list the spec's section 2 names, with fixture-like data and a
+/// 26-character project.
+fn fits() -> Vec<Fit> {
+    let mut first = entry(
+        "decisions-2",
+        "squash-merge agent PRs; keep merge commits for releases",
+    );
+    first.project = String::from(LONG_PROJECT);
+    first.topics = vec![String::from("merge-policy"), String::from("release")];
+    let mut second = entry("preferences-1", "short commit subjects, imperative mood");
+    second.project = String::from("global");
+    second.author.kind = "agent";
+    second.author.name = String::from("opus");
+    let entries_fit = Fit {
+        name: "entry list",
+        records: entries(vec![first, second]),
+        shorts: ShortIds::default(),
+        lines: 3,
+        optional: &["TOPICS", "PROJECT", "AUTHOR"],
+    };
+    let sessions = fixture_sessions();
+    let tree = |active_column| Records::SessionTree {
+        rows: vec![
+            TreeRow {
+                depth: 0,
+                parent: None,
+                session: sessions[1].clone(),
+            },
+            TreeRow {
+                depth: 1,
+                parent: Some(SESSION_B.to_owned()),
+                session: sessions[0].clone(),
+            },
+        ],
+        active_column,
+    };
+    let mut superseded = proposal(
+        "p-1",
+        "supersedes",
+        "The newer decision replaces merge commits with squash merges for agent PRs.",
+    );
+    superseded.newer = Some(String::from("decisions-2"));
+    let mut admin = tag("decision", Some("A decision that outlives its task."));
+    admin.action = Some(crate::output::tag::TagActionPayload {
+        mode: "free",
+        require_quote: true,
+        retired: 1,
+        rejected: 2,
+    });
+    admin.route = Some("propose");
+    let mut grouped = group("g-1", None);
+    grouped.project = String::from(LONG_PROJECT);
+    grouped.title = String::from("Formation g-7 review of the release crew's merge policy");
+    vec![
+        entries_fit,
+        Fit {
+            name: "session list",
+            records: Records::Sessions {
+                items: sessions.clone(),
+                active_column: false,
+            },
+            shorts: session_shorts(),
+            lines: 3,
+            optional: &["TOPICS", "PROJECT", "DUE"],
+        },
+        Fit {
+            name: "session list --tree",
+            records: tree(false),
+            shorts: session_shorts(),
+            lines: 3,
+            optional: &["TOPICS", "PROJECT", "DUE"],
+        },
+        Fit {
+            name: "session list --tree --include-inactive",
+            records: tree(true),
+            shorts: session_shorts(),
+            lines: 3,
+            optional: &["TOPICS", "PROJECT", "DUE"],
+        },
+        Fit {
+            name: "proposal list",
+            records: Records::Proposals(vec![superseded, instructed_candidate("p-6")]),
+            shorts: ShortIds::default(),
+            lines: 5,
+            optional: &["ADMITTED", "CLOSED REASON", "NEWER", "KIND"],
+        },
+        Fit {
+            name: "search",
+            records: Records::Hits(vec![
+                hit(
+                    "entry",
+                    "decisions-2",
+                    "decisions-2 (decisions)",
+                    "squash-merge agent PRs; keep merge commits for releases",
+                ),
+                hit(
+                    "session",
+                    &format!("session:{SESSION_A}#1"),
+                    "Session ids, lost #scribe lines and short ids in tables",
+                    "Discussed how agent PRs are merged and recorded the decision. Agree a merge policy.",
+                ),
+            ]),
+            shorts: session_shorts(),
+            lines: 3,
+            optional: &["SCORE", "KIND", "UPDATED"],
+        },
+        Fit {
+            name: "tag list",
+            records: Records::Tags(vec![
+                admin,
+                tag(
+                    "handoff",
+                    Some("An agent-written session handoff, recorded at the end of a session."),
+                ),
+            ]),
+            shorts: ShortIds::default(),
+            lines: 3,
+            optional: &[
+                "ROUTE", "REJECTED", "RETIRED", "ACTION", "SOURCE", "ALIASES",
+            ],
+        },
+        Fit {
+            name: "group list",
+            records: Records::Groups(vec![grouped, group("g-2", Some("Done."))]),
+            shorts: ShortIds::default(),
+            lines: 3,
+            optional: &["KIND", "PROJECT"],
+        },
+        Fit {
+            name: "transcript list",
+            records: Records::Transcripts(vec![transcript(
+                "c0ffee00-1111-4222-8333-444455556666",
+                "Backfill the orbit work in codebases/orbit and again codebases/orbit.",
+            )]),
+            shorts: ShortIds::new(["c0ffee00-1111-4222-8333-444455556666"]),
+            lines: 2,
+            optional: &["BYTES", "ENDED", "USER TURNS", "PROJECT"],
+        },
+        Fit {
+            name: "mark list",
+            records: Records::Marks(vec![mark(
+                SESSION_A,
+                "5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f",
+            )]),
+            shorts: session_shorts(),
+            lines: 2,
+            optional: &["ATTEMPTS", "MARKER"],
+        },
+    ]
+}
+
+#[test]
+fn every_list_prints_one_line_per_record_and_fits_the_terminal() {
+    use unicode_width::UnicodeWidthStr;
+
+    for fit in fits() {
+        for width in [80, 90, 110, 140] {
+            let (out, err) = at_width(width, &fit.records, &fit.shorts);
+            let name = fit.name;
+            assert_eq!(out.lines().count(), fit.lines, "{name} at {width}:\n{out}");
+            for line in out.lines() {
+                assert!(line.width() <= width, "{name} at {width}: {line:?}");
+            }
+            // Every column the notice names is gone from the header.
+            let shown = headers(&out);
+            for column in left_out(&err) {
+                assert!(!shown.contains(&column), "{name} at {width}: {column}");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_list_leaves_out_its_optional_columns_in_the_stated_order() {
+    for fit in fits() {
+        let name = fit.name;
+        // The widest terminal at which each column is left out.
+        let mut first_gone: Vec<(String, usize)> = Vec::new();
+        for width in (1..=240).rev() {
+            let (out, err) = at_width(width, &fit.records, &fit.shorts);
+            assert!(
+                !left_out(&err).iter().any(|c| headers(&out).contains(c)),
+                "{name} at {width}"
+            );
+            for column in left_out(&err) {
+                if !first_gone.iter().any(|(c, _)| *c == column) {
+                    first_gone.push((column, width));
+                }
+            }
+        }
+        let gone_at = |column: &str| {
+            first_gone
+                .iter()
+                .find(|(c, _)| c == column)
+                .map(|&(_, width)| width)
+        };
+        // Each optional column goes, and no later than the one before it.
+        let widths: Vec<usize> = fit
+            .optional
+            .iter()
+            .map(|c| gone_at(c).unwrap_or_else(|| panic!("{name}: {c} never left out")))
+            .collect();
+        assert!(
+            widths.windows(2).all(|w| w[0] >= w[1]),
+            "{name}: {first_gone:?}"
+        );
+        // A fixed column goes only once every optional one is gone.
+        let last_optional = widths.last().copied().unwrap_or(usize::MAX);
+        for (column, width) in &first_gone {
+            if !fit.optional.contains(&column.as_str()) {
+                assert!(*width <= last_optional, "{name}: {column} at {width}");
+            }
+        }
+        // The first column is never left out.
+        let (wide, _) = at_width(240, &fit.records, &fit.shorts);
+        let first = headers(&wide).remove(0);
+        assert!(gone_at(&first).is_none(), "{name}: {first} left out");
+    }
+}
+
+#[test]
+fn entry_list_leaves_out_topics_then_project_then_author_at_every_width() {
+    use unicode_width::UnicodeWidthStr;
+
+    let fit = fits().remove(0);
+    let mut seen: Vec<Vec<String>> = Vec::new();
+    for width in 1..=200 {
+        let (out, err) = at_width(width, &fit.records, &fit.shorts);
+        assert_eq!(out.lines().count(), 3, "{width}: {out}");
+        assert!(out.lines().all(|l| l.width() <= width), "{width}: {out}");
+        let gone: Vec<String> = left_out(&err)
+            .into_iter()
+            .filter(|c| fit.optional.contains(&c.as_str()))
+            .collect();
+        if !seen.contains(&gone) {
+            seen.push(gone);
+        }
+    }
+    let sets: Vec<Vec<&str>> = seen
+        .iter()
+        .map(|s| s.iter().map(String::as_str).collect())
+        .collect();
+    assert_eq!(
+        sets,
+        [
+            vec!["PROJECT", "TOPICS", "AUTHOR"],
+            vec!["PROJECT", "TOPICS"],
+            vec!["TOPICS"],
+            vec![],
+        ],
+        "narrowest first"
+    );
+}
+
+#[test]
+fn session_list_shares_the_width_between_topics_and_title() {
+    let topics = [
+        "task-pilot",
+        "orbit-orchestrate",
+        "agent-handoff",
+        "crew-routing",
+        "design-docs",
+    ];
+    let mut wide = session_payload(
+        "36aab0b9-0000-4000-8000-000000000000",
+        "Formation g-7 chief session: routing live, handing off the crew and the drain",
+        &topics,
+    );
+    wide.project = String::from("constellation");
+    let records = Records::Sessions {
+        items: vec![wide],
+        active_column: false,
+    };
+    let shorts = ShortIds::default();
+    let (out, err) = at_width(140, &records, &shorts);
+    assert!(err.is_empty(), "{err}");
+    let header = out.lines().next().unwrap();
+    let row = out.lines().nth(1).unwrap();
+    let topics_at = header.find("TOPICS").unwrap();
+    let updated_at = header.find("UPDATED").unwrap();
+    let title_at = header.find("TITLE").unwrap();
+    let topics_cell = columns_of(row, topics_at, updated_at);
+    let title_cell = columns_of(row, title_at, usize::MAX);
+    assert!(topics_cell.ends_with('…'), "{out}");
+    assert!(title_cell.ends_with('…'), "{out}");
+    // Both are cut to the shared cap: the column TOPICS takes is its cell.
+    assert_eq!(
+        topics_cell.chars().count(),
+        title_cell.chars().count(),
+        "{out}"
+    );
+    assert_eq!(
+        updated_at - topics_at,
+        topics_cell.chars().count() + 2,
+        "{out}"
+    );
+    let (narrow, err) = at_width(80, &records, &shorts);
+    assert!(
+        !headers(&narrow).contains(&String::from("TOPICS")),
+        "{narrow}"
+    );
+    assert!(left_out(&err).contains(&String::from("TOPICS")), "{err}");
+}
+
+#[test]
+fn proposal_list_shares_reason_and_admitted_and_keeps_its_continuation_rows() {
+    use unicode_width::UnicodeWidthStr;
+
+    let records = Records::Proposals(vec![instructed_candidate("p-6")]);
+    let shorts = ShortIds::default();
+    let (out, _) = at_width(200, &records, &shorts);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 4, "{out}");
+    assert!(
+        lines[2].trim_start().starts_with("The user's words:"),
+        "{out}"
+    );
+    assert!(
+        lines[3].trim_start().starts_with("rejected by opus"),
+        "{out}"
+    );
+    // REASON and ADMITTED are cut to one width.
+    let header = lines[0];
+    let reason_at = header.find("REASON").unwrap();
+    let admitted_at = header.find("ADMITTED").unwrap();
+    let closed_at = header.find("CLOSED REASON").unwrap();
+    let reason = columns_of(lines[1], reason_at, admitted_at);
+    let admitted = columns_of(lines[1], admitted_at, closed_at);
+    assert!(reason.ends_with('…') && admitted.ends_with('…'), "{out}");
+    assert_eq!(reason.width(), admitted.width(), "{out}");
+    // NEWER is `-` in every row: it is left out with no notice.
+    assert!(!header.contains("NEWER"), "{out}");
+    // The continuation rows still print at 80 columns.
+    let (narrow, _) = at_width(80, &records, &shorts);
+    assert_eq!(narrow.lines().count(), 4, "{narrow}");
+    // Piped, nothing is left out.
+    let piped = render_list(Mode::Table, &records, 1, &[]);
+    assert!(
+        piped.starts_with("ID   KIND       STATE     OLDER          NEWER  OPENED"),
+        "{piped}"
+    );
+    assert!(
+        piped.lines().next().unwrap().ends_with("CLOSED REASON"),
+        "{piped}"
+    );
+}
+
+#[test]
+fn a_search_table_cites_a_session_by_display_id_and_shares_title_and_snippet() {
+    let records = fits().remove(5).records;
+    let (out, _) = at_width(110, &records, &session_shorts());
+    assert!(out.contains("session:s-3#1"), "{out}");
+    assert!(!out.contains(SESSION_A), "{out}");
+    // Piped, the title is whole however long.
+    let piped = render_list(Mode::Table, &records, 2, &[]);
+    assert!(
+        piped.contains("Session ids, lost #scribe lines and short ids in tables"),
+        "{piped}"
+    );
 }

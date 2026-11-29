@@ -33,10 +33,10 @@ fn mark_columns() -> Vec<Column> {
     vec![
         left("SESSION"),
         cut("MESSAGE"),
-        right("MARKER"),
+        right("MARKER").optional(1),
         left("OUTCOME"),
         left("CODE"),
-        right("ATTEMPTS"),
+        right("ATTEMPTS").optional(0),
         left("AT"),
     ]
 }

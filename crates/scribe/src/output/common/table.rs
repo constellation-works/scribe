@@ -42,15 +42,18 @@ pub(crate) fn cut(header: &'static str) -> Column {
     Column::new(header).truncatable()
 }
 
-/// The kit table for `rows`. In a table an empty cell is an absent value and
-/// shows as `-` (STD-01 R14); a row whose first cell is empty continues the
-/// row above it (a proposal's quote line), so its blanks stay blank.
+/// The kit table for `rows`. In a table a cell holding `-` or nothing is an
+/// absent value: it shows as `-` (STD-01 R14), and on a terminal the kit
+/// leaves out a column with no value in any row. A row whose first cell is
+/// empty continues the row above it (a proposal's quote line), so its blanks
+/// stay blank; they hold no value and keep no column.
 pub(crate) fn table(mode: Mode, columns: Vec<Column>, rows: Vec<Vec<Cell>>) -> Table {
     let mut table = Table::new(columns);
     for row in rows {
         let continuation = row.first().is_some_and(|cell| cell.text.is_empty());
         table.push(row.into_iter().map(|cell| {
-            let kit = if cell.text.is_empty() && mode == Mode::Table && !continuation {
+            let absent = cell.text == "-" || (cell.text.is_empty() && !continuation);
+            let kit = if absent && mode == Mode::Table {
                 KitCell::absent()
             } else {
                 KitCell::new(cell.text)

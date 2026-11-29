@@ -587,9 +587,9 @@ fn session_columns() -> Vec<Column> {
     vec![
         left("ID"),
         left("STATUS"),
-        left("DUE"),
-        left("PROJECT"),
-        left("TOPICS"),
+        left("DUE").optional(2),
+        left("PROJECT").optional(1),
+        cut("TOPICS").optional(0),
         left("UPDATED"),
         cut("TITLE"),
     ]
@@ -600,9 +600,9 @@ fn session_tree_columns() -> Vec<Column> {
         left("ID"),
         left("PARENT"),
         left("STATUS"),
-        left("DUE"),
-        left("PROJECT"),
-        left("TOPICS"),
+        left("DUE").optional(2),
+        left("PROJECT").optional(1),
+        cut("TOPICS").optional(0),
         left("UPDATED"),
         cut("TITLE"),
     ]

@@ -463,3 +463,23 @@ fn proposal_list_filters_by_state_dates_entry_and_author_kind() {
 }
 
 include!("read_surface/id_resolution.rs");
+
+#[test]
+fn a_search_table_cites_a_session_by_its_display_id_and_session_show_takes_it() {
+    // docs/design/scribe/specs/terminal-tables.md rule 5.
+    let fx = Fixture::seeded();
+    let table = text(
+        &fx.check(&["search", "merge agent PRs", "--format", "table"], Success)
+            .stdout,
+    );
+    let cite = table
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_whitespace().next())
+        .find(|cite| cite.starts_with("session:"))
+        .unwrap_or_else(|| panic!("no session cite: {table}"));
+    let id = cite["session:".len()..].split('#').next().unwrap();
+    assert!(id.starts_with("s-"), "not a display id: {cite}");
+    let shown = text(&fx.check(&["session", "show", id], Success).stdout);
+    assert!(shown.starts_with(&format!("{id}\t")), "{shown}");
+}

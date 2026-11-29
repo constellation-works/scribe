@@ -28,10 +28,10 @@ repository = "https://github.com/constellation-works/scribe"
 # is not the kit's. No release is published yet, so the workspace pins one commit
 # of the satellites `agent-main` for every kit crate; moving the pin is a
 # change of its own.
-cw-fs = { git = "https://github.com/constellation-works/satellites", rev = "79c755a6615ca4da7063738a3326fbb3c96dea1f" }
-cw-sqlite = { git = "https://github.com/constellation-works/satellites", rev = "79c755a6615ca4da7063738a3326fbb3c96dea1f" }
-cw-cli = { git = "https://github.com/constellation-works/satellites", rev = "79c755a6615ca4da7063738a3326fbb3c96dea1f" }
-cw-app = { git = "https://github.com/constellation-works/satellites", rev = "79c755a6615ca4da7063738a3326fbb3c96dea1f" }
+cw-fs = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
+cw-sqlite = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
+cw-cli = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
+cw-app = { git = "https://github.com/constellation-works/satellites", rev = "e8e3eb508bd3a06ef0e1885906e5a93a7c51a81d" }
 scribe-store = { path = "crates/scribe-store" }
 scribe-tools = { path = "crates/scribe-tools" }
 scribe-core = { path = "crates/scribe-core" }
