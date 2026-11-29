@@ -3405,7 +3405,7 @@ refuses it as stale, mismatched or not interactive; `null` only when no
 typed turn held the instruction or that turn has no message id), audit
 format 3.
 
-**Built (task 5 of 6, ORB-26246).** Reading it (§12.3): `entry show` prints `approved by <aide> on your instruction "<quote>" (<session>, <date>)` under the cite for an entry an agent approved on his instruction, and nothing for one he approved by typing. `scribe search` ends such an entry's snippet with the same line, and `proposal list` adds `approved by` or `rejected by …` to an instructed candidate's reason. `ask` keeps the entry as his words with his 1.5× weight and adds the line to its evidence item as `<approval>approved by <aide> on Daniel's instruction …</approval>`, after the item's text: the model reads it, so it names him in the third person, and no claim can quote it as the entry's words. A prompt rule tells the model to say an agent approved it when it uses the item. `--json` is unchanged: `approved_by` and `instruction` were already on entries and proposals.
+**Built (task 5 of 6, ORB-26246).** Reading it (§12.3): `entry show` prints the instruction attribution for an entry an agent approved on his instruction, and nothing for one he approved by typing. In table output its suffix is `(<session>, <time>)`, with short UTC time (`HH:MM` on the invocation's UTC day, else `MM-DD HH:MM`); plain output uses `(<session>, <date>)`, the instruction's calendar date. `scribe search` ends such an entry's snippet with the full-date line in every mode, and `proposal list` adds `approved by` or `rejected by …` to an instructed candidate's reason, using the same short UTC time in table output and instruction calendar date in plain output. `ask` keeps the entry as his words with his 1.5× weight and adds the full-date line to its evidence item as `<approval>approved by <aide> on Daniel's instruction …</approval>`, after the item's text: the model reads it, so it names him in the third person, and no claim can quote it as the entry's words. A prompt rule tells the model to say an agent approved it when it uses the item. `--json` is unchanged: `approved_by` and `instruction` were already on entries and proposals.
 
 **Fixed (ORB-26503, store format 18).** Review ORB-26500 of task 3 found
 five defects, now fixed: a format-14 entry decodes again through typed
@@ -3563,12 +3563,16 @@ same proposal fields. **A rejection** writes no entry and keeps the claim
 in the suppression set, recording the same fields.
 
 **Reading it.** `entry show` prints `approved by <aide> on your
-instruction "<quote>" (<session>, <date>)` under the cite. `ask` and
-`scribe search` treat the entry as his words, with his 1.5× weight, and
-add the same line to the evidence, so an answer can say that an agent
-approved it (as built, `ask`'s line names "Daniel's instruction" and sits
-outside the item's quotable text). `proposal list --state approved|rejected` shows the
-instruction. `--json` adds the fields; none is renamed or retyped.
+instruction "<quote>" (<session>, <time>)` in table output, where `<time>`
+is short UTC (`HH:MM` on the invocation's UTC day, else `MM-DD HH:MM`); plain
+output uses `(<session>, <date>)`, the instruction's calendar date. `ask` and
+`scribe search` keep the full-date line while treating the entry as his
+words, with his 1.5× weight, and add it to the evidence or snippet so an
+answer can say that an agent approved it (as built, `ask`'s line names
+"Daniel's instruction" and sits outside the item's quotable text).
+`proposal list --state approved|rejected` shows the instruction with the
+same table and plain date forms as `entry show`. `--json` adds the fields;
+none is renamed or retyped.
 
 ### 12.4 Question 3 — what "delete" means for each record kind
 

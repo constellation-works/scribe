@@ -662,9 +662,10 @@ fn entry_record_fields(
     fields
 }
 
-/// `approved by <aide> on your instruction "<quote>" (<session>, <date>)`
-/// for an entry an agent approved on the user's checked instruction
-/// (2_design.md §12.3); `None` when they typed the approval.
+/// `approved by <aide> on your instruction "<quote>" (<session>, <time>)`
+/// in table output, where `<time>` is short UTC (`HH:MM` on the invocation's
+/// UTC day, else `MM-DD HH:MM`); plain output uses the instruction's calendar
+/// date. `None` when the agent typed the approval (2_design.md §12.3).
 fn approved_line(
     e: &EntryPayload,
     shorts: Option<&ShortIds>,
