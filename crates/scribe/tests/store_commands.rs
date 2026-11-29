@@ -173,6 +173,9 @@ fn exports_skip_a_torn_audit_line_after_a_successful_append() {
         .unwrap();
     switch_off(&fx);
     fx.check(&["migrate", "--json"], Success);
+    // The export names the log by its resolved path: on macOS the temporary
+    // root spells /var, which resolves to /private/var.
+    let resolved_log = log.canonicalize().unwrap();
     let live = std::fs::read(&log).unwrap();
     assert!(
         live.windows(b"{\"format\":\n".len())
@@ -189,7 +192,7 @@ fn exports_skip_a_torn_audit_line_after_a_successful_append() {
         assert_eq!(out["audit_lines"], 2, "{out}");
         assert_eq!(
             out["skipped"],
-            serde_json::json!([format!("{}:{damaged_line}", log.display())])
+            serde_json::json!([format!("{}:{damaged_line}", resolved_log.display())])
         );
         let rows: Vec<Value> = std::fs::read_to_string(target.join("audit.jsonl"))
             .unwrap()
