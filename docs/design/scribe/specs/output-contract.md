@@ -483,7 +483,9 @@ a write: audited as `store migrate`.
 
 **Export** (phase 6, `export <dir>`): `{"dir", "format", "sessions",
 "files", "skipped"}`, `format` `markdown` or `jsonl`, `files` the paths
-written relative to `dir`, `skipped` the records that did not read. Plain
+written relative to `dir`, `skipped` the records that did not read. Each
+skipped record also produces a stderr warning in every mode; a corrupt audit
+row is identified by its log path and physical line number. Plain
 prints one path per line; the table prints `dir`, `format`, `sessions`,
 `files` (a count) and `skipped`. It reads only and is not audited. Neither
 format writes the archive tables (phase 8).
