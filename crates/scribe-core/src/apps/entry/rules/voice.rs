@@ -184,6 +184,19 @@ pub fn instructed_line(
     session: &str,
     at: OffsetDateTime,
 ) -> String {
+    instructed_line_with_time(verb, aide, whose, quote, session, &day(at))
+}
+
+/// Render an instruction with a caller-formatted time for a human view.
+#[must_use]
+pub fn instructed_line_with_time(
+    verb: &str,
+    aide: &str,
+    whose: &str,
+    quote: Option<&str>,
+    session: &str,
+    time: &str,
+) -> String {
     let quoted = quote
         .map(|q| {
             format!(
@@ -194,7 +207,7 @@ pub fn instructed_line(
         .unwrap_or_default();
     format!(
         "{verb} by {aide} on {whose} instruction{quoted} ({session}, {})",
-        day(at)
+        time
     )
 }
 

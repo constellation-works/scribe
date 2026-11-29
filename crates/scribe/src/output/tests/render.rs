@@ -777,6 +777,51 @@ fn instructed_candidate(id: &str) -> ProposalPayload {
     }
 }
 
+#[test]
+fn instruction_times_in_table_views_use_the_invocation_utc_day() {
+    for (at, short, original_day) in [
+        (datetime!(2026-11-22 23:30:00 -5), "04:30", "2026-11-22"),
+        (
+            datetime!(2026-11-23 01:15:00 +5),
+            "11-22 20:15",
+            "2026-11-23",
+        ),
+    ] {
+        let mut p = instructed_candidate("p-1");
+        p.instruction.as_mut().unwrap().at = at;
+        let mut e = entry("preferences-1", "content");
+        e.approved_by = p.settled_author.clone();
+        e.instruction = p.instruction.clone();
+        let entry_record = Record::Entry(Box::new(e));
+        let proposal_record = Record::Proposal(Box::new(p.clone()));
+        let proposals = Records::Proposals(vec![p]);
+        for table in [
+            render_show(Mode::Table, &entry_record),
+            render_show(Mode::Table, &proposal_record),
+            render_list(Mode::Table, &proposals, 1, &[]),
+        ] {
+            assert!(table.contains(&format!(", {short})")), "{table}");
+        }
+        for plain in [
+            render_show(Mode::Plain, &entry_record),
+            render_show(Mode::Plain, &proposal_record),
+            render_list(Mode::Plain, &proposals, 1, &[]),
+        ] {
+            assert!(plain.contains(&format!(", {original_day})")), "{plain}");
+        }
+        for record in [&entry_record, &proposal_record] {
+            let json: serde_json::Value =
+                serde_json::from_str(&render_show(Mode::Json, record)).unwrap();
+            assert!(
+                json["instruction"]["at"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with(original_day)
+            );
+        }
+    }
+}
+
 fn hit(kind: &'static str, cite: &str, title: &str, snippet: &str) -> HitPayload {
     HitPayload {
         kind,
