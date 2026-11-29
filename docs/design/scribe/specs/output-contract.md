@@ -40,9 +40,16 @@ agents break silently when the machine form drifts.
 | `plain` | auto off a terminal | one tab-separated line per record, no header; `show` prints its record's list line only, so a script or agent that wants a `show`'s detail from a pipe passes `--json` or `--format table` |
 | `json` | `--json`, `--format json`, or `SCRIBE_FORMAT=json` | one document: the list envelope for `list`, one record object for `show` |
 
+For `entry list` on a terminal with a known width, the table omits empty
+`TOPICS` and `PROJECT`, then drops `TOPICS`, `PROJECT`, and `AUTHOR` in that
+order as needed to reserve up to 20 display columns for `CONTENT`. Fixed
+columns retain their natural widths when possible; at extremely small widths
+columns and headers may also be cut or omitted to fit. A table without a known
+width and plain and JSON output retain their full fields and usual order.
+
 Precedence: flag > `SCRIBE_FORMAT` > auto. An unrecognized environment
 value means auto. Off a terminal there are no escapes and no truncation; on
-a terminal only the last free-text column is cut to the width, and `show`
+a terminal list generally cuts its last free-text column to the width, and `show`
 or `--json` has it whole. When stdout is a terminal, a trimmed positive
 integer in `COLUMNS` sets the width; an unset, empty, zero or invalid value
 falls back to the terminal's own size (`TIOCGWINSZ` on stdout). The kit's
