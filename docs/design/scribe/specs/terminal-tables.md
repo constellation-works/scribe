@@ -12,9 +12,10 @@ Plain output, JSON and every stored record are untouched, and the
 
 Daniel approved a first version on 2026-11-29. A review then found it could
 not be met as written. This version closes those findings. Two things in it
-are new and wait for him: the order optional columns go in, and the
-80-column fit. Both rest on the kit's table fit design, where the same
-points wait [ORB-30261].
+are new. He approved the first on 2026-11-29: each optional column has a
+stated order, and no table is reordered. The second, the 80-column fit,
+waits for him, with the matching point of the kit's table fit design
+[ORB-30261].
 
 Scribe takes the kit's additions (one cap shared by every cut column,
 optional columns with a stated order, columns of no values left out, no row

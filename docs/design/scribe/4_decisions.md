@@ -6446,7 +6446,7 @@ network access.
 
 ## Width in a terminal table goes to prose, and columns a detail view shows may be left out
 
-**Recorded:** 2026-11-29 · ORB-30262 · first version approved by Daniel on 2026-11-29; the drop order and the 80-column fit were added after review and wait for him; not built
+**Recorded:** 2026-11-29 · ORB-30262 · first version approved by Daniel on 2026-11-29; after review he approved a stated drop order the same day, and the 80-column fit waits for him; not built
 
 A review of every list on a 140-column terminal found one-line rows whose
 width went to the wrong columns: `session list` cut `TITLE` to 14 characters
