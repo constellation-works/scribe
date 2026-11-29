@@ -31,7 +31,7 @@ Agent:   scribe search "stable"
 scribe:  Finds the entry, and quotes your sentence.
 ```
 
-`/scribe on` is the Claude Code command. Codex accepts the same marker, and an exact `$scribe on`. Both installs are in the [guide](docs/guide.md). Orbit jobs run the activities for session distillation, profile refresh and group summaries.
+The `#scribe` marker works in Claude Code, Codex and Antigravity. `/scribe on` is the Claude Code and Antigravity command, and Codex takes an exact `$scribe on`. The Claude Code, Codex and Antigravity installs are in the [guide](docs/guide.md). Orbit jobs run the activities for session distillation, profile refresh and group summaries.
 
 ## Quick start
 
@@ -46,12 +46,12 @@ scribe entry list --tag preferences --status active
 1. Install with the block above. `make install` copies the `scribe` binary to `~/.cargo/bin`.
 2. Read the page from `scribe brief`. An empty data directory still prints it.
 3. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
-4. To mark a sentence or catalog a session, install the Claude Code or Codex package. The steps are in the [guide](docs/guide.md).
+4. To mark a sentence or catalog a session, install the Claude Code, Codex or Antigravity package. The steps are in the [guide](docs/guide.md).
 5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.
 
 ## Session groups
 
-A group links sessions working together and captures typed user turns while open. Type `/scribe group <slug>` in Claude Code (or `$scribe group <slug>` in Codex) to open a project group if absent and join on an automatic short-session-id seat with role `member`, and `/scribe group add <slug> <session-id>...` to add named sessions to it, including the session typing the line only when its ID is named. If a named session has a transcript on disk, scribe checks and reads it before storing its typed turns; if no transcript exists, scribe adds membership only. A present transcript that fails verification or cannot be read causes the hook to refuse the entire line without changes. A Codex transcript that cannot be parsed is also refused; for Claude Code, invalid JSON lines are skipped, so a transcript with no parseable lines can still be added with zero typed turns. Agents join with `scribe group join <slug> --author <name>` without `--as` or `--role`. For a named-seat group, open it from the session where you asked for it, quoting your typed words, and join each seat under its own author; `<id>` accepts a group id, unique prefix, or open project slug.
+A group links sessions working together and captures typed user turns while open. Type `/scribe group <slug>` in Claude Code or Antigravity (or `$scribe group <slug>` in Codex) to open a project group if absent and join on an automatic short-session-id seat with role `member`, and `/scribe group add <slug> <session-id>...` to add named sessions to it, including the session typing the line only when its ID is named. If a named session has a transcript on disk, scribe checks and reads it before storing its typed turns; if no transcript exists, scribe adds membership only. A present transcript that fails verification or cannot be read causes the hook to refuse the entire line without changes. A Codex transcript that cannot be parsed is also refused; for Claude Code, invalid JSON lines are skipped, so a transcript with no parseable lines can still be added with zero typed turns. Agents join with `scribe group join <slug> --author <name>` without `--as` or `--role`. For a named-seat group, open it from the session where you asked for it, quoting your typed words, and join each seat under its own author; `<id>` accepts a group id, unique prefix, or open project slug.
 
 ```sh
 scribe group open --title 'Release review' --kind review --project scribe --quote 'open a release review'
@@ -69,7 +69,7 @@ scribe group show <slug> --json
 
 ## Learn more
 
-- [Guide](docs/guide.md) — Claude Code, Codex and Orbit install, the commands, and the data directory.
+- [Guide](docs/guide.md) — Claude Code, Codex, Antigravity and Orbit install, the commands, and the data directory.
 - [Overview](docs/design/scribe/1_overview.md) — what scribe is for.
 - [Design](docs/design/scribe/2_design.md) — how the pieces work.
 - [Store and configuration](docs/design/scribe/specs/store.md) — directory layout and every config key.

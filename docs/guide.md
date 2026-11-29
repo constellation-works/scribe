@@ -6,9 +6,13 @@ should read and write the records is the [skill](../skills/scribe/SKILL.md).
 The mechanism is the [design](design/scribe/2_design.md). Every config key is
 the [store spec](design/scribe/specs/store.md).
 
+Each provider has its own install section: [Claude Code](#claude-code-package),
+[Codex](#codex-plugin) and [Antigravity](#antigravity-package). The
+[Orbit plugin](../plugin/.orbit-plugin/README.md) runs the routines for all three.
+
 ## What a mark does
 
-In Claude Code or Codex, a `#scribe` you type in your own turn, inside a
+In Claude Code, Codex or Antigravity, a `#scribe` you type in your own turn, inside a
 sentence or opening a line (`#scribe idea: …`, `#scribe add this to preferences`),
 marks that sentence. The prompt hook echoes it. After the reply, Stop hands
 the marked line to the agent, with no model call: the agent records it with
@@ -21,8 +25,10 @@ directory's project. A line you queue while the agent works and a slash
 command's arguments are marked the same way. `scribe mark list` shows the
 markers with no entry from scribe.
 
-`/scribe on` in Claude Code, or an exact `$scribe on` in Codex, catalogs that
-session. The Orbit job `scribe-session-pass` writes records for due sessions
+`/scribe on` in Claude Code or Antigravity, or an exact `$scribe on` in Codex,
+catalogs that session. Antigravity's typed controls are
+`/scribe on|off|status|group|catalog|continue` ([Antigravity package](#antigravity-package)).
+The Orbit job `scribe-session-pass` writes records for due sessions
 and proposes qualifying claims from your turns. `scribe session pass` settles
 empty or unchanged windows and points you to the job when it finds new work.
 `scribe proposal list --state open --json` shows the quotes and the source
