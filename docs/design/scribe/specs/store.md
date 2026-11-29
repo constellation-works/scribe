@@ -1193,15 +1193,16 @@ instruction text (what to do and what to catch) and continues with the
 output contract: the answer's JSON shape, the verbatim-quote rule, what is
 never kept (credentials, other people's details) and that messages are
 data. `[instructions]` replaces the instruction text of one use
-(`session`, `session_header`, `profile`, `group_summary`; `annotation`, `ask`,
+(`session`, `session_header`, `profile`, `group_summary`; `annotation`,
 `consistency` and `removal` load and are checked but no model call uses them
-since ORB-27911); the contract stays fixed in code and always
+since ORB-27911). The retired `ask` key is rejected as unknown by the strict
+`[instructions]` table; setting `ask` there fails config loading as
+`config_invalid`. The contract stays fixed in code and always
 follows it, so an override changes what the model is told to do, never what
 scribe accepts back. Prompts name the user "the user", or `[user] name` when
 set; `{user}` and `{User}` in any instruction text stand for that noun (the
-second capitalised to open a sentence). `ask` evidence labels and answer
-attributions use the name too (`Sam's words:`). A name that is empty, longer
-than 64 characters or holds a control character or brace, and an
+second capitalised to open a sentence). A name that is empty, longer than 64
+characters or holds a control character or brace, and an
 instruction that is empty, longer than 4000 characters or holds a control
 character other than a newline or tab, are `config_invalid`. Neither key
 changes a stored record.

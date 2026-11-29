@@ -8,10 +8,19 @@ Use scribe for attributed records and session capture.
 
 Use the installed `scribe` binary. The store is `$SCRIBE_ROOT`, otherwise
 `~/.scribe`. Pass `--root <directory>` to select a different store explicitly.
-For model-backed commands select `--provider codex` in Codex or
-`--provider claude-code` in Claude Code. Antigravity has no model transport;
-use `--provider antigravity` for its transcripts. List, show and search share
-the same store without a model call. Use `--help` for filters and write arguments.
+`--provider` selects the transcript provider for hooks, discovery and
+cataloging, not a model; it defaults to `claude-code`, and `scribe init`
+requires an explicit provider. Set `--provider codex` for Codex transcripts or
+`--provider antigravity` for Antigravity transcripts. Antigravity is
+transcript-only.
+
+Scribe itself starts no model: Orbit runs session pass,
+catalog, rebuild, group close and memory refresh activities using their
+configured crews.
+
+See [capture controls](references/capture-controls.md#hook-status-and-model-work)
+for the Orbit jobs. List, show and search share the same store without a model
+call. Use `--help` for filters and write arguments.
 
 Quote and `--instruction` checks read the transcripts of the provider named by
 `--provider`, which defaults to `claude-code`. The references' examples therefore
