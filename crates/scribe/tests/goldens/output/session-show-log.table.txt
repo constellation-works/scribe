@@ -16,9 +16,9 @@ children    -
 provider    claude-code
 host        dk-server-1
 cwd         /home/user/workspace/scribe
-started     2026-11-02T18:50:00Z
-on since    2026-11-02T18:55:00Z
-updated     2026-11-02T19:40:00Z
+started     11-02 18:50
+on since    11-02 18:55
+updated     11-02 19:40
 passes      2
 next open   2
 through     9a1b2c3d-0000-4000-8000-0000000001aa
@@ -35,8 +35,8 @@ Agree a merge policy.
 - tell the release crew
 
 ## Log
-  1  sealed  2026-11-02T18:55:00Z  2026-11-02T19:20:00Z  Merge policy for agent PRs
-  2  open    2026-11-02T19:21:00Z  2026-11-02T19:40:00Z  Telling the release crew
+  1  sealed  11-02 18:55  11-02 19:20  Merge policy for agent PRs
+  2  open    11-02 19:21  11-02 19:40  Telling the release crew
 
 ### 1. Merge policy for agent PRs
 Squash-merge agent PRs; releases keep merge commits.

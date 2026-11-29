@@ -1,2 +1,2 @@
-CITE         KIND     SCORE  UPDATED     TITLE                SNIPPET
-session:s-1  message  0.000  2026-11-03  Release note (user)  Keep the rollout note out of the release.
+CITE         KIND     SCORE  UPDATED      TITLE                SNIPPET
+session:s-1  message  0.000  11-03 06:00  Release note (user)  Keep the rollout note out of the release.

@@ -5,13 +5,14 @@ use scribe_core::ShortIds;
 use serde::Serialize;
 use std::fmt::Write as _;
 use std::io::Write;
+use time::OffsetDateTime;
 
 use super::common::console::Sink;
 use super::common::detail::{emit_wrapped_detail, field};
 use super::common::record::{WarningPayload, envelope};
 use super::common::table::{
-    Cell, Result, cut, left, one_line, or_dash, plain_line, right, shown_cite, shown_id, table,
-    table_date_string,
+    Cell, Result, cut, left, one_line, or_dash, plain_line, right, short_time_string, shown_cite,
+    shown_id, table,
 };
 
 /// The full field list: `group show` labels and the tab-separated line.
@@ -42,6 +43,7 @@ pub(crate) struct GroupBackfillMember {
 pub(crate) fn list<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
+    now: OffsetDateTime,
     items: &[scribe_core::group::Group],
     total: usize,
     warnings: &[WarningPayload],
@@ -54,7 +56,7 @@ pub(crate) fn list<O: Write, E: Write>(
         let (columns, rows) = if mode == Mode::Table {
             (
                 group_list_columns(),
-                items.iter().map(group_list_row).collect(),
+                items.iter().map(|g| group_list_row(g, now)).collect(),
             )
         } else {
             (
@@ -70,12 +72,14 @@ pub(crate) fn list<O: Write, E: Write>(
 pub(crate) fn show<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
+    now: OffsetDateTime,
     group: &scribe_core::group::Group,
 ) -> Result {
-    emit_wrapped_detail(sink, group, |out, mode| match mode {
+    emit_wrapped_detail(sink, now, group, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => writeln!(out, "{}", plain_line(&group_row(group, Some(shorts)))),
         Mode::Table => {
+            let clock = out.clock();
             for (label, cell) in GROUP_COLUMNS
                 .iter()
                 .take(GROUP_COLUMNS.len() - 1)
@@ -88,6 +92,14 @@ pub(crate) fn show<O: Write, E: Write>(
                         &label,
                         or_dash(&seat_lines(group, Some(shorts)).join("\n")),
                     )?;
+                } else if label == "opened" {
+                    field(out, &label, &short_time_string(&group.opened, clock.0))?;
+                } else if label == "closed" {
+                    let closed = group
+                        .closed
+                        .as_deref()
+                        .map_or_else(|| String::from("-"), |at| short_time_string(at, clock.0));
+                    field(out, &label, &closed)?;
                 } else {
                     field(out, &label, &cell.text)?;
                 }
@@ -152,16 +164,16 @@ fn group_list_columns() -> Vec<Column> {
     ]
 }
 
-fn group_list_row(g: &scribe_core::group::Group) -> Vec<Cell> {
+fn group_list_row(g: &scribe_core::group::Group, now: OffsetDateTime) -> Vec<Cell> {
     [
         g.id.clone(),
         one_line(&g.title),
         one_line(&g.kind),
         g.project.clone(),
-        table_date_string(&g.opened),
+        short_time_string(&g.opened, now),
         g.closed
             .as_deref()
-            .map(table_date_string)
+            .map(|at| short_time_string(at, now))
             .unwrap_or_else(|| "-".into()),
         g.seats.len().to_string(),
     ]

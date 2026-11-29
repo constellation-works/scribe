@@ -14,5 +14,5 @@ reason      Unmarked preferences statement: yeah, for the popup just show the ne
 author      scribe:session-pass
 updated_by  -
 settled_author -
-opened      2026-11-15T00:06:00Z
+opened      11-15 00:06
 settled     -

@@ -6,8 +6,8 @@ topics      -
 related     task:ORB-42
 provider    cli
 host        host
-created     2026-11-10T01:00:00Z
-updated     2026-11-10T01:00:00Z
+created     11-10 01:00
+updated     11-10 01:00
 review      -
 superseded  -
 from        agent note (opus)

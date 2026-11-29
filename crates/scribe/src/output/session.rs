@@ -10,6 +10,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 use std::io::Write;
+use time::OffsetDateTime;
 
 use super::common::console::{Sink, notice};
 use super::common::detail::{Detail, emit_wrapped_detail, field, field_role, joined_lines};
@@ -479,6 +480,7 @@ impl PassFailure for PassReport {
 pub(crate) fn list<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
+    now: OffsetDateTime,
     items: &[SessionPayload],
     active_column: ActiveColumn,
     total: usize,
@@ -492,7 +494,7 @@ pub(crate) fn list<O: Write, E: Write>(
         let columns = with_active(session_columns(), active, 2);
         let rows = items
             .iter()
-            .map(|s| session_row(s, active, list_ids.as_deref(), mode))
+            .map(|s| session_row(s, active, list_ids.as_deref(), mode, now))
             .collect();
         table(mode, columns, rows)
     })
@@ -502,6 +504,7 @@ pub(crate) fn list<O: Write, E: Write>(
 pub(crate) fn list_tree<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
+    now: OffsetDateTime,
     rows: &[TreeRow],
     active_column: ActiveColumn,
     total: usize,
@@ -515,7 +518,7 @@ pub(crate) fn list_tree<O: Write, E: Write>(
         let columns = with_active(session_tree_columns(), active, 3);
         let table_rows = rows
             .iter()
-            .map(|row| tree_row(row, list_ids.as_deref(), active, mode))
+            .map(|row| tree_row(row, list_ids.as_deref(), active, mode, now))
             .collect();
         table(mode, columns, table_rows)
     })
@@ -525,11 +528,12 @@ pub(crate) fn list_tree<O: Write, E: Write>(
 pub(crate) fn show<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
+    now: OffsetDateTime,
     session: &SessionPayload,
 ) -> Result {
-    emit_wrapped_detail(sink, session, |out, mode| match mode {
+    emit_wrapped_detail(sink, now, session, |out, mode| match mode {
         Mode::Json => Ok(()),
-        Mode::Plain => session_plain(out, shorts, session),
+        Mode::Plain => session_plain(out, shorts, now, session),
         Mode::Table => session_detail(out, session),
     })
 }
@@ -538,9 +542,10 @@ pub(crate) fn show<O: Write, E: Write>(
 pub(crate) fn show_handoffs<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
+    now: OffsetDateTime,
     session: &SessionHandoffsPayload,
 ) -> Result {
-    emit_wrapped_detail(sink, session, |out, mode| match mode {
+    emit_wrapped_detail(sink, now, session, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => session_handoffs_plain(out, shorts, session),
         Mode::Table => session_handoffs_detail(out, session),
@@ -628,8 +633,14 @@ fn with_active(mut columns: Vec<Column>, active: bool, at: usize) -> Vec<Column>
 
 /// A `session list --tree` row: the session's row with its parent after
 /// the id; in a table the title is indented two spaces per level.
-fn tree_row(row: &TreeRow, shorts: Option<&ShortIds>, active: bool, mode: Mode) -> Vec<Cell> {
-    let mut cells = session_row(&row.session, active, shorts, mode);
+fn tree_row(
+    row: &TreeRow,
+    shorts: Option<&ShortIds>,
+    active: bool,
+    mode: Mode,
+    now: OffsetDateTime,
+) -> Vec<Cell> {
+    let mut cells = session_row(&row.session, active, shorts, mode, now);
     cells.insert(
         1,
         Cell::plain(
@@ -649,15 +660,16 @@ fn tree_row(row: &TreeRow, shorts: Option<&ShortIds>, active: bool, mode: Mode) 
 /// A session's list row; `active` adds its `active` column after the
 /// status (`session list --include-inactive`). `shorts` is set for a
 /// non-JSON output: it shows the display id. Plain and JSON output
-/// keep the full instant; the `updated` cell is the UTC date
+/// keep the full instant; the `updated` cell is the short UTC time
 /// in table mode (see [`list_timestamp`]).
 fn session_row(
     s: &SessionPayload,
     active: bool,
     shorts: Option<&ShortIds>,
     mode: Mode,
+    now: OffsetDateTime,
 ) -> Vec<Cell> {
-    let updated = list_timestamp(s.updated, mode);
+    let updated = list_timestamp(s.updated, mode, now);
     let mut cells = vec![
         Cell::plain(shown_id(&s.id, shorts)),
         Cell::plain(s.status),
@@ -702,11 +714,16 @@ fn pass_row(p: &PassPayload, shorts: Option<&ShortIds>) -> Vec<Cell> {
     ]
 }
 
-fn session_plain(out: &mut Detail, shorts: &ShortIds, session: &SessionPayload) -> fmt::Result {
+fn session_plain(
+    out: &mut Detail,
+    shorts: &ShortIds,
+    now: OffsetDateTime,
+    session: &SessionPayload,
+) -> fmt::Result {
     writeln!(
         out,
         "{}",
-        plain_line(&session_row(session, false, Some(shorts), Mode::Plain))
+        plain_line(&session_row(session, false, Some(shorts), Mode::Plain, now))
     )?;
     if let Some(at) = session.forgotten {
         writeln!(out, "forgotten\t{}", timestamp(at))?;
@@ -778,6 +795,7 @@ fn session_handoffs_plain(
 }
 
 fn session_detail(out: &mut Detail, s: &SessionPayload) -> fmt::Result {
+    let clock = out.clock();
     field(out, "id", &s.id)?;
     if let Some(short) = &s.short_id {
         field(out, "short id", short)?;
@@ -785,7 +803,7 @@ fn session_detail(out: &mut Detail, s: &SessionPayload) -> fmt::Result {
     field(out, "title", or_dash(&s.title))?;
     field(out, "status", s.status)?;
     if let Some(at) = s.forgotten {
-        field(out, "forgotten", &timestamp(at))?;
+        field(out, "forgotten", &clock.time(at))?;
     }
     field(out, "active", yes_no(s.active))?;
     field(out, "keep active", yes_no(s.keep_active))?;
@@ -794,7 +812,7 @@ fn session_detail(out: &mut Detail, s: &SessionPayload) -> fmt::Result {
         |c| {
             format!(
                 "{} {} by {}:{} ({}){}",
-                timestamp(c.at),
+                clock.time(c.at),
                 c.route,
                 c.by.kind,
                 c.by.name,
@@ -808,7 +826,7 @@ fn session_detail(out: &mut Detail, s: &SessionPayload) -> fmt::Result {
     field(out, "change", &change)?;
     let cataloged = s.cataloged_by.as_ref().map_or_else(
         || String::from("-"),
-        |c| format!("{} by {}:{}", timestamp(c.at), c.by.kind, c.by.name),
+        |c| format!("{} by {}:{}", clock.time(c.at), c.by.kind, c.by.name),
     );
     field(out, "cataloged", &cataloged)?;
     field(out, "on", yes_no(s.on))?;
@@ -834,9 +852,9 @@ fn session_detail(out: &mut Detail, s: &SessionPayload) -> fmt::Result {
     field(out, "provider", &s.provider)?;
     field(out, "host", &s.host)?;
     field(out, "cwd", &s.cwd)?;
-    field(out, "started", &timestamp(s.started))?;
-    field(out, "on since", &timestamp(s.on_since))?;
-    field(out, "updated", &timestamp(s.updated))?;
+    field(out, "started", &clock.time(s.started))?;
+    field(out, "on since", &clock.time(s.on_since))?;
+    field(out, "updated", &clock.time(s.updated))?;
     field(out, "passes", &s.passes.to_string())?;
     field(out, "next open", &s.next_open.to_string())?;
     field(out, "through", s.scribed_through.as_deref().unwrap_or("-"))?;
@@ -880,6 +898,7 @@ fn session_handoffs_detail(out: &mut Detail, s: &SessionHandoffsPayload) -> fmt:
 }
 
 fn session_handoffs(out: &mut Detail, handoffs: &[HandoffPayload]) -> fmt::Result {
+    let clock = out.clock();
     writeln!(out)?;
     writeln!(out, "## Handoffs")?;
     for h in handoffs {
@@ -888,7 +907,7 @@ fn session_handoffs(out: &mut Detail, handoffs: &[HandoffPayload]) -> fmt::Resul
             "### {} · {} · {}",
             h.id,
             author(&h.author),
-            timestamp(h.created)
+            clock.time(h.created)
         ))?;
         if let Some(mode) = h.handoff_mode {
             writeln!(out, "mode: {}", mode.as_str())?;
@@ -899,6 +918,7 @@ fn session_handoffs(out: &mut Detail, handoffs: &[HandoffPayload]) -> fmt::Resul
 }
 
 fn session_log(out: &mut Detail, s: &SessionPayload) -> fmt::Result {
+    let clock = out.clock();
     let log = s.log.as_deref().unwrap_or_default();
     writeln!(out)?;
     writeln!(out, "## Log")?;
@@ -912,8 +932,8 @@ fn session_log(out: &mut Detail, s: &SessionPayload) -> fmt::Result {
             "{:>3}  {:<6}  {}  {}  {}",
             segment.n,
             segment.state,
-            timestamp(segment.from),
-            timestamp(segment.to),
+            clock.time(segment.from),
+            clock.time(segment.to),
             one_line(&segment.heading)
         ))?;
     }

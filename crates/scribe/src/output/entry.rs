@@ -5,6 +5,7 @@ use scribe_core::{ContentFrom, Entry, ShortIds};
 use serde::Serialize;
 use std::fmt::{self, Write as _};
 use std::io::Write;
+use time::OffsetDateTime;
 
 use super::common::color::role_for_status;
 use super::common::console::Sink;
@@ -305,6 +306,7 @@ impl From<&Entry> for EntryPayload {
 /// Render an `entry list` result.
 pub(crate) fn list<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
     items: &[EntryPayload],
     total: usize,
     warnings: &[WarningPayload],
@@ -321,7 +323,7 @@ pub(crate) fn list<O: Write, E: Write>(
                     items
                         .iter()
                         .map(|entry| {
-                            let mut row = entry_row(entry, mode);
+                            let mut row = entry_row(entry, mode, now);
                             row.push(Cell::plain(entry.state.unwrap_or("-")));
                             row
                         })
@@ -330,7 +332,10 @@ pub(crate) fn list<O: Write, E: Write>(
             } else {
                 (
                     entry_columns(),
-                    items.iter().map(|entry| entry_row(entry, mode)).collect(),
+                    items
+                        .iter()
+                        .map(|entry| entry_row(entry, mode, now))
+                        .collect(),
                 )
             };
         table(mode, columns, rows)
@@ -341,11 +346,12 @@ pub(crate) fn list<O: Write, E: Write>(
 pub(crate) fn show<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
+    now: OffsetDateTime,
     entry: &EntryPayload,
 ) -> Result {
-    emit_wrapped_detail(sink, entry, |out, mode| match mode {
+    emit_wrapped_detail(sink, now, entry, |out, mode| match mode {
         Mode::Json => Ok(()),
-        Mode::Plain => entry_plain(out, shorts, entry),
+        Mode::Plain => entry_plain(out, shorts, now, entry),
         Mode::Table => entry_detail(out, entry),
     })
 }
@@ -365,7 +371,7 @@ fn entry_columns() -> Vec<Column> {
     ]
 }
 
-fn entry_row(e: &EntryPayload, mode: Mode) -> Vec<Cell> {
+fn entry_row(e: &EntryPayload, mode: Mode, now: OffsetDateTime) -> Vec<Cell> {
     vec![
         Cell::plain(e.id.clone()),
         Cell {
@@ -374,7 +380,7 @@ fn entry_row(e: &EntryPayload, mode: Mode) -> Vec<Cell> {
         },
         Cell::plain(e.project.clone()),
         Cell::plain(joined(&e.topics)),
-        Cell::plain(list_timestamp(e.created, mode)),
+        Cell::plain(list_timestamp(e.created, mode, now)),
         Cell::plain(one_line(&e.content)),
         Cell::plain(author(&e.author)),
         Cell::plain(
@@ -385,8 +391,13 @@ fn entry_row(e: &EntryPayload, mode: Mode) -> Vec<Cell> {
     ]
 }
 
-fn entry_plain(out: &mut Detail, shorts: &ShortIds, entry: &EntryPayload) -> fmt::Result {
-    writeln!(out, "{}", plain_line(&entry_row(entry, Mode::Plain)))?;
+fn entry_plain(
+    out: &mut Detail,
+    shorts: &ShortIds,
+    now: OffsetDateTime,
+    entry: &EntryPayload,
+) -> fmt::Result {
+    writeln!(out, "{}", plain_line(&entry_row(entry, Mode::Plain, now)))?;
     // Scribe's statement is the row's content; Daniel's own words
     // follow on their line, with whose statement it is.
     if let (Some(by), Some(quote)) = (&entry.stated_by, &entry.quote) {
@@ -417,7 +428,7 @@ fn entry_plain(out: &mut Detail, shorts: &ShortIds, entry: &EntryPayload) -> fmt
     {
         writeln!(out, "quote\t{}", one_line(quote))?;
     }
-    for (label, value) in entry_record_fields(entry) {
+    for (label, value) in entry_record_fields(entry, timestamp) {
         writeln!(out, "{label}\t{}", one_line(&value))?;
     }
     if let Some(a) = &entry.admitted {
@@ -438,13 +449,14 @@ fn entry_detail(out: &mut Detail, e: &EntryPayload) -> fmt::Result {
 }
 
 fn entry_metadata(out: &mut Detail, e: &EntryPayload) -> fmt::Result {
+    let clock = out.clock();
     let from = match (
         e.content_from.role,
         &e.content_from.message,
         e.content_from.at,
     ) {
         (Some(role), Some(message), Some(at)) => {
-            format!("{role} message {message} at {}", timestamp(at))
+            format!("{role} message {message} at {}", clock.time(at))
         }
         _ if e.content_from.kind == "agent" => format!("agent note ({})", e.author.name),
         _ => String::from("the #scribe line"),
@@ -461,7 +473,7 @@ fn entry_metadata(out: &mut Detail, e: &EntryPayload) -> fmt::Result {
                 c.session,
                 c.line,
                 c.message.as_deref().unwrap_or("-"),
-                timestamp(c.at)
+                clock.time(c.at)
             )
         })
         .unwrap_or_else(|| format!("agent note ({})", e.author.name));
@@ -473,8 +485,8 @@ fn entry_metadata(out: &mut Detail, e: &EntryPayload) -> fmt::Result {
     field(out, "related", &joined(&e.related))?;
     field(out, "provider", &e.provider)?;
     field(out, "host", &e.host)?;
-    field(out, "created", &timestamp(e.created))?;
-    field(out, "updated", &timestamp(e.updated))?;
+    field(out, "created", &clock.time(e.created))?;
+    field(out, "updated", &clock.time(e.updated))?;
     field(out, "review", e.review_after.as_deref().unwrap_or("-"))?;
     field(out, "superseded", e.superseded_by.as_deref().unwrap_or("-"))?;
     field(out, "from", &from)?;
@@ -512,7 +524,7 @@ fn entry_metadata(out: &mut Detail, e: &EntryPayload) -> fmt::Result {
     if let Some(quote) = &e.quote {
         field(out, "quote", quote)?;
     }
-    for (label, value) in entry_record_fields(e) {
+    for (label, value) in entry_record_fields(e, |at| clock.time(at)) {
         field(out, label, &value)?;
     }
     if let Some(outcome) = &e.outcome {
@@ -531,8 +543,8 @@ fn entry_metadata(out: &mut Detail, e: &EntryPayload) -> fmt::Result {
                 String::from("none (written by scribe, not an agent)")
             }
             (None, _) => String::from("none (the user's own line)"),
-            (Some(ends), true) => format!("ended {}", timestamp(ends)),
-            (Some(ends), false) => format!("open until {}", timestamp(ends)),
+            (Some(ends), true) => format!("ended {}", clock.time(ends)),
+            (Some(ends), false) => format!("open until {}", clock.time(ends)),
         };
         field(out, "age", &age(action.age_seconds))?;
         field(out, "cancel", &cancel)?;
@@ -542,7 +554,7 @@ fn entry_metadata(out: &mut Detail, e: &EntryPayload) -> fmt::Result {
             .map(|p| {
                 format!(
                     "{} by {}:{}{}{}",
-                    timestamp(p.at),
+                    clock.time(p.at),
                     p.author.kind,
                     p.author.name,
                     p.result
@@ -563,7 +575,7 @@ fn entry_metadata(out: &mut Detail, e: &EntryPayload) -> fmt::Result {
             for turn in &window.turns {
                 lines.push(format!(
                     "{} {}: {}{}",
-                    timestamp(turn.at),
+                    clock.time(turn.at),
                     turn.role,
                     one_line(&turn.text),
                     if turn.cut { " [… cut]" } else { "" }
@@ -583,7 +595,10 @@ fn entry_metadata(out: &mut Detail, e: &EntryPayload) -> fmt::Result {
     Ok(())
 }
 
-fn entry_record_fields(entry: &EntryPayload) -> Vec<(&'static str, String)> {
+fn entry_record_fields(
+    entry: &EntryPayload,
+    time: impl Fn(OffsetDateTime) -> String,
+) -> Vec<(&'static str, String)> {
     let mut fields = Vec::new();
     if let Some(state) = entry.state {
         fields.push(("state", state.to_owned()));
@@ -630,17 +645,14 @@ fn entry_record_fields(entry: &EntryPayload) -> Vec<(&'static str, String)> {
                 "answered",
                 format!(
                     "{} in session:{} (recorded by {})",
-                    timestamp(answer.at),
+                    time(answer.at),
                     answer.session,
                     answer.recorded_by
                 ),
             ));
         }
         if let Some(closed) = &item.closed {
-            fields.push((
-                "closed",
-                format!("{} by {}", timestamp(closed.at), closed.by),
-            ));
+            fields.push(("closed", format!("{} by {}", time(closed.at), closed.by)));
             if let Some(decision) = &closed.decision {
                 fields.push(("closed_decision", decision.to_string()));
             }

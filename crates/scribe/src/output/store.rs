@@ -4,6 +4,7 @@ use cw_cli::Mode;
 use serde::Serialize;
 use std::fmt::Write as _;
 use std::io::Write;
+use time::OffsetDateTime;
 
 use super::common::console::Sink;
 use super::common::detail::{emit_detail, field};
@@ -47,8 +48,12 @@ pub(crate) struct MigratePayload {
 }
 
 /// Render a `store migrate` result.
-pub(crate) fn show<O: Write, E: Write>(sink: &mut Sink<O, E>, report: &MigratePayload) -> Result {
-    emit_detail(sink, report, |out, mode| match mode {
+pub(crate) fn show<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
+    report: &MigratePayload,
+) -> Result {
+    emit_detail(sink, now, report, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => writeln!(
             out,

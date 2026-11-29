@@ -4,6 +4,7 @@ use cw_cli::Mode;
 use serde::Serialize;
 use std::fmt::Write as _;
 use std::io::Write;
+use time::OffsetDateTime;
 
 use super::common::console::Sink;
 use super::common::detail::{emit_detail, field, or_none};
@@ -31,8 +32,12 @@ pub(crate) struct ExportPayload {
 }
 
 /// Render an `export` result.
-pub(crate) fn show<O: Write, E: Write>(sink: &mut Sink<O, E>, report: &ExportPayload) -> Result {
-    emit_detail(sink, report, |out, mode| match mode {
+pub(crate) fn show<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
+    report: &ExportPayload,
+) -> Result {
+    emit_detail(sink, now, report, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => {
             for file in &report.files {

@@ -447,7 +447,7 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
     assert!(table_off.contains("handoff-2"));
     assert!(!table_off.contains("handoff-1"));
     assert!(
-        table_off.contains("sonnet") && table_off.contains("2026-11-01T11:00:00Z"),
+        table_off.contains("sonnet") && table_off.contains("11-01 11:00"),
         "{table_off}"
     );
 

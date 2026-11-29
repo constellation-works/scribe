@@ -27,7 +27,7 @@ satellites `e8e3eb5` [ORB-30272].
 
 ## Why This Exists
 
-Scribe's lists print one line per record with short dates and right-aligned
+Scribe's lists print one line per record with short times and right-aligned
 numbers. On a terminal on 2026-11-29 the width still went to the wrong
 columns:
 

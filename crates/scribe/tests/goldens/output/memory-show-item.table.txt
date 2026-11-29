@@ -5,5 +5,5 @@ now_kind    deadline
 title       Hackathon submission deadline
 text        The user said the hackathon submission is due on 2026-12-01.
 sources     7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02
-updated     2026-11-02T00:00:00Z
+updated     11-02 00:00
 raised      -
