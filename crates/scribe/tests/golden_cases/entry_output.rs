@@ -277,7 +277,12 @@ fn only_an_instructed_approval_carries_the_approved_by_line() {
                 &["entry", "show", "preferences-2", "--format", "table"]
             };
             let out = fx.check(args, Text);
-            assert_eq!(out.contains(&line), instructed, "{out}");
+            let expected = if mode == "plain" {
+                line.clone()
+            } else {
+                line.replace("2026-11-15)", "11-15 00:04)")
+            };
+            assert_eq!(out.contains(&expected), instructed, "{out}");
             assert_eq!(out.contains("approved by"), instructed, "{out}");
         }
         let search = fx.check(&["search", "append-only log history"], Text);

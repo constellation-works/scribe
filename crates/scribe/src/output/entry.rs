@@ -15,7 +15,7 @@ use super::common::record::{
     date, envelope, strings,
 };
 use super::common::table::{
-    Cell, Result, cut, joined, left, list_timestamp, one_line, or_dash, plain_line, right,
+    Cell, Clock, Result, cut, joined, left, list_timestamp, one_line, or_dash, plain_line, right,
     shown_id, table, timestamp,
 };
 
@@ -404,7 +404,7 @@ fn entry_plain(
         writeln!(out, "stated_by\t{}\t{}", author(by), one_line(quote))?;
     }
     // An approval an agent made on his instruction (2_design.md §12.3).
-    if let Some(line) = approved_line(entry, Some(shorts)) {
+    if let Some(line) = approved_line(entry, Some(shorts), None) {
         writeln!(out, "approved\t{line}")?;
     }
     // An idea the pass captured: where it stands, then the parking
@@ -491,7 +491,7 @@ fn entry_metadata(out: &mut Detail, e: &EntryPayload) -> fmt::Result {
     field(out, "superseded", e.superseded_by.as_deref().unwrap_or("-"))?;
     field(out, "from", &from)?;
     field(out, "cite", &cite)?;
-    if let Some(line) = approved_line(e, None) {
+    if let Some(line) = approved_line(e, None, Some(clock)) {
         field(out, "approved", &line)?;
     }
     field(out, "cwd", e.cite.as_ref().map_or("-", |c| c.cwd.as_str()))?;
@@ -665,16 +665,23 @@ fn entry_record_fields(
 /// `approved by <aide> on your instruction "<quote>" (<session>, <date>)`
 /// for an entry an agent approved on the user's checked instruction
 /// (2_design.md §12.3); `None` when they typed the approval.
-fn approved_line(e: &EntryPayload, shorts: Option<&ShortIds>) -> Option<String> {
+fn approved_line(
+    e: &EntryPayload,
+    shorts: Option<&ShortIds>,
+    clock: Option<Clock>,
+) -> Option<String> {
     let by = e.approved_by.as_ref()?;
     let inst = e.instruction.as_ref()?;
-    Some(scribe_core::voice::instructed_line(
+    Some(scribe_core::voice::instructed_line_with_time(
         "approved",
         &by.name,
         scribe_core::voice::INSTRUCTION_YOURS,
         inst.quote.as_deref(),
         &shown_id(&inst.session, shorts),
-        inst.at,
+        &clock.map_or_else(
+            || scribe_core::voice::day(inst.at),
+            |clock| clock.time(inst.at),
+        ),
     ))
 }
 

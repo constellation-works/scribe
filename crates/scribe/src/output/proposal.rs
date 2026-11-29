@@ -13,7 +13,7 @@ use super::common::record::{
     AuthorPayload, CitePayload, InstructionPayload, Timestamp, WarningPayload, admitted, envelope,
 };
 use super::common::table::{
-    Cell, Result, cut, left, list_timestamp, one_line, plain_line, shown_id, table,
+    Cell, Clock, Result, cut, left, list_timestamp, one_line, plain_line, shown_id, table,
 };
 
 /// The label an older claim's statement carries where a context would be
@@ -181,7 +181,7 @@ fn proposal_rows(
         rows.push(under);
     }
     if mode == Mode::Table
-        && let Some(line) = settled_line(p, None)
+        && let Some(line) = settled_line(p, None, Some(Clock(now)))
     {
         let mut under: Vec<Cell> = proposal_columns()
             .iter()
@@ -232,7 +232,7 @@ fn proposal_row(
     };
     // The plain line carries the instruction after the reason, where the
     // table puts it on a row under (2_design.md §12.3).
-    let reason = match settled_line(p, (mode == Mode::Plain).then_some(shorts)) {
+    let reason = match settled_line(p, (mode == Mode::Plain).then_some(shorts), None) {
         Some(line) if mode != Mode::Table => format!("{reason} | {line}"),
         _ => reason,
     };
@@ -264,16 +264,23 @@ fn proposal_row(
 /// How a candidate settled on the user's checked instruction reads:
 /// `approved by <aide> on your instruction "<quote>" (<session>, <date>)`,
 /// or `rejected by …`; `None` for one they settled by typing, or still open.
-fn settled_line(p: &ProposalPayload, shorts: Option<&ShortIds>) -> Option<String> {
+fn settled_line(
+    p: &ProposalPayload,
+    shorts: Option<&ShortIds>,
+    clock: Option<Clock>,
+) -> Option<String> {
     let inst = p.instruction.as_ref()?;
     let by = p.settled_author.as_ref()?;
-    Some(scribe_core::voice::instructed_line(
+    Some(scribe_core::voice::instructed_line_with_time(
         p.state,
         &by.name,
         scribe_core::voice::INSTRUCTION_YOURS,
         inst.quote.as_deref(),
         &shown_id(&inst.session, shorts),
-        inst.at,
+        &clock.map_or_else(
+            || scribe_core::voice::day(inst.at),
+            |clock| clock.time(inst.at),
+        ),
     ))
 }
 
@@ -329,10 +336,10 @@ fn proposal_detail(out: &mut Detail, p: &ProposalPayload) -> fmt::Result {
     if let Some(reason) = p.closed_reason {
         field(out, "closed_reason", reason)?;
     }
-    if let Some(line) = settled_line(p, None) {
+    let clock = out.clock();
+    if let Some(line) = settled_line(p, None, Some(clock)) {
         field(out, "instruction", &line)?;
     }
-    let clock = out.clock();
     field(out, "opened", &clock.time(p.opened_at))?;
     field(
         out,
