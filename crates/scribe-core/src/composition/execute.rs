@@ -63,7 +63,12 @@ where
         };
         let state = ctx.state();
         match audit.meta.mode {
-            Mode::Single => state.store().transaction(|| run(handle)).map(complete),
+            Mode::Single => {
+                // The commit is the mutation: a cleanup failure after it is
+                // returned beside the outcome, so the audit records success.
+                let (outcome, cleanup) = state.store().transaction_and_cleanup(|| run(handle))?;
+                Ok(Completed { outcome, cleanup })
+            }
             Mode::Stepwise => {
                 let result = run(handle);
                 if let Err(error) = &result
