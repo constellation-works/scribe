@@ -332,9 +332,8 @@ What the core and the tools import from `scribe_store`:
   `REDACTED_FIELDS`, `MIN_SECRET_CHARS`.
 - **Errors and refusals:** `error`, `Error`, `Result`, `WriteRefusal`,
   `refusal`, `forgotten_refusal`.
-- **Audit and ids:** `AUDIT_FILE`, `AuditEvent`, `AuditStatus`, `IssueAudit`;
-  `resolve_prefix`, `group_number`; `EntryList` and the session and memory
-  read results.
+- **Ids:** `group_number`; `EntryList` and the session and memory read
+  results.
 
 ## `scribe-tools`
 

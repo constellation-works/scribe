@@ -213,10 +213,10 @@ Rules every verb keeps:
   resolved before the command's own logic, so no command parses its own
   prefixes. `Store::resolve_session` resolves a cataloged session;
   `Store::resolve_session_or_handoff` also accepts sessions named by an
-  active handoff. A `session:<id>` reference uses `resolve_related`, which
-  keeps a reference with no matching session as written because the session
-  may never have been cataloged. Other paths use
-  `Store::resolve_session_or_typed` when
+  active handoff. A `session:<id>` reference uses
+  `Store::resolve_related_with`, which keeps a reference with no matching
+  session as written because the session may never have been cataloged. Other
+  paths use `Store::resolve_session_or_typed_with` when
   they accept an uncataloged id: the `/scribe link <id>` and `/scribe on
   --from <id>` resolvers keep an unmatched target as typed, but the final link
   check still requires an otherwise valid target known by a session record or

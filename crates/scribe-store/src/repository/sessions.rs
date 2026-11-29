@@ -32,14 +32,14 @@ use crate::error::refusal;
 use crate::error::{Error, Result};
 use crate::message::NewMessage;
 use crate::{
-    CONTROL_FILE, ControlState, DB_FILE, MemoryWritten, RECORD_EXT, Redactor, Related,
-    SESSIONS_DIR, SessionId, SessionRecord, Skipped, Store,
+    CONTROL_FILE, ControlState, DB_FILE, MemoryWritten, Redactor, Related, SESSIONS_DIR, SessionId,
+    SessionRecord, Skipped, Store,
 };
 
 pub use crate::session::SessionForget;
 
 /// The directory of advisory lock files under the root.
-pub const LOCKS_DIR: &str = "locks";
+pub(crate) const LOCKS_DIR: &str = "locks";
 
 impl<A: Access> Sessions<'_, A> {
     /// Every session scribe knows: records, unreadable rows, numbers,
@@ -147,13 +147,8 @@ impl<A: Access> Sessions<'_, A> {
     }
 
     /// [`Sessions::resolve_or_handoff`], returning an id matching no known
-    /// session as typed. Reads only.
-    pub fn resolve_or_typed(&self, input: &SessionId) -> Result<SessionId> {
-        self.store.resolve_session_or_typed(input)
-    }
-
-    /// [`Sessions::resolve_or_typed`], also counting `extra_ids` in the
-    /// session id universe. Reads only.
+    /// session as typed, also counting `extra_ids` in the session id universe.
+    /// Reads only.
     pub fn resolve_or_typed_with(
         &self,
         input: &SessionId,
@@ -168,21 +163,10 @@ impl<A: Access> Sessions<'_, A> {
         self.store.session_ids()
     }
 
-    /// `related` with a `session:` id prefix replaced by the full id
-    ///. Reads only.
-    pub fn resolve_related(&self, related: &Related) -> Result<Related> {
-        self.store.resolve_related(related)
-    }
-
-    /// [`Sessions::resolve_related`], also counting `extra_ids` in the
-    /// session id universe. Reads only.
+    /// `related` with a `session:` id prefix replaced by the full id, also
+    /// counting `extra_ids` in the session id universe. Reads only.
     pub fn resolve_related_with(&self, related: &Related, extra_ids: &[String]) -> Result<Related> {
         self.store.resolve_related_with(related, extra_ids)
-    }
-
-    /// [`Sessions::resolve_related`] over a list. Reads only.
-    pub fn resolve_relateds(&self, related: &[Related]) -> Result<Vec<Related>> {
-        self.store.resolve_relateds(related)
     }
 
     /// [`Sessions::resolve_related_with`] over a list. Reads only.
@@ -197,12 +181,6 @@ impl<A: Access> Sessions<'_, A> {
     /// Whether `#scribe forget` erased `id`. Reads only.
     pub fn is_forgotten(&self, id: &SessionId) -> Result<bool> {
         crate::db::sessions::read_is_forgotten(&self.store.root, id)
-    }
-
-    /// The file a session record lives in, by the month it started.
-    #[must_use]
-    pub fn path(&self, record: &SessionRecord) -> std::path::PathBuf {
-        self.store.session_path(record)
     }
 }
 
@@ -304,35 +282,6 @@ impl Sessions<'_, ReadWrite> {
     pub fn put(&self, record: &SessionRecord) -> Result<()> {
         self.store
             .sessions_tx(|tx| tx.put_record(record).map(|_| ()))
-    }
-
-    /// Write the switches and cursors that changed from `before` to
-    /// `after`.
-    ///
-    /// # Errors
-    ///
-    /// The store's write errors.
-    pub fn put_control(&self, before: &ControlState, after: &ControlState) -> Result<()> {
-        self.store.sessions_tx(|tx| tx.put_control(before, after))
-    }
-
-    /// Keep a rebuild checkpoint of `id`; `false` when it has no row.
-    ///
-    /// # Errors
-    ///
-    /// A forgotten session's refusal, and the store's write errors.
-    pub fn put_checkpoint(&self, id: &SessionId, text: &str, now: OffsetDateTime) -> Result<bool> {
-        self.store
-            .sessions_tx(|tx| tx.put_checkpoint(id, text, now))
-    }
-
-    /// Drop the rebuild checkpoint of `id`.
-    ///
-    /// # Errors
-    ///
-    /// The store's write errors.
-    pub fn drop_checkpoint(&self, id: &SessionId) -> Result<()> {
-        self.store.sessions_tx(|tx| tx.drop_checkpoint(id))
     }
 
     /// Change the on/off state in the write under way: `change` gets the
@@ -445,17 +394,6 @@ impl Store {
         Ok(out)
     }
 
-    /// The file a session record lives in,
-    /// `<root>/sessions/<yyyy>/<mm>/<id>.md`, by the month it started.
-    #[must_use]
-    pub(crate) fn session_path(&self, record: &SessionRecord) -> PathBuf {
-        self.root
-            .join(SESSIONS_DIR)
-            .join(format!("{:04}", record.started.year()))
-            .join(format!("{:02}", u8::from(record.started.month())))
-            .join(format!("{}{RECORD_EXT}", record.id))
-    }
-
     /// Commit one pass window in one `scribe.db` transaction: the record (its
     /// cursor advanced), the window's `messages`, the memory rows and
     /// journal `memory` plans, and the switches as `change` leaves them;
@@ -552,23 +490,14 @@ impl Store {
     /// full id. A target that matches no known session stays as typed: the
     /// session may be one the store has never cataloged, and the command
     /// that reads the reference reports it. Any other kind is returned as
-    /// given. Reads only.
+    /// given. `extra_ids` (such as uncataloged transcripts on disk) also count
+    /// in the session id universe. Reads only.
     ///
     /// # Errors
     ///
     /// A usage error for a target shorter than four characters that is not a
     /// known id; `id_ambiguous` naming the candidates when several ids
     /// match.
-    pub(crate) fn resolve_related(&self, related: &crate::Related) -> Result<crate::Related> {
-        self.resolve_related_with(related, &[])
-    }
-
-    /// [`Store::resolve_related`], also counting `extra_ids` (such as
-    /// uncataloged transcripts on disk) in the session id universe. Reads only.
-    ///
-    /// # Errors
-    ///
-    /// As [`Store::resolve_related`].
     pub(crate) fn resolve_related_with(
         &self,
         related: &crate::Related,
@@ -591,22 +520,14 @@ impl Store {
     }
 
     /// [`Store::resolve_session_or_handoff`], except that an id matching no
-    /// known session is returned as typed: for a caller naming the session
-    /// it runs in, which the store may never have cataloged.
+    /// known session is returned as typed: for a caller naming the session it
+    /// runs in, which the store may never have cataloged. `extra_ids` (such as
+    /// uncataloged transcripts on disk) also count in the session id universe.
+    /// Reads only.
     ///
     /// # Errors
     ///
     /// As [`Store::resolve_session_or_handoff`], except not-found.
-    pub(crate) fn resolve_session_or_typed(&self, input: &SessionId) -> Result<SessionId> {
-        self.resolve_session_or_typed_with(input, &[])
-    }
-
-    /// [`Store::resolve_session_or_typed`], also counting `extra_ids` (such as
-    /// uncataloged transcripts on disk) in the session id universe. Reads only.
-    ///
-    /// # Errors
-    ///
-    /// As [`Store::resolve_session_or_typed`].
     pub(crate) fn resolve_session_or_typed_with(
         &self,
         input: &SessionId,
@@ -616,18 +537,6 @@ impl Store {
             Err(Error::SessionNotFound { .. }) => Ok(input.clone()),
             other => other,
         }
-    }
-
-    /// [`Store::resolve_related`] over a list.
-    ///
-    /// # Errors
-    ///
-    /// The first error of [`Store::resolve_related`].
-    pub(crate) fn resolve_relateds(
-        &self,
-        related: &[crate::Related],
-    ) -> Result<Vec<crate::Related>> {
-        self.resolve_relateds_with(related, &[])
     }
 
     /// [`Store::resolve_related_with`] over a list.

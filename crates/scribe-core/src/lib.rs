@@ -308,12 +308,10 @@ pub use session::{
 };
 pub use store::repository;
 pub use store::{
-    AUDIT_FILE, CONFIG_FILE, CONTROL_FILE, ClaudeCapturePosition, ClaudeGroupCapture, DB_FILE,
-    DEFAULT_LOCK_WAIT, ENTRIES_DIR, EntryList, ExportCounts, ExportFormat, ImportFacts, Imported,
-    LOCKS_DIR, MARKS_FILE, MEMORY_DIR, MILESTONES_DIR, MIN_SECRET_CHARS, MemoryShown, MemoryStep,
-    MemoryView, MemoryWritten, NOW_DIR, PROFILE_FILE, PROPOSALS_FILE, ProfileRevision,
-    REDACTED_FIELDS, Redactor, SESSIONS_DIR, SessionForget, SessionLock, SessionRow, Skipped,
-    Snapshot, Store, Tx, resolve_prefix,
+    ClaudeCapturePosition, ClaudeGroupCapture, DB_FILE, EntryList, ExportCounts, ExportFormat,
+    ImportFacts, Imported, MILESTONES_DIR, MIN_SECRET_CHARS, MemoryShown, MemoryStep, MemoryView,
+    MemoryWritten, NOW_DIR, PROFILE_FILE, ProfileRevision, REDACTED_FIELDS, Redactor,
+    SessionForget, SessionLock, SessionRow, Skipped, Snapshot, Store, Tx,
 };
 pub use tag::{
     ActionTag, CAPTURE_TEXT_CHARS, CaptureFrom, CaptureRoute, CaptureRules, FINDING_TAG,
