@@ -460,8 +460,22 @@ hook puts that body before the brief, carries the recording switch and writes
 a `continues` link. If the ancestry is missing, type
 `/scribe continue <handoff-id>`. A `new` handoff starts with the ordinary
 brief. Orbit runs session distillation when a pass needs it.
-Each write and refusal leaves one audit line in `audit.jsonl` beside
-`scribe.db` with ids, the `--author` name and error codes only.
+For a single-record command, the kit writes a `phase: "started"` row to
+`audit.jsonl` beside `scribe.db` before it runs, then a `phase: "outcome"`
+row after it finishes; both rows share a generated `id`. An itemized command
+admits one started row per item in its write transaction, then writes one
+outcome row per item after the command finishes. The reader emits a start
+without an outcome with `status: "unknown"`. An itemized failure before it
+admits an item can be a standalone failure row. The kit reader pairs each
+start and outcome into one logical record, which `scribe export` writes once.
+Raw rows carry `format`, `phase` and the pairing `id` as well as the record
+metadata. The logical record fields are `at`, `surface`,
+`self_reported_actor` (including `--author` when supplied), `euid`,
+`command`, `status`, `target`, `instruction_session`, `instruction_message`,
+`error_code` and `duration_ms`. Exported records omit `phase` and the pairing
+`id`, and `scribe export` adds `format` and the `author` compatibility alias.
+The audit contains identifiers and audit metadata only: instruction text
+and record text are never logged.
 
 Install from this checkout after `make install`:
 
