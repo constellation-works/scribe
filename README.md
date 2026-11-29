@@ -35,7 +35,9 @@ The `#scribe` marker works in Claude Code, Codex and Antigravity. Type `/scribe 
 
 ## Quick start
 
-**You need:** Linux or macOS on arm64 or x86_64, with `curl`.
+**You need:** macOS on arm64 or x86_64, or glibc-based Linux on arm64 or x86_64. The Linux release targets are `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu`.
+
+The installer requires `curl` and either `sha256sum` or `shasum` (`shasum -a 256`).
 
 ```sh
 curl -fsSLO https://github.com/constellation-works/scribe/releases/download/vX.Y.Z/install.sh
