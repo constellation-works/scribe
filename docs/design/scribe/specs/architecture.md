@@ -148,7 +148,7 @@ apps/
     rules.rs         this app's pure rules (rules/ when it outgrows one file)
     verbs.rs         the app's private store verbs
 runtime/
-  mod.rs             Ctx, the port traits, RunLimits
+  mod.rs             Ctx, the port traits
   resolve.rs         id and session resolution
   errors.rs          CommandError, read and write error mapping
   audit.rs           command audit declarations, ordered effects and instruction notes
