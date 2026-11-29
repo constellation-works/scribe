@@ -96,6 +96,7 @@ structure:
 	python3 scripts/check-session-id-outcomes.py
 	./scripts/tests/check-gates.sh
 	./scripts/tests/check-release-promotion.sh
+	./scripts/tests/check-release-versions.sh
 
 # STD-09 R12: every relative link, heading anchor and image path in README.md
 # resolves, in Markdown and in HTML href, src and srcset. External URLs are not
