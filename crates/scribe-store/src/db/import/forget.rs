@@ -665,41 +665,16 @@ fn collect_proposal_texts(id: &EntryId, proposals: &[Proposal], out: &mut Vec<St
     }
 }
 
+/// The texts erased with `entry`: every free-text field the redactor
+/// lists, except the outcome's Orbit task id (not the user's words, and it
+/// would match unrelated audit lines), then the live claims' texts.
 fn erased_texts(entry: &Entry, proposals: &[Proposal]) -> Vec<String> {
     let mut out = Vec::new();
-    push_non_empty(&mut out, &entry.content);
-    push_non_empty(&mut out, &entry.said);
-    for opt in [
-        entry.quote.as_deref(),
-        entry.evidence.as_deref(),
-        entry.retirement_reason.as_deref(),
-        entry.instruction.as_ref().and_then(|i| i.quote.as_deref()),
-        entry
-            .removal_instruction
-            .as_ref()
-            .and_then(|i| i.quote.as_deref()),
-        entry.outcome.as_ref().and_then(|o| o.reason.as_deref()),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        push_non_empty(&mut out, opt);
-    }
-    if let Some(window) = &entry.window {
-        for turn in &window.turns {
-            push_non_empty(&mut out, &turn.text);
+    let mut record = entry.clone();
+    for (name, text) in crate::redact::entry_fields(&mut record) {
+        if !name.ends_with(".outcome.task") {
+            push_non_empty(&mut out, text);
         }
-    }
-    if entry.decision.is_some() || entry.item.is_some() {
-        let mut record = entry.clone();
-        out.extend(
-            crate::redact::entry_fields(&mut record)
-                .into_iter()
-                .filter_map(|(name, text)| {
-                    (name.starts_with("entry.decision.") || name.starts_with("entry.item."))
-                        .then(|| text.clone())
-                }),
-        );
     }
     collect_proposal_texts(&entry.id, proposals, &mut out);
     out.sort();
