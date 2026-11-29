@@ -79,6 +79,7 @@ const MIGRATIONS: &[Step] = &[
     Step::sql(groups::V18),
     Step::sql(groups::V19),
     Step::sql(archive::V20),
+    Step::sql("DROP TABLE IF EXISTS audit; DELETE FROM record_kinds WHERE kind = 'audit';"),
 ];
 
 /// Version 17 ships typed records and replaces the trial's tag registrations.

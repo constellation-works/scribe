@@ -23,7 +23,7 @@
 //!   for an agent's write (word lists, freshness, interactive entry points)
 //!   in [`instruction`]; and the Orbit activity shapes in [`models`];
 //! - persistence in `store`, the `scribe-store` crate: the file-backed
-//!   [`Store`], its formats, the audit log ([`AuditEvent`]) and the
+//!   [`Store`], its formats, the audit log (cw-app) and the
 //!   filesystem mechanisms, and nothing else;
 //! - the crate's typed [`Error`].
 //!
@@ -268,6 +268,7 @@ pub use apps::session::rules::activity;
 pub use apps::session::{SessionList, SessionView};
 pub use apps::tag::TagList;
 pub use apps::tag::rules::{check_agent_author, check_description};
+pub use composition::after_output;
 pub use config::{Config, ConfigError, RedactorFromConfig, SessionsConfig, unresolved_redact_env};
 pub use entry::{
     AgentEntry, AnswerIn, Cite, ContentFrom, Decision, Entry, EntryError, EntryFilter, EntryId,
@@ -308,12 +309,12 @@ pub use session::{
 };
 pub use store::repository;
 pub use store::{
-    AUDIT_FILE, AuditEvent, AuditStatus, CONFIG_FILE, CONTROL_FILE, ClaudeCapturePosition,
-    ClaudeGroupCapture, DB_FILE, DEFAULT_LOCK_WAIT, ENTRIES_DIR, EntryList, ExportCounts,
-    ExportFormat, ImportFacts, Imported, IssueAudit, LOCKS_DIR, MARKS_FILE, MEMORY_DIR,
-    MILESTONES_DIR, MIN_SECRET_CHARS, MemoryShown, MemoryStep, MemoryView, MemoryWritten, NOW_DIR,
-    PROFILE_FILE, PROPOSALS_FILE, ProfileRevision, REDACTED_FIELDS, Redactor, SESSIONS_DIR,
-    SessionForget, SessionLock, SessionRow, Skipped, Snapshot, Store, Tx, resolve_prefix,
+    AUDIT_FILE, CONFIG_FILE, CONTROL_FILE, ClaudeCapturePosition, ClaudeGroupCapture, DB_FILE,
+    DEFAULT_LOCK_WAIT, ENTRIES_DIR, EntryList, ExportCounts, ExportFormat, ImportFacts, Imported,
+    LOCKS_DIR, MARKS_FILE, MEMORY_DIR, MILESTONES_DIR, MIN_SECRET_CHARS, MemoryShown, MemoryStep,
+    MemoryView, MemoryWritten, NOW_DIR, PROFILE_FILE, PROPOSALS_FILE, ProfileRevision,
+    REDACTED_FIELDS, Redactor, SESSIONS_DIR, SessionForget, SessionLock, SessionRow, Skipped,
+    Snapshot, Store, Tx, resolve_prefix,
 };
 pub use tag::{
     ActionTag, CAPTURE_TEXT_CHARS, CaptureFrom, CaptureRoute, CaptureRules, FINDING_TAG,
@@ -349,7 +350,7 @@ pub use apps::tag::TagVerbs;
 #[cfg(test)]
 mod store {
     pub(crate) use crate::tests::store as tests;
-    pub(crate) use scribe_store::testing::{audit, codec, db, memory, write};
+    pub(crate) use scribe_store::testing::{codec, db, memory};
     pub use scribe_store::*;
     // Use-case types that left the store (ORB-27921 step 4), at the paths
     // the store tests name them by.

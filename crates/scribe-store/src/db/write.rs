@@ -8,11 +8,8 @@
 //!   reads see what it has written so far, and a step that refuses rolls
 //!   back to its savepoint, so a refused write changes nothing.
 //! - **One transaction per command.** [`Store::transaction`] lets the CLI
-//!   run a whole command, and the audit rows it writes, as one
-//!   transaction: started at the command's first write and committed when
-//!   it ends, so a write and its audit row commit together. A command that
-//!   calls a model does not use it, because no transaction may be held
-//!   across a model call; each of its steps commits on its own.
+//!   group writes and their audit admission before commit. Calls to a model
+//!   must take place outside the transaction.
 //! - **The archive import.** The first write imports the file store's
 //!   `pre-sqlite-<date>/` and `pre-issue-<date>/` archives into the archive
 //!   tables in its own transaction ([`Store::import_at_write`]), checking
@@ -22,34 +19,20 @@
 //!   instead of writing files beside the database (STD-03 R10).
 //! - **After the commit.** File work that must follow the commit runs
 //!   there: the imported archive directories removed, the stamps written,
-//!   the memory journal's files (§15.6), spooled audit lines removed and
+//!   the memory journal's files (§15.6), and
 //!   the WAL emptied after a forget. A crash before it leaves work the next
 //!   write finds and finishes: an archive already imported is only
 //!   removed.
-//! - **Audit lines that cannot wait.** A line written outside a write's
-//!   transaction is inserted without waiting. When another writer holds the
-//!   database, or the store is still files, it is spooled to one file of
-//!   its own under `audit-spool/`, which every reader merges and the next
-//!   write drains into the table. So a command refused for a locked store
-//!   waits once, and its line is kept.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
 use time::OffsetDateTime;
 
-use crate::db::files;
-use crate::db::{self, Conn as Connection, DB_FILE, codec, docs, scope};
+use crate::Store;
+use crate::db::{self, Conn as Connection, DB_FILE, scope};
 use crate::error::{Error, Result};
 use crate::session::{ControlState, SessionId};
-use crate::{AuditEvent, Store};
-
-/// Spooled audit lines, one file each, under the root.
-pub const AUDIT_SPOOL_DIR: &str = "audit-spool";
-
-/// A spooled audit line: its file name, its format and the event.
-pub(crate) type Spooled = (String, u32, AuditEvent);
 
 /// What `scribe store migrate`, or a write's own import, did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -73,7 +56,7 @@ pub struct Imported {
     pub marks: usize,
     /// Pickups imported (always 0 since phase 8).
     pub pickups: usize,
-    /// Spooled audit lines drained into the table.
+    /// Retired migration count (zero).
     pub audit_lines: usize,
     /// Audit lines that did not parse (always 0 since phase 8).
     pub audit_torn: usize,
@@ -89,15 +72,9 @@ pub struct Imported {
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
-    /// Test-only synchronization immediately before the spool is listed.
-    pub static BEFORE_SPOOL_DRAIN: RefCell<Option<Box<dyn FnOnce()>>> = RefCell::new(None);
-}
-
-#[cfg(test)]
-thread_local! {
     /// Tests: fail the next write after its transaction commits and before
     /// the imported archives are removed, as an interruption there would.
-    pub(crate) static CRASH_BEFORE_REMOVAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub static CRASH_BEFORE_REMOVAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// What a write leaves to do once it commits.
@@ -110,8 +87,6 @@ pub(crate) struct After {
     pub(crate) archive_removals: Vec<PathBuf>,
     /// Rewrite the format stamps.
     pub(crate) stamp: bool,
-    /// Spool files drained into the table.
-    pub(crate) spooled: Vec<PathBuf>,
 }
 
 /// Which move a write makes: its own, or `store migrate`'s.
@@ -220,8 +195,7 @@ impl Store {
     /// Run `f` as one transaction on `scribe.db`: every store write inside
     /// it joins one `BEGIN IMMEDIATE`, begun at the first of them, and
     /// commits when `f` returns `Ok`; an `Err` rolls every write back.
-    /// Audit lines recorded inside commit with the writes
-    /// ([`Store::record_audit`]). A call inside another joins it.
+    /// A call inside another transaction joins it.
     ///
     /// No model call may run inside: the transaction holds the database's
     /// write lock until `f` returns.
@@ -235,6 +209,21 @@ impl Store {
         f: impl FnOnce() -> std::result::Result<T, E>,
     ) -> std::result::Result<T, E> {
         self.transaction_as(Move::AtWrite, None, OffsetDateTime::now_utc(), f)
+    }
+
+    /// Run the command in a transaction and return any failure of post-commit
+    /// file cleanup separately. A stepwise caller can record the committed
+    /// effects before propagating that failure.
+    ///
+    /// # Errors
+    ///
+    /// The outer result reports a command or commit error. The inner result
+    /// reports cleanup of files after a successful commit.
+    pub fn transaction_and_cleanup<T, E: From<Error>>(
+        &self,
+        f: impl FnOnce() -> Result<T, E>,
+    ) -> Result<(T, Result<()>), E> {
+        self.transaction_with_cleanup(Move::AtWrite, None, OffsetDateTime::now_utc(), f)
     }
 
     /// `scribe store migrate`'s write: import the file store's
@@ -478,13 +467,13 @@ impl Store {
     }
 
     /// The file work a commit leaves: the WAL emptied after a forget, the
-    /// imported archives removed, the stamps written, spooled audit lines
+    /// imported archives removed, the stamps written, journals
     /// removed and open memory journals applied.
     fn after_commit(&self, after: After, _now: OffsetDateTime, truncate: bool) -> Result<()> {
         if truncate {
             db::truncate_wal_of(&self.root, self.lock_wait)?;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if !after.archive_removals.is_empty() && CRASH_BEFORE_REMOVAL.with(|c| c.replace(false)) {
             return Err(Error::io(
                 "remove",
@@ -498,91 +487,9 @@ impl Store {
         if after.stamp || !after.archive_removals.is_empty() {
             self.stamp_format()?;
         }
-        for spooled in &after.spooled {
-            files::remove(&self.root, spooled)?;
-        }
         if after.journals {
             self.apply_open_journals()?;
         }
         Ok(())
-    }
-
-    /// Insert `event` in a transaction of its own that waits for no other
-    /// writer.
-    pub(crate) fn audit_without_waiting(&self, event: &AuditEvent) -> Result<()> {
-        let path = self.root.join(DB_FILE);
-        let conn = db::open_new_writer(&self.root, Duration::ZERO)?;
-        let tx = scope::Tx::begin(&conn, &path, "audit to")?;
-        docs::put_audit(&tx, &path, codec::AUDIT_FORMAT, event, None, |e| tx.fail(e))?;
-        tx.commit()
-    }
-
-    /// Write `event` to `audit-spool/<time>-<pid>-<n>.json`.
-    pub(crate) fn spool_audit(&self, event: &AuditEvent) -> Result<()> {
-        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let dir = self.root.join(AUDIT_SPOOL_DIR);
-        self.prepare_subdir(&dir)?;
-        let line = codec::encode_line(codec::AUDIT_FORMAT, event)
-            .map_err(|e| Error::corrupt(&dir, format!("an audit line does not encode: {e}")))?;
-        let name = format!(
-            "{:020}-{}-{}.json",
-            OffsetDateTime::now_utc().unix_timestamp_nanos().max(0),
-            std::process::id(),
-            SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        );
-        cw_fs::create_new(&dir.join(name), &line)?;
-        Ok(())
-    }
-
-    /// The spooled audit lines, by file name, with how many did not parse.
-    /// Reads only.
-    pub(crate) fn spooled_audit(&self) -> Result<(Vec<Spooled>, usize)> {
-        let dir = self.root.join(AUDIT_SPOOL_DIR);
-        if !cw_fs::inspect_dir(&dir)? {
-            return Ok((Vec::new(), 0));
-        }
-        let mut names: Vec<String> = cw_fs::list(&dir)?
-            .into_iter()
-            .filter(|n| !n.starts_with('.') && n.ends_with(".json"))
-            .collect();
-        names.sort();
-        let mut out = Vec::new();
-        let mut torn = 0;
-        for name in names {
-            let path = dir.join(&name);
-            if !cw_fs::inspect_file(&path)? {
-                continue;
-            }
-            let (mut lines, skipped) = codec::decode_formatted(&path, &files::read(&path)?)?;
-            torn += skipped;
-            if let Some((format, event)) = lines.pop() {
-                out.push((name, format, event));
-            }
-        }
-        Ok((out, torn))
-    }
-
-    /// Drain the spool into the table inside the write under way; the files
-    /// are removed after the commit.
-    pub(crate) fn drain_spool(&self, conn: &Connection, path: &Path) -> Result<usize> {
-        #[cfg(any(test, feature = "test-support"))]
-        BEFORE_SPOOL_DRAIN.with(|hook| {
-            if let Some(hook) = hook.borrow_mut().take() {
-                hook();
-            }
-        });
-        let (lines, _) = self.spooled_audit()?;
-        let dir = self.root.join(AUDIT_SPOOL_DIR);
-        let mut inserted = 0;
-        for (name, format, event) in lines {
-            if docs::put_audit(conn, path, format, &event, Some(&name), |e| {
-                db::db_error("audit to", path, e)
-            })? {
-                inserted += 1;
-            }
-            let file = dir.join(&name);
-            self.after(|a| a.spooled.push(file));
-        }
-        Ok(inserted)
     }
 }

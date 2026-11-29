@@ -12,7 +12,7 @@
 //! - `transcript.jsonl`: the Claude Code transcript;
 //! - `store/` (optional): files copied to the data root, such as
 //!   `config.toml`;
-//! - `seed/` (optional): current-format (`format: 31`) Markdown records and
+//! - `seed/` (optional): current-format (`format: 32`) Markdown records and
 //!   JSON documents, written into the root's `scribe.db` before the rebuild
 //!   (no build reads record files). The synthetic recording's were made by
 //!   migrating its earlier file store with an earlier build and exporting

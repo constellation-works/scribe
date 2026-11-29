@@ -152,16 +152,16 @@ fn close_imports_forgotten_residue_erased_and_keeps_only_the_success_audit() {
 }
 
 #[test]
-fn close_audit_insert_failure_rolls_back_and_records_the_failure() {
+fn a_failed_commit_settles_the_admitted_close_as_a_failure() {
     let f = Fixture::new();
     transcript(&f, A, &[row(A, "u", "user", QUOTE)]);
     open(&f);
     let conn = rusqlite::Connection::open(f.root().join(scribe_core::DB_FILE)).unwrap();
     conn.execute_batch(
-        "CREATE TRIGGER abort_group_close_audit BEFORE INSERT ON audit
-         WHEN NEW.command = 'group close' AND NEW.status = 'success'
-         BEGIN
-             SELECT RAISE(ABORT, 'injected audit failure');
+        "CREATE TABLE expected(id INTEGER PRIMARY KEY);
+         CREATE TABLE checked(id INTEGER REFERENCES expected(id) DEFERRABLE INITIALLY DEFERRED);
+         CREATE TRIGGER check_commit AFTER UPDATE OF closed ON groups BEGIN
+             INSERT INTO checked VALUES (1);
          END;",
     )
     .unwrap();

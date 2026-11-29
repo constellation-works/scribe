@@ -12,8 +12,8 @@ mod install;
 use std::path::Path;
 
 use crate::Provider;
-use crate::composition::Context;
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
+use crate::composition::{Context, execute};
+use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 
 pub use install::{
@@ -46,7 +46,7 @@ impl Command<'_> {
         match self {
             Self::Init { .. } => Some(AuditMeta {
                 command: "init",
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Stepwise,
             }),
         }
     }
@@ -79,8 +79,7 @@ impl Audited for Outcome {
 /// Why an `init` command did not run.
 pub type Error = crate::Error;
 
-/// Run `command` inside the audit guard when [`Command::audit`] declares
-/// one. `init` first checks the selected runtime is on `PATH` and resolves
+/// Dispatch the command through the kit with its declared audit policy.
 /// the running executable, which its hooks point at. Init is the top of the
 /// app order, so no app calls it and it has no `run` of its own.
 ///
@@ -90,7 +89,7 @@ pub type Error = crate::Error;
 /// executable path that cannot be read or is not UTF-8.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
     let audit = Audit::declared(command.audit(), || command.subject(ctx));
-    guarded(ctx, audit, || {
+    execute(ctx, audit, |handle| {
         Ok(match command {
             Command::Init {
                 target,
@@ -100,12 +99,16 @@ pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError
             } => {
                 ctx.require_runtime(provider)?;
                 let binary = crate::composition::current_exe()?;
-                Outcome::Initialized(Box::new(install::init_project_with_skill_files(
+                Outcome::Initialized(Box::new(install::install(
                     target,
                     provider,
                     &binary,
                     skill,
                     skill_files,
+                    || {
+                        handle.admit([cw_app::Item::wrote(Some(provider.to_string()))])?;
+                        Ok(())
+                    },
                 )?))
             }
         })

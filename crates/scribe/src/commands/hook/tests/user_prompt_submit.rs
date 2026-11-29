@@ -459,7 +459,7 @@ fn typed_session_update_changes_the_record() {
     setup
         .ctx
         .store()
-        .seed_records(&["---\nformat: 31\nkind: session\nid: s-1\nstatus: open\nactive: true\nkeep_active: false\nactive_change: null\ncataloged_by: null\nrebuilt_by: null\nproject: scribe\ntopics: []\nrelated: []\nlinks: []\nterms: []\nprovider: claude-code\nhost: host\ncreated: 2026-11-01T10:00:00Z\nupdated: 2026-11-01T10:00:00Z\ntitle: old title\ncwd: /work\nstarted: 2026-11-01T09:00:00Z\non_since: 2026-11-01T09:00:00Z\nscribed_through: null\npasses: 1\nnext_open: 0\nlog: []\n---\n## Summary\nsum\n\n## Goals\ngoal\n\n## Next\nnone\n\n## Log\n"])
+        .seed_records(&["---\nformat: 32\nkind: session\nid: s-1\nstatus: open\nactive: true\nkeep_active: false\nactive_change: null\ncataloged_by: null\nrebuilt_by: null\nproject: scribe\ntopics: []\nrelated: []\nlinks: []\nterms: []\nprovider: claude-code\nhost: host\ncreated: 2026-11-01T10:00:00Z\nupdated: 2026-11-01T10:00:00Z\ntitle: old title\ncwd: /work\nstarted: 2026-11-01T09:00:00Z\non_since: 2026-11-01T09:00:00Z\nscribed_through: null\npasses: 1\nnext_open: 0\nlog: []\n---\n## Summary\nsum\n\n## Goals\ngoal\n\n## Next\nnone\n\n## Log\n"])
         .unwrap();
     for line in [
         "/scribe session update s-1 project water-economy",

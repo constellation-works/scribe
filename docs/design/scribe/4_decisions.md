@@ -2693,7 +2693,7 @@ Automatically backfill every old session. Daniel explicitly wanted a selected se
 
 **Recorded:** 2026-11-10 · **Implementation decision** (ORB-24003, against
 STD-05@1 §R2)
-**Code anchors:** `crates/scribe-store/src/repository/audit.rs` (`AUDIT_FORMAT`), `crates/scribe-store/src/contracts/session.rs` (`rebuilt_by`)
+**Code anchors:** the then-current SQLite audit format (retired by ORB-28629), `crates/scribe-store/src/contracts/session.rs` (`rebuilt_by`)
 
 A `session rebuild` replaces a record's header and log, so its audit line,
 which named only `session:<id>`, could not say who replaced them. A refused
@@ -4412,7 +4412,7 @@ searched. nebula stays curated: nothing here writes to it.
 
 **Recorded:** 2026-11-21 · [ORB-26244], [ORB-26503] · **Overridable by Daniel** · built
 **Refines:** "Every mutating command is audited" (audit lines carry ids and codes, never values)
-**Code anchors:** `crates/scribe-core/src/runtime/audit.rs`; `crates/scribe-core/src/apps/entry/instruction.rs`; `crates/scribe-store/src/repository/audit.rs`
+**Code anchors:** `crates/scribe-core/src/runtime/audit.rs`; `crates/scribe-core/src/apps/entry/instruction.rs`; `crates/scribe-core/src/composition/execute.rs`
 
 ### Context
 
@@ -4426,7 +4426,7 @@ turn was found (stale, mismatched) lost it.
 
 ### Decision
 
-1. **Audit format 3** adds `instruction_session` (from `--session`) and
+1. **Audit format 3** adds `instruction_session` (the ID resolved from `--session`, absent when resolution fails) and
    `instruction_message` to every line; an older line reads with neither
    (STD-02 R16). Neither field carries the instruction's words.
 2. **`instruction_message` is the turn the check located**, whether or not
@@ -6503,3 +6503,18 @@ full instant. A time printed after midnight UTC changes form (`09:05`
 becomes `11-29 09:05`), so a saved table is not stable across days. The
 golden fixtures hold dates before the day the goldens run, so they print
 the earlier-day form; a unit test with a fixed clock covers the other.
+
+## Command audit moves to the kit’s write-ahead log
+
+**Recorded:** 2026-11-29 · ORB-28629 · decisions 49 and 50.
+
+Daniel approved write-ahead audit and full coverage. Single mutations start before
+dispatch. Itemized events admit their actual effects before SQLite commits and settle
+after output. Exports pair starts and outcomes by ID and show an unmatched start as unknown.
+
+Scribe had no release tags at scope review. Daniel’s prerelease direction was
+“when an app has never had a release (no tag release), there is no need for legacy support (STD-02 §R44). no user == no need for support”
+(STD-02@8 §R44, STD-14@1 §§R1–R2). Under decision-50, Daniel exports his live
+store once with the current binary before upgrade. Schema 21 then drops the old
+audit table. The root `audit.jsonl` belongs to the kit. Retained archive records
+remain subject to forget.

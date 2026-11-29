@@ -38,7 +38,6 @@ pub(super) fn run(args: OpenArgs, ctx: &Context) -> Result<Output, CliError> {
         related: args.related,
         quote: args.quote,
         provider,
-        notes: ctx,
     });
     Ok(output(exec(ctx, command)?))
 }

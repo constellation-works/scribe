@@ -348,7 +348,7 @@ fn stated_records(variant: Stated) -> (String, String) {
     };
     let entry = format!(
         "---
-format: 31
+format: 32
 kind: entry
 id: preferences-2
 tag: preferences
@@ -458,7 +458,7 @@ outcome: null
     }
     proposals.insert(0, open);
     proposals.insert(0, approved);
-    let body = json!({"format":31, "proposals":proposals}).to_string();
+    let body = json!({"format":32, "proposals":proposals}).to_string();
     (entry, body)
 }
 
@@ -508,7 +508,7 @@ fn idea_entry(entry: IdeaEntry<'_>) -> String {
     let sha = "0".repeat(64);
     format!(
         "---
-format: 31
+format: 32
 kind: entry
 id: {id}
 tag: idea

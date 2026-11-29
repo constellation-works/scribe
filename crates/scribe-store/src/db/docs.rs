@@ -1,7 +1,7 @@
 //! The document tables of `scribe.db` (docs/design/scribe/2_design.md
 //! §15.7, phase 7): `entries`, `claims`, `agent_tags`, `marks`, `pickups`
-//! and `audit`, which replace `entries/`, `proposals.json`, `tags.json`,
-//! `marks.json`, `pickups.json` and `audit.jsonl`.
+//! which replace `entries/`, `proposals.json`, `tags.json`,
+//! `marks.json` and `pickups.json`.
 //!
 //! - **Columns.** A top-level field of a record's serde shape is its own
 //!   column, named as the field, as the session tables store theirs; a
@@ -13,10 +13,6 @@
 //!   INSERT for a new one); tags, marks and pickups are small lists,
 //!   rewritten whole when they change. Every write runs inside the store
 //!   write's transaction ([`super::scope`]).
-//! - **Audit.** One row per line, with the line's own `format`, so a line
-//!   imported from `audit.jsonl` reads back as it was written. A line a
-//!   command could not commit without waiting is spooled to a file and
-//!   drained here by the next write, keyed by its file name (`spool`).
 
 use cw_sqlite::rusqlite::types::Value as Sql;
 use cw_sqlite::rusqlite::{self, Connection, params_from_iter};
@@ -24,10 +20,9 @@ use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
-use super::codec::{self, AUDIT_FORMAT};
-use super::sessions::{Col, columns, export_sql_value, from_sql, object, quoted};
+use super::codec;
+use super::sessions::{Col, columns, from_sql, object, quoted};
 use super::{db_error, stamp};
-use crate::AuditEvent;
 use crate::MarkRecord;
 use crate::Pickup;
 use crate::entry::{Entry, EntryId};
@@ -81,14 +76,7 @@ CREATE TABLE IF NOT EXISTS deleted_handoffs (
 ";
 
 /// The record kinds phase 7 moves, as `record_kinds` names them.
-pub(crate) const KINDS: [&str; 6] = [
-    "entries",
-    "claims",
-    "agent_tags",
-    "marks",
-    "pickups",
-    "audit",
-];
+pub(crate) const KINDS: [&str; 5] = ["entries", "claims", "agent_tags", "marks", "pickups"];
 
 /// An entry's fields, as columns of `entries`; `content` is the body.
 const ENTRY: &[(&str, Col)] = &[
@@ -192,20 +180,6 @@ const PICKUP: &[(&str, Col)] = &[
     ("at", Col::Text),
     ("result", Col::Text),
     ("rejected", Col::Bool),
-];
-
-/// An audit event's fields, as columns of `audit` after `format`.
-const AUDIT: &[(&str, Col)] = &[
-    ("at", Col::Text),
-    ("command", Col::Text),
-    ("status", Col::Text),
-    ("target", Col::Text),
-    ("error_code", Col::Text),
-    ("author", Col::Text),
-    ("instruction_session", Col::Text),
-    ("instruction_message", Col::Text),
-    ("issue", Col::Json),
-    ("duration_ms", Col::Int),
 ];
 
 /// An entry row that did not decode, by its id.
@@ -332,7 +306,7 @@ pub(crate) fn moved(conn: &Connection, version: u32) -> rusqlite::Result<bool> {
     }
     let n: i64 = conn.query_row(
         "SELECT count(*) FROM record_kinds WHERE kind IN
-             ('entries', 'claims', 'agent_tags', 'marks', 'pickups', 'audit')",
+             ('entries', 'claims', 'agent_tags', 'marks', 'pickups')",
         [],
         |row| row.get(0),
     )?;
@@ -740,105 +714,6 @@ pub(crate) fn put_pickups(
     fail: impl Fn(rusqlite::Error) -> Error,
 ) -> Result<()> {
     put_list(conn, db, "pickups", PICKUP, pickups, fail)
-}
-
-/// Add one audit line at `format`; `spool` names the spooled file it came
-/// from (or the `audit.jsonl:<offset>:<sha256>` key of an imported log
-/// line), and a line already recorded under that key is not added again.
-/// Returns whether it was added.
-pub fn put_audit(
-    conn: &Connection,
-    db: &Path,
-    format: u32,
-    event: &AuditEvent,
-    spool: Option<&str>,
-    fail: impl Fn(rusqlite::Error) -> Error,
-) -> Result<bool> {
-    let obj = serialized(db, "an audit line", event)?;
-    let mut values = row(db, "an audit line", &obj, AUDIT, &[])?;
-    let mut cols: Vec<&str> = names(AUDIT).collect();
-    values.push(Sql::Integer(i64::from(format)));
-    cols.push("format");
-    values.push(spool.map_or(Sql::Null, |s| Sql::Text(s.to_owned())));
-    cols.push("spool");
-    let quoted_cols: Vec<String> = cols.iter().map(|c| quoted(c)).collect();
-    let marks: Vec<String> = (1..=cols.len()).map(|i| format!("?{i}")).collect();
-    let added = conn
-        .execute(
-            &format!(
-                "INSERT INTO audit ({}) VALUES ({}) ON CONFLICT (spool) DO NOTHING",
-                quoted_cols.join(", "),
-                marks.join(", ")
-            ),
-            params_from_iter(values),
-        )
-        .map_err(fail)?;
-    Ok(added > 0)
-}
-
-/// Every audit line with its stored format, oldest first. A line of a newer
-/// format refuses the read, as it does in `audit.jsonl`.
-pub(crate) fn audit(conn: &Connection, db: &Path) -> Result<Vec<(u32, AuditEvent)>> {
-    let extra = [("id", Col::Int), ("format", Col::Int)];
-    let mut out = Vec::new();
-    for mut obj in objects(conn, db, "audit", &extra, AUDIT, "id")? {
-        let id = obj.remove("id").and_then(|v| v.as_i64()).unwrap_or(0);
-        let found = obj
-            .remove("format")
-            .and_then(|v| v.as_u64())
-            .and_then(|v| u32::try_from(v).ok())
-            .unwrap_or(u32::MAX);
-        let path = row_path(db, "audit", &id.to_string());
-        if found > AUDIT_FORMAT {
-            return Err(Error::NewerFormat {
-                path,
-                found,
-                supported: AUDIT_FORMAT,
-            });
-        }
-        let event =
-            serde_json::from_value(Value::Object(obj)).map_err(|e| Error::corrupt(&path, e))?;
-        out.push((found, event));
-    }
-    Ok(out)
-}
-
-/// Format a pending spooled [`AuditEvent`] as one `audit.jsonl` row in the
-/// `audit` table's JSONL schema (`id: null`, `format`, [`AUDIT`] columns,
-/// `spool`).
-pub(crate) fn audit_export_row(
-    path: &Path,
-    format: u32,
-    event: &AuditEvent,
-    spool: &str,
-) -> Result<Value> {
-    let obj = serialized(path, "an audit line", event)?;
-    let values = row(path, "an audit line", &obj, AUDIT, &[])?;
-    let mut out = Map::new();
-    out.insert(String::from("id"), Value::Null);
-    out.insert(
-        String::from("format"),
-        export_sql_value(Sql::Integer(i64::from(format))),
-    );
-    for ((name, _), sql) in AUDIT.iter().zip(values) {
-        out.insert((*name).to_owned(), export_sql_value(sql));
-    }
-    out.insert(
-        String::from("spool"),
-        export_sql_value(Sql::Text(spool.to_owned())),
-    );
-    Ok(Value::Object(out))
-}
-
-/// The spool files already drained into `audit`, by name (excluding
-/// `audit.jsonl:<offset>:<sha256>` idempotency keys).
-pub(crate) fn spooled_names(conn: &Connection, db: &Path) -> Result<Vec<String>> {
-    let err = |e| db_error("read", db, e);
-    let mut select = conn
-        .prepare("SELECT spool FROM audit WHERE spool IS NOT NULL AND spool LIKE '%.json'")
-        .map_err(err)?;
-    let rows = select.query_map([], |row| row.get(0)).map_err(err)?;
-    rows.collect::<rusqlite::Result<Vec<String>>>().map_err(err)
 }
 
 fn is_hex64(s: &str) -> bool {

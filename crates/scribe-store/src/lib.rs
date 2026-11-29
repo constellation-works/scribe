@@ -18,8 +18,8 @@
 //!     files and rebuild checkpoints hold them, and the row checks;
 //!   - `db/import`: the file store's archives in `scribe.db`, imported once
 //!     and erased from by `forget` (phase 8);
-//!   - `db/write`: a store write as one `scribe.db` transaction, the archive
-//!     import, and audit lines that never wait;
+//!   - `db/write`: a store write as one `scribe.db` transaction, and the archive
+//!     import;
 //!   - `db/locks`: the session and Codex-ingestion locks and rebuild
 //!     checkpoints;
 //!   - `db/files`: the store's use of `cw-fs` (caps, the root link),
@@ -28,7 +28,7 @@
 //!     format stamps, the first write's import and their part of `scribe
 //!     export`;
 //! - `repository/`: one repository per record (entries, sessions,
-//!   proposals, tags, groups, memory, messages, marks, pickups, audit), each
+//!   proposals, tags, groups, memory, messages, marks, pickups), each
 //!   with the reads and writes under it, and `ids`, the id resolution they
 //!   share.
 //! - `contracts/`: the record shapes, with no database or repository
@@ -40,7 +40,7 @@
 //! <root>/config.toml                        read-only to scribe
 //! <root>/scribe.db                          every record kind (SQLite, WAL)
 //! <root>/memory/                            profile.md, now/, milestones/
-//! <root>/audit-spool/<time>-<pid>-<n>.json  audit lines a busy database could not take yet
+//! <root>/audit.jsonl                     kit write-ahead audit log
 //! <root>/control.json, proposals.json,      empty format stamps, so an older
 //!   tags.json, marks.json, pickups.json       build refuses the store
 //! <root>/locks/                             advisory locks (Codex catalog, rebuild)
@@ -94,9 +94,6 @@ use contracts::group;
 use contracts::message;
 // The proposal shapes at the path the store's code names them by.
 use contracts::proposal;
-// The store's own tests reach the audit record shape at its old path.
-#[cfg(test)]
-use repository::audit;
 // The domain at the paths this code had as scribe-core's `store` module.
 #[cfg(test)]
 use crate as store;
@@ -122,7 +119,6 @@ use crate::record::AuthorName;
 use crate::session::ShortIds;
 
 pub use contracts::action::Pickup;
-pub use contracts::audit::{AUDIT_FILE, AuditEvent, AuditStatus, IssueAudit};
 pub use contracts::group::number as group_number;
 pub use contracts::group::{ClaudeSeen, Group, LastGroup, NewGroup, Seat, SeatHold};
 pub use contracts::mark::{AGENT_HANDOFF, MAX_ATTEMPTS, MODEL_FAILED, MarkRecord, MarkState};
@@ -140,6 +136,7 @@ pub use contracts::tag::{
     ActionTag, CAPTURE_TEXT_CHARS, CaptureFrom, CaptureRoute, CaptureRules, FINDING_TAG, Rule,
     RuleOrigin, StoreTag, TagDef, TagError, TagTable,
 };
+pub use cw_app::audit::FILE as AUDIT_FILE;
 pub use db::documents::{ExportCounts, ExportFormat};
 pub use db::locks::SessionLock;
 pub use db::write::{ImportFacts, Imported};
@@ -215,6 +212,15 @@ pub struct Store {
 }
 
 impl Store {
+    /// The kit log shares the store root, including when the root itself is a link.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error if the root cannot be resolved.
+    pub fn audit_root(&self) -> Result<PathBuf> {
+        Ok(db::files::resolve_root(&self.root)?.unwrap_or_else(|| self.root.clone()))
+    }
+
     /// A store at `root`. Performs no I/O. The caller resolves `root`
     /// (STD-02 R3): this crate never reads the environment or the home
     /// directory.

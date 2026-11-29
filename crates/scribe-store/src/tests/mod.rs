@@ -9,7 +9,6 @@
     reason = "store unit tests stage files, permissions and synchronization channels directly"
 )]
 
-mod audit;
 mod digest;
 mod files;
 mod migrated;

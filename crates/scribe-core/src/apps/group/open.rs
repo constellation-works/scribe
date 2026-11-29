@@ -4,11 +4,11 @@
 use super::verbs::GroupVerbs;
 use super::{Error as GroupError, locate, redactor, resolve_relateds, typed_turns};
 use crate::group::{GroupConsent, NewGroup};
-use crate::runtime::{AuditNotes, Ctx, PortError};
+use crate::runtime::{Ctx, PortError};
 use crate::{Project, Provider, Related, SessionId, WriteRefusal};
 
 /// What `group open` runs.
-pub struct GroupOpenInput<'i> {
+pub struct GroupOpenInput {
     /// The calling session, from the provider's session variable
     /// ([`Context::caller`](crate::composition::Context::caller)); `None`
     /// refuses the command as a usage error.
@@ -25,8 +25,6 @@ pub struct GroupOpenInput<'i> {
     pub quote: Option<String>,
     /// The provider whose session calls.
     pub provider: Provider,
-    /// Where the instruction's session and message are noted for the audit.
-    pub notes: &'i dyn AuditNotes,
 }
 
 /// What `group open` did: the group, and a warning per group still open in
@@ -46,7 +44,7 @@ pub struct GroupOpened {
 /// [`GroupError`]: a refused quote or consent, a store error, or a port.
 pub fn run<E: PortError>(
     ctx: &Ctx<'_, E>,
-    input: GroupOpenInput<'_>,
+    input: GroupOpenInput,
 ) -> Result<GroupOpened, GroupError<E>> {
     let GroupOpenInput {
         session,
@@ -56,12 +54,12 @@ pub fn run<E: PortError>(
         related,
         quote,
         provider,
-        notes,
     } = input;
     let session = super::calling(session, provider)?;
     let store = ctx.store;
     let mut notices = Vec::new();
-    notes.session(session.as_str());
+    // The provider identifies the caller independently of transcript availability.
+    ctx.notes.session(session.as_str());
     let quote = quote
         .filter(|q| !q.trim().is_empty())
         .ok_or_else(|| crate::Error::AgentWrite {
@@ -81,7 +79,7 @@ pub fn run<E: PortError>(
             message: format!("cannot verify a typed quote in session {session} on this host"),
         })?;
     let consent = GroupConsent::verify(session, provider, &bytes, &quote)?;
-    notes.message(consent.message());
+    ctx.notes.message(consent.message());
     let draft = NewGroup {
         title,
         kind,

@@ -476,8 +476,7 @@ directory is read-only, so it was opened immutable; …` on stderr.
 of files an interrupted move left) imported into the archive tables, and
 `archived`, the records imported (one per file, one per audit line).
 Nothing moves from files since phase 8, so the moved counts are 0 and
-`moved_to` is `null`; `audit_lines` counts the spooled audit lines the
-write drained. The old fields stay for the contract. Plain is one line
+`moved_to` is `null`; `audit_lines` and `audit_torn` are zero. The old fields stay for the contract. Plain is one line
 `<sessions>\t<switches>\t<cursors>\t<moved_to or ->\t<entries>\t<claims>\t<tags>\t<marks>\t<pickups>\t<audit_lines>\t<archives>\t<archived>`;
 the table prints one field per line (`audit torn` only when not 0). It is
 a write: audited as `store migrate`.
@@ -606,8 +605,9 @@ audit line of a write names the full id; a write that takes `--author` also
 names that author in `author`, and a refused write names both its resolved
 target and its author. A write given `--session` and `--instruction`
 (`proposal settle`, `entry retire`, `entry forget`) also names
-`instruction_session` and, once the check found his turn,
-`instruction_message` (audit format 3), never the instruction's words. A
+`instruction_session` once the selector resolves and, once the check finds his turn,
+`instruction_message`. The kit records identifiers of up to 128 bytes and substitutes
+`<invalid>` for a provider ID outside its identifier grammar, never the instruction's words. A
 refusal after his turn was found (`not_interactive`, `instruction_stale`,
 `instruction_mismatch`, or a store refusal) names its message too;
 `instruction_message` is `null` only when no turn of his held the
@@ -1461,5 +1461,5 @@ not a timestamp. The plugin prepare output adds `crew` to either CLI response.
 the writer transaction compares the current evidence digest and refuses with
 `group_evidence_changed` if it differs; when absent, it performs no digest
 comparison. Both CLI and plugin apply recheck authorization and commit the
-close and success audit in one transaction. Drafting happens between evidence
+close after admitting its success item in the transaction. Drafting happens between evidence
 read and apply, outside that transaction.

@@ -424,7 +424,7 @@ raw_place=$(tree root-raw-place)
 printf '//! core\npub mod apps;\npub mod r#config;\n' >"$raw_place/crates/scribe-core/src/lib.rs"
 expect pass check-dependency-direction.sh "$raw_place" "a raw spelling of a listed root place \`pub mod r#config;\`"
 
-# Inside scribe-store, db/codec.rs and repository/audit.rs do no file I/O:
+# Inside scribe-store, db/codec.rs does no file I/O:
 # neither names db/files.rs, cw-fs or cw-sqlite (std::fs is enforced by
 # clippy.toml, and the fsio module they once named is retired).
 store_tree() {
@@ -434,12 +434,11 @@ store_tree() {
   printf '[package]\nname = "scribe-store"\nversion = "0.1.0"\n' >"$root/crates/scribe-store/Cargo.toml"
   printf '//! store\n' >"$root/crates/scribe-store/src/lib.rs"
   printf '//! codec\n' >"$root/crates/scribe-store/src/db/codec.rs"
-  printf '//! audit\n' >"$root/crates/scribe-store/src/repository/audit.rs"
   echo "$root"
 }
 store=$(store_tree store-clean)
 expect pass check-dependency-direction.sh "$store" "a store whose codec and audit do no file I/O"
-for shape in db/codec repository/audit; do
+for shape in db/codec; do
   for import in 'use super::files;' 'use crate::db::files;' 'use cw_fs::Cap;' 'use cw_sqlite::Db;'; do
     bad=$(store_tree "store-io-$n")
     printf '//! shape\n%s\n' "$import" >"$bad/crates/scribe-store/src/${shape}.rs"
@@ -456,7 +455,7 @@ done
 
 # Exercise direct, relative and grouped paths in both guarded shapes, plus
 # nearby names and unrelated identifiers that must remain legal.
-for shape in db/codec repository/audit; do
+for shape in db/codec; do
   for import in 'db::files::read();' 'use super::super::db::files;' \
     'use super::{log, files};' 'use crate::db::{self, docs, files};' \
     'use crate::{db::files};' 'use crate::{db::{docs, files::read}};' \
@@ -491,7 +490,7 @@ done
 
 # Delimiters in line comments and literals cannot hide a later live import.
 # Check the diagnostic as well as the exit status: blanking must keep lines.
-for shape in db/codec repository/audit; do
+for shape in db/codec; do
   for prefix in '// glob dir/*' 'const P: &str = "/*";' \
     'const P: &str = r#"/*"#;' 'const P: &str = "escaped \" /*";'; do
     bad=$(store_tree "store-lex-$n")

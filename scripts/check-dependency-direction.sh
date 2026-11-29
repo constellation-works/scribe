@@ -244,8 +244,8 @@ done
 # Declared in-layer orders (STD-02 R39: layers with > ~10 units; apps/ is
 # enforced with its mod.rs-only reach-in check in section 2).
 DB_ORDER='archive files log scope codec locks memory messages groups sessions docs import write documents'
-CONTRACTS_ORDER='audit provider record session entry handoff tag action group mark memory message proposal'
-REPOSITORY_ORDER='sealed ids memory audit entries groups marks messages pickups proposals sessions tags'
+CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message proposal'
+REPOSITORY_ORDER='sealed ids memory entries groups marks messages pickups proposals sessions tags'
 TOOLS_ORDER='fs host origin text voice markers project payload transcript window group_close memory_refresh session_distill'
 COMMANDS_ORDER='instruction store brief consistency entry export group hook init mark memory proposal search session tag transcript plugin'
 OUTPUT_ORDER='common entry export group hook init mark memory proposal search session store tag transcript brief consistency plugin'
@@ -692,8 +692,8 @@ def reaches_db_files(segs):
     return idx + 1 < len(segs) and segs[idx] == "db" and segs[idx + 1] == "files"
 
 
-# Inside scribe-store: db/codec.rs and repository/audit.rs do no file I/O.
-for shape, desc in (("db/codec", "converts bytes"), ("repository/audit", "writes its rows through db/")):
+# Inside scribe-store: db/codec.rs does no file I/O.
+for shape, desc in (("db/codec", "converts bytes"),):
     fp = os.path.join(STORE, f"{shape}.rs")
     if os.path.isdir(STORE) and not os.path.isfile(fp):
         err(f"{fp[len('crates/'):]} is missing: update this guard with the file")

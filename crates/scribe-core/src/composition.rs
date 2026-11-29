@@ -9,6 +9,7 @@
 //! [`Context`]'s ports and its own failures report a
 //! [`CommandError`](crate::runtime::errors::CommandError).
 
+mod execute;
 mod host;
 
 use cw_app::env::{
@@ -17,18 +18,16 @@ use cw_app::env::{
 use std::borrow::Cow;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 
 use crate::config::{
     ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY, RedactorFromConfig,
 };
-use crate::runtime::audit::AuditHost;
 use crate::runtime::errors::CommandError;
 use crate::{Config, Label, Provider, Redactor, SessionId, Store, unresolved_redact_env};
 
-pub use crate::runtime::audit::InstructionNote;
+pub use execute::after_output;
+pub(crate) use execute::execute;
 
 /// Define an accessor of the context's state: public to the binary's tests
 /// (`test-support`), which read the store and the clock they run against,
@@ -263,6 +262,7 @@ impl CallerSessions {
 #[derive(Clone, Debug)]
 pub struct Context {
     store: Store,
+    surface: cw_app::Surface,
     transcripts: Option<PathBuf>,
     codex_transcripts: Option<PathBuf>,
     codex_archived: Option<PathBuf>,
@@ -275,34 +275,19 @@ pub struct Context {
     /// (`cli` or `claude-desktop`): only then does `SessionStart` inject
     /// the memory page (2_design.md §13.6).
     interactive: bool,
-    /// The instruction the running command acts on, for its audit line;
-    /// shared by the provider-scoped views of one context.
-    instruction: Arc<Mutex<InstructionNote>>,
-    /// Whether a stepwise command already committed its success audit inside
-    /// its final store transaction, so the enclosing guard must not emit a
-    /// duplicate or unwind line.
-    audit_committed: Arc<AtomicBool>,
-}
-
-impl AuditHost for Context {
-    fn audit_store(&self) -> &Store {
-        self.store()
-    }
-
-    fn audit_now(&self) -> OffsetDateTime {
-        self.now()
-    }
-
-    fn audit_committed_flag(&self) -> Arc<AtomicBool> {
-        self.audit_committed_flag()
-    }
-
-    fn audit_instruction_note(&self) -> InstructionNote {
-        self.instruction_note()
-    }
 }
 
 impl Context {
+    /// Mark requests dispatched through the Orbit plugin.
+    pub fn for_plugin(mut self) -> Self {
+        self.surface = cw_app::Surface::new("orbit");
+        self
+    }
+
+    pub(crate) fn surface(&self) -> cw_app::Surface {
+        self.surface
+    }
+
     /// Resolve the context. Data directory precedence: `--root` >
     /// `SCRIBE_ROOT` > `$HOME/.scribe`.
     ///
@@ -316,6 +301,7 @@ impl Context {
         tracing::debug!(root = %root.display(), "resolved data directory");
         Ok(Self {
             store: Store::open(root),
+            surface: cw_app::Surface::CLI,
             transcripts: transcripts_dir(env),
             codex_transcripts: env
                 .codex_home
@@ -339,8 +325,6 @@ impl Context {
                 .as_deref()
                 .and_then(|e| e.to_str())
                 .is_some_and(|e| crate::config::INTERACTIVE_ENTRYPOINTS.contains(&e)),
-            instruction: Arc::default(),
-            audit_committed: Arc::default(),
         })
     }
 
@@ -351,6 +335,7 @@ impl Context {
     pub fn at(root: PathBuf, transcripts: Option<PathBuf>) -> Self {
         Self {
             store: Store::open(root),
+            surface: cw_app::Surface::CLI,
             transcripts,
             codex_transcripts: None,
             codex_archived: None,
@@ -360,8 +345,6 @@ impl Context {
             caller_provider: Provider::ClaudeCode,
             caller_session: None,
             interactive: false,
-            instruction: Arc::default(),
-            audit_committed: Arc::default(),
         }
     }
 
@@ -454,51 +437,6 @@ impl Context {
                 .iter()
                 .map(PathBuf::as_path)
                 .collect(),
-        }
-    }
-
-    state_accessor! {
-        /// Note the session a command's instruction is looked for in, before
-        /// anything can refuse it, so its audit line names it.
-        fn note_instruction_session(&self, session: &str) {
-            if let Ok(mut note) = self.instruction.lock() {
-                note.session = Some(session.to_owned());
-            }
-        }
-    }
-
-    state_accessor! {
-        /// Note the turn a passing instruction check found.
-        fn note_instruction_message(&self, message: &str) {
-            if let Ok(mut note) = self.instruction.lock() {
-                note.message = Some(message.to_owned());
-            }
-        }
-    }
-
-    state_accessor! {
-        /// What the running command noted of its instruction.
-        fn instruction_note(&self) -> InstructionNote {
-            self.instruction
-                .lock()
-                .map(|note| note.clone())
-                .unwrap_or_default()
-        }
-    }
-
-    state_accessor! {
-        /// Note that a stepwise command already committed its success audit inside
-        /// its final store write transaction.
-        fn note_audit_committed(&self) {
-            self.audit_committed.store(true, Ordering::Release);
-        }
-    }
-
-    state_accessor! {
-        /// Shared flag telling the enclosing `AuditGuard` that the audit row was
-        /// already committed inside a store write transaction.
-        fn audit_committed_flag(&self) -> Arc<AtomicBool> {
-            Arc::clone(&self.audit_committed)
         }
     }
 

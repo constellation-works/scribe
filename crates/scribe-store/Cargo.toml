@@ -21,6 +21,8 @@ path = "src/lib.rs"
 test-support = ["time/macros"]
 
 [dependencies]
+cw-base = { workspace = true }
+cw-app = { workspace = true }
 cw-fs = { workspace = true }
 cw-sqlite = { workspace = true }
 serde = { workspace = true }

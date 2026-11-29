@@ -6,7 +6,7 @@
 //!
 //! A hook decodes nothing: the binary decodes the payload and builds the
 //! [`Command`]. Every run replies with a [`HookReply`], whose `outcomes`
-//! the audit guard writes one line each for.
+//! the kit admits one start each for.
 
 mod annotation;
 mod antigravity;
@@ -28,10 +28,10 @@ mod user_prompt_submit;
 use std::path::Path;
 
 use crate::apps::group::HookError;
-use crate::composition::Context;
+use crate::composition::{Context, execute};
 use crate::message::NewMessage;
 use crate::runtime::Ctx;
-use crate::runtime::audit::{Audit, Audited, Line, guarded};
+use crate::runtime::audit::{Audit, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::{Provider, SessionId};
 
@@ -98,8 +98,7 @@ impl Audited for Outcome {
     }
 }
 
-/// Run `event` against `ctx`, inside the audit guard [`Event::audit`]
-/// declares: its stdin decoded, then the event's command.
+/// Decode stdin and run one provider event through the kit using [`Event::audit`].
 ///
 /// # Errors
 ///
@@ -107,7 +106,7 @@ impl Audited for Outcome {
 /// an unreadable transcript, or a port.
 pub fn exec(ctx: &Context, event: Event<'_>) -> Result<Outcome, CommandError> {
     let audit = Audit::declared(event.audit(), || event.subject(ctx));
-    guarded(ctx, audit, || stdin::run_event(ctx, event))
+    execute(ctx, audit, |_handle| stdin::run_event(ctx, event))
 }
 
 /// Run `event` against `ctx` with no audit line, as the binary's prompt
@@ -118,7 +117,7 @@ pub fn exec(ctx: &Context, event: Event<'_>) -> Result<Outcome, CommandError> {
 /// As [`exec`].
 #[cfg(any(test, feature = "test-support"))]
 pub fn exec_unaudited(ctx: &Context, event: Event<'_>) -> Result<Outcome, CommandError> {
-    guarded(ctx, None, || stdin::run_event(ctx, event))
+    execute(ctx, None, |_handle| stdin::run_event(ctx, event))
 }
 
 /// Run `command` against `ctx`: dispatch only.

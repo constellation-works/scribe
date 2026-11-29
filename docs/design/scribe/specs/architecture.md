@@ -98,7 +98,7 @@ Invariants:
 - No handler opens the store, resolves a path, reads a transcript, reads an
   environment variable or decides anything about a record. If a handler needs
   an `if` about a record's state, that branch belongs in the app.
-- Composition, the host ports and the audit guard are
+- Composition, the host ports and command audit declarations are
   in the core (see [Composition](#composition), [Orbit activities](#orbit-activities)
   and [Runtime](#runtime)).
 - Hook payload parsing is `scribe-tools/src/payload.rs`. Project resolution
@@ -151,7 +151,7 @@ runtime/
   mod.rs             Ctx, the port traits, RunLimits
   resolve.rs         id and session resolution
   errors.rs          CommandError, read and write error mapping
-  audit.rs           the audit guard around a mutating command, InstructionNote and AuditHost
+  audit.rs           command audit declarations, ordered effects and instruction notes
 composition.rs       Env, Context: roots, store and host state; on-demand redactor construction
 composition/host/    the runtime port traits implemented on Context: the clock, transcripts, redactor construction
 config.rs            config.toml shapes and parsing
@@ -171,7 +171,7 @@ config/voice.rs      the prompt half of voice
   `Context` is the composed host (see [Composition](#composition)). The
   binary builds one per process and passes it to every `exec`.
   `CommandError` is the one error every app's `exec` returns. `exec` runs the
-  command inside the audit guard when it mutates, and returns. It contains
+  command through `cw_app::exec`, and returns. It contains
   no flow.
 - Each app declares its audit beside its `Command`:
   `Command::audit(&self) -> Option<AuditMeta>` gives the command path and
@@ -181,7 +181,7 @@ config/voice.rs      the prompt half of voice
   builds the `Audit` from them; the binary declares none. The hook app
   declares on its `Event`.
 - Under it, each app has `pub(crate) fn run(ctx: &Ctx<'_, E>, command: Command)`,
-  which is `exec` without the audit guard. Other apps call `run`. Tests
+  which is `exec` without surface dispatch. Other apps call `run`. Tests
   reach a flow through `exec`, or through the entry points the crate's
   `test-support` feature exposes (`exec_unaudited`, `hook::group_add`, the
   `*Verbs` traits), as the store's `test-support` does for its helpers.
@@ -230,7 +230,7 @@ sees it.
   imports `composition` (STD-02 R42). Transcript discovery and reads
   are `scribe-tools/src/transcript/`, beside the parsing they feed.
 - `runtime` holds four subjects and no others: the context, id resolution,
-  error mapping and the audit guard. A function belongs here only if it is
+  error mapping and command audit declarations. A function belongs here only if it is
   about one of them. "Two apps use it" is not a reason.
 
 ### Composition
@@ -280,7 +280,7 @@ lib.rs               Store::open, read() -> Snapshot, write(|tx| …); the publi
 db/                  the connection, schema and migrations (through cw-sqlite), row access per table;
                      files (the store's use of cw-fs), locks, the codec, the archive import, the log check
 repository/          one per record: entries, sessions, messages, proposals, tags,
-                     groups, memory, marks, pickups, audit
+                     groups, memory, marks, pickups
 contracts/           record shapes
 error.rs             the store's Error and refusal codes
 digest.rs            the content hashes records carry
@@ -296,8 +296,7 @@ Invariants:
   memory. An app composes repositories inside one snapshot or one write.
 - **A snapshot only reads.** `read()` hands out `ReadOnly` repositories,
   on which no record write is callable; only a `write(|tx| …)`'s
-  `ReadWrite` repositories write, inside that transaction. The audit
-  guard's own line outside a write goes through `Store::record_audit`.
+  `ReadWrite` repositories write, inside that transaction. The kit admits the command’s audit starts before commit.
 - **The app owns product rules and use cases.** `CloseGroupOutcome`,
   `PassWrite` and `PassWritten` are in the apps whose flows produce them.
   Each app runs its atomic checks inside the store transaction. Store
@@ -458,7 +457,7 @@ becomes `mod.rs`; the rest become flow files named for their command
 | `db.rs`, `db/*`, `fsio`, `write`, `codec`, `archive`, `rebuild` | `db/` |
 | `repo.rs` | `repository/mod.rs` (`Snapshot`, `Tx`) and one file per record |
 | `documents`, `sessions`, `memory`, `tags`, `marks`, `pickups`, `candidates`, `ids` | the repository of that record; id resolution helpers stay beside it |
-| `audit` | `repository/audit.rs` |
+| command audit | `composition/execute.rs` and the kit audit log |
 | `lib.rs` list and view types | `contracts/` when a command returns them, else the repository |
 | `init` | `scribe-core/src/apps/admin/` |
 | `seed`, `testing` | unchanged, behind `test-support` |

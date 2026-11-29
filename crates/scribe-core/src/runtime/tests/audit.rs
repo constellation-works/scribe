@@ -1,226 +1,3 @@
-use std::path::PathBuf;
-use time::macros::datetime;
-
-use crate::apps::entry::{EntryWritten, Outcome as Output};
-use crate::apps::hook::{HookReply, Outcome as HookOutput};
-use crate::runtime::audit::{AuditGuard, AuditMeta, HookOutcome};
-use crate::runtime::errors::CommandError as CliError;
-use crate::testing::StoreTestReads;
-use crate::{AuditStatus, Store};
-
-const ADD: AuditMeta = AuditMeta {
-    command: "hook user-prompt-submit",
-    stepwise: false,
-};
-
-/// An owner-only temporary directory, as a store directory must be.
-fn private_tempdir() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-    }
-    dir
-}
-
-fn lines(store: &Store) -> Vec<serde_json::Value> {
-    let (events, torn) = store.audit_events().unwrap();
-    assert_eq!(torn, 0);
-    events
-        .iter()
-        .map(|e| serde_json::to_value(e).unwrap())
-        .collect()
-}
-
-/// Seed `preferences-1`, whose content is `secret content`, and show it.
-fn shown_entry(store: &Store) -> Output {
-    let text = format!(
-        "---
-format: 31
-kind: entry
-id: preferences-1
-tag: preferences
-status: active
-project: scribe
-topics: []
-related: []
-provider: claude-code
-host: host
-author: {{kind: user, name: user}}
-updated_by: null
-created: 2026-09-26T12:00:00Z
-updated: 2026-09-26T12:00:00Z
-inactive_since: null
-said: \"#scribe preferences: secret content\"
-content_from: {{kind: instruction}}
-cite: {{session: s-1, message: null, at: 2026-09-26T12:00:00Z, prompt_sha256: \"{}\", line: 1, cwd: /work}}
-retirement_reason: null
-superseded_by: null
-review_after: null
-quote: null
-window: null
-evidence: null
-as_of: null
-approved_by: null
-instruction: null
-removal_instruction: null
-stated_by: null
-outcome: null
----
-secret content
-",
-        "0".repeat(64)
-    );
-    store.seed_records(&[&text]).unwrap();
-    let entry = store.entry(&"preferences-1".parse().unwrap()).unwrap();
-    Output::Written(Box::new(EntryWritten {
-        entry,
-        changed: true,
-        action: None,
-        notices: Vec::new(),
-    }))
-}
-
-#[test]
-fn an_unmarked_guard_records_a_failure() {
-    // A command that returned early or panicked never reads as success.
-    let dir = private_tempdir();
-    let store = Store::open(dir.path());
-    let guard = AuditGuard::start(&store, ADD, datetime!(2026-09-26 12:00:00 UTC));
-    assert_eq!(guard.events()[0].status, AuditStatus::Failure);
-    drop(guard);
-    let lines = lines(&store);
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0]["status"], "failure");
-    assert_eq!(lines[0]["command"], "hook user-prompt-submit");
-    assert_eq!(lines[0]["error_code"], serde_json::Value::Null);
-}
-
-#[test]
-fn a_success_records_the_record_it_acted_on_and_nothing_it_contained() {
-    let dir = private_tempdir();
-    let store = Store::open(dir.path());
-    let output = shown_entry(&store);
-    let mut guard = AuditGuard::start(&store, ADD, datetime!(2026-09-26 12:00:00 UTC));
-    guard.mark_result(&Ok::<_, CliError>(output));
-    drop(guard);
-    let lines = lines(&store);
-    assert_eq!(lines[0]["status"], "success");
-    assert_eq!(lines[0]["target"], "preferences-1");
-    assert_eq!(lines[0]["at"], "2026-09-26T12:00:00Z");
-    // STD-05 R13: no argument values in the log.
-    let text = serde_json::Value::Array(lines.clone()).to_string();
-    assert!(!text.contains("secret content"), "got {text}");
-}
-
-#[test]
-fn a_failure_records_the_stable_code_never_the_message() {
-    let dir = private_tempdir();
-    let store = Store::open(dir.path());
-    let err = CliError::Core(store.entry(&"preferences-9".parse().unwrap()).unwrap_err());
-    let message = err.to_string();
-    let mut guard = AuditGuard::start(&store, ADD, datetime!(2026-09-26 12:00:00 UTC));
-    guard.mark_result(&Err::<Output, _>(err));
-    drop(guard);
-    let lines = lines(&store);
-    assert_eq!(lines[0]["status"], "failure");
-    assert_eq!(lines[0]["error_code"], "entry_not_found");
-    assert_eq!(lines[0]["target"], serde_json::Value::Null);
-    let text = serde_json::Value::Array(lines.clone()).to_string();
-    assert!(!text.contains(&message), "the message names a path: {text}");
-}
-
-#[test]
-fn an_unwritable_audit_log_fails_open() {
-    // STD-02 R31: the data directory is a regular file, so the line cannot be
-    // written; dropping the guard must neither panic nor fail the command.
-    let dir = private_tempdir();
-    let file = dir.path().join("not-a-dir");
-    std::fs::write(&file, b"").unwrap();
-    let store = Store::open(PathBuf::from(&file));
-    let mut guard = AuditGuard::start(&store, ADD, datetime!(2026-09-26 12:00:00 UTC));
-    guard.mark_result(&Err::<Output, _>(CliError::NoDataDir));
-    drop(guard);
-    assert_eq!(std::fs::read(&file).unwrap(), b"");
-}
-
-fn hook_reply(outcomes: Vec<HookOutcome>) -> HookOutput {
-    HookOutput::Replied(Box::new(HookReply {
-        event: "UserPromptSubmit",
-        message: Some(String::from(
-            "scribe: added preferences-1 to preferences — \"secret content\"",
-        )),
-        context: None,
-        block: None,
-        outcomes,
-    }))
-}
-
-#[test]
-fn a_hook_writes_one_line_per_write_or_refusal_with_ids_and_codes_only() {
-    let dir = private_tempdir();
-    let store = Store::open(dir.path());
-    let mut guard = AuditGuard::start(&store, ADD, datetime!(2026-09-26 12:00:00 UTC));
-    guard.mark_result(&Ok::<_, CliError>(hook_reply(vec![
-        HookOutcome {
-            target: Some(String::from("preferences-1")),
-            error_code: None,
-        },
-        HookOutcome {
-            target: Some(String::from("session:s-1")),
-            error_code: Some("unknown_tag"),
-        },
-    ])));
-    drop(guard);
-    let lines = lines(&store);
-    assert_eq!(lines.len(), 2);
-    assert_eq!(lines[0]["status"], "success");
-    assert_eq!(lines[0]["target"], "preferences-1");
-    assert_eq!(lines[0]["error_code"], serde_json::Value::Null);
-    assert_eq!(lines[1]["status"], "failure");
-    assert_eq!(lines[1]["target"], "session:s-1");
-    assert_eq!(lines[1]["error_code"], "unknown_tag");
-    let text = serde_json::Value::Array(lines.clone()).to_string();
-    assert!(!text.contains("secret content"), "got {text}");
-}
-
-#[test]
-fn a_hook_that_changed_nothing_writes_no_line() {
-    let dir = private_tempdir();
-    let store = Store::open(dir.path());
-    let mut guard = AuditGuard::start(&store, ADD, datetime!(2026-09-26 12:00:00 UTC));
-    guard.mark_result(&Ok::<_, CliError>(hook_reply(Vec::new())));
-    drop(guard);
-    assert!(!store.audit_path().exists());
-}
-
-#[test]
-fn committed_flag_suppresses_guard_lines_on_mark_result_and_drop() {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    let dir = private_tempdir();
-    let store = Store::open(dir.path());
-    let committed = Arc::new(AtomicBool::new(false));
-
-    let Output::Written(entry) = shown_entry(&store) else {
-        panic!("expected shown entry");
-    };
-    let mut guard = AuditGuard::start(&store, ADD, datetime!(2026-09-26 12:00:00 UTC));
-    guard.set_committed_flag(Arc::clone(&committed));
-    committed.store(true, Ordering::Release);
-    guard.mark_result(&Ok::<_, CliError>(Output::Written(entry)));
-    drop(guard);
-    assert!(store.audit_events().unwrap().0.is_empty());
-
-    // Even if a panic unwinds before mark_result runs, Drop writes nothing once committed.
-    let mut unwind_guard = AuditGuard::start(&store, ADD, datetime!(2026-09-26 12:00:00 UTC));
-    unwind_guard.set_committed_flag(committed);
-    drop(unwind_guard);
-    assert!(store.audit_events().unwrap().0.is_empty());
-}
-
 #[test]
 fn only_the_hook_commands_are_audited_because_every_other_command_reads() {
     // STD-01 R31: a read writes nothing, not even an audit line.
@@ -317,7 +94,8 @@ fn both_hook_commands_are_audited_under_their_command_path() {
         provider: Provider::ClaudeCode,
     });
     let scan = consistency::Command::Scan;
-    for (audit, path, stepwise) in [
+    use crate::runtime::audit::Mode;
+    for (audit, path, mode) in [
         (
             Event::UserPromptSubmit {
                 input: Ok(Vec::new()),
@@ -325,9 +103,9 @@ fn both_hook_commands_are_audited_under_their_command_path() {
             }
             .audit(),
             "hook user-prompt-submit",
-            false,
+            Mode::Hook,
         ),
-        (Event::Stop(Ok(Vec::new())).audit(), "hook stop", false),
+        (Event::Stop(Ok(Vec::new())).audit(), "hook stop", Mode::Hook),
         (
             Event::Codex {
                 event: HookEvent::Stop,
@@ -336,14 +114,58 @@ fn both_hook_commands_are_audited_under_their_command_path() {
             }
             .audit(),
             "hook stop",
-            false,
+            Mode::Hook,
         ),
-        (scan.audit(), "consistency scan", false),
-        (catalog.audit(), "session catalog", true),
+        (scan.audit(), "consistency scan", Mode::Items),
+        (catalog.audit(), "session catalog", Mode::SessionStep),
     ] {
-        assert_eq!(
-            audit.map(|m| (m.command, m.stepwise)),
-            Some((path, stepwise))
-        );
+        assert_eq!(audit.map(|m| (m.command, m.mode)), Some((path, mode)));
+    }
+}
+
+#[test]
+fn starts_are_visible_as_unknown_until_the_surface_settles_its_reply() {
+    use crate::composition::{Context, after_output, execute};
+    use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, Mode};
+    use crate::runtime::errors::CommandError;
+
+    struct Written;
+    impl Audited for Written {
+        fn lines(&self) -> Vec<Line> {
+            vec![Line::success(Some("entry-1".to_owned()))]
+        }
+    }
+    for mode in [Mode::Single, Mode::Items] {
+        let dir = crate::testing::private_tempdir();
+        let ctx = Context::at(dir.path().to_owned(), None);
+        let log = cw_app::AuditLog::new(dir.path());
+        let read = || {
+            let records = log.read(cw_app::Cap::bytes(8192)).unwrap();
+            assert_eq!(records.len(), 1);
+            records.into_iter().next().unwrap().unwrap()
+        };
+        let command = Audit {
+            meta: AuditMeta {
+                command: "entry update",
+                mode,
+            },
+            subject: AuditSubject {
+                target: Some("entry-1".to_owned()),
+                author: None,
+            },
+        };
+        after_output(|| {
+            execute(&ctx, Some(command), |_| {
+                if mode == Mode::Single {
+                    assert_eq!(read().status, cw_app::Status::Unknown);
+                }
+                Ok::<_, CommandError>(Written)
+            })
+            .unwrap();
+            let started = read();
+            assert_eq!(started.status, cw_app::Status::Unknown);
+            assert_eq!(started.target.as_deref(), Some("entry-1"));
+        });
+        assert_eq!(read().status, cw_app::Status::Success);
     }
 }

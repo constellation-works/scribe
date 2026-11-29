@@ -263,6 +263,8 @@ fn uncataloged_transcript_prefix_from_transcript_list_works_for_instruction_writ
     );
     assert_eq!(err_code.as_deref(), expected["code"].as_str());
     assert_eq!(state(&fx), before, "ambiguous --session changes nothing");
+    let lines = audit_lines(&fx, "entry forget");
+    assert!(lines.last().unwrap()["instruction_session"].is_null());
 
     // Passing the disambiguated prefix `5d1c0b7e-2` succeeds and cites the full UUID.
     fx.check(

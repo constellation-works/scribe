@@ -1,17 +1,16 @@
 //! The documents as a whole in `scribe.db`: entries, claims, store tags,
-//! marks, pickups and the audit log (docs/design/scribe/2_design.md §15.7,
+//! marks and pickups (docs/design/scribe/2_design.md §15.7,
 //! phase 7), whether they moved in and the reads over them, the first write's import of the file store's archives,
 //! and their part of `scribe export`.
 //!
 //! - **Reads.** Every read comes from the database. A root that still holds
-//!   a file store (records in `sessions/`, `entries/`, the JSON documents or
-//!   `audit.jsonl`, and no `scribe.db` they moved into) is refused: this
+//!   a file store (records in `sessions/`, `entries/`, the JSON documents, and no `scribe.db` they moved into) is refused: this
 //!   build has no file decoder (phase 8). Reads take no lock and write
 //!   nothing (STD-01 R31).
 //! - **The first write.** [`Store::import_at_write`] runs at the start of the
 //!   first write's transaction: it records a new store's kinds as moved,
 //!   imports the `pre-sqlite-*` and `pre-issue-*` archives into the archive
-//!   tables (`db/import`), and drains the spooled audit lines.
+//!   tables (`db/import`).
 //! - **Stamps.** `control.json`, `proposals.json`, `tags.json`, `marks.json`
 //!   and `pickups.json` are empty documents at the current format, so an
 //!   older build refuses the store.
@@ -26,8 +25,8 @@ use crate::db::{self, Conn as Connection, DB_FILE, codec, docs};
 use crate::error::{Error, Result};
 use crate::session::ControlState;
 use crate::{
-    AUDIT_FILE, CONTROL_FILE, ENTRIES_DIR, MARKS_FILE, PICKUPS_FILE, PROPOSALS_FILE, RECORD_EXT,
-    SESSIONS_DIR, Store, TAGS_FILE,
+    CONTROL_FILE, ENTRIES_DIR, MARKS_FILE, PICKUPS_FILE, PROPOSALS_FILE, RECORD_EXT, SESSIONS_DIR,
+    Store, TAGS_FILE,
 };
 
 /// The legacy memory items' directory entries (`memory/m-<n>.md`).
@@ -61,7 +60,7 @@ pub struct ExportCounts {
 }
 
 impl Store {
-    /// Whether entries, claims, tags, marks, pickups and the audit log
+    /// Whether entries, claims, tags, marks and pickups
     /// live in `scribe.db`. Reads only.
     pub(crate) fn documents_moved(&self) -> Result<bool> {
         if !self.root_exists()? {
@@ -103,8 +102,7 @@ impl Store {
 
     /// At the start of a write's transaction: record a new store's kinds as
     /// in the database, import the file store's archives (and any files an
-    /// interrupted move left in the root), and drain the spooled audit
-    /// lines. A file store is refused: its records never moved. `store
+    /// interrupted move left in the root). A file store is refused: its records never moved. `store
     /// migrate` (`mode`) is refused first when there is nothing to import
     /// or the import is unsafe.
     pub(crate) fn import_at_write(
@@ -145,12 +143,11 @@ impl Store {
         if !leftovers.is_empty() {
             self.after(|a| a.stamp = true);
         }
-        moved.audit_lines += self.drain_spool(&conn, &path)?;
         Ok(moved)
     }
 
     /// Items in the root that only a file store holds: `sessions/`,
-    /// `entries/`, `issues/`, `audit.jsonl`, a JSON document with records
+    /// `entries/`, `issues/`, a JSON document with records
     /// in it (an empty one is a stamp), the root's Codex lock files and
     /// legacy `memory/m-<n>.md` items. Read by name and as plain JSON, never
     /// decoded as records.
@@ -163,9 +160,6 @@ impl Store {
             if cw_fs::inspect_dir(&self.root.join(dir))? {
                 items.push(dir.to_owned());
             }
-        }
-        if cw_fs::inspect_file(&self.root.join(AUDIT_FILE))? {
-            items.push(AUDIT_FILE.to_owned());
         }
         for name in [
             CONTROL_FILE,
@@ -306,18 +300,6 @@ impl Store {
             PICKUPS_FILE.to_owned(),
             &codec::encode_pickups(&path, &self.pickups()?)?,
         )?;
-        let (lines, _) = self.audit_lines()?;
-        let mut log = Vec::new();
-        for (format, event) in &lines {
-            log.extend(codec::encode_line(*format, event).map_err(|e| {
-                Error::corrupt(
-                    target.join(AUDIT_FILE),
-                    format!("an audit line does not encode: {e}"),
-                )
-            })?);
-        }
-        write(AUDIT_FILE.to_owned(), &log)?;
-        out.audit_lines = lines.len();
         Ok(())
     }
 }

@@ -30,14 +30,19 @@ pub enum Outcome {
 /// Why a `brief` command did not run: a store read error.
 pub type Error = crate::Error;
 
-/// Run `command` against `ctx`, inside the audit guard when `audit` names
-/// one.
+impl crate::runtime::audit::Audited for Outcome {
+    fn lines(&self) -> Vec<crate::runtime::audit::Line> {
+        Vec::new()
+    }
+}
+
+/// Dispatch the command through the kit with its declared audit policy.
 ///
 /// # Errors
 ///
 /// A store read error.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
-    Ok(run(&ctx.core(), command)?)
+    crate::composition::execute(ctx, None, |_| Ok(run(&ctx.core(), command)?))
 }
 
 /// Run `command` against `ctx`: dispatch only.

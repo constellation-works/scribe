@@ -17,7 +17,7 @@ use std::path::{Component, Path, PathBuf};
 use crate::error::{Error, Result};
 
 /// The most bytes the store reads from one record, document, stamp, memory
-/// file, config or spooled audit line. Far above anything the store writes;
+/// file or config. Far above anything the store writes;
 /// it bounds a file that grew without limit (STD-02 R31).
 const RECORD_CAP: Cap = Cap::bytes(64 * 1024 * 1024);
 
@@ -39,7 +39,7 @@ pub(crate) fn read_archived(path: &Path) -> Result<Vec<u8>> {
 /// `root` with a link at its own path resolved: the root may be one, and
 /// what is checked is the directory it names. `None` when there is nothing
 /// there yet.
-fn resolve_root(root: &Path) -> Result<Option<PathBuf>> {
+pub(crate) fn resolve_root(root: &Path) -> Result<Option<PathBuf>> {
     #[expect(clippy::disallowed_methods, reason = "resolve the permitted root link")]
     let resolved = std::fs::canonicalize(root);
     match resolved {

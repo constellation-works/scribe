@@ -33,7 +33,6 @@ impl InstructionArgs {
             session: self.session.as_ref(),
             quote: self.instruction.as_deref(),
             provider: ctx.provider(),
-            notes: ctx,
         }
     }
 }

@@ -285,6 +285,7 @@ fn routine_context(config: &Value, transcripts: Transcripts) -> Result<Context, 
         },
     };
     let routine = Context::at(root, transcripts)
+        .for_plugin()
         .with_codex_home(codex_home)
         .with_antigravity_home(antigravity_home);
     Ok(match only {
@@ -303,7 +304,7 @@ fn error_reply(err: &CliError, retryable: bool) -> PluginReply {
 fn routine_error(err: &CliError) -> PluginReply {
     error_reply(
         err,
-        matches!(err, CliError::Core(e) if e.code() == "store_locked"),
+        matches!(err.core_error(), Some(scribe_core::Error::Locked { .. })),
     )
 }
 
@@ -378,8 +379,8 @@ fn session_pass(verb: &str, input: Value, config: &Value) -> PluginReply {
 /// `invalid_input`, and any error carrying the `store_locked` code is
 /// retryable, whether or not it is a [`CliError::Core`].
 fn session_pass_error(err: CliError) -> PluginReply {
-    if let CliError::Usage(message) = err {
-        return failure("invalid_input", message, false);
+    if err.code() == "usage_error" {
+        return failure("invalid_input", message_of(&err), false);
     }
     error_reply(&err, err.code() == "store_locked")
 }
@@ -573,7 +574,6 @@ fn group_close(input: &Value, config: &Value, apply: bool) -> PluginReply {
             provider: input.provider,
             summary: input.summary,
             if_evidence: input.evidence_sha256,
-            notes: &routine,
         })
     } else {
         Command::Evidence {

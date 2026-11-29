@@ -22,7 +22,6 @@
 //! rows), as the store's reads always have. It does not pin one read
 //! transaction across calls.
 
-pub(crate) mod audit;
 pub(crate) mod entries;
 pub(crate) mod groups;
 pub(crate) mod ids;
@@ -155,12 +154,6 @@ pub trait Access: sealed::Sealed + Clone + Copy + std::fmt::Debug {}
 /// # }
 /// ```
 ///
-/// ```compile_fail
-/// # fn record(store: &scribe_store::Store, event: &scribe_store::AuditEvent) {
-/// store.read().audit().record(event).unwrap();
-/// # }
-/// ```
-///
 /// The same writes compile on a [`Tx`]'s repositories, and its reads on
 /// either:
 ///
@@ -168,14 +161,11 @@ pub trait Access: sealed::Sealed + Clone + Copy + std::fmt::Debug {}
 /// # fn put(
 /// #     store: &scribe_store::Store,
 /// #     entry: &scribe_store::entry::Entry,
-/// #     event: &scribe_store::AuditEvent,
 /// # ) {
 /// let _ = store.read().entries().get(&entry.id);
 /// let _: scribe_store::repository::Entries<'_> = store.read().entries();
 /// let _ = store.write(|tx| tx.entries().put(entry, true));
 /// let _ = store.write(|tx| tx.entries().get(&entry.id).map(drop));
-/// let _ = store.write(|tx| tx.audit().record(event));
-/// let _ = store.read().audit().events();
 /// # }
 /// ```
 #[derive(Clone, Copy, Debug)]
@@ -208,6 +198,4 @@ repositories! {
     marks => Marks;
     /// Consumer pickups of action entries.
     pickups => Pickups;
-    /// The audit log.
-    audit => Audit;
 }

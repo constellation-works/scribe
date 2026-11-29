@@ -13,8 +13,8 @@ pub mod rules;
 
 use std::path::{Path, PathBuf};
 
-use crate::composition::Context;
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
+use crate::composition::{Context, execute};
+use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::{ExportCounts, ExportFormat, Imported};
 
@@ -44,7 +44,7 @@ impl Command<'_> {
         match self {
             Self::Migrate => Some(AuditMeta {
                 command: "store migrate",
-                stepwise: false,
+                mode: crate::runtime::audit::Mode::Single,
             }),
             // An export writes nothing to the store (STD-01 R31).
             Self::Export { .. } => None,
@@ -91,8 +91,7 @@ pub struct ExportWritten {
 /// Why a `store` command did not run.
 pub type Error = crate::Error;
 
-/// Run `command` inside the audit guard when [`Command::audit`] declares
-/// one. The store is below the binary and calls no other app, so it has no
+/// Dispatch the command through the kit with its declared audit policy.
 /// `run` of its own.
 ///
 /// # Errors
@@ -101,7 +100,7 @@ pub type Error = crate::Error;
 /// the store's export errors for `export`.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
     let audit = Audit::declared(command.audit(), || command.subject(ctx));
-    guarded(ctx, audit, || {
+    execute(ctx, audit, |_handle| {
         Ok(match command {
             Command::Migrate => {
                 Outcome::Migrated(Box::new(migrate::migrate(ctx.store(), ctx.now())?))

@@ -188,7 +188,9 @@ pub(super) fn state(fx: &Fixture) -> State {
         .into_iter()
         .filter(|(path, _, _)| {
             let name = path.to_string_lossy();
-            !name.contains("scribe.db") && !name.contains("audit-spool")
+            !name.contains("scribe.db")
+                && !path.ends_with("audit.jsonl")
+                && !path.ends_with(".audit.lock")
         })
         .collect();
     let dir = tempfile::tempdir().unwrap();
@@ -302,7 +304,7 @@ pub(super) fn store_with_candidates_opened_at(opened_at: &str) -> Fixture {
             "instruction": null
         })
     };
-    let proposals = json!({"format": 31, "proposals": [
+    let proposals = json!({"format": 32, "proposals": [
         candidate("p-1", "preferences-1", "user", CLAIM_QUOTE, Some(CLAIM_STATEMENT)),
         candidate("p-2", "preferences-2", "assistant", ASSISTANT_QUOTE, None),
     ]})

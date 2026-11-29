@@ -9,8 +9,6 @@ pub(super) mod close;
 use time::OffsetDateTime;
 
 use super::rules::{check_additions, check_join, check_new_group, check_project_slug};
-#[cfg(any(test, feature = "test-support"))]
-use crate::AuditEvent;
 use crate::group::{
     Added, GroupAdded, GroupAddition, GroupCloser, GroupConsent, JoinGroup, NewGroup, OpenedGroup,
     SeatHold, SeatStart, automatic_seat,
@@ -155,7 +153,7 @@ pub trait GroupVerbs {
         now: OffsetDateTime,
         redactor: &Redactor,
         answer: Option<&str>,
-        expected_and_audit: (Option<&str>, impl FnOnce(&str) -> AuditEvent),
+        expected_and_audit: (Option<&str>, impl FnOnce(&str) -> Result<()>),
     ) -> Result<CloseGroupOutcome>;
 
     /// Prepare the digest for a close.
@@ -550,7 +548,7 @@ impl GroupVerbs for Store {
         now: OffsetDateTime,
         redactor: &Redactor,
         answer: Option<&str>,
-        expected_and_audit: (Option<&str>, impl FnOnce(&str) -> AuditEvent),
+        expected_and_audit: (Option<&str>, impl FnOnce(&str) -> Result<()>),
     ) -> Result<CloseGroupOutcome> {
         close::apply(self, id, closer, now, redactor, answer, expected_and_audit)
     }

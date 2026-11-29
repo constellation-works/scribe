@@ -14,7 +14,6 @@ use serde_json::Value;
 
 use crate::support::command::Exit::Code;
 use crate::support::command::Input::Cli;
-use crate::support::command::with_env;
 use subject::*;
 use support::command::Exit::{Capture, Success};
 use support::{Fixture, text};
@@ -68,16 +67,8 @@ fn migrate_and_its_success_audit_commit_or_roll_back_together() {
     let fx = Fixture::seeded();
     leave_archive(&fx);
     switch_off(&fx);
-    support::sql(
-        &fx.root(),
-        "CREATE TRIGGER block_migrate_success_audit
-         BEFORE INSERT ON audit
-         WHEN NEW.command = 'store migrate' AND NEW.status = 'success'
-         BEGIN
-             SELECT RAISE(ABORT, 'injected audit failure');
-         END;",
-    );
-
+    let audit = fx.root().join("audit.jsonl");
+    std::fs::create_dir(&audit).unwrap();
     let aborted = fx.check(&["migrate", "--json"], Capture);
     assert_eq!(
         aborted.status.code(),
@@ -90,32 +81,19 @@ fn migrate_and_its_success_audit_commit_or_roll_back_together() {
         "files must stay when the import rolls back"
     );
     assert!(fx.root().join(ARCHIVE).join("proposals.json").is_file());
-    assert_eq!(archive_rows(&fx), 0, "archive_records must roll back");
-    let audits: i64 = rusqlite::Connection::open(fx.root().join("scribe.db"))
-        .unwrap()
-        .query_row(
-            "SELECT count(*) FROM audit WHERE command = 'store migrate' AND status = 'success'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(audits, 0, "success audit must not exist");
-
-    support::sql(&fx.root(), "DROP TRIGGER block_migrate_success_audit;");
+    // Admission precedes even the first schema migration.
+    let error: Value = serde_json::from_slice(&aborted.stderr).unwrap();
+    assert_eq!(error["code"], "audit_start_failed");
+    std::fs::remove_dir(audit).unwrap();
     let moved = json(&fx.check(&["migrate", "--json"], Success));
     assert_eq!(moved["archives"], 1, "{moved}");
     assert!(!fx.root().join(ARCHIVE).exists());
     assert_eq!(archive_rows(&fx), 12);
 
-    let conn = rusqlite::Connection::open(fx.root().join("scribe.db")).unwrap();
-    let success_audits: i64 = conn
-        .query_row(
-            "SELECT count(*) FROM audit WHERE command = 'store migrate' AND status = 'success' AND target = 'store:records'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(success_audits, 1);
+    let rows = support::audit_lines(&fx.root());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["status"], "success");
+    assert_eq!(rows[0]["target"], "store:records");
 }
 
 #[test]
@@ -141,7 +119,7 @@ fn export_writes_every_session_and_writes_nothing_to_the_store() {
     ] {
         let exported =
             std::fs::read_to_string(target.join(format!("sessions/{month}/{id}.md"))).unwrap();
-        assert!(exported.starts_with("---\nformat: 31\n"), "{exported}");
+        assert!(exported.starts_with("---\nformat: 32\n"), "{exported}");
         assert!(exported.contains(&format!("\nid: {id}\n")), "{exported}");
     }
     for rel in [
@@ -177,7 +155,7 @@ fn export_writes_every_session_and_writes_nothing_to_the_store() {
 }
 
 #[test]
-fn jsonl_export_includes_pending_and_already_drained_spooled_audit_once() {
+fn jsonl_export_pairs_a_failure_while_the_database_is_locked() {
     let fx = Fixture::seeded();
     leave_archive(&fx);
     switch_off(&fx);
@@ -186,7 +164,7 @@ fn jsonl_export_includes_pending_and_already_drained_spooled_audit_once() {
     assert_eq!(moved["archives"], 1, "{moved}");
     assert_eq!(moved["audit_lines"], 0, "{moved}");
 
-    // Hold a write lock so a failing stepwise command spools its audit event.
+    // A concurrent SQLite writer cannot prevent the kit from recording the refusal.
     let holder = rusqlite::Connection::open(fx.root().join("scribe.db")).unwrap();
     holder.execute_batch("BEGIN IMMEDIATE").unwrap();
     fx.check(
@@ -202,16 +180,7 @@ fn jsonl_export_includes_pending_and_already_drained_spooled_audit_once() {
     holder.execute_batch("ROLLBACK").unwrap();
     drop(holder);
 
-    let spool_dir = fx.root().join("audit-spool");
-    let spool_files: Vec<_> = std::fs::read_dir(&spool_dir)
-        .unwrap()
-        .map(|e| e.unwrap())
-        .collect();
-    assert_eq!(spool_files.len(), 1);
-    let spool_name = spool_files[0].file_name().into_string().unwrap();
-    let spool_bytes = std::fs::read(spool_files[0].path()).unwrap();
-
-    // JSONL export includes the pending spooled event (alongside `store migrate`).
+    // Both logical records are exported once.
     let jsonl_pending = fx.elsewhere("jsonl-pending");
     let out = json(&fx.check(
         Cli(&[
@@ -231,58 +200,123 @@ fn jsonl_export_includes_pending_and_already_drained_spooled_audit_once() {
         .collect();
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert_eq!(rows[0]["command"], "store migrate");
-    assert_eq!(rows[1]["id"], Value::Null);
     assert_eq!(rows[1]["command"], "session pass");
     assert_eq!(rows[1]["status"], "failure");
     assert_eq!(rows[1]["error_code"], "session_not_on");
-    assert_eq!(rows[1]["spool"], spool_name);
+    assert!(rows[1].get("spool").is_none());
+}
 
-    // Trigger a write to drain the spool into scribe.db, then restore the
-    // already-drained spool file on disk.
+#[test]
+fn reopening_a_store_with_a_kit_log_keeps_its_bytes_and_imports_no_audit_archive() {
+    let fx = Fixture::new();
+    let add = [
+        "entry",
+        "add",
+        "--tag",
+        "preferences",
+        "--author",
+        "opus",
+        "one",
+    ];
+    fx.check(Cli(&add), Success);
+    let log = fx.root().join("audit.jsonl");
+    let before = std::fs::read(&log).unwrap();
+    assert!(!before.is_empty());
+    fx.check(Cli(&["session", "list"]), Success);
+    assert_eq!(std::fs::read(&log).unwrap(), before);
     fx.check(
-        with_env(
-            &[
-                "tag",
-                "add",
-                "notes",
-                "--author",
-                "opus",
-                "--description",
-                "Agent notes after spool drain",
-                "--json",
-            ],
-            "GITHUB_TOKEN",
-            "test-github-token-1234",
-        ),
-        Success,
-    );
-    let restored = spool_dir.join(&spool_name);
-    assert!(!restored.exists());
-    std::fs::write(&restored, &spool_bytes).unwrap();
-    support::make_private(&restored);
-
-    let jsonl_drained = fx.elsewhere("jsonl-drained");
-    let out = json(&fx.check(
         Cli(&[
-            "export",
-            "--as",
-            "jsonl",
-            jsonl_drained.to_str().unwrap(),
-            "--json",
+            "entry",
+            "add",
+            "--tag",
+            "preferences",
+            "--author",
+            "opus",
+            "read incoming changes every Monday",
         ]),
         Success,
-    ));
-    assert_eq!(out["audit_lines"], 3, "{out}");
-    let rows: Vec<Value> = std::fs::read_to_string(jsonl_drained.join("audit.jsonl"))
+    );
+    assert!(std::fs::read(log).unwrap().starts_with(&before));
+    assert_eq!(archive_rows(&fx), 0);
+}
+
+#[test]
+fn a_single_mutation_keeps_its_start_and_failure_after_the_sqlite_lock_wait() {
+    let fx = Fixture::new();
+    let add = [
+        "entry",
+        "add",
+        "--tag",
+        "preferences",
+        "--author",
+        "opus",
+        "first",
+    ];
+    fx.check(Cli(&add), Success);
+    let log = fx.root().join("audit.jsonl");
+    let before = std::fs::read_to_string(&log).unwrap();
+    let holder = rusqlite::Connection::open(fx.root().join("scribe.db")).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let out = fx.check(
+        Cli(&[
+            "entry",
+            "add",
+            "--tag",
+            "preferences",
+            "--author",
+            "opus",
+            "second",
+            "--json",
+        ]),
+        Code(1),
+    );
+    holder.execute_batch("ROLLBACK").unwrap();
+    let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["code"], "store_locked");
+    let raw = std::fs::read_to_string(log).unwrap();
+    let rows: Vec<Value> = raw
+        .strip_prefix(&before)
         .unwrap()
         .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
+        .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(rows.len(), 3, "{rows:?}");
-    let matching: Vec<&Value> = rows
-        .iter()
-        .filter(|r| r["spool"].as_str() == Some(spool_name.as_str()))
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["phase"], "started");
+    assert_eq!(rows[1]["phase"], "outcome");
+    assert_eq!(rows[0]["id"], rows[1]["id"]);
+    assert_eq!(rows[1]["error_code"], "store_locked");
+    assert_eq!(rows[1]["status"], "failure");
+}
+
+#[test]
+fn a_single_refusal_keeps_the_canonical_subject_on_both_lines() {
+    let fx = Fixture::new();
+    let args = [
+        "tag",
+        "add",
+        "notes",
+        "--author",
+        "opus",
+        "--description",
+        "agent notes",
+        "--json",
+    ];
+    fx.check(Cli(&args), Success);
+    let log = fx.root().join("audit.jsonl");
+    let before = std::fs::read_to_string(&log).unwrap();
+    let refusal = fx.check(Cli(&args), Code(1));
+    let error: Value = serde_json::from_slice(&refusal.stderr).unwrap();
+    assert_eq!(error["code"], "tag_conflict");
+    let raw = std::fs::read_to_string(log).unwrap();
+    let rows: Vec<Value> = raw
+        .strip_prefix(&before)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(matching.len(), 1, "{rows:?}");
-    assert!(matching[0]["id"].is_i64(), "{:?}", matching[0]);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["target"], "notes");
+    assert_eq!(rows[1]["target"], "notes");
+    assert_eq!(rows[0]["id"], rows[1]["id"]);
+    assert_eq!(rows[1]["error_code"], "tag_conflict");
 }
