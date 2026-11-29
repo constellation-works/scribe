@@ -26,9 +26,9 @@ The human types these lines (in Codex, `$scribe` in place of `/scribe`):
 
 In Antigravity, direct CLI calls for `session catalog` and `session rebuild`
 are refused before the catalog switch or rebuild begins. They report
-`antigravity has no direct CLI model transport; use the Orbit jobs
-scribe-session-pass, scribe-session-catalog or scribe-session-rebuild`, and do
-not print a job command. Use the Orbit jobs directly instead. For a catalog,
+`antigravity is a transcript-only provider; run model work through the Orbit jobs
+scribe-session-pass, scribe-session-catalog, scribe-session-rebuild or scribe-memory-refresh`,
+and do not print a job command. Use the Orbit jobs directly instead. For a catalog,
 the job checks and writes the switch, then runs its windows:
 
 ```sh

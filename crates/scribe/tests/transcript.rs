@@ -18,10 +18,59 @@ use crate::support::command::{Json, Text};
 use serde_json::json;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use support::Fixture;
 use support::command::Exit::Success;
 
 const SESSION: &str = "c0ffee00-1111-4222-8333-444455556666";
+
+const ANTIGRAVITY_REFUSAL_MARKER: &str = "antigravity is a transcript-only provider";
+
+/// The backtick quote that starts at the runtime refusal, with wrapped lines
+/// joined the way stderr prints one line.
+fn quoted_antigravity_refusal(skill: &str) -> String {
+    let start = skill
+        .find(ANTIGRAVITY_REFUSAL_MARKER)
+        .unwrap_or_else(|| panic!("capture-controls does not quote {ANTIGRAVITY_REFUSAL_MARKER}"));
+    let quoted = &skill[start..];
+    let end = quoted
+        .find('`')
+        .expect("the Antigravity refusal quote is closed");
+    quoted[..end]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn reported_antigravity_refusal(stderr: &str) -> String {
+    let line = stderr
+        .lines()
+        .find(|line| line.contains(ANTIGRAVITY_REFUSAL_MARKER))
+        .unwrap_or_else(|| panic!("stderr does not report the Antigravity refusal: {stderr}"));
+    line.trim()
+        .strip_prefix("error: ")
+        .unwrap_or_else(|| line.trim())
+        .to_owned()
+}
+
+fn assert_capture_controls_quote_runtime(runtime: &str) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for relative in [
+        "skills/scribe/references/capture-controls.md",
+        "plugin/claude-code/skills/scribe/references/capture-controls.md",
+        "plugin/codex/skills/scribe/references/capture-controls.md",
+        "plugin/antigravity/skills/scribe/references/capture-controls.md",
+    ] {
+        let path = root.join(relative);
+        let skill = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("read {relative}: {error}"));
+        assert_eq!(
+            quoted_antigravity_refusal(&skill),
+            runtime,
+            "{relative} must quote the runtime refusal"
+        );
+    }
+}
 
 #[test]
 fn list_and_show_read_a_read_only_root_and_a_missing_catalog_is_not_found() {
@@ -428,14 +477,16 @@ fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
             assert!(stderr.contains(message), "{stderr}");
         }
         assert!(!stderr.contains("fixture-credential") && !stderr.contains("fixture-token"));
+        stderr
     };
     let routing = [
-        "antigravity is a transcript-only provider",
+        ANTIGRAVITY_REFUSAL_MARKER,
         "scribe-session-pass",
         "scribe-session-catalog",
         "scribe-session-rebuild",
+        "scribe-memory-refresh",
     ];
-    require_refusal(
+    let catalog = require_refusal(
         &[
             "--provider",
             "antigravity",
@@ -448,7 +499,7 @@ fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
         2,
         &routing,
     );
-    require_refusal(
+    let rebuild = require_refusal(
         &[
             "--provider",
             "antigravity",
@@ -462,12 +513,16 @@ fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
         2,
         &routing,
     );
-    require_refusal(
+    let refresh = require_refusal(
         &["--provider", "antigravity", "memory", "refresh"],
         2,
         &routing,
     );
-    require_refusal(
+    let runtime = reported_antigravity_refusal(&catalog);
+    assert_eq!(reported_antigravity_refusal(&rebuild), runtime);
+    assert_eq!(reported_antigravity_refusal(&refresh), runtime);
+    assert_capture_controls_quote_runtime(&runtime);
+    let _init = require_refusal(
         &[
             "init",
             "--target",
@@ -483,7 +538,7 @@ fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
     );
     assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
     // The other hook verbs run under the native plugin (tests/antigravity.rs).
-    require_refusal(
+    let _hook = require_refusal(
         &["--provider", "antigravity", "hook", "session-end"],
         2,
         &["Antigravity has no SessionEnd hook"],
@@ -506,7 +561,7 @@ fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
     )
     .unwrap();
     fx.config("[redact]\nenv = [\"UNSET_REDACTOR_TEST\"]\n");
-    require_refusal(
+    let pass = require_refusal(
         &[
             "--provider",
             "antigravity",
@@ -518,6 +573,7 @@ fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
         2,
         &routing,
     );
+    assert_eq!(reported_antigravity_refusal(&pass), runtime);
     assert!(!invoked.exists(), "an Antigravity command invoked Claude");
 }
 
