@@ -1099,17 +1099,15 @@ fn newest_open_seat(
     session: &SessionId,
 ) -> rusqlite::Result<Option<(i64, String, String, String)>> {
     conn.query_row(
-        "SELECT g.id, s.name, s.role, m.author
+        &format!(
+            "SELECT g.id, s.name, s.role, m.author
          FROM groups g
          JOIN group_seats s ON s.group_id = g.id
          JOIN group_members m ON m.group_id = s.group_id AND m.seat = s.name
          WHERE g.closed IS NULL
            AND m.session = ?1
-           AND m.position = (
-               SELECT MAX(m2.position)
-               FROM group_members m2
-               WHERE m2.group_id = s.group_id AND m2.seat = s.name
-           )",
+           AND {HOLDS_SEAT}"
+        ),
         [session.as_str()],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
     )
