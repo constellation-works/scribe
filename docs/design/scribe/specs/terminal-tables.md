@@ -6,7 +6,8 @@ last_validated: 2026-11-29
 
 # Spec: Terminal tables
 
-Rules 1 to 5 and the lists of section 2 are built [ORB-30273]. Rule 6 and
+Rules 1 to 5 and the lists of section 2 are built [ORB-30273], and
+`memory rules` [ORB-30341]. Rule 6 and
 the detail views of section 3 are not built yet. It changes only what a
 person sees on a terminal.
 Plain output, JSON and every stored record are untouched, and the
@@ -77,6 +78,7 @@ The optional columns of each list, first to go on the left:
 | `group list` | `TITLE` | `KIND`, `PROJECT` |
 | `transcript list` | `FIRST PROMPT` | `BYTES`, `ENDED`, `USER TURNS`, `PROJECT` |
 | `mark list` | `MESSAGE` | `ATTEMPTS`, `MARKER` |
+| `memory rules` | `VALUE`, `MEANING` | `MEANING`, `ORIGIN` |
 
 - **`entry list`** keeps the order and the 20 columns of room its bug fix
   shipped [ORB-30257]. Its columns are declared to the kit and the fitting
@@ -93,6 +95,14 @@ The optional columns of each list, first to go on the left:
   `SNIPPET`.
 - **`tag list`:** `tag list --json` carries every optional column, and
   `tag show` prints the action and the route. `tag show` does not change.
+- **`memory rules`** is a table of six fixed rules, not a list of records.
+  `VALUE` is prose: the `user_says` phrases make it 73 columns, so `RULE`
+  and `VALUE` alone are 90 and fixed columns cannot fit 80. `MEANING` is
+  prose too. Both are cut to one width and `--json` carries them whole.
+  `ORIGIN` is always `shipped` and `MEANING` is the longest column, so they
+  are optional, `MEANING` first. `RULE` is never left out. At 80 columns
+  all four stay, `VALUE` and `MEANING` cut to about 25; a terminal under
+  68 columns leaves out `MEANING`, and one under 46 `ORIGIN` too.
 - **Headers** are written with spaces, as `STALE DAYS` is: `CLOSED REASON`,
   `FIRST PROMPT`, `USER TURNS`.
 - **A list this table does not name** that cannot fit 80 columns with its
@@ -161,6 +171,10 @@ seats       0-advisor (advisor): s-1060 [handoff: -]
 - At 80, 90, 110 and 140 columns, each list in section 2 prints one line per
   record and no line wider than the terminal, with its fixture data and with
   a 26-character project.
+- At 80, 90, 110 and 140 columns `memory rules` prints one line per rule and
+  no line wider than the terminal. At 80 columns `RULE` and `VALUE` show,
+  with the longest value cut; at 50 `MEANING` is left out, and at 30
+  `ORIGIN` too.
 - At every width `entry list` prints no line wider than the terminal, and
   leaves out `TOPICS`, then `PROJECT`, then `AUTHOR`.
 - At 140 columns `session list` shows `TOPICS` and `TITLE` cut to the same
@@ -172,6 +186,7 @@ seats       0-advisor (advisor): s-1060 [handoff: -]
 
 ## Task References
 
+- [ORB-30341] — Found that `memory rules` could not fit 80 columns on fixed columns, declared its prose and optional columns, and built it.
 - [ORB-30273] — Built rules 1 to 5 and the lists of section 2 on the kit's table fit, and removed `entry list`'s own fitting.
 - [ORB-30272] — Built the kit's table fit rules and text wrapper in cw-cli.
 - [ORB-30262] — Designed which columns keep the width in terminal tables, their drop order, the 80-column fit and wrapped detail values.
