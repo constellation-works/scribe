@@ -797,7 +797,7 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
-    fn antigravity_home_refuses_a_trailing_slash_symlink_and_accepts_a_directory() {
+    fn antigravity_home_refuses_a_trailing_component_symlink_and_accepts_a_directory() {
         use std::os::unix::fs::symlink;
 
         let temp = tempfile::tempdir().unwrap();
@@ -807,10 +807,10 @@ mod tests {
         let link = temp.path().join("link");
         symlink(&real, &link).unwrap();
 
-        let with_slash = |path: &std::path::Path| {
-            let mut slashed = path.as_os_str().to_owned();
-            slashed.push("/");
-            std::path::PathBuf::from(slashed)
+        let with_suffix = |path: &std::path::Path, suffix: &str| {
+            let mut suffixed = path.as_os_str().to_owned();
+            suffixed.push(suffix);
+            std::path::PathBuf::from(suffixed)
         };
         let accept = |home: &std::path::Path| {
             let config = json!({"root": root, "transcripts": "", "antigravity_home": home});
@@ -819,13 +819,24 @@ mod tests {
             assert_eq!(routine.transcripts(), Some(home));
         };
         accept(&real);
-        accept(&with_slash(&real));
+        accept(&with_suffix(&real, "/"));
+        accept(&with_suffix(&real, "/."));
 
-        let slashed_link = with_slash(&link);
-        let config = json!({"root": root, "transcripts": "", "antigravity_home": slashed_link});
-        assert_eq!(
-            error_code(routine_context(&config, Transcripts::CodexFallback)),
-            "not_configured"
-        );
+        for suffix in ["/", "/.", "//"] {
+            let slashed_link = with_suffix(&link, suffix);
+            let config = json!({"root": root, "transcripts": "", "antigravity_home": slashed_link});
+            assert_eq!(
+                error_code(routine_context(&config, Transcripts::CodexFallback)),
+                "not_configured",
+                "a symlink written as <link>{suffix} is refused"
+            );
+            assert_eq!(
+                composition::readable_directory(&slashed_link)
+                    .unwrap_err()
+                    .kind(),
+                std::io::ErrorKind::InvalidInput,
+                "readable_directory refuses <link>{suffix} as InvalidInput"
+            );
+        }
     }
 }
