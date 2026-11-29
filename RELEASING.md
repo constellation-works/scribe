@@ -110,11 +110,12 @@ git fetch origin &&
 tag=v<X.Y.Z> &&
 release=$(git rev-parse --verify "refs/tags/$tag^{commit}") &&
 git merge-base --is-ancestor "$release" origin/agent-main &&
-test "$(git merge-tree --write-tree origin/main "$release" | head -n 1)" = "$(git rev-parse "$release^{tree}")" &&
+merge_tree=$(git merge-tree --write-tree origin/main "$release") &&
+test "$merge_tree" = "$(git rev-parse "$release^{tree}")" &&
 git push origin "$release:refs/heads/promote/$tag"
 ```
 
-Then `gh pr create --base main --head promote/v<X.Y.Z>` and merge it with **Create a merge commit**. The gate needs Git 2.38 or later. If it stops, nothing was pushed: a failed ancestor check means the tag is not on `agent-main`; a failed tree check means `main` holds content the release lacks, usually a hotfix to back-port first.
+Then `gh pr create --base main --head promote/v<X.Y.Z>` and merge it with **Create a merge commit**. The gate needs Git 2.38 or later. If it stops, nothing was pushed: a failed ancestor check means the tag is not on `agent-main`; a merge conflict must be resolved before promotion, and a clean tree mismatch means `main` holds content the release lacks, usually a hotfix to back-port first.
 
 Confirm in the same session:
 
