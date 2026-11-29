@@ -218,6 +218,25 @@ fn the_brief_overflow_list_reaches_an_answered_item_beyond_ten_open_ones() {
     // 2_design.md §18.5: the brief shows ten lines in all, and its overflow hint
     // names `--state open --state answered`, so that list must reach the rest.
     let fx = Fixture::new();
+    let legacy = support::entry_text(1, "A trial item without structured fields")
+        .replace("id: preferences-1", "id: open-item-1")
+        .replace("tag: preferences", "tag: open-item")
+        .replace(
+            "author: {kind: user, name: user}",
+            "author: {kind: agent, name: trial-asker}",
+        )
+        .replace(
+            "said: \"#scribe preferences: A trial item without structured fields\"",
+            "said: \"\"",
+        )
+        .replace("content_from: {kind: instruction}", "content_from: {kind: agent}")
+        .replace(
+            "cite: {session: s-1, message: null, at: 2026-01-02T03:04:05Z, prompt_sha256: \"0000000000000000000000000000000000000000000000000000000000000000\", line: 1, cwd: /work}",
+            "cite: null",
+        )
+        .replace("outcome: null\n", "outcome: null\nitem: null\n");
+    support::seed_records(&fx.root(), &[&legacy]);
+
     let session = decision_transcript(&fx, &[("user", "1")]);
     for n in 1..=11 {
         let question = format!("Restart the dashboard {n}");
@@ -227,7 +246,7 @@ fn the_brief_overflow_list_reaches_an_answered_item_beyond_ten_open_ones() {
                 "open-item",
                 &[
                     "--asked-by",
-                    "0-chief",
+                    "current-asker",
                     "--blocked",
                     "Local checks",
                     &question
@@ -237,29 +256,46 @@ fn the_brief_overflow_list_reaches_an_answered_item_beyond_ten_open_ones() {
             .success()
         );
     }
-    // open-item-11 is answered; the other ten stay open.
+    // open-item-12 is answered; the other ten current items and the trial
+    // item stay open.
     let answered = settle(
         &fx,
         "answer",
-        "open-item-11",
+        "open-item-12",
         &["--quote", "1", "--related", &session],
     );
     assert!(answered.status.success(), "{answered:?}");
 
     let open = states(&fx, &["open"]);
-    assert_eq!(open.len(), 10, "{open:?}");
+    assert_eq!(open.len(), 11, "{open:?}");
     assert!(!open.iter().any(|s| s.ends_with(" answered")), "{open:?}");
 
     let both = states(&fx, &["open", "answered"]);
-    assert_eq!(both.len(), 11, "{both:?}");
+    assert_eq!(both.len(), 12, "{both:?}");
     assert!(
-        both.iter().any(|s| s == "open-item-11 answered"),
+        both.iter().any(|s| s == "open-item-12 answered"),
         "{both:?}"
     );
 
-    // The text list shows the entry author, not the asker, so the skill sends
-    // an agent to the JSON list: every item there, including those past the
-    // brief's ten lines, carries its own asker, distinct from its author.
+    // Expand the brief's overflow instruction and compare the askers to the
+    // brief: structured items use item.asked_by, while trial items fall back
+    // to author.name.
+    let brief = json(
+        &fx.check(Cli(&["brief", "--project", "scribe", "--json"]), Success)
+            .stdout,
+    );
+    let brief_items = brief["open_items"].as_array().unwrap();
+    let trial_brief = brief_items
+        .iter()
+        .find(|item| item["id"] == "open-item-1")
+        .expect("trial item appears in the brief");
+    assert_eq!(trial_brief["asked_by"], "trial-asker");
+    let current_brief = brief_items
+        .iter()
+        .find(|item| item["id"] == "open-item-2")
+        .expect("current item appears in the brief");
+    assert_eq!(current_brief["asked_by"], "current-asker");
+
     let all = json(
         &fx.check(
             Cli(&[
@@ -278,18 +314,34 @@ fn the_brief_overflow_list_reaches_an_answered_item_beyond_ten_open_ones() {
         .stdout,
     );
     let entries = all["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 11, "{all}");
-    for entry in entries {
-        assert_eq!(entry["item"]["asked_by"], "0-chief", "{entry}");
-        assert_eq!(entry["author"]["name"], "opus", "{entry}");
-    }
+    assert_eq!(entries.len(), 12, "{all}");
+    let trial_list = entries
+        .iter()
+        .find(|entry| entry["id"] == "open-item-1")
+        .expect("overflow list contains the trial item");
+    assert!(trial_list["item"].is_null(), "{trial_list}");
+    assert_eq!(trial_list["author"]["name"], trial_brief["asked_by"]);
+
+    let current_list = entries
+        .iter()
+        .find(|entry| entry["id"] == "open-item-2")
+        .expect("overflow list contains the structured item");
+    assert_eq!(current_list["item"]["asked_by"], current_brief["asked_by"]);
+    assert_eq!(current_list["author"]["name"], "opus");
+    assert_ne!(
+        current_list["item"]["asked_by"],
+        current_list["author"]["name"]
+    );
 
     let skill = include_str!("../../../../../skills/scribe/SKILL.md")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
     assert!(
-        skill.contains("--state answered --json") && skill.contains("`item.asked_by`"),
-        "the skill's overflow step must send the agent to the JSON asker"
+        skill.contains("--state answered --json")
+            && skill.contains("`item.asked_by`")
+            && skill.contains("`author.name`")
+            && skill.contains("`item: null`"),
+        "the skill's overflow step must cover structured and trial askers"
     );
 }

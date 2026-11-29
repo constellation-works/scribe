@@ -256,9 +256,9 @@ set, `answer` and `answered` (time, session and recorder), then `closed`
 (time and closer), `closed_decision` and `closed_note`. Plain and table
 list rows retain their existing columns; a list holding an open item adds
 a last `STATE` column (`-` for other entries). The `AUTHOR` column is the
-entry's author, not the item's asker; read the asker from `item.asked_by` in
-`entry list --json`, which is where the skill sends an agent that expands the
-brief's overflow line.
+entry's author, not necessarily the item's asker. In `entry list --json`, use
+`item.asked_by` when an item object is present, and `author.name` when `item`
+is null for a trial item; this is the same asker fallback the brief uses.
 The `related` array can contain `doc:<repo>/<path>#<anchor>` references.
 When `decisions` resolves to the shipped `decision` tag, `ask --tag decisions`
 also includes entries filed under the historical `decisions` name.
