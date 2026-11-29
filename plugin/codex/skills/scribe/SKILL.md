@@ -62,8 +62,10 @@ answer it first and do this right after.
        `--json` to include every open and answered item before presenting the
        brief: `scribe entry list --tag open-item --state open --state answered
        --json`;
-     - take each item's asker from `item.asked_by`, because the list's
-       `author` is who filed the entry, which can be someone else;
+     - take each structured item's asker from `item.asked_by`, because the
+       list's `author` is who filed the entry and can be someone else; for a
+       trial item with `item: null`, use `author.name`, the fallback the brief
+       uses for that record;
    - `## Recent sessions`: the last five, this project's first and without this
      session's own, each a dated title with its id;
    - `## Open claims`: every open claim, grouped by tag and dated with its id
