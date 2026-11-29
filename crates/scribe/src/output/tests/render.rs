@@ -215,6 +215,22 @@ fn entry_tables_fit_terminal_and_keep_content_readable() {
 }
 
 #[test]
+fn entry_table_cuts_an_id_only_when_it_exceeds_the_terminal() {
+    let records = entries(vec![entry("preferences-1", "Readable content")]);
+    let at_width = |width| {
+        let mut sink = sink_at(Mode::Table, Some(width));
+        list(&mut sink, &ShortIds::default(), NOW, &records, 1, &[], None).unwrap();
+        written(sink)
+    };
+    let narrow = at_width(10);
+    assert_eq!(narrow.lines().nth(1), Some("preferenc…"));
+    let exact = at_width(13);
+    assert_eq!(exact.lines().nth(1), Some("preferences-1"));
+    assert!(render_list(Mode::Plain, &records, 1, &[]).contains("preferences-1"));
+    assert!(render_list(Mode::Json, &records, 1, &[]).contains("preferences-1"));
+}
+
+#[test]
 fn entry_terminal_table_omits_empty_optional_columns() {
     let mut item = entry("preferences-1", "Readable content");
     item.project.clear();
