@@ -1,0 +1,173 @@
+---
+type: design
+summary: "Spec (not built): which columns keep the width in scribe's terminal tables, which are left out and in what order, the 80-column fit, and wrapped values in detail views"
+last_validated: 2026-11-29
+---
+
+# Spec: Terminal tables
+
+Nothing here is built. It changes only what a person sees on a terminal.
+Plain output, JSON and every stored record are untouched, and the
+[output contract](output-contract.md) stays the reference for those.
+
+Daniel approved a first version on 2026-11-29. A review then found it could
+not be met as written. This version closes those findings. Two things in it
+are new and wait for him: the order optional columns go in, and the
+80-column fit. Both rest on the kit's table fit design, where the same
+points wait [ORB-30261].
+
+Scribe takes the kit's additions (one cap shared by every cut column,
+optional columns with a stated order, columns of no values left out, no row
+ever wider than the terminal, and a text wrapper) by moving its kit pin.
+
+## Why This Exists
+
+Scribe's lists print one line per record with short dates and right-aligned
+numbers. On a terminal on 2026-11-29 the width still went to the wrong
+columns:
+
+| View | Seen | Cause |
+|------|------|-------|
+| `entry list` | at 110 columns, `CONTENT` cut to 7 characters and every row 134 wide | fixed first by a bug fix inside scribe [ORB-30257] |
+| `session list` | at 140 columns, `TITLE` cut to 14 characters beside a `TOPICS` column up to 73 wide | only `TITLE` is truncatable, so it pays for everything |
+| `proposal list` | `REASON` cut to 7 characters beside an `ADMITTED` column 55 wide, `-` in most rows | the kit shrinks truncatable columns first to last |
+| `search` | `SNIPPET` 19 characters wide beside a 47-column `CITE` | a session cite prints its full provider id in a table, though the plain form prints the display id |
+| `tag list` | ten columns; `ACTION`, `RETIRED`, `REJECTED` and `ROUTE` are `-` for most tags | no column can be left out |
+| `proposal list`, `session list --tree --include-inactive`, `transcript list` | wider than an 80-column terminal before their prose column starts, with a 26-character project | fixed columns only, none optional |
+| every `show` | a long value is one line that the terminal breaks in the middle of a word; `group show` prints every seat in one value | detail values are not wrapped |
+
+## 1. Rules
+
+1. **Prose columns share the width.** Every free-text column of a list is
+   truncatable, and the kit cuts them to one cap. This replaces "cuts its
+   last free-text column" in the output contract.
+2. **Each list names its optional columns and the order they go in.** The
+   kit leaves them out, in that order, while prose would be cut below its
+   readable width. A column may be optional only when `--json` or a detail
+   command shows it.
+3. **An absent value reaches the kit as absent.** The shared table helper
+   hands the kit an absent cell wherever a row holds `-` or nothing, so the
+   kit can leave out a column with no value in any row. Today most of them
+   reach it as the text `-`.
+4. **Every list fits an 80-column terminal** with its fixture data and a
+   26-character project. Below the width a list's remaining columns need,
+   the kit leaves out columns from the right, so no row is ever wider than
+   the terminal.
+5. **`search` cites a session by its display id** (`s-46`) in a table, as
+   its plain form does today. `session list` and `transcript list` keep the
+   eight-character id they show.
+6. **A detail value is wrapped at word boundaries** under its own start. A
+   value that is a list of records prints one record per line.
+
+## 2. Lists
+
+The optional columns of each list, first to go on the left:
+
+| List | Prose, sharing the width | Optional, in the order they go |
+|------|--------------------------|--------------------------------|
+| `entry list` | `CONTENT` | `TOPICS`, `PROJECT`, `AUTHOR` |
+| `session list`, with `--tree` and `--include-inactive` | `TITLE`, `TOPICS` | `TOPICS`, `PROJECT`, `DUE` |
+| `proposal list` | `REASON`, `ADMITTED` | `ADMITTED`, `CLOSED REASON`, `NEWER`, `KIND` |
+| `search` | `TITLE`, `SNIPPET` | `SCORE`, `KIND`, `UPDATED` |
+| `tag list` | `DESCRIPTION` | `ROUTE`, `REJECTED`, `RETIRED`, `ACTION`, `SOURCE`, `ALIASES` |
+| `group list` | `TITLE` | `KIND`, `PROJECT` |
+| `transcript list` | `FIRST PROMPT` | `BYTES`, `ENDED`, `USER TURNS`, `PROJECT` |
+| `mark list` | `MESSAGE` | `ATTEMPTS`, `MARKER` |
+
+- **`entry list`** keeps the order and the 20 columns of room its bug fix
+  shipped [ORB-30257]. Its columns are declared to the kit and the fitting
+  written for the fix is removed, so one implementation remains. The fix's
+  promise holds at every width: no line wider than the terminal. Under about
+  40 columns the kit leaves out columns from the right where the fix cut
+  them, so that layout may differ.
+- **`session list`:** `TOPICS` is both prose and the first to go. At 140
+  columns it shares the width with `TITLE`; on a narrow terminal it is left
+  out.
+- **`proposal list`:** the continuation row under a candidate stays. Its
+  layout cells are empty and do not keep a column alive.
+- **`search`:** `TITLE` loses its fixed 40-column cap and shares with
+  `SNIPPET`.
+- **`tag list`:** `tag list --json` carries every optional column, and
+  `tag show` prints the action and the route. `tag show` does not change.
+- **Headers** are written with spaces, as `STALE DAYS` is: `CLOSED REASON`,
+  `FIRST PROMPT`, `USER TURNS`.
+- **A list this table does not name** that cannot fit 80 columns with its
+  fixture data is a finding to report, not a reason to cut a fixed column.
+
+`session list`, now and proposed, at 140 columns:
+
+```
+ID        STATUS  DUE  PROJECT        TOPICS                                                                UPDATED     TITLE
+36aab0b9  open    yes  constellation  task-pilot,orbit-orchestrate,agent-handoff,crew-routing,design-docs   2026-11-27  Formation g-7 …
+```
+
+```
+ID        STATUS  DUE  PROJECT        TOPICS                                      UPDATED     TITLE
+36aab0b9  open    yes  constellation  task-pilot,orbit-orchestrate,agent-handof…  2026-11-27  Formation g-7 chief session: routing live,…
+```
+
+`search`, now and proposed:
+
+```
+CITE                                             KIND      SCORE  UPDATED     TITLE                                     SNIPPET
+session:eddb8302-2bf0-4f8b-8ff9-d9fcec63b2fb#9   session   9.299  2026-11-23  Session ids, lost #scribe lines and sho…  …tokens. The chief …
+```
+
+```
+CITE             KIND      SCORE  UPDATED     TITLE                                        SNIPPET
+session:s-46#9   session   9.299  2026-11-23  Session ids, lost #scribe lines and short…  …tokens. The chief found the request shipp…
+```
+
+## 3. Detail views
+
+Every `show` drawn by the shared detail layout wraps a value wider than the
+terminal at word boundaries, each later line indented to the value's start:
+`entry show`, `group show`, `tag show`, `session show`, `proposal show` and
+`transcript show`. The section bodies of `session show` (summary, goals,
+next, handoffs, log) wrap with no indent.
+
+`group show` prints `seats` one seat per line:
+
+```
+seats       0-advisor (advisor): s-1060 [handoff: -]
+            0-aide (aide): 487ed1e0 [handoff: -]
+            0-chief (chief): s-1038 [handoff: -]
+```
+
+## 4. Left alone
+
+- **`memory show` and the brief.** Each "Now" line leads with its id, a slug
+  of up to 56 characters, before its text. The page is what a session reads
+  at its start, a person reads it rarely, and its text is fixed by the hook
+  fixtures.
+
+## 5. Compatibility
+
+- Plain output and JSON are byte-identical. No payload gains a field.
+- `--format table` through a pipe has no width, so nothing there is cut,
+  left out or wrapped. It changes in three ways: the three headers, the
+  display id in `search`'s `CITE`, and a `search` title longer than 40
+  columns, which now prints whole.
+- Terminal fixtures change with each view.
+
+## 6. Verification
+
+- At 80, 90, 110 and 140 columns, each list in section 2 prints one line per
+  record and no line wider than the terminal, with its fixture data and with
+  a 26-character project.
+- At every width `entry list` prints no line wider than the terminal, and
+  leaves out `TOPICS`, then `PROJECT`, then `AUTHOR`.
+- At 140 columns `session list` shows `TOPICS` and `TITLE` cut to the same
+  width. At 80 columns `TOPICS` is absent and stderr names it.
+- A session cite printed by `search` in a table is accepted by
+  `scribe session show`.
+- A wrapped detail value has no line wider than the terminal, and prints
+  whole with no width.
+
+## Task References
+
+- [ORB-30262] — Designed which columns keep the width in terminal tables, their drop order, the 80-column fit and wrapped detail values.
+- [ORB-30261] — Designed the kit's table fit rules and text wrapper this spec builds on.
+- [ORB-30257] — Fixed `entry list` rows that wrapped and cut `CONTENT` to a few characters, inside scribe.
+
+> Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
