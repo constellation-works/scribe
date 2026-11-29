@@ -908,10 +908,16 @@ Codex returns the same reply text as context, without blocking:
 {"systemMessage":"scribe: group planning (g-1) opened\n  <id>: added; membership only, no transcript on disk","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"scribe: group planning (g-1) opened\n  <id>: added; membership only, no transcript on disk"}}
 ```
 
-Both providers audit one line per added session, against `session:<id>`.
-Codex additionally audits one content-free success outcome against the
+Both providers produce one logical audit outcome per added session, against
+`session:<id>`. In the live `audit.jsonl`, each outcome has a
+`phase: "started"` row and a `phase: "outcome"` row sharing the kit-generated
+`id`; `scribe export` pairs those physical rows and writes one logical record
+per added session. A start without an outcome is read as `unknown`. Codex
+additionally produces one content-free logical success outcome against the
 typing session (`session:<caller-id>`) when the verified typed turn advances
-its rollout cursor. A refusal is `scribe: group add refused — <reason>` with code
+its rollout cursor; it is also stored as a `started`/`outcome` pair. A refusal is one
+logical failure outcome with a stable code and its corresponding audit pair.
+It is `scribe: group add refused — <reason>` with code
 `group_membership` (a session already in another group, one `session <id>
 already belongs to group <group>` per session, `; nothing changed`; or more
 than 32 sessions), `invalid_text`, `session_forgotten`, `provenance_failed`
