@@ -605,10 +605,11 @@ Rebuild also checks after acquiring its per-session lock.
   starts and outcomes count once, and unmatched starts count as unknown. A
   terminated audit line that does not read is omitted and reported in `skipped`
   as the log path and line number. The kit log's reader takes no lock and reads
-  only through the last LF, so an unterminated final fragment (left by a crash
-  or short write mid-append) is omitted and not reported. A later append closes
-  it with an LF, and from then on it is a terminated corrupt row that `skipped`
-  reports at its line. Newer audit formats are refused. Export does not alter
+  only through the last LF, so an unterminated final tail (left by a crash
+  or short write mid-append) is ignored and not reported. A later successful
+  append closes it with an LF, and from then on normal row validation decides:
+  a valid row (a record that lost only its LF) is exported, a corrupt row is
+  reported in `skipped` at its line, and a newer audit format is refused. Export does not alter
   the live log. JSONL writes
   one file per nonempty table, including groups, seats and membership chains. Neither format
   writes the archive tables; reading them takes SQL against `scribe.db`.

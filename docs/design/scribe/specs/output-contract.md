@@ -488,12 +488,13 @@ a write: audited as `store migrate`.
 and `skipped` contains the records that did not read. Each skipped record
 also produces a stderr warning in every mode; a corrupt audit row is
 identified by its log path and physical line number. An unterminated final
-audit fragment is not a skipped record: it is omitted without a warning until
-a later append terminates it, and then it is reported like any other corrupt
-row. Plain prints one path per line; the table prints `dir`, `format`,
-`sessions`, `entries`, `claims`, `audit lines`, `files` (a count) and
-`skipped`. It reads only and is not audited. Neither format writes the
-archive tables (phase 8).
+audit tail is ignored, without a warning, until a successful append
+terminates it. Then normal row validation decides: the row is exported if it
+is valid, skipped and reported if it is corrupt, or refused if it is a newer
+format. A valid record missing only its LF is therefore exported, not skipped.
+Plain prints one path per line; the table prints `dir`, `format`, `sessions`,
+`entries`, `claims`, `audit lines`, `files` (a count) and `skipped`. It reads
+only and is not audited. Neither format writes the archive tables (phase 8).
 
 **Issue** (format 17) is removed in phase 2 (2_design.md §15.9) with the
 `issue` noun: `issue list|show|add|occur|update|move|search|stats` exit 2
