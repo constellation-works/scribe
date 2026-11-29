@@ -85,7 +85,11 @@ The optional columns of each list, first to go on the left:
 - **`entry list`** keeps the order and the 20 columns of room its bug fix
   shipped [ORB-30257]. Its columns are declared to the kit and the fitting
   written for the fix is removed, so one implementation remains. The fix's
-  promise holds at every width: no line wider than the terminal. Under about
+  promise holds at every width: no line wider than the terminal. If even the
+  ID alone is wider, it is cut to fit, with an ellipsis; plain and JSON retain
+  the full ID. This is the narrow exception to STD-01@6 §R37 recorded in
+  [the decision](../4_decisions.md#an-entry-id-wider-than-the-terminal-is-cut-std-016-r37).
+  Under about
   40 columns the kit leaves out columns from the right where the fix cut
   them, so that layout may differ.
 - **`session list`:** `TOPICS` is both prose and the first to go. At 140
@@ -180,7 +184,8 @@ seats       0-advisor (advisor): s-1060 [handoff: -]
   no line wider than the terminal. At 80 columns `RULE` and `VALUE` show,
   with the longest value cut; at 50 `MEANING` is left out, and at 30
   `ORIGIN` too.
-- At every width `entry list` prints no line wider than the terminal, and
+- At every width `entry list` prints no line wider than the terminal, cuts an
+  ID wider than the terminal, retains it whole when it fits, and
   leaves out `TOPICS`, then `PROJECT`, then `AUTHOR`.
 - At 140 columns `session list` shows `TOPICS` and `TITLE` cut to the same
   width. At 80 columns `TOPICS` is absent and stderr names it.

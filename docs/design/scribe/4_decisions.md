@@ -6468,6 +6468,22 @@ Cost: the columns a list shows on a terminal depend on its width, and scribe
 waits on a kit change. A reader who needs a left-out column runs the detail
 command or passes `--json`; stderr names what was left out.
 
+## An entry ID wider than the terminal is cut (STD-01@6 §R37)
+
+**Recorded:** 2026-11-29 · ORB-30443
+
+STD-01@6 §R37 requires both fitting the terminal and never cutting a fixed
+cell. When an entry ID alone exceeds the terminal width, both cannot hold.
+Scribe retains its existing fit: after the other columns are dropped, the
+ID is cut to the available width with an ellipsis. This is a deviation from
+§R37's fixed-cell rule only for this extreme entry-list case. At a width
+that fits the ID it remains whole; plain and JSON retain the complete ID.
+The alternative is to print a row wider than the terminal, contradicting
+the previously approved no-wrap behavior. The cost is that a user at such
+a narrow width cannot copy the full ID from the table; widening the terminal
+or using plain or JSON output recovers it. Reassess if the shared table kit
+and the standard settle this impossible-width case differently.
+
 ## Human views print one short UTC time; plain keeps the full instant (STD-01@5 §R38, §R9)
 
 **Recorded:** 2026-11-29 · ORB-30359 · settled by the chief (0-chief) as conformance to an adopted standard in a prerelease app (STD-02 §R44)
