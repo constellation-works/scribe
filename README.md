@@ -59,7 +59,7 @@ A group links sessions working on the same task and keeps eligible typed turns w
 /scribe group release-review
 ```
 
-Agents can join with `scribe group join <slug> --author <name>`. See the [group controls, transcript checks and refusal rules](docs/guide.md#what-a-mark-does).
+Agents can join with `scribe group join <slug> --author <name>`. See the [group controls, transcript checks and refusal rules](docs/guide.md#claude-code-package).
 
 ### Terminal output
 
