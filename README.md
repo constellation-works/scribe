@@ -35,15 +35,16 @@ The `#scribe` marker works in Claude Code, Codex and Antigravity. Type `/scribe 
 
 ## Quick start
 
-**You need:** Rust at or above the `rust-version` in [Cargo.toml](Cargo.toml), on Linux or macOS, and a checkout of this repository.
+**You need:** Linux or macOS on arm64 or x86_64, with `curl`.
 
 ```sh
-make install
+curl -fsSLO https://github.com/constellation-works/scribe/releases/download/vX.Y.Z/install.sh
+sh install.sh vX.Y.Z
 scribe brief
 scribe entry list --tag preferences --status active
 ```
 
-1. Install with the block above. `make install` copies the `scribe` binary to `~/.cargo/bin`.
+1. Replace `vX.Y.Z` with a tag from the [releases](https://github.com/constellation-works/scribe/releases) and run the block above. The [installer](install.sh) checks the binary's SHA-256 before it replaces anything, then installs `scribe` to `~/.cargo/bin`. Set `SCRIBE_INSTALL_DIR` to choose another directory, and put it on `PATH`.
 2. Read the page from `scribe brief`. An empty data directory still prints it.
 3. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
 4. To mark a sentence or catalog a session, install the Claude Code, Codex or Antigravity package using the [guide](docs/guide.md).
@@ -73,6 +74,8 @@ Mutating commands and refusals leave audit lines in `audit.jsonl` beside `scribe
 
 <details>
 <summary>Other ways to set it up</summary>
+
+To build from a checkout instead, run `make install` with Rust at or above the `rust-version` in [Cargo.toml](Cargo.toml). It copies the `scribe` binary to `~/.cargo/bin`.
 
 `scribe init` scaffolds the skill and hooks into a project you already have. The Orbit plugin runs the routines that keep the records current. Both are in the [guide](docs/guide.md).
 

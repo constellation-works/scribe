@@ -97,9 +97,19 @@ git push origin v<X.Y.Z>
 
 Tags are annotated. Never force-push a release commit or move a tag.
 
+The tag push starts the `release binaries` workflow ([release.yml](.github/workflows/release.yml)). Wait for that run on the tag to finish green. It builds locked native binaries for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu`, checks that `scribe --version` matches the tag, and smoke-tests `install.sh` on each. A failed build creates no release; fix the cause on `agent-main` and cut a new patch tag rather than moving the tag.
+
 ### 8. Publish the GitHub Release (Daniel only)
 
-Create the Release from the tag with the compiled `## <X.Y.Z>` section of `CHANGELOG.md` as its notes.
+Review and publish the draft release the tag workflow created. Do not create the release by hand. Check that it holds:
+
+- `install.sh`;
+- `scribe-<target>` and `scribe-<target>.sha256` for each of the four targets, eight files in all;
+- checksums that match: download the assets and run `sha256sum < scribe-<target>` against each `.sha256` file, or run `sh install.sh v<X.Y.Z>` on a clean directory with `SCRIBE_INSTALL_DIR` set.
+
+Replace the generated notes with the compiled `## <X.Y.Z>` section of `CHANGELOG.md`, then publish. The README Quick start installs from this release, so publish before announcing.
+
+The release carries only these binaries. An npm package and a Homebrew formula are deferred; until they ship, `install.sh` and `make install` are the install routes.
 
 ### 9. Promote to `main` (Daniel only)
 
