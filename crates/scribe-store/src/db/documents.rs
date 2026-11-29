@@ -16,6 +16,9 @@
 //!   and `pickups.json` are empty documents at the current format, so an
 //!   older build refuses the store.
 
+use std::path::{Path, PathBuf};
+use time::OffsetDateTime;
+
 use crate::db::files;
 use crate::db::import::is_empty;
 use crate::db::write::{ImportCheck, ImportFacts, Imported, Move};
@@ -26,8 +29,6 @@ use crate::{
     AUDIT_FILE, CONTROL_FILE, ENTRIES_DIR, MARKS_FILE, PICKUPS_FILE, PROPOSALS_FILE, RECORD_EXT,
     SESSIONS_DIR, Store, TAGS_FILE,
 };
-use std::path::{Path, PathBuf};
-use time::OffsetDateTime;
 
 /// The legacy memory items' directory entries (`memory/m-<n>.md`).
 const LEGACY_MEMORY_PREFIX: &str = "m-";

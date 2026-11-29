@@ -1,7 +1,3 @@
-use super::output;
-use super::{parse_instant, state_parser, status_parser};
-use crate::commands::{AuthorKindArg, DateArgs};
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::apps::entry::{self, Command, exec};
 use scribe_core::composition::Context;
@@ -9,6 +5,11 @@ use scribe_core::{
     AuthorKind, AuthorName, EntryFilter, EntryStatus, ItemState, Project, Related, TagName, Topic,
 };
 use std::num::NonZeroUsize;
+
+use super::output;
+use super::{parse_instant, state_parser, status_parser};
+use crate::commands::{AuthorKindArg, DateArgs};
+use crate::{error::CliError, output::Output};
 
 pub(super) const LIST_EXAMPLES: &str = "\
 Examples:

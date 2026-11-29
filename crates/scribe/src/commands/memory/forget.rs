@@ -1,9 +1,10 @@
-use super::outcome::output;
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::AuthorName;
 use scribe_core::apps::memory::{Command, exec};
 use scribe_core::composition::Context;
+
+use super::outcome::output;
+use crate::{error::CliError, output::Output};
 
 pub(super) const FORGET_EXAMPLES: &str = "\
 Removes a now item or milestone for good, with its history; it cannot be

@@ -9,10 +9,6 @@
 //! write replays a journal left open by a crash. Reads ([`memory_view`],
 //! [`revision_at`]) open read-only and never replay.
 
-use super::{DB_FILE, db_error, optimize_fts, stamp, write_error};
-use crate::Pending;
-use crate::error::{Error, Result};
-use crate::session::SessionId;
 use cw_sqlite::Writer as SqliteWriter;
 use cw_sqlite::rusqlite::{self, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -20,6 +16,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 use time::OffsetDateTime;
+
+use super::{DB_FILE, db_error, optimize_fts, stamp, write_error};
+use crate::Pending;
+use crate::error::{Error, Result};
+use crate::session::SessionId;
 
 const SELECT_REVISION: &str = "SELECT n, created, content, file_sha256 FROM profile_revisions";
 

@@ -51,12 +51,13 @@
 //! cannot be written never fails the command that already ran, and is reported
 //! as a warning on stderr.
 
-use crate::runtime::errors::CommandError;
-use crate::{AuditEvent, AuditStatus, Store};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 use time::OffsetDateTime;
+
+use crate::runtime::errors::CommandError;
+use crate::{AuditEvent, AuditStatus, Store};
 
 /// The ids of the user's instruction a write ran on (2_design.md §12.4): the
 /// session from `--session`, and the turn's message once the check found it.

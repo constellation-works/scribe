@@ -1,8 +1,9 @@
-use super::outcome::output;
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::apps::memory::{Command, exec};
 use scribe_core::composition::Context;
+
+use super::outcome::output;
+use crate::{error::CliError, output::Output};
 
 pub(super) const PREPARE_EXAMPLES: &str = "\
 Replays any open memory journal and prints the bounded inputs, optimistic

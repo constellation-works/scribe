@@ -103,6 +103,148 @@ printf 'fn main() {}\n' >"$style_plugin_clean/crates/scribe/src/main.rs"
 printf 'use crate::x;\n' >"$style_plugin_clean/plugin/.orbit-plugin/tests/conformance.rs"
 expect pass check-source-style.sh "$style_plugin_clean" "a clean plugin conformance.rs beside a clean crates/"
 
+# --- check-source-style.sh: STD-12 R12 and R27 ---------------------------
+style_layout="$work/style-layout"
+mkdir -p "$style_layout/crates/scribe/src"
+layout_file="$style_layout/crates/scribe/src/lib.rs"
+cat >"$layout_file" <<'RS'
+//! Module documentation.
+#![allow(unused_imports)]
+
+mod child;
+/// Documentation belongs to the declaration.
+#[cfg(
+    unix
+)]
+pub(crate) mod platform;
+
+#[cfg(test)]
+mod tests;
+
+use std::fmt;
+// An ordinary comment stays inside the external group.
+use ::other::Item;
+
+#[cfg(unix)]
+use child::{Error, Result};
+use crate::Thing;
+use self::platform::Path;
+use super::Parent;
+
+/// A documented re-export with a multiline use tree.
+pub use other::{
+    A,
+    B,
+};
+pub(crate) use other::C;
+
+#[cfg(any(test, feature = "test-support"))]
+pub use other::Fixture;
+#[cfg(feature = "test-support")]
+pub(crate) use other::Helper;
+
+mod inline {
+    use super::Parent;
+
+    pub use other::Exported;
+}
+
+const EXAMPLE: &str = r#"
+mod not_a_declaration;
+use self::wrong_order;
+use std::fmt;
+"#;
+RS
+expect pass check-source-style.sh "$style_layout" "four use groups and an attributed mod block"
+
+# Assert the diagnosis as well as the exit code so each case exercises its rule.
+reject_layout() {
+  local rule="$1" what="$2"
+  cat >"$layout_file"
+  expect fail check-source-style.sh "$style_layout" "$what"
+  if ! grep -Fq "lib.rs:" "$work/out" || ! grep -Fq "STD-12 $rule" "$work/out"; then
+    echo "check-gates: FAIL: $what did not report a file and the $rule diagnostic" >&2
+    fail=1
+  fi
+}
+
+reject_layout R12 "module docs adjacent to a mod attribute" <<'RS'
+/*! Module documentation. */
+#[cfg(test)]
+
+mod tests;
+RS
+
+reject_layout R12 "a mod block adjacent to a documented use" <<'RS'
+mod child;
+/// Documentation belongs to the re-export.
+pub use child::A;
+RS
+
+reject_layout R12 "a mod block adjacent to an ordinary item" <<'RS'
+mod child;
+// A comment alone does not provide a blank line.
+fn next() {}
+RS
+
+reject_layout R12 "an inline module adjacent to a file module" <<'RS'
+mod inline {}
+mod child;
+RS
+
+reject_layout R27 "internal imports before external imports" <<'RS'
+mod child;
+
+#[cfg(feature = "test-support")]
+use child::Fixture;
+
+use other::Item;
+RS
+
+reject_layout R27 "merged external and internal groups" <<'RS'
+use std::fmt;
+/* A blank line inside this comment is not a group boundary.
+
+*/
+#[cfg(
+    unix
+)]
+use crate::Item;
+RS
+
+reject_layout R27 "one group split by a blank line" <<'RS'
+use std::fmt;
+
+// A blank before a comment still splits the rustfmt run.
+use other::Item;
+RS
+
+reject_layout R27 "ordinary re-exports after feature-gated re-exports" <<'RS'
+#[cfg(feature = "test-support")]
+pub(crate) use other::Fixture;
+
+pub use other::Item;
+RS
+
+reject_layout R27 "one use tree mixing external and internal imports" <<'RS'
+use {crate::Item, other::Fixture};
+RS
+
+reject_layout R27 "two use blocks in one module" <<'RS'
+use other::Fixture;
+
+fn separate() {}
+
+use self::child::Item;
+RS
+
+printf 'use std::fmt;\nuse crate::Item;\n' >"$style_plugin_clean/plugin/.orbit-plugin/tests/conformance.rs"
+expect fail check-source-style.sh "$style_plugin_clean" "merged use groups in plugin conformance.rs"
+if ! grep -Fq "plugin/.orbit-plugin/tests/conformance.rs:2: source-style: STD-12 R27" "$work/out"; then
+  echo "check-gates: FAIL: plugin conformance fixture lacks its R27 diagnostic" >&2
+  fail=1
+fi
+
 # tree <name>: a fresh fixture root holding a minimal two-crate workspace.
 tree() {
   local root="$work/$1"

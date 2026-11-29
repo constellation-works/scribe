@@ -4,9 +4,10 @@
 //! No I/O and no store writes (STD-02 R5).
 
 mod cursor_serde {
-    use super::RefreshCursor;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use time::OffsetDateTime;
+
+    use super::RefreshCursor;
 
     pub(super) fn serialize<S: Serializer>(
         value: &Option<(OffsetDateTime, String)>,

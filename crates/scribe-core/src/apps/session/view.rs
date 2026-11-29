@@ -2,12 +2,13 @@
 //! every session's children and titles, and one session with its children
 //! and the titles of the sessions it links to.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU64;
+
 use crate::record::Listing;
 use crate::session::{self as session_mod, Child};
 use crate::store::SessionRow;
 use crate::{ControlState, Result, SessionFilter, SessionId, SessionRecord, Skipped, Snapshot};
-use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU64;
 
 /// What [`list_sessions`] found.
 #[derive(Debug)]

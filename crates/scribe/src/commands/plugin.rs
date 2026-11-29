@@ -21,15 +21,16 @@
 //! change — `plugin call` itself has no audit entry, because which store a
 //! call writes is known only once the envelope is read (4_decisions.md).
 
-use super::{consistency, session};
-use crate::error::CliError;
-use crate::output::{Output, PluginError, PluginReply};
 use clap::{Args, Subcommand};
 use scribe_core::composition::{self, Context};
 use serde::Deserialize;
 use serde_json::Value;
 use std::io::Read;
 use std::path::PathBuf;
+
+use super::{consistency, session};
+use crate::error::CliError;
+use crate::output::{Output, PluginError, PluginReply};
 pub(super) const PLUGIN_EXAMPLES: &str = "\
 The Orbit plugin's backend runs this; it is not meant to be typed.
 
@@ -602,8 +603,9 @@ mod tests {
         reason = "unit tests stage host directories for the antigravity_home checks"
     )]
 
-    use super::*;
     use serde_json::json;
+
+    use super::*;
 
     struct RestoreMode<'a>(&'a std::path::Path, std::fs::Permissions);
 

@@ -1,3 +1,5 @@
+use time::macros::datetime;
+
 use super::private_tempdir;
 use crate::ProposalVerbs;
 use crate::apps::session::{Finished, Mark};
@@ -6,7 +8,6 @@ use crate::entry::Cite;
 use crate::testing::ViewTestReads;
 use crate::{PassVerbs, RebuildVerbs};
 use crate::{Redactor, SegmentOrigin, SegmentState, SessionFilter, Store};
-use time::macros::datetime;
 
 #[test]
 fn rebuild_checkpoints_are_hidden_and_replacement_compares_the_visible_revision() {

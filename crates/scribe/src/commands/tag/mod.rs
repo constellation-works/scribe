@@ -6,14 +6,14 @@ mod outcome;
 mod show;
 mod update;
 
+use clap::Subcommand;
+use scribe_core::composition::Context;
+
+use crate::{error::CliError, output::Output};
 use add::AddArgs;
 use list::ListArgs;
 use show::ShowArgs;
 use update::UpdateArgs;
-
-use crate::{error::CliError, output::Output};
-use clap::Subcommand;
-use scribe_core::composition::Context;
 
 pub(super) const TAG_EXAMPLES: &str = "\
 Examples:

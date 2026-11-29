@@ -5,12 +5,13 @@
 //! a rebuild checkpoint waits, or when there is nothing to import.
 //! The `store` app's outcomes as output, `export`'s included.
 
-use crate::error::CliError;
-use crate::output::{ExportPayload, MigratePayload, Output, Record};
 use clap::{Args, Subcommand};
 use scribe_core::ExportFormat;
 use scribe_core::apps::store::{Command, Outcome, exec};
 use scribe_core::composition::Context;
+
+use crate::error::CliError;
+use crate::output::{ExportPayload, MigratePayload, Output, Record};
 
 pub(super) const EXAMPLES: &str = "\
 Examples:

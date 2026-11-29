@@ -10,10 +10,11 @@
 //! the kit checks the directory it points to. Nothing inside the root is ever
 //! followed through a link.
 
-use crate::error::{Error, Result};
 use cw_fs::Cap;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+
+use crate::error::{Error, Result};
 
 /// The most bytes the store reads from one record, document, stamp, memory
 /// file, config or spooled audit line. Far above anything the store writes;

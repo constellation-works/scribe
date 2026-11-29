@@ -1,6 +1,7 @@
-use crate::project::{MAX_METADATA_BYTES, of, remote_url, repo_name};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use crate::project::{MAX_METADATA_BYTES, of, remote_url, repo_name};
 
 const ORIGIN: &str = "[remote \"origin\"]\n\turl = git@host:owner/the-repo.git\n";
 

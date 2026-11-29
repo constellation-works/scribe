@@ -28,14 +28,16 @@
 //! a call past the last recorded one, writes the reason to a failure file
 //! and fails the activity; the harness reports it ahead of anything the
 //! rebuild says.
+
 pub mod redact;
+
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::process::Output;
 
 use super::{Fixture, copy_private, make_private, text};
 use crate::support::command::Exit::Success;
 use crate::support::command::Input::Cli;
-use serde_json::Value;
-use std::path::{Path, PathBuf};
-use std::process::Output;
 
 /// A recording's `fixture.json`.
 #[derive(Clone, Debug)]

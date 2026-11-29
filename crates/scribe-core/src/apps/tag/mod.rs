@@ -13,21 +13,22 @@ mod tests;
 mod update;
 mod verbs;
 
-pub use add::TagAddInput;
-pub use config::ConfigReads;
-pub(crate) use config::redactor;
-pub use list::{TagList, list_tags};
-pub use rules::check_agent_author;
-pub use show::Shown;
-#[cfg(any(test, feature = "test-support"))]
-pub use verbs::TagVerbs;
-
 use crate::composition::Context;
 use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
 use crate::runtime::errors::CommandError;
 use crate::runtime::errors::WriteError;
 use crate::runtime::{Ctx, PortError};
 use crate::{AuthorName, StoreTag, TagName, TagPatch};
+
+pub use add::TagAddInput;
+pub use config::ConfigReads;
+pub(crate) use config::redactor;
+pub use list::{TagList, list_tags};
+pub use rules::check_agent_author;
+pub use show::Shown;
+
+#[cfg(any(test, feature = "test-support"))]
+pub use verbs::TagVerbs;
 
 /// A `tag` command.
 pub enum Command {

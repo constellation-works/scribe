@@ -63,7 +63,6 @@ pub mod annotation {
 }
 
 pub mod apps;
-
 pub mod composition;
 
 /// `capture` at its old path: the marker scanning and the settling-line
@@ -219,12 +218,12 @@ pub mod voice {
 /// only.
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing {
-    pub use scribe_store::testing::*;
-
     use crate::apps::tag::ConfigReads;
     use crate::{
         Config, Result, SessionFilter, SessionId, SessionList, SessionView, Store, TagDef, TagList,
     };
+
+    pub use scribe_store::testing::*;
 
     /// The reads the tests call by their store names whose view an app now
     /// derives. Each is one call to that app's read.
@@ -260,114 +259,54 @@ pub mod testing {
     }
 }
 
-pub use apps::session::rules::activity;
-
 pub use apps::brief::rules as brief;
-
-pub use provider::Provider;
-
-pub(crate) use scribe_tools::text::claim;
-
-pub(crate) use scribe_store::entry;
-
-pub(crate) use scribe_store::error;
-
-pub use scribe_tools::origin;
-
-pub(crate) use scribe_store::provider;
-
-pub use apps::search::rules as search;
-
-pub use runtime::RunLimits;
-
-pub use runtime::audit::{Audit, AuditMeta, AuditSubject};
-
-pub use runtime::errors::CommandError;
-
-#[cfg(not(test))]
-pub(crate) use scribe_store as store;
-
-pub use transcript::codex;
-
-pub use scribe_tools::text::trigger;
-
-pub use scribe_tools::text::verbatim;
-
-pub use scribe_tools::transcript;
-
-#[cfg(any(test, feature = "test-support"))]
-pub use apps::entry::EntryVerbs;
-
-#[cfg(any(test, feature = "test-support"))]
-pub use apps::entry::PickupVerbs;
-
 pub use apps::entry::rules::{
     check_content, check_handoff_related, check_reason, check_unsettled_item,
 };
-
-#[cfg(any(test, feature = "test-support"))]
-pub use apps::group::GroupVerbs;
-
-#[cfg(any(test, feature = "test-support"))]
-pub use apps::mark::MarkVerbs;
-
-#[cfg(any(test, feature = "test-support"))]
-pub use apps::memory::MemoryVerbs;
-
-#[cfg(any(test, feature = "test-support"))]
-pub use apps::proposal::ProposalVerbs;
-
-#[cfg(any(test, feature = "test-support"))]
-pub use apps::session::RebuildVerbs;
-
-#[cfg(any(test, feature = "test-support"))]
-pub use apps::session::SessionVerbs;
-
-#[cfg(any(test, feature = "test-support"))]
-pub use apps::session::{ClaimsWritten, PassVerbs};
-
+pub use apps::search::rules as search;
+pub use apps::session::rules::activity;
 pub use apps::session::{SessionList, SessionView};
-
 pub use apps::tag::TagList;
-
-#[cfg(any(test, feature = "test-support"))]
-pub use apps::tag::TagVerbs;
-
 pub use apps::tag::rules::{check_agent_author, check_description};
-
 pub use config::{Config, ConfigError, RedactorFromConfig, SessionsConfig, unresolved_redact_env};
-
 pub use entry::{
     AgentEntry, AnswerIn, Cite, ContentFrom, Decision, Entry, EntryError, EntryFilter, EntryId,
     EntryPatch, EntryStatus, Instruction, InvalidAnswerIn, InvalidItemState, ItemAnswer,
     ItemClosure, ItemState, NewEntry, OpenItem, Outcome, OutcomeState, Speaker, TagName, Window,
     WindowTurn,
 };
-
 pub use error::{Error, Result, WriteRefusal};
-
 pub use handoff::{HANDOFF_TAG, HandoffError, HandoffSessionError};
-
 pub use proposal::{
     Admitted, CONTEXT_CHARS, CONTEXT_SENTENCES, ClosedReason, EntryCandidate, Proposal,
     ProposalChange, ProposalError, ProposalFilter, ProposalId, ProposalKind, ProposalState, Quote,
     SUBJECT_CHARS, close_retired_tag_candidates, context_stands_alone,
 };
-
+pub use provider::Provider;
 pub use record::{
     Author, AuthorKind, AuthorName, DateRange, Label, Listing, Project, RecordError, Related,
     RelatedKind, Topic, Topics, parse_day,
 };
-
+pub use runtime::RunLimits;
+pub use runtime::audit::{Audit, AuditMeta, AuditSubject};
+pub use runtime::errors::CommandError;
+#[cfg(not(test))]
+pub(crate) use scribe_store as store;
+pub(crate) use scribe_store::entry;
+pub(crate) use scribe_store::error;
+pub(crate) use scribe_store::provider;
+pub use scribe_tools::origin;
+pub(crate) use scribe_tools::text::claim;
+pub use scribe_tools::text::trigger;
+pub use scribe_tools::text::verbatim;
+pub use scribe_tools::transcript;
 pub use session::{
     Cadence, Child, ControlState, HEADER_SECTIONS, LOG_SECTION, LinkError, LinkType, LogError,
     SEGMENT_HEADING_CHARS, SHORT_ID_MIN, Segment, SegmentOrigin, SegmentState, SessionControl,
     SessionError, SessionFilter, SessionId, SessionLink, SessionOrder, SessionRecord,
     SessionStatus, ShortIds, Term, check_link, check_log, children, tree_order, tree_parent,
 };
-
 pub use store::repository;
-
 pub use store::{
     AUDIT_FILE, AuditEvent, AuditStatus, CONFIG_FILE, CONTROL_FILE, ClaudeCapturePosition,
     ClaudeGroupCapture, DB_FILE, DEFAULT_LOCK_WAIT, ENTRIES_DIR, EntryList, ExportCounts,
@@ -376,12 +315,33 @@ pub use store::{
     PROFILE_FILE, PROPOSALS_FILE, ProfileRevision, REDACTED_FIELDS, Redactor, SESSIONS_DIR,
     SessionForget, SessionLock, SessionRow, Skipped, Snapshot, Store, Tx, resolve_prefix,
 };
-
 pub use tag::{
     ActionTag, CAPTURE_TEXT_CHARS, CaptureFrom, CaptureRoute, CaptureRules, FINDING_TAG,
     MAX_FINDINGS_PER_SESSION, Rule, RuleOrigin, StoreTag, TagDef, TagError, TagPatch, TagSummary,
     TagTable,
 };
+pub use transcript::codex;
+
+#[cfg(any(test, feature = "test-support"))]
+pub use apps::entry::EntryVerbs;
+#[cfg(any(test, feature = "test-support"))]
+pub use apps::entry::PickupVerbs;
+#[cfg(any(test, feature = "test-support"))]
+pub use apps::group::GroupVerbs;
+#[cfg(any(test, feature = "test-support"))]
+pub use apps::mark::MarkVerbs;
+#[cfg(any(test, feature = "test-support"))]
+pub use apps::memory::MemoryVerbs;
+#[cfg(any(test, feature = "test-support"))]
+pub use apps::proposal::ProposalVerbs;
+#[cfg(any(test, feature = "test-support"))]
+pub use apps::session::RebuildVerbs;
+#[cfg(any(test, feature = "test-support"))]
+pub use apps::session::SessionVerbs;
+#[cfg(any(test, feature = "test-support"))]
+pub use apps::session::{ClaimsWritten, PassVerbs};
+#[cfg(any(test, feature = "test-support"))]
+pub use apps::tag::TagVerbs;
 
 // The store tests that call the use cases live here (`tests/store/`), and
 // name the store internals they reach by the paths they had inside it; the

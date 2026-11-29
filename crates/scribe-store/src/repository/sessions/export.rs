@@ -1,11 +1,12 @@
 //! Read-only store export to a new or empty directory.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
 use crate::db::documents::{ExportCounts, ExportFormat};
 use crate::db::{self, codec};
 use crate::error::{Error, Result, refusal};
 use crate::{CONTROL_FILE, RECORD_EXT, SESSIONS_DIR, Store, WriteRefusal};
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 /// Every session table `scribe export --as jsonl` writes (phase 6), with
 /// its row order.

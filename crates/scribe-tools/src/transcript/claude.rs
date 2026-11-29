@@ -1,10 +1,11 @@
 //! Read only new Claude JSONL records from a provenance-checked handle.
 
-use crate::fs::Metadata;
 use scribe_store::ClaudeCapturePosition;
 use scribe_store::digest::bytes_sha256;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
+
+use crate::fs::Metadata;
 
 /// Revalidate the file start and the prior complete record boundary with
 /// fixed-size samples even when the transcript itself is very large.

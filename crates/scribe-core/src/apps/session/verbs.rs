@@ -1,6 +1,9 @@
 //! Session verbs: links between sessions, the activity switch, a
 //! continuation's handoff, and a session's forget (2_design.md §6, §12.4).
 
+use std::collections::BTreeMap;
+use time::OffsetDateTime;
+
 use super::rules::{check_active_author, check_session_field};
 use crate::activity::{ActiveOutcome, SetActive};
 use crate::store::{forgotten_refusal, refusal};
@@ -8,8 +11,6 @@ use crate::{
     Entry, EntryStatus, Error, LinkType, Provider, Redactor, Result, SessionId, SessionLink,
     SessionRecord, Store, Tx, WriteRefusal, activity, control, handoff,
 };
-use std::collections::BTreeMap;
-use time::OffsetDateTime;
 
 /// How a continuation identifies its handoff.
 #[derive(Clone, Copy)]

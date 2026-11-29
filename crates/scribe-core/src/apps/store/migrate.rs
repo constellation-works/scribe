@@ -2,9 +2,10 @@
 //! inside its write, before anything is imported
 //! ([`Store::import_file_store`]).
 
+use time::OffsetDateTime;
+
 use super::rules;
 use crate::{ImportFacts, Result, Store};
-use time::OffsetDateTime;
 
 /// `store migrate` in the store tests' call syntax. Only for tests.
 #[cfg(any(test, feature = "test-support"))]

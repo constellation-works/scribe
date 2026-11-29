@@ -3,11 +3,12 @@
 //! open item's answer, each read from the named sessions' transcripts on
 //! this host before the store lock.
 
+use std::path::PathBuf;
+use time::OffsetDateTime;
+
 use crate::runtime::errors::WriteError;
 use crate::runtime::{Ctx, PortError, TranscriptState, Unreadable};
 use crate::{Provider, Related, RelatedKind, SessionId, WriteRefusal, instruction};
-use std::path::PathBuf;
-use time::OffsetDateTime;
 
 /// A user's typed turns in one session: each turn's time and words.
 pub type TypedTurns = Vec<(OffsetDateTime, String)>;

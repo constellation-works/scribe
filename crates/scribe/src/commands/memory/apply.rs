@@ -1,9 +1,10 @@
-use super::outcome::output;
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::apps::memory::{ApplyRefreshRequest, Command, exec};
 use scribe_core::composition::Context;
 use std::io::Read;
+
+use super::outcome::output;
+use crate::{error::CliError, output::Output};
 
 /// The most bytes `memory apply` reads from stdin.
 const MAX_APPLY_INPUT: u64 = 1024 * 1024;

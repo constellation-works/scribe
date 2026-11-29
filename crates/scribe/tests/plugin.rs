@@ -10,15 +10,15 @@
     reason = "integration tests stage files, databases, environment and child processes directly"
 )]
 
+#[path = "../../../plugin/.orbit-plugin/tests/conformance.rs"]
+mod conformance;
 #[path = "support/plugin.rs"]
 mod subject;
 mod support;
 
-use subject::*;
-
-#[path = "../../../plugin/.orbit-plugin/tests/conformance.rs"]
-mod conformance;
 use serde_json::json;
+
+use subject::*;
 
 #[test]
 fn unknown_tools_are_refused() {

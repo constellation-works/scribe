@@ -22,14 +22,11 @@
 mod audit;
 mod entry;
 
-#[cfg(test)]
-pub(crate) use audit::AuditLine;
-pub use audit::decode_formatted;
-pub(crate) use audit::{AUDIT_FORMAT, encode_line};
-#[cfg(feature = "test-support")]
-pub(crate) use entry::decode_entry;
-pub use entry::encode_entry;
-pub(crate) use entry::{checked_entry, validate_entry};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::num::NonZeroU32;
+use std::path::Path;
 
 use super::log::check_log;
 use crate::error::{Error, Result};
@@ -38,11 +35,16 @@ use crate::proposal::{ProposalKind, ProposalState};
 use crate::session::{
     ControlState, HEADER_SECTIONS, LOG_SECTION, SessionControl, SessionId, SessionRecord,
 };
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
-use std::fmt;
-use std::num::NonZeroU32;
-use std::path::Path;
+
+#[cfg(test)]
+pub(crate) use audit::AuditLine;
+pub use audit::decode_formatted;
+pub(crate) use audit::{AUDIT_FORMAT, encode_line};
+pub use entry::encode_entry;
+pub(crate) use entry::{checked_entry, validate_entry};
+
+#[cfg(feature = "test-support")]
+pub(crate) use entry::decode_entry;
 
 /// The newest store format: the format this build writes in exports and
 /// stamps, and the newest it accepts.

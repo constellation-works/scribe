@@ -20,19 +20,21 @@ pub(in crate::commands) mod catalog;
 pub(in crate::commands) mod pass;
 pub(in crate::commands) mod rebuild;
 
-use super::{DateArgs, ListNotice, list_output};
-use crate::error::CliError;
-use crate::output::{
-    Kin, Output, Record, Records, SessionHandoffsPayload, SessionPayload, TreeRow,
-};
 use clap::{Args, Subcommand};
 use scribe_core::apps::session::{self as app, Command, Outcome, Shown, exec};
-pub(crate) use scribe_core::apps::session::{SessionRef, parse_session_ref};
 use scribe_core::composition::Context;
 use scribe_core::{
     Project, Related, SessionFilter, SessionOrder, SessionRecord, SessionStatus, Topic,
 };
 use std::num::{NonZeroU32, NonZeroUsize};
+
+use super::{DateArgs, ListNotice, list_output};
+use crate::error::CliError;
+use crate::output::{
+    Kin, Output, Record, Records, SessionHandoffsPayload, SessionPayload, TreeRow,
+};
+
+pub(crate) use scribe_core::apps::session::{SessionRef, parse_session_ref};
 
 pub(super) const SESSION_EXAMPLES: &str = "\
 Examples:

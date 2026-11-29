@@ -3,8 +3,9 @@
 //! are fixed here, in order; the weekly job rebuilds it and keeps Pinned
 //! byte for byte. No I/O.
 
-use super::{finance_word, sensitive_word};
 use std::collections::BTreeSet;
+
+use super::{finance_word, sensitive_word};
 
 pub use crate::models::{HEADINGS, PROFILE_CHARS};
 

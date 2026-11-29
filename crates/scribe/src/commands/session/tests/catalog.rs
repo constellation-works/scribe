@@ -4,9 +4,6 @@
 //! final and off, a live one stays due, and a failure resumes without
 //! moving `since`.
 
-use crate::commands::session::catalog::{self, CatalogArgs};
-use crate::output::Output;
-use crate::output::PassFailure;
 use scribe_core::apps::session::{self as app, ApplyStatus, Command, Outcome, PassReport};
 use scribe_core::composition::Context;
 use scribe_core::composition::Env as AppEnv;
@@ -21,6 +18,10 @@ use serde_json::json;
 use std::cell::RefCell;
 use std::os::unix::fs::PermissionsExt;
 use time::format_description::well_known::Rfc3339;
+
+use crate::commands::session::catalog::{self, CatalogArgs};
+use crate::output::Output;
+use crate::output::PassFailure;
 
 const ID: &str = "0a1b2c3d-0000-4000-8000-0000000000c1";
 const DEFINED: &str = "by graduate to level 4 I mean a crew that merges without review";

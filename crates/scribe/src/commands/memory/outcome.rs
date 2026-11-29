@@ -1,9 +1,10 @@
+use scribe_core::apps::memory::{ApplyRefreshOutcome, Outcome, Shown};
+use scribe_core::composition::Context;
+
 use crate::output::{
     MemoryBlockPayload, MemoryPayload, Output, Record, RefreshPayload, RefreshRetryPayload,
     RevisionPayload,
 };
-use scribe_core::apps::memory::{ApplyRefreshOutcome, Outcome, Shown};
-use scribe_core::composition::Context;
 
 /// The output of `outcome`.
 pub(super) fn output(outcome: Outcome, ctx: &Context) -> Output {

@@ -33,16 +33,17 @@
 //!   write drains into the table. So a command refused for a locked store
 //!   waits once, and its line is kept.
 
-use crate::db::files;
-use crate::db::{self, Conn as Connection, DB_FILE, codec, docs, scope};
-use crate::error::{Error, Result};
-use crate::session::{ControlState, SessionId};
-use crate::{AuditEvent, Store};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use time::OffsetDateTime;
+
+use crate::db::files;
+use crate::db::{self, Conn as Connection, DB_FILE, codec, docs, scope};
+use crate::error::{Error, Result};
+use crate::session::{ControlState, SessionId};
+use crate::{AuditEvent, Store};
 
 /// Spooled audit lines, one file each, under the root.
 pub const AUDIT_SPOOL_DIR: &str = "audit-spool";

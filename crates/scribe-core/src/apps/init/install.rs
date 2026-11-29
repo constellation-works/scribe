@@ -2,7 +2,6 @@
 //! preserve unrelated hook groups and configuration, and reconcile only artifacts
 //! whose content still matches the previous installation receipt.
 
-use crate::{Error, Provider, Result, capture::prompt_sha256};
 use scribe_tools::fs::{self as host_fs, Owned};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -11,6 +10,8 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+
+use crate::{Error, Provider, Result, capture::prompt_sha256};
 
 /// Receipt format this binary writes. Format 2 adds `skill_files`.
 const RECEIPT_FORMAT: u32 = 2;

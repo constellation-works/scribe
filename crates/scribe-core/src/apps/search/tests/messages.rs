@@ -1,11 +1,12 @@
 //! The search hits made of stored messages.
 
+use scribe_store::fixtures::{T0, session};
+use std::num::NonZeroUsize;
+
 use crate::entry::Speaker;
 use crate::message::{MessageMatch, MessageSearch};
 use crate::record::{DateRange, Project};
 use crate::search::{self, SearchQuery};
-use scribe_store::fixtures::{T0, session};
-use std::num::NonZeroUsize;
 
 fn query(terms: &str) -> SearchQuery {
     SearchQuery {

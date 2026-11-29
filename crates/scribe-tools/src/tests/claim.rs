@@ -1,6 +1,7 @@
-use crate::text::claim as pass;
 use scribe_store::fixtures::T0;
 use time::Duration;
+
+use crate::text::claim as pass;
 
 #[test]
 fn covers_statement_is_directional_on_token_boundaries_and_polarity() {

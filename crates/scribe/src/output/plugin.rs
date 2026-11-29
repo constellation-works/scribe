@@ -1,10 +1,11 @@
 //! Payloads and rendering for `scribe plugin`.
 
+use serde::Serialize;
+use std::io::Write;
+
 use super::common::console::Sink;
 use super::common::table::Result;
 use super::consistency::ScanReport;
-use serde::Serialize;
-use std::io::Write;
 
 /// A failed plugin call, as the envelope's `error` object.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

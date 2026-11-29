@@ -25,33 +25,33 @@ mod verbs;
 mod verify;
 mod written;
 
-pub use add::{AddInput, RecordFields};
-pub use erase::erase_session_documents;
-pub use instruction::Instruction;
-pub use list::{ListInput, Listed};
-pub use pickup::PickupInput;
-#[cfg(any(test, feature = "test-support"))]
-pub use pickup::PickupVerbs;
-pub use rules::message::{keeps, typed_turn};
-pub use rules::{
-    SettleRefusal, Settled, check_content, check_handoff, forget, required_message, required_reason,
-};
-pub use scope::{handoffs_for_session, of_members};
-pub use show::Shown;
-#[cfg(any(test, feature = "test-support"))]
-pub use verbs::EntryVerbs;
-#[cfg(any(test, feature = "test-support"))]
-pub use verify::verify_quotes_in_sessions;
-pub use written::{Actions, EntryWritten};
-
-pub(crate) use instruction::{check as check_instruction, note as note_instruction};
-
 use crate::composition::Context;
 use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
 use crate::runtime::errors::CommandError;
 use crate::runtime::errors::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
 use crate::{AuthorName, Cite, Entry, EntryId, EntryPatch, Provider, Related, SessionId, Store};
+
+pub use add::{AddInput, RecordFields};
+pub use erase::erase_session_documents;
+pub use instruction::Instruction;
+pub(crate) use instruction::{check as check_instruction, note as note_instruction};
+pub use list::{ListInput, Listed};
+pub use pickup::PickupInput;
+pub use rules::message::{keeps, typed_turn};
+pub use rules::{
+    SettleRefusal, Settled, check_content, check_handoff, forget, required_message, required_reason,
+};
+pub use scope::{handoffs_for_session, of_members};
+pub use show::Shown;
+pub use written::{Actions, EntryWritten};
+
+#[cfg(any(test, feature = "test-support"))]
+pub use pickup::PickupVerbs;
+#[cfg(any(test, feature = "test-support"))]
+pub use verbs::EntryVerbs;
+#[cfg(any(test, feature = "test-support"))]
+pub use verify::verify_quotes_in_sessions;
 
 /// An `entry` command.
 pub enum Command<'i> {

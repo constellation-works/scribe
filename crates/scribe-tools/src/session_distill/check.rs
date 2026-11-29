@@ -2,16 +2,18 @@
 
 mod repair;
 
+use scribe_store::entry::Speaker;
+use scribe_store::record::{Related, Topic, Topics};
+use scribe_store::session::{SEGMENT_HEADING_CHARS, Term};
+
 use super::{
     Budgets, NewSegmentAnswer, PassMessage, SegmentAnswer, SessionAnswer, SessionHeader,
     SessionHeaderRequest, SessionWindowInput,
 };
 use crate::text::verbatim;
 use crate::voice::Voice;
+
 pub use repair::repair;
-use scribe_store::entry::Speaker;
-use scribe_store::record::{Related, Topic, Topics};
-use scribe_store::session::{SEGMENT_HEADING_CHARS, Term};
 
 /// The longest term, in characters.
 pub const TERM_CHARS: usize = 80;

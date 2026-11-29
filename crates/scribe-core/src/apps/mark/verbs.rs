@@ -1,10 +1,11 @@
 //! Mark verbs: recording each `#scribe` marker's outcome (2_design.md
 //! §14.5).
 
+use time::OffsetDateTime;
+
 use crate::annotation::{MarkRecord, MarkState};
 use crate::runtime::resolve::refuse_forgotten;
 use crate::{Result, SessionId, Store};
-use time::OffsetDateTime;
 
 /// The mark verbs, implemented for [`Store`].
 pub trait MarkVerbs {

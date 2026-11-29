@@ -21,14 +21,16 @@
 //! proposals, and [`build`] only selects, orders and groups them;
 //! [`Brief::text`] renders the one text both the command and the hook print.
 
+use std::collections::{BTreeMap, BTreeSet};
+use time::{OffsetDateTime, UtcOffset};
+
 use crate::entry::{Entry, EntryId, EntryStatus, TagName};
 use crate::handoff;
 use crate::proposal::{Proposal, ProposalId, ProposalKind, ProposalState};
 use crate::record::Project;
 use crate::session::{SessionId, SessionRecord};
+
 pub use crate::store::LastGroup;
-use std::collections::{BTreeMap, BTreeSet};
-use time::{OffsetDateTime, UtcOffset};
 
 /// How many sessions a brief shows when the caller does not say.
 pub const DEFAULT_SESSIONS: usize = 5;

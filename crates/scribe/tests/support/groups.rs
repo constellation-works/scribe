@@ -1,3 +1,6 @@
+use serde_json::{Value, json};
+use std::path::PathBuf;
+
 use crate::support;
 use crate::support::command::Exit::Code;
 use crate::support::command::Exit::{Capture, Success};
@@ -5,8 +8,6 @@ use crate::support::command::Input::Cli;
 use crate::support::command::with_env;
 use crate::support::command::{Expectation, Input};
 use crate::support::{Fixture, text};
-use serde_json::{Value, json};
-use std::path::PathBuf;
 
 pub(super) const A: &str = "11111111-1111-4111-8111-111111111111";
 

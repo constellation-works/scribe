@@ -1,9 +1,10 @@
-use crate::consistency::{self, Draft, Settle, SettleRefusal, Settled};
-use crate::entry::{Cite, Entry, EntryId, EntryStatus};
-use crate::proposal::{Proposal, ProposalId, ProposalKind, ProposalState, Quote};
 use scribe_store::fixtures::entry;
 use time::macros::{date, datetime};
 use time::{Duration, OffsetDateTime};
+
+use crate::consistency::{self, Draft, Settle, SettleRefusal, Settled};
+use crate::entry::{Cite, Entry, EntryId, EntryStatus};
+use crate::proposal::{Proposal, ProposalId, ProposalKind, ProposalState, Quote};
 
 const T0: OffsetDateTime = datetime!(2026-10-01 09:00 UTC);
 const NOW: OffsetDateTime = datetime!(2026-11-02 06:00 UTC);

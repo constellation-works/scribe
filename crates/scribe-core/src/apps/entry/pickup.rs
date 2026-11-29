@@ -1,16 +1,16 @@
 //! Pickup verbs: a consumer's note on an action entry (2_design.md §4.6).
 
-use crate::action::{self, Pickup};
-use crate::apps::tag::ConfigReads;
+use time::OffsetDateTime;
 
 use super::written::{EntryWritten, written};
+use crate::action::{self, Pickup};
+use crate::apps::tag::ConfigReads;
 use crate::apps::tag::check_agent_author;
 use crate::runtime::errors::WriteError;
 use crate::runtime::{Ctx, PortError, resolve};
 use crate::store::refusal;
 use crate::{Author, EntryStatus, Result, Store};
 use crate::{AuthorName, Provider, Related, WriteRefusal};
-use time::OffsetDateTime;
 
 /// The pickup verbs, implemented for [`Store`].
 pub trait PickupVerbs {

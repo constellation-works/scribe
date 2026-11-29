@@ -32,14 +32,16 @@
 pub mod candidates;
 pub mod proposals;
 
+use time::OffsetDateTime;
+
 use crate::apps::entry::{SettleRefusal, Settled, forget};
-pub use crate::capture::Settle;
 use crate::entry::{Cite, Entry, EntryId, EntryStatus};
 use crate::pass::{PassClaim, own_span};
 use crate::proposal::{Proposal, ProposalId, ProposalKind, ProposalState, Quote};
 use crate::record::Author;
 use crate::{ContentFrom, EntryCandidate, Outcome, OutcomeState, Topics};
-use time::OffsetDateTime;
+
+pub use crate::capture::Settle;
 
 /// The longest reason a proposal keeps, in characters (§3).
 pub const REASON_CHARS: usize = 300;

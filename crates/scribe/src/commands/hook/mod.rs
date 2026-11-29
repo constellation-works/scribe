@@ -31,11 +31,12 @@ pub(super) mod group_turns;
 pub(super) mod payload;
 mod user_prompt_submit;
 
-use crate::error::CliError;
-use crate::output::Output;
 use clap::{Args, Subcommand};
 use scribe_core::apps::hook::{Event, HookEvent, Outcome, exec};
 use scribe_core::composition::Context;
+
+use crate::error::CliError;
+use crate::output::Output;
 
 pub(super) const HOOK_EXAMPLES: &str = "\
 These run from provider packages or scribe init hooks, not by hand.

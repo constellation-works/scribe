@@ -12,13 +12,14 @@
 //! (`target` `session:<id>`); a repeat that changes nothing prints the
 //! record, says `nothing changed` on stderr and writes no audit line.
 
-use super::{SessionRef, View, parse_session_ref};
-use crate::error::CliError;
-use crate::output::{Kin, Output, Record, SessionPayload};
 use clap::Args;
 use scribe_core::AuthorName;
 use scribe_core::apps::session::{ActivateInput, ActivityWritten, Command, DeactivateInput, exec};
 use scribe_core::composition::Context;
+
+use super::{SessionRef, View, parse_session_ref};
+use crate::error::CliError;
+use crate::output::{Kin, Output, Record, SessionPayload};
 
 pub(super) const DEACTIVATE_EXAMPLES: &str = "\
 Hides the session from session list and search, as a superseded entry is

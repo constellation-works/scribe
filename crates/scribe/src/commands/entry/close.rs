@@ -1,9 +1,10 @@
-use super::output;
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::EntryId;
 use scribe_core::apps::entry::{Command, exec};
 use scribe_core::composition::Context;
+
+use super::output;
+use crate::{error::CliError, output::Output};
 
 pub(super) const CLOSE_EXAMPLES: &str = "\
 The asker closes an item once it has carried the answer out. A choice closes

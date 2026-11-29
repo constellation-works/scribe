@@ -2,6 +2,12 @@
 //! phase-7 move left, imported once by the next write and then removed,
 //! and `forget` erasing from them as it erases from the live rows.
 
+use scribe_store::fixtures::{T0, session};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
 use super::{Seed, on_disk, private_tempdir, seed};
 use crate::ProposalVerbs;
 use crate::apps::store::MigrateTestWrites;
@@ -11,11 +17,6 @@ use crate::entry::{Cite, Entry};
 use crate::session::SessionId;
 use crate::store::{Store, codec, db};
 use crate::testing::StoreTestInternals;
-use scribe_store::fixtures::{T0, session};
-use serde_json::Value;
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::Path;
 
 const ARCHIVE: &str = "pre-sqlite-2026-10-01";
 /// Words only the forgotten session's record holds.

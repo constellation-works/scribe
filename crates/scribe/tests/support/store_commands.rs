@@ -1,9 +1,10 @@
+use serde_json::Value;
+
 use crate::support;
 use crate::support::Fixture;
 use crate::support::command::Exit::Success;
 use crate::support::command::Input::Cli;
 use crate::support::command::{Expectation, Input};
-use serde_json::Value;
 
 pub(super) const ON: &str = "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02";
 

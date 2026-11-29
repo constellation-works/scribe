@@ -1,12 +1,13 @@
 //! Payloads and rendering for `scribe store`.
 
-use super::common::console::Sink;
-use super::common::detail::{emit_detail, field};
-use super::common::table::Result;
 use cw_cli::Mode;
 use serde::Serialize;
 use std::fmt::Write as _;
 use std::io::Write;
+
+use super::common::console::Sink;
+use super::common::detail::{emit_detail, field};
+use super::common::table::Result;
 
 /// `store migrate`: the archives imported into `scribe.db`. Field names
 /// are a contract. Since phase 8 nothing moves from files, so the counts

@@ -2,6 +2,8 @@
 //! §11.2). No I/O; the store repeats the trigger match and the duplicate
 //! checks under its lock before reserving an entry id.
 
+use std::collections::BTreeSet;
+
 use crate::claim::{PassClaim, claim_covers, own_lines, own_span, statement_tokens};
 use crate::models::{
     EntryCandidateAnswer, FiringTurn, PassMessage, SessionWindowInput, TagCriteria,
@@ -11,7 +13,6 @@ use crate::{
     Admitted, Cite, Entry, EntryCandidate, EntryStatus, Outcome, OutcomeState, Project, Proposal,
     SUBJECT_CHARS, SessionRecord, Speaker, TagName, transcript, trigger,
 };
-use std::collections::BTreeSet;
 
 /// Maximum candidates per session in one pass invocation, across all windows.
 pub const MAX_CANDIDATES: usize = 3;

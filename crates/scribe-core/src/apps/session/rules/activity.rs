@@ -12,11 +12,13 @@
 //! Cataloging is S14's. Pure values (STD-02 R14) and no I/O (STD-02 R5); never
 //! rename or retype a field without a store format bump.
 
-use crate::record::Author;
-use crate::session::SessionRecord;
-pub use crate::session::{ActiveChange, ActiveRoute, CatalogedBy, REASON_CHARS};
 use std::num::NonZeroU32;
 use time::{Duration, OffsetDateTime};
+
+use crate::record::Author;
+use crate::session::SessionRecord;
+
+pub use crate::session::{ActiveChange, ActiveRoute, CatalogedBy, REASON_CHARS};
 
 /// A change of a session's `active` or `keep_active`, before it is applied
 /// (§5.7).

@@ -1,11 +1,12 @@
 //! Synthetic Antigravity conversation logs and the plugin's hook payloads.
 
+use serde_json::{Value, json};
+use std::path::PathBuf;
+
 use crate::support;
 use crate::support::Fixture;
 use crate::support::command::Exit::Success;
 use crate::support::command::{Expectation, Input};
-use serde_json::{Value, json};
-use std::path::PathBuf;
 
 pub(super) const ID: &str = "c0ffee00-2222-4333-8444-555555555555";
 

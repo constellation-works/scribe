@@ -10,13 +10,14 @@
 
 pub mod tags;
 
+use std::collections::BTreeMap;
+
 use crate::entry::{Entry, EntryStatus, TagName};
 use crate::record::AuthorKind;
 use crate::store::Pickup;
 use crate::store::refusal;
 use crate::tag::TagTable;
 use crate::{AuthorName, Result, WriteRefusal};
-use std::collections::BTreeMap;
 
 /// Per action tag: `(retired, rejected)`, the agent-written entries under it
 /// that were retired or forgotten, and those whose result was rejected.

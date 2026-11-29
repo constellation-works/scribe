@@ -18,6 +18,10 @@ mod restore;
 mod rules;
 mod show;
 
+use clap::Subcommand;
+use scribe_core::composition::Context;
+
+use crate::{error::CliError, output::Output};
 use ack::AckArgs;
 use apply::ApplyArgs;
 use forget::ForgetArgs;
@@ -26,10 +30,6 @@ use refresh::RefreshArgs;
 use restore::RestoreArgs;
 use rules::RulesArgs;
 use show::ShowArgs;
-
-use crate::{error::CliError, output::Output};
-use clap::Subcommand;
-use scribe_core::composition::Context;
 
 pub(super) const MEMORY_EXAMPLES: &str = "\
 Memory is one fixed shape: memory/profile.md, rebuilt weekly by the

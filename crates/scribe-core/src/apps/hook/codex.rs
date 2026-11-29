@@ -12,6 +12,9 @@
 //! `SessionEnd` and `Stop` payloads are decoded up front, and a decode error
 //! is raised where the old adapter decoded them.
 
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
 use super::reply::{HookPortError, HookReply, PROVENANCE_FAILED};
 use super::session_end;
 use super::stop::{self, StopInput};
@@ -25,8 +28,6 @@ use crate::message::NewMessage;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, TranscriptState};
 use crate::{Label, Provider, SessionId, annotation, capture, control};
-use serde_json::Value;
-use std::path::{Path, PathBuf};
 
 /// The fields of a `Stop` payload the Stop hook runs on.
 pub struct CodexStop {

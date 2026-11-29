@@ -1,13 +1,14 @@
 //! Payloads and rendering for `scribe mark`.
 
+use cw_cli::{Column, Mode};
+use scribe_core::ShortIds;
+use std::io::Write;
+
 use super::common::console::Sink;
 use super::common::record::{WarningPayload, envelope};
 use super::common::table::{
     Cell, Result, cut, left, list_timestamp, right, shown_id, table, table_shorts,
 };
-use cw_cli::{Column, Mode};
-use scribe_core::ShortIds;
-use std::io::Write;
 
 /// Render a `mark list` or `mark retry` result.
 pub(crate) fn list<O: Write, E: Write>(

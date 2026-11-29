@@ -1,5 +1,6 @@
-use crate::output::common::printable::Printable;
 use std::io::Write;
+
+use crate::output::common::printable::Printable;
 
 fn through(chunks: &[&[u8]]) -> String {
     let mut out = Vec::new();

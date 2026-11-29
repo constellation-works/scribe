@@ -12,13 +12,14 @@
 mod subject;
 mod support;
 
-use crate::support::command::Exit::Code;
-use crate::support::command::Input::Cli;
-use crate::support::command::{Json, Text};
 use serde_json::json;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+
+use crate::support::command::Exit::Code;
+use crate::support::command::Input::Cli;
+use crate::support::command::{Json, Text};
 use support::Fixture;
 use support::command::Exit::Success;
 

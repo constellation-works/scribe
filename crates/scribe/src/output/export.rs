@@ -1,12 +1,13 @@
 //! Payloads and rendering for `scribe export`.
 
-use super::common::console::Sink;
-use super::common::detail::{emit_detail, field, or_none};
-use super::common::table::Result;
 use cw_cli::Mode;
 use serde::Serialize;
 use std::fmt::Write as _;
 use std::io::Write;
+
+use super::common::console::Sink;
+use super::common::detail::{emit_detail, field, or_none};
+use super::common::table::Result;
 
 /// `export`: the files written. Field names are a contract.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

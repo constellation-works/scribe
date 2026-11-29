@@ -10,6 +10,10 @@ mod open;
 mod outcome;
 mod show;
 
+use clap::Subcommand;
+use scribe_core::composition::Context;
+
+use crate::{error::CliError, output::Output};
 use backfill::BackfillArgs;
 use close::CloseArgs;
 use evidence::EvidenceArgs;
@@ -18,10 +22,6 @@ use leave::LeaveArgs;
 use list::ListArgs;
 use open::OpenArgs;
 use show::ShowArgs;
-
-use crate::{error::CliError, output::Output};
-use clap::Subcommand;
-use scribe_core::composition::Context;
 
 pub(super) const EXAMPLES: &str = "Examples:
   scribe group open --title 'Release review' --kind review --project scribe --quote 'open a release review'

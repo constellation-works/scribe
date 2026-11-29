@@ -1,7 +1,8 @@
-use crate::entry::{EntryError, EntryFilter, EntryId, EntryStatus, TagName};
-use crate::fixtures::{T0, entry};
 use std::num::NonZeroUsize;
 use time::Duration;
+
+use crate::entry::{EntryError, EntryFilter, EntryId, EntryStatus, TagName};
+use crate::fixtures::{T0, entry};
 
 #[test]
 fn an_entry_id_is_tag_dash_number_and_round_trips() {

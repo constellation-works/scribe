@@ -11,8 +11,10 @@
 
 #[path = "support/redact_recording.rs"]
 mod subject;
+
 use std::fs;
 use std::path::Path;
+
 use subject::check;
 
 const KEY: &str = "stdin-only-redaction-key";

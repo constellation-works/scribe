@@ -17,26 +17,16 @@ pub(crate) mod codec;
 pub(super) mod docs;
 pub(crate) mod documents;
 pub(crate) mod files;
+mod groups;
 pub(crate) mod import;
 pub(crate) mod locks;
 pub(crate) mod log;
-pub(crate) mod write;
-
-mod groups;
 mod memory;
 mod messages;
 pub(super) mod scope;
 pub(super) mod sessions;
+pub(crate) mod write;
 
-pub use memory::{FileOp, HistoryRow, MemoryCommit, PendingRow, Revision};
-pub(super) use memory::{Journal, Writer, revision_at};
-pub use memory::{memory_view, pending_read};
-pub(super) use messages::{
-    delete_messages, insert_group_only_in, optimize_fts, search_messages, upsert_in,
-    upsert_messages,
-};
-
-use crate::error::{Error, Result};
 use cw_sqlite::rusqlite::{self, Connection, Transaction};
 use cw_sqlite::{Db, Step, Writer as SqliteWriter};
 use std::path::Path;
@@ -45,9 +35,18 @@ use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+use crate::error::{Error, Result};
+
 pub use groups::{
     CaptureState, ClaudeCapturePosition, ClaudeGroupCapture, ClaudeSeenIds, CloseHeader, GroupRows,
     MemberWindow, ReadGroupRows, RowError,
+};
+pub use memory::{FileOp, HistoryRow, MemoryCommit, PendingRow, Revision};
+pub(super) use memory::{Journal, Writer, revision_at};
+pub use memory::{memory_view, pending_read};
+pub(super) use messages::{
+    delete_messages, insert_group_only_in, optimize_fts, search_messages, upsert_in,
+    upsert_messages,
 };
 
 /// The database's file name under the store root.

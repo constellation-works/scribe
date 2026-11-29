@@ -22,10 +22,11 @@
 //! field; any other catcher is config alone (specs/catchers.md). Pure values
 //! and no I/O (STD-02 R5).
 
-use crate::entry::TagName;
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use time::{Date, Duration};
+
+use crate::entry::TagName;
 
 /// The longest `criteria` or `not` text, in characters.
 pub const CAPTURE_TEXT_CHARS: usize = 300;

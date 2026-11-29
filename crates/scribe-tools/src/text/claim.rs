@@ -1,9 +1,10 @@
 //! Lexical provenance and duplicate checks for claims.
 
+use scribe_store::EntryCandidate;
+
 use super::verbatim;
 use crate::entry::{Entry, EntryStatus, Outcome, TagName};
 use crate::record::Project;
-use scribe_store::EntryCandidate;
 
 /// How many tokens a new statement needs before an existing statement can
 /// cover it by containing those tokens. Shorter statements match only when

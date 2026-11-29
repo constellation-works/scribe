@@ -1,10 +1,11 @@
 //! Read bounded group evidence and atomically apply a supplied summary.
 
+use time::OffsetDateTime;
+
 use crate::group::{CloseEvidence, GroupCloser};
 use crate::repository::ReadGroupRows;
 use crate::store::refusal;
 use crate::{AuditEvent, Redactor, Related, Result, Store, WriteRefusal};
-use time::OffsetDateTime;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Snapshot {

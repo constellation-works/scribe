@@ -1,8 +1,9 @@
 //! Reads that narrow the entries: those of a group's member sessions, and
 //! the handoffs that name a session.
 
-use crate::{Entry, Result, SessionId, Snapshot};
 use std::collections::BTreeSet;
+
+use crate::{Entry, Result, SessionId, Snapshot};
 
 /// Whether an entry belongs to the `members` sessions, when given; every
 /// entry does when not.

@@ -6,13 +6,14 @@
 //! Model-free and read-only: it reads the memory, the session records and
 //! the proposals, takes no lock and writes nothing.
 
+use std::path::Path;
+
 use crate::apps::memory as memory_app;
 use crate::brief::{self, Brief, DEFAULT_SESSIONS};
 use crate::runtime::{Ctx, PortError};
 use crate::{
     EntryFilter, EntryStatus, MemoryView, Project, Provider, SessionFilter, SessionId, ShortIds,
 };
-use std::path::Path;
 
 /// What `brief` runs.
 pub struct BriefInput<'i> {

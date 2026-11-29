@@ -4,9 +4,10 @@
 mod claude;
 mod rows;
 
-pub(super) use claude::V15;
-pub use claude::{ClaudeCapturePosition, ClaudeGroupCapture, ClaudeSeenIds};
-pub use rows::CloseHeader;
+use cw_sqlite::Writer as SqliteWriter;
+use cw_sqlite::rusqlite::{self, Connection, OptionalExtension, params};
+use std::path::Path;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::{DB_FILE, db_error, memory::read, open_writer, optimize_fts, stamp};
 use crate::contracts::group::number;
@@ -14,10 +15,10 @@ use crate::error::refusal;
 use crate::group::{Group, NewGroup, Seat, SeatHold};
 use crate::message::NewMessage;
 use crate::{Error, Label, Project, Redactor, Result, SessionId, Store, WriteRefusal};
-use cw_sqlite::Writer as SqliteWriter;
-use cw_sqlite::rusqlite::{self, Connection, OptionalExtension, params};
-use std::path::Path;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+pub(super) use claude::V15;
+pub use claude::{ClaudeCapturePosition, ClaudeGroupCapture, ClaudeSeenIds};
+pub use rows::CloseHeader;
 
 pub(super) const V9: &str = "
 CREATE TABLE groups (
@@ -1117,8 +1118,9 @@ fn newest_open_seat(
 
 #[cfg(test)]
 mod migration_tests {
-    use super::{V9, V18, V19};
     use cw_sqlite::rusqlite::{Connection, StatementStatus, params};
+
+    use super::{V9, V18, V19};
 
     fn migration_steps(size: i64) -> i32 {
         let conn = Connection::open_in_memory().unwrap();

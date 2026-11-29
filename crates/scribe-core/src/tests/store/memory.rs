@@ -1,3 +1,10 @@
+use scribe_store::fixtures::{T0, session};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use time::macros::date;
+use time::{Date, Duration, OffsetDateTime};
+
 use super::{Seed, private_tempdir, seed};
 use crate::MemoryVerbs;
 use crate::ProposalVerbs;
@@ -14,12 +21,6 @@ use crate::session::{SessionId, SessionRecord};
 use crate::store::memory::CRASH_AFTER_COMMIT;
 use crate::store::{Redactor, Store, db};
 use crate::testing::StoreTestInternals;
-use scribe_store::fixtures::{T0, session};
-use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Path, PathBuf};
-use time::macros::date;
-use time::{Date, Duration, OffsetDateTime};
 
 const TURN: &str = "My sister's wedding is on december 12 and I'm still on the seating.";
 

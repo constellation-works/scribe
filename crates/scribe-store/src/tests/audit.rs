@@ -1,6 +1,7 @@
+use time::macros::datetime;
+
 use crate::store::audit::{AUDIT_FORMAT, AuditLine, encode_line};
 use crate::store::{AuditEvent, AuditStatus};
-use time::macros::datetime;
 
 fn failed_add() -> AuditEvent {
     AuditEvent {

@@ -1,5 +1,6 @@
-use crate::output::common::usage::raw_args_request_json;
 use std::ffi::OsString;
+
+use crate::output::common::usage::raw_args_request_json;
 
 fn args(list: &[&str]) -> Vec<OsString> {
     list.iter().map(OsString::from).collect()

@@ -7,12 +7,12 @@ mod scan;
 #[cfg(test)]
 mod tests;
 
-pub use scan::{COMMAND, Deactivated, DeactivationFailed, ScanError, ScanOutcome};
-
 use crate::composition::Context;
 use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
 use crate::runtime::errors::CommandError;
 use crate::runtime::{Ctx, PortError};
+
+pub use scan::{COMMAND, Deactivated, DeactivationFailed, ScanError, ScanOutcome};
 
 /// A `consistency` command.
 pub enum Command {

@@ -31,10 +31,10 @@ pub mod message;
 mod records;
 pub mod voice;
 
-pub use records::{
-    check_decision, check_decision_redaction, check_decision_size, check_decision_update,
-    check_open_item, check_unsettled_item, item_mut, patch_decision,
-};
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::fmt;
+use time::{Duration, OffsetDateTime};
 
 use crate::entry::{Entry, EntryId, EntryStatus, TagName};
 use crate::proposal::{Proposal, ProposalId, ProposalState};
@@ -45,10 +45,11 @@ use crate::tag::TagTable;
 use crate::transcript::{Message, user_turns};
 use crate::verbatim;
 use crate::{AuthorName, Error, RelatedKind, Result, SessionId, WriteRefusal};
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
-use std::fmt;
-use time::{Duration, OffsetDateTime};
+
+pub use records::{
+    check_decision, check_decision_redaction, check_decision_size, check_decision_update,
+    check_open_item, check_unsettled_item, item_mut, patch_decision,
+};
 
 /// The most findings one writing session may record (docs/design/scribe/
 /// 2_design.md, "Findings"). A write past it is refused and names it.

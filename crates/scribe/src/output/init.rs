@@ -1,8 +1,9 @@
 //! Payloads and rendering for `scribe init`.
 
+use std::io::Write;
+
 use super::common::console::Sink;
 use super::common::table::Result;
-use std::io::Write;
 
 /// Render scaffold artifacts and actionable next steps without claiming capture.
 pub(crate) fn emit<O: Write, E: Write>(

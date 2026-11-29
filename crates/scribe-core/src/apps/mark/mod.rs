@@ -6,16 +6,18 @@ mod list;
 pub mod rules;
 mod verbs;
 
-#[cfg(any(test, feature = "test-support"))]
-pub use verbs::MarkVerbs;
-pub use verbs::{MarkChange, MarkKey, MarkResult};
+use time::OffsetDateTime;
 
 use crate::annotation::MarkRecord;
 use crate::composition::Context;
 use crate::runtime::errors::CommandError;
 use crate::runtime::{Ctx, PortError};
 use crate::{Provider, SessionId, Store};
-use time::OffsetDateTime;
+
+pub use verbs::{MarkChange, MarkKey, MarkResult};
+
+#[cfg(any(test, feature = "test-support"))]
+pub use verbs::MarkVerbs;
 
 /// A `mark` command.
 pub enum Command {

@@ -2,11 +2,12 @@
 //! ([`Turn`], an entry's cite) and the hashes the `Stop` hook matches a
 //! transcript turn to the typed prompt by ([`prompt_hashes`]).
 
+use time::OffsetDateTime;
+
 use crate::entry::Cite;
 use crate::record::{Label, Project};
 use crate::session::SessionId;
 use crate::text::prompt_sha256;
-use time::OffsetDateTime;
 
 /// Where and when a prompt was typed: everything an entry records about its
 /// turn besides what it says.

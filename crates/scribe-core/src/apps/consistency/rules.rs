@@ -2,11 +2,12 @@
 //! which entries are due for review, and the `stale` draft for each. Pure
 //! functions over loaded records: no I/O (STD-02 R5).
 
+use time::Date;
+
 use crate::consistency::Draft;
 use crate::entry::{Entry, EntryStatus};
 use crate::proposal::{Proposal, ProposalKind, Quote};
 use crate::verbatim;
-use time::Date;
 
 /// The longest quote of a stale entry a proposal keeps, in characters.
 pub const STALE_QUOTE_CHARS: usize = 200;

@@ -2,13 +2,17 @@
 //! the entry app's ([`scribe_core::apps::entry`]).
 
 use clap::Args;
+#[cfg(test)]
+use scribe_core::SessionId;
 use scribe_core::apps::entry::RecordFields;
+#[cfg(test)]
+use scribe_core::apps::entry::verify_quotes_in_sessions;
 use scribe_core::{AnswerIn, AuthorName, EntryId};
 #[cfg(test)]
-use {
-    crate::error::CliError, scribe_core::SessionId,
-    scribe_core::apps::entry::verify_quotes_in_sessions, time::OffsetDateTime,
-};
+use time::OffsetDateTime;
+
+#[cfg(test)]
+use crate::error::CliError;
 
 #[derive(Debug, Args)]
 pub(super) struct RecordArgs {

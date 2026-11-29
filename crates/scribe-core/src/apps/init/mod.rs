@@ -9,15 +9,16 @@
 
 mod install;
 
-pub use install::{
-    InitFile, InitReport, init_project, init_project_with_skill_files, integration_hooks,
-};
+use std::path::Path;
 
 use crate::Provider;
 use crate::composition::Context;
 use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, guarded};
 use crate::runtime::errors::CommandError;
-use std::path::Path;
+
+pub use install::{
+    InitFile, InitReport, init_project, init_project_with_skill_files, integration_hooks,
+};
 
 /// An `init` command.
 pub enum Command<'i> {

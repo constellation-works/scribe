@@ -1,8 +1,9 @@
-use crate::commands::{DateArgs, ListNotice, list_output};
-use crate::output::{EntryPayload, Output, Record, Records};
 use scribe_core::apps::entry::{self, Outcome};
 use scribe_core::composition::Context;
 use scribe_core::{EntryFilter, Related};
+
+use crate::commands::{DateArgs, ListNotice, list_output};
+use crate::output::{EntryPayload, Output, Record, Records};
 
 /// The `entry list` flags echoed as empty-list criteria and window display.
 pub(super) struct ListDisplay<'a> {

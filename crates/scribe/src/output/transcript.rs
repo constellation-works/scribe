@@ -1,5 +1,12 @@
 //! Payloads and rendering for `scribe transcript`.
 
+use cw_cli::{Column, Mode};
+use scribe_core::ShortIds;
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::fmt::{self, Write as _};
+use std::io::Write;
+
 use super::common::console::Sink;
 use super::common::detail::{Detail, emit_detail, field};
 use super::common::record::{Timestamp, WarningPayload, envelope};
@@ -7,12 +14,6 @@ use super::common::table::{
     Cell, Result, cut, left, list_shorts, one_line, optional_list_timestamp, plain_line, right,
     shown_id, table, timestamp,
 };
-use cw_cli::{Column, Mode};
-use scribe_core::ShortIds;
-use serde::Serialize;
-use std::collections::BTreeMap;
-use std::fmt::{self, Write as _};
-use std::io::Write;
 
 /// One uncataloged transcript (`transcript list` / `transcript show`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

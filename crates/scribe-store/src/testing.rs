@@ -28,8 +28,9 @@ pub mod redact {
 
     use crate::fixtures::{T0, entry, session};
     use crate::proposal::{Proposal, ProposalKind, ProposalState, Quote};
-    pub use crate::redact::{entry_fields, proposal_fields, session_fields};
     use crate::session::{SessionRecord, Term};
+
+    pub use crate::redact::{entry_fields, proposal_fields, session_fields};
 
     /// A configured secret's value.
     pub const SECRET: &str = "sk-live-0123456789abcdef";
@@ -178,15 +179,16 @@ pub mod write {
     pub use crate::db::write::{AUDIT_SPOOL_DIR, BEFORE_SPOOL_DRAIN};
 }
 
+use std::collections::BTreeMap;
+use std::num::NonZeroU64;
+use std::path::PathBuf;
+
 use crate::group::Group;
 use crate::message::{MessageSearch, NewMessage};
 use crate::{
     AuditEvent, ControlState, Entry, EntryFilter, EntryId, EntryList, Proposal, Redactor, Result,
     SessionId, Store,
 };
-use std::collections::BTreeMap;
-use std::num::NonZeroU64;
-use std::path::PathBuf;
 
 /// The body of [`session_text`]'s record: every header section filled.
 pub const SESSION_BODY: &str =

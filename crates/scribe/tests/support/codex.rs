@@ -1,3 +1,6 @@
+use serde_json::{Value, json};
+use std::{path::PathBuf, process::Output};
+
 use crate::support;
 use crate::support::Fixture;
 use crate::support::command::Exit::{Capture, Success};
@@ -5,8 +8,6 @@ use crate::support::command::Input::Cli;
 use crate::support::command::Json;
 use crate::support::command::with_env;
 use crate::support::command::{Expectation, Input};
-use serde_json::{Value, json};
-use std::{path::PathBuf, process::Output};
 
 pub(super) const ID: &str = "11111111-2222-4333-8444-555555555555";
 

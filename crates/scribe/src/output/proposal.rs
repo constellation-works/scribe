@@ -1,5 +1,11 @@
 //! Payloads and rendering for `scribe proposal`.
 
+use cw_cli::{Column, Mode, Role};
+use scribe_core::{Proposal, Quote, ShortIds};
+use serde::Serialize;
+use std::fmt::{self, Write as _};
+use std::io::Write;
+
 use super::common::console::Sink;
 use super::common::detail::{Detail, emit_detail, field};
 use super::common::record::{
@@ -8,11 +14,6 @@ use super::common::record::{
 use super::common::table::{
     Cell, Result, cut, left, list_timestamp, one_line, plain_line, shown_id, table, timestamp,
 };
-use cw_cli::{Column, Mode, Role};
-use scribe_core::{Proposal, Quote, ShortIds};
-use serde::Serialize;
-use std::fmt::{self, Write as _};
-use std::io::Write;
 
 /// The label an older claim's statement carries where a context would be
 /// (2_design.md §15.3).

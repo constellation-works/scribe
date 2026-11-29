@@ -1,5 +1,6 @@
-use crate::support::command::{Expectation, Input};
 use std::process::Command;
+
+use crate::support::command::{Expectation, Input};
 
 impl crate::support::Fixture {
     #[track_caller]

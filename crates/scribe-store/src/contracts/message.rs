@@ -3,9 +3,10 @@
 //! and a search's matches. The entry and session apps decide which turns are
 //! kept.
 
+use time::OffsetDateTime;
+
 use crate::entry::Speaker;
 use crate::session::SessionId;
-use time::OffsetDateTime;
 
 /// One message to keep, before redaction.
 #[derive(Clone, Debug, PartialEq, Eq)]

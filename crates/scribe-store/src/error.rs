@@ -8,10 +8,11 @@
 //! cause stays on [`std::error::Error::source`], so a surface can print the
 //! whole chain once without repeating it.
 
-use crate::entry::EntryId;
-use crate::session::{LinkError, SessionId};
 use std::io;
 use std::path::PathBuf;
+
+use crate::entry::EntryId;
+use crate::session::{LinkError, SessionId};
 
 /// Everything a `Store` operation (scribe-core) can fail with.
 ///

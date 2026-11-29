@@ -1,10 +1,11 @@
-use super::outcome::output;
-use crate::commands::{AuthorKindArg, DateArgs};
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::apps::proposal::{self, Command, exec};
 use scribe_core::composition::Context;
 use scribe_core::{AuthorKind, ProposalFilter, ProposalState};
+
+use super::outcome::output;
+use crate::commands::{AuthorKindArg, DateArgs};
+use crate::{error::CliError, output::Output};
 
 pub(super) const LIST_EXAMPLES: &str = "\
 Examples:

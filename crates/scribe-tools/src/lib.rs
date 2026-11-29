@@ -31,19 +31,19 @@ pub mod origin;
 pub mod payload;
 pub mod project;
 pub mod session_distill;
+#[cfg(test)]
+mod tests;
 pub mod text;
 pub mod transcript;
 pub mod voice;
 pub mod window;
 
-#[cfg(test)]
-mod tests;
+use scribe_store::entry::{self, Speaker};
+use scribe_store::record;
+use scribe_store::session::{self, SessionId};
 
 // The domain's modules and names at the paths the transcript parser,
 // `codex`, `markers` and `control` name them by, and the control parser and
 // Codex rollout at the root paths they had in the domain.
 use markers::control;
-use scribe_store::entry::{self, Speaker};
-use scribe_store::record;
-use scribe_store::session::{self, SessionId};
 use transcript::codex;

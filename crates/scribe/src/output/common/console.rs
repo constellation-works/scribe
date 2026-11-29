@@ -4,10 +4,6 @@
 //! This is the only module that writes directly to stdout or stderr or probes
 //! terminal state (STD-01 R12, R13, R17; STD-02 R15).
 
-use super::printable::Printable;
-use super::record::WarningPayload;
-use super::usage::raw_args_request_json;
-use crate::error::CliError;
 use cw_app::Env;
 use cw_cli::{Format, Mode, Probe, Terminal};
 use scribe_core::ShortIds;
@@ -16,6 +12,11 @@ use serde::Serialize;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::process::ExitCode;
+
+use super::printable::Printable;
+use super::record::WarningPayload;
+use super::usage::raw_args_request_json;
+use crate::error::CliError;
 
 pub(crate) use cw_cli::Sink;
 

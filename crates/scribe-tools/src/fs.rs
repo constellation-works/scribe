@@ -4,9 +4,10 @@
 //! a link, without blocking on a pipe) is decided here.
 
 use std::ffi::OsString;
-pub use std::fs::Metadata;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
+
+pub use std::fs::Metadata;
 
 /// A host file handle opened through [`open_beneath`] or [`open_no_follow`].
 #[derive(Debug)]

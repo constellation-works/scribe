@@ -1,5 +1,6 @@
-use crate::record::{Label, Listing, Project, Related, RelatedKind, Topic, Topics};
 use std::num::NonZeroUsize;
+
+use crate::record::{Label, Listing, Project, Related, RelatedKind, Topic, Topics};
 
 #[test]
 fn projects_and_labels_are_one_token() {

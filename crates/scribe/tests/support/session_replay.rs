@@ -1,8 +1,9 @@
+use std::path::{Path, PathBuf};
+
 use crate::support;
 use crate::support::command::{Expectation, Input};
 use crate::support::replay;
 use crate::support::{Fixture, copy_private};
-use std::path::{Path, PathBuf};
 
 impl Fixture {
     #[track_caller]

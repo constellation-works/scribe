@@ -1,10 +1,11 @@
-use super::output;
-use super::records::RecordArgs;
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::apps::entry::{self, Command, exec};
 use scribe_core::composition::Context;
 use scribe_core::{Project, TagName, Topic};
+
+use super::output;
+use super::records::RecordArgs;
+use crate::{error::CliError, output::Output};
 
 pub(super) const ADD_EXAMPLES: &str = "\
 Examples:

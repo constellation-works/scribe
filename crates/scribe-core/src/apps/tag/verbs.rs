@@ -2,6 +2,8 @@
 //! CLI runs before it builds a redactor (`scribe tag add`, `scribe tag
 //! update`).
 
+use time::OffsetDateTime;
+
 use super::ConfigReads;
 use super::rules::check_agent_author;
 use super::rules::check_description;
@@ -13,7 +15,6 @@ use crate::{
     Author, AuthorKind, AuthorName, Redactor, Result, Store, StoreTag, TagName, TagPatch, TagTable,
     WriteRefusal,
 };
-use time::OffsetDateTime;
 
 /// The tag verbs, implemented for [`Store`].
 pub trait TagVerbs {

@@ -1,9 +1,10 @@
-use super::output;
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::Topic;
 use scribe_core::apps::entry::{Command, exec};
 use scribe_core::composition::Context;
+
+use super::output;
+use crate::{error::CliError, output::Output};
 
 pub(super) const UPDATE_EXAMPLES: &str =
     "Examples:\n  scribe entry update <id> --author opus --add-topic api";

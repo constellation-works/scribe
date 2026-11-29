@@ -1,6 +1,11 @@
 //! Sessions in `scribe.db` (§15.7): `store migrate`, `export`, `s-<n>`
 //! numbers and the pass as one transaction.
 
+use scribe_store::fixtures::{T0, session};
+use std::fs;
+use std::path::Path;
+use time::macros::date;
+
 use super::{SESSION_BODY, Seed, on_disk, private_tempdir, seed, session_text};
 use crate::SessionVerbs;
 use crate::apps::memory::WindowMemory as PassMemory;
@@ -20,10 +25,6 @@ use crate::testing::StoreTestInternals;
 use crate::testing::ViewTestReads;
 use crate::{EntryVerbs, ProposalVerbs};
 use crate::{PassVerbs, RebuildVerbs};
-use scribe_store::fixtures::{T0, session};
-use std::fs;
-use std::path::Path;
-use time::macros::date;
 
 const WEDDING: &str = "memory/now/2026-12-12-sister-s-wedding.md";
 

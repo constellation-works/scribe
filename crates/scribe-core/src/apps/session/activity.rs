@@ -1,6 +1,8 @@
 //! `scribe session activate|deactivate` (ORB-27707 step 3d): an agent's
 //! manual activity change, in one locked store call (§7, S10).
 
+use std::num::NonZeroU32;
+
 use super::verbs::SessionVerbs;
 use crate::SessionView;
 use crate::activity::{self, ActiveOutcome, ActiveRoute, SetActive};
@@ -9,7 +11,6 @@ use crate::apps::tag::redactor;
 use crate::runtime::Ctx;
 use crate::runtime::errors::WriteError;
 use crate::{Author, AuthorName, SessionId};
-use std::num::NonZeroU32;
 
 /// The longest `--cite`.
 const CITE_CHARS: usize = 200;

@@ -1,8 +1,9 @@
-use super::outcome::output;
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::apps::memory::{Command, exec};
 use scribe_core::composition::Context;
+
+use super::outcome::output;
+use crate::{error::CliError, output::Output};
 
 pub(super) const RESTORE_EXAMPLES: &str = "\
 Writes a stored profile revision back as the profile, as a new revision.

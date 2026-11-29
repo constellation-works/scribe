@@ -1,9 +1,10 @@
 //! A continuation's predecessor: the session a `/clear` or a `--resume`
 //! continues, as `SessionStart`, the prompt hook and `group join` find it.
 
+use std::path::Path;
+
 use crate::runtime::{Ctx, PortError};
 use crate::{Provider, SessionId};
-use std::path::Path;
 
 /// What a Claude Code transcript's opening `derived-from` metadata says about
 /// which session(s) a new transcript was cleared from.

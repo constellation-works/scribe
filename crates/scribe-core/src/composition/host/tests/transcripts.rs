@@ -2,11 +2,12 @@
 //! handle, opened without following links, and checked on that handle
 //! (STD-03, STD-05 R7).
 
-use crate::composition::host::transcripts::{self as payload, Transcript, Unreadable};
-use crate::composition::{Context, Env as AppEnv};
-use scribe_core::SessionId;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+
+use crate::SessionId;
+use crate::composition::host::transcripts::{self as payload, Transcript, Unreadable};
+use crate::composition::{Context, Env as AppEnv};
 
 const ID: &str = "0a1b2c3d-0000-4000-8000-0000000000d1";
 

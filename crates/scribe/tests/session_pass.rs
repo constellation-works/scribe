@@ -18,16 +18,17 @@
 mod subject;
 mod support;
 
-use crate::support::command::Exit::Code;
-use crate::support::command::Input::Cli;
-use crate::support::command::with_env;
-use crate::support::command::{Json, Text};
 use scribe_core::PassVerbs;
 use scribe_core::testing::ViewTestReads;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::Output;
+
+use crate::support::command::Exit::Code;
+use crate::support::command::Input::Cli;
+use crate::support::command::with_env;
+use crate::support::command::{Json, Text};
 use subject::*;
 use support::command::Exit::{Capture, Success};
 use support::{Fixture, context_of, make_private, pass, text};

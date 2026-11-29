@@ -3,13 +3,14 @@
 //! window into a private checkpoint and replaces the record only when the
 //! whole transcript is in it (docs/design/scribe/2_design.md §19.3.4).
 
-use super::passed;
-use crate::error::CliError;
-use crate::output::Output;
 use clap::Args;
 use scribe_core::apps::session::{Command, RebuildInput, exec};
 use scribe_core::composition::Context;
 use scribe_core::{AuthorName, SessionId};
+
+use super::passed;
+use crate::error::CliError;
+use crate::output::Output;
 
 pub(super) const EXAMPLES: &str = "\
 Checks what the rebuild refuses (a forgotten session, a missing --confirm, a

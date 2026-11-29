@@ -5,8 +5,9 @@
 //! [`CommandError`], every failure a command can end with: the error the
 //! ports and composition report, and every app error maps into.
 
-use crate::SessionId;
 use std::path::PathBuf;
+
+use crate::SessionId;
 
 /// Guidance for an Antigravity CLI request that would need an Orbit activity.
 pub(crate) const ANTIGRAVITY_ORBIT_JOBS: &str = "antigravity is a transcript-only provider; run model work through the Orbit jobs scribe-session-pass, scribe-session-catalog, scribe-session-rebuild or scribe-memory-refresh";

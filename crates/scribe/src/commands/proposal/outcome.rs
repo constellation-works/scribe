@@ -1,8 +1,9 @@
-use crate::commands::{DateArgs, ListNotice, list_output};
-use crate::output::{Output, ProposalPayload, Record, Records};
 use scribe_core::ProposalFilter;
 use scribe_core::apps::proposal::Outcome;
 use scribe_core::composition::Context;
+
+use crate::commands::{DateArgs, ListNotice, list_output};
+use crate::output::{Output, ProposalPayload, Record, Records};
 
 /// The output of `outcome`; a list echoes `dates` as criteria.
 pub(super) fn output(outcome: Outcome, dates: Option<&DateArgs>, ctx: &Context) -> Output {

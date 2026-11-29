@@ -16,18 +16,20 @@
 //! running as Daniel can write a transcript file, and the word lists do not
 //! understand meaning.
 
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::fmt;
+use time::OffsetDateTime;
+
 use crate::capture;
-pub use crate::config::INTERACTIVE_ENTRYPOINTS;
 use crate::entry::Speaker;
 use crate::error::{Error, WriteRefusal};
 use crate::session::SessionId;
 use crate::store::ClaudeSeen;
 use crate::transcript::{self, Message};
 use crate::verbatim;
-use serde::Deserialize;
-use std::collections::BTreeMap;
-use std::fmt;
-use time::OffsetDateTime;
+
+pub use crate::config::INTERACTIVE_ENTRYPOINTS;
 
 /// How many of the session's most recent typed turns an instruction may be
 /// in (§12.2 check 3).

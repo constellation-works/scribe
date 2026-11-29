@@ -1,8 +1,9 @@
-use super::outcome::output;
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::apps::tag::{Command, exec};
 use scribe_core::composition::Context;
+
+use super::outcome::output;
+use crate::{error::CliError, output::Output};
 
 pub(super) const SHOW_EXAMPLES: &str = "\
 Each capture field shows its origin: shipped (scribe's default), config

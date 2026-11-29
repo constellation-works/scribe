@@ -1,9 +1,10 @@
-use super::outcome::output;
-use crate::{error::CliError, output::Output};
 use clap::Args;
 use scribe_core::apps::memory::{Command, exec};
 use scribe_core::composition::Context;
 use scribe_core::{AuthorName, SessionId};
+
+use super::outcome::output;
+use crate::{error::CliError, output::Output};
 
 pub(super) const ACK_EXAMPLES: &str = "\
 Run it after raising a now item the user did not bring up themselves, so the

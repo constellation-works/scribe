@@ -1,6 +1,7 @@
+use scribe_core::apps::group::{GroupBackfilled, Outcome};
+
 use crate::commands::{ListNotice, list_output};
 use crate::output::{Output, Record, Records};
-use scribe_core::apps::group::{GroupBackfilled, Outcome};
 
 /// A `group` outcome as its output.
 pub(super) fn output(outcome: Outcome) -> Output {

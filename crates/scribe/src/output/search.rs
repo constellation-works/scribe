@@ -1,5 +1,11 @@
 //! Payloads and rendering for `scribe search`.
 
+use cw_cli::{Column, Mode, Role};
+use scribe_core::ShortIds;
+use serde::Serialize;
+use std::io::Write;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
 use super::common::console::Sink;
 use super::common::record::{
     AuthorPayload, Envelope, Timestamp, WarningPayload, date, envelope, strings,
@@ -7,11 +13,6 @@ use super::common::record::{
 use super::common::table::{
     Cell, Result, cut, left, list_timestamp, one_line, right, shown_cite, table,
 };
-use cw_cli::{Column, Mode, Role};
-use scribe_core::ShortIds;
-use serde::Serialize;
-use std::io::Write;
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 /// The widest title a hit's table row shows, in display columns.
 const TITLE_CELL_COLUMNS: usize = 40;

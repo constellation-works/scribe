@@ -1,14 +1,15 @@
 //! The redactor built from a `Config` (`Redactor::from_config`), whose
 //! config left the store with `config` (ORB-27921 PR 5-13).
 
-use crate::config::Config;
-use crate::config::RedactorFromConfig;
-use crate::{MIN_SECRET_CHARS, Redactor};
 use scribe_store::fixtures::{T0, entry};
 use scribe_store::testing::redact::{
     SECRET, entry_fields, entry_records, outcome, proposal, proposal_fields, session_fields,
     session_with_term,
 };
+
+use crate::config::Config;
+use crate::config::RedactorFromConfig;
+use crate::{MIN_SECRET_CHARS, Redactor};
 
 #[test]
 fn a_configured_secret_is_masked_in_every_covered_field() {

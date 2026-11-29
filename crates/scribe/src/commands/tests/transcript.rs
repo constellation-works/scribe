@@ -1,9 +1,6 @@
 //! `transcript list` and `transcript show` (2_design.md §5.8): uncataloged
 //! transcripts only, filters, a read-only root, and Daniel's first turns.
 
-use crate::commands::transcript::{ListArgs, ShowArgs, TranscriptCommand};
-use crate::error::CliError;
-use crate::output::{Output, Record, Records};
 use scribe_core::composition::Context;
 use scribe_core::composition::Env as AppEnv;
 use scribe_core::testing::StoreTestReads;
@@ -12,6 +9,10 @@ use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use time::{Date, Month};
+
+use crate::commands::transcript::{ListArgs, ShowArgs, TranscriptCommand};
+use crate::error::CliError;
+use crate::output::{Output, Record, Records};
 
 const LONG: &str = "sess-long-0001";
 const SHORT: &str = "sess-short-0002";

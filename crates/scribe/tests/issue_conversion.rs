@@ -13,8 +13,9 @@
 mod subject;
 mod support;
 
-use crate::support::command::Input::Cli;
 use serde_json::Value;
+
+use crate::support::command::Input::Cli;
 use subject::*;
 use support::command::Exit::{Capture, Success};
 use support::{Fixture, make_private, text};

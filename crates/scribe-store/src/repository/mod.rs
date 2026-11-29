@@ -40,14 +40,16 @@ mod sealed {
     impl Sealed for super::ReadWrite {}
 }
 
+use std::marker::PhantomData;
+
 use crate::Store;
+use crate::error::{Error, Result};
+
 pub use crate::db::{
     CaptureState, ClaudeSeenIds, CloseHeader, GroupRows, MemberWindow, ReadGroupRows, RowError,
 };
 pub use crate::db::{FileOp, HistoryRow, MemoryCommit, PendingRow, Revision};
-use crate::error::{Error, Result};
 pub use memory::{MemoryFiles, MemoryJournal, MemoryRows};
-use std::marker::PhantomData;
 
 macro_rules! repositories {
     ($($(#[$doc:meta])* $name:ident => $repo:ident;)*) => {

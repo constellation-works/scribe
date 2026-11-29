@@ -1,12 +1,13 @@
 //! Payloads and rendering for `scribe consistency`.
 
-use super::common::console::{Sink, notice};
-use super::common::table::{Cell, Result, left, shown_id, table};
-use super::proposal::ProposalPayload;
 use cw_cli::{Column, Role};
 use scribe_core::ShortIds;
 use serde::Serialize;
 use std::io::Write;
+
+use super::common::console::{Sink, notice};
+use super::common::table::{Cell, Result, left, shown_id, table};
+use super::proposal::ProposalPayload;
 
 /// An approved candidate a scan closed because an active entry already
 /// covers its statement. The proposal is `rejected`; no entry was written.

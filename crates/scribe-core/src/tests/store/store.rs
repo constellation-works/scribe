@@ -1,4 +1,7 @@
 mod cites {
+    use std::fs;
+    use time::macros::datetime;
+
     use crate::EntryVerbs;
     use crate::MarkVerbs;
     use crate::entry::{Cite, ContentFrom, EntryId, NewEntry};
@@ -7,8 +10,6 @@ mod cites {
     use crate::store::tests::private_tempdir;
     use crate::testing::StoreTestInternals;
     use crate::testing::ViewTestReads;
-    use std::fs;
-    use time::macros::datetime;
 
     fn draft(tag: &str, line: u32, content: &str) -> NewEntry {
         let at = datetime!(2026-11-02 19:05:40 UTC);
@@ -328,6 +329,11 @@ None.
     }
 }
 
+use std::fs;
+use std::path::Path;
+use std::time::Duration;
+use time::OffsetDateTime;
+
 use super::{Seed, entry_text, private_tempdir, seed};
 use crate::TagVerbs;
 use crate::entry::{EntryFilter, EntryStatus};
@@ -338,10 +344,6 @@ use crate::testing::StoreTestInternals;
 use crate::testing::ViewTestReads;
 use crate::{EntryVerbs, ProposalVerbs};
 use crate::{PassVerbs, RebuildVerbs, SessionVerbs};
-use std::fs;
-use std::path::Path;
-use std::time::Duration;
-use time::OffsetDateTime;
 
 fn event(command: &str) -> AuditEvent {
     AuditEvent {

@@ -17,9 +17,10 @@
 mod subject;
 mod support;
 
+use serde_json::{Value, json};
+
 use crate::support::command::Input::Cli;
 use crate::support::command::Text;
-use serde_json::{Value, json};
 use subject::*;
 use support::command::Exit::{Capture, Success};
 use support::{Fixture, make_private};

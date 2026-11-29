@@ -3,14 +3,15 @@
 //! tests do, since no build reads a file store any more (2_design.md §15.9,
 //! phase 8). A shipped build never compiles this.
 
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::path::Path;
+
 use super::Store;
 use super::db::{self, codec};
 use crate::error::{Error, Result};
 use crate::proposal::Proposal;
 use crate::session::{SessionControl, SessionId};
-use serde::Deserialize;
-use std::collections::BTreeMap;
-use std::path::Path;
 
 /// A current-format JSON document a test stages: the proposals, or the
 /// switches and Codex cursors, in the shape an export writes them.

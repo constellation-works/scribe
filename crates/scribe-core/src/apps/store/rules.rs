@@ -4,9 +4,10 @@
 //! this order: nothing to import, a session switched on, a rebuild
 //! checkpoint waiting.
 
+use std::path::Path;
+
 use crate::store::refusal;
 use crate::{ControlState, Result, SessionId, WriteRefusal};
-use std::path::Path;
 
 /// Refuse a migrate with nothing to import: no leftover file-store item
 /// and every archive already imported (`pending` is false).

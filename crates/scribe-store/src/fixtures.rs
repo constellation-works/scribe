@@ -3,10 +3,11 @@
 //! feature in their dev-dependencies. Never compiled into a shipped build.
 #![allow(clippy::unwrap_used)]
 
-use crate::entry::{Cite, ContentFrom, Entry, EntryStatus};
-use crate::session::{Segment, SegmentOrigin, SegmentState, SessionRecord, SessionStatus};
 use time::OffsetDateTime;
 use time::macros::datetime;
+
+use crate::entry::{Cite, ContentFrom, Entry, EntryStatus};
+use crate::session::{Segment, SegmentOrigin, SegmentState, SessionRecord, SessionStatus};
 
 /// The fixtures' reference instant.
 pub const T0: OffsetDateTime = datetime!(2026-11-01 10:00:00 UTC);

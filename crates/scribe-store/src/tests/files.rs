@@ -2,10 +2,11 @@
 mod private_state {
     //! STD-05 R7–R9 through the kit: the store's codes and sentences, and
     //! the root that may be a link.
-    use crate::db::files;
-    use crate::error::Error;
     use std::fs::{self, Permissions};
     use std::os::unix::fs::{PermissionsExt, symlink};
+
+    use crate::db::files;
+    use crate::error::Error;
 
     #[test]
     fn a_file_open_to_others_is_refused_with_its_chmod_fix() {
@@ -152,8 +153,9 @@ mod private_state {
     }
 }
 
-use crate::error::Error;
 use std::time::Duration;
+
+use crate::error::Error;
 
 #[test]
 fn a_second_lock_times_out_and_names_the_holder() {

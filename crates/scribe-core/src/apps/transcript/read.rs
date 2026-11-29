@@ -4,13 +4,14 @@
 //! parsing are the tools' (`scribe-tools`); the cataloged-session and
 //! transcript-id lookups are the `session` app's public entry points.
 
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
 use crate::apps::session::{CatalogError, list_sessions, resolve_transcript};
 use crate::apps::tag::ConfigReads;
 use crate::runtime::{Ctx, PortError, Unreadable};
 use crate::transcript::{self, Survey};
 use crate::{Config, Project, Provider, SessionId};
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 
 /// One transcript's survey: its project by the pass's rule, and what it
 /// holds.
