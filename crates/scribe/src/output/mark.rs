@@ -3,6 +3,7 @@
 use cw_cli::{Column, Mode};
 use scribe_core::ShortIds;
 use std::io::Write;
+use time::OffsetDateTime;
 
 use super::common::console::Sink;
 use super::common::record::{WarningPayload, envelope};
@@ -14,6 +15,7 @@ use super::common::table::{
 pub(crate) fn list<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
+    now: OffsetDateTime,
     items: &[scribe_core::annotation::MarkRecord],
     total: usize,
     warnings: &[WarningPayload],
@@ -23,7 +25,7 @@ pub(crate) fn list<O: Write, E: Write>(
     sink.emit(&json, |_| {
         let rows = items
             .iter()
-            .map(|m| mark_row(m, mode, table_shorts(mode, shorts)))
+            .map(|m| mark_row(m, mode, now, table_shorts(mode, shorts)))
             .collect();
         table(mode, mark_columns(), rows)
     })
@@ -44,6 +46,7 @@ fn mark_columns() -> Vec<Column> {
 fn mark_row(
     m: &scribe_core::annotation::MarkRecord,
     mode: Mode,
+    now: OffsetDateTime,
     shorts: Option<&ShortIds>,
 ) -> Vec<Cell> {
     vec![
@@ -53,6 +56,6 @@ fn mark_row(
         Cell::plain(m.outcome.as_str().to_owned()),
         Cell::plain(m.code.clone().unwrap_or_else(|| String::from("-"))),
         Cell::plain(m.attempts.to_string()),
-        Cell::plain(list_timestamp(m.at, mode)),
+        Cell::plain(list_timestamp(m.at, mode, now)),
     ]
 }

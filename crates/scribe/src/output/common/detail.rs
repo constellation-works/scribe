@@ -5,20 +5,30 @@ use cw_cli::{Mode, Role, Sink, TextSpan, wrap};
 use serde::Serialize;
 use std::fmt::{self, Write as _};
 use std::io::Write;
+use time::OffsetDateTime;
+
+use super::table::Clock;
 
 /// The width of the detail view's label column.
 const LABEL_WIDTH: usize = 12;
 
 /// A detail view under construction: text in order, a span at a time, so a
 /// value can carry the role that colors it. The kit escapes each span.
-#[derive(Default)]
 pub(crate) struct Detail {
     spans: Vec<TextSpan>,
     /// The terminal's width when the view wraps its values, else `None`.
     width: Option<usize>,
+    /// The invocation's time, which decides whether a time is today's.
+    now: OffsetDateTime,
 }
 
 impl Detail {
+    /// The invocation's time, which a builder reads before it writes a field
+    /// so the value can be formatted while the view is borrowed mutably.
+    pub(crate) fn clock(&self) -> Clock {
+        Clock(self.now)
+    }
+
     /// The width values wrap to, or `None` when they are never wrapped.
     pub(crate) fn width(&self) -> Option<usize> {
         self.width
@@ -48,6 +58,7 @@ impl fmt::Write for Detail {
 /// cell is read in full (STD-01 R15).
 pub(crate) fn emit_detail<O, E, T, F>(
     sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
     payload: &T,
     build: F,
 ) -> cw_cli::Result<()>
@@ -57,7 +68,7 @@ where
     T: Serialize,
     F: FnOnce(&mut Detail, Mode) -> fmt::Result,
 {
-    emit(sink, payload, None, build)
+    emit(sink, now, payload, None, build)
 }
 
 /// [`emit_detail`] for a view whose values wrap to the terminal's width: at
@@ -65,6 +76,7 @@ where
 /// (a pipe) nothing wraps (docs/design/scribe/specs/terminal-tables.md §3).
 pub(crate) fn emit_wrapped_detail<O, E, T, F>(
     sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
     payload: &T,
     build: F,
 ) -> cw_cli::Result<()>
@@ -75,11 +87,12 @@ where
     F: FnOnce(&mut Detail, Mode) -> fmt::Result,
 {
     let width = sink.terminal().width();
-    emit(sink, payload, width, build)
+    emit(sink, now, payload, width, build)
 }
 
 fn emit<O, E, T, F>(
     sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
     payload: &T,
     width: Option<usize>,
     build: F,
@@ -94,6 +107,7 @@ where
     let mut detail = Detail {
         spans: Vec::new(),
         width,
+        now,
     };
     // Json mode writes the payload and never reads the view.
     if mode != Mode::Json {

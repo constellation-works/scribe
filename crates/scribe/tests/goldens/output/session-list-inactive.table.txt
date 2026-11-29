@@ -1,4 +1,4 @@
-ID        STATUS  ACTIVE  DUE  PROJECT                     TOPICS                UPDATED     TITLE
-7c2b9d14  open    yes     yes  constellation-works/scribe  release,merge-policy  2026-11-02  Merge policy for agent PRs
-3d5e7f90  final   no      no   constellation-works/scribe  merge-policy          2026-10-25  Merge commits for agent PRs
-0f8e7a52  final   yes     no   constellation-works/scribe  design                2026-10-20  Scribe store layout
+ID        STATUS  ACTIVE  DUE  PROJECT                     TOPICS                UPDATED      TITLE
+7c2b9d14  open    yes     yes  constellation-works/scribe  release,merge-policy  11-02 19:40  Merge policy for agent PRs
+3d5e7f90  final   no      no   constellation-works/scribe  merge-policy          10-25 15:10  Merge commits for agent PRs
+0f8e7a52  final   yes     no   constellation-works/scribe  design                10-20 11:02  Scribe store layout

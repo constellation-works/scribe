@@ -4,7 +4,7 @@ title       Merge commits for agent PRs
 status      final
 active      no
 keep active no
-change      2026-11-01T06:00:00Z removed by scribe:routine (A later session replaced merge commits for agent PRs with squash merges.), cite session:7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02#1
+change      11-01 06:00 removed by scribe:routine (A later session replaced merge commits for agent PRs with squash merges.), cite session:7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02#1
 cataloged   -
 on          no
 due         no
@@ -16,9 +16,9 @@ children    -
 provider    claude-code
 host        dk-server-1
 cwd         /home/user/workspace/scribe
-started     2026-10-25T14:00:00Z
-on since    2026-10-25T14:05:00Z
-updated     2026-10-25T15:10:00Z
+started     10-25 14:00
+on since    10-25 14:05
+updated     10-25 15:10
 passes      1
 next open   0
 through     9a1b2c3d-0000-4000-8000-000000000301
@@ -34,4 +34,4 @@ Keep agent PR history.
 -
 
 ## Log
-  1  sealed  2026-10-25T14:05:00Z  2026-10-25T15:10:00Z  Merge commits for agent PRs
+  1  sealed  10-25 14:05  10-25 15:10  Merge commits for agent PRs

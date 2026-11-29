@@ -2,8 +2,8 @@ id          g-1
 title       Release review
 kind        review
 project     scribe
-opened      2026-11-22T09:00:00Z
-closed      2026-11-22T10:00:00Z
+opened      11-22 09:00
+closed      11-22 10:00
 opener      opener
 related     repo:scribe
 seats       editor (reviewer): member [handoff: -]

@@ -4,13 +4,12 @@ use cw_cli::{Column, Mode, Table};
 use serde::Serialize;
 use std::fmt::{self, Write as _};
 use std::io::Write;
+use time::OffsetDateTime;
 
 use super::common::console::{Sink, notice};
 use super::common::detail::{Detail, emit_detail, field, or_none};
 use super::common::record::{OriginPayload, Timestamp, origin_text};
-use super::common::table::{
-    Cell, Result, cut, left, one_line, plain_line, table, timestamp, yes_no,
-};
+use super::common::table::{Cell, Result, cut, left, one_line, plain_line, table, yes_no};
 
 /// One memory file (`memory show <id>`, and the writes on one;
 /// docs/design/scribe/specs/output-contract.md). Field names are a
@@ -286,8 +285,12 @@ pub(crate) struct RevisionPayload {
 }
 
 /// Render a single memory item (`memory show <id>` and write verbs).
-pub(crate) fn show<O: Write, E: Write>(sink: &mut Sink<O, E>, item: &MemoryPayload) -> Result {
-    emit_detail(sink, item, |out, mode| match mode {
+pub(crate) fn show<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
+    item: &MemoryPayload,
+) -> Result {
+    emit_detail(sink, now, item, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => {
             writeln!(
@@ -313,12 +316,13 @@ pub(crate) fn show<O: Write, E: Write>(sink: &mut Sink<O, E>, item: &MemoryPaylo
 /// to stderr first.
 pub(crate) fn show_block<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
     block: &MemoryBlockPayload,
 ) -> Result {
     for warning in &block.warnings {
         notice(sink, warning);
     }
-    emit_detail(sink, block, |out, mode| match mode {
+    emit_detail(sink, now, block, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain | Mode::Table => write!(out, "{}", block.text),
     })
@@ -327,9 +331,10 @@ pub(crate) fn show_block<O: Write, E: Write>(
 /// Render a profile revision (`memory show --revision <n>`).
 pub(crate) fn show_revision<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
     revision: &RevisionPayload,
 ) -> Result {
-    emit_detail(sink, revision, |out, mode| match mode {
+    emit_detail(sink, now, revision, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain | Mode::Table => {
             write!(out, "{}", revision.text)?;
@@ -344,9 +349,10 @@ pub(crate) fn show_revision<O: Write, E: Write>(
 /// Render a `memory refresh` or `memory apply` written result.
 pub(crate) fn show_refresh<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
     refresh: &RefreshPayload,
 ) -> Result {
-    emit_detail(sink, refresh, |out, mode| match mode {
+    emit_detail(sink, now, refresh, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => writeln!(
             out,
@@ -380,9 +386,10 @@ pub(crate) fn show_refresh<O: Write, E: Write>(
 /// Render a `memory prepare` result.
 pub(crate) fn show_prepare<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
     prepared: &scribe_core::apps::memory::PreparedRefresh,
 ) -> Result {
-    emit_detail(sink, prepared, |out, mode| match mode {
+    emit_detail(sink, now, prepared, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => writeln!(
             out,
@@ -422,9 +429,10 @@ pub(crate) fn show_prepare<O: Write, E: Write>(
 /// Render a `memory apply` retry refusal.
 pub(crate) fn show_refresh_retry<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
     retry: &RefreshRetryPayload,
 ) -> Result {
-    emit_detail(sink, retry, |out, mode| match mode {
+    emit_detail(sink, now, retry, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => writeln!(
             out,
@@ -452,6 +460,7 @@ pub(crate) fn show_rules<O: Write, E: Write>(
 
 fn memory_detail(out: &mut Detail, m: &MemoryPayload) -> fmt::Result {
     let or_dash = |v: Option<&str>| v.unwrap_or("-").to_owned();
+    let clock = out.clock();
     field(out, "id", &m.id)?;
     field(out, "kind", m.kind)?;
     if m.kind == "profile" {
@@ -466,7 +475,7 @@ fn memory_detail(out: &mut Detail, m: &MemoryPayload) -> fmt::Result {
     field(out, "text", &m.text)?;
     field(out, "sources", &or_none(&m.sources))?;
     if let Some(updated) = m.updated {
-        field(out, "updated", &timestamp(updated))?;
+        field(out, "updated", &clock.time(updated))?;
     }
     if m.kind == "now" {
         field(
@@ -474,7 +483,7 @@ fn memory_detail(out: &mut Detail, m: &MemoryPayload) -> fmt::Result {
             "raised",
             &m.raised.as_ref().map_or_else(
                 || String::from("-"),
-                |r| format!("{} in {}", timestamp(r.at), r.session),
+                |r| format!("{} in {}", clock.time(r.at), r.session),
             ),
         )?;
     }

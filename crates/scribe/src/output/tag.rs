@@ -5,13 +5,14 @@ use scribe_core::TagSummary;
 use serde::Serialize;
 use std::fmt::{self, Write as _};
 use std::io::Write;
+use time::OffsetDateTime;
 
 use super::common::console::Sink;
 use super::common::detail::{Detail, emit_wrapped_detail, field};
 use super::common::record::{
     AuthorPayload, OriginPayload, WarningPayload, envelope, origin_text, strings,
 };
-use super::common::table::{Cell, Result, cut, joined, left, one_line, right, table, timestamp};
+use super::common::table::{Cell, Result, cut, joined, left, one_line, right, table};
 
 /// An action tag's switch and counts, where the user decides to flip it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -196,9 +197,10 @@ pub(crate) fn list<O: Write, E: Write>(
 /// Render a single store tag (`tag add`, `tag update`, `tag remove`).
 pub(crate) fn show<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
     tag: &scribe_core::StoreTag,
 ) -> Result {
-    emit_wrapped_detail(sink, tag, |out, mode| match mode {
+    emit_wrapped_detail(sink, now, tag, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => writeln!(
             out,
@@ -238,8 +240,9 @@ pub(crate) fn show<O: Write, E: Write>(
                 &tag.stale_after_days
                     .map_or_else(|| "-".to_owned(), |d| d.to_string()),
             )?;
-            field(out, "created", &timestamp(tag.created))?;
-            field(out, "updated", &timestamp(tag.updated))
+            let clock = out.clock();
+            field(out, "created", &clock.time(tag.created))?;
+            field(out, "updated", &clock.time(tag.updated))
         }
     })
 }
@@ -247,9 +250,10 @@ pub(crate) fn show<O: Write, E: Write>(
 /// Render `tag show` settings and effective capture rules.
 pub(crate) fn show_rules<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
     tag: &TagShowPayload,
 ) -> Result {
-    emit_wrapped_detail(sink, tag, |out, mode| match mode {
+    emit_wrapped_detail(sink, now, tag, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => tag_rules(out, tag, false),
         Mode::Table => tag_rules(out, tag, true),

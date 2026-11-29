@@ -1,7 +1,7 @@
 ---
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
-last_validated: 2026-11-26
+last_validated: 2026-11-29
 ---
 
 # Spec: Output contract
@@ -62,16 +62,22 @@ terminal decision reads both widths only, and with neither no table is cut.
 Off a terminal, `COLUMNS` has no effect. In plain and table rows, free text
 is flattened to one line (every whitespace run becomes one
 space), an empty value or list is `-`, lists are comma-joined, and timestamps
-are RFC 3339, except in table mode, where every timestamp cell of a human list
-table shows the UTC date as `YYYY-MM-DD` when representable: `entry list`
-`created`, `session list` `updated` (flat, `--tree` or `--include-inactive`),
+are RFC 3339, except in table mode (STD-01@5 §R38), where every time a human
+view prints is one short UTC form: `HH:MM` for a time on the invocation's UTC
+day and `MM-DD HH:MM` for any other day (`09:05`, `11-22 23:59`), both read in
+UTC. That covers the timestamp cells of a list table (`entry list` `created`,
+`session list` `updated` (flat, `--tree` or `--include-inactive`),
 `proposal list` `opened_at`, `scribe search` `updated`, `transcript list`
-`started` and `ended`, and `group list` `opened` and `closed`. A present
-timestamp whose UTC date is outside the supported range shows `-`. Table mode
-is the default on a terminal and `--format table` selects it on a pipe too.
-Plain and JSON list output keep the full instant, as does `show` (`session
-show`, `group show` and the other records) in every mode. The table date is
-display-only. After filtering, `session list`
+`started` and `ended`, `group list` `opened` and `closed`, and `mark list`
+`at`) and every time in a `show` or write detail view (`session show`,
+`group show` and the other records, including the times inside a field's
+text such as an entry's `from` and `cite`). A time outside the supported
+range shows `-`. Table mode is the default on a terminal and `--format table`
+selects it on a pipe too. Plain and JSON output keep the full RFC 3339
+instant, in lists and in `show` alike: plain is the piped form of
+STD-01@5 §R9, read by `cut`, `grep` and scripts, so it never depends on
+today's date (decision: "Human views print one short UTC time"). The short
+time is display-only. After filtering, `session list`
 sorts matches by full `updated` instant, newest first (IDs ascending on ties),
 before applying `--limit`; `--tree` then traverses limited rows depth first,
 parent before child, preserving selection order among roots and siblings. A

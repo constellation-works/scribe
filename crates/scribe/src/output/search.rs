@@ -4,6 +4,7 @@ use cw_cli::{Column, Mode, Role};
 use scribe_core::ShortIds;
 use serde::Serialize;
 use std::io::Write;
+use time::OffsetDateTime;
 
 use super::common::console::Sink;
 use super::common::record::{
@@ -77,6 +78,7 @@ impl From<&scribe_core::search::Hit> for HitPayload {
 pub(crate) fn list<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
+    now: OffsetDateTime,
     items: &[HitPayload],
     total: usize,
     warnings: &[WarningPayload],
@@ -88,7 +90,10 @@ pub(crate) fn list<O: Write, E: Write>(
     };
     let mode = sink.terminal().mode();
     sink.emit(&json, |_| {
-        let rows = items.iter().map(|h| hit_row(h, mode, shorts)).collect();
+        let rows = items
+            .iter()
+            .map(|h| hit_row(h, mode, now, shorts))
+            .collect();
         table(mode, hit_columns(), rows)
     })
 }
@@ -107,7 +112,7 @@ fn hit_columns() -> Vec<Column> {
 /// A hit's row, the same in the table and the plain line. A session cite
 /// shows the session's display id (`session:s-46#9`), which `session show`
 /// accepts. A hidden record's cite is muted in the table.
-fn hit_row(h: &HitPayload, mode: Mode, shorts: &ShortIds) -> Vec<Cell> {
+fn hit_row(h: &HitPayload, mode: Mode, now: OffsetDateTime, shorts: &ShortIds) -> Vec<Cell> {
     let hidden = h.active == Some(false) || !matches!(h.status, "active" | "open" | "final");
     vec![
         Cell {
@@ -116,7 +121,7 @@ fn hit_row(h: &HitPayload, mode: Mode, shorts: &ShortIds) -> Vec<Cell> {
         },
         Cell::plain(h.kind),
         Cell::plain(format!("{:.3}", h.score.as_f64().unwrap_or_default())),
-        Cell::plain(list_timestamp(h.updated, mode)),
+        Cell::plain(list_timestamp(h.updated, mode, now)),
         Cell::plain(one_line(&h.title)),
         Cell::plain(one_line(&h.snippet)),
     ]

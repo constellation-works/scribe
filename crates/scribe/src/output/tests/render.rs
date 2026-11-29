@@ -1,12 +1,13 @@
 use cw_app::Env;
 use cw_cli::{Format, Mode, Probe, Sink, Terminal};
 use scribe_core::ShortIds;
+use time::OffsetDateTime;
 use time::macros::datetime;
 
 use crate::output::common::record::{
     AuthorPayload, CitePayload, InstructionPayload, WarningPayload,
 };
-use crate::output::common::table::table_date;
+use crate::output::common::table::short_time;
 use crate::output::entry::{ContentFromPayload, EntryPayload};
 use crate::output::proposal::ProposalPayload;
 use crate::output::search::HitPayload;
@@ -17,6 +18,9 @@ use crate::output::{Record, Records, list, show};
 
 /// A project of 26 characters, the width the spec's fit is stated for.
 const LONG_PROJECT: &str = "constellation-works/scribe";
+
+/// The fixed invocation time every render in this file reads "today" from.
+const NOW: OffsetDateTime = datetime!(2026-11-23 12:00:00 UTC);
 
 const PROSE: &str = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike";
 const SESSION_A: &str = "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02";
@@ -122,6 +126,7 @@ fn render_list(mode: Mode, records: &Records, total: usize, warnings: &[WarningP
     list(
         &mut sink,
         &ShortIds::default(),
+        NOW,
         records,
         total,
         warnings,
@@ -133,7 +138,7 @@ fn render_list(mode: Mode, records: &Records, total: usize, warnings: &[WarningP
 
 fn render_show_at(mode: Mode, width: Option<usize>, record: &Record) -> String {
     let mut sink = sink_at(mode, width);
-    show(&mut sink, &ShortIds::default(), record).unwrap();
+    show(&mut sink, &ShortIds::default(), NOW, record).unwrap();
     written(sink)
 }
 
@@ -182,7 +187,7 @@ fn entry_tables_fit_terminal_and_keep_content_readable() {
     let records = entries(vec![first, second]);
     for width in [1, 10, 40, 80, 100, 120] {
         let mut sink = sink_at(Mode::Table, Some(width));
-        list(&mut sink, &ShortIds::default(), &records, 2, &[], None).unwrap();
+        list(&mut sink, &ShortIds::default(), NOW, &records, 2, &[], None).unwrap();
         let text = written(sink);
         assert_eq!(text.lines().count(), 3, "{text}");
         assert!(
@@ -216,7 +221,7 @@ fn entry_terminal_table_omits_empty_optional_columns() {
     item.topics.clear();
     let records = entries(vec![item]);
     let mut sink = sink_at(Mode::Table, Some(120));
-    list(&mut sink, &ShortIds::default(), &records, 1, &[], None).unwrap();
+    list(&mut sink, &ShortIds::default(), NOW, &records, 1, &[], None).unwrap();
     let text = written(sink);
     assert!(!text.contains("PROJECT"), "{text}");
     assert!(!text.contains("TOPICS"), "{text}");
@@ -229,24 +234,96 @@ fn entry_terminal_table_omits_empty_optional_columns() {
 }
 
 #[test]
-fn the_shared_table_timestamp_formatter_uses_the_stored_utc_date() {
-    // The full instant stays in piped, JSON and show output (render.rs).
-    assert_eq!(table_date(datetime!(2026-10-20 11:02:00 UTC)), "2026-10-20");
-    // 23:30 on the 22nd at UTC-5 is 04:30 on the 23rd in UTC.
-    assert_eq!(table_date(datetime!(2026-11-22 23:30:00 -5)), "2026-11-23");
+fn the_short_time_is_the_clock_for_today_and_the_day_and_clock_for_an_earlier_day() {
+    // STD-01 R38: one short UTC form across every human view.
+    let now = datetime!(2026-11-23 12:00:00 UTC);
+    assert_eq!(short_time(datetime!(2026-11-23 09:05:59 UTC), now), "09:05");
+    assert_eq!(short_time(datetime!(2026-11-23 00:00:00 UTC), now), "00:00");
+    assert_eq!(short_time(datetime!(2026-11-23 23:59:00 UTC), now), "23:59");
+    assert_eq!(
+        short_time(datetime!(2026-11-22 23:59:00 UTC), now),
+        "11-22 23:59"
+    );
+    assert_eq!(
+        short_time(datetime!(2026-01-02 03:04:05 UTC), now),
+        "01-02 03:04"
+    );
+    // A later day is not today either.
+    assert_eq!(
+        short_time(datetime!(2026-11-24 00:00:00 UTC), now),
+        "11-24 00:00"
+    );
 }
 
 #[test]
-fn a_table_timestamp_whose_utc_date_leaves_the_supported_range_is_a_dash() {
+fn the_short_time_reads_both_instants_in_utc() {
+    // 23:30 on the 22nd at UTC-5 is 04:30 on the 23rd in UTC: today.
+    let now = datetime!(2026-11-23 12:00:00 UTC);
+    assert_eq!(short_time(datetime!(2026-11-22 23:30:00 -5), now), "04:30");
+    // `now` at 01:00 on the 23rd at UTC+2 is 23:00 on the 22nd in UTC.
+    let now = datetime!(2026-11-23 01:00:00 +2);
+    assert_eq!(short_time(datetime!(2026-11-22 22:00:00 UTC), now), "22:00");
+    assert_eq!(
+        short_time(datetime!(2026-11-23 01:00:00 UTC), now),
+        "11-23 01:00"
+    );
+}
+
+#[test]
+fn a_short_time_whose_utc_time_leaves_the_supported_range_is_a_dash() {
     // ORB-27257: a record keeps the offset it was written with, so its local
-    // date can sit at the supported bound while its UTC date does not. The
-    // last UTC date in range renders; the first one past the bound is `-`.
+    // time can sit at the supported bound while its UTC time does not.
+    let now = datetime!(2026-11-23 12:00:00 UTC);
     // 9999-12-30 23:00 at UTC-1 is 9999-12-31 00:00 UTC.
-    assert_eq!(table_date(datetime!(9999-12-30 23:00:00 -1)), "9999-12-31");
+    assert_eq!(
+        short_time(datetime!(9999-12-30 23:00:00 -1), now),
+        "12-31 00:00"
+    );
     // 9999-12-31 23:00 at UTC-1 is 10000-01-01 00:00 UTC: out of range.
-    assert_eq!(table_date(datetime!(9999-12-31 23:00:00 -1)), "-");
+    assert_eq!(short_time(datetime!(9999-12-31 23:00:00 -1), now), "-");
     // The lower bound: -9999-01-01 00:30 at UTC+1 is in year -10000 UTC.
-    assert_eq!(table_date(datetime!(-9999-01-01 00:30:00 +1)), "-");
+    assert_eq!(short_time(datetime!(-9999-01-01 00:30:00 +1), now), "-");
+}
+
+#[test]
+fn a_table_list_prints_today_as_a_clock_and_an_earlier_day_with_its_date() {
+    // The table is the human view; plain keeps the full instant (STD-01 R9).
+    let mut today = entry("today-1", "Written today");
+    today.created = datetime!(2026-11-23 09:05:00 UTC);
+    let earlier = entry("earlier-1", "Written on an earlier day");
+    let records = entries(vec![today, earlier]);
+    let table = render_list(Mode::Table, &records, 2, &[]);
+    let created: Vec<&str> = table.lines().skip(1).collect();
+    assert!(
+        created[0].contains(" 09:05 ") && !created[0].contains("11-23"),
+        "{table}"
+    );
+    assert!(created[1].contains(" 01-02 03:04 "), "{table}");
+    let plain = render_list(Mode::Plain, &records, 2, &[]);
+    assert!(plain.contains("2026-11-23T09:05:00Z"), "{plain}");
+    assert!(plain.contains("2026-01-02T03:04:05Z"), "{plain}");
+}
+
+#[test]
+fn a_table_show_prints_the_short_time_and_plain_and_json_keep_the_full_instant() {
+    let mut today = entry("today-1", "Written today");
+    today.created = datetime!(2026-11-23 09:05:00 UTC);
+    let record = Record::Entry(Box::new(today));
+    let table = render_show(Mode::Table, &record);
+    let field = |label: &str| {
+        table
+            .lines()
+            .find(|line| line.starts_with(label))
+            .map(|line| line[label.len()..].trim().to_owned())
+    };
+    assert_eq!(field("created").as_deref(), Some("09:05"), "{table}");
+    assert_eq!(field("updated").as_deref(), Some("01-02 03:04"), "{table}");
+    let plain = render_show(Mode::Plain, &record);
+    assert!(plain.contains("2026-11-23T09:05:00Z"), "{plain}");
+    let json = render_show(Mode::Json, &record);
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(value["created"], "2026-11-23T09:05:00Z");
+    assert_eq!(value["updated"], "2026-01-02T03:04:05Z");
 }
 
 #[test]
@@ -451,9 +528,9 @@ fn the_group_list_table_holds_short_values_and_counts_seats() {
     let text = render_list(Mode::Table, &records, 2, &[]);
     assert_eq!(
         text,
-        "ID   TITLE           KIND    PROJECT  OPENED      CLOSED      SEATS\n\
-         g-1  Release review  review  scribe   2026-11-23  2026-11-23      2\n\
-         g-2  Release review  review  scribe   2026-11-22  -               2\n"
+        "ID   TITLE           KIND    PROJECT  OPENED       CLOSED  SEATS\n\
+         g-1  Release review  review  scribe   04:30        22:30       2\n\
+         g-2  Release review  review  scribe   11-22 09:00  -           2\n"
     );
 }
 
@@ -465,6 +542,7 @@ fn only_the_group_title_truncates_on_a_narrow_terminal() {
     list(
         &mut narrow,
         &ShortIds::default(),
+        NOW,
         &Records::Groups(vec![long]),
         1,
         &[],
@@ -501,13 +579,13 @@ fn the_group_plain_line_and_show_keep_every_field_and_dash_an_absent_summary() {
     assert!(
         shown
             .lines()
-            .any(|l| l.starts_with("opened") && l.contains("2026-11-22T09:00:00Z")),
+            .any(|l| l.starts_with("opened") && l.ends_with("11-22 09:00")),
         "{shown}"
     );
     assert!(
         shown
             .lines()
-            .any(|l| l.starts_with("closed") && l.contains("2026-11-22T10:00:00Z")),
+            .any(|l| l.starts_with("closed") && l.ends_with("11-22 10:00")),
         "{shown}"
     );
     assert!(shown.contains("first-session -> second-session"), "{shown}");
@@ -520,7 +598,7 @@ fn the_group_plain_line_and_show_keep_every_field_and_dash_an_absent_summary() {
 /// What a sink at terminal `width` wrote to stdout and to stderr.
 fn at_width(width: usize, records: &Records, shorts: &ShortIds) -> (String, String) {
     let mut sink = sink_at(Mode::Table, Some(width));
-    list(&mut sink, shorts, records, records.len(), &[], None).unwrap();
+    list(&mut sink, shorts, NOW, records, records.len(), &[], None).unwrap();
     sink.finish().unwrap();
     let (out, err) = sink.into_parts();
     (
@@ -1130,7 +1208,7 @@ fn a_search_table_cites_a_session_by_display_id_and_shares_title_and_snippet() {
 fn rules_at(width: usize) -> (String, String) {
     let record = Record::MemoryRules(Box::new(crate::output::MemoryRulesPayload::new()));
     let mut sink = sink_at(Mode::Table, Some(width));
-    show(&mut sink, &ShortIds::default(), &record).unwrap();
+    show(&mut sink, &ShortIds::default(), NOW, &record).unwrap();
     sink.finish().unwrap();
     let (out, err) = sink.into_parts();
     (

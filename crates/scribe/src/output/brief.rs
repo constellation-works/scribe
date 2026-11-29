@@ -4,6 +4,7 @@ use cw_cli::Mode;
 use serde::Serialize;
 use std::fmt::Write as _;
 use std::io::Write;
+use time::OffsetDateTime;
 
 use super::common::console::{Sink, notice};
 use super::common::detail::emit_detail;
@@ -136,11 +137,15 @@ impl BriefPayload {
 }
 
 /// Render `scribe brief`, emitting its memory-block warnings to stderr first.
-pub(crate) fn show<O: Write, E: Write>(sink: &mut Sink<O, E>, brief: &BriefPayload) -> Result {
+pub(crate) fn show<O: Write, E: Write>(
+    sink: &mut Sink<O, E>,
+    now: OffsetDateTime,
+    brief: &BriefPayload,
+) -> Result {
     for warning in &brief.warnings {
         notice(sink, warning);
     }
-    emit_detail(sink, brief, |out, mode| match mode {
+    emit_detail(sink, now, brief, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain | Mode::Table => write!(out, "{}", brief.text),
     })

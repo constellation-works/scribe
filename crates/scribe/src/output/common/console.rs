@@ -12,6 +12,7 @@ use serde::Serialize;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::process::ExitCode;
+use time::OffsetDateTime;
 
 use super::printable::Printable;
 use super::record::WarningPayload;
@@ -39,10 +40,14 @@ pub(crate) trait RenderOutput {
     fn sink_style(&self) -> SinkStyle;
 
     /// Write notices, warnings and the payload to `sink`.
+    ///
+    /// `now` is the invocation's time: a human view prints a time of its UTC
+    /// day as `HH:MM` and any other as `MM-DD HH:MM` (STD-01 R38).
     fn emit<O: Write, E: Write>(
         &self,
         sink: &mut Sink<O, E>,
         shorts: &ShortIds,
+        now: OffsetDateTime,
     ) -> cw_cli::Result<()>;
 
     /// Post-emission check when stdout stayed open (for example, a failed pass).
@@ -149,12 +154,12 @@ pub(crate) fn init_logging(log: Option<&OsStr>) {
 /// exit 0 and no aggregate pass error (STD-01 R13).
 pub(crate) fn finish<T: RenderOutput>(
     console: &Console,
-    outcome: Result<(T, ShortIds), CliError>,
+    outcome: Result<(T, ShortIds, OffsetDateTime), CliError>,
 ) -> ExitCode {
-    let result = outcome.and_then(|(output, shorts)| {
+    let result = outcome.and_then(|(output, shorts, now)| {
         let mut sink = console.sink(output.sink_style());
         output
-            .emit(&mut sink, &shorts)
+            .emit(&mut sink, &shorts, now)
             .map_err(|e| CliError::Output(io_error(e)))?;
         // A closed stdout is success; any other failed write is reported now
         // that the command is done. EPIPE also suppresses a later pass error.

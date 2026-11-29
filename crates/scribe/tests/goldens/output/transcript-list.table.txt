@@ -1,2 +1,2 @@
-SESSION   PROJECT  USER TURNS  BYTES  STARTED     ENDED       FIRST PROMPT
-c0ffee00  orbit             2    372  2026-10-15  2026-10-16  Backfill the orbit work in codebases/orbit and again codebases/orbit.
+SESSION   PROJECT  USER TURNS  BYTES  STARTED      ENDED        FIRST PROMPT
+c0ffee00  orbit             2    372  10-15 10:00  10-16 11:00  Backfill the orbit work in codebases/orbit and again codebases/orbit.

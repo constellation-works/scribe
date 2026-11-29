@@ -49,7 +49,7 @@ fn main() -> ExitCode {
             } else {
                 scribe_core::ShortIds::default()
             };
-            Ok((output, shorts))
+            Ok((output, shorts, time::OffsetDateTime::now_utc()))
         });
     output::finish(&console, outcome)
 }

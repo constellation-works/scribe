@@ -6467,3 +6467,39 @@ a guess that is wrong at some width.
 Cost: the columns a list shows on a terminal depend on its width, and scribe
 waits on a kit change. A reader who needs a left-out column runs the detail
 command or passes `--json`; stderr names what was left out.
+
+## Human views print one short UTC time; plain keeps the full instant (STD-01@5 §R38, §R9)
+
+**Recorded:** 2026-11-29 · ORB-30359 · settled by the chief (0-chief) as conformance to an adopted standard in a prerelease app (STD-02 §R44)
+**Code anchors:** `crates/scribe/src/output/common/table.rs` (`short_time`, `Clock`), `crates/scribe/src/output/common/detail.rs`
+
+STD-01@5 §R38 says a human view prints a time in one short UTC form used
+across the whole CLI, `HH:MM` for today and `MM-DD HH:MM` for an earlier day,
+not a full RFC 3339 stamp. Scribe printed two human forms: list tables the
+UTC date alone (`YYYY-MM-DD`), and every `show` view the full RFC 3339 instant.
+
+Decided, in [specs/output-contract.md](specs/output-contract.md):
+
+- Every table-mode view, list and `show` alike, prints a time through one
+  helper, `short_time`: `HH:MM` for a time on the invocation's UTC day,
+  `MM-DD HH:MM` for any other day, with both read in UTC. The invocation's
+  time is read once in `main` and passed down, so the output layer reads no
+  clock of its own.
+- Plain (`--format plain` and the piped default) is not a human view. It is
+  the piped form of STD-01@5 §R9, read by `cut`, `grep` and scripts, and a form
+  that depends on today's date would make the same record print differently
+  from one day to the next. Plain keeps the full RFC 3339 instant, as it
+  always did (§R38 leaves the full stamp to machine output, §R11, and the
+  plain form is one).
+- JSON output and every stored timestamp are unchanged.
+
+The alternative was to keep the date-only list form and record a deviation
+from §R38 for `show`. That leaves two human forms, which §R38 asks a CLI not
+to have.
+
+Cost: a table time carries no year, so a record more than a year old reads
+the same as one from the current year; `--json` or the plain form has the
+full instant. A time printed after midnight UTC changes form (`09:05`
+becomes `11-29 09:05`), so a saved table is not stable across days. The
+golden fixtures hold dates before the day the goldens run, so they print
+the earlier-day form; a unit test with a fixed clock covers the other.

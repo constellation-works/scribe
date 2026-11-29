@@ -3,7 +3,7 @@
 use cw_cli::{Cell as KitCell, Column, Mode, Role, Table};
 use scribe_core::ShortIds;
 use std::borrow::Cow;
-use time::format_description::well_known::{Iso8601, Rfc3339};
+use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 
 /// The kit's result of a write; the binary's error wraps its failure.
@@ -27,6 +27,17 @@ impl Cell {
             text: text.into(),
             role: Role::Neutral,
         }
+    }
+}
+
+/// The invocation's time, to print a time in the one short UTC form.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Clock(pub(crate) OffsetDateTime);
+
+impl Clock {
+    /// `at` as [`short_time`] reads it against this time.
+    pub(crate) fn time(self, at: OffsetDateTime) -> String {
+        short_time(at, self.0)
     }
 }
 
@@ -139,32 +150,49 @@ pub(crate) fn timestamp(at: OffsetDateTime) -> String {
     at.format(&Rfc3339).unwrap_or_else(|_| String::from("-"))
 }
 
-/// A human table's timestamp in table mode (on a terminal, or with
-/// `--format table` on a pipe): its UTC date, `YYYY-MM-DD`. Sorting, plain
-/// output and JSON use the full instant ([`timestamp`]).
-/// A record's offset can put its UTC date outside the supported range, which
-/// has no `YYYY-MM-DD`; the table shows `-` there rather than panicking.
-pub(crate) fn table_date(at: OffsetDateTime) -> String {
-    at.checked_to_offset(UtcOffset::UTC)
-        .and_then(|utc| utc.date().format(&Iso8601::DATE).ok())
-        .unwrap_or_else(|| String::from("-"))
+/// A human view's time, the one short UTC form of the whole CLI (STD-01 R38):
+/// `HH:MM` for a time on `now`'s UTC day, `MM-DD HH:MM` for any other day.
+/// Sorting, plain output and JSON use the full instant ([`timestamp`]); plain
+/// is the piped form (STD-01 R9), so it never depends on today's date.
+/// A record's offset can put its UTC time outside the supported range, which
+/// has no short form; a view shows `-` there rather than panicking.
+pub(crate) fn short_time(at: OffsetDateTime, now: OffsetDateTime) -> String {
+    let (Some(at), Some(now)) = (
+        at.checked_to_offset(UtcOffset::UTC),
+        now.checked_to_offset(UtcOffset::UTC),
+    ) else {
+        return String::from("-");
+    };
+    let clock = format!("{:02}:{:02}", at.hour(), at.minute());
+    if at.date() == now.date() {
+        clock
+    } else {
+        format!("{:02}-{:02} {clock}", u8::from(at.month()), at.day())
+    }
 }
 
-pub(crate) fn list_timestamp(at: OffsetDateTime, mode: Mode) -> String {
+/// A list cell's time: [`short_time`] in table mode (on a terminal, or with
+/// `--format table` on a pipe), the full instant ([`timestamp`]) otherwise.
+pub(crate) fn list_timestamp(at: OffsetDateTime, mode: Mode, now: OffsetDateTime) -> String {
     if mode == Mode::Table {
-        table_date(at)
+        short_time(at, now)
     } else {
         timestamp(at)
     }
 }
 
-pub(crate) fn optional_list_timestamp(at: Option<OffsetDateTime>, mode: Mode) -> String {
-    at.map(|at| list_timestamp(at, mode))
+pub(crate) fn optional_list_timestamp(
+    at: Option<OffsetDateTime>,
+    mode: Mode,
+    now: OffsetDateTime,
+) -> String {
+    at.map(|at| list_timestamp(at, mode, now))
         .unwrap_or_else(|| String::from("-"))
 }
 
-pub(crate) fn table_date_string(value: &str) -> String {
+/// [`short_time`] of a stored RFC 3339 stamp; `-` when it does not parse.
+pub(crate) fn short_time_string(value: &str, now: OffsetDateTime) -> String {
     OffsetDateTime::parse(value, &Rfc3339)
-        .map(table_date)
+        .map(|at| short_time(at, now))
         .unwrap_or_else(|_| String::from("-"))
 }

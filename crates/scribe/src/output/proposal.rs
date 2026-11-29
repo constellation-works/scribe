@@ -5,6 +5,7 @@ use scribe_core::{Proposal, Quote, ShortIds};
 use serde::Serialize;
 use std::fmt::{self, Write as _};
 use std::io::Write;
+use time::OffsetDateTime;
 
 use super::common::console::Sink;
 use super::common::detail::{Detail, emit_wrapped_detail, field};
@@ -12,7 +13,7 @@ use super::common::record::{
     AuthorPayload, CitePayload, InstructionPayload, Timestamp, WarningPayload, admitted, envelope,
 };
 use super::common::table::{
-    Cell, Result, cut, left, list_timestamp, one_line, plain_line, shown_id, table, timestamp,
+    Cell, Result, cut, left, list_timestamp, one_line, plain_line, shown_id, table,
 };
 
 /// The label an older claim's statement carries where a context would be
@@ -95,6 +96,7 @@ impl From<&Proposal> for ProposalPayload {
 pub(crate) fn list<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
+    now: OffsetDateTime,
     items: &[ProposalPayload],
     total: usize,
     warnings: &[WarningPayload],
@@ -104,7 +106,7 @@ pub(crate) fn list<O: Write, E: Write>(
     sink.emit(&json, |_| {
         let rows = items
             .iter()
-            .flat_map(|p| proposal_rows(p, mode, shorts))
+            .flat_map(|p| proposal_rows(p, mode, now, shorts))
             .collect();
         table(mode, proposal_columns(), rows)
     })
@@ -114,14 +116,15 @@ pub(crate) fn list<O: Write, E: Write>(
 pub(crate) fn show<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
+    now: OffsetDateTime,
     proposal: &ProposalPayload,
 ) -> Result {
-    emit_wrapped_detail(sink, proposal, |out, mode| match mode {
+    emit_wrapped_detail(sink, now, proposal, |out, mode| match mode {
         Mode::Json => Ok(()),
         Mode::Plain => writeln!(
             out,
             "{}",
-            plain_line(&proposal_row(proposal, Mode::Plain, shorts))
+            plain_line(&proposal_row(proposal, Mode::Plain, now, shorts))
         ),
         Mode::Table => proposal_detail(out, proposal),
     })
@@ -155,8 +158,13 @@ fn proposal_columns() -> Vec<Column> {
 /// A proposal's rows: one, and for a candidate carrying scribe's
 /// context (or an older claim's statement), in the table, a second under it holding the user's quote in
 /// the `REASON` column (2_design.md §11.1).
-fn proposal_rows(p: &ProposalPayload, mode: Mode, shorts: &ShortIds) -> Vec<Vec<Cell>> {
-    let mut rows = vec![proposal_row(p, mode, shorts)];
+fn proposal_rows(
+    p: &ProposalPayload,
+    mode: Mode,
+    now: OffsetDateTime,
+    shorts: &ShortIds,
+) -> Vec<Vec<Cell>> {
+    let mut rows = vec![proposal_row(p, mode, now, shorts)];
     if mode == Mode::Table
         && let Some(quote) = stated_candidate_quote(p)
     {
@@ -206,7 +214,12 @@ fn stated_candidate_quote(p: &ProposalPayload) -> Option<String> {
 /// context (an older claim its labelled statement) as its reason; the plain
 /// line adds the speaker's quote after it, where the table puts it on the
 /// row under.
-fn proposal_row(p: &ProposalPayload, mode: Mode, shorts: &ShortIds) -> Vec<Cell> {
+fn proposal_row(
+    p: &ProposalPayload,
+    mode: Mode,
+    now: OffsetDateTime,
+    shorts: &ShortIds,
+) -> Vec<Cell> {
     let reason = match (
         p.candidate.as_ref().and_then(claim_context),
         stated_candidate_quote(p),
@@ -236,7 +249,7 @@ fn proposal_row(p: &ProposalPayload, mode: Mode, shorts: &ShortIds) -> Vec<Cell>
         },
         Cell::plain(p.older.clone()),
         Cell::plain(p.newer.clone().unwrap_or_else(|| String::from("-"))),
-        Cell::plain(list_timestamp(p.opened_at, mode)),
+        Cell::plain(list_timestamp(p.opened_at, mode, now)),
         Cell::plain(reason),
         Cell::plain(
             p.candidate
@@ -319,10 +332,12 @@ fn proposal_detail(out: &mut Detail, p: &ProposalPayload) -> fmt::Result {
     if let Some(line) = settled_line(p, None) {
         field(out, "instruction", &line)?;
     }
-    field(out, "opened", &timestamp(p.opened_at))?;
+    let clock = out.clock();
+    field(out, "opened", &clock.time(p.opened_at))?;
     field(
         out,
         "settled",
-        &p.settled_at.map_or_else(|| "-".to_owned(), timestamp),
+        &p.settled_at
+            .map_or_else(|| "-".to_owned(), |at| clock.time(at)),
     )
 }

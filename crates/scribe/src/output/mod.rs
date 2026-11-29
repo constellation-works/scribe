@@ -28,6 +28,7 @@ mod transcript;
 
 use scribe_core::ShortIds;
 use std::io::Write;
+use time::OffsetDateTime;
 
 use crate::error::CliError;
 use common::console::{RenderOutput, SinkStyle, emit_list_diagnostics, notice};
@@ -235,6 +236,7 @@ impl RenderOutput for Output {
         &self,
         sink: &mut Sink<O, E>,
         shorts: &ShortIds,
+        now: OffsetDateTime,
     ) -> cw_cli::Result<()> {
         match self {
             Self::Init(report) => init::emit(sink, report),
@@ -246,16 +248,24 @@ impl RenderOutput for Output {
                 message_matches,
             } => {
                 emit_list_diagnostics(sink, warnings, notices);
-                list(sink, shorts, records, *total, warnings, *message_matches)
+                list(
+                    sink,
+                    shorts,
+                    now,
+                    records,
+                    *total,
+                    warnings,
+                    *message_matches,
+                )
             }
-            Self::Show { record } => show(sink, shorts, record),
+            Self::Show { record } => show(sink, shorts, now, record),
             Self::Written {
                 record, notices, ..
             } => {
                 for text in notices {
                     notice(sink, text);
                 }
-                show(sink, shorts, record)
+                show(sink, shorts, now, record)
             }
             Self::GroupEvidence(value) => group::emit_evidence(sink, value),
             Self::GroupBackfill(report) => group::emit_backfill(sink, shorts, report),
@@ -289,20 +299,22 @@ impl RenderOutput for Output {
 fn list<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
+    now: OffsetDateTime,
     records: &Records,
     total: usize,
     warnings: &[WarningPayload],
     message_matches: Option<usize>,
 ) -> cw_cli::Result<()> {
     match records {
-        Records::Groups(items) => group::list(sink, shorts, items, total, warnings),
-        Records::Entries(items) => entry::list(sink, items, total, warnings),
+        Records::Groups(items) => group::list(sink, shorts, now, items, total, warnings),
+        Records::Entries(items) => entry::list(sink, now, items, total, warnings),
         Records::Sessions {
             items,
             active_column,
         } => session::list(
             sink,
             shorts,
+            now,
             items,
             ActiveColumn::from_flag(*active_column),
             total,
@@ -314,43 +326,47 @@ fn list<O: Write, E: Write>(
         } => session::list_tree(
             sink,
             shorts,
+            now,
             rows,
             ActiveColumn::from_flag(*active_column),
             total,
             warnings,
         ),
-        Records::Proposals(items) => proposal::list(sink, shorts, items, total, warnings),
+        Records::Proposals(items) => proposal::list(sink, shorts, now, items, total, warnings),
         Records::Tags(items) => tag::list(sink, items, total, warnings),
-        Records::Hits(items) => search::list(sink, shorts, items, total, warnings, message_matches),
-        Records::Transcripts(items) => transcript::list(sink, shorts, items, total, warnings),
-        Records::Marks(items) => mark::list(sink, shorts, items, total, warnings),
+        Records::Hits(items) => {
+            search::list(sink, shorts, now, items, total, warnings, message_matches)
+        }
+        Records::Transcripts(items) => transcript::list(sink, shorts, now, items, total, warnings),
+        Records::Marks(items) => mark::list(sink, shorts, now, items, total, warnings),
     }
 }
 
 fn show<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,
+    now: OffsetDateTime,
     record: &Record,
 ) -> cw_cli::Result<()> {
     match record {
-        Record::Group(group) => group::show(sink, shorts, group),
-        Record::Tag(tag) => tag::show(sink, tag),
-        Record::TagRules(tag) => tag::show_rules(sink, tag),
-        Record::Proposal(proposal) => proposal::show(sink, shorts, proposal),
-        Record::Entry(entry) => entry::show(sink, shorts, entry),
-        Record::Session(session) => session::show(sink, shorts, session),
-        Record::SessionHandoffs(handoffs) => session::show_handoffs(sink, shorts, handoffs),
-        Record::Transcript(transcript) => transcript::show(sink, shorts, transcript),
-        Record::Memory(item) => memory::show(sink, item),
-        Record::MemoryBlock(block) => memory::show_block(sink, block),
-        Record::MemoryRevision(revision) => memory::show_revision(sink, revision),
-        Record::MemoryRefresh(refresh) => memory::show_refresh(sink, refresh),
-        Record::MemoryPrepare(prepared) => memory::show_prepare(sink, prepared),
-        Record::MemoryRefreshRetry(retry) => memory::show_refresh_retry(sink, retry),
-        Record::StoreMigrate(report) => store::show(sink, report),
-        Record::Export(report) => export::show(sink, report),
+        Record::Group(group) => group::show(sink, shorts, now, group),
+        Record::Tag(tag) => tag::show(sink, now, tag),
+        Record::TagRules(tag) => tag::show_rules(sink, now, tag),
+        Record::Proposal(proposal) => proposal::show(sink, shorts, now, proposal),
+        Record::Entry(entry) => entry::show(sink, shorts, now, entry),
+        Record::Session(session) => session::show(sink, shorts, now, session),
+        Record::SessionHandoffs(handoffs) => session::show_handoffs(sink, shorts, now, handoffs),
+        Record::Transcript(transcript) => transcript::show(sink, shorts, now, transcript),
+        Record::Memory(item) => memory::show(sink, now, item),
+        Record::MemoryBlock(block) => memory::show_block(sink, now, block),
+        Record::MemoryRevision(revision) => memory::show_revision(sink, now, revision),
+        Record::MemoryRefresh(refresh) => memory::show_refresh(sink, now, refresh),
+        Record::MemoryPrepare(prepared) => memory::show_prepare(sink, now, prepared),
+        Record::MemoryRefreshRetry(retry) => memory::show_refresh_retry(sink, now, retry),
+        Record::StoreMigrate(report) => store::show(sink, now, report),
+        Record::Export(report) => export::show(sink, now, report),
         Record::MemoryRules(rules) => memory::show_rules(sink, rules),
-        Record::Brief(brief) => brief::show(sink, brief),
+        Record::Brief(brief) => brief::show(sink, now, brief),
     }
 }
 

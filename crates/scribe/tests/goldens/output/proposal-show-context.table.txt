@@ -14,5 +14,5 @@ reason      Unmarked preferences statement: no, keep every window as its own seg
 author      scribe:session-pass
 updated_by  -
 settled_author -
-opened      2026-11-15T00:08:00Z
+opened      11-15 00:08
 settled     -

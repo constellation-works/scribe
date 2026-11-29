@@ -5,5 +5,5 @@ now_kind    event
 title       Sister's wedding
 text        The user said their sister's wedding is on 2026-12-12.
 sources     7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02
-updated     2026-11-02T00:00:00Z
-raised      2026-11-02T19:05:00Z in 7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02
+updated     11-02 00:00
+raised      11-02 19:05 in 7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02
