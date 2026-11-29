@@ -421,3 +421,121 @@ fn an_archive_imported_after_a_forget_is_erased_on_import() {
     assert!(!holds(&root, AUDIT_EXTRA));
     assert!(holds(&root, KEPT_SESSION_WORDS));
 }
+
+/// A legacy audit line whose only free text is `note`.
+fn audit_note(note: &str) -> Value {
+    serde_json::json!({
+        "format": 1,
+        "at": "2026-10-02T12:00:00Z",
+        "command": "hook stop",
+        "status": "success",
+        "target": null,
+        "error_code": null,
+        "duration_ms": 3,
+        "note": note,
+    })
+}
+
+/// Forgetting an open item erases its archived copy and the audit lines
+/// carrying its free text, and keeps a line whose only shared word is a
+/// structural value of the item: its answer location (`any`).
+#[test]
+fn forgetting_an_open_item_keeps_audit_lines_that_share_only_structural_words() {
+    const ITEM_BODY: &str = "Restart the dashboard";
+    const BLOCKED: &str = "the deploy waits on the cache";
+    const STRUCTURAL_NOTE: &str = "many runners finished";
+    let mut item = scribe_store::fixtures::entry("open-item-4", T0);
+    item.content = ITEM_BODY.to_owned();
+    item.said.clear();
+    item.author = crate::Author::agent("0-chief".parse().unwrap());
+    item.content_from = crate::ContentFrom::Agent;
+    item.cite = None;
+    item.item = Some(crate::OpenItem {
+        asked_by: "0-chief".parse().unwrap(),
+        options: Vec::new(),
+        recommended: None,
+        why: None,
+        blocked: BLOCKED.to_owned(),
+        answer_in: crate::AnswerIn::Any,
+        answer: None,
+        closed: None,
+    });
+    let dir = private_tempdir();
+    let root = dir.path().join("store");
+    let store = archive_store(
+        &root,
+        vec![entry(1, "s-1", "typed in the forgotten session"), item],
+        &[
+            audit_note(STRUCTURAL_NOTE),
+            audit_note(&format!("noted {BLOCKED} today")),
+        ],
+    );
+    store
+        .settle(
+            &Settle::Forget("open-item-4".parse().unwrap()),
+            &cite("s-2"),
+            T0,
+        )
+        .unwrap();
+    assert!(
+        !holds(&root, ITEM_BODY),
+        "the item's archived copy is erased"
+    );
+    assert!(!holds(&root, BLOCKED), "a note carrying its free text goes");
+    assert!(
+        holds(&root, STRUCTURAL_NOTE),
+        "a note sharing only `any` stays"
+    );
+    assert!(holds(&root, KEPT_SESSION_WORDS));
+}
+
+/// Forgetting a decision erases the audit lines carrying its rationale and
+/// its options, and keeps lines whose only shared words are its structural
+/// values: the decider's name and the entry it supersedes.
+#[test]
+fn forgetting_a_decision_keeps_audit_lines_that_share_only_structural_words() {
+    const RATIONALE: &str = "the nightly export is cheaper";
+    const OPTION: &str = "weekly export";
+    let mut decision = scribe_store::fixtures::entry("decision-5", T0);
+    decision.content = String::from("Export the notes nightly");
+    decision.said.clear();
+    decision.author = crate::Author::agent("0-chief".parse().unwrap());
+    decision.content_from = crate::ContentFrom::Agent;
+    decision.cite = None;
+    decision.decision = Some(crate::Decision {
+        decided_by: "0-chief".parse().unwrap(),
+        rationale: Some(RATIONALE.to_owned()),
+        reason_quote: None,
+        options: vec![OPTION.to_owned()],
+        recommended: Some(1),
+        supersedes: Some("preferences-1".parse().unwrap()),
+        settles: None,
+    });
+    let dir = private_tempdir();
+    let root = dir.path().join("store");
+    let store = archive_store(
+        &root,
+        vec![entry(1, "s-1", "typed in the forgotten session"), decision],
+        &[
+            audit_note(&format!("noted {RATIONALE} today")),
+            audit_note(&format!("chose the {OPTION} instead")),
+            audit_note("handed to 0-chief for review"),
+            audit_note("see preferences-1 for context"),
+        ],
+    );
+    store
+        .settle(
+            &Settle::Forget("decision-5".parse().unwrap()),
+            &cite("s-2"),
+            T0,
+        )
+        .unwrap();
+    assert!(!holds(&root, RATIONALE), "the rationale's note goes");
+    assert!(!holds(&root, OPTION), "the option's note goes");
+    assert!(
+        holds(&root, "handed to 0-chief"),
+        "the decider's name stays"
+    );
+    assert!(holds(&root, "see preferences-1"), "a superseded id stays");
+    assert!(holds(&root, KEPT_SESSION_WORDS));
+}
