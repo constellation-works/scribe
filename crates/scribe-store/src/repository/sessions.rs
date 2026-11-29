@@ -718,7 +718,7 @@ impl Store {
         let not_found = || -> Result<SessionId> {
             Err(Error::SessionNotFound {
                 id: input.clone(),
-                path: self.root.join(crate::SESSIONS_DIR),
+                path: self.sessions_place()?,
             })
         };
         let mut ids = Self::session_id_universe(&loaded, &handoff_sessions);

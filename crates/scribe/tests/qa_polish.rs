@@ -152,7 +152,7 @@ fn every_not_found_error_names_the_id_and_the_path_searched() {
             vec!["session", "show", "feedface"],
             "session_not_found",
             "feedface",
-            "sessions",
+            "scribe.db",
         ),
         (
             vec!["proposal", "update", "p-99"],
