@@ -6511,6 +6511,10 @@ the earlier-day form; a unit test with a fixed clock covers the other.
 Daniel approved write-ahead audit and full coverage. Single mutations start before
 dispatch. Itemized events admit their actual effects before SQLite commits and settle
 after output. Exports pair starts and outcomes by ID and show an unmatched start as unknown.
+Memory prepare and deterministic refresh admit a recovery item when their write
+imports archives or schedules pending journal replay. The item remains successful
+when a subsequent model-needed response or post-commit cleanup error occurs;
+preparation with no recovery has no item.
 
 Scribe had no release tags at scope review. Daniel’s prerelease direction was
 “when an app has never had a release (no tag release), there is no need for legacy support (STD-02 §R44). no user == no need for support”

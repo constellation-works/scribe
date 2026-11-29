@@ -378,6 +378,23 @@ impl Store {
         PENDING.with(|p| p.borrow().as_ref().is_some_and(|p| p.root == self.root))
     }
 
+    /// Whether the current write has recovery effects to commit or finish.
+    #[must_use]
+    pub fn pending_recovery(&self) -> bool {
+        PENDING.with(|p| {
+            p.borrow()
+                .as_ref()
+                .filter(|p| p.root == self.root)
+                .is_some_and(|p| {
+                    p.after.journals
+                        || !p.after.archive_removals.is_empty()
+                        || p.moved
+                            .as_ref()
+                            .is_some_and(|m| m.archives > 0 || m.archived > 0)
+                })
+        })
+    }
+
     /// The connection of the transaction under way, if it began.
     pub(crate) fn open_conn(&self) -> Option<Rc<cw_sqlite::Writer>> {
         PENDING.with(|p| {

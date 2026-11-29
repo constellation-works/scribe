@@ -144,6 +144,10 @@ pub fn apply<E: PortError>(
 /// a model rebuild, or a store error.
 pub fn refresh_deterministic<E: PortError>(ctx: &Ctx<'_, E>) -> Result<(), Error<E>> {
     let prepared = prepare(ctx)?;
+    check_deterministic(prepared)
+}
+
+pub(super) fn check_deterministic<E>(prepared: PreparedRefresh) -> Result<(), Error<E>> {
     if prepared.nothing_new {
         return Ok(());
     }
