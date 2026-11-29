@@ -574,6 +574,10 @@ Rebuild also checks after acquiring its per-session lock.
   free-text value is deleted. An audit line's structural fields (ids,
   command, status, author, codes, counts) never match, so an entry whose
   body is a common word such as `success` removes no unrelated event.
+  An archived entry's words are the free-text fields its live copy has
+  (its body, said and quote, and a decision's or open item's reasons,
+  options, answer and note); its answer location, authors, ids and times
+  match nothing, so an audit line that shares only those is kept.
   Unrelated archived records are kept. Phases 6–7 erased the
   `pre-sqlite-<date>/` and `pre-issue-<date>/` files after the commit,
   under `locks/archive-forget.lock`, with the obligation kept in

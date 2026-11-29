@@ -523,8 +523,10 @@ fn push_text(out: &mut Vec<String>, value: Option<&Value>) {
 }
 
 /// The free-text fields of an archived entry, as `erased_texts` reads a
-/// live one: the body, what was said and quoted, and every string of its
-/// decision or item.
+/// live one (`redact::entry_fields`): the body, what was said and quoted,
+/// and a decision's or open item's reasons, options, answer and note. Its
+/// structural values (the answer location, authors, ids, cites, times) are
+/// not the entry's words, so an audit line that shares only those stays.
 fn archived_entry_texts(record: &Value, out: &mut Vec<String>) {
     push_text(out, record.get("body"));
     push_text(out, record.get("text"));
@@ -539,6 +541,12 @@ fn archived_entry_texts(record: &Value, out: &mut Vec<String>) {
         "/instruction/quote",
         "/removal_instruction/quote",
         "/outcome/reason",
+        "/decision/rationale",
+        "/decision/reason_quote",
+        "/item/why",
+        "/item/blocked",
+        "/item/answer/words",
+        "/item/closed/note",
     ] {
         push_text(out, front.pointer(pointer));
     }
@@ -547,9 +555,9 @@ fn archived_entry_texts(record: &Value, out: &mut Vec<String>) {
             push_text(out, turn.get("text"));
         }
     }
-    for key in ["decision", "item"] {
-        if let Some(value) = front.get(key) {
-            strings(value, out);
+    for pointer in ["/decision/options", "/item/options"] {
+        if let Some(options) = front.pointer(pointer) {
+            strings(options, out);
         }
     }
 }
