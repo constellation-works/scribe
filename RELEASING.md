@@ -103,9 +103,9 @@ The tag push starts the `release binaries` workflow ([release.yml](.github/workf
 
 Review and publish the draft release the tag workflow created. Do not create the release by hand. Check that it holds:
 
-- `install.sh`;
+- `install.sh` and `install.sh.sha256`;
 - `scribe-<target>` and `scribe-<target>.sha256` for each of the four targets, eight files in all;
-- checksums that match for all four binaries before publishing. Sign in to GitHub CLI with an account that has push access to this repository, then download the authenticated draft assets and compare every pair:
+- checksums that match the installer and all four binaries before publishing. Sign in to GitHub CLI with an account that has push access to this repository, then download the authenticated draft assets and compare every pair:
 
   ```sh
   set -eu
@@ -127,6 +127,14 @@ Review and publish the draft release the tag workflow created. Do not create the
     exit 1
   fi
 
+  # Match both the checksum and the installer in the tagged source tree.
+  git show "$tag:install.sh" > "$assets_dir/tagged-install.sh"
+  cmp "$assets_dir/tagged-install.sh" "$assets_dir/install.sh"
+  test -s "$assets_dir/install.sh.sha256"
+  actual=$(checksum < "$assets_dir/install.sh")
+  test "${actual%% *}" = "$(cat "$assets_dir/install.sh.sha256")"
+  echo "verified install.sh"
+
   for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
     asset="scribe-$target"
     binary="$assets_dir/$asset"
@@ -146,7 +154,7 @@ Review and publish the draft release the tag workflow created. Do not create the
   done
   ```
 
-  The draft-state check and authenticated download ensure this inspects the unpublished release assets. Any missing pair or mismatch stops the check. After publishing, `sh install.sh v<X.Y.Z>` may be used as an optional smoke check for only the current machine's target; it does not replace the four-pair draft check.
+  The draft-state check and authenticated download ensure this inspects the unpublished release assets. Any missing pair, mismatch or difference from the tagged installer stops the check. After publishing, the verified README install path may be used as an optional smoke check for only the current machine's target; it does not replace the four-pair draft check.
 
 Replace the generated notes with the compiled `## <X.Y.Z>` section of `CHANGELOG.md`, then publish. The README Quick start installs from this release, so publish before announcing.
 
