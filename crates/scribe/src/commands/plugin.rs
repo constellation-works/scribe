@@ -794,4 +794,38 @@ mod tests {
         let _restore = RestoreMode(&closed, mode);
         assert_eq!(refuse(&closed), "not_configured");
     }
+
+    #[test]
+    #[cfg(unix)]
+    fn antigravity_home_refuses_a_trailing_slash_symlink_and_accepts_a_directory() {
+        use std::os::unix::fs::symlink;
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("root");
+        let real = temp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = temp.path().join("link");
+        symlink(&real, &link).unwrap();
+
+        let with_slash = |path: &std::path::Path| {
+            let mut slashed = path.as_os_str().to_owned();
+            slashed.push("/");
+            std::path::PathBuf::from(slashed)
+        };
+        let accept = |home: &std::path::Path| {
+            let config = json!({"root": root, "transcripts": "", "antigravity_home": home});
+            let routine = routine_context(&config, Transcripts::CodexFallback).unwrap();
+            assert_eq!(routine.provider(), scribe_core::Provider::Antigravity);
+            assert_eq!(routine.transcripts(), Some(home));
+        };
+        accept(&real);
+        accept(&with_slash(&real));
+
+        let slashed_link = with_slash(&link);
+        let config = json!({"root": root, "transcripts": "", "antigravity_home": slashed_link});
+        assert_eq!(
+            error_code(routine_context(&config, Transcripts::CodexFallback)),
+            "not_configured"
+        );
+    }
 }

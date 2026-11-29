@@ -21,6 +21,7 @@ use crate::{Config, Label, Provider, Redactor, SessionId, Store, unresolved_reda
 use cw_app::env::{
     CLICOLOR_FORCE, COLUMNS, EnvVar, FORMAT as KIT_FORMAT, HOME, NO_COLOR, ROOT as KIT_ROOT, TERM,
 };
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -617,7 +618,9 @@ impl Context {
 ///
 /// Only the final component is checked, matching `O_NOFOLLOW` on the
 /// configured root. Ancestors may be links, which is how temporary directories
-/// and ordinary home layouts stay usable.
+/// and ordinary home layouts stay usable. A trailing separator is dropped
+/// before that check: on Unix, `lstat` of `link/` follows a symlink to a
+/// directory and would report the target, not the link.
 ///
 /// # Errors
 ///
@@ -625,14 +628,41 @@ impl Context {
 /// missing, [`std::io::ErrorKind::InvalidInput`] when it is a symbolic link or
 /// not a directory, and the directory listing's error when it cannot be read.
 pub fn readable_directory(path: &Path) -> std::io::Result<()> {
-    let meta = scribe_tools::fs::symlink_metadata(path)?;
+    let checked = path_for_symlink_check(path);
+    let meta = scribe_tools::fs::symlink_metadata(checked.as_ref())?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "the path is a symbolic link or not a directory",
         ));
     }
-    scribe_tools::fs::read_dir(path).map(|_| ())
+    scribe_tools::fs::read_dir(checked.as_ref()).map(|_| ())
+}
+
+/// `path` with trailing separators removed, so [`readable_directory`] stats
+/// the final component itself.
+///
+/// On Unix a trailing separator is an empty final component, and `lstat`
+/// follows a symlink in the component before it. The root path is unchanged.
+fn path_for_symlink_check(path: &Path) -> Cow<'_, Path> {
+    if !has_trailing_separator(path) {
+        return Cow::Borrowed(path);
+    }
+    let trimmed: PathBuf = path.components().collect();
+    if trimmed.as_os_str().is_empty() {
+        Cow::Borrowed(path)
+    } else {
+        Cow::Owned(trimmed)
+    }
+}
+
+/// Whether `path` ends in a platform separator (`/` or, on Windows, `\`).
+fn has_trailing_separator(path: &Path) -> bool {
+    path.as_os_str()
+        .to_string_lossy()
+        .chars()
+        .next_back()
+        .is_some_and(std::path::is_separator)
 }
 
 /// The variable a provider sets to the calling session's id: what `group`
