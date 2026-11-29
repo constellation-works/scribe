@@ -3,6 +3,14 @@
 At natural pauses (the brief or the end of a task), group a few suggestions
 at a time and keep the work moving.
 
+## Contents
+
+- [Pending memory claims](#pending-memory-claims)
+- [Explicit spoken instructions to record an entry](#explicit-spoken-instructions-to-record-an-entry)
+- [Tags and capture rules](#tags-and-capture-rules)
+- [Model settings and redaction](#model-settings-and-redaction)
+- [Stale sessions](#stale-sessions)
+
 ## Pending memory claims
 
 When the hook acknowledged `/scribe on` or
