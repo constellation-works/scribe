@@ -11,7 +11,8 @@
 //! documents it as an accident guard (STD-05 R5).
 
 use scribe_core::CommandError;
-use std::io::Read;
+
+use crate::commands::{StdinError, read_stdin_bounded};
 
 /// The largest payload read from stdin. A prompt with pasted logs can be
 /// large, but not this large; more is refused rather than buffered without
@@ -20,20 +21,14 @@ const MAX_PAYLOAD: u64 = 16 * 1024 * 1024;
 
 /// Read the whole of stdin, up to [`MAX_PAYLOAD`].
 pub(super) fn read_stdin() -> Result<Vec<u8>, CommandError> {
-    let mut input = Vec::new();
-    std::io::stdin()
-        .lock()
-        .take(MAX_PAYLOAD + 1)
-        .read_to_end(&mut input)
-        .map_err(|source| CommandError::Read {
-            what: String::from("stdin"),
-            source,
-        })?;
-    if u64::try_from(input.len()).unwrap_or(u64::MAX) > MAX_PAYLOAD {
-        return Err(CommandError::HookPayload(format!(
+    read_stdin_bounded(MAX_PAYLOAD).map_err(|err| match err {
+        StdinError::Overrun => CommandError::HookPayload(format!(
             "stdin is larger than {} MiB",
             MAX_PAYLOAD / 1024 / 1024
-        )));
-    }
-    Ok(input)
+        )),
+        StdinError::Read(source) => CommandError::Read {
+            what: String::from("stdin"),
+            source,
+        },
+    })
 }

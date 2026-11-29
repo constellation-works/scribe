@@ -1,9 +1,9 @@
 use clap::Args;
 use scribe_core::apps::memory::{ApplyRefreshRequest, Command, exec};
 use scribe_core::composition::Context;
-use std::io::Read;
 
 use super::outcome::output;
+use crate::commands::{StdinError, read_stdin_bounded};
 use crate::{error::CliError, output::Output};
 
 /// The most bytes `memory apply` reads from stdin.
@@ -23,14 +23,16 @@ Examples:
 pub(crate) struct ApplyArgs {}
 
 pub(super) fn run(ApplyArgs {}: ApplyArgs, ctx: &Context) -> Result<Output, CliError> {
-    let mut raw = Vec::new();
-    std::io::stdin()
-        .take(MAX_APPLY_INPUT)
-        .read_to_end(&mut raw)
-        .map_err(|source| CliError::Read {
+    let raw = read_stdin_bounded(MAX_APPLY_INPUT).map_err(|err| match err {
+        StdinError::Overrun => CliError::Usage(format!(
+            "memory apply input exceeds {} MiB",
+            MAX_APPLY_INPUT / 1024 / 1024
+        )),
+        StdinError::Read(source) => CliError::Read {
             what: String::from("stdin"),
             source,
-        })?;
+        },
+    })?;
     let request: ApplyRefreshRequest = serde_json::from_slice(&raw).map_err(|err| {
         CliError::Usage(format!(
             "memory apply expects JSON on stdin ({{basis, cursor_to, session_ids, backlog, passed_stems, answer}}): {err}"

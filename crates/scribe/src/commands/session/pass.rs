@@ -8,15 +8,18 @@ use scribe_core::apps::session::{
 };
 use scribe_core::composition::Context;
 use serde_json::Value;
-use std::io::Read;
 
 use super::passed;
+use crate::commands::{StdinError, read_stdin_bounded};
 use crate::error::CliError;
 use crate::output::Output;
 
 /// Redact, flatten and bound a failure reason, as a pass report has it.
 #[cfg(test)]
 pub(super) use scribe_core::apps::session::short_reason;
+
+/// The most bytes a session-pass step reads from stdin.
+const MAX_STEP_INPUT: u64 = 1024 * 1024;
 
 pub(super) const PASS_EXAMPLES: &str =
     "The scribe-session-pass Orbit routine ships disabled. Once enabled on a
@@ -116,17 +119,15 @@ pub(super) fn run(args: PassArgs, ctx: &Context) -> Result<Output, CliError> {
 }
 
 pub(super) fn step_stdin(name: &str, ctx: &Context) -> Result<Output, CliError> {
-    let mut raw = Vec::new();
-    std::io::stdin()
-        .take(1024 * 1024 + 1)
-        .read_to_end(&mut raw)
-        .map_err(|source| CliError::Read {
+    let raw = read_stdin_bounded(MAX_STEP_INPUT).map_err(|err| match err {
+        StdinError::Overrun => {
+            scribe_core::CommandError::Usage("pass input exceeds 1 MiB".into()).into()
+        }
+        StdinError::Read(source) => CliError::Read {
             what: "stdin".into(),
             source,
-        })?;
-    if raw.len() > 1024 * 1024 {
-        return Err(scribe_core::CommandError::Usage("pass input exceeds 1 MiB".into()).into());
-    }
+        },
+    })?;
     let input = if raw.is_empty() && name == "session-pass-prepare" {
         serde_json::json!({})
     } else {

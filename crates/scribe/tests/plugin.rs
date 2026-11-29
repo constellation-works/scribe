@@ -143,3 +143,26 @@ fn a_malformed_envelope_is_one_error_envelope() {
         "invalid_envelope"
     );
 }
+
+#[test]
+fn an_envelope_over_one_mib_is_refused_not_truncated() {
+    const CAP: usize = 1024 * 1024;
+    let s = Setup::new();
+    let envelope = br#"{"schema_version":1,"tool":"scribe.delete-everything","input":{}}"#;
+    let padded = |len: usize| {
+        let mut raw = envelope.to_vec();
+        raw.resize(len, b' ');
+        raw
+    };
+
+    let at_cap = s.reply_raw(&padded(CAP));
+    assert_eq!(error_code(&at_cap), "unknown_tool", "{at_cap}");
+
+    let over = s.reply_raw(&padded(CAP + 1));
+    assert_eq!(error_code(&over), "invalid_envelope", "{over}");
+    assert_eq!(
+        over["error"]["message"], "stdin is larger than 1 MiB",
+        "{over}"
+    );
+    assert_eq!(over["error"]["retryable"], false, "{over}");
+}
