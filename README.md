@@ -8,7 +8,7 @@
   <a href="https://github.com/constellation-works/scribe/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/constellation-works/scribe/ci.yml?branch=agent-main" alt="CI" /></a>
 </p>
 
-Scribe keeps the preferences you mark and the chat sessions you choose to catalog, on your own machine. An agent can search those records and read them with the same command-line tool.
+Scribe keeps the preferences you mark and the chat sessions you choose to catalog on your own machine. Agents can search those records and cite where each one came from with the same command-line tool.
 
 Scribe is pre-1.0. It runs on Linux and macOS; a Windows host is not supported.
 
@@ -31,7 +31,7 @@ Agent:   scribe search "stable"
 scribe:  Finds the entry, and quotes your sentence.
 ```
 
-The `#scribe` marker works in Claude Code, Codex and Antigravity. `/scribe on` is the Claude Code and Antigravity command, and Codex takes an exact `$scribe on`. The Claude Code, Codex and Antigravity installs are in the [guide](docs/guide.md). Orbit jobs run the activities for session distillation, profile refresh and group summaries.
+The `#scribe` marker works in Claude Code, Codex and Antigravity. Type `/scribe on` in Claude Code or Antigravity, or the exact `$scribe on` in Codex, to catalog a session. Install each integration from the [guide](docs/guide.md); Antigravity uses a [native plugin](docs/guide.md#antigravity-package). Orbit jobs run session distillation, profile refresh and group summaries.
 
 ## Quick start
 
@@ -46,21 +46,30 @@ scribe entry list --tag preferences --status active
 1. Install with the block above. `make install` copies the `scribe` binary to `~/.cargo/bin`.
 2. Read the page from `scribe brief`. An empty data directory still prints it.
 3. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
-4. To mark a sentence or catalog a session, install the Claude Code, Codex or Antigravity package. The steps are in the [guide](docs/guide.md).
+4. To mark a sentence or catalog a session, install the Claude Code, Codex or Antigravity integration using the [guide](docs/guide.md).
 5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.
 
-The shipped catchers include `preferences` (alias `preference`), `standard`, and `rule` (alias `rules`). `rule` records operating rules for agents; rules for code or documentation belong under `standard`.
+## Features
 
-## Session groups
+### Session groups
 
-A group links sessions working together and captures typed user turns while open. Type `/scribe group <slug>` in Claude Code or Antigravity (or `$scribe group <slug>` in Codex) to open a project group if absent and join on an automatic short-session-id seat with role `member`, and `/scribe group add <slug> <session-id>...` to add named sessions to it, including the session typing the line only when its ID is named. If a named session has a transcript on disk, scribe checks and reads it before storing its typed turns; if no transcript exists, scribe adds membership only. A present transcript that fails verification or cannot be read causes the hook to refuse the entire line without changes. A Codex transcript that cannot be parsed is also refused; for Claude Code, invalid JSON lines are skipped, so a transcript with no parseable lines can still be added with zero typed turns. Agents join with `scribe group join <slug> --author <name>` without `--as` or `--role`. For a named-seat group, open it from the session where you asked for it, quoting your typed words, and join each seat under its own author; `<id>` accepts a group id, unique prefix, or open project slug.
+A group links sessions working on the same task and keeps eligible typed turns while it is open. Type `/scribe group <slug>` in Claude Code or Antigravity to open or join a project group; in Codex, type `$scribe group <slug>`. Scribe detects the caller from session environment variables, checking Claude Code, Codex, then Antigravity, so you do not need `--provider` just to identify the current session.
 
-```sh
-scribe group open --title 'Release review' --kind review --project scribe --quote 'open a release review'
-scribe group join <id> --as editor --role reviewer --author aide
-scribe group join <slug> --author aide
-scribe group show <slug> --json
+```text
+/scribe group release-review
 ```
+
+Agents can join with `scribe group join <slug> --author <name>`. See the [group controls, transcript checks and refusal rules](docs/guide.md#what-a-mark-does).
+
+### Terminal output
+
+Terminal lists fit the available width and omit optional columns when needed; the [terminal table spec](docs/design/scribe/specs/terminal-tables.md) names them. Detail views wrap long values, and times use a short UTC form: `HH:MM` today and `MM-DD HH:MM` on other days.
+
+### Tags and audit
+
+The shipped tags include `preferences` (alias `preference`), `standard`, and `rule` (alias `rules`). `rule` records operating rules for agents; rules for code or documentation belong under `standard`.
+
+Mutating commands and refusals leave audit lines in `audit.jsonl` beside `scribe.db`. They record command outcomes, IDs and error codes, not instruction or record text.
 
 <details>
 <summary>Other ways to set it up</summary>
