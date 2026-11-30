@@ -36,6 +36,9 @@ and read its transcript for quote checks.
   its holder has been idle for a day or, in Claude Code, this session was cleared
   from that holder. Pass `--replace`, which takes the seat from its holder, only
   when the human says so. A closed group takes no members.
+- **Replaced seat.** A session another session has replaced on its seat is refused
+  with or without `--replace`, which does not apply to it. It must run
+  `scribe group leave` before rejoining.
 - **Leave.** `scribe group leave` takes the calling session off its seat and
   drops the seat when nobody else holds it. Run it when the human asks. It also
   deletes this session's turns held only on group consent (turns it also

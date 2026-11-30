@@ -332,7 +332,9 @@ impl GroupVerbs for Store {
                         }
                         return Err(refusal(
                             WriteRefusal::SeatOccupied,
-                            format!("seat {seat} is held by session {latest}; pass --replace to take it over"),
+                            format!(
+                                "this session was replaced on seat {seat} by session {latest}; run `scribe group leave` before rejoining"
+                            ),
                         ));
                     }
                     if role.as_ref().is_some_and(|r| r != &stored_role) {

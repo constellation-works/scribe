@@ -127,7 +127,10 @@ fn seat_chains_replacement_handoffs_and_mistaken_joins() {
     );
     let replaced_join = join(&f, A, "g-1", &[], 1);
     assert_eq!(replaced_join["code"], "seat_occupied");
-    assert!(replaced_join["error"].as_str().unwrap().contains(B));
+    let hint = replaced_join["error"].as_str().unwrap();
+    assert!(hint.contains(B), "{hint}");
+    assert!(hint.contains("scribe group leave"), "{hint}");
+    assert!(!hint.contains("--replace"), "{hint}");
     assert_eq!(
         show_group(&f, A, "g-1")["seats"][0]["transcripts"],
         json!([A, B])
