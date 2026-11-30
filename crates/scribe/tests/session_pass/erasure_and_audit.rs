@@ -222,9 +222,7 @@ fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
     };
 
     // (a) `session pass`: window 1 persists the retired-tag closure of `p-1`;
-    // window 2 replaces `control.json` with a symlink and fails so
-    // `job.failed(failure)?` returns `Err(store_symlink)` and bypasses
-    // `Output::Pass`.
+    // window 2 stages a symlink before the separate fail step is admitted.
     {
         let s = Setup::new();
         s.config("[catalog]\nwindow_messages = 1\n");
@@ -242,6 +240,9 @@ fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
         let staged = control_path.clone();
         let preserved = s.fx.elsewhere("previous-control.json");
         let save = preserved.clone();
+        let audit_path = s.fx.root().join("audit.jsonl");
+        let audit_saved = s.fx.elsewhere("audit-before-rejection");
+        let audit_copy = audit_saved.clone();
         // Finish exactly one window before introducing the refusal.
         let prepared = pass::cli_step(&s.fx, &[], "prepare", json!({"sessions": [ON]})).unwrap();
         let fixed = s
@@ -258,6 +259,7 @@ fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
         .unwrap();
         assert_eq!(applied["status"], "written");
         s.before_answer.replace(Some(Box::new(move || {
+            std::fs::copy(audit_path, audit_copy).unwrap();
             if staged.exists() {
                 std::fs::rename(&staged, save).unwrap();
             }
@@ -293,20 +295,13 @@ fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
             "persisted closure p-1 must be audited on early ? abort: {new_audit:?}"
         );
         assert_eq!(
-            new_audit
-                .iter()
-                .filter(|e| {
-                    e["command"] == "session pass"
-                        && e["status"] == "failure"
-                        && e["error_code"] == "store_symlink"
-                })
-                .count(),
-            1,
-            "{new_audit:?}"
+            std::fs::read(s.fx.root().join("audit.jsonl")).unwrap(),
+            std::fs::read(audit_saved).unwrap(),
+            "preflight rejection must not alter the audit log"
         );
     }
 
-    // (b) `session catalog`: same two-window failure where `job.failed` aborts.
+    // (b) `session catalog`: the separate fail step is also rejected before admission.
     {
         let s = Setup::new();
         s.config("[catalog]\nwindow_messages = 1\n");
@@ -321,9 +316,13 @@ fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
         let control_path = s.fx.root().join("control.json");
         s.answers(&[Some(answer()), None]);
         let staged = control_path.clone();
+        let audit_path = s.fx.root().join("audit.jsonl");
+        let audit_saved = s.fx.elsewhere("catalog-audit-before-rejection");
+        let audit_copy = audit_saved.clone();
         // The second window's activity fails after staging the symlink.
         s.before_answer_after.set(1);
         s.before_answer.replace(Some(Box::new(move || {
+            std::fs::copy(audit_path, audit_copy).unwrap();
             // As `ln -sf` did: replace the exported control file.
             if staged.exists() {
                 std::fs::remove_file(&staged).unwrap();
@@ -362,18 +361,31 @@ fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
             "persisted closure p-1 must be audited on catalog early ? abort: {new_audit:?}"
         );
         assert_eq!(
-            new_audit
-                .iter()
-                .filter(|e| {
-                    e["command"] == "session catalog"
-                        && e["status"] == "failure"
-                        && e["error_code"] == "store_symlink"
-                })
-                .count(),
-            1,
-            "{new_audit:?}"
+            std::fs::read(s.fx.root().join("audit.jsonl")).unwrap(),
+            std::fs::read(audit_saved).unwrap(),
+            "preflight rejection must not alter the audit log"
         );
     }
 }
 
 // --- statements (2_design.md §11.1) ------------------------------------------
+
+#[test]
+fn pass_failure_after_admission_is_audited() {
+    let s = Setup::new();
+    s.scribe("/scribe on");
+    let prepared = pass::cli_step(&s.fx, &[], "prepare", json!({"sessions": [ON]})).unwrap();
+    let mut basis = prepared["basis"].clone();
+    basis["seal"] = json!("tampered");
+    let before = s.audit_lines();
+    let out = pass::cli_step(&s.fx, &[], "fail", json!({"basis": basis})).unwrap_err();
+    let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(reply["ok"], false, "{reply}");
+    let lines = support::audit_lines(&s.fx.root());
+    assert_eq!(lines.len(), before + 1);
+    let failure = lines.last().unwrap();
+    assert_eq!(failure["command"], "session pass");
+    assert_eq!(failure["status"], "failure");
+    assert_eq!(reply["error"]["code"], "invalid_input");
+    assert_eq!(failure["error_code"], "usage_error");
+}

@@ -27,7 +27,7 @@ use crate::runtime::errors::CommandError;
 use crate::{Config, Label, Provider, Redactor, SessionId, Store, unresolved_redact_env};
 
 pub use execute::after_output;
-pub(crate) use execute::execute;
+pub(crate) use execute::{declare_audit, execute};
 
 /// Define an accessor of the context's state: public to the binary's tests
 /// (`test-support`), which read the store and the clock they run against,

@@ -13,7 +13,7 @@ use std::path::Path;
 
 use crate::Provider;
 use crate::composition::{Context, execute};
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 
 pub use install::{
@@ -88,7 +88,7 @@ pub type Error = crate::Error;
 /// A refused or failed install, a runtime missing from `PATH`, or an
 /// executable path that cannot be read or is not UTF-8.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
-    let audit = Audit::declared(command.audit(), || command.subject(ctx));
+    let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |handle| {
         Ok(match command {
             Command::Init {

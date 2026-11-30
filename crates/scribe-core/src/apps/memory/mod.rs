@@ -18,7 +18,7 @@ mod window;
 
 use crate::composition::{Context, execute};
 use crate::memory::NowItem;
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::runtime::{Ctx, PortError};
 use crate::{AuthorName, MemoryShown, Provider, SessionId};
@@ -259,7 +259,7 @@ impl From<Error<crate::runtime::errors::CommandError>> for crate::runtime::error
 ///
 /// [`Error`]: a refusal, the config, the redactor, or the store.
 pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
-    let audit = Audit::declared(command.audit(), || command.subject(ctx));
+    let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |handle| {
         if matches!(command, Command::Refresh) && ctx.provider() == Provider::Antigravity {
             return Err(CommandError::Usage(

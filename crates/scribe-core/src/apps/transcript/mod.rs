@@ -13,7 +13,7 @@ mod read;
 
 use crate::apps::session::CatalogError;
 use crate::composition::{Context, execute};
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::runtime::{Ctx, PortError};
 use crate::{Provider, SessionId};
@@ -87,7 +87,7 @@ pub type Error<E> = CatalogError<E>;
 /// id, a transcript refused by its provenance check or unreadable, or a
 /// store error.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
-    let audit = Audit::declared(command.audit(), || command.subject(ctx));
+    let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |_handle| Ok(run(&ctx.core(), command)?))
 }
 

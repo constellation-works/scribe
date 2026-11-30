@@ -139,6 +139,16 @@ pub enum Error {
         /// The newest format this build understands.
         supported: u32,
     },
+    /// A newer migration is in the WAL but may not yet be visible.
+    #[error("{}: a migration to schema version {high} is recorded in the write-ahead log and may not have taken effect; this build supports through version {supported}; the command wrote nothing; upgrade this tool", path.display())]
+    UnsettledSchema {
+        /// The database file.
+        path: PathBuf,
+        /// The newer version recorded in the WAL.
+        high: u32,
+        /// The newest supported version.
+        supported: u32,
+    },
     /// A write or migration could not acquire its lock before the deadline (STD-03 R7).
     #[error(
         "{} is locked by {holder} (waited {waited_ms} ms); retry when it finishes",
@@ -262,7 +272,7 @@ impl Error {
             Self::Corrupt { .. } => "store_corrupt",
             Self::Config { .. } => "config_invalid",
             Self::Database { .. } => "store_database",
-            Self::NewerFormat { .. } => "store_too_new",
+            Self::NewerFormat { .. } | Self::UnsettledSchema { .. } => "store_too_new",
             Self::Locked { .. } => "store_locked",
             Self::Symlink { .. } => "store_symlink",
             Self::ForeignOwner { .. } => "store_foreign_owner",

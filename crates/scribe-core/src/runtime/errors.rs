@@ -271,3 +271,20 @@ impl From<CommandError> for cw_base::Error {
         Self::new(kind, code, err)
     }
 }
+
+#[cfg(test)]
+mod preflight_tests {
+    use super::CommandError;
+
+    #[test]
+    fn unsettled_schema_has_the_incompatible_kind() {
+        let store = scribe_store::Error::UnsettledSchema {
+            path: "scribe.db".into(),
+            high: 999,
+            supported: 21,
+        };
+        let error: cw_base::Error = CommandError::from(store).into();
+        assert_eq!(error.code(), "store_too_new");
+        assert_eq!(error.kind(), cw_base::Kind::Incompatible);
+    }
+}

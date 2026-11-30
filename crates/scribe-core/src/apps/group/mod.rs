@@ -26,7 +26,7 @@ use crate::composition::{Context, execute};
 use crate::group::{GroupAdded, GroupAddition, SeatStart};
 use crate::message::NewMessage;
 use crate::runtime::audit::HookOutcome;
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::runtime::{Ctx, PortError, Unreadable, resolve};
 use crate::{Project, Provider, Redactor, Related, SessionId, Store, transcript};
@@ -292,7 +292,7 @@ pub(crate) fn refusal(session: &SessionId, code: &'static str) -> HookOutcome {
 ///
 /// [`Error`]: the flow's own error, as it was before the app moved.
 pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError> {
-    let audit = Audit::declared(command.audit(), || command.subject(ctx));
+    let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |handle| {
         Ok(run(&ctx.core_with_notes(handle), command, handle)?)
     })

@@ -219,6 +219,22 @@ impl Store {
         Ok(db::files::resolve_root(&self.root)?.unwrap_or_else(|| self.root.clone()))
     }
 
+    /// Check compatibility without writing or taking a lock before audit admission.
+    ///
+    /// # Errors
+    ///
+    /// Returns a store error if compatibility cannot be established.
+    pub fn preflight(&self) -> Result<()> {
+        if !self.root_exists()? {
+            return Ok(());
+        }
+        let started = std::time::Instant::now();
+        db::database(&self.root, self.lock_wait)
+            .preflight()
+            .map_err(|error| db::from_sqlite_error(error, started))?;
+        self.check_stamp()
+    }
+
     /// A store at `root`. Performs no I/O. The caller resolves `root`
     /// (STD-02 R3): this crate never reads the environment or the home
     /// directory.
