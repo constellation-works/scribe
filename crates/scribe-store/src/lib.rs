@@ -136,7 +136,7 @@ pub use contracts::tag::{
     ActionTag, CAPTURE_TEXT_CHARS, CaptureFrom, CaptureRoute, CaptureRules, FINDING_TAG, Rule,
     RuleOrigin, StoreTag, TagDef, TagError, TagTable,
 };
-pub use cw_app::audit::FILE as AUDIT_FILE;
+pub(crate) use cw_app::audit::FILE as AUDIT_FILE;
 pub use db::documents::{ExportCounts, ExportFormat};
 pub use db::locks::SessionLock;
 pub use db::write::{ImportFacts, Imported};
@@ -150,33 +150,31 @@ pub use repository::memory::{
     ProfileRevision,
 };
 pub use repository::memory::{bare, not_found};
-pub use repository::sessions::{
-    LOCKS_DIR, LoadedSessions, SessionErasure, SessionForget, SessionRow,
-};
+pub use repository::sessions::{LoadedSessions, SessionErasure, SessionForget, SessionRow};
 pub use repository::{Snapshot, Tx};
 // The entry and handoff shapes, as modules: callers name them by path
 // (`scribe_store::entry::Entry`, `scribe_store::handoff::MAX_CHARS`).
 pub use contracts::{entry, handoff, provider, record};
 
 /// The configuration file's name under the data directory.
-pub const CONFIG_FILE: &str = "config.toml";
+pub(crate) const CONFIG_FILE: &str = "config.toml";
 /// The entries directory's name under the data directory.
-pub const ENTRIES_DIR: &str = "entries";
+pub(crate) const ENTRIES_DIR: &str = "entries";
 /// The session records directory's name under the data directory.
-pub const SESSIONS_DIR: &str = "sessions";
+pub(crate) const SESSIONS_DIR: &str = "sessions";
 /// The memory directory's name under the data directory.
-pub const MEMORY_DIR: &str = "memory";
+pub(crate) const MEMORY_DIR: &str = "memory";
 /// The control document's name under the data directory.
-pub const CONTROL_FILE: &str = "control.json";
+pub(crate) const CONTROL_FILE: &str = "control.json";
 /// The proposals document's name under the data directory.
-pub const PROPOSALS_FILE: &str = "proposals.json";
+pub(crate) const PROPOSALS_FILE: &str = "proposals.json";
 /// The store tags' stamp file.
 pub(crate) const TAGS_FILE: &str = "tags.json";
 /// Consumers' pickups of action entries, from format 8.
-pub const PICKUPS_FILE: &str = "pickups.json";
+pub(crate) const PICKUPS_FILE: &str = "pickups.json";
 /// Each `#scribe` annotation marker's outcome, from format 22
 /// (2_design.md §14.5).
-pub const MARKS_FILE: &str = "marks.json";
+pub(crate) const MARKS_FILE: &str = "marks.json";
 
 /// The legacy issue records' directory: a file store kind removed in
 /// phase 2, refused like the rest of a file store.
@@ -187,7 +185,7 @@ const RECORD_EXT: &str = ".md";
 
 /// How long a writer waits for another writer before refusing (STD-03 R7):
 /// `cw-sqlite`'s lock wait on `scribe.db`, and the per-session locks' wait.
-pub const DEFAULT_LOCK_WAIT: Duration = Duration::from_secs(10);
+pub(crate) const DEFAULT_LOCK_WAIT: Duration = Duration::from_secs(10);
 
 /// The shortest prefix accepted for id resolution, in characters.
 pub(crate) const MIN_PREFIX: usize = crate::session::MIN_ID_PREFIX;
@@ -316,7 +314,7 @@ pub(crate) fn resolve_id_index(input: &str, ids: &[String]) -> Result<Option<usi
 ///
 /// `usage_error` for an input shorter than [`MIN_PREFIX`] that is not an id;
 /// `id_ambiguous` when several ids match.
-pub fn resolve_prefix(input: &str, ids: &[String]) -> Result<Option<String>> {
+pub(crate) fn resolve_prefix(input: &str, ids: &[String]) -> Result<Option<String>> {
     Ok(resolve_id_index(input, ids)?.map(|i| ids[i].clone()))
 }
 

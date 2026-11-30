@@ -25,19 +25,17 @@ use crate::db::files;
 use crate::db::{self, FileOp, HistoryRow, Journal, MemoryCommit, Revision, Writer, codec};
 use crate::error::refusal;
 use crate::error::{Error, Result};
+use crate::{MEMORY_DIR, RECORD_EXT, SessionId, Skipped, Store, WriteRefusal};
 use crate::{MemoryContext, PendingContext};
 use crate::{Milestone, NowItem, Pending, ProfileView, Refusal, Stem};
-use crate::{RECORD_EXT, SessionId, Skipped, Store, WriteRefusal};
 
-pub use crate::MEMORY_DIR;
-
-/// The `now` items' directory under [`MEMORY_DIR`].
+/// The `now` items' directory under `MEMORY_DIR`.
 pub const NOW_DIR: &str = "now";
 
-/// The milestones' directory under [`MEMORY_DIR`].
+/// The milestones' directory under `MEMORY_DIR`.
 pub const MILESTONES_DIR: &str = "milestones";
 
-/// The profile's file under [`MEMORY_DIR`].
+/// The profile's file under `MEMORY_DIR`.
 pub const PROFILE_FILE: &str = "profile.md";
 
 impl<A: Access> Memory<'_, A> {
