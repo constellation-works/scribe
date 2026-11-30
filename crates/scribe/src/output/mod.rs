@@ -85,8 +85,7 @@ pub(crate) enum Records {
     Hits(Vec<HitPayload>),
     /// `transcript list`.
     Transcripts(Vec<TranscriptPayload>),
-    /// `mark list` and `mark retry`: `#scribe` markers as `marks.json`
-    /// stores them.
+    /// `mark list`: `#scribe` markers as `marks.json` stores them.
     Marks(Vec<scribe_core::annotation::MarkRecord>),
 }
 

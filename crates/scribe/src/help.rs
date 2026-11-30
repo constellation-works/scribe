@@ -21,7 +21,7 @@ const GAP: usize = 2;
 /// `transcript` sits there too, as discovery. Clap's
 /// built-in `help` subcommand is not a declared noun; it stays runnable and
 /// is left off this page, as Orbit's root help leaves it off. `mark` is
-/// Upkeep: it retries the markers a hook could not catalog.
+/// Upkeep: it lists the markers with no entry from scribe.
 pub(crate) const ROOT_GROUPS: &[Group] = &[
     Group {
         heading: "Setup",

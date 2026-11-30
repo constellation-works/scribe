@@ -56,6 +56,25 @@ fn no_help_page_names_a_person() {
 }
 
 #[test]
+fn root_and_mark_help_promise_no_retry_or_model_call() {
+    // ORB-27911 removed `mark retry` and the model calls for markers. A
+    // golden pins the text, not whether it is still true, so this names the
+    // words the removed design used (STD-01 R36). Root may say that another
+    // command makes "no model call", so only the mark page bans "model".
+    let fx = Fixture::new();
+    let root = fx.check(&["--help"], Text);
+    let mark = fx.check(&["mark", "--help"], Text);
+    assert!(
+        !root.contains("retry"),
+        "root help promises a retry:\n{root}"
+    );
+    assert!(
+        !mark.contains("retry") && !mark.contains("model"),
+        "mark help promises a retry or a model call:\n{mark}"
+    );
+}
+
+#[test]
 fn every_help_page_has_a_golden() {
     // Each subcommand path in the tree is pinned, so a new verb cannot ship
     // without its help golden.
