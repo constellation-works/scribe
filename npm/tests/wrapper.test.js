@@ -224,3 +224,84 @@ test('an installer that installs nothing fails the command', async (context) => 
   assert.equal(out.code, 1);
   assert.match(out.stderr, /binary install failed/);
 });
+
+// An installer that reports readiness on stderr, then holds until `release` exists before it
+// installs the binary. It records its pid in `pid`.
+function heldInstaller({ ignoreTerm = false } = {}) {
+  return `
+const fs = require('node:fs');
+const path = require('node:path');
+const hold = path.join(__dirname, '..', 'hold');
+${ignoreTerm ? "process.on('SIGTERM', () => {});" : ''}
+fs.writeFileSync(path.join(hold, 'pid'), String(process.pid));
+console.error('installer ready');
+const timer = setInterval(() => {
+  if (!fs.existsSync(path.join(hold, 'release'))) return;
+  clearInterval(timer);
+  const dir = path.join(__dirname, '..', 'binaries');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'scribe'), '#!/bin/sh\\necho installed\\n', { mode: 0o755 });
+}, 10);
+`;
+}
+
+function waitForStderr(child, pattern) {
+  return new Promise((resolve) => {
+    let seen = '';
+    child.stderr.on('data', (chunk) => {
+      seen += chunk;
+      if (pattern.test(seen)) resolve();
+    });
+  });
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+for (const [signal, ignoreTerm] of [
+  ['SIGTERM', false],
+  ['SIGINT', false],
+  ['SIGHUP', false],
+  ['SIGTERM', true],
+]) {
+  const title = ignoreTerm ? 'an installer that ignores SIGTERM' : 'a held installer';
+  test(`${signal} sent to the command alone stops and reaps ${title}`, async (context) => {
+    const { root, wrapper } = packageCopy(context, heldInstaller({ ignoreTerm }));
+    fs.mkdirSync(path.join(root, 'hold'));
+    const { child, done } = start(context, [], { wrapper });
+    child.stdin.end();
+    await waitForStderr(child, /installer ready/);
+    const installerPid = Number(fs.readFileSync(path.join(root, 'hold/pid'), 'utf8'));
+    child.kill(signal);
+    const out = await done;
+
+    assert.equal(out.signal, signal, out.stderr);
+    // The installer was reaped before the command returned, and cannot install now.
+    assert.equal(alive(installerPid), false);
+    fs.writeFileSync(path.join(root, 'hold/release'), '');
+    await sleep(200);
+    assert.equal(fs.existsSync(path.join(root, 'binaries/scribe')), false);
+  });
+}
+
+test('a first run held at the installer finishes once the installer does', async (context) => {
+  const { root, wrapper } = packageCopy(context, heldInstaller());
+  fs.mkdirSync(path.join(root, 'hold'));
+  const { child, done } = start(context, [], { wrapper });
+  child.stdin.end();
+  await waitForStderr(child, /installer ready/);
+  fs.writeFileSync(path.join(root, 'hold/release'), '');
+  const out = await done;
+
+  assert.equal(out.code, 0, out.stderr);
+  assert.equal(out.stdout.toString('utf8'), 'installed\n');
+});

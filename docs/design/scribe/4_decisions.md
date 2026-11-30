@@ -6368,6 +6368,14 @@ foreground group, so it could no longer read the terminal or follow job
 control. A deadline would end whatever the caller asked Scribe to do, and the
 caller already owns that limit.
 
+The first-run installer is not the terminal-facing binary. It has no stdin and
+needs no job control, so the shim runs it in a process group of its own and
+follows STD-03@2 §R12 and §R13 for it. A signal sent to the shim alone sends
+`SIGTERM` to that group, forces `SIGKILL` after three seconds, waits until the
+installer is reaped and sweeps the group, then ends with the received signal.
+The binary is never started after a cancellation, and the installer cannot
+install once the shim has returned.
+
 ### Consequences
 
 - The package and the other install routes ship identical binaries.
