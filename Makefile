@@ -83,6 +83,8 @@ fmt-check:
 # passes `--extern`. A case outside a crate root compiles the module root
 # that declares it. Outside these compiled
 # cases, the checks read manifests (cargo metadata, no compile) and source files.
+# The install target's cases (scripts/tests/check-make-install.sh) compile too,
+# but only a one-file fixture crate named scribe, not a Scribe crate.
 structure:
 	./scripts/check-architecture-map.sh
 	./scripts/check-footprint-companions.sh
@@ -97,6 +99,7 @@ structure:
 	./scripts/tests/check-gates.sh
 	./scripts/tests/check-release-promotion.sh
 	./scripts/tests/check-release-versions.sh
+	./scripts/tests/check-make-install.sh
 
 # STD-09 R12: every relative link, heading anchor and image path in README.md
 # resolves, in Markdown and in HTML href, src and srcset. External URLs are not
@@ -190,10 +193,22 @@ ci: ci-fast ci-lint test goldens
 # Install
 # ---------------------------------------------------------------------------
 
+# Cargo's target directory moves with CARGO_TARGET_DIR or build.target-dir, so
+# the binary is read from the directory `cargo metadata` reports, not target/.
+# Output for an explicit target (build.target, CARGO_BUILD_TARGET) lands under
+# the triple, which is not resolved here: install then reads
+# <target-dir>/release/$(BINARY), fails when nothing is there, and copies any
+# stale binary that is (scripts/tests/check-make-install.sh).
 install:
 	$(CARGO) build --release --bin $(BINARY) $(LOCKED)
-	install -d $(INSTALL_BIN_DIR)
-	install -m 755 target/release/$(BINARY) $(INSTALL_BIN_DIR)/$(BINARY)
+	exe=$$($(CARGO) metadata --format-version 1 --no-deps $(LOCKED) \
+		| sed -n 's|.*"target_directory":"\([^"]*\)".*|\1/release/$(BINARY)|p'); \
+	if [ -z "$$exe" ] || [ ! -f "$$exe" ]; then \
+		echo "error: no built $(BINARY) at $${exe:-<unknown: cargo metadata gave no target directory>}" >&2; \
+		exit 1; \
+	fi; \
+	install -d $(INSTALL_BIN_DIR) && \
+	install -m 755 "$$exe" $(INSTALL_BIN_DIR)/$(BINARY)
 
 # Refresh the plugin each harness installed from this checkout's `scribe-local`
 # marketplace (docs/guide.md). A harness that is not on PATH is skipped; a
