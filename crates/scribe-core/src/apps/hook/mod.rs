@@ -31,7 +31,7 @@ use crate::apps::group::HookError;
 use crate::composition::{Context, execute};
 use crate::message::NewMessage;
 use crate::runtime::Ctx;
-use crate::runtime::audit::{Audit, Audited, Line};
+use crate::runtime::audit::{Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::{Provider, SessionId};
 
@@ -105,7 +105,7 @@ impl Audited for Outcome {
 /// [`CommandError`]: stdin that could not be read or decoded, a store error,
 /// an unreadable transcript, or a port.
 pub fn exec(ctx: &Context, event: Event<'_>) -> Result<Outcome, CommandError> {
-    let audit = Audit::declared(event.audit(), || event.subject(ctx));
+    let audit = crate::composition::declare_audit(ctx, event.audit(), || event.subject(ctx))?;
     execute(ctx, audit, |_handle| stdin::run_event(ctx, event))
 }
 

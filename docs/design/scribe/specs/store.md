@@ -533,7 +533,11 @@ steps (ORB-28143).
   changes nothing. A step inside a larger write is a savepoint. A busy
   database past the lock wait (10 seconds) is `store_locked`, waited for
   once.
-- **Command audit.** Every app runs through `cw_app::exec`. For a single mutation the kit
+- **Command audit.** Every app runs through `cw_app::exec`. For an audited command Scribe checks the
+  resolved store root without writes or locks before resolving the audit subject and
+  before admission. A newer schema or format stamp, or an indeterminate newer WAL
+  migration, refuses with `store_too_new` without an audit effect. The in-transaction
+  compatibility guard still protects the write. For a single mutation the kit
   appends a start before dispatch. For an atomic event, Scribe admits the ordered writes
   and refusals before committing. A failed append rolls the transaction back. Each
   item has its own ID. An empty batch takes no log lock. The surface settles outcomes

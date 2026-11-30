@@ -26,7 +26,7 @@ use time::OffsetDateTime;
 
 use crate::activity::{ActiveOutcome, SetActive};
 use crate::composition::{Context, execute};
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::runtime::errors::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
@@ -408,7 +408,7 @@ fn activity_subject(ctx: &Context, id: &SessionRef, author: &AuthorName) -> Audi
 ///
 /// [`Error`]: the flow's own error, as it was before the app moved.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
-    let audit = Audit::declared(command.audit(), || command.subject(ctx));
+    let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |_handle| {
         Ok(run(&ctx.core(), ctx.provider(), command)?)
     })

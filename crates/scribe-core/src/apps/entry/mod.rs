@@ -26,7 +26,7 @@ mod verify;
 mod written;
 
 use crate::composition::{Context, execute};
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::runtime::errors::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
@@ -254,7 +254,7 @@ impl From<Error<crate::runtime::errors::CommandError>> for crate::runtime::error
 /// [`Error`]: a refusal, a usage error, a transcript read, the redactor,
 /// or a store error.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
-    let audit = Audit::declared(command.audit(), || command.subject(ctx));
+    let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |handle| {
         Ok(run(&ctx.core_with_notes(handle), command)?)
     })

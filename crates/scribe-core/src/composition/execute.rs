@@ -152,12 +152,27 @@ fn settle(pending: cw_app::Pending) {
     }
 }
 
+pub(crate) fn declare_audit(
+    ctx: &Context,
+    meta: Option<crate::runtime::audit::AuditMeta>,
+    subject: impl FnOnce() -> crate::runtime::audit::AuditSubject,
+) -> Result<Option<Audit>, CommandError> {
+    if meta.is_some() {
+        let root = ctx.store().audit_root()?;
+        scribe_store::Store::open(root).preflight()?;
+    }
+    Ok(Audit::declared(meta, subject))
+}
+
 pub(crate) fn execute<O: Audited>(
     ctx: &Context,
     audit: Option<Audit>,
     run: impl FnOnce(&Admission<'_>) -> Result<O, CommandError>,
 ) -> Result<O, CommandError> {
     let root = ctx.store().audit_root()?;
+    if audit.is_some() {
+        scribe_store::Store::open(&root).preflight()?;
+    }
     let runtime = cw_app::Runtime::new(root, ctx);
     let actor = audit.as_ref().and_then(|a| a.subject.author.clone());
     let origin = cw_app::Origin::new(ctx.surface(), actor);

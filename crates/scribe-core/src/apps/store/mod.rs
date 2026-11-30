@@ -14,7 +14,7 @@ pub mod rules;
 use std::path::{Path, PathBuf};
 
 use crate::composition::{Context, execute};
-use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line};
+use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 use crate::{ExportCounts, ExportFormat, Imported};
 
@@ -99,7 +99,7 @@ pub type Error = crate::Error;
 /// `migrate_blocked` and the store's read and write errors for `migrate`;
 /// the store's export errors for `export`.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
-    let audit = Audit::declared(command.audit(), || command.subject(ctx));
+    let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |_handle| {
         Ok(match command {
             Command::Migrate => {

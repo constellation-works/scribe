@@ -564,6 +564,16 @@ pub(super) fn from_sqlite_error(error: cw_sqlite::Error, started: Instant) -> Er
             found,
             supported,
         },
+        cw_sqlite::Error::Unsettled {
+            path,
+            high,
+            supported,
+            ..
+        } => Error::UnsettledSchema {
+            path,
+            high,
+            supported,
+        },
         cw_sqlite::Error::NotWal { path, mode } => Error::Database {
             action: "switch to WAL",
             path,
