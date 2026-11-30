@@ -170,6 +170,36 @@ fn subagents_unsafe_paths_and_missing_identity_never_record() {
 }
 
 #[test]
+fn a_transcript_outside_the_roots_is_refused_with_its_real_reason() {
+    let f = Fixture::new();
+    let mut c = Codex::new(&f);
+    c.typed("input", "t", "/scribe on");
+    c.write();
+    // Rightly named, but under no Codex root in HOME: the reason is the
+    // root, not a missing HOME.
+    let outside = f.elsewhere(&format!("rollout-2026-11-12T00-00-00-{ID}.jsonl"));
+    std::fs::copy(&c.path, &outside).unwrap();
+    c.path = outside;
+    let out = c.hook(&f, "UserPromptSubmit", "t", "$scribe status");
+    let reply = text(&out.stdout);
+    assert!(reply.contains("not recorded"), "{reply}");
+    assert!(
+        reply.contains("outside the configured transcript roots"),
+        "{reply}"
+    );
+    assert!(!reply.contains("HOME is not set"), "{reply}");
+
+    // With no HOME, no root is configured at all: that is the reason given.
+    let mut cmd = f.cmd(&["--provider", "codex", "hook", "user-prompt-submit"]);
+    cmd.env_remove("HOME");
+    let payload = c.payload("UserPromptSubmit", "t", "$scribe status");
+    let out = f.check(&mut cmd, Success.stdin(payload.to_string().as_bytes()));
+    let reply = text(&out.stdout);
+    assert!(reply.contains("no transcripts directory"), "{reply}");
+    assert!(!reply.contains("outside the configured"), "{reply}");
+}
+
+#[test]
 fn discovery_is_read_only_and_archive_final_pass_uses_optional_plugin_codex_root() {
     let f = Fixture::new();
     let mut c = Codex::new(&f);

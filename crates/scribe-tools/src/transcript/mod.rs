@@ -58,6 +58,19 @@ impl<'a> Scope<'a> {
             }
         })
     }
+
+    /// The root `path` lies under, or why none applies: no transcripts root
+    /// is configured at all, or `path` lies under none of them.
+    fn root_for(&self, path: &Path) -> Result<&'a Path, String> {
+        if self.roots.is_empty() {
+            return Err(String::from(
+                "no transcripts directory: set HOME, CLAUDE_CONFIG_DIR or CODEX_HOME for the selected provider",
+            ));
+        }
+        self.root_of(path).ok_or_else(|| {
+            String::from("the transcript is outside the configured transcript roots")
+        })
+    }
 }
 
 /// Whether a transcript that passed its checks is there yet.
@@ -183,8 +196,7 @@ pub fn claude_window(
 
 /// The path-shape half of the provenance check: `path` is absolute, free of
 /// `.` and `..`, under `root`, and named for `session`. Reads nothing.
-fn check_shape(path: &Path, session: &SessionId, root: Option<&Path>) -> Result<(), String> {
-    let root = root.ok_or("no transcripts directory: HOME is not set")?;
+fn check_shape(path: &Path, session: &SessionId, root: &Path) -> Result<(), String> {
     let inside = path.is_absolute()
         && !path
             .components()
@@ -223,10 +235,9 @@ fn check_shape(path: &Path, session: &SessionId, root: Option<&Path>) -> Result<
 fn check_transcript(
     path: &Path,
     session: &SessionId,
-    root: Option<&Path>,
+    root: &Path,
 ) -> Result<TranscriptState, String> {
     check_shape(path, session, root)?;
-    let root = root.ok_or("no transcripts directory: HOME is not set")?;
     let meta = match fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(TranscriptState::Missing),
@@ -293,7 +304,7 @@ pub fn check(
                 Unreadable::Io(e) => e.to_string(),
             });
     }
-    let root = scope.root_of(path);
+    let root = scope.root_for(path)?;
     let found = check_transcript(path, session, root)?;
     let codex_name = path
         .file_stem()
@@ -391,9 +402,9 @@ pub fn open_checked(
     session: &SessionId,
 ) -> Result<Option<(File, Metadata)>, Unreadable> {
     let refused = |why: &str| Unreadable::Refused(String::from(why));
-    let root = scope.root_of(path);
     if scope.provider == Provider::Antigravity {
-        if root
+        if scope
+            .root_of(path)
             .and_then(|root| antigravity::session_for(root, path))
             .as_ref()
             != Some(session)
@@ -403,6 +414,7 @@ pub fn open_checked(
             ));
         }
     } else {
+        let root = scope.root_for(path).map_err(Unreadable::Refused)?;
         check_shape(path, session, root).map_err(Unreadable::Refused)?;
         let codex_name = path
             .file_stem()
