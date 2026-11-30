@@ -6908,7 +6908,9 @@ fails its check joins with no earlier turns. The join time is taken before the
 transcript is read, so a join whose snapshot held no eligible turn, and so has
 no cursor, still stores the first typed turn appended before the membership
 committed. A retried join, which changes
-nothing, stores nothing. Closed groups accept no new members. `group leave` removes the caller’s position and drops a seat when
+nothing, stores nothing. A session another holder has replaced on its seat is
+refused with or without `--replace` and must run `group leave` before rejoining.
+Closed groups accept no new members. `group leave` removes the caller’s position and drops a seat when
 its chain is empty.
 
 **Seats across clears.** An interactive Claude Code `SessionStart` whose
