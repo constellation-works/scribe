@@ -125,6 +125,31 @@ fn seat_chains_replacement_handoffs_and_mistaken_joins() {
         group["seats"],
         json!([{"name":"editor","role":"copy editor","transcripts":[A,B],"newest_handoff":first}])
     );
+    let replaced_join = join(&f, A, "g-1", &[], 1);
+    assert_eq!(replaced_join["code"], "seat_occupied");
+    assert!(replaced_join["error"].as_str().unwrap().contains(B));
+    assert_eq!(
+        show_group(&f, A, "g-1")["seats"][0]["transcripts"],
+        json!([A, B])
+    );
+    let replaced_takeover = join(&f, A, "g-1", &["--replace"], 1);
+    assert_eq!(replaced_takeover["code"], "group_membership");
+    assert!(
+        replaced_takeover["error"]
+            .as_str()
+            .unwrap()
+            .contains("scribe group leave")
+    );
+    assert!(
+        !replaced_takeover["error"]
+            .as_str()
+            .unwrap()
+            .contains("session already holds this seat")
+    );
+    assert_eq!(
+        show_group(&f, A, "g-1")["seats"][0]["transcripts"],
+        json!([A, B])
+    );
     let second = handoff(B);
     let before = support::audit_lines(&f.root());
     assert!(before.iter().any(|r| r["command"] == "group join"
