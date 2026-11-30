@@ -11,7 +11,7 @@ use super::common::table::{
     Cell, Result, cut, left, list_timestamp, right, shown_id, table, table_shorts,
 };
 
-/// Render a `mark list` or `mark retry` result.
+/// Render a `mark list` result.
 pub(crate) fn list<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     shorts: &ShortIds,

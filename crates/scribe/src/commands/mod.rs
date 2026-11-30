@@ -69,9 +69,9 @@ pub(crate) enum Command {
     /// List uncataloged provider transcripts and show one, writing nothing
     #[command(subcommand, after_help = transcript::EXAMPLES)]
     Transcript(transcript::TranscriptCommand),
-    /// List the #scribe markers not cataloged yet and retry them
+    /// List the #scribe markers with no entry from scribe
     ///
-    /// Lists the #scribe markers whose model call is pending or gave up, and catalogs a session's again from a shell with model credentials.
+    /// Lists the #scribe markers with no entry from scribe: the ones Stop handed to the agent to record, and older ones an earlier scribe left pending or gave up. It reads only; the agent records a handed-over marker with scribe entry add.
     #[command(subcommand, after_help = mark::EXAMPLES)]
     Mark(mark::MarkCommand),
     /// Read, open, update and settle proposals

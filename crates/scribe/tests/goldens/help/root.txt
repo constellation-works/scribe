@@ -20,7 +20,7 @@ Find:
 
 Upkeep:
   consistency  Propose retiring entries due for review and deactivate stale sessions
-  mark         List the #scribe markers not cataloged yet and retry them
+  mark         List the #scribe markers with no entry from scribe
   store        Import the file store's archives into scribe.db
   export       Write every session to a directory as Markdown or JSONL
 
