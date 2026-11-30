@@ -11,6 +11,7 @@
 //! followed through a link.
 
 use cw_fs::Cap;
+use std::ffi::OsString;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
@@ -63,6 +64,26 @@ pub(crate) fn list_root(root: &Path) -> Result<Vec<String>> {
         Some(real) => cw_fs::list(&real).map_err(Error::from),
         None => Ok(Vec::new()),
     }
+}
+
+/// Every entry name in `dir`, including Finder metadata hidden by
+/// `cw_fs::list`.
+pub(crate) fn list_all(dir: &Path) -> Result<Vec<OsString>> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "archive cleanup must see Finder metadata hidden by cw_fs::list"
+    )]
+    let entries = std::fs::read_dir(dir);
+    let mut names = entries
+        .map_err(|e| Error::io("list", dir, e))?
+        .map(|entry| {
+            entry
+                .map(|entry| entry.file_name())
+                .map_err(|e| Error::io("list", dir, e))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    names.sort();
+    Ok(names)
 }
 
 /// Remove the store file at `path`, which lies under the data directory

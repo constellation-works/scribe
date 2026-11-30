@@ -232,6 +232,39 @@ fn the_next_write_imports_an_archive_once_and_removes_its_files() {
     assert_eq!(err.code(), "migrate_blocked", "{err:?}");
 }
 
+/// Finder metadata is not imported as a record, but archive cleanup still
+/// removes it from the archive root and nested directories.
+#[test]
+fn migration_removes_finder_metadata_from_archives() {
+    let dir = private_tempdir();
+    let root = dir.path().join("store");
+    let store = store_with_archive(&root);
+    let finder_files = [
+        format!("{ARCHIVE}/.DS_Store"),
+        format!("{ARCHIVE}/entries/.DS_Store"),
+        format!("{ARCHIVE}/entries/preferences/._finder-resource"),
+    ];
+    for rel in &finder_files {
+        put(&root, rel, b"Finder metadata must not be imported");
+    }
+
+    let moved = store.migrate_store(T0).unwrap();
+    assert_eq!((moved.archives, moved.archived), (1, 8));
+    assert!(!root.join(ARCHIVE).exists(), "the archive is removed");
+    let records = archived(&root);
+    assert_eq!(records.len(), 8, "Finder files are not archive records");
+    for rel in &finder_files {
+        assert!(
+            !records.keys().any(|(path, _)| path == rel),
+            "Finder metadata {rel} was imported"
+        );
+    }
+
+    store
+        .update_control(|state| control::switch(state, &id("s-9"), &Switch::On, T0))
+        .unwrap();
+}
+
 /// Forgetting a session erases its record and its words from the archive
 /// and drops a legacy audit line's free-text extras, keeping the line's
 /// audit fields; the other session's records are kept whole.
