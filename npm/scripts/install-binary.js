@@ -154,7 +154,7 @@ function fetchAttempt(url, maxBytes, redirectsLeft) {
       const { statusCode, headers } = response;
 
       if (statusCode >= 300 && statusCode < 400 && headers.location) {
-        response.resume();
+        response.destroy();
 
         if (redirectsLeft <= 0) {
           return failure(new Error(`too many redirects fetching ${url}`), false);
@@ -175,7 +175,7 @@ function fetchAttempt(url, maxBytes, redirectsLeft) {
       }
 
       if (statusCode !== 200) {
-        response.resume();
+        response.destroy();
         const retryable = statusCode === 429 || (statusCode >= 500 && statusCode <= 599);
         const err = new Error(`HTTP ${statusCode} fetching ${url}`);
 

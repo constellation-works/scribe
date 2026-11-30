@@ -293,7 +293,7 @@ for (const operation of ['writeFileSync', 'renameSync']) {
 // End to end: run the real postinstall entry point against a loopback server. The preload
 // replaces only the transport, the reported platform and the retry backoff, so the production
 // code carries no download or trust bypass.
-async function postinstall(context, { platform, arch, glibc = true, handler, env = {} }) {
+async function postinstall(context, { platform, arch, glibc = true, handler, env = {}, timeout = 15000 }) {
   const root = scratch(context, 'scribe-npm-postinstall-');
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.copyFileSync(INSTALLER, path.join(root, 'scripts/install-binary.js'));
@@ -343,7 +343,7 @@ global.setTimeout = (fn, delay, ...args) =>
     outcome = await promisify(execFile)(
       process.execPath,
       ['--require', path.join(root, 'transport.cjs'), path.join(root, 'scripts/install-binary.js')],
-      { env: childEnv, timeout: 15000 }
+      { env: childEnv, timeout }
     );
   } catch (err) {
     outcome = err;
@@ -404,6 +404,86 @@ for (const [platform, arch, target] of PLATFORMS) {
     ]);
   });
 }
+
+test('postinstall follows a redirect with an unfinished response body', async (context) => {
+  const target = 'x86_64-unknown-linux-gnu';
+  const asset = `scribe-${target}`;
+  const prefix = `/github.com/${REPO}/releases/download/v${pkg.version}/`;
+  const redirect = 'https://release-assets.githubusercontent.com/blob/1';
+  const serve = serveRelease(target, 'binary');
+  const { requests, outcome, installed } = await postinstall(context, {
+    platform: 'linux',
+    arch: 'x64',
+    timeout: 3000,
+    handler: (request, response) => {
+      if (request.url === `${prefix}${asset}`) {
+        response.writeHead(302, { location: redirect });
+        response.write('unfinished redirect body');
+        return;
+      }
+
+      serve(request, response);
+    },
+  });
+
+  assert.equal(outcome.code, undefined, outcome.stderr || outcome.message);
+  assert.equal(fs.readFileSync(installed, 'utf8'), 'binary');
+  assert.deepEqual(requests, [`${prefix}${asset}.sha256`, `${prefix}${asset}`, '/release-assets.githubusercontent.com/blob/1']);
+});
+
+test('postinstall handles an unfinished permanent error body without retrying', async (context) => {
+  const target = 'x86_64-unknown-linux-gnu';
+  const asset = `scribe-${target}`;
+  const prefix = `/github.com/${REPO}/releases/download/v${pkg.version}/`;
+  const serve = serveRelease(target, 'binary');
+  const { requests, outcome, binDir } = await postinstall(context, {
+    platform: 'linux',
+    arch: 'x64',
+    timeout: 3000,
+    handler: (request, response) => {
+      if (request.url === `${prefix}${asset}`) {
+        response.writeHead(404);
+        response.write('unfinished error body');
+        return;
+      }
+
+      serve(request, response);
+    },
+  });
+
+  assert.equal(outcome.code, 1, outcome.stderr || outcome.message);
+  assert.equal(outcome.killed, false, 'permanent errors settle before the process timeout');
+  assert.match(outcome.stderr, /release asset scribe-x86_64-unknown-linux-gnu was not found/);
+  assert.equal(requests.length, 2, 'a permanent 404 is not retried');
+  assert.deepEqual(filesUnder(binDir), []);
+});
+
+test('postinstall retries an unfinished transient error body', async (context) => {
+  const target = 'x86_64-unknown-linux-gnu';
+  const asset = `scribe-${target}`;
+  const prefix = `/github.com/${REPO}/releases/download/v${pkg.version}/`;
+  const serve = serveRelease(target, 'binary');
+  let failedOnce = false;
+  const { requests, outcome, installed } = await postinstall(context, {
+    platform: 'linux',
+    arch: 'x64',
+    timeout: 3000,
+    handler: (request, response) => {
+      if (request.url === `${prefix}${asset}` && !failedOnce) {
+        failedOnce = true;
+        response.writeHead(503);
+        response.write('unfinished transient error body');
+        return;
+      }
+
+      serve(request, response);
+    },
+  });
+
+  assert.equal(outcome.code, undefined, outcome.stderr || outcome.message);
+  assert.equal(fs.readFileSync(installed, 'utf8'), 'binary');
+  assert.equal(requests.length, 3, 'the 503 is retried before installation');
+});
 
 const REFUSED = [
   {
