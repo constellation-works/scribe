@@ -588,6 +588,7 @@ plugin/claude-code/    Claude Code hooks and the /scribe command
 plugin/codex/          Codex plugin
 plugin/.orbit-plugin/  Orbit plugin
 plugin/orbit-codex/    generated Orbit plugin with additional Codex path settings
+npm/                   npm proxy that downloads and verifies a release binary
 skills/scribe/         canonical skill, embedded by scribe init
 docs/design/scribe/    design, decisions and specs
 scripts/               gates run by make ci-fast (structure, README links, feature board)
@@ -608,6 +609,14 @@ make ci               # all of the above; what CI runs
 `cargo-deny` and `cargo-nextest` are optional locally (the Makefile warns and
 skips or falls back). CI installs both at pinned versions, and there a missing
 tool fails. `make standards-check` runs `docs/standards/check.sh`.
+
+The [npm package](../npm/README.md) has its own checks, which need Node and npm
+and are not part of `make ci`: `npm test --prefix npm` runs the fixture tests,
+and `scripts/smoke-npm-install.sh --local-package-check` packs the package and
+drives it offline. `--local-binary-check target/release/scribe` does the same
+with a built binary. The `smoke npm install` workflow runs the first two on pull
+requests that change the package, and checks a published version on request.
+[Releasing](../RELEASING.md#publish-to-npm) covers publication.
 
 `clippy` is required, not optional. `make ci-fast` compiles the fixtures that
 `structure` runs (`scripts/tests/check-gates.sh`): the Clippy boundary fixtures

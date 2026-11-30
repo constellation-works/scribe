@@ -1,0 +1,51 @@
+{
+  "name": "@orbit-tools/scribe",
+  "version": "0.3.0",
+  "description": "npm proxy for the Scribe CLI. Downloads the matching native binary from GitHub Releases on install, verifies its SHA-256 and forwards all invocations.",
+  "bin": {
+    "scribe": "bin/scribe.js"
+  },
+  "scripts": {
+    "postinstall": "node scripts/install-binary.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "files": [
+    "bin/",
+    "scripts/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/constellation-works/scribe.git",
+    "directory": "npm"
+  },
+  "homepage": "https://github.com/constellation-works/scribe",
+  "bugs": "https://github.com/constellation-works/scribe/issues",
+  "license": "MIT",
+  "keywords": [
+    "scribe",
+    "agents",
+    "coding-agents",
+    "cli"
+  ],
+  "config": {
+    "scribe": {
+      "binaryRepo": "constellation-works/scribe"
+    }
+  }
+}

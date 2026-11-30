@@ -1,0 +1,40 @@
+# @orbit-tools/scribe
+
+npm proxy for the [Scribe](https://github.com/constellation-works/scribe) CLI.
+
+The package holds no native binary. On install, it downloads the `scribe-<target>` binary from the GitHub Release whose tag is `v` plus this package's version, checks it against the release's `scribe-<target>.sha256` sidecar and exposes it as the `scribe` command. A missing asset, an invalid sidecar, a digest mismatch or an unsupported platform fails the install and installs no binary. The sidecar comes from the same release as the binary: it detects corruption but does not independently authenticate a compromised release.
+
+## Usage
+
+```sh
+npm install -g @orbit-tools/scribe
+scribe --version
+scribe brief
+```
+
+All arguments, standard streams, the exit status and a terminating signal pass through to the native binary. The package version always equals the Scribe release it installs, so `npm install -g @orbit-tools/scribe@0.3.0` installs Scribe `v0.3.0`.
+
+npm 12 and later block install scripts unless you approve them. If the postinstall does not run, the first `scribe` command downloads and verifies the binary the same way. To download at install time instead:
+
+```sh
+npm install -g --allow-scripts=@orbit-tools/scribe @orbit-tools/scribe
+```
+
+The Claude Code, Codex and Antigravity hooks run `scribe`. After installing or upgrading, run `scribe --version` once so no hook is the first to need the download. A hook that runs the npm command also needs `node` on its `PATH`. Install the integrations from the [guide](https://github.com/constellation-works/scribe/blob/agent-main/docs/guide.md).
+
+## Supported platforms
+
+macOS and glibc-based Linux, on arm64 or x64. Other platforms fail with `unsupported platform`; native Windows is not supported.
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `SCRIBE_BINARY` | Path to a local `scribe` binary. Skips the download, and the command runs that path without verifying it. |
+| `SCRIBE_SKIP_DOWNLOAD=1` | Skips the download. Unset it before the first `scribe` command, which then downloads and verifies the binary. |
+
+Scribe's own variables, such as `SCRIBE_ROOT` and `SCRIBE_FORMAT`, reach the binary unchanged.
+
+## License
+
+MIT.

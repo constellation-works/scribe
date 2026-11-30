@@ -8,7 +8,7 @@ status: Draft
 feature: scribe
 doc_role: decisions
 type: design
-summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, and why pre-release migrations and file-store archives stay until Daniel exports them.
+summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, and why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22.
 tags: [scribe, decisions]
 paths: ["Cargo.toml", "crates/**", "plugin/**", "Makefile"]
 related_features: [scribe]
@@ -6340,9 +6340,54 @@ Each boundary below is a deviation from STD-02@10 §R44 and is retained as state
 - Cost: the detection on every write is a small I/O cost on the write path. It changes with item 3.
 - Names: the modules are `import`, `archive` and `documents`, not the `legacy` or `migrate` names R44 gives. This entry does not rename them.
 
+## The npm package is a download proxy
+
+**Recorded:** 2026-11-29 · [ORB-31052]
+**Code anchors:** `npm/scripts/install-binary.js::install`; `npm/bin/scribe.js::main`
+
+### Context
+
+The release workflow already publishes one binary and one SHA-256 sidecar per
+target. npm users need a package that installs that same binary. The `scribe`
+command npm installs is a Node script that starts it, and hooks and terminals
+call that command as they would the binary itself.
+
+### Decision
+
+`@orbit-tools/scribe` carries no native binary. Its version is the release
+version. Its installer downloads that tag's asset over HTTPS, checks the
+sidecar digest and renames the binary into place only after the check. The
+first run does the same when npm skipped the postinstall. Publishing is
+Daniel's, by hand ([Releasing](../../../RELEASING.md#publish-to-npm)).
+
+The command shim starts the binary in the caller's process group, passes on
+`SIGINT`, `SIGTERM` and `SIGHUP`, and waits for it. It sets no deadline and
+never kills the binary on its own. This deviates from STD-03@2 §R11, §R12,
+§R13 and §R22. A new process group would take the binary out of the terminal's
+foreground group, so it could no longer read the terminal or follow job
+control. A deadline would end whatever the caller asked Scribe to do, and the
+caller already owns that limit.
+
+### Consequences
+
+- The package and the other install routes ship identical binaries.
+- Cost: an install needs GitHub as well as the npm registry, and the sidecar
+  comes from the same release as the binary, so it detects corruption but not a
+  compromised release.
+- Cost: a signal sent only to the shim reaches the binary but not the binary's
+  own children, and the shim sweeps no process group when the binary exits.
+- Cost: a hook that runs the npm command needs Node on its `PATH`.
+
+### Alternative
+
+Publish one package per platform holding the binary. An install would need only
+the registry, but each release would publish five immutable packages whose
+binaries have to be proved equal to the release assets.
+
 ## Task References
 
 - [ORB-21747] — designed the standalone scribe plugin and recorded its decisions.
+- [ORB-31052] — added the npm proxy for the release binaries.
 - [ORB-13117] — built the Rust CLI template this project was created from.
 - [ORB-13134] — brought the template to STD-01..03 v2 and STD-04/05 v1.
 - [ORB-21753] — S1: built the domain, the frontmatter store and the read-only CLI.

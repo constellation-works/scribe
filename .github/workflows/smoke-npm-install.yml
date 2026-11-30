@@ -1,0 +1,75 @@
+name: smoke npm install
+
+# Local job: checks the unpublished npm candidate on pull requests that change
+# it, with fixtures only. Published job: installs an already published npm
+# version and checks the GitHub Release binary it downloads. It runs only on
+# request, because a tag push or a schedule would race the operator's npm
+# publish. Nothing here publishes.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/smoke-npm-install.yml'
+      # The package tests read the release targets, version and license.
+      - '.github/workflows/release.yml'
+      - 'Cargo.toml'
+      - 'LICENSE'
+      - 'npm/**'
+      - 'scripts/smoke-npm-install.sh'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Published npm version to verify, as MAJOR.MINOR.PATCH (for example 0.3.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Actions are pinned by full commit SHA (STD-05 R23), as in release.yml.
+jobs:
+  local:
+    name: Local candidate on ${{ matrix.os }}
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Fixture tests
+        run: npm test --prefix npm
+      - name: Pack and drive the candidate package
+        run: scripts/smoke-npm-install.sh --local-package-check
+
+  published:
+    name: Published ${{ inputs.version }} on ${{ matrix.os }}
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # One runner per supported platform, as release.yml builds them.
+        os: [macos-15, macos-15-intel, ubuntu-22.04-arm, ubuntu-22.04]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Install the published package and check its binary
+        env:
+          # Passed through the environment so the input is never shell text.
+          SMOKE_VERSION: ${{ inputs.version }}
+        run: scripts/smoke-npm-install.sh "$SMOKE_VERSION"
