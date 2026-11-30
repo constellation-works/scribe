@@ -15,7 +15,7 @@ Pre-1.0 semver, `0.<minor>.<patch>`. A breaking change bumps minor (`0.3.1 → 0
 **Breaking:**
 
 - Removing or renaming a CLI command, flag or possible value.
-- Changing a `--json` field, the list envelope, or the `--format plain` shape ([STD-01 §R10](docs/standards/STD-01-cli-surface/STD-01.md)).
+- Changing a `--json` field, the list envelope, or the piped output shape: the tab-separated lines the default `--format auto` writes when stdout is not a terminal ([STD-01 §R9](docs/standards/STD-01-cli-surface/STD-01.md), and [§R10](docs/standards/STD-01-cli-surface/STD-01.md) for machine output).
 - A store format or SQLite migration that an older build cannot read (`FORMAT` in [db/codec.rs](crates/scribe-store/src/db/codec.rs), or a migration in [db/mod.rs](crates/scribe-store/src/db/mod.rs)).
 - A change to the plugin hook payload, the Orbit plugin tool schemas under `plugin/`, or the CLI calls they make, that an installed older plugin cannot absorb.
 - Rejecting a `config.toml` key or value that was valid before.
