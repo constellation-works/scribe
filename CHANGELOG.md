@@ -52,11 +52,16 @@ this release loses.
   calling provider from session environment variables (ORB-30039).
 - **Session groups and handoffs:** project groups, groups of past sessions,
   closing summaries, `continue` and `new` handoffs, and a handoff that
-  supersedes the seat's earlier one (ORB-28727).
+  supersedes the seat's earlier one (ORB-28727). A session that another
+  session replaced on its seat is refused when it joins again, with or
+  without `--replace`; the refusal says to run `scribe group leave` before
+  rejoining (ORB-30909, ORB-30977).
 - **Memory and the brief:** `scribe brief` shows memory, recent sessions,
   open claims and open items (ORB-27657); the `decision` and `open-item`
   records settle with `entry answer` (ORB-27655, ORB-27656); `rule` ships
-  as a third default tag (ORB-30199).
+  as a third default tag (ORB-30199). Root and `mark` help describe the
+  read-only marker list and the Stop handoff to `scribe entry add`, with no
+  retry or model-call promise (ORB-30910).
 - **Terminal tables (ORB-30257, ORB-30273, ORB-30274, ORB-30341, ORB-30439,
   ORB-30443):** lists share the width and fit 80 columns, `entry list` rows
   no longer break, every `show` view wraps long values, and narrow `entry list`
@@ -64,6 +69,15 @@ this release loses.
   alone exceeds the terminal width. Instruction summaries use the short UTC
   time form.
 - **Engineering:** the STD-12@6 source-style sweep (ORB-30239) and vendored
-  standards at STD-01@6, STD-02@11, STD-06@5 and STD-12@6 (ORB-30356).
+  standards at STD-01@6, STD-02@11, STD-06@5 and STD-12@6 (ORB-30356). A
+  store migration or write no longer stops at Finder metadata (`.DS_Store`)
+  in a pre-SQLite archive (ORB-30908). A hook transcript outside the
+  configured roots is refused with its real reason, not "HOME is not set"
+  (ORB-30920). A `--json` command group run without a subcommand now says a
+  subcommand is required, not the group's help summary (ORB-30925). The
+  release guide and design notes now name piped output as what the default
+  `--format auto` writes (ORB-30542).
 - **Release binaries (ORB-30457):** install locked binaries for macOS and
-  Linux with the checksum-verifying `install.sh` script.
+  Linux with the checksum-verifying `install.sh` script. `make install`
+  finds the built binary when `CARGO_TARGET_DIR` or `build.target-dir` sets
+  the Cargo target directory (ORB-30922).
