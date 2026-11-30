@@ -23,6 +23,11 @@ const LONG_PROJECT: &str = "constellation-works/scribe";
 const NOW: OffsetDateTime = datetime!(2026-11-23 12:00:00 UTC);
 
 const PROSE: &str = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike";
+
+/// A heart and its emoji selector: two display columns as a sequence, though
+/// the kit once counted each scalar alone and fitted too many on a line.
+const HEART: &str = "\u{2764}\u{FE0F}";
+
 const SESSION_A: &str = "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02";
 const SESSION_B: &str = "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01";
 
@@ -1372,6 +1377,26 @@ fn a_narrow_entry_show_places_values_below_labels() {
             .take(PROSE.split_whitespace().count())
             .collect();
         assert_eq!(words, PROSE.split_whitespace().collect::<Vec<_>>(), "{out}");
+    }
+}
+
+#[test]
+fn an_entry_show_fits_wide_emoji_sequences_and_keeps_every_one() {
+    use unicode_width::UnicodeWidthStr;
+
+    const COUNT: usize = 40;
+    let content = HEART.repeat(COUNT);
+    let record = Record::Entry(Box::new(entry("preferences-1", &content)));
+    for width in [18, 40] {
+        let (out, whole) = shown_at(width, &record);
+        assert!(out.lines().all(|line| line.width() <= width), "{out}");
+        assert_eq!(out.matches(HEART).count(), COUNT, "{out}");
+        assert_eq!(out.matches('\u{2764}').count(), COUNT, "{out}");
+        assert_eq!(out.matches('\u{FE0F}').count(), COUNT, "{out}");
+        assert!(
+            whole.contains(&format!("content     {content}\n")),
+            "{whole}"
+        );
     }
 }
 
