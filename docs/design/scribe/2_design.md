@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-11-28
+updated_date: 2026-11-30
 last_validated: 2026-11-24
 status: Draft
 feature: scribe
@@ -207,8 +207,8 @@ Rules every verb keeps:
   prefix is refused with exit 2 and `id_ambiguous`, listing up to ten
   candidates; an input that is not an id and is shorter than four
   characters is a usage error (exit 2) for every noun; no match is the
-  lookup's `*_not_found` (exit 1), whose message names the id and the store
-  path searched (`entries/…`, `sessions`, `proposals.json`, the
+  lookup's `*_not_found` (exit 1), whose message names the id and the place
+  searched (`scribe.db` for entries, `sessions`, `proposals.json`, or the
   transcripts directory) so a wrong `--root` shows. A session id is
   resolved before the command's own logic, so no command parses its own
   prefixes. `Store::resolve_session` resolves a cataloged session;
