@@ -192,7 +192,7 @@ pub(crate) fn finish_parse_error(err: &clap::Error, args: &[OsString], terminal:
     let env_format = terminal.app(APP).format().and_then(|value| value.to_str());
     let rendered = err.render().to_string();
     if raw_args_request_json(args, env_format) {
-        write_json_error(&usage_message(&rendered), "usage_error");
+        write_json_error(&usage_message(err, &rendered), "usage_error");
     } else {
         let _ = stderr_lock().write_all(rendered.as_bytes());
     }
@@ -230,7 +230,28 @@ fn io_error(error: cw_cli::Error) -> io::Error {
 /// The message of a rendered clap error: everything before its `Usage:`
 /// block, without the `error: ` prefix, as one line. clap puts the detail
 /// (the missing argument, the rejected value) on the lines after the first.
-fn usage_message(rendered: &str) -> String {
+/// When it renders a help page because a group has no subcommand, use the
+/// usage line to report the missing subcommand instead of the group summary.
+fn usage_message(err: &clap::Error, rendered: &str) -> String {
+    if err.kind() == clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+        && let Some(command) = rendered
+            .lines()
+            .find_map(|line| line.strip_prefix("Usage: "))
+            .and_then(|usage| {
+                let mut words = usage.split_whitespace();
+                let _binary = words.next()?;
+                let command = words
+                    .take_while(|word| !word.starts_with('[') && !word.starts_with('<'))
+                    .last()?;
+                usage
+                    .split_whitespace()
+                    .any(|word| word == "<COMMAND>")
+                    .then_some(command)
+            })
+    {
+        return format!("'{command}' requires a subcommand but one was not provided");
+    }
+
     let detail: Vec<&str> = rendered
         .lines()
         .take_while(|line| !line.trim().is_empty())

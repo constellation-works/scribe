@@ -668,6 +668,19 @@ fn a_usage_error_in_json_mode_is_a_json_object() {
 }
 
 #[test]
+fn a_json_error_for_a_group_without_a_subcommand_says_what_is_missing() {
+    let fx = Fixture::new();
+    let out = fx.check(&["--json", "entry"], Capture);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    let error = json(&out.stderr);
+    assert_eq!(error["code"], "usage_error");
+    let message = error["error"].as_str().unwrap();
+    assert!(message.contains("requires a subcommand"), "{message}");
+    assert!(message.contains("entry"), "{message}");
+}
+
+#[test]
 fn a_closed_stdout_ends_the_process_quietly_with_exit_zero() {
     // STD-01 R13: `scribe entry list | head -1`. The store holds far more
     // than a pipe buffer, so the binary is still writing when the reader goes.
