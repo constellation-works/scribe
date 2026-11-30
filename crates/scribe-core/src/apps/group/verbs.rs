@@ -322,13 +322,26 @@ impl GroupVerbs for Store {
                 let role = join.role.map(|role| redactor.mask(role));
                 let current = rows.seat_holder(n, seat)?;
                 if let Some((stored_role, latest)) = current {
+                    let is_current_holder = latest == join.session.as_str();
+                    if held.is_some() && !is_current_holder {
+                        if join.replace {
+                            return Err(refusal(
+                                WriteRefusal::GroupMembership,
+                                "this session was replaced on this seat; run `scribe group leave` before rejoining",
+                            ));
+                        }
+                        return Err(refusal(
+                            WriteRefusal::SeatOccupied,
+                            format!("seat {seat} is held by session {latest}; pass --replace to take it over"),
+                        ));
+                    }
                     if role.as_ref().is_some_and(|r| r != &stored_role) {
                         return Err(refusal(
                             WriteRefusal::GroupMembership,
                             "the seat already has a different role; omit --role to keep it",
                         ));
                     }
-                    if held.is_some() {
+                    if is_current_holder {
                         return Ok(false);
                     }
                     if !join.replace
