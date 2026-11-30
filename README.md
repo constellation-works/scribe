@@ -88,7 +88,7 @@ Terminal lists fit the available width and omit optional columns when needed; th
 
 The shipped tags include `preferences` (alias `preference`), `standard`, and `rule` (alias `rules`). `rule` records operating rules for agents; rules for code or documentation belong under `standard`.
 
-Mutating commands and refusals leave audit lines in `audit.jsonl` beside `scribe.db`. They record command outcomes, IDs and error codes, not instruction or record text.
+Audited mutating commands that reach admission leave audit lines in `audit.jsonl` beside `scribe.db`, including refusals after admission. Compatibility preflight refusals such as `store_too_new` happen before admission and leave the audit log unchanged. Audit lines record command outcomes, IDs and error codes, not instruction or record text.
 
 <details>
 <summary>Other ways to set it up</summary>

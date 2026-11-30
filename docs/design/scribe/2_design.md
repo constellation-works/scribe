@@ -6997,8 +6997,10 @@ takes no seat, and the success audit names the consenting message id, as `open`
 does. Without a quote the seat rule above applies unchanged. `group evidence` reads up to 16 recent active handoffs and 32 recent stored user turns, clipped per source, and returns a digest without an audit or write lock. The closer drafts a summary and supplies it with `--summary` (or `--summary -` on stdin), or explicitly selects `--no-summary`. `--if-evidence` checks the digest in the close transaction. The summary is redacted and must be 1–4,000 characters before and after redaction; related references are appended. Orbit's `scribe-group-close` job can draft the summary through its configurable `group_summary_crew` (default `haiku`); optional `[instructions] group_summary` guidance is carried to that activity. The closing
 timestamp, summary and success audit commit together. If store cleanup fails
 after that commit, the CLI reports the cleanup error and the committed success
-audit remains the sole audit for the attempt. A refusal or transaction failure
-leaves the group unchanged and records a failure audit. An already closed
+audit remains the sole audit for the attempt. Once admitted, a refusal or
+transaction failure leaves the group unchanged and records a failure audit. A
+`store_too_new` compatibility preflight refusal happens before admission and
+has no audit effect. An already closed
 group returns its current record unchanged to an authorized closer, without the
 transcript guard; `group evidence` and `scribe.group-close-prepare` return
 `{"id", "closed": true}` for it, so a rerun of the job skips its summarize and
@@ -7533,7 +7535,7 @@ As built ([ORB-28143]): `scribe session catalog` keeps its checks (author, trans
 
 As built ([ORB-28143]):
 
-- `scribe session rebuild <id> --author <name> --confirm` runs prepare's refusals in their old order (author, resolution, `session_forgotten`, provider, `confirm_required` with the segment and pass counts, `session_busy`, `transcript_missing`, provenance, redactor), audited as `session rebuild`, then prints the `orbit job run scribe-session-rebuild` command; it starts no model and takes no lock. `rebuild-<id>.lock` is gone: `max_active_runs: 1` and the checks below replace it.
+- `scribe session rebuild <id> --author <name> --confirm` first passes the store compatibility preflight; a `store_too_new` refusal there has no audit effect. Once admitted, it runs prepare's refusals in their old order (author, resolution, `session_forgotten`, provider, `confirm_required` with the segment and pass counts, `session_busy`, `transcript_missing`, provenance, redactor), audited as `session rebuild`, then prints the `orbit job run scribe-session-rebuild` command; it starts no model and takes no lock. `rebuild-<id>.lock` is gone: `max_active_runs: 1` and the checks below replace it.
 - Every step admits the rebuild again with the same checks, so a session forgotten or switched on after prepare is refused at apply or finish, before any write.
 - The cursor (windows, sealed segments, dropped terms, warnings) and the basis (session, author, the checkpoint's mark `{through, updated}`, `expected_updated`, the window end, `final_window` and a digest of the request and the transcript through the window end) are sealed. Apply refuses a basis paired with another cursor, except the final attempt that carries a written window and finish, which require the cursor to name the basis's session and author.
 - Apply recomputes the window under the write: the stored checkpoint must still be the mark prepare read, and the window's digest and `final_window` must match; otherwise it returns `stale` and the loop prepares again. It recomputes the first answer's status before a targeted retry, as the pass apply does. A window whose answer fails its check after repair, or whose activity failed, fails the run with its code; the checkpoint keeps every window written, and the next run resumes it.

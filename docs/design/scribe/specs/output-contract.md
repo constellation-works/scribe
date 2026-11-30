@@ -996,9 +996,11 @@ run; it does not change the control switch (see [design §19.3.4](../2_design.md
 Missing `--confirm` refuses with `confirm_required`, naming the current
 segment and pass counts; `transcript_missing` and `session_busy` also refuse
 before model calls. An id that resolves to no record refuses with
-`session_not_found` before admission. The preflight writes one failure
-audit line on refusal and no audit line on success: its `target` is
-`session:<id>` when the id resolves, and `null` when resolution fails. The
+`session_not_found` before model calls. After the compatibility preflight admits
+the command, the rebuild preflight writes one failure audit line on refusal
+and no audit line on success: its `target` is `session:<id>` when the id
+resolves, and `null` when resolution fails. A `store_too_new` refusal at the
+compatibility preflight happens before admission and has no audit effect. The
 `scribe-session-rebuild` job writes one success audit line from its `finish`
 step when the rebuilt record replaces the visible one. (Format 19) A
 pass also carries `memory_written` (format 25: `now` and milestone files
