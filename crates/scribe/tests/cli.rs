@@ -601,6 +601,25 @@ fn a_missing_record_fails_with_exit_one_and_says_how_to_find_ids() {
 }
 
 #[test]
+fn a_missing_entry_names_the_store_its_entries_live_in() {
+    // STD-02 R26: a not-found error names the place searched. The fixture's
+    // entries have moved into scribe.db, so `entries/` is never read.
+    for args in [
+        &["entry", "show", "decisions-7"][..],
+        &["entry", "show", "zzzz"][..],
+    ] {
+        let fx = Fixture::seeded();
+        let out = fx.check(args, Capture);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        let stderr = text(&out.stderr);
+        let searched = format!("under {}", fx.root().join("scribe.db").display());
+        assert!(stderr.contains(&searched), "names scribe.db: {stderr}");
+        let unused = format!("under {}", fx.root().join("entries").display());
+        assert!(!stderr.contains(&unused), "not the unused dir: {stderr}");
+    }
+}
+
+#[test]
 fn a_missing_session_names_the_store_its_sessions_live_in() {
     // STD-02 R26: a not-found error names the place searched. The fixture's
     // sessions have moved into scribe.db, so `sessions/` is never read.

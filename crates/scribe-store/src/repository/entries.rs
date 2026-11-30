@@ -2,7 +2,6 @@
 //! items in `scribe.db`, their listing and lookup, and a forget's erasure
 //! of an entry or of a session's handoffs.
 
-use std::path::PathBuf;
 use time::OffsetDateTime;
 
 use super::Entries;
@@ -13,9 +12,7 @@ use crate::db::{self, DB_FILE, docs};
 use crate::error::refusal;
 use crate::error::{Error, Result};
 use crate::record::Listing;
-use crate::{
-    ENTRIES_DIR, Entry, EntryFilter, EntryId, Proposal, RECORD_EXT, SessionId, Skipped, Store,
-};
+use crate::{Entry, EntryFilter, EntryId, Proposal, SessionId, Skipped, Store};
 
 impl<A: Access> Entries<'_, A> {
     /// The entry an exact id or a unique prefix of at least four characters
@@ -30,10 +27,11 @@ impl<A: Access> Entries<'_, A> {
         self.store.find_entry(input)
     }
 
-    /// Where the entry `id` is kept, for an error to name.
+    /// Where the entries are kept, for an error to name: `scribe.db`,
+    /// which has held them since phase 7 (ORB-26656).
     #[must_use]
-    pub fn path(&self, id: &EntryId) -> std::path::PathBuf {
-        self.store.entry_path(id)
+    pub fn path(&self, _id: &EntryId) -> std::path::PathBuf {
+        self.store.root.join(DB_FILE)
     }
 
     /// Every entry, plus the rows that did not read.
@@ -131,15 +129,6 @@ pub struct EntryList {
 }
 
 impl Store {
-    /// The file entry `id` lives in, `<root>/entries/<tag>/<id>.md`.
-    #[must_use]
-    pub(crate) fn entry_path(&self, id: &EntryId) -> PathBuf {
-        self.root
-            .join(ENTRIES_DIR)
-            .join(id.tag().as_str())
-            .join(format!("{id}{RECORD_EXT}"))
-    }
-
     /// Entries matching `filter`, oldest first, and how many matched. A
     /// missing store is an empty one.
     pub(crate) fn list_entries(&self, filter: &EntryFilter) -> Result<EntryList> {
@@ -287,14 +276,14 @@ impl Store {
         let Some(i) = resolve(input, &ids)? else {
             return Err(match exact {
                 Some(id) => Error::EntryNotFound {
-                    path: self.entry_path(&id),
                     id,
+                    path: self.root.join(DB_FILE),
                 },
                 None => refusal(
                     WriteRefusal::EntryNotFound,
                     format!(
                         "no entry matches '{input}' under {}; run 'scribe entry list' with the same --root to see existing ids",
-                        self.root.join(crate::ENTRIES_DIR).display()
+                        self.root.join(DB_FILE).display()
                     ),
                 ),
             });

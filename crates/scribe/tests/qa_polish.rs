@@ -140,13 +140,13 @@ fn every_not_found_error_names_the_id_and_the_path_searched() {
             vec!["entry", "show", "decisions-99"],
             "entry_not_found",
             "decisions-99",
-            "entries/decisions/decisions-99.md",
+            "scribe.db",
         ),
         (
             vec!["entry", "show", "zzzz"],
             "entry_not_found",
             "zzzz",
-            "entries",
+            "scribe.db",
         ),
         (
             vec!["session", "show", "feedface"],

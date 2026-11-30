@@ -42,13 +42,13 @@ pub enum Error {
         message: String,
     },
 
-    /// No entry has this id. The message names the file looked for, so a
+    /// No entry has this id. The message names the place searched, so a
     /// mis-resolved data directory is visible (STD-02 R26).
-    #[error("no entry {id}: {} does not exist", path.display())]
+    #[error("no entry {id} under {}", path.display())]
     EntryNotFound {
         /// The id that was looked up.
         id: EntryId,
-        /// The file it would be in.
+        /// The place searched.
         path: PathBuf,
     },
     /// No session record has this id.
