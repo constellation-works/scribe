@@ -210,7 +210,7 @@ impl Store {
         if !cw_fs::inspect_dir(path)? {
             return Ok(());
         }
-        for name in cw_fs::list(path)? {
+        for name in files::list_all(path)? {
             self.remove_archive(&path.join(name))?;
         }
         files::remove_empty_dir(path)
