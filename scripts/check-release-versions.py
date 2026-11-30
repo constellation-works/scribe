@@ -23,6 +23,7 @@ MARKETPLACE_PLUGIN = "scribe"
 # (path, parser) for each shipped manifest version field. This mirrors the
 # RELEASING.md step 3 table; change both together.
 SHIPPED = (
+    ("npm/package.json", "json"),
     ("plugin/antigravity/plugin.json", "json"),
     ("plugin/claude-code/.claude-plugin/plugin.json", "json"),
     ("plugin/codex/plugin.json", "json"),

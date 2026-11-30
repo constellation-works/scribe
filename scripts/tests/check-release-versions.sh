@@ -102,11 +102,12 @@ yaml_manifest() {
 }
 
 # tree <dir>: the pinned matching tree at 0.3.0, with the six lock matches and
-# the six shipped manifest fields. Each case rebuilds it and breaks one field.
+# the seven shipped manifest fields. Each case rebuilds it and breaks one field.
 tree() {
   mkdir -p "$1"
   printf '[workspace]\nresolver = "3"\nmembers = ["crates/scribe"]\n\n[workspace.package]\nversion = "0.3.0"\nedition = "2024"\n' >"$1/Cargo.toml"
   lock "$1/Cargo.lock" 0.3.0 0.3.0 0.3.0 0.3.0
+  json_manifest "$1/npm/package.json" 0.3.0
   json_manifest "$1/plugin/antigravity/plugin.json" 0.3.0
   json_manifest "$1/plugin/claude-code/.claude-plugin/plugin.json" 0.3.0
   json_manifest "$1/plugin/codex/plugin.json" 0.3.0
@@ -171,6 +172,27 @@ t="$work/orbit-codex-missing-key"
 tree "$t"
 yaml_manifest "$t/plugin/orbit-codex/.orbit-plugin/plugin.yaml" -
 expect fail "$t" "orbit-codex plugin.yaml without metadata.version" plugin/orbit-codex/.orbit-plugin/plugin.yaml
+
+# The npm package version names the release tag it downloads from.
+t="$work/npm-prefix"
+tree "$t"
+json_manifest "$t/npm/package.json" 0.3.01
+expect fail "$t" "npm package.json 0.3.01" npm/package.json
+
+t="$work/npm-old"
+tree "$t"
+json_manifest "$t/npm/package.json" 0.2.9
+expect fail "$t" "npm package.json 0.2.9" npm/package.json
+
+t="$work/npm-missing-key"
+tree "$t"
+json_manifest "$t/npm/package.json" -
+expect fail "$t" "npm package.json without a version key" npm/package.json
+
+t="$work/npm-missing-file"
+tree "$t"
+rm -f "$t/npm/package.json"
+expect fail "$t" "npm package.json file missing" npm/package.json
 
 # Cargo.lock: each Scribe package must carry the exact version in its own
 # entry. The unrelated 0.3.0 registry crates never stand in for one.

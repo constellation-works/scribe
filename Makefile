@@ -63,8 +63,8 @@ fmt-check:
 # companions map, dependency direction (STD-02 R1-R6), unit-test module
 # reachability (STD-02 R19),
 # terminal/stream ownership (STD-01 R17), one-level parent paths (STD-12 R26),
-# current-format claims in the store spec against FORMAT, and the cases that
-# test those gates themselves
+# current-format claims in the store spec against FORMAT, shipped version
+# parity (RELEASING.md step 3), and the cases that test those gates themselves
 # (STD-04 R2, R12). Two groups of cases in check-gates.sh compile fixtures, and
 # neither builds a Scribe crate. The Clippy cases build small fixture crates
 # with cargo clippy, so structure needs the clippy component and fails without
@@ -96,6 +96,7 @@ structure:
 	./scripts/check-source-style.sh
 	python3 scripts/check-store-format-claims.py
 	python3 scripts/check-session-id-outcomes.py
+	python3 scripts/check-release-versions.py
 	./scripts/tests/check-gates.sh
 	./scripts/tests/check-release-promotion.sh
 	./scripts/tests/check-release-versions.sh
