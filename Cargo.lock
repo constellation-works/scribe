@@ -469,7 +469,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "time",
- "tracing",
  "tracing-subscriber",
  "unicode-width",
  "yaml_serde",
