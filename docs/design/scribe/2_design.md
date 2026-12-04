@@ -208,8 +208,9 @@ Rules every verb keeps:
   candidates; an input that is not an id and is shorter than four
   characters is a usage error (exit 2) for every noun; no match is the
   lookup's `*_not_found` (exit 1), whose message names the id and the place
-  searched (`scribe.db` for entries, `sessions`, `proposals.json`, or the
-  transcripts directory) so a wrong `--root` shows. A session id is
+  searched (`scribe.db` for entries and proposals, `scribe.db` for sessions
+  once they have moved into it and `sessions/` before, or the transcripts
+  directory) so a wrong `--root` shows. A session id is
   resolved before the command's own logic, so no command parses its own
   prefixes. `Store::resolve_session` resolves a cataloged session;
   `Store::resolve_session_or_handoff` also accepts sessions named by an

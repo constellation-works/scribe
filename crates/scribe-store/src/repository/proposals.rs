@@ -4,7 +4,7 @@
 use super::Proposals;
 use super::ids::resolve;
 use super::{Access, ReadWrite};
-use crate::db::{self, docs};
+use crate::db::{self, DB_FILE, docs};
 use crate::error::Result;
 use crate::error::refusal;
 use crate::{EntryId, Proposal, ProposalId, ProposalKind, Store, WriteRefusal};
@@ -31,10 +31,10 @@ impl<A: Access> Proposals<'_, A> {
         self.store.proposal_index(input, ids)
     }
 
-    /// Where the proposals are kept, for an error to name.
+    /// Where the proposals are kept, for an error to name: `scribe.db`.
     #[must_use]
     pub fn path(&self) -> std::path::PathBuf {
-        self.store.root.join(crate::PROPOSALS_FILE)
+        self.store.proposals_place()
     }
 
     /// The entry ids a new entry may not take: those reserved by candidate
@@ -88,8 +88,14 @@ impl Store {
         })
     }
 
+    /// The place the proposals are read from: `scribe.db`, which holds them
+    /// as claim rows since ORB-26656. Every proposal diagnostic names it.
+    pub(crate) fn proposals_place(&self) -> std::path::PathBuf {
+        self.root.join(DB_FILE)
+    }
+
     /// The index in `ids` of the proposal `input` names; a miss is
-    /// `proposal_not_found`, naming the id and the file searched.
+    /// `proposal_not_found`, naming the id and the place searched.
     pub(crate) fn proposal_index(&self, input: &str, ids: &[String]) -> Result<usize> {
         // A well-formed id is an exact lookup, as for entries; only other
         // input is a prefix, which needs four characters.
@@ -103,7 +109,7 @@ impl Store {
                 WriteRefusal::ProposalNotFound,
                 format!(
                     "no proposal {input} in {}; run 'scribe proposal list' with the same --root to see existing ids",
-                    self.root.join(crate::PROPOSALS_FILE).display()
+                    self.proposals_place().display()
                 ),
             )
         })

@@ -158,13 +158,13 @@ fn every_not_found_error_names_the_id_and_the_path_searched() {
             vec!["proposal", "update", "p-99"],
             "proposal_not_found",
             "p-99",
-            "proposals.json",
+            "scribe.db",
         ),
         (
             vec!["proposal", "update", "zzzz"],
             "proposal_not_found",
             "zzzz",
-            "proposals.json",
+            "scribe.db",
         ),
     ];
     for (mut args, code, id, place) in cases {
@@ -179,6 +179,12 @@ fn every_not_found_error_names_the_id_and_the_path_searched() {
             message.contains(&format!("{root}/{place}")),
             "{args:?}: {message}"
         );
+        if args[0] == "proposal" {
+            assert!(
+                message.contains("run 'scribe proposal list' with the same --root"),
+                "{args:?}: {message}"
+            );
+        }
     }
 }
 
