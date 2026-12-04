@@ -149,7 +149,37 @@ pub mod redact {
 
 /// Store internals of `codec` that scribe-core's store tests reach.
 pub mod codec {
+    use std::path::Path;
+
     pub use crate::db::codec::{encode_entry, encode_session};
+
+    /// The current export format stamp.
+    pub const FORMAT: u32 = crate::db::codec::FORMAT;
+
+    /// Encode the store's control export document.
+    pub fn encode_control(path: &Path, state: &crate::ControlState) -> crate::Result<Vec<u8>> {
+        crate::db::codec::encode_control(path, state)
+    }
+
+    /// Encode the store's proposals export document.
+    pub fn encode_proposals(path: &Path, proposals: &[crate::Proposal]) -> crate::Result<Vec<u8>> {
+        crate::db::codec::encode_proposals(path, proposals)
+    }
+
+    /// Encode the store's tags export document.
+    pub fn encode_tags(path: &Path, tags: &[crate::StoreTag]) -> crate::Result<Vec<u8>> {
+        crate::db::codec::encode_tags(path, tags)
+    }
+
+    /// Encode the store's pickups export document.
+    pub fn encode_pickups(path: &Path, pickups: &[crate::Pickup]) -> crate::Result<Vec<u8>> {
+        crate::db::codec::encode_pickups(path, pickups)
+    }
+
+    /// Encode the store's marks export document.
+    pub fn encode_marks(path: &Path, marks: &[crate::MarkRecord]) -> crate::Result<Vec<u8>> {
+        crate::db::codec::encode_marks(path, marks)
+    }
 }
 
 /// Store internals of `db` that scribe-core's store tests reach.

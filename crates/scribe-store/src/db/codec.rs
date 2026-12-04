@@ -395,12 +395,20 @@ fn split_body(
 /// `control.json`'s bytes at the current format, one line break at the end.
 /// [`decode_control`] reads it back to the same state.
 pub(crate) fn encode_control(path: &Path, state: &ControlState) -> Result<Vec<u8>> {
-    let mut bytes = serde_json::to_vec_pretty(&ControlOut {
-        codex_cursors: &state.codex_cursors,
-        format: FORMAT,
-        sessions: &state.sessions,
-    })
-    .map_err(|e| Error::corrupt(path, e))?;
+    encode_pretty_json(
+        path,
+        ControlOut {
+            codex_cursors: &state.codex_cursors,
+            format: FORMAT,
+            sessions: &state.sessions,
+        },
+    )
+}
+
+/// Pretty-serialize one export document, associating errors with its path
+/// and ending its bytes with exactly one line break.
+fn encode_pretty_json<T: Serialize>(path: &Path, document: T) -> Result<Vec<u8>> {
+    let mut bytes = serde_json::to_vec_pretty(&document).map_err(|e| Error::corrupt(path, e))?;
     bytes.push(b'\n');
     Ok(bytes)
 }
@@ -531,13 +539,13 @@ fn has_matching_instruction(proposal: &Proposal, inst: &crate::Instruction) -> b
 pub(crate) fn encode_proposals(path: &Path, proposals: &[Proposal]) -> Result<Vec<u8>> {
     let mut sorted = proposals.to_vec();
     sorted.sort_by_key(|p| p.id);
-    let mut bytes = serde_json::to_vec_pretty(&ProposalsOut {
-        format: FORMAT,
-        proposals: &sorted,
-    })
-    .map_err(|e| Error::corrupt(path, e))?;
-    bytes.push(b'\n');
-    Ok(bytes)
+    encode_pretty_json(
+        path,
+        ProposalsOut {
+            format: FORMAT,
+            proposals: &sorted,
+        },
+    )
 }
 
 /// Refuse store tags that clash or lack agent authors: a file's and a
@@ -559,13 +567,13 @@ pub(crate) fn check_tags(path: &Path, tags: &[crate::StoreTag]) -> Result<()> {
 pub(crate) fn encode_tags(path: &Path, tags: &[crate::StoreTag]) -> Result<Vec<u8>> {
     let mut tags = tags.to_vec();
     tags.sort_by(|a, b| a.name.cmp(&b.name));
-    let mut bytes = serde_json::to_vec_pretty(&TagsDocument {
-        format: FORMAT,
-        tags,
-    })
-    .map_err(|e| Error::corrupt(path, e))?;
-    bytes.push(b'\n');
-    Ok(bytes)
+    encode_pretty_json(
+        path,
+        TagsDocument {
+            format: FORMAT,
+            tags,
+        },
+    )
 }
 
 /// Refuse a pickup without an agent author: a file's and a row's alike.
@@ -583,13 +591,13 @@ pub(crate) fn check_pickups(path: &Path, pickups: &[crate::Pickup]) -> Result<()
 pub(crate) fn encode_pickups(path: &Path, pickups: &[crate::Pickup]) -> Result<Vec<u8>> {
     let mut pickups = pickups.to_vec();
     pickups.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.entry.cmp(&b.entry)));
-    let mut bytes = serde_json::to_vec_pretty(&PickupsDocument {
-        format: FORMAT,
-        pickups,
-    })
-    .map_err(|e| Error::corrupt(path, e))?;
-    bytes.push(b'\n');
-    Ok(bytes)
+    encode_pretty_json(
+        path,
+        PickupsDocument {
+            format: FORMAT,
+            pickups,
+        },
+    )
 }
 
 /// Refuse a mark whose fields disagree with its outcome: a file's and a
@@ -611,13 +619,13 @@ pub(crate) fn check_marks(path: &Path, marks: &[crate::MarkRecord]) -> Result<()
 
 /// `marks.json`'s bytes at the current format, oldest first.
 pub(crate) fn encode_marks(path: &Path, marks: &[crate::MarkRecord]) -> Result<Vec<u8>> {
-    let mut bytes = serde_json::to_vec_pretty(&MarksDocument {
-        format: FORMAT,
-        marks: marks.to_vec(),
-    })
-    .map_err(|e| Error::corrupt(path, e))?;
-    bytes.push(b'\n');
-    Ok(bytes)
+    encode_pretty_json(
+        path,
+        MarksDocument {
+            format: FORMAT,
+            marks: marks.to_vec(),
+        },
+    )
 }
 
 /// The body of a `now` or milestone file: `# <title>`, a blank line, then
