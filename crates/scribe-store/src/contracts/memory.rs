@@ -115,18 +115,11 @@ impl TryFrom<String> for Stem {
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
         let slug = value.get(11..).unwrap_or_default();
-        let valid = value.len() <= 11 + SLUG_CHARS
-            && value
-                .get(..10)
-                .is_some_and(|d| crate::record::parse_day(d).is_ok())
+        let valid = value
+            .get(..10)
+            .is_some_and(|d| crate::record::parse_day(d).is_ok())
             && value.as_bytes().get(10) == Some(&b'-')
-            && !slug.is_empty()
-            && !slug.starts_with('-')
-            && !slug.ends_with('-')
-            && !slug.contains("--")
-            && slug
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+            && crate::record::is_kebab(slug, SLUG_CHARS);
         if valid {
             Ok(Self(value))
         } else {
