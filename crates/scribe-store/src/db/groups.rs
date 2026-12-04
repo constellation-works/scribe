@@ -269,27 +269,11 @@ impl Store {
         })
     }
 
-    /// Run `f` over the group rows of one read; `T::default()` before the
-    /// store has groups.
-    pub(crate) fn read_group_rows<T: Default>(
-        &self,
-        f: impl FnOnce(&ReadGroupRows<'_>) -> Result<T, RowError>,
-    ) -> Result<T> {
-        self.read_groups(|conn, version, path| {
-            f(&ReadGroupRows {
-                conn,
-                version,
-                path,
-                action: "read groups from",
-            })
-            .map_err(|e| e.0)
-        })
-    }
-
-    /// [`Store::read_group_rows`] inside one read transaction, so that its
-    /// reads see one state; `action` names the read in a database error.
-    /// Both `cw_sqlite::Reader` and an active write scope already hold a
-    /// transaction for the connection's snapshot.
+    /// Run `f` over the group rows of one read inside one read transaction, so
+    /// that its reads see one state; `T::default()` before the store has
+    /// groups, and `action` names the read in a database error. Both
+    /// `cw_sqlite::Reader` and an active write scope already hold a transaction
+    /// for the connection's snapshot.
     pub(crate) fn read_group_rows_in_tx<T: Default>(
         &self,
         action: &'static str,
