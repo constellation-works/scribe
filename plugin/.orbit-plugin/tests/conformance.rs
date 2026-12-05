@@ -66,6 +66,143 @@ fn yaml(relative: &str) -> Value {
     yaml_serde::from_str(&text).expect("a definition is YAML")
 }
 
+// The schema and example are part of the instruction itself: Orbit does not
+// pass output_schema_json to the model. Keep them tied to both that schema
+// and the Rust answer types used at the apply boundary.
+#[test]
+fn model_answer_contracts_match_the_apply_types() {
+    use scribe_core::apps::session::{ActivityAnswer, ApplyInput};
+    use scribe_core::models::{ProfileAnswer, SessionAnswer, SessionHeader};
+
+    for name in [
+        "session_distill",
+        "session_header_compress",
+        "group_summarize",
+        "profile_refresh",
+    ] {
+        let activity = yaml(&format!("activities/{name}.yaml"));
+        let spec = &activity["spec"];
+        let instruction = spec["instruction"].as_str().unwrap();
+        let lines: Vec<_> = instruction.lines().collect();
+        let schema_line = lines
+            .iter()
+            .position(|line| line.starts_with("{\"type\":"))
+            .unwrap();
+        let schema: serde_json::Value = serde_json::from_str(lines[schema_line]).unwrap();
+        assert_eq!(
+            schema,
+            serde_json::to_value(&spec["output_schema_json"]).unwrap(),
+            "{name}"
+        );
+        let example: serde_json::Value = serde_json::from_str(lines[schema_line + 2]).unwrap();
+        assert_contract_fields(&schema, &example);
+        match name {
+            "session_distill" => {
+                let answer: SessionAnswer = serde_json::from_value(example.clone()).unwrap();
+                assert_eq!(serde_json::to_value(answer).unwrap(), example);
+                let fan_in = serde_json::json!([example.clone(), null]);
+                serde_json::from_value::<ActivityAnswer<SessionAnswer>>(fan_in).unwrap();
+                let input = serde_json::json!({
+                    "basis": null,
+                    "cursor": {"sessions": [], "next": 0, "remaining": 0,
+                        "tally": {"candidates": 0, "writes": 0, "memory": 0, "windows": 0}},
+                    "answer": [example.clone(), null]
+                });
+                serde_json::from_value::<ApplyInput>(input).unwrap();
+                let mut wrong = example.clone();
+                wrong.as_object_mut().unwrap().remove("new");
+                let err =
+                    serde_json::from_value::<ActivityAnswer<SessionAnswer>>(wrong).unwrap_err();
+                assert!(err.to_string().contains("missing field `new`"), "{err}");
+                let mut wrong = example.clone();
+                wrong["segments"] = serde_json::json!([]);
+                let err =
+                    serde_json::from_value::<ActivityAnswer<SessionAnswer>>(serde_json::json!([
+                        wrong.clone(),
+                        null
+                    ]))
+                    .unwrap_err();
+                assert!(
+                    err.to_string().contains("unknown field `segments`"),
+                    "{err}"
+                );
+                let setup = super::subject::Setup::new();
+                let reply = setup.reply(
+                    "scribe.session-pass-apply",
+                    serde_json::json!({
+                        "basis": null,
+                        "cursor": {"sessions": [], "next": 0, "remaining": 0,
+                            "tally": {"candidates": 0, "writes": 0, "memory": 0, "windows": 0}},
+                        "answer": [wrong, null]
+                    }),
+                    serde_json::json!({"root": setup.fx.root(),
+                        "transcripts": setup.fx.home().join(".claude/projects")}),
+                );
+                assert_eq!(reply["ok"], false, "{reply}");
+                assert!(
+                    reply["error"]["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("unknown field `segments`"),
+                    "{reply}"
+                );
+            }
+            "session_header_compress" => {
+                let answer: SessionHeader = serde_json::from_value(example.clone()).unwrap();
+                assert_eq!(serde_json::to_value(answer).unwrap(), example);
+            }
+            "profile_refresh" => {
+                let answer: ProfileAnswer = serde_json::from_value(example.clone()).unwrap();
+                assert_eq!(serde_json::to_value(answer).unwrap(), example);
+            }
+            "group_summarize" => assert!(example["summary"].is_string()),
+            _ => unreachable!(),
+        }
+    }
+}
+
+fn assert_contract_fields(schema: &serde_json::Value, example: &serde_json::Value) {
+    let matches_type = |kind: &str| match kind {
+        "object" => example.is_object(),
+        "array" => example.is_array(),
+        "string" => example.is_string(),
+        "integer" => example.as_i64().is_some() || example.as_u64().is_some(),
+        "null" => example.is_null(),
+        _ => false,
+    };
+    if let Some(kind) = schema.get("type") {
+        let matches = if let Some(kind) = kind.as_str() {
+            matches_type(kind)
+        } else {
+            kind.as_array()
+                .unwrap()
+                .iter()
+                .any(|kind| matches_type(kind.as_str().unwrap()))
+        };
+        assert!(matches, "example {example} does not match schema {schema}");
+    }
+    if let Some(choices) = schema.get("anyOf").and_then(|v| v.as_array()) {
+        let selected = choices
+            .iter()
+            .find(|s| s["type"] == if example.is_null() { "null" } else { "object" })
+            .unwrap();
+        assert_contract_fields(selected, example);
+    } else if let Some(properties) = schema.get("properties").and_then(|v| v.as_object()) {
+        let object = example.as_object().unwrap();
+        assert_eq!(
+            properties.keys().collect::<Vec<_>>(),
+            object.keys().collect::<Vec<_>>()
+        );
+        for (name, child) in properties {
+            assert_contract_fields(child, &object[name]);
+        }
+    } else if let Some(items) = schema.get("items") {
+        for item in example.as_array().unwrap() {
+            assert_contract_fields(items, item);
+        }
+    }
+}
+
 fn listed<'a>(manifest: &'a Value, kind: &str) -> Vec<&'a str> {
     manifest["spec"]["definitions"][kind]
         .as_sequence()

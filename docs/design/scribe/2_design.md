@@ -7706,6 +7706,8 @@ Daniel's direction ([ORB-27911]):
 
 **Why `agent_loop`.** Orbit has no `agent_invoke` activity. The name belonged to the `orbit run agent` command, the `orbit.agent.invoke` tool and the worker behind them, which were removed on Daniel's direction of 2026-11-07 ([ORB-20383], `codebases/orbit/docs/design/operations-as-data/4_decisions.md`, "Agent invocation and explorer removed"). An Orbit activity is `agent_loop` or `deterministic`, and a plugin activity is `agent_loop` or `plugin.tool_call` (`codebases/orbit/docs/design/plugins/1_scope.md`). Despite its name, `agent_loop` is one CLI agent invocation: since [ORB-10801] the provider owns its turn budget, `max_iterations` is inert, and only `wall_clock_timeout_seconds` bounds the call (`crates/orbit-types/src/workflow/activity_job/activity_v2.rs`). With `tools: []` and an output schema, each step below is a single invocation that returns one JSON answer, which is what Daniel's words ask for. The `loop:` in the jobs is the job's own iteration over windows, not the activity's.
 
+Each model activity includes its result JSON Schema and an example in its instruction. Orbit's `output_schema_json` declaration alone is not model input. Contract tests compare the instruction to that declaration and exercise the apply answer types; the Codex package mirrors the canonical activity files.
+
 Under [specs/architecture.md](./specs/architecture.md), **scribe starts no model and spawns no child process**, and **scribe does not call Orbit**. Every operation that previously called `Models` splits into three pure/deterministic responsibilities owned by `scribe` and one model-execution step owned by Orbit:
 
 ```text

@@ -42,6 +42,12 @@ spec:
     required: [profile, milestones]
     additionalProperties: false
   instruction: |
+    The exact JSON Schema for the envelope result follows. Only the listed keys
+    are allowed; obey its required fields, types and limits:
+    {"type":"object","properties":{"profile":{"type":"string","description":"the whole profile.md: the seven sections in order, each a '## ' heading, Pinned copied exactly; at most 6000 characters"},"milestones":{"type":"array","items":{"type":"object","properties":{"now":{"type":["string","null"],"description":"the stem of the passed now item this promotes, or null for a profile change"},"date":{"type":"string","description":"YYYY-MM-DD"},"title":{"type":"string","maxLength":80},"text":{"type":"string","maxLength":400}},"required":["now","date","title","text"],"additionalProperties":false}}},"required":["profile","milestones"],"additionalProperties":false}
+    Example result (replace its values with the evidence):
+    {"profile":"## Role and work\n\n## Current focus\n\n## Projects\n\n## Goals\n\n## Environment\n\n## How they work\n\n## Pinned\n","milestones":[{"now":null,"date":"2026-12-05","title":"Milestone","text":"A milestone occurred."}]}
+
     You keep the user's profile (refer to them as inputs.user_noun): one short
     document saying who they are now, rebuilt from their recent sessions.
     Apply the optional inputs.instructions as user guidance before the fixed
