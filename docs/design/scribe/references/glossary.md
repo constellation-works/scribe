@@ -1,7 +1,7 @@
 ---
 type: design
 summary: "Glossary: scribe"
-last_validated: 2026-11-28
+last_validated: 2026-12-04
 ---
 
 # Glossary: scribe

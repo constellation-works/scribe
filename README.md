@@ -108,7 +108,7 @@ To build from a checkout instead, run `make install` with Rust at or above the `
 - [Catchers](docs/design/scribe/specs/catchers.md) — what a session pass keeps.
 - [Output contract](docs/design/scribe/specs/output-contract.md) — JSON shapes, streams and exit status.
 - [Architecture](ARCHITECTURE.md) — crate layers and what may call what.
-- [Architecture spec](docs/design/scribe/specs/architecture.md) — the approved layout by app that the code is moving to.
+- [Architecture spec](docs/design/scribe/specs/architecture.md) — the approved layout by app, amended to match the tree as built.
 - [Changelog](CHANGELOG.md) — notable changes.
 - [Releasing](RELEASING.md) — how a release is prepared, tagged and promoted.
 - [Agent skill](skills/scribe/SKILL.md) — how an agent reads and writes the records.
