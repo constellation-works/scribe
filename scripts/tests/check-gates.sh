@@ -245,6 +245,55 @@ if ! grep -Fq "plugin/.orbit-plugin/tests/conformance.rs:2: source-style: STD-12
   fail=1
 fi
 
+# --- check-source-style.sh: STD-12 R21 ----------------------------------
+style_r21="$work/style-r21"
+mkdir -p "$style_r21/crates/example/src"
+r21_file="$style_r21/crates/example/src/lib.rs"
+cat >"$r21_file" <<'RS'
+use std::fmt;
+
+struct Record<T>(T);
+
+impl<T> Record<T> {}
+
+impl<T> fmt::Display for Record<T> {}
+
+impl<T> project::Trait for Record<T> {}
+
+struct Other;
+
+impl Other {}
+
+impl project::Trait for foreign::Record {}
+RS
+expect pass check-source-style.sh "$style_r21" "adjacent inherent, standard and project impls"
+cat >"$r21_file" <<'RS'
+struct Record;
+
+struct Other;
+
+impl Record {}
+RS
+expect fail check-source-style.sh "$style_r21" "an item between a type and its impl"
+if ! grep -Fq "STD-12 R21" "$work/out"; then
+  echo "check-gates: FAIL: source-style R21 fixture lacks its diagnostic" >&2
+  fail=1
+fi
+cat >"$r21_file" <<'RS'
+struct Record;
+
+impl project::Trait for Record {}
+
+impl std::fmt::Display for Record {}
+
+impl Record {}
+RS
+expect fail check-source-style.sh "$style_r21" "impl categories in reverse order"
+if ! grep -Fq "STD-12 R21" "$work/out"; then
+  echo "check-gates: FAIL: source-style R21 order fixture lacks its diagnostic" >&2
+  fail=1
+fi
+
 # --- check-source-style.sh: STD-12 R19 and R16 ---
 # R19 fails a `#[rustfmt::skip]` without a comment naming alignment or
 # generation on the line before it; R16 fails a `use` brace group holding

@@ -264,35 +264,6 @@ pub struct RebuildCursor {
     seal: String,
 }
 
-#[derive(Serialize)]
-struct CursorFields<'a> {
-    session: &'a SessionId,
-    author: &'a AuthorName,
-    windows: usize,
-    segments_sealed: usize,
-    dropped_terms: usize,
-    warnings: &'a [String],
-}
-
-impl Serialize for RebuildCursor {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        #[derive(Serialize)]
-        struct Sealed<'a> {
-            #[serde(flatten)]
-            fields: CursorFields<'a>,
-            seal: String,
-        }
-        Sealed {
-            fields: self.fields(),
-            seal: self.seal_of(),
-        }
-        .serialize(serializer)
-    }
-}
-
 impl RebuildCursor {
     fn new(session: SessionId, author: AuthorName) -> Self {
         Self {
@@ -330,6 +301,35 @@ impl RebuildCursor {
             ))
         }
     }
+}
+
+impl Serialize for RebuildCursor {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Sealed<'a> {
+            #[serde(flatten)]
+            fields: CursorFields<'a>,
+            seal: String,
+        }
+        Sealed {
+            fields: self.fields(),
+            seal: self.seal_of(),
+        }
+        .serialize(serializer)
+    }
+}
+
+#[derive(Serialize)]
+struct CursorFields<'a> {
+    session: &'a SessionId,
+    author: &'a AuthorName,
+    windows: usize,
+    segments_sealed: usize,
+    dropped_terms: usize,
+    warnings: &'a [String],
 }
 
 /// Optimistic basis from prepare. Carries no transcript text. `digest`

@@ -214,12 +214,6 @@ impl CommandError {
     }
 }
 
-impl super::PortError for CommandError {
-    fn code(&self) -> &'static str {
-        CommandError::code(self)
-    }
-}
-
 /// The record writes' errors, each the variant it was before the flow moved.
 impl From<WriteError<CommandError>> for CommandError {
     fn from(err: WriteError<CommandError>) -> Self {
@@ -247,6 +241,12 @@ impl From<ReadError<CommandError>> for CommandError {
             ReadError::TranscriptNotFound { id, dir } => Self::TranscriptNotFound { id, dir },
             ReadError::TranscriptRefused { id, reason } => Self::TranscriptRefused { id, reason },
         }
+    }
+}
+
+impl super::PortError for CommandError {
+    fn code(&self) -> &'static str {
+        CommandError::code(self)
     }
 }
 

@@ -76,11 +76,6 @@ pub enum AnswerIn {
     Hand,
 }
 
-/// An invalid open-item answer location.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("expected any, hand, or session:<id> for --answer-in")]
-pub struct InvalidAnswerIn;
-
 impl FromStr for AnswerIn {
     type Err = InvalidAnswerIn;
 
@@ -105,12 +100,6 @@ impl TryFrom<String> for AnswerIn {
     }
 }
 
-impl From<AnswerIn> for String {
-    fn from(value: AnswerIn) -> Self {
-        value.to_string()
-    }
-}
-
 impl fmt::Display for AnswerIn {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -118,6 +107,17 @@ impl fmt::Display for AnswerIn {
             Self::Session(id) => write!(f, "session:{id}"),
             Self::Hand => f.write_str("hand"),
         }
+    }
+}
+
+/// An invalid open-item answer location.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("expected any, hand, or session:<id> for --answer-in")]
+pub struct InvalidAnswerIn;
+
+impl From<AnswerIn> for String {
+    fn from(value: AnswerIn) -> Self {
+        value.to_string()
     }
 }
 
@@ -234,11 +234,6 @@ impl fmt::Display for ItemState {
     }
 }
 
-/// An unknown open-item state name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("expected open, answered, closed or withdrawn")]
-pub struct InvalidItemState;
-
 impl FromStr for ItemState {
     type Err = InvalidItemState;
 
@@ -252,3 +247,8 @@ impl FromStr for ItemState {
         }
     }
 }
+
+/// An unknown open-item state name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("expected open, answered, closed or withdrawn")]
+pub struct InvalidItemState;

@@ -138,15 +138,15 @@ impl FromStr for Stem {
     }
 }
 
-impl From<Stem> for String {
-    fn from(stem: Stem) -> Self {
-        stem.0
-    }
-}
-
 impl fmt::Display for Stem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
+    }
+}
+
+impl From<Stem> for String {
+    fn from(stem: Stem) -> Self {
+        stem.0
     }
 }
 

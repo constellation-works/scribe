@@ -34,6 +34,95 @@ pub(super) struct RawTag {
     capture: Option<RawCapture>,
 }
 
+impl RawTag {
+    fn into_def(self, name: String, text: &str) -> Result<DeclaredTag, ConfigError> {
+        // An alias is a word Daniel types, so its case folds; a name is also
+        // the entries directory, so it must already be lowercase.
+        let word = |key: String, value: String| {
+            TagName::try_from(value).map_err(|e| ConfigError {
+                line: None,
+                message: format!("{key}: {e}"),
+            })
+        };
+        let key = format!("tags.{name}");
+        // A config tag named like a shipped tag overrides only the fields it
+        // sets and inherits the rest. `action = false` makes a shipped action
+        // tag a memory tag.
+        let shipped = TagTable::shipped(&name);
+        let shipped_action = shipped.as_ref().and_then(|def| def.action);
+        let require_quote = self
+            .require_quote
+            .unwrap_or_else(|| shipped.as_ref().is_some_and(TagDef::requires_quote));
+        let action = if self.action.unwrap_or(shipped_action.is_some()) {
+            Some(ActionTag {
+                require_quote,
+                ask_first: self
+                    .ask_first
+                    .unwrap_or_else(|| shipped_action.is_some_and(|a| a.ask_first)),
+            })
+        } else {
+            if self.ask_first.is_some() {
+                return Err(ConfigError {
+                    line: None,
+                    message: format!(
+                        "{key}.ask_first applies only to an action tag; add action = true"
+                    ),
+                });
+            }
+            None
+        };
+        // `require_evidence` marks a finding-like memory tag; an action tag
+        // refuses it (its evidence is its window).
+        let require_evidence = self
+            .require_evidence
+            .unwrap_or_else(|| shipped.as_ref().is_some_and(|def| def.require_evidence));
+        if require_evidence && action.is_some() {
+            return Err(ConfigError {
+                line: None,
+                message: format!(
+                    "{key}.require_evidence applies only to a memory tag; remove action = true"
+                ),
+            });
+        }
+        let description = self
+            .description
+            .or_else(|| shipped.as_ref().and_then(|def| def.description.clone()));
+        let shipped_capture = shipped
+            .as_ref()
+            .map_or_else(CaptureRules::default, |def| def.capture.clone());
+        let capture = match self.capture {
+            None => shipped_capture,
+            Some(raw) => raw.resolve(&format!("{key}.capture"), text, shipped_capture)?,
+        };
+        let aliases_set = self.aliases.is_some();
+        let aliases = match self.aliases {
+            Some(aliases) => aliases
+                .into_iter()
+                .map(|alias| word(format!("{key}.aliases"), alias.to_lowercase()))
+                .collect::<Result<_, _>>()?,
+            None => shipped
+                .as_ref()
+                .map(|def| def.aliases.clone())
+                .unwrap_or_default(),
+        };
+        Ok(DeclaredTag {
+            def: TagDef {
+                aliases,
+                name: word(key, name)?,
+                description,
+                stale_after_days: self
+                    .stale_after_days
+                    .or_else(|| shipped.as_ref().and_then(|def| def.stale_after_days)),
+                action,
+                require_quote,
+                require_evidence,
+                capture,
+            },
+            aliases_set,
+        })
+    }
+}
+
 /// `[tags.<name>.capture]`: each field overrides the shipped default for
 /// that field alone (docs/design/scribe/2_design.md §11.2).
 #[derive(Deserialize)]
@@ -193,95 +282,6 @@ impl RawCapture {
 struct DeclaredTag {
     def: TagDef,
     aliases_set: bool,
-}
-
-impl RawTag {
-    fn into_def(self, name: String, text: &str) -> Result<DeclaredTag, ConfigError> {
-        // An alias is a word Daniel types, so its case folds; a name is also
-        // the entries directory, so it must already be lowercase.
-        let word = |key: String, value: String| {
-            TagName::try_from(value).map_err(|e| ConfigError {
-                line: None,
-                message: format!("{key}: {e}"),
-            })
-        };
-        let key = format!("tags.{name}");
-        // A config tag named like a shipped tag overrides only the fields it
-        // sets and inherits the rest. `action = false` makes a shipped action
-        // tag a memory tag.
-        let shipped = TagTable::shipped(&name);
-        let shipped_action = shipped.as_ref().and_then(|def| def.action);
-        let require_quote = self
-            .require_quote
-            .unwrap_or_else(|| shipped.as_ref().is_some_and(TagDef::requires_quote));
-        let action = if self.action.unwrap_or(shipped_action.is_some()) {
-            Some(ActionTag {
-                require_quote,
-                ask_first: self
-                    .ask_first
-                    .unwrap_or_else(|| shipped_action.is_some_and(|a| a.ask_first)),
-            })
-        } else {
-            if self.ask_first.is_some() {
-                return Err(ConfigError {
-                    line: None,
-                    message: format!(
-                        "{key}.ask_first applies only to an action tag; add action = true"
-                    ),
-                });
-            }
-            None
-        };
-        // `require_evidence` marks a finding-like memory tag; an action tag
-        // refuses it (its evidence is its window).
-        let require_evidence = self
-            .require_evidence
-            .unwrap_or_else(|| shipped.as_ref().is_some_and(|def| def.require_evidence));
-        if require_evidence && action.is_some() {
-            return Err(ConfigError {
-                line: None,
-                message: format!(
-                    "{key}.require_evidence applies only to a memory tag; remove action = true"
-                ),
-            });
-        }
-        let description = self
-            .description
-            .or_else(|| shipped.as_ref().and_then(|def| def.description.clone()));
-        let shipped_capture = shipped
-            .as_ref()
-            .map_or_else(CaptureRules::default, |def| def.capture.clone());
-        let capture = match self.capture {
-            None => shipped_capture,
-            Some(raw) => raw.resolve(&format!("{key}.capture"), text, shipped_capture)?,
-        };
-        let aliases_set = self.aliases.is_some();
-        let aliases = match self.aliases {
-            Some(aliases) => aliases
-                .into_iter()
-                .map(|alias| word(format!("{key}.aliases"), alias.to_lowercase()))
-                .collect::<Result<_, _>>()?,
-            None => shipped
-                .as_ref()
-                .map(|def| def.aliases.clone())
-                .unwrap_or_default(),
-        };
-        Ok(DeclaredTag {
-            def: TagDef {
-                aliases,
-                name: word(key, name)?,
-                description,
-                stale_after_days: self
-                    .stale_after_days
-                    .or_else(|| shipped.as_ref().and_then(|def| def.stale_after_days)),
-                action,
-                require_quote,
-                require_evidence,
-                capture,
-            },
-            aliases_set,
-        })
-    }
 }
 
 pub(super) fn resolve(

@@ -84,14 +84,6 @@ pub struct Redactor {
     secrets: Vec<(String, String)>,
 }
 
-impl std::fmt::Debug for Redactor {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Never print the values themselves (STD-05 R13).
-        let names: Vec<&str> = self.secrets.iter().map(|(n, _)| n.as_str()).collect();
-        f.debug_struct("Redactor").field("names", &names).finish()
-    }
-}
-
 impl Redactor {
     /// A redactor for `(name, value)` pairs. Empty and short values are
     /// skipped (see [`MIN_SECRET_CHARS`]).
@@ -171,6 +163,14 @@ impl Redactor {
     /// Mask a proposal's free text.
     pub fn proposal(&self, proposal: &mut Proposal) {
         self.mask_all(proposal_fields(proposal));
+    }
+}
+
+impl std::fmt::Debug for Redactor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Never print the values themselves (STD-05 R13).
+        let names: Vec<&str> = self.secrets.iter().map(|(n, _)| n.as_str()).collect();
+        f.debug_struct("Redactor").field("names", &names).finish()
     }
 }
 

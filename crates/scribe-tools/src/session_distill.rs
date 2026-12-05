@@ -183,59 +183,6 @@ pub struct SessionWindowInput {
     pub voice: Voice,
 }
 
-/// One of the user's turns that fired a trigger of a capture tag.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct FiringTurn {
-    /// The message id.
-    pub message: String,
-    /// The tag whose trigger fired.
-    pub tag: String,
-    /// The trigger phrase, as configured.
-    pub trigger: String,
-    /// The turn's words it matched.
-    pub matched: String,
-}
-
-/// A capture tag's definition, as the session model reads it.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct TagCriteria {
-    /// The tag.
-    pub tag: String,
-    /// What qualifies; `None` when the tag gives none.
-    pub criteria: Option<String>,
-    /// What does not; `None` when the tag gives none.
-    pub not: Option<String>,
-    /// Whether the pass writes a claim under the tag as an entry itself
-    /// (`route = "write"`) rather than proposing it.
-    pub writes: bool,
-}
-
-/// The character budgets an answer must keep (2_design.md §3).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Budgets {
-    /// The title.
-    pub title: usize,
-    /// `## Summary`.
-    pub summary: usize,
-    /// `## Goals`.
-    pub goals: usize,
-    /// `## Next`, as rendered: one `- <item>` line per item.
-    pub next: usize,
-}
-
-impl Budgets {
-    /// Leave room for a model's imprecise character counting.
-    fn summary_target(self) -> usize {
-        self.summary.saturating_sub(self.summary / 4)
-    }
-
-    /// The same room for `next`, which a long session's record carries
-    /// forward near its limit.
-    fn next_target(self) -> usize {
-        self.next.saturating_sub(self.next / 4)
-    }
-}
-
 impl SessionWindowInput {
     /// The answer schema this request is sent with: [`SESSION_SCHEMA`], or
     /// with the `memory` and `signal` properties when memory is requested.
@@ -587,6 +534,59 @@ impl SessionWindowInput {
             );
         }
         out
+    }
+}
+
+/// One of the user's turns that fired a trigger of a capture tag.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FiringTurn {
+    /// The message id.
+    pub message: String,
+    /// The tag whose trigger fired.
+    pub tag: String,
+    /// The trigger phrase, as configured.
+    pub trigger: String,
+    /// The turn's words it matched.
+    pub matched: String,
+}
+
+/// A capture tag's definition, as the session model reads it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TagCriteria {
+    /// The tag.
+    pub tag: String,
+    /// What qualifies; `None` when the tag gives none.
+    pub criteria: Option<String>,
+    /// What does not; `None` when the tag gives none.
+    pub not: Option<String>,
+    /// Whether the pass writes a claim under the tag as an entry itself
+    /// (`route = "write"`) rather than proposing it.
+    pub writes: bool,
+}
+
+/// The character budgets an answer must keep (2_design.md §3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Budgets {
+    /// The title.
+    pub title: usize,
+    /// `## Summary`.
+    pub summary: usize,
+    /// `## Goals`.
+    pub goals: usize,
+    /// `## Next`, as rendered: one `- <item>` line per item.
+    pub next: usize,
+}
+
+impl Budgets {
+    /// Leave room for a model's imprecise character counting.
+    fn summary_target(self) -> usize {
+        self.summary.saturating_sub(self.summary / 4)
+    }
+
+    /// The same room for `next`, which a long session's record carries
+    /// forward near its limit.
+    fn next_target(self) -> usize {
+        self.next.saturating_sub(self.next / 4)
     }
 }
 

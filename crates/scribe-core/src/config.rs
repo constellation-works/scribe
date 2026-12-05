@@ -199,23 +199,6 @@ pub struct Config {
     pub instructions: crate::voice::Instructions,
 }
 
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            tags: TagTable::defaults(),
-            tag_warnings: Vec::new(),
-            catalog: Cadence::default(),
-            catalog_window: WindowLimits::default(),
-            segment_windows: SEGMENT_WINDOWS,
-            sessions: SessionsConfig::default(),
-            redact_env: Vec::new(),
-            projects: BTreeMap::new(),
-            user: crate::voice::UserName::default(),
-            instructions: crate::voice::Instructions::default(),
-        }
-    }
-}
-
 impl Config {
     /// What a request for `model_use` is voiced with: `[user] name` and
     /// that use's `[instructions]` text, when the file sets them.
@@ -289,6 +272,23 @@ impl Config {
             }
         }
         names
+    }
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            tags: TagTable::defaults(),
+            tag_warnings: Vec::new(),
+            catalog: Cadence::default(),
+            catalog_window: WindowLimits::default(),
+            segment_windows: SEGMENT_WINDOWS,
+            sessions: SessionsConfig::default(),
+            redact_env: Vec::new(),
+            projects: BTreeMap::new(),
+            user: crate::voice::UserName::default(),
+            instructions: crate::voice::Instructions::default(),
+        }
     }
 }
 

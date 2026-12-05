@@ -128,6 +128,22 @@ pub struct TagDef {
     pub capture: CaptureRules,
 }
 
+impl TagDef {
+    /// The `review_after` date for an entry created on `created`.
+    #[must_use]
+    pub fn review_after(&self, created: Date) -> Option<Date> {
+        self.stale_after_days
+            .and_then(|days| created.checked_add(Duration::days(i64::from(days.get()))))
+    }
+
+    /// Whether an agent entry under this tag must carry `--quote` verified
+    /// verbatim against one of the user's typed turns in the session it names.
+    #[must_use]
+    pub fn requires_quote(&self) -> bool {
+        self.require_quote || self.action.is_some_and(|a| a.require_quote)
+    }
+}
+
 /// Whose turns a tag's capture rules read (`from`, 2_design.md §15.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CaptureFrom {
@@ -342,22 +358,6 @@ impl ActionTag {
     #[must_use]
     pub fn mode(self) -> &'static str {
         if self.ask_first { "ask-first" } else { "free" }
-    }
-}
-
-impl TagDef {
-    /// The `review_after` date for an entry created on `created`.
-    #[must_use]
-    pub fn review_after(&self, created: Date) -> Option<Date> {
-        self.stale_after_days
-            .and_then(|days| created.checked_add(Duration::days(i64::from(days.get()))))
-    }
-
-    /// Whether an agent entry under this tag must carry `--quote` verified
-    /// verbatim against one of the user's typed turns in the session it names.
-    #[must_use]
-    pub fn requires_quote(&self) -> bool {
-        self.require_quote || self.action.is_some_and(|a| a.require_quote)
     }
 }
 

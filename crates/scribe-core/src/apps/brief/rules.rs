@@ -61,81 +61,6 @@ pub struct Brief {
     pub claims: Vec<ClaimGroup>,
 }
 
-/// An item awaiting the user or its asker.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct OpenItem {
-    /// Entry identifier.
-    pub id: String,
-    /// Open or answered.
-    pub state: &'static str,
-    /// The asking session, if recorded.
-    pub asked_by: String,
-    /// First related task, if any.
-    pub task: Option<String>,
-    /// Where the answer is needed.
-    pub answer_in: String,
-    /// The question or action.
-    pub question: String,
-}
-
-/// One session in the brief.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BriefSession {
-    /// The session.
-    pub id: SessionId,
-    /// Its project.
-    pub project: Project,
-    /// Its one-line title; empty when the session has a handoff and no
-    /// session record.
-    pub title: String,
-    /// Its last recorded activity: the newest of its last segment end (or
-    /// record update) and its newest active handoff.
-    pub at: OffsetDateTime,
-    /// Whether scribe holds a session record for this session; `false` when
-    /// it was not switched on and appears only through its handoff.
-    pub has_record: bool,
-    /// The newest active `handoff` entry for this session, when it has one.
-    pub handoff: Option<EntryId>,
-    /// How many active `handoff` entries this session has.
-    pub handoffs: usize,
-    /// Refresh mode of the newest handoff.
-    pub handoff_mode: Option<crate::handoff::Mode>,
-}
-
-/// The open claims under one tag.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ClaimGroup {
-    /// The tag.
-    pub tag: TagName,
-    /// Its open claims, by id.
-    pub claims: Vec<Claim>,
-}
-
-/// One open claim.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Claim {
-    /// The proposal that holds it; settling it settles the claim.
-    pub id: ProposalId,
-    /// What approving it would do.
-    pub kind: ProposalKind,
-    /// The words it rests on, as its line quotes them: a candidate's
-    /// verbatim words from its turn, or a consistency proposal's first
-    /// quoted span of an entry (its reason when it quotes none), on one
-    /// line and cut at [`QUOTE_CHARS`].
-    pub quote: String,
-    /// What it claims: a candidate's context (an older claim's statement,
-    /// else its quote), or a consistency proposal's reason.
-    pub statement: String,
-    /// A candidate's subject, when it has one.
-    pub subject: Option<String>,
-    /// The entry it would supersede or retire; `None` for a candidate.
-    pub older: Option<EntryId>,
-    /// The entry that would supersede `older`.
-    pub newer: Option<EntryId>,
-    /// When it was opened.
-    pub opened_at: OffsetDateTime,
-}
-
 impl Brief {
     /// How many open claims it lists.
     #[must_use]
@@ -267,6 +192,81 @@ impl Brief {
         );
         out
     }
+}
+
+/// An item awaiting the user or its asker.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct OpenItem {
+    /// Entry identifier.
+    pub id: String,
+    /// Open or answered.
+    pub state: &'static str,
+    /// The asking session, if recorded.
+    pub asked_by: String,
+    /// First related task, if any.
+    pub task: Option<String>,
+    /// Where the answer is needed.
+    pub answer_in: String,
+    /// The question or action.
+    pub question: String,
+}
+
+/// One session in the brief.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BriefSession {
+    /// The session.
+    pub id: SessionId,
+    /// Its project.
+    pub project: Project,
+    /// Its one-line title; empty when the session has a handoff and no
+    /// session record.
+    pub title: String,
+    /// Its last recorded activity: the newest of its last segment end (or
+    /// record update) and its newest active handoff.
+    pub at: OffsetDateTime,
+    /// Whether scribe holds a session record for this session; `false` when
+    /// it was not switched on and appears only through its handoff.
+    pub has_record: bool,
+    /// The newest active `handoff` entry for this session, when it has one.
+    pub handoff: Option<EntryId>,
+    /// How many active `handoff` entries this session has.
+    pub handoffs: usize,
+    /// Refresh mode of the newest handoff.
+    pub handoff_mode: Option<crate::handoff::Mode>,
+}
+
+/// The open claims under one tag.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClaimGroup {
+    /// The tag.
+    pub tag: TagName,
+    /// Its open claims, by id.
+    pub claims: Vec<Claim>,
+}
+
+/// One open claim.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Claim {
+    /// The proposal that holds it; settling it settles the claim.
+    pub id: ProposalId,
+    /// What approving it would do.
+    pub kind: ProposalKind,
+    /// The words it rests on, as its line quotes them: a candidate's
+    /// verbatim words from its turn, or a consistency proposal's first
+    /// quoted span of an entry (its reason when it quotes none), on one
+    /// line and cut at [`QUOTE_CHARS`].
+    pub quote: String,
+    /// What it claims: a candidate's context (an older claim's statement,
+    /// else its quote), or a consistency proposal's reason.
+    pub statement: String,
+    /// A candidate's subject, when it has one.
+    pub subject: Option<String>,
+    /// The entry it would supersede or retire; `None` for a candidate.
+    pub older: Option<EntryId>,
+    /// The entry that would supersede `older`.
+    pub newer: Option<EntryId>,
+    /// When it was opened.
+    pub opened_at: OffsetDateTime,
 }
 
 /// Select open items from all projects, including legacy trial records.
