@@ -505,6 +505,21 @@ impl Record {
 RS
 expect pass check-source-style.sh "$style_r22_with_constructor" "receiverless with_ constructor before a plain associated function"
 
+style_r22_explicit_receiver="$work/style-r22-explicit-receiver"
+mkdir -p "$style_r22_explicit_receiver/crates/example/src"
+cat >"$style_r22_explicit_receiver/crates/example/src/lib.rs" <<'RS'
+struct Record;
+
+impl Record {
+    pub fn edit(&mut self) {}
+
+    pub fn push<'a>(self: &'a mut Self) {}
+
+    pub fn into_inner(self) {}
+}
+RS
+expect pass check-source-style.sh "$style_r22_explicit_receiver" "&mut self, then an explicit &'a mut Self receiver, then a self method"
+
 reject_r22() {
   local what="$1"
   cat >"$r22_file"
@@ -602,6 +617,18 @@ impl Record {
     pub fn into_inner(self) {}
 
     pub fn push(&mut self) {}
+}
+RS
+
+reject_r22 "a &self method after an explicit &'a mut Self receiver" <<'RS'
+struct Record;
+
+impl Record {
+    pub fn push<'a>(self: &'a mut Self) {}
+
+    pub fn len(&self) -> usize {
+        0
+    }
 }
 RS
 

@@ -473,8 +473,12 @@ def impl_member_order(tokens, matching, member, owner):
     receiver = cursor < close and tokens[cursor].text == "self"
     if receiver and not reference and tokens[cursor + 1].text == ":":
         # `self: &Self` and `self: &mut Self` borrow; any other type is by value.
+        # A lifetime after the `&` is skipped, as in the shorthand above.
         reference = tokens[cursor + 2].text == "&"
-        mutable = reference and tokens[cursor + 3].text == "mut"
+        borrowed = cursor + 3
+        if reference and tokens[borrowed].kind == "LIFETIME":
+            borrowed += 1
+        mutable = reference and tokens[borrowed].text == "mut"
     if receiver and name.startswith("with_"):
         return (2, 0, private), 3
     if not receiver:
