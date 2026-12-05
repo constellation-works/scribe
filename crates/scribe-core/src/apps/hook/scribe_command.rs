@@ -242,10 +242,11 @@ fn run_catalog<E: HookPortError>(
     match session::begin(ctx, provider, target, Author::user()).map_err(E::from) {
         Ok(begun) => {
             let id = &begun.id;
+            let job = catalog_job_input(id, provider);
             if begun.wrote_switch {
                 blocked(
                     format!(
-                        "scribe: cataloging {id} as yours — its windows run at the next session pass, or now with `orbit job run scribe-session-catalog --input '{{\"session\":\"{id}\",\"author\":\"<name>\"}}'`; the record keeps cataloged_by user"
+                        "scribe: cataloging {id} as yours — its windows run at the next session pass, or now with `orbit job run scribe-session-catalog --input '{job}'`; the record keeps cataloged_by user"
                     ),
                     vec![HookOutcome {
                         target: Some(format!("session:{id}")),
@@ -255,7 +256,7 @@ fn run_catalog<E: HookPortError>(
             } else {
                 blocked(
                     format!(
-                        "scribe: {id} is already being cataloged — nothing changed; its windows run at the next session pass, or now with `orbit job run scribe-session-catalog --input '{{\"session\":\"{id}\",\"author\":\"<name>\"}}'`"
+                        "scribe: {id} is already being cataloged — nothing changed; its windows run at the next session pass, or now with `orbit job run scribe-session-catalog --input '{job}'`"
                     ),
                     Vec::new(),
                 )
@@ -268,6 +269,20 @@ fn run_catalog<E: HookPortError>(
                 error_code: Some(err.code()),
             }],
         ),
+    }
+}
+
+/// The job input a typed catalog prints. Claude Code omits `provider`, so
+/// that reply stays the historical text. Any other provider is named, or a
+/// host that also has Claude projects resolves the id there.
+fn catalog_job_input(id: &SessionId, provider: Provider) -> String {
+    if provider == Provider::ClaudeCode {
+        format!(r#"{{"session":"{id}","author":"<name>"}}"#)
+    } else {
+        format!(
+            r#"{{"session":"{id}","author":"<name>","provider":"{}"}}"#,
+            provider.as_str()
+        )
     }
 }
 

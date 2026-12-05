@@ -956,9 +956,11 @@ already linked: <type> <id> — nothing changed`, or `scribe: /scribe
 `link_conflict` (a second `spawned_from` parent) or `link_session_off`
 (`/scribe link` in a session neither switched on nor recorded). A catalog
 replies `scribe: cataloging <id> as yours — its windows run at the next
-session pass, …` (the rest names `orbit job run scribe-session-catalog`
-for running them now), `scribe: <id> is already being cataloged — nothing changed; …`
-(a catalog switch still due), or `scribe: /scribe catalog <id> refused —
+session pass, …` (the rest names `orbit job run scribe-session-catalog
+--input '{"session":"<id>","author":"<name>"}'` for running them now; a
+non-Claude hook adds `"provider":"<provider>"` after `author`, and Claude
+Code omits `provider`), `scribe: <id> is already being cataloged — nothing changed; …`
+(a catalog switch still due; the same job input, and no new switch write), or `scribe: /scribe catalog <id> refused —
 <message>` with the code `session catalog` would give
 (`session_cataloged`, `transcript_not_found`, `id_ambiguous`, …). A switch,
 a new link or a new catalog writes one audit line (`target` `session:<id>`); a refusal
@@ -1022,8 +1024,11 @@ line names each `memory:now/<stem>` and `memory:milestones/<stem>` it wrote
 in `targets`. *(S14, built)*
 The `scribe session catalog` preflight reports one session `waiting` with
 `error_code: null` and `remaining: 1`; `author` stays `null` (the catalog
-flag is not a JSON field). Its notice names the catalog job on stderr. The
-job runs model windows; a failed window leaves the switch due, and another
+flag is not a JSON field). Its notice names the catalog job on stderr.
+Claude Code's input is `{"session":"<id>","author":"<name>"}`, plus
+`"project":"<slug>"` when `--project` is set. A non-Claude catalog adds
+`"provider":"<provider>"` after that optional project (`"provider":"codex"`
+for Codex). The job runs model windows; a failed window leaves the switch due, and another
 job run resumes it (see [design §19.3.3](../2_design.md#1933-session-catalog-scribe-session-catalog-job-and-cli-switch)).
 The preflight succeeds with exit 0 and cannot return `session_pass_failed`.
 It refuses `session_cataloged` when a session has a record or an existing
