@@ -304,11 +304,12 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
     std::fs::create_dir_all(&empty).unwrap();
     let log = fx.elsewhere("npm.log");
     // npm upgrades this package, as its postinstall would: a new manifest
-    // version and a new binary.
+    // version and a new binary renamed over the old one, never written into
+    // the running file (Linux refuses that with ETXTBSY).
     let path = fx.fake_program(
         "npm",
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" > '{log}'\nprintf '%s' '{{\"name\":\"@orbit-tools/scribe\",\"version\":\"{NEWEST}\"}}' > '{pkg}/package.json'\nprintf '#!/bin/sh\\necho {{\"changed\":false}}\\n' > '{pkg}/binaries/scribe'\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" > '{log}'\nprintf '%s' '{{\"name\":\"@orbit-tools/scribe\",\"version\":\"{NEWEST}\"}}' > '{pkg}/package.json'\nprintf '#!/bin/sh\\necho {{\"changed\":false}}\\n' > '{pkg}/binaries/scribe.new'\nmv '{pkg}/binaries/scribe.new' '{pkg}/binaries/scribe'\n",
             log = log.display(),
             pkg = package.display()
         ),
