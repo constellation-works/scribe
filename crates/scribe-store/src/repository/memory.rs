@@ -310,7 +310,11 @@ impl Store {
     }
 
     /// Tests: the crash [`CRASH_AFTER_COMMIT`] injects, once.
-    #[allow(clippy::unnecessary_wraps, unused_variables)]
+    #[allow(
+        clippy::unnecessary_wraps,
+        unused_variables,
+        reason = "returns Err only when test crash injection is compiled in"
+    )]
     fn crash_after_commit(dir: &Path) -> Result<()> {
         #[cfg(any(test, feature = "test-support"))]
         if CRASH_AFTER_COMMIT.with(|c| c.replace(false)) {

@@ -845,7 +845,10 @@ fn bm25(docs: &[Doc], query: &BTreeSet<String>) -> Vec<f64> {
 }
 
 /// A count as a float; counts here are far below 2^52.
-#[allow(clippy::cast_precision_loss)]
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "BM25 document counts stay well below 2^52"
+)]
 fn count_f64(n: usize) -> f64 {
     n as f64
 }

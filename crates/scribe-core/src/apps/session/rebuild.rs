@@ -911,7 +911,10 @@ pub(crate) fn prepare<E: PortError>(
 ///
 /// [`RebuildError`]: a refusal, the transcript, the store, or the model's
 /// failure (`Step`), which keeps the checkpoint.
-#[allow(clippy::too_many_lines)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "keeps the linear checkpoint-apply sequence together"
+)]
 pub(crate) fn apply<E: PortError>(
     ctx: &Ctx<'_, E>,
     input: RebuildApplyInput,
