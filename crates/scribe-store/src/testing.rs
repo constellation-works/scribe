@@ -10,7 +10,10 @@
 //! in the modules named after the store's own, the store internals that
 //! scribe-core's store tests reach. Nothing here is in a normal build's
 //! public API.
-#![allow(clippy::unwrap_used)]
+#![allow(
+    clippy::unwrap_used,
+    reason = "test-support helpers panic on unexpected fixture setup errors"
+)]
 #![expect(
     clippy::disallowed_methods,
     reason = "test-support helpers stage and inspect store directories directly on disk"

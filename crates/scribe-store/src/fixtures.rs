@@ -1,7 +1,10 @@
 //! Record fixtures for unit tests: the store's own, and those of
 //! `scribe-core` and `scribe-tools`, which turn on the `test-support`
 //! feature in their dev-dependencies. Never compiled into a shipped build.
-#![allow(clippy::unwrap_used)]
+#![allow(
+    clippy::unwrap_used,
+    reason = "test fixtures panic on invalid hardcoded test data"
+)]
 
 use time::OffsetDateTime;
 use time::macros::datetime;
