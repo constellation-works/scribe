@@ -45,6 +45,7 @@ else
 fi
 
 command -v curl >/dev/null 2>&1 || fail "curl is required"
+command -v perl >/dev/null 2>&1 || fail "perl is required to lock the installation"
 install_dir=${SCRIBE_INSTALL_DIR:-"${HOME:?HOME is not set}/.cargo/bin"}
 case "$install_dir" in
     /*) ;;
@@ -53,9 +54,13 @@ esac
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/scribe-install.XXXXXX")
 staged=
+staged_receipt=
 cleanup() {
     if [ -n "$staged" ]; then
         rm -f "$staged"
+    fi
+    if [ -n "$staged_receipt" ]; then
+        rm -f "$staged_receipt"
     fi
     rm -rf "$scratch"
 }
@@ -82,23 +87,43 @@ actual=$(checksum < "$scratch/scribe")
 [ "${actual%% *}" = "$expected" ] || fail "SHA-256 mismatch for $asset"
 
 mkdir -p "$install_dir"
+install_dir=$(cd "$install_dir" && pwd -P)
+lock_dir=${install_dir%/*}
+[ -n "$lock_dir" ] || lock_dir=/
 destination="$install_dir/scribe"
-[ ! -L "$destination" ] && [ ! -d "$destination" ] ||
-    fail "refusing to replace $destination"
-
 staged=$(mktemp "$install_dir/.scribe.XXXXXX")
 install -m 0755 "$scratch/scribe" "$staged"
-mv -f "$staged" "$destination"
-staged=
-
 # The receipt records what this installer wrote, so `scribe update` can
 # replace this binary later and leaves any other one alone.
 receipt="$install_dir/.scribe-installed.sha256"
-[ ! -L "$receipt" ] && [ ! -d "$receipt" ] ||
-    fail "refusing to replace $receipt"
-staged=$(mktemp "$install_dir/.scribe-receipt.XXXXXX")
-printf '%s\n' "$expected" > "$staged"
-chmod 0644 "$staged"
-mv -f "$staged" "$receipt"
+staged_receipt=$(mktemp "$install_dir/.scribe-receipt.XXXXXX")
+printf '%s\n' "$expected" > "$staged_receipt"
+chmod 0644 "$staged_receipt"
+
+# Use the same persistent flock as scribe update. Keep it beside the install
+# directory so it does not become an extra installed file. Never remove it:
+# deleting it would let another writer lock a different inode.
+perl -e '
+    use strict; use warnings; use Fcntl qw(:DEFAULT :flock O_NOFOLLOW);
+    my ($lock, $binary, $destination, $receipt_stage, $receipt) = @ARGV;
+    sysopen(my $fh, $lock, O_RDWR | O_CREAT | O_NOFOLLOW, 0600)
+        or die "cannot open installation lock: $!\n";
+    my @s = stat($fh);
+    @s && -f _ && $s[4] == $> && ($s[2] & 077) == 0 && $s[3] == 1
+        or die "unsafe installation lock\n";
+    local $SIG{ALRM} = sub { die "installation lock timed out\n" };
+    alarm 10;
+    flock($fh, LOCK_EX) or die "cannot lock installation: $!\n";
+    alarm 0;
+    @s = stat($fh);
+    $s[3] == 1 or die "unsafe installation lock\n";
+    for my $path ($destination, $receipt) {
+        !-l $path && !-d $path or die "refusing to replace $path\n";
+    }
+    rename($binary, $destination) or die "cannot replace $destination: $!\n";
+    rename($receipt_stage, $receipt) or die "cannot replace $receipt: $!; reinstall with install.sh\n";
+' "$lock_dir/.scribe-install.lock" "$staged" "$destination" "$staged_receipt" "$receipt" ||
+    fail "installation failed"
 staged=
+staged_receipt=
 printf 'Installed Scribe %s to %s\n' "$version" "$destination"

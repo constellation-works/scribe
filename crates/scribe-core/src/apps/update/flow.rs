@@ -7,6 +7,7 @@
 //! a substitute (STD-02 R42, STD-03 R19).
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use super::release::{self, INSTALL_RECEIPT, NPM_PACKAGE, Version};
 use super::{BinaryStatus, Channel, Project, ProjectStatus, UpdateReport};
@@ -404,7 +405,28 @@ fn replace(
     release: Version,
     target: &Path,
 ) -> Result<(), CommandError> {
-    if digest_of(executable).as_deref() != Some(digest) {
+    replace_after_check(executable, receipt, digest, binary, release, target, || {})
+}
+
+/// The callback marks the checked point for deterministic concurrency tests.
+pub(super) fn replace_after_check(
+    executable: &Path,
+    receipt: &Path,
+    digest: &str,
+    binary: &[u8],
+    release: Version,
+    target: &Path,
+    checked: impl FnOnce(),
+) -> Result<(), CommandError> {
+    let install_dir = receipt.parent().unwrap_or_else(|| Path::new("."));
+    let lock_dir = install_dir.parent().unwrap_or(install_dir);
+    let lock_path = lock_dir.join(".scribe-install.lock");
+    let _lock = cw_fs::Lock::acquire(&lock_path, "scribe update", Duration::from_secs(10))
+        .map_err(|error| failed(format!("could not lock installation: {error}")))?;
+    let recorded = scribe_tools::fs::read_no_follow(receipt, 1024)
+        .ok()
+        .and_then(|bytes| release::parse_checksum(&bytes).ok());
+    if digest_of(executable).as_deref() != Some(digest) || recorded.as_deref() != Some(digest) {
         return Err(CommandError::Update {
             code: "binary_unowned",
             message: format!(
@@ -414,6 +436,7 @@ fn replace(
             ),
         });
     }
+    checked();
     scribe_tools::fs::replace_file(executable, binary, 0o755).map_err(|source| {
         failed(format!(
             "the verified release could not replace {}: {source}",

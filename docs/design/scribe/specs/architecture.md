@@ -336,6 +336,8 @@ Invariants:
   exists.
 - Project scaffolding is not persistence. It is the `init` app's
   (`apps/init/install.rs`).
+- The updater (`apps/update/flow.rs`) also uses `cw-fs` for the installation
+  lock shared with `install.sh`.
 
 ## `scribe-tools`
 

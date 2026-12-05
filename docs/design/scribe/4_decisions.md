@@ -6658,8 +6658,12 @@ exception; the socket ban and the `std::net` lints stay as they are.
   binary. Anything
   else, such as `make install`, a copy, or a binary changed since it was
   installed, is reported with the commands that install the release by hand,
-  and never replaced. The binary is hashed again just before the rename, so
-  one swapped while the release downloaded is reported too. The staged file
+  and never replaced. The installer and updater serialize their binary and
+  receipt writes with the persistent `.scribe-install.lock` advisory lock in
+  the parent of the installation directory, so it is not an installed file.
+  After acquiring it, update checks both the binary and receipt against the
+  original digest, so a concurrent installation or update is not overwritten.
+  The installer requires Perl for the portable lock on Linux and macOS. The staged file
   moves to a fresh name past a leftover one. If the receipt cannot be rewritten after
   the binary was, the two disagree and the next `update` reports the binary
   as unowned with the `install.sh` commands, which record both again.

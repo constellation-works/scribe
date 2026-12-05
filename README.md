@@ -56,7 +56,7 @@ scribe entry list --tag preferences --status active
 <details>
 <summary>Install without npm</summary>
 
-The checksum installer requires `curl` and either `sha256sum` or `shasum` (`shasum -a 256`).
+The checksum installer requires `curl`, Perl, and either `sha256sum` or `shasum` (`shasum -a 256`).
 
 ```sh
 (

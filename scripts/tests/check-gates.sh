@@ -846,6 +846,14 @@ done
 deps=$(tree deps-clean)
 expect pass check-dependency-direction.sh "$deps" "a core module with use std::fmt"
 
+update_lock=$(tree deps-update-lock)
+mkdir -p "$update_lock/crates/scribe-core/src/apps/update"
+printf 'use cw_fs::Lock;\n' >"$update_lock/crates/scribe-core/src/apps/update/flow.rs"
+expect pass check-dependency-direction.sh "$update_lock" "the updater may use cw-fs for its lock"
+other_lock=$(tree deps-other-lock)
+printf 'use cw_fs::Lock;\n' >>"$other_lock/crates/scribe-core/src/composition.rs"
+expect fail check-dependency-direction.sh "$other_lock" "another core module may not use cw-fs"
+
 # A relative import (`super::`) is the crate path it names: it meets the app
 # order and the port's rules as the `crate::` spelling does, and lib.rs may
 # declare a file module only for a root place (ORB-28114). The clean twins

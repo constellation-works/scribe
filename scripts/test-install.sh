@@ -116,6 +116,18 @@ else
 fi
 test "$(cat "$SCRIBE_INSTALL_DIR/.scribe-installed.sha256")" = "$installed_digest"
 
+# A separately held update lock must prevent the installer from replacing
+# either file. The parent holds it while the installer runs to completion.
+perl -e '
+    use strict; use warnings; use Fcntl qw(:DEFAULT :flock);
+    my ($lock, $version) = @ARGV;
+    sysopen(my $fh, $lock, O_RDWR) or die $!;
+    flock($fh, LOCK_EX) or die $!;
+    system("sh", "install.sh", $version) != 0 or die "installer ignored lock\n";
+' "${SCRIBE_INSTALL_DIR%/*}/.scribe-install.lock" "$version"
+cmp "$artifact" "$installed"
+test "$(cat "$SCRIBE_INSTALL_DIR/.scribe-installed.sha256")" = "$installed_digest"
+
 # Run with a PATH lacking checksum tools to cover the installer's prerequisite refusal.
 system_grep=$(command -v grep)
 system_uname=$(command -v uname)

@@ -558,16 +558,17 @@ if os.path.isfile(files_rs):
         print("\n".join(files_hits), file=sys.stderr)
         err("scribe-store/src/db/files.rs: the cw-fs adapter imports nothing of the store but its error")
 
-# Only the store and the project scaffold (apps/init/install.rs) use cw-fs.
+# Only the store, project scaffold and updater use cw-fs.
 install_rs = os.path.join(CORE, "apps", "init", "install.rs")
+update_rs = os.path.join(CORE, "apps", "update", "flow.rs")
 for root_dir in (CORE, CLI, TOOLS):
     for fp in iter_rs_files(root_dir):
-        if fp == install_rs:
+        if fp in (install_rs, update_rs):
             continue
         ban(
             fp,
             r"(^|[^A-Za-z0-9_])cw_fs([^A-Za-z0-9_]|$)",
-            f"{fp[len('crates/'):]}: only the store and the project scaffold (apps/init/install.rs) use cw-fs",
+            f"{fp[len('crates/'):]}: only the store, project scaffold and updater use cw-fs",
         )
 
 for root_dir in (CORE, CLI, TOOLS):
