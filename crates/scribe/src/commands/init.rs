@@ -5,7 +5,8 @@ use scribe_core::apps::init::{Command, Outcome, exec};
 use scribe_core::composition::Context;
 use std::path::PathBuf;
 
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 
 macro_rules! skill_files {
     ($($path:literal),+ $(,)?) => {

@@ -245,6 +245,49 @@ if ! grep -Fq "plugin/.orbit-plugin/tests/conformance.rs:2: source-style: STD-12
   fail=1
 fi
 
+# --- check-source-style.sh: STD-12 R19 and R16 ---
+# R19 fails a `#[rustfmt::skip]` without a comment naming alignment or
+# generation on the line before it; R16 fails a `use` brace group holding
+# `::`. Each broken tree must fail with its diagnostic and its clean twin
+# must pass, so a gate that refuses everything cannot pass.
+style_r19_accept="$work/style-r19-accept"
+mkdir -p "$style_r19_accept/crates/scribe/src"
+cat >"$style_r19_accept/crates/scribe/src/lib.rs" <<'RS'
+// alignment: hand-aligned table
+#[rustfmt::skip]
+fn table() {}
+
+// generated code
+#[rustfmt::skip]
+fn generated() {}
+RS
+expect pass check-source-style.sh "$style_r19_accept" "rustfmt::skip with alignment and generation comments"
+
+reject_layout R19 "rustfmt::skip without its comment" <<'RS'
+#[rustfmt::skip]
+fn bad() {}
+RS
+
+reject_layout R19 "rustfmt::skip with a comment naming neither alignment nor generation" <<'RS'
+// nice table
+#[rustfmt::skip]
+fn bad() {}
+RS
+
+style_r16_accept="$work/style-r16-accept"
+mkdir -p "$style_r16_accept/crates/scribe/src"
+cat >"$style_r16_accept/crates/scribe/src/lib.rs" <<'RS'
+use foo::bar::{Baz, Qux};
+use std::fmt;
+
+use crate::Item;
+RS
+expect pass check-source-style.sh "$style_r16_accept" "one module per use with a nested single-module group"
+
+reject_layout R16 "a use brace group holding a second module" <<'RS'
+use crate::{error::CliError, output::Output};
+RS
+
 # tree <name>: a fresh fixture root holding a minimal two-crate workspace.
 tree() {
   local root="$work/$1"

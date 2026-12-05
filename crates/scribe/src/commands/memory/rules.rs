@@ -1,8 +1,9 @@
 use clap::Args;
 use scribe_core::composition::Context;
 
+use crate::error::CliError;
+use crate::output::Output;
 use crate::output::{MemoryRulesPayload, Record};
-use crate::{error::CliError, output::Output};
 
 pub(super) const RULES_EXAMPLES: &str = "\
 Prints memory's fixed rules: how many items a pass writes, how many undated

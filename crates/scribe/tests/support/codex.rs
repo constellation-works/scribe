@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
-use std::{path::PathBuf, process::Output};
+use std::path::PathBuf;
+use std::process::Output;
 
 use crate::support;
 use crate::support::Fixture;

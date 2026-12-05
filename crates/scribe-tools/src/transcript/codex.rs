@@ -5,7 +5,8 @@
 
 use serde_json::Value;
 use std::collections::BTreeSet;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use super::Message;
 use crate::{SessionId, Speaker};

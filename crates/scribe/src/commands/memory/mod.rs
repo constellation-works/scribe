@@ -21,7 +21,8 @@ mod show;
 use clap::Subcommand;
 use scribe_core::composition::Context;
 
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 use ack::AckArgs;
 use apply::ApplyArgs;
 use forget::ForgetArgs;

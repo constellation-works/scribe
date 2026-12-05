@@ -2,9 +2,10 @@ use scribe_store::ProposalId;
 use scribe_store::TagTable;
 use scribe_store::entry::EntryId;
 
+use crate::markers as annotation;
+use crate::markers::MarkProblem;
 use crate::markers::Settle;
 use crate::markers::{self as capture, Parsed, Refusal};
-use crate::{markers as annotation, markers::MarkProblem};
 
 /// `(line, code)` of each settling line of `prompt`: `settle`,
 /// or the refusal's code.

@@ -7,9 +7,11 @@ mod rows;
 use cw_sqlite::Writer as SqliteWriter;
 use cw_sqlite::rusqlite::{self, Connection, OptionalExtension, params};
 use std::path::Path;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
-use super::{DB_FILE, db_error, memory::read, open_writer, optimize_fts, stamp};
+use super::memory::read;
+use super::{DB_FILE, db_error, open_writer, optimize_fts, stamp};
 use crate::contracts::group::number;
 use crate::error::refusal;
 use crate::group::{Group, NewGroup, Seat, SeatHold};

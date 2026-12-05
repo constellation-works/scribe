@@ -9,7 +9,8 @@ use std::num::NonZeroUsize;
 use super::output;
 use super::{parse_instant, state_parser, status_parser};
 use crate::commands::{AuthorKindArg, DateArgs};
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 
 pub(super) const LIST_EXAMPLES: &str = "\
 Examples:

@@ -4,7 +4,8 @@ use scribe_core::composition::Context;
 use scribe_core::{Project, Related};
 
 use super::outcome::output;
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 
 pub(super) const OPEN_EXAMPLES: &str = "Example: scribe group open --title 'Release review' --kind review --quote 'open a release review'";
 

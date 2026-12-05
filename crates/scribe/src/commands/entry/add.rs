@@ -5,7 +5,8 @@ use scribe_core::{Project, TagName, Topic};
 
 use super::output;
 use super::records::RecordArgs;
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 
 pub(super) const ADD_EXAMPLES: &str = "\
 Examples:

@@ -2,7 +2,8 @@
 //! Claude Code for compatibility with stores predating Codex support.
 
 use serde::{Deserialize, Serialize};
-use std::{fmt, str::FromStr};
+use std::fmt;
+use std::str::FromStr;
 
 /// Supported transcript providers, some of which also offer a CLI model transport.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

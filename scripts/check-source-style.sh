@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # scripts/check-source-style.sh [root] — STD-12 R12 mod-block boundaries,
-# R26 one-level super paths, and R27 four-group use layout.
+# R16 one module per use, R19 rustfmt::skip comment, R26 one-level super
+# paths, and R27 four-group use layout.
 #
 # R26 is a text match, including comments and rustdoc links. The layout rules
-# operate on module items using the same Rust lexer as the direction gate.
+# (R12, R16, R19, R27) operate on module items using the same Rust lexer as
+# the direction gate.
 # `root` defaults to the repository; scripts/tests/check-gates.sh points it at
 # fixture trees.
 set -euo pipefail
@@ -190,6 +192,107 @@ def use_groups(tokens, item, children):
     return {2 if path[0] in children else 1 for path, _ in paths} or {1}
 
 
+def check_single_module(tokens):
+    # STD-12 R16: a brace group holds items of one module, never a path.
+    # Any `::` inside `{...}` of a use tree is a second module. The scan
+    # covers every `use`, including one inside a function body, using the
+    # filtered item tokens so comments and strings never count.
+    index = 0
+    while index < len(tokens):
+        if tokens[index].kind == "IDENT" and tokens[index].text == "use":
+            line = tokens[index].line
+            depth = 0
+            probe = index + 1
+            while probe < len(tokens):
+                token = tokens[probe]
+                if token.kind == "PUNCT":
+                    if token.text == "{":
+                        depth += 1
+                    elif token.text == "}":
+                        depth -= 1
+                    elif token.text == "::" and depth > 0:
+                        yield line, "R16 requires one module per use"
+                        break
+                    elif token.text == ";" and depth == 0:
+                        break
+                probe += 1
+            index = probe + 1
+        else:
+            index += 1
+
+
+def check_rustfmt_skip(source, lexed):
+    # STD-12 R19: `#[rustfmt::skip]` is only for hand-aligned or generated
+    # code and carries a comment on the line before it saying which.
+    code = [token for token in lexed if token.kind != "WS"]
+    index = 0
+    while index < len(code):
+        if (
+            code[index].kind == "PUNCT"
+            and code[index].text == "#"
+            and index + 1 < len(code)
+            and code[index + 1].kind == "PUNCT"
+            and code[index + 1].text == "["
+        ):
+            depth = 0
+            close = None
+            for probe in range(index + 1, len(code)):
+                if code[probe].kind != "PUNCT":
+                    continue
+                if code[probe].text == "[":
+                    depth += 1
+                elif code[probe].text == "]":
+                    depth -= 1
+                    if depth == 0:
+                        close = probe
+                        break
+            if close is None:
+                index += 1
+                continue
+            inner = [
+                token
+                for token in code[index + 2:close]
+                if token.kind != "COMMENT"
+            ]
+            found = any(
+                inner[offset].kind == "IDENT"
+                and inner[offset].text == "rustfmt"
+                and inner[offset + 1].kind == "PUNCT"
+                and inner[offset + 1].text == "::"
+                and inner[offset + 2].kind in ("IDENT", "RAW_IDENT")
+                and canonical_ident(inner[offset + 2].text) == "skip"
+                for offset in range(len(inner) - 2)
+                if inner[offset].kind == "IDENT"
+            )
+            if found:
+                attr_line = code[index].line
+                if attr_line > 1:
+                    wanted = attr_line - 1
+                    hits = [
+                        token for token in lexed
+                        if token.kind == "COMMENT"
+                        and token.line <= wanted <= token.line + token.text.count("\n")
+                    ]
+                    if not any(
+                        "align" in token.text.lower() or "generat" in token.text.lower()
+                        for token in hits
+                    ):
+                        yield (
+                            attr_line,
+                            "R19 requires a comment naming alignment or generation "
+                            "before #[rustfmt::skip]",
+                        )
+                else:
+                    yield (
+                        attr_line,
+                        "R19 requires a comment naming alignment or generation "
+                        "before #[rustfmt::skip]",
+                    )
+            index = close + 1
+        else:
+            index += 1
+
+
 def check_layout(source):
     lexed = tokenize(source)
     tokens = [
@@ -241,6 +344,8 @@ def check_layout(source):
             previous = item
 
     yield from check_module(0, len(tokens))
+    yield from check_single_module(tokens)
+    yield from check_rustfmt_skip(source, lexed)
 
 
 def main():

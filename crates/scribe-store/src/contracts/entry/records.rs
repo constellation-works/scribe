@@ -1,7 +1,8 @@
 //! Typed decision and open-item fields (2_design.md §18).
 
 use serde::{Deserialize, Serialize};
-use std::{fmt, str::FromStr};
+use std::fmt;
+use std::str::FromStr;
 use time::OffsetDateTime;
 
 use super::EntryId;

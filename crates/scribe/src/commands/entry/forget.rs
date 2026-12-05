@@ -3,7 +3,8 @@ use scribe_core::apps::entry::{Command, exec};
 use scribe_core::composition::Context;
 
 use super::output;
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 
 pub(super) const FORGET_EXAMPLES: &str = "\
 Blanks the entry's text, evidence and reason for good, with every proposal

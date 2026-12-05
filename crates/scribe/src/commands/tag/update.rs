@@ -3,7 +3,8 @@ use scribe_core::apps::tag::{Command, exec};
 use scribe_core::composition::Context;
 
 use super::outcome::output;
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 
 pub(super) const UPDATE_EXAMPLES: &str =
     "Examples:\n  scribe tag update notes --author opus --add-alias note";

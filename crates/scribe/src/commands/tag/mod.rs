@@ -9,7 +9,8 @@ mod update;
 use clap::Subcommand;
 use scribe_core::composition::Context;
 
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 use add::AddArgs;
 use list::ListArgs;
 use show::ShowArgs;

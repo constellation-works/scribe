@@ -14,11 +14,9 @@ use crate::support::command::Input::Cli;
 use crate::support::command::Json;
 use crate::support::command::with_env;
 use crate::support::command::{Expectation, Input};
-use crate::support::{
-    Fixture, context_of, make_private,
-    pass::{self, ActivityFailure},
-    text,
-};
+use crate::support::pass;
+use crate::support::pass::ActivityFailure;
+use crate::support::{Fixture, context_of, make_private, text};
 
 pub(super) use setup::{Responses, Setup, answer, line};
 

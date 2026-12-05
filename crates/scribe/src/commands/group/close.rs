@@ -3,7 +3,8 @@ use scribe_core::apps::group::{Command, GroupCloseInput, exec};
 use scribe_core::composition::Context;
 
 use super::outcome::output;
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 
 pub(super) const CLOSE_EXAMPLES: &str = "Draft with `scribe group evidence <id> --json`, then use --summary and --if-evidence, or run `orbit job run scribe-group-close`.\nExample: scribe group close <id> --summary 'Review complete'";
 

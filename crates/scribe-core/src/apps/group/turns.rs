@@ -8,10 +8,11 @@ use std::path::Path;
 use super::HookError;
 use super::verbs::GroupVerbs;
 use crate::apps::tag::ConfigReads;
+use crate::codex::TypedTurn;
 use crate::control::is_control;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, PortError, Unreadable};
-use crate::{Provider, SessionId, codex::TypedTurn, message, transcript};
+use crate::{Provider, SessionId, message, transcript};
 
 /// Capture `session`'s new Claude transcript records at `path`, when it is
 /// an open group member; one outcome when turns were stored.
@@ -26,8 +27,9 @@ pub fn claude<E: PortError>(
     session: &SessionId,
     path: &Path,
 ) -> Result<Option<HookOutcome>, HookError<E>> {
+    use crate::Redactor;
+    use crate::instruction::ClaudeGroupTurns;
     use crate::runtime::ClaudeRead;
-    use crate::{Redactor, instruction::ClaudeGroupTurns};
 
     // A concurrent prompt or Stop may commit between the read and write.
     // Retry from its newer snapshot without holding a lock over file I/O.
