@@ -1364,7 +1364,10 @@ both packages.
 `internal_error` (a routine that returned no report), a model code or a store
 code. An `unknown_tool` message names the tool, this binary's version and
 every tool it serves, and says the installed Orbit plugin is probably older
-than the binary and to run `orbit plugin upgrade scribe`; the manifest's
+than the binary and to run `orbit plugin upgrade scribe` from the workspace
+that owns the scribe routines, on a copy of the checkout's `plugin/.orbit-plugin`
+made outside every repository (the operator install in the plugin README; Orbit
+refuses a source inside the repository it resolves); the manifest's
 `metadata.version` moves whenever its tool set does, so an installed plugin of
 an older version is the stale one. The session-pass steps never answer `session_pass_failed`: that code
 belongs to the CLI's `scribe session pass` exit, and a failed session reaches
