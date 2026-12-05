@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 
 use crate::Provider;
 use crate::apps::update::child::Supervised;
-use crate::apps::update::flow::{ChildError, Children, Executable, Fetch, Request, update};
+use crate::apps::update::flow::{
+    ChildError, Children, Executable, Fetch, Request, replace_after_check, update,
+};
 use crate::apps::update::release::{self, Version};
 use crate::apps::update::{BinaryStatus, Channel, ProjectStatus};
 use crate::composition::Context;
@@ -403,6 +405,62 @@ fn an_installer_binary_that_changed_during_the_download_is_not_replaced() {
         Some(b"swapped binary".to_vec())
     );
     assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
+}
+
+#[test]
+fn concurrent_installer_updates_serialize_the_check_and_both_writes() {
+    let host = Host::new();
+    let exe = host.installed("bin/scribe");
+    let receipt = exe.resolved.with_file_name(".scribe-installed.sha256");
+    let lock = exe.resolved.with_file_name(".scribe-install.lock");
+    let old_digest = crate::text::bytes_sha256(b"old binary");
+    let version = NEWEST.parse::<Version>().unwrap();
+    let (checked_tx, checked_rx) = std::sync::mpsc::sync_channel(0);
+    let (resume_tx, resume_rx) = std::sync::mpsc::sync_channel(0);
+    std::thread::scope(|scope| {
+        let executable = &exe.resolved;
+        let receipt_ref = &receipt;
+        let old_digest_ref = &old_digest;
+        let target = host.dir.path();
+        let first = scope.spawn(move || {
+            replace_after_check(
+                executable,
+                receipt_ref,
+                old_digest_ref,
+                b"first",
+                version,
+                target,
+                || {
+                    checked_tx.send(()).unwrap();
+                    resume_rx.recv().unwrap();
+                },
+            )
+        });
+        checked_rx.recv().unwrap();
+        let second = scope.spawn(|| {
+            assert!(cw_fs::Lock::acquire(&lock, "competitor", std::time::Duration::ZERO).is_err());
+            resume_tx.send(()).unwrap();
+            replace_after_check(
+                &exe.resolved,
+                &receipt,
+                &old_digest,
+                b"second",
+                version,
+                host.dir.path(),
+                || {},
+            )
+        });
+        first.join().unwrap().unwrap();
+        assert_eq!(
+            message(second.join().unwrap().unwrap_err()).1,
+            "binary_unowned"
+        );
+    });
+    assert_eq!(std::fs::read(&exe.resolved).unwrap(), b"first");
+    assert_eq!(
+        std::fs::read_to_string(receipt).unwrap().trim(),
+        crate::text::bytes_sha256(b"first")
+    );
 }
 
 #[test]
