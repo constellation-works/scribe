@@ -1113,7 +1113,8 @@ cleared from the WAL. The profile is corrected by editing it outside Pinned.
   `null`. Absent is no store tags.
 - `marks.json` (written at format 22; introduced at format 22, no older
   form): `{"marks": [{"session", "message", "prompt_sha256", "marker",
-  "outcome", "entry", "code", "attempts", "at"}]}`, oldest first: one per
+  "outcome", "entry", "code", "attempts", "at"}]}`, in stored record-position
+  order. Markdown export preserves this order and does not sort by `at`: one per
   `#scribe` marker inside a sentence of a typed turn, keyed by session,
   message uuid and marker number, holding ids and codes only, never words.
   `outcome` is `entry` (`entry` the id it wrote, `code` null), `none` (both
