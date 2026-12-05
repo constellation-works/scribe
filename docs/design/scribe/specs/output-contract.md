@@ -851,10 +851,12 @@ refuses with `provenance_failed`, `typed input not yet verified …; Stop will
 retry`), and Stop hands markers over from the rollout.
 
 `scribe mark list [--session <id>]` lists the `#scribe` markers with no
-entry from scribe, oldest first: `pending` ones, those handed to the agent
-(`refused`, `agent_handoff`) and those given up before ORB-27911 step 2a
-(`refused`, `model_failed`). It does not show whether the agent recorded a
-handed-over marker.
+entry from scribe in stored record-position order across table, piped and
+JSON output: `pending` ones, those handed to the agent (`refused`,
+`agent_handoff`) and those given up before ORB-27911 step 2a (`refused`,
+`model_failed`). The displayed `at` timestamp does not determine the order
+and carries no chronological ordering guarantee. It does not show whether the
+agent recorded a handed-over marker.
 `--json` is the list envelope with `marks`, each record in `marks.json`'s
 shape (store.md): `session`, `message`, `prompt_sha256`, `marker`,
 `outcome`, `entry`, `code`, `attempts`, `at`. The table columns are
