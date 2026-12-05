@@ -229,7 +229,12 @@ fn omitted_or_null_open_keeps_its_content_and_still_advances_and_seals() {
 fn unexpected_open_becomes_the_first_new_segment() {
     let setup = Setup::new();
     let mut body = answer();
-    body["open"] = json!({"heading": "Opening thread", "text": "Opening details.", "topics": [], "related": []});
+    body["open"] = json!({
+        "heading": "Opening thread",
+        "text": "Opening details.",
+        "topics": [],
+        "related": [],
+    });
     body["new"][0]["starts_at"] = json!("a-1");
     setup.answer(&body);
     setup.scribe("/scribe on");
@@ -326,10 +331,27 @@ fn segment_text_repairs_keep_new_segments_and_redact_before_writing() {
         ],
     );
     let mut over = answer();
-    over["open"] = json!({"heading": "First", "text": format!("Keep first. {}", "é".repeat(900)), "topics": [], "related": []});
+    over["open"] = json!({
+        "heading": "First",
+        "text": format!("Keep first. {}", "é".repeat(900)),
+        "topics": [],
+        "related": [],
+    });
     over["new"] = json!([
-        {"starts_at": "u-2", "heading": "Second", "text": format!("Keep sensitive-value-123. {}", "é".repeat(900)), "topics": [], "related": []},
-        {"starts_at": "a-2", "heading": "Third", "text": format!("Keep third. {}", "é".repeat(900)), "topics": [], "related": []}
+        {
+            "starts_at": "u-2",
+            "heading": "Second",
+            "text": format!("Keep sensitive-value-123. {}", "é".repeat(900)),
+            "topics": [],
+            "related": [],
+        },
+        {
+            "starts_at": "a-2",
+            "heading": "Third",
+            "text": format!("Keep third. {}", "é".repeat(900)),
+            "topics": [],
+            "related": [],
+        }
     ]);
     setup.answer(&over);
     setup.config("[redact]\nenv = [\"TEST_SECRET\"]\n");
@@ -362,8 +384,20 @@ fn starts_at_repairs_warn_in_plain_output_and_preserve_sealed_segments() {
         setup.scribe("/scribe on");
         let mut initial = answer();
         initial["new"] = json!([
-            {"starts_at": "u-1", "heading": "Sealed", "text": "Sealed history.", "topics": [], "related": []},
-            {"starts_at": "a-1", "heading": "Open", "text": "Open history.", "topics": [], "related": []}
+            {
+                "starts_at": "u-1",
+                "heading": "Sealed",
+                "text": "Sealed history.",
+                "topics": [],
+                "related": [],
+            },
+            {
+                "starts_at": "a-1",
+                "heading": "Open",
+                "text": "Open history.",
+                "topics": [],
+                "related": [],
+            }
         ]);
         setup.answer(&initial);
         setup.pass();

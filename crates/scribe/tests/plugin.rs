@@ -77,7 +77,8 @@ fn the_routine_tools_refuse_any_input_key() {
             "backlog": out["backlog"],
             "passed_stems": out["passed_stems"],
             "answer": {
-                "profile": "## Role and work\n\n## Current focus\n\n## Projects\n- scribe.\n\n## Goals\n\n## Environment\n\n## How they work\n\n## Pinned\n\n",
+                "profile":
+                    "## Role and work\n\n## Current focus\n\n## Projects\n- scribe.\n\n## Goals\n\n## Environment\n\n## How they work\n\n## Pinned\n\n",
                 "milestones": []
             },
             "allow_retry": false

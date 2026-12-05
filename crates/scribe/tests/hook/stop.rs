@@ -71,8 +71,10 @@ fn a_line_start_form_gives_the_agent_its_tag_as_the_hint() {
     let reply_json = reply(&out);
     assert_eq!(
         reply_json["systemMessage"],
-        "scribe: #scribe in your message is the agent's to record — \"#scribe idea: a dry-run flag for prune\"\n\
-         scribe: #scribe in your message is the agent's to record — \"#scribe add this to preferences #merge-policy\""
+        "scribe: #scribe in your message is the agent's to record — \
+         \"#scribe idea: a dry-run flag for prune\"\n\
+         scribe: #scribe in your message is the agent's to record — \
+         \"#scribe add this to preferences #merge-policy\""
     );
     let context = reply_json["hookSpecificOutput"]["additionalContext"]
         .as_str()

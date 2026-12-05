@@ -480,9 +480,15 @@ pub(crate) fn response(body: &Value) -> String {
     let envelope = |body: &Value| {
         // Single-quoted in the fake's shell script: an apostrophe closes
         // the quote, escapes itself and reopens it.
-        json!({"type":"result", "subtype":"success", "is_error":false, "result":"", "structured_output":body})
-            .to_string()
-            .replace('\'', "'\\''")
+        json!({
+            "type":"result",
+            "subtype":"success",
+            "is_error":false,
+            "result":"",
+            "structured_output":body,
+        })
+        .to_string()
+        .replace('\'', "'\\''")
     };
     if body.get("new").is_some() {
         let header = json!({"title": body["title"], "summary": body["summary"],
@@ -503,9 +509,15 @@ fn session_response(body: &Value) -> String {
     let envelope = |body: &Value| {
         // Single-quoted in the fake's shell script: an apostrophe closes
         // the quote, escapes itself and reopens it.
-        json!({"type":"result", "subtype":"success", "is_error":false, "result":"", "structured_output":body})
-            .to_string()
-            .replace('\'', "'\\''")
+        json!({
+            "type":"result",
+            "subtype":"success",
+            "is_error":false,
+            "result":"",
+            "structured_output":body,
+        })
+        .to_string()
+        .replace('\'', "'\\''")
     };
     if body["new"][0]["starts_at"] == "__window_first__" {
         let mut open = body.clone();
@@ -529,7 +541,13 @@ pub(crate) fn answer() -> Value {
         "summary": "Daniel defined what level 4 means for crews.",
         "goals": "Name the crew levels.",
         "open": null,
-        "new": [{"starts_at": "__window_first__", "heading": "Crew levels", "text": "Level 4 is defined.", "topics": [], "related": []}],
+        "new": [{
+            "starts_at": "__window_first__",
+            "heading": "Crew levels",
+            "text": "Level 4 is defined.",
+            "topics": [],
+            "related": [],
+        }],
         "next": ["write it into the routing doc"],
         "topics": ["crew-routing"],
         "related": [],

@@ -529,10 +529,13 @@ fn a_format_24_memory_item_is_not_migrated_and_the_first_memory_write_archives_i
              event_date: 2026-12-12\nsensitive: false\nsensitive_kind: null\nacknowledged: null\n\
              retirement_reason: null\npromoted_from: null\npromotion: null\nmerged_into: null\n\
              superseded_by: null\nunrelated_to: []\npreference_proposal: null\n\
-             author:\n  kind: scribe\n  name: session-pass\nupdated_by:\n  kind: scribe\n  name: session-pass\n\
+             author:\n  kind: scribe\n  name: session-pass\nupdated_by:\n  kind: scribe\n\
+             \x20 name: session-pass\n\
              created: 2026-11-03T06:00:00Z\nupdated: 2026-11-03T06:00:00Z\noccurrences:\n\
-             - n: 1\n  date: 2026-11-03T06:00:00Z\n  session: {ON}\n  message: u-w\n  host: host\n  project: scribe\n\
-             \x20 quote: {WEDDING_QUOTE}\n  author:\n    kind: scribe\n    name: session-pass\n---\n"
+             - n: 1\n  date: 2026-11-03T06:00:00Z\n  session: {ON}\n  message: u-w\n  host: host\n\
+             \x20 project: scribe\n\
+             \x20 quote: {WEDDING_QUOTE}\n  author:\n    kind: scribe\n    name: session-pass\n\
+             ---\n"
         ),
     )
     .unwrap();

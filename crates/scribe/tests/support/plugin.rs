@@ -8,7 +8,10 @@ use crate::support::{Fixture, text};
 const CLAUDE: &str = "#!/bin/sh\n\
     echo call >> \"$HOME/claude-calls\"\n\
     cat > /dev/null\n\
-    printf '%s\\n' '{\"type\":\"result\",\"is_error\":false,\"result\":\"\",\"structured_output\":{\"status\":\"answered\",\"answer\":\"Squash.\",\"claims\":[{\"text\":\"squash\",\"quote\":\"squash-merge agent PRs;\",\"cite\":\"preferences-2\"}],\"conflicts\":[]}}'\n";
+    printf '%s\\n' '{\"type\":\"result\",\"is_error\":false,\"result\":\"\",\
+    \"structured_output\":{\"status\":\"answered\",\"answer\":\"Squash.\",\
+    \"claims\":[{\"text\":\"squash\",\"quote\":\"squash-merge agent PRs;\",\
+    \"cite\":\"preferences-2\"}],\"conflicts\":[]}}'\n";
 
 impl Fixture {
     #[track_caller]
@@ -20,7 +23,8 @@ impl Fixture {
         input
             .into()
             .run_with(self, &["plugin", "call"], expect, |fx, cmd| {
-                // The envelope supplies the root, and the seeded redaction config needs this variable.
+                // The envelope supplies the root, and the seeded redaction config needs this
+                // variable.
                 cmd.env_remove("SCRIBE_ROOT")
                     .env("PATH", fx.program_path())
                     .env("GITHUB_TOKEN", "ghp_testtoken1234567890");

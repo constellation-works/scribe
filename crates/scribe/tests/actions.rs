@@ -38,7 +38,11 @@ fn a_config_marked_action_tag_is_handed_over_read_and_picked_up() {
     .unwrap();
     make_private(&config);
     let claude = Claude::new(&fx);
-    let prompt = "#scribe task: profile the sync\n#scribe friction: the sync has no progress bar\n#scribe idea: cache the manifest";
+    let prompt = concat!(
+        "#scribe task: profile the sync\n",
+        "#scribe friction: the sync has no progress bar\n",
+        "#scribe idea: cache the manifest",
+    );
     assert_eq!(
         claude.prompt(&fx, prompt),
         "scribe: marked 3 times — cataloged after the reply",
@@ -509,7 +513,11 @@ fn session_start_counts_action_entries_waiting_with_no_pickup() {
         "",
         "an empty store prints nothing"
     );
-    let prompt = "#scribe idea: profile the sync\n#scribe standard: name the units\n#scribe preferences: ship on fridays";
+    let prompt = concat!(
+        "#scribe idea: profile the sync\n",
+        "#scribe standard: name the units\n",
+        "#scribe preferences: ship on fridays",
+    );
     claude.write(&[("u-1", "user", prompt), ("a-1", "assistant", "Noted.")]);
     let session = format!("session:{SESSION}");
     for (tag, content, extra) in [

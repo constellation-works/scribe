@@ -61,7 +61,10 @@ fn each_scribe_line_of_the_fixture_prompt_is_a_marker_handed_to_the_agent_at_sto
     // markers.
     let prompt = payload["prompt"].as_str().unwrap();
     marked_turns(&claude, &[("u-1", prompt)]);
-    let first = "#scribe preferences: squash-merge agent PRs; keep merge commits for releases #merge-policy";
+    let first = concat!(
+        "#scribe preferences: squash-merge agent PRs; keep merge commits for releases ",
+        "#merge-policy",
+    );
     let second = "#scribe add short commit subjects to my preferences";
     assert!(prompt.contains(first) && prompt.contains(second));
     let out = hook_path(&fx, "stop", &claude.payload("stop.json"), &path);
@@ -643,8 +646,11 @@ fn a_line_recorded_verbatim_in_one_block_of_a_message_is_not_cataloged_again() {
                    "message": {"role": "user", "content": [
                        {"type": "text", "text": "Two tools."},
                        {"type": "text", "text": block}]}}),
-            json!({"type": "assistant", "uuid": "a-1", "sessionId": SESSION, "timestamp": now_rfc3339(),
-                   "message": {"role": "assistant", "content": [{"type": "text", "text": "Noted."}]}}),
+            json!({
+                "type": "assistant", "uuid": "a-1", "sessionId": SESSION,
+                "timestamp": now_rfc3339(),
+                "message": {"role": "assistant", "content": [{"type": "text", "text": "Noted."}]},
+            }),
         ],
     );
     let out = hook_ok(&fx, "stop", &claude.payload("stop.json"));

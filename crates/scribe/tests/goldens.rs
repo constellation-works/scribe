@@ -150,14 +150,17 @@ fn group_roster_matches_goldens() {
     support::sql(
         &fx.root(),
         r#"INSERT INTO groups (id, title, kind, project, opened, closed, opener, related, summary)
-            VALUES (1,'Release review','review','scribe','2026-11-22T09:00:00Z','2026-11-22T10:00:00Z','opener','["repo:scribe"]',
-            'Review complete.' || char(10) || 'For work missing from the handoffs, see repo:scribe.');
+            VALUES (1,'Release review','review','scribe','2026-11-22T09:00:00Z',
+                '2026-11-22T10:00:00Z','opener','["repo:scribe"]',
+                'Review complete.' || char(10)
+                    || 'For work missing from the handoffs, see repo:scribe.');
         INSERT INTO group_seats VALUES (1,'editor','reviewer');
         INSERT INTO group_members (position, group_id, seat, session, author, joined)
             VALUES (1,1,'editor','member','aide','2026-11-22T09:05:00Z');
         -- An open group has no summary and no closing time: its cells are `-` (STD-01 R14).
         INSERT INTO groups (id, title, kind, project, opened, closed, opener, related, summary)
-            VALUES (2,'Docs sweep','sweep','scribe','2026-11-22T11:00:00Z',NULL,'opener','[]',NULL);"#,
+            VALUES (2,'Docs sweep','sweep','scribe','2026-11-22T11:00:00Z',NULL,'opener','[]',
+                NULL);"#,
     );
     let mut failures = Vec::new();
     for (name, args) in [
@@ -196,10 +199,14 @@ fn mark_list_matches_goldens() {
     support::seed_records(&fx.root(), &[]);
     support::sql(
         &fx.root(),
-        r#"INSERT INTO marks (position, session, message, prompt_sha256, marker, outcome, entry, code, attempts, at) VALUES
-            (0,'5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f','u-1','aa',1,'refused',NULL,'model_failed',3,'2026-11-23T23:11:16Z'),
-            (1,'5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f','u-2','bb',1,'pending',NULL,NULL,1,'2026-11-23T23:12:00Z'),
-            (2,'5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f','u-3','cc',1,'none',NULL,NULL,1,'2026-11-23T23:13:00Z');"#,
+        r#"INSERT INTO marks (position, session, message, prompt_sha256, marker, outcome, entry,
+                code, attempts, at) VALUES
+            (0,'5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f','u-1','aa',1,'refused',NULL,'model_failed',3,
+                '2026-11-23T23:11:16Z'),
+            (1,'5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f','u-2','bb',1,'pending',NULL,NULL,1,
+                '2026-11-23T23:12:00Z'),
+            (2,'5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f','u-3','cc',1,'none',NULL,NULL,1,
+                '2026-11-23T23:13:00Z');"#,
     );
     let mut failures = Vec::new();
     for (suffix, mode) in MODES {
@@ -360,7 +367,13 @@ fn message_search_hint_matches_goldens() {
         "summary": "Scribe keeps the release note out.",
         "goals": "Ship the release.",
         "open": null,
-        "new": [{"starts_at": "u-1", "heading": "Release", "text": "The note stays out.", "topics": [], "related": []}],
+        "new": [{
+            "starts_at": "u-1",
+            "heading": "Release",
+            "text": "The note stays out.",
+            "topics": [],
+            "related": [],
+        }],
         "next": [],
         "topics": [],
         "related": [],
@@ -431,7 +444,11 @@ fn transcript_list_and_show_match_goldens() {
                 "uuid": "u-1",
                 "timestamp": "2026-10-15T10:00:00Z",
                 "cwd": "/work/constellation",
-                "message": {"role": "user", "content": "Backfill the orbit work in codebases/orbit and again codebases/orbit."}
+                "message": {
+                    "role": "user",
+                    "content":
+                        "Backfill the orbit work in codebases/orbit and again codebases/orbit.",
+                }
             }),
             json!({
                 "type": "user",

@@ -37,9 +37,10 @@ impl Codex {
         let path = dir.join(format!("rollout-2026-11-12T00-00-00-{ID}.jsonl"));
         Self {
             path,
-            rows: vec![
-                json!({"type":"session_meta","payload":{"id":ID,"source":"vscode","thread_source":"user","cwd":f.home()}}),
-            ],
+            rows: vec![json!({
+                "type":"session_meta",
+                "payload":{"id":ID,"source":"vscode","thread_source":"user","cwd":f.home()},
+            })],
         }
     }
 
@@ -56,7 +57,14 @@ impl Codex {
     }
 
     pub(super) fn payload(&self, event: &str, turn: &str, prompt: &str) -> Value {
-        json!({"hook_event_name":event,"session_id":ID,"transcript_path":self.path,"turn_id":turn,"cwd":"/synthetic/project","prompt":prompt})
+        json!({
+            "hook_event_name":event,
+            "session_id":ID,
+            "transcript_path":self.path,
+            "turn_id":turn,
+            "cwd":"/synthetic/project",
+            "prompt":prompt,
+        })
     }
 
     pub(super) fn hook(&self, f: &Fixture, event: &str, turn: &str, prompt: &str) -> Output {
@@ -77,7 +85,21 @@ impl Codex {
     }
 
     pub(super) fn typed(&mut self, id: &str, turn: &str, body: &str) {
-        self.rows.push(json!({"type":"response_item","timestamp":"2026-11-12T00:00:00Z","payload":{"type":"message","id":id,"role":"user","content":[{"type":"input_text","text":body}],"internal_chat_message_metadata_passthrough":{"turn_id":turn,"content_item_kinds":["user.text"],"content_item_metadata":[{"provenance":{"type":"user"}}]}}}));
+        self.rows.push(json!({
+            "type":"response_item",
+            "timestamp":"2026-11-12T00:00:00Z",
+            "payload":{
+                "type":"message",
+                "id":id,
+                "role":"user",
+                "content":[{"type":"input_text","text":body}],
+                "internal_chat_message_metadata_passthrough":{
+                    "turn_id":turn,
+                    "content_item_kinds":["user.text"],
+                    "content_item_metadata":[{"provenance":{"type":"user"}}],
+                },
+            },
+        }));
     }
 }
 
@@ -107,7 +129,16 @@ impl Codex {
 
     /// An assistant reply in the rollout.
     pub(super) fn reply(&mut self, id: &str, body: &str) {
-        self.rows.push(json!({"type":"response_item","timestamp":"2026-11-12T00:00:01Z","payload":{"type":"message","id":id,"role":"assistant","content":[{"type":"output_text","text":body}]}}));
+        self.rows.push(json!({
+            "type":"response_item",
+            "timestamp":"2026-11-12T00:00:01Z",
+            "payload":{
+                "type":"message",
+                "id":id,
+                "role":"assistant",
+                "content":[{"type":"output_text","text":body}],
+            },
+        }));
     }
 }
 
@@ -119,26 +150,40 @@ pub(super) fn entries(f: &Fixture) -> Vec<Value> {
 }
 
 pub(super) fn fake_model(f: &Fixture) -> std::ffi::OsString {
-    f.fake_program("codex", r##"#!/usr/bin/python3
+    f.fake_program(
+        "codex",
+        r##"#!/usr/bin/python3
 import json,sys,pathlib,os
 h=pathlib.Path(os.environ['HOME'])
 args=sys.argv[1:]
-with (h/'model-calls.jsonl').open('a') as out: out.write(json.dumps({'args':args,'env':dict(os.environ),'cwd':os.getcwd()})+'\n')
+with (h/'model-calls.jsonl').open('a') as out:
+    out.write(json.dumps({'args':args,'env':dict(os.environ),'cwd':os.getcwd()})+'\n')
 schema=json.loads(pathlib.Path(args[args.index('--output-schema')+1]).read_text())
 assert 'open' in schema.get('required',[]) or 'open' not in schema.get('properties',{})
 sys.stdin.read()
-answer={'title':'Compact widgets','summary':'Chose compact widgets.','goals':'Choose widgets','next':[],'topics':['widgets'],'related':[],'terms':[],'open':{'heading':'Widget choice','text':'Chose compact widgets.','topics':['widgets'],'related':[]},'new':[]}
+answer={'title':'Compact widgets','summary':'Chose compact widgets.','goals':'Choose widgets',
+  'next':[],'topics':['widgets'],'related':[],'terms':[],
+  'open':{'heading':'Widget choice','text':'Chose compact widgets.','topics':['widgets'],
+    'related':[]},
+  'new':[]}
 print(json.dumps({'type':'thread.started','thread_id':'synthetic'}))
-print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':json.dumps(answer)}}))
+print(json.dumps({'type':'item.completed',
+  'item':{'type':'agent_message','text':json.dumps(answer)}}))
 print(json.dumps({'type':'turn.completed','usage':{}}))
-"##)
+"##,
+    )
 }
 
 pub(super) fn widget_answer(_: &Value, _: bool) -> Result<Value, support::pass::ActivityFailure> {
     Ok(json!({
         "title":"Compact widgets", "summary":"Chose compact widgets.", "goals":"Choose widgets",
         "next":[], "topics":["widgets"], "related":[], "terms":[],
-        "open":{"heading":"Widget choice","text":"Chose compact widgets.","topics":["widgets"],"related":[]},
+        "open":{
+            "heading":"Widget choice",
+            "text":"Chose compact widgets.",
+            "topics":["widgets"],
+            "related":[],
+        },
         "new":[]
     }))
 }

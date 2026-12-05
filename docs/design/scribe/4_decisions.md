@@ -6173,7 +6173,7 @@ unadopted in this repository.
 ## STD-12@4 gates deferred at adoption are recorded per rule
 
 **Recorded:** 2026-11-26 · [ORB-28921] · **Daniel's direction**
-**Code anchors:** `Makefile` `fmt-check`, `structure` and `clippy`; `rustfmt.toml`; `clippy.toml`; `Cargo.toml` `[workspace.lints]`; `scripts/check-source-style.sh` (STD-12 §R21, §R22 and §R26)
+**Code anchors:** `Makefile` `fmt-check`, `structure` and `clippy`; `rustfmt.toml`; `clippy.toml`; `Cargo.toml` `[workspace.lints]`; `scripts/check-source-style.sh` (STD-12 §R13, §R21, §R22 and §R26)
 
 ### Context
 
@@ -6190,7 +6190,7 @@ At adoption, §R20 and §R23 had cited adoption deviations pending ORB-28950. Th
 | STD-12@4 §R1, singular names | CI name check | deferred | about 30 plural `.rs` names (`repository/tags.rs`, `db/locks.rs`, `runtime/errors.rs`) and plural directories `apps/`, `commands/`, `contracts/`, `entries/`, `providers/`, `rules/`, `sessions/`, `groups/` | proposed rename task, kept out of the first move |
 | STD-12@4 §R2 (gate §R14), one-letter bindings | `clippy::min_ident_chars` with `allowed-idents-below-min-chars = []` | deferred | 2976 sites | proposed task, sized by count: enable the lint and fix per crate |
 | STD-12@4 §R4 (gate §R12), blank line between items | `scripts/check-source-style.sh` | met | 175 missing blank lines (117 between top-level items, 58 between impl methods) across 58 files, each inserted with no behavior change; the gate separates header docs, the `mod` block, the `use` block, top-level items and impl methods, with accepting and rejecting fixtures in `scripts/tests/check-gates.sh`. | closed by ORB-32191 |
-| STD-12@4 §R5 (gate §R13), line width | `scripts/check-source-style.sh`, width check | deferred | 642 lines over 100 characters by text match, before the string and URL exemption | extend the script with the width check |
+| STD-12@4 §R5 (gate §R13), line width | `scripts/check-source-style.sh`, width check | met | 642 lines over 100 characters by text match at adoption, before the string and URL exemption. ORB-32344 and ORB-32345 fixed the sites under the other crates; the gate then counted 141 sites in 43 files under `crates/scribe/tests`, each fixed by breaking expressions, splitting strings with `concat!` or a `\` continuation, or wrapping comments with no behavior change, and 0 remain across `crates/`. The gate fails any line longer than `max_width` from `rustfmt.toml` apart from a line that is one string literal or one URL, with accepting and rejecting fixtures for both exemptions in `scripts/tests/check-gates.sh`. | closed by ORB-32344, ORB-32345 and ORB-32346 |
 | STD-12@4 §R15, no glob imports | `clippy::wildcard_imports` and `clippy::enum_glob_use` | met | Enabled at warn; `make ci-lint` passes all workspace targets with `-D warnings` on Clippy 1.96.0 (0 non-exempt sites). | enabled in Cargo.toml `[workspace.lints.clippy]` |
 | STD-12@4 §R16, one module per `use` | `scripts/check-source-style.sh` | met | 55 `use` lines with a brace group holding `::` across 52 files split into one-module-per-use statements; `make ci-fast` checks the gate, including accepting and rejecting fixtures. | closed by ORB-32184 |
 | STD-12@4 §R19, `rustfmt::skip` comment | `scripts/check-source-style.sh` | met | 0 uses; `scripts/check-source-style.sh` rejects `#[rustfmt::skip]` without a preceding comment naming alignment or generation, with accepting and rejecting fixtures; no code change. | closed by ORB-32184 |

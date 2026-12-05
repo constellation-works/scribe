@@ -31,7 +31,8 @@ fn claude_desktop_human_turn_is_accepted_and_non_human_desktop_turns_are_refused
         "turnOrigin": "host_synthetic"
     });
 
-    // `proposal settle --instruction` accepts human desktop turn and refuses all three non-human turns.
+    // `proposal settle --instruction` accepts human desktop turn and refuses all three non-human
+    // turns.
     for (name, extra) in [
         ("peer", &peer_extra),
         ("task_notification", &task_extra),

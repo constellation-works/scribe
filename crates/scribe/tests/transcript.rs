@@ -97,7 +97,10 @@ fn list_and_show_read_a_read_only_root_and_a_missing_catalog_is_not_found() {
                 "uuid": "u-1",
                 "timestamp": "2026-10-15T10:00:00Z",
                 "cwd": "/work/constellation",
-                "message": {"role": "user", "content": "Look at codebases/orbit and codebases/orbit/src."}
+                "message": {
+                    "role": "user",
+                    "content": "Look at codebases/orbit and codebases/orbit/src.",
+                }
             })
         ),
     )
@@ -224,7 +227,8 @@ fn exact_provider_id_reads_transcript_when_an_unrelated_group_roster_is_corrupt(
     support::sql(
         &fx.root(),
         r#"INSERT INTO groups (title, kind, project, opened, opener, related)
-           VALUES ('Unrelated', 'review', 'scribe', '2026-11-22T09:00:00Z', 'other-session', '["invalid"]')"#,
+           VALUES ('Unrelated', 'review', 'scribe', '2026-11-22T09:00:00Z', 'other-session',
+               '["invalid"]')"#,
     );
 
     let project = fx.home().join(".claude/projects/-work");

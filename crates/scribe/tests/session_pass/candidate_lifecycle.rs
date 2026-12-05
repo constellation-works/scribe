@@ -161,7 +161,17 @@ fn candidate_open_cap_is_enforced_even_when_the_model_ignores_it() {
         .collect();
     s.append(ON, &turns);
     let mut body = answer();
-    body["candidates"] = json!(quotes.iter().enumerate().map(|(n, quote)| json!({"quote":quote, "message":format!("cap-{n}"), "tag":"preferences"})).collect::<Vec<_>>());
+    body["candidates"] = json!(
+        quotes
+            .iter()
+            .enumerate()
+            .map(|(n, quote)| json!({
+                "quote":quote,
+                "message":format!("cap-{n}"),
+                "tag":"preferences",
+            }))
+            .collect::<Vec<_>>()
+    );
     s.answer(&body);
     s.run(&["session", "pass", "--session", ON], b"");
     assert_eq!(proposals(&s)["total"], 20);

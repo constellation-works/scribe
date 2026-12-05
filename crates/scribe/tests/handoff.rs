@@ -402,7 +402,8 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
         "UPDATE entries SET created = '2026-11-01T11:00:00Z', updated = '2026-11-01T11:00:00Z' WHERE id = 'handoff-2'",
     );
 
-    // `session show` works for the off session (by full id and unique prefix) and lists newest first.
+    // `session show` works for the off session (by full id and unique prefix) and lists newest
+    // first.
     let shown_off = json_of(&fx.check(Cli(&["session", "show", OFF_SESSION, "--json"]), Success));
     assert_eq!(shown_off["id"], OFF_SESSION);
     assert_eq!(shown_off["has_record"], false);
@@ -469,7 +470,13 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
         "summary": "Refactored brief builder.",
         "goals": "Surface handoffs in brief.",
         "open": null,
-        "new": [{"starts_at": "u-1", "heading": "Brief work", "text": "Refactored brief builder.", "topics": [], "related": []}],
+        "new": [{
+            "starts_at": "u-1",
+            "heading": "Brief work",
+            "text": "Refactored brief builder.",
+            "topics": [],
+            "related": [],
+        }],
         "next": ["Write tests."],
         "topics": ["brief"],
         "related": [],
@@ -547,7 +554,8 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
     assert!(ctx.contains("[handoff: handoff-3]"), "{ctx}");
     assert!(ctx.contains("[handoff: handoff-2]"), "{ctx}");
 
-    // `#scribe retire handoff-2` removes the newest handoff from `session show` and updates `brief`.
+    // `#scribe retire handoff-2` removes the newest handoff from `session show` and updates
+    // `brief`.
     let retire_reply = off_tr.prompt(&fx, "#scribe retire handoff-2");
     assert!(
         retire_reply["systemMessage"]

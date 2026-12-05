@@ -69,8 +69,11 @@ impl Claude {
                    "timestamp": now_rfc3339(),
                    "message": {"role": "user", "content": prompt}}),
             json!({"type": "assistant", "uuid": "a-1", "sessionId": SESSION,
-                   "timestamp": now_rfc3339(),
-                   "message": {"role": "assistant", "content": [{"type": "text", "text": "Noted."}]}}),
+            "timestamp": now_rfc3339(),
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Noted."}],
+            }}),
         ];
         let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
         std::fs::write(&self.transcript, text).unwrap();
@@ -238,7 +241,8 @@ pub(super) fn write_verbatim(
          created: 2026-01-02T03:04:05Z\nupdated: 2026-01-02T03:04:05Z\ninactive_since: null\n\
          said: \"{said}\"\n\
          content_from: {{kind: instruction}}\n\
-         cite: {{session: {SESSION}, message: {message}, at: 2026-01-02T03:04:05Z, prompt_sha256: \"{sha}\", line: {line}, cwd: /work}}\n\
+         cite: {{session: {SESSION}, message: {message}, at: 2026-01-02T03:04:05Z, \
+         prompt_sha256: \"{sha}\", line: {line}, cwd: /work}}\n\
          retirement_reason: null\nsuperseded_by: null\nreview_after: null\nquote: null\n\
          window: null\nevidence: null\nas_of: null\napproved_by: null\ninstruction: null\n\
          removal_instruction: null\nstated_by: null\noutcome: null\n---\n{content}\n"
@@ -345,7 +349,9 @@ scribed_through: 9a1b2c3d-0000-4000-8000-0000000000aa
 passes: 1
 next_open: 0
 log:
-  - {{n: 1, heading: Continue the work, first_message: 9a1b2c3d-0000-4000-8000-000000000001, last_message: 9a1b2c3d-0000-4000-8000-000000000002, from: {started}, to: {updated}, state: open, windows: 1, origin: pass, topics: [], related: []}}
+  - {{n: 1, heading: Continue the work, first_message: 9a1b2c3d-0000-4000-8000-000000000001, \
+last_message: 9a1b2c3d-0000-4000-8000-000000000002, from: {started}, to: {updated}, \
+state: open, windows: 1, origin: pass, topics: [], related: []}}
 ---
 ## Summary
 Recorded work.
@@ -369,7 +375,9 @@ pub(super) fn write_switch_on(fx: &Fixture, session: &str) {
         r#"{{
   "format": 32,
   "sessions": {{
-    "{session}": {{"provider": "claude-code", "on": true, "since": "2026-11-16T12:00:00Z", "due": false, "final": false, "consecutive_failures": 0, "retry_after": null, "pending_links": [], "cataloged_by": null}}
+    "{session}": {{"provider": "claude-code", "on": true, "since": "2026-11-16T12:00:00Z",
+      "due": false, "final": false, "consecutive_failures": 0, "retry_after": null,
+      "pending_links": [], "cataloged_by": null}}
   }}
 }}
 "#
@@ -449,9 +457,14 @@ pub(super) fn marked_turns(claude: &Claude, turns: &[(&str, &str)]) {
         lines.push(json!({"type": "user", "uuid": uuid, "sessionId": SESSION,
                           "timestamp": now_rfc3339(),
                           "message": {"role": "user", "content": prompt}}));
-        lines.push(json!({"type": "assistant", "uuid": format!("a-{uuid}"), "sessionId": SESSION,
-                          "timestamp": now_rfc3339(),
-                          "message": {"role": "assistant", "content": [{"type": "text", "text": "Noted."}]}}));
+        lines.push(
+            json!({"type": "assistant", "uuid": format!("a-{uuid}"), "sessionId": SESSION,
+            "timestamp": now_rfc3339(),
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Noted."}],
+            }}),
+        );
     }
     write_lines(claude, &lines);
 }
@@ -504,12 +517,18 @@ pub(super) fn typed_forms_transcript(claude: &Claude, slash: &str, queued: &str)
                 "<command-message>design</command-message>\n<command-name>/design</command-name>\n<command-args>{slash}</command-args>"
             )}})),
             desktop(json!({"type": "assistant", "uuid": "a-1",
-                "message": {"role": "assistant", "content": [{"type": "text", "text": "Working on it."}]}})),
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Working on it."}],
+            }})),
             desktop(json!({"type": "attachment", "uuid": "u-queued",
                 "attachment": {"type": "queued_command", "prompt": queued,
                     "commandMode": "prompt", "origin": {"kind": "human"}, "humanTurn": true}})),
             desktop(json!({"type": "assistant", "uuid": "a-2",
-                "message": {"role": "assistant", "content": [{"type": "text", "text": "Noted."}]}})),
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Noted."}],
+            }})),
         ],
     );
 }

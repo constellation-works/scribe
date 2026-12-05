@@ -241,7 +241,8 @@ fn handoff_add_refuses_multiple_or_invalid_session_refs_so_unverified_sessions_n
     );
     assert_eq!(code, "handoff_session");
 
-    // Refused: even when both transcripts contain the same generic phrase, a handoff belongs to one session.
+    // Refused: even when both transcripts contain the same generic phrase, a handoff belongs to
+    // one session.
     let (code, _) = refused(
         &fx,
         &[
@@ -293,7 +294,8 @@ fn handoff_add_refuses_multiple_or_invalid_session_refs_so_unverified_sessions_n
     let listed = json_of(&fx.check(&["list", "--json"], Success));
     assert!(listed["entries"].as_array().unwrap().is_empty());
 
-    // Accepted: single verified session plus non-session related refs (and duplicate identical session ref).
+    // Accepted: single verified session plus non-session related refs (and duplicate identical
+    // session ref).
     let added = json_of(&fx.check(
         &[
             "add",
@@ -419,7 +421,8 @@ fn handoff_update_cannot_move_attach_or_orphan_session_reference_but_allows_othe
     );
     assert_eq!(code, "handoff_session");
 
-    // Allowed: editing content, topics, and non-session related references preserves the session ref.
+    // Allowed: editing content, topics, and non-session related references preserves the
+    // session ref.
     let updated_body = valid_handoff("Updated state.", "Updated next.");
     let updated = json_of(&fx.check(
         &[
@@ -522,7 +525,8 @@ fn session_show_reports_actual_switch_state_for_switched_on_handoff_only_session
     ));
     assert_eq!(added["id"], "handoff-1");
 
-    // `session show` must report the actual switch state while keeping `has_record: false` and the handoff.
+    // `session show` must report the actual switch state while keeping `has_record: false` and
+    // the handoff.
     let shown = json_of(&fx.check(Cli(&["session", "show", ON_SESSION, "--json"]), Success));
     assert_eq!(shown["id"], ON_SESSION);
     assert_eq!(shown["has_record"], false);
@@ -535,7 +539,8 @@ fn session_show_reports_actual_switch_state_for_switched_on_handoff_only_session
     let shown_short = json_of(&fx.check(Cli(&["session", "show", "s-1", "--json"]), Success));
     assert_eq!(shown_short, shown);
 
-    // Table and plain rendering reflect `on: yes` / `due: yes` and avoid saying it was not switched on.
+    // Table and plain rendering reflect `on: yes` / `due: yes` and avoid saying it was not
+    // switched on.
     let table = fx.check(
         Cli(&["session", "show", ON_SESSION, "--format", "table"]),
         Text,

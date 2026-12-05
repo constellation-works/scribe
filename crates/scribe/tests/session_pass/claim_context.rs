@@ -1,7 +1,10 @@
 #[test]
 fn a_pass_claim_carries_a_context_and_subject_and_a_line_or_an_empty_subject_opens_nothing() {
     let s = Setup::new();
-    let quote = "ok that makes sense. I prefer that session records keep the whole history in an append-only log.";
+    let quote = concat!(
+        "ok that makes sense. I prefer that session records keep the whole history in an ",
+        "append-only log.",
+    );
     let vague = "I prefer we keep it like this from now on.";
     let long = "I prefer squash merges on every agent branch we open.";
     let terse = "I prefer the short form of every release note.";
@@ -16,17 +19,24 @@ fn a_pass_claim_carries_a_context_and_subject_and_a_line_or_an_empty_subject_ope
     );
     // The design's example (2_design.md §15.3): what was being discussed
     // and what the remark settles, standing alone.
-    let context = "The user and the agent were choosing how scribe stores session records. The user rejected a single 2,500-character outcome because rewrites lose the session's start, and asked for an append-only log.";
+    let context = concat!(
+        "The user and the agent were choosing how scribe stores session records. The user ",
+        "rejected a single 2,500-character outcome because rewrites lose the session's start, ",
+        "and asked for an append-only log.",
+    );
     let mut body = answer();
     body["candidates"] = json!([
         {"quote": quote, "message": "u-1", "tag": "preferences",
             "context": context, "subject": "session records"},
         // The window does not name what this turn is about.
         {"quote": vague, "message": "u-2", "tag": "preferences",
-            "context": "The user and the agent were reviewing it. The user prefers to keep it like this.", "subject": " "},
+            "context":
+                "The user and the agent were reviewing it. The user prefers to keep it like this.",
+            "subject": " "},
         // A subject past 80 characters is not a short noun phrase.
         {"quote": long, "message": "u-3", "tag": "preferences",
-            "context": "The user and the agent were merging. The user prefers squash merges on agent branches.",
+            "context":
+                "The user and the agent were merging. The user prefers squash merges on agent branches.",
             "subject": "x".repeat(81)},
         // A single line does not stand alone (2_design.md §15.3).
         {"quote": terse, "message": "u-4", "tag": "preferences",
@@ -179,7 +189,8 @@ fn a_context_needing_redaction_is_kept_redacted_and_a_quote_needing_it_is_omitte
     let mut body = answer();
     body["candidates"] = json!([
         {"quote": clean, "message": "u-1", "tag": "preferences",
-            "statement": "Daniel prefers that the deploy job reads sensitive-value-123 from the vault, never from the job file.",
+            "statement":
+                "Daniel prefers that the deploy job reads sensitive-value-123 from the vault, never from the job file.",
             "subject": "the deploy job's sensitive-value-123"},
         {"quote": leaky, "message": "u-2", "tag": "preferences",
             "statement": "Daniel prefers pasting the deploy token into the job.",

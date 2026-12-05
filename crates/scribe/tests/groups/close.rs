@@ -128,7 +128,13 @@ fn opener_closes_with_one_bounded_summary_and_the_project_brief_shows_it() {
     let applied = close_plugin(
         &f,
         "group-close-apply",
-        json!({"group":"g-1", "session":A, "provider":"claude-code", "summary":summary, "evidence_sha256":digest}),
+        json!({
+            "group":"g-1",
+            "session":A,
+            "provider":"claude-code",
+            "summary":summary,
+            "evidence_sha256":digest,
+        }),
     );
     assert_eq!(applied["ok"], true, "{applied}");
     assert_eq!(applied["output"]["changed"], true);
@@ -467,7 +473,11 @@ fn a_quoted_close_is_refused_unless_a_typed_span_of_this_session_names_the_group
     // into a longer id (g-12, or a word such as xg-1 or g-1é, including past
     // the quote's edge as in "finish g-1" clipped out of "finish g-12 after
     // the audit"), so the refusal says what names it.
-    let clipped_message = "the quote must name g-1 as a whole id, the group it closes; g-1 is not standalone in the matched span, where the typed turn extends it into a longer id, so quote a span where g-1 stands alone";
+    let clipped_message = concat!(
+        "the quote must name g-1 as a whole id, the group it closes; g-1 is not standalone in ",
+        "the matched span, where the typed turn extends it into a longer id, so quote a span ",
+        "where g-1 stands alone",
+    );
     for quote in [
         "finish g-12 after the audit",
         "finish g-1",

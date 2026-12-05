@@ -309,7 +309,11 @@ fn pass_opens_no_candidate_from_an_assistant_turn() {
     );
     let mut body = answer();
     body["candidates"] = json!([
-        {"quote": "Measured: the reviewer mix alone predicts a 7-point gap.", "message": "a-1", "tag": "finding"},
+        {
+            "quote": "Measured: the reviewer mix alone predicts a 7-point gap.",
+            "message": "a-1",
+            "tag": "finding",
+        },
         {"quote": daniel_quote, "message": "u-1", "tag": "preferences"}
     ]);
     s.answer(&body);

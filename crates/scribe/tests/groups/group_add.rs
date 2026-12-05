@@ -63,7 +63,12 @@ fn typed_group_add_audits_ids_only_and_a_later_capture_resumes_after_the_stored_
     hook(
         &f,
         &["hook", "user-prompt-submit"],
-        json!({"session_id": B, "transcript_path": past, "cwd": f.home(), "prompt": "lateorchid typed after the add"}),
+        json!({
+            "session_id": B,
+            "transcript_path": past,
+            "cwd": f.home(),
+            "prompt": "lateorchid typed after the add",
+        }),
         &[],
     );
     let total = |term| {
@@ -171,11 +176,18 @@ fn typed_group_add_refuses_a_session_with_a_regular_and_a_refused_transcript() {
     let typing = transcript(&f, A, &[row(A, "t", "user", "/scribe group add planning")]);
     let rollout = |text: &str| -> String {
         [
-            json!({"type":"session_meta","payload":{"id":B,"source":"vscode","thread_source":"user","cwd":f.home()}}),
+            json!({
+                "type":"session_meta",
+                "payload":{"id":B,"source":"vscode","thread_source":"user","cwd":f.home()},
+            }),
             json!({"timestamp":"2090-11-20T01:00:00Z","type":"response_item","payload":{
                 "type":"message","role":"user","id":"mixed",
                 "content":[{"type":"input_text","text":text}],
-                "internal_chat_message_metadata_passthrough":{"turn_id":"mixed-turn","content_item_kinds":["user.text"],"content_item_metadata":[{"provenance":{"type":"user"}}]}
+                "internal_chat_message_metadata_passthrough":{
+                    "turn_id":"mixed-turn",
+                    "content_item_kinds":["user.text"],
+                    "content_item_metadata":[{"provenance":{"type":"user"}}],
+                }
             }}),
         ]
         .iter()
@@ -433,11 +445,23 @@ fn typed_group_add_backfills_other_provider_including_archived_codex() {
     f.create_private_dir_all(&archived);
     let codex_past = archived.join(format!("rollout-2090-11-20T01-00-00-{B}.jsonl"));
     let codex_rows = [
-        json!({"type":"session_meta","payload":{"id":B,"source":"vscode","thread_source":"user","cwd":f.home()}}),
+        json!({
+            "type":"session_meta",
+            "payload":{"id":B,"source":"vscode","thread_source":"user","cwd":f.home()},
+        }),
         json!({"timestamp":"2090-11-20T01:00:00Z","type":"response_item","payload":{
             "type":"message","role":"user","id":"past-codex",
-            "content":[{"type":"input_text","text":"archivedcodexorchid"},{"type":"input_text","text":"untrustedcodexorchid"}],
-            "internal_chat_message_metadata_passthrough":{"turn_id":"past-turn","content_item_kinds":["user.text","skill"],"content_item_metadata":[{"provenance":{"type":"user"}},{"provenance":{"type":"skill"}}]}
+            "content":[{
+                "type":"input_text",
+                "text":"archivedcodexorchid",
+            },{"type":"input_text","text":"untrustedcodexorchid"}],
+            "internal_chat_message_metadata_passthrough":{
+                "turn_id":"past-turn",
+                "content_item_kinds":["user.text","skill"],
+                "content_item_metadata":[{
+                    "provenance":{"type":"user"},
+                },{"provenance":{"type":"skill"}}],
+            }
         }}),
     ];
     std::fs::write(
@@ -475,11 +499,18 @@ fn typed_group_add_backfills_other_provider_including_archived_codex() {
     f.create_private_dir_all(&dir);
     let codex_caller = dir.join(format!("rollout-2090-11-20T01-00-00-{C}.jsonl"));
     let caller_rows = [
-        json!({"type":"session_meta","payload":{"id":C,"source":"vscode","thread_source":"user","cwd":f.home()}}),
+        json!({
+            "type":"session_meta",
+            "payload":{"id":C,"source":"vscode","thread_source":"user","cwd":f.home()},
+        }),
         json!({"timestamp":"2090-11-20T01:00:00Z","type":"response_item","payload":{
             "type":"message","role":"user","id":"caller",
             "content":[{"type":"input_text","text":codex_prompt}],
-            "internal_chat_message_metadata_passthrough":{"turn_id":"caller-turn","content_item_kinds":["user.text"],"content_item_metadata":[{"provenance":{"type":"user"}}]}
+            "internal_chat_message_metadata_passthrough":{
+                "turn_id":"caller-turn",
+                "content_item_kinds":["user.text"],
+                "content_item_metadata":[{"provenance":{"type":"user"}}],
+            }
         }}),
     ];
     std::fs::write(
@@ -494,7 +525,14 @@ fn typed_group_add_backfills_other_provider_including_archived_codex() {
     let out = hook(
         &f,
         &["--provider", "codex", "hook", "user-prompt-submit"],
-        json!({"session_id":C,"transcript_path":codex_caller,"cwd":f.home(),"hook_event_name":"UserPromptSubmit","turn_id":"caller-turn","prompt":codex_prompt}),
+        json!({
+            "session_id":C,
+            "transcript_path":codex_caller,
+            "cwd":f.home(),
+            "hook_event_name":"UserPromptSubmit",
+            "turn_id":"caller-turn",
+            "prompt":codex_prompt,
+        }),
         &[],
     );
     assert!(
@@ -531,11 +569,18 @@ fn typed_group_add_scopes_cross_provider_collision_to_named_sessions() {
         f.create_private_dir_all(&dir);
         let path = dir.join(format!("rollout-2090-11-20T01-00-00-{id}.jsonl"));
         let rows = [
-            json!({"type":"session_meta","payload":{"id":id,"source":"vscode","thread_source":"user","cwd":f.home()}}),
+            json!({
+                "type":"session_meta",
+                "payload":{"id":id,"source":"vscode","thread_source":"user","cwd":f.home()},
+            }),
             json!({"timestamp":"2090-11-20T01:00:00Z","type":"response_item","payload":{
                 "type":"message","role":"user","id":"u1",
                 "content":[{"type":"input_text","text":body}],
-                "internal_chat_message_metadata_passthrough":{"turn_id":"t1","content_item_kinds":["user.text"],"content_item_metadata":[{"provenance":{"type":"user"}}]}
+                "internal_chat_message_metadata_passthrough":{
+                    "turn_id":"t1",
+                    "content_item_kinds":["user.text"],
+                    "content_item_metadata":[{"provenance":{"type":"user"}}],
+                }
             }}),
         ];
         std::fs::write(
@@ -777,11 +822,13 @@ fn a_failed_hook_commit_settles_both_members_as_failures() {
     let conn = rusqlite::Connection::open(f.root().join(scribe_core::DB_FILE)).unwrap();
     conn.execute_batch(
         "CREATE TABLE required_member(id INTEGER PRIMARY KEY);
-         CREATE TABLE checked_member(id INTEGER REFERENCES required_member(id) DEFERRABLE INITIALLY DEFERRED);
+         CREATE TABLE checked_member(
+             id INTEGER REFERENCES required_member(id) DEFERRABLE INITIALLY DEFERRED);
          CREATE TRIGGER check_join_commit AFTER INSERT ON group_members BEGIN
              INSERT INTO checked_member VALUES (1);
          END;",
-    ).unwrap();
+    )
+    .unwrap();
     drop(conn);
     let log = f.root().join("audit.jsonl");
     let before = std::fs::read_to_string(&log).unwrap();
