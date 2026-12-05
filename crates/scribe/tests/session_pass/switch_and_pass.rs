@@ -102,11 +102,14 @@ fn scribe_catalog_in_a_typed_prompt_catalogs_a_past_session_as_daniel() {
     assert!(!support::has_control(&setup.fx.root()));
 
     // Typed by Daniel in another session: the switch is written as his,
-    // and no window runs in the hook.
+    // and no window runs in the hook. Claude Code omits `provider`.
     let reason = setup.scribe(&format!("/scribe catalog {NEVER}"));
-    assert!(
-        reason.starts_with(&format!("scribe: cataloging {NEVER} as yours")),
-        "{reason}"
+    let claude_job = format!(r#"{{"session":"{NEVER}","author":"<name>"}}"#);
+    assert_eq!(
+        reason,
+        format!(
+            "scribe: cataloging {NEVER} as yours — its windows run at the next session pass, or now with `orbit job run scribe-session-catalog --input '{claude_job}'`; the record keeps cataloged_by user"
+        )
     );
     let switch = support::control(&setup.fx.root())["sessions"][NEVER].clone();
     assert_eq!(switch["on"], true);
@@ -116,10 +119,16 @@ fn scribe_catalog_in_a_typed_prompt_catalogs_a_past_session_as_daniel() {
     assert!(setup.record(NEVER).is_none());
     let audited = setup.audit_lines();
 
-    // Again: nothing changes and nothing is audited.
+    // Again: nothing changes and nothing is audited. The resume text stays
+    // the Claude Code sentence, still without `provider`.
     let before = setup.control_bytes();
     let reason = setup.scribe(&format!("/scribe catalog {NEVER}"));
-    assert!(reason.contains("already being cataloged"), "{reason}");
+    assert_eq!(
+        reason,
+        format!(
+            "scribe: {NEVER} is already being cataloged — nothing changed; its windows run at the next session pass, or now with `orbit job run scribe-session-catalog --input '{claude_job}'`"
+        )
+    );
     assert_eq!(setup.control_bytes(), before);
     assert_eq!(setup.audit_lines(), audited);
 

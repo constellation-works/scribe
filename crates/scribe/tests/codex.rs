@@ -444,6 +444,188 @@ fn explicit_codex_catalog_stamps_provider_with_agent_authorship() {
     assert_eq!(state["sessions"][ID]["cataloged_by"]["by"]["kind"], "agent");
 }
 
+#[test]
+fn codex_catalog_job_input_resumes_on_a_host_that_also_has_claude_projects() {
+    const CLAUDE_ONLY: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    let f = Fixture::new();
+    let projects = f.home().join(".claude/projects/-work");
+    f.create_private_dir_all(&projects);
+    let claude_transcript = projects.join(format!("{CLAUDE_ONLY}.jsonl"));
+    std::fs::write(
+        &claude_transcript,
+        format!(
+            "{}\n",
+            json!({
+                "type": "user",
+                "uuid": "u-claude",
+                "timestamp": "2026-11-12T00:00:00Z",
+                "cwd": "/work",
+                "sessionId": CLAUDE_ONLY,
+                "message": {"role": "user", "content": "A Claude session beside the Codex rollout."}
+            })
+        ),
+    )
+    .unwrap();
+    support::make_private(&claude_transcript);
+
+    let mut rollout = Codex::new(&f);
+    rollout.typed("choice", "t", "We choose compact widgets.");
+    rollout.write();
+
+    let out = f.check(
+        &[
+            "session",
+            "catalog",
+            ID,
+            "--author",
+            "sol",
+            "--project",
+            "scribe",
+            "--json",
+        ],
+        Capture,
+    );
+    assert!(
+        out.status.success(),
+        "{} {}",
+        text(&out.stdout),
+        text(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["passes"][0]["session"], ID);
+    assert_eq!(report["passes"][0]["result"], "waiting");
+    assert_eq!(report["remaining"], 1);
+
+    let notice = text(&out.stderr);
+    let marker = "--input '";
+    let start = notice
+        .find(marker)
+        .unwrap_or_else(|| panic!("job input missing: {notice}"))
+        + marker.len();
+    let end = notice[start..]
+        .find('\'')
+        .unwrap_or_else(|| panic!("job input unclosed: {notice}"))
+        + start;
+    let job_input: Value = serde_json::from_str(&notice[start..end]).unwrap();
+    assert_eq!(
+        job_input,
+        json!({"session": ID, "author": "sol", "project": "scribe", "provider": "codex"})
+    );
+
+    let before = support::control(&f.root());
+    let config = json!({
+        "root": f.root(),
+        "codex_home": f.home().join(".codex"),
+        "transcripts": f.home().join(".claude/projects"),
+    });
+    let begun =
+        support::pass::plugin_tool(&f, &[], "session-catalog-begin", job_input, &config).unwrap();
+    assert_eq!(begun["session"], ID, "{begun}");
+    assert_eq!(begun["wrote_switch"], false, "{begun}");
+    assert_eq!(
+        begun["catalog"],
+        json!({"author": "sol", "project": "scribe"}),
+        "{begun}"
+    );
+    assert_eq!(
+        support::control(&f.root()),
+        before,
+        "begin resumed the switch"
+    );
+    assert_eq!(before["sessions"][ID]["provider"], "codex");
+    assert_eq!(
+        before["sessions"][ID]["cataloged_by"]["by"]["kind"],
+        "agent"
+    );
+    assert_eq!(before["sessions"][ID]["cataloged_by"]["by"]["name"], "sol");
+
+    let missing = f.check(
+        &[
+            "session",
+            "catalog",
+            CLAUDE_ONLY,
+            "--author",
+            "sol",
+            "--json",
+        ],
+        Capture,
+    );
+    assert!(!missing.status.success(), "{}", text(&missing.stdout));
+    let missing_err: Value = serde_json::from_slice(&missing.stderr).unwrap();
+    assert_eq!(missing_err["code"], "transcript_not_found");
+    let refused = support::pass::plugin_tool(
+        &f,
+        &[],
+        "session-catalog-begin",
+        json!({"session": CLAUDE_ONLY, "author": "sol", "provider": "codex"}),
+        &config,
+    )
+    .unwrap_err();
+    let refused_reply: Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(refused_reply["error"]["code"], "transcript_not_found");
+}
+
+#[test]
+fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
+    const PAST: &str = "22222222-3333-4444-8555-666666666666";
+    let f = Fixture::new();
+    let mut current = Codex::new(&f);
+    let prompt = format!("/scribe catalog {PAST}");
+    current.typed("c-1", "t-1", &prompt);
+    current.write();
+
+    let past = f
+        .home()
+        .join(".codex/sessions/2026/11/12")
+        .join(format!("rollout-2026-11-12T00-00-00-{PAST}.jsonl"));
+    std::fs::write(
+        &past,
+        format!(
+            "{}\n{}\n",
+            json!({"type":"session_meta","payload":{"id":PAST,"source":"vscode","thread_source":"user","cwd":f.home()}}),
+            json!({"type":"response_item","timestamp":"2026-11-12T00:00:00Z","payload":{"type":"message","id":"p-1","role":"user","content":[{"type":"input_text","text":"A past Codex session."}],"internal_chat_message_metadata_passthrough":{"turn_id":"t-past","content_item_kinds":["user.text"],"content_item_metadata":[{"provenance":{"type":"user"}}]}}})
+        ),
+    )
+    .unwrap();
+    support::make_private(&past);
+
+    let job = format!(r#"{{"session":"{PAST}","author":"<name>","provider":"codex"}}"#);
+    let started = hook_reply(&current.hook(&f, "UserPromptSubmit", "t-1", &prompt));
+    assert_eq!(
+        started["systemMessage"],
+        format!(
+            "scribe: cataloging {PAST} as yours — its windows run at the next session pass, or now with `orbit job run scribe-session-catalog --input '{job}'`; the record keeps cataloged_by user"
+        ),
+        "{started}"
+    );
+    let switch = support::control(&f.root())["sessions"][PAST].clone();
+    assert_eq!(switch["provider"], "codex");
+    assert_eq!(switch["on"], true);
+    assert_eq!(switch["cataloged_by"]["by"]["kind"], "user");
+    assert_eq!(switch["cataloged_by"]["by"]["name"], "user");
+    let past_audits = || {
+        support::audit_lines(&f.root())
+            .into_iter()
+            .filter(|line| line["target"] == format!("session:{PAST}"))
+            .count()
+    };
+    let audits = past_audits();
+    assert!(audits >= 1, "the start wrote the switch");
+
+    current.typed("c-2", "t-2", &prompt);
+    current.write();
+    let again = hook_reply(&current.hook(&f, "UserPromptSubmit", "t-2", &prompt));
+    assert_eq!(
+        again["systemMessage"],
+        format!(
+            "scribe: {PAST} is already being cataloged — nothing changed; its windows run at the next session pass, or now with `orbit job run scribe-session-catalog --input '{job}'`"
+        ),
+        "{again}"
+    );
+    assert_eq!(support::control(&f.root())["sessions"][PAST], switch);
+    assert_eq!(past_audits(), audits, "the resume wrote no catalog switch");
+}
+
 // --- annotations: `#scribe` inside a sentence, handed over at Stop (§14) ---
 
 #[test]

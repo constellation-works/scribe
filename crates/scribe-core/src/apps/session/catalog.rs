@@ -157,6 +157,12 @@ pub fn run<E: PortError>(
     if let Some(project) = &project {
         job_input["project"] = json!(project);
     }
+    // Claude Code keeps the omitted-provider input. Any other selected
+    // provider has to travel with the job, or a host that also has Claude
+    // projects resolves the id there and reports the transcript missing.
+    if provider != Provider::ClaudeCode {
+        job_input["provider"] = json!(provider);
+    }
     Ok(PassReport {
         passes: vec![PassPayload {
             session: begun.id.to_string(),

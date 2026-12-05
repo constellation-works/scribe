@@ -309,7 +309,16 @@ Session pass reads each opted-in transcript from its recorded provider,
 including archived Codex rollouts. Orbit selects the model through the
 `session_distill_crew` and `session_header_crew` plugin settings. Both
 default to `haiku`. The `scribe-session-catalog` and `scribe-session-rebuild`
-jobs use the same crews and read the record's provider.
+jobs use the same crews and read the record's provider. A Codex
+`session catalog` prints that catalog job with `provider` set. Claude Code
+omits the field. `--project` is inserted before `provider` when it is set.
+A typed `/scribe catalog <id>` on Codex uses the same input and leaves
+`"author":"<name>"` for the agent who runs the job.
+
+```sh
+orbit job run scribe-session-catalog --input '{"session":"<id>","author":"<name>","provider":"codex"}'
+orbit job run scribe-session-catalog --input '{"session":"<id>","author":"<name>","project":"<slug>","provider":"codex"}'
+```
 
 ```sh
 scribe --provider codex transcript list --since 2026-11-01 --min-turns 1 --json
@@ -351,6 +360,9 @@ metadata, settings, skills, and tool output.
 
 Antigravity is transcript-only. For model work, use the Orbit jobs
 `scribe-session-pass`, `scribe-session-catalog`, and `scribe-session-rebuild`.
+A typed `/scribe catalog <id>` there includes `"provider":"antigravity"`
+in the catalog job input. The direct `session catalog` command refuses
+Antigravity and prints no job command.
 Those jobs run in Orbit's sandbox, so they do not search `$HOME`. Set
 `antigravity_home` in the [Orbit plugin](../plugin/.orbit-plugin/README.md)
 to one absolute app-data directory, for example
