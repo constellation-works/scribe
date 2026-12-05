@@ -186,12 +186,23 @@ fn kinds(store: &Store) -> Kinds {
     }
 }
 
+/// The JSON object an exported document holds, without its line break. The
+/// document ends in exactly one `\n` directly after the object's closing
+/// brace: whitespace or a further line break there is refused, though the
+/// bytes still parse as JSON.
+fn object_bytes(bytes: &[u8]) -> Result<&[u8], &'static str> {
+    let body = bytes.strip_suffix(b"\n").ok_or("no final line break")?;
+    if body.last() != Some(&b'}') {
+        return Err("not exactly one line break after the object");
+    }
+    Ok(body)
+}
+
 /// Parse one exported JSON document: it ends in exactly one line break and
 /// its top-level keys are exactly `fields`.
 fn json_document(bytes: &[u8], fields: &[&str]) -> serde_json::Value {
-    assert!(bytes.ends_with(b"\n"), "no final line break");
-    assert!(!bytes.ends_with(b"\n\n"), "more than one final line break");
-    let value: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+    let body = object_bytes(bytes).unwrap_or_else(|why| panic!("{why}"));
+    let value: serde_json::Value = serde_json::from_slice(body).unwrap();
     let object = value.as_object().unwrap();
     let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
     keys.sort_unstable();
@@ -199,6 +210,32 @@ fn json_document(bytes: &[u8], fields: &[&str]) -> serde_json::Value {
     want.sort_unstable();
     assert_eq!(keys, want, "top-level keys");
     value
+}
+
+/// Only one line break may follow the object. Each suffix below still parses
+/// as JSON, so only the boundary check refuses it, including a whitespace-only
+/// extra line.
+#[test]
+fn json_boundary_refuses_any_suffix_but_one_line_break() {
+    let object: &[u8] = br#"{"format":1,"tags":[]}"#;
+    let suffixes: [&[u8]; 6] = [b"", b" \n", b"\n\n", b"\n \n", b"\n\t\n", b"\r\n"];
+    for suffix in suffixes {
+        let mut bytes = object.to_vec();
+        bytes.extend_from_slice(suffix);
+        assert!(
+            serde_json::from_slice::<serde_json::Value>(&bytes).is_ok(),
+            "{} still parses",
+            suffix.escape_ascii()
+        );
+        assert!(
+            object_bytes(&bytes).is_err(),
+            "{} refused",
+            suffix.escape_ascii()
+        );
+    }
+    let mut exact = object.to_vec();
+    exact.push(b'\n');
+    assert_eq!(object_bytes(&exact), Ok(object));
 }
 
 /// `export` writes every kind out in both shapes. A Markdown export is not
