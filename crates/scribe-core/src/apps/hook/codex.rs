@@ -26,7 +26,7 @@ use crate::codex::TypedTurn;
 use crate::control::{command_text, is_control};
 use crate::message::NewMessage;
 use crate::runtime::audit::HookOutcome;
-use crate::runtime::{Ctx, TranscriptState};
+use crate::runtime::{Ctx, Unreadable};
 use crate::{Label, Provider, SessionId, annotation, capture, control};
 
 /// The fields of a `Stop` payload the Stop hook runs on.
@@ -167,25 +167,20 @@ where
             "Codex supplied no transcript; recording is unavailable. Use a supported desktop user thread and review scribe hooks",
         ));
     };
-    match ctx.transcripts.check(provider, path, &id) {
-        Ok(TranscriptState::Present) => {}
-        Ok(TranscriptState::Missing) => {
+    let bytes = match ctx.transcripts.read_checked_unparsed(provider, path, &id) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => {
             return Ok(refused(
                 event,
                 "waiting for Codex transcript persistence; nothing recorded yet; Stop will retry verified inputs",
             ));
         }
-        Err(reason) => return Ok(refused(event, &reason)),
-    }
-    let bytes = ctx
-        .transcripts
-        .read(provider, path)
-        .map_err(|source| HookError::Read {
-            what: path.display().to_string(),
-            source,
-        })?;
+        Err(Unreadable::Refused(reason)) => return Ok(refused(event, &reason)),
+        Err(Unreadable::Io(error)) => return Ok(refused(event, &error.to_string())),
+    };
     let rollout = match crate::codex::parse(&bytes) {
         Ok(rollout) => rollout,
+        Err(_) if crate::codex::excluded_thread(&bytes) => return Ok(silent(event)),
         Err(reason) => return Ok(refused(event, &reason)),
     };
     if rollout.session != id {

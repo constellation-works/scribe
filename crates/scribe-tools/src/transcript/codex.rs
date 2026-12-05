@@ -33,6 +33,30 @@ pub struct Rollout {
     pub messages: Vec<Message>,
 }
 
+/// Whether a well-formed rollout explicitly identifies an excluded thread.
+/// Unknown or missing metadata remains a provenance refusal.
+#[must_use]
+pub fn excluded_thread(bytes: &[u8]) -> bool {
+    let rows: Result<Vec<Value>, _> = bytes
+        .split(|b| *b == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(serde_json::from_slice)
+        .collect();
+    let Ok(rows) = rows else { return false };
+    let mut metas = rows.iter().filter(|row| row["type"] == "session_meta");
+    let Some(meta) = metas.next() else {
+        return false;
+    };
+    if metas.next().is_some() {
+        return false;
+    }
+    let source = &meta["payload"]["source"];
+    matches!(source.as_str(), Some("exec" | "codex_exec"))
+        || source
+            .as_object()
+            .is_some_and(|obj| obj.contains_key("subagent"))
+}
+
 /// Parse a supported main user thread. Unsupported or contradictory identity
 /// metadata is refused, never guessed from message roles.
 pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
