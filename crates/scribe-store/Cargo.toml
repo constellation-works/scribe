@@ -17,7 +17,9 @@ path = "src/lib.rs"
 # `Store::seed_records`, the record `fixtures` and the `testing` module
 # (`StoreTestReads`, the shared test helpers, and the internals scribe-core's
 # store tests reach).
-# Only dev-dependencies turn it on, through scribe-core's own feature.
+# Only dev-dependencies turn it on. scribe-core's `test-support` feature
+# forwards it to scribe-core's own tests and to `scribe`'s, and scribe-tools
+# enables it directly in its dev-dependencies.
 test-support = ["dep:tempfile", "time/macros"]
 
 [dependencies]
