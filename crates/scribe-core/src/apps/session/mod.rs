@@ -254,6 +254,57 @@ pub enum Outcome {
     Activity(Box<ActivityWritten>),
 }
 
+/// A pass, catalog or rebuild writes one line per session passed (see
+/// [`PassReport`]'s lines); an activity write names its session when it
+/// changed it.
+impl Audited for Outcome {
+    fn lines(&self) -> Vec<Line> {
+        match self {
+            Self::Passed(report) => pass_lines(report),
+            Self::PassPrepared(prepared) => prepared.settled.iter().filter_map(pass_line).collect(),
+            Self::PassApplied(applied) => applied
+                .pass
+                .as_ref()
+                .and_then(pass_line)
+                .into_iter()
+                .chain(
+                    applied
+                        .persisted_targets
+                        .iter()
+                        .chain(&applied.memory_targets)
+                        .map(|id| Line::success(Some(id.clone()))),
+                )
+                .collect(),
+            Self::PassFailed(failure) => {
+                failure.as_deref().and_then(pass_line).into_iter().collect()
+            }
+            // A switch written is one line; a resumed one writes nothing.
+            Self::CatalogBegun(begun) => {
+                if begun.wrote_switch {
+                    vec![Line::success(Some(format!("session:{}", begun.session)))]
+                } else {
+                    Vec::new()
+                }
+            }
+            // The checkpoint is private: only the finish that replaces the
+            // record is a line, as the whole rebuild was one.
+            Self::RebuildPrepared(_) | Self::RebuildApplied(_) => Vec::new(),
+            Self::RebuildFinished(finished) => finished
+                .pass
+                .as_ref()
+                .and_then(pass_line)
+                .into_iter()
+                .collect(),
+            Self::Activity(written) => Line::written(
+                Some(format!("session:{}", written.view.record.id)),
+                written.changed,
+            ),
+            // Reads: never audited (STD-01 R31).
+            Self::Listed(_) | Self::Shown(_) => vec![Line::success(None)],
+        }
+    }
+}
+
 /// Why a `session` or `transcript` command did not run.
 #[derive(Debug)]
 pub enum Error<E> {
@@ -309,57 +360,6 @@ impl From<Error<crate::runtime::errors::CommandError>> for crate::runtime::error
             Error::Pass(e) => e.into(),
             Error::Catalog(e) => e.into(),
             Error::Rebuild(e) => e.into(),
-        }
-    }
-}
-
-/// A pass, catalog or rebuild writes one line per session passed (see
-/// [`PassReport`]'s lines); an activity write names its session when it
-/// changed it.
-impl Audited for Outcome {
-    fn lines(&self) -> Vec<Line> {
-        match self {
-            Self::Passed(report) => pass_lines(report),
-            Self::PassPrepared(prepared) => prepared.settled.iter().filter_map(pass_line).collect(),
-            Self::PassApplied(applied) => applied
-                .pass
-                .as_ref()
-                .and_then(pass_line)
-                .into_iter()
-                .chain(
-                    applied
-                        .persisted_targets
-                        .iter()
-                        .chain(&applied.memory_targets)
-                        .map(|id| Line::success(Some(id.clone()))),
-                )
-                .collect(),
-            Self::PassFailed(failure) => {
-                failure.as_deref().and_then(pass_line).into_iter().collect()
-            }
-            // A switch written is one line; a resumed one writes nothing.
-            Self::CatalogBegun(begun) => {
-                if begun.wrote_switch {
-                    vec![Line::success(Some(format!("session:{}", begun.session)))]
-                } else {
-                    Vec::new()
-                }
-            }
-            // The checkpoint is private: only the finish that replaces the
-            // record is a line, as the whole rebuild was one.
-            Self::RebuildPrepared(_) | Self::RebuildApplied(_) => Vec::new(),
-            Self::RebuildFinished(finished) => finished
-                .pass
-                .as_ref()
-                .and_then(pass_line)
-                .into_iter()
-                .collect(),
-            Self::Activity(written) => Line::written(
-                Some(format!("session:{}", written.view.record.id)),
-                written.changed,
-            ),
-            // Reads: never audited (STD-01 R31).
-            Self::Listed(_) | Self::Shown(_) => vec![Line::success(None)],
         }
     }
 }

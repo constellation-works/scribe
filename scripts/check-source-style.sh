@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/check-source-style.sh [root] — STD-12 R12 mod-block boundaries,
-# R16 one module per use, R19 rustfmt::skip comment, R26 one-level super
+# R16 one module per use, R19 rustfmt::skip comment, R21 type/impl order, R26 one-level super
 # paths, and R27 four-group use layout.
 #
 # R26 is a text match, including comments and rustdoc links. The layout rules
@@ -293,6 +293,109 @@ def check_rustfmt_skip(source, lexed):
             index += 1
 
 
+# Prelude traits plus standard traits commonly imported by their bare name.
+STD_TRAITS = set("""AsRef AsMut Borrow BorrowMut Clone Copy Debug Default Display Drop
+Eq PartialEq Ord PartialOrd Hash From Into TryFrom TryInto FromStr Iterator
+IntoIterator ExactSizeIterator DoubleEndedIterator FusedIterator Error Deref DerefMut
+Index IndexMut Add AddAssign Sub SubAssign Mul MulAssign Div DivAssign Not Neg
+BitAnd BitOr BitXor Shl Shr Read Write Seek Send Sync Unpin Sized ToOwned
+ToString AsRawFd FromRawFd IntoRawFd Serialize Deserialize""".split()) - {"Serialize", "Deserialize"}
+
+
+def impl_target(tokens, item, std_names):
+    head = item.head
+    if tokens[head].text == "unsafe":
+        head += 1
+    if tokens[head].text != "impl":
+        return None
+    header = []
+    depth = 0
+    for token in tokens[head + 1:item.end]:
+        if token.text == "{" and depth == 0:
+            break
+        if token.text == "<":
+            depth += 1
+        elif token.text == ">":
+            depth -= 1
+        header.append(token.text)
+    # Discard impl generic parameters; `for` inside them is not a trait impl.
+    if header and header[0] == "<":
+        depth = 0
+        for index, word in enumerate(header):
+            depth += (word == "<") - (word == ">")
+            if depth == 0:
+                header = header[index + 1:]
+                break
+    depth = 0
+    split = None
+    for index, word in enumerate(header):
+        if word == "<":
+            depth += 1
+        elif word == ">":
+            depth -= 1
+        elif word == "for" and depth == 0:
+            split = index
+            break
+    trait = header[:split] if split is not None else []
+    target = header[split + 1:] if split is not None else header
+    # The self type may be parameterized, but only its outer name identifies
+    # the declaration. Foreign and compound types have no local declaration.
+    if not target:
+        return None
+    names = []
+    for word in target:
+        if word in ("<", "where"):
+            break
+        if word != "::":
+            names.append(word)
+    if not names or (len(names) > 1 and names[0] != "self"):
+        return None
+    name = canonical_ident(names[-1])
+    trait_names = [word for word in trait if word not in ("::", "!")]
+    if not trait:
+        category = 0
+    elif trait_names and (trait_names[0] in ("std", "core", "alloc") or trait_names[0] in std_names):
+        category = 1
+    else:
+        category = 2
+    return name, category
+
+
+def check_type_impl_order(tokens, items):
+    types = {}
+    for index, item in enumerate(items):
+        if tokens[item.head].text in ("struct", "enum", "union"):
+            types[canonical_ident(tokens[item.head + 1].text)] = index
+    std_names = set(STD_TRAITS)
+    for item in items:
+        if item.kind == "use":
+            for path, alias in flatten_use_tokens(tokens[item.head + 1:item.end - 1], keep_absolute=True):
+                if path:
+                    name = alias or path[-1]
+                    if path[0] in ("std", "core", "alloc"):
+                        std_names.add(name)
+                    else:
+                        std_names.discard(name)
+        elif tokens[item.head].text == "trait":
+            std_names.discard(canonical_ident(tokens[item.head + 1].text))
+    groups = {}
+    for index, item in enumerate(items):
+        target = impl_target(tokens, item, std_names)
+        if target and target[0] in types:
+            groups.setdefault(target[0], []).append((index, target[1]))
+    for name, impls in groups.items():
+        expected = types[name] + 1
+        previous_category = -1
+        for index, category in impls:
+            if index != expected or category < previous_category:
+                yield tokens[items[index].start].line, (
+                    "R21 requires impls adjacent to their type, inherent before "
+                    "standard traits before other traits"
+                )
+            expected = index + 1
+            previous_category = category
+
+
 def check_layout(source):
     lexed = tokenize(source)
     tokens = [
@@ -307,6 +410,7 @@ def check_layout(source):
 
     def check_module(start, stop):
         items = list(module_items(tokens, matching, start, stop))
+        yield from check_type_impl_order(tokens, items)
         children = {"crate", "super", "self"}
         children.update(
             canonical_ident(tokens[item.head + 1].text)

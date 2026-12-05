@@ -79,9 +79,6 @@ pub enum Outcome {
     Replied(Box<HookReply>),
 }
 
-/// Why a `hook` command failed. A refusal is a reply, not an error.
-pub type Error<E> = HookError<E>;
-
 /// One line per write or refusal the run reports, and none when it changed
 /// nothing.
 impl Audited for Outcome {
@@ -97,6 +94,9 @@ impl Audited for Outcome {
             .collect()
     }
 }
+
+/// Why a `hook` command failed. A refusal is a reply, not an error.
+pub type Error<E> = HookError<E>;
 
 /// Decode stdin and run one provider event through the kit using [`Event::audit`].
 ///

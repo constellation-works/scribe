@@ -84,35 +84,6 @@ pub struct Cursor {
     seal: String,
 }
 
-/// The sealed fields of a [`Cursor`].
-#[derive(Serialize)]
-struct CursorFields<'a> {
-    sessions: &'a [SessionId],
-    next: usize,
-    tally: &'a Tally,
-    remaining: usize,
-    start_by: Option<i64>,
-    // Omitted when absent, so a normal pass's seal is the one it always had.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    catalog: &'a Option<CatalogSelection>,
-}
-
-impl Serialize for Cursor {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        #[derive(Serialize)]
-        struct Sealed<'a> {
-            #[serde(flatten)]
-            fields: CursorFields<'a>,
-            seal: String,
-        }
-        Sealed {
-            fields: self.fields(),
-            seal: self.seal_of(),
-        }
-        .serialize(serializer)
-    }
-}
-
 impl Cursor {
     fn advance(&mut self) {
         self.next += 1;
@@ -151,6 +122,35 @@ impl Cursor {
     }
 }
 
+impl Serialize for Cursor {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Sealed<'a> {
+            #[serde(flatten)]
+            fields: CursorFields<'a>,
+            seal: String,
+        }
+        Sealed {
+            fields: self.fields(),
+            seal: self.seal_of(),
+        }
+        .serialize(serializer)
+    }
+}
+
+/// The sealed fields of a [`Cursor`].
+#[derive(Serialize)]
+struct CursorFields<'a> {
+    sessions: &'a [SessionId],
+    next: usize,
+    tally: &'a Tally,
+    remaining: usize,
+    start_by: Option<i64>,
+    // Omitted when absent, so a normal pass's seal is the one it always had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    catalog: &'a Option<CatalogSelection>,
+}
+
 /// Caps across windows of the same session.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 struct Tally {
@@ -160,17 +160,6 @@ struct Tally {
     windows: usize,
 }
 
-impl Default for Tally {
-    fn default() -> Self {
-        Self {
-            candidates: pass::MAX_CANDIDATES,
-            writes: pass::MAX_COLLECTED,
-            memory: memory::MAX_PER_PASS,
-            windows: 0,
-        }
-    }
-}
-
 impl Tally {
     fn after<E>(job: &Job<'_, E>) -> Self {
         Self {
@@ -178,6 +167,17 @@ impl Tally {
             writes: job.write_slots,
             memory: job.memory.slots,
             windows: job.windows,
+        }
+    }
+}
+
+impl Default for Tally {
+    fn default() -> Self {
+        Self {
+            candidates: pass::MAX_CANDIDATES,
+            writes: pass::MAX_COLLECTED,
+            memory: memory::MAX_PER_PASS,
+            windows: 0,
         }
     }
 }
@@ -341,22 +341,6 @@ pub struct ApplyOutput {
     pub(crate) memory_targets: Vec<String>,
 }
 
-/// Result of checking one window.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ApplyStatus {
-    /// Model-free step.
-    Idle,
-    /// The window committed.
-    Written,
-    /// The pass failed or the optimistic basis expired.
-    Failed,
-    /// Compress only the header.
-    RetryHeader,
-    /// Retry the full window with a correction.
-    RetryWindow,
-}
-
 impl ApplyOutput {
     fn new(status: ApplyStatus, cursor: Cursor) -> Self {
         Self {
@@ -380,6 +364,22 @@ impl ApplyOutput {
         self.memory_targets = std::mem::take(&mut job.memory.targets);
         self
     }
+}
+
+/// Result of checking one window.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApplyStatus {
+    /// Model-free step.
+    Idle,
+    /// The window committed.
+    Written,
+    /// The pass failed or the optimistic basis expired.
+    Failed,
+    /// Compress only the header.
+    RetryHeader,
+    /// Retry the full window with a correction.
+    RetryWindow,
 }
 
 /// An Orbit activity failed after prepare selected a window.

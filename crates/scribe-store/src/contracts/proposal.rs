@@ -63,12 +63,6 @@ impl TryFrom<String> for ProposalId {
     }
 }
 
-impl From<ProposalId> for String {
-    fn from(id: ProposalId) -> Self {
-        id.to_string()
-    }
-}
-
 impl FromStr for ProposalId {
     type Err = ProposalError;
 
@@ -80,6 +74,12 @@ impl FromStr for ProposalId {
 impl fmt::Display for ProposalId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "p-{}", self.0)
+    }
+}
+
+impl From<ProposalId> for String {
+    fn from(id: ProposalId) -> Self {
+        id.to_string()
     }
 }
 

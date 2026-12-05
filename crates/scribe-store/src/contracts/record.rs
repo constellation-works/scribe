@@ -199,12 +199,6 @@ impl TryFrom<String> for AuthorName {
     }
 }
 
-impl From<AuthorName> for String {
-    fn from(name: AuthorName) -> Self {
-        name.0
-    }
-}
-
 impl FromStr for AuthorName {
     type Err = RecordError;
 
@@ -216,6 +210,12 @@ impl FromStr for AuthorName {
 impl fmt::Display for AuthorName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
+    }
+}
+
+impl From<AuthorName> for String {
+    fn from(name: AuthorName) -> Self {
+        name.0
     }
 }
 
@@ -231,26 +231,6 @@ pub struct Author {
     pub kind: AuthorKind,
     /// `user`, the agent's `--author`, or the routine's name.
     pub name: AuthorName,
-}
-
-/// An author as stored, before the pre-format-23 user name is mapped.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StoredAuthor {
-    kind: AuthorKind,
-    name: AuthorName,
-}
-
-impl From<StoredAuthor> for Author {
-    fn from(stored: StoredAuthor) -> Self {
-        if stored.kind == AuthorKind::User && stored.name.as_str() == LEGACY_USER_NAME {
-            return Self::user();
-        }
-        Self {
-            kind: stored.kind,
-            name: stored.name,
-        }
-    }
 }
 
 impl Author {
@@ -324,10 +304,30 @@ impl Author {
     }
 }
 
+impl From<StoredAuthor> for Author {
+    fn from(stored: StoredAuthor) -> Self {
+        if stored.kind == AuthorKind::User && stored.name.as_str() == LEGACY_USER_NAME {
+            return Self::user();
+        }
+        Self {
+            kind: stored.kind,
+            name: stored.name,
+        }
+    }
+}
+
 impl fmt::Display for Author {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}:{}", self.kind.as_str(), self.name)
     }
+}
+
+/// An author as stored, before the pre-format-23 user name is mapped.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredAuthor {
+    kind: AuthorKind,
+    name: AuthorName,
 }
 
 /// A short single-token label: the project slug, the provider, the host.
@@ -399,15 +399,15 @@ impl TryFrom<String> for Label {
     }
 }
 
-impl From<Label> for String {
-    fn from(label: Label) -> Self {
-        label.0
-    }
-}
-
 impl fmt::Display for Label {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
+    }
+}
+
+impl From<Label> for String {
+    fn from(label: Label) -> Self {
+        label.0
     }
 }
 
@@ -443,12 +443,6 @@ impl TryFrom<String> for Project {
     }
 }
 
-impl From<Project> for String {
-    fn from(project: Project) -> Self {
-        project.0.into()
-    }
-}
-
 impl FromStr for Project {
     type Err = RecordError;
 
@@ -460,6 +454,12 @@ impl FromStr for Project {
 impl fmt::Display for Project {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
+    }
+}
+
+impl From<Project> for String {
+    fn from(project: Project) -> Self {
+        project.0.into()
     }
 }
 
@@ -492,12 +492,6 @@ impl TryFrom<String> for Topic {
     }
 }
 
-impl From<Topic> for String {
-    fn from(topic: Topic) -> Self {
-        topic.0
-    }
-}
-
 impl FromStr for Topic {
     type Err = RecordError;
 
@@ -509,6 +503,12 @@ impl FromStr for Topic {
 impl fmt::Display for Topic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
+    }
+}
+
+impl From<Topic> for String {
+    fn from(topic: Topic) -> Self {
+        topic.0
     }
 }
 
@@ -654,15 +654,15 @@ impl FromStr for Related {
     }
 }
 
-impl From<Related> for String {
-    fn from(related: Related) -> Self {
-        related.to_string()
-    }
-}
-
 impl fmt::Display for Related {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}:{}", self.kind.as_str(), self.target)
+    }
+}
+
+impl From<Related> for String {
+    fn from(related: Related) -> Self {
+        related.to_string()
     }
 }
 

@@ -171,12 +171,13 @@ pub trait Access: sealed::Sealed + Clone + Copy + std::fmt::Debug {}
 #[derive(Clone, Copy, Debug)]
 pub enum ReadOnly {}
 
+impl Access for ReadOnly {}
+
 /// The capability of a [`Tx`]'s repositories: their reads and their writes,
 /// which join the transaction [`Store::write`] holds.
 #[derive(Clone, Copy, Debug)]
 pub enum ReadWrite {}
 
-impl Access for ReadOnly {}
 impl Access for ReadWrite {}
 
 repositories! {

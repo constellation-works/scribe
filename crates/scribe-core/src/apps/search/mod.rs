@@ -31,14 +31,14 @@ pub enum Outcome {
     Searched(Box<Searched>),
 }
 
-/// Why a `search` command did not run.
-pub type Error<E> = ReadError<E>;
-
 impl crate::runtime::audit::Audited for Outcome {
     fn lines(&self) -> Vec<crate::runtime::audit::Line> {
         Vec::new()
     }
 }
+
+/// Why a `search` command did not run.
+pub type Error<E> = ReadError<E>;
 
 /// Dispatch the command through the kit with its declared audit policy.
 ///

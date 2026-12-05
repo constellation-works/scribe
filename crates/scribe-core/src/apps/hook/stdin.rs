@@ -62,6 +62,35 @@ pub enum Event<'i> {
     },
 }
 
+impl Event<'_> {
+    /// What the audit log records for this hook: every hook is audited,
+    /// under its command path, whichever provider runs it. Each reports its
+    /// writes and refusals; a silent read has no audit line. Every hook calls
+    /// no model and commits as one store transaction with its audit lines.
+    /// Exhaustive, so a new event cannot compile without deciding (STD-02 R27).
+    #[must_use]
+    pub fn audit(&self) -> Option<AuditMeta> {
+        let event = match self {
+            Self::SessionStart(_) => HookEvent::SessionStart,
+            Self::UserPromptSubmit { .. } => HookEvent::UserPromptSubmit,
+            Self::Stop(_) => HookEvent::Stop,
+            Self::SessionEnd(_) => HookEvent::SessionEnd,
+            Self::Codex { event, .. } | Self::Antigravity { event, .. } => *event,
+        };
+        Some(AuditMeta {
+            command: event.command(),
+            mode: crate::runtime::audit::Mode::Hook,
+        })
+    }
+
+    /// The record and agent a hook names before it runs: none, since a
+    /// hook names its session in each audit line.
+    #[must_use]
+    pub fn subject(&self, _ctx: &Context) -> AuditSubject {
+        AuditSubject::default()
+    }
+}
+
 /// One of the four provider lifecycle hook events.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HookEvent {
@@ -95,35 +124,6 @@ impl HookEvent {
             Self::Stop => "hook stop",
             Self::SessionEnd => "hook session-end",
         }
-    }
-}
-
-impl Event<'_> {
-    /// What the audit log records for this hook: every hook is audited,
-    /// under its command path, whichever provider runs it. Each reports its
-    /// writes and refusals; a silent read has no audit line. Every hook calls
-    /// no model and commits as one store transaction with its audit lines.
-    /// Exhaustive, so a new event cannot compile without deciding (STD-02 R27).
-    #[must_use]
-    pub fn audit(&self) -> Option<AuditMeta> {
-        let event = match self {
-            Self::SessionStart(_) => HookEvent::SessionStart,
-            Self::UserPromptSubmit { .. } => HookEvent::UserPromptSubmit,
-            Self::Stop(_) => HookEvent::Stop,
-            Self::SessionEnd(_) => HookEvent::SessionEnd,
-            Self::Codex { event, .. } | Self::Antigravity { event, .. } => *event,
-        };
-        Some(AuditMeta {
-            command: event.command(),
-            mode: crate::runtime::audit::Mode::Hook,
-        })
-    }
-
-    /// The record and agent a hook names before it runs: none, since a
-    /// hook names its session in each audit line.
-    #[must_use]
-    pub fn subject(&self, _ctx: &Context) -> AuditSubject {
-        AuditSubject::default()
     }
 }
 

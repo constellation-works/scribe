@@ -108,12 +108,6 @@ impl TryFrom<String> for TagName {
     }
 }
 
-impl From<TagName> for String {
-    fn from(tag: TagName) -> Self {
-        tag.0
-    }
-}
-
 impl FromStr for TagName {
     type Err = EntryError;
 
@@ -125,6 +119,12 @@ impl FromStr for TagName {
 impl fmt::Display for TagName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
+    }
+}
+
+impl From<TagName> for String {
+    fn from(tag: TagName) -> Self {
+        tag.0
     }
 }
 
@@ -200,12 +200,6 @@ impl TryFrom<String> for EntryId {
     }
 }
 
-impl From<EntryId> for String {
-    fn from(id: EntryId) -> Self {
-        id.to_string()
-    }
-}
-
 impl FromStr for EntryId {
     type Err = EntryError;
 
@@ -217,6 +211,12 @@ impl FromStr for EntryId {
 impl fmt::Display for EntryId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}-{}", self.tag, self.number)
+    }
+}
+
+impl From<EntryId> for String {
+    fn from(id: EntryId) -> Self {
+        id.to_string()
     }
 }
 
@@ -497,6 +497,26 @@ pub struct Entry {
     pub content: String,
 }
 
+impl Entry {
+    /// Whether this entry is a finding: it carries an evidence pointer,
+    /// which only a `require_evidence` tag's agent entries may.
+    #[must_use]
+    pub fn is_finding(&self) -> bool {
+        self.evidence.is_some()
+    }
+
+    /// The session this entry names, for the per-session finding cap: a
+    /// `session:` reference it carries, else its cite's session.
+    #[must_use]
+    pub fn session_key(&self) -> Option<String> {
+        self.related
+            .iter()
+            .find(|r| r.kind() == crate::record::RelatedKind::Session)
+            .map(|r| r.target().to_owned())
+            .or_else(|| self.cite.as_ref().map(|c| c.session.to_string()))
+    }
+}
+
 /// Where a pass-captured idea stands (docs/design/scribe/2_design.md
 /// §11.6): every key is required, `null` where it does not apply.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -741,26 +761,6 @@ impl NewEntry {
             outcome: None,
             content: self.content,
         }
-    }
-}
-
-impl Entry {
-    /// Whether this entry is a finding: it carries an evidence pointer,
-    /// which only a `require_evidence` tag's agent entries may.
-    #[must_use]
-    pub fn is_finding(&self) -> bool {
-        self.evidence.is_some()
-    }
-
-    /// The session this entry names, for the per-session finding cap: a
-    /// `session:` reference it carries, else its cite's session.
-    #[must_use]
-    pub fn session_key(&self) -> Option<String> {
-        self.related
-            .iter()
-            .find(|r| r.kind() == crate::record::RelatedKind::Session)
-            .map(|r| r.target().to_owned())
-            .or_else(|| self.cite.as_ref().map(|c| c.session.to_string()))
     }
 }
 

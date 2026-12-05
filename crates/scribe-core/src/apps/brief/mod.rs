@@ -27,14 +27,14 @@ pub enum Outcome {
     Page(Box<BriefPage>),
 }
 
-/// Why a `brief` command did not run: a store read error.
-pub type Error = crate::Error;
-
 impl crate::runtime::audit::Audited for Outcome {
     fn lines(&self) -> Vec<crate::runtime::audit::Line> {
         Vec::new()
     }
 }
+
+/// Why a `brief` command did not run: a store read error.
+pub type Error = crate::Error;
 
 /// Dispatch the command through the kit with its declared audit policy.
 ///

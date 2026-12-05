@@ -330,239 +330,6 @@ pub struct GroupRows<'c> {
     writer: &'c SqliteWriter,
 }
 
-impl<'c> std::ops::Deref for GroupRows<'c> {
-    type Target = ReadGroupRows<'c>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.rows
-    }
-}
-
-/// Read-only access to group rows, including inside a write transaction.
-pub struct ReadGroupRows<'c> {
-    conn: &'c Connection,
-    version: u32,
-    path: &'c Path,
-    action: &'static str,
-}
-
-/// A membership row's group and capture window ([`ReadGroupRows::member_window`]).
-#[derive(Debug)]
-pub struct MemberWindow {
-    /// The group's number.
-    pub group: i64,
-    /// When the window starts, as stored.
-    pub joined: String,
-    /// The capture cursor, as stored.
-    pub cursor: Option<String>,
-    /// Whether the member holds its seat.
-    pub holds_seat: bool,
-}
-
-/// A [`ReadGroupRows`] or [`GroupRows`] call's failure. It converts into [`Error`].
-pub struct RowError(Error);
-
-impl std::fmt::Debug for RowError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("RowError")
-    }
-}
-
-impl From<RowError> for Error {
-    fn from(e: RowError) -> Self {
-        e.0
-    }
-}
-
-impl From<Error> for RowError {
-    fn from(e: Error) -> Self {
-        Self(e)
-    }
-}
-
-type Rows<T> = std::result::Result<T, RowError>;
-
-impl ReadGroupRows<'_> {
-    fn fail(&self, e: rusqlite::Error) -> RowError {
-        RowError(db_error(self.action, self.path, e))
-    }
-
-    /// The ids of the project's open groups, newest first.
-    pub fn open_in_project(&self, project: &Project) -> Rows<Vec<String>> {
-        let mut query = self
-            .conn
-            .prepare("SELECT 'g-' || id FROM groups WHERE project = ?1 AND closed IS NULL ORDER BY id DESC")
-            .map_err(|e| self.fail(e))?;
-        query
-            .query_map([project.as_str()], |row| row.get(0))
-            .map_err(|e| self.fail(e))?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(|e| self.fail(e))
-    }
-
-    /// Whether `session` has a membership row, current or historical.
-    pub fn has_membership(&self, session: &SessionId) -> Rows<bool> {
-        has_membership(self.conn, session).map_err(|e| self.fail(e))
-    }
-
-    /// Whether `session`'s catalog row is forgotten.
-    pub fn session_forgotten(&self, session: &SessionId) -> Rows<bool> {
-        super::is_forgotten(self.conn, session).map_err(|e| self.fail(e))
-    }
-
-    /// The group `session` is a member of, with its slug or else its id.
-    pub fn project_membership(&self, session: &SessionId) -> Rows<Option<(i64, String)>> {
-        project_group_membership(self.conn, session).map_err(|e| self.fail(e))
-    }
-
-    /// The open project group with `slug`.
-    pub fn open_project(&self, slug: &str) -> Rows<Option<i64>> {
-        open_project_group(self.conn, slug).map_err(|e| self.fail(e))
-    }
-
-    /// Whether group `n` has a seat named `name`.
-    pub fn seat_exists(&self, n: i64, name: &str) -> Rows<bool> {
-        self.conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM group_seats WHERE group_id=?1 AND name=?2)",
-                params![n, name],
-                |r| r.get(0),
-            )
-            .map_err(|e| self.fail(e))
-    }
-
-    /// Whether group `n` is closed.
-    pub fn is_closed(&self, n: i64) -> Rows<bool> {
-        self.conn
-            .query_row(
-                "SELECT closed IS NOT NULL FROM groups WHERE id = ?1",
-                [n],
-                |r| r.get(0),
-            )
-            .map_err(|e| self.fail(e))
-    }
-
-    /// The group and seat of `session`'s membership row.
-    pub fn membership(&self, session: &SessionId) -> Rows<Option<(i64, String)>> {
-        self.conn
-            .query_row(
-                "SELECT group_id, seat FROM group_members WHERE session = ?1",
-                [session.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .map_err(|e| self.fail(e))
-    }
-
-    /// Seat `seat` of group `n`: its role and its newest member.
-    pub fn seat_holder(&self, n: i64, seat: &str) -> Rows<Option<(String, String)>> {
-        self.conn
-            .query_row(
-                "SELECT s.role, m.session FROM group_seats s
-                     JOIN group_members m ON m.group_id = s.group_id AND m.seat = s.name
-                     WHERE s.group_id = ?1 AND s.name = ?2 ORDER BY m.position DESC LIMIT 1",
-                params![n, seat],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .map_err(|e| self.fail(e))
-    }
-
-    /// `session`'s membership row and whether it holds its seat.
-    pub fn member_window(&self, session: &SessionId) -> Rows<Option<MemberWindow>> {
-        self.conn
-            .query_row(
-                &format!("SELECT m.group_id, m.joined, m.turn_cursor, {HOLDS_SEAT} FROM group_members m WHERE m.session=?1"),
-                [session.as_str()],
-                |r| {
-                    Ok(MemberWindow {
-                        group: r.get(0)?,
-                        joined: r.get(1)?,
-                        cursor: r.get(2)?,
-                        holds_seat: r.get(3)?,
-                    })
-                },
-            )
-            .optional()
-            .map_err(|e| self.fail(e))
-    }
-
-    /// Whether group `n` is open.
-    pub fn is_open(&self, n: i64) -> Rows<bool> {
-        self.conn
-            .query_row(
-                "SELECT closed IS NULL FROM groups WHERE id = ?1",
-                [n],
-                |r| r.get(0),
-            )
-            .map_err(|e| self.fail(e))
-    }
-
-    /// How many members of group `n` hold their seats.
-    pub fn holder_count(&self, n: i64) -> Rows<i64> {
-        self.conn
-            .query_row(
-                &format!(
-                    "SELECT count(*) FROM group_members m WHERE m.group_id = ?1 AND {HOLDS_SEAT}"
-                ),
-                [n],
-                |r| r.get(0),
-            )
-            .map_err(|e| self.fail(e))
-    }
-
-    /// Whether `session` holds a seat in group `n`, and if so the start of
-    /// its restarted consent window: `Some(None)` for a holder whose window
-    /// was never restarted.
-    pub fn holder_restart(
-        &self,
-        n: i64,
-        session: &SessionId,
-    ) -> Rows<Option<Option<OffsetDateTime>>> {
-        let window: Option<(String, bool)> = self
-            .conn
-            .query_row(
-                &format!("SELECT m.joined, m.restarted FROM group_members m WHERE m.group_id = ?1 AND m.session = ?2 AND {HOLDS_SEAT}"),
-                params![n, session.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .map_err(|e| self.fail(e))?;
-        let Some((joined, restarted)) = window else {
-            return Ok(None);
-        };
-        if !restarted {
-            return Ok(Some(None));
-        }
-        let at =
-            OffsetDateTime::parse(&joined, &Rfc3339).map_err(|e| Error::corrupt(self.path, e))?;
-        Ok(Some(Some(at)))
-    }
-
-    /// `session`'s capture row in an open group, unless it is forgotten.
-    pub fn capture_state(&self, session: &SessionId) -> Rows<Option<CaptureState>> {
-        capture_state(self.conn, self.version, self.path, session).map_err(RowError)
-    }
-
-    /// The seat `session` holds now.
-    pub fn held_seat(&self, session: &SessionId) -> Rows<Option<SeatHold>> {
-        held_seat(self.conn, session).map_err(|e| self.fail(e))
-    }
-
-    /// Whether any group is open.
-    pub fn has_open_groups(&self) -> Rows<bool> {
-        has_open_groups(self.conn).map_err(|e| self.fail(e))
-    }
-
-    /// The open seat `session` holds now: group, seat, role and author.
-    pub fn newest_open_seat(
-        &self,
-        session: &SessionId,
-    ) -> Rows<Option<(i64, String, String, String)>> {
-        newest_open_seat(self.conn, session).map_err(|e| self.fail(e))
-    }
-}
-
 impl GroupRows<'_> {
     /// Insert the group `draft` opened by `opener`; returns its number.
     pub fn insert_group(
@@ -787,6 +554,239 @@ impl GroupRows<'_> {
         claude::clear_progress(self.conn, position).map_err(|e| self.fail(e))
     }
 }
+
+impl<'c> std::ops::Deref for GroupRows<'c> {
+    type Target = ReadGroupRows<'c>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.rows
+    }
+}
+
+/// Read-only access to group rows, including inside a write transaction.
+pub struct ReadGroupRows<'c> {
+    conn: &'c Connection,
+    version: u32,
+    path: &'c Path,
+    action: &'static str,
+}
+
+impl ReadGroupRows<'_> {
+    fn fail(&self, e: rusqlite::Error) -> RowError {
+        RowError(db_error(self.action, self.path, e))
+    }
+
+    /// The ids of the project's open groups, newest first.
+    pub fn open_in_project(&self, project: &Project) -> Rows<Vec<String>> {
+        let mut query = self
+            .conn
+            .prepare("SELECT 'g-' || id FROM groups WHERE project = ?1 AND closed IS NULL ORDER BY id DESC")
+            .map_err(|e| self.fail(e))?;
+        query
+            .query_map([project.as_str()], |row| row.get(0))
+            .map_err(|e| self.fail(e))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|e| self.fail(e))
+    }
+
+    /// Whether `session` has a membership row, current or historical.
+    pub fn has_membership(&self, session: &SessionId) -> Rows<bool> {
+        has_membership(self.conn, session).map_err(|e| self.fail(e))
+    }
+
+    /// Whether `session`'s catalog row is forgotten.
+    pub fn session_forgotten(&self, session: &SessionId) -> Rows<bool> {
+        super::is_forgotten(self.conn, session).map_err(|e| self.fail(e))
+    }
+
+    /// The group `session` is a member of, with its slug or else its id.
+    pub fn project_membership(&self, session: &SessionId) -> Rows<Option<(i64, String)>> {
+        project_group_membership(self.conn, session).map_err(|e| self.fail(e))
+    }
+
+    /// The open project group with `slug`.
+    pub fn open_project(&self, slug: &str) -> Rows<Option<i64>> {
+        open_project_group(self.conn, slug).map_err(|e| self.fail(e))
+    }
+
+    /// Whether group `n` has a seat named `name`.
+    pub fn seat_exists(&self, n: i64, name: &str) -> Rows<bool> {
+        self.conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM group_seats WHERE group_id=?1 AND name=?2)",
+                params![n, name],
+                |r| r.get(0),
+            )
+            .map_err(|e| self.fail(e))
+    }
+
+    /// Whether group `n` is closed.
+    pub fn is_closed(&self, n: i64) -> Rows<bool> {
+        self.conn
+            .query_row(
+                "SELECT closed IS NOT NULL FROM groups WHERE id = ?1",
+                [n],
+                |r| r.get(0),
+            )
+            .map_err(|e| self.fail(e))
+    }
+
+    /// The group and seat of `session`'s membership row.
+    pub fn membership(&self, session: &SessionId) -> Rows<Option<(i64, String)>> {
+        self.conn
+            .query_row(
+                "SELECT group_id, seat FROM group_members WHERE session = ?1",
+                [session.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| self.fail(e))
+    }
+
+    /// Seat `seat` of group `n`: its role and its newest member.
+    pub fn seat_holder(&self, n: i64, seat: &str) -> Rows<Option<(String, String)>> {
+        self.conn
+            .query_row(
+                "SELECT s.role, m.session FROM group_seats s
+                     JOIN group_members m ON m.group_id = s.group_id AND m.seat = s.name
+                     WHERE s.group_id = ?1 AND s.name = ?2 ORDER BY m.position DESC LIMIT 1",
+                params![n, seat],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| self.fail(e))
+    }
+
+    /// `session`'s membership row and whether it holds its seat.
+    pub fn member_window(&self, session: &SessionId) -> Rows<Option<MemberWindow>> {
+        self.conn
+            .query_row(
+                &format!("SELECT m.group_id, m.joined, m.turn_cursor, {HOLDS_SEAT} FROM group_members m WHERE m.session=?1"),
+                [session.as_str()],
+                |r| {
+                    Ok(MemberWindow {
+                        group: r.get(0)?,
+                        joined: r.get(1)?,
+                        cursor: r.get(2)?,
+                        holds_seat: r.get(3)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| self.fail(e))
+    }
+
+    /// Whether group `n` is open.
+    pub fn is_open(&self, n: i64) -> Rows<bool> {
+        self.conn
+            .query_row(
+                "SELECT closed IS NULL FROM groups WHERE id = ?1",
+                [n],
+                |r| r.get(0),
+            )
+            .map_err(|e| self.fail(e))
+    }
+
+    /// How many members of group `n` hold their seats.
+    pub fn holder_count(&self, n: i64) -> Rows<i64> {
+        self.conn
+            .query_row(
+                &format!(
+                    "SELECT count(*) FROM group_members m WHERE m.group_id = ?1 AND {HOLDS_SEAT}"
+                ),
+                [n],
+                |r| r.get(0),
+            )
+            .map_err(|e| self.fail(e))
+    }
+
+    /// Whether `session` holds a seat in group `n`, and if so the start of
+    /// its restarted consent window: `Some(None)` for a holder whose window
+    /// was never restarted.
+    pub fn holder_restart(
+        &self,
+        n: i64,
+        session: &SessionId,
+    ) -> Rows<Option<Option<OffsetDateTime>>> {
+        let window: Option<(String, bool)> = self
+            .conn
+            .query_row(
+                &format!("SELECT m.joined, m.restarted FROM group_members m WHERE m.group_id = ?1 AND m.session = ?2 AND {HOLDS_SEAT}"),
+                params![n, session.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| self.fail(e))?;
+        let Some((joined, restarted)) = window else {
+            return Ok(None);
+        };
+        if !restarted {
+            return Ok(Some(None));
+        }
+        let at =
+            OffsetDateTime::parse(&joined, &Rfc3339).map_err(|e| Error::corrupt(self.path, e))?;
+        Ok(Some(Some(at)))
+    }
+
+    /// `session`'s capture row in an open group, unless it is forgotten.
+    pub fn capture_state(&self, session: &SessionId) -> Rows<Option<CaptureState>> {
+        capture_state(self.conn, self.version, self.path, session).map_err(RowError)
+    }
+
+    /// The seat `session` holds now.
+    pub fn held_seat(&self, session: &SessionId) -> Rows<Option<SeatHold>> {
+        held_seat(self.conn, session).map_err(|e| self.fail(e))
+    }
+
+    /// Whether any group is open.
+    pub fn has_open_groups(&self) -> Rows<bool> {
+        has_open_groups(self.conn).map_err(|e| self.fail(e))
+    }
+
+    /// The open seat `session` holds now: group, seat, role and author.
+    pub fn newest_open_seat(
+        &self,
+        session: &SessionId,
+    ) -> Rows<Option<(i64, String, String, String)>> {
+        newest_open_seat(self.conn, session).map_err(|e| self.fail(e))
+    }
+}
+
+/// A membership row's group and capture window ([`ReadGroupRows::member_window`]).
+#[derive(Debug)]
+pub struct MemberWindow {
+    /// The group's number.
+    pub group: i64,
+    /// When the window starts, as stored.
+    pub joined: String,
+    /// The capture cursor, as stored.
+    pub cursor: Option<String>,
+    /// Whether the member holds its seat.
+    pub holds_seat: bool,
+}
+
+/// A [`ReadGroupRows`] or [`GroupRows`] call's failure. It converts into [`Error`].
+pub struct RowError(Error);
+
+impl std::fmt::Debug for RowError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RowError")
+    }
+}
+
+impl From<Error> for RowError {
+    fn from(e: Error) -> Self {
+        Self(e)
+    }
+}
+
+impl From<RowError> for Error {
+    fn from(e: RowError) -> Self {
+        e.0
+    }
+}
+
+type Rows<T> = std::result::Result<T, RowError>;
 
 /// Drop a forgotten session's seat membership, clear derived summaries, and
 /// restart any restored holder's capture window. A seat that still has members

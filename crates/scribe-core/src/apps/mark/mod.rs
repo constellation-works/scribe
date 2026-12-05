@@ -41,14 +41,14 @@ pub enum Outcome {
     },
 }
 
-/// Why a `mark` command did not run.
-pub type Error = crate::Error;
-
 impl crate::runtime::audit::Audited for Outcome {
     fn lines(&self) -> Vec<crate::runtime::audit::Line> {
         Vec::new()
     }
 }
+
+/// Why a `mark` command did not run.
+pub type Error = crate::Error;
 
 /// Run `command` against `runtime`.
 ///

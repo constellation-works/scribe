@@ -206,89 +206,6 @@ struct Job<'a, E> {
     persisted_targets: Vec<String>,
 }
 
-/// One session's memory across its windows (2_design.md §15.5): the slots
-/// left (refused elements use theirs), what was written and refused, and
-/// the audit targets.
-struct MemoryTally {
-    slots: usize,
-    written: usize,
-    pending: usize,
-    refused: std::collections::BTreeMap<&'static str, usize>,
-    targets: Vec<String>,
-}
-
-impl Default for MemoryTally {
-    fn default() -> Self {
-        Self {
-            slots: memory::MAX_PER_PASS,
-            written: 0,
-            pending: 0,
-            refused: std::collections::BTreeMap::new(),
-            targets: Vec::new(),
-        }
-    }
-}
-
-impl MemoryTally {
-    fn refuse(&mut self, refusals: impl IntoIterator<Item = memory::Refusal>) {
-        for refusal in refusals {
-            *self.refused.entry(refusal.code()).or_default() += 1;
-        }
-    }
-}
-
-/// One cataloged session's extra facts. Absent for an ordinary pass.
-struct CatalogRun {
-    project: Project,
-    ended: bool,
-}
-
-/// A session pass failure, with the stable code kept separate from its
-/// redacted, bounded diagnostic.
-#[derive(Debug)]
-pub struct PassError {
-    pub(crate) code: &'static str,
-    pub(crate) message: String,
-}
-
-impl PassError {
-    /// A store write's error, with the store's code.
-    fn write(err: crate::Error) -> Self {
-        Self::new(err.code(), err.to_string())
-    }
-
-    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
-        let message = message.into();
-        Self {
-            code,
-            message: if message.trim().is_empty() {
-                code.to_owned()
-            } else {
-                message
-            },
-        }
-    }
-}
-
-/// `session pass`'s errors, each the variant it was before the flow moved to
-/// the session app (ORB-27707 step 3).
-impl From<PassRunError<crate::runtime::errors::CommandError>>
-    for crate::runtime::errors::CommandError
-{
-    fn from(err: PassRunError<crate::runtime::errors::CommandError>) -> Self {
-        match err {
-            PassRunError::Core(e) => Self::Core(e),
-            PassRunError::SessionNotOn(id) => Self::SessionNotOn(id),
-            PassRunError::Port(e) => e,
-            PassRunError::Input(message) => Self::Usage(message.to_owned()),
-            PassRunError::Step(error) => Self::SessionPassStep {
-                code: error.code,
-                message: error.message,
-            },
-        }
-    }
-}
-
 impl<E: PortError> Job<'_, E> {
     fn read_transcript(&mut self) -> Result<Option<Conversation>, PassError> {
         let Some(path) = self
@@ -816,6 +733,89 @@ impl<E: PortError> Job<'_, E> {
             memory_proposed: 0,
             memory_pending: self.memory.pending,
             memory_refused: self.memory.refused.clone(),
+        }
+    }
+}
+
+/// One session's memory across its windows (2_design.md §15.5): the slots
+/// left (refused elements use theirs), what was written and refused, and
+/// the audit targets.
+struct MemoryTally {
+    slots: usize,
+    written: usize,
+    pending: usize,
+    refused: std::collections::BTreeMap<&'static str, usize>,
+    targets: Vec<String>,
+}
+
+impl MemoryTally {
+    fn refuse(&mut self, refusals: impl IntoIterator<Item = memory::Refusal>) {
+        for refusal in refusals {
+            *self.refused.entry(refusal.code()).or_default() += 1;
+        }
+    }
+}
+
+impl Default for MemoryTally {
+    fn default() -> Self {
+        Self {
+            slots: memory::MAX_PER_PASS,
+            written: 0,
+            pending: 0,
+            refused: std::collections::BTreeMap::new(),
+            targets: Vec::new(),
+        }
+    }
+}
+
+/// One cataloged session's extra facts. Absent for an ordinary pass.
+struct CatalogRun {
+    project: Project,
+    ended: bool,
+}
+
+/// A session pass failure, with the stable code kept separate from its
+/// redacted, bounded diagnostic.
+#[derive(Debug)]
+pub struct PassError {
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
+}
+
+impl PassError {
+    /// A store write's error, with the store's code.
+    fn write(err: crate::Error) -> Self {
+        Self::new(err.code(), err.to_string())
+    }
+
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
+        let message = message.into();
+        Self {
+            code,
+            message: if message.trim().is_empty() {
+                code.to_owned()
+            } else {
+                message
+            },
+        }
+    }
+}
+
+/// `session pass`'s errors, each the variant it was before the flow moved to
+/// the session app (ORB-27707 step 3).
+impl From<PassRunError<crate::runtime::errors::CommandError>>
+    for crate::runtime::errors::CommandError
+{
+    fn from(err: PassRunError<crate::runtime::errors::CommandError>) -> Self {
+        match err {
+            PassRunError::Core(e) => Self::Core(e),
+            PassRunError::SessionNotOn(id) => Self::SessionNotOn(id),
+            PassRunError::Port(e) => e,
+            PassRunError::Input(message) => Self::Usage(message.to_owned()),
+            PassRunError::Step(error) => Self::SessionPassStep {
+                code: error.code,
+                message: error.message,
+            },
         }
     }
 }
