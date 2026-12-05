@@ -3199,7 +3199,7 @@ done
 
 provider_four="provider-four"
 provider_tree "$provider_four"
-sed -i 's/^PROVIDERS = .*/PROVIDERS = ("claude-code", "codex", "antigravity", "gemini-cli")/' \
+sed -i.bak 's/^PROVIDERS = .*/PROVIDERS = ("claude-code", "codex", "antigravity", "gemini-cli")/' \
   "$work/$provider_four/scripts/sync-skills.py"
 mkdir -p "$work/$provider_four/plugin/gemini-cli/skills/scribe"
 cp "$work/$provider_four/skills/scribe/SKILL.md" "$work/$provider_four/plugin/gemini-cli/skills/scribe/SKILL.md"
