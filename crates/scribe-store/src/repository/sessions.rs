@@ -468,21 +468,7 @@ impl Store {
     /// universe display prefixes must be unique in. Reads only.
     pub(crate) fn session_ids(&self) -> Result<Vec<String>> {
         let loaded = self.load_sessions()?;
-        let handoffs: Vec<SessionId> = self
-            .load_entries()?
-            .0
-            .iter()
-            .filter(|e| {
-                e.status == crate::EntryStatus::Active
-                    && e.tag.as_str() == crate::handoff::HANDOFF_TAG
-            })
-            .flat_map(crate::entry::Entry::session_ids)
-            .collect();
-        let mut ids = Self::session_id_universe(&loaded, &handoffs);
-        ids.extend(self.group_session_ids()?);
-        ids.sort();
-        ids.dedup();
-        Ok(ids)
+        self.session_id_universe(&loaded, true, &[])
     }
 
     /// `related` with a `session:` target written as a unique id prefix
@@ -569,9 +555,24 @@ impl Store {
     }
 
     fn session_id_universe(
+        &self,
         loaded: &crate::repository::sessions::LoadedSessions,
-        handoffs: &[SessionId],
-    ) -> Vec<String> {
+        include_handoffs: bool,
+        extra_ids: &[String],
+    ) -> Result<Vec<String>> {
+        let handoffs: Vec<SessionId> = if include_handoffs {
+            self.load_entries()?
+                .0
+                .iter()
+                .filter(|e| {
+                    e.status == crate::EntryStatus::Active
+                        && e.tag.as_str() == crate::handoff::HANDOFF_TAG
+                })
+                .flat_map(crate::entry::Entry::session_ids)
+                .collect()
+        } else {
+            Vec::new()
+        };
         let mut ids: Vec<String> = loaded
             .records
             .iter()
@@ -599,9 +600,11 @@ impl Store {
             )
             .chain(handoffs.iter().map(|id| id.as_str().to_owned()))
             .collect();
+        ids.extend(self.group_session_ids()?);
+        ids.extend(extra_ids.iter().cloned());
         ids.sort();
         ids.dedup();
-        ids
+        Ok(ids)
     }
 
     fn resolve_session_with(
@@ -611,30 +614,13 @@ impl Store {
         extra_ids: &[String],
     ) -> Result<SessionId> {
         let loaded = self.load_sessions()?;
-        let handoff_sessions: Vec<SessionId> = if include_handoffs {
-            self.load_entries()?
-                .0
-                .iter()
-                .filter(|e| {
-                    e.status == crate::EntryStatus::Active
-                        && e.tag.as_str() == crate::handoff::HANDOFF_TAG
-                })
-                .flat_map(crate::entry::Entry::session_ids)
-                .collect()
-        } else {
-            Vec::new()
-        };
         let not_found = || -> Result<SessionId> {
             Err(Error::SessionNotFound {
                 id: input.clone(),
                 path: self.sessions_place()?,
             })
         };
-        let mut ids = Self::session_id_universe(&loaded, &handoff_sessions);
-        ids.extend(self.group_session_ids()?);
-        ids.extend(extra_ids.iter().cloned());
-        ids.sort();
-        ids.dedup();
+        let ids = self.session_id_universe(&loaded, include_handoffs, extra_ids)?;
         // An exact provider id first; then `s-<n>`, the row id (2_design.md
         // §15.7), which a provider's UUID never looks like.
         if !ids.iter().any(|id| id == input.as_str())
