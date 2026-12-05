@@ -616,3 +616,33 @@ fn a_slash_scribe_on_that_lands_while_the_catalog_waits_for_the_lock_is_not_over
     );
     assert_eq!(switch.pending_links.len(), 1);
 }
+
+#[test]
+fn the_notice_prints_the_job_input_in_the_documented_key_order() {
+    // The notice is the text the CLI prints. Its keys read `session`,
+    // `author`, `project` (2_design.md §19.3.3), and Claude Code omits
+    // `provider`. A sorted map would print `author` first.
+    let notice = |project: Option<&str>| {
+        let setup = Setup::new();
+        let old = setup.stamp(time::Duration::hours(25));
+        setup.write_at(&[("u-1", &old, &format!("Crews. {DEFINED}."))]);
+        let Output::Pass(report) =
+            catalog::run_unaudited(&setup.args_by("opus", project), &setup.ctx).unwrap()
+        else {
+            panic!("session catalog returns a pass report");
+        };
+        report.notices.concat()
+    };
+    assert_eq!(
+        notice(None),
+        format!(
+            "the catalog switch is on; run orbit job run scribe-session-catalog --input '{{\"session\":\"{ID}\",\"author\":\"opus\"}}' to write its windows"
+        )
+    );
+    assert_eq!(
+        notice(Some("scribe")),
+        format!(
+            "the catalog switch is on; run orbit job run scribe-session-catalog --input '{{\"session\":\"{ID}\",\"author\":\"opus\",\"project\":\"scribe\"}}' to write its windows"
+        )
+    );
+}

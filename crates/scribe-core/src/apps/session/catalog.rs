@@ -3,7 +3,6 @@
 //! Orbit job, which begins with the same switch write.
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use std::path::PathBuf;
 
 use super::pass::{CatalogSelection, PassPayload, PassReport};
@@ -130,6 +129,40 @@ impl From<CatalogError<crate::runtime::errors::CommandError>>
     }
 }
 
+/// The job input the notice prints. Claude Code keeps the omitted-provider
+/// input. Any other selected provider has to travel with the job, or a host
+/// that also has Claude projects resolves the id there and reports the
+/// transcript missing. The fields serialize in declaration order, so the
+/// keys read `session`, `author`, `project`, `provider` as 2_design.md
+/// §19.3.3 gives them; a `serde_json` map would sort them.
+#[expect(
+    clippy::expect_used,
+    reason = "the fields are id newtypes and a fixed enum, which always serialize (STD-02 R13)"
+)]
+fn catalog_job_input(
+    session: &SessionId,
+    author: &AuthorName,
+    project: Option<&Project>,
+    provider: Provider,
+) -> String {
+    #[derive(Serialize)]
+    struct Input<'a> {
+        session: &'a SessionId,
+        author: &'a AuthorName,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        project: Option<&'a Project>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provider: Option<Provider>,
+    }
+    let input = Input {
+        session,
+        author,
+        project,
+        provider: (provider != Provider::ClaudeCode).then_some(provider),
+    };
+    serde_json::to_string(&input).expect("the job input's fields always serialize")
+}
+
 /// Run `session catalog`: begin the catalog, and name the job that runs
 /// its windows.
 ///
@@ -153,16 +186,7 @@ pub fn run<E: PortError>(
     }
     check_agent_author(author)?;
     let begun = begin(ctx, provider, id, Author::agent(author.clone()))?;
-    let mut job_input = json!({"session": begun.id, "author": author});
-    if let Some(project) = &project {
-        job_input["project"] = json!(project);
-    }
-    // Claude Code keeps the omitted-provider input. Any other selected
-    // provider has to travel with the job, or a host that also has Claude
-    // projects resolves the id there and reports the transcript missing.
-    if provider != Provider::ClaudeCode {
-        job_input["provider"] = json!(provider);
-    }
+    let job_input = catalog_job_input(&begun.id, author, project.as_ref(), provider);
     Ok(PassReport {
         passes: vec![PassPayload {
             session: begun.id.to_string(),
