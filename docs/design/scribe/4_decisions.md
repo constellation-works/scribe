@@ -2,13 +2,13 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-11-29
+updated_date: 2026-12-05
 last_validated: 2026-11-02
 status: Draft
 feature: scribe
 doc_role: decisions
 type: design
-summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, and why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22.
+summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22, and why a `now` item is admitted by checks in code rather than the prompt (approved, not yet built).
 tags: [scribe, decisions]
 paths: ["Cargo.toml", "crates/**", "plugin/**", "Makefile"]
 related_features: [scribe]
@@ -6708,3 +6708,64 @@ exception; the socket ban and the `std::net` lints stay as they are.
   replaced; reinstalling once with `install.sh` records it.
 - A project not in the working directory needs `--target`. Each initialized
   project converges with its own `scribe update --target <dir>`.
+
+## A `now` item is admitted by checks in code, not by the prompt
+
+**Recorded:** 2026-12-05 · approved by the owner 2026-12-05, not yet built
+**Code anchors:** `crates/scribe-core/src/apps/memory/rules.rs` (`check_one`, `drafts`, `plan`, `block`), `crates/scribe-store/src/contracts/memory.rs` (`Stem::new`), `crates/scribe-core/src/apps/memory/verbs.rs` (`checked_passed`)
+
+### Context
+
+Design §15.5 says a `now` item is something the user plans, attends or must
+meet, and that a task an agent was told to run is refused. In code, the only
+admission tests were that the quote is a verbatim span of the user's turn and
+that the date is plausible. The rest was a sentence in the prompt. On one
+user's store, all six `now` items were in the past and on the brief, and none
+was the user's own plan: an agent task, three notes on continuing the work
+the next day, a same-day release wish and a same-day shift. Every body named
+the user by name.
+
+### Decision
+
+Specified in design §15.4–§15.6 (the `now` amendment).
+
+1. **Admission is checked in code.** Fixed phrase lists and patterns refuse
+   agent tasks (`memory_agent_task`), continuation notes and same-day or
+   next-day plans (`memory_continuation`), a date the quote does not say or
+   that does not match its words (`memory_date_unsaid`,
+   `memory_date_mismatch`, resolved by the fixed `memory::when` against the
+   turn's local date), and a known user name in the title or text
+   (`memory_named`). The item keeps the dating quote as `said`. Events and
+   deadlines dated today or tomorrow stay admissible.
+2. **A refused agent task or continuation note goes to the session record's
+   `next` list,** not to memory and not to a `handoff` entry.
+3. **The brief shows a `now` item until 2 days after its date,** and a
+   session can close an item as `happened` or `cancelled`. The 14-day tail
+   stays in `now/` and in search, and the weekly job settles closed items
+   as well as expired ones.
+4. **`now` files written before the amendment move to `memory_history`** in
+   the store upgrade, as `legacy_unverified`, with known user names replaced
+   by "the user". Their quotes cannot be re-checked.
+
+### Alternatives
+
+- A stronger prompt and a larger model. The one sentence that should have
+  refused the agent task was already in the prompt, and a fast crew does not
+  always follow it; a prompt rule cannot be checked or counted.
+- A shorter 14-day window alone. It removes stale items from the brief
+  sooner but still admits agent tasks and continuation notes.
+- Drop continuation notes instead of routing them. The model usually lists
+  the step in `next` already; routing keeps the rare one it does not, at the
+  cost of a dedupe test.
+- Re-check the legacy items, or delete them by hand. They have no `said`, so
+  the new checks cannot run on them, and deleting loses their history and
+  the audit reason.
+
+### Consequences
+
+- The store format bumps once, for `said` and `closed`.
+- Seven new refusal codes and `routed: <n>` appear in the pass's tally and
+  audit line; `profile_named` joins the weekly job's refusals.
+- Cost: fixed English phrase lists refuse some real plans (a user's own
+  "I'll pick up the car on Friday" is refused as a continuation note) and
+  read no other language; a refused real plan lands in `next`, not memory.
