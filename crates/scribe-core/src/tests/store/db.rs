@@ -2238,6 +2238,20 @@ fn schema_nineteen_marks_possible_restorations_and_preserves_existing_marks() {
 fn group_rows_read_pending_write_and_commit() {
     let dir = private_tempdir();
     let store = Store::open(dir.path());
+    assert!(
+        !store
+            .read()
+            .groups()
+            .read_rows(|rows| rows.has_open_groups())
+            .unwrap()
+    );
+    assert!(
+        !store
+            .read()
+            .groups()
+            .read_rows_in_tx("read open groups from", |rows| rows.has_open_groups())
+            .unwrap()
+    );
     let opener: crate::SessionId = "pending-opener".parse().unwrap();
     let draft = crate::group::NewGroup {
         title: "Pending group".to_owned(),
@@ -2256,8 +2270,30 @@ fn group_rows_read_pending_write_and_commit() {
                         .groups()
                         .read_rows(|read| Ok(read.header(n)?.unwrap().open))?
                 );
+                assert!(
+                    store
+                        .read()
+                        .groups()
+                        .read_rows_in_tx("read pending group from", |read| {
+                            Ok(read.header(n)?.unwrap().open)
+                        })?
+                );
                 rows.set_closed(n, T0, Some("done"))?;
                 assert!(!rows.header(n)?.unwrap().open);
+                assert!(
+                    !store
+                        .read()
+                        .groups()
+                        .read_rows(|read| Ok(read.header(n)?.unwrap().open))?
+                );
+                assert!(
+                    !store
+                        .read()
+                        .groups()
+                        .read_rows_in_tx("read closing group from", |read| {
+                            Ok(read.header(n)?.unwrap().open)
+                        })?
+                );
                 Ok(n)
             })
         })
@@ -2268,5 +2304,75 @@ fn group_rows_read_pending_write_and_commit() {
             .groups()
             .read_rows(|rows| Ok(rows.header(n)?.unwrap().open))
             .unwrap()
+    );
+    assert!(
+        !store
+            .read()
+            .groups()
+            .read_rows_in_tx("read committed group from", |rows| {
+                Ok(rows.header(n)?.unwrap().open)
+            })
+            .unwrap()
+    );
+}
+
+#[test]
+fn group_rows_preserve_route_labels_and_legacy_default() {
+    let dir = private_tempdir();
+    let store = Store::open(dir.path());
+    store
+        .write_messages(&[message("s-1", "m-1", "seed")], &Redactor::default())
+        .unwrap();
+
+    {
+        let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
+        conn.execute_batch("PRAGMA user_version = 8;").unwrap();
+    }
+    assert_eq!(store.read().groups().read_rows(|_| Ok(42_u32)).unwrap(), 0);
+    assert_eq!(
+        store
+            .read()
+            .groups()
+            .read_rows_in_tx("read legacy group from", |_| Ok(42_u32))
+            .unwrap(),
+        0
+    );
+
+    {
+        let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
+        conn.execute_batch(
+            "PRAGMA user_version = 21; DROP TABLE group_members; DROP TABLE group_seats; DROP TABLE groups;",
+        )
+        .unwrap();
+    }
+    let ordinary = store
+        .read()
+        .groups()
+        .read_rows(|rows| rows.is_open(1))
+        .unwrap_err();
+    assert!(
+        matches!(
+            ordinary,
+            Error::Database {
+                action: "read groups from",
+                ..
+            }
+        ),
+        "{ordinary:?}"
+    );
+    let labelled = store
+        .read()
+        .groups()
+        .read_rows_in_tx("read group evidence from", |rows| rows.is_open(1))
+        .unwrap_err();
+    assert!(
+        matches!(
+            labelled,
+            Error::Database {
+                action: "read group evidence from",
+                ..
+            }
+        ),
+        "{labelled:?}"
     );
 }
