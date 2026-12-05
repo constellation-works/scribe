@@ -16,9 +16,7 @@ use crate::composition::{Context, execute};
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::errors::CommandError;
 
-pub use install::{
-    InitFile, InitReport, init_project, init_project_with_skill_files, integration_hooks,
-};
+pub use install::{InitFile, InitReport, integration_hooks};
 
 /// An `init` command.
 pub enum Command<'i> {

@@ -89,30 +89,6 @@ pub fn integration_hooks(provider: Provider, binary: &Path) -> BTreeMap<String, 
     }).collect()
 }
 
-/// Scaffold an explicit existing project. Existing directories may have normal
-/// project modes, but every created directory/file is owner-only. Links and
-/// writable-by-others paths inside the project are refused.
-pub fn init_project(
-    target: &Path,
-    provider: Provider,
-    binary: &Path,
-    skill: &str,
-) -> Result<InitReport> {
-    init_project_with_skill_files(target, provider, binary, skill, &[])
-}
-
-/// Scaffold a skill and its bundled files with one ownership receipt.
-/// Each additional file has a skill-relative path under a bundle directory.
-pub fn init_project_with_skill_files(
-    target: &Path,
-    provider: Provider,
-    binary: &Path,
-    skill: &str,
-    skill_files: &[(&str, &str)],
-) -> Result<InitReport> {
-    install(target, provider, binary, skill, skill_files, || Ok(()))
-}
-
 pub(super) fn install(
     target: &Path,
     provider: Provider,
