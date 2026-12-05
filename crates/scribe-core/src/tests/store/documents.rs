@@ -186,6 +186,21 @@ fn kinds(store: &Store) -> Kinds {
     }
 }
 
+/// Parse one exported JSON document: it ends in exactly one line break and
+/// its top-level keys are exactly `fields`.
+fn json_document(bytes: &[u8], fields: &[&str]) -> serde_json::Value {
+    assert!(bytes.ends_with(b"\n"), "no final line break");
+    assert!(!bytes.ends_with(b"\n\n"), "more than one final line break");
+    let value: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+    let object = value.as_object().unwrap();
+    let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    let mut want = fields.to_vec();
+    want.sort_unstable();
+    assert_eq!(keys, want, "top-level keys");
+    value
+}
+
 /// `export` writes every kind out in both shapes. A Markdown export is not
 /// a store this build reads: opened as one, it is refused, not read empty.
 #[test]
@@ -193,6 +208,14 @@ fn export_writes_every_kind_and_is_not_read_back_as_a_store() {
     let dir = private_tempdir();
     let root = dir.path().join("store");
     let store = seeded(&root);
+    store
+        .update_control(|state| {
+            control::switch(state, &"s-1".parse().unwrap(), &Switch::On, NOW);
+            state
+                .codex_cursors
+                .insert("s-1".parse().unwrap(), String::from("m-1"));
+        })
+        .unwrap();
     let before = kinds(&store);
     assert_eq!(before.sessions.len(), 1);
     assert_eq!(before.entries.len(), 2);
@@ -223,6 +246,55 @@ fn export_writes_every_kind_and_is_not_read_back_as_a_store() {
         assert!(exported.files.iter().any(|f| f == rel), "{rel} exported");
     }
     assert!(fs::read(out.join("audit.jsonl")).unwrap().is_empty());
+
+    // The bytes `Store::export` wrote, read back from the files it named:
+    // each document has its own shape, the current format stamp, its
+    // record and one final line break.
+    let exported_document = |name: &str, fields: &[&str]| {
+        let value = json_document(&fs::read(out.join(name)).unwrap(), fields);
+        assert_eq!(value["format"], codec::FORMAT, "{name} format");
+        value
+    };
+    let control_file = exported_document("control.json", &["codex_cursors", "format", "sessions"]);
+    assert_eq!(control_file["codex_cursors"]["s-1"], "m-1");
+    assert_eq!(control_file["sessions"]["s-1"]["on"], true);
+    assert_eq!(control_file["sessions"].as_object().unwrap().len(), 1);
+    let proposals_file = exported_document("proposals.json", &["format", "proposals"]);
+    let proposals = proposals_file["proposals"].as_array().unwrap();
+    assert_eq!(proposals.len(), 1);
+    assert_eq!(proposals[0]["id"], "p-1");
+    assert_eq!(proposals[0]["older"], "preferences-1");
+    assert_eq!(proposals[0]["newer"], "preferences-2");
+    assert_eq!(
+        proposals_file["proposals"],
+        serde_json::to_value(&before.claims).unwrap()
+    );
+    let tags_file = exported_document("tags.json", &["format", "tags"]);
+    let tags = tags_file["tags"].as_array().unwrap();
+    assert_eq!(tags.len(), 1);
+    assert_eq!(tags[0]["name"], "toolchain");
+    assert_eq!(tags[0]["description"], "the build toolchain");
+    assert_eq!(
+        tags_file["tags"],
+        serde_json::to_value(&before.tags).unwrap()
+    );
+    let marks_file = exported_document("marks.json", &["format", "marks"]);
+    let marks = marks_file["marks"].as_array().unwrap();
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0]["message"], "m-1");
+    assert_eq!(marks[0]["entry"], "preferences-2");
+    assert_eq!(
+        marks_file["marks"],
+        serde_json::to_value(&before.marks).unwrap()
+    );
+    let pickups_file = exported_document("pickups.json", &["format", "pickups"]);
+    let pickups = pickups_file["pickups"].as_array().unwrap();
+    assert_eq!(pickups.len(), 1);
+    assert_eq!(pickups[0]["entry"], "preferences-2");
+    assert_eq!(
+        pickups_file["pickups"],
+        serde_json::to_value(&before.pickups).unwrap()
+    );
     assert_eq!(kinds(&store), before, "an export changes no record");
     let err = Store::open(&out).load_entries().unwrap_err();
     assert_eq!(err.code(), "store_corrupt", "{err:?}");
@@ -242,18 +314,6 @@ fn export_writes_every_kind_and_is_not_read_back_as_a_store() {
         assert!(!text.is_empty(), "{table}.jsonl has its rows");
     }
 
-    let document = |bytes: &[u8], fields: &[&str]| {
-        assert!(bytes.ends_with(b"\n"));
-        assert!(!bytes.ends_with(b"\n\n"));
-        let value: serde_json::Value = serde_json::from_slice(bytes).unwrap();
-        let object = value.as_object().unwrap();
-        assert_eq!(object.len(), fields.len());
-        for field in fields {
-            assert!(object.contains_key(*field), "missing {field}");
-        }
-        value
-    };
-
     let mut control = ControlState::default();
     control
         .codex_cursors
@@ -268,7 +328,7 @@ fn export_writes_every_kind_and_is_not_read_back_as_a_store() {
         .sessions
         .insert("s-1".parse().unwrap(), SessionControl::default());
     let control_bytes = codec::encode_control(&out.join("control.json"), &control).unwrap();
-    let control_json = document(&control_bytes, &["codex_cursors", "format", "sessions"]);
+    let control_json = json_document(&control_bytes, &["codex_cursors", "format", "sessions"]);
     assert_eq!(control_json["format"], codec::FORMAT);
     assert_eq!(
         control_json["codex_cursors"],
@@ -294,7 +354,7 @@ fn export_writes_every_kind_and_is_not_read_back_as_a_store() {
         &[proposal_two.clone(), proposal_one.clone()],
     )
     .unwrap();
-    let proposals_json = document(&proposal_bytes, &["format", "proposals"]);
+    let proposals_json = json_document(&proposal_bytes, &["format", "proposals"]);
     assert_eq!(proposals_json["format"], codec::FORMAT);
     assert_eq!(
         proposals_json["proposals"],
@@ -318,7 +378,7 @@ fn export_writes_every_kind_and_is_not_read_back_as_a_store() {
         &[tag_zeta.clone(), tag_alpha.clone()],
     )
     .unwrap();
-    let tags_json = document(&tags_bytes, &["format", "tags"]);
+    let tags_json = json_document(&tags_bytes, &["format", "tags"]);
     assert_eq!(tags_json["format"], codec::FORMAT);
     assert_eq!(
         tags_json["tags"],
@@ -340,7 +400,7 @@ fn export_writes_every_kind_and_is_not_read_back_as_a_store() {
         &[pickup_later.clone(), pickup_two.clone(), pickup_one.clone()],
     )
     .unwrap();
-    let pickups_json = document(&pickups_bytes, &["format", "pickups"]);
+    let pickups_json = json_document(&pickups_bytes, &["format", "pickups"]);
     assert_eq!(pickups_json["format"], codec::FORMAT);
     assert_eq!(
         pickups_json["pickups"],
@@ -360,7 +420,7 @@ fn export_writes_every_kind_and_is_not_read_back_as_a_store() {
     };
     let marks = [mark("m-2"), mark("m-1")];
     let marks_bytes = codec::encode_marks(&out.join("marks.json"), &marks).unwrap();
-    let marks_json = document(&marks_bytes, &["format", "marks"]);
+    let marks_json = json_document(&marks_bytes, &["format", "marks"]);
     assert_eq!(marks_json["format"], codec::FORMAT);
     assert_eq!(marks_json["marks"], serde_json::to_value(marks).unwrap());
 }
