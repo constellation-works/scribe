@@ -21,7 +21,8 @@ and running the job again resumes it.
 
 Examples:
   scribe session rebuild <id> --author <name> --confirm
-  orbit job run scribe-session-rebuild --input '{\"session\":\"<id>\",\"author\":\"<name>\",\"confirm\":true}'";
+  orbit job run scribe-session-rebuild \
+    --input '{\"session\":\"<id>\",\"author\":\"<name>\",\"confirm\":true}'";
 
 #[derive(Debug, Args)]
 pub(crate) struct RebuildArgs {

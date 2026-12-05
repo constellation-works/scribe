@@ -25,7 +25,8 @@ use open::OpenArgs;
 use show::ShowArgs;
 
 pub(super) const EXAMPLES: &str = "Examples:
-  scribe group open --title 'Release review' --kind review --project scribe --quote 'open a release review'
+  scribe group open --title 'Release review' --kind review --project scribe \
+    --quote 'open a release review'
   scribe group join <id> --as editor --author aide --role reviewer
   scribe group close <id> --summary 'Review complete'
   scribe group show <id> --json";

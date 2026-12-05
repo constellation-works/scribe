@@ -23,7 +23,8 @@ Examples:
 /// The export's format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub(crate) enum ExportAs {
-    /// The old store's files: sessions/, entries/, control.json, proposals.json, tags.json, marks.json, pickups.json, audit.jsonl
+    /// The old store's files: sessions/, entries/, control.json, proposals.json, tags.json,
+    /// marks.json, pickups.json, audit.jsonl
     Markdown,
     /// One line per row, <table>.jsonl per table
     Jsonl,
@@ -37,7 +38,13 @@ pub(crate) struct ExportArgs {
     pub(crate) dir: PathBuf,
 
     /// markdown or jsonl [default: markdown]
-    #[arg(long = "as", value_enum, value_name = "FORMAT", default_value_t = ExportAs::Markdown, hide_default_value = true)]
+    #[arg(
+        long = "as",
+        value_enum,
+        value_name = "FORMAT",
+        default_value_t = ExportAs::Markdown,
+        hide_default_value = true
+    )]
     pub(crate) export_as: ExportAs,
 }
 

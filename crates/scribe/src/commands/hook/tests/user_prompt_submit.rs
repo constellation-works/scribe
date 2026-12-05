@@ -38,7 +38,8 @@ impl Setup {
             json!({"type": "user", "uuid": "u-1", "timestamp": "2026-11-03T06:00:00Z",
                    "message": {"role": "user", "content": "Should we squash agent PRs?"}}),
             json!({"type": "assistant", "uuid": "a-1", "timestamp": "2026-11-03T06:00:05Z",
-                   "message": {"role": "assistant", "content": [{"type": "text", "text": SPOKEN}]}}),
+                   "message": {"role": "assistant",
+                               "content": [{"type": "text", "text": SPOKEN}]}}),
         ];
         let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
         let transcript = projects.join(format!("{SESSION}.jsonl"));
@@ -102,10 +103,13 @@ impl Setup {
     /// assistant turn, and a turn an agent wrote.
     fn past_transcript(&self) {
         let lines = [
-            json!({"type": "user", "uuid": "p-1", "sessionId": PAST, "timestamp": "2026-11-01T06:00:00Z",
+            json!({"type": "user", "uuid": "p-1", "sessionId": PAST,
+                   "timestamp": "2026-11-01T06:00:00Z",
                    "message": {"role": "user", "content": "violetorchid typed long ago"}}),
-            json!({"type": "assistant", "uuid": "p-2", "sessionId": PAST, "timestamp": "2026-11-01T06:00:05Z",
-                   "message": {"role": "assistant", "content": [{"type": "text", "text": "assistantorchid"}]}}),
+            json!({"type": "assistant", "uuid": "p-2", "sessionId": PAST,
+                   "timestamp": "2026-11-01T06:00:05Z",
+                   "message": {"role": "assistant",
+                               "content": [{"type": "text", "text": "assistantorchid"}]}}),
             json!({"type": "user", "uuid": "p-3", "sessionId": PAST, "turnOrigin": "agent",
                    "timestamp": "2026-11-01T06:00:09Z",
                    "message": {"role": "user", "content": "agentorchid"}}),
@@ -461,7 +465,44 @@ fn typed_session_update_changes_the_record() {
     setup
         .ctx
         .store()
-        .seed_records(&["---\nformat: 32\nkind: session\nid: s-1\nstatus: open\nactive: true\nkeep_active: false\nactive_change: null\ncataloged_by: null\nrebuilt_by: null\nproject: scribe\ntopics: []\nrelated: []\nlinks: []\nterms: []\nprovider: claude-code\nhost: host\ncreated: 2026-11-01T10:00:00Z\nupdated: 2026-11-01T10:00:00Z\ntitle: old title\ncwd: /work\nstarted: 2026-11-01T09:00:00Z\non_since: 2026-11-01T09:00:00Z\nscribed_through: null\npasses: 1\nnext_open: 0\nlog: []\n---\n## Summary\nsum\n\n## Goals\ngoal\n\n## Next\nnone\n\n## Log\n"])
+        .seed_records(&["---\n\
+        format: 32\n\
+        kind: session\n\
+        id: s-1\n\
+        status: open\n\
+        active: true\n\
+        keep_active: false\n\
+        active_change: null\n\
+        cataloged_by: null\n\
+        rebuilt_by: null\n\
+        project: scribe\n\
+        topics: []\n\
+        related: []\n\
+        links: []\n\
+        terms: []\n\
+        provider: claude-code\n\
+        host: host\n\
+        created: 2026-11-01T10:00:00Z\n\
+        updated: 2026-11-01T10:00:00Z\n\
+        title: old title\n\
+        cwd: /work\n\
+        started: 2026-11-01T09:00:00Z\n\
+        on_since: 2026-11-01T09:00:00Z\n\
+        scribed_through: null\n\
+        passes: 1\n\
+        next_open: 0\n\
+        log: []\n\
+        ---\n\
+        ## Summary\n\
+        sum\n\
+        \n\
+        ## Goals\n\
+        goal\n\
+        \n\
+        ## Next\n\
+        none\n\
+        \n\
+        ## Log\n"])
         .unwrap();
     for line in [
         "/scribe session update s-1 project water-economy",

@@ -7,7 +7,8 @@ use super::outcome::output;
 use crate::error::CliError;
 use crate::output::Output;
 
-pub(super) const OPEN_EXAMPLES: &str = "Example: scribe group open --title 'Release review' --kind review --quote 'open a release review'";
+pub(super) const OPEN_EXAMPLES: &str = "Example: scribe group open --title 'Release review' \
+    --kind review --quote 'open a release review'";
 
 /// Arguments to `group open`.
 #[derive(Debug, Args)]

@@ -58,7 +58,8 @@ pub(crate) enum TranscriptCommand {
 /// Arguments to `transcript list`.
 #[derive(Debug, Args)]
 pub(crate) struct ListArgs {
-    /// Only transcripts whose span, from the first message to the last, overlaps this day, YYYY-MM-DD
+    /// Only transcripts whose span, from the first message to the last, overlaps this day,
+    /// YYYY-MM-DD
     #[arg(long, value_name = "DATE", value_parser = day_parser)]
     pub(crate) since: Date,
 
@@ -74,7 +75,8 @@ pub(crate) struct ListArgs {
     #[arg(long, value_name = "N", default_value_t = DEFAULT_MIN_TURNS)]
     pub(crate) min_turns: u32,
 
-    /// Show at most this many transcripts, 1 or more; --json reports the total and whether the list was cut [default: all]
+    /// Show at most this many transcripts, 1 or more; --json reports the total and whether the list
+    /// was cut [default: all]
     #[arg(long, value_name = "N")]
     pub(crate) limit: Option<std::num::NonZeroUsize>,
 }

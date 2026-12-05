@@ -56,7 +56,8 @@ pub(crate) struct SearchArgs {
     #[arg(long, value_name = "KIND", value_enum)]
     pub(crate) kind: Option<KindArg>,
 
-    /// Only entries filed under this tag's name or alias; sessions and messages carry no tag [default: any]
+    /// Only entries filed under this tag's name or alias; sessions and messages carry no tag
+    /// [default: any]
     #[arg(long, value_name = "TAG")]
     pub(crate) tag: Option<TagName>,
 
@@ -68,7 +69,8 @@ pub(crate) struct SearchArgs {
     #[arg(long, value_name = "ID")]
     pub(crate) group: Option<String>,
 
-    /// Only records carrying this topic (a segment: its session's or its own); repeat it to require every one [default: any]
+    /// Only records carrying this topic (a segment: its session's or its own); repeat it to require
+    /// every one [default: any]
     #[arg(long, value_name = "TOPIC")]
     pub(crate) topic: Vec<Topic>,
 
@@ -80,7 +82,8 @@ pub(crate) struct SearchArgs {
     #[arg(long)]
     pub(crate) include_hidden: bool,
 
-    /// Show at most this many hits, 1 or more; --json reports the total and whether the list was cut [default: 20]
+    /// Show at most this many hits, 1 or more; --json reports the total and whether the list was
+    /// cut [default: 20]
     #[arg(long, value_name = "N")]
     pub(crate) limit: Option<NonZeroUsize>,
 }

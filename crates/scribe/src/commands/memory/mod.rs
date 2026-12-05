@@ -52,7 +52,8 @@ Examples:
 pub(crate) enum MemoryCommand {
     /// Show the memory block, one memory file, or a profile revision
     ///
-    /// Shows the memory block (Profile, Now, Milestones), one file by id, or one stored profile revision.
+    /// Shows the memory block (Profile, Now, Milestones), one file by id, or one stored profile
+    /// revision.
     #[command(after_help = show::SHOW_EXAMPLES)]
     Show(ShowArgs),
     /// Show memory's fixed rules
@@ -75,17 +76,20 @@ pub(crate) enum MemoryCommand {
     Restore(RestoreArgs),
     /// Run deterministic refresh checks or point to the Orbit refresh job
     ///
-    /// Replays any open memory journal, succeeds when nothing is new, and otherwise directs you to the scribe-memory-refresh Orbit job. Orbit runs the configured profile_refresh_crew.
+    /// Replays any open memory journal, succeeds when nothing is new, and otherwise directs you to
+    /// the scribe-memory-refresh Orbit job. Orbit runs the configured profile_refresh_crew.
     #[command(after_help = refresh::REFRESH_EXAMPLES)]
     Refresh(RefreshArgs),
     /// Prepare bounded profile refresh inputs and optimistic basis
     ///
-    /// Replays any open memory journal and emits the bounded inputs and basis for scribe_profile_refresh or an interactive agent.
+    /// Replays any open memory journal and emits the bounded inputs and basis for
+    /// scribe_profile_refresh or an interactive agent.
     #[command(after_help = prepare::PREPARE_EXAMPLES)]
     Prepare(PrepareArgs),
     /// Validate and commit a rebuilt profile answer from stdin JSON
     ///
-    /// Checks the optimistic basis, profile rules, redaction and milestone bounds, then commits the refresh atomically.
+    /// Checks the optimistic basis, profile rules, redaction and milestone bounds, then commits the
+    /// refresh atomically.
     #[command(after_help = apply::APPLY_EXAMPLES)]
     Apply(ApplyArgs),
 }

@@ -29,7 +29,8 @@ gone before you deactivate: scribe takes your reason as given.
 
 Examples:
   scribe session deactivate <id> --author opus --reason 'the feature was removed'
-  scribe session deactivate <id> --author opus --reason 'replaced by the new pass' --cite 'session:<id>#2'
+  scribe session deactivate <id> --author opus --reason 'replaced by the new pass' \
+    --cite 'session:<id>#2'
   scribe session deactivate <id> --author opus --reason '...' --json | jq '.active_change'";
 
 pub(super) const ACTIVATE_EXAMPLES: &str = "\
@@ -44,11 +45,13 @@ Examples:
 /// Arguments to `session deactivate`.
 #[derive(Debug, Args)]
 pub(crate) struct DeactivateArgs {
-    /// The session's id, as printed by `session list`, a unique prefix of it (at least four characters), or its cite session:<id>
+    /// The session's id, as printed by `session list`, a unique prefix of it (at least four
+    /// characters), or its cite session:<id>
     #[arg(value_name = "ID", value_parser = parse_session_ref)]
     pub(crate) id: SessionRef,
 
-    /// Who is asking: lowercase letters, digits, '.', '_' or '-', 1-40 characters, such as your crew or model
+    /// Who is asking: lowercase letters, digits, '.', '_' or '-', 1-40 characters, such as your
+    /// crew or model
     #[arg(long, value_name = "NAME")]
     pub(crate) author: AuthorName,
 
@@ -64,11 +67,13 @@ pub(crate) struct DeactivateArgs {
 /// Arguments to `session activate`.
 #[derive(Debug, Args)]
 pub(crate) struct ActivateArgs {
-    /// The session's id, as printed by `session list --include-inactive`, a unique prefix of it (at least four characters), or its cite session:<id>
+    /// The session's id, as printed by `session list --include-inactive`, a unique prefix of it (at
+    /// least four characters), or its cite session:<id>
     #[arg(value_name = "ID", value_parser = parse_session_ref)]
     pub(crate) id: SessionRef,
 
-    /// Who is asking: lowercase letters, digits, '.', '_' or '-', 1-40 characters, such as your crew or model
+    /// Who is asking: lowercase letters, digits, '.', '_' or '-', 1-40 characters, such as your
+    /// crew or model
     #[arg(long, value_name = "NAME")]
     pub(crate) author: AuthorName,
 

@@ -28,7 +28,12 @@ Examples:
 pub(crate) enum StoreCommand {
     /// Import the file store's archives into scribe.db now, then remove them
     ///
-    /// Imports every pre-sqlite-<date>/ and pre-issue-<date>/ directory in the data directory, and any file an interrupted move left, into scribe.db's archive tables in one transaction that checks the record count of each kind, then removes the files. Every write makes this import on its own. Refused while a session is switched on, while a rebuild checkpoint waits, and when there is nothing to import. A store whose records never moved into scribe.db is refused: migrate it with an earlier scribe build first.
+    /// Imports every pre-sqlite-<date>/ and pre-issue-<date>/ directory in the data directory, and
+    /// any file an interrupted move left, into scribe.db's archive tables in one transaction that
+    /// checks the record count of each kind, then removes the files. Every write makes this import
+    /// on its own. Refused while a session is switched on, while a rebuild checkpoint waits, and
+    /// when there is nothing to import. A store whose records never moved into scribe.db is
+    /// refused: migrate it with an earlier scribe build first.
     #[command(after_help = MIGRATE_EXAMPLES)]
     Migrate(MigrateArgs),
 }

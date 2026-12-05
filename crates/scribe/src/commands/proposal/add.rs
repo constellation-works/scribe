@@ -6,7 +6,8 @@ use super::outcome::output;
 use crate::error::CliError;
 use crate::output::Output;
 
-pub(super) const ADD_EXAMPLES: &str = "Examples:\n  scribe proposal add --kind stale --older <id> --reason 'Review needed' --author opus";
+pub(super) const ADD_EXAMPLES: &str = "Examples:\n  \
+    scribe proposal add --kind stale --older <id> --reason 'Review needed' --author opus";
 
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]
 enum Kind {

@@ -21,7 +21,8 @@ pub(crate) struct UpdateArgs {
     #[arg(long, value_name = "VERSION", value_parser = version_parser)]
     version: Option<Version>,
 
-    /// Report the available release and the projects found without downloading, installing or converging anything
+    /// Report the available release and the projects found without downloading, installing or
+    /// converging anything
     #[arg(long)]
     check: bool,
 

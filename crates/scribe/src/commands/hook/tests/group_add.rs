@@ -51,7 +51,8 @@ fn claude_turn_line(uuid: &str, text: &str) -> String {
 
 fn codex_rollout_body(id: &str, text: &str) -> String {
     [
-        json!({"type": "session_meta", "payload": {"id": id, "source": "vscode", "thread_source": "user", "cwd": "/work"}}),
+        json!({"type": "session_meta", "payload": {
+            "id": id, "source": "vscode", "thread_source": "user", "cwd": "/work"}}),
         json!({"timestamp": "2090-11-20T01:00:00Z", "type": "response_item", "payload": {
             "type": "message",
             "role": "user",
@@ -433,8 +434,10 @@ fn two_refused_entries_in_one_root_refuse_the_whole_line_when_one_becomes_readab
 // The seams are thread-local so concurrent tests never share hook input or a
 // discovery/read interleaving. The real command dispatcher still owns audit.
 thread_local! {
-    static HOOK_INPUT: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
-    static BEFORE_READ: std::cell::RefCell<Option<ReadCallback>> = const { std::cell::RefCell::new(None) };
+    static HOOK_INPUT: std::cell::RefCell<Option<Vec<u8>>> =
+        const { std::cell::RefCell::new(None) };
+    static BEFORE_READ: std::cell::RefCell<Option<ReadCallback>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 pub(in crate::commands::hook) fn take_hook_input() -> Option<Vec<u8>> {
@@ -588,8 +591,12 @@ fn transcript_enrollment_state_matrix() {
                         if source == Source::Claude {
                             let foreign = format!(
                                 "{}\n{}\n",
-                                json!({"type":"user", "uuid":"foreign", "sessionId": C, "timestamp":"2020-01-01T00:00:00Z", "message":{"role":"user", "content":"foreignorchid"}}),
-                                json!({"type":"assistant", "uuid":"assistant", "sessionId": target, "timestamp":"2020-01-01T00:00:00Z", "message":{"role":"assistant", "content":"assistantorchid"}})
+                                json!({"type":"user", "uuid":"foreign", "sessionId": C,
+                                    "timestamp":"2020-01-01T00:00:00Z",
+                                    "message":{"role":"user", "content":"foreignorchid"}}),
+                                json!({"type":"assistant", "uuid":"assistant",
+                                    "sessionId": target, "timestamp":"2020-01-01T00:00:00Z",
+                                    "message":{"role":"assistant", "content":"assistantorchid"}})
                             );
                             write!(
                                 std::fs::OpenOptions::new()
@@ -707,7 +714,10 @@ fn transcript_enrollment_state_matrix() {
                     });
                     let output = submit(
                         &ctx,
-                        json!({"session_id": A, "transcript_path": projects.join("caller").join(format!("{A}.jsonl")), "cwd": "/work", "prompt": format!("/scribe group add planning {ids}")}),
+                        json!({"session_id": A,
+                            "transcript_path": projects.join("caller").join(format!("{A}.jsonl")),
+                            "cwd": "/work",
+                            "prompt": format!("/scribe group add planning {ids}")}),
                     );
                     BEFORE_READ.with(|slot| *slot.borrow_mut() = None);
                     if form != IdForm::Ambiguous {

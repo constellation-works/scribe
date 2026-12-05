@@ -15,7 +15,8 @@ Examples:
 /// Arguments to `entry show`.
 #[derive(Debug, Args)]
 pub(crate) struct ShowArgs {
-    /// The entry's id, as printed by `entry list`, or a unique prefix of it (at least four characters)
+    /// The entry's id, as printed by `entry list`, or a unique prefix of it (at least four
+    /// characters)
     #[arg(value_name = "ID")]
     pub(crate) id: String,
 
