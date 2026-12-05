@@ -2,13 +2,13 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-11-30
+updated_date: 2026-12-05
 last_validated: 2026-11-24
 status: Draft
 feature: scribe
 doc_role: design
 type: design
-summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads local provider transcripts); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the replacement jobs and §19.5 adapter deletion and config migration are built) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs.
+summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads local provider transcripts); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database, and a proposed amendment of 2026-12-05 to §15.4–§15.6 checks `now` admission in code, shows `now` items for 2 days after their date and lets a session close one; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the replacement jobs and §19.5 adapter deletion and config migration are built) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs.
 tags: [scribe, plugin, architecture]
 paths: ["crates/**", "plugin/**", "scripts/**", "Makefile"]
 related_features: [scribe]
@@ -5572,6 +5572,12 @@ opens nothing, as an empty subject does today.
 
 ### 15.4 The brief: one session-start page
 
+> **Proposed amendment (2026-12-05), not built.** The `## Now` row of the
+> table below, the "What the page leaves out" item and the paragraph after
+> them are a proposal for the owner's approval, part of the `now` amendment
+> of [§15.5](#155-memory-one-fixed-shape). Until it is built, the brief shows
+> every `now` item, nearest date first, until 14 days after its date.
+
 `scribe brief` is **the** session-start page. It is one **model-free,
 read-only** command (no lock, no write, no audit) that only puts stored text
 together. The `SessionStart` hook injects it, and a manual instruction ("run
@@ -5626,7 +5632,7 @@ injected into every interactive session.
 | Part | Line | Order | Cap |
 |---|---|---|---|
 | `## Profile (as of <date>)` | `profile.md` in full; the date is its last revision | | none here: the profile job caps it at 6,000 characters when it writes it (§15.6) |
-| `## Now` | `- <id> · due <date> · <title>` | nearest date first | every item: a `now` item exists only with a date and leaves 14 days after it (§15.5), so the part bounds itself |
+| `## Now` | `- <id> · due <date> · <title>` for today and later; `- <id> · passed <date> · <title>` for the last 2 days | oldest date first, so passed items lead | open items dated today − 2 or later; a closed item is never shown. The 14-day tail stays in `now/` and in `scribe search` (§15.5), off the page |
 | `## Milestones` | `- <id> · <date> · <title>` | newest first | the last 5 |
 | `## Last group` | `g-<n> · <title>`; its retained close summary follows when present, or `Still open.` for an open group without a summary | most recently opened in this project | one group; the section appears only when this project has a group |
 | `## Recent sessions` | `- <id> · <date> · <project> · <title>` (the date of its last message; titles only; the id is for `scribe session show`) | this project's sessions first, then the others, each group newest first; this session left out | the last 5 |
@@ -5640,12 +5646,18 @@ injected into every interactive session.
 - **Empty parts.** An empty part prints its heading and `(none)`, so a
   reader can tell it is empty and not cut off. `Last group` is optional: when
   this project has no group, the heading and section are omitted entirely.
-- **What the page leaves out.** The quotes behind memory, a claim's context
-  paragraph (§15.3), session summaries and `next` items. `scribe proposal
-  list` and `scribe session show <id>` print them. The `raised` mark of
-  §15.5 is not shown either. The skill tells the agent to raise a `now`
-  item at most once before its date and once after it, and to run `scribe
-  memory ack` when it does.
+- **What the page leaves out.** The quotes behind memory (a `now` item's
+  `said` among them), `now` items dated more than 2 days ago, closed `now`
+  items, a claim's context paragraph (§15.3), session summaries and `next`
+  items. `scribe proposal list` and `scribe session show <id>` print them,
+  and `scribe memory show <stem>` still prints any file in `now/`. The
+  `raised` mark of §15.5 is not shown either. The skill tells the agent to
+  raise a `now` item at most once before its date and once after it, and
+  to run `scribe memory ack` when it does. With the 2-day window, the
+  "once after" falls on the first session in those 2 days.
+- **The date.** `memory::block` takes `today` from its caller, which reads
+  the clock, so the block stays pure. `scribe memory show` prints the same
+  block.
 
 **Where it runs.**
 
@@ -5718,13 +5730,33 @@ memory/
 Memory files are prose. Each is written whole by scribe through
 `write_atomic`. The frontmatter is small and the body is Markdown.
 
-**`now`**: something the user plans or is doing, with an explicit date or
-deadline. There is no date-less item.
+**`now`** (proposed amendment, 2026-12-05, not built): a dated plan, event
+or deadline of the user's own, in the user's own words. Each item rests on
+one verbatim quote of the user's typed turn, and that quote carries the date
+or the deadline. This is the standard a `#scribe` entry meets (§15.3): a
+sentence that holds only because the user said it, with the words kept.
+
+This amendment replaces the `now` rules first written here, which are built
+as they stood: a dated item from the user's turns, with the "the user's own
+plan" test only in the prompt, shown on the brief until 14 days after its
+date. It is a proposal for the owner's approval; nothing below is built
+until it is approved.
+
+**Observed need** (one user's store, read 2026-12-05). `now/` held six
+items, all in the past, and the brief showed all six. None was a plan, event
+or deadline of the user's own: one was an agent task, the shape of `m-3`
+that this section says is refused; three were notes on continuing the
+session's work the next day or starting a new group for the day's work; one
+was a same-day release wish; one was a same-day on-call shift. Every body,
+and one stem, carried the user's personal name. Each rule below that the
+items broke was a sentence in the prompt or no rule at all: none was a check
+in code.
 
 ```markdown
 ---
-date: 2026-12-01              # the event date or deadline, resolved against the turn
+date: 2026-12-01              # the event date or deadline, resolved from the quote
 kind: deadline                # deadline | event | plan
+said: "the hackathon submission is due next Tuesday"
 sources: [s-41, s-44]
 updated: 2026-11-24T18:02:11Z
 ---
@@ -5733,28 +5765,196 @@ updated: 2026-11-24T18:02:11Z
 The user is joining a hackathon; the submission deadline is Tuesday 2026-12-01.
 ```
 
-- **Who writes it.** The session pass, from the user's turns only, at most
-  3 `now` writes per session per pass invocation (today's `MAX_PER_PASS`).
-  The test is in the prompt and in code. The model must return a date that
-  is a real calendar date, within a year before and two years after the
-  turn (today's check), and the item must be something **the user** plans,
-  attends or must meet. A task an agent was told to run is not an item;
-  `m-3` would be refused.
-- **An undated candidate.** "I am joining the hackathon" with no date
-  writes no file. The pass keeps it as a pending candidate, at most 5 per
-  session, with its subject and message id, in the `now_pending` table
-  (§15.7). The next windows of the same session are given those candidates.
-  A later turn that gives the date ("the deadline is next Tuesday")
-  completes one, and the item is written with both sessions in `sources`.
-  When the session goes `final`, its pending candidates are dropped.
-- **An update.** The pass is given the current `now` items (file stem,
-  title, date) and may update one in place by stem, for example a moved
-  date. It never opens a second file for the same event.
-- **When the date passes.** An item stays in `now/` for 14 days after its
-  date (fixed), so an agent can still ask how it went. After that, the
-  weekly job (§15.6) either promotes it to a milestone, if it qualifies, or
-  removes the file. A removed item's text and sources go to the
-  `memory_history` table, so `ask` and `scribe search` still recall it.
+`said` is new. It holds the quote that dates the item, verified against the
+transcript. An update replaces it with the quote that gives the new date.
+Every quote ever used stays cited in `memory_messages` (session and message
+id), so `memory forget` still finds them. The brief does not show `said`
+(§15.4, "What the page leaves out").
+
+**What is not a `now` item.** Three kinds of note look dated but are not the
+user's own plan. Each is refused in code, not only in the prompt:
+
+| Note | Example shape | Why not | Where it goes |
+|---|---|---|---|
+| An agent task | the user tells an agent to run, prepare, ship or file something | it is an instruction, not the user's plan; `m-3` above | the session's `next` |
+| A work-continuation note | "continue this tomorrow", "pick up the wrap-up work tomorrow" | it is what the next session should do; it belongs in a handoff | the session's `next` |
+| A same-day or next-day plan | "start a new group for today's work" | a plan for today or tomorrow is the session's own plan, not something to raise later | the session's `next` |
+
+Events and deadlines dated the same day or the next day stay admissible ("my
+flight is tomorrow morning", "the form is due tonight"). Only `kind: plan` is
+held to the one-day rule.
+
+**Who writes it.** The session pass, from the user's typed turns only, at
+most 3 memory elements per session per pass invocation (`MAX_PER_PASS`). A
+refused element uses its slot.
+
+**The checks, in order.** All are model-free. They run where the checks run
+today: on the window's answer (`memory::check`), against the original
+transcript (`memory::drafts`), and again under the store lock
+(`memory::plan`). Each refusal has a stable code, counted in the pass's
+memory tally and its audit line.
+
+1. **Shape** (unchanged). Kind, bounds, `now_kind`, `update`, `completes`.
+   Code `memory_invalid`.
+2. **The quote is the user's** (unchanged). A verbatim span of the user's
+   own words in the turn named, in the window and in the original
+   transcript, pasted blocks left out. Code `memory_unverified`.
+3. **Owner.** The answer gains one required field, `owner`: `user` or
+   `agent`. `agent` is refused. The code test below runs whatever the model
+   says. Code `memory_agent_task`, refused when any of these hold:
+   - the quote holds an agent-request phrase from the fixed list
+     `AGENT_ASK`, matched as a capture trigger: "can you", "could you",
+     "would you", "go ahead", "let's", "let us", "make sure", "I want you",
+     "I need you", "you should", "for you to";
+   - the title or text reports a request, from the fixed list
+     `REPORTED_ASK`: "asked for", "asked the agent", "asked to", "told the
+     agent", "told it to", "instructed", "requested";
+   - the quote, title or text holds a work reference, by fixed pattern: a
+     task id (`[A-Z][A-Z0-9]+-\d+`), a pull request or issue (`#\d+`,
+     `pr:`), a version (`v?\d+\.\d+\.\d+`), a scribe record id (`s-\d+`,
+     `g-\d+`, `p-\d+`).
+4. **Not a continuation note.** Code `memory_continuation`, refused when
+   either holds:
+   - the quote holds a phrase from the fixed list `CONTINUE_WORDS`, matched
+     as a capture trigger: "continue", "resume", "pick up", "pick it up",
+     "pick this up", "carry on", "get back to", "come back to", "wrap up",
+     "finish up", "next session", "call it a day", "leave it there";
+   - the element is `kind: plan` and its date is the turn's local date or
+     the day after.
+5. **The quote carries the date.** For a dated element only. The quote must
+   hold a date phrase that the fixed resolver `memory::when` reads (below).
+   Code `memory_date_unsaid` when it holds none. An element with no date
+   stays a pending candidate, as before, and the later turn that completes
+   it must carry the date phrase.
+6. **The date matches the words.** The resolver turns the phrase into a
+   range of days, against the turn's **local** date. The model's `date` must
+   fall in that range. Code `memory_date_mismatch` when it does not. The
+   plausibility window (a year before, two years after) stays as the outer
+   bound.
+7. **No personal names.** Code `memory_named`, refused when either holds:
+   - the title or text holds a token of a known user name. Known names are
+     `[user] name` when set, the OS account's login and full name, and the
+     session cwd's git `user.name`. The CLI reads them once per pass (STD-02
+     R5: the check itself stays pure) and matches whole words of three or
+     more letters, case-insensitive;
+   - the text does not refer to the user as "the user". Memory text always
+     says "the user", even when `[user] name` is set, because memory is the
+     generic shape every user gets.
+8. **Sensitive and mood** (unchanged). Codes `memory_sensitive` and
+   `memory_inferred`.
+
+The stem is still `<date>-<slug of title>` (`Stem::new`). Check 7 keeps
+names out of the title, so it keeps them out of the stem. `Stem::new` gains
+no filter of its own: a rewritten slug would hide the refusal.
+
+**The date resolver, `memory::when`.** Pure, fixed in code, English, as
+`USER_SAYS` is. It returns a range of days or nothing:
+
+| Phrase in the quote | Range |
+|---|---|
+| `YYYY-MM-DD`, `M/D`, `D Month`, `Month D` (with or without a year or `th`) | that day; without a year, the next such day within the plausibility window |
+| `today`, `tonight`, `this morning`, `this afternoon`, `this evening` | the turn's date |
+| `tomorrow`; `the day after tomorrow` | +1; +2 |
+| a weekday (`Friday`, `on Friday`, `this Friday`, `by Friday`) | the next such day, 0–6 days ahead |
+| `next <weekday>` | 1–13 days ahead (the phrase is ambiguous) |
+| `this week`; `next week`; `this weekend`; `next weekend` | to the coming Sunday; the next Monday–Sunday; the coming Saturday–Sunday; the one after |
+| `end of the month`, `end of month`; `next month` | the month's last 3 days; the next month |
+| `in N days`, `in N weeks` | turn + N days ±1; turn + 7N days ±3 |
+
+A word like "deadline" or "due" alone is not a date phrase. The turn's local
+date uses the machine's UTC offset, read by the CLI at pass time. Messages
+stay stored in UTC.
+
+**Where a refused note goes.** An element refused `memory_agent_task` or
+`memory_continuation` is not dropped. Its title goes to the session record's
+`next` list, scribe's own list of open steps for the session (§16: the skill
+reads the last session's agent handoff first, then scribe's `summary`,
+`goals` and `next`).
+
+- It is appended as `- <title>` in the same window transaction that writes
+  the record, unless a `next` item already contains its title's words
+  (case-folded, punctuation dropped). The model usually lists the step there
+  already, so the usual case writes nothing extra.
+- It obeys the `next` budget (1,000 characters). A note that does not fit is
+  dropped and counted.
+- The prompt gains one line: "A plan to continue this work later, or a task
+  for an agent, is an open next step: put it in next, never in memory."
+  Later windows are told to keep the previous header, so the line stays.
+- The tally and the pass's audit line gain `routed: <n>`.
+- It is never written as a `handoff` entry. A handoff is an agent's account
+  under its own author with six fixed headings (§16.1–§16.2), and the pass
+  never writes or reads handoffs (§16.4).
+
+**An undated candidate** (unchanged). "I am joining the hackathon" with no
+date writes no file. The pass keeps it as a pending candidate, at most 5 per
+session, with its subject and message id, in the `now_pending` table
+(§15.7). The next windows of the same session are given those candidates. A
+later turn that gives the date ("the deadline is next Tuesday") completes
+one, and the item is written with both sessions in `sources`. When the
+session goes `final`, its pending candidates are dropped. Checks 3, 4 and 7
+run on the candidate too, so an agent task never waits as a candidate.
+
+**An update** (unchanged, plus the quote). The pass is given the current
+open `now` items (file stem, title, date) and may update one in place by
+stem, for example a moved date. It never opens a second file for the same
+event. The update passes checks 1–8 like a new item.
+
+**Closing an item.** A later session can close an item:
+
+- **The answer.** A memory element of a third kind, `close`, names a listed
+  item's stem in `update`, gives `outcome` (`happened` or `cancelled`), and
+  quotes the user's turn. It uses one of the 3 slots. There is no new model
+  call: the pass already sends the open items with every window that asks
+  for memory.
+- **The checks.** The stem names a listed open item (`memory_unknown`). The
+  quote is the user's own span (`memory_unverified`). For `happened`, the
+  turn's local date is on or after the item's date (`memory_close_early`).
+  For `cancelled`, the quote holds a phrase from the fixed list
+  `CANCEL_WORDS`: "cancel", "called off", "not going", "no longer", "won't",
+  "skipping", "dropped" (`memory_close_unstated`). A moved date is an
+  update, not a close.
+- **The record.** The file gains `closed: {outcome, at, session}`, written
+  whole through the journal like any memory write, and the turn is cited in
+  `memory_messages`. A closed item leaves the brief at once and is settled
+  by the next weekly run (§15.6).
+- **The rest.** An item no session closes stays open. It leaves the brief 2
+  days after its date (§15.4), stays in `now/` for 14 days after its date,
+  and is then settled by the weekly job.
+
+**When the date passes.** An item stays in `now/` for 14 days after its date
+(fixed). It is off the brief after 2. Within the 14 days it is found by
+`scribe memory show <stem>` and by `scribe search`, and a session can still
+close it. After the 14 days, or at the first weekly run after it is closed,
+the weekly job (§15.6) promotes it to a milestone if it qualifies, or moves
+it to the `memory_history` table, where `ask` and `scribe search` still find
+it. `scribe search` ranks entries, sessions and messages only today
+(`RecordKind`, `crates/scribe-core/src/apps/search/rules.rs`); this
+amendment adds `--kind memory` over `now/`, `milestones/` and
+`memory_history`.
+
+**What the amendment changes.**
+
+- `now` frontmatter gains `said` and `closed`. The store format bumps once.
+- `Refusal` gains `memory_agent_task`, `memory_continuation`,
+  `memory_date_unsaid`, `memory_date_mismatch`, `memory_named`,
+  `memory_close_early` and `memory_close_unstated`.
+- The memory answer gains `owner`, the `close` kind and `outcome`.
+- New fixed lists: `AGENT_ASK`, `REPORTED_ASK`, `CONTINUE_WORDS`,
+  `CANCEL_WORDS`, the work-reference patterns, and `memory::when`.
+- The memory prompt says "the user" for memory elements, whatever `[user]
+  name` is.
+
+**Migration.** A `now` file written before the amendment has no `said`, so
+the new checks cannot be re-run on its quote. The store upgrade that adds
+`said` moves every `now` file without `said` to `memory_history`, with
+reason `legacy_unverified`, through one journal. It replaces a known user
+name (check 7) in the moved text with "the user" before it is stored. There
+is no model call and no promotion. Removing the files by hand would also
+work, but the upgrade keeps their history in search and records the reason
+in the audit log. On the store of the observed need, all six items move:
+every one is more than 2 days past its date, so none would be on the new
+brief, and by the new checks five would be refused `memory_agent_task` or
+`memory_continuation` and all six `memory_named`.
 
 **`milestones`**: a dated event that changed a fact in the profile, or one
 the user called a milestone. The file shape is that of `now` without
@@ -5814,8 +6014,16 @@ a `now` file (`raised: {at, session}`), set by `scribe memory ack <id>`.
 - `memory forget` clears the item's history, cited turns and older file
   copies from the memory journal. It truncates the WAL after committing
   the deletion.
+- The `now` amendment (proposed, above) adds its own changes, listed under
+  "What the amendment changes".
 
 ### 15.6 The weekly profile job
+
+> **Proposed amendment (2026-12-05), not built.** The `now` input, the
+> settling of passed and closed items and "No new admission" below are a
+> proposal for the owner's approval, part of the `now` amendment of
+> [§15.5](#155-memory-one-fixed-shape). Until it is built, the job settles
+> only items more than 14 days past their date.
 
 `scribe memory refresh` rebuilds `profile.md` and settles passed `now`
 items. The rebuild is the Orbit job `scribe-memory-refresh`
@@ -5843,7 +6051,9 @@ idempotent: a second run with nothing new writes nothing.
   the user is: role, goals, projects, habits"), summed over a session's
   windows; ties go to the longer user text. It costs one small field in an
   existing call.
-- the active `now` items and every milestone, with titles and dates only;
+- the open `now` items and every milestone, with titles and dates only;
+- the items to settle: each `now` item past its 14 days, and each closed
+  item, with its title, date, `kind` and, for a closed item, its outcome;
 - the preference entries' ids and subjects, so "How they work" can link
   them.
 
@@ -5861,7 +6071,8 @@ idempotent: a second run with nothing new writes nothing.
 3. `apply` (`scribe.memory-refresh-apply`, 60 s) takes the answer and the
    basis and runs the output checks below and the write under the lock. When
    a check refuses (`profile_shape`, `profile_pinned`, `profile_too_long`,
-   `profile_unknown_link`, `profile_sensitive` or `profile_milestone`) it
+   `profile_unknown_link`, `profile_sensitive`, `profile_milestone` or,
+   as proposed, `profile_named`) it
    writes nothing and returns `status: retry` with a correction naming the
    code.
 4. `refresh_retry` runs the activity once more with that `correction`, and
@@ -5869,6 +6080,19 @@ idempotent: a second run with nothing new writes nothing.
    only retry: a second refusal fails the run with its code, and the cursor
    stays. Any other `apply` error (such as `memory_changed`) fails the run
    without a retry.
+
+**Settling** (proposed). `prepare` lists as passed every `now` item that is
+past its 14 days **or** closed. `apply` re-checks each under the lock: a
+named stem must still exist and be past its 14 days or closed. For each,
+the job promotes it to a milestone if it changed a profile fact or the user
+called it one, and otherwise moves it to `memory_history`. A `cancelled`
+item is never promoted.
+
+**No new admission** (proposed). The weekly job never writes a `now` item;
+it only settles them. Its prompt (`profile_refresh.yaml`) gains: "Write the
+user as 'the user'; never a personal name." `apply` runs the `memory_named`
+test of §15.5 on the profile and on each promoted milestone, and refuses
+with `profile_named` and the existing one retry.
 
 **Output checks** (model-free, before anything is written):
 
@@ -5890,11 +6114,12 @@ one order, with a **journal** in the database:
 1. **Commit, before any file is touched.** One transaction holds:
    - the new revision row;
    - the cursor;
-   - the `memory_history` rows for the `now` files past their 14 days;
+   - the `memory_history` rows for the `now` files past their 14 days
+     (and, as proposed, the closed ones);
    - one audit row per file;
    - one `memory_journal` row listing the file operations with their full
      content: write `profile.md`, write each promoted milestone, remove
-     each expired `now` file.
+     each settled `now` file.
 2. **Apply the file operations** in order, each through `write_atomic` or
    one `unlink`. Each is idempotent: a file is written to its stated
    content, and a missing file is already removed.
