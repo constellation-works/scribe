@@ -87,6 +87,9 @@ actual=$(checksum < "$scratch/scribe")
 [ "${actual%% *}" = "$expected" ] || fail "SHA-256 mismatch for $asset"
 
 mkdir -p "$install_dir"
+install_dir=$(cd "$install_dir" && pwd -P)
+lock_dir=${install_dir%/*}
+[ -n "$lock_dir" ] || lock_dir=/
 destination="$install_dir/scribe"
 staged=$(mktemp "$install_dir/.scribe.XXXXXX")
 install -m 0755 "$scratch/scribe" "$staged"
@@ -97,8 +100,9 @@ staged_receipt=$(mktemp "$install_dir/.scribe-receipt.XXXXXX")
 printf '%s\n' "$expected" > "$staged_receipt"
 chmod 0644 "$staged_receipt"
 
-# Use the same persistent flock as scribe update. The lock file is never
-# removed: deleting it would let another writer lock a different inode.
+# Use the same persistent flock as scribe update. Keep it beside the install
+# directory so it does not become an extra installed file. Never remove it:
+# deleting it would let another writer lock a different inode.
 perl -e '
     use strict; use warnings; use Fcntl qw(:DEFAULT :flock O_NOFOLLOW);
     my ($lock, $binary, $destination, $receipt_stage, $receipt) = @ARGV;
@@ -118,7 +122,7 @@ perl -e '
     }
     rename($binary, $destination) or die "cannot replace $destination: $!\n";
     rename($receipt_stage, $receipt) or die "cannot replace $receipt: $!; reinstall with install.sh\n";
-' "$install_dir/.scribe-install.lock" "$staged" "$destination" "$staged_receipt" "$receipt" ||
+' "$lock_dir/.scribe-install.lock" "$staged" "$destination" "$staged_receipt" "$receipt" ||
     fail "installation failed"
 staged=
 staged_receipt=

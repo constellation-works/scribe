@@ -418,7 +418,9 @@ pub(super) fn replace_after_check(
     target: &Path,
     checked: impl FnOnce(),
 ) -> Result<(), CommandError> {
-    let lock_path = receipt.with_file_name(".scribe-install.lock");
+    let install_dir = receipt.parent().unwrap_or_else(|| Path::new("."));
+    let lock_dir = install_dir.parent().unwrap_or(install_dir);
+    let lock_path = lock_dir.join(".scribe-install.lock");
     let _lock = cw_fs::Lock::acquire(&lock_path, "scribe update", Duration::from_secs(10))
         .map_err(|error| failed(format!("could not lock installation: {error}")))?;
     let recorded = scribe_tools::fs::read_no_follow(receipt, 1024)

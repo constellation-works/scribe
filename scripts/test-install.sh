@@ -124,7 +124,7 @@ perl -e '
     sysopen(my $fh, $lock, O_RDWR) or die $!;
     flock($fh, LOCK_EX) or die $!;
     system("sh", "install.sh", $version) != 0 or die "installer ignored lock\n";
-' "$SCRIBE_INSTALL_DIR/.scribe-install.lock" "$version"
+' "${SCRIBE_INSTALL_DIR%/*}/.scribe-install.lock" "$version"
 cmp "$artifact" "$installed"
 test "$(cat "$SCRIBE_INSTALL_DIR/.scribe-installed.sha256")" = "$installed_digest"
 

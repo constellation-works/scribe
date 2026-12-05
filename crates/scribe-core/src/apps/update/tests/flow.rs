@@ -412,7 +412,12 @@ fn concurrent_installer_updates_serialize_the_check_and_both_writes() {
     let host = Host::new();
     let exe = host.installed("bin/scribe");
     let receipt = exe.resolved.with_file_name(".scribe-installed.sha256");
-    let lock = exe.resolved.with_file_name(".scribe-install.lock");
+    let lock = exe
+        .resolved
+        .parent()
+        .and_then(std::path::Path::parent)
+        .unwrap()
+        .join(".scribe-install.lock");
     let old_digest = crate::text::bytes_sha256(b"old binary");
     let version = NEWEST.parse::<Version>().unwrap();
     let (checked_tx, checked_rx) = std::sync::mpsc::sync_channel(0);

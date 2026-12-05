@@ -6659,7 +6659,8 @@ exception; the socket ban and the `std::net` lints stay as they are.
   else, such as `make install`, a copy, or a binary changed since it was
   installed, is reported with the commands that install the release by hand,
   and never replaced. The installer and updater serialize their binary and
-  receipt writes with the persistent `.scribe-install.lock` advisory lock.
+  receipt writes with the persistent `.scribe-install.lock` advisory lock in
+  the parent of the installation directory, so it is not an installed file.
   After acquiring it, update checks both the binary and receipt against the
   original digest, so a concurrent installation or update is not overwritten.
   The installer requires Perl for the portable lock on Linux and macOS. The staged file
