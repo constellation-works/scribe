@@ -5,9 +5,9 @@
 //! transcript-id lookups are the `session` app's public entry points.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use crate::apps::session::{CatalogError, list_sessions, resolve_transcript};
+use crate::apps::session::{CatalogError, list_sessions, read_resolved, resolve_transcript};
 use crate::apps::tag::ConfigReads;
 use crate::runtime::{Ctx, PortError, Unreadable};
 use crate::transcript::{self, Survey};
@@ -92,37 +92,7 @@ pub fn show<E: PortError>(
     input: &SessionId,
 ) -> Result<Surveyed, CatalogError<E>> {
     let id = resolve_transcript(ctx, provider, input)?;
-    let dir = ctx
-        .transcripts
-        .dir(provider)
-        .ok_or_else(|| CatalogError::TranscriptNotFound {
-            id: id.clone(),
-            dir: PathBuf::from("(no transcripts directory)"),
-        })?;
-    let path = ctx
-        .transcripts
-        .files(provider)
-        .map_err(CatalogError::Port)?
-        .into_iter()
-        .find(|(found, _)| *found == id)
-        .map(|(_, path)| path)
-        .ok_or_else(|| CatalogError::TranscriptNotFound {
-            id: id.clone(),
-            dir: dir.clone(),
-        })?;
-    let bytes = match ctx.transcripts.read_checked(provider, &path, &id) {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return Err(CatalogError::TranscriptNotFound { id, dir }),
-        Err(Unreadable::Refused(reason)) => {
-            return Err(CatalogError::TranscriptRefused { id, reason });
-        }
-        Err(Unreadable::Io(source)) => {
-            return Err(CatalogError::Read {
-                what: path.display().to_string(),
-                source,
-            });
-        }
-    };
+    let bytes = read_resolved(ctx, provider, &id)?;
     let config = ctx
         .store
         .read()
