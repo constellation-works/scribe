@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use super::reply::{HookPortError, HookReply, PROVENANCE_FAILED};
 use super::session_end;
 use super::stop::{self, StopInput};
-use super::user_prompt_submit::{self, PromptInput, mark_echoes};
+use super::user_prompt_submit::{self, EVENT, PromptInput, mark_echoes};
 use crate::apps::group;
 use crate::apps::group::HookError;
 use crate::capture::{PromptClaims, prompt_agent_originated};
@@ -143,6 +143,32 @@ where
     E: HookPortError,
     R: FnMut(Provider, &SessionId, &Path) -> Result<Option<Vec<NewMessage>>, E>,
 {
+    let echo_prompt = (input.event == EVENT).then(|| {
+        input.payload["prompt"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    });
+    let mut excluded = false;
+    let reply = ingest(ctx, input, &mut excluded)?;
+    // An excluded rollout is ignored whole: no echo, whatever the prompt holds.
+    Ok(match echo_prompt {
+        Some(prompt) if !excluded => with_mark_echoes(reply, &prompt),
+        _ => reply,
+    })
+}
+
+/// [`run`] without the mark echoes; `excluded` is set when the rollout is an
+/// excluded thread, whose reply is silent and never echoed.
+fn ingest<E, R>(
+    ctx: &Ctx<'_, E>,
+    input: CodexInput<'_, E, R>,
+    excluded: &mut bool,
+) -> Result<HookReply, HookError<E>>
+where
+    E: HookPortError,
+    R: FnMut(Provider, &SessionId, &Path) -> Result<Option<Vec<NewMessage>>, E>,
+{
     let CodexInput {
         event,
         payload: value,
@@ -180,7 +206,10 @@ where
     };
     let rollout = match crate::codex::parse(&bytes) {
         Ok(rollout) => rollout,
-        Err(_) if crate::codex::excluded_thread(&bytes) => return Ok(silent(event)),
+        Err(_) if crate::codex::excluded_thread(&bytes) => {
+            *excluded = true;
+            return Ok(silent(event));
+        }
         Err(reason) => return Ok(refused(event, &reason)),
     };
     if rollout.session != id {
@@ -369,7 +398,7 @@ where
 /// replays turns through the prompt hook, which therefore does not echo
 /// them under Codex. A refusal (unverified or wrong session) says Stop
 /// retries, so it echoes nothing.
-pub(super) fn with_mark_echoes(mut reply: HookReply, prompt: &str) -> HookReply {
+fn with_mark_echoes(mut reply: HookReply, prompt: &str) -> HookReply {
     if reply
         .outcomes
         .iter()

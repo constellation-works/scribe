@@ -171,9 +171,15 @@ fn excluded_codex_threads_are_silent_and_unaudited() {
         let mut c = Codex::new(&f);
         c.rows[0]["payload"]["source"] = source;
         c.typed("input", "t", "/scribe on");
+        c.typed("marked", "t-2", MARKED);
         c.write();
         for event in ["UserPromptSubmit", "Stop", "SessionEnd"] {
             let out = c.hook(&f, event, "t", "/scribe on");
+            assert!(out.stdout.is_empty(), "{event}: {}", text(&out.stdout));
+        }
+        // A verified `#scribe` marker prompt is ignored too: no echo.
+        for event in ["UserPromptSubmit", "Stop"] {
+            let out = c.hook(&f, event, "t-2", MARKED);
             assert!(out.stdout.is_empty(), "{event}: {}", text(&out.stdout));
         }
         assert!(support::audit_lines(&f.root()).is_empty());

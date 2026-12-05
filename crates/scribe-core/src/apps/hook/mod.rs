@@ -132,21 +132,7 @@ pub(crate) fn run<E: HookPortError>(
         }
         Command::Stop(input) => stop::run(ctx, input)?,
         Command::SessionEnd(session) => session_end::run(ctx, &session)?,
-        Command::Codex(input) => {
-            let (event, prompt) = (
-                input.event,
-                input.payload["prompt"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_owned(),
-            );
-            let reply = codex::run(ctx, input)?;
-            if event == EVENT {
-                codex::with_mark_echoes(reply, &prompt)
-            } else {
-                reply
-            }
-        }
+        Command::Codex(input) => codex::run(ctx, input)?,
         Command::Antigravity(input) => antigravity::run(ctx, input)?,
     };
     Ok(Outcome::Replied(Box::new(reply)))
