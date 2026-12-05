@@ -306,7 +306,7 @@ pub fn encode_entry(path: &Path, entry: &Entry) -> Result<Vec<u8>> {
     Ok(text.into_bytes())
 }
 
-/// Parse a current-format entry's Markdown (`format: 31` frontmatter and
+/// Parse a current-format entry's Markdown (versioned frontmatter and
 /// the content as the body), for the test-support seeding only: the store
 /// reads entries from `scribe.db` rows, never from Markdown.
 #[cfg(feature = "test-support")]

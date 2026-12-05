@@ -72,7 +72,14 @@ pub enum Outcome {
 impl Audited for Outcome {
     fn lines(&self) -> Vec<Line> {
         match self {
-            Self::Migrated(_) => vec![Line::success(Some(String::from("store:records")))],
+            Self::Migrated(moved) => {
+                let target = if moved.legacy_now > 0 {
+                    format!("store:memory:{}", scribe_store::LEGACY_NOW_REASON)
+                } else {
+                    String::from("store:records")
+                };
+                vec![Line::success(Some(target))]
+            }
             Self::Exported(_) => vec![Line::success(None)],
         }
     }
@@ -99,11 +106,17 @@ pub type Error = crate::Error;
 /// `migrate_blocked` and the store's read and write errors for `migrate`;
 /// the store's export errors for `export`.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
+    if matches!(command, Command::Migrate) {
+        ctx.store().preflight()?;
+        rules::check_migrate_pending(ctx.store().migration_pending()?)?;
+    }
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |_handle| {
         Ok(match command {
             Command::Migrate => {
-                Outcome::Migrated(Box::new(migrate::migrate(ctx.store(), ctx.now())?))
+                Outcome::Migrated(Box::new(migrate::migrate(ctx.store(), ctx.now(), || {
+                    ctx.memory_user_names()
+                })?))
             }
             Command::Export { dir, format } => Outcome::Exported(Box::new(ExportWritten {
                 exported: ctx.store().export(dir, format)?,

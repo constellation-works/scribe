@@ -68,6 +68,8 @@ pub struct Imported {
     pub archives: usize,
     /// Archived records imported.
     pub archived: usize,
+    /// Unverified `now` items moved to memory history.
+    pub legacy_now: usize,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -113,19 +115,28 @@ pub struct ImportFacts<'a> {
 }
 
 impl ImportFacts<'_> {
-    /// Whether anything is left to import: items only a file store holds,
+    /// Whether any file-store material is left: items only a file store holds,
     /// or a `pre-sqlite-*`/`pre-issue-*` archive not yet in the tables.
     ///
     /// # Errors
     ///
     /// The store's read errors.
-    pub fn pending(&self) -> Result<bool> {
-        let db = self.store.root.join(DB_FILE);
-        let mut pending = !self.leftovers.is_empty();
-        for name in self.store.archive_dirs()? {
-            pending |= !db::archive::imported(self.conn, &db, &name)?;
-        }
-        Ok(pending)
+    pub fn archives_pending(&self) -> Result<bool> {
+        Ok(!self.leftovers.is_empty()
+            || archives_pending(
+                self.conn,
+                &self.store.root.join(DB_FILE),
+                &self.store.archive_dirs()?,
+            )?)
+    }
+
+    /// Whether unverified `now` items or open memory journals remain.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn legacy_now_pending(&self) -> Result<bool> {
+        self.store.legacy_now_pending()
     }
 
     /// The sessions' switches.
@@ -238,9 +249,32 @@ impl Store {
         self.transaction_with_cleanup(Move::AtWrite, None, OffsetDateTime::now_utc(), f)
     }
 
-    /// `scribe store migrate`'s write: import the file store's
-    /// `pre-sqlite-*` and `pre-issue-*` archives into `scribe.db` in one
-    /// transaction, then remove them. `check` runs inside it first, under
+    /// Whether `store migrate` has anything to move or recover, without
+    /// opening a writer or making an audit record.
+    ///
+    /// # Errors
+    ///
+    /// Store read errors.
+    pub fn migration_pending(&self) -> Result<bool> {
+        if self.legacy_now_pending()? || !self.file_store_items()?.is_empty() {
+            return Ok(true);
+        }
+        let archives = self.archive_dirs()?;
+        if archives.is_empty() {
+            return Ok(false);
+        }
+        let (pending, _) = db::memory::read(&self.root, |conn, version, path| {
+            if version < 20 {
+                return Ok(None);
+            }
+            archives_pending(conn, path, &archives).map(Some)
+        })?;
+        Ok(pending.unwrap_or(true))
+    }
+
+    /// `scribe store migrate`'s write: import the file store's archives and
+    /// move unverified `now` items to history in one transaction, then remove
+    /// their files. `check` runs inside it first, under
     /// its lock and before anything is imported, and its refusal leaves the
     /// store as it was.
     ///
@@ -251,11 +285,17 @@ impl Store {
     pub fn import_file_store(
         &self,
         now: OffsetDateTime,
+        known_names: impl FnOnce() -> Result<Vec<String>>,
         check: impl FnOnce(&ImportFacts<'_>) -> Result<()> + 'static,
     ) -> Result<Imported> {
         self.transaction_as(Move::ByHand, Some(Box::new(check)), now, || {
-            self.with_conn(|_, _| Ok(()))?;
-            Ok::<_, Error>(self.moved_now().unwrap_or_default())
+            let legacy_now = self.write_step(|| {
+                let conn = db::open_writer(&self.root, self.lock_wait)?;
+                self.archive_legacy_now(&mut db::Writer::new(&conn, &self.root), now, known_names)
+            })?;
+            let mut moved = self.moved_now().unwrap_or_default();
+            moved.legacy_now = legacy_now;
+            Ok::<_, Error>(moved)
         })
     }
 
@@ -509,4 +549,13 @@ impl Store {
         }
         Ok(())
     }
+}
+
+fn archives_pending(conn: &Connection, path: &Path, names: &[String]) -> Result<bool> {
+    for name in names {
+        if !db::archive::imported(conn, path, name)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }

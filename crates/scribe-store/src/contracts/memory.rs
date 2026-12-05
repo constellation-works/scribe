@@ -164,6 +164,29 @@ pub struct Raised {
     pub session: SessionId,
 }
 
+/// How the user closed a `now` item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloseOutcome {
+    /// The event happened.
+    Happened,
+    /// The event was cancelled.
+    Cancelled,
+}
+
+/// The turn that closed a `now` item.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NowClosed {
+    /// What happened to the item.
+    pub outcome: CloseOutcome,
+    /// When the user said it.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// Which session closed it.
+    pub session: SessionId,
+}
+
 /// One `now` item: `memory/now/<stem>.md`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NowItem {
@@ -179,6 +202,10 @@ pub struct NowItem {
     pub updated: OffsetDateTime,
     /// When an agent last raised it.
     pub raised: Option<Raised>,
+    /// The user's verbatim quote admitting the item, absent in legacy files.
+    pub said: Option<String>,
+    /// How a later session closed the item, if any.
+    pub closed: Option<NowClosed>,
     /// Its one-line title.
     pub title: String,
     /// Its prose.
@@ -223,6 +250,12 @@ pub struct NowFront {
         skip_serializing_if = "Option::is_none"
     )]
     pub raised: Option<Raised>,
+    /// The user's verbatim quote admitting the item, absent in legacy files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
+    /// How a later session closed the item, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<NowClosed>,
 }
 
 /// The frontmatter of a milestone file, as stored.

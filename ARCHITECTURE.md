@@ -322,7 +322,10 @@ records each retained boundary and when to reassess it. As built:
 - **Core adapter.** `scribe store migrate` is the `Migrate` command of the
   `store` app. `crates/scribe-core/src/apps/store/migrate.rs` supplies the refusals (`check_migrate`)
   and calls `Store::import_file_store`, which runs them inside its write, under
-  the lock, before anything is imported. `scribe store export` calls
+  the lock, before anything is imported. The same write stages unverified
+  now items in memory history and commits their file removals through the
+  memory journal. The host adapter supplies configured, OS and Git names
+  for the text replacement. `scribe store export` calls
   `Store::export`.
 
 ### Public API

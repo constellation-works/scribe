@@ -32,6 +32,63 @@ pub fn of(cwd: &Path) -> Project {
     )
 }
 
+/// The user name in the cwd's Git metadata, with the conventional global
+/// Git config files as fallback. Uses the same bounded reads as project lookup.
+pub fn git_user_name(cwd: Option<&Path>, home: Option<&Path>) -> Option<String> {
+    let local = cwd.and_then(git_dirs).and_then(|(git_dir, common)| {
+        config_name(&git_dir.join("config.worktree"))
+            .or_else(|| config_name(&common.join("config")))
+    });
+    local.or_else(|| {
+        let home = home?;
+        config_name(&home.join(".gitconfig"))
+            .or_else(|| config_name(&home.join(".config/git/config")))
+    })
+}
+
+fn config_name(path: &Path) -> Option<String> {
+    let text = read_metadata(path).ok()?;
+    let mut user = false;
+    let mut name = None;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            user = line
+                .split_once(']')
+                .is_some_and(|(section, _)| section[1..].trim().eq_ignore_ascii_case("user"));
+        } else if user
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim().eq_ignore_ascii_case("name")
+        {
+            name = Some(git_value(value));
+        }
+    }
+    name.filter(|name| !name.is_empty())
+}
+
+fn git_value(value: &str) -> String {
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut out = String::new();
+    for ch in value.chars() {
+        if escaped {
+            out.push(match ch {
+                't' => '\t',
+                'n' => '\n',
+                other => other,
+            });
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' => escaped = true,
+            '"' => quoted = !quoted,
+            '#' | ';' if !quoted => break,
+            ch => out.push(ch),
+        }
+    }
+    out.trim().to_owned()
+}
+
 fn basename(cwd: &Path) -> String {
     cwd.file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -70,12 +127,16 @@ fn read_metadata(path: &Path) -> io::Result<String> {
 /// The git directory shared by every worktree of the repository holding
 /// `cwd`.
 fn common_dir(cwd: &Path) -> Option<PathBuf> {
+    git_dirs(cwd).map(|(_, common)| common)
+}
+
+fn git_dirs(cwd: &Path) -> Option<(PathBuf, PathBuf)> {
     let dot_git = cwd
         .ancestors()
         .map(|d| d.join(".git"))
         .find(|p| p.exists())?;
     if dot_git.is_dir() {
-        return Some(dot_git);
+        return Some((dot_git.clone(), dot_git));
     }
     // A worktree: `.git` is a file `gitdir: <dir>`, and `<dir>/commondir`
     // names the shared directory relative to it.
@@ -83,13 +144,14 @@ fn common_dir(cwd: &Path) -> Option<PathBuf> {
     let gitdir = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
     let base = dot_git.parent()?;
     let gitdir = base.join(gitdir);
-    match read_metadata(&gitdir.join("commondir")) {
-        Ok(common) => Some(gitdir.join(common.trim())),
+    let common = match read_metadata(&gitdir.join("commondir")) {
+        Ok(common) => gitdir.join(common.trim()),
         // A missing `commondir` means the worktree's directory is the common
         // one; a present but unsafe one names nothing.
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(gitdir),
-        Err(_) => None,
-    }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => gitdir.clone(),
+        Err(_) => return None,
+    };
+    Some((gitdir, common))
 }
 
 /// The `origin` remote's url in a git config, else the first remote's.

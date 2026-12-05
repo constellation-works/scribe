@@ -8,7 +8,7 @@ status: Draft
 feature: scribe
 doc_role: design
 type: design
-summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads local provider transcripts); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database, and an amendment approved 2026-12-05 (not yet built) to §15.4–§15.6 checks `now` admission in code, shows `now` items for 2 days after their date and lets a session close one; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the replacement jobs and §19.5 adapter deletion and config migration are built) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs.
+summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads local provider transcripts); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database, and an amendment approved 2026-12-05 (format and migration built) to §15.4–§15.6 checks `now` admission in code, shows `now` items for 2 days after their date and lets a session close one; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the replacement jobs and §19.5 adapter deletion and config migration are built) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs.
 tags: [scribe, plugin, architecture]
 paths: ["crates/**", "plugin/**", "scripts/**", "Makefile"]
 related_features: [scribe]
@@ -5751,7 +5751,7 @@ memory/
 Memory files are prose. Each is written whole by scribe through
 `write_atomic`. The frontmatter is small and the body is Markdown.
 
-**`now`** (amendment approved 2026-12-05, not yet built): a dated plan, event
+**`now`** (amendment approved 2026-12-05, format and migration built): a dated plan, event
 or deadline of the user's own, in the user's own words. Each item rests on
 one verbatim quote of the user's typed turn, and that quote carries the date
 or the deadline. This is the standard a `#scribe` entry meets (§15.3): a
@@ -5955,7 +5955,9 @@ amendment adds `--kind memory` over `now/`, `milestones/` and
 
 **What the amendment changes.**
 
-- `now` frontmatter gains `said` and `closed`. The store format bumps once.
+- **Built by ORB-32699.** Format 33 adds `said` and optional
+  `closed: {outcome, at, session}` to `now` frontmatter. The pass keeps the
+  verified quote it already checks. The closing behavior ships separately.
 - `Refusal` gains `memory_agent_task`, `memory_continuation`,
   `memory_date_unsaid`, `memory_date_mismatch`, `memory_named`,
   `memory_close_early` and `memory_close_unstated`.
@@ -5965,14 +5967,15 @@ amendment adds `--kind memory` over `now/`, `milestones/` and
 - The memory prompt says "the user" for memory elements, whatever `[user]
   name` is.
 
-**Migration.** A `now` file written before the amendment has no `said`, so
-the new checks cannot be re-run on its quote. The store upgrade that adds
-`said` moves every `now` file without `said` to `memory_history`, with
-reason `legacy_unverified`, through one journal. It replaces a known user
-name (check 7) in the moved text with "the user" before it is stored. There
-is no model call and no promotion. Removing the files by hand would also
-work, but the upgrade keeps their history in search and records the reason
-in the audit log. On the store of the observed need, all six items move:
+**Migration (built by ORB-32699).** A `now` file written before the
+amendment has no `said`, so the new checks cannot be re-run on its quote.
+`scribe store migrate` moves every such item to `memory_history` with
+reason `legacy_unverified` and stages the file removals in one journal.
+It replaces known user names (check 7) in the title and body with "the
+user" before storing the history row. The command records the reason in
+the audit target. It makes no model call and promotes nothing. Rerunning
+after the journal is closed and with no work pending writes nothing.
+On the store of the observed need, all six items move:
 every one is more than 2 days past its date, so none would be on the new
 brief, and by the new checks five would be refused `memory_agent_task` or
 `memory_continuation` and all six `memory_named`.

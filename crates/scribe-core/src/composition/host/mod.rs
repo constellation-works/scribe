@@ -22,6 +22,21 @@ use crate::{Config, Project, Provider, Redactor, SessionId};
 use transcripts as payload;
 
 impl Context {
+    /// Known names for scrubbing legacy memory. The store calls this only
+    /// when it has unverified text to move.
+    pub(crate) fn memory_user_names(&self) -> crate::Result<Vec<String>> {
+        let config = crate::config::load(self.store().read().tags().config_text()?)?;
+        let mut names: Vec<String> = config.user.name().map(str::to_owned).into_iter().collect();
+        names.extend(account_names());
+        let cwd = super::working_dir();
+        let home = super::read(&super::HOME).map(PathBuf::from);
+        names.extend(scribe_tools::project::git_user_name(
+            cwd.as_deref(),
+            home.as_deref(),
+        ));
+        Ok(names)
+    }
+
     /// The store and this context's ports, for a use case's `run`.
     pub(crate) fn core(&self) -> Ctx<'_, CommandError> {
         Ctx {
@@ -153,4 +168,25 @@ impl Transcripts for Context {
     ) -> Result<Option<ClaudeRead>, Unreadable> {
         payload::claude_window(&self.with_provider(provider), path, session, prior)
     }
+}
+
+fn account_names() -> Vec<String> {
+    #[cfg(unix)]
+    {
+        use nix::unistd::{User, geteuid};
+        match User::from_uid(geteuid()) {
+            Ok(Some(user)) => {
+                let full_name = user.gecos.to_string_lossy();
+                let name = full_name.split(',').next().unwrap_or_default();
+                vec![user.name, name.to_owned()]
+            }
+            Ok(None) => Vec::new(),
+            Err(error) => {
+                tracing::warn!(%error, "could not look up the account name for memory migration");
+                Vec::new()
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    Vec::new()
 }

@@ -34,6 +34,10 @@ pub(crate) enum StoreCommand {
     /// on its own. Refused while a session is switched on, while a rebuild checkpoint waits, and
     /// when there is nothing to import. A store whose records never moved into scribe.db is
     /// refused: migrate it with an earlier scribe build first.
+    ///
+    /// Also moves unverified now items to memory history and replaces known user names in their
+    /// text. A memory-only upgrade can run while sessions are switched on. With nothing to
+    /// migrate or recover, the command writes nothing.
     #[command(after_help = MIGRATE_EXAMPLES)]
     Migrate(MigrateArgs),
 }
@@ -73,6 +77,7 @@ pub(in crate::commands) fn output(outcome: Outcome) -> Output {
                     audit_torn: moved.audit_torn,
                     archives: moved.archives,
                     archived: moved.archived,
+                    legacy_now: moved.legacy_now,
                 })),
                 true,
             )

@@ -724,6 +724,7 @@ fn plan_refresh_commit(
                 text: format!("{}\n{}", item.title, item.text),
                 sources: item.sources.iter().map(ToString::to_string).collect(),
                 removed_at: now,
+                reason: None,
             });
         }
         out.removed.push(item.stem.to_string());

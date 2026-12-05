@@ -10,7 +10,7 @@
 //! [`revision_at`]) open read-only and never replay.
 
 use cw_sqlite::Writer as SqliteWriter;
-use cw_sqlite::rusqlite::{self, Connection, OptionalExtension};
+use cw_sqlite::rusqlite::{self, Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -23,6 +23,9 @@ use crate::error::{Error, Result};
 use crate::session::SessionId;
 
 const SELECT_REVISION: &str = "SELECT n, created, content, file_sha256 FROM profile_revisions";
+
+/// History reason for a `now` item that predates verbatim admission quotes.
+pub const LEGACY_NOW_REASON: &str = "legacy_unverified";
 
 /// One file operation of a journal: write `path` (relative to `memory/`) to
 /// `content`, or remove it when `content` is `None`. Applying one twice
@@ -52,6 +55,8 @@ pub struct HistoryRow {
     pub sources: Vec<String>,
     /// When it left memory.
     pub removed_at: OffsetDateTime,
+    /// Why it left memory, when the removal recorded a reason.
+    pub reason: Option<String>,
 }
 
 /// One undated `now` candidate to keep.
@@ -361,7 +366,10 @@ impl<'a> Writer<'a> {
     pub(crate) fn history(&self, kinds: &[&str]) -> Result<Vec<HistoryRow>> {
         let mut select = self
             .conn
-            .prepare("SELECT item, kind, text, sources, removed_at FROM memory_history ORDER BY id")
+            .prepare(
+                "SELECT item, kind, text, sources, removed_at, reason
+                 FROM memory_history ORDER BY id",
+            )
             .map_err(|e| self.err(e))?;
         let rows = select
             .query_map([], |row| {
@@ -371,12 +379,13 @@ impl<'a> Writer<'a> {
                     row.get::<_, String>(2)?,
                     row.get::<_, String>(3)?,
                     row.get::<_, String>(4)?,
+                    row.get::<_, Option<String>>(5)?,
                 ))
             })
             .map_err(|e| self.err(e))?;
         let mut out = Vec::new();
         for row in rows {
-            let (item, kind, text, sources, removed_at) = row.map_err(|e| self.err(e))?;
+            let (item, kind, text, sources, removed_at, reason) = row.map_err(|e| self.err(e))?;
             if !kinds.contains(&kind.as_str()) {
                 continue;
             }
@@ -387,6 +396,7 @@ impl<'a> Writer<'a> {
                 sources: serde_json::from_str(&sources)
                     .map_err(|e| Error::corrupt(&self.path, e))?,
                 removed_at: parse_time(&self.path, &removed_at)?,
+                reason,
             });
         }
         Ok(out)
@@ -502,6 +512,22 @@ pub(super) fn read<T: Default>(
         Err(e) => return Err(super::from_sqlite_error(e, started)),
     };
     Ok((f(&reader, reader.version(), &path)?, reader.immutable()))
+}
+
+/// Add the history reason used by format 33. A database whose version
+/// was reset can already have the column.
+pub(super) fn migrate_v22(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    let has_reason = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('memory_history') WHERE name = 'reason')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !has_reason {
+        tx.execute_batch(
+            "ALTER TABLE memory_history ADD COLUMN reason TEXT CHECK (length(reason) >= 1);",
+        )?;
+    }
+    Ok(())
 }
 
 /// The profile revisions and journal state, read-only.
@@ -628,16 +654,17 @@ pub(super) fn stage(
     for row in &commit.history {
         let sources = serde_json::to_string(&row.sources).map_err(|e| Error::corrupt(path, e))?;
         conn.execute(
-            "INSERT INTO memory_history (item, kind, text, sources, removed_at)
-                 SELECT ?1, ?2, ?3, ?4, ?5
+            "INSERT INTO memory_history (item, kind, text, sources, removed_at, reason)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6
                  WHERE NOT EXISTS (SELECT 1 FROM memory_history
-                     WHERE item = ?1 AND kind = ?2 AND text = ?3)",
+                     WHERE item = ?1 AND kind = ?2 AND text = ?3 AND reason IS ?6)",
             (
                 &row.item,
                 &row.kind,
                 &row.text,
                 &sources,
                 stamp(row.removed_at),
+                &row.reason,
             ),
         )
         .map_err(fail)?;

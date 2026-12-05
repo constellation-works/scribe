@@ -19,7 +19,7 @@ pub fn check_migrate_pending(pending: bool) -> Result<()> {
     if !pending {
         return Err(refusal(
             WriteRefusal::MigrateBlocked,
-            "the store is already in scribe.db and no pre-sqlite-* or pre-issue-* archive is left to import; there is nothing to migrate",
+            "the store has no pending archive import or unverified now items; there is nothing to migrate",
         ));
     }
     Ok(())

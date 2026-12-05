@@ -43,7 +43,7 @@ pub(crate) use entry::decode_entry;
 
 /// The newest store format: the format this build writes in exports and
 /// stamps, and the newest it accepts.
-pub(crate) const FORMAT: u32 = 32;
+pub(crate) const FORMAT: u32 = 33;
 
 /// What the frontmatter's `kind` says a Markdown record is.
 const SESSION_KIND: &str = "session";
@@ -689,6 +689,8 @@ pub(crate) fn decode_now(path: &Path, bytes: &[u8], stem: &str) -> Result<crate:
         sources: front.sources,
         updated: front.updated,
         raised: front.raised,
+        said: front.said,
+        closed: front.closed,
         title,
         text,
     })
@@ -702,6 +704,8 @@ pub(crate) fn encode_now(path: &Path, item: &crate::NowItem) -> Result<String> {
         sources: item.sources.clone(),
         updated: item.updated,
         raised: item.raised.clone(),
+        said: item.said.clone(),
+        closed: item.closed.clone(),
     })
     .map_err(|e| Error::corrupt(path, e))?;
     Ok(format!(

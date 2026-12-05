@@ -471,15 +471,18 @@ directory is read-only, so it was opened immutable; …` on stderr.
 
 **Store migrate** (phase 6, `store migrate`): `{"sessions", "switches",
 "cursors", "moved_to", "entries", "claims", "tags", "marks", "pickups",
-"audit_lines", "audit_torn", "archives", "archived"}`. Phase 8 adds
+"audit_lines", "audit_torn", "archives", "archived", "legacy_now"}`. Phase 8 adds
 `archives`, the `pre-sqlite-*` and `pre-issue-*` directories (and any group
 of files an interrupted move left) imported into the archive tables, and
 `archived`, the records imported (one per file, one per audit line).
-Nothing moves from files since phase 8, so the moved counts are 0 and
-`moved_to` is `null`; `audit_lines` and `audit_torn` are zero. The old fields stay for the contract. Plain is one line
-`<sessions>\t<switches>\t<cursors>\t<moved_to or ->\t<entries>\t<claims>\t<tags>\t<marks>\t<pickups>\t<audit_lines>\t<archives>\t<archived>`;
-the table prints one field per line (`audit torn` only when not 0). It is
-a write: audited as `store migrate`.
+The format-33 upgrade reports the number of unverified now items moved to
+memory history as `legacy_now`. The older move counts, `audit_lines` and
+`audit_torn` are zero, and `moved_to` is `null`. Plain is one line
+`<sessions>\t<switches>\t<cursors>\t<moved_to or ->\t<entries>\t<claims>\t<tags>\t<marks>\t<pickups>\t<audit_lines>\t<archives>\t<archived>\t<legacy_now>`.
+The table prints one field per line and omits `audit torn` when zero.
+The command is audited as `store migrate` and targets
+`store:memory:legacy_unverified` when it moves now items. The exported
+audit row for that move also has `"reason": "legacy_unverified"`.
 
 **Export** (phase 6, `export <dir>`): JSON `{"dir", "format", "sessions",
 "entries", "claims", "audit_lines", "files", "skipped"}`; `sessions`,
