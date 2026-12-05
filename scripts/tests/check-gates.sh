@@ -3151,6 +3151,68 @@ if ! grep -Fq "missing 1_overview.md" "$work/out"; then
   fail=1
 fi
 
+# --- sync-skills.py --check: provider-enumerating documents -------------
+# The provider list is read from PROVIDERS in sync-skills.py, so a fixture that
+# adds a fourth provider there is held to the same documents.
+provider_docs="README.md docs/guide.md crates/scribe/src/commands/AGENTS.md docs/design/scribe/references/glossary.md docs/design/scribe/2_design.md"
+provider_tree() { # provider_tree <name>: mirrors and documents naming all three providers
+  local t="$work/$1" d
+  mkdir -p "$t/scripts" "$t/skills/scribe"
+  cp "$GATES/sync-skills.py" "$t/scripts/sync-skills.py"
+  printf 'skill\n' >"$t/skills/scribe/SKILL.md"
+  for d in claude-code codex antigravity; do
+    mkdir -p "$t/plugin/$d/skills/scribe"
+    cp "$t/skills/scribe/SKILL.md" "$t/plugin/$d/skills/scribe/SKILL.md"
+  done
+  for d in $provider_docs; do
+    mkdir -p "$t/$(dirname "$d")"
+    printf 'Claude Code, Codex and Antigravity\n' >"$t/$d"
+  done
+}
+sync_skills_check() { # sync_skills_check <pass|fail> <tree> <what>
+  n=$((n + 1))
+  local got=pass
+  python3 "$2/scripts/sync-skills.py" --check >"$work/out" 2>&1 || got=fail
+  if [[ "$got" != "$1" ]]; then
+    echo "check-gates: FAIL: sync-skills.py --check on $3: expected $1, got $got" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+}
+provider_tree provider-ok
+sync_skills_check pass "$work/provider-ok" "documents naming every mirrored provider"
+
+provider_tree provider-readme
+printf 'Claude Code and Codex\n' >"$work/provider-readme/README.md"
+sync_skills_check fail "$work/provider-readme" "a README.md without Antigravity"
+if ! grep -Fq "README.md: Antigravity" "$work/out"; then
+  echo "check-gates: FAIL: sync-skills.py lacks its README.md Antigravity diagnostic" >&2
+  fail=1
+fi
+
+for d in $provider_docs; do
+  tree_name="provider-missing-$(printf '%s' "$d" | tr '/.' '--')"
+  provider_tree "$tree_name"
+  printf 'Claude Code and Codex\n' >"$work/$tree_name/$d"
+  sync_skills_check fail "$work/$tree_name" "$d without Antigravity"
+done
+
+provider_four="provider-four"
+provider_tree "$provider_four"
+sed -i 's/^PROVIDERS = .*/PROVIDERS = ("claude-code", "codex", "antigravity", "gemini-cli")/' \
+  "$work/$provider_four/scripts/sync-skills.py"
+mkdir -p "$work/$provider_four/plugin/gemini-cli/skills/scribe"
+cp "$work/$provider_four/skills/scribe/SKILL.md" "$work/$provider_four/plugin/gemini-cli/skills/scribe/SKILL.md"
+sync_skills_check fail "$work/$provider_four" "a fourth provider tuple entry no document names"
+if ! grep -Fq "Gemini Cli" "$work/out"; then
+  echo "check-gates: FAIL: sync-skills.py did not name the fourth provider" >&2
+  fail=1
+fi
+for d in $provider_docs; do
+  printf 'Claude Code, Codex, Antigravity and Gemini Cli\n' >"$work/$provider_four/$d"
+done
+sync_skills_check pass "$work/$provider_four" "a fourth provider every document names"
+
 if [[ "$fail" -eq 0 ]]; then
   echo "check-gates: ok ($n cases)"
 fi
