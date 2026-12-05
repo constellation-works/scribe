@@ -5,11 +5,11 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 
 use super::{
-    Config, Conversation, Ctx, Job, Known, Label, MemoryTally, PassError, PassPayload, PassReport,
-    PassRunError, PortError, Redactor, SessionControl, SessionId, Window, control, memory, pass,
-    refuse_forgotten,
+    Config, Ctx, Job, Known, Label, MemoryTally, PassError, PassPayload, PassReport, PassRunError,
+    PortError, Redactor, SessionControl, SessionId, control, memory, pass, refuse_forgotten,
 };
 use crate::Provider;
+use crate::apps::session::rules::pass::window_digest;
 use crate::apps::tag::ConfigReads;
 use crate::models::{SessionAnswer, SessionHeader, SessionWindowInput};
 
@@ -812,7 +812,12 @@ fn prepare_one<E: PortError>(
             switch: switch.clone(),
             window_end_uuid: window.through.clone(),
             last_window: window.last,
-            digest: digest(&data, &window),
+            digest: window_digest(
+                &data.messages,
+                &window.request.messages,
+                &data.cwd,
+                &window.through,
+            ),
             catalog: selection.catalog.clone(),
             cursor_seal: result.cursor.seal_of(),
             seal: String::new(),
@@ -1015,7 +1020,16 @@ pub(crate) fn apply<E: PortError>(
         &data,
         Some((&basis.window_end_uuid, basis.last_window)),
     ) {
-        Ok(Some(window)) if digest(&data, &window) == basis.digest => window,
+        Ok(Some(window))
+            if window_digest(
+                &data.messages,
+                &window.request.messages,
+                &data.cwd,
+                &window.through,
+            ) == basis.digest =>
+        {
+            window
+        }
         Ok(_)
         | Err(PassError {
             code: "record_changed",
@@ -1135,19 +1149,6 @@ fn record_failure<E: PortError>(
             .change_control(|state| control::fail(state, id, ctx.clock.now()))?;
         Ok(true)
     })
-}
-
-fn digest(data: &Conversation, window: &Window) -> String {
-    let through = data
-        .messages
-        .iter()
-        .position(|m| m.uuid == window.through)
-        .map_or(data.messages.as_slice(), |n| &data.messages[..=n]);
-    crate::text::bytes_sha256(
-        json!([window.request.messages, data.cwd, through])
-            .to_string()
-            .as_bytes(),
-    )
 }
 
 /// A SHA-256 seal over `value`, labeled by what it seals.
