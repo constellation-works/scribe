@@ -644,7 +644,9 @@ def unbreakable(covering):
 def check_width(source, lexed, limit):
     # STD-12 R13: R5 is enforced by a script because rustfmt's
     # `error_on_line_overflow` is unstable.
-    lines = source.splitlines()
+    # Match direction_lex.tokenize: only LF advances a Rust source line.
+    # str.splitlines() also treats U+2028 and other Unicode separators as breaks.
+    lines = source.split("\n")
     spans = {}
     for token in lexed:
         if token.kind == "WS":
