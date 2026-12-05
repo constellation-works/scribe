@@ -3,7 +3,8 @@ use scribe_core::apps::proposal::{self, Command, exec};
 use scribe_core::composition::Context;
 
 use super::outcome::output;
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 
 pub(super) const ADD_EXAMPLES: &str = "Examples:\n  scribe proposal add --kind stale --older <id> --reason 'Review needed' --author opus";
 

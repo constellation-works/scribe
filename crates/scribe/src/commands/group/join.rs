@@ -4,7 +4,8 @@ use scribe_core::composition::Context;
 use scribe_core::{AuthorName, Label};
 
 use super::outcome::output;
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 
 pub(super) const JOIN_EXAMPLES: &str =
     "Example: scribe group join <id> --as editor --author aide --role reviewer";

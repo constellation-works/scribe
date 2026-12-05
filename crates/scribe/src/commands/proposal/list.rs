@@ -5,7 +5,8 @@ use scribe_core::{AuthorKind, ProposalFilter, ProposalState};
 
 use super::outcome::output;
 use crate::commands::{AuthorKindArg, DateArgs};
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 
 pub(super) const LIST_EXAMPLES: &str = "\
 Examples:

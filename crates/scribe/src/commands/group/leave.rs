@@ -3,7 +3,8 @@ use scribe_core::apps::group::{Command, exec};
 use scribe_core::composition::Context;
 
 use super::outcome::output;
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 
 pub(super) const LEAVE_EXAMPLES: &str = "Example: scribe group leave";
 

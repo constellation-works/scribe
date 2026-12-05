@@ -4,7 +4,8 @@ use scribe_core::composition::Context;
 
 use super::outcome::output;
 use crate::commands::{StdinError, read_stdin_bounded};
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 
 /// The most bytes `memory apply` reads from stdin.
 const MAX_APPLY_INPUT: u64 = 1024 * 1024;

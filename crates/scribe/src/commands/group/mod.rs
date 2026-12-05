@@ -13,7 +13,8 @@ mod show;
 use clap::Subcommand;
 use scribe_core::composition::Context;
 
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 use backfill::BackfillArgs;
 use close::CloseArgs;
 use evidence::EvidenceArgs;

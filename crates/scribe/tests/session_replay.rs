@@ -30,10 +30,9 @@ use std::path::{Path, PathBuf};
 
 use subject::*;
 use support::command::Exit::Success;
-use support::replay::{
-    self, Mode,
-    redact::{Key, redact_recording},
-};
+use support::replay;
+use support::replay::Mode;
+use support::replay::redact::{Key, redact_recording};
 use support::{Fixture, copy_private};
 
 /// Harness controls these tests read. They steer the test run, not the shipped

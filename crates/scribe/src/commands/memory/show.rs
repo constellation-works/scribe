@@ -3,7 +3,8 @@ use scribe_core::apps::memory::{Command, exec};
 use scribe_core::composition::Context;
 
 use super::outcome::output;
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 
 pub(super) const SHOW_EXAMPLES: &str = "\
 With no id, prints the memory block the session-start brief embeds:

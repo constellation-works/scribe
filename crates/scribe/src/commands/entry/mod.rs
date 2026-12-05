@@ -17,7 +17,8 @@ use clap::builder::{PossibleValuesParser, TypedValueParser};
 use scribe_core::composition::Context;
 use scribe_core::{EntryStatus, ItemState};
 
-use crate::{error::CliError, output::Output};
+use crate::error::CliError;
+use crate::output::Output;
 use add::AddArgs;
 use answer::AnswerArgs;
 use close::CloseArgs;
