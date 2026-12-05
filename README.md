@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.svg" alt="scribe logo" width="96" height="96" /></p>
+
 <h1 align="center"><a href="https://github.com/constellation-works/scribe">scribe</a></h1>
 
 <p align="center">A local record of what you asked to remember.</p>
