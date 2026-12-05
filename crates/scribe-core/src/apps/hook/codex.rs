@@ -206,7 +206,7 @@ where
     };
     let rollout = match crate::codex::parse(&bytes) {
         Ok(rollout) => rollout,
-        Err(_) if crate::codex::excluded_thread(&bytes) => {
+        Err(_) if crate::codex::excluded_thread(&bytes, &id) => {
             *excluded = true;
             return Ok(silent(event));
         }

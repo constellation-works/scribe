@@ -36,7 +36,7 @@ pub struct Rollout {
 /// Whether a well-formed rollout explicitly identifies an excluded thread.
 /// Unknown or missing metadata remains a provenance refusal.
 #[must_use]
-pub fn excluded_thread(bytes: &[u8]) -> bool {
+pub fn excluded_thread(bytes: &[u8], expected: &SessionId) -> bool {
     let rows: Result<Vec<Value>, _> = bytes
         .split(|b| *b == b'\n')
         .filter(|line| !line.is_empty())
@@ -50,11 +50,29 @@ pub fn excluded_thread(bytes: &[u8]) -> bool {
     if metas.next().is_some() {
         return false;
     }
+    if session_identity(&meta["payload"]).as_ref() != Ok(expected) {
+        return false;
+    }
     let source = &meta["payload"]["source"];
     matches!(source.as_str(), Some("exec" | "codex_exec"))
         || source
             .as_object()
             .is_some_and(|obj| obj.contains_key("subagent"))
+}
+
+fn session_identity(meta: &Value) -> Result<SessionId, String> {
+    let session: SessionId = meta["id"]
+        .as_str()
+        .ok_or("Codex session_meta has no id")?
+        .parse()
+        .map_err(|_| "invalid Codex session id")?;
+    if meta
+        .get("session_id")
+        .is_some_and(|id| id.as_str() != Some(session.as_str()))
+    {
+        return Err(String::from("contradictory Codex session identity"));
+    }
+    Ok(session)
 }
 
 /// Parse a supported main user thread. Unsupported or contradictory identity
@@ -86,17 +104,7 @@ pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
             "Codex transcript is not a supported main user thread (subagent, automation or missing thread_source)",
         ));
     }
-    let session: SessionId = meta["id"]
-        .as_str()
-        .ok_or("Codex session_meta has no id")?
-        .parse()
-        .map_err(|_| "invalid Codex session id")?;
-    if meta
-        .get("session_id")
-        .is_some_and(|id| id.as_str() != Some(session.as_str()))
-    {
-        return Err(String::from("contradictory Codex session identity"));
-    }
+    let session = session_identity(meta)?;
     let cwd = meta["cwd"]
         .as_str()
         .ok_or("Codex session_meta has no cwd")?
