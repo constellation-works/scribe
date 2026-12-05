@@ -471,7 +471,9 @@ express. "Module" includes any file added later.
   or util app.
 - **The host and sockets, in the core:** `composition.rs` imports no app,
   `rustix` and `tempfile` are banned in production core dependencies, and
-  `std::net` is banned. Clippy bans subprocess execution across production code.
+  Clippy bans `std::net::{TcpStream, TcpListener, UdpSocket}` (`clippy.toml`,
+  denied workspace-wide, so spelling and aliasing do not matter). Clippy also
+  bans subprocess execution across production code.
 - **The store:** only `db/` names `cw_sqlite` or `rusqlite` (through
   `cw_sqlite::rusqlite`), and no scribe source sets journal mode,
   `synchronous`, `busy_timeout`, `user_version`, `secure_delete`,
@@ -481,8 +483,9 @@ express. "Module" includes any file added later.
   name it; `db/codec.rs` does no file I/O (it never
   names `db/files.rs`, `cw-fs` or `cw-sqlite`); `contracts/` imports no `db`
   or `repository`, has no `check_*` function and reads no clock.
-- **The tools:** nothing names `scribe_core` or `std::net`, calls
-  `Store::write`, reads the clock or draws randomness.
+- **The tools:** nothing names `scribe_core`, calls `Store::write`, reads the
+  clock or draws randomness; Clippy bans `std::net` socket types here as in
+  the core.
 - **The binary:** names no `scribe_store`, `scribe_tools` or
   `scribe_core::runtime` path; `output/` imports no `app`, `cli` or
   `commands`; `clippy.toml` lists `std::io::{stdout,stderr}` and

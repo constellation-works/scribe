@@ -529,12 +529,16 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   the disallowed-path lint covers `main`, so commands exit through normal
   error handling and `ExitCode`);
 - `std::sync::mpsc::channel` is banned in production code.
+- `std::net::{TcpStream, TcpListener, UdpSocket}` are banned in every crate
+  through `clippy::disallowed_types`, so no spelling (alias, absolute path,
+  grouped import or macro expansion) opens a socket in `scribe-core` or
+  `scribe-tools`; `scripts/tests/check-gates.sh` requires each of those
+  spellings to fail in both crates.
 - `rusqlite::Connection::open` and its `open_with_flags` forms (banned with no
   production exemption since `scribe-store` opens `scribe.db` through
   `cw-sqlite`).
 
-`scripts/check-dependency-direction.sh` holds the crate, socket and module
-rules:
+`scripts/check-dependency-direction.sh` holds the crate and module rules:
 
 - the banned crates per crate, from the table above (normal and build
   dependencies across all targets; dev-dependencies are exempt, including
@@ -550,7 +554,7 @@ rules:
   counts as the `crate::` path it names;
 - the core's root modules are `apps`, `composition`, `config` and `runtime`: `lib.rs` declares a file module only for one of them;
 - no `apps/common`, `apps/shared` or `apps/util`;
-- no `std::net` in `scribe-core` or `scribe-tools`, and `composition.rs` imports no app;
+- `composition.rs` imports no app;
 - the binary names no `scribe_store`, `scribe_tools` or
   `scribe_core::runtime` path;
 - in `scribe-tools`, nothing names `scribe_core`, calls `Store::write`,

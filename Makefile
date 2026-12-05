@@ -68,21 +68,13 @@ fmt-check:
 # (STD-04 R2, R12). Two groups of cases in check-gates.sh compile fixtures, and
 # neither builds a Scribe crate. The Clippy cases build small fixture crates
 # with cargo clippy, so structure needs the clippy component and fails without
-# it (STD-04 R10). The Rust 2024 dependency-direction cases (the braced-enum
-# sibling, the standalone braced-variant declaration after a discriminant and
-# attribute, five bare function-pointer cases, three braced const generic
-# default cases, stringify, src/bin crate-root stringify, an inline-module
-# stringify export, comparison cases including a multi-argument turbofish
-# discriminant, and a braced-variant declaration after a turbofish
-# discriminant) compile their fixture files
-# with `rustc` for Rust 2024 metadata only and need no clippy. The
-# terminal-guard alias-scoping cases (the `self::`, `super::`
+# it (STD-04 R10). The terminal-guard alias-scoping cases (the `self::`, `super::`
 # and `crate::` stream reexports, block-local, test-only and module-level
 # `std::io` aliases, and an absolute `::` extern path beside a same-named
-# local module) compile one fixture each the same way; the extern path also
-# passes `--extern`. A case outside a crate root compiles the module root
-# that declares it. Outside these compiled
-# cases, the checks read manifests (cargo metadata, no compile) and source files.
+# local module) compile one fixture each with `rustc` for Rust 2024 metadata
+# only and need no clippy; the extern path also passes `--extern`. A case
+# outside a crate root compiles the module root that declares it. Outside these
+# compiled cases, the checks read manifests (cargo metadata, no compile) and source files.
 # The install target's cases (scripts/tests/check-make-install.sh) compile too,
 # but only a one-file fixture crate named scribe, not a Scribe crate.
 structure:
