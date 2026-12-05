@@ -123,6 +123,7 @@ Invariants:
 | `consistency` | `consistency` |
 | `hook` | `hook` |
 | `init` | `init` |
+| `update` | `update` |
 | `store`, `export` | `store` (both act on the one store resource; see the amendment below) |
 
 Every top-level command except `plugin` maps to exactly one app.
@@ -205,7 +206,7 @@ config/voice.rs      the prompt half of voice
   the guard record it:
 
   ```
-  tag < mark < memory < entry < proposal < session < transcript < group < search < brief < consistency < hook < init < store
+  tag < mark < memory < entry < proposal < session < transcript < group < search < brief < consistency < hook < init < update < store
   ```
 - There is no `apps/common`, `apps/shared` or `apps/util`. Code two apps need
   goes to the lower of the two in the order above, to `runtime` if it is about

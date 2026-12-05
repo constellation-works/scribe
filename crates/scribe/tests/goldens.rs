@@ -500,4 +500,49 @@ fn environment_table_matches_guide() {
     );
 }
 
+/// `update --check --json` against a fake GitHub whose newest release is
+/// 9.9.9, for a project initialized for Claude Code. The running version,
+/// the executable and the project are machine paths and the build's
+/// version, so they are replaced by placeholders before the comparison.
+#[cfg(unix)]
+#[test]
+fn update_check_matches_golden() {
+    let fx = Fixture::new();
+    let assets = fx.elsewhere("assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(assets.join("latest.json"), r#"{"tag_name":"v9.9.9"}"#).unwrap();
+    fx.fake_program(
+        "curl",
+        &format!(
+            "#!/bin/sh\nfor last; do :; done\ncase \"$last\" in */releases/latest) cat '{}/latest.json' ;; *) exit 22 ;; esac\n",
+            assets.display()
+        ),
+    );
+    let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+    let project = fx.elsewhere("project");
+    fx.create_private_dir_all(&project);
+    let target = project.to_str().unwrap();
+    let mut init = fx.cmd(&["--provider", "claude-code", "init", "--target", target]);
+    init.env("PATH", &path);
+    fx.check(&mut init, Success);
+    let mut check = fx.cmd(&["update", "--check", "--target", target, "--json"]);
+    check.env("PATH", &path);
+    let out = text(&fx.check(&mut check, Success).stdout);
+    let project = std::fs::canonicalize(&project).unwrap();
+    let exe = std::fs::canonicalize(support::BIN).unwrap();
+    let normalized = out
+        .replace(exe.to_str().unwrap(), "<scribe>")
+        .replace(exe.parent().unwrap().to_str().unwrap(), "<install-dir>")
+        .replace(project.to_str().unwrap(), "<project>")
+        .replace(
+            &format!("\"running\": \"{}\"", env!("CARGO_PKG_VERSION")),
+            "\"running\": \"<running>\"",
+        );
+    report(
+        &compare_golden("output/update-check.json", &normalized)
+            .into_iter()
+            .collect::<Vec<_>>(),
+    );
+}
+
 include!("golden_cases/entry_output.rs");

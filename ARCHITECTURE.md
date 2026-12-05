@@ -29,7 +29,7 @@ scribe  ->  scribe-core  ->  scribe-store
 | Crate | Owns | Internal dependencies | Banned |
 |-------|------|-----------------------|--------|
 | `scribe` (binary) | Argument declarations, the grouped root help, the mapping from arguments to an app's `Command`, rendering and exit codes. Rendered command payloads use the kit's `cw-cli` sink. Scribe writes startup help and version to locked stdout, usage errors to stderr, and logging to stderr; the kit's terminal probe supplies help width and the post-parse console decision. It reads no environment variable: composition reads selected host, configuration and log values and passes them alongside a `cw-app` process snapshot for the terminal decision. It declares no audit and decides nothing about a record. | `scribe-core` only | `rusqlite`, `cw-sqlite` |
-| `scribe-core` | The apps (`apps/<app>/`), the `runtime/` they run against, composition (`composition.rs`, which reads selected host, configuration and log variables and separately captures the full process environment as the terminal snapshot, and declares fixed variables in the environment usage table as `cw-app` `EnvVar`s) and the config (`config.rs`). Configured redaction variables are read live when composition builds the redactor. Only `apps/init/install.rs` names `cw-fs` (the project scaffold's atomic writes and lock). | `scribe-store`, `scribe-tools` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `rustix`, `tempfile` |
+| `scribe-core` | The apps (`apps/<app>/`), the `runtime/` they run against, composition (`composition.rs`, which reads selected host, configuration and log variables and separately captures the full process environment as the terminal snapshot, and declares fixed variables in the environment usage table as `cw-app` `EnvVar`s) and the config (`config.rs`). Configured redaction variables are read live when composition builds the redactor. Only `apps/init/install.rs` names `cw-fs` (the project scaffold's atomic writes and lock). Only `apps/update/child.rs` runs a child process, through the kit's `cw-supervise` (`scribe update`'s `curl`, `npm` and new-binary `init`). | `scribe-store`, `scribe-tools` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `rustix`, `tempfile` |
 | `scribe-store` | The data root and `scribe.db`, one repository per record, and the record shapes (`contracts/`). The only crate that touches the data root. Its file layer is the kit's `cw-fs` (durable writes, owner-only checks, capped reads, the advisory lock) and its SQLite open, configuration, migration and WAL-checkpoint layer is the kit's `cw-sqlite` (using `cw-sqlite`'s re-exported `rusqlite`); the store keeps no copy. | — | `clap`, `tracing-subscriber`, any terminal crate, direct `rusqlite` |
 | `scribe-tools` | The functions hooks and activities are built from, each subject whole in one place: transcripts found, read and parsed, the pass window, `#scribe` markers and control lines, hook payloads, project lookup, the origin guard and the text primitives. Its own `fs.rs` is its only file access. | `scribe-store` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `tempfile` |
 
@@ -89,6 +89,7 @@ environment variable, or branches on a record's state.
 | `consistency` | `consistency` |
 | `hook` | `hook` |
 | `init` | `init` |
+| `update` | `update` |
 | `store`, `export` | `store` |
 
 `plugin call` serves the Orbit plugin's tools. Its routine and workflow tools
@@ -100,18 +101,18 @@ flow of their own. The handler resolves the envelope's root with `Context::at`
 and calls the app's `exec` (or command handler that owns the work). `plugin` is
 the Orbit backend's transport, not a subject, so it has no app of its own.
 
-The `commands/` layer (17 modules) imports only strictly earlier modules in
+The `commands/` layer (18 modules) imports only strictly earlier modules in
 this order (STD-02 R39):
 
 ```
-instruction < store < brief < consistency < entry < export < group < hook < init < mark < memory < proposal < search < session < tag < transcript < plugin
+instruction < store < brief < consistency < entry < export < group < hook < init < update < mark < memory < proposal < search < session < tag < transcript < plugin
 ```
 
-The `output/` layer (17 modules: `common/` plus one file per top-level command,
+The `output/` layer (18 modules: `common/` plus one file per top-level command,
 STD-02 R48) imports only strictly earlier modules in this order (STD-02 R39):
 
 ```
-common < entry < export < group < hook < init < mark < memory < proposal < search < session < store < tag < transcript < brief < consistency < plugin
+common < entry < export < group < hook < init < update < mark < memory < proposal < search < session < store < tag < transcript < brief < consistency < plugin
 ```
 
 ## `scribe-core`
@@ -186,7 +187,7 @@ Apps import each other in one order, lowest first, and only through what the
 lower app's `mod.rs` exports, never one of its flow files:
 
 ```
-tag < mark < memory < entry < proposal < session < transcript < group < search < brief < consistency < hook < init < store
+tag < mark < memory < entry < proposal < session < transcript < group < search < brief < consistency < hook < init < update < store
 ```
 
 `entry` and `memory` call `tag`; `proposal` calls `entry` and `tag`;
@@ -194,8 +195,8 @@ tag < mark < memory < entry < proposal < session < transcript < group < search <
 `session` and `tag`; `group` calls `entry`, `session` and `tag`; `search` calls
 `entry`, `session` and `tag`; `brief` calls `memory` and `session`;
 `consistency` calls `proposal`, `session` and `tag`; `hook` calls `brief`,
-`entry`, `group`, `mark`, `proposal`, `session` and `tag`; `init`, `mark`,
-`store` and `tag` call no app. Code two apps need goes to the lower
+`entry`, `group`, `mark`, `proposal`, `session` and `tag`; `init`, `update`,
+`mark`, `store` and `tag` call no app. Code two apps need goes to the lower
 one, to `runtime` if it is about the context (ids, errors, audit), or to
 `scribe-tools` if it is about transcripts, windows, markers or payloads.
 There is no common, shared or util app. A relative `super::`

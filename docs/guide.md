@@ -271,6 +271,57 @@ exact Codex `$scribe on|off|status` or `$scribe group <slug>` (including a Codex
 state. Do not initialize project hooks and install the native plugin for the
 same project unless you want both hook sources.
 
+## Update
+
+`scribe update` brings the binary to a published release, then reruns the new
+binary's `init` for the projects it finds:
+
+```sh
+scribe update --check                      # report only: the release and the projects found
+scribe update                              # the newest release
+scribe update --version 0.3.0 --target /absolute/path/to/project
+```
+
+With no `--version`, the newest release is looked up once on the GitHub API,
+and every later step uses that exact tag. `update` only acts on a binary whose
+installer it can prove:
+
+- **The checksum installer.** `install.sh` writes `.scribe-installed.sha256`
+  beside the binary. When that receipt matches the binary, `update` downloads
+  the release, checks it against the release's `.sha256` sidecar, stages it
+  beside the old binary, renames it over, and rewrites the receipt.
+- **The npm package.** A binary inside the `@orbit-tools/scribe` package is
+  never written: `update` runs `npm install -g @orbit-tools/scribe@<version>`,
+  then checks that this package now names the release and its binary
+  changed. When the `npm` on `PATH` belongs to another Node, or a
+  project-local or `npx` copy of scribe ran, npm upgrades another prefix:
+  `update` says so with the command and converges nothing.
+- **Anything else** (`make install`, a copy, a binary changed since it was
+  installed, including while the release downloaded) is never replaced. `update` reports the commands that install the
+  release by hand and changes nothing.
+
+When `curl` or `npm` is missing or fails, `update` stops and prints the exact
+commands to run instead. Downloads use the installer's `curl` flags: HTTPS on
+every hop and no `.curlrc`, plus a connect timeout and an idle deadline, so a
+stalled transfer ends while a slow one finishes. Replacing the binary needs
+Unix; elsewhere `update` reports the commands. `update` never runs on its own
+and never checks for a release unless you run it.
+
+After the binary is current, `update` runs `<binary> --root <root> --provider <p> init
+--target <dir>` for each provider whose `scribe-init.json` receipt is in the
+working directory, or in `--target`. `init` keeps no list of projects, so run
+`scribe update --target <dir>` once for each other initialized project. Each
+`init` converges as described above: your edits stop it with a conflict, and
+hooks are never trusted for you. A Codex project whose files changed needs its
+hooks reviewed again.
+
+Rerunning `update` changes nothing once everything is current, and finishes a
+run that stopped part way. Every child it runs (`curl`, `npm`, `init`) runs in
+its own process group with a deadline, and gets only `PATH`, `HOME`, `USER`,
+`LOGNAME`, the locale and `TMPDIR`, plus the proxy, trust-store and npm
+configuration variables the download needs
+([decision](design/scribe/4_decisions.md#scribe-update-runs-supervised-children)).
+
 ## Codex plugin
 
 The local package is `plugin/codex/`. The marketplace manifest is
@@ -547,7 +598,7 @@ keys. Choose activity crews in the Orbit plugin settings.
 | `CODEX_THREAD_ID` | The Codex session a command runs in, which `group` names as the caller for Codex. | — | — |
 | `ANTIGRAVITY_APP_DATA_DIR` | Where Antigravity keeps its state and transcripts under `brain`, searched alongside the existing `$HOME/.gemini/antigravity-cli`, `antigravity` and `antigravity-ide` directories. | — | — |
 | `ANTIGRAVITY_CONVERSATION_ID` | The Antigravity conversation a command runs in, which `group` names as the caller. | — | — |
-| `PATH` | The directories searched for the `claude` or `codex` program. `init` refuses a runtime that is not executable on them. | — | — |
+| `PATH` | The directories searched for the `claude` or `codex` program, and for `curl` and `npm` by `update`. `init` refuses a runtime that is not executable on them. | — | — |
 | `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code sign-in token. Scribe masks its value when set. | — | — |
 | `ANTHROPIC_API_KEY` | Anthropic API key. Scribe masks its value when set. | — | — |
 | `OPENAI_API_KEY` | OpenAI API key. Scribe masks its value when set. | — | — |

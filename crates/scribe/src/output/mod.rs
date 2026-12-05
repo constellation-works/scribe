@@ -25,6 +25,7 @@ mod session;
 mod store;
 mod tag;
 mod transcript;
+mod update;
 
 use scribe_core::ShortIds;
 use std::io::Write;
@@ -144,6 +145,8 @@ pub(crate) enum Record {
 pub(crate) enum Output {
     /// Provider integration scaffold result.
     Init(scribe_core::apps::init::InitReport),
+    /// What `update` found and did.
+    Update(scribe_core::apps::update::UpdateReport),
     /// A list result.
     List {
         /// The records returned, in order.
@@ -223,6 +226,7 @@ impl RenderOutput for Output {
             Self::GroupEvidence(_) | Self::PassStep(_) => SinkStyle::MachinePrettyJson,
             Self::GroupBackfill(_) => SinkStyle::Compact,
             Self::Init(_)
+            | Self::Update(_)
             | Self::List { .. }
             | Self::Show { .. }
             | Self::Written { .. }
@@ -239,6 +243,7 @@ impl RenderOutput for Output {
     ) -> cw_cli::Result<()> {
         match self {
             Self::Init(report) => init::emit(sink, report),
+            Self::Update(report) => update::emit(sink, report),
             Self::List {
                 records,
                 total,
@@ -281,6 +286,7 @@ impl RenderOutput for Output {
         match self {
             Self::Pass(report) => report.failure().map_or(Ok(()), Err),
             Self::Init(_)
+            | Self::Update(_)
             | Self::List { .. }
             | Self::Show { .. }
             | Self::Written { .. }

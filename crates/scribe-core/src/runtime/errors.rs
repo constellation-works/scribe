@@ -130,6 +130,16 @@ pub enum CommandError {
         /// Diagnostic.
         message: String,
     },
+    /// `scribe update` could not bring the executable or a project to the
+    /// release.
+    #[error("{message}")]
+    Update {
+        /// Stable error code: `update_failed`, `checksum_mismatch`,
+        /// `binary_unowned`, `npm_required` or `npm_not_upgraded`.
+        code: &'static str,
+        /// What failed and what to do.
+        message: String,
+    },
     /// `session pass --session` named a session that is not switched on.
     #[error(
         "session {0} is not switched on, so it is never passed; /scribe on in that session switches it on"
@@ -203,6 +213,7 @@ impl CommandError {
             Self::HookPayload(_) => "hook_payload_invalid",
             Self::Read { .. } => "io_error",
             Self::SessionPassStep { code, .. } => code,
+            Self::Update { code, .. } => code,
             Self::SessionNotOn(_) => "session_not_on",
             Self::SegmentNotFound { .. } => "segment_not_found",
             Self::ConfirmRequired { .. } | Self::ForgetConfirmRequired(_) => "confirm_required",

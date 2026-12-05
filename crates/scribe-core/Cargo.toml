@@ -25,6 +25,9 @@ cw-base = { workspace = true }
 # Command dispatch, write-ahead audit, and the process environment snapshot.
 cw-app = { workspace = true }
 cw-fs = { workspace = true }
+# `scribe update`'s children (curl, npm, the new binary's init), each in its
+# own process group with a deadline, a sweep and capped output (STD-03 R11-R15).
+cw-supervise = { workspace = true }
 scribe-store = { workspace = true }
 scribe-tools = { workspace = true }
 serde = { workspace = true }

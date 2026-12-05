@@ -28,6 +28,7 @@ mod session;
 mod store;
 mod tag;
 mod transcript;
+mod update;
 
 use clap::{Args, Subcommand};
 use scribe_core::composition::Context;
@@ -55,6 +56,13 @@ pub(crate) enum Command {
     ///
     /// Requires --provider, preserves existing edits, and never trusts hooks.
     Init(init::InitArgs),
+    /// Install a scribe release and converge the projects init scaffolded
+    ///
+    /// Installs the newest published release, or the one --version names, over the running scribe, then reruns the new binary's init for every project directory whose scribe init receipt it finds.
+    ///
+    /// The download is checked against the release's published checksum before anything is replaced. Where npm owns the binary, update runs npm install -g @orbit-tools/scribe@<version> instead, or names that command when npm is not on PATH. Projects converge as init converges them: your edits stop it with a conflict, and hooks are never trusted for you. Rerunning update is idempotent and finishes a run that did not.
+    #[command(disable_version_flag = true, after_help = update::EXAMPLES)]
+    Update(update::UpdateArgs),
     /// Read entries and write agent notes
     #[command(subcommand, after_help = entry::ENTRY_EXAMPLES)]
     Entry(EntryCommand),
@@ -243,6 +251,7 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
             )
         }
         Output::Init(_)
+        | Output::Update(_)
         | Output::Hook(_)
         | Output::AntigravityHook(_)
         | Output::Plugin(_)
@@ -284,6 +293,7 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
 pub(crate) fn run(command: Command, ctx: &Context) -> Result<Output, CliError> {
     match command {
         Command::Init(args) => init::run(args, ctx),
+        Command::Update(args) => update::run(args, ctx),
         Command::Group(command) => group::run(command, ctx),
         Command::Entry(command) => entry::run(command, ctx),
         Command::Session(command) => session::run(command, ctx),

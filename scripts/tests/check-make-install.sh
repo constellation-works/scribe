@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/tests/check-make-install.sh — cases for the install target (Makefile
-# `install`, README "Other ways to set it up"; ORB-30922). Each case builds a
+# `install`, README "Install without npm"; ORB-30922). Each case builds a
 # one-file fixture crate named scribe in a temporary directory and runs the
 # target against it, so the cases need no network and compile in seconds. The
 # relocated cases move Cargo's target directory with CARGO_TARGET_DIR, with the

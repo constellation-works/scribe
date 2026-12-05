@@ -176,6 +176,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cw-supervise"
+version = "0.1.0"
+source = "git+https://github.com/constellation-works/satellites?rev=9d814d96f59e09462979c28992b3dce33aa5093c#9d814d96f59e09462979c28992b3dce33aa5093c"
+dependencies = [
+ "rustix",
+ "thiserror",
+]
+
+[[package]]
 name = "deranged"
 version = "0.5.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -481,6 +490,7 @@ dependencies = [
  "cw-app",
  "cw-base",
  "cw-fs",
+ "cw-supervise",
  "rusqlite",
  "scribe-core",
  "scribe-store",

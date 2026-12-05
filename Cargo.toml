@@ -23,12 +23,14 @@ repository = "https://github.com/constellation-works/scribe"
 # The cw-kit (https://github.com/constellation-works/satellites): file access
 # for a private data directory (cw-fs), SQLite open/configure/migrate
 # (cw-sqlite), the output sink (cw-cli), command execution and audit (cw-app),
-# and the shared command error type (cw-base). Pin all kit crates together.
+# the shared command error type (cw-base), and `scribe update`'s supervised
+# children (cw-supervise). Pin all kit crates together.
 cw-base = { git = "https://github.com/constellation-works/satellites", rev = "9d814d96f59e09462979c28992b3dce33aa5093c" }
 cw-fs = { git = "https://github.com/constellation-works/satellites", rev = "9d814d96f59e09462979c28992b3dce33aa5093c" }
 cw-sqlite = { git = "https://github.com/constellation-works/satellites", rev = "9d814d96f59e09462979c28992b3dce33aa5093c" }
 cw-cli = { git = "https://github.com/constellation-works/satellites", rev = "9d814d96f59e09462979c28992b3dce33aa5093c" }
 cw-app = { git = "https://github.com/constellation-works/satellites", rev = "9d814d96f59e09462979c28992b3dce33aa5093c" }
+cw-supervise = { git = "https://github.com/constellation-works/satellites", rev = "9d814d96f59e09462979c28992b3dce33aa5093c" }
 scribe-store = { path = "crates/scribe-store" }
 scribe-tools = { path = "crates/scribe-tools" }
 scribe-core = { path = "crates/scribe-core" }

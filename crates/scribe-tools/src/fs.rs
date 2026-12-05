@@ -425,3 +425,101 @@ pub fn read_bounded_beneath(
         "safe project initialization requires Unix",
     ))
 }
+
+/// Read at most `limit` bytes of the regular file at `path`, without
+/// following a link at its last name: how `scribe update` reads its own
+/// executable, the install receipt beside it and the npm manifest above it.
+///
+/// # Errors
+///
+/// When `path` is missing, a link or not a regular file, cannot be read, or
+/// holds more than `limit` bytes.
+pub fn read_no_follow(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    let file = open_no_follow(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("not a regular file"));
+    }
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
+        return Err(io::Error::other(format!("file exceeds {limit} bytes")));
+    }
+    Ok(bytes)
+}
+
+/// Replace the regular file at `path` with `bytes` and give it `mode`, as
+/// `scribe update` installs a verified release and then its install receipt:
+/// the bytes go to a new file beside `path` (created exclusively, flushed),
+/// which is renamed over it, so a reader or a running hook sees the whole old
+/// file or the whole new one. The staged file is removed on any failure.
+/// `path` must already be a regular file, not a link; anything else is
+/// refused before a byte is written.
+///
+/// # Errors
+///
+/// When `path` is not a regular file, or staging, flushing or the rename
+/// fails.
+#[cfg(unix)]
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "scribe update replaces its own executable and receipt: stat, stage, rename (STD-02 R5)"
+)]
+pub fn replace_file(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() {
+        return Err(io::Error::other("the file is a link or not a regular file"));
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::other("the file has no parent directory"))?;
+    // A name no other run is using: the pid and an attempt count, moving
+    // past a leftover or a reused pid's file instead of failing on it.
+    let (staged, mut file) = (0..64)
+        .find_map(|attempt| {
+            let staged = parent.join(format!(".scribe-update.{}.{attempt}", std::process::id()));
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(mode)
+                .open(&staged)
+            {
+                Ok(file) => Some(Ok((staged, file))),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => None,
+                Err(e) => Some(Err(e)),
+            }
+        })
+        .unwrap_or_else(|| Err(io::Error::other("no free name to stage the file beside it")))?;
+    let result = (|| {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&staged, path)?;
+        if let Ok(dir) = std::fs::File::open(parent) {
+            // A filesystem that cannot flush a directory keeps the rename as
+            // it keeps any other.
+            let _ = dir.sync_all();
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&staged);
+    }
+    result
+}
+
+/// Replace the regular file at `path`: unsupported off Unix, where
+/// `scribe update` reports how to install a release by hand instead.
+///
+/// # Errors
+///
+/// Always.
+#[cfg(not(unix))]
+pub fn replace_file(_path: &Path, _bytes: &[u8], _mode: u32) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "replacing the scribe binary requires Unix",
+    ))
+}
