@@ -254,7 +254,10 @@ fn a_codex_rollout_writable_by_another_user_is_refused_by_the_path_check() {
     // transcript", so this cannot pass by the read refusal alone.
     let checked = payload::check(&ctx, &path, &setup.id());
     assert!(
-        matches!(&checked, Err(why) if why.starts_with("the transcript is writable by another user")),
+        matches!(
+            &checked,
+            Err(why) if why.starts_with("the transcript is writable by another user")
+        ),
         "{checked:?}"
     );
 }

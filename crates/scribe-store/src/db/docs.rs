@@ -48,7 +48,8 @@ CREATE TABLE claims (
     updated_by     TEXT    CHECK (updated_by IS NULL OR json_valid(updated_by)),
     settled_author TEXT    CHECK (settled_author IS NULL OR json_valid(settled_author)),
     closed_reason  TEXT    CHECK (closed_reason IS NULL
-                                  OR closed_reason IN ('tag_retired', 'instructed', 'covered', 'withdrawn')),
+                                  OR closed_reason IN ('tag_retired', \
+                                  'instructed', 'covered', 'withdrawn')),
     instruction    TEXT    CHECK (instruction IS NULL OR json_valid(instruction)),
     has_candidate  INTEGER NOT NULL CHECK (has_candidate IN (0, 1)),
     c_tag          TEXT,

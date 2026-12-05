@@ -22,7 +22,10 @@ pub enum LogError {
     #[error("segment {0} is open; only the last segment of an open record may be open")]
     Open(u32),
     /// A heading is empty, too long or more than one line.
-    #[error("segment {0}'s heading must be one line of 1-{max} characters", max = SEGMENT_HEADING_CHARS)]
+    #[error(
+    "segment {0}'s heading must be one line of 1-{max} characters",
+    max = SEGMENT_HEADING_CHARS
+)]
     Heading(u32),
     /// A segment not written by the upgrade has no message range.
     #[error("segment {0} has no first_message or last_message; only an upgraded segment may")]

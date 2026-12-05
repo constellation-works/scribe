@@ -540,7 +540,9 @@ pub(crate) fn earlier_turns<E: PortError>(
         Ok(Some(bytes)) => typed_turns(provider, session, &bytes),
         Ok(None) => Ok(Vec::new()),
         Err(Unreadable::Refused(reason)) => {
-            tracing::warn!(%session, %reason, "group join stores no earlier turns: transcript refused");
+            tracing::warn!(
+                %session, %reason, "group join stores no earlier turns: transcript refused"
+            );
             Ok(Vec::new())
         }
         Err(Unreadable::Io(source)) => Err(GroupError::Read {

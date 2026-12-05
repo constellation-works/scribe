@@ -54,8 +54,8 @@ pub mod action {
 }
 
 /// `annotation` at its old path: the marker scanning (the domain's
-/// `capture`, now `scribe_tools::markers`), the mark shapes (the store's contracts) and the refusal of a
-/// marker (`apps/mark`).
+/// `capture`, now `scribe_tools::markers`), the mark shapes (the store's
+/// contracts) and the refusal of a marker (`apps/mark`).
 pub mod annotation {
     pub use crate::apps::mark::rules::{CheckRefusal, record_tag_refusal};
     pub use scribe_store::{AGENT_HANDOFF, MAX_ATTEMPTS, MODEL_FAILED, MarkRecord, MarkState};

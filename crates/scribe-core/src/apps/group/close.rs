@@ -188,7 +188,12 @@ pub(super) fn evidence<E: PortError>(
     }
     let config = ctx.store.read().tags().config()?;
     let instructions = config.instructions.group_summary();
-    Ok(
-        serde_json::json!({"id": group.id, "closed": false, "evidence": snapshot.evidence, "related": snapshot.related, "evidence_sha256": snapshot.digest(), "instructions": instructions}),
-    )
+    Ok(serde_json::json!({
+        "id": group.id,
+        "closed": false,
+        "evidence": snapshot.evidence,
+        "related": snapshot.related,
+        "evidence_sha256": snapshot.digest(),
+        "instructions": instructions,
+    }))
 }

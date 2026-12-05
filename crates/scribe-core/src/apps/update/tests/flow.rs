@@ -4,7 +4,8 @@
 //! anything real.
 #![expect(
     clippy::disallowed_methods,
-    reason = "update flow tests stage the executable, its receipt and a project in a temporary directory"
+    reason = "update flow tests stage the executable, its receipt and a project in a temporary \
+        directory"
 )]
 
 use std::cell::RefCell;

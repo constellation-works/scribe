@@ -709,7 +709,13 @@ fn window_digest_pins_field_order_prefix_fallback_and_unselected_raw_messages() 
     // `serde_json::json!` sorts object keys alphabetically (`pasted, role, text,
     // uuid` and `at, blocks, role, uuid`); pin that exact JSON layout and SHA-256.
     let matched_json = format!(
-        r#"[[{{"pasted":[],"role":"user","text":"selected","uuid":"u-1"}}],"/work/scribe",[{{"at":{t0},"blocks":["earlier window"],"role":"user","uuid":"u-0"}},{{"at":{t0},"blocks":["/scribe on"],"role":"user","uuid":"u-syn"}},{{"at":{t0},"blocks":["selected"],"role":"user","uuid":"u-1"}}]]"#
+        concat!(
+            r#"[[{{"pasted":[],"role":"user","text":"selected","uuid":"u-1"}}],"/work/scribe","#,
+            r#"[{{"at":{t0},"blocks":["earlier window"],"role":"user","uuid":"u-0"}},"#,
+            r#"{{"at":{t0},"blocks":["/scribe on"],"role":"user","uuid":"u-syn"}},"#,
+            r#"{{"at":{t0},"blocks":["selected"],"role":"user","uuid":"u-1"}}]]"#,
+        ),
+        t0 = t0,
     );
     assert_eq!(
         window_digest(&raw, &selected, "/work/scribe", "u-1"),
@@ -718,7 +724,15 @@ fn window_digest_pins_field_order_prefix_fallback_and_unselected_raw_messages() 
 
     // Missing endpoint: falls back to the entire raw transcript.
     let missing_json = format!(
-        r#"[[{{"pasted":[],"role":"user","text":"selected","uuid":"u-1"}}],"/work/scribe",[{{"at":{t0},"blocks":["earlier window"],"role":"user","uuid":"u-0"}},{{"at":{t0},"blocks":["/scribe on"],"role":"user","uuid":"u-syn"}},{{"at":{t0},"blocks":["selected"],"role":"user","uuid":"u-1"}},{{"at":{t0},"blocks":["duplicate id after endpoint"],"role":"assistant","uuid":"u-1"}},{{"at":{t0},"blocks":["after endpoint"],"role":"assistant","uuid":"u-2"}}]]"#
+        concat!(
+            r#"[[{{"pasted":[],"role":"user","text":"selected","uuid":"u-1"}}],"/work/scribe","#,
+            r#"[{{"at":{t0},"blocks":["earlier window"],"role":"user","uuid":"u-0"}},"#,
+            r#"{{"at":{t0},"blocks":["/scribe on"],"role":"user","uuid":"u-syn"}},"#,
+            r#"{{"at":{t0},"blocks":["selected"],"role":"user","uuid":"u-1"}},"#,
+            r#"{{"at":{t0},"blocks":["duplicate id after endpoint"],"role":"assistant","uuid":"u-1"}},"#,
+            r#"{{"at":{t0},"blocks":["after endpoint"],"role":"assistant","uuid":"u-2"}}]]"#,
+        ),
+        t0 = t0,
     );
     assert_eq!(
         window_digest(&raw, &selected, "/work/scribe", "missing"),

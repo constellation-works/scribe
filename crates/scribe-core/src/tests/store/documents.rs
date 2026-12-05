@@ -589,7 +589,8 @@ fn corrupt_pending_archive_forget_row_fails_closed_without_dropping() {
     db::execute(
         &root,
         "INSERT INTO pending_archive_forgets (entry, salt, digests, created)
-         VALUES ('preferences-1', '0000000000000000000000000000000000000000000000000000000000000000',
+         VALUES ('preferences-1', \
+                 '0000000000000000000000000000000000000000000000000000000000000000',
                  '[{\"len\":4,\"sha256\":\"not-hex\"}]', '2026-11-02T06:00:00Z')",
     )
     .unwrap();

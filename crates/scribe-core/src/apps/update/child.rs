@@ -180,7 +180,8 @@ fn supervise(
         .stderr(Cap::truncate(STDERR_CAP));
     #[expect(
         clippy::disallowed_methods,
-        reason = "scribe update's one child-process boundary (docs/design/scribe/4_decisions.md); cw-supervise owns the group, deadline and sweep"
+        reason = "scribe update's one child-process boundary (docs/design/scribe/4_decisions.md); \
+            cw-supervise owns the group, deadline and sweep"
     )]
     let outcome = run.run();
     let outcome = outcome

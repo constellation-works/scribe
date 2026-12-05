@@ -26,7 +26,8 @@ const TURN: &str = "My sister's wedding is on december 12 and I'm still on the s
 
 const LEGACY: &str = "---\nformat: 24\nkind: memory\nid: m-1\nsection: now\nstatus: active\n\
      statement: Said the release ships on 2026-12-01.\n\
-     occurrences: [{n: 1, session: 0b8ef4a6-0c6a-4d77-9c41-000000000001, quote: \"the release ships on december 1\"}]\n---\n";
+     occurrences: [{n: 1, session: 0b8ef4a6-0c6a-4d77-9c41-000000000001, \
+     quote: \"the release ships on december 1\"}]\n---\n";
 
 struct FixedClock(OffsetDateTime);
 
@@ -446,8 +447,13 @@ fn a_refresh_reads_kept_turns_but_not_turns_stored_only_for_a_group() {
     let conn = rusqlite::Connection::open(store.root().join(db::DB_FILE)).unwrap();
     conn.execute(
         "INSERT INTO messages (session, message, role, at, text, sha256, group_only)
-         VALUES (?1, 'u-2', 'user', ?2, 'said only for the group', replace(hex(zeroblob(32)), '0', 'a'), 1)",
-        (session.as_str(), T0.format(&time::format_description::well_known::Rfc3339).unwrap()),
+         VALUES (?1, 'u-2', 'user', ?2, 'said only for the group', \
+                 replace(hex(zeroblob(32)), '0', 'a'), 1)",
+        (
+            session.as_str(),
+            T0.format(&time::format_description::well_known::Rfc3339)
+                .unwrap(),
+        ),
     )
     .unwrap();
     drop(conn);

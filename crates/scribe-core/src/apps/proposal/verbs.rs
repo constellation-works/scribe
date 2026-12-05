@@ -556,11 +556,12 @@ pub enum SessionForgetOutcome {
 /// turn, the assistant's for one from an assistant turn), with
 /// `approved_by` the agent; a claim an active entry already covers is
 /// closed `rejected` with `closed_reason: covered` and writes none. A
-/// rejection writes no entry and sets `closed_reason: instructed`. Either way the proposal records the agent
-/// in `settled_author`, the instruction turn's cite in `settled_by` and
-/// `instruction` with its quote redacted. `proposals.json` is written
-/// before the entry, so a crash between them leaves an approved proposal
-/// the next scan re-applies with the same attribution.
+/// rejection writes no entry and sets `closed_reason: instructed`. Either way
+/// the proposal records the agent in `settled_author`, the instruction turn's
+/// cite in `settled_by` and `instruction` with its quote redacted.
+/// `proposals.json` is written before the entry, so a crash between them
+/// leaves an approved proposal the next scan re-applies with the same
+/// attribution.
 fn settle_candidate_on_instruction(
     tx: &Tx<'_>,
     mut proposals: Vec<Proposal>,

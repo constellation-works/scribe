@@ -113,7 +113,9 @@ impl GroupConsent {
                 } else {
                     Error::AgentWrite {
                         kind: WriteRefusal::QuoteNotFound,
-                        message: "quote a verbatim span of the user's own typed turn in the calling session".into(),
+                        message:
+                            "quote a verbatim span of the user's own typed turn in the calling session"
+                                .into(),
                     }
                 }
             })?;

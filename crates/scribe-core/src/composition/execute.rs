@@ -126,7 +126,8 @@ where
 }
 
 thread_local! {
-    static PENDING: std::cell::RefCell<Option<Vec<cw_app::Pending>>> = const { std::cell::RefCell::new(None) };
+    static PENDING: std::cell::RefCell<Option<Vec<cw_app::Pending>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Restore the enclosing surface, including when rendering unwinds.
@@ -152,7 +153,9 @@ pub fn after_output<R>(render: impl FnOnce() -> R) -> R {
 
 fn settle(pending: cw_app::Pending) {
     if let Some(warning) = pending.settle() {
-        tracing::warn!(command = warning.command(), error = %warning.error(), "could not settle the audit log");
+        tracing::warn!(
+            command = warning.command(), error = %warning.error(), "could not settle the audit log"
+        );
     }
 }
 

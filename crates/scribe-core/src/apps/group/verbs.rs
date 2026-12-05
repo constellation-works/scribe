@@ -1,7 +1,8 @@
 //! Group verbs: opening a group, joining, adding and moving members,
 //! leaving, a cleared session's seat, the deferred ancestry check, turn
-//! capture and backfill, and the close (2_design.md §17). Every decision and its write share one store write: the
-//! verbs read and write the rows through [`Groups::rows`](crate::repository::Groups::rows).
+//! capture and backfill, and the close (2_design.md §17). Every decision and
+//! its write share one store write: the verbs read and write the rows through
+//! [`Groups::rows`](crate::repository::Groups::rows).
 
 mod capture;
 pub(super) mod close;
@@ -309,7 +310,10 @@ impl GroupVerbs for Store {
                 {
                     return Err(refusal(
                         WriteRefusal::GroupMembership,
-                        format!("the calling session already belongs to group g-{group}; leave it before joining"),
+                        format!(
+                            "the calling session already belongs to group g-{group}; \
+                             leave it before joining"
+                        ),
                     ));
                 }
                 if closed && held.is_none() {
@@ -352,7 +356,10 @@ impl GroupVerbs for Store {
                     {
                         return Err(refusal(
                             WriteRefusal::SeatOccupied,
-                            format!("seat {seat} is held by session {latest}; pass --replace to take it over"),
+                            format!(
+                                "seat {seat} is held by session {latest}; \
+                                 pass --replace to take it over"
+                            ),
                         ));
                     }
                 } else {

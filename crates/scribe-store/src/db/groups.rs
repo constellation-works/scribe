@@ -59,7 +59,8 @@ ALTER TABLE messages ADD COLUMN group_only INTEGER NOT NULL DEFAULT 0 CHECK (gro
 CREATE TRIGGER messages_clear_group_summary AFTER DELETE ON messages
 BEGIN
     UPDATE groups SET summary = NULL
-    WHERE summary IS NOT NULL AND id = (SELECT group_id FROM group_members WHERE session = old.session);
+    WHERE summary IS NOT NULL \
+    AND id = (SELECT group_id FROM group_members WHERE session = old.session);
 END;
 CREATE TRIGGER handoffs_clear_group_summary AFTER UPDATE OF status ON entries
 WHEN old.tag = 'handoff' AND old.status <> 'forgotten' AND new.status = 'forgotten'
@@ -79,7 +80,8 @@ CREATE UNIQUE INDEX group_open_slug ON groups(slug) WHERE slug IS NOT NULL AND c
 /// Version 18 marks a holder whose seat was restored after a displacement, so
 /// an explicit backfill keeps its restarted consent window.
 pub(super) const V18: &str = "
-ALTER TABLE group_members ADD COLUMN restarted INTEGER NOT NULL DEFAULT 0 CHECK (restarted IN (0, 1));
+ALTER TABLE group_members ADD COLUMN restarted INTEGER NOT NULL DEFAULT 0 \
+CHECK (restarted IN (0, 1));
 ";
 
 /// Version 19 repairs the version 18 default. A holder restored before its
@@ -107,7 +109,8 @@ WHERE position IN (
         WHERE m2.group_id = holder.group_id AND m2.seat = holder.seat
     )
     AND ranked.later_count
-        < COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'group_members'), 0) - ranked.position
+        < COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'group_members'), 0) \
+          - ranked.position
 );
 ";
 
@@ -152,15 +155,22 @@ impl Store {
         self.read_groups(|conn, version, path| {
             let summary = if version >= 11 { "summary" } else { "NULL" };
             conn.query_row(
-                &format!("SELECT id, title, closed, {summary} FROM groups WHERE project = ?1 ORDER BY id DESC LIMIT 1"),
+                &format!(
+                    "SELECT id, title, closed, {summary} FROM groups \
+                    WHERE project = ?1 ORDER BY id DESC LIMIT 1"
+                ),
                 [project.as_str()],
-                |row| Ok(crate::LastGroup {
-                    id: format!("g-{}", row.get::<_, i64>(0)?),
-                    title: row.get(1)?,
-                    closed: row.get(2)?,
-                    summary: row.get(3)?,
-                }),
-            ).optional().map_err(|e| db_error("read last group from", path, e))
+                |row| {
+                    Ok(crate::LastGroup {
+                        id: format!("g-{}", row.get::<_, i64>(0)?),
+                        title: row.get(1)?,
+                        closed: row.get(2)?,
+                        summary: row.get(3)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| db_error("read last group from", path, e))
         })
     }
 
@@ -576,7 +586,10 @@ impl ReadGroupRows<'_> {
     pub fn open_in_project(&self, project: &Project) -> Rows<Vec<String>> {
         let mut query = self
             .conn
-            .prepare("SELECT 'g-' || id FROM groups WHERE project = ?1 AND closed IS NULL ORDER BY id DESC")
+            .prepare(
+                "SELECT 'g-' || id FROM groups WHERE project = ?1 AND closed IS NULL \
+                  ORDER BY id DESC",
+            )
             .map_err(|e| self.fail(e))?;
         query
             .query_map([project.as_str()], |row| row.get(0))
@@ -657,7 +670,10 @@ impl ReadGroupRows<'_> {
     pub fn member_window(&self, session: &SessionId) -> Rows<Option<MemberWindow>> {
         self.conn
             .query_row(
-                &format!("SELECT m.group_id, m.joined, m.turn_cursor, {HOLDS_SEAT} FROM group_members m WHERE m.session=?1"),
+                &format!(
+                    "SELECT m.group_id, m.joined, m.turn_cursor, {HOLDS_SEAT} \
+                    FROM group_members m WHERE m.session=?1"
+                ),
                 [session.as_str()],
                 |r| {
                     Ok(MemberWindow {
@@ -707,7 +723,10 @@ impl ReadGroupRows<'_> {
         let window: Option<(String, bool)> = self
             .conn
             .query_row(
-                &format!("SELECT m.joined, m.restarted FROM group_members m WHERE m.group_id = ?1 AND m.session = ?2 AND {HOLDS_SEAT}"),
+                &format!(
+                    "SELECT m.joined, m.restarted FROM group_members m \
+                    WHERE m.group_id = ?1 AND m.session = ?2 AND {HOLDS_SEAT}"
+                ),
                 params![n, session.as_str()],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
@@ -984,15 +1003,22 @@ fn capture_state(
     };
     // Capture belongs to the seat holder only: while a later member holds the
     // seat, a replaced member stores no new turns.
-    let row: Option<(i64, String, Option<String>, bool)> = conn.query_row(
-        &format!("SELECT m.position, {}, {}, {HOLDS_SEAT} FROM group_members m
+    let row: Option<(i64, String, Option<String>, bool)> = conn
+        .query_row(
+            &format!(
+                "SELECT m.position, {}, {}, {HOLDS_SEAT} FROM group_members m
          JOIN groups g ON g.id = m.group_id
          WHERE m.session = ?1 AND g.closed IS NULL AND NOT EXISTS (
-             SELECT 1 FROM sessions s WHERE s.provider_session = m.session AND s.forgotten IS NOT NULL
-         )", joined.0, joined.1),
-        [session.as_str()],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-    ).optional().map_err(fail)?;
+             SELECT 1 FROM sessions s WHERE s.provider_session = m.session \
+              AND s.forgotten IS NOT NULL
+         )",
+                joined.0, joined.1
+            ),
+            [session.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()
+        .map_err(fail)?;
     row.map(|(position, joined, cursor, holds)| {
         let since =
             OffsetDateTime::parse(&joined, &Rfc3339).map_err(|e| Error::corrupt(path, e))?;

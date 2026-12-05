@@ -473,14 +473,22 @@ impl<E: PortError> Job<'_, E> {
             Ok(TranscriptState::Present) => {}
             Ok(TranscriptState::Missing) => return Ok(None),
             Err(reason) => {
-                tracing::warn!(session = %self.id, %reason, "not passing: the transcript check failed");
+                tracing::warn!(
+                    session = %self.id, %reason, "not passing: the transcript check failed"
+                );
                 return Err(PassError::new("provenance_failed", reason));
             }
         }
-        let bytes = self.ctx.transcripts.read(self.provider, &path).map_err(|err| {
-            tracing::warn!(session = %self.id, path = %path.display(), %err, "cannot read the transcript");
-            PassError::new("io_error", format!("cannot read transcript: {err}"))
-        })?;
+        let bytes = self
+            .ctx
+            .transcripts
+            .read(self.provider, &path)
+            .map_err(|err| {
+                tracing::warn!(
+                    session = %self.id, path = %path.display(), %err, "cannot read the transcript"
+                );
+                PassError::new("io_error", format!("cannot read transcript: {err}"))
+            })?;
         // A catalog switch that `session catalog` did not run itself (one
         // `/scribe catalog <id>` wrote, or a failed catalog left due) is
         // passed as a catalog: its windows are `origin: catalog`, it keeps

@@ -793,7 +793,12 @@ fn schema_nine_retries_cleanup_left_by_an_older_writer() {
         .unwrap();
     let old_writer = rusqlite::Connection::open(root.join(db::DB_FILE)).unwrap();
     old_writer.busy_timeout(std::time::Duration::ZERO).unwrap();
-    old_writer.execute_batch("PRAGMA secure_delete = ON; DELETE FROM rebuild_checkpoints WHERE session IN (SELECT id FROM sessions WHERE forgotten IS NOT NULL);").unwrap();
+    old_writer
+        .execute_batch(
+            "PRAGMA secure_delete = ON; DELETE FROM rebuild_checkpoints \
+             WHERE session IN (SELECT id FROM sessions WHERE forgotten IS NOT NULL);",
+        )
+        .unwrap();
     let busy: i64 = old_writer
         .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
         .unwrap();
@@ -892,7 +897,8 @@ fn resolve_with_extra_ids_expands_unique_prefixes_and_refuses_ambiguity() {
         stored
     );
 
-    // Shared prefix across a store session (`stored`) and `extra_ids` (`colliding_extra`) is ambiguous.
+    // Shared prefix across a store session (`stored`) and `extra_ids`
+    // (`colliding_extra`) is ambiguous.
     let ambig: SessionId = "0b8ef4a6".parse().unwrap();
     let err = store
         .resolve_session_or_typed_with(&ambig, &extra)

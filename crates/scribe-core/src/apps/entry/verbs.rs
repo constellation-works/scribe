@@ -284,7 +284,10 @@ impl EntryVerbs for Store {
         } else {
             if tag.name.as_str() == crate::handoff::HANDOFF_TAG && draft.quote.is_none() {
                 if !draft.self_refresh_verified {
-                    return Err(refusal(WriteRefusal::QuoteRequired, "a quote-less handoff requires a verified self-refresh session"));
+                    return Err(refusal(
+                        WriteRefusal::QuoteRequired,
+                        "a quote-less handoff requires a verified self-refresh session",
+                    ));
                 }
             } else if tag.name.as_str() != DECISION_TAG {
                 check_quote(tag, draft.quote.as_deref())?;
@@ -398,8 +401,10 @@ impl EntryVerbs for Store {
                 if !ancestors.insert(id.clone()) {
                     continue;
                 }
-                let record_links = loaded.records.iter().filter(|r| r.id == id).flat_map(|r| &r.links);
-                let pending_links = loaded.control.get(&id).into_iter().flat_map(|c| &c.pending_links);
+                let record_links =
+                    loaded.records.iter().filter(|r| r.id == id).flat_map(|r| &r.links);
+                let pending_links =
+                    loaded.control.get(&id).into_iter().flat_map(|c| &c.pending_links);
                 pending.extend(record_links.chain(pending_links)
                     .filter(|link| link.kind == crate::LinkType::Continues)
                     .map(|link| link.session.clone()));

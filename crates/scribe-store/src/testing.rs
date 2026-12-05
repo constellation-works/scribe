@@ -362,13 +362,15 @@ pub trait StoreTestInternals {
     fn write_tags(&self, tags: &[crate::StoreTag]) -> Result<()>;
     /// Resolve a session id or prefix. (`Store::resolve_session`).
     fn resolve_session(&self, input: &crate::SessionId) -> Result<crate::SessionId>;
-    /// Resolve a session id or prefix, also among `extra_ids`. (`Store::resolve_session_or_typed_with`).
+    /// Resolve a session id or prefix, also among `extra_ids`.
+    /// (`Store::resolve_session_or_typed_with`).
     fn resolve_session_or_typed_with(
         &self,
         input: &crate::SessionId,
         extra_ids: &[String],
     ) -> Result<crate::SessionId>;
-    /// Resolve the session references in `related`, also among `extra_ids`. (`Store::resolve_relateds_with`).
+    /// Resolve the session references in `related`, also among `extra_ids`.
+    /// (`Store::resolve_relateds_with`).
     fn resolve_relateds_with(
         &self,
         related: &[crate::Related],
@@ -674,7 +676,8 @@ created: 2026-11-01T10:00:00Z
 updated: 2026-11-01T10:00:00Z
 said: \"#scribe preferences: run the gate\"
 content_from: {{kind: instruction}}
-cite: {{session: s-1, message: null, at: 2026-11-01T10:00:00Z, prompt_sha256: \"{sha}\", line: 1, cwd: /work}}
+cite: {{session: s-1, message: null, at: 2026-11-01T10:00:00Z, \
+      prompt_sha256: \"{sha}\", line: 1, cwd: /work}}
 superseded_by: null
 review_after: null
 {extra}---

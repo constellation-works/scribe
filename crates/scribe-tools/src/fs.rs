@@ -463,7 +463,8 @@ pub fn read_no_follow(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
-    reason = "scribe update replaces its own executable and receipt: stat, stage, rename (STD-02 R5)"
+    reason = "scribe update replaces its own executable and receipt: stat, stage, rename (STD-02 \
+        R5)"
 )]
 pub fn replace_file(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     use std::io::Write as _;

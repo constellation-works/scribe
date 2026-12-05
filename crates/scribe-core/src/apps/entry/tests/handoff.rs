@@ -50,7 +50,10 @@ fn a_handoff_over_the_size_limit_is_refused_naming_the_limit() {
     let body = format!("{}\n{filler}", valid_body());
     let err = handoff::check(&body).unwrap_err();
     assert!(
-        matches!(err, HandoffError::TooLong { chars, max } if chars > MAX_CHARS && max == MAX_CHARS),
+        matches!(
+            err,
+            HandoffError::TooLong { chars, max } if chars > MAX_CHARS && max == MAX_CHARS
+        ),
         "{err:?}"
     );
     assert!(err.to_string().contains(&MAX_CHARS.to_string()), "{err}");
@@ -74,7 +77,11 @@ Run tests.
 ";
     let err = handoff::check(body).unwrap_err();
     assert!(
-        matches!(err, HandoffError::MissingHeadings(ref missing) if missing == &["In flight", "Waiting on you", "Do not touch", "Pointers"]),
+        matches!(
+            err,
+            HandoffError::MissingHeadings(ref missing)
+                if missing == &["In flight", "Waiting on you", "Do not touch", "Pointers"]
+        ),
         "{err:?}"
     );
     let msg = err.to_string();
@@ -106,7 +113,12 @@ None.
 ";
     let err = handoff::check(body).unwrap_err();
     assert!(
-        matches!(err, HandoffError::OutOfOrder(ref found) if found == &["State", "Next", "In flight", "Waiting on you", "Do not touch", "Pointers"]),
+        matches!(
+            err,
+            HandoffError::OutOfOrder(ref found)
+                if found
+                    == &["State", "Next", "In flight", "Waiting on you", "Do not touch", "Pointers"]
+        ),
         "{err:?}"
     );
     let msg = err.to_string();

@@ -2138,7 +2138,8 @@ fn schema_seventeen_replaces_trial_registrations_and_preserves_trial_rows() {
         .unwrap();
     db::execute(
         root,
-        "ALTER TABLE group_members DROP COLUMN restarted; ALTER TABLE entries DROP COLUMN decision; ALTER TABLE entries DROP COLUMN item;
+        "ALTER TABLE group_members DROP COLUMN restarted; \
+         ALTER TABLE entries DROP COLUMN decision; ALTER TABLE entries DROP COLUMN item;
          PRAGMA user_version = 16;",
     )
     .unwrap();
@@ -2209,7 +2210,12 @@ fn schema_nineteen_marks_possible_restorations_and_preserves_existing_marks() {
         )
         .unwrap();
         if trailing_gap {
-            conn.execute_batch("INSERT INTO group_members (position, group_id, seat, session, author) VALUES (7, 1, 'later', 'deleted', 'agent'); DELETE FROM group_members WHERE position = 7;").unwrap();
+            conn.execute_batch(
+                "INSERT INTO group_members (position, group_id, seat, session, author) \
+                 VALUES (7, 1, 'later', 'deleted', 'agent'); \
+                 DELETE FROM group_members WHERE position = 7;",
+            )
+            .unwrap();
         }
         drop(conn);
         store

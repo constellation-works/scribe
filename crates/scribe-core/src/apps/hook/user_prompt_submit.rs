@@ -66,7 +66,8 @@ const AGENT_RELAY_NOTE: &str = "(not recorded by scribe; relay this to the user)
 /// What the agent is told after a marked echo: Stop hands the marker to the
 /// agent after the reply, with the command that records it, so the agent
 /// records nothing for it before then.
-const AGENT_MARKED_NOTE: &str = "(after your reply scribe hands this #scribe marker to you with the command that records it; record nothing for it before then)";
+const AGENT_MARKED_NOTE: &str = "(after your reply scribe hands this #scribe marker to you with \
+    the command that records it; record nothing for it before then)";
 
 /// What the prompt hook runs on: its parsed payload.
 pub struct PromptInput<'i> {
