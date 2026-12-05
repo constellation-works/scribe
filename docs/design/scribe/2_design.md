@@ -311,10 +311,14 @@ The manual-link row reports the hook process exit and its audited refusal code.
   tag, recorded in `updated_by`
   ([4_decisions.md](./4_decisions.md#daniel-writes-only-through-his-typed-prompt-agent-names-are-attribution)).
 - **Audit and redaction.** Each write verb is a mutating command: one
-  audit line per change or refusal (ids and codes only), store lock,
-  `write_atomic`, and every free-text argument passes the redactor before
-  it is stored. A repeated write that changes nothing prints `nothing
-  changed` and writes no audit line.
+  audit line per change, and per refusal once the command is admitted
+  (ids and codes only), store lock, `write_atomic`, and every free-text
+  argument passes the redactor before it is stored. A repeated write that
+  changes nothing prints `nothing changed` and writes no audit line. Every
+  audited command, hook writes included, runs the store compatibility
+  preflight before admission. A `store_too_new` preflight refusal comes
+  before admission: it has no audit effect and leaves the store and
+  `audit.jsonl` unchanged.
 - **Output.** Each write prints the record it wrote in the `show` shape
   (`--json`: the record object), so an agent can read back the id.
 - **Grammar.** Names follow STD-01 R1–R2, with one recorded deviation:
@@ -1654,7 +1658,10 @@ prompt fix is redone.
   cataloged as ended.
 - A session that is on and due is refused `session_busy`; `scribe session
   pass --session <id>` first, or wait for the routine.
-- It is a mutating command: one audit line (`target` `session:<id>`).
+- It is a mutating command: one audit line (`target` `session:<id>`) once
+  the store compatibility preflight admits it; a `store_too_new` preflight
+  refusal has no audit effect. The current audit split is in
+  [§19.3.4](#1934-session-rebuild-scribe-session-rebuild-job).
 - As built ([ORB-28143], [§19.3.4](#1934-session-rebuild-scribe-session-rebuild-job)):
   the windows run as the Orbit job `scribe-session-rebuild`, the checkpoint
   is a private row in `scribe.db`, and `max_active_runs: 1` with
@@ -2279,7 +2286,9 @@ Claude Code package.
 - Lines in fences, blockquotes and `<pasted_content>`, and bare `#preference`
   markers, write nothing; an unknown tag is refused with the configured
   list; replaying the same payload writes nothing new.
-- Every write and refusal is audited with ids and error codes only.
+- Every write and admitted refusal is audited with ids and error codes
+  only; a `store_too_new` preflight refusal has no audit effect
+  ([§1.1](#11-the-cli-agent-surface)).
 - `plugin/claude-code/` installs locally and a manual check in a live
   Claude Code session confirms the reply is shown to Daniel and the agent;
   the result is recorded in this doc ([§9](#9-concerns--honest-limitations)).
@@ -2478,9 +2487,13 @@ As built (S9):
   checkpoint and preserves the latest identity, links and activity fields.
 - `--author` names the requesting agent in the rebuild's pass report;
   `cataloged_by` keeps its original attribution. Rebuild does not alter
-  control state. Its refusal and success each write one audit line with
-  the session target. Repeating the confirmed command resumes after a
-  failed model window. No persisted shape changes beyond S8 were needed.
+  control state. Once the store compatibility preflight admits it, its
+  refusal and success each write one audit line with the session target; a
+  `store_too_new` preflight refusal has no audit effect. The current audit
+  split is in [§19.3.4](#1934-session-rebuild-scribe-session-rebuild-job),
+  which supersedes this summary. Repeating the confirmed command resumes
+  after a failed model window. No persisted shape changes beyond S8 were
+  needed.
 
 **S10 — Active routes.** Depends on S8.
 
@@ -2572,8 +2585,10 @@ at a shell, and Daniel's ids there come from scribe's own replies.
 - `entry add`, `entry update`, `entry retire`, `tag add`, `tag update`,
   `proposal add`, `proposal update` and `proposal settle` exist as in
   [§1.1](#11-the-cli-agent-surface); each requires `--author`, records
-  `{kind: agent, name}`, writes one audit line per change or refusal, and
-  prints the record it wrote.
+  `{kind: agent, name}`, writes one audit line per change or per refusal
+  after admission, and prints the record it wrote. A `store_too_new`
+  preflight refusal has no audit effect (the audit rule is in
+  [§1.1](#11-the-cli-agent-surface)).
 - The guard: changing a Daniel entry's content, retiring it, or settling
   a proposal whose older entry is Daniel's is refused `daniel_only` and
   changes nothing; opening a proposal against a Daniel entry works, and
