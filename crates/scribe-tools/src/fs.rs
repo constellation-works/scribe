@@ -475,13 +475,24 @@ pub fn replace_file(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::other("the file has no parent directory"))?;
-    let staged = parent.join(format!(".scribe-update.{}", std::process::id()));
+    // A name no other run is using: the pid and an attempt count, moving
+    // past a leftover or a reused pid's file instead of failing on it.
+    let (staged, mut file) = (0..64)
+        .find_map(|attempt| {
+            let staged = parent.join(format!(".scribe-update.{}.{attempt}", std::process::id()));
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(mode)
+                .open(&staged)
+            {
+                Ok(file) => Some(Ok((staged, file))),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => None,
+                Err(e) => Some(Err(e)),
+            }
+        })
+        .unwrap_or_else(|| Err(io::Error::other("no free name to stage the file beside it")))?;
     let result = (|| {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(mode)
-            .open(&staged)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
@@ -497,4 +508,18 @@ pub fn replace_file(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
         let _ = std::fs::remove_file(&staged);
     }
     result
+}
+
+/// Replace the regular file at `path`: unsupported off Unix, where
+/// `scribe update` reports how to install a release by hand instead.
+///
+/// # Errors
+///
+/// Always.
+#[cfg(not(unix))]
+pub fn replace_file(_path: &Path, _bytes: &[u8], _mode: u32) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "replacing the scribe binary requires Unix",
+    ))
 }

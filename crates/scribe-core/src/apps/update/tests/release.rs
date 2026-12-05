@@ -96,3 +96,13 @@ fn asset_urls_name_the_tag_and_target() {
     );
     assert_eq!(sidecar, format!("{binary}.sha256"));
 }
+
+#[test]
+fn the_npm_version_is_read_only_from_scribes_manifest() {
+    assert_eq!(
+        npm_version(br#"{"name":"@orbit-tools/scribe","version":"0.4.0"}"#),
+        "0.4.0".parse().ok()
+    );
+    assert_eq!(npm_version(br#"{"name":"other","version":"0.4.0"}"#), None);
+    assert_eq!(npm_version(br#"{"name":"@orbit-tools/scribe"}"#), None);
+}

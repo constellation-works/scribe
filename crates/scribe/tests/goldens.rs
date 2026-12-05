@@ -532,6 +532,7 @@ fn update_check_matches_golden() {
     let exe = std::fs::canonicalize(support::BIN).unwrap();
     let normalized = out
         .replace(exe.to_str().unwrap(), "<scribe>")
+        .replace(exe.parent().unwrap().to_str().unwrap(), "<install-dir>")
         .replace(project.to_str().unwrap(), "<project>")
         .replace(
             &format!("\"running\": \"{}\"", env!("CARGO_PKG_VERSION")),

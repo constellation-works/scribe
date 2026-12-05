@@ -6632,7 +6632,8 @@ exception; the socket ban and the `std::net` lints stay as they are.
   path, and drained, byte-capped stdout and stderr (STD-03@2 §§R11–R15).
   `curl` also gets a connect timeout and an idle deadline (`--speed-limit 1
   --speed-time 60`), so a stalled transfer ends while a slow live one
-  finishes (§R22).
+  finishes (§R22). It runs without `--retry`: a retried transfer to stdout
+  could splice two attempts' bytes.
 - **Environment.** Every child starts from a cleared environment plus an
   allowlist (STD-05@1 §§R10–R12): `PATH`, `HOME`, `USER`, `LOGNAME`, the
   locale and `TMPDIR`; the proxy and trust-store variables for `curl` and
@@ -6649,10 +6650,21 @@ exception; the socket ban and the `std::net` lints stay as they are.
   sidecar into memory, checks the SHA-256 in-process, stages a `0755` file
   beside the executable, renames it over, and rewrites the receipt. A binary
   inside an `@orbit-tools/scribe` package (its `package.json` names the
-  package) is npm's: `update` runs npm and never writes the file. Anything
+  package) is npm's: `update` runs npm and never writes the file, then
+  requires the manifest to name the release and the binary's digest to have
+  changed. Otherwise the `npm` on `PATH` upgraded another prefix (another
+  Node, a project-local or `npx` copy): `update` reports
+  `npm_not_upgraded` with the command and converges nothing through the old
+  binary. Anything
   else, such as `make install`, a copy, or a binary changed since it was
   installed, is reported with the commands that install the release by hand,
-  and never replaced.
+  and never replaced. The binary is hashed again just before the rename, so
+  one swapped while the release downloaded is reported too. The staged file
+  moves to a fresh name past a leftover one. If the receipt cannot be rewritten after
+  the binary was, the two disagree and the next `update` reports the binary
+  as unowned with the `install.sh` commands, which record both again.
+  Replacing needs Unix; off Unix `replace_file` returns unsupported and
+  `update` reports the commands.
 - **Fallback.** When `curl` or `npm` is missing or fails, or an `init`
   fails, `update` stops and reports the exact commands to run instead (the
   request's option C).

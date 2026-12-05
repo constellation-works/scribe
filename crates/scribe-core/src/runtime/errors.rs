@@ -134,8 +134,8 @@ pub enum CommandError {
     /// release.
     #[error("{message}")]
     Update {
-        /// Stable error code: `update_failed`, `checksum_mismatch` or
-        /// `npm_required`.
+        /// Stable error code: `update_failed`, `checksum_mismatch`,
+        /// `binary_unowned`, `npm_required` or `npm_not_upgraded`.
         code: &'static str,
         /// What failed and what to do.
         message: String,

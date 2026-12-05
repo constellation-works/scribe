@@ -185,6 +185,17 @@ pub(super) fn is_npm_package(document: &[u8]) -> bool {
         })
 }
 
+/// The release version the npm manifest `document` records, when it is
+/// scribe's package.
+#[must_use]
+pub(super) fn npm_version(document: &[u8]) -> Option<Version> {
+    let value = serde_json::from_slice::<serde_json::Value>(document).ok()?;
+    if value.get("name").and_then(serde_json::Value::as_str) != Some(NPM_PACKAGE) {
+        return None;
+    }
+    value.get("version")?.as_str()?.parse().ok()
+}
+
 /// Whether `path` is a test harness cargo built (`target/<profile>/deps/
 /// <crate>-<16 hex digits>`): `update` never runs one as the new binary
 /// (STD-03 R19).

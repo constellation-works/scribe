@@ -291,15 +291,20 @@ installer it can prove:
   the release, checks it against the release's `.sha256` sidecar, stages it
   beside the old binary, renames it over, and rewrites the receipt.
 - **The npm package.** A binary inside the `@orbit-tools/scribe` package is
-  never written: `update` runs `npm install -g @orbit-tools/scribe@<version>`.
+  never written: `update` runs `npm install -g @orbit-tools/scribe@<version>`,
+  then checks that this package now names the release and its binary
+  changed. When the `npm` on `PATH` belongs to another Node, or a
+  project-local or `npx` copy of scribe ran, npm upgrades another prefix:
+  `update` says so with the command and converges nothing.
 - **Anything else** (`make install`, a copy, a binary changed since it was
-  installed) is never replaced. `update` reports the commands that install the
+  installed, including while the release downloaded) is never replaced. `update` reports the commands that install the
   release by hand and changes nothing.
 
 When `curl` or `npm` is missing or fails, `update` stops and prints the exact
 commands to run instead. Downloads use the installer's `curl` flags: HTTPS on
 every hop and no `.curlrc`, plus a connect timeout and an idle deadline, so a
-stalled transfer ends while a slow one finishes. `update` never runs on its own
+stalled transfer ends while a slow one finishes. Replacing the binary needs
+Unix; elsewhere `update` reports the commands. `update` never runs on its own
 and never checks for a release unless you run it.
 
 After the binary is current, `update` runs `<binary> --root <root> --provider <p> init

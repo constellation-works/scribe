@@ -55,7 +55,8 @@ const NPM_ENV: &[&str] = &[
 ];
 
 /// The flags every download runs with: no `.curlrc`, a failure on an HTTP
-/// error, HTTPS on every hop and a few retries, as `install.sh` downloads;
+/// error and HTTPS on every hop, as `install.sh` downloads, but no retry:
+/// a retried transfer to stdout could splice two attempts' bytes;
 /// plus a connect timeout and an idle deadline that resets on progress, so a
 /// slow live transfer finishes and a stalled one ends (STD-03 R22).
 const CURL_FLAGS: &[&str] = &[
@@ -64,8 +65,6 @@ const CURL_FLAGS: &[&str] = &[
     "--silent",
     "--show-error",
     "--location",
-    "--retry",
-    "3",
     "--proto",
     "=https",
     "--proto-redir",

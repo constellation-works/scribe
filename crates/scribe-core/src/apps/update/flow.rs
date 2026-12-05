@@ -103,6 +103,14 @@ impl Executable {
     }
 }
 
+/// What `update` knows about the npm package before it runs npm.
+struct Npm<'n> {
+    /// The manifest above the running binary.
+    manifest: &'n Path,
+    /// The running binary's digest, or `None` when it could not be read.
+    digest: Option<&'n str>,
+}
+
 /// Who installed the running executable, from recorded provenance only
 /// (STD-03 R29): never from where it is or what it is called.
 enum Owner {
@@ -111,9 +119,16 @@ enum Owner {
     Installer {
         /// The receipt, rewritten after a replacement.
         receipt: PathBuf,
+        /// The digest the receipt and the binary agreed on.
+        digest: String,
     },
     /// The npm package: its manifest names it above the binary.
-    Npm,
+    Npm {
+        /// The package manifest, whose version npm must move.
+        manifest: PathBuf,
+        /// The binary's digest before npm runs, which npm must change.
+        digest: Option<String>,
+    },
     /// Neither: `make install`, a copy, or a binary changed since.
     Unowned,
 }
@@ -122,7 +137,7 @@ impl Owner {
     fn channel(&self) -> Channel {
         match self {
             Self::Installer { .. } => Channel::Installer,
-            Self::Npm => Channel::Npm,
+            Self::Npm { .. } => Channel::Npm,
             Self::Unowned => Channel::Unowned,
         }
     }
@@ -165,7 +180,7 @@ pub(super) fn update(
     if request.check {
         if !current {
             report.next.push(match &owner {
-                Owner::Npm => format!(
+                Owner::Npm { .. } => format!(
                     "Run scribe update to install {release}; it runs {}.",
                     npm_command(release)
                 ),
@@ -183,15 +198,31 @@ pub(super) fn update(
     }
     if !current {
         report.binary = match &owner {
-            Owner::Installer { receipt } => {
+            Owner::Installer { receipt, digest } => {
                 let binary = download(children, release, &executable.resolved, &target)?;
                 admit(release)?;
-                replace(&executable.resolved, receipt, &binary)?;
+                replace(
+                    &executable.resolved,
+                    receipt,
+                    digest,
+                    &binary,
+                    release,
+                    &target,
+                )?;
                 BinaryStatus::Replaced
             }
-            Owner::Npm => {
+            Owner::Npm { manifest, digest } => {
                 admit(release)?;
-                npm_upgrade(children, &executable.resolved, release, &target)?;
+                npm_upgrade(
+                    children,
+                    &executable.resolved,
+                    Npm {
+                        manifest,
+                        digest: digest.as_deref(),
+                    },
+                    release,
+                    &target,
+                )?;
                 BinaryStatus::Upgraded
             }
             Owner::Unowned => {
@@ -228,7 +259,10 @@ fn owner(executable: &Path) -> Owner {
         && scribe_tools::fs::read_no_follow(&manifest, METADATA_CAP as u64)
             .is_ok_and(|document| release::is_npm_package(&document))
     {
-        return Owner::Npm;
+        return Owner::Npm {
+            manifest,
+            digest: digest_of(executable),
+        };
     }
     let Some(receipt) = executable.parent().map(|dir| dir.join(INSTALL_RECEIPT)) else {
         return Owner::Unowned;
@@ -236,13 +270,21 @@ fn owner(executable: &Path) -> Owner {
     let recorded = scribe_tools::fs::read_no_follow(&receipt, 1024)
         .ok()
         .and_then(|bytes| release::parse_checksum(&bytes).ok());
-    let actual = scribe_tools::fs::read_no_follow(executable, BINARY_CAP as u64)
-        .ok()
-        .map(|bytes| crate::text::bytes_sha256(&bytes));
-    match (recorded, actual) {
-        (Some(recorded), Some(actual)) if recorded == actual => Owner::Installer { receipt },
+    match (recorded, digest_of(executable)) {
+        (Some(recorded), Some(actual)) if recorded == actual => Owner::Installer {
+            receipt,
+            digest: actual,
+        },
         _ => Owner::Unowned,
     }
+}
+
+/// The SHA-256 of the regular file at `path`, or `None` when it cannot be
+/// read without following a link.
+fn digest_of(path: &Path) -> Option<String> {
+    scribe_tools::fs::read_no_follow(path, BINARY_CAP as u64)
+        .ok()
+        .map(|bytes| crate::text::bytes_sha256(&bytes))
 }
 
 /// The project directory: `--target`, or the working directory, resolved.
@@ -347,8 +389,30 @@ fn download(
 }
 
 /// Replace `executable` with the verified `binary`, then record its digest
-/// in `receipt`, so the next `update` knows it wrote it.
-fn replace(executable: &Path, receipt: &Path, binary: &[u8]) -> Result<(), CommandError> {
+/// in `receipt`, so the next `update` knows it wrote it. The executable is
+/// hashed again first: one that changed while the release downloaded is no
+/// longer the one the receipt recorded, so it is reported, not overwritten.
+/// When the receipt cannot be rewritten after the binary was, the two
+/// disagree and the next `update` reports the binary as unowned, with the
+/// `install.sh` commands that record both again.
+fn replace(
+    executable: &Path,
+    receipt: &Path,
+    digest: &str,
+    binary: &[u8],
+    release: Version,
+    target: &Path,
+) -> Result<(), CommandError> {
+    if digest_of(executable).as_deref() != Some(digest) {
+        return Err(CommandError::Update {
+            code: "binary_unowned",
+            message: format!(
+                "{} changed while {release} downloaded, so it no longer matches its install receipt and scribe update does not replace it; nothing changed. {}",
+                executable.display(),
+                by_hand(release, executable, target)
+            ),
+        });
+    }
     scribe_tools::fs::replace_file(executable, binary, 0o755).map_err(|source| {
         failed(format!(
             "the verified release could not replace {}: {source}",
@@ -370,11 +434,15 @@ fn npm_command(release: Version) -> String {
     format!("npm install -g {NPM_PACKAGE}@{release}")
 }
 
-/// Upgrade the npm package to `release`, then check that it left a binary at
-/// `executable`.
+/// Upgrade the npm package to `release`, then check that npm upgraded this
+/// package: its manifest names `release` and its binary changed. An `npm` on
+/// `PATH` from another Node, or a project-local or `npx` copy running scribe,
+/// installs into another prefix and leaves this one as it was; that is
+/// reported with the command, and nothing converges through the old binary.
 fn npm_upgrade(
     children: &dyn Children,
     executable: &Path,
+    package: Npm<'_>,
     release: Version,
     target: &Path,
 ) -> Result<(), CommandError> {
@@ -398,11 +466,23 @@ fn npm_upgrade(
                 error.said()
             )),
         })?;
-    if !scribe_tools::fs::symlink_metadata(executable).is_ok_and(|m| m.file_type().is_file()) {
-        return Err(failed(format!(
-            "`{command}` left no binary at {} (its install script did not run); run `scribe --version` once to download it, then `{then}`",
-            executable.display()
-        )));
+    let installed = scribe_tools::fs::read_no_follow(package.manifest, METADATA_CAP as u64)
+        .ok()
+        .and_then(|document| release::npm_version(&document));
+    let after = digest_of(executable);
+    if installed != Some(release) || after.is_none() || after.as_deref() == package.digest {
+        return Err(CommandError::Update {
+            code: "npm_not_upgraded",
+            message: format!(
+                "`{command}` ran, but the package at {} was not upgraded to {release}: the npm on PATH installs into another prefix (another Node version, or a project-local or npx copy of scribe ran). Run `{command}` with the npm of the Node that installed {}, then `{then}`",
+                package
+                    .manifest
+                    .parent()
+                    .unwrap_or(package.manifest)
+                    .display(),
+                executable.display()
+            ),
+        });
     }
     Ok(())
 }

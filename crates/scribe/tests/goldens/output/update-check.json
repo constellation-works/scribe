@@ -13,6 +13,6 @@
   ],
   "changed": false,
   "next": [
-    "Neither install.sh nor npm installed <scribe>, so scribe update does not replace it. To install it by hand, download install.sh and install.sh.sha256 from https://github.com/constellation-works/scribe/releases/tag/v9.9.9, check the SHA-256 and run `SCRIBE_INSTALL_DIR=/Users/daniel/workspace/constellation/worktrees/scribe-1-lt-update/target/debug sh install.sh v9.9.9` (or `npm install -g @orbit-tools/scribe@9.9.9`), then `scribe update --version 9.9.9 --target <project>`."
+    "Neither install.sh nor npm installed <scribe>, so scribe update does not replace it. To install it by hand, download install.sh and install.sh.sha256 from https://github.com/constellation-works/scribe/releases/tag/v9.9.9, check the SHA-256 and run `SCRIBE_INSTALL_DIR=<install-dir> sh install.sh v9.9.9` (or `npm install -g @orbit-tools/scribe@9.9.9`), then `scribe update --version 9.9.9 --target <project>`."
   ]
 }

@@ -303,9 +303,15 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
     let empty = fx.elsewhere("empty");
     std::fs::create_dir_all(&empty).unwrap();
     let log = fx.elsewhere("npm.log");
+    // npm upgrades this package, as its postinstall would: a new manifest
+    // version and a new binary.
     let path = fx.fake_program(
         "npm",
-        &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" > '{}'\n", log.display()),
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" > '{log}'\nprintf '%s' '{{\"name\":\"@orbit-tools/scribe\",\"version\":\"{NEWEST}\"}}' > '{pkg}/package.json'\nprintf '#!/bin/sh\\necho {{\"changed\":false}}\\n' > '{pkg}/binaries/scribe'\n",
+            log = log.display(),
+            pkg = package.display()
+        ),
     );
 
     let report = json(&run(
@@ -328,7 +334,6 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
         std::fs::read_to_string(&log).unwrap(),
         format!("install -g @orbit-tools/scribe@{NEWEST}\n")
     );
-    assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
 }
 
 #[test]

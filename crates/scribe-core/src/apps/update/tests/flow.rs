@@ -22,11 +22,21 @@ use crate::runtime::errors::CommandError;
 /// The release the fake GitHub calls newest.
 const NEWEST: &str = "9.9.9";
 
+/// Where [`Host::npm`] puts the npm package.
+const NPM_PACKAGE_DIR: &str = "prefix/lib/node_modules/@orbit-tools/scribe";
+
 /// What the substitute serves, and every call it got.
 #[derive(Default)]
 struct Fake {
     files: HashMap<String, Vec<u8>>,
     npm_missing: bool,
+    /// The package directory `npm install -g` upgrades, as its postinstall
+    /// would: a new manifest version and a new binary. `None` is an npm that
+    /// installs into another prefix.
+    npm_upgrades: Option<PathBuf>,
+    /// A file the binary download overwrites, as something changing the
+    /// executable while the release downloads would.
+    tamper: Option<PathBuf>,
     init_reply: Option<Result<String, String>>,
     calls: RefCell<Vec<String>>,
 }
@@ -58,6 +68,12 @@ impl Children for Fake {
     fn fetch(&self, fetch: &Fetch<'_>) -> Result<Vec<u8>, ChildError> {
         self.calls.borrow_mut().push(format!("fetch {}", fetch.url));
         let name = fetch.url.rsplit('/').next().unwrap_or_default();
+        if let Some(path) = &self.tamper
+            && !name.ends_with(".sha256")
+            && name.starts_with("scribe-")
+        {
+            std::fs::write(path, b"swapped binary").unwrap_or_else(|e| panic!("{e}"));
+        }
         self.files
             .get(name)
             .cloned()
@@ -68,6 +84,15 @@ impl Children for Fake {
         self.calls.borrow_mut().push(format!("npm {package}"));
         if self.npm_missing {
             return Err(ChildError::Missing("npm"));
+        }
+        if let Some(package) = &self.npm_upgrades {
+            std::fs::write(
+                package.join("package.json"),
+                format!(r#"{{"name":"@orbit-tools/scribe","version":"{NEWEST}"}}"#),
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+            std::fs::write(package.join("binaries/scribe"), b"new binary")
+                .unwrap_or_else(|e| panic!("{e}"));
         }
         Ok(())
     }
@@ -141,7 +166,7 @@ impl Host {
 
     /// A binary the npm package installed, with its manifest.
     fn npm(&self) -> Executable {
-        let package = "prefix/lib/node_modules/@orbit-tools/scribe";
+        let package = NPM_PACKAGE_DIR;
         self.write(
             &format!("{package}/package.json"),
             br#"{"name":"@orbit-tools/scribe","version":"0.3.0"}"#,
@@ -320,7 +345,10 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_written() {
     let host = Host::new();
     let exe = host.npm();
     let project = host.project();
-    let fake = Fake::default();
+    let fake = Fake {
+        npm_upgrades: Some(host.path(NPM_PACKAGE_DIR)),
+        ..Fake::default()
+    };
 
     let report =
         run(&host, &fake, &exe, Some(NEWEST), false, &project).unwrap_or_else(|e| panic!("{e}"));
@@ -328,10 +356,52 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_written() {
     assert_eq!(report.channel, Channel::Npm);
     assert_eq!(report.binary, BinaryStatus::Upgraded);
     assert_eq!(fake.calls()[0], format!("npm @orbit-tools/scribe@{NEWEST}"));
+    assert!(fake.calls()[1].starts_with("init "), "{:?}", fake.calls());
+}
+
+#[test]
+fn an_npm_that_upgrades_another_prefix_is_reported_and_nothing_converges() {
+    let host = Host::new();
+    let exe = host.npm();
+    let project = host.project();
+    let fake = Fake::default();
+
+    let (text, code) = message(
+        run(&host, &fake, &exe, Some(NEWEST), false, &project)
+            .err()
+            .unwrap_or_else(|| panic!("ran")),
+    );
+
+    assert_eq!(code, "npm_not_upgraded");
+    assert!(
+        text.contains(&format!("`npm install -g @orbit-tools/scribe@{NEWEST}`")),
+        "{text}"
+    );
+    assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
+}
+
+#[test]
+fn an_installer_binary_that_changed_during_the_download_is_not_replaced() {
+    let host = Host::new();
+    let exe = host.installed("bin/scribe");
+    let project = host.project();
+    let fake = Fake {
+        tamper: Some(exe.resolved.clone()),
+        ..Fake::default().publish(b"new binary", None)
+    };
+
+    let (_, code) = message(
+        run(&host, &fake, &exe, Some(NEWEST), false, &project)
+            .err()
+            .unwrap_or_else(|| panic!("ran")),
+    );
+
+    assert_eq!(code, "binary_unowned");
     assert_eq!(
         std::fs::read(&exe.resolved).ok(),
-        Some(b"old binary".to_vec())
+        Some(b"swapped binary".to_vec())
     );
+    assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
 }
 
 #[test]
