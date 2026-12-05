@@ -292,6 +292,55 @@ pub fn resolve_transcript<E: PortError>(
     }
 }
 
+/// Read the checked bytes of the transcript `id`, already resolved by
+/// [`resolve_transcript`]: find its directory and current path, then read it
+/// through the provenance check.
+///
+/// # Errors
+///
+/// `TranscriptNotFound` when there is no transcripts directory, no such file
+/// or the file is gone; `TranscriptRefused` when provenance refuses it;
+/// `Read` on an I/O error; a port error.
+pub(crate) fn read_resolved<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    provider: Provider,
+    id: &SessionId,
+) -> Result<Vec<u8>, CatalogError<E>> {
+    let dir = ctx
+        .transcripts
+        .dir(provider)
+        .ok_or_else(|| CatalogError::TranscriptNotFound {
+            id: id.clone(),
+            dir: PathBuf::from("(no transcripts directory)"),
+        })?;
+    let path = ctx
+        .transcripts
+        .files(provider)
+        .map_err(CatalogError::Port)?
+        .into_iter()
+        .find(|(found, _)| found == id)
+        .map(|(_, path)| path)
+        .ok_or_else(|| CatalogError::TranscriptNotFound {
+            id: id.clone(),
+            dir: dir.clone(),
+        })?;
+    match ctx.transcripts.read_checked(provider, &path, id) {
+        Ok(Some(bytes)) => Ok(bytes),
+        Ok(None) => Err(CatalogError::TranscriptNotFound {
+            id: id.clone(),
+            dir,
+        }),
+        Err(Unreadable::Refused(reason)) => Err(CatalogError::TranscriptRefused {
+            id: id.clone(),
+            reason,
+        }),
+        Err(Unreadable::Io(source)) => Err(CatalogError::Read {
+            what: path.display().to_string(),
+            source,
+        }),
+    }
+}
+
 /// Begin a catalog of `input` by `by`: resolve and read its transcript,
 /// then write its catalog switch, or resume the one a failed catalog left.
 ///
@@ -306,37 +355,7 @@ pub fn begin<E: PortError>(
 ) -> Result<Begun, CatalogError<E>> {
     let id = resolve_transcript(ctx, provider, input)?;
     refuse_forgotten(ctx.store, &id)?;
-    let dir = ctx
-        .transcripts
-        .dir(provider)
-        .ok_or_else(|| CatalogError::TranscriptNotFound {
-            id: id.clone(),
-            dir: PathBuf::from("(no transcripts directory)"),
-        })?;
-    let path = ctx
-        .transcripts
-        .files(provider)
-        .map_err(CatalogError::Port)?
-        .into_iter()
-        .find(|(found, _)| *found == id)
-        .map(|(_, path)| path)
-        .ok_or_else(|| CatalogError::TranscriptNotFound {
-            id: id.clone(),
-            dir: dir.clone(),
-        })?;
-    let bytes = match ctx.transcripts.read_checked(provider, &path, &id) {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return Err(CatalogError::TranscriptNotFound { id, dir }),
-        Err(Unreadable::Refused(reason)) => {
-            return Err(CatalogError::TranscriptRefused { id, reason });
-        }
-        Err(Unreadable::Io(source)) => {
-            return Err(CatalogError::Read {
-                what: path.display().to_string(),
-                source,
-            });
-        }
-    };
+    let bytes = read_resolved(ctx, provider, &id)?;
     let store = ctx.store;
     let config = store.read().tags().config()?;
     let _redactor = ctx

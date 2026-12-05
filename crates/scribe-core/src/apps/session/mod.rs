@@ -35,6 +35,7 @@ use crate::{Author, AuthorName, Provider, Redactor, SessionId, SessionLink, Stor
 pub use activity::{
     ActivateInput, ActivityWritten, DeactivateInput, SessionRef, parse_session_ref,
 };
+pub(crate) use catalog::read_resolved;
 pub use catalog::{
     Begun, CatalogBeginInput, CatalogBegun, CatalogError, CatalogInput, resolve_transcript,
 };
