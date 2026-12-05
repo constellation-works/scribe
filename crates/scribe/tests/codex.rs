@@ -161,17 +161,45 @@ fn deferred_prompt_requires_host_metadata_and_only_processes_current_turn() {
 }
 
 #[test]
-fn subagents_unsafe_paths_and_missing_identity_never_record() {
-    for source in [json!({"subagent":{"spawn":{}}}), json!("exec")] {
+fn excluded_codex_threads_are_silent_and_unaudited() {
+    for source in [
+        json!({"subagent":{"spawn":{}}}),
+        json!("exec"),
+        json!("codex_exec"),
+    ] {
         let f = Fixture::new();
         let mut c = Codex::new(&f);
         c.rows[0]["payload"]["source"] = source;
         c.typed("input", "t", "/scribe on");
         c.write();
-        let out = c.hook(&f, "Stop", "t", "");
-        assert!(text(&out.stdout).contains("not recorded"));
+        for event in ["UserPromptSubmit", "Stop", "SessionEnd"] {
+            let out = c.hook(&f, event, "t", "/scribe on");
+            assert!(out.stdout.is_empty(), "{event}: {}", text(&out.stdout));
+        }
+        assert!(support::audit_lines(&f.root()).is_empty());
         assert!(!support::has_control(&f.root()));
     }
+}
+
+#[test]
+fn main_thread_provenance_failure_is_refused_and_audited() {
+    let f = Fixture::new();
+    let mut c = Codex::new(&f);
+    c.rows[0]["payload"]["session_id"] = json!("22222222-2222-4222-8222-222222222222");
+    c.write();
+    let out = c.hook(&f, "Stop", "t", "");
+    assert!(text(&out.stdout).contains("not recorded"));
+    let audit = support::audit_lines(&f.root());
+    assert!(
+        audit
+            .iter()
+            .any(|line| line["status"] == "failure" && line["error_code"] == "provenance_failed"),
+        "{audit:?}"
+    );
+}
+
+#[test]
+fn unsafe_paths_never_record() {
     let f = Fixture::new();
     let mut c = Codex::new(&f);
     c.typed("input", "t", "/scribe on");

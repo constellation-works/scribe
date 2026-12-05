@@ -7747,7 +7747,9 @@ must carry per-content host user provenance and turn ids. Hooks alone are not
 identity. Exact typed skill controls normalize only after that evidence is read;
 ordinary prompt text is preserved. Before persistence, input is deferred to Stop.
 Current-turn bootstrap and durable id-only cursors avoid historical settlement
-replay. Unsupported metadata returns a nonblocking refusal. Descriptor-rooted
+replay. Explicit Codex exec and subagent rollouts are silently excluded without
+an audit failure; unsupported or missing metadata returns a nonblocking,
+audited refusal. Descriptor-rooted
 no-follow reads validate the opened file before parsing, bounded at 64 MiB.
 `archived_sessions` remains discoverable for post-archive final passes.
 
