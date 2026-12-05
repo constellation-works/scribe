@@ -392,8 +392,8 @@ fn split_body(
     Ok((header.map(trim), texts.into_iter().map(trim).collect()))
 }
 
-/// `control.json`'s bytes at the current format, one line break at the end.
-/// [`decode_control`] reads it back to the same state.
+/// `control.json`'s bytes at the current format, one line break at the end,
+/// for export only: no build reads it back as a store.
 pub(crate) fn encode_control(path: &Path, state: &ControlState) -> Result<Vec<u8>> {
     encode_pretty_json(
         path,
@@ -535,7 +535,7 @@ fn has_matching_instruction(proposal: &Proposal, inst: &crate::Instruction) -> b
 }
 
 /// `proposals.json`'s bytes at the current format, by id, one line break at
-/// the end. [`decode_proposals`] reads it back to the same proposals.
+/// the end, for export only: no build reads it back as a store.
 pub(crate) fn encode_proposals(path: &Path, proposals: &[Proposal]) -> Result<Vec<u8>> {
     let mut sorted = proposals.to_vec();
     sorted.sort_by_key(|p| p.id);
@@ -617,7 +617,8 @@ pub(crate) fn check_marks(path: &Path, marks: &[crate::MarkRecord]) -> Result<()
     Ok(())
 }
 
-/// `marks.json`'s bytes at the current format, oldest first.
+/// `marks.json`'s bytes at the current format, in the order of the supplied
+/// records.
 pub(crate) fn encode_marks(path: &Path, marks: &[crate::MarkRecord]) -> Result<Vec<u8>> {
     encode_pretty_json(
         path,
