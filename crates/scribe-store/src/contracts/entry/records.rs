@@ -193,17 +193,6 @@ impl ItemState {
     /// Every state's name, in lifecycle order.
     pub const NAMES: [&'static str; 4] = ["open", "answered", "closed", "withdrawn"];
 
-    /// The state's name.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Open => "open",
-            Self::Answered => "answered",
-            Self::Closed => "closed",
-            Self::Withdrawn => "withdrawn",
-        }
-    }
-
     /// The state of `entry`, or `None` when it is not filed under `open-item`.
     #[must_use]
     pub fn of(entry: &super::Entry) -> Option<Self> {
@@ -220,6 +209,17 @@ impl ItemState {
                 Self::Withdrawn
             }
         })
+    }
+
+    /// The state's name.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Answered => "answered",
+            Self::Closed => "closed",
+            Self::Withdrawn => "withdrawn",
+        }
     }
 
     /// Whether the item is still waiting to be carried out.

@@ -43,10 +43,6 @@ impl Codex {
         }
     }
 
-    pub(super) fn typed(&mut self, id: &str, turn: &str, body: &str) {
-        self.rows.push(json!({"type":"response_item","timestamp":"2026-11-12T00:00:00Z","payload":{"type":"message","id":id,"role":"user","content":[{"type":"input_text","text":body}],"internal_chat_message_metadata_passthrough":{"turn_id":turn,"content_item_kinds":["user.text"],"content_item_metadata":[{"provenance":{"type":"user"}}]}}}));
-    }
-
     pub(super) fn write(&self) {
         std::fs::write(
             &self.path,
@@ -78,6 +74,10 @@ impl Codex {
             ),
             Success.stdin(self.payload(event, turn, prompt).to_string().as_bytes()),
         )
+    }
+
+    pub(super) fn typed(&mut self, id: &str, turn: &str, body: &str) {
+        self.rows.push(json!({"type":"response_item","timestamp":"2026-11-12T00:00:00Z","payload":{"type":"message","id":id,"role":"user","content":[{"type":"input_text","text":body}],"internal_chat_message_metadata_passthrough":{"turn_id":turn,"content_item_kinds":["user.text"],"content_item_metadata":[{"provenance":{"type":"user"}}]}}}));
     }
 }
 

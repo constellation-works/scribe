@@ -171,10 +171,6 @@ impl<'c> SessionTx<'c> {
         Ok(Self { tx, path, started })
     }
 
-    fn fail(&self, e: rusqlite::Error) -> Error {
-        super::write_error("write sessions to", &self.path, self.started, e)
-    }
-
     /// Every switch and Codex cursor.
     pub(crate) fn control(&self) -> Result<ControlState> {
         control(&self.tx, &self.path)
@@ -226,6 +222,10 @@ impl<'c> SessionTx<'c> {
         now: OffsetDateTime,
     ) -> Result<(Option<super::Journal>, usize)> {
         super::memory::stage(&self.tx, &self.path, self.started, commit, now)
+    }
+
+    fn fail(&self, e: rusqlite::Error) -> Error {
+        super::write_error("write sessions to", &self.path, self.started, e)
     }
 
     /// Commit.

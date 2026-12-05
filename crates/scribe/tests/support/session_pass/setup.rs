@@ -50,6 +50,64 @@ impl Setup {
         setup
     }
 
+    /// A run's result as the in-process command reported it: the joined
+    /// payloads, and exit status 1 with a diagnostic when a pass failed.
+    pub(crate) fn reported(result: Result<Value, Output>, args: &[&str]) -> Output {
+        let result = match result {
+            Ok(result) => result,
+            Err(mut output) => {
+                if output.status.success() {
+                    // Plugin tool failures are encoded in the envelope.
+                    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+                    output.stderr = serde_json::to_vec(&reply["error"]).unwrap();
+                    output.stdout.clear();
+                    output.status = std::process::ExitStatus::from_raw(1 << 8);
+                }
+                return output;
+            }
+        };
+        let mut warnings = Vec::new();
+        let mut failures = Vec::new();
+        for payload in result["passes"].as_array().unwrap() {
+            warnings.extend(
+                payload["warnings"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|w| w.as_str().unwrap().to_owned()),
+            );
+            if let Some(code) = payload["error_code"].as_str() {
+                failures.push(format!(
+                    "{} {code}: {}",
+                    payload["session"].as_str().unwrap(),
+                    payload["error"].as_str().unwrap()
+                ));
+            }
+        }
+        if !failures.is_empty() {
+            let diagnostic = format!(
+                "{} session pass(es) failed: {}",
+                failures.len(),
+                failures.join(", ")
+            );
+            warnings.push(if args.contains(&"--json") {
+                json!({"code": "session_pass_failed", "error": diagnostic}).to_string()
+            } else {
+                format!("error: {diagnostic}")
+            });
+        }
+        Output {
+            status: std::process::ExitStatus::from_raw(i32::from(!failures.is_empty()) << 8),
+            stdout: serde_json::to_vec(&result).unwrap(),
+            stderr: warnings
+                .join(
+                    "
+",
+                )
+                .into_bytes(),
+        }
+    }
+
     pub(crate) fn transcript(&self, session: &str) -> PathBuf {
         self.project.join(format!("{session}.jsonl"))
     }
@@ -149,64 +207,6 @@ impl Setup {
             |request, header| self.fixed_response(request, header),
         );
         Self::reported(result, args)
-    }
-
-    /// A run's result as the in-process command reported it: the joined
-    /// payloads, and exit status 1 with a diagnostic when a pass failed.
-    pub(crate) fn reported(result: Result<Value, Output>, args: &[&str]) -> Output {
-        let result = match result {
-            Ok(result) => result,
-            Err(mut output) => {
-                if output.status.success() {
-                    // Plugin tool failures are encoded in the envelope.
-                    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
-                    output.stderr = serde_json::to_vec(&reply["error"]).unwrap();
-                    output.stdout.clear();
-                    output.status = std::process::ExitStatus::from_raw(1 << 8);
-                }
-                return output;
-            }
-        };
-        let mut warnings = Vec::new();
-        let mut failures = Vec::new();
-        for payload in result["passes"].as_array().unwrap() {
-            warnings.extend(
-                payload["warnings"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|w| w.as_str().unwrap().to_owned()),
-            );
-            if let Some(code) = payload["error_code"].as_str() {
-                failures.push(format!(
-                    "{} {code}: {}",
-                    payload["session"].as_str().unwrap(),
-                    payload["error"].as_str().unwrap()
-                ));
-            }
-        }
-        if !failures.is_empty() {
-            let diagnostic = format!(
-                "{} session pass(es) failed: {}",
-                failures.len(),
-                failures.join(", ")
-            );
-            warnings.push(if args.contains(&"--json") {
-                json!({"code": "session_pass_failed", "error": diagnostic}).to_string()
-            } else {
-                format!("error: {diagnostic}")
-            });
-        }
-        Output {
-            status: std::process::ExitStatus::from_raw(i32::from(!failures.is_empty()) << 8),
-            stdout: serde_json::to_vec(&result).unwrap(),
-            stderr: warnings
-                .join(
-                    "
-",
-                )
-                .into_bytes(),
-        }
     }
 
     pub(crate) fn fixed_response(

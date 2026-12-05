@@ -392,6 +392,208 @@ if ! grep -Fq "STD-12 R21" "$work/out"; then
   fail=1
 fi
 
+# --- check-source-style.sh: STD-12 R22 ----------------------------------
+# R22 orders an inherent impl: associated consts and types; receiverless
+# functions, constructors first; `with_*` methods; `&self`; `&mut self`;
+# `self` by value; within each group the visible members before the private
+# ones. Trait impls are out of scope.
+style_r22="$work/style-r22"
+mkdir -p "$style_r22/crates/example/src"
+r22_file="$style_r22/crates/example/src/lib.rs"
+cat >"$r22_file" <<'RS'
+struct Record;
+
+impl Record {
+    const LIMIT: usize = 1;
+
+    type Alias = u8;
+
+    pub fn new() -> Self {
+        Self
+    }
+
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        None
+    }
+
+    fn private_new() -> Record {
+        Record
+    }
+
+    pub fn count() -> usize {
+        0
+    }
+
+    fn helper() {}
+
+    pub fn with_limit(self, limit: usize) -> Self {
+        self
+    }
+
+    fn with_hidden(&self) {}
+
+    pub fn len(&self) -> usize {
+        0
+    }
+
+    pub(crate) fn peek<'a>(&'a self) -> &'a Self {
+        self
+    }
+
+    pub(self) fn raw(&self) {}
+
+    fn scan(self: &Self) {}
+
+    pub fn push(&mut self) {}
+
+    fn grow(&mut self) {}
+
+    pub fn into_inner(self) {}
+
+    pub async fn finish(mut self) {}
+
+    fn close(self: Box<Self>) {}
+}
+
+impl Default for Record {
+    fn default() -> Self {
+        Record
+    }
+
+    const NAME: &'static str = "record";
+
+    fn clone_it(&self) {}
+
+    fn new() -> Self {
+        Record
+    }
+}
+
+mod inline {
+    pub struct Other;
+
+    impl Other {
+        pub fn view(&self) {}
+
+        // Macro invocations have no receiver the gate can read; it skips them.
+        accessors! {}
+
+        fn hidden(&self) {}
+    }
+}
+RS
+expect pass check-source-style.sh "$style_r22" "ordered inherent impl, unordered trait impl and skipped macro"
+
+reject_r22() {
+  local what="$1"
+  cat >"$r22_file"
+  expect fail check-source-style.sh "$style_r22" "$what"
+  if ! grep -Fq "lib.rs:" "$work/out" || ! grep -Fq "STD-12 R22" "$work/out"; then
+    echo "check-gates: FAIL: $what did not report a file and the R22 diagnostic" >&2
+    fail=1
+  fi
+}
+
+reject_r22 "a constructor after a &self method" <<'RS'
+struct Record;
+
+impl Record {
+    pub fn len(&self) -> usize {
+        0
+    }
+
+    pub fn new() -> Self {
+        Self
+    }
+}
+RS
+
+reject_r22 "an associated constant after a function" <<'RS'
+struct Record;
+
+impl Record {
+    pub fn new() -> Self {
+        Self
+    }
+
+    const LIMIT: usize = 1;
+}
+RS
+
+reject_r22 "a plain associated function before a constructor" <<'RS'
+struct Record;
+
+impl Record {
+    pub fn count() -> usize {
+        0
+    }
+
+    pub fn new() -> Self {
+        Self
+    }
+}
+RS
+
+reject_r22 "a with_ method after a &self method" <<'RS'
+struct Record;
+
+impl Record {
+    pub fn len(&self) -> usize {
+        0
+    }
+
+    pub fn with_limit(self, limit: usize) -> Self {
+        self
+    }
+}
+RS
+
+reject_r22 "a &self method after a &mut self method" <<'RS'
+struct Record;
+
+impl Record {
+    pub fn push(&mut self) {}
+
+    pub fn len(&self) -> usize {
+        0
+    }
+}
+RS
+
+reject_r22 "a &mut self method after a self method" <<'RS'
+struct Record;
+
+impl Record {
+    pub fn into_inner(self) {}
+
+    pub fn push(&mut self) {}
+}
+RS
+
+reject_r22 "a private method before a visible one in the same group" <<'RS'
+struct Record;
+
+impl Record {
+    fn hidden(&self) {}
+
+    pub(crate) fn shown(&self) {}
+}
+RS
+
+reject_r22 "an out-of-order impl in an inline module" <<'RS'
+mod inline {
+    pub struct Record;
+
+    impl Record {
+        pub fn push(&mut self) {}
+
+        pub fn new() -> Self {
+            Self
+        }
+    }
+}
+RS
+
 # --- check-source-style.sh: STD-12 R19 and R16 ---
 # R19 fails a `#[rustfmt::skip]` without a comment naming alignment or
 # generation on the line before it; R16 fails a `use` brace group holding

@@ -342,12 +342,6 @@ impl Label {
     /// The longest label accepted, in characters.
     pub const MAX_CHARS: usize = 128;
 
-    /// The label text.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
     /// `text` made into a label: each whitespace or control character
     /// becomes `-` and it is cut to [`Label::MAX_CHARS`]; an empty result is
     /// `fallback`. For values read from the host (its name, a directory
@@ -388,6 +382,12 @@ impl Label {
         } else {
             Err(RecordError::InvalidLabel { what, value })
         }
+    }
+
+    /// The label text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 
@@ -573,6 +573,17 @@ pub enum RelatedKind {
 }
 
 impl RelatedKind {
+    fn from_prefix(prefix: &str) -> Option<Self> {
+        match prefix {
+            "task" => Some(Self::Task),
+            "pr" => Some(Self::Pr),
+            "repo" => Some(Self::Repo),
+            "session" => Some(Self::Session),
+            "doc" => Some(Self::Doc),
+            _ => None,
+        }
+    }
+
     /// The `kind:` prefix, without the colon.
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -582,17 +593,6 @@ impl RelatedKind {
             Self::Repo => "repo",
             Self::Session => "session",
             Self::Doc => "doc",
-        }
-    }
-
-    fn from_prefix(prefix: &str) -> Option<Self> {
-        match prefix {
-            "task" => Some(Self::Task),
-            "pr" => Some(Self::Pr),
-            "repo" => Some(Self::Repo),
-            "session" => Some(Self::Session),
-            "doc" => Some(Self::Doc),
-            _ => None,
         }
     }
 }

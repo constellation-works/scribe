@@ -39,13 +39,6 @@ impl Setup {
         Self { fx }
     }
 
-    /// Run `plugin call` with `envelope` on stdin. `SCRIBE_ROOT` is removed:
-    /// the tool's store comes from the envelope alone.
-    #[track_caller]
-    fn call(&self, envelope: &[u8]) -> Output {
-        self.fx.check(&[], Capture.stdin(envelope))
-    }
-
     /// The reply envelope for `tool` with `input` and `config`; exit 0 and
     /// one line, whatever the outcome.
     #[track_caller]
@@ -69,6 +62,13 @@ impl Setup {
 
     pub(super) fn root_config(&self) -> Value {
         json!({"root": self.fx.root().to_str().unwrap(), "task_workspaces": []})
+    }
+
+    /// Run `plugin call` with `envelope` on stdin. `SCRIBE_ROOT` is removed:
+    /// the tool's store comes from the envelope alone.
+    #[track_caller]
+    fn call(&self, envelope: &[u8]) -> Output {
+        self.fx.check(&[], Capture.stdin(envelope))
     }
 }
 

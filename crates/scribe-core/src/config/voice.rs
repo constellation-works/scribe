@@ -51,6 +51,21 @@ pub struct Instructions {
 }
 
 impl Instructions {
+    /// The configured Orbit group summary guidance.
+    #[must_use]
+    pub fn group_summary(&self) -> Option<&str> {
+        self.group_summary.as_deref()
+    }
+
+    /// The text `config.toml` set for `model_use`, when it set one.
+    #[must_use]
+    pub fn get(&self, model_use: ModelUse) -> Option<&str> {
+        self.texts
+            .iter()
+            .find(|(u, _)| *u == model_use)
+            .map(|(_, text)| text.as_str())
+    }
+
     /// Set `model_use`'s text, checked: nonempty after trimming, at most
     /// [`INSTRUCTION_CHARS`] characters, and no control characters other
     /// than newlines and tabs.
@@ -69,21 +84,6 @@ impl Instructions {
     pub fn set_group_summary(&mut self, text: &str) -> Result<(), String> {
         self.group_summary = Some(check_instruction("group_summary", text)?.to_owned());
         Ok(())
-    }
-
-    /// The configured Orbit group summary guidance.
-    #[must_use]
-    pub fn group_summary(&self) -> Option<&str> {
-        self.group_summary.as_deref()
-    }
-
-    /// The text `config.toml` set for `model_use`, when it set one.
-    #[must_use]
-    pub fn get(&self, model_use: ModelUse) -> Option<&str> {
-        self.texts
-            .iter()
-            .find(|(u, _)| *u == model_use)
-            .map(|(_, text)| text.as_str())
     }
 }
 

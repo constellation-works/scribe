@@ -53,6 +53,38 @@ pub struct OriginClaims {
 }
 
 impl OriginClaims {
+    /// Whether the origin claims alone refuse the turn (unexpected shape,
+    /// non-plain origin value, or `promptSource: sdk` without a plain
+    /// `turnOrigin` or `origin.kind`).
+    #[must_use]
+    pub fn claims_agent_originated(&self) -> bool {
+        if self.invalid {
+            return true;
+        }
+        let desktop_plain = self.origin_kinds.iter().any(|k| is_explicitly_plain(k))
+            || self.turn_origins.iter().any(|s| is_explicitly_plain(s));
+        if self.other.iter().any(|s| !is_plain_or_empty(s))
+            || self.turn_origins.iter().any(|s| !is_plain_or_empty(s))
+            || self.origin_kinds.iter().any(|k| !is_explicitly_plain(k))
+        {
+            return true;
+        }
+        self.prompt_sources.iter().any(|s| {
+            let norm = normalize_origin(s);
+            if norm == "sdk" {
+                !desktop_plain
+            } else {
+                !norm.is_empty() && !PLAIN_SOURCES.contains(&norm.as_str())
+            }
+        })
+    }
+
+    /// Whether the claims or `prompt` text mark the turn as agent-originated.
+    #[must_use]
+    pub fn is_agent_originated(&self, prompt: &str) -> bool {
+        self.claims_agent_originated() || agent_originated(&[], prompt)
+    }
+
     /// Record an origin claim (`source`, `promptOrigin`/`prompt_origin`) that
     /// must be a string when present.
     pub fn push_claim(&mut self, value: Option<&serde_json::Value>) {
@@ -102,38 +134,6 @@ impl OriginClaims {
             Some(s) => self.turn_origins.push(s.to_owned()),
             None => self.invalid = true,
         }
-    }
-
-    /// Whether the origin claims alone refuse the turn (unexpected shape,
-    /// non-plain origin value, or `promptSource: sdk` without a plain
-    /// `turnOrigin` or `origin.kind`).
-    #[must_use]
-    pub fn claims_agent_originated(&self) -> bool {
-        if self.invalid {
-            return true;
-        }
-        let desktop_plain = self.origin_kinds.iter().any(|k| is_explicitly_plain(k))
-            || self.turn_origins.iter().any(|s| is_explicitly_plain(s));
-        if self.other.iter().any(|s| !is_plain_or_empty(s))
-            || self.turn_origins.iter().any(|s| !is_plain_or_empty(s))
-            || self.origin_kinds.iter().any(|k| !is_explicitly_plain(k))
-        {
-            return true;
-        }
-        self.prompt_sources.iter().any(|s| {
-            let norm = normalize_origin(s);
-            if norm == "sdk" {
-                !desktop_plain
-            } else {
-                !norm.is_empty() && !PLAIN_SOURCES.contains(&norm.as_str())
-            }
-        })
-    }
-
-    /// Whether the claims or `prompt` text mark the turn as agent-originated.
-    #[must_use]
-    pub fn is_agent_originated(&self, prompt: &str) -> bool {
-        self.claims_agent_originated() || agent_originated(&[], prompt)
     }
 }
 

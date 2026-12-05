@@ -174,10 +174,6 @@ impl<'a> Writer<'a> {
         }
     }
 
-    fn err(&self, e: rusqlite::Error) -> Error {
-        db_error("write memory to", &self.path, e)
-    }
-
     /// Every journal left open, oldest first.
     pub(crate) fn open_journals(&self) -> Result<Vec<Journal>> {
         if self.conn.version() < 2 {
@@ -282,45 +278,6 @@ impl<'a> Writer<'a> {
             }
         }
         Ok(changed)
-    }
-
-    /// Commit `commit` in one immediate transaction: its rows, and a journal
-    /// row when it has file operations, which this returns.
-    pub(crate) fn commit(
-        &mut self,
-        commit: &MemoryCommit,
-        now: OffsetDateTime,
-    ) -> Result<Option<Journal>> {
-        let path = self.path.clone();
-        let tx = super::scope::Tx::begin(self.conn, &path, "write memory to")?;
-        let started = tx.started();
-        let (journal, erased) = stage(&tx, &path, started, commit, now)?;
-        tx.commit()?;
-        if erased > 0 {
-            super::truncate_wal(self.conn, &path)?;
-        }
-        Ok(journal)
-    }
-
-    /// Close a journal whose operations are applied: `done`, and the
-    /// written profile's sha256 on its revision.
-    pub(crate) fn close(&mut self, journal: &Journal, file_sha256: Option<&str>) -> Result<()> {
-        let path = self.path.clone();
-        let tx = super::scope::Tx::begin(self.conn, &path, "close the memory journal in")?;
-        let fail = |e| tx.fail(e);
-        tx.execute(
-            "UPDATE memory_journal SET done = 1 WHERE id = ?1",
-            [journal.id],
-        )
-        .map_err(fail)?;
-        if let (Some(n), Some(sha)) = (journal.revision, file_sha256) {
-            tx.execute(
-                "UPDATE profile_revisions SET file_sha256 = ?2 WHERE n = ?1",
-                (n, sha),
-            )
-            .map_err(fail)?;
-        }
-        tx.commit()
     }
 
     /// The pending candidates of `session`, oldest first.
@@ -429,6 +386,49 @@ impl<'a> Writer<'a> {
             });
         }
         Ok(out)
+    }
+
+    fn err(&self, e: rusqlite::Error) -> Error {
+        db_error("write memory to", &self.path, e)
+    }
+
+    /// Commit `commit` in one immediate transaction: its rows, and a journal
+    /// row when it has file operations, which this returns.
+    pub(crate) fn commit(
+        &mut self,
+        commit: &MemoryCommit,
+        now: OffsetDateTime,
+    ) -> Result<Option<Journal>> {
+        let path = self.path.clone();
+        let tx = super::scope::Tx::begin(self.conn, &path, "write memory to")?;
+        let started = tx.started();
+        let (journal, erased) = stage(&tx, &path, started, commit, now)?;
+        tx.commit()?;
+        if erased > 0 {
+            super::truncate_wal(self.conn, &path)?;
+        }
+        Ok(journal)
+    }
+
+    /// Close a journal whose operations are applied: `done`, and the
+    /// written profile's sha256 on its revision.
+    pub(crate) fn close(&mut self, journal: &Journal, file_sha256: Option<&str>) -> Result<()> {
+        let path = self.path.clone();
+        let tx = super::scope::Tx::begin(self.conn, &path, "close the memory journal in")?;
+        let fail = |e| tx.fail(e);
+        tx.execute(
+            "UPDATE memory_journal SET done = 1 WHERE id = ?1",
+            [journal.id],
+        )
+        .map_err(fail)?;
+        if let (Some(n), Some(sha)) = (journal.revision, file_sha256) {
+            tx.execute(
+                "UPDATE profile_revisions SET file_sha256 = ?2 WHERE n = ?1",
+                (n, sha),
+            )
+            .map_err(fail)?;
+        }
+        tx.commit()
     }
 }
 

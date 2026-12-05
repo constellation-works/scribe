@@ -85,11 +85,6 @@ pub struct Cursor {
 }
 
 impl Cursor {
-    fn advance(&mut self) {
-        self.next += 1;
-        self.tally = Tally::default();
-    }
-
     fn pending(&self) -> usize {
         self.remaining
             .saturating_add(self.sessions.len().saturating_sub(self.next))
@@ -108,6 +103,11 @@ impl Cursor {
 
     fn seal_of(&self) -> String {
         seal("cursor", &json!(self.fields()))
+    }
+
+    fn advance(&mut self) {
+        self.next += 1;
+        self.tally = Tally::default();
     }
 
     /// Refuse a cursor that is not exactly one prepare or apply returned.

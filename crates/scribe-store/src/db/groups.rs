@@ -142,24 +142,6 @@ struct RemovedMember {
 }
 
 impl Store {
-    fn read_groups<T: Default>(
-        &self,
-        f: impl FnOnce(&Connection, u32, &Path) -> Result<T>,
-    ) -> Result<T> {
-        if !self.root_exists()? {
-            return Ok(T::default());
-        }
-        self.check_stamp()?;
-        let (result, _) = read(self.root(), |conn, version, path| {
-            if version < 9 {
-                Ok(T::default())
-            } else {
-                f(conn, version, path)
-            }
-        })?;
-        Ok(result)
-    }
-
     /// Groups newest first, including seats and their active handoffs.
     pub(crate) fn groups(&self) -> Result<Vec<Group>> {
         self.read_groups(|conn, version, path| roster(conn, version, path, None))
@@ -180,13 +162,6 @@ impl Store {
                 }),
             ).optional().map_err(|e| db_error("read last group from", path, e))
         })
-    }
-
-    fn missing_group(&self, id: &str) -> Error {
-        refusal(
-            WriteRefusal::GroupNotFound,
-            format!("no group {id} under {}", self.root().display()),
-        )
     }
 
     pub(crate) fn group_number(&self, input: &str) -> Result<i64> {
@@ -305,6 +280,31 @@ impl Store {
             )
             .map_err(|e| db_error("read deferred ancestry from", path, e))
         })
+    }
+
+    fn read_groups<T: Default>(
+        &self,
+        f: impl FnOnce(&Connection, u32, &Path) -> Result<T>,
+    ) -> Result<T> {
+        if !self.root_exists()? {
+            return Ok(T::default());
+        }
+        self.check_stamp()?;
+        let (result, _) = read(self.root(), |conn, version, path| {
+            if version < 9 {
+                Ok(T::default())
+            } else {
+                f(conn, version, path)
+            }
+        })?;
+        Ok(result)
+    }
+
+    fn missing_group(&self, id: &str) -> Error {
+        refusal(
+            WriteRefusal::GroupNotFound,
+            format!("no group {id} under {}", self.root().display()),
+        )
     }
 }
 
@@ -572,10 +572,6 @@ pub struct ReadGroupRows<'c> {
 }
 
 impl ReadGroupRows<'_> {
-    fn fail(&self, e: rusqlite::Error) -> RowError {
-        RowError(db_error(self.action, self.path, e))
-    }
-
     /// The ids of the project's open groups, newest first.
     pub fn open_in_project(&self, project: &Project) -> Rows<Vec<String>> {
         let mut query = self
@@ -749,6 +745,10 @@ impl ReadGroupRows<'_> {
         session: &SessionId,
     ) -> Rows<Option<(i64, String, String, String)>> {
         newest_open_seat(self.conn, session).map_err(|e| self.fail(e))
+    }
+
+    fn fail(&self, e: rusqlite::Error) -> RowError {
+        RowError(db_error(self.action, self.path, e))
     }
 }
 

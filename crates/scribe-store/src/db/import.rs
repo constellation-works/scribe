@@ -93,6 +93,55 @@ impl Store {
         Ok(out)
     }
 
+    /// Import file-store files an interrupted move left in the root, after
+    /// their records moved into `scribe.db`, as one more archive.
+    pub(crate) fn import_leftovers(
+        &self,
+        conn: &Connection,
+        items: &[String],
+        now: OffsetDateTime,
+    ) -> Result<Imported> {
+        if items.is_empty() {
+            return Ok(Imported::default());
+        }
+        let db = self.root.join(DB_FILE);
+        let base = format!("{MOVED_PREFIX}{}", moved_date(now));
+        let mut name = base.clone();
+        let mut n = 2;
+        while rows::imported(conn, &db, &name)? || cw_fs::inspect_dir(&self.root.join(&name))? {
+            name = format!("{base}.{n}");
+            n += 1;
+        }
+        let records = self.import_dir(conn, &db, &name, &self.root, Some(items), now)?;
+        for item in items {
+            self.after(|a| a.archive_removals.push(self.root.join(item)));
+        }
+        self.replay_forgets(conn, &db)?;
+        Ok(Imported {
+            archives: 1,
+            records,
+        })
+    }
+
+    /// Remove an archive directory (or a leftover file) whose records are
+    /// in `scribe.db`: every file, then every directory, deepest first.
+    pub(crate) fn remove_archive(&self, path: &Path) -> Result<()> {
+        if !is_dir(path)? {
+            return if cw_fs::inspect_file(path)? {
+                files::remove(&self.root, path)
+            } else {
+                Ok(())
+            };
+        }
+        if !cw_fs::inspect_dir(path)? {
+            return Ok(());
+        }
+        for name in files::list_all(path)? {
+            self.remove_archive(&path.join(name))?;
+        }
+        files::remove_empty_dir(path)
+    }
+
     /// Import the files under `dir` (only `only` of its entries, when
     /// given) as the archive `name`, and check the count of each kind.
     fn import_dir(
@@ -151,36 +200,6 @@ impl Store {
         Ok(expected.values().sum())
     }
 
-    /// Import file-store files an interrupted move left in the root, after
-    /// their records moved into `scribe.db`, as one more archive.
-    pub(crate) fn import_leftovers(
-        &self,
-        conn: &Connection,
-        items: &[String],
-        now: OffsetDateTime,
-    ) -> Result<Imported> {
-        if items.is_empty() {
-            return Ok(Imported::default());
-        }
-        let db = self.root.join(DB_FILE);
-        let base = format!("{MOVED_PREFIX}{}", moved_date(now));
-        let mut name = base.clone();
-        let mut n = 2;
-        while rows::imported(conn, &db, &name)? || cw_fs::inspect_dir(&self.root.join(&name))? {
-            name = format!("{base}.{n}");
-            n += 1;
-        }
-        let records = self.import_dir(conn, &db, &name, &self.root, Some(items), now)?;
-        for item in items {
-            self.after(|a| a.archive_removals.push(self.root.join(item)));
-        }
-        self.replay_forgets(conn, &db)?;
-        Ok(Imported {
-            archives: 1,
-            records,
-        })
-    }
-
     /// Erase from freshly imported archives what forgets made while they
     /// were files erased: every forgotten session, and every entry forget
     /// whose archive cleanup had not finished.
@@ -196,25 +215,6 @@ impl Store {
         db::docs::delete_pending_archive_forgets(conn, &ids, |e| {
             db::db_error("clear pending archive forgets in", db, e)
         })
-    }
-
-    /// Remove an archive directory (or a leftover file) whose records are
-    /// in `scribe.db`: every file, then every directory, deepest first.
-    pub(crate) fn remove_archive(&self, path: &Path) -> Result<()> {
-        if !is_dir(path)? {
-            return if cw_fs::inspect_file(path)? {
-                files::remove(&self.root, path)
-            } else {
-                Ok(())
-            };
-        }
-        if !cw_fs::inspect_dir(path)? {
-            return Ok(());
-        }
-        for name in files::list_all(path)? {
-            self.remove_archive(&path.join(name))?;
-        }
-        files::remove_empty_dir(path)
     }
 }
 

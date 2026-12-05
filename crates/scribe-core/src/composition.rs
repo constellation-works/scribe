@@ -233,6 +233,10 @@ impl CallerSessions {
         }
     }
 
+    fn session_id(value: &Option<OsString>) -> Option<SessionId> {
+        value.as_deref()?.to_str()?.parse().ok()
+    }
+
     fn resolve(&self, explicit_provider: Option<Provider>) -> (Provider, Option<SessionId>) {
         let provider = explicit_provider.unwrap_or_else(|| {
             if self.claude_code.as_ref().is_some_and(|id| !id.is_empty()) {
@@ -251,10 +255,6 @@ impl CallerSessions {
             Provider::Antigravity => Self::session_id(&self.antigravity),
         };
         (provider, session)
-    }
-
-    fn session_id(value: &Option<OsString>) -> Option<SessionId> {
-        value.as_deref()?.to_str()?.parse().ok()
     }
 }
 
@@ -278,16 +278,6 @@ pub struct Context {
 }
 
 impl Context {
-    /// Mark requests dispatched through the Orbit plugin.
-    pub fn for_plugin(mut self) -> Self {
-        self.surface = cw_app::Surface::new("orbit");
-        self
-    }
-
-    pub(crate) fn surface(&self) -> cw_app::Surface {
-        self.surface
-    }
-
     /// Resolve the context. Data directory precedence: `--root` >
     /// `SCRIBE_ROOT` > `$HOME/.scribe`.
     ///
@@ -348,13 +338,6 @@ impl Context {
         }
     }
 
-    /// The calling session resolved for group commands, or `None` when its
-    /// provider's session ID is unavailable or invalid.
-    #[must_use]
-    pub fn caller(&self) -> Option<SessionId> {
-        self.caller_session.clone()
-    }
-
     /// Resolve the caller provider from an explicit selection or the captured
     /// host session IDs. An explicit provider never falls back to another
     /// provider's ID.
@@ -366,33 +349,6 @@ impl Context {
             caller_session,
             ..self.clone()
         }
-    }
-
-    /// The caller identity used by group commands.
-    #[must_use]
-    pub fn caller_identity(&self) -> (Provider, Option<SessionId>) {
-        (self.caller_provider, self.caller_session.clone())
-    }
-
-    /// The Claude Code session this process runs under
-    /// (`CLAUDE_CODE_SESSION_ID`), which `entry add` reads for a quote-less
-    /// refresh.
-    #[must_use]
-    pub fn claude_session(&self) -> Option<String> {
-        env_var(CLAUDE_CODE_SESSION_ID.name_for(APP))
-    }
-
-    /// The project of the working directory, or `None` when it cannot be
-    /// read: what `brief` lists first when no `--project` is given.
-    #[must_use]
-    pub fn cwd_project(&self) -> Option<crate::Project> {
-        working_dir().map(|cwd| scribe_tools::project::of(&cwd))
-    }
-
-    /// The data directory.
-    #[must_use]
-    pub fn root(&self) -> &Path {
-        self.store.root()
     }
 
     /// A provider-scoped view sharing the same store.
@@ -421,6 +377,44 @@ impl Context {
     pub fn with_antigravity_home(mut self, root: Option<PathBuf>) -> Self {
         self.antigravity_roots = root.into_iter().collect();
         self
+    }
+
+    pub(crate) fn surface(&self) -> cw_app::Surface {
+        self.surface
+    }
+
+    /// The calling session resolved for group commands, or `None` when its
+    /// provider's session ID is unavailable or invalid.
+    #[must_use]
+    pub fn caller(&self) -> Option<SessionId> {
+        self.caller_session.clone()
+    }
+
+    /// The caller identity used by group commands.
+    #[must_use]
+    pub fn caller_identity(&self) -> (Provider, Option<SessionId>) {
+        (self.caller_provider, self.caller_session.clone())
+    }
+
+    /// The Claude Code session this process runs under
+    /// (`CLAUDE_CODE_SESSION_ID`), which `entry add` reads for a quote-less
+    /// refresh.
+    #[must_use]
+    pub fn claude_session(&self) -> Option<String> {
+        env_var(CLAUDE_CODE_SESSION_ID.name_for(APP))
+    }
+
+    /// The project of the working directory, or `None` when it cannot be
+    /// read: what `brief` lists first when no `--project` is given.
+    #[must_use]
+    pub fn cwd_project(&self) -> Option<crate::Project> {
+        working_dir().map(|cwd| scribe_tools::project::of(&cwd))
+    }
+
+    /// The data directory.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        self.store.root()
     }
 
     /// All permitted transcript roots for this provider, including archives.
@@ -550,6 +544,12 @@ impl Context {
             let now = OffsetDateTime::now_utc();
             now.replace_nanosecond(0).unwrap_or(now)
         }
+    }
+
+    /// Mark requests dispatched through the Orbit plugin.
+    pub fn for_plugin(mut self) -> Self {
+        self.surface = cw_app::Surface::new("orbit");
+        self
     }
 }
 

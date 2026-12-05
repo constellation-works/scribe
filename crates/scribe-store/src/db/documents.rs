@@ -205,54 +205,12 @@ impl Store {
         Err(self.file_store_error())
     }
 
-    fn file_store_error(&self) -> Error {
-        Error::corrupt(
-            &self.root,
-            "this is a file store whose records never moved into scribe.db, and this build no longer reads one; run `scribe store migrate` with an earlier scribe build, then use this one",
-        )
-    }
-
-    /// Whether a JSON document holds anything: an empty one is a stamp.
-    fn document_has_content(&self, name: &str) -> Result<bool> {
-        let path = self.root.join(name);
-        if !cw_fs::inspect_file(&path)? {
-            return Ok(false);
-        }
-        let bytes = files::read(&path)?;
-        let value: serde_json::Value =
-            serde_json::from_slice(&bytes).map_err(|e| Error::corrupt(&path, e))?;
-        Ok(value
-            .as_object()
-            .is_some_and(|o| o.iter().any(|(k, v)| k != "format" && !is_empty(v))))
-    }
-
     /// Rewrite the format stamps, or note it for after the write under way.
     pub(crate) fn stamp_format(&self) -> Result<()> {
         if self.after(|a| a.stamp = true) {
             return Ok(());
         }
         self.write_stamps()
-    }
-
-    /// `control.json`, `proposals.json`, `tags.json`, `marks.json` and
-    /// `pickups.json` at the current format with nothing in them: what
-    /// they held lives in `scribe.db`, and each makes an older build that
-    /// reads it refuse the store (STD-03 R10).
-    fn write_stamps(&self) -> Result<()> {
-        let control = self.root.join(CONTROL_FILE);
-        cw_fs::write_atomic(
-            &control,
-            &codec::encode_control(&control, &ControlState::default())?,
-        )?;
-        let proposals = self.root.join(PROPOSALS_FILE);
-        cw_fs::write_atomic(&proposals, &codec::encode_proposals(&proposals, &[])?)?;
-        let tags = self.root.join(TAGS_FILE);
-        cw_fs::write_atomic(&tags, &codec::encode_tags(&tags, &[])?)?;
-        let marks = self.root.join(MARKS_FILE);
-        cw_fs::write_atomic(&marks, &codec::encode_marks(&marks, &[])?)?;
-        let pickups = self.root.join(PICKUPS_FILE);
-        cw_fs::write_atomic(&pickups, &codec::encode_pickups(&pickups, &[])?)?;
-        Ok(())
     }
 
     /// `scribe export --as markdown` of the documents: one file per entry,
@@ -300,6 +258,48 @@ impl Store {
             PICKUPS_FILE.to_owned(),
             &codec::encode_pickups(&path, &self.pickups()?)?,
         )?;
+        Ok(())
+    }
+
+    fn file_store_error(&self) -> Error {
+        Error::corrupt(
+            &self.root,
+            "this is a file store whose records never moved into scribe.db, and this build no longer reads one; run `scribe store migrate` with an earlier scribe build, then use this one",
+        )
+    }
+
+    /// Whether a JSON document holds anything: an empty one is a stamp.
+    fn document_has_content(&self, name: &str) -> Result<bool> {
+        let path = self.root.join(name);
+        if !cw_fs::inspect_file(&path)? {
+            return Ok(false);
+        }
+        let bytes = files::read(&path)?;
+        let value: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|e| Error::corrupt(&path, e))?;
+        Ok(value
+            .as_object()
+            .is_some_and(|o| o.iter().any(|(k, v)| k != "format" && !is_empty(v))))
+    }
+
+    /// `control.json`, `proposals.json`, `tags.json`, `marks.json` and
+    /// `pickups.json` at the current format with nothing in them: what
+    /// they held lives in `scribe.db`, and each makes an older build that
+    /// reads it refuse the store (STD-03 R10).
+    fn write_stamps(&self) -> Result<()> {
+        let control = self.root.join(CONTROL_FILE);
+        cw_fs::write_atomic(
+            &control,
+            &codec::encode_control(&control, &ControlState::default())?,
+        )?;
+        let proposals = self.root.join(PROPOSALS_FILE);
+        cw_fs::write_atomic(&proposals, &codec::encode_proposals(&proposals, &[])?)?;
+        let tags = self.root.join(TAGS_FILE);
+        cw_fs::write_atomic(&tags, &codec::encode_tags(&tags, &[])?)?;
+        let marks = self.root.join(MARKS_FILE);
+        cw_fs::write_atomic(&marks, &codec::encode_marks(&marks, &[])?)?;
+        let pickups = self.root.join(PICKUPS_FILE);
+        cw_fs::write_atomic(&pickups, &codec::encode_pickups(&pickups, &[])?)?;
         Ok(())
     }
 }

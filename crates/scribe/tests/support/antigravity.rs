@@ -49,34 +49,15 @@ impl Agy {
         }
     }
 
-    fn push(&mut self, source: &str, kind: &str, content: String) {
-        let step = self.rows.len() + 1;
-        self.rows.push(json!({
-            "step_index": step, "source": source, "type": kind, "status": "DONE",
-            "created_at": "2026-11-28T10:00:00Z", "content": content
-        }));
-    }
-
-    /// A typed turn: a top-level `<USER_REQUEST>`.
-    pub(super) fn typed(&mut self, text: &str) {
-        self.push(
-            "USER_EXPLICIT",
-            "USER_INPUT",
-            format!("<USER_REQUEST>{text}</USER_REQUEST>"),
+    /// Run `hook <verb>` on `payload`; its stdout is always one JSON object.
+    pub(super) fn hook(f: &Fixture, verb: &str, payload: &Value) -> Value {
+        let out = f.check(
+            &["hook", verb],
+            Success.stdin(payload.to_string().as_bytes()),
         );
-    }
-
-    /// A request nested in a skill wrapper: never typed.
-    pub(super) fn injected(&mut self, text: &str) {
-        self.push(
-            "USER_EXPLICIT",
-            "USER_INPUT",
-            format!("<SKILL><USER_REQUEST>{text}</USER_REQUEST></SKILL>"),
-        );
-    }
-
-    pub(super) fn reply(&mut self, text: &str) {
-        self.push("MODEL", "PLANNER_RESPONSE", text.to_owned());
+        let text = support::text(&out.stdout);
+        assert_eq!(text.lines().count(), 1, "{text}");
+        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"))
     }
 
     pub(super) fn write(&self) {
@@ -118,15 +99,34 @@ impl Agy {
         payload
     }
 
-    /// Run `hook <verb>` on `payload`; its stdout is always one JSON object.
-    pub(super) fn hook(f: &Fixture, verb: &str, payload: &Value) -> Value {
-        let out = f.check(
-            &["hook", verb],
-            Success.stdin(payload.to_string().as_bytes()),
+    /// A typed turn: a top-level `<USER_REQUEST>`.
+    pub(super) fn typed(&mut self, text: &str) {
+        self.push(
+            "USER_EXPLICIT",
+            "USER_INPUT",
+            format!("<USER_REQUEST>{text}</USER_REQUEST>"),
         );
-        let text = support::text(&out.stdout);
-        assert_eq!(text.lines().count(), 1, "{text}");
-        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"))
+    }
+
+    /// A request nested in a skill wrapper: never typed.
+    pub(super) fn injected(&mut self, text: &str) {
+        self.push(
+            "USER_EXPLICIT",
+            "USER_INPUT",
+            format!("<SKILL><USER_REQUEST>{text}</USER_REQUEST></SKILL>"),
+        );
+    }
+
+    pub(super) fn reply(&mut self, text: &str) {
+        self.push("MODEL", "PLANNER_RESPONSE", text.to_owned());
+    }
+
+    fn push(&mut self, source: &str, kind: &str, content: String) {
+        let step = self.rows.len() + 1;
+        self.rows.push(json!({
+            "step_index": step, "source": source, "type": kind, "status": "DONE",
+            "created_at": "2026-11-28T10:00:00Z", "content": content
+        }));
     }
 }
 

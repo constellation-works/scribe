@@ -192,6 +192,18 @@ impl Drop for Restore {
 }
 
 impl Store {
+    /// Run `f` on the connection of the write under way, beginning it if
+    /// needed: the document writers' way in.
+    pub(crate) fn with_conn<T>(
+        &self,
+        f: impl FnOnce(&Connection, &Path) -> Result<T>,
+    ) -> Result<T> {
+        self.write_step(|| {
+            let conn = self.begin()?;
+            f(&conn, &self.root.join(DB_FILE))
+        })
+    }
+
     /// Run `f` as one transaction on `scribe.db`: every store write inside
     /// it joins one `BEGIN IMMEDIATE`, begun at the first of them, and
     /// commits when `f` returns `Ok`; an `Err` rolls every write back.
@@ -259,6 +271,101 @@ impl Store {
         let (value, cleanup) = self.transaction_with_cleanup(mode, check, now, f)?;
         cleanup?;
         Ok(value)
+    }
+
+    /// Run `f` as one store write: inside the command's transaction when
+    /// there is one, else in a transaction of its own. A refusal rolls back
+    /// everything `f` wrote.
+    pub(crate) fn write_step<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.step(f)
+    }
+
+    /// [`Store::write_step`] for any error a store error converts into: the
+    /// same lock, transaction and savepoint ([`Store::write`] runs on it).
+    pub(crate) fn step<T, E: From<Error>>(
+        &self,
+        f: impl FnOnce() -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        self.transaction(|| {
+            let conn = self.begin()?;
+            let step = scope::Tx::begin(&conn, &self.root.join(DB_FILE), "write to")?;
+            let out = f()?;
+            step.commit()?;
+            Ok(out)
+        })
+    }
+
+    /// Run a write and retain its committed result even if cleanup fails.
+    /// The caller must run outside a pending write to observe the commit.
+    pub(crate) fn write_step_with_cleanup<T>(
+        &self,
+        f: impl FnOnce() -> Result<T>,
+    ) -> Result<(T, Result<()>)> {
+        self.transaction_with_cleanup(Move::AtWrite, None, OffsetDateTime::now_utc(), || {
+            self.write_step(f)
+        })
+    }
+
+    /// Whether a write transaction is pending on this thread for this
+    /// store (begun or not): the transaction state [`Store::write`] keeps.
+    #[must_use]
+    pub fn in_write(&self) -> bool {
+        PENDING.with(|p| p.borrow().as_ref().is_some_and(|p| p.root == self.root))
+    }
+
+    /// Whether the current write has recovery effects to commit or finish.
+    #[must_use]
+    pub fn pending_recovery(&self) -> bool {
+        PENDING.with(|p| {
+            p.borrow()
+                .as_ref()
+                .filter(|p| p.root == self.root)
+                .is_some_and(|p| {
+                    p.after.journals
+                        || !p.after.archive_removals.is_empty()
+                        || p.moved
+                            .as_ref()
+                            .is_some_and(|m| m.archives > 0 || m.archived > 0)
+                })
+        })
+    }
+
+    /// The connection of the transaction under way, if it began.
+    pub(crate) fn open_conn(&self) -> Option<Rc<cw_sqlite::Writer>> {
+        PENDING.with(|p| {
+            p.borrow()
+                .as_ref()
+                .filter(|p| p.root == self.root)
+                .and_then(|p| p.open.as_ref().map(|o| Rc::clone(&o.conn)))
+        })
+    }
+
+    /// Note work for after the commit of the pending write; `false` when
+    /// there is none, so the caller does it now.
+    pub(crate) fn after(&self, f: impl FnOnce(&mut After)) -> bool {
+        PENDING.with(|p| {
+            let mut pending = p.borrow_mut();
+            match pending
+                .as_mut()
+                .filter(|p| p.root == self.root && p.open.is_some())
+            {
+                Some(pending) => {
+                    f(&mut pending.after);
+                    true
+                }
+                None => false,
+            }
+        })
+    }
+
+    /// What the pending write's move did, once it began.
+    pub(crate) fn moved_now(&self) -> Option<crate::Imported> {
+        PENDING.with(|p| {
+            p.borrow()
+                .as_ref()
+                .filter(|p| p.root == self.root)
+                .and_then(|p| p.moved.clone())
+        })
     }
 
     /// Return the transaction result and any post-commit error separately.
@@ -338,73 +445,6 @@ impl Store {
         }
     }
 
-    /// Run `f` as one store write: inside the command's transaction when
-    /// there is one, else in a transaction of its own. A refusal rolls back
-    /// everything `f` wrote.
-    pub(crate) fn write_step<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
-        self.step(f)
-    }
-
-    /// [`Store::write_step`] for any error a store error converts into: the
-    /// same lock, transaction and savepoint ([`Store::write`] runs on it).
-    pub(crate) fn step<T, E: From<Error>>(
-        &self,
-        f: impl FnOnce() -> std::result::Result<T, E>,
-    ) -> std::result::Result<T, E> {
-        self.transaction(|| {
-            let conn = self.begin()?;
-            let step = scope::Tx::begin(&conn, &self.root.join(DB_FILE), "write to")?;
-            let out = f()?;
-            step.commit()?;
-            Ok(out)
-        })
-    }
-
-    /// Run a write and retain its committed result even if cleanup fails.
-    /// The caller must run outside a pending write to observe the commit.
-    pub(crate) fn write_step_with_cleanup<T>(
-        &self,
-        f: impl FnOnce() -> Result<T>,
-    ) -> Result<(T, Result<()>)> {
-        self.transaction_with_cleanup(Move::AtWrite, None, OffsetDateTime::now_utc(), || {
-            self.write_step(f)
-        })
-    }
-
-    /// Whether a write transaction is pending on this thread for this
-    /// store (begun or not): the transaction state [`Store::write`] keeps.
-    #[must_use]
-    pub fn in_write(&self) -> bool {
-        PENDING.with(|p| p.borrow().as_ref().is_some_and(|p| p.root == self.root))
-    }
-
-    /// Whether the current write has recovery effects to commit or finish.
-    #[must_use]
-    pub fn pending_recovery(&self) -> bool {
-        PENDING.with(|p| {
-            p.borrow()
-                .as_ref()
-                .filter(|p| p.root == self.root)
-                .is_some_and(|p| {
-                    p.after.journals
-                        || !p.after.archive_removals.is_empty()
-                        || p.moved
-                            .as_ref()
-                            .is_some_and(|m| m.archives > 0 || m.archived > 0)
-                })
-        })
-    }
-
-    /// The connection of the transaction under way, if it began.
-    pub(crate) fn open_conn(&self) -> Option<Rc<cw_sqlite::Writer>> {
-        PENDING.with(|p| {
-            p.borrow()
-                .as_ref()
-                .filter(|p| p.root == self.root)
-                .and_then(|p| p.open.as_ref().map(|o| Rc::clone(&o.conn)))
-        })
-    }
-
     /// Begin the pending transaction at its first write, moving any record
     /// kind still in files in first; or the one already begun.
     fn begin(&self) -> Result<Rc<cw_sqlite::Writer>> {
@@ -441,46 +481,6 @@ impl Store {
             }
         });
         Ok(conn)
-    }
-
-    /// Note work for after the commit of the pending write; `false` when
-    /// there is none, so the caller does it now.
-    pub(crate) fn after(&self, f: impl FnOnce(&mut After)) -> bool {
-        PENDING.with(|p| {
-            let mut pending = p.borrow_mut();
-            match pending
-                .as_mut()
-                .filter(|p| p.root == self.root && p.open.is_some())
-            {
-                Some(pending) => {
-                    f(&mut pending.after);
-                    true
-                }
-                None => false,
-            }
-        })
-    }
-
-    /// What the pending write's move did, once it began.
-    pub(crate) fn moved_now(&self) -> Option<crate::Imported> {
-        PENDING.with(|p| {
-            p.borrow()
-                .as_ref()
-                .filter(|p| p.root == self.root)
-                .and_then(|p| p.moved.clone())
-        })
-    }
-
-    /// Run `f` on the connection of the write under way, beginning it if
-    /// needed: the document writers' way in.
-    pub(crate) fn with_conn<T>(
-        &self,
-        f: impl FnOnce(&Connection, &Path) -> Result<T>,
-    ) -> Result<T> {
-        self.write_step(|| {
-            let conn = self.begin()?;
-            f(&conn, &self.root.join(DB_FILE))
-        })
     }
 
     /// The file work a commit leaves: the WAL emptied after a forget, the

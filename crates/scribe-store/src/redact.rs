@@ -111,12 +111,6 @@ impl Redactor {
         mask_shapes(&out)
     }
 
-    fn mask_all<'a>(&self, fields: impl IntoIterator<Item = (&'static str, &'a mut String)>) {
-        for (_, text) in fields {
-            *text = self.mask(text);
-        }
-    }
-
     /// Mask an entry's free text.
     pub fn entry(&self, entry: &mut Entry) {
         self.mask_all(entry_fields(entry));
@@ -163,6 +157,12 @@ impl Redactor {
     /// Mask a proposal's free text.
     pub fn proposal(&self, proposal: &mut Proposal) {
         self.mask_all(proposal_fields(proposal));
+    }
+
+    fn mask_all<'a>(&self, fields: impl IntoIterator<Item = (&'static str, &'a mut String)>) {
+        for (_, text) in fields {
+            *text = self.mask(text);
+        }
     }
 }
 
