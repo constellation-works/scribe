@@ -186,6 +186,48 @@ fn a_pass_refuses_when_the_record_changed_since_it_was_loaded() {
 }
 
 #[test]
+fn a_pass_refuses_when_its_switch_changed_since_it_was_loaded() {
+    use scribe_core::testing::StoreTestReads;
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.pass();
+    setup.append(
+        ON,
+        &[
+            line("user", "u-2", "More work."),
+            line("assistant", "a-2", "Done."),
+        ],
+    );
+    let record_before = setup.record(ON).unwrap();
+    // The session is switched off while the model answers. The record and
+    // transcript are unchanged, so only the switch precondition refuses.
+    let root = setup.fx.root();
+    setup.before_answer.replace(Some(Box::new(move || {
+        scribe_core::Store::open(&root)
+            .update_control(|state| {
+                scribe_core::control::switch(
+                    state,
+                    &ON.parse().unwrap(),
+                    &scribe_core::control::Switch::Off,
+                    time::OffsetDateTime::now_utc(),
+                )
+            })
+            .unwrap();
+    })));
+    let out = setup.run_pass(&["session", "pass", "--session", ON, "--json"], &[]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["passes"][0]["result"], "failed");
+    assert_eq!(report["passes"][0]["error_code"], "record_changed");
+    // The record view carries the switch, so compare the fields a write changes.
+    let record = setup.record(ON).unwrap();
+    for field in ["updated", "scribed_through", "summary", "log", "passes"] {
+        assert_eq!(record[field], record_before[field], "{field}");
+    }
+    assert_eq!(setup.control()["on"], false, "the switch change is kept");
+}
+
+#[test]
 fn rebuild_refusals_are_audited_and_leave_the_record_unchanged() {
     let setup = Setup::new();
     setup.scribe("/scribe on");

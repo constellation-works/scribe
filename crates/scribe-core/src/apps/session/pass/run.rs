@@ -194,7 +194,6 @@ struct Job<'a, E> {
     segments: Option<usize>,
     dropped_terms: usize,
     warnings: Vec<String>,
-    check_switch: bool,
     /// Set for a catalog switch: the project of the first record, and
     /// whether the transcript's last message is at least a day old.
     catalog: Option<CatalogRun>,
@@ -547,7 +546,7 @@ impl<E: PortError> Job<'_, E> {
                 messages: &kept,
             },
             self.redactor,
-            self.check_switch.then_some(self.switch),
+            Some(self.switch),
         ) {
             Ok(written) => written,
             // The window's closures and entries commit with it, so a
@@ -660,7 +659,7 @@ impl<E: PortError> Job<'_, E> {
             super::PassWrite::CatalogFinal,
             expected,
             self.redactor,
-            self.check_switch.then_some(self.switch),
+            Some(self.switch),
         )
         .map_err(|err| {
             tracing::warn!(session = %self.id, %err, "cannot finish the catalog");
@@ -684,7 +683,7 @@ impl<E: PortError> Job<'_, E> {
             super::PassWrite::Settle(self.switch.final_pass),
             expected,
             self.redactor,
-            self.check_switch.then_some(self.switch),
+            Some(self.switch),
         )
         .map_err(|err| {
             tracing::warn!(session = %self.id, %err, "cannot write the session pass");
