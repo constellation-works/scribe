@@ -194,8 +194,8 @@ fn update_replaces_an_installer_binary_with_the_verified_release_and_converges_t
     left.sort();
     assert_eq!(
         left,
-        [".scribe-installed.sha256", "scribe"],
-        "nothing staged is left"
+        [".scribe-install.lock", ".scribe-installed.sha256", "scribe"],
+        "nothing staged is left; the persistent install lock stays so every writer locks one inode"
     );
 }
 

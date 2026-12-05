@@ -419,8 +419,9 @@ pub(super) fn replace_after_check(
     checked: impl FnOnce(),
 ) -> Result<(), CommandError> {
     let install_dir = receipt.parent().unwrap_or_else(|| Path::new("."));
-    let lock_dir = install_dir.parent().unwrap_or(install_dir);
-    let lock_path = lock_dir.join(".scribe-install.lock");
+    // Beside the receipt, in the directory this update already writes: the
+    // parent of the install directory may be read-only or owned by another user.
+    let lock_path = install_dir.join(".scribe-install.lock");
     let _lock = cw_fs::Lock::acquire(&lock_path, "scribe update", Duration::from_secs(10))
         .map_err(|error| failed(format!("could not lock installation: {error}")))?;
     let recorded = scribe_tools::fs::read_no_follow(receipt, 1024)
