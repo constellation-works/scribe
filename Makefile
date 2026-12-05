@@ -29,7 +29,7 @@ endef
 help:
 	@echo "scribe make targets"
 	@echo ""
-	@echo "  make ci-fast          Pre-handoff gate: fmt, structure, readme-links, feature-board, standards-check (no scribe crate build; compiles Clippy and rustc fixtures, needs clippy)"
+	@echo "  make ci-fast          Pre-handoff gate: fmt, structure, readme-links, feature-board, standards-check (no Scribe product crate build; compiles Clippy and rustc fixtures, needs clippy)"
 	@echo "  make ci-lint          clippy -D warnings (required) + cargo-deny (skipped locally if not installed)"
 	@echo "  make test             All tests (nextest when installed, else cargo test) + doctests"
 	@echo "  make goldens          Compare --help and output goldens with the built binary"
@@ -65,18 +65,13 @@ fmt-check:
 # terminal/stream ownership (STD-01 R17), one-level parent paths (STD-12 R26),
 # current-format claims in the store spec against FORMAT, shipped version
 # parity (RELEASING.md step 3), and the cases that test those gates themselves
-# (STD-04 R2, R12). Two groups of cases in check-gates.sh compile fixtures, and
-# neither builds a Scribe crate. The Clippy cases build small fixture crates
-# with cargo clippy, so structure needs the clippy component and fails without
-# it (STD-04 R10). The terminal-guard alias-scoping cases (the `self::`, `super::`
-# and `crate::` stream reexports, block-local, test-only and module-level
-# `std::io` aliases, and an absolute `::` extern path beside a same-named
-# local module) compile one fixture each with `rustc` for Rust 2024 metadata
-# only and need no clippy; the extern path also passes `--extern`. A case
-# outside a crate root compiles the module root that declares it. Outside these
-# compiled cases, the checks read manifests (cargo metadata, no compile) and source files.
-# The install target's cases (scripts/tests/check-make-install.sh) compile too,
-# but only a one-file fixture crate named scribe, not a Scribe crate.
+# (STD-04 R2, R12). The fixture groups in check-gates.sh are Clippy boundary
+# checks and terminal-guard alias-scoping checks. The Clippy fixtures use cargo
+# clippy and need the clippy component; the rustc fixtures use Rust 2024
+# metadata compilation and need only rustc. Neither group builds the Scribe
+# crate. See scripts/tests/check-gates.sh for individual cases. The install
+# target checks (scripts/tests/check-make-install.sh) also compile a one-file
+# fixture crate named scribe, not the Scribe crate.
 structure:
 	./scripts/check-architecture-map.sh
 	./scripts/check-footprint-companions.sh
