@@ -414,3 +414,78 @@ fn the_mac_preferences_and_remind_config_reads_as_the_shipped_preferences_tag() 
     assert_eq!(show(&fx, "pref")["tag"], "preferences");
     assert_eq!(show(&fx, "remind")["action"]["mode"], "free");
 }
+
+#[test]
+fn each_shipped_definition_keeps_its_aliases_description_and_settings() {
+    let fx = Fixture::new();
+    // Agent-written records: their aliases and wording, with no action and
+    // no capture rules.
+    for (tag, aliases, description) in [
+        (
+            "decision",
+            json!(["decisions", "dec"]),
+            "A decision that outlives its task.",
+        ),
+        (
+            "open-item",
+            json!(["open-items", "item"]),
+            "A question or action that waits for the user.",
+        ),
+        (
+            "handoff",
+            json!([]),
+            "An agent-written session handoff, recorded on the user's request.",
+        ),
+    ] {
+        let shown = show(&fx, tag);
+        assert_eq!(shown["tag"], tag);
+        assert_eq!(shown["aliases"], aliases, "{tag}");
+        assert_eq!(shown["description"], description, "{tag}");
+        assert_eq!(shown["stale_after_days"], Value::Null, "{tag}");
+        assert_eq!(shown["action"], Value::Null, "{tag}");
+        for field in ["from", "route", "triggers", "criteria", "not", "max_open"] {
+            assert_eq!(shown["capture"][field], Value::Null, "{tag} {field}");
+        }
+    }
+
+    // `standard` is an action tag: no aliases, a free mode that requires the
+    // user's quote, and the shipped capture rules.
+    let standard = show(&fx, "standard");
+    assert_eq!(standard["aliases"], json!([]));
+    assert_eq!(
+        standard["description"],
+        "A rule for how code or docs are written across the user's projects, in the user's words."
+    );
+    assert_eq!(standard["stale_after_days"], Value::Null);
+    assert_eq!(
+        standard["action"],
+        json!({"mode": "free", "require_quote": true})
+    );
+    assert_eq!(
+        standard["capture"]["criteria"],
+        "A rule for how code or docs are written across the user's projects."
+    );
+    assert_eq!(
+        standard["capture"]["not"],
+        "A rule for one repository or one change; a preference about how agents talk or work."
+    );
+
+    // `rule` keeps its `rules` alias and its own description, and it reads
+    // the standard capture rules field for field (`CaptureRules::shipped`).
+    let rule = show(&fx, "rule");
+    assert_eq!(rule["aliases"], json!(["rules"]));
+    assert_eq!(
+        rule["description"],
+        "An operating rule for agents across sessions and hosts, in the user's words: what to do or never do, where it applies, and its source. A rule for how code or docs are written is a standard."
+    );
+    assert_eq!(rule["stale_after_days"], Value::Null);
+    assert_eq!(rule["action"], Value::Null);
+    for field in ["from", "route", "triggers", "criteria", "not", "max_open"] {
+        assert_eq!(
+            rule["capture"][field], standard["capture"][field],
+            "{field}"
+        );
+    }
+    assert_eq!(rule["capture"]["origin"]["triggers"]["source"], "shipped");
+    assert_eq!(show(&fx, "rules")["tag"], "rule");
+}
