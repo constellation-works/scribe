@@ -18,7 +18,7 @@ path = "src/lib.rs"
 # (`StoreTestReads`, the shared test helpers, and the internals scribe-core's
 # store tests reach).
 # Only dev-dependencies turn it on, through scribe-core's own feature.
-test-support = ["time/macros"]
+test-support = ["dep:tempfile", "time/macros"]
 
 [dependencies]
 cw-base = { workspace = true }
@@ -28,7 +28,8 @@ cw-sqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-tempfile = { workspace = true }
+# Only `testing::private_tempdir` uses it, so test-support turns it on.
+tempfile = { workspace = true, optional = true }
 thiserror = { workspace = true }
 time = { workspace = true }
 tracing = { workspace = true }

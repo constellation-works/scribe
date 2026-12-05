@@ -71,7 +71,7 @@ const SHIPPED_CAPTURE: [(&str, CaptureRoute, &[&str], &str, &str); 2] = [
 ];
 
 /// The action tags scribe ships: `(name, description, require_quote)`.
-pub const SHIPPED_ACTION_TAGS: [(&str, &str, bool); 1] = [(
+const SHIPPED_ACTION_TAGS: [(&str, &str, bool); 1] = [(
     "standard",
     "A rule for how code or docs are written across {user}'s projects, in {user}'s words.",
     true,
@@ -413,26 +413,31 @@ impl TagTable {
             "preferences" => Self::shipped_preferences(),
             "rule" => Self::shipped_rule(),
             crate::handoff::HANDOFF_TAG => Self::shipped_handoff(),
-            crate::entry::DECISION_TAG => Self::shipped_agent_record(
+            crate::entry::DECISION_TAG => Self::shipped_base(
                 name,
-                ["decisions", "dec"],
+                &["decisions", "dec"],
                 "A decision that outlives its task.",
             ),
-            crate::entry::OPEN_ITEM_TAG => Self::shipped_agent_record(
+            crate::entry::OPEN_ITEM_TAG => Self::shipped_base(
                 name,
-                ["open-items", "item"],
+                &["open-items", "item"],
                 "A question or action that waits for {user}.",
             ),
             _ => Self::shipped_action(name),
         }
     }
 
-    fn shipped_agent_record(name: &str, aliases: [&str; 2], description: &str) -> Option<TagDef> {
+    /// The parsed name, aliases and description of a shipped tag, with every
+    /// other field at its unset default: no review interval, no action, no
+    /// quote or evidence requirement, and no capture rules. A shipped
+    /// constructor states its non-default settings over this. `None` when the
+    /// name or an alias is not a valid tag name.
+    fn shipped_base(name: &str, aliases: &[&str], description: &str) -> Option<TagDef> {
         Some(TagDef {
             name: name.parse().ok()?,
             aliases: aliases
-                .into_iter()
-                .map(str::parse)
+                .iter()
+                .map(|alias| alias.parse())
                 .collect::<Result<_, _>>()
                 .ok()?,
             description: Some(description.to_owned()),
@@ -448,17 +453,14 @@ impl TagTable {
     /// and no capture rules (2_design.md §16).
     #[must_use]
     pub fn shipped_handoff() -> Option<TagDef> {
+        let base = Self::shipped_base(
+            crate::handoff::HANDOFF_TAG,
+            &[],
+            "An agent-written session handoff, recorded on {user}'s request.",
+        )?;
         Some(TagDef {
-            name: TagName::try_from(crate::handoff::HANDOFF_TAG.to_owned()).ok()?,
-            aliases: Vec::new(),
-            description: Some(String::from(
-                "An agent-written session handoff, recorded on {user}'s request.",
-            )),
-            stale_after_days: None,
-            action: None,
             require_quote: true,
-            require_evidence: false,
-            capture: CaptureRules::default(),
+            ..base
         })
     }
 
@@ -466,60 +468,47 @@ impl TagTable {
     /// `pref`, the shipped description, stale after 180 days.
     #[must_use]
     pub fn shipped_preferences() -> Option<TagDef> {
-        let name = |s: &str| TagName::try_from(s.to_owned());
-        (|| {
-            Ok::<_, crate::entry::EntryError>(TagDef {
-                name: name("preferences")?,
-                aliases: vec![name("preference")?, name("pref")?],
-                description: Some(String::from(
-                    "A standing rule {user} wants agents to follow.",
-                )),
-                stale_after_days: NonZeroU32::new(180),
-                action: None,
-                require_quote: false,
-                require_evidence: false,
-                capture: CaptureRules::shipped("preferences"),
-            })
-        })()
-        .ok()
+        let base = Self::shipped_base(
+            "preferences",
+            &["preference", "pref"],
+            "A standing rule {user} wants agents to follow.",
+        )?;
+        Some(TagDef {
+            stale_after_days: NonZeroU32::new(180),
+            capture: CaptureRules::shipped("preferences"),
+            ..base
+        })
     }
 
     /// The shipped operating rule tag, with the same capture settings as standard.
     #[must_use]
     pub fn shipped_rule() -> Option<TagDef> {
+        let base = Self::shipped_base(
+            "rule",
+            &["rules"],
+            "An operating rule for agents across sessions and hosts, in the user's words: what to do or never do, where it applies, and its source. A rule for how code or docs are written is a standard.",
+        )?;
         Some(TagDef {
-            name: "rule".parse().ok()?,
-            aliases: vec!["rules".parse().ok()?],
-            description: Some("An operating rule for agents across sessions and hosts, in the user's words: what to do or never do, where it applies, and its source. A rule for how code or docs are written is a standard.".to_owned()),
-            stale_after_days: None,
-            action: None,
-            require_quote: false,
-            require_evidence: false,
             capture: CaptureRules::shipped("rule"),
+            ..base
         })
     }
 
     /// The shipped action tag named `name`, as scribe defines it.
     #[must_use]
     pub fn shipped_action(name: &str) -> Option<TagDef> {
-        SHIPPED_ACTION_TAGS
-            .iter()
-            .find(|(n, _, _)| *n == name)
-            .and_then(|(n, description, require_quote)| {
-                Some(TagDef {
-                    name: TagName::try_from((*n).to_owned()).ok()?,
-                    aliases: Vec::new(),
-                    description: Some((*description).to_owned()),
-                    stale_after_days: None,
-                    action: Some(ActionTag {
-                        require_quote: *require_quote,
-                        ask_first: false,
-                    }),
-                    require_quote: *require_quote,
-                    require_evidence: false,
-                    capture: CaptureRules::shipped(n),
-                })
-            })
+        let &(n, description, require_quote) =
+            SHIPPED_ACTION_TAGS.iter().find(|(n, _, _)| *n == name)?;
+        let base = Self::shipped_base(n, &[], description)?;
+        Some(TagDef {
+            action: Some(ActionTag {
+                require_quote,
+                ask_first: false,
+            }),
+            require_quote,
+            capture: CaptureRules::shipped(n),
+            ..base
+        })
     }
 
     /// The action settings of the tag named `name`, or `None` for a memory
