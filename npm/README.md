@@ -9,8 +9,11 @@ The package holds no native binary. On install, it downloads the `scribe-<target
 ```sh
 npm install -g @orbit-tools/scribe
 scribe --version
+scribe init --provider claude-code --target /absolute/path/to/project
 scribe brief
 ```
+
+`scribe init` scaffolds the skill and hooks into an existing project (`--provider codex` for Codex); it grants no hook trust.
 
 All arguments, standard streams, the exit status and a terminating signal pass through to the native binary. The package version always equals the Scribe release it installs, so `npm install -g @orbit-tools/scribe@0.3.0` installs Scribe `v0.3.0`.
 
@@ -20,7 +23,7 @@ npm 12 and later block install scripts unless you approve them. If the postinsta
 npm install -g --allow-scripts=@orbit-tools/scribe @orbit-tools/scribe
 ```
 
-The Claude Code, Codex and Antigravity hooks run `scribe`. After installing or upgrading, run `scribe --version` once so no hook is the first to need the download. A hook that runs the npm command also needs `node` on its `PATH`. Install the integrations from the [guide](https://github.com/constellation-works/scribe/blob/agent-main/docs/guide.md).
+The Claude Code, Codex and Antigravity plugin hooks run `scribe`; the project hooks `scribe init` writes name the native binary inside this package instead. After installing or upgrading, run `scribe --version` once so no hook is the first to need the download. A hook that runs the npm command also needs `node` on its `PATH`. Install the integrations from the [guide](https://github.com/constellation-works/scribe/blob/agent-main/docs/guide.md).
 
 ## Supported platforms
 

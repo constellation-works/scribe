@@ -53,7 +53,7 @@ if command -v sha256sum >/dev/null 2>&1; then
 else
     shasum -a 256 < "$fixture/assets/install.sh" | cut -d ' ' -f 1 > "$fixture/assets/install.sh.sha256"
 fi
-awk '/^## Quick start$/ { quick=1; next } quick && /^```sh$/ { block=1; next } block && /^```$/ { exit } block { print }' README.md > "$fixture/bootstrap.sh"
+awk '/^<summary>Install without npm<\/summary>$/ { quick=1; next } quick && /^```sh$/ { block=1; next } block && /^```$/ { exit } block { print }' README.md > "$fixture/bootstrap.sh"
 printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/scribe"
 chmod +x "$fixture/bin/scribe"
 export BOOTSTRAP_MARKER="$fixture/bootstrap/ran"

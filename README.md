@@ -37,9 +37,25 @@ The `#scribe` marker works in Claude Code, Codex and Antigravity. Type `/scribe 
 
 ## Quick start
 
-**You need:** macOS on arm64 or x86_64, or glibc-based Linux on arm64 or x86_64. The Linux release targets are `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu`.
+**You need:** macOS on arm64 or x86_64, or glibc-based Linux on arm64 or x86_64, and Node 18 or later for npm. The Linux release targets are `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu`.
 
-The installer requires `curl` and either `sha256sum` or `shasum` (`shasum -a 256`).
+```sh
+npm install -g @orbit-tools/scribe
+scribe init --provider claude-code --target /absolute/path/to/project
+scribe brief
+scribe entry list --tag preferences --status active
+```
+
+1. `npm install -g @orbit-tools/scribe` downloads the release binary for your platform, checks its SHA-256 and puts `scribe` on `PATH` ([npm package](npm/README.md)).
+2. `scribe init` scaffolds the skill and hooks into a project you already have; use `--provider codex` for Codex. It grants no hook trust: restart the provider and review its hooks, then type `/scribe on` (Claude Code) or `$scribe on` (Codex) to catalog a session. Antigravity uses a [native plugin](docs/guide.md#antigravity-package) instead; the [guide](docs/guide.md) covers every integration.
+3. Read the page from `scribe brief`. An empty data directory still prints it.
+4. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
+5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.
+
+<details>
+<summary>Install without npm</summary>
+
+The checksum installer requires `curl` and either `sha256sum` or `shasum` (`shasum -a 256`).
 
 ```sh
 (
@@ -59,16 +75,14 @@ The installer requires `curl` and either `sha256sum` or `shasum` (`shasum -a 256
   expected=$(cat "$work/install.sh.sha256")
   [ "${actual%% *}" = "$expected" ] || { echo 'Installer SHA-256 mismatch' >&2; exit 1; }
   sh "$work/install.sh" "$tag"
-  scribe brief
-  scribe entry list --tag preferences --status active
 )
 ```
 
-1. Replace `vX.Y.Z` with a tag from the [releases](https://github.com/constellation-works/scribe/releases) and run the block above. The block keeps the installer and its checksum in a private temporary directory and removes it on exit, so it never touches files in your current directory. The checksum comes from the same release as the installer: it detects corruption but does not independently authenticate a compromised release. The [installer](install.sh) checks the binary's SHA-256 before it replaces anything, then installs `scribe` to `~/.cargo/bin`. Set `SCRIBE_INSTALL_DIR` to choose another directory, and put it on `PATH`.
-2. Read the page from `scribe brief`. An empty data directory still prints it.
-3. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
-4. To mark a sentence or catalog a session, install the Claude Code, Codex or Antigravity package using the [guide](docs/guide.md).
-5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.
+Replace `vX.Y.Z` with a tag from the [releases](https://github.com/constellation-works/scribe/releases) and run the block, then continue with `scribe init` above. The block keeps the installer and its checksum in a private temporary directory and removes it on exit, so it never touches files in your current directory. The checksum comes from the same release as the installer: it detects corruption but does not independently authenticate a compromised release. The [installer](install.sh) checks the binary's SHA-256 before it replaces anything, then installs `scribe` to `~/.cargo/bin`. Set `SCRIBE_INSTALL_DIR` to choose another directory, and put it on `PATH`.
+
+To build from a checkout instead, run `make install` with Rust at or above the `rust-version` in [Cargo.toml](Cargo.toml). It copies the `scribe` binary to `~/.cargo/bin`.
+
+</details>
 
 ## Features
 
@@ -91,15 +105,6 @@ Terminal lists fit the available width and omit optional columns when needed; th
 The shipped tags include `preferences` (alias `preference`), `standard`, and `rule` (alias `rules`). `rule` records operating rules for agents; rules for code or documentation belong under `standard`.
 
 Audited mutating commands that reach admission leave audit lines in `audit.jsonl` beside `scribe.db`, including refusals after admission. Compatibility preflight refusals such as `store_too_new` happen before admission and leave the audit log unchanged. Audit lines record command outcomes, IDs and error codes, not instruction or record text.
-
-<details>
-<summary>Other ways to set it up</summary>
-
-To build from a checkout instead, run `make install` with Rust at or above the `rust-version` in [Cargo.toml](Cargo.toml). It copies the `scribe` binary to `~/.cargo/bin`.
-
-`scribe init` scaffolds the skill and hooks into a project you already have. The Orbit plugin runs the routines that keep the records current. Both are in the [guide](docs/guide.md).
-
-</details>
 
 ## Learn more
 
