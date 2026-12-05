@@ -463,6 +463,8 @@ fn npm_command(release: Version) -> String {
 /// `PATH` from another Node, or a project-local or `npx` copy running scribe,
 /// installs into another prefix and leaves this one as it was; that is
 /// reported with the command, and nothing converges through the old binary.
+/// An npm that upgraded the package but skipped its postinstall leaves no
+/// binary at all; that is reported with the way to download it.
 fn npm_upgrade(
     children: &dyn Children,
     executable: &Path,
@@ -494,6 +496,24 @@ fn npm_upgrade(
         .ok()
         .and_then(|document| release::npm_version(&document));
     let after = digest_of(executable);
+    if installed == Some(release) && after.is_none() {
+        // npm replaced the package but its postinstall did not run (npm 12
+        // blocks install scripts by default, and `--ignore-scripts` skips
+        // them), so there is no native binary yet. The package's own
+        // `scribe` command downloads and verifies it on first run.
+        return Err(CommandError::Update {
+            code: "npm_binary_missing",
+            message: format!(
+                "`{command}` upgraded the package at {} to {release}, but npm did not run its postinstall (npm 12 blocks install scripts unless approved, and `--ignore-scripts` skips them), so there is no native binary at {} and no project hook can run it yet. Run `{then}`: the package's `scribe` command downloads and verifies the binary on its first run, then converges the projects. Or approve the postinstall with `npm install -g --allow-scripts={NPM_PACKAGE} {NPM_PACKAGE}@{release}`, then `{then}`",
+                package
+                    .manifest
+                    .parent()
+                    .unwrap_or(package.manifest)
+                    .display(),
+                executable.display()
+            ),
+        });
+    }
     if installed != Some(release) || after.is_none() || after.as_deref() == package.digest {
         return Err(CommandError::Update {
             code: "npm_not_upgraded",

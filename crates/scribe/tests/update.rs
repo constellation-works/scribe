@@ -338,6 +338,58 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
 }
 
 #[test]
+fn an_npm_that_skips_the_postinstall_reports_the_download_and_converges_nothing() {
+    let fx = Fixture::new();
+    let package = fx.elsewhere("prefix/lib/node_modules/@orbit-tools/scribe");
+    let exe = install_copy(&package.join("binaries/scribe"), false);
+    std::fs::write(
+        package.join("package.json"),
+        r#"{"name":"@orbit-tools/scribe","version":"0.3.0"}"#,
+    )
+    .unwrap();
+    let empty = fx.elsewhere("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    // npm 12 replaces the package and blocks its postinstall: the new
+    // manifest is there and the binary is not.
+    let path = fx.fake_program(
+        "npm",
+        &format!(
+            "#!/bin/sh\nprintf '%s' '{{\"name\":\"@orbit-tools/scribe\",\"version\":\"{NEWEST}\"}}' > '{pkg}/package.json'\nrm '{pkg}/binaries/scribe'\n",
+            pkg = package.display()
+        ),
+    );
+
+    let out = run(
+        &fx,
+        &exe,
+        &[
+            "update",
+            "--version",
+            NEWEST,
+            "--target",
+            empty.to_str().unwrap(),
+        ],
+        &path,
+    );
+
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = text(&out.stderr);
+    assert!(
+        stderr.contains("npm_binary_missing") || stderr.contains("postinstall"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(&format!("scribe update --version {NEWEST} --target")),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("another prefix"), "{stderr}");
+    assert!(
+        !exe.exists(),
+        "the missing binary is not recreated by update"
+    );
+}
+
+#[test]
 fn without_npm_the_npm_command_is_reported_and_nothing_changes() {
     let fx = Fixture::new();
     let package = fx.elsewhere("prefix/lib/node_modules/@orbit-tools/scribe");
