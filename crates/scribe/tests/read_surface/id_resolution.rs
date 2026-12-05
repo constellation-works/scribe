@@ -371,3 +371,84 @@ fn session_id_matrix_rows_have_boundary_cases() {
         ]
     );
 }
+
+#[test]
+fn session_universe_respects_handoffs_groups_and_external_ids() {
+    let fx = Fixture::new();
+    let entry = |n, status, session: &str| {
+        support::entry_text(n, "A handoff")
+            .replace(&format!("id: preferences-{n}"), &format!("id: handoff-{n}"))
+            .replace("tag: preferences", "tag: handoff")
+            .replace("status: active", &format!("status: {status}"))
+            .replace("related: []", &format!("related: [\"session:{session}\"]"))
+    };
+    let active = entry(1, "active", "hand-active");
+    let inactive = entry(2, "active", "hand-retired");
+    support::seed_records(&fx.root(), &[&active, &inactive]);
+    support::sql(
+        &fx.root(),
+        "UPDATE entries SET status = 'retired', inactive_since = '2026-01-02T03:04:05Z' WHERE id = 'handoff-2';
+         INSERT INTO groups (id, title, kind, project, opened, opener, related) VALUES (1,'Review','review','scribe','2026-01-02T03:04:05Z','group-opener','[]');
+         INSERT INTO group_seats VALUES (1,'editor','reviewer');
+         INSERT INTO group_members (position, group_id, seat, session, author, joined) VALUES (1,1,'editor','group-member','user','2026-01-02T03:04:05Z');",
+    );
+    let store = scribe_core::Store::open(fx.root());
+    let sessions = store.read().sessions();
+    let ids = sessions.ids().unwrap();
+    for id in ["hand-active", "group-opener", "group-member"] {
+        assert!(ids.iter().any(|known| known == id), "{ids:?}");
+        assert_eq!(
+            sessions
+                .resolve_or_handoff(&id.parse().unwrap())
+                .unwrap()
+                .as_str(),
+            id
+        );
+    }
+    assert!(!ids.iter().any(|id| id == "hand-retired"));
+    assert!(
+        sessions
+            .resolve_or_handoff(&"hand-retired".parse().unwrap())
+            .is_err()
+    );
+    let external = vec![String::from("group-member-extra")];
+    assert!(!ids.contains(&external[0]));
+    assert_eq!(
+        sessions
+            .resolve_with(&"group-member".parse().unwrap(), &external)
+            .unwrap()
+            .as_str(),
+        "group-member"
+    );
+    assert_eq!(
+        sessions
+            .resolve_with(&external[0].parse().unwrap(), &external)
+            .unwrap()
+            .as_str(),
+        external[0]
+    );
+    assert!(
+        sessions
+            .resolve_with(&"group-mem".parse().unwrap(), &external)
+            .is_err()
+    );
+
+    // A broken entry repository must not affect resolution without handoffs.
+    let fx = Fixture::new();
+    support::seed_records(&fx.root(), &[&active]);
+    support::sql(
+        &fx.root(),
+        "PRAGMA ignore_check_constraints = ON; UPDATE entries SET author = 'invalid json'",
+    );
+    let store = scribe_core::Store::open(fx.root());
+    let sessions = store.read().sessions();
+    assert!(matches!(
+        sessions.resolve(&"missing".parse().unwrap()),
+        Err(scribe_core::Error::SessionNotFound { .. })
+    ));
+    assert!(
+        sessions
+            .resolve_or_handoff(&"missing".parse().unwrap())
+            .is_err()
+    );
+}
