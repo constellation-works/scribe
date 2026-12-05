@@ -1,0 +1,44 @@
+# The tool contract of each Orbit plugin manifest version: the tools
+# plugin/.orbit-plugin/plugin.yaml declares and the tools its jobs and
+# activities call. The plugin tests compare the current manifest with the
+# entry for its `metadata.version`, so a tool set cannot change under a
+# version an installed plugin already carries (ORB-32662). To change the
+# tool set, bump the version (RELEASING.md step 3) and add its entry; never
+# edit the entry of a released version.
+versions:
+  "0.3.0":
+    tools:
+      - consistency-scan
+      - group-close-apply
+      - group-close-prepare
+      - memory-refresh-apply
+      - memory-refresh-prepare
+      - session-catalog-begin
+      - session-pass-apply
+      - session-pass-fail
+      - session-pass-prepare
+      - session-rebuild-apply
+      - session-rebuild-finish
+      - session-rebuild-prepare
+    definitions:
+      jobs/session_pass.yaml:
+        - scribe.session-pass-apply
+        - scribe.session-pass-prepare
+      jobs/session_catalog.yaml:
+        - scribe.session-catalog-begin
+        - scribe.session-pass-apply
+        - scribe.session-pass-prepare
+      jobs/session_rebuild.yaml:
+        - scribe.session-rebuild-apply
+        - scribe.session-rebuild-finish
+        - scribe.session-rebuild-prepare
+      jobs/consistency.yaml:
+        - scribe.consistency-scan
+      jobs/memory_refresh.yaml:
+        - scribe.memory-refresh-apply
+        - scribe.memory-refresh-prepare
+      jobs/group_close.yaml:
+        - scribe.group-close-apply
+        - scribe.group-close-prepare
+      activities/session_pass_fail.yaml:
+        - scribe.session-pass-fail

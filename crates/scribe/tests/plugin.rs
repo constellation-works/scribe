@@ -27,6 +27,69 @@ fn unknown_tools_are_refused() {
     assert_eq!(error_code(&reply), "unknown_tool");
 }
 
+/// The tools an `unknown_tool` reply says the binary serves.
+fn served_tools(s: &Setup) -> Vec<String> {
+    let reply = s.reply("scribe.session-pass", json!({}), s.root_config());
+    assert_eq!(error_code(&reply), "unknown_tool", "{reply}");
+    let message = reply["error"]["message"].as_str().unwrap();
+    let served = message
+        .split_once(" serves: ")
+        .and_then(|(_, rest)| rest.split_once(". "))
+        .unwrap_or_else(|| panic!("no served list in {message}"))
+        .0;
+    served.split(", ").map(str::to_owned).collect()
+}
+
+#[test]
+fn an_unknown_tool_names_the_served_tools_and_the_upgrade_step() {
+    let s = Setup::new();
+    // The tool an installed 0.3.0 plugin from before the split still calls.
+    let reply = s.reply("scribe.session-pass", json!({}), s.root_config());
+    assert_eq!(error_code(&reply), "unknown_tool");
+    assert_eq!(reply["error"]["retryable"], false, "{reply}");
+    let message = reply["error"]["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("scribe.session-pass is not a scribe tool"),
+        "{message}"
+    );
+    assert!(message.contains("scribe.session-pass-prepare"), "{message}");
+    assert!(message.contains("scribe.memory-refresh-apply"), "{message}");
+    assert!(message.contains("orbit plugin upgrade scribe"), "{message}");
+    // The served list is exactly the manifest's tools.
+    let mut declared: Vec<String> = conformance::manifest_tool_names()
+        .into_iter()
+        .map(|name| format!("scribe.{name}"))
+        .collect();
+    let mut served = served_tools(&s);
+    declared.sort();
+    served.sort();
+    assert_eq!(served, declared);
+}
+
+#[test]
+fn every_tool_a_job_calls_is_a_tool_the_binary_serves() {
+    let s = Setup::new();
+    let served = served_tools(&s);
+    let calls = conformance::definition_tool_calls();
+    assert!(
+        calls.len() >= 6,
+        "the jobs and activities were not scanned: {calls:?}"
+    );
+    for (path, tools) in &calls {
+        for tool in tools {
+            assert!(
+                served.contains(tool),
+                "{path} calls {tool}, which this binary does not serve; it serves {served:?}"
+            );
+            // An empty config reaches the tool's own checks, never `unknown_tool`.
+            let reply = s.reply(tool, json!({}), json!({}));
+            if reply["ok"] == false {
+                assert_ne!(error_code(&reply), "unknown_tool", "{path}: {tool}");
+            }
+        }
+    }
+}
+
 #[test]
 fn the_routine_tools_refuse_any_input_key() {
     let s = Setup::new();

@@ -52,6 +52,24 @@ const NAMESPACE: &str = "scribe";
 /// The most envelope bytes read from stdin.
 const MAX_ENVELOPE: u64 = 1024 * 1024;
 
+/// The verbs `call` serves, in the manifest's order. Keep it in step with the
+/// `match` in [`call`]; a test calls each one and the plugin tests compare it
+/// with `plugin.yaml` and every job's tool names.
+const SERVED_VERBS: [&str; 12] = [
+    "session-pass-prepare",
+    "session-pass-apply",
+    "session-pass-fail",
+    "session-catalog-begin",
+    "session-rebuild-prepare",
+    "session-rebuild-apply",
+    "session-rebuild-finish",
+    "consistency-scan",
+    "memory-refresh-prepare",
+    "memory-refresh-apply",
+    "group-close-prepare",
+    "group-close-apply",
+];
+
 /// The envelope version this backend speaks.
 const SCHEMA_VERSION: u64 = 1;
 
@@ -199,12 +217,27 @@ fn call(raw: &[u8]) -> PluginReply {
             memory_refresh_prepare(&envelope.input, &envelope.context.config)
         }
         "memory-refresh-apply" => memory_refresh_apply(&envelope.input, &envelope.context.config),
-        _ => failure(
-            "unknown_tool",
-            format!("{} is not a scribe tool", envelope.tool),
-            false,
-        ),
+        _ => failure("unknown_tool", unknown_tool_message(&envelope.tool), false),
     }
+}
+
+/// What an `unknown_tool` reply says: the tool, the tools this binary serves
+/// and the fix. A name that is not served usually means the installed Orbit
+/// plugin predates this binary, since the binary updates apart from the
+/// plugin.
+fn unknown_tool_message(tool: &str) -> String {
+    let served = SERVED_VERBS
+        .iter()
+        .map(|verb| format!("{NAMESPACE}.{verb}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "{tool} is not a scribe tool; this scribe {version} serves: {served}. \
+         The installed Orbit plugin is probably older than this binary: upgrade it \
+         with `orbit plugin upgrade scribe <scribe checkout>/plugin/.orbit-plugin \
+         --grant ...`, then reset the routine breakers",
+        version = env!("CARGO_PKG_VERSION"),
+    )
 }
 
 /// The absolute path the setting `key` names, unless it is empty, relative
@@ -645,6 +678,48 @@ mod tests {
             code: "store_locked",
             message: String::from("store locked"),
         })
+    }
+
+    fn error_code_of(reply: PluginReply) -> String {
+        let PluginReply::Error(error) = reply else {
+            panic!("expected an error reply");
+        };
+        error.code.to_string()
+    }
+
+    fn envelope_for(tool: &str) -> Vec<u8> {
+        json!({
+            "schema_version": 1, "tool": tool, "input": {},
+            "context": {"config": {}}
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    #[test]
+    fn every_served_verb_reaches_a_handler_and_nothing_else_does() {
+        for verb in SERVED_VERBS {
+            let reply = call(&envelope_for(&format!("{NAMESPACE}.{verb}")));
+            if let PluginReply::Error(error) = reply {
+                assert_ne!(
+                    error.code, "unknown_tool",
+                    "{verb} is listed but not served"
+                );
+            }
+        }
+        let unknown = call(&envelope_for("scribe.session-pass"));
+        assert_eq!(error_code_of(unknown), "unknown_tool");
+    }
+
+    #[test]
+    fn the_unknown_tool_message_names_the_served_tools_and_the_upgrade_step() {
+        let message = unknown_tool_message("scribe.session-pass");
+        assert!(message.starts_with("scribe.session-pass is not a scribe tool"));
+        for verb in SERVED_VERBS {
+            assert!(message.contains(&format!("{NAMESPACE}.{verb}")), "{verb}");
+        }
+        assert!(message.contains("orbit plugin upgrade scribe"), "{message}");
+        assert!(message.contains(env!("CARGO_PKG_VERSION")), "{message}");
     }
 
     #[test]

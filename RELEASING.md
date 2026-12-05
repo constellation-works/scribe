@@ -68,6 +68,8 @@ python3 scripts/check-release-versions.py
 
 The gate compares each version in the Cargo.lock and manifest rows above with `[workspace.package].version` for exact equality. It prints `release-versions: ok` only when every one matches. A missing key, an unreadable file, a different value or a prefix match such as `0.3.01` fails, and the diagnostic names the file or lockfile package. Its regression cases are in `scripts/tests/check-release-versions.sh`. `make ci-fast` runs both.
 
+`plugin/orbit-tool-sets.yaml` records the Orbit plugin's tool contract (the manifest's tools and the tool names its jobs and activities call) for each version. A task that changes that contract bumps the version in every file above and adds an entry for the new version; the plugin tests (`make test`) fail when the manifest's tool set differs from the entry for its version. Never edit the entry of a released version. Without the bump, an installed plugin of that version looks current while its routines call tools the updated binary no longer serves.
+
 Leave other `0.X.Y` strings alone.
 
 ### 4. Run the validation gate
