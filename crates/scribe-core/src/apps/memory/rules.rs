@@ -529,6 +529,7 @@ pub fn plan(
                         n.title.clone_from(&element.title);
                         n.text.clone_from(&element.text);
                         n.updated = draft.at;
+                        n.said = Some(element.quote.clone());
                         n.clone()
                     }
                     None => {
@@ -539,6 +540,8 @@ pub fn plan(
                             sources,
                             updated: draft.at,
                             raised: None,
+                            said: Some(element.quote.clone()),
+                            closed: None,
                             title: element.title.clone(),
                             text: element.text.clone(),
                         };

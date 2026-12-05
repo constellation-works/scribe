@@ -18,6 +18,130 @@ use subject::*;
 use support::command::Exit::{Capture, Success};
 use support::{Fixture, text};
 
+fn now_file(fx: &Fixture, stem: &str, extra: &str, body: &str) -> std::path::PathBuf {
+    let now = fx.root().join("memory/now");
+    fx.create_private_dir_all(&now);
+    let file = now.join(format!("{stem}.md"));
+    std::fs::write(
+        &file,
+        format!(
+            "---\ndate: 2026-12-05\nkind: event\nsources: [{ON}]\nupdated: 2026-12-04T09:00:00Z\n{extra}---\n{body}\n",
+        ),
+    )
+    .unwrap();
+    support::make_private(&file);
+    file
+}
+
+#[test]
+fn migrate_archives_unverified_now_once_and_leaves_verified_files_byte_for_byte() {
+    let fx = Fixture::seeded();
+    let cwd = fx.elsewhere("project");
+    std::fs::create_dir_all(cwd.join(".git")).unwrap();
+    std::fs::write(
+        cwd.join(".git/config"),
+        "[user]\n  name = \"Pemberley Hargrove\" # local name\n",
+    )
+    .unwrap();
+    fx.config("[user]\nname = \"Zephyr Li\"\n");
+    let legacy = now_file(
+        &fx,
+        "2026-12-05-plans",
+        "",
+        "# ZEPHYR and Pemberley\n\nHARGROVE asked Li. Zephyrus and Pemberleyville stayed.",
+    );
+    let other = now_file(
+        &fx,
+        "2026-12-05-dinner",
+        "",
+        "# Dinner\n\nThe user had plans.",
+    );
+    let verified = ["happened", "cancelled"].map(|outcome| {
+        let file = now_file(
+            &fx,
+            &format!("2026-12-05-{outcome}"),
+            &format!(
+                "said: 'I have a deadline on 2026-12-05.'\nclosed: {{outcome: {outcome}, at: '2026-12-05T10:00:00Z', session: {ON}}}\n",
+            ),
+            "# Deadline\n\nThe user had a deadline.",
+        );
+        let original = std::fs::read(&file).unwrap();
+        (file, original)
+    });
+
+    let args = ["store", "migrate", "--json"];
+    let out = fx.check(
+        support::command::Input::Prepared(fx.cmd(&args).current_dir(&cwd)),
+        Success,
+    );
+    assert_eq!(json(&out)["legacy_now"], 2);
+    assert!(!legacy.exists());
+    assert!(!other.exists());
+    for (file, original) in verified {
+        assert_eq!(std::fs::read(file).unwrap(), original);
+    }
+    assert!(!fx.root().join("memory/milestones").exists());
+    let conn = rusqlite::Connection::open(fx.root().join("scribe.db")).unwrap();
+    assert_eq!(
+        conn.query_row(
+            "SELECT count(*) FROM memory_history WHERE kind = 'now' AND reason = 'legacy_unverified'",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap(),
+        2
+    );
+    assert_eq!(
+        conn.query_row(
+            "SELECT text FROM memory_history WHERE item = '2026-12-05-plans'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap(),
+        "the user and the user\nthe user asked Li. Zephyrus and Pemberleyville stayed."
+    );
+    assert_eq!(
+        conn.query_row(
+            "SELECT count(*), sum(json_array_length(ops)) FROM memory_journal WHERE done = 1",
+            [],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .unwrap(),
+        (1, 2)
+    );
+    assert_eq!(
+        conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        22
+    );
+    let audit = support::audit_lines(&fx.root());
+    assert_eq!(audit.len(), 1, "{audit:?}");
+    assert_eq!(audit[0]["command"], "store migrate");
+    assert_eq!(audit[0]["status"], "success");
+    assert_eq!(audit[0]["target"], "store:memory:legacy_unverified");
+    let export = fx.elsewhere("export");
+    fx.check(
+        Cli(&["export", export.to_str().unwrap(), "--json"]),
+        Success,
+    );
+    let exported_audit: Value =
+        serde_json::from_str(&std::fs::read_to_string(export.join("audit.jsonl")).unwrap())
+            .unwrap();
+    assert_eq!(exported_audit["reason"], "legacy_unverified");
+    let stamp: Value =
+        serde_json::from_slice(&std::fs::read(fx.root().join("control.json")).unwrap()).unwrap();
+    assert_eq!(stamp["format"], 33);
+
+    let before = support::snapshot(&fx.root());
+    let again = fx.check(
+        support::command::Input::Prepared(fx.cmd(&args).current_dir(&cwd)),
+        Code(1),
+    );
+    let err: Value = serde_json::from_slice(&again.stderr).unwrap();
+    assert_eq!(err["code"], "migrate_blocked");
+    assert_eq!(support::snapshot(&fx.root()), before);
+}
+
 #[test]
 fn migrate_refuses_while_a_session_is_on_then_imports_the_archive() {
     let fx = Fixture::seeded();
@@ -119,7 +243,7 @@ fn export_writes_every_session_and_writes_nothing_to_the_store() {
     ] {
         let exported =
             std::fs::read_to_string(target.join(format!("sessions/{month}/{id}.md"))).unwrap();
-        assert!(exported.starts_with("---\nformat: 32\n"), "{exported}");
+        assert!(exported.starts_with("---\nformat: 33\n"), "{exported}");
         assert!(exported.contains(&format!("\nid: {id}\n")), "{exported}");
     }
     for rel in [
@@ -376,9 +500,9 @@ fn clean_exports_have_no_skipped_warning() {
 #[test]
 fn exports_refuse_a_newer_audit_format_even_after_a_corrupt_line() {
     let fx = Fixture::seeded();
-    fx.check(&["migrate", "--json"], Code(1));
     let log = fx.root().join("audit.jsonl");
     std::fs::write(&log, b"broken\n{\"format\":999}\n").unwrap();
+    support::make_private(&log);
     for format in ["markdown", "jsonl"] {
         let target = fx.elsewhere(format);
         let out = fx.check(

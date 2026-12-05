@@ -466,7 +466,7 @@ fn typed_session_update_changes_the_record() {
         .ctx
         .store()
         .seed_records(&["---\n\
-        format: 32\n\
+        format: 33\n\
         kind: session\n\
         id: s-1\n\
         status: open\n\

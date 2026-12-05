@@ -219,7 +219,7 @@ impl Setup {
         let last = rfc3339(started + time::Duration::hours(1));
         let text = format!(
             "---
-format: 32
+format: 33
 kind: session
 id: {id}
 status: final
@@ -306,7 +306,7 @@ fn entry_file(
     let tag = id.rsplit_once('-').unwrap().0;
     format!(
         "---
-format: 32
+format: 33
 kind: entry
 id: {id}
 tag: {tag}
@@ -363,7 +363,7 @@ fn seed_proposals(root: &Path, proposals: &Value) {
             o.entry(field).or_insert(Value::Null);
         }
     }
-    let body = json!({"format": 32, "proposals": proposals}).to_string();
+    let body = json!({"format": 33, "proposals": proposals}).to_string();
     support::seed_records(root, &[&body]);
 }
 

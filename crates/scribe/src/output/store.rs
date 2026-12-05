@@ -45,6 +45,8 @@ pub(crate) struct MigratePayload {
     pub(crate) archives: usize,
     /// Archived records imported: one per file, one per audit line.
     pub(crate) archived: usize,
+    /// Unverified now items archived in memory history.
+    pub(crate) legacy_now: usize,
 }
 
 /// Render a `store migrate` result.
@@ -57,7 +59,7 @@ pub(crate) fn show<O: Write, E: Write>(
         Mode::Json => Ok(()),
         Mode::Plain => writeln!(
             out,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             report.sessions,
             report.switches,
             report.cursors,
@@ -69,7 +71,8 @@ pub(crate) fn show<O: Write, E: Write>(
             report.pickups,
             report.audit_lines,
             report.archives,
-            report.archived
+            report.archived,
+            report.legacy_now
         ),
         Mode::Table => {
             field(out, "sessions", &report.sessions.to_string())?;
@@ -86,7 +89,8 @@ pub(crate) fn show<O: Write, E: Write>(
             }
             field(out, "moved to", report.moved_to.as_deref().unwrap_or("-"))?;
             field(out, "archives", &report.archives.to_string())?;
-            field(out, "archived", &report.archived.to_string())
+            field(out, "archived", &report.archived.to_string())?;
+            field(out, "legacy now", &report.legacy_now.to_string())
         }
     })
 }

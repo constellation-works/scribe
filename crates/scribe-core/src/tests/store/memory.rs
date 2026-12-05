@@ -12,6 +12,7 @@ use crate::apps::memory::{
     ApplyRefreshOutcome, ApplyRefreshRequest, Command as MemoryCommand, Error as MemoryError,
     Outcome as MemoryOutcome, PreparedRefresh, WindowMemory as PassMemory, WindowMemoryTestWrites,
 };
+use crate::apps::store::{Command as StoreCommand, Outcome as StoreOutcome};
 use crate::composition::Context;
 use crate::error::Error;
 use crate::memory::{Checked, Draft, ElementKind, NowKind, profile};
@@ -184,6 +185,55 @@ fn a_crash_between_the_journal_commit_and_the_files_is_replayed_by_the_next_writ
     let view = store.memory_view().unwrap();
     assert!(!view.pending);
     assert_eq!(view.now.len(), 1);
+    assert_eq!(view.now[0].said.as_deref(), Some(TURN));
+}
+
+#[test]
+fn now_migration_replays_a_committed_removal_without_archiving_twice() {
+    let dir = private_tempdir();
+    let root = dir.path().join("store");
+    let store = Store::open(&root);
+    let record = record(1, T0);
+    let window = pass(
+        vec![draft("Sister's wedding", Some(date!(2026 - 12 - 12)))],
+        false,
+    );
+    store
+        .write_pass_memory(&window, &Redactor::default(), &record)
+        .unwrap();
+    let file = root.join("memory/now/2026-12-12-sister-s-wedding.md");
+    let content = fs::read_to_string(&file).unwrap();
+    let legacy: Vec<_> = content
+        .lines()
+        .filter(|line| !line.starts_with("said: "))
+        .collect();
+    fs::write(&file, legacy.join("\n")).unwrap();
+
+    let ctx = Context::at(root.clone(), None);
+    let migrate = || crate::apps::store::exec(&ctx, StoreCommand::Migrate);
+    CRASH_AFTER_COMMIT.with(|c| c.set(true));
+    assert!(migrate().is_err());
+    assert!(file.exists());
+    assert!(store.memory_view().unwrap().pending);
+    let StoreOutcome::Migrated(recovered) = migrate().unwrap() else {
+        panic!("expected the store migration outcome");
+    };
+    assert_eq!(recovered.legacy_now, 0);
+    assert!(!file.exists());
+    assert!(!store.memory_view().unwrap().pending);
+    let conn = rusqlite::Connection::open(root.join(db::DB_FILE)).unwrap();
+    let retired: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM memory_history WHERE reason = 'legacy_unverified'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(retired, 1);
+    let journals: i64 = conn
+        .query_row("SELECT count(*) FROM memory_journal", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(journals, 2, "one write journal and one removal journal");
 }
 
 #[test]

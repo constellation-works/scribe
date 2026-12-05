@@ -316,6 +316,8 @@ fn now_item(stem: &str, date: Date, title: &str) -> NowItem {
         sources: vec![session(1)],
         updated: T0,
         raised: None,
+        said: None,
+        closed: None,
         title: title.to_owned(),
         text: format!("{title}."),
     }

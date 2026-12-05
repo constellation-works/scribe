@@ -21,20 +21,20 @@ pub trait MigrateTestWrites {
 #[cfg(any(test, feature = "test-support"))]
 impl MigrateTestWrites for Store {
     fn migrate_store(&self, now: OffsetDateTime) -> Result<crate::Imported> {
-        migrate(self, now)
+        migrate(self, now, || Ok(Vec::new()))
     }
 }
 
-/// Refuse `store migrate` before anything is imported: when there is no
-/// archive to import, while a session is on, or while a rebuild
-/// checkpoint file waits in a leftover `sessions/`. Each fact is read
-/// only once the check before it passed.
+/// Refuse `store migrate` when no work is pending. Before importing an
+/// archive also require inactive switches and no pending rebuild checkpoint.
 ///
 /// # Errors
 ///
 /// `migrate_blocked`, and the store's read errors.
 pub(crate) fn check_migrate(facts: &ImportFacts<'_>) -> Result<()> {
-    rules::check_migrate_pending(facts.pending()?)?;
+    if !facts.archives_pending()? {
+        return rules::check_migrate_pending(facts.legacy_now_pending()?);
+    }
     rules::check_migrate_none_on(&facts.control()?)?;
     let checkpoints = facts.checkpoint_files()?;
     rules::check_migrate_no_checkpoint(checkpoints.first().map(|(id, path)| (id, path.as_path())))
@@ -47,6 +47,10 @@ pub(crate) fn check_migrate(facts: &ImportFacts<'_>) -> Result<()> {
 ///
 /// `migrate_blocked`; `store_corrupt` for a file store whose records never
 /// moved; store failures.
-pub(crate) fn migrate(store: &Store, now: OffsetDateTime) -> Result<crate::Imported> {
-    store.import_file_store(now, check_migrate)
+pub(crate) fn migrate(
+    store: &Store,
+    now: OffsetDateTime,
+    known_names: impl FnOnce() -> Result<Vec<String>>,
+) -> Result<crate::Imported> {
+    store.import_file_store(now, known_names, check_migrate)
 }

@@ -25,7 +25,7 @@ use crate::db::files;
 use crate::db::{self, FileOp, HistoryRow, Journal, MemoryCommit, Revision, Writer, codec};
 use crate::error::refusal;
 use crate::error::{Error, Result};
-use crate::{MEMORY_DIR, RECORD_EXT, SessionId, Skipped, Store, WriteRefusal};
+use crate::{LEGACY_NOW_REASON, MEMORY_DIR, RECORD_EXT, SessionId, Skipped, Store, WriteRefusal};
 use crate::{MemoryContext, PendingContext};
 use crate::{Milestone, NowItem, Pending, ProfileView, Refusal, Stem};
 
@@ -551,6 +551,67 @@ impl Store {
         Ok(())
     }
 
+    /// Whether the upgrade has unverified items to retire or an open
+    /// journal to finish. Reads neither the profile nor milestone files.
+    pub(crate) fn legacy_now_pending(&self) -> Result<bool> {
+        if !self.root_exists()? {
+            return Ok(false);
+        }
+        let items = self.now_for_write()?;
+        Ok(items.iter().any(|item| item.said.is_none())
+            || db::memory_view(&self.root)?.open_journal)
+    }
+
+    /// Retire all unverified items in the current transaction's one journal.
+    /// Lay any earlier journal over the files first so an interrupted
+    /// removal cannot create a second history row or removal journal.
+    pub(crate) fn archive_legacy_now(
+        &self,
+        writer: &mut Writer<'_>,
+        now: OffsetDateTime,
+        known_names: impl FnOnce() -> Result<Vec<String>>,
+    ) -> Result<usize> {
+        let mut files = MemoryFiles {
+            now: self.now_for_write()?,
+            ..MemoryFiles::default()
+        };
+        let open = writer.open_journals()?;
+        if !open.is_empty() {
+            self.defer_journals();
+        }
+        for op in open.iter().flat_map(|journal| &journal.ops) {
+            if op.path.starts_with("now/") {
+                self.overlay(&mut files, op)?;
+            }
+        }
+        let mut legacy = files
+            .now
+            .into_iter()
+            .filter(|item| item.said.is_none())
+            .peekable();
+        if legacy.peek().is_none() {
+            return Ok(0);
+        }
+        let mut commit = MemoryCommit::default();
+        let names = name_words(&known_names()?);
+        for item in legacy {
+            let text = format!("{}\n{}", item.title, item.text);
+            commit.history.push(HistoryRow {
+                item: item.stem.to_string(),
+                kind: String::from("now"),
+                text: replace_names(&text, &names),
+                sources: item.sources.iter().map(ToString::to_string).collect(),
+                removed_at: now,
+                reason: Some(LEGACY_NOW_REASON.to_owned()),
+            });
+            commit.ops.push(remove_op(NOW_DIR, &item.stem));
+        }
+        let count = commit.history.len();
+        self.commit_memory(writer, &commit, now)?;
+        self.stamp_format()?;
+        Ok(count)
+    }
+
     fn memory_dir(&self) -> PathBuf {
         self.root.join(MEMORY_DIR)
     }
@@ -681,6 +742,14 @@ impl Store {
             .count())
     }
 
+    fn now_for_write(&self) -> Result<Vec<NowItem>> {
+        let (items, skipped) = self.read_items(NOW_DIR, codec::decode_now)?;
+        if let Some(bad) = skipped.into_iter().next() {
+            return Err(bad.error);
+        }
+        Ok(items)
+    }
+
     fn profile_text(&self) -> Result<Option<String>> {
         let path = self.memory_dir().join(PROFILE_FILE);
         if !cw_fs::inspect_dir(&self.memory_dir())? || !cw_fs::inspect_file(&path)? {
@@ -694,9 +763,9 @@ impl Store {
     /// Every memory file a write needs, refusing one that does not parse:
     /// without every item, an update could open a second file for one event.
     fn files_for_write(&self) -> Result<MemoryFiles> {
-        let (now, a) = self.read_items(NOW_DIR, codec::decode_now)?;
-        let (milestones, b) = self.read_items(MILESTONES_DIR, codec::decode_milestone)?;
-        if let Some(bad) = a.into_iter().chain(b).next() {
+        let now = self.now_for_write()?;
+        let (milestones, skipped) = self.read_items(MILESTONES_DIR, codec::decode_milestone)?;
+        if let Some(bad) = skipped.into_iter().next() {
             return Err(bad.error);
         }
         Ok(MemoryFiles {
@@ -940,6 +1009,33 @@ fn remove_op(dir: &str, stem: &Stem) -> FileOp {
         path: format!("{dir}/{stem}{RECORD_EXT}"),
         content: None,
     }
+}
+
+fn is_name_word(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+fn name_words(names: &[String]) -> std::collections::BTreeSet<String> {
+    names
+        .iter()
+        .flat_map(|name| name.split(|ch| !is_name_word(ch)))
+        .filter(|word| word.chars().filter(|ch| ch.is_alphabetic()).count() >= 3)
+        .map(str::to_lowercase)
+        .collect()
+}
+
+fn replace_names(text: &str, names: &std::collections::BTreeSet<String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    for span in text.split_inclusive(|ch| !is_name_word(ch)) {
+        let word = span.trim_end_matches(|ch| !is_name_word(ch));
+        if names.contains(&word.to_lowercase()) {
+            out.push_str("the user");
+            out.push_str(&span[word.len()..]);
+        } else {
+            out.push_str(span);
+        }
+    }
+    out
 }
 
 /// `memory_not_found` for `input` under the data root `root`.

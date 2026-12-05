@@ -304,7 +304,7 @@ pub(super) fn store_with_candidates_opened_at(opened_at: &str) -> Fixture {
             "instruction": null
         })
     };
-    let proposals = json!({"format": 32, "proposals": [
+    let proposals = json!({"format": 33, "proposals": [
         candidate("p-1", "preferences-1", "user", CLAIM_QUOTE, Some(CLAIM_STATEMENT)),
         candidate("p-2", "preferences-2", "assistant", ASSISTANT_QUOTE, None),
     ]})

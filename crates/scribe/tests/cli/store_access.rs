@@ -378,10 +378,9 @@ fn audited_commands_preflight_before_any_audit_effect() {
                 ),
                 "stamp" => {
                     let path = root.join("control.json");
-                    let stamp = std::fs::read_to_string(&path)
-                        .unwrap()
-                        .replace("\"format\": 32", "\"format\": 999");
-                    std::fs::write(path, stamp).unwrap();
+                    let mut stamp = json(&std::fs::read(&path).unwrap());
+                    stamp["format"] = serde_json::json!(999);
+                    std::fs::write(path, stamp.to_string()).unwrap();
                 }
                 _ => {
                     let conn = rusqlite::Connection::open(root.join("scribe.db")).unwrap();
@@ -418,7 +417,7 @@ fn audited_commands_preflight_before_any_audit_effect() {
                 assert_eq!(error["code"], "store_too_new", "{newer} {args:?}: {error}");
                 if newer == "unsettled" {
                     let message = error["error"].as_str().unwrap();
-                    for part in ["999", "21", "may not have taken effect", "wrote nothing"] {
+                    for part in ["999", "22", "may not have taken effect", "wrote nothing"] {
                         assert!(message.contains(part), "{message}");
                     }
                 }

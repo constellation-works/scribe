@@ -123,8 +123,9 @@ pub use contracts::group::number as group_number;
 pub use contracts::group::{ClaudeSeen, Group, LastGroup, NewGroup, Seat, SeatHold};
 pub use contracts::mark::{AGENT_HANDOFF, MAX_ATTEMPTS, MODEL_FAILED, MarkRecord, MarkState};
 pub use contracts::memory::{
-    MemoryContext, Milestone, MilestoneFront, NowFront, NowItem, NowKind, Pending, PendingContext,
-    ProfileView, Raised, Refusal, SLUG_CHARS, Stem, TEXT_CHARS, TITLE_CHARS,
+    CloseOutcome, MemoryContext, Milestone, MilestoneFront, NowClosed, NowFront, NowItem, NowKind,
+    Pending, PendingContext, ProfileView, Raised, Refusal, SLUG_CHARS, Stem, TEXT_CHARS,
+    TITLE_CHARS,
 };
 pub use contracts::message::{MessageMatch, MessageSearch, NewMessage};
 pub use contracts::proposal::{
@@ -137,6 +138,7 @@ pub use contracts::tag::{
     RuleOrigin, StoreTag, TagDef, TagError, TagTable,
 };
 pub(crate) use cw_app::audit::FILE as AUDIT_FILE;
+pub use db::LEGACY_NOW_REASON;
 pub use db::documents::{ExportCounts, ExportFormat};
 pub use db::locks::SessionLock;
 pub use db::write::{ImportFacts, Imported};

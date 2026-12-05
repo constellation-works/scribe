@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::db::documents::{ExportCounts, ExportFormat};
 use crate::db::{self, codec};
 use crate::error::{Error, Result, refusal};
-use crate::{CONTROL_FILE, RECORD_EXT, SESSIONS_DIR, Store, WriteRefusal};
+use crate::{CONTROL_FILE, LEGACY_NOW_REASON, RECORD_EXT, SESSIONS_DIR, Store, WriteRefusal};
 
 /// Every session table `scribe export --as jsonl` writes (phase 6), with
 /// its row order.
@@ -33,6 +33,8 @@ const DOC_EXPORT_TABLES: &[(&str, &str)] = &[
 struct ExportAudit<'a> {
     format: u32,
     author: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
     #[serde(flatten)]
     record: &'a cw_app::Record,
 }
@@ -80,6 +82,7 @@ impl Store {
             let row = ExportAudit {
                 format: cw_app::audit::FORMAT,
                 author: record.self_reported_actor.as_deref(),
+                reason: legacy_now_reason(&record),
                 record: &record,
             };
             serde_json::to_writer(&mut log, &row).map_err(|e| Error::corrupt(audit.path(), e))?;
@@ -158,6 +161,14 @@ impl Store {
         out.files = files;
         Ok(out)
     }
+}
+
+fn legacy_now_reason(record: &cw_app::Record) -> Option<&'static str> {
+    let code = record.target.as_deref()?.strip_prefix("store:memory:")?;
+    (record.command == "store migrate"
+        && record.status == cw_app::Status::Success
+        && code == LEGACY_NOW_REASON)
+        .then_some(LEGACY_NOW_REASON)
 }
 
 /// Create `target` owner-only, or accept it empty.

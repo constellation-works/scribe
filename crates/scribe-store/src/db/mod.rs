@@ -43,7 +43,7 @@ pub use groups::{
 };
 pub use memory::{FileOp, HistoryRow, MemoryCommit, PendingRow, Revision};
 pub(super) use memory::{Journal, Writer, revision_at};
-pub use memory::{memory_view, pending_read};
+pub use memory::{LEGACY_NOW_REASON, memory_view, pending_read};
 pub(super) use messages::{
     delete_messages, insert_group_only_in, optimize_fts, search_messages, upsert_in,
     upsert_messages,
@@ -80,6 +80,7 @@ const MIGRATIONS: &[Step] = &[
     Step::sql(groups::V19),
     Step::sql(archive::V20),
     Step::sql("DROP TABLE IF EXISTS audit; DELETE FROM record_kinds WHERE kind = 'audit';"),
+    Step::function(memory::migrate_v22),
 ];
 
 /// Version 17 ships typed records and replaces the trial's tag registrations.

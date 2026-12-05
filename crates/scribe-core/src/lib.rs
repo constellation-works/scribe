@@ -129,8 +129,8 @@ pub mod instruction {
 pub mod memory {
     pub use crate::apps::memory::rules::*;
     pub use scribe_store::{
-        Milestone, MilestoneFront, NowFront, NowItem, NowKind, Pending, ProfileView, Raised,
-        Refusal, SLUG_CHARS, Stem, TEXT_CHARS, TITLE_CHARS,
+        CloseOutcome, Milestone, MilestoneFront, NowClosed, NowFront, NowItem, NowKind, Pending,
+        ProfileView, Raised, Refusal, SLUG_CHARS, Stem, TEXT_CHARS, TITLE_CHARS,
     };
 }
 
