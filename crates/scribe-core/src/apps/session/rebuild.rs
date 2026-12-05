@@ -1020,7 +1020,7 @@ pub(crate) fn apply<E: PortError>(
         };
         let recomputed = match retry_decision(&first, conversation, &window.request, voice()) {
             RetryDecision::Written => RebuildStatus::Written,
-            RetryDecision::Header(_) => RebuildStatus::RetryHeader,
+            RetryDecision::Header => RebuildStatus::RetryHeader,
             RetryDecision::Window => RebuildStatus::RetryWindow,
         };
         if recomputed != status {

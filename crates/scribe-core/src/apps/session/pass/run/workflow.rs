@@ -11,9 +11,7 @@ use super::{
 use crate::Provider;
 use crate::apps::session::rules::pass::window_digest;
 use crate::apps::tag::ConfigReads;
-use crate::models::{
-    PassMessage, SessionAnswer, SessionHeader, SessionHeaderRequest, SessionWindowInput,
-};
+use crate::models::{PassMessage, SessionAnswer, SessionHeader, SessionWindowInput};
 
 /// How long after a job's first prepare a later session or window may start:
 /// a window may take two 120-second activity attempts and the job must end
@@ -384,9 +382,12 @@ pub enum ApplyStatus {
     RetryWindow,
 }
 
+/// How a session answer fares under the retry rules. The status a retry
+/// reports needs only this classification; [`retry_request`] builds the
+/// payload for a refused answer.
 pub(crate) enum RetryDecision {
     Written,
-    Header(SessionHeaderRequest),
+    Header,
     Window,
 }
 
@@ -1063,7 +1064,7 @@ pub(crate) fn apply<E: PortError>(
         };
         let recomputed = match retry_decision(&first, conversation, &window.request, voice()) {
             RetryDecision::Written => ApplyStatus::Written,
-            RetryDecision::Header(_) => ApplyStatus::RetryHeader,
+            RetryDecision::Header => ApplyStatus::RetryHeader,
             RetryDecision::Window => ApplyStatus::RetryWindow,
         };
         if recomputed != status {
@@ -1166,13 +1167,17 @@ pub(crate) fn retry_decision(
 ) -> RetryDecision {
     if pass::check(answer.clone(), conversation, request).is_ok() {
         RetryDecision::Written
-    } else if let Some(header) = pass::compression_request(answer, conversation, request, voice) {
-        RetryDecision::Header(header)
+    } else if pass::compression_request(answer, conversation, request, voice).is_some() {
+        RetryDecision::Header
     } else {
         RetryDecision::Window
     }
 }
 
+/// The retry for an answer that [`pass::check`] refused: the header alone when
+/// [`pass::compression_request`] allows it, otherwise the whole window with the
+/// refusal as its correction. Callers reach this only after `check` refused
+/// the answer, so there is no accepted case to handle here.
 pub(crate) fn retry_request(
     answer: &SessionAnswer,
     conversation: &[PassMessage],
@@ -1181,22 +1186,17 @@ pub(crate) fn retry_request(
     refusal: &str,
     redactor: &Redactor,
 ) -> RetryRequest {
-    match retry_decision(answer, conversation, request, voice) {
-        RetryDecision::Header(mut header) => {
-            header.voice.instructions = header
-                .voice
-                .instructions
-                .take()
-                .map(|text| header.voice.fill(&text));
-            RetryRequest::Header(mask_value(json!(header), redactor))
-        }
-        RetryDecision::Window => {
-            let mut request = request.clone();
-            request.correction = Some(refusal.to_owned());
-            RetryRequest::Window(masked_input(&request, redactor))
-        }
-        RetryDecision::Written => unreachable!("retry requested for a valid answer"),
+    if let Some(mut header) = pass::compression_request(answer, conversation, request, voice) {
+        header.voice.instructions = header
+            .voice
+            .instructions
+            .take()
+            .map(|text| header.voice.fill(&text));
+        return RetryRequest::Header(mask_value(json!(header), redactor));
     }
+    let mut request = request.clone();
+    request.correction = Some(refusal.to_owned());
+    RetryRequest::Window(masked_input(&request, redactor))
 }
 
 pub(crate) fn masked_input(request: &SessionWindowInput, redactor: &Redactor) -> Value {
