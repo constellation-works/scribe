@@ -8,7 +8,7 @@ status: Draft
 feature: scribe
 doc_role: design
 type: design
-summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads local provider transcripts); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database, and a proposed amendment of 2026-12-05 to §15.4–§15.6 checks `now` admission in code, shows `now` items for 2 days after their date and lets a session close one; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the replacement jobs and §19.5 adapter deletion and config migration are built) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs.
+summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads local provider transcripts); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database, and an amendment approved 2026-12-05 (not yet built) to §15.4–§15.6 checks `now` admission in code, shows `now` items for 2 days after their date and lets a session close one; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the replacement jobs and §19.5 adapter deletion and config migration are built) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs.
 tags: [scribe, plugin, architecture]
 paths: ["crates/**", "plugin/**", "scripts/**", "Makefile"]
 related_features: [scribe]
@@ -5572,9 +5572,9 @@ opens nothing, as an empty subject does today.
 
 ### 15.4 The brief: one session-start page
 
-> **Proposed amendment (2026-12-05), not built.** The `## Now` row of the
+> **Amendment (approved 2026-12-05), not yet built.** The `## Now` row of the
 > table below, the "What the page leaves out" item and the paragraph after
-> them are a proposal for the owner's approval, part of the `now` amendment
+> them are part of the approved `now` amendment
 > of [§15.5](#155-memory-one-fixed-shape). Until it is built, the brief shows
 > every `now` item, nearest date first, until 14 days after its date.
 
@@ -5730,7 +5730,7 @@ memory/
 Memory files are prose. Each is written whole by scribe through
 `write_atomic`. The frontmatter is small and the body is Markdown.
 
-**`now`** (proposed amendment, 2026-12-05, not built): a dated plan, event
+**`now`** (amendment approved 2026-12-05, not yet built): a dated plan, event
 or deadline of the user's own, in the user's own words. Each item rests on
 one verbatim quote of the user's typed turn, and that quote carries the date
 or the deadline. This is the standard a `#scribe` entry meets (§15.3): a
@@ -5739,8 +5739,8 @@ sentence that holds only because the user said it, with the words kept.
 This amendment replaces the `now` rules first written here, which are built
 as they stood: a dated item from the user's turns, with the "the user's own
 plan" test only in the prompt, shown on the brief until 14 days after its
-date. It is a proposal for the owner's approval; nothing below is built
-until it is approved.
+date. The owner approved it on 2026-12-05; until it is built, the rules
+above still apply.
 
 **Observed need** (one user's store, read 2026-12-05). `now/` held six
 items, all in the past, and the brief showed all six. None was a plan, event
@@ -6014,14 +6014,14 @@ a `now` file (`raised: {at, session}`), set by `scribe memory ack <id>`.
 - `memory forget` clears the item's history, cited turns and older file
   copies from the memory journal. It truncates the WAL after committing
   the deletion.
-- The `now` amendment (proposed, above) adds its own changes, listed under
+- The `now` amendment (approved, above) adds its own changes, listed under
   "What the amendment changes".
 
 ### 15.6 The weekly profile job
 
-> **Proposed amendment (2026-12-05), not built.** The `now` input, the
-> settling of passed and closed items and "No new admission" below are a
-> proposal for the owner's approval, part of the `now` amendment of
+> **Amendment (approved 2026-12-05), not yet built.** The `now` input, the
+> settling of passed and closed items and "No new admission" below are
+> part of the approved `now` amendment of
 > [§15.5](#155-memory-one-fixed-shape). Until it is built, the job settles
 > only items more than 14 days past their date.
 
@@ -6072,7 +6072,7 @@ idempotent: a second run with nothing new writes nothing.
    basis and runs the output checks below and the write under the lock. When
    a check refuses (`profile_shape`, `profile_pinned`, `profile_too_long`,
    `profile_unknown_link`, `profile_sensitive`, `profile_milestone` or,
-   as proposed, `profile_named`) it
+   once the amendment is built, `profile_named`) it
    writes nothing and returns `status: retry` with a correction naming the
    code.
 4. `refresh_retry` runs the activity once more with that `correction`, and
@@ -6081,14 +6081,14 @@ idempotent: a second run with nothing new writes nothing.
    stays. Any other `apply` error (such as `memory_changed`) fails the run
    without a retry.
 
-**Settling** (proposed). `prepare` lists as passed every `now` item that is
+**Settling** (approved, not yet built). `prepare` lists as passed every `now` item that is
 past its 14 days **or** closed. `apply` re-checks each under the lock: a
 named stem must still exist and be past its 14 days or closed. For each,
 the job promotes it to a milestone if it changed a profile fact or the user
 called it one, and otherwise moves it to `memory_history`. A `cancelled`
 item is never promoted.
 
-**No new admission** (proposed). The weekly job never writes a `now` item;
+**No new admission** (approved, not yet built). The weekly job never writes a `now` item;
 it only settles them. Its prompt (`profile_refresh.yaml`) gains: "Write the
 user as 'the user'; never a personal name." `apply` runs the `memory_named`
 test of §15.5 on the profile and on each promoted milestone, and refuses
@@ -6115,7 +6115,7 @@ one order, with a **journal** in the database:
    - the new revision row;
    - the cursor;
    - the `memory_history` rows for the `now` files past their 14 days
-     (and, as proposed, the closed ones);
+     (and, once the amendment is built, the closed ones);
    - one audit row per file;
    - one `memory_journal` row listing the file operations with their full
      content: write `profile.md`, write each promoted milestone, remove
