@@ -767,6 +767,19 @@ expect pass check-source-style.sh "$r13_root" "a 61-character line under max_wid
 printf 'edition = "2024"\nmax_width = 60\n' >"$r13_root/rustfmt.toml"
 reject_r13 "a 61-character line under max_width 60"
 
+# A relative root spelling must read the same rustfmt.toml as the absolute one.
+# The gate changes into the root, so the lookup has to use the resolved root;
+# the 61-character line above fails under max_width 60 for either spelling.
+gate_abs="$(cd "$GATES" && pwd)/check-source-style.sh"
+n=$((n + 1))
+got=pass
+(cd "$work" && "$gate_abs" "$(basename "$r13_root")") >"$work/out" 2>&1 || got=fail
+if [[ "$got" != fail ]] || ! grep -Fq "STD-12 R13" "$work/out"; then
+  echo "check-gates: FAIL: a relative root under max_width 60: expected an R13 failure, got $got" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
 # tree <name>: a fresh fixture root holding a minimal two-crate workspace.
 tree() {
   local root="$work/$1"

@@ -48,7 +48,9 @@ if [[ -f plugin/.orbit-plugin/tests/conformance.rs ]]; then
   scan_list+=$'\nplugin/.orbit-plugin/tests/conformance.rs'
 fi
 
-python3 -IB - "$script_dir" "$root" 3<<<"$scan_list" <<'PY'
+# The R13 limit is read from the root's rustfmt.toml. Pass the resolved root: the
+# shell is already inside it, so a relative `root` would resolve again from there.
+python3 -IB - "$script_dir" "$(pwd -P)" 3<<<"$scan_list" <<'PY'
 from bisect import bisect_left
 from pathlib import Path
 import re
