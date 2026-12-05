@@ -369,8 +369,8 @@ fs < host < origin < text < voice < markers < project < payload < transcript < w
 
 ## Test support
 
-Each library has a `test-support` feature that only dev-dependencies turn on,
-so a shipped build never compiles it:
+`scribe-core` and `scribe-store` each declare a `test-support` feature that
+only dev-dependencies turn on, so a shipped build never compiles it:
 
 - `scribe-store`: `fixtures` (`entry`, `session`, `segment`, `T0`),
   `Store::seed_records` (`seed.rs`), and `testing`. `testing` holds
@@ -381,6 +381,8 @@ so a shipped build never compiles it:
   `*Verbs` traits and the unaudited entry points tests drive
   (`apps::session::exec_unaudited`, `apps::hook::exec_unaudited`,
   `apps::hook::group_add`).
+- `scribe-tools`: declares no feature of its own. Its dev-dependency on
+  `scribe-store` turns on the store's `test-support` feature.
 
 The store's tests that call the `*Verbs` are in `scribe-core`
 (`src/tests/store/`), because the store cannot see the apps.
