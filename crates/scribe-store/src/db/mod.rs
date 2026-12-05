@@ -240,7 +240,8 @@ CREATE TABLE sessions (
     sw_final                INTEGER CHECK (sw_final IN (0, 1)),
     sw_consecutive_failures INTEGER CHECK (sw_consecutive_failures >= 0),
     sw_retry_after          TEXT,
-    sw_pending_links        TEXT    CHECK (sw_pending_links IS NULL OR json_valid(sw_pending_links)),
+    sw_pending_links        TEXT    CHECK (sw_pending_links IS NULL \
+                                    OR json_valid(sw_pending_links)),
     sw_cataloged_by         TEXT    CHECK (sw_cataloged_by IS NULL OR json_valid(sw_cataloged_by)),
     CHECK (has_record = 0 OR (status IS NOT NULL AND active IS NOT NULL
         AND keep_active IS NOT NULL AND project IS NOT NULL AND topics IS NOT NULL
@@ -324,7 +325,8 @@ CREATE TABLE entries (
                                 CHECK (status IN ('active', 'superseded', 'retired', 'forgotten')),
     project             TEXT    NOT NULL,
     topics              TEXT    NOT NULL CHECK (json_valid(topics) AND json_type(topics) = 'array'),
-    related             TEXT    NOT NULL CHECK (json_valid(related) AND json_type(related) = 'array'),
+    related             TEXT    NOT NULL CHECK (json_valid(related) \
+                                AND json_type(related) = 'array'),
     provider            TEXT    NOT NULL,
     host                TEXT    NOT NULL,
     author              TEXT    NOT NULL CHECK (json_valid(author)),
@@ -344,7 +346,8 @@ CREATE TABLE entries (
     as_of               TEXT,
     approved_by         TEXT    CHECK (approved_by IS NULL OR json_valid(approved_by)),
     instruction         TEXT    CHECK (instruction IS NULL OR json_valid(instruction)),
-    removal_instruction TEXT    CHECK (removal_instruction IS NULL OR json_valid(removal_instruction)),
+    removal_instruction TEXT    CHECK (removal_instruction IS NULL \
+                                OR json_valid(removal_instruction)),
     stated_by           TEXT    CHECK (stated_by IS NULL OR json_valid(stated_by)),
     outcome             TEXT    CHECK (outcome IS NULL OR json_valid(outcome)),
     content             TEXT    NOT NULL,
@@ -464,7 +467,8 @@ CREATE TABLE pending_archive_forgets (
 ";
 
 /// Version 7: optional handoff refresh mode.
-const V7: &str = "ALTER TABLE entries ADD COLUMN handoff_mode TEXT CHECK (handoff_mode IS NULL OR handoff_mode IN ('continue', 'new'));";
+const V7: &str = "ALTER TABLE entries ADD COLUMN handoff_mode TEXT \
+    CHECK (handoff_mode IS NULL OR handoff_mode IN ('continue', 'new'));";
 
 /// Version 8: drop rebuild checkpoints an older build could write after
 /// `#scribe forget` (STD-03 R26). No table changes. A forgotten session's
@@ -644,7 +648,10 @@ pub(super) fn truncate_wal(writer: &SqliteWriter, path: &Path) -> Result<()> {
     match writer.checkpoint_truncate() {
         Ok(()) => Ok(()),
         Err(cw_sqlite::Error::Locked { .. }) => {
-            tracing::warn!(path = %path.display(), "a reader kept forgotten messages' old pages in the WAL until the next checkpoint");
+            tracing::warn!(
+                path = %path.display(),
+                "a reader kept forgotten messages' old pages in the WAL until the next checkpoint"
+            );
             Ok(())
         }
         Err(e) => Err(from_sqlite_error(e, started)),
@@ -662,7 +669,10 @@ pub(super) fn truncate_wal_of(root: &Path, wait: Duration) -> Result<()> {
     match database(root, wait).checkpoint_truncate() {
         Ok(()) | Err(cw_sqlite::Error::Missing { .. }) => Ok(()),
         Err(cw_sqlite::Error::Locked { .. }) => {
-            tracing::warn!(path = %path.display(), "a reader kept forgotten messages' old pages in the WAL until the next checkpoint");
+            tracing::warn!(
+                path = %path.display(),
+                "a reader kept forgotten messages' old pages in the WAL until the next checkpoint"
+            );
             Ok(())
         }
         Err(e) => Err(from_sqlite_error(e, started)),

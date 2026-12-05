@@ -115,7 +115,8 @@ const DEFAULT_REDACT_ENV: [EnvVar; 3] =
 /// uses; it and every other value are refused (§12.5).
 pub const INTERACTIVE_ENTRYPOINTS: &[&str] = &["cli", "claude-desktop"];
 
-pub(crate) const ANTIGRAVITY_INIT_UNSUPPORTED: &str = "scribe init does not support antigravity; use the native Antigravity plugin (plugin/antigravity/)";
+pub(crate) const ANTIGRAVITY_INIT_UNSUPPORTED: &str = "scribe init does not support antigravity; \
+    use the native Antigravity plugin (plugin/antigravity/)";
 
 /// How often an opted-in session gets a pass: `[catalog]` in `config.toml`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

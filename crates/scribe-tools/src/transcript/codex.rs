@@ -38,8 +38,12 @@ pub struct Rollout {
 pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
     let mut rows = Vec::new();
     for line in bytes.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
-        let value = serde_json::from_slice::<Value>(line)
-            .map_err(|_| String::from("unsupported Codex transcript: malformed JSONL; retry after the host finishes writing"))?;
+        let value = serde_json::from_slice::<Value>(line).map_err(|_| {
+            String::from(
+                "unsupported Codex transcript: malformed JSONL; \
+                     retry after the host finishes writing",
+            )
+        })?;
         rows.push(value);
     }
     let metas: Vec<_> = rows

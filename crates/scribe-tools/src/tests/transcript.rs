@@ -3,16 +3,34 @@ use serde_json::json;
 use crate::entry::Speaker;
 use crate::transcript;
 
-const TRANSCRIPT: &str = r#"{"type":"session-owner","sessionId":"s-1"}
-{"type":"user","uuid":"u-1","timestamp":"2026-11-01T10:00:00.250Z","message":{"role":"user","content":"hello\n#scribe preferences: one"}}
-{"type":"assistant","uuid":"a-1","timestamp":"2026-11-01T10:00:05Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hm"},{"type":"text","text":"Noted."},{"type":"tool_use","id":"t","name":"Bash","input":{}}]}}
-{"type":"user","uuid":"u-2","timestamp":"2026-11-01T10:00:06Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"output"}]}}
-{"type":"user","uuid":"u-3","timestamp":"2026-11-01T10:00:07Z","isMeta":true,"message":{"role":"user","content":"<command-name>/clear</command-name>"}}
-{"type":"assistant","uuid":"a-2","timestamp":"2026-11-01T10:00:08Z","isSidechain":true,"message":{"role":"assistant","content":"a subagent"}}
-not json at all
-{"type":"user","uuid":"u-4","timestamp":"2026-11-01T10:01:00Z","message":{"role":"user","content":[{"type":"text","text":"part one"},{"type":"image","source":{}},{"type":"text","text":"part two"}]}}
-{"type":"attachment","uuid":"x","timestamp":"2026-11-01T10:01:00Z"}
-"#;
+const TRANSCRIPT: &str = concat!(
+    r#"{"type":"session-owner","sessionId":"s-1"}"#,
+    "\n",
+    r#"{"type":"user","uuid":"u-1","timestamp":"2026-11-01T10:00:00.250Z","#,
+    r#""message":{"role":"user","content":"hello\n#scribe preferences: one"}}"#,
+    "\n",
+    r#"{"type":"assistant","uuid":"a-1","timestamp":"2026-11-01T10:00:05Z","#,
+    r#""message":{"role":"assistant","content":[{"type":"thinking","thinking":"hm"},"#,
+    r#"{"type":"text","text":"Noted."},{"type":"tool_use","id":"t","name":"Bash","input":{}}]}}"#,
+    "\n",
+    r#"{"type":"user","uuid":"u-2","timestamp":"2026-11-01T10:00:06Z","message":{"role":"user","#,
+    r#""content":[{"type":"tool_result","tool_use_id":"t","content":"output"}]}}"#,
+    "\n",
+    r#"{"type":"user","uuid":"u-3","timestamp":"2026-11-01T10:00:07Z","isMeta":true,"#,
+    r#""message":{"role":"user","content":"<command-name>/clear</command-name>"}}"#,
+    "\n",
+    r#"{"type":"assistant","uuid":"a-2","timestamp":"2026-11-01T10:00:08Z","isSidechain":true,"#,
+    r#""message":{"role":"assistant","content":"a subagent"}}"#,
+    "\n",
+    r#"not json at all"#,
+    "\n",
+    r#"{"type":"user","uuid":"u-4","timestamp":"2026-11-01T10:01:00Z","message":{"role":"user","#,
+    r#""content":[{"type":"text","text":"part one"},{"type":"image","source":{}},{"type":"text","#,
+    r#""text":"part two"}]}}"#,
+    "\n",
+    r#"{"type":"attachment","uuid":"x","timestamp":"2026-11-01T10:01:00Z"}"#,
+    "\n",
+);
 
 #[test]
 fn only_conversation_text_is_kept() {
@@ -97,7 +115,8 @@ fn mention_counts_keep_zeros_and_a_tie_takes_the_smaller_slug() {
     );
     projects.insert(scribe.clone(), vec![String::from("codebases/scribe")]);
     projects.insert(site.clone(), vec![String::from("constellation-site")]);
-    let bytes = b"see codebases/orbit and codebases/orbit/src and codebases/scribe once. Codebases/orbit does not count";
+    let bytes = b"see codebases/orbit and codebases/orbit/src and codebases/scribe once. \
+                  Codebases/orbit does not count";
     let counts = transcript::mention_counts(bytes, &projects);
     assert_eq!(
         counts[&orbit], 2,
@@ -169,18 +188,50 @@ fn a_replayed_line_keeps_its_first_position_and_counts_once() {
 
 #[test]
 fn a_slash_command_he_typed_is_his_in_its_args_and_its_tags_are_not() {
-    let formation = "<command-message>formation</command-message>\n<command-name>/formation</command-name>\n<command-args>duo scribe (opus:high, sonnet:high)</command-args>";
+    let formation = "<command-message>formation</command-message>\n\
+                     <command-name>/formation</command-name>\n\
+                     <command-args>duo scribe (opus:high, sonnet:high)</command-args>";
     let raw = [
         user("u-1", "2026-11-23T10:00:00Z", formation),
         // The expanded skill body Claude Code writes after the command is meta.
         json!({"type": "user", "uuid": "u-2", "timestamp": "2026-11-23T10:00:01Z", "isMeta": true,
-            "message": {"role": "user", "content": "Base directory for this skill: /skills/formation"}})
+        "message": {
+            "role": "user", "content": "Base directory for this skill: /skills/formation"
+        }})
         .to_string(),
-        user("u-3", "2026-11-23T10:01:00Z", "<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>"),
-        user("u-4", "2026-11-23T10:02:00Z", "<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args>keep the plan</command-args>"),
-        user("u-5", "2026-11-23T10:03:00Z", "<command-name>/scribe</command-name>\n<command-message>scribe</command-message>\n<command-args>group add s-2</command-args>"),
-        user("u-6", "2026-11-23T10:04:00Z", "<command-name>/formation</command-name>\n<command-message>formation</command-message>\n<command-args>  </command-args>"),
-        user("u-7", "2026-11-23T10:05:00Z", "<local-command-stdout>done</local-command-stdout>"),
+        user(
+            "u-3",
+            "2026-11-23T10:01:00Z",
+            "<command-name>/clear</command-name>\n\
+             <command-message>clear</command-message>\n\
+             <command-args></command-args>",
+        ),
+        user(
+            "u-4",
+            "2026-11-23T10:02:00Z",
+            "<command-name>/compact</command-name>\n\
+             <command-message>compact</command-message>\n\
+             <command-args>keep the plan</command-args>",
+        ),
+        user(
+            "u-5",
+            "2026-11-23T10:03:00Z",
+            "<command-name>/scribe</command-name>\n\
+             <command-message>scribe</command-message>\n\
+             <command-args>group add s-2</command-args>",
+        ),
+        user(
+            "u-6",
+            "2026-11-23T10:04:00Z",
+            "<command-name>/formation</command-name>\n\
+             <command-message>formation</command-message>\n\
+             <command-args>  </command-args>",
+        ),
+        user(
+            "u-7",
+            "2026-11-23T10:05:00Z",
+            "<local-command-stdout>done</local-command-stdout>",
+        ),
     ]
     .join("\n");
     let messages = transcript::parse(raw.as_bytes());

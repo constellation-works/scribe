@@ -140,7 +140,8 @@ pub struct PreparedProfileInputs {
     pub preferences: Vec<(String, String)>,
     /// How prompts name the user (`[user] name`, or `"the user"`).
     pub user_noun: String,
-    /// Optional `[instructions] profile` override from `config.toml`, with `{user}`/`{User}` filled.
+    /// Optional `[instructions] profile` override from `config.toml`, with
+    /// `{user}`/`{User}` filled.
     pub instructions: Option<String>,
 }
 

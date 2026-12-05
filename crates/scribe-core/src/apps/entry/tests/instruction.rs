@@ -835,7 +835,12 @@ fn origin_claims_fail_closed_and_ignore_nonconversation_lines() {
             "u",
             "user",
             "approve p-4",
-            json!({"entrypoint": "claude-desktop", "origin": origin, "promptSource": "sdk", "turnOrigin": "human"}),
+            json!({
+                "entrypoint": "claude-desktop",
+                "origin": origin,
+                "promptSource": "sdk",
+                "turnOrigin": "human",
+            }),
         );
         assert_eq!(
             run(
@@ -959,7 +964,11 @@ fn prompt_source_sdk_requires_plain_turn_origin_or_origin_kind() {
     for (name, extra, expected) in [
         (
             "origin_kind_only",
-            json!({"entrypoint": "claude-desktop", "origin": {"kind": "human"}, "promptSource": "sdk"}),
+            json!({
+                "entrypoint": "claude-desktop",
+                "origin": {"kind": "human"},
+                "promptSource": "sdk",
+            }),
             "ok",
         ),
         (
@@ -989,12 +998,22 @@ fn prompt_source_sdk_requires_plain_turn_origin_or_origin_kind() {
         ),
         (
             "conflicting_turn_origin",
-            json!({"entrypoint": "claude-desktop", "origin": {"kind": "human"}, "promptSource": "sdk", "turnOrigin": "host_synthetic"}),
+            json!({
+                "entrypoint": "claude-desktop",
+                "origin": {"kind": "human"},
+                "promptSource": "sdk",
+                "turnOrigin": "host_synthetic",
+            }),
             "instruction_not_found",
         ),
         (
             "system_with_human_origin",
-            json!({"entrypoint": "claude-desktop", "origin": {"kind": "human"}, "promptSource": "system", "turnOrigin": "human"}),
+            json!({
+                "entrypoint": "claude-desktop",
+                "origin": {"kind": "human"},
+                "promptSource": "system",
+                "turnOrigin": "human",
+            }),
             "instruction_not_found",
         ),
     ] {
@@ -1016,7 +1035,21 @@ fn prompt_source_sdk_requires_plain_turn_origin_or_origin_kind() {
 fn codex_control_lines_do_not_age_out_the_instruction() {
     let mut rollout = codex_rollout(json!("cli"));
     for i in 0..3 {
-        let row = json!({"type":"response_item", "timestamp":"2026-11-01T09:59:00Z", "payload":{"type":"message", "id":format!("control-{i}"), "role":"user", "content":[{"type":"input_text", "text":"/scribe status"}], "internal_chat_message_metadata_passthrough":{"turn_id":format!("t-{i}"), "content_item_kinds":["user.text"], "content_item_metadata":[{"provenance":{"type":"user"}}]}}});
+        let row = json!({
+            "type": "response_item",
+            "timestamp": "2026-11-01T09:59:00Z",
+            "payload": {
+                "type": "message",
+                "id": format!("control-{i}"),
+                "role": "user",
+                "content": [{"type": "input_text", "text": "/scribe status"}],
+                "internal_chat_message_metadata_passthrough": {
+                    "turn_id": format!("t-{i}"),
+                    "content_item_kinds": ["user.text"],
+                    "content_item_metadata": [{"provenance": {"type": "user"}}],
+                },
+            },
+        });
         rollout.push_str(&format!("{row}\n"));
     }
     let spoken = codex_conversation(rollout.as_bytes(), &session()).unwrap();

@@ -3,9 +3,9 @@
 //! A handoff is an ordinary agent-authored entry under the shipped `handoff`
 //! tag whose `related` names the session (`session:<id>`). A quote carries
 //! the user's request verbatim; a verified self-refresh can omit it. An
-//! optional mode records how the next context should start. Its body must carry six fixed `## ` headings in exact order and
-//! stay within [`MAX_CHARS`] so it fits one screen. Pure values, no I/O
-//! (STD-02 R5).
+//! optional mode records how the next context should start. Its body must
+//! carry six fixed `## ` headings in exact order and stay within
+//! [`MAX_CHARS`] so it fits one screen. Pure values, no I/O (STD-02 R5).
 
 use scribe_store::handoff::{HANDOFF_TAG, HEADINGS, MAX_CHARS};
 use std::collections::BTreeSet;

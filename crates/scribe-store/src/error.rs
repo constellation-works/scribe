@@ -140,7 +140,12 @@ pub enum Error {
         supported: u32,
     },
     /// A newer migration is in the WAL but may not yet be visible.
-    #[error("{}: a migration to schema version {high} is recorded in the write-ahead log and may not have taken effect; this build supports through version {supported}; the command wrote nothing; upgrade this tool", path.display())]
+    #[error(
+        "{}: a migration to schema version {high} is recorded in the write-ahead log and may not \
+         have taken effect; this build supports through version {supported}; the command wrote \
+         nothing; upgrade this tool",
+        path.display()
+    )]
     UnsettledSchema {
         /// The database file.
         path: PathBuf,

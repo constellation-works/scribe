@@ -478,8 +478,13 @@ impl MemoryVerbs for Store {
                     .unwrap_or_default()
                     .to_owned();
                 let passed = checked_passed(&request.passed_stems, &files.now, now)?;
-                let backlog =
-                    check_refresh_sessions(request, cursor_to.as_ref(), basis.cursor.as_ref(), &records, now)?;
+                let backlog = check_refresh_sessions(
+                    request,
+                    cursor_to.as_ref(),
+                    basis.cursor.as_ref(),
+                    &records,
+                    now,
+                )?;
                 plan_refresh_commit(
                     rows,
                     RefreshCommitState {

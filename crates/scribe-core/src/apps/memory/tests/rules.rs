@@ -260,9 +260,10 @@ fn a_milestone_needs_a_date_and_a_turn_that_calls_it_one() {
         &s,
     );
     assert!(refused.is_empty());
-    assert!(
-        matches!(&changes[0], PassChange::Milestone(m, _) if m.stem.as_str() == "2026-11-20-release-shipped")
-    );
+    assert!(matches!(
+        &changes[0],
+        PassChange::Milestone(m, _) if m.stem.as_str() == "2026-11-20-release-shipped"
+    ));
 }
 
 #[test]

@@ -182,7 +182,9 @@ fn mark_due<E: PortError>(
         Ok(view) => Some(view.record),
         Err(crate::Error::SessionNotFound { .. }) => None,
         Err(err) => {
-            tracing::warn!(%session, %err, "cannot read the session record; timing from /scribe on");
+            tracing::warn!(
+                %session, %err, "cannot read the session record; timing from /scribe on"
+            );
             None
         }
     };
@@ -200,7 +202,9 @@ fn mark_due<E: PortError>(
             Ok(TranscriptState::Present) => {}
             Ok(TranscriptState::Missing) => return Ok(Vec::new()),
             Err(reason) => {
-                tracing::warn!(%session, %reason, "not counting turns: the transcript check failed");
+                tracing::warn!(
+                    %session, %reason, "not counting turns: the transcript check failed"
+                );
                 return Ok(vec![HookOutcome {
                     target: Some(format!("session:{session}")),
                     error_code: Some(PROVENANCE_FAILED),

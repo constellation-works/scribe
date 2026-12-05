@@ -104,7 +104,10 @@ impl<A: Access> Groups<'_, A> {
     /// #     opener: &scribe_store::session::SessionId,
     /// #     now: time::OffsetDateTime,
     /// # ) {
-    /// let _ = store.read().groups().read_rows_in_tx("read", |rows| rows.insert_group(draft, opener, now));
+    /// let _ = store
+    ///     .read()
+    ///     .groups()
+    ///     .read_rows_in_tx("read", |rows| rows.insert_group(draft, opener, now));
     /// # }
     /// ```
     ///
@@ -120,7 +123,10 @@ impl<A: Access> Groups<'_, A> {
     /// #     session: &scribe_store::session::SessionId,
     /// #     now: time::OffsetDateTime,
     /// # ) {
-    /// let _ = store.read().groups().read_rows_in_tx("read", |rows| rows.remove_member(session, now));
+    /// let _ = store
+    ///     .read()
+    ///     .groups()
+    ///     .read_rows_in_tx("read", |rows| rows.remove_member(session, now));
     /// # }
     /// ```
     ///

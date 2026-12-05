@@ -139,7 +139,11 @@ fn archive_store(root: &Path, entries: Vec<Entry>, extra_audit: &[Value]) -> Sto
     put(
         root,
         &format!("{ARCHIVE}/control.json"),
-        br#"{"format": 26, "codex_cursors": {}, "sessions": {"s-1": {"on": false, "due": false}, "s-2": {"on": false, "due": false}}}"#,
+        concat!(
+            r#"{"format": 26, "codex_cursors": {}, "sessions": "#,
+            r#"{"s-1": {"on": false, "due": false}, "s-2": {"on": false, "due": false}}}"#,
+        )
+        .as_bytes(),
     );
     let mut audit = format!(
         "{}\n{}\n",

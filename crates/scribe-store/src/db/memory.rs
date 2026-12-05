@@ -211,11 +211,15 @@ impl<'a> Writer<'a> {
             .conn
             .execute("DELETE FROM memory_messages WHERE session = ?1", [id])
             .map_err(fail)?;
-        changed += self.conn.execute(
-            "DELETE FROM memory_history WHERE EXISTS (SELECT 1 FROM json_each(sources) WHERE value = ?1)
+        changed += self
+            .conn
+            .execute(
+                "DELETE FROM memory_history WHERE EXISTS \
+             (SELECT 1 FROM json_each(sources) WHERE value = ?1)
              AND NOT EXISTS (SELECT 1 FROM json_each(sources) WHERE value <> ?1)",
-            [id],
-        ).map_err(fail)?;
+                [id],
+            )
+            .map_err(fail)?;
         changed += self
             .conn
             .execute(

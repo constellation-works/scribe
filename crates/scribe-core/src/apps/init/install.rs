@@ -83,10 +83,20 @@ fn conflict(path: &Path, why: &str) -> Error {
 /// interpolated unescaped. All events share the same provider-aware CLI.
 pub fn integration_hooks(provider: Provider, binary: &Path) -> BTreeMap<String, Value> {
     let quoted = format!("'{}'", binary.to_string_lossy().replace('\'', "'\\''"));
-    [("SessionStart", "session-start"), ("UserPromptSubmit", "user-prompt-submit"), ("Stop", "stop"), ("SessionEnd", "session-end")].into_iter().map(|(event, verb)| {
+    [
+        ("SessionStart", "session-start"),
+        ("UserPromptSubmit", "user-prompt-submit"),
+        ("Stop", "stop"),
+        ("SessionEnd", "session-end"),
+    ]
+    .into_iter()
+    .map(|(event, verb)| {
         let timeout = if event == "SessionEnd" { 3 } else { 180 };
-        (event.to_owned(), json!({"hooks":[{"type":"command","command":format!("{quoted} --provider {provider} hook {verb}"),"timeout":timeout}]}))
-    }).collect()
+        let command = format!("{quoted} --provider {provider} hook {verb}");
+        let hook = json!({"type": "command", "command": command, "timeout": timeout});
+        (event.to_owned(), json!({"hooks": [hook]}))
+    })
+    .collect()
 }
 
 pub(super) fn install(

@@ -329,7 +329,8 @@ fn receipts(dir: &Path) -> Vec<Project> {
 /// The newest published release, from the GitHub API.
 fn newest(children: &dyn Children) -> Result<Version, CommandError> {
     let url = release::latest_url();
-    let fallback = "pass --version <X.Y.Z> with a tag from https://github.com/constellation-works/scribe/releases";
+    let fallback = "pass --version <X.Y.Z> with a tag from \
+        https://github.com/constellation-works/scribe/releases";
     let document = children
         .fetch(&Fetch {
             url: &url,
