@@ -1,5 +1,11 @@
 {
   "name": "scribe",
   "version": "0.3.0",
-  "description": "Capture explicitly marked user preferences and catalog opted-in Codex sessions through the installed scribe binary."
+  "description": "Capture explicitly marked user preferences and catalog opted-in Codex sessions through the installed scribe binary.",
+  "interface": {
+    "displayName": "scribe",
+    "composerIcon": "./assets/logo.svg",
+    "logo": "./assets/logo.svg",
+    "brandColor": "#123C5A"
+  }
 }
