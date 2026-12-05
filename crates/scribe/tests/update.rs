@@ -1,6 +1,8 @@
 //! `scribe update` through a copy of the built binary, against a fake `curl`
 //! that serves release files from the fixture and a fake `npm` that records
-//! its arguments: no network, and the binary under test is never replaced.
+//! its arguments. The release it installs is a substitute script, so the new
+//! binary `update` converges through is never the real one (STD-03 R19): no
+//! network, and the binary under test is never replaced or re-executed.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 #![expect(
@@ -34,9 +36,13 @@ fn target() -> &'static str {
     }
 }
 
-/// A fake GitHub: `curl` serves `assets/<name>` for a release download and
-/// `assets/latest.json` for the newest-release lookup, and logs its
-/// arguments; `claude` exists so `init` runs.
+fn sha256(bytes: &[u8]) -> String {
+    scribe_core::capture::bytes_sha256(bytes)
+}
+
+/// A fake GitHub: `curl` logs its arguments and environment, then serves
+/// `assets/<name>` for a release download and `assets/latest.json` for the
+/// newest-release lookup.
 fn fake_github(fx: &Fixture) -> OsString {
     let assets = fx.elsewhere("assets");
     std::fs::create_dir_all(&assets).unwrap();
@@ -46,15 +52,16 @@ fn fake_github(fx: &Fixture) -> OsString {
     )
     .unwrap();
     let log = fx.elsewhere("curl.log");
+    let env = fx.elsewhere("curl.env");
     fx.fake_program(
         "curl",
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{log}'\nfor last; do :; done\ncase \"$last\" in\n  */releases/latest) cat '{assets}/latest.json' ;;\n  *) name=${{last##*/}}; [ -f '{assets}'/\"$name\" ] || {{ echo 'curl: (22) The requested URL returned error: 404' >&2; exit 22; }}; cat '{assets}'/\"$name\" ;;\nesac\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{log}'\nenv > '{env}'\nfor last; do :; done\ncase \"$last\" in\n  */releases/latest) cat '{assets}/latest.json' ;;\n  *) name=${{last##*/}}; [ -f '{assets}'/\"$name\" ] || {{ echo 'curl: (22) The requested URL returned error: 404' >&2; exit 22; }}; cat '{assets}'/\"$name\" ;;\nesac\n",
             log = log.display(),
+            env = env.display(),
             assets = assets.display()
         ),
-    );
-    fx.fake_program("claude", "#!/bin/sh\nexit 0\n")
+    )
 }
 
 /// Publish `binary` as the newest release's asset for this platform, with a
@@ -63,7 +70,7 @@ fn publish(fx: &Fixture, binary: &[u8], digest: Option<&str>) {
     let assets = fx.elsewhere("assets");
     let asset = format!("scribe-{}", target());
     std::fs::write(assets.join(&asset), binary).unwrap();
-    let digest = digest.map_or_else(|| scribe_core::capture::bytes_sha256(binary), str::to_owned);
+    let digest = digest.map_or_else(|| sha256(binary), str::to_owned);
     std::fs::write(
         assets.join(format!("{asset}.sha256")),
         format!("{digest}\n"),
@@ -71,15 +78,33 @@ fn publish(fx: &Fixture, binary: &[u8], digest: Option<&str>) {
     .unwrap();
 }
 
-/// A copy of the built binary at `path`, so an update replaces the copy.
-fn install_copy(path: &Path) -> PathBuf {
+/// A copy of the built binary at `path`, so an update replaces the copy;
+/// with `receipt`, the install receipt `install.sh` writes beside it.
+fn install_copy(path: &Path, receipt: bool) -> PathBuf {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::copy(BIN, path).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if receipt {
+        let digest = sha256(&std::fs::read(path).unwrap());
+        std::fs::write(
+            path.with_file_name(".scribe-installed.sha256"),
+            format!("{digest}\n"),
+        )
+        .unwrap();
+    }
     path.to_path_buf()
 }
 
-/// Run `exe` with `args` in the fixture's hermetic environment.
+/// A project with a Claude Code `init` receipt.
+fn project(fx: &Fixture) -> PathBuf {
+    let project = fx.elsewhere("project");
+    fx.create_private_dir_all(&project.join(".claude"));
+    std::fs::write(project.join(".claude/scribe-init.json"), "{}").unwrap();
+    project
+}
+
+/// Run `exe` with `args` in the fixture's hermetic environment, plus a
+/// credential and a scribe override that no child may see.
 fn run(fx: &Fixture, exe: &Path, args: &[&str], path: &OsString) -> Output {
     Command::new(exe)
         .args(args)
@@ -87,28 +112,9 @@ fn run(fx: &Fixture, exe: &Path, args: &[&str], path: &OsString) -> Output {
         .env("HOME", fx.home())
         .env("SCRIBE_ROOT", fx.root())
         .env("PATH", path)
+        .env("ANTHROPIC_API_KEY", "sk-must-not-reach-a-child")
         .output()
         .unwrap()
-}
-
-/// A project directory `exe` initialized for Claude Code.
-fn initialized_project(fx: &Fixture, exe: &Path, path: &OsString) -> PathBuf {
-    let project = fx.elsewhere("project");
-    fx.create_private_dir_all(&project);
-    let out = run(
-        fx,
-        exe,
-        &[
-            "--provider",
-            "claude-code",
-            "init",
-            "--target",
-            project.to_str().unwrap(),
-        ],
-        path,
-    );
-    assert!(out.status.success(), "init failed: {}", text(&out.stderr));
-    project
 }
 
 fn json(out: &Output) -> Value {
@@ -122,13 +128,18 @@ fn json(out: &Output) -> Value {
 }
 
 #[test]
-fn update_replaces_a_standalone_binary_only_with_the_verified_release_and_converges() {
+fn update_replaces_an_installer_binary_with_the_verified_release_and_converges_through_it() {
     let fx = Fixture::new();
     let path = fake_github(&fx);
-    let exe = install_copy(&fx.elsewhere("install/scribe"));
-    let project = initialized_project(&fx, &exe, &path);
-    // The release runs the real binary, so the project converges through it.
-    let release = format!("#!/bin/sh\nexec '{BIN}' \"$@\"\n");
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let project = project(&fx);
+    // The substitute for the new binary records how it was run and answers
+    // as `init --json` does.
+    let ran = fx.elsewhere("new-binary.log");
+    let release = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" > '{}'\necho '{{\"changed\":true}}'\n",
+        ran.display()
+    );
     publish(&fx, release.as_bytes(), None);
 
     let report = json(&run(
@@ -139,32 +150,52 @@ fn update_replaces_a_standalone_binary_only_with_the_verified_release_and_conver
     ));
 
     assert_eq!(report["release"], NEWEST);
-    assert_eq!(report["channel"], "standalone");
+    assert_eq!(report["channel"], "installer");
     assert_eq!(report["binary"], "replaced");
-    assert_eq!(report["changed"], true);
     assert_eq!(report["projects"][0]["provider"], "claude-code");
-    assert!(matches!(
-        report["projects"][0]["status"].as_str(),
-        Some("updated" | "unchanged")
-    ));
+    assert_eq!(report["projects"][0]["status"], "updated");
     assert_eq!(std::fs::read(&exe).unwrap(), release.as_bytes());
     let mode = std::fs::metadata(&exe).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o755, "the installed binary is executable");
+    assert_eq!(
+        std::fs::read_to_string(exe.with_file_name(".scribe-installed.sha256"))
+            .unwrap()
+            .trim(),
+        sha256(release.as_bytes()),
+        "the receipt records the new binary"
+    );
+    let argv = std::fs::read_to_string(&ran).unwrap();
+    assert!(
+        argv.contains("--provider claude-code --json init --target"),
+        "the new binary converged the project with init: {argv}"
+    );
     let log = std::fs::read_to_string(fx.elsewhere("curl.log")).unwrap();
+    assert_eq!(
+        log.lines().count(),
+        3,
+        "one lookup, the sidecar, the binary:\n{log}"
+    );
     for line in log.lines() {
         assert!(
-            line.contains("--proto =https") && line.contains("--proto-redir =https"),
-            "a download allowed a non-HTTPS hop: {line}"
+            line.contains("--proto =https --proto-redir =https")
+                && line.contains("--speed-limit 1 --speed-time 60"),
+            "a download allowed a non-HTTPS hop or had no idle deadline: {line}"
         );
     }
-    let leftovers: Vec<_> = std::fs::read_dir(exe.parent().unwrap())
+    let env = std::fs::read_to_string(fx.elsewhere("curl.env")).unwrap();
+    assert!(
+        !env.contains("ANTHROPIC_API_KEY") && !env.contains("SCRIBE_ROOT"),
+        "a credential or scribe override reached curl:\n{env}"
+    );
+    let mut left: Vec<_> = std::fs::read_dir(exe.parent().unwrap())
         .unwrap()
         .map(|e| e.unwrap().file_name())
         .collect();
+    left.sort();
     assert_eq!(
-        leftovers,
-        ["scribe"],
-        "no staged file is left beside the binary"
+        left,
+        [".scribe-installed.sha256", "scribe"],
+        "nothing staged is left"
     );
 }
 
@@ -172,38 +203,67 @@ fn update_replaces_a_standalone_binary_only_with_the_verified_release_and_conver
 fn a_checksum_mismatch_replaces_nothing() {
     let fx = Fixture::new();
     let path = fake_github(&fx);
-    let exe = install_copy(&fx.elsewhere("install/scribe"));
-    let project = fx.elsewhere("project");
-    fx.create_private_dir_all(&project);
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let project = project(&fx);
     publish(&fx, b"#!/bin/sh\nexit 0\n", Some(&"0".repeat(64)));
 
     let out = run(
         &fx,
         &exe,
-        &["--json", "update", "--target", project.to_str().unwrap()],
+        &["update", "--target", project.to_str().unwrap()],
         &path,
     );
 
     assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
     assert!(
-        text(&out.stdout).contains("checksum_mismatch")
-            || text(&out.stderr).contains("checksum_mismatch"),
-        "stdout: {}\nstderr: {}",
-        text(&out.stdout),
+        text(&out.stderr).contains("does not match its published SHA-256"),
+        "{}",
         text(&out.stderr)
     );
     assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
 }
 
 #[test]
+fn a_binary_no_installer_recorded_is_reported_with_the_commands_never_replaced() {
+    let fx = Fixture::new();
+    let path = fake_github(&fx);
+    let exe = install_copy(&fx.elsewhere("install/scribe"), false);
+    let project = project(&fx);
+    publish(&fx, b"#!/bin/sh\nexit 0\n", None);
+
+    let out = run(
+        &fx,
+        &exe,
+        &["update", "--target", project.to_str().unwrap()],
+        &path,
+    );
+
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = text(&out.stderr);
+    assert!(
+        stderr.contains(&format!("sh install.sh v{NEWEST}")),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(&format!("npm install -g @orbit-tools/scribe@{NEWEST}")),
+        "{stderr}"
+    );
+    assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
+    let log = std::fs::read_to_string(fx.elsewhere("curl.log")).unwrap();
+    assert_eq!(
+        log.lines().count(),
+        1,
+        "nothing is downloaded for an unowned binary"
+    );
+}
+
+#[test]
 fn check_changes_nothing() {
     let fx = Fixture::new();
     let path = fake_github(&fx);
-    let exe = install_copy(&fx.elsewhere("install/scribe"));
-    let project = initialized_project(&fx, &exe, &path);
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let project = project(&fx);
     publish(&fx, b"#!/bin/sh\nexit 0\n", None);
-    let skill = project.join(".claude/skills/scribe/SKILL.md");
-    let before = std::fs::read(&skill).unwrap();
 
     let report = json(&run(
         &fx,
@@ -222,7 +282,6 @@ fn check_changes_nothing() {
     assert_eq!(report["projects"][0]["status"], "found");
     assert_eq!(report["changed"], false);
     assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
-    assert_eq!(std::fs::read(&skill).unwrap(), before);
     let log = std::fs::read_to_string(fx.elsewhere("curl.log")).unwrap();
     assert_eq!(
         log.lines().count(),
@@ -232,63 +291,22 @@ fn check_changes_nothing() {
 }
 
 #[test]
-fn rerunning_at_the_running_version_is_idempotent_and_keeps_user_edits() {
-    let fx = Fixture::new();
-    let path = fake_github(&fx);
-    let exe = install_copy(&fx.elsewhere("install/scribe"));
-    let project = initialized_project(&fx, &exe, &path);
-    let running = text(&run(&fx, &exe, &["--version"], &path).stdout)
-        .trim()
-        .trim_start_matches("scribe ")
-        .to_owned();
-    let args = [
-        "--json",
-        "update",
-        "--version",
-        running.as_str(),
-        "--target",
-        project.to_str().unwrap(),
-    ];
-
-    for _ in 0..2 {
-        let report = json(&run(&fx, &exe, &args, &path));
-        assert_eq!(report["binary"], "current");
-        assert_eq!(report["projects"][0]["status"], "unchanged");
-        assert_eq!(report["changed"], false);
-    }
-    assert!(
-        !fx.elsewhere("curl.log").exists(),
-        "a named release needs no lookup, and the current one no download"
-    );
-
-    let skill = project.join(".claude/skills/scribe/SKILL.md");
-    std::fs::write(&skill, "my own skill\n").unwrap();
-    let out = run(&fx, &exe, &args, &path);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(
-        text(&out.stderr).contains("user-modified"),
-        "{}",
-        text(&out.stderr)
-    );
-    assert_eq!(std::fs::read_to_string(&skill).unwrap(), "my own skill\n");
-}
-
-#[test]
 fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
     let fx = Fixture::new();
-    let path = fake_github(&fx);
-    let exe =
-        install_copy(&fx.elsewhere("prefix/lib/node_modules/@orbit-tools/scribe/binaries/scribe"));
-    let project = fx.elsewhere("project");
-    fx.create_private_dir_all(&project);
+    let package = fx.elsewhere("prefix/lib/node_modules/@orbit-tools/scribe");
+    let exe = install_copy(&package.join("binaries/scribe"), false);
+    std::fs::write(
+        package.join("package.json"),
+        r#"{"name":"@orbit-tools/scribe","version":"0.3.0"}"#,
+    )
+    .unwrap();
+    let empty = fx.elsewhere("empty");
+    std::fs::create_dir_all(&empty).unwrap();
     let log = fx.elsewhere("npm.log");
-    let path = {
-        fx.fake_program(
-            "npm",
-            &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" > '{}'\n", log.display()),
-        );
-        path
-    };
+    let path = fx.fake_program(
+        "npm",
+        &format!("#!/bin/sh\nprintf '%s\\n' \"$*\" > '{}'\n", log.display()),
+    );
 
     let report = json(&run(
         &fx,
@@ -299,7 +317,7 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
             "--version",
             NEWEST,
             "--target",
-            project.to_str().unwrap(),
+            empty.to_str().unwrap(),
         ],
         &path,
     ));
@@ -316,10 +334,13 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
 #[test]
 fn without_npm_the_npm_command_is_reported_and_nothing_changes() {
     let fx = Fixture::new();
-    let exe =
-        install_copy(&fx.elsewhere("prefix/lib/node_modules/@orbit-tools/scribe/binaries/scribe"));
-    let project = fx.elsewhere("project");
-    fx.create_private_dir_all(&project);
+    let package = fx.elsewhere("prefix/lib/node_modules/@orbit-tools/scribe");
+    let exe = install_copy(&package.join("binaries/scribe"), false);
+    std::fs::write(
+        package.join("package.json"),
+        r#"{"name":"@orbit-tools/scribe"}"#,
+    )
+    .unwrap();
     let empty = fx.elsewhere("empty-bin");
     std::fs::create_dir_all(&empty).unwrap();
 
@@ -331,9 +352,9 @@ fn without_npm_the_npm_command_is_reported_and_nothing_changes() {
             "--version",
             NEWEST,
             "--target",
-            project.to_str().unwrap(),
+            empty.to_str().unwrap(),
         ],
-        &empty.into_os_string(),
+        &empty.clone().into_os_string(),
     );
 
     assert_eq!(out.status.code(), Some(1));

@@ -1,0 +1,450 @@
+//! The update flow against a substitute for its children (STD-03 R19): a
+//! fake GitHub, a fake npm and a fake `init`, with the executable a file in a
+//! temporary directory, so no test downloads, installs or re-executes
+//! anything real.
+#![expect(
+    clippy::disallowed_methods,
+    reason = "update flow tests stage the executable, its receipt and a project in a temporary directory"
+)]
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use crate::Provider;
+use crate::apps::update::child::Supervised;
+use crate::apps::update::flow::{ChildError, Children, Executable, Fetch, Request, update};
+use crate::apps::update::release::{self, Version};
+use crate::apps::update::{BinaryStatus, Channel, ProjectStatus};
+use crate::composition::Context;
+use crate::runtime::errors::CommandError;
+
+/// The release the fake GitHub calls newest.
+const NEWEST: &str = "9.9.9";
+
+/// What the substitute serves, and every call it got.
+#[derive(Default)]
+struct Fake {
+    files: HashMap<String, Vec<u8>>,
+    npm_missing: bool,
+    init_reply: Option<Result<String, String>>,
+    calls: RefCell<Vec<String>>,
+}
+
+impl Fake {
+    fn calls(&self) -> Vec<String> {
+        self.calls.borrow().clone()
+    }
+
+    /// Serve `binary` as the newest release for this platform, with a
+    /// sidecar holding `digest` or its real SHA-256.
+    fn publish(mut self, binary: &[u8], digest: Option<&str>) -> Self {
+        let asset = format!("scribe-{}", release::target().unwrap_or("none"));
+        let digest = digest.map_or_else(|| crate::text::bytes_sha256(binary), str::to_owned);
+        self.files.insert(
+            String::from("latest"),
+            format!(r#"{{"tag_name":"v{NEWEST}"}}"#).into_bytes(),
+        );
+        self.files.insert(
+            format!("{asset}.sha256"),
+            format!("{digest}\n").into_bytes(),
+        );
+        self.files.insert(asset, binary.to_vec());
+        self
+    }
+}
+
+impl Children for Fake {
+    fn fetch(&self, fetch: &Fetch<'_>) -> Result<Vec<u8>, ChildError> {
+        self.calls.borrow_mut().push(format!("fetch {}", fetch.url));
+        let name = fetch.url.rsplit('/').next().unwrap_or_default();
+        self.files
+            .get(name)
+            .cloned()
+            .ok_or_else(|| ChildError::Failed(String::from("HTTP 404")))
+    }
+
+    fn npm_install(&self, package: &str) -> Result<(), ChildError> {
+        self.calls.borrow_mut().push(format!("npm {package}"));
+        if self.npm_missing {
+            return Err(ChildError::Missing("npm"));
+        }
+        Ok(())
+    }
+
+    fn init(
+        &self,
+        executable: &Path,
+        provider: Provider,
+        target: &Path,
+    ) -> Result<Vec<u8>, ChildError> {
+        self.calls.borrow_mut().push(format!(
+            "init {} {provider} {}",
+            executable.display(),
+            target.display()
+        ));
+        match self
+            .init_reply
+            .clone()
+            .unwrap_or(Ok(String::from(r#"{"changed":false}"#)))
+        {
+            Ok(json) => Ok(json.into_bytes()),
+            Err(message) => Err(ChildError::Failed(message)),
+        }
+    }
+}
+
+/// A temporary directory with a data root, a project and an executable.
+struct Host {
+    dir: tempfile::TempDir,
+}
+
+impl Host {
+    fn new() -> Self {
+        Self {
+            dir: tempfile::tempdir().unwrap_or_else(|e| panic!("{e}")),
+        }
+    }
+
+    fn executable(path: PathBuf) -> Executable {
+        let resolved = std::fs::canonicalize(&path).unwrap_or_else(|e| panic!("{e}"));
+        Executable {
+            invoked: path,
+            resolved,
+        }
+    }
+
+    fn path(&self, rel: &str) -> PathBuf {
+        self.dir.path().join(rel)
+    }
+
+    fn write(&self, rel: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.path(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap_or_else(|e| panic!("{e}"));
+        }
+        std::fs::write(&path, bytes).unwrap_or_else(|e| panic!("{e}"));
+        path
+    }
+
+    /// A binary at `rel` that `install.sh` installed: its receipt beside it.
+    fn installed(&self, rel: &str) -> Executable {
+        let path = self.write(rel, b"old binary");
+        let receipt = path.with_file_name(".scribe-installed.sha256");
+        std::fs::write(
+            &receipt,
+            format!("{}\n", crate::text::bytes_sha256(b"old binary")),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        Self::executable(path)
+    }
+
+    /// A binary the npm package installed, with its manifest.
+    fn npm(&self) -> Executable {
+        let package = "prefix/lib/node_modules/@orbit-tools/scribe";
+        self.write(
+            &format!("{package}/package.json"),
+            br#"{"name":"@orbit-tools/scribe","version":"0.3.0"}"#,
+        );
+        Self::executable(self.write(&format!("{package}/binaries/scribe"), b"old binary"))
+    }
+
+    /// A project with a Claude Code `init` receipt.
+    fn project(&self) -> PathBuf {
+        self.write("project/.claude/scribe-init.json", b"{}");
+        std::fs::canonicalize(self.path("project")).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    fn ctx(&self) -> Context {
+        Context::at(self.path("root"), None)
+    }
+}
+
+fn run(
+    host: &Host,
+    fake: &Fake,
+    exe: &Executable,
+    version: Option<&str>,
+    check: bool,
+    target: &Path,
+) -> Result<crate::apps::update::UpdateReport, CommandError> {
+    let version = version.map(|v| v.parse::<Version>().unwrap_or_else(|e| panic!("{e}")));
+    update(
+        &host.ctx(),
+        fake,
+        exe,
+        Request {
+            version,
+            check,
+            target: Some(target),
+        },
+        |_| Ok(()),
+    )
+}
+
+fn message(error: CommandError) -> (String, &'static str) {
+    let code = error.code();
+    (error.to_string(), code)
+}
+
+#[test]
+fn check_looks_up_the_newest_release_once_and_changes_nothing() {
+    let host = Host::new();
+    let exe = host.installed("bin/scribe");
+    let project = host.project();
+    let fake = Fake::default().publish(b"new binary", None);
+
+    let report = run(&host, &fake, &exe, None, true, &project).unwrap_or_else(|e| panic!("{e}"));
+
+    assert_eq!(report.release, NEWEST);
+    assert_eq!(report.channel, Channel::Installer);
+    assert_eq!(report.binary, BinaryStatus::Available);
+    assert_eq!(report.projects[0].status, ProjectStatus::Found);
+    assert_eq!(fake.calls().len(), 1, "{:?}", fake.calls());
+    assert!(fake.calls()[0].ends_with("/releases/latest"));
+    assert_eq!(
+        std::fs::read(&exe.resolved).ok(),
+        Some(b"old binary".to_vec())
+    );
+}
+
+#[test]
+fn newest_resolves_once_and_every_step_uses_that_tag() {
+    let host = Host::new();
+    let exe = host.installed("bin/scribe");
+    let project = host.project();
+    let fake = Fake {
+        init_reply: Some(Ok(String::from(r#"{"changed":true}"#))),
+        ..Fake::default()
+    }
+    .publish(b"new binary", None);
+
+    let report = run(&host, &fake, &exe, None, false, &project).unwrap_or_else(|e| panic!("{e}"));
+
+    assert_eq!(report.binary, BinaryStatus::Replaced);
+    assert_eq!(report.projects[0].status, ProjectStatus::Updated);
+    let calls = fake.calls();
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|c| c.ends_with("/releases/latest"))
+            .count(),
+        1
+    );
+    for download in calls.iter().filter(|c| c.contains("/releases/download/")) {
+        assert!(download.contains(&format!("/v{NEWEST}/")), "{download}");
+    }
+    assert_eq!(
+        calls.last().map(String::as_str),
+        Some(
+            format!(
+                "init {} claude-code {}",
+                exe.invoked.display(),
+                project.display()
+            )
+            .as_str()
+        ),
+        "the new binary converges as the path it ran as"
+    );
+    assert_eq!(
+        std::fs::read(&exe.resolved).ok(),
+        Some(b"new binary".to_vec())
+    );
+    let receipt = std::fs::read_to_string(exe.resolved.with_file_name(".scribe-installed.sha256"))
+        .unwrap_or_default();
+    assert_eq!(receipt.trim(), crate::text::bytes_sha256(b"new binary"));
+}
+
+#[test]
+fn a_checksum_mismatch_replaces_nothing_and_converges_nothing() {
+    let host = Host::new();
+    let exe = host.installed("bin/scribe");
+    let project = host.project();
+    let fake = Fake::default().publish(b"new binary", Some(&"0".repeat(64)));
+
+    let (_, code) = message(
+        run(&host, &fake, &exe, Some(NEWEST), false, &project)
+            .err()
+            .unwrap_or_else(|| panic!("ran")),
+    );
+
+    assert_eq!(code, "checksum_mismatch");
+    assert_eq!(
+        std::fs::read(&exe.resolved).ok(),
+        Some(b"old binary".to_vec())
+    );
+    assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
+}
+
+#[test]
+fn a_binary_without_matching_provenance_is_reported_never_replaced() {
+    for receipt in [None, Some("f".repeat(64))] {
+        let host = Host::new();
+        let path = host.write("bin/scribe", b"made by make install");
+        if let Some(digest) = &receipt {
+            host.write("bin/.scribe-installed.sha256", digest.as_bytes());
+        }
+        let exe = Host::executable(path);
+        let project = host.project();
+        let fake = Fake::default().publish(b"new binary", None);
+
+        let check =
+            run(&host, &fake, &exe, Some(NEWEST), true, &project).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(check.channel, Channel::Unowned);
+        assert!(
+            check.next[0].contains(&format!("sh install.sh v{NEWEST}")),
+            "{:?}",
+            check.next
+        );
+
+        let (text, code) = message(
+            run(&host, &fake, &exe, Some(NEWEST), false, &project)
+                .err()
+                .unwrap_or_else(|| panic!("ran")),
+        );
+        assert_eq!(code, "binary_unowned");
+        assert!(
+            text.contains(&format!("npm install -g @orbit-tools/scribe@{NEWEST}")),
+            "{text}"
+        );
+        assert_eq!(
+            std::fs::read(&exe.resolved).ok(),
+            Some(b"made by make install".to_vec())
+        );
+        assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+    }
+}
+
+#[test]
+fn an_npm_owned_binary_is_upgraded_through_npm_never_written() {
+    let host = Host::new();
+    let exe = host.npm();
+    let project = host.project();
+    let fake = Fake::default();
+
+    let report =
+        run(&host, &fake, &exe, Some(NEWEST), false, &project).unwrap_or_else(|e| panic!("{e}"));
+
+    assert_eq!(report.channel, Channel::Npm);
+    assert_eq!(report.binary, BinaryStatus::Upgraded);
+    assert_eq!(fake.calls()[0], format!("npm @orbit-tools/scribe@{NEWEST}"));
+    assert_eq!(
+        std::fs::read(&exe.resolved).ok(),
+        Some(b"old binary".to_vec())
+    );
+}
+
+#[test]
+fn without_npm_the_exact_commands_are_reported() {
+    let host = Host::new();
+    let exe = host.npm();
+    let project = host.project();
+    let fake = Fake {
+        npm_missing: true,
+        ..Fake::default()
+    };
+
+    let (text, code) = message(
+        run(&host, &fake, &exe, Some(NEWEST), false, &project)
+            .err()
+            .unwrap_or_else(|| panic!("ran")),
+    );
+
+    assert_eq!(code, "npm_required");
+    assert!(
+        text.contains(&format!("`npm install -g @orbit-tools/scribe@{NEWEST}`")),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "`scribe update --version {NEWEST} --target {}`",
+            project.display()
+        )),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_node_modules_path_without_the_manifest_is_not_npm_owned() {
+    let host = Host::new();
+    let exe = Host::executable(host.write(
+        "prefix/lib/node_modules/@orbit-tools/scribe/binaries/scribe",
+        b"old binary",
+    ));
+    let project = host.project();
+    let report = run(&host, &Fake::default(), &exe, Some(NEWEST), true, &project)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.channel, Channel::Unowned);
+}
+
+#[test]
+fn at_the_running_version_update_only_converges_and_is_idempotent() {
+    let host = Host::new();
+    let exe = host.installed("bin/scribe");
+    let project = host.project();
+    let running = env!("CARGO_PKG_VERSION");
+    let fake = Fake::default();
+
+    for _ in 0..2 {
+        let report = run(&host, &fake, &exe, Some(running), false, &project)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(report.binary, BinaryStatus::Current);
+        assert_eq!(report.projects[0].status, ProjectStatus::Unchanged);
+        assert!(!report.changed);
+    }
+    assert!(
+        fake.calls().iter().all(|c| c.starts_with("init")),
+        "{:?}",
+        fake.calls()
+    );
+}
+
+#[test]
+fn an_init_refusal_ends_update_with_the_command_to_rerun() {
+    let host = Host::new();
+    let exe = host.installed("bin/scribe");
+    let project = host.project();
+    let fake = Fake {
+        init_reply: Some(Err(String::from(
+            "skill exists with user-modified or unowned contents",
+        ))),
+        ..Fake::default()
+    };
+
+    let (text, code) = message(
+        run(
+            &host,
+            &fake,
+            &exe,
+            Some(env!("CARGO_PKG_VERSION")),
+            false,
+            &project,
+        )
+        .err()
+        .unwrap_or_else(|| panic!("ran")),
+    );
+
+    assert_eq!(code, "update_failed");
+    assert!(text.contains("user-modified"), "{text}");
+    assert!(
+        text.contains(&format!(
+            "{} --provider claude-code init --target {}",
+            exe.invoked.display(),
+            project.display()
+        )),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_real_adapter_refuses_to_run_a_test_harness_as_the_new_binary() {
+    let host = Host::new();
+    let harness = std::env::current_exe().unwrap_or_else(|e| panic!("{e}"));
+    let ctx = host.ctx();
+    let refused = Supervised::new(&ctx).init(&harness, Provider::ClaudeCode, &host.path("project"));
+    match refused {
+        Err(ChildError::Failed(message)) => assert!(message.contains("test harness"), "{message}"),
+        Err(ChildError::Missing(program)) => panic!("missing {program}"),
+        Ok(_) => panic!("the harness ran"),
+    }
+}

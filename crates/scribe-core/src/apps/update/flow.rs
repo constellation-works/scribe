@@ -1,55 +1,77 @@
-//! `scribe update`: resolve the release, bring the executable to it, then
-//! converge every project `init` scaffolded in the target directory.
+//! `scribe update`: resolve the release once, bring the executable to it if
+//! this install's owner is known, then converge every project `init`
+//! scaffolded in the target directory through the new binary.
+//!
+//! The flow owns the [`Children`] port: the three child processes it needs,
+//! in its own values. `child.rs` implements it under supervision; tests pass
+//! a substitute (STD-02 R42, STD-03 R19).
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-use super::child::{self, BASE_ENV, NETWORK_ENV, NPM_ENV};
-use super::release::{self, NPM_PACKAGE, Version};
+use super::release::{self, INSTALL_RECEIPT, NPM_PACKAGE, Version};
 use super::{BinaryStatus, Channel, Project, ProjectStatus, UpdateReport};
 use crate::Provider;
 use crate::composition::Context;
 use crate::runtime::errors::CommandError;
 
-/// How long the newest-release lookup and a sidecar download may take.
-const METADATA_DEADLINE: Duration = Duration::from_secs(120);
-
-/// How long a binary download or `npm install -g` may take.
-const INSTALL_DEADLINE: Duration = Duration::from_secs(600);
-
-/// How long one project's `init` may take.
-const INIT_DEADLINE: Duration = Duration::from_secs(180);
-
 /// The most bytes a release document or sidecar may have.
 const METADATA_CAP: usize = 1024 * 1024;
 
-/// The most bytes a release binary may have, as the npm installer allows.
+/// The most bytes a release binary, and so the running one, may have, as the
+/// npm installer allows.
 const BINARY_CAP: usize = 256 * 1024 * 1024;
-
-/// The most bytes `npm` or `init` may write to stdout.
-const CHILD_STDOUT_CAP: usize = 4 * 1024 * 1024;
-
-/// The flags every download runs with: no `.curlrc`, a failure on an HTTP
-/// error, HTTPS on every hop, and a few retries, as `install.sh` downloads.
-const CURL_FLAGS: &[&str] = &[
-    "--disable",
-    "--fail",
-    "--silent",
-    "--show-error",
-    "--location",
-    "--retry",
-    "3",
-    "--proto",
-    "=https",
-    "--proto-redir",
-    "=https",
-];
 
 /// The receipt `init` leaves for each provider, under the project.
 const RECEIPTS: [(Provider, &str); 2] = [
     (Provider::ClaudeCode, ".claude/scribe-init.json"),
     (Provider::Codex, ".codex/scribe-init.json"),
 ];
+
+/// One HTTPS download.
+pub(super) struct Fetch<'f> {
+    /// The address.
+    pub(super) url: &'f str,
+    /// Whether it is a GitHub API document, which asks for JSON.
+    pub(super) github_api: bool,
+    /// The most bytes kept; more ends the download as a failure.
+    pub(super) cap: usize,
+}
+
+/// Why a child did not do its job.
+pub(super) enum ChildError {
+    /// The program is not executable on `PATH`.
+    Missing(&'static str),
+    /// It could not start, failed, timed out or wrote too much: one line.
+    Failed(String),
+}
+
+impl ChildError {
+    /// The failure as the end of a sentence about the step.
+    fn said(&self) -> String {
+        match self {
+            Self::Missing(program) => format!("needs {program}, which is not executable on PATH"),
+            Self::Failed(message) => format!("failed: {message}"),
+        }
+    }
+}
+
+/// The children `update` runs: the update flow's port onto other processes.
+pub(super) trait Children {
+    /// Download `fetch.url` and return its bytes.
+    fn fetch(&self, fetch: &Fetch<'_>) -> Result<Vec<u8>, ChildError>;
+
+    /// Run `npm install -g <package>`.
+    fn npm_install(&self, package: &str) -> Result<(), ChildError>;
+
+    /// Run `executable`'s `init` for `provider` in `target`, returning its
+    /// JSON report.
+    fn init(
+        &self,
+        executable: &Path,
+        provider: Provider,
+        target: &Path,
+    ) -> Result<Vec<u8>, ChildError>;
+}
 
 /// What the user asked `update` for.
 pub(super) struct Request<'u> {
@@ -58,40 +80,79 @@ pub(super) struct Request<'u> {
     pub(super) target: Option<&'u Path>,
 }
 
-/// Run `update`. `admit` is called with the release once, before the first
-/// change to the executable.
+/// The executable that runs `update`: the path it ran as and the file it
+/// resolves to.
+pub(super) struct Executable {
+    /// The path it ran as: `init` points hooks at this, so the new binary's
+    /// `init` runs as this path too.
+    pub(super) invoked: PathBuf,
+    /// The file it resolves to: the one replaced.
+    pub(super) resolved: PathBuf,
+}
+
+impl Executable {
+    /// The running executable.
+    pub(super) fn current() -> Result<Self, CommandError> {
+        let invoked = crate::composition::current_exe()?;
+        let resolved =
+            scribe_tools::fs::canonicalize(&invoked).map_err(|source| CommandError::Read {
+                what: String::from("installed scribe executable"),
+                source,
+            })?;
+        Ok(Self { invoked, resolved })
+    }
+}
+
+/// Who installed the running executable, from recorded provenance only
+/// (STD-03 R29): never from where it is or what it is called.
+enum Owner {
+    /// `install.sh` (or an earlier `update`): its receipt beside the binary
+    /// holds the binary's digest.
+    Installer {
+        /// The receipt, rewritten after a replacement.
+        receipt: PathBuf,
+    },
+    /// The npm package: its manifest names it above the binary.
+    Npm,
+    /// Neither: `make install`, a copy, or a binary changed since.
+    Unowned,
+}
+
+impl Owner {
+    fn channel(&self) -> Channel {
+        match self {
+            Self::Installer { .. } => Channel::Installer,
+            Self::Npm => Channel::Npm,
+            Self::Unowned => Channel::Unowned,
+        }
+    }
+}
+
+/// Run `update` with `children`. `admit` is called with the release once,
+/// before the first change to the executable.
 pub(super) fn update(
     ctx: &Context,
+    children: &dyn Children,
+    executable: &Executable,
     request: Request<'_>,
     admit: impl FnOnce(Version) -> Result<(), cw_base::Error>,
 ) -> Result<UpdateReport, CommandError> {
-    // `init` points hooks at the path the executable ran as, so the new
-    // binary's `init` runs as that path too; the file replaced is the one it
-    // resolves to.
-    let invoked = crate::composition::current_exe()?;
-    let executable =
-        scribe_tools::fs::canonicalize(&invoked).map_err(|source| CommandError::Read {
-            what: String::from("installed scribe executable"),
-            source,
-        })?;
-    let channel = if release::npm_owned(&executable) {
-        Channel::Npm
-    } else {
-        Channel::Standalone
-    };
     let target = project_dir(ctx, request.target)?;
+    let owner = owner(&executable.resolved);
     let running = Version::running();
+    // A `latest` resolves once, here, and every later step takes this
+    // version (STD-03 R27).
     let release = match request.version {
         Some(version) => version,
-        None => newest(ctx)?,
+        None => newest(children)?,
     };
     let mut projects = receipts(&target);
     let current = release == running;
     let mut report = UpdateReport {
         running: running.to_string(),
         release: release.to_string(),
-        channel,
-        executable,
+        channel: owner.channel(),
+        executable: executable.resolved.clone(),
         binary: if current {
             BinaryStatus::Current
         } else {
@@ -103,11 +164,16 @@ pub(super) fn update(
     };
     if request.check {
         if !current {
-            report.next.push(match channel {
-                Channel::Standalone => format!("Run scribe update to install {release}."),
-                Channel::Npm => format!(
+            report.next.push(match &owner {
+                Owner::Npm => format!(
                     "Run scribe update to install {release}; it runs {}.",
                     npm_command(release)
+                ),
+                Owner::Installer { .. } => format!("Run scribe update to install {release}."),
+                Owner::Unowned => format!(
+                    "Neither install.sh nor npm installed {}, so scribe update does not replace it. {}",
+                    executable.resolved.display(),
+                    by_hand(release, &executable.resolved, &target)
                 ),
             });
         }
@@ -116,21 +182,33 @@ pub(super) fn update(
         return Ok(report);
     }
     if !current {
-        admit(release)?;
-        report.binary = match channel {
-            Channel::Standalone => {
-                replace(ctx, &report.executable, release)?;
+        report.binary = match &owner {
+            Owner::Installer { receipt } => {
+                let binary = download(children, release, &executable.resolved, &target)?;
+                admit(release)?;
+                replace(&executable.resolved, receipt, &binary)?;
                 BinaryStatus::Replaced
             }
-            Channel::Npm => {
-                npm_upgrade(ctx, &report.executable, release)?;
+            Owner::Npm => {
+                admit(release)?;
+                npm_upgrade(children, &executable.resolved, release, &target)?;
                 BinaryStatus::Upgraded
+            }
+            Owner::Unowned => {
+                return Err(CommandError::Update {
+                    code: "binary_unowned",
+                    message: format!(
+                        "neither install.sh nor npm installed {}, so scribe update does not replace it with {release}; nothing changed. {}",
+                        executable.resolved.display(),
+                        by_hand(release, &executable.resolved, &target)
+                    ),
+                });
             }
         };
         report.changed = true;
     }
     for project in &mut projects {
-        let changed = converge(ctx, &invoked, project, release)?;
+        let changed = converge(children, &executable.invoked, project)?;
         project.status = if changed {
             ProjectStatus::Updated
         } else {
@@ -141,6 +219,30 @@ pub(super) fn update(
     report.next.extend(project_steps(&projects, &target, false));
     report.projects = projects;
     Ok(report)
+}
+
+/// Read the provenance of `executable`. Anything unreadable or ambiguous is
+/// unowned.
+fn owner(executable: &Path) -> Owner {
+    if let Some(manifest) = release::npm_manifest(executable)
+        && scribe_tools::fs::read_no_follow(&manifest, METADATA_CAP as u64)
+            .is_ok_and(|document| release::is_npm_package(&document))
+    {
+        return Owner::Npm;
+    }
+    let Some(receipt) = executable.parent().map(|dir| dir.join(INSTALL_RECEIPT)) else {
+        return Owner::Unowned;
+    };
+    let recorded = scribe_tools::fs::read_no_follow(&receipt, 1024)
+        .ok()
+        .and_then(|bytes| release::parse_checksum(&bytes).ok());
+    let actual = scribe_tools::fs::read_no_follow(executable, BINARY_CAP as u64)
+        .ok()
+        .map(|bytes| crate::text::bytes_sha256(&bytes));
+    match (recorded, actual) {
+        (Some(recorded), Some(actual)) if recorded == actual => Owner::Installer { receipt },
+        _ => Owner::Unowned,
+    }
 }
 
 /// The project directory: `--target`, or the working directory, resolved.
@@ -183,96 +285,82 @@ fn receipts(dir: &Path) -> Vec<Project> {
 }
 
 /// The newest published release, from the GitHub API.
-fn newest(ctx: &Context) -> Result<Version, CommandError> {
-    let document = download(
-        ctx,
-        "the newest-release lookup",
-        &release::latest_url(),
-        METADATA_DEADLINE,
-        METADATA_CAP,
-        true,
-    )?;
-    release::parse_latest(&document).map_err(|message| {
-        failed(format!(
-            "{message}; pass --version <X.Y.Z> to install a known release"
-        ))
-    })
+fn newest(children: &dyn Children) -> Result<Version, CommandError> {
+    let url = release::latest_url();
+    let fallback = "pass --version <X.Y.Z> with a tag from https://github.com/constellation-works/scribe/releases";
+    let document = children
+        .fetch(&Fetch {
+            url: &url,
+            github_api: true,
+            cap: METADATA_CAP,
+        })
+        .map_err(|error| {
+            failed(format!(
+                "the newest-release lookup {}; {fallback}",
+                error.said()
+            ))
+        })?;
+    release::parse_latest(&document).map_err(|message| failed(format!("{message}; {fallback}")))
 }
 
-/// Download `url` with `curl`, keeping at most `cap` bytes.
+/// Download `release` for this platform and verify it against its sidecar.
 fn download(
-    ctx: &Context,
-    what: &str,
-    url: &str,
-    deadline: Duration,
-    cap: usize,
-    api: bool,
+    children: &dyn Children,
+    release: Version,
+    executable: &Path,
+    target: &Path,
 ) -> Result<Vec<u8>, CommandError> {
-    let curl = ctx.find_program("curl").ok_or_else(|| {
-        failed(String::from(
-            "curl is not executable on PATH; scribe update downloads releases with it",
-        ))
-    })?;
-    let max_time = deadline.as_secs().to_string();
-    let mut args = CURL_FLAGS.to_vec();
-    args.extend(["--max-time", &max_time]);
-    if api {
-        args.extend(["--header", "Accept: application/vnd.github+json"]);
-    }
-    args.push(url);
-    let env = ctx.child_env(&[BASE_ENV, NETWORK_ENV].concat());
-    child::run(
-        what,
-        &curl,
-        &args,
-        env,
-        deadline + Duration::from_secs(10),
-        cap,
-    )
-    .map(|finished| finished.stdout)
-    .map_err(|child::Failed(message)| failed(message))
-}
-
-/// Download `release` for this platform, verify it against its sidecar, and
-/// only then replace `executable` with it.
-fn replace(ctx: &Context, executable: &Path, release: Version) -> Result<(), CommandError> {
-    let target = release::target().ok_or_else(|| {
+    let platform = release::target().ok_or_else(|| {
         failed(String::from(
             "no scribe release is published for this platform; build from a checkout with make install",
         ))
     })?;
-    let (binary_url, sidecar_url) = release::asset_urls(release, target);
-    let sidecar = download(
-        ctx,
-        "the checksum download",
-        &sidecar_url,
-        METADATA_DEADLINE,
-        METADATA_CAP,
-        false,
-    )?;
+    let (binary_url, sidecar_url) = release::asset_urls(release, platform);
+    let fetch = |url: &str, cap| {
+        children
+            .fetch(&Fetch {
+                url,
+                github_api: false,
+                cap,
+            })
+            .map_err(|error| {
+                failed(format!(
+                    "the download of {url} {}; nothing was replaced. {}",
+                    error.said(),
+                    by_hand(release, executable, target)
+                ))
+            })
+    };
+    let sidecar = fetch(&sidecar_url, METADATA_CAP)?;
     let expected = release::parse_checksum(&sidecar).map_err(failed)?;
-    let binary = download(
-        ctx,
-        "the release download",
-        &binary_url,
-        INSTALL_DEADLINE,
-        BINARY_CAP,
-        false,
-    )?;
-    let actual = crate::text::bytes_sha256(&binary);
-    if actual != expected {
+    let binary = fetch(&binary_url, BINARY_CAP)?;
+    if crate::text::bytes_sha256(&binary) != expected {
         return Err(CommandError::Update {
             code: "checksum_mismatch",
             message: format!(
-                "scribe-{target} {} does not match its published SHA-256; nothing was replaced",
+                "scribe-{platform} {} does not match its published SHA-256; nothing was replaced",
                 release.tag()
             ),
         });
     }
-    scribe_tools::fs::replace_executable(executable, &binary).map_err(|source| {
+    Ok(binary)
+}
+
+/// Replace `executable` with the verified `binary`, then record its digest
+/// in `receipt`, so the next `update` knows it wrote it.
+fn replace(executable: &Path, receipt: &Path, binary: &[u8]) -> Result<(), CommandError> {
+    scribe_tools::fs::replace_file(executable, binary, 0o755).map_err(|source| {
         failed(format!(
             "the verified release could not replace {}: {source}",
             executable.display()
+        ))
+    })?;
+    let digest = format!("{}\n", crate::text::bytes_sha256(binary));
+    scribe_tools::fs::replace_file(receipt, digest.as_bytes(), 0o644).map_err(|source| {
+        failed(format!(
+            "{} was replaced, but its install receipt {} was not: {source}; reinstall with install.sh",
+            executable.display(),
+            receipt.display()
         ))
     })
 }
@@ -284,29 +372,35 @@ fn npm_command(release: Version) -> String {
 
 /// Upgrade the npm package to `release`, then check that it left a binary at
 /// `executable`.
-fn npm_upgrade(ctx: &Context, executable: &Path, release: Version) -> Result<(), CommandError> {
+fn npm_upgrade(
+    children: &dyn Children,
+    executable: &Path,
+    release: Version,
+    target: &Path,
+) -> Result<(), CommandError> {
     let command = npm_command(release);
-    let npm = ctx.find_program("npm").ok_or_else(|| CommandError::Update {
-        code: "npm_required",
-        message: format!(
-            "npm owns {}, and npm is not executable on PATH; run `{command}`, then scribe update to converge your projects",
-            executable.display()
-        ),
-    })?;
-    let package = format!("{NPM_PACKAGE}@{release}");
-    let env = ctx.child_env(&[BASE_ENV, NETWORK_ENV, NPM_ENV].concat());
-    child::run(
-        &format!("`{command}`"),
-        &npm,
-        &["install", "-g", &package],
-        env,
-        INSTALL_DEADLINE,
-        CHILD_STDOUT_CAP,
-    )
-    .map_err(|child::Failed(message)| failed(message))?;
+    let then = format!(
+        "scribe update --version {release} --target {}",
+        target.display()
+    );
+    children
+        .npm_install(&format!("{NPM_PACKAGE}@{release}"))
+        .map_err(|error| match error {
+            ChildError::Missing(_) => CommandError::Update {
+                code: "npm_required",
+                message: format!(
+                    "npm owns {}, and npm is not executable on PATH; run `{command}`, then `{then}`",
+                    executable.display()
+                ),
+            },
+            ChildError::Failed(_) => failed(format!(
+                "`{command}` {}; run it yourself, then `{then}`",
+                error.said()
+            )),
+        })?;
     if !scribe_tools::fs::symlink_metadata(executable).is_ok_and(|m| m.file_type().is_file()) {
         return Err(failed(format!(
-            "npm installed {package} but not its binary at {} (its install script did not run); run scribe --version once to download it, then scribe update",
+            "`{command}` left no binary at {} (its install script did not run); run `scribe --version` once to download it, then `{then}`",
             executable.display()
         )));
     }
@@ -315,48 +409,46 @@ fn npm_upgrade(ctx: &Context, executable: &Path, release: Version) -> Result<(),
 
 /// Run the new binary's `init` for `project`, and report whether it changed
 /// a file. Its own refusals (a user edit, a missing runtime) end `update`
-/// with init's message.
+/// with init's message and the command to rerun.
 fn converge(
-    ctx: &Context,
+    children: &dyn Children,
     executable: &Path,
     project: &Project,
-    release: Version,
 ) -> Result<bool, CommandError> {
-    let root = ctx.root().to_string_lossy().into_owned();
-    let target = project.target.to_string_lossy().into_owned();
-    let args = [
-        "--root",
-        root.as_str(),
-        "--provider",
-        project.provider.as_str(),
-        "--json",
-        "init",
-        "--target",
-        target.as_str(),
-    ];
-    let what = format!(
-        "scribe {release} init --provider {} --target {target}",
-        project.provider
+    let command = format!(
+        "{} --provider {} init --target {}",
+        executable.display(),
+        project.provider,
+        project.target.display()
     );
-    let finished = child::run(
-        &what,
-        executable,
-        &args,
-        ctx.child_env(BASE_ENV),
-        INIT_DEADLINE,
-        CHILD_STDOUT_CAP,
-    )
-    .map_err(|child::Failed(message)| {
-        failed(format!(
-            "{message}; resolve it, then rerun scribe update to converge the rest"
-        ))
-    })?;
-    let report: serde_json::Value = serde_json::from_slice(&finished.stdout)
-        .map_err(|_| failed(format!("{what} did not print its JSON report")))?;
+    let stdout = children
+        .init(executable, project.provider, &project.target)
+        .map_err(|error| {
+            failed(format!(
+                "`{command}` {}; resolve it, then rerun it or scribe update",
+                error.said()
+            ))
+        })?;
+    let report: serde_json::Value = serde_json::from_slice(&stdout)
+        .map_err(|_| failed(format!("`{command}` did not print its JSON report")))?;
     report
         .get("changed")
         .and_then(serde_json::Value::as_bool)
-        .ok_or_else(|| failed(format!("{what} printed no `changed` in its report")))
+        .ok_or_else(|| failed(format!("`{command}` printed no `changed` in its report")))
+}
+
+/// The commands that install `release` over `executable` by hand, for when
+/// `update` cannot or may not: the checksum installer into its directory,
+/// then `update` to converge.
+fn by_hand(release: Version, executable: &Path, target: &Path) -> String {
+    let dir = executable
+        .parent()
+        .map_or_else(|| String::from("<dir>"), |dir| dir.display().to_string());
+    format!(
+        "To install it by hand, download install.sh and install.sh.sha256 from https://github.com/constellation-works/scribe/releases/tag/{tag}, check the SHA-256 and run `SCRIBE_INSTALL_DIR={dir} sh install.sh {tag}` (or `npm install -g {NPM_PACKAGE}@{release}`), then `scribe update --version {release} --target {}`.",
+        target.display(),
+        tag = release.tag(),
+    )
 }
 
 /// What is left to do for the projects: nothing found, or the restart and

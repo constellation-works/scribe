@@ -13,6 +13,12 @@ pub(super) const REPO: &str = "constellation-works/scribe";
 /// The npm package that owns a binary it installed.
 pub(super) const NPM_PACKAGE: &str = "@orbit-tools/scribe";
 
+/// The receipt `install.sh` writes beside the binary it installed: the
+/// SHA-256 of that binary. A binary whose digest matches its receipt is one
+/// the installer (or a later `update`) wrote, so `update` may replace it
+/// (STD-03 R29).
+pub(super) const INSTALL_RECEIPT: &str = ".scribe-installed.sha256";
+
 /// A release version, `MAJOR.MINOR.PATCH`. A release's tag is the version
 /// with a leading `v`, and the npm package's version is the version itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -161,10 +167,42 @@ pub(super) fn parse_checksum(sidecar: &[u8]) -> Result<String, String> {
     }
 }
 
-/// Whether npm owns the executable at `path`: the npm package installs it at
-/// `node_modules/@orbit-tools/scribe/binaries/scribe`.
+/// The npm package manifest that would own the executable at `path`: the
+/// package installs it at `node_modules/@orbit-tools/scribe/binaries/scribe`,
+/// with `package.json` two levels up. `None` when `path` is not laid out so.
 #[must_use]
-pub(super) fn npm_owned(path: &Path) -> bool {
+pub(super) fn npm_manifest(path: &Path) -> Option<std::path::PathBuf> {
+    npm_layout(path).then(|| path.parent()?.parent().map(|dir| dir.join("package.json")))?
+}
+
+/// Whether the manifest `document` is the npm package scribe publishes.
+#[must_use]
+pub(super) fn is_npm_package(document: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(document)
+        .ok()
+        .is_some_and(|value| {
+            value.get("name").and_then(serde_json::Value::as_str) == Some(NPM_PACKAGE)
+        })
+}
+
+/// Whether `path` is a test harness cargo built (`target/<profile>/deps/
+/// <crate>-<16 hex digits>`): `update` never runs one as the new binary
+/// (STD-03 R19).
+#[must_use]
+pub(super) fn is_test_harness(path: &Path) -> bool {
+    let in_deps = path
+        .parent()
+        .and_then(Path::file_name)
+        .is_some_and(|dir| dir == "deps");
+    let hashed = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.rsplit_once('-'))
+        .is_some_and(|(_, hash)| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
+    in_deps && hashed
+}
+
+fn npm_layout(path: &Path) -> bool {
     let parts: Vec<_> = path
         .components()
         .rev()

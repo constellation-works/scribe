@@ -60,16 +60,20 @@ impl Command<'_> {
     }
 }
 
-/// Who owns the running executable, and so how it is replaced.
+/// Who installed the running executable, from recorded provenance, and so
+/// what `update` may do with it (STD-03 R29).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Channel {
-    /// A file `install.sh`, `make install` or a copy put there: `update`
-    /// replaces it in place.
-    Standalone,
-    /// The npm package `@orbit-tools/scribe`: `update` upgrades it through
-    /// `npm install -g`.
+    /// `install.sh` (or an earlier `update`): the receipt beside the binary
+    /// holds its digest, so `update` replaces it in place.
+    Installer,
+    /// The npm package `@orbit-tools/scribe`, whose manifest is above the
+    /// binary: `update` upgrades it through `npm install -g`.
     Npm,
+    /// Neither (`make install`, a copy, or a binary changed since): `update`
+    /// reports how to install the release by hand and never replaces it.
+    Unowned,
 }
 
 /// What `update` did, or would do, with the executable.
@@ -154,8 +158,8 @@ pub type Error = crate::Error;
 /// # Errors
 ///
 /// A release that cannot be resolved, downloaded or verified, an executable
-/// that cannot be replaced, npm missing where it owns the executable, or a
-/// project whose `init` fails.
+/// that is not this install's to replace or cannot be, npm missing where it
+/// owns the executable, or a project whose `init` fails.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |handle| {
@@ -166,6 +170,8 @@ pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError
                 target,
             } => Outcome::Updated(Box::new(flow::update(
                 ctx,
+                &child::Supervised::new(ctx),
+                &flow::Executable::current()?,
                 flow::Request {
                     version,
                     check,

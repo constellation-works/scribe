@@ -426,12 +426,34 @@ pub fn read_bounded_beneath(
     ))
 }
 
-/// Replace the executable at `path` with `bytes`, as `scribe update` installs
-/// a verified release: the bytes go to a new `0755` file beside `path`
-/// (created exclusively, flushed), which is renamed over it, so a reader or
-/// a running hook sees the whole old binary or the whole new one. The staged
-/// file is removed on any failure. `path` must already be a regular file,
-/// not a link; anything else is refused before a byte is written.
+/// Read at most `limit` bytes of the regular file at `path`, without
+/// following a link at its last name: how `scribe update` reads its own
+/// executable, the install receipt beside it and the npm manifest above it.
+///
+/// # Errors
+///
+/// When `path` is missing, a link or not a regular file, cannot be read, or
+/// holds more than `limit` bytes.
+pub fn read_no_follow(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    let file = open_no_follow(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("not a regular file"));
+    }
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
+        return Err(io::Error::other(format!("file exceeds {limit} bytes")));
+    }
+    Ok(bytes)
+}
+
+/// Replace the regular file at `path` with `bytes` and give it `mode`, as
+/// `scribe update` installs a verified release and then its install receipt:
+/// the bytes go to a new file beside `path` (created exclusively, flushed),
+/// which is renamed over it, so a reader or a running hook sees the whole old
+/// file or the whole new one. The staged file is removed on any failure.
+/// `path` must already be a regular file, not a link; anything else is
+/// refused before a byte is written.
 ///
 /// # Errors
 ///
@@ -441,24 +463,24 @@ pub fn read_bounded_beneath(
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
-    reason = "scribe update replaces its own executable: stat, stage, rename (STD-02 R5)"
+    reason = "scribe update replaces its own executable and receipt: stat, stage, rename (STD-02 R5)"
 )]
-pub fn replace_executable(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn replace_file(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
     let meta = std::fs::symlink_metadata(path)?;
     if !meta.file_type().is_file() {
-        return Err(io::Error::other("the executable is a link or not a file"));
+        return Err(io::Error::other("the file is a link or not a regular file"));
     }
     let parent = path
         .parent()
-        .ok_or_else(|| io::Error::other("the executable has no parent directory"))?;
+        .ok_or_else(|| io::Error::other("the file has no parent directory"))?;
     let staged = parent.join(format!(".scribe-update.{}", std::process::id()));
     let result = (|| {
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(0o755)
+            .mode(mode)
             .open(&staged)?;
         file.write_all(bytes)?;
         file.sync_all()?;

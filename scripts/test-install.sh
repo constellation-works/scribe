@@ -107,6 +107,14 @@ sh install.sh "$version"
 installed="$SCRIBE_INSTALL_DIR/scribe"
 test "$("$installed" --version)" = "scribe ${version#v}"
 cmp "$artifact" "$installed"
+# The receipt beside the binary holds the digest of what the installer wrote,
+# which is how `scribe update` knows it may replace it.
+if command -v sha256sum >/dev/null 2>&1; then
+    installed_digest=$(sha256sum < "$installed" | cut -d ' ' -f 1)
+else
+    installed_digest=$(shasum -a 256 < "$installed" | cut -d ' ' -f 1)
+fi
+test "$(cat "$SCRIBE_INSTALL_DIR/.scribe-installed.sha256")" = "$installed_digest"
 
 # Run with a PATH lacking checksum tools to cover the installer's prerequisite refusal.
 system_grep=$(command -v grep)

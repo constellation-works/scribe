@@ -51,7 +51,7 @@ scribe entry list --tag preferences --status active
 3. Read the page from `scribe brief`. An empty data directory still prints it.
 4. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
 5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.
-6. Later, `scribe update` installs the newest release (through npm when npm installed it) and converges the project's skill and hooks; `scribe update --check` only reports. See the [guide](docs/guide.md#update).
+6. Later, `scribe update` installs the newest release (through npm when npm installed it, and only over a binary npm or the installer put there) and converges the project's skill and hooks; `scribe update --check` only reports. See the [guide](docs/guide.md#update).
 
 <details>
 <summary>Install without npm</summary>
@@ -81,7 +81,7 @@ The checksum installer requires `curl` and either `sha256sum` or `shasum` (`shas
 
 Replace `vX.Y.Z` with a tag from the [releases](https://github.com/constellation-works/scribe/releases) and run the block, then continue with `scribe init` above. Later releases install with `scribe update`. The block keeps the installer and its checksum in a private temporary directory and removes it on exit, so it never touches files in your current directory. The checksum comes from the same release as the installer: it detects corruption but does not independently authenticate a compromised release. The [installer](install.sh) checks the binary's SHA-256 before it replaces anything, then installs `scribe` to `~/.cargo/bin`. Set `SCRIBE_INSTALL_DIR` to choose another directory, and put it on `PATH`.
 
-To build from a checkout instead, run `make install` with Rust at or above the `rust-version` in [Cargo.toml](Cargo.toml). It copies the `scribe` binary to `~/.cargo/bin`.
+To build from a checkout instead, run `make install` with Rust at or above the `rust-version` in [Cargo.toml](Cargo.toml). It copies the `scribe` binary to `~/.cargo/bin`. `scribe update` does not replace a binary `make install` built: it prints the commands to install a release instead.
 
 </details>
 

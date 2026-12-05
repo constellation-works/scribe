@@ -282,14 +282,25 @@ scribe update                              # the newest release
 scribe update --version 0.3.0 --target /absolute/path/to/project
 ```
 
-With no `--version`, the newest release comes from the GitHub API. A
-standalone binary (the checksum installer, `make install`, or a copy) is
-replaced in place, and only after the download matches the release's
-`.sha256` sidecar. The new file is staged beside the old one and renamed over
-it. A binary the npm package installed is never written: `update` runs
-`npm install -g @orbit-tools/scribe@<version>`, or fails with that command
-when `npm` is not on `PATH`. Downloads run `curl`, which must be on `PATH`, with the
-installer's flags: HTTPS on every hop, and no `.curlrc`.
+With no `--version`, the newest release is looked up once on the GitHub API,
+and every later step uses that exact tag. `update` only acts on a binary whose
+installer it can prove:
+
+- **The checksum installer.** `install.sh` writes `.scribe-installed.sha256`
+  beside the binary. When that receipt matches the binary, `update` downloads
+  the release, checks it against the release's `.sha256` sidecar, stages it
+  beside the old binary, renames it over, and rewrites the receipt.
+- **The npm package.** A binary inside the `@orbit-tools/scribe` package is
+  never written: `update` runs `npm install -g @orbit-tools/scribe@<version>`.
+- **Anything else** (`make install`, a copy, a binary changed since it was
+  installed) is never replaced. `update` reports the commands that install the
+  release by hand and changes nothing.
+
+When `curl` or `npm` is missing or fails, `update` stops and prints the exact
+commands to run instead. Downloads use the installer's `curl` flags: HTTPS on
+every hop and no `.curlrc`, plus a connect timeout and an idle deadline, so a
+stalled transfer ends while a slow one finishes. `update` never runs on its own
+and never checks for a release unless you run it.
 
 After the binary is current, `update` runs `<binary> --root <root> --provider <p> init
 --target <dir>` for each provider whose `scribe-init.json` receipt is in the

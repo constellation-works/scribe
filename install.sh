@@ -90,4 +90,15 @@ staged=$(mktemp "$install_dir/.scribe.XXXXXX")
 install -m 0755 "$scratch/scribe" "$staged"
 mv -f "$staged" "$destination"
 staged=
+
+# The receipt records what this installer wrote, so `scribe update` can
+# replace this binary later and leaves any other one alone.
+receipt="$install_dir/.scribe-installed.sha256"
+[ ! -L "$receipt" ] && [ ! -d "$receipt" ] ||
+    fail "refusing to replace $receipt"
+staged=$(mktemp "$install_dir/.scribe-receipt.XXXXXX")
+printf '%s\n' "$expected" > "$staged"
+chmod 0644 "$staged"
+mv -f "$staged" "$receipt"
+staged=
 printf 'Installed Scribe %s to %s\n' "$version" "$destination"

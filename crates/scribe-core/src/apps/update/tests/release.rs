@@ -53,14 +53,37 @@ fn checksum_takes_the_bare_digest_or_a_named_line() {
 }
 
 #[test]
-fn npm_ownership_is_the_package_layout() {
-    assert!(npm_owned(Path::new(
-        "/usr/lib/node_modules/@orbit-tools/scribe/binaries/scribe"
+fn npm_ownership_needs_the_package_layout_and_manifest() {
+    assert_eq!(
+        npm_manifest(Path::new(
+            "/usr/lib/node_modules/@orbit-tools/scribe/binaries/scribe"
+        )),
+        Some(Path::new("/usr/lib/node_modules/@orbit-tools/scribe/package.json").to_path_buf())
+    );
+    assert_eq!(npm_manifest(Path::new("/home/u/.cargo/bin/scribe")), None);
+    assert_eq!(
+        npm_manifest(Path::new(
+            "/usr/lib/node_modules/@other/scribe/binaries/scribe"
+        )),
+        None
+    );
+    assert!(is_npm_package(
+        br#"{"name":"@orbit-tools/scribe","version":"0.3.0"}"#
+    ));
+    assert!(!is_npm_package(br#"{"name":"scribe"}"#));
+    assert!(!is_npm_package(b"not json"));
+}
+
+#[test]
+fn a_cargo_test_harness_is_recognised() {
+    assert!(is_test_harness(Path::new(
+        "/w/target/debug/deps/scribe_core-0123456789abcdef"
     )));
-    assert!(!npm_owned(Path::new("/home/u/.cargo/bin/scribe")));
-    assert!(!npm_owned(Path::new(
-        "/usr/lib/node_modules/@other/scribe/binaries/scribe"
+    assert!(!is_test_harness(Path::new("/w/target/debug/scribe")));
+    assert!(!is_test_harness(Path::new(
+        "/w/target/debug/deps/libfoo.rlib"
     )));
+    assert!(!is_test_harness(Path::new("/home/u/.cargo/bin/scribe")));
 }
 
 #[test]
