@@ -475,7 +475,7 @@ def impl_member_order(tokens, matching, member, owner):
         # `self: &Self` and `self: &mut Self` borrow; any other type is by value.
         reference = tokens[cursor + 2].text == "&"
         mutable = reference and tokens[cursor + 3].text == "mut"
-    if name.startswith("with_"):
+    if receiver and name.startswith("with_"):
         return (2, 0, private), 3
     if not receiver:
         returns = []

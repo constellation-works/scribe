@@ -484,6 +484,27 @@ mod inline {
 RS
 expect pass check-source-style.sh "$style_r22" "ordered inherent impl, unordered trait impl and skipped macro"
 
+style_r22_with_constructor="$work/style-r22-with-constructor"
+mkdir -p "$style_r22_with_constructor/crates/example/src"
+cat >"$style_r22_with_constructor/crates/example/src/lib.rs" <<'RS'
+struct Record;
+
+impl Record {
+    pub fn new() -> Self {
+        Self
+    }
+
+    pub fn with_dir_prefix(prefix: &str) -> Self {
+        Self
+    }
+
+    pub fn helper() -> usize {
+        0
+    }
+}
+RS
+expect pass check-source-style.sh "$style_r22_with_constructor" "receiverless with_ constructor before a plain associated function"
+
 reject_r22() {
   local what="$1"
   cat >"$r22_file"
@@ -529,6 +550,20 @@ impl Record {
     }
 
     pub fn new() -> Self {
+        Self
+    }
+}
+RS
+
+reject_r22 "a receiverless with_ constructor after a plain associated function" <<'RS'
+struct Record;
+
+impl Record {
+    pub fn helper() -> usize {
+        0
+    }
+
+    pub fn with_dir_prefix(prefix: &str) -> Self {
         Self
     }
 }
