@@ -16,7 +16,7 @@ use crate::error::Error;
 use crate::proposal::{Proposal, ProposalKind, ProposalState, Quote};
 use crate::store::{ExportFormat, Store, codec, db};
 use crate::testing::StoreTestInternals;
-use crate::{Author, StoreTag};
+use crate::{Author, ControlState, SessionControl, StoreTag};
 
 const T0: OffsetDateTime = datetime!(2026-10-01 09:00 UTC);
 const NOW: OffsetDateTime = datetime!(2026-11-02 06:00 UTC);
@@ -241,6 +241,128 @@ fn export_writes_every_kind_and_is_not_read_back_as_a_store() {
         let text = fs::read_to_string(jsonl.join(format!("{table}.jsonl"))).unwrap();
         assert!(!text.is_empty(), "{table}.jsonl has its rows");
     }
+
+    let document = |bytes: &[u8], fields: &[&str]| {
+        assert!(bytes.ends_with(b"\n"));
+        assert!(!bytes.ends_with(b"\n\n"));
+        let value: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+        let object = value.as_object().unwrap();
+        assert_eq!(object.len(), fields.len());
+        for field in fields {
+            assert!(object.contains_key(*field), "missing {field}");
+        }
+        value
+    };
+
+    let mut control = ControlState::default();
+    control
+        .codex_cursors
+        .insert("s-2".parse().unwrap(), String::from("m-2"));
+    control
+        .codex_cursors
+        .insert("s-1".parse().unwrap(), String::from("m-1"));
+    control
+        .sessions
+        .insert("s-2".parse().unwrap(), SessionControl::default());
+    control
+        .sessions
+        .insert("s-1".parse().unwrap(), SessionControl::default());
+    let control_bytes = codec::encode_control(&out.join("control.json"), &control).unwrap();
+    let control_json = document(&control_bytes, &["codex_cursors", "format", "sessions"]);
+    assert_eq!(control_json["format"], codec::FORMAT);
+    assert_eq!(
+        control_json["codex_cursors"],
+        serde_json::to_value(&control.codex_cursors).unwrap()
+    );
+    assert_eq!(
+        control_json["sessions"],
+        serde_json::to_value(&control.sessions).unwrap()
+    );
+    let control_text = std::str::from_utf8(&control_bytes).unwrap();
+    let control_field_positions = [
+        control_text.find("\"codex_cursors\"").unwrap(),
+        control_text.find("\"format\"").unwrap(),
+        control_text.find("\"sessions\"").unwrap(),
+    ];
+    assert!(control_field_positions.windows(2).all(|p| p[0] < p[1]));
+
+    let proposal_one = supersedes();
+    let mut proposal_two = supersedes();
+    proposal_two.id = "p-2".parse().unwrap();
+    let proposal_bytes = codec::encode_proposals(
+        &out.join("proposals.json"),
+        &[proposal_two.clone(), proposal_one.clone()],
+    )
+    .unwrap();
+    let proposals_json = document(&proposal_bytes, &["format", "proposals"]);
+    assert_eq!(proposals_json["format"], codec::FORMAT);
+    assert_eq!(
+        proposals_json["proposals"],
+        serde_json::to_value(&[proposal_one, proposal_two]).unwrap()
+    );
+
+    let tag = |name: &str| StoreTag {
+        name: name.parse().unwrap(),
+        aliases: Vec::new(),
+        description: name.to_owned(),
+        stale_after_days: None,
+        author: Author::agent("opus".parse().unwrap()),
+        updated_by: None,
+        created: T0,
+        updated: T0,
+    };
+    let tag_alpha = tag("alpha");
+    let tag_zeta = tag("zeta");
+    let tags_bytes = codec::encode_tags(
+        &out.join("tags.json"),
+        &[tag_zeta.clone(), tag_alpha.clone()],
+    )
+    .unwrap();
+    let tags_json = document(&tags_bytes, &["format", "tags"]);
+    assert_eq!(tags_json["format"], codec::FORMAT);
+    assert_eq!(
+        tags_json["tags"],
+        serde_json::to_value(&[tag_alpha, tag_zeta]).unwrap()
+    );
+
+    let pickup = |entry: &str, at: OffsetDateTime| crate::action::Pickup {
+        entry: entry.parse().unwrap(),
+        author: Author::agent("opus".parse().unwrap()),
+        at,
+        result: None,
+        rejected: false,
+    };
+    let pickup_one = pickup("preferences-1", T0);
+    let pickup_two = pickup("preferences-2", T0);
+    let pickup_later = pickup("preferences-1", T0 + time::Duration::days(1));
+    let pickups_bytes = codec::encode_pickups(
+        &out.join("pickups.json"),
+        &[pickup_later.clone(), pickup_two.clone(), pickup_one.clone()],
+    )
+    .unwrap();
+    let pickups_json = document(&pickups_bytes, &["format", "pickups"]);
+    assert_eq!(pickups_json["format"], codec::FORMAT);
+    assert_eq!(
+        pickups_json["pickups"],
+        serde_json::to_value(&[pickup_one, pickup_two, pickup_later]).unwrap()
+    );
+
+    let mark = |message: &str| MarkRecord {
+        session: "s-1".parse().unwrap(),
+        message: message.to_owned(),
+        prompt_sha256: "a".repeat(64),
+        marker: 1,
+        outcome: MarkState::Entry,
+        entry: Some("preferences-2".parse().unwrap()),
+        code: None,
+        attempts: 1,
+        at: T0,
+    };
+    let marks = [mark("m-2"), mark("m-1")];
+    let marks_bytes = codec::encode_marks(&out.join("marks.json"), &marks).unwrap();
+    let marks_json = document(&marks_bytes, &["format", "marks"]);
+    assert_eq!(marks_json["format"], codec::FORMAT);
+    assert_eq!(marks_json["marks"], serde_json::to_value(marks).unwrap());
 }
 
 /// The claim and entry of an approval commit together, so
