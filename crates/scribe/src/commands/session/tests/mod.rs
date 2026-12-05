@@ -2,7 +2,8 @@
 
 #![expect(
     clippy::disallowed_methods,
-    reason = "session command unit tests stage transcript files and synchronization channels directly"
+    reason = "session command unit tests stage transcript files and synchronization channels \
+        directly"
 )]
 
 mod catalog;

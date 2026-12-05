@@ -120,22 +120,27 @@ Examples:
 pub(crate) enum HookCommand {
     /// Handle the SessionStart hook JSON from stdin
     ///
-    /// Tells the user how many proposals are open, how many open items wait for them, which action entries are unpicked, and when this session may continue a recorded one, from the SessionStart hook's JSON on stdin.
+    /// Tells the user how many proposals are open, how many open items wait for them, which action
+    /// entries are unpicked, and when this session may continue a recorded one, from the
+    /// SessionStart hook's JSON on stdin.
     #[command(after_help = SESSION_START_EXAMPLES)]
     SessionStart(HookArgs),
     /// Handle the UserPromptSubmit hook JSON from stdin
     ///
-    /// Echoes each #scribe marker of a typed prompt, or settles the proposal or entry a settling line names, from the UserPromptSubmit hook's JSON on stdin.
+    /// Echoes each #scribe marker of a typed prompt, or settles the proposal or entry a settling
+    /// line names, from the UserPromptSubmit hook's JSON on stdin.
     #[command(after_help = PROMPT_EXAMPLES)]
     UserPromptSubmit(HookArgs),
     /// Handle the Stop hook JSON from stdin
     ///
-    /// Hands #scribe markers to the agent, fills in message ids and marks a session pass due, from the Stop hook's JSON on stdin.
+    /// Hands #scribe markers to the agent, fills in message ids and marks a session pass due, from
+    /// the Stop hook's JSON on stdin.
     #[command(after_help = STOP_EXAMPLES)]
     Stop(HookArgs),
     /// Handle the SessionEnd hook JSON from stdin
     ///
-    /// Marks the final session pass due for a session that is on, from the SessionEnd hook's JSON on stdin.
+    /// Marks the final session pass due for a session that is on, from the SessionEnd hook's JSON
+    /// on stdin.
     #[command(after_help = SESSION_END_EXAMPLES)]
     SessionEnd(HookArgs),
 }

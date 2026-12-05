@@ -741,9 +741,11 @@ fn instructed_candidate(id: &str) -> ProposalPayload {
     let candidate: scribe_core::EntryCandidate = serde_json::from_value(serde_json::json!({
         "tag": "preferences",
         "role": "user",
-        "quote": "ok that makes sense. then let's keep the whole history in an append-only log, not one rewritten outcome.",
+        "quote":
+            "ok that makes sense. then let's keep the whole history in an append-only log, not one rewritten outcome.",
         "context": null,
-        "statement": "The user prefers that session records keep the whole session's history in an append-only log rather than one rewritten outcome.",
+        "statement":
+            "The user prefers that session records keep the whole session's history in an append-only log rather than one rewritten outcome.",
         "subject": null,
         "evidence": null,
         "cite": {

@@ -11,7 +11,8 @@ The user's entry retires only on their instruction: --session and --instruction.
 
 Examples:
   scribe entry retire <id> --author opus --reason 'No longer applies'
-  scribe entry retire <id> --author opus --reason 'The user asked' --session <id> --instruction '<their words>'";
+  scribe entry retire <id> --author opus --reason 'The user asked' --session <id> \
+    --instruction '<their words>'";
 
 #[derive(Debug, Args)]
 pub(crate) struct RetireArgs {

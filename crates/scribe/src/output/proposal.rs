@@ -156,7 +156,8 @@ fn proposal_columns() -> Vec<Column> {
 }
 
 /// A proposal's rows: one, and for a candidate carrying scribe's
-/// context (or an older claim's statement), in the table, a second under it holding the user's quote in
+/// context (or an older claim's statement), in the table, a second under it holding the user's
+/// quote in
 /// the `REASON` column (2_design.md §11.1).
 fn proposal_rows(
     p: &ProposalPayload,

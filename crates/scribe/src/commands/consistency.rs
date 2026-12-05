@@ -24,7 +24,8 @@
 //! session is hidden, not changed, and `session activate` reverses it.
 //! Pinned sessions (`keep_active`) are never deactivated by a scan.
 //! Each reapplied approval, closed retired-tag candidate, covered-candidate
-//! close, opened proposal and deactivated session is one audit line; a scan that changes nothing and fails nothing writes none.
+//! close, opened proposal and deactivated session is one audit line; a scan that changes nothing
+//! and fails nothing writes none.
 //! A scan runs in one store transaction with its audit lines, so a failure
 //! rolls back every change and writes only its failure line.
 
@@ -66,7 +67,8 @@ Examples:
 pub(crate) enum ConsistencyCommand {
     /// Propose retiring entries due for review and deactivate stale sessions
     ///
-    /// Proposes retiring entries due for review and deactivates sessions past the age limit, with no model call.
+    /// Proposes retiring entries due for review and deactivates sessions past the age limit, with
+    /// no model call.
     #[command(after_help = SCAN_EXAMPLES)]
     Scan(ScanArgs),
 }

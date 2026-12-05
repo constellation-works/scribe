@@ -26,11 +26,13 @@ pub(crate) struct ListArgs {
     #[command(flatten)]
     pub(crate) dates: DateArgs,
 
-    /// Only proposals about this entry, as the older or the newer one: its id or a unique prefix (at least four characters) [default: any]
+    /// Only proposals about this entry, as the older or the newer one: its id or a unique prefix
+    /// (at least four characters) [default: any]
     #[arg(long, value_name = "ID")]
     pub(crate) entry: Option<String>,
 
-    /// Only proposals opened through this channel: user, agent (proposal add) or scribe (consistency or session pass) [default: any]
+    /// Only proposals opened through this channel: user, agent (proposal add) or scribe
+    /// (consistency or session pass) [default: any]
     #[arg(long, value_name = "KIND", value_enum)]
     pub(in crate::commands) author_kind: Option<AuthorKindArg>,
 }

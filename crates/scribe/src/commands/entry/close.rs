@@ -16,7 +16,10 @@ Examples:
   scribe entry close <id> --author opus --note 'Restarted; nothing lasting'";
 
 #[derive(Debug, Args)]
-#[command(group = clap::ArgGroup::new("settled").required(true).multiple(true).args(["decision", "note"]))]
+#[command(group = clap::ArgGroup::new("settled")
+    .required(true)
+    .multiple(true)
+    .args(["decision", "note"]))]
 pub(crate) struct CloseArgs {
     /// The open item's id or a unique prefix (at least four characters)
     id: String,

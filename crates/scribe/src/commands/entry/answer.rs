@@ -24,7 +24,8 @@ pub(crate) struct AnswerArgs {
     /// The user's answer, verbatim from a typed turn of theirs in a related session
     #[arg(long)]
     quote: String,
-    /// The session the user typed the answer in, as session:<id> (a unique prefix is accepted); repeatable
+    /// The session the user typed the answer in, as session:<id> (a unique prefix is accepted);
+    /// repeatable
     #[arg(long, value_name = "REF", required = true)]
     related: Vec<scribe_core::Related>,
 }

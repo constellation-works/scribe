@@ -90,14 +90,16 @@ impl Cli {
 /// Flags accepted before or after any subcommand (STD-01 R4).
 #[derive(Debug, Args)]
 pub(crate) struct GlobalArgs {
-    /// Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
+    /// Transcript provider for hooks, discovery and catalog; antigravity is transcript-only
+    /// [default: claude-code; allowed: claude-code, codex, antigravity]
     #[arg(long, global = true, value_name = "PROVIDER", help_heading = GLOBAL)]
     pub(crate) provider: Option<scribe_core::Provider>,
     /// Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
     #[arg(long, global = true, value_name = "DIR", help_heading = GLOBAL)]
     pub(crate) root: Option<PathBuf>,
 
-    /// Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $SCRIBE_FORMAT, else auto]
+    /// Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one
+    /// JSON document [default: $SCRIBE_FORMAT, else auto]
     #[arg(long, global = true, value_enum, value_name = "FORMAT", help_heading = GLOBAL)]
     pub(crate) format: Option<Format>,
 

@@ -18,7 +18,8 @@ pub(crate) struct PickupArgs {
     /// The consumer's name
     #[arg(long)]
     author: scribe_core::AuthorName,
-    /// What the consumer made of it (task:<id>, pr:<owner>/<repo>#<n>, repo:<slug> or session:<id>, whose id may be a unique prefix)
+    /// What the consumer made of it (task:<id>, pr:<owner>/<repo>#<n>, repo:<slug> or session:<id>,
+    /// whose id may be a unique prefix)
     #[arg(long, value_name = "REF")]
     result: Option<scribe_core::Related>,
     /// The user rejected the result

@@ -66,30 +66,36 @@ Examples:
 pub(crate) enum SessionCommand {
     /// List session records, newest first
     ///
-    /// Lists session records, newest first by when each was last updated, with whether a pass is due; inactive sessions are included only with --include-inactive.
+    /// Lists session records, newest first by when each was last updated, with whether a pass is
+    /// due; inactive sessions are included only with --include-inactive.
     #[command(after_help = LIST_EXAMPLES)]
     List(ListArgs),
     /// Show one session record
     ///
-    /// Shows one session record: its metadata, links, children, header and the log's table of contents.
+    /// Shows one session record: its metadata, links, children, header and the log's table of
+    /// contents.
     #[command(after_help = SHOW_EXAMPLES)]
     Show(ShowArgs),
     /// Settle due or named sessions when no new window needs distillation
     ///
-    /// Settles eligible sessions deterministically and prints the Orbit job command when new windows need distillation. Orbit runs the configured session distill and header crews.
+    /// Settles eligible sessions deterministically and prints the Orbit job command when new
+    /// windows need distillation. Orbit runs the configured session distill and header crews.
     #[command(after_help = pass::PASS_EXAMPLES)]
     Pass(pass::PassArgs),
     /// Prepare one session window or settle a session without a model
     ///
-    /// Reads a selection and optional continuation as JSON on stdin. Writes a prepared window, settlement, or completion as JSON.
+    /// Reads a selection and optional continuation as JSON on stdin. Writes a prepared window,
+    /// settlement, or completion as JSON.
     PassPrepare,
     /// Verify a supplied session answer and apply it or request a retry
     ///
-    /// Reads the prepared basis, cursor and answer as JSON on stdin. Writes the apply status, cursor and any retry instructions as JSON.
+    /// Reads the prepared basis, cursor and answer as JSON on stdin. Writes the apply status,
+    /// cursor and any retry instructions as JSON.
     PassApply,
     /// Check a session rebuild and name the job that runs it
     ///
-    /// Checks that a session record can be rebuilt from its transcript and prints the Orbit job command that rebuilds it, resuming interrupted windows.
+    /// Checks that a session record can be rebuilt from its transcript and prints the Orbit job
+    /// command that rebuilds it, resuming interrupted windows.
     #[command(after_help = rebuild::EXAMPLES)]
     Rebuild(rebuild::RebuildArgs),
     /// Hide an outdated session with a reason
@@ -104,7 +110,8 @@ pub(crate) enum SessionCommand {
     Activate(activity::ActivateArgs),
     /// Switch a past session on for cataloging
     ///
-    /// Switches a past session on by name and prints the Orbit job command that catalogs every window of its transcript.
+    /// Switches a past session on by name and prints the Orbit job command that catalogs every
+    /// window of its transcript.
     #[command(after_help = catalog::EXAMPLES)]
     Catalog(catalog::CatalogArgs),
 }
@@ -124,7 +131,9 @@ pub(crate) struct ListArgs {
     #[arg(long, value_name = "TOPIC")]
     pub(crate) topic: Vec<Topic>,
 
-    /// Only sessions mentioning this reference (task:<id>, pr:<owner>/<repo>#<n>, repo:<slug> or session:<id>, whose id may be a unique prefix); repeat it to accept any of them [default: any]
+    /// Only sessions mentioning this reference (task:<id>, pr:<owner>/<repo>#<n>, repo:<slug> or
+    /// session:<id>, whose id may be a unique prefix); repeat it to accept any of them [default:
+    /// any]
     #[arg(long, value_name = "REF")]
     pub(crate) related: Vec<Related>,
 
@@ -136,11 +145,13 @@ pub(crate) struct ListArgs {
     #[command(flatten)]
     pub(crate) dates: DateArgs,
 
-    /// Show at most this many of the matching sessions, the most recently updated, 1 or more; --json reports the total and whether the list was cut [default: all]
+    /// Show at most this many of the matching sessions, the most recently updated, 1 or more;
+    /// --json reports the total and whether the list was cut [default: all]
     #[arg(long, value_name = "N")]
     pub(crate) limit: Option<NonZeroUsize>,
 
-    /// Order the sessions as a tree: each one under the session it was spawned from (else the one it continues), with a PARENT column; --json keeps the envelope, in tree order
+    /// Order the sessions as a tree: each one under the session it was spawned from (else the one
+    /// it continues), with a PARENT column; --json keeps the envelope, in tree order
     #[arg(long)]
     pub(crate) tree: bool,
 
@@ -170,7 +181,8 @@ impl From<StatusArg> for SessionStatus {
 /// Arguments to `session show`.
 #[derive(Debug, Args)]
 pub(crate) struct ShowArgs {
-    /// The session's id, as printed by `session list`, or a unique prefix of it (at least four characters), or a cite: session:<id>, or session:<id>#<n> for one segment
+    /// The session's id, as printed by `session list`, or a unique prefix of it (at least four
+    /// characters), or a cite: session:<id>, or session:<id>#<n> for one segment
     #[arg(value_name = "ID", value_parser = parse_session_ref)]
     pub(crate) id: SessionRef,
 

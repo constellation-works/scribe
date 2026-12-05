@@ -7,7 +7,10 @@ use crate::commands::instruction::InstructionArgs;
 use crate::error::CliError;
 use crate::output::Output;
 
-pub(super) const SETTLE_EXAMPLES: &str = "Examples:\n  scribe proposal settle <id> --approve --author opus\n  scribe proposal settle <id> --reject --author opus --session <id> --instruction '<their words>'";
+pub(super) const SETTLE_EXAMPLES: &str = "Examples:\n  \
+    scribe proposal settle <id> --approve --author opus\n  \
+    scribe proposal settle <id> --reject --author opus --session <id> \
+    --instruction '<their words>'";
 
 /// Arguments to `proposal settle`.
 #[derive(Debug, Args)]

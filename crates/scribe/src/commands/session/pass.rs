@@ -36,7 +36,8 @@ Examples:
 /// Arguments to session pass.
 #[derive(Debug, Args)]
 pub(crate) struct PassArgs {
-    /// Settle this switched-on session, even during backoff; accepts a unique prefix of at least four characters and can be repeated
+    /// Settle this switched-on session, even during backoff; accepts a unique prefix of at least
+    /// four characters and can be repeated
     #[arg(long = "session", value_name = "ID")]
     pub(crate) sessions: Vec<SessionId>,
 }

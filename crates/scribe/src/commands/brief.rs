@@ -28,7 +28,12 @@ Examples:
 #[derive(Debug, Args)]
 pub(crate) struct BriefArgs {
     /// How many of the last sessions to show, 0 to 20
-    #[arg(long, value_name = "N", default_value_t = DEFAULT_SESSIONS, value_parser = sessions_parser)]
+    #[arg(
+        long,
+        value_name = "N",
+        default_value_t = DEFAULT_SESSIONS,
+        value_parser = sessions_parser
+    )]
     sessions: usize,
 
     /// List this project's sessions first [default: the current directory's project]

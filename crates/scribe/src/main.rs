@@ -4,7 +4,8 @@
 //! `main` is wiring only: composition reads selected host, configuration and
 //! log values individually and captures the full process environment once;
 //! parsing probes help width from that snapshot; after parsing, the console
-//! probe, requested format and same snapshot determine the output mode. It resolves the context, runs
+//! probe, requested format and same snapshot determine the output mode. It resolves the context,
+//! runs
 //! the command through its app, renders, and settles the audit outcome. See ARCHITECTURE.md
 //! for the layers and docs/design/scribe/ for the design.
 

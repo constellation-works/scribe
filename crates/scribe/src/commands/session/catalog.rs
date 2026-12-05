@@ -68,7 +68,8 @@ pub(crate) struct CatalogArgs {
     #[arg(long, value_name = "NAME")]
     pub(crate) author: AuthorName,
 
-    /// Record this project instead of the transcript's attribution [default: the attribution transcript list would use]
+    /// Record this project instead of the transcript's attribution [default: the attribution
+    /// transcript list would use]
     #[arg(long, value_name = "PROJECT")]
     pub(crate) project: Option<Project>,
 }

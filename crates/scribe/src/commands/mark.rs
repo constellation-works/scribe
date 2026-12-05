@@ -41,7 +41,8 @@ pub(crate) enum MarkCommand {
 /// Arguments to `mark list`.
 #[derive(Debug, Args)]
 pub(crate) struct ListArgs {
-    /// Only this session's markers: a provider session id or a unique prefix [default: every session]
+    /// Only this session's markers: a provider session id or a unique prefix [default: every
+    /// session]
     #[arg(long, value_name = "SESSION")]
     session: Option<SessionId>,
 }
