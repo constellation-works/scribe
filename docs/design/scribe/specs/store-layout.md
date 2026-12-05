@@ -77,16 +77,17 @@ crates/scribe-store/src/
     mod.rs
     files.rs        the store's use of cw-fs
     sqlite/
-      mod.rs        DB_FILE, database(), the writers, WAL truncation, error mapping, meta
+      mod.rs        DB_FILE, database(), the writers, WAL truncation, error mapping, meta, schema(), stamp
       scope.rs      the write scope and its nested transaction
       schema/
-        mod.rs      MIGRATIONS, the one ordered list, and schema()
+        mod.rs      MIGRATIONS, the one ordered list, and nothing else
         meta.rs  memory.rs  sessions.rs  documents.rs  groups.rs  archive.rs
   contracts/  error.rs  digest.rs  redact.rs  fixtures.rs  testing.rs    unchanged
 ```
 
 `schema/` sits beside the `mod.rs` that opens the database it migrates. Scribe has one
-database, so there is one `schema/`, directly under `driver/sqlite/`.
+database, so there is one `schema/`, directly under `driver/sqlite/`. It holds only
+schema: the step list, each step's statements, and a helper that only a step calls.
 
 A record family past 800 lines is a directory split along its responsibilities
 (STD-02 R18). `sessions/`, `groups/` and `memory/` are; the slice that builds each
@@ -145,9 +146,9 @@ A private helper follows its one caller.
 
 | Today | Goes to |
 |---|---|
-| `db/mod.rs`: `DB_FILE`, `Conn`, `database`, `open_writer`, `open_new_writer`, `truncate_wal`, `truncate_wal_of`, `from_sqlite_error`, `write_error`, `db_error`, `meta`, `execute` | `driver/sqlite/mod.rs` |
-| `db/mod.rs`: `MIGRATIONS`, `schema` | `driver/sqlite/schema/mod.rs` |
-| `db/mod.rs`: the step constants, `migrate_v1`, `store_id`, `stamp`, `now` | `driver/sqlite/schema/<family>.rs` ([below](#schema-steps)) |
+| `db/mod.rs`: `DB_FILE`, `Conn`, `database`, `open_writer`, `open_new_writer`, `truncate_wal`, `truncate_wal_of`, `from_sqlite_error`, `write_error`, `db_error`, `meta`, `execute`, `schema`, `stamp` | `driver/sqlite/mod.rs` |
+| `db/mod.rs`: `MIGRATIONS` | `driver/sqlite/schema/mod.rs` |
+| `db/mod.rs`: the step constants, `migrate_v1`, and `store_id` and `now`, which only `migrate_v1` calls | `driver/sqlite/schema/<family>.rs` ([below](#schema-steps)) |
 | `db/mod.rs`: `is_forgotten` | `repository/tombstone.rs` |
 | `db/mod.rs`: `read_export`, `DbExport` | `store/export.rs`, its one caller |
 | `db/scope.rs` | `driver/sqlite/scope.rs` |
@@ -187,7 +188,7 @@ at once, so the files are per family, not per table.
 
 | File | Steps |
 |---|---|
-| `schema/meta.rs` | `V1` (it also creates `messages` and the first memory tables), `migrate_v1`, `store_id` |
+| `schema/meta.rs` | `V1` (it also creates `messages` and the first memory tables), `migrate_v1`, `store_id`, `now` |
 | `schema/memory.rs` | `V2` |
 | `schema/sessions.rs` | `V3`, `V4`, `V8`, `V10` |
 | `schema/documents.rs` | `V5`, `V7`, `V14`, `V17`, and step 21 (today an unnamed string) as `V21` |
