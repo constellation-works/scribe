@@ -24,6 +24,7 @@ use support::Fixture;
 use support::command::Exit::Success;
 
 const CONTENT: &str = "Keep \x1b[31mred\x1b[0m stable\r over\x07 time.";
+
 const DESCRIPTION: &str = "Agent \x1b]0;pwned\x07 notes";
 
 #[test]

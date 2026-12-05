@@ -1,5 +1,6 @@
 //! Drive the actual prepare/apply CLI or plugin tools with fixed activity
 //! results. The fixture joins per-window reports for assertions about a run.
+
 use serde_json::{Value, json};
 use std::process::{Command, Output};
 

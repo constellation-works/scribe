@@ -34,8 +34,10 @@ pub use crate::markers::slash_command_args;
 
 /// How far `first_prompt` and each preview turn are cut, in characters.
 pub const PROMPT_CHARS: usize = 300;
+
 /// Turns `transcript show` returns.
 pub const FIRST_TURNS: usize = 5;
+
 /// A transcript whose last message is at least this old has ended.
 pub const ENDED_AFTER: time::Duration = time::Duration::hours(24);
 
@@ -58,6 +60,7 @@ const SYNTHETIC: &[&str] = &[
 ];
 
 const PASTED_OPEN: &str = "<pasted_content";
+
 const PASTED_CLOSE: &str = "</pasted_content>";
 
 /// One message of the conversation.

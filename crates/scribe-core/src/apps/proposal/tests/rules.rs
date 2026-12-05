@@ -7,6 +7,7 @@ use crate::entry::{Cite, Entry, EntryId, EntryStatus};
 use crate::proposal::{Proposal, ProposalId, ProposalKind, ProposalState, Quote};
 
 const T0: OffsetDateTime = datetime!(2026-10-01 09:00 UTC);
+
 const NOW: OffsetDateTime = datetime!(2026-11-02 06:00 UTC);
 
 trait WithState {

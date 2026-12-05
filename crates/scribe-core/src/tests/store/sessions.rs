@@ -30,6 +30,7 @@ const WEDDING: &str = "memory/now/2026-12-12-sister-s-wedding.md";
 
 /// Plaintext an older `session rebuild` could store on a forgotten session.
 const STALE_CHECKPOINT: &str = "forgotten-checkpoint-plaintext-9f3a";
+
 /// Plaintext of a checkpoint that belongs to a session that was not forgotten.
 const LIVE_CHECKPOINT: &str = "live-checkpoint-kept-4c1b";
 

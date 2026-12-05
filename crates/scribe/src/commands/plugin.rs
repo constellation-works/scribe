@@ -30,6 +30,7 @@ use std::path::PathBuf;
 use super::{StdinError, consistency, read_stdin_bounded, session};
 use crate::error::CliError;
 use crate::output::{Output, PluginError, PluginReply};
+
 pub(super) const PLUGIN_EXAMPLES: &str = "\
 The Orbit plugin's backend runs this; it is not meant to be typed.
 
@@ -46,8 +47,10 @@ Examples:
 
 /// The namespace the plugin's tools live in.
 const NAMESPACE: &str = "scribe";
+
 /// The most envelope bytes read from stdin.
 const MAX_ENVELOPE: u64 = 1024 * 1024;
+
 /// The envelope version this backend speaks.
 const SCHEMA_VERSION: u64 = 1;
 
@@ -56,6 +59,7 @@ const SCHEMA_VERSION: u64 = 1;
 /// resolves an empty or relative path against that tree), so the default
 /// is a directory every host has, and no store is ever opened there.
 const ROOT_UNSET: &str = "/var/tmp";
+
 /// The `transcripts` default: empty (a read grant may name the install
 /// tree).
 const TRANSCRIPTS_UNSET: &str = "";

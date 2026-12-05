@@ -667,5 +667,7 @@ fn a_line_recorded_verbatim_in_one_block_of_a_message_is_not_cataloged_again() {
 }
 
 include!("hook/stop.rs");
+
 include!("hook/session_start.rs");
+
 include!("hook/desktop.rs");

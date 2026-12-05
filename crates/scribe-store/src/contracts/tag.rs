@@ -547,6 +547,7 @@ impl TagTable {
             .find(|t| t.name.as_str() == word || t.aliases.iter().any(|a| a.as_str() == word))
     }
 }
+
 /// A tag created through a CLI write, persisted in tags.json.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]

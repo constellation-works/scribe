@@ -406,6 +406,7 @@ impl Context {
             ..self.clone()
         }
     }
+
     /// Explicit Codex state root for sandboxed plugin callers; no env fallback.
     #[must_use]
     pub fn with_codex_home(mut self, root: Option<PathBuf>) -> Self {

@@ -19,14 +19,19 @@ use crate::store::{Store, codec, db};
 use crate::testing::StoreTestInternals;
 
 const ARCHIVE: &str = "pre-sqlite-2026-10-01";
+
 /// Words only the forgotten session's record holds.
 const SESSION_WORDS: &str = "the forgotten session planned the offsite";
+
 /// Words only the other session's record holds.
 const KEPT_SESSION_WORDS: &str = "the kept session tuned the build cache";
+
 /// Words only the forgotten entry holds.
 const ENTRY_WORDS: &str = "the dashboard password rotates on fridays";
+
 /// Words only the unrelated entry holds.
 const KEPT_ENTRY_WORDS: &str = "the release train leaves on tuesdays";
+
 /// A free-text extra a legacy audit line carried.
 const AUDIT_EXTRA: &str = "said the offsite is in lisbon";
 

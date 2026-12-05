@@ -158,20 +158,28 @@ pub use contracts::{entry, handoff, provider, record};
 
 /// The configuration file's name under the data directory.
 pub(crate) const CONFIG_FILE: &str = "config.toml";
+
 /// The entries directory's name under the data directory.
 pub(crate) const ENTRIES_DIR: &str = "entries";
+
 /// The session records directory's name under the data directory.
 pub(crate) const SESSIONS_DIR: &str = "sessions";
+
 /// The memory directory's name under the data directory.
 pub(crate) const MEMORY_DIR: &str = "memory";
+
 /// The control document's name under the data directory.
 pub(crate) const CONTROL_FILE: &str = "control.json";
+
 /// The proposals document's name under the data directory.
 pub(crate) const PROPOSALS_FILE: &str = "proposals.json";
+
 /// The store tags' stamp file.
 pub(crate) const TAGS_FILE: &str = "tags.json";
+
 /// Consumers' pickups of action entries, from format 8.
 pub(crate) const PICKUPS_FILE: &str = "pickups.json";
+
 /// Each `#scribe` annotation marker's outcome, from format 22
 /// (2_design.md §14.5).
 pub(crate) const MARKS_FILE: &str = "marks.json";

@@ -14,9 +14,13 @@ use crate::commands::transcript::{ListArgs, ShowArgs, TranscriptCommand};
 use crate::output::{Output, Record, Records};
 
 const LONG: &str = "sess-long-0001";
+
 const SHORT: &str = "sess-short-0002";
+
 const SWITCHED: &str = "sess-switched-03";
+
 const CORRUPT: &str = "sess-corrupt-004";
+
 const LATER: &str = "sess-later-0005";
 
 struct Setup {

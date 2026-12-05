@@ -12,6 +12,7 @@ use clap::Command;
 
 /// Spaces before a command name.
 const INDENT: usize = 2;
+
 /// Spaces between the longest name and its summary.
 const GAP: usize = 2;
 

@@ -14,9 +14,11 @@ use crate::commands::hook::user_prompt_submit::run;
 use crate::output::Output;
 
 const SESSION: &str = "5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f";
+
 const SPOKEN: &str = "I recommend we squash-merge agent PRs and keep merge commits for releases.";
 
 const PAST: &str = "7c2e9a41-3b5d-4f60-9a18-2d4e6f8a0b1c";
+
 const GHOST: &str = "9e8d7c6b-5a49-4382-b1a0-f9e8d7c6b5a4";
 
 /// A temp home with a transcript for `SESSION`, and a context over a temp

@@ -14,8 +14,10 @@ use crate::session::SessionId;
 
 /// The longest title, in characters.
 pub const TITLE_CHARS: usize = 80;
+
 /// The longest item text, in characters.
 pub const TEXT_CHARS: usize = 400;
+
 /// The longest slug of a file stem, in characters.
 pub const SLUG_CHARS: usize = 48;
 

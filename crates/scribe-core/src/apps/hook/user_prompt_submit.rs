@@ -54,12 +54,15 @@ use crate::{Label, Provider, SessionId, annotation};
 
 /// The hook event this replies to.
 pub use super::reply::USER_PROMPT_SUBMIT_EVENT as EVENT;
+
 /// What the agent is told after an applied echo, so it does not act on it
 /// again.
 const AGENT_NOTE: &str = "(recorded by scribe; no action needed)";
+
 /// What the agent is told after a refused or failed echo: nothing was
 /// applied, so the line must not be silently lost.
 const AGENT_RELAY_NOTE: &str = "(not recorded by scribe; relay this to the user)";
+
 /// What the agent is told after a marked echo: Stop hands the marker to the
 /// agent after the reply, with the command that records it, so the agent
 /// records nothing for it before then.

@@ -18,9 +18,11 @@ use crate::record::{Author, Label, Project, nullable};
 /// The longest context paragraph a pass claim carries, in characters
 /// (2_design.md §15.3).
 pub const CONTEXT_CHARS: usize = 600;
+
 /// The fewest sentences a context paragraph has; a shorter one does not
 /// stand alone and opens nothing (2_design.md §15.3).
 pub const CONTEXT_SENTENCES: usize = 2;
+
 /// The longest subject a pass claim carries, in characters (2_design.md §11.1).
 pub const SUBJECT_CHARS: usize = 80;
 

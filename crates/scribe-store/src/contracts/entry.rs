@@ -54,6 +54,7 @@ impl HandoffMode {
 
 impl std::str::FromStr for HandoffMode {
     type Err = &'static str;
+
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "continue" => Ok(Self::Continue),

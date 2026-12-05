@@ -649,6 +649,7 @@ impl TryFrom<String> for Related {
 
 impl FromStr for Related {
     type Err = RecordError;
+
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Self::try_from(s.to_owned())
     }

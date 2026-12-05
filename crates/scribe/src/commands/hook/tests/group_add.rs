@@ -12,9 +12,13 @@ use crate::commands::hook::group_turns;
 use crate::output::Output;
 
 const A: &str = "00000000-0000-4000-8000-000000000001";
+
 const B: &str = "00000000-0000-4000-8000-000000000002";
+
 const C: &str = "00000000-0000-4000-8000-000000000003";
+
 const D: &str = "00000000-0000-4000-8000-000000000004";
+
 const E: &str = "00000000-0000-4000-8000-000000000005";
 
 /// A callback the read seam runs with the path about to be read.

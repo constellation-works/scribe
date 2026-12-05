@@ -122,6 +122,7 @@ fn claude_desktop_origin_shapes_match_cli_verdicts_in_hooks() {
     assert_eq!(settled, vec![&json!("u-human")], "{marks:?}");
     assert!(entries(&fx).is_empty());
 }
+
 #[test]
 fn stop_uses_the_retained_user_row_instead_of_same_uuid_progress_origin() {
     let fx = Fixture::new();

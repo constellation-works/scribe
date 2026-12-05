@@ -19,6 +19,7 @@ use crate::testing::StoreTestInternals;
 use crate::{Author, ControlState, SessionControl, StoreTag};
 
 const T0: OffsetDateTime = datetime!(2026-10-01 09:00 UTC);
+
 const NOW: OffsetDateTime = datetime!(2026-11-02 06:00 UTC);
 
 /// One audit line of each format, 1 to 5, the issue fields of formats 4

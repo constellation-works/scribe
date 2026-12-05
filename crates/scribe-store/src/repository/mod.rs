@@ -35,7 +35,9 @@ pub(crate) mod tags;
 
 mod sealed {
     pub trait Sealed {}
+
     impl Sealed for super::ReadOnly {}
+
     impl Sealed for super::ReadWrite {}
 }
 

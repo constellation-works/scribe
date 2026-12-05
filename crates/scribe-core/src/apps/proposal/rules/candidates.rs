@@ -16,17 +16,22 @@ use crate::{
 
 /// Maximum candidates per session in one pass invocation, across all windows.
 pub const MAX_CANDIDATES: usize = 3;
+
 /// Maximum entries the pass collects itself under one `write` tag
 /// (2_design.md §11.6, §15.2) per session in one pass invocation, across
 /// all windows, apart from [`MAX_CANDIDATES`].
 pub const MAX_COLLECTED: usize = 3;
+
 /// Longest parking words an idea's outcome keeps, in characters.
 pub const OUTCOME_REASON_CHARS: usize = 300;
+
 /// Longest task id an idea's outcome names, in characters.
 const OUTCOME_TASK_CHARS: usize = 64;
+
 /// Most existing entries sent as write exclusions, and the characters of
 /// each ([`write_exclusions`]).
 const WRITE_EXCLUSIONS: usize = 10;
+
 const WRITE_EXCLUSION_CHARS: usize = 400;
 
 /// The catchers' firing turns in a window and their criteria

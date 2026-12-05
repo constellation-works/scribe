@@ -378,14 +378,25 @@ fn pass_asks_for_standing_preferences_only_and_never_proposes_a_decision() {
 }
 
 include!("session_pass/message_search.rs");
+
 include!("session_pass/forget.rs");
+
 include!("session_pass/triggers.rs");
+
 include!("session_pass/window_repair.rs");
+
 include!("session_pass/switch_and_pass.rs");
+
 include!("session_pass/links_and_rebuild.rs");
+
 include!("session_pass/candidate_lifecycle.rs");
+
 include!("session_pass/erasure_and_audit.rs");
+
 include!("session_pass/claim_context.rs");
+
 include!("session_pass/ideas.rs");
+
 include!("session_pass/memory.rs");
+
 include!("session_pass/catchers.rs");

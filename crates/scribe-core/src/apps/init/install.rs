@@ -14,6 +14,7 @@ use crate::{Error, Provider, Result};
 
 /// Receipt format this binary writes. Format 2 adds `skill_files`.
 const RECEIPT_FORMAT: u32 = 2;
+
 /// Receipt formats this binary reads. Format 1 (no `skill_files`) upgrades in place.
 const READABLE_RECEIPT_FORMATS: [u32; 2] = [1, 2];
 
