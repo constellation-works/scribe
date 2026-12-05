@@ -119,7 +119,7 @@ common < entry < export < group < hook < init < mark < memory < proposal < searc
 ```
 lib.rs               pub mod apps, composition; the store's shapes and the moved modules re-exported
 apps/<app>/
-  mod.rs             Command (with audit and subject), Outcome, Error, exec, run: dispatch only
+  mod.rs             Command (audit and subject, see below), Outcome, Error, exec, run: dispatch only
   <flow>.rs          one file per command or hook event
   rules.rs, rules/   the app's pure rules
   verbs.rs           the app's private store verbs (*Verbs)
@@ -150,11 +150,14 @@ pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError>
 ```
 
 - **The audit is declared beside the `Command`.** Each app's `mod.rs`
-  implements `Command::audit()`, which gives the command path and whether it
-  commits stepwise, or `None` for a read (STD-01 R31), and
-  `Command::subject(&Context)`, which gives the record and author, resolved
-  before the command runs so a refusal is attributable too. Both are
-  exhaustive matches. `exec` calls `Audit::declared` on them and dispatches through
+  implements `Command::audit()` and `Command::subject(&Context)`, except that
+  the read-only `brief`, `mark` and `search` apps have neither (their `exec`
+  passes no audit to `composition::execute`), and `hook` declares on its
+  `Event` instead, below. `Command::audit()` gives the command path and whether
+  it commits stepwise, or `None` for a read (STD-01 R31), and
+  `Command::subject(&Context)` gives the record and author, resolved before the
+  command runs so a refusal is attributable too. Both are exhaustive matches. An
+  audited `exec` passes both to `Audit::declared` and dispatches through
   `cw_app::exec` in `composition/execute.rs`. Single mutations start before dispatch.
   Itemized commands admit their ordered effects inside the store transaction before commit.
   The surface settles pending outcomes after output. The hook app
@@ -186,10 +189,13 @@ lower app's `mod.rs` exports, never one of its flow files:
 tag < mark < memory < entry < proposal < session < transcript < group < search < brief < consistency < hook < init < store
 ```
 
-`proposal` calls `entry`; `session` calls `entry` and `proposal`;
-`transcript` calls `session` and `tag`; `group` calls `session`; `brief` calls
-`memory`; `consistency` calls `proposal` and `session`; `hook` calls all of
-them; `init` and `store` call no app. Code two apps need goes to the lower
+`entry` and `memory` call `tag`; `proposal` calls `entry` and `tag`;
+`session` calls `entry`, `memory`, `proposal` and `tag`; `transcript` calls
+`session` and `tag`; `group` calls `entry`, `session` and `tag`; `search` calls
+`entry`, `session` and `tag`; `brief` calls `memory` and `session`;
+`consistency` calls `proposal`, `session` and `tag`; `hook` calls `brief`,
+`entry`, `group`, `mark`, `proposal`, `session` and `tag`; `init`, `mark`,
+`store` and `tag` call no app. Code two apps need goes to the lower
 one, to `runtime` if it is about the context (ids, errors, audit), or to
 `scribe-tools` if it is about transcripts, windows, markers or payloads.
 There is no common, shared or util app. A relative `super::`
@@ -206,9 +212,10 @@ so the guard holds each to the same order.
   that a flow receives.
 - `composition.rs` is the one place that resolves anything about the host.
   `Env::from_process()` reads `SCRIBE_ROOT`, `HOME`, `CLAUDE_CONFIG_DIR`,
-  `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT` and
-  `SCRIBE_LOG` individually for
-  host context, configuration and logging. It also captures the full process
+  `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT`, the
+  caller's session ids (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` and
+  `ANTIGRAVITY_CONVERSATION_ID`) and `SCRIBE_LOG` individually for host
+  context, configuration and logging. It also captures the full process
   environment once as `cw_app::Env`. The binary probes help width from this
   snapshot before parsing; after parsing, `Console::detect` uses the same
   snapshot, a console probe and the parsed format to decide console output.
