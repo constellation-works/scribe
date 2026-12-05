@@ -116,6 +116,36 @@ else
 fi
 test "$(cat "$SCRIBE_INSTALL_DIR/.scribe-installed.sha256")" = "$installed_digest"
 
+# Invalid receipt destinations must be refused before replacing the binary.
+receipt="$SCRIBE_INSTALL_DIR/.scribe-installed.sha256"
+printf 'existing executable\n' > "$installed"
+cp "$installed" "$fixture/prior-scribe"
+printf 'receipt symlink target\n' > "$fixture/receipt-target"
+rm "$receipt"
+ln -s "$fixture/receipt-target" "$receipt"
+if sh install.sh "$version" > "$fixture/receipt-symlink-error" 2>&1; then
+    printf 'Installer accepted a symlink receipt destination\n' >&2
+    exit 1
+fi
+grep -F "refusing to replace $receipt" "$fixture/receipt-symlink-error"
+test -L "$receipt"
+cmp "$fixture/prior-scribe" "$installed"
+test "$(cat "$fixture/receipt-target")" = 'receipt symlink target'
+rm "$receipt"
+
+mkdir "$receipt"
+if sh install.sh "$version" > "$fixture/receipt-directory-error" 2>&1; then
+    printf 'Installer accepted a directory receipt destination\n' >&2
+    exit 1
+fi
+grep -F "refusing to replace $receipt" "$fixture/receipt-directory-error"
+test -d "$receipt"
+cmp "$fixture/prior-scribe" "$installed"
+rmdir "$receipt"
+
+cp "$artifact" "$installed"
+printf '%s\n' "$installed_digest" > "$receipt"
+
 # A separately held update lock must prevent the installer from replacing
 # either file. The parent holds it while the installer runs to completion.
 perl -e '
