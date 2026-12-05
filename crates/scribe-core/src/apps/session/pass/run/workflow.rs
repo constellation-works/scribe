@@ -11,7 +11,9 @@ use super::{
 use crate::Provider;
 use crate::apps::session::rules::pass::window_digest;
 use crate::apps::tag::ConfigReads;
-use crate::models::{SessionAnswer, SessionHeader, SessionWindowInput};
+use crate::models::{
+    PassMessage, SessionAnswer, SessionHeader, SessionHeaderRequest, SessionWindowInput,
+};
 
 /// How long after a job's first prepare a later session or window may start:
 /// a window may take two 120-second activity attempts and the job must end
@@ -380,6 +382,17 @@ pub enum ApplyStatus {
     RetryHeader,
     /// Retry the full window with a correction.
     RetryWindow,
+}
+
+pub(crate) enum RetryDecision {
+    Written,
+    Header(SessionHeaderRequest),
+    Window,
+}
+
+pub(crate) enum RetryRequest {
+    Header(Value),
+    Window(Value),
 }
 
 /// An Orbit activity failed after prepare selected a window.
@@ -1048,15 +1061,10 @@ pub(crate) fn apply<E: PortError>(
                 "a final retry requires the first session answer",
             ));
         };
-        let recomputed = match pass::check(first.clone(), conversation, &window.request) {
-            Ok(_) => ApplyStatus::Written,
-            Err(_)
-                if pass::compression_request(&first, conversation, &window.request, voice())
-                    .is_some() =>
-            {
-                ApplyStatus::RetryHeader
-            }
-            Err(_) => ApplyStatus::RetryWindow,
+        let recomputed = match retry_decision(&first, conversation, &window.request, voice()) {
+            RetryDecision::Written => ApplyStatus::Written,
+            RetryDecision::Header(_) => ApplyStatus::RetryHeader,
+            RetryDecision::Window => ApplyStatus::RetryWindow,
         };
         if recomputed != status {
             return Err(PassRunError::Input(
@@ -1074,27 +1082,21 @@ pub(crate) fn apply<E: PortError>(
         Err(_) if repair => pass::repair(answer, conversation, &window.request),
         Err(err) => {
             let refusal = super::short_reason(&redactor, &err.to_string());
-            if let Some(request) =
-                pass::compression_request(&answer, conversation, &window.request, voice())
-            {
-                let mut reply = ApplyOutput::new(ApplyStatus::RetryHeader, cursor);
-                reply.correction = Some(refusal);
-                let mut request = request;
-                request.voice.instructions = request
-                    .voice
-                    .instructions
-                    .take()
-                    .map(|text| request.voice.fill(&text));
-                reply.header_request = Some(mask_value(json!(request), &redactor));
-                return Ok(reply);
-            }
-            let mut reply = ApplyOutput::new(ApplyStatus::RetryWindow, cursor);
-            reply.correction = Some(refusal.clone());
-            let request = SessionWindowInput {
-                correction: Some(refusal),
-                ..window.request
+            let (status, header_request, window_request) = match retry_request(
+                &answer,
+                conversation,
+                &window.request,
+                voice(),
+                &refusal,
+                &redactor,
+            ) {
+                RetryRequest::Header(request) => (ApplyStatus::RetryHeader, Some(request), None),
+                RetryRequest::Window(request) => (ApplyStatus::RetryWindow, None, Some(request)),
             };
-            reply.window_request = Some(masked_input(&request, &redactor));
+            let mut reply = ApplyOutput::new(status, cursor);
+            reply.correction = Some(refusal);
+            reply.header_request = header_request;
+            reply.window_request = window_request;
             return Ok(reply);
         }
     };
@@ -1154,6 +1156,47 @@ fn record_failure<E: PortError>(
 /// A SHA-256 seal over `value`, labeled by what it seals.
 pub(crate) fn seal(label: &str, value: &Value) -> String {
     crate::text::bytes_sha256(json!([label, value]).to_string().as_bytes())
+}
+
+pub(crate) fn retry_decision(
+    answer: &SessionAnswer,
+    conversation: &[PassMessage],
+    request: &SessionWindowInput,
+    voice: crate::voice::Voice,
+) -> RetryDecision {
+    if pass::check(answer.clone(), conversation, request).is_ok() {
+        RetryDecision::Written
+    } else if let Some(header) = pass::compression_request(answer, conversation, request, voice) {
+        RetryDecision::Header(header)
+    } else {
+        RetryDecision::Window
+    }
+}
+
+pub(crate) fn retry_request(
+    answer: &SessionAnswer,
+    conversation: &[PassMessage],
+    request: &SessionWindowInput,
+    voice: crate::voice::Voice,
+    refusal: &str,
+    redactor: &Redactor,
+) -> RetryRequest {
+    match retry_decision(answer, conversation, request, voice) {
+        RetryDecision::Header(mut header) => {
+            header.voice.instructions = header
+                .voice
+                .instructions
+                .take()
+                .map(|text| header.voice.fill(&text));
+            RetryRequest::Header(mask_value(json!(header), redactor))
+        }
+        RetryDecision::Window => {
+            let mut request = request.clone();
+            request.correction = Some(refusal.to_owned());
+            RetryRequest::Window(masked_input(&request, redactor))
+        }
+        RetryDecision::Written => unreachable!("retry requested for a valid answer"),
+    }
 }
 
 pub(crate) fn masked_input(request: &SessionWindowInput, redactor: &Redactor) -> Value {

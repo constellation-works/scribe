@@ -792,3 +792,81 @@ fn a_catalog_switch_stays_audited_when_post_commit_archive_cleanup_fails() {
     assert_eq!(records[0]["status"], "success");
     assert_eq!(records[0]["target"], format!("session:{ON}"));
 }
+
+#[test]
+fn rebuild_retry_preserves_cursor_masks_header_and_rejects_a_false_status() {
+    let s = Setup::new();
+    s.scribe("/scribe on");
+    s.pass();
+    s.config("[redact]\nenv = [\"TEST_SECRET\"]\n");
+    let config = pass::claude_config(&s.fx);
+    let env = [("TEST_SECRET", "sensitive-value-123")];
+    let call = |tool: &str, input| pass::plugin_tool(&s.fx, &env, tool, input, &config);
+    let prepared = call(
+        "session-rebuild-prepare",
+        json!({"session": ON, "author": "test-agent", "confirm": true}),
+    )
+    .unwrap();
+    let answer = s
+        .fixed_response(&prepared["window_request"], false)
+        .unwrap();
+    let mut over = answer.clone();
+    over["summary"] = json!(format!("sensitive-value-123{}", "s".repeat(1200)));
+    let input = |answer: Value| json!({"basis": prepared["basis"], "cursor": prepared["cursor"], "answer": [answer, null]});
+    let retry = call("session-rebuild-apply", input(over.clone())).unwrap();
+    assert_eq!(retry["status"], "retry_header");
+    assert_eq!(retry["cursor"], prepared["cursor"]);
+    assert!(retry["correction"].is_string());
+    assert!(retry["window_request"].is_null());
+    let payload = retry["header_request"].to_string();
+    assert!(payload.contains("[redacted:TEST_SECRET]"), "{payload}");
+    assert!(!payload.contains("sensitive-value-123"));
+    assert_eq!(s.checkpoint_count(), 0);
+
+    let mut invalid = input(over.clone());
+    invalid["repair"] = json!(true);
+    invalid["previous_status"] = json!("retry_window");
+    invalid["retry_answer"] = json!([answer.clone(), null]);
+    let error = call("session-rebuild-apply", invalid).unwrap_err();
+    let error: Value = serde_json::from_slice(&error.stdout).unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("previous_status is not the status of the first answer"),
+        "{error}"
+    );
+    assert_eq!(s.checkpoint_count(), 0);
+
+    let mut broader = answer.clone();
+    broader["topics"] = json!(["Invalid Topic"]);
+    let window_retry = call("session-rebuild-apply", input(broader.clone())).unwrap();
+    assert_eq!(window_retry["status"], "retry_window", "{window_retry}");
+    assert_eq!(window_retry["cursor"], prepared["cursor"]);
+    assert_eq!(
+        window_retry["window_request"]["correction"],
+        window_retry["correction"]
+    );
+    assert!(window_retry["header_request"].is_null());
+
+    let mut missing = input(Value::Null);
+    missing["repair"] = json!(true);
+    missing["previous_status"] = json!("retry_window");
+    missing["retry_answer"] = json!([answer.clone(), null]);
+    let error = call("session-rebuild-apply", missing).unwrap_err();
+    let error: Value = serde_json::from_slice(&error.stdout).unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("a final retry requires the first session answer"),
+        "{error}"
+    );
+    assert_eq!(s.checkpoint_count(), 0);
+
+    let mut final_input = input(over);
+    final_input["repair"] = json!(true);
+    final_input["previous_status"] = json!("retry_header");
+    final_input["header"] = json!([pass::header(&answer), null]);
+    let written = call("session-rebuild-apply", final_input).unwrap();
+    assert_eq!(written["status"], "written", "{written}");
+    assert_eq!(s.checkpoint_count(), 1);
+}
