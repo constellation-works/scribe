@@ -376,7 +376,7 @@ only dev-dependencies turn on, so a shipped build never compiles it:
   `Store::seed_records` (`seed.rs`), and `testing`. `testing` holds
   `StoreTestReads`, the shared helpers, and the store internals the core's
   store tests reach: `StoreTestInternals` and modules named after the store's
-  own (`codec`, `db`, `memory`, `redact`, `write`).
+  own (`codec`, `db`, `memory`, `redact`).
 - `scribe-core`: turns on the store's, re-exports `testing`, and exposes the
   `*Verbs` traits and the unaudited entry points tests drive
   (`apps::session::exec_unaudited`, `apps::hook::exec_unaudited`,
