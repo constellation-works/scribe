@@ -19,8 +19,8 @@
 #      decision.
 #   2. Module edges inside a crate: source bans over non-test sources through
 #      scripts/direction_lex.py for what a crate edge and clippy.toml cannot
-#      express (`std::net`, one module's mechanism inside a crate, the app
-#      order, the core's root places). `std::fs`, `std::env`, `std::process`,
+#      express (one module's mechanism inside a crate, the app order, the
+#      core's root places). `std::fs`, `std::env`, `std::net`, `std::process`,
 #      `mpsc::channel` and `rusqlite::Connection::open*` are enforced by
 #      clippy.toml (STD-02 R6). A `super::` path counts as the `crate::` path it
 #      names, so a relative import meets the same rules.
@@ -315,15 +315,10 @@ def read_nocomment(path):
     return _nocomment_cache[path]
 
 
-def read_scanned(path, base_mod=(), test_support=True, crate_exports_stringify=None):
-    key = (path, tuple(base_mod), test_support, crate_exports_stringify)
+def read_scanned(path, base_mod=(), test_support=True):
+    key = (path, tuple(base_mod), test_support)
     if key not in _scan_cache:
-        _scan_cache[key] = lex.scan_file(
-            read_raw(path),
-            base_mod,
-            test_support,
-            crate_exports_stringify=crate_exports_stringify,
-        )
+        _scan_cache[key] = lex.scan_file(read_raw(path), base_mod, test_support)
     return _scan_cache[key]
 
 
@@ -382,223 +377,11 @@ def ban_crate(path, pattern, msg):
         err(msg)
 
 
-# Cargo metadata kinds that are their own crate, matching the architecture map.
-# A bin target's source (`src/main.rs`, `src/bin/<name>.rs`, `src/bin/<name>/main.rs`,
-# or an explicit path) is a crate root. It is not a submodule of the library.
-_CRATE_ROOT_KINDS = ("lib", "rlib", "cdylib", "staticlib", "dylib", "proc-macro", "bin")
-
-
-def _path_within(parent, child):
-    parent_real = os.path.realpath(parent)
-    child_real = os.path.realpath(child)
-    if os.path.isdir(parent_real):
-        return child_real == parent_real or child_real.startswith(parent_real + os.sep)
-    return child_real == parent_real
-
-
-def cargo_crate_roots(scan_path):
-    """Absolute lib/bin target paths from cargo metadata that lie in `scan_path`."""
-    if not scan_path or not os.path.exists(scan_path):
-        return []
-    members = set(meta.get("workspace_members") or [])
-    roots = []
-    seen = set()
-    for pkg in meta.get("packages") or []:
-        if members and pkg.get("id") not in members:
-            continue
-        for target in pkg.get("targets") or []:
-            kinds = target.get("kind") or []
-            if not any(kind in _CRATE_ROOT_KINDS for kind in kinds):
-                continue
-            src = target.get("src_path")
-            if not src or not _path_within(scan_path, src):
-                continue
-            src_real = os.path.realpath(src)
-            if src_real not in seen:
-                seen.add(src_real)
-                roots.append(src_real)
-    return roots
-
-
-def _mod_directory(current_file, is_root=False):
-    """Directory in which `mod name;` from `current_file` looks up `name.rs`.
-
-    `lib.rs` and `main.rs` own their directory only as crate roots; as a
-    submodule `x/lib.rs` is the module `x::lib` and owns `x/lib/`.
-    """
-    directory = os.path.dirname(current_file)
-    stem = os.path.splitext(os.path.basename(current_file))[0]
-    if stem == "mod" or (is_root and stem in ("lib", "main")):
-        return directory
-    return os.path.join(directory, stem)
-
-
-def _resolve_mod_file(current_file, mod_name, inline_mods=(), is_root=False):
-    # `inline_mods` are the `mod name { ... }` blocks around the declaration;
-    # each one is a directory under the file's module directory.
-    base = os.path.join(_mod_directory(current_file, is_root), *inline_mods)
-    for cand in (
-        os.path.join(base, mod_name + ".rs"),
-        os.path.join(base, mod_name, "mod.rs"),
-    ):
-        if os.path.isfile(cand):
-            return os.path.realpath(cand)
-    return None
-
-
-def _files_in_target(root_file, other_roots, scan_path):
-    """Files of the crate rooted at `root_file`, via non-test `mod` declarations.
-
-    Another target's root is a different crate, even when it sits in the same
-    `src/` tree. `#[macro_export]` there is not visible at this crate's root.
-    """
-    seen = set()
-    ordered = []
-    root_real = os.path.realpath(root_file)
-    stack = [root_real]
-    while stack:
-        fp = stack.pop()
-        if fp in seen or not os.path.isfile(fp):
-            continue
-        seen.add(fp)
-        ordered.append(fp)
-        scanned = read_scanned(fp, (), test_support=False, crate_exports_stringify=False)
-        for fm in scanned.file_mods:
-            if fm.is_test_only:
-                continue
-            # A file behind an inline `mod outer { mod name; }` is still this
-            # crate's module; `fm.path[:-1]` names the inline blocks around it.
-            child = _resolve_mod_file(fp, fm.name, fm.path[:-1], is_root=fp == root_real)
-            if child is None or child in seen or child in other_roots:
-                continue
-            if os.path.isdir(scan_path) and not _path_within(scan_path, child):
-                continue
-            stack.append(child)
-    return ordered
-
-
-def _target_exports_stringify(root_file, other_roots, scan_path):
-    return any(
-        lex.has_exported_stringify_macro(read_raw(fp), test_support=False)
-        for fp in _files_in_target(root_file, other_roots, scan_path)
-    )
-
-
-def ban_std(path, modules, msg):
-    mod_set = set(modules)
-    hits = []
-    files = list(iter_rs_files(path))
-    is_dir = os.path.isdir(path)
-    root_list = cargo_crate_roots(path)
-    root_set = set(root_list)
-
-    def mod_parts_for(fp):
-        # Cargo's target path wins over the filename. `src/bin/tool.rs` is a
-        # crate root (module path []), not the submodule `bin::tool`.
-        if os.path.realpath(fp) in root_set:
-            return []
-        if is_dir:
-            return file_mod_parts(path, fp)
-        base = os.path.basename(fp)
-        return [] if base in ("lib.rs", "main.rs") else [base[:-3]]
-
-    file_mods_by_path = {fp: mod_parts_for(fp) for fp in files}
-    # A root module declared solely under #[cfg(test)] in a crate root
-    # (such as `#[cfg(test)] mod tests;` backed by `tests.rs`) is not compiled
-    # in production and cannot export macros to that crate's root.
-    # A root's top-level `mod name;` declares `name` in that root's module
-    # directory, so the test-only check is keyed by that directory. A binary's
-    # production `mod name;` must not make a library's `#[cfg(test)] mod name;`
-    # production (and the reverse).
-    root_dirs = sorted(
-        {
-            os.path.realpath(_mod_directory(fp, is_root=True))
-            for fp, parts in file_mods_by_path.items()
-            if not parts
-        },
-        key=len,
-        reverse=True,
-    )
-
-    def top_module_of(fp):
-        real = os.path.realpath(fp)
-        for directory in root_dirs:
-            if real.startswith(directory + os.sep):
-                head = os.path.relpath(real, directory).split(os.sep)[0]
-                return (directory, head[:-3] if head.endswith(".rs") else head)
-        return None
-
-    root_decls = collections.defaultdict(list)
-    for fp, parts in file_mods_by_path.items():
-        if not parts:
-            root_scanned = read_scanned(fp, (), test_support=False)
-            for fm in root_scanned.file_mods:
-                if fm.brace_depth == 0:
-                    key = (os.path.realpath(_mod_directory(fp, is_root=True)), fm.name)
-                    root_decls[key].append(fm.is_test_only)
-    test_only_root_mods = {
-        key for key, flags in root_decls.items() if flags and all(flags)
-    }
-
-    active_files = [
-        fp
-        for fp in files
-        if not (file_mods_by_path[fp] and top_module_of(fp) in test_only_root_mods)
-    ]
-    # One flag per Cargo target. A `#[macro_export]` in a binary is visible at
-    # that binary's root only, not in the library or in another binary.
-    export_by_root = {
-        root: _target_exports_stringify(root, root_set - {root}, path)
-        for root in root_list
-    }
-
-    def exports_for(fp, parts):
-        real = os.path.realpath(fp)
-        if real in export_by_root:
-            return export_by_root[real]
-        if not parts:
-            return _target_exports_stringify(fp, root_set, path)
-        return False
-
-    for fp in active_files:
-        # Cargo features can be enabled in production; only cfg(test) excludes sockets.
-        scanned = read_scanned(
-            fp,
-            base_mod=file_mods_by_path[fp],
-            test_support=False,
-            crate_exports_stringify=exports_for(fp, file_mods_by_path[fp]),
-        )
-        raw_lines = read_raw(fp).splitlines()
-        seen_lines = set()
-        for stmt in scanned.use_stmts:
-            if stmt.is_test_only:
-                continue
-            for segs, _alias in stmt.paths:
-                if len(segs) >= 2 and segs[0] == "std" and segs[1] in mod_set:
-                    if stmt.line not in seen_lines:
-                        seen_lines.add(stmt.line)
-                        shown = raw_lines[stmt.line - 1] if stmt.line <= len(raw_lines) else ""
-                        hits.append(f"{fp}:{stmt.line}:{shown}")
-                    break
-        for ip in scanned.inline_paths:
-            if ip.is_test_only:
-                continue
-            if len(ip.segments) >= 2 and ip.segments[0] == "std" and ip.segments[1] in mod_set:
-                if ip.line not in seen_lines:
-                    seen_lines.add(ip.line)
-                    shown = raw_lines[ip.line - 1] if ip.line <= len(raw_lines) else ""
-                    hits.append(f"{fp}:{ip.line}:{shown}")
-    if hits:
-        print("\n".join(hits), file=sys.stderr)
-        err(msg)
-
-
 # --- 2. module bans (through scripts/direction_lex.py) ----------------------
 
 # The crate edges keep the use cases out of scribe-store, and rusqlite out
-# of every crate but the store. std::fs, std::env and std::process are
-# enforced by clippy.toml; std::net stays as a source guard (STD-02 R6).
-ban_std(CORE, ["net"], "scribe-core opens no socket")
+# of every crate but the store. std::fs, std::env, std::net and std::process
+# are enforced by clippy.toml (STD-02 R6).
 
 # scribe-core's app order: an app imports only lower apps, through their mod.rs.
 app_order = os.environ["APP_ORDER"].split()
@@ -671,8 +454,8 @@ if app_hits:
 ban_crate(CORE, r"crate::cases(::|[^A-Za-z0-9_]|$)", "cases/ is retired: a use case lives in its app under apps/")
 ban(CLI, r"scribe_core::cases(::|[^A-Za-z0-9_]|$)", "cases/ is retired: call the app's exec through scribe_core::apps::<app>")
 
-# scribe-tools: no socket, no scribe_core, no Store::write, no clock, no randomness.
-ban_std(TOOLS, ["net"], "scribe-tools opens no socket")
+# scribe-tools: no scribe_core, no Store::write, no clock, no randomness; the
+# socket ban is clippy.toml's.
 ban(TOOLS, r"scribe_core(::|[^A-Za-z0-9_]|$)", "scribe-tools must not name scribe_core: the core calls the tools")
 ban(TOOLS, r"Store::write|\.write\(\s*\|", "scribe-tools must not write the store")
 ban(TOOLS, CLOCK_RX, "scribe-tools must not read the clock: take the time as an argument")
