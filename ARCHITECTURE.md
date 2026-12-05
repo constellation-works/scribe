@@ -41,10 +41,10 @@ renderer tests check display widths with `unicode-width`. The script checks
 `[target.<cfg>.dependencies]` and `[target.<cfg>.build-dependencies]`, never
 `[dev-dependencies]` or `[target.<cfg>.dev-dependencies]`.
 
-The binary's normal dependencies are `scribe-core`, the argument, output and
-host crates (`clap`, `serde`, `serde_json`, `thiserror`, `time`, `tracing`,
-`tracing-subscriber`) and, on unix, `rustix`. It is the only crate that
-declares `clap` or `tracing-subscriber`.
+The binary's normal dependencies are `scribe-core`, the kit's `cw-app` and
+`cw-cli`, `clap`, `serde`, `serde_json`, `thiserror`, `time` and
+`tracing-subscriber`. It is the only crate that declares `clap` or
+`tracing-subscriber`.
 
 The binary names only `scribe-core`. The core re-exports the store's record
 shapes at its root (`scribe_core::Entry`, `scribe_core::SessionId`, …) and
