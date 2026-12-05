@@ -24,7 +24,8 @@ pub use run::{
     PassRunError, PrepareInput, Prepared, SessionPassInput, short_reason,
 };
 pub(crate) use run::{
-    apply, fail, mask_value, masked_input, model_code, prepare, seal, settle_only, window_warnings,
+    RetryDecision, RetryRequest, apply, fail, masked_input, model_code, prepare, retry_decision,
+    retry_request, seal, settle_only, window_warnings,
 };
 
 /// What the candidate write path changed under the store lock.

@@ -22,8 +22,8 @@ use std::path::PathBuf;
 use time::OffsetDateTime;
 
 use super::pass::{
-    ActivityAnswer, PassError, PassPayload, PassReport, mask_value, masked_input, model_code, seal,
-    short_reason, window_warnings,
+    ActivityAnswer, PassError, PassPayload, PassReport, RetryDecision, RetryRequest, masked_input,
+    model_code, retry_decision, retry_request, seal, short_reason, window_warnings,
 };
 use super::rules::pass::window_digest;
 use super::rules::refuse_busy;
@@ -1018,15 +1018,10 @@ pub(crate) fn apply<E: PortError>(
                 "a final retry requires the first session answer",
             ));
         };
-        let recomputed = match pass::check(first.clone(), conversation, &window.request) {
-            Ok(_) => RebuildStatus::Written,
-            Err(_)
-                if pass::compression_request(&first, conversation, &window.request, voice())
-                    .is_some() =>
-            {
-                RebuildStatus::RetryHeader
-            }
-            Err(_) => RebuildStatus::RetryWindow,
+        let recomputed = match retry_decision(&first, conversation, &window.request, voice()) {
+            RetryDecision::Written => RebuildStatus::Written,
+            RetryDecision::Header(_) => RebuildStatus::RetryHeader,
+            RetryDecision::Window => RebuildStatus::RetryWindow,
         };
         if recomputed != status {
             return Err(RebuildError::Input(
@@ -1051,26 +1046,21 @@ pub(crate) fn apply<E: PortError>(
         })?,
         Err(err) => {
             let refusal = short_reason(&admitted.redactor, &err.to_string());
-            if let Some(mut request) =
-                pass::compression_request(&answer, conversation, &window.request, voice())
-            {
-                let mut reply = RebuildApplied::new(RebuildStatus::RetryHeader, cursor);
-                reply.correction = Some(refusal);
-                request.voice.instructions = request
-                    .voice
-                    .instructions
-                    .take()
-                    .map(|text| request.voice.fill(&text));
-                reply.header_request = Some(mask_value(json!(request), &admitted.redactor));
-                return Ok(reply);
-            }
-            let mut reply = RebuildApplied::new(RebuildStatus::RetryWindow, cursor);
-            reply.correction = Some(refusal.clone());
-            let request = SessionWindowInput {
-                correction: Some(refusal),
-                ..window.request
+            let (status, header_request, window_request) = match retry_request(
+                &answer,
+                conversation,
+                &window.request,
+                voice(),
+                &refusal,
+                &admitted.redactor,
+            ) {
+                RetryRequest::Header(request) => (RebuildStatus::RetryHeader, Some(request), None),
+                RetryRequest::Window(request) => (RebuildStatus::RetryWindow, None, Some(request)),
             };
-            reply.window_request = Some(masked_input(&request, &admitted.redactor));
+            let mut reply = RebuildApplied::new(status, cursor);
+            reply.correction = Some(refusal);
+            reply.header_request = header_request;
+            reply.window_request = window_request;
             return Ok(reply);
         }
     };

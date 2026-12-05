@@ -22,7 +22,8 @@ pub use workflow::{
     PASS_START_BY_SECONDS, PrepareInput, Prepared, SessionPassInput,
 };
 pub(crate) use workflow::{
-    apply, fail, mask_value, masked_input, model_code, prepare, seal, settle_only,
+    RetryDecision, RetryRequest, apply, fail, masked_input, model_code, prepare, retry_decision,
+    retry_request, seal, settle_only,
 };
 
 /// `session pass`'s audit command name.
