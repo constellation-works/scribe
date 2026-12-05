@@ -101,10 +101,12 @@ contains() { # contains <word> <space-separated list>
 # Workspace crates and their non-dev dependency package identities come from
 # `cargo metadata --offline --no-deps --format-version 1`.
 current_crate=""
+current_manifest=""
 current_has_policy=0
 while IFS=$'\t' read -r record crate val; do
   if [[ "$record" == "CRATE" ]]; then
     current_crate="$crate"
+    current_manifest="$val"
     if policy "$crate"; then
       current_has_policy=1
     else
@@ -113,9 +115,9 @@ while IFS=$'\t' read -r record crate val; do
     fi
   elif [[ "$record" == "DEP" && "$current_has_policy" -eq 1 && "$crate" == "$current_crate" ]]; then
     if [[ "$val" == "$PREFIX" || "$val" == "$PREFIX"-* ]]; then
-      contains "$val" "$ALLOWED" || err "$crate must not depend on internal crate $val"
+      contains "$val" "$ALLOWED" || err "$crate must not depend on internal crate $val ($current_manifest)"
     elif contains "$val" "$BANNED"; then
-      err "$crate must not depend on $val (banned for this crate)"
+      err "$crate must not depend on $val (banned for this crate) ($current_manifest)"
     fi
   fi
 done < <(python3 -IB - <<'PY' 3<<<"$metadata"
@@ -624,204 +626,6 @@ ban(
 
 
 # --- 3a. Workspace crate dependency graph (from cargo metadata) -------------
-def _split_toml_keys(text):
-    """Split a TOML dotted key sequence into unquoted segments."""
-    parts = []
-    cur = []
-    quote = None
-    i = 0
-    n = len(text)
-    while i < n:
-        ch = text[i]
-        if quote is not None:
-            if quote == '"' and ch == "\\" and i + 1 < n:
-                cur.append(text[i + 1])
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-            else:
-                cur.append(ch)
-        else:
-            if ch in ('"', "'"):
-                quote = ch
-            elif ch == ".":
-                seg = "".join(cur).strip()
-                if seg:
-                    parts.append(seg)
-                cur = []
-            else:
-                cur.append(ch)
-        i += 1
-    seg = "".join(cur).strip()
-    if seg:
-        parts.append(seg)
-    return parts
-
-
-def _strip_toml_comment(line, ml_delim):
-    """Return (code_without_comment, updated_ml_delim) for diagnostic line lookup."""
-    out = []
-    i = 0
-    n = len(line)
-    quote = None
-    while i < n:
-        if ml_delim is not None:
-            if ml_delim == '"""' and line[i] == "\\":
-                i += 2
-                continue
-            if line.startswith(ml_delim, i):
-                i += 3
-                ml_delim = None
-                continue
-            i += 1
-            continue
-        ch = line[i]
-        if quote is None:
-            if ch == "#":
-                break
-            if line.startswith('"""', i) or line.startswith("'''", i):
-                ml_delim = line[i : i + 3]
-                out.append(ml_delim)
-                i += 3
-                continue
-            if ch in ('"', "'"):
-                quote = ch
-        else:
-            if quote == '"' and ch == "\\" and i + 1 < n:
-                out.append(line[i : i + 2])
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-        out.append(ch)
-        i += 1
-    return "".join(out).strip(), ml_delim
-
-
-def _bracket_delta(s):
-    """Count unquoted `[` as +1 and `]` as -1 for array-depth tracking."""
-    delta = 0
-    quote = None
-    i = 0
-    n = len(s)
-    while i < n:
-        ch = s[i]
-        if quote is not None:
-            if quote == '"' and ch == "\\" and i + 1 < n:
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-            i += 1
-            continue
-        if ch in ('"', "'"):
-            if s.startswith(ch * 3, i):
-                i += 3
-                continue
-            quote = ch
-            i += 1
-            continue
-        if ch == "[":
-            delta += 1
-        elif ch == "]":
-            delta -= 1
-        i += 1
-    return delta
-
-
-def find_dep_location(rel_manifest, dep):
-    """Locate the declaration line for a cargo-metadata dependency for diagnostics."""
-    key = dep.get("rename") or dep["name"]
-    want_kind = "build-dependencies" if dep.get("kind") == "build" else "dependencies"
-    want_target = dep.get("target")
-
-    cur_target = None
-    cur_kind = None
-    cur_subkey = None
-    top_level = True
-    ml_delim = None
-    array_depth = 0
-
-    try:
-        with open(rel_manifest, encoding="utf-8") as fh:
-            lines = fh.readlines()
-    except OSError:
-        return rel_manifest
-
-    for lineno, raw_line in enumerate(lines, 1):
-        line, ml_delim = _strip_toml_comment(raw_line, ml_delim)
-        # A multiline string may close before TOML syntax on the same line.
-        # Keep that suffix so array depth can account for a trailing `]`.
-        if ml_delim is not None or not line:
-            continue
-        if array_depth > 0:
-            array_depth += _bracket_delta(line)
-            if array_depth < 0:
-                array_depth = 0
-            continue
-        if line.startswith("[") and line.endswith("]") and not line.startswith("[["):
-            top_level = False
-            segs = _split_toml_keys(line[1:-1].strip())
-            cur_target = None
-            cur_kind = None
-            cur_subkey = None
-            if len(segs) >= 1 and segs[0] in ("dependencies", "build-dependencies"):
-                cur_kind = segs[0]
-                if len(segs) == 2:
-                    cur_subkey = segs[1]
-            elif (
-                len(segs) >= 3
-                and segs[0] == "target"
-                and segs[2] in ("dependencies", "build-dependencies")
-            ):
-                cur_target = segs[1]
-                cur_kind = segs[2]
-                if len(segs) == 4:
-                    cur_subkey = segs[3]
-            if cur_subkey == key and cur_kind == want_kind and cur_target == want_target:
-                return f"{rel_manifest}:{lineno}"
-            continue
-
-        if "=" not in line:
-            array_depth += _bracket_delta(line)
-            if array_depth < 0:
-                array_depth = 0
-            continue
-        lhs = line.split("=", 1)[0].strip()
-        lhs_keys = _split_toml_keys(lhs)
-        if not lhs_keys:
-            array_depth += _bracket_delta(line)
-            if array_depth < 0:
-                array_depth = 0
-            continue
-        if cur_kind == want_kind and cur_target == want_target and cur_subkey is None:
-            if lhs_keys[0] == key:
-                return f"{rel_manifest}:{lineno}"
-        elif top_level:
-            if (
-                want_target is None
-                and len(lhs_keys) >= 2
-                and lhs_keys[0] == want_kind
-                and lhs_keys[1] == key
-            ):
-                return f"{rel_manifest}:{lineno}"
-            if (
-                want_target is not None
-                and len(lhs_keys) >= 4
-                and lhs_keys[0] == "target"
-                and lhs_keys[1] == want_target
-                and lhs_keys[2] == want_kind
-                and lhs_keys[3] == key
-            ):
-                return f"{rel_manifest}:{lineno}"
-        array_depth += _bracket_delta(line)
-        if array_depth < 0:
-            array_depth = 0
-
-    return rel_manifest
-
-
 def workspace_dep_target(dep, member_by_instance):
     """Return the workspace member node a Cargo metadata dependency targets, or None."""
     if dep.get("source") is not None:
@@ -860,7 +664,7 @@ for pkg in workspace_packages:
         dst_node = workspace_dep_target(dep, member_by_instance)
         if dst_node is not None:
             crate_edges[src_node].add(dst_node)
-            crate_edge_loc.setdefault((src_node, dst_node), find_dep_location(rel_manifest, dep))
+            crate_edge_loc.setdefault((src_node, dst_node), rel_manifest)
 
 
 def find_cycles(nodes, edges):
