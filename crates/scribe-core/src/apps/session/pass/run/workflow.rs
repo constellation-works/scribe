@@ -300,8 +300,7 @@ pub struct ApplyInput {
 }
 
 /// A CLI answer or the position-aligned results of an Orbit activity.
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug)]
 pub enum ActivityAnswer<T> {
     /// A supplied answer.
     One(T),
@@ -314,6 +313,21 @@ impl<T> ActivityAnswer<T> {
         match self {
             Self::One(answer) => Some(answer),
             Self::FanIn(results) => results.into_iter().next().flatten(),
+        }
+    }
+}
+
+impl<'de, T: serde::de::DeserializeOwned> Deserialize<'de> for ActivityAnswer<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        if value.is_array() {
+            serde_json::from_value(value)
+                .map(Self::FanIn)
+                .map_err(serde::de::Error::custom)
+        } else {
+            serde_json::from_value(value)
+                .map(Self::One)
+                .map_err(serde::de::Error::custom)
         }
     }
 }
