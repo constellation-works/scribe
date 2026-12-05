@@ -506,6 +506,13 @@ fn codex_catalog_job_input_resumes_on_a_host_that_also_has_claude_projects() {
         .find('\'')
         .unwrap_or_else(|| panic!("job input unclosed: {notice}"))
         + start;
+    // The notice text itself keeps the documented key order (2_design.md
+    // §19.3.3), not only the parsed JSON.
+    assert_eq!(
+        &notice[start..end],
+        format!(r#"{{"session":"{ID}","author":"sol","project":"scribe","provider":"codex"}}"#),
+        "{notice}"
+    );
     let job_input: Value = serde_json::from_str(&notice[start..end]).unwrap();
     assert_eq!(
         job_input,
