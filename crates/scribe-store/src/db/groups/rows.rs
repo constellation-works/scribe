@@ -26,10 +26,6 @@ pub struct CloseHeader {
 }
 
 impl ReadGroupRows<'_> {
-    fn evidence_fail(&self, e: rusqlite::Error) -> RowError {
-        RowError(db_error("read evidence for group close from", self.path, e))
-    }
-
     /// Group `n`'s row as a close reads it.
     pub fn header(&self, n: i64) -> Rows<Option<CloseHeader>> {
         self.conn
@@ -113,6 +109,10 @@ impl ReadGroupRows<'_> {
             .map_err(|e| self.evidence_fail(e))?
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(|e| self.evidence_fail(e))
+    }
+
+    fn evidence_fail(&self, e: rusqlite::Error) -> RowError {
+        RowError(db_error("read evidence for group close from", self.path, e))
     }
 }
 

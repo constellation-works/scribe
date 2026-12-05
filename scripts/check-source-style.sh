@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # scripts/check-source-style.sh [root] — STD-12 R12 blank lines between header
-# docs, the mod block, the use block, top-level items and impl methods, R16 one module per use, R19 rustfmt::skip comment, R21 type/impl order, R26 one-level super
-# paths, and R27 four-group use layout.
+# docs, the mod block, the use block, top-level items and impl methods, R16 one
+# module per use, R19 rustfmt::skip comment, R21 type/impl order, R22 member
+# order inside an inherent impl, R26 one-level super paths, and R27 four-group
+# use layout.
 #
 # R26 is a text match, including comments and rustdoc links. The layout rules
-# (R12, R16, R19, R27) operate on module items using the same Rust lexer as
-# the direction gate.
+# (R12, R16, R19, R21, R22, R27) operate on module items using the same Rust
+# lexer as the direction gate.
 # `root` defaults to the repository; scripts/tests/check-gates.sh points it at
 # fixture trees.
 set -euo pipefail
@@ -67,6 +69,7 @@ class Item(NamedTuple):
     head: int
     public: bool = False
     test_support: bool = False
+    visible: bool = False
 
 
 def doc_kind(token):
@@ -161,6 +164,7 @@ def module_items(tokens, matching, start, stop):
                 index = close + 1
             else:
                 break
+        vis_start = index
         vis, head = parse_visibility(tokens, index)
         if head >= stop:
             break
@@ -182,7 +186,11 @@ def module_items(tokens, matching, start, stop):
             yield Item("use", first, index, head, vis is not None, test_support)
         else:
             index = item_end(tokens, matching, head, stop, brace_ends_item=True)
-            yield Item("other", first, index, head)
+            # `pub(self)` is private; every other `pub` form reaches outside the module.
+            visible = vis is not None and [
+                token.text for token in tokens[vis_start:head]
+            ] != ["pub", "(", "self", ")"]
+            yield Item("other", first, index, head, visible=visible)
 
 
 def use_groups(tokens, item, children):
@@ -302,7 +310,8 @@ BitAnd BitOr BitXor Shl Shr Read Write Seek Send Sync Unpin Sized ToOwned
 ToString AsRawFd FromRawFd IntoRawFd Serialize Deserialize""".split()) - {"Serialize", "Deserialize"}
 
 
-def impl_target(tokens, item, std_names):
+def impl_header(tokens, item):
+    """Return (trait words, target words) of an impl item, or None for a non-impl."""
     head = item.head
     if tokens[head].text == "unsafe":
         head += 1
@@ -333,11 +342,21 @@ def impl_target(tokens, item, std_names):
             depth += 1
         elif word == ">":
             depth -= 1
+        elif word == "where" and depth == 0:
+            break
         elif word == "for" and depth == 0:
             split = index
             break
     trait = header[:split] if split is not None else []
     target = header[split + 1:] if split is not None else header
+    return trait, target
+
+
+def impl_target(tokens, item, std_names):
+    parts = impl_header(tokens, item)
+    if parts is None:
+        return None
+    trait, target = parts
     # The self type may be parameterized, but only its outer name identifies
     # the declaration. Foreign and compound types have no local declaration.
     if not target:
@@ -396,6 +415,84 @@ def check_type_impl_order(tokens, items):
             previous_category = category
 
 
+R22_LABELS = (
+    "associated const or type",
+    "constructor",
+    "associated function",
+    "with_ method",
+    "&self method",
+    "&mut self method",
+    "self method",
+)
+
+
+def impl_member_order(tokens, matching, member, owner):
+    """Return (rank, label) of an inherent impl member, or None when unranked.
+
+    The rank is (group, sub-group, private) per STD-12 R22: constants and
+    types; receiverless functions, constructors first; `with_*` methods;
+    `&self`; `&mut self`; `self` by value. Private members follow visible ones.
+    The label indexes R22_LABELS.
+    """
+    probe = member.head
+    while tokens[probe].text in ("const", "async", "unsafe", "extern", "default") or (
+        tokens[probe].kind == "STRING"
+    ):
+        probe += 1
+    private = not member.visible
+    if tokens[probe].text != "fn":
+        if tokens[member.head].text in ("const", "type"):
+            return (0, 0, private), 0
+        return None
+    name = canonical_ident(tokens[probe + 1].text)
+    index = probe + 2
+    if tokens[index].text == "<":
+        depth = 0
+        while True:
+            text = tokens[index].text
+            if text == "<":
+                depth += 1
+            elif text == ">" and tokens[index - 1].text != "-":
+                depth -= 1
+            index += 1
+            if depth == 0:
+                break
+    close = matching[index]
+    cursor = index + 1
+    while tokens[cursor].text == "#" and tokens[cursor + 1].text == "[":
+        cursor = matching[cursor + 1] + 1
+    reference = mutable = False
+    if tokens[cursor].text == "&":
+        reference = True
+        cursor += 1
+        if tokens[cursor].kind == "LIFETIME":
+            cursor += 1
+    if tokens[cursor].text == "mut":
+        mutable = True
+        cursor += 1
+    receiver = cursor < close and tokens[cursor].text == "self"
+    if receiver and not reference and tokens[cursor + 1].text == ":":
+        # `self: &Self` and `self: &mut Self` borrow; any other type is by value.
+        reference = tokens[cursor + 2].text == "&"
+        mutable = reference and tokens[cursor + 3].text == "mut"
+    if name.startswith("with_"):
+        return (2, 0, private), 3
+    if not receiver:
+        returns = []
+        if tokens[close + 1].text == "-" and tokens[close + 2].text == ">":
+            for token in tokens[close + 3:member.end]:
+                if token.text in ("{", ";", "where"):
+                    break
+                returns.append(canonical_ident(token.text))
+        constructor = "Self" in returns or owner in returns
+        return (1, 0 if constructor else 1, private), 1 if constructor else 2
+    if reference and mutable:
+        return (4, 0, private), 5
+    if reference:
+        return (3, 0, private), 4
+    return (5, 0, private), 6
+
+
 def check_layout(source):
     lexed = tokenize(source)
     tokens = [
@@ -426,6 +523,35 @@ def check_layout(source):
         for previous, member in zip(members, members[1:]):
             if not blank_between(previous, member):
                 yield tokens[member.start].line, "R12 requires a blank line between methods"
+
+    def check_impl_order(item):
+        # STD-12 R22: members of an inherent impl keep one fixed order.
+        parts = impl_header(tokens, item)
+        if parts is None or parts[0] or not parts[1]:
+            return
+        names = [word for word in parts[1] if word != "::"]
+        owner = canonical_ident(names[0] if names[0] not in ("<", "&") else "")
+        head = item.head + (tokens[item.head].text == "unsafe")
+        body = head + 1
+        while body < item.end and tokens[body].text != "{":
+            body = matching[body] + 1 if body in matching else body + 1
+        if body >= item.end:
+            return
+        previous = None
+        for member in module_items(tokens, matching, body + 1, matching[body]):
+            ranked = impl_member_order(tokens, matching, member, owner)
+            if ranked is None:
+                continue
+            if previous is not None and ranked[0] < previous[0]:
+                label = R22_LABELS[ranked[1]] + (" (private)" if ranked[0][2] else "")
+                after = R22_LABELS[previous[1]] + (" (private)" if previous[0][2] else "")
+                yield tokens[member.start].line, (
+                    "R22 orders an inherent impl as associated consts and types, "
+                    "constructors, other associated functions, with_ methods, &self, "
+                    f"&mut self and self methods, visible before private: {label} "
+                    f"follows {after}"
+                )
+            previous = ranked
 
     def check_module(start, stop):
         items = list(module_items(tokens, matching, start, stop))
@@ -467,6 +593,7 @@ def check_layout(source):
                 yield from check_module(item.head + 3, item.end - 1)
             elif item.kind == "other":
                 yield from check_impl_members(item)
+                yield from check_impl_order(item)
             previous = item
 
     yield from check_module(0, len(tokens))

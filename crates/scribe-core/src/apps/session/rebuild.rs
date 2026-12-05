@@ -356,6 +356,18 @@ pub struct RebuildBasis {
 }
 
 impl RebuildBasis {
+    /// The session this basis names.
+    #[must_use]
+    pub fn session(&self) -> &SessionId {
+        &self.session_id
+    }
+
+    /// The agent rebuilding it.
+    #[must_use]
+    pub fn author(&self) -> &AuthorName {
+        &self.author
+    }
+
     fn seal_of(&self) -> String {
         let updated = self
             .expected_updated
@@ -414,18 +426,6 @@ impl RebuildBasis {
             ));
         }
         Ok(self)
-    }
-
-    /// The session this basis names.
-    #[must_use]
-    pub fn session(&self) -> &SessionId {
-        &self.session_id
-    }
-
-    /// The agent rebuilding it.
-    #[must_use]
-    pub fn author(&self) -> &AuthorName {
-        &self.author
     }
 }
 

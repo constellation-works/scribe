@@ -157,16 +157,6 @@ pub enum CaptureFrom {
 }
 
 impl CaptureFrom {
-    /// The config token.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::User => "user",
-            Self::Assistant => "assistant",
-            Self::Both => "both",
-        }
-    }
-
     /// Parse the config token.
     #[must_use]
     pub fn parse(token: &str) -> Option<Self> {
@@ -175,6 +165,16 @@ impl CaptureFrom {
             "assistant" => Some(Self::Assistant),
             "both" => Some(Self::Both),
             _ => None,
+        }
+    }
+
+    /// The config token.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Assistant => "assistant",
+            Self::Both => "both",
         }
     }
 
@@ -201,15 +201,6 @@ pub enum CaptureRoute {
 }
 
 impl CaptureRoute {
-    /// The config token.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Propose => "propose",
-            Self::Write => "write",
-        }
-    }
-
     /// Parse the config token.
     #[must_use]
     pub fn parse(token: &str) -> Option<Self> {
@@ -217,6 +208,15 @@ impl CaptureRoute {
             "propose" => Some(Self::Propose),
             "write" => Some(Self::Write),
             _ => None,
+        }
+    }
+
+    /// The config token.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Propose => "propose",
+            Self::Write => "write",
         }
     }
 }
@@ -427,28 +427,6 @@ impl TagTable {
         }
     }
 
-    /// The parsed name, aliases and description of a shipped tag, with every
-    /// other field at its unset default: no review interval, no action, no
-    /// quote or evidence requirement, and no capture rules. A shipped
-    /// constructor states its non-default settings over this. `None` when the
-    /// name or an alias is not a valid tag name.
-    fn shipped_base(name: &str, aliases: &[&str], description: &str) -> Option<TagDef> {
-        Some(TagDef {
-            name: name.parse().ok()?,
-            aliases: aliases
-                .iter()
-                .map(|alias| alias.parse())
-                .collect::<Result<_, _>>()
-                .ok()?,
-            description: Some(description.to_owned()),
-            stale_after_days: None,
-            action: None,
-            require_quote: false,
-            require_evidence: false,
-            capture: CaptureRules::default(),
-        })
-    }
-
     /// The shipped `handoff` tag: a memory tag with `require_quote = true`
     /// and no capture rules (2_design.md §16).
     #[must_use]
@@ -508,6 +486,28 @@ impl TagTable {
             require_quote,
             capture: CaptureRules::shipped(n),
             ..base
+        })
+    }
+
+    /// The parsed name, aliases and description of a shipped tag, with every
+    /// other field at its unset default: no review interval, no action, no
+    /// quote or evidence requirement, and no capture rules. A shipped
+    /// constructor states its non-default settings over this. `None` when the
+    /// name or an alias is not a valid tag name.
+    fn shipped_base(name: &str, aliases: &[&str], description: &str) -> Option<TagDef> {
+        Some(TagDef {
+            name: name.parse().ok()?,
+            aliases: aliases
+                .iter()
+                .map(|alias| alias.parse())
+                .collect::<Result<_, _>>()
+                .ok()?,
+            description: Some(description.to_owned()),
+            stale_after_days: None,
+            action: None,
+            require_quote: false,
+            require_evidence: false,
+            capture: CaptureRules::default(),
         })
     }
 

@@ -155,18 +155,6 @@ impl EntryId {
         Self { tag, number }
     }
 
-    /// The tag the entry belongs to.
-    #[must_use]
-    pub fn tag(&self) -> &TagName {
-        &self.tag
-    }
-
-    /// The number within the tag.
-    #[must_use]
-    pub fn number(&self) -> u64 {
-        self.number.get()
-    }
-
     /// The id for the next entry in `tag`: one past the highest number among
     /// `existing` ids in that tag, or `<tag>-1`. Ids of other tags are
     /// ignored. The store calls this under its lock, so a number is never
@@ -182,6 +170,18 @@ impl EntryId {
             tag: tag.clone(),
             number: NonZeroU64::new(highest.saturating_add(1)).unwrap_or(NonZeroU64::MAX),
         }
+    }
+
+    /// The tag the entry belongs to.
+    #[must_use]
+    pub fn tag(&self) -> &TagName {
+        &self.tag
+    }
+
+    /// The number within the tag.
+    #[must_use]
+    pub fn number(&self) -> u64 {
+        self.number.get()
     }
 }
 

@@ -200,16 +200,6 @@ pub struct Config {
 }
 
 impl Config {
-    /// What a request for `model_use` is voiced with: `[user] name` and
-    /// that use's `[instructions]` text, when the file sets them.
-    #[must_use]
-    pub fn voice(&self, model_use: crate::voice::ModelUse) -> crate::voice::Voice {
-        crate::voice::Voice {
-            user: self.user.clone(),
-            instructions: self.instructions.get(model_use).map(str::to_owned),
-        }
-    }
-
     /// Parse `config.toml`'s text. A missing table or key takes its default;
     /// an unknown key, a bad value or an ambiguous tag word is refused.
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
@@ -257,6 +247,16 @@ impl Config {
             },
             instructions: raw.instructions.resolve().map_err(unlocated)?,
         })
+    }
+
+    /// What a request for `model_use` is voiced with: `[user] name` and
+    /// that use's `[instructions]` text, when the file sets them.
+    #[must_use]
+    pub fn voice(&self, model_use: crate::voice::ModelUse) -> crate::voice::Voice {
+        crate::voice::Voice {
+            user: self.user.clone(),
+            instructions: self.instructions.get(model_use).map(str::to_owned),
+        }
     }
 
     /// Every environment variable whose value the redactor masks, each once.

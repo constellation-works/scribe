@@ -211,11 +211,6 @@ impl ShortIds {
         }
     }
 
-    /// Associate provider ids with their stable session aliases.
-    pub fn set_aliases(&mut self, aliases: impl IntoIterator<Item = (String, String)>) {
-        self.aliases = aliases.into_iter().collect();
-    }
-
     /// A copy that displays prefixes in place of aliases.
     #[must_use]
     pub fn prefixes_only(&self) -> Self {
@@ -254,6 +249,11 @@ impl ShortIds {
             Some((end, _)) => &id[..end],
             None => id,
         }
+    }
+
+    /// Associate provider ids with their stable session aliases.
+    pub fn set_aliases(&mut self, aliases: impl IntoIterator<Item = (String, String)>) {
+        self.aliases = aliases.into_iter().collect();
     }
 }
 

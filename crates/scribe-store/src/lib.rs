@@ -218,6 +218,23 @@ pub struct Store {
 }
 
 impl Store {
+    /// A store at `root`. Performs no I/O. The caller resolves `root`
+    /// (STD-02 R3): this crate never reads the environment or the home
+    /// directory.
+    pub fn open(root: impl Into<PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            lock_wait: DEFAULT_LOCK_WAIT,
+        }
+    }
+
+    /// Override how long a writer waits for the lock.
+    #[must_use]
+    pub fn with_lock_wait(mut self, wait: Duration) -> Self {
+        self.lock_wait = wait;
+        self
+    }
+
     /// The kit log shares the store root, including when the root itself is a link.
     ///
     /// # Errors
@@ -241,23 +258,6 @@ impl Store {
             .preflight()
             .map_err(|error| db::from_sqlite_error(error, started))?;
         self.check_stamp()
-    }
-
-    /// A store at `root`. Performs no I/O. The caller resolves `root`
-    /// (STD-02 R3): this crate never reads the environment or the home
-    /// directory.
-    pub fn open(root: impl Into<PathBuf>) -> Self {
-        Self {
-            root: root.into(),
-            lock_wait: DEFAULT_LOCK_WAIT,
-        }
-    }
-
-    /// Override how long a writer waits for the lock.
-    #[must_use]
-    pub fn with_lock_wait(mut self, wait: Duration) -> Self {
-        self.lock_wait = wait;
-        self
     }
 
     /// The data directory.

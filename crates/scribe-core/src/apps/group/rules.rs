@@ -42,6 +42,19 @@ impl GroupConsent {
         Self::verify_matching(session, provider, bytes, quote, None)
     }
 
+    /// [`GroupConsent::verify`] for closing `group`, its canonical `g-<n>` id.
+    /// The quote must also name the group as a whole word, so `g-1` does not
+    /// match `g-12`. The consent authorizes closing that group only.
+    pub fn verify_close(
+        session: SessionId,
+        provider: Provider,
+        bytes: &[u8],
+        quote: &str,
+        group: &str,
+    ) -> crate::Result<Self> {
+        Self::verify_matching(session, provider, bytes, quote, Some(group))
+    }
+
     fn verify_matching(
         session: SessionId,
         provider: Provider,
@@ -111,19 +124,6 @@ impl GroupConsent {
                 ConsentScope::Close(group.to_owned())
             }),
         })
-    }
-
-    /// [`GroupConsent::verify`] for closing `group`, its canonical `g-<n>` id.
-    /// The quote must also name the group as a whole word, so `g-1` does not
-    /// match `g-12`. The consent authorizes closing that group only.
-    pub fn verify_close(
-        session: SessionId,
-        provider: Provider,
-        bytes: &[u8],
-        quote: &str,
-        group: &str,
-    ) -> crate::Result<Self> {
-        Self::verify_matching(session, provider, bytes, quote, Some(group))
     }
 
     /// Whether this consent was verified for opening a group.

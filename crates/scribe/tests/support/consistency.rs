@@ -112,19 +112,6 @@ impl Setup {
         );
     }
 
-    /// The fake `claude`: counts its calls and answers `body` as
-    /// `claude -p --output-format json` does.
-    fn answer(&self, body: &Value) {
-        let envelope = json!({"type": "result", "subtype": "success", "is_error": false,
-                              "result": "", "structured_output": body});
-        self.fx.fake_program(
-            "claude",
-            &format!(
-                "#!/bin/sh\necho call >> \"$HOME/claude-calls\"\ncat > /dev/null\necho '{envelope}'\n"
-            ),
-        );
-    }
-
     pub(super) fn calls(&self) -> usize {
         std::fs::read_to_string(self.fx.home().join("claude-calls"))
             .map_or(0, |t| t.lines().count())
@@ -209,6 +196,19 @@ impl Setup {
 
     pub(super) fn write_proposals(&self, proposals: &Value) {
         seed_proposals(&self.fx.root(), proposals);
+    }
+
+    /// The fake `claude`: counts its calls and answers `body` as
+    /// `claude -p --output-format json` does.
+    fn answer(&self, body: &Value) {
+        let envelope = json!({"type": "result", "subtype": "success", "is_error": false,
+                              "result": "", "structured_output": body});
+        self.fx.fake_program(
+            "claude",
+            &format!(
+                "#!/bin/sh\necho call >> \"$HOME/claude-calls\"\ncat > /dev/null\necho '{envelope}'\n"
+            ),
+        );
     }
 }
 

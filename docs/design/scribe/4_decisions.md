@@ -6173,7 +6173,7 @@ unadopted in this repository.
 ## STD-12@4 gates deferred at adoption are recorded per rule
 
 **Recorded:** 2026-11-26 · [ORB-28921] · **Daniel's direction**
-**Code anchors:** `Makefile` `fmt-check`, `structure` and `clippy`; `rustfmt.toml`; `clippy.toml`; `Cargo.toml` `[workspace.lints]`; `scripts/check-source-style.sh` (STD-12 §R26)
+**Code anchors:** `Makefile` `fmt-check`, `structure` and `clippy`; `rustfmt.toml`; `clippy.toml`; `Cargo.toml` `[workspace.lints]`; `scripts/check-source-style.sh` (STD-12 §R21, §R22 and §R26)
 
 ### Context
 
@@ -6183,7 +6183,7 @@ STD-12's checks name one gate per rule, and its Adopting v1 clause lets an exist
 
 Each MUST rule below without its gate is deviated from as recorded: `STD-12@4 §Rn`, its status, and its follow-up. Existing checks stay active. Already met: §R3 and §R11 (`make fmt-check`; `rustfmt.toml` holds only `edition` and `max_width = 100`) and §R18 (`missing_docs` at warn, run with `-D warnings` by `make ci-lint`).
 
-At adoption, §R20 and §R23 had cited adoption deviations pending ORB-28950. That task enables both lints at warn; `make ci-lint` verifies the configured item groups and struct field order across workspace targets with `-D warnings`. The cleanup tasks (ORB-28939 config; ORB-28941 to ORB-28949 disjoint source batches) prepared the tree for enforcement, and no duplicate gate task was filed. §R21 is enforced by the source-style gate; §R22 uses the separate template style-gate path. §R24 and §R25 are review-only, as are STD-02@10 §R50 and §R52.
+At adoption, §R20 and §R23 had cited adoption deviations pending ORB-28950. That task enables both lints at warn; `make ci-lint` verifies the configured item groups and struct field order across workspace targets with `-D warnings`. The cleanup tasks (ORB-28939 config; ORB-28941 to ORB-28949 disjoint source batches) prepared the tree for enforcement, and no duplicate gate task was filed. §R21 and §R22 are enforced by the source-style gate. §R24 and §R25 are review-only, as are STD-02@10 §R50 and §R52.
 
 | Rule | Gate (checks.md) | Status | Evidence | Follow-up |
 |---|---|---|---|---|
@@ -6196,7 +6196,7 @@ At adoption, §R20 and §R23 had cited adoption deviations pending ORB-28950. Th
 | STD-12@4 §R19, `rustfmt::skip` comment | `scripts/check-source-style.sh` | met | 0 uses; `scripts/check-source-style.sh` rejects `#[rustfmt::skip]` without a preceding comment naming alignment or generation, with accepting and rejecting fixtures; no code change. | closed by ORB-32184 |
 | STD-12@4 §R20, top-level item order | `clippy::arbitrary_source_item_ordering` with the STD-12 groupings in `clippy.toml` | met | Enabled at warn; `make ci-lint` passes all workspace targets with `-D warnings` on Clippy 1.96.0. The missed `RefreshCommitState` ordering in `crates/scribe-core/src/apps/memory/verbs.rs` was corrected. | closed by ORB-28950 after ORB-28939 (config) and ORB-28941 to ORB-28949 (disjoint source batches) |
 | STD-12@4 §R21, type adjacent to its impls | `scripts/check-source-style.sh` | met | Types and their impls are adjacent and ordered; the source-style gate has accepting and rejecting fixtures. | closed by ORB-32185 |
-| STD-12@4 §R22, order inside an impl | `scripts/check-source-style.sh` | deferred | not measured; the script currently checks §R26 only | extend the script with the impl-order check |
+| STD-12@4 §R22, order inside an impl | `scripts/check-source-style.sh` | met | 52 members out of order in 37 of 298 inherent impls across 31 files, each fixed by reordering with no behavior change; the gate ranks consts and types, receiverless functions (constructors first), `with_*` methods, `&self`, `&mut self` and `self` methods, visible before private within each group, with accepting and rejecting fixtures in `scripts/tests/check-gates.sh`. Trait impls and macro-written members are not ranked. | closed by ORB-32343 |
 | STD-12@4 §R23, struct literal field order | `clippy::inconsistent_struct_constructor` with `check-inconsistent-struct-field-initializers = true` | met | Enabled at warn; `make ci-lint` passes all workspace targets with `-D warnings` on Clippy 1.96.0. | closed by ORB-28950 after ORB-28939 (config) and ORB-28941 to ORB-28949 (disjoint source batches) |
 | STD-12@4 §R26, no `super::super` | `scripts/check-source-style.sh` | met | The 11 audited matches (9 code paths and 2 comments) are removed; `make ci-fast` checks the text-match gate, including a rejecting and accepting fixture. | closed by ORB-28928 |
 

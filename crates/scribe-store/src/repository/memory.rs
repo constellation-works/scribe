@@ -188,87 +188,22 @@ thread_local! {
 }
 
 impl Store {
-    fn memory_dir(&self) -> PathBuf {
-        self.root.join(MEMORY_DIR)
-    }
-
-    /// A journal path, checked: `profile.md`, `now/<stem>.md`,
-    /// `milestones/<stem>.md` or a format-24 `m-<n>.md`.
-    fn op_path(&self, rel: &str) -> Result<PathBuf> {
-        let bad = || {
-            Error::corrupt(
-                self.root.join(crate::db::DB_FILE),
-                format!("the memory journal names a path outside memory/: {rel}"),
-            )
-        };
-        let valid = rel == PROFILE_FILE
-            || rel
-                .strip_suffix(RECORD_EXT)
-                .and_then(|stem| {
-                    stem.strip_prefix("now/")
-                        .or_else(|| stem.strip_prefix("milestones/"))
-                })
-                .is_some_and(|stem| stem.parse::<Stem>().is_ok())
-            || rel
-                .strip_suffix(RECORD_EXT)
-                .and_then(|stem| stem.strip_prefix("m-"))
-                .is_some_and(|n| {
-                    !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit())
-                });
-        if valid {
-            Ok(self.memory_dir().join(rel))
-        } else {
-            Err(bad())
+    /// Tests: the crash [`CRASH_AFTER_COMMIT`] injects, once.
+    #[allow(
+        clippy::unnecessary_wraps,
+        unused_variables,
+        reason = "returns Err only when test crash injection is compiled in"
+    )]
+    fn crash_after_commit(dir: &Path) -> Result<()> {
+        #[cfg(any(test, feature = "test-support"))]
+        if CRASH_AFTER_COMMIT.with(|c| c.replace(false)) {
+            return Err(Error::io(
+                "apply the memory journal in",
+                dir.to_path_buf(),
+                std::io::Error::other("a crash injected by a test"),
+            ));
         }
-    }
-
-    /// Apply a journal's operations in order; each leaves the same file
-    /// when applied again. Returns the sha256 of `profile.md` when one
-    /// wrote it.
-    fn apply_ops(&self, ops: &[FileOp]) -> Result<Option<String>> {
-        let mut profile_sha = None;
-        for op in ops {
-            let path = self.op_path(&op.path)?;
-            match &op.content {
-                Some(content) => {
-                    if let Some(parent) = path.parent() {
-                        self.prepare_subdir(parent)?;
-                    }
-                    cw_fs::write_atomic(&path, content.as_bytes())?;
-                    if op.path == PROFILE_FILE {
-                        profile_sha = Some(sha256(content));
-                    }
-                }
-                None => files::remove(&self.root, &path)?,
-            }
-        }
-        Ok(profile_sha)
-    }
-
-    /// Replay every open journal: apply its operations, then close it.
-    fn replay(&self, writer: &mut Writer<'_>) -> Result<usize> {
-        let open = writer.open_journals()?;
-        for journal in &open {
-            let sha = self.apply_ops(&journal.ops)?;
-            writer.close(journal, sha.as_deref())?;
-        }
-        Ok(open.len())
-    }
-
-    /// Commit `commit`, apply its file operations and close its journal.
-    /// Nothing for an empty commit.
-    fn commit_memory(
-        &self,
-        writer: &mut Writer<'_>,
-        commit: &MemoryCommit,
-        now: OffsetDateTime,
-    ) -> Result<Option<Journal>> {
-        if commit.is_empty() {
-            return Ok(None);
-        }
-        let journal = writer.commit(commit, now)?;
-        self.finish_journal(writer, journal.as_ref())?;
-        Ok(journal)
+        Ok(())
     }
 
     /// Apply a committed journal's file operations, then close it: after
@@ -306,96 +241,6 @@ impl Store {
             let mut writer = Writer::new(&conn, &self.root);
             self.replay(&mut writer)?;
             Ok(())
-        })
-    }
-
-    /// Tests: the crash [`CRASH_AFTER_COMMIT`] injects, once.
-    #[allow(
-        clippy::unnecessary_wraps,
-        unused_variables,
-        reason = "returns Err only when test crash injection is compiled in"
-    )]
-    fn crash_after_commit(dir: &Path) -> Result<()> {
-        #[cfg(any(test, feature = "test-support"))]
-        if CRASH_AFTER_COMMIT.with(|c| c.replace(false)) {
-            return Err(Error::io(
-                "apply the memory journal in",
-                dir.to_path_buf(),
-                std::io::Error::other("a crash injected by a test"),
-            ));
-        }
-        Ok(())
-    }
-
-    /// Every item file under `memory/<sub>/`, in stem order, and the files
-    /// that did not parse. Reads only.
-    fn read_items<T>(
-        &self,
-        sub: &str,
-        decode: fn(&Path, &[u8], &str) -> Result<T>,
-    ) -> Result<(Vec<T>, Vec<Skipped>)> {
-        let mut items = Vec::new();
-        let mut skipped = Vec::new();
-        let dir = self.memory_dir().join(sub);
-        if !cw_fs::inspect_dir(&self.memory_dir())? || !cw_fs::inspect_dir(&dir)? {
-            return Ok((items, skipped));
-        }
-        let mut names: Vec<String> = crate::visible(cw_fs::list(&dir)?).collect();
-        names.sort();
-        for name in names {
-            let Some(stem) = name.strip_suffix(RECORD_EXT) else {
-                continue;
-            };
-            let path = dir.join(&name);
-            if !cw_fs::inspect_file(&path)? {
-                continue;
-            }
-            match decode(&path, &files::read(&path)?, stem) {
-                Ok(item) => items.push(item),
-                Err(error @ Error::Corrupt { .. }) => skipped.push(Skipped { path, error }),
-                Err(other) => return Err(other),
-            }
-        }
-        Ok((items, skipped))
-    }
-
-    /// How many format-24 `memory/m-<n>.md` items the next store write
-    /// archives. Reads only.
-    fn legacy_count(&self) -> Result<usize> {
-        let dir = self.memory_dir();
-        if !cw_fs::inspect_dir(&dir)? {
-            return Ok(0);
-        }
-        Ok(crate::visible(cw_fs::list(&dir)?)
-            .filter(|name| {
-                name.strip_suffix(RECORD_EXT)
-                    .is_some_and(|stem| stem.starts_with("m-"))
-            })
-            .count())
-    }
-
-    fn profile_text(&self) -> Result<Option<String>> {
-        let path = self.memory_dir().join(PROFILE_FILE);
-        if !cw_fs::inspect_dir(&self.memory_dir())? || !cw_fs::inspect_file(&path)? {
-            return Ok(None);
-        }
-        String::from_utf8(files::read(&path)?)
-            .map(Some)
-            .map_err(|e| Error::corrupt(&path, e))
-    }
-
-    /// Every memory file a write needs, refusing one that does not parse:
-    /// without every item, an update could open a second file for one event.
-    fn files_for_write(&self) -> Result<MemoryFiles> {
-        let (now, a) = self.read_items(NOW_DIR, codec::decode_now)?;
-        let (milestones, b) = self.read_items(MILESTONES_DIR, codec::decode_milestone)?;
-        if let Some(bad) = a.into_iter().chain(b).next() {
-            return Err(bad.error);
-        }
-        Ok(MemoryFiles {
-            now,
-            milestones,
-            profile: self.profile_text()?,
         })
     }
 
@@ -552,87 +397,6 @@ impl Store {
         ))
     }
 
-    /// One memory write inside the write the caller runs: replay any open
-    /// journal, then `f`'s commit, its files applied
-    /// and its journal closed once the write commits.
-    fn memory_write<T>(
-        &self,
-        now: OffsetDateTime,
-        f: impl FnOnce(&mut Writer<'_>, &MemoryFiles) -> Result<(MemoryCommit, T)>,
-    ) -> Result<(T, Option<Journal>)> {
-        self.prepare_subdir(&self.memory_dir())?;
-        let conn = db::open_writer(&self.root, self.lock_wait)?;
-        let mut writer = Writer::new(&conn, &self.root);
-        let files = self.prepare_memory(&mut writer)?;
-        let (commit, out) = f(&mut writer, &files)?;
-        let journal = self.commit_memory(&mut writer, &commit, now)?;
-        drop(writer);
-        drop(conn);
-        self.stamp_format()?;
-        Ok((out, journal))
-    }
-
-    /// The start of every memory write, inside the caller's write: replay
-    /// any open journal (one an earlier step of the same command left is
-    /// applied here, so this step reads the files it wrote), then read the
-    /// files as they now stand.
-    fn prepare_memory(&self, writer: &mut Writer<'_>) -> Result<MemoryFiles> {
-        self.prepare_subdir(&self.memory_dir())?;
-        self.files_after_journals(writer)
-    }
-
-    /// The memory files as the open journals leave them: inside a write,
-    /// the files on disk with every open journal's operations laid over
-    /// them in order, and the journals applied once the write commits, so
-    /// a rollback never leaves a file the database does not record. With no
-    /// write under way, the journals are replayed now.
-    fn files_after_journals(&self, writer: &mut Writer<'_>) -> Result<MemoryFiles> {
-        let open = writer.open_journals()?;
-        if open.is_empty() || !self.defer_journals() {
-            self.replay(writer)?;
-            return self.files_for_write();
-        }
-        let mut files = self.files_for_write()?;
-        for op in open.iter().flat_map(|j| &j.ops) {
-            self.overlay(&mut files, op)?;
-        }
-        Ok(files)
-    }
-
-    /// Lay one journal operation over `files`, as applying it would.
-    fn overlay(&self, files: &mut MemoryFiles, op: &FileOp) -> Result<()> {
-        let path = self.op_path(&op.path)?;
-        if op.path == PROFILE_FILE {
-            files.profile.clone_from(&op.content);
-            return Ok(());
-        }
-        let stem = op.path.strip_suffix(RECORD_EXT).unwrap_or(&op.path);
-        if let Some(stem) = stem.strip_prefix("now/") {
-            files.now.retain(|n| n.stem.as_str() != stem);
-            if let Some(content) = &op.content {
-                files
-                    .now
-                    .push(codec::decode_now(&path, content.as_bytes(), stem)?);
-                files
-                    .now
-                    .sort_by(|a, b| a.stem.as_str().cmp(b.stem.as_str()));
-            }
-        } else if let Some(stem) = stem.strip_prefix("milestones/") {
-            files.milestones.retain(|m| m.stem.as_str() != stem);
-            if let Some(content) = &op.content {
-                files
-                    .milestones
-                    .push(codec::decode_milestone(&path, content.as_bytes(), stem)?);
-                files
-                    .milestones
-                    .sort_by(|a, b| a.stem.as_str().cmp(b.stem.as_str()));
-            }
-        }
-        // A format-24 `m-<n>.md` operation a journal from before phase 8
-        // left is applied but not read: the next store write archives the file.
-        Ok(())
-    }
-
     /// A pass window's memory step under the lock the caller holds, after
     /// any open journal is replayed: `Plan` runs the caller's planner
     /// against this write's rows and the current files. The pass commits
@@ -784,6 +548,242 @@ impl Store {
         let writer = Writer::new(&conn, &self.root);
         writer.scrub_journal(journal.0.as_ref(), |_| Ok(false))?;
         db::scope::Scope::truncate_later(&self.root);
+        Ok(())
+    }
+
+    fn memory_dir(&self) -> PathBuf {
+        self.root.join(MEMORY_DIR)
+    }
+
+    /// A journal path, checked: `profile.md`, `now/<stem>.md`,
+    /// `milestones/<stem>.md` or a format-24 `m-<n>.md`.
+    fn op_path(&self, rel: &str) -> Result<PathBuf> {
+        let bad = || {
+            Error::corrupt(
+                self.root.join(crate::db::DB_FILE),
+                format!("the memory journal names a path outside memory/: {rel}"),
+            )
+        };
+        let valid = rel == PROFILE_FILE
+            || rel
+                .strip_suffix(RECORD_EXT)
+                .and_then(|stem| {
+                    stem.strip_prefix("now/")
+                        .or_else(|| stem.strip_prefix("milestones/"))
+                })
+                .is_some_and(|stem| stem.parse::<Stem>().is_ok())
+            || rel
+                .strip_suffix(RECORD_EXT)
+                .and_then(|stem| stem.strip_prefix("m-"))
+                .is_some_and(|n| {
+                    !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit())
+                });
+        if valid {
+            Ok(self.memory_dir().join(rel))
+        } else {
+            Err(bad())
+        }
+    }
+
+    /// Apply a journal's operations in order; each leaves the same file
+    /// when applied again. Returns the sha256 of `profile.md` when one
+    /// wrote it.
+    fn apply_ops(&self, ops: &[FileOp]) -> Result<Option<String>> {
+        let mut profile_sha = None;
+        for op in ops {
+            let path = self.op_path(&op.path)?;
+            match &op.content {
+                Some(content) => {
+                    if let Some(parent) = path.parent() {
+                        self.prepare_subdir(parent)?;
+                    }
+                    cw_fs::write_atomic(&path, content.as_bytes())?;
+                    if op.path == PROFILE_FILE {
+                        profile_sha = Some(sha256(content));
+                    }
+                }
+                None => files::remove(&self.root, &path)?,
+            }
+        }
+        Ok(profile_sha)
+    }
+
+    /// Replay every open journal: apply its operations, then close it.
+    fn replay(&self, writer: &mut Writer<'_>) -> Result<usize> {
+        let open = writer.open_journals()?;
+        for journal in &open {
+            let sha = self.apply_ops(&journal.ops)?;
+            writer.close(journal, sha.as_deref())?;
+        }
+        Ok(open.len())
+    }
+
+    /// Commit `commit`, apply its file operations and close its journal.
+    /// Nothing for an empty commit.
+    fn commit_memory(
+        &self,
+        writer: &mut Writer<'_>,
+        commit: &MemoryCommit,
+        now: OffsetDateTime,
+    ) -> Result<Option<Journal>> {
+        if commit.is_empty() {
+            return Ok(None);
+        }
+        let journal = writer.commit(commit, now)?;
+        self.finish_journal(writer, journal.as_ref())?;
+        Ok(journal)
+    }
+
+    /// Every item file under `memory/<sub>/`, in stem order, and the files
+    /// that did not parse. Reads only.
+    fn read_items<T>(
+        &self,
+        sub: &str,
+        decode: fn(&Path, &[u8], &str) -> Result<T>,
+    ) -> Result<(Vec<T>, Vec<Skipped>)> {
+        let mut items = Vec::new();
+        let mut skipped = Vec::new();
+        let dir = self.memory_dir().join(sub);
+        if !cw_fs::inspect_dir(&self.memory_dir())? || !cw_fs::inspect_dir(&dir)? {
+            return Ok((items, skipped));
+        }
+        let mut names: Vec<String> = crate::visible(cw_fs::list(&dir)?).collect();
+        names.sort();
+        for name in names {
+            let Some(stem) = name.strip_suffix(RECORD_EXT) else {
+                continue;
+            };
+            let path = dir.join(&name);
+            if !cw_fs::inspect_file(&path)? {
+                continue;
+            }
+            match decode(&path, &files::read(&path)?, stem) {
+                Ok(item) => items.push(item),
+                Err(error @ Error::Corrupt { .. }) => skipped.push(Skipped { path, error }),
+                Err(other) => return Err(other),
+            }
+        }
+        Ok((items, skipped))
+    }
+
+    /// How many format-24 `memory/m-<n>.md` items the next store write
+    /// archives. Reads only.
+    fn legacy_count(&self) -> Result<usize> {
+        let dir = self.memory_dir();
+        if !cw_fs::inspect_dir(&dir)? {
+            return Ok(0);
+        }
+        Ok(crate::visible(cw_fs::list(&dir)?)
+            .filter(|name| {
+                name.strip_suffix(RECORD_EXT)
+                    .is_some_and(|stem| stem.starts_with("m-"))
+            })
+            .count())
+    }
+
+    fn profile_text(&self) -> Result<Option<String>> {
+        let path = self.memory_dir().join(PROFILE_FILE);
+        if !cw_fs::inspect_dir(&self.memory_dir())? || !cw_fs::inspect_file(&path)? {
+            return Ok(None);
+        }
+        String::from_utf8(files::read(&path)?)
+            .map(Some)
+            .map_err(|e| Error::corrupt(&path, e))
+    }
+
+    /// Every memory file a write needs, refusing one that does not parse:
+    /// without every item, an update could open a second file for one event.
+    fn files_for_write(&self) -> Result<MemoryFiles> {
+        let (now, a) = self.read_items(NOW_DIR, codec::decode_now)?;
+        let (milestones, b) = self.read_items(MILESTONES_DIR, codec::decode_milestone)?;
+        if let Some(bad) = a.into_iter().chain(b).next() {
+            return Err(bad.error);
+        }
+        Ok(MemoryFiles {
+            now,
+            milestones,
+            profile: self.profile_text()?,
+        })
+    }
+
+    /// One memory write inside the write the caller runs: replay any open
+    /// journal, then `f`'s commit, its files applied
+    /// and its journal closed once the write commits.
+    fn memory_write<T>(
+        &self,
+        now: OffsetDateTime,
+        f: impl FnOnce(&mut Writer<'_>, &MemoryFiles) -> Result<(MemoryCommit, T)>,
+    ) -> Result<(T, Option<Journal>)> {
+        self.prepare_subdir(&self.memory_dir())?;
+        let conn = db::open_writer(&self.root, self.lock_wait)?;
+        let mut writer = Writer::new(&conn, &self.root);
+        let files = self.prepare_memory(&mut writer)?;
+        let (commit, out) = f(&mut writer, &files)?;
+        let journal = self.commit_memory(&mut writer, &commit, now)?;
+        drop(writer);
+        drop(conn);
+        self.stamp_format()?;
+        Ok((out, journal))
+    }
+
+    /// The start of every memory write, inside the caller's write: replay
+    /// any open journal (one an earlier step of the same command left is
+    /// applied here, so this step reads the files it wrote), then read the
+    /// files as they now stand.
+    fn prepare_memory(&self, writer: &mut Writer<'_>) -> Result<MemoryFiles> {
+        self.prepare_subdir(&self.memory_dir())?;
+        self.files_after_journals(writer)
+    }
+
+    /// The memory files as the open journals leave them: inside a write,
+    /// the files on disk with every open journal's operations laid over
+    /// them in order, and the journals applied once the write commits, so
+    /// a rollback never leaves a file the database does not record. With no
+    /// write under way, the journals are replayed now.
+    fn files_after_journals(&self, writer: &mut Writer<'_>) -> Result<MemoryFiles> {
+        let open = writer.open_journals()?;
+        if open.is_empty() || !self.defer_journals() {
+            self.replay(writer)?;
+            return self.files_for_write();
+        }
+        let mut files = self.files_for_write()?;
+        for op in open.iter().flat_map(|j| &j.ops) {
+            self.overlay(&mut files, op)?;
+        }
+        Ok(files)
+    }
+
+    /// Lay one journal operation over `files`, as applying it would.
+    fn overlay(&self, files: &mut MemoryFiles, op: &FileOp) -> Result<()> {
+        let path = self.op_path(&op.path)?;
+        if op.path == PROFILE_FILE {
+            files.profile.clone_from(&op.content);
+            return Ok(());
+        }
+        let stem = op.path.strip_suffix(RECORD_EXT).unwrap_or(&op.path);
+        if let Some(stem) = stem.strip_prefix("now/") {
+            files.now.retain(|n| n.stem.as_str() != stem);
+            if let Some(content) = &op.content {
+                files
+                    .now
+                    .push(codec::decode_now(&path, content.as_bytes(), stem)?);
+                files
+                    .now
+                    .sort_by(|a, b| a.stem.as_str().cmp(b.stem.as_str()));
+            }
+        } else if let Some(stem) = stem.strip_prefix("milestones/") {
+            files.milestones.retain(|m| m.stem.as_str() != stem);
+            if let Some(content) = &op.content {
+                files
+                    .milestones
+                    .push(codec::decode_milestone(&path, content.as_bytes(), stem)?);
+                files
+                    .milestones
+                    .sort_by(|a, b| a.stem.as_str().cmp(b.stem.as_str()));
+            }
+        }
+        // A format-24 `m-<n>.md` operation a journal from before phase 8
+        // left is applied but not read: the next store write archives the file.
         Ok(())
     }
 }

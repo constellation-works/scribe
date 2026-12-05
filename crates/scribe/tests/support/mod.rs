@@ -50,6 +50,13 @@ impl Fixture {
         Self { dir }
     }
 
+    /// A fresh fixture populated with the checked-in store.
+    pub fn seeded() -> Self {
+        let fixture = Self::new();
+        fixture.seed();
+        fixture
+    }
+
     /// [`Fixture::new`] with the temporary directory's name starting with
     /// `prefix`, so every path the test prints holds that literal text
     /// whatever `TMPDIR` is.
@@ -60,13 +67,6 @@ impl Fixture {
             .expect("create temp dir");
         std::fs::create_dir(dir.path().join("home")).expect("create fake home");
         Self { dir }
-    }
-
-    /// A fresh fixture populated with the checked-in store.
-    pub fn seeded() -> Self {
-        let fixture = Self::new();
-        fixture.seed();
-        fixture
     }
 
     /// The data directory the binary is pointed at.

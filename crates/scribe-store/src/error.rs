@@ -254,6 +254,26 @@ impl Error {
         }
     }
 
+    /// A file at `path` that does not parse.
+    pub fn corrupt(
+        path: impl Into<PathBuf>,
+        source: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+    ) -> Self {
+        Self::Corrupt {
+            path: path.into(),
+            source: source.into(),
+        }
+    }
+
+    /// An I/O failure `action` on `path`.
+    pub fn io(action: &'static str, path: impl Into<PathBuf>, source: io::Error) -> Self {
+        Self::Io {
+            action,
+            path: path.into(),
+            source,
+        }
+    }
+
     /// A stable `snake_case` code for this failure, for machine output
     /// (STD-01 R19). Adding a code is fine; changing one is a breaking change.
     #[must_use]
@@ -280,26 +300,6 @@ impl Error {
             Self::NotRegular { .. } => "store_not_regular",
             Self::TooLarge { .. } => "store_too_large",
             Self::Reentrant { .. } => "store_lock_reentrant",
-        }
-    }
-
-    /// A file at `path` that does not parse.
-    pub fn corrupt(
-        path: impl Into<PathBuf>,
-        source: impl Into<Box<dyn std::error::Error + Send + Sync>>,
-    ) -> Self {
-        Self::Corrupt {
-            path: path.into(),
-            source: source.into(),
-        }
-    }
-
-    /// An I/O failure `action` on `path`.
-    pub fn io(action: &'static str, path: impl Into<PathBuf>, source: io::Error) -> Self {
-        Self::Io {
-            action,
-            path: path.into(),
-            source,
         }
     }
 }

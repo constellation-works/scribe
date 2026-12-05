@@ -207,55 +207,6 @@ struct Job<'a, E> {
 }
 
 impl<E: PortError> Job<'_, E> {
-    fn read_transcript(&mut self) -> Result<Option<Conversation>, PassError> {
-        let Some(path) = self
-            .ctx
-            .transcripts
-            .files(self.provider)
-            .map_err(|e| PassError::new(e.code(), e.to_string()))?
-            .into_iter()
-            .find(|(found, _)| found == self.id)
-            .map(|(_, path)| path)
-        else {
-            return Ok(None);
-        };
-        match self.ctx.transcripts.check(self.provider, &path, self.id) {
-            Ok(TranscriptState::Present) => {}
-            Ok(TranscriptState::Missing) => return Ok(None),
-            Err(reason) => {
-                tracing::warn!(session = %self.id, %reason, "not passing: the transcript check failed");
-                return Err(PassError::new("provenance_failed", reason));
-            }
-        }
-        let bytes = self.ctx.transcripts.read(self.provider, &path).map_err(|err| {
-            tracing::warn!(session = %self.id, path = %path.display(), %err, "cannot read the transcript");
-            PassError::new("io_error", format!("cannot read transcript: {err}"))
-        })?;
-        // A catalog switch that `session catalog` did not run itself (one
-        // `/scribe catalog <id>` wrote, or a failed catalog left due) is
-        // passed as a catalog: its windows are `origin: catalog`, it keeps
-        // `cataloged_by`, and an ended transcript ends final and off.
-        if self.catalog.is_none() && self.switch.cataloged_by.is_some() {
-            self.catalog = Some(CatalogRun {
-                project: self.catalog_project.clone().unwrap_or_else(|| {
-                    attributed_project(&bytes, self.config, |cwd| {
-                        self.ctx.transcripts.project_of(cwd)
-                    })
-                }),
-                ended: transcript::survey(&bytes)
-                    .ended
-                    .is_some_and(|last| transcript::is_day_old(last, self.ctx.clock.now())),
-            });
-        }
-        let messages = transcript::parse(&bytes);
-        let conversation = pass::conversation(&messages);
-        Ok((!conversation.is_empty()).then(|| Conversation {
-            messages,
-            conversation,
-            cwd: transcript::cwd(&bytes).unwrap_or_default(),
-        }))
-    }
-
     fn is_final(&self) -> bool {
         self.catalog
             .as_ref()
@@ -404,6 +355,154 @@ impl<E: PortError> Job<'_, E> {
             end,
             last,
             through,
+        }))
+    }
+
+    /// Copy `cataloged_by` from the switch onto the first record. Later
+    /// windows keep it through [`pass::record`].
+    fn stamp_catalog(&self, mut record: SessionRecord) -> SessionRecord {
+        if self.catalog.is_some() && record.cataloged_by.is_none() {
+            record.cataloged_by.clone_from(&self.switch.cataloged_by);
+        }
+        record
+    }
+
+    /// An ended catalog's last window: final record and the switch off,
+    /// in one store call.
+    fn settle_off(
+        &self,
+        record: Option<SessionRecord>,
+        expected: Option<time::OffsetDateTime>,
+    ) -> Result<Option<SessionRecord>, PassError> {
+        super::write_pass(
+            self.ctx.store,
+            self.id,
+            record,
+            super::PassWrite::CatalogFinal,
+            expected,
+            self.redactor,
+            Some(self.switch),
+        )
+        .map_err(|err| {
+            tracing::warn!(session = %self.id, %err, "cannot finish the catalog");
+            PassError::write(err)
+        })
+    }
+
+    /// Write `record` (if any) and settle the switch, in one store call.
+    /// `expected` is the loaded record's `updated` revision, checked by the
+    /// store under its lock; a refusal keeps the session due through
+    /// [`Job::failed`].
+    fn settle(
+        &self,
+        record: Option<SessionRecord>,
+        expected: Option<time::OffsetDateTime>,
+    ) -> Result<Option<SessionRecord>, PassError> {
+        super::write_pass(
+            self.ctx.store,
+            self.id,
+            record,
+            super::PassWrite::Settle(self.switch.final_pass),
+            expected,
+            self.redactor,
+            Some(self.switch),
+        )
+        .map_err(|err| {
+            tracing::warn!(session = %self.id, %err, "cannot write the session pass");
+            PassError::write(err)
+        })
+    }
+
+    fn failure_payload(&self, failure: PassError) -> PassPayload {
+        PassPayload {
+            session: self.id.to_string(),
+            result: "failed",
+            error_code: Some(failure.code),
+            passes: None,
+            dropped_terms: self.dropped_terms,
+            windows: self.windows,
+            segments_sealed: self.segments_sealed,
+            segments: self.segments,
+            author: None,
+            gave_up: false,
+            error: Some(short_reason(self.redactor, &failure.message)),
+            warnings: self.warnings.clone(),
+            memory_written: self.memory.written,
+            memory_promoted: 0,
+            memory_proposed: 0,
+            memory_pending: self.memory.pending,
+            memory_refused: self.memory.refused.clone(),
+        }
+    }
+
+    fn payload(&self, result: &'static str, record: Option<&SessionRecord>) -> PassPayload {
+        PassPayload {
+            session: self.id.to_string(),
+            result,
+            error_code: None,
+            passes: record.map(|r| r.passes),
+            dropped_terms: self.dropped_terms,
+            windows: self.windows,
+            segments_sealed: self.segments_sealed,
+            segments: record.map(|r| r.log.len()),
+            author: None,
+            gave_up: false,
+            error: None,
+            warnings: self.warnings.clone(),
+            memory_written: self.memory.written,
+            memory_promoted: 0,
+            memory_proposed: 0,
+            memory_pending: self.memory.pending,
+            memory_refused: self.memory.refused.clone(),
+        }
+    }
+
+    fn read_transcript(&mut self) -> Result<Option<Conversation>, PassError> {
+        let Some(path) = self
+            .ctx
+            .transcripts
+            .files(self.provider)
+            .map_err(|e| PassError::new(e.code(), e.to_string()))?
+            .into_iter()
+            .find(|(found, _)| found == self.id)
+            .map(|(_, path)| path)
+        else {
+            return Ok(None);
+        };
+        match self.ctx.transcripts.check(self.provider, &path, self.id) {
+            Ok(TranscriptState::Present) => {}
+            Ok(TranscriptState::Missing) => return Ok(None),
+            Err(reason) => {
+                tracing::warn!(session = %self.id, %reason, "not passing: the transcript check failed");
+                return Err(PassError::new("provenance_failed", reason));
+            }
+        }
+        let bytes = self.ctx.transcripts.read(self.provider, &path).map_err(|err| {
+            tracing::warn!(session = %self.id, path = %path.display(), %err, "cannot read the transcript");
+            PassError::new("io_error", format!("cannot read transcript: {err}"))
+        })?;
+        // A catalog switch that `session catalog` did not run itself (one
+        // `/scribe catalog <id>` wrote, or a failed catalog left due) is
+        // passed as a catalog: its windows are `origin: catalog`, it keeps
+        // `cataloged_by`, and an ended transcript ends final and off.
+        if self.catalog.is_none() && self.switch.cataloged_by.is_some() {
+            self.catalog = Some(CatalogRun {
+                project: self.catalog_project.clone().unwrap_or_else(|| {
+                    attributed_project(&bytes, self.config, |cwd| {
+                        self.ctx.transcripts.project_of(cwd)
+                    })
+                }),
+                ended: transcript::survey(&bytes)
+                    .ended
+                    .is_some_and(|last| transcript::is_day_old(last, self.ctx.clock.now())),
+            });
+        }
+        let messages = transcript::parse(&bytes);
+        let conversation = pass::conversation(&messages);
+        Ok((!conversation.is_empty()).then(|| Conversation {
+            messages,
+            conversation,
+            cwd: transcript::cwd(&bytes).unwrap_or_default(),
         }))
     }
 
@@ -636,105 +735,6 @@ impl<E: PortError> Job<'_, E> {
         self.settle(None, previous.map(|p| p.updated))?;
         Ok(self.payload("unchanged", previous))
     }
-
-    /// Copy `cataloged_by` from the switch onto the first record. Later
-    /// windows keep it through [`pass::record`].
-    fn stamp_catalog(&self, mut record: SessionRecord) -> SessionRecord {
-        if self.catalog.is_some() && record.cataloged_by.is_none() {
-            record.cataloged_by.clone_from(&self.switch.cataloged_by);
-        }
-        record
-    }
-
-    /// An ended catalog's last window: final record and the switch off,
-    /// in one store call.
-    fn settle_off(
-        &self,
-        record: Option<SessionRecord>,
-        expected: Option<time::OffsetDateTime>,
-    ) -> Result<Option<SessionRecord>, PassError> {
-        super::write_pass(
-            self.ctx.store,
-            self.id,
-            record,
-            super::PassWrite::CatalogFinal,
-            expected,
-            self.redactor,
-            Some(self.switch),
-        )
-        .map_err(|err| {
-            tracing::warn!(session = %self.id, %err, "cannot finish the catalog");
-            PassError::write(err)
-        })
-    }
-
-    /// Write `record` (if any) and settle the switch, in one store call.
-    /// `expected` is the loaded record's `updated` revision, checked by the
-    /// store under its lock; a refusal keeps the session due through
-    /// [`Job::failed`].
-    fn settle(
-        &self,
-        record: Option<SessionRecord>,
-        expected: Option<time::OffsetDateTime>,
-    ) -> Result<Option<SessionRecord>, PassError> {
-        super::write_pass(
-            self.ctx.store,
-            self.id,
-            record,
-            super::PassWrite::Settle(self.switch.final_pass),
-            expected,
-            self.redactor,
-            Some(self.switch),
-        )
-        .map_err(|err| {
-            tracing::warn!(session = %self.id, %err, "cannot write the session pass");
-            PassError::write(err)
-        })
-    }
-
-    fn failure_payload(&self, failure: PassError) -> PassPayload {
-        PassPayload {
-            session: self.id.to_string(),
-            result: "failed",
-            error_code: Some(failure.code),
-            passes: None,
-            dropped_terms: self.dropped_terms,
-            windows: self.windows,
-            segments_sealed: self.segments_sealed,
-            segments: self.segments,
-            author: None,
-            gave_up: false,
-            error: Some(short_reason(self.redactor, &failure.message)),
-            warnings: self.warnings.clone(),
-            memory_written: self.memory.written,
-            memory_promoted: 0,
-            memory_proposed: 0,
-            memory_pending: self.memory.pending,
-            memory_refused: self.memory.refused.clone(),
-        }
-    }
-
-    fn payload(&self, result: &'static str, record: Option<&SessionRecord>) -> PassPayload {
-        PassPayload {
-            session: self.id.to_string(),
-            result,
-            error_code: None,
-            passes: record.map(|r| r.passes),
-            dropped_terms: self.dropped_terms,
-            windows: self.windows,
-            segments_sealed: self.segments_sealed,
-            segments: record.map(|r| r.log.len()),
-            author: None,
-            gave_up: false,
-            error: None,
-            warnings: self.warnings.clone(),
-            memory_written: self.memory.written,
-            memory_promoted: 0,
-            memory_proposed: 0,
-            memory_pending: self.memory.pending,
-            memory_refused: self.memory.refused.clone(),
-        }
-    }
 }
 
 /// One session's memory across its windows (2_design.md §15.5): the slots
@@ -783,11 +783,6 @@ pub struct PassError {
 }
 
 impl PassError {
-    /// A store write's error, with the store's code.
-    fn write(err: crate::Error) -> Self {
-        Self::new(err.code(), err.to_string())
-    }
-
     pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
         let message = message.into();
         Self {
@@ -798,6 +793,11 @@ impl PassError {
                 message
             },
         }
+    }
+
+    /// A store write's error, with the store's code.
+    fn write(err: crate::Error) -> Self {
+        Self::new(err.code(), err.to_string())
     }
 }
 
