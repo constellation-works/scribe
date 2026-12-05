@@ -37,6 +37,9 @@ struct Fake {
     /// would: a new manifest version and a new binary. `None` is an npm that
     /// installs into another prefix.
     npm_upgrades: Option<PathBuf>,
+    /// The package directory an npm that blocks install scripts replaces: a
+    /// new manifest and no binary, as npm 12 leaves it.
+    npm_blocks_scripts: Option<PathBuf>,
     /// A file the binary download overwrites, as something changing the
     /// executable while the release downloads would.
     tamper: Option<PathBuf>,
@@ -96,6 +99,14 @@ impl Children for Fake {
             .unwrap_or_else(|e| panic!("{e}"));
             std::fs::write(package.join("binaries/scribe"), b"new binary")
                 .unwrap_or_else(|e| panic!("{e}"));
+        }
+        if let Some(package) = &self.npm_blocks_scripts {
+            std::fs::write(
+                package.join("package.json"),
+                format!(r#"{{"name":"@orbit-tools/scribe","version":"{NEWEST}"}}"#),
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+            std::fs::remove_file(package.join("binaries/scribe")).unwrap_or_else(|e| panic!("{e}"));
         }
         Ok(())
     }
@@ -378,6 +389,32 @@ fn an_npm_that_upgrades_another_prefix_is_reported_and_nothing_converges() {
     assert_eq!(code, "npm_not_upgraded");
     assert!(
         text.contains(&format!("`npm install -g @orbit-tools/scribe@{NEWEST}`")),
+        "{text}"
+    );
+    assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
+}
+
+#[test]
+fn an_npm_that_blocks_install_scripts_reports_how_to_download_the_binary() {
+    let host = Host::new();
+    let exe = host.npm();
+    let project = host.project();
+    let fake = Fake {
+        npm_blocks_scripts: Some(host.path(NPM_PACKAGE_DIR)),
+        ..Fake::default()
+    };
+
+    let (text, code) = message(
+        run(&host, &fake, &exe, Some(NEWEST), false, &project)
+            .err()
+            .unwrap_or_else(|| panic!("ran")),
+    );
+
+    assert_eq!(code, "npm_binary_missing");
+    assert!(text.contains("postinstall"), "{text}");
+    assert!(!text.contains("another prefix"), "{text}");
+    assert!(
+        text.contains(&format!("`scribe update --version {NEWEST} --target ")),
         "{text}"
     );
     assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
