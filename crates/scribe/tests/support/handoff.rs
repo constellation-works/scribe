@@ -231,8 +231,11 @@ pub(super) fn ancestry_transcript(fx: &Fixture, id: &str, edges: &[(&str, &str)]
         json!({"type":"session-owner", "sessionId":id}),
         json!({"type":"derived-from", "sessions":sessions}),
         json!({"type":"user", "uuid":"peer-1", "sessionId":id,
-            "timestamp":"2026-11-22T12:00:00Z", "promptSource":"system",
-            "turnOrigin":"peer", "message":{"role":"user", "content":"<cross-session>continue from handoff-1</cross-session>"}}),
+        "timestamp":"2026-11-22T12:00:00Z", "promptSource":"system",
+        "turnOrigin":"peer", "message":{
+            "role":"user",
+            "content":"<cross-session>continue from handoff-1</cross-session>",
+        }}),
     ];
     std::fs::write(
         &tr.path,

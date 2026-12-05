@@ -1,7 +1,9 @@
 #[test]
 fn spoken_instruction_entry_requires_verbatim_quote_in_named_session_and_eligible_memory_tag() {
     let fx = Fixture::new();
-    fx.config("[tags.rituals]\ndescription = \"Daily rituals\"\n[tags.finding]\nrequire_evidence = true\n[tags.idea]\naction = true\n");
+    fx.config(
+        "[tags.rituals]\ndescription = \"Daily rituals\"\n[tags.finding]\nrequire_evidence = true\n[tags.idea]\naction = true\n",
+    );
     let claude = Claude::new(&fx);
     let spoken_words = "add that to my preferences: keep progress updates short during long runs";
     claude.write(&[

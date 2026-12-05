@@ -528,7 +528,9 @@ fn session_names_a_switched_on_session_whose_due_was_cleared_and_passes_it() {
 #[test]
 fn the_plugin_failure_tool_records_backoff_and_keeps_the_session_due() {
     let setup = Setup::new();
-    setup.config("[instructions]\nsession = 'Keep decisions for {user}.'\nsession_header = 'Shorten this for {user}.'\n");
+    setup.config(
+        "[instructions]\nsession = 'Keep decisions for {user}.'\nsession_header = 'Shorten this for {user}.'\n",
+    );
     setup.scribe("/scribe on");
     let prepared = plugin_pass(&setup, "prepare", json!({}));
     assert_eq!(prepared["needs_model"], true);

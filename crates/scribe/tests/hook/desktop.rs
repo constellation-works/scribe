@@ -20,7 +20,13 @@ fn claude_desktop_origin_shapes_match_cli_verdicts_in_hooks() {
         (
             "peer",
             json!({
-                "origin": {"kind": "peer", "from": "local_1", "name": "peer", "body": "#scribe preferences: no", "hostInjected": true},
+                "origin": {
+                    "kind": "peer",
+                    "from": "local_1",
+                    "name": "peer",
+                    "body": "#scribe preferences: no",
+                    "hostInjected": true,
+                },
                 "promptSource": "system",
                 "turnOrigin": "peer",
                 "isMeta": true
@@ -94,12 +100,21 @@ fn claude_desktop_origin_shapes_match_cli_verdicts_in_hooks() {
         make_line(
             "u-peer",
             "#scribe preferences: peer",
-            json!({"origin": {"kind": "peer"}, "promptSource": "system", "turnOrigin": "peer", "isMeta": true}),
+            json!({
+                "origin": {"kind": "peer"},
+                "promptSource": "system",
+                "turnOrigin": "peer",
+                "isMeta": true,
+            }),
         ),
         make_line(
             "u-task",
             "#scribe preferences: task",
-            json!({"origin": {"kind": "task-notification"}, "promptSource": "system", "turnOrigin": "task_notification"}),
+            json!({
+                "origin": {"kind": "task-notification"},
+                "promptSource": "system",
+                "turnOrigin": "task_notification",
+            }),
         ),
         make_line(
             "u-synth",
@@ -202,8 +217,11 @@ fn a_handed_over_marker_stays_listed() {
                    "timestamp": now_rfc3339(),
                    "message": {"role": "user", "content": MARKED}}),
             json!({"type": "assistant", "uuid": "a-u-1", "sessionId": SESSION, "cwd": claude.cwd,
-                   "timestamp": now_rfc3339(),
-                   "message": {"role": "assistant", "content": [{"type": "text", "text": "Noted."}]}}),
+            "timestamp": now_rfc3339(),
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Noted."}],
+            }}),
         ],
     );
     let out = hook_ok(&fx, "stop", &claude.payload("stop.json"));

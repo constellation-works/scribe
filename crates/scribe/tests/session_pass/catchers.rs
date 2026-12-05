@@ -194,7 +194,10 @@ fn approved_assistant_claim_shows_statement_and_assistant_words_in_ask_and_searc
          triggers = [\"root cause\"]\n",
     );
     let quote = "The root cause is that parallel drains share a single auth token.";
-    let context = "The user and the agent investigated repeated drain stalls. The agent reported that parallel drains share one auth token and collide on refresh.";
+    let context = concat!(
+        "The user and the agent investigated repeated drain stalls. The agent reported that ",
+        "parallel drains share one auth token and collide on refresh.",
+    );
     s.write(
         ON,
         &[
@@ -279,7 +282,10 @@ fn approved_assistant_claim_refuses_content_update_and_stays_readable() {
          triggers = [\"root cause\"]\n",
     );
     let quote = "The root cause is that parallel drains share a single auth token.";
-    let context = "The user and the agent investigated repeated drain stalls. The agent reported that parallel drains share one auth token and collide on refresh.";
+    let context = concat!(
+        "The user and the agent investigated repeated drain stalls. The agent reported that ",
+        "parallel drains share one auth token and collide on refresh.",
+    );
     s.write(
         ON,
         &[

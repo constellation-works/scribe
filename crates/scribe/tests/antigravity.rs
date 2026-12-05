@@ -384,7 +384,20 @@ fn skill_handoff_quote_verifies_against_an_antigravity_only_transcript() {
     agy.typed("please hand this session off to the next one");
     agy.write();
     let related = format!("session:{ID}");
-    let body = "## State\n(none)\n## In flight\n(none)\n## Next\n(none)\n## Waiting on you\n(none)\n## Do not touch\n(none)\n## Pointers\n(none)";
+    let body = concat!(
+        "## State\n",
+        "(none)\n",
+        "## In flight\n",
+        "(none)\n",
+        "## Next\n",
+        "(none)\n",
+        "## Waiting on you\n",
+        "(none)\n",
+        "## Do not touch\n",
+        "(none)\n",
+        "## Pointers\n",
+        "(none)",
+    );
     let args = [
         "entry",
         "add",

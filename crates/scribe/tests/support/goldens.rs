@@ -162,14 +162,24 @@ pub(super) const MODES: &[(&str, &[&str])] = &[
 const UPDATE_ENV: &str = "UPDATE_GOLDENS";
 
 /// Daniel's turn the stated-claim goldens quote, verbatim.
-const STATED_QUOTE: &str = "ok that makes sense. then let's keep the whole history in an append-only log, not one rewritten outcome.";
+const STATED_QUOTE: &str = concat!(
+    "ok that makes sense. then let's keep the whole history in an append-only log, not one ",
+    "rewritten outcome.",
+);
 
 /// Scribe's statement of it, the approved entry's content.
-const STATED: &str = "The user prefers that session records keep the whole session's history in an append-only log rather than one rewritten outcome.";
+const STATED: &str = concat!(
+    "The user prefers that session records keep the whole session's history in an append-only ",
+    "log rather than one rewritten outcome.",
+);
 
 /// The context paragraph of [`context_fixture`]'s open claim `p-7`
 /// (2_design.md §15.3): what was being discussed and what the turn settles.
-const CONTEXT: &str = "The user and the agent were choosing how scribe stores session records. The user rejected a single 2,500-character outcome because rewrites lose the session's start, and asked for an append-only log.";
+const CONTEXT: &str = concat!(
+    "The user and the agent were choosing how scribe stores session records. The user rejected a ",
+    "single 2,500-character outcome because rewrites lose the session's start, and asked for an ",
+    "append-only log.",
+);
 
 /// The user's words `p-7` cites.
 const CONTEXT_QUOTE: &str =
@@ -185,7 +195,10 @@ pub(super) const REJECTED_WORDS: &str = "reject p-6, the popup can list more";
 pub(super) const INSTRUCTED_SESSION: &str = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c03";
 
 /// Daniel's turn the captured-idea goldens quote, verbatim.
-const CAPTURED_QUOTE: &str = "what if we cached the routing table per host? not now though, let's park it until the drains are quiet.";
+const CAPTURED_QUOTE: &str = concat!(
+    "what if we cached the routing table per host? not now though, let's park it until the ",
+    "drains are quiet.",
+);
 
 /// Scribe's statement of it, the captured entry's content.
 const CAPTURED: &str =
@@ -366,7 +379,8 @@ updated: 2026-11-15T00:05:00Z
 inactive_since: null
 said: \"{said}\"
 content_from: {{kind: message, role: user, message: user-history, at: 2026-11-15T00:00:00Z}}
-cite: {{session: 7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02, message: user-history, at: 2026-11-15T00:00:00Z, prompt_sha256: \"{sha}\", line: 1, cwd: /home/user/workspace/scribe}}
+cite: {{session: 7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02, message: user-history, \
+at: 2026-11-15T00:00:00Z, prompt_sha256: \"{sha}\", line: 1, cwd: /home/user/workspace/scribe}}
 retirement_reason: null
 superseded_by: null
 review_after: null
@@ -412,7 +426,8 @@ outcome: null
         "id":"p-6", "kind":"candidate", "older":"preferences-3", "newer":null,
         "candidate": {
             "tag":"preferences", "role":"user", "quote":open_quote,
-            "statement":"The user prefers that the scribe tmux popup lists only the five newest records.",
+            "statement":
+                "The user prefers that the scribe tmux popup lists only the five newest records.",
             "subject":"the scribe tmux popup", "context":null,
             "evidence":null, "cite":cite("user-popup"),
             "project":"constellation-works/scribe", "provider":"claude-code",
@@ -526,7 +541,8 @@ updated: 2026-11-15T00:05:00Z
 inactive_since: null
 said: \"{said}\"
 content_from: {content_from}
-cite: {{session: 7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02, message: user-idea, at: 2026-11-15T00:00:00Z, prompt_sha256: \"{sha}\", line: 1, cwd: /home/user/workspace/scribe}}
+cite: {{session: 7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02, message: user-idea, \
+at: 2026-11-15T00:00:00Z, prompt_sha256: \"{sha}\", line: 1, cwd: /home/user/workspace/scribe}}
 retirement_reason: null
 superseded_by: null
 review_after: null

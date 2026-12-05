@@ -387,10 +387,13 @@ fn session_universe_respects_handoffs_groups_and_external_ids() {
     support::seed_records(&fx.root(), &[&active, &inactive]);
     support::sql(
         &fx.root(),
-        "UPDATE entries SET status = 'retired', inactive_since = '2026-01-02T03:04:05Z' WHERE id = 'handoff-2';
-         INSERT INTO groups (id, title, kind, project, opened, opener, related) VALUES (1,'Review','review','scribe','2026-01-02T03:04:05Z','group-opener','[]');
+        "UPDATE entries SET status = 'retired', inactive_since = '2026-01-02T03:04:05Z'
+             WHERE id = 'handoff-2';
+         INSERT INTO groups (id, title, kind, project, opened, opener, related)
+             VALUES (1,'Review','review','scribe','2026-01-02T03:04:05Z','group-opener','[]');
          INSERT INTO group_seats VALUES (1,'editor','reviewer');
-         INSERT INTO group_members (position, group_id, seat, session, author, joined) VALUES (1,1,'editor','group-member','user','2026-01-02T03:04:05Z');",
+         INSERT INTO group_members (position, group_id, seat, session, author, joined)
+             VALUES (1,1,'editor','group-member','user','2026-01-02T03:04:05Z');",
     );
     let store = scribe_core::Store::open(fx.root());
     let sessions = store.read().sessions();

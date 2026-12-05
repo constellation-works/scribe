@@ -245,7 +245,8 @@ scribed_through: m-2
 passes: 1
 next_open: 0
 log:
-  - {{n: 1, heading: Work, first_message: m-1, last_message: m-2, from: {start}, to: {last}, state: sealed, windows: 1, origin: pass, topics: [{topics}], related: []}}
+  - {{n: 1, heading: Work, first_message: m-1, last_message: m-2, from: {start}, to: {last}, \
+state: sealed, windows: 1, origin: pass, topics: [{topics}], related: []}}
 ---
 ## Summary
 Built the {title}.

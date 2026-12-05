@@ -23,8 +23,25 @@ fn write_codex_transcript(f: &Fixture, session: &str, quote: &str) {
     f.create_private_dir_all(&dir);
     let path = dir.join(format!("rollout-2026-11-28T00-00-00-{session}.jsonl"));
     let rows = [
-        json!({"type":"session_meta","payload":{"id":session,"source":"vscode","thread_source":"user","cwd":f.home()}}),
-        json!({"type":"response_item","timestamp":"2026-11-28T00:00:00Z","payload":{"type":"message","id":"user-turn","role":"user","content":[{"type":"input_text","text":quote}],"internal_chat_message_metadata_passthrough":{"turn_id":"turn-1","content_item_kinds":["user.text"],"content_item_metadata":[{"provenance":{"type":"user"}}]}}}),
+        json!({
+            "type":"session_meta",
+            "payload":{"id":session,"source":"vscode","thread_source":"user","cwd":f.home()},
+        }),
+        json!({
+            "type":"response_item",
+            "timestamp":"2026-11-28T00:00:00Z",
+            "payload":{
+                "type":"message",
+                "id":"user-turn",
+                "role":"user",
+                "content":[{"type":"input_text","text":quote}],
+                "internal_chat_message_metadata_passthrough":{
+                    "turn_id":"turn-1",
+                    "content_item_kinds":["user.text"],
+                    "content_item_metadata":[{"provenance":{"type":"user"}}],
+                },
+            },
+        }),
     ];
     std::fs::write(
         &path,
@@ -44,7 +61,16 @@ fn write_antigravity_transcript(f: &Fixture, session: &str, quote: &str) {
         .join(".system_generated/logs");
     f.create_private_dir_all(&dir);
     let path = dir.join("transcript.jsonl");
-    let row = json!({"step_index":1,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-28T00:00:00Z","content":format!("<SKILL><USER_REQUEST>ignored</USER_REQUEST></SKILL><USER_REQUEST>{quote}</USER_REQUEST>")});
+    let row = json!({
+        "step_index":1,
+        "source":"USER_EXPLICIT",
+        "type":"USER_INPUT",
+        "status":"DONE",
+        "created_at":"2026-11-28T00:00:00Z",
+        "content":format!(
+            "<SKILL><USER_REQUEST>ignored</USER_REQUEST></SKILL><USER_REQUEST>{quote}</USER_REQUEST>",
+        ),
+    });
     std::fs::write(&path, format!("{row}\n")).unwrap();
     support::make_private(&path);
 }
@@ -165,8 +191,12 @@ fn seat_chains_replacement_handoffs_and_mistaken_joins() {
     assert_eq!(support::audit_lines(&f.root()), before);
     // Historical entries may have subsecond timestamps. Pick by the same
     // instant and numeric id ordering as session show, including across seats' holders.
-    support::sql(&f.root(), "UPDATE entries SET created = CASE n
-        WHEN 1 THEN '2026-11-22T19:00:00.000002Z' ELSE '2026-11-22T19:00:00.000001Z' END WHERE tag='handoff';");
+    support::sql(
+        &f.root(),
+        "UPDATE entries SET created = CASE n
+            WHEN 1 THEN '2026-11-22T19:00:00.000002Z' ELSE '2026-11-22T19:00:00.000001Z' END
+            WHERE tag='handoff';",
+    );
     assert_eq!(
         show_group(&f, A, "g-1")["seats"][0]["newest_handoff"],
         first

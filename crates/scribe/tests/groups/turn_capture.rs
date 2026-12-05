@@ -91,7 +91,10 @@ fn prompt_hooks_audit_newly_persisted_member_turns_once_per_turn_for_each_provid
     let dir = f.home().join(".codex/sessions/2090/11/20");
     f.create_private_dir_all(&dir);
     let codex_path = dir.join(format!("rollout-2090-11-20T01-00-00-{C}.jsonl"));
-    let meta = json!({"type":"session_meta","payload":{"id":C,"source":"vscode","thread_source":"user","cwd":f.home()}});
+    let meta = json!({
+        "type":"session_meta",
+        "payload":{"id":C,"source":"vscode","thread_source":"user","cwd":f.home()},
+    });
     let write_rollout = |rows: &[Value]| {
         std::fs::write(
             &codex_path,
@@ -258,7 +261,12 @@ fn claude_member_capture_preserves_provenance_and_record_boundaries_across_appen
         hook(
             &f,
             &["hook", "user-prompt-submit"],
-            json!({"session_id": B, "transcript_path": path, "cwd": f.home(), "prompt": "Continue."}),
+            json!({
+                "session_id": B,
+                "transcript_path": path,
+                "cwd": f.home(),
+                "prompt": "Continue.",
+            }),
             &[],
         );
     };
@@ -332,9 +340,13 @@ fn a_text_refused_typed_form_keeps_its_first_copy_verdict_across_captures() {
     // stores nothing, and the incremental captures must match it.
     let refused = || {
         json!({"sessionId": B, "uuid": "typed", "type": "user",
-            "entrypoint": "claude-desktop", "origin": {"kind": "human"},
-            "turnOrigin": "human", "timestamp": "2090-11-20T01:00:00Z",
-            "message": {"role": "user", "content": "<command-message>formation</command-message>\n<command-name>/formation</command-name>\n<command-args><scheduled-prompt>refusedorchid</scheduled-prompt></command-args>"}})
+        "entrypoint": "claude-desktop", "origin": {"kind": "human"},
+        "turnOrigin": "human", "timestamp": "2090-11-20T01:00:00Z",
+        "message": {
+            "role": "user",
+            "content":
+                "<command-message>formation</command-message>\n<command-name>/formation</command-name>\n<command-args><scheduled-prompt>refusedorchid</scheduled-prompt></command-args>",
+        }})
     };
     let edited = row(B, "typed", "user", "editedorchid");
 
@@ -347,7 +359,12 @@ fn a_text_refused_typed_form_keeps_its_first_copy_verdict_across_captures() {
         hook(
             &incremental,
             &["hook", "user-prompt-submit"],
-            json!({"session_id": B, "transcript_path": path, "cwd": incremental.home(), "prompt": "Continue."}),
+            json!({
+                "session_id": B,
+                "transcript_path": path,
+                "cwd": incremental.home(),
+                "prompt": "Continue.",
+            }),
             &[],
         );
     };
@@ -368,7 +385,12 @@ fn a_text_refused_typed_form_keeps_its_first_copy_verdict_across_captures() {
     hook(
         &replay,
         &["hook", "user-prompt-submit"],
-        json!({"session_id": B, "transcript_path": path, "cwd": replay.home(), "prompt": "Continue."}),
+        json!({
+            "session_id": B,
+            "transcript_path": path,
+            "cwd": replay.home(),
+            "prompt": "Continue.",
+        }),
         &[],
     );
 
@@ -431,7 +453,8 @@ fn claude_member_capture_replays_after_rotation_and_waits_for_a_missing_cursor()
 
     support::sql(
         &f.root(),
-        "ALTER TABLE group_members DROP COLUMN restarted; ALTER TABLE entries DROP COLUMN decision; ALTER TABLE entries DROP COLUMN item;
+        "ALTER TABLE group_members DROP COLUMN restarted;
+         ALTER TABLE entries DROP COLUMN decision; ALTER TABLE entries DROP COLUMN item;
          DROP TABLE group_claude_seen; DROP TABLE group_claude_progress; PRAGMA user_version = 14;",
     );
     let mut append = std::fs::OpenOptions::new()

@@ -100,8 +100,11 @@ fn session_route() {
         "candidate": {
             "tag": "preferences", "role": "user", "quote": CLAIM, "project": "scribe",
             "provider": "claude-code", "host": "host", "admitted": null, "evidence": null,
-            "cite": {"session": SOURCE, "message": "candidate-turn", "at": AT.format(&Rfc3339).unwrap(),
-                "prompt_sha256": "0".repeat(64), "line": 1, "cwd": "/work/scribe"},
+            "cite": {
+                "session": SOURCE, "message": "candidate-turn",
+                "at": AT.format(&Rfc3339).unwrap(),
+                "prompt_sha256": "0".repeat(64), "line": 1, "cwd": "/work/scribe",
+            },
         },
     }]});
     put(&fx, &archive.join("proposals.json"), &proposals.to_string());

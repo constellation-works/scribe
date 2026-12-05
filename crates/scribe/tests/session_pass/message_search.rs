@@ -212,7 +212,10 @@ fn a_message_hint_beside_a_hidden_match_names_only_the_visible_entries_and_sessi
     let found = s.fx.check(Cli(&["search", "quartzlark"]), Success);
     assert!(found.stdout.is_empty(), "{}", text(&found.stdout));
     let stderr = text(&found.stderr);
-    let hidden = "1 hidden record(s) also match: superseded or retired entries, or inactive sessions; --include-hidden shows them";
+    let hidden = concat!(
+        "1 hidden record(s) also match: superseded or retired entries, or inactive sessions; ",
+        "--include-hidden shows them",
+    );
     assert!(stderr.lines().any(|l| l == hidden), "{stderr}");
     let hint = stderr.lines().last().unwrap();
     let command = hint

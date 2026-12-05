@@ -154,7 +154,8 @@ pub(super) fn setup_stored_assistant_finding_candidate_with(quote: &str, evidenc
     let conn = rusqlite::Connection::open(s.fx.root().join("scribe.db")).unwrap();
     conn.execute(
         "INSERT INTO claims (n, kind, older, newer, reason, quotes, state, opened_at, author,
-             has_candidate, c_tag, c_role, c_quote, c_evidence, c_cite, c_project, c_provider, c_host)
+             has_candidate, c_tag, c_role, c_quote, c_evidence, c_cite, c_project, c_provider,
+             c_host)
          VALUES (1, 'candidate', 'finding-1', NULL, 'Assistant finding statement', '[]', 'open',
              '2026-11-03T06:01:00Z', ?1, 1, 'finding', 'assistant', ?2, ?3, ?4, 'scribe',
              'claude-code', 'host')",

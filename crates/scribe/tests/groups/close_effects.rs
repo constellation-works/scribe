@@ -193,7 +193,13 @@ fn close_cannot_publish_a_summary_after_a_member_erases_its_sources() {
     let reply = close_plugin(
         &f,
         "group-close-apply",
-        json!({"group":"g-1", "session":A, "provider":"claude-code", "summary":"retained snapshot azalea", "evidence_sha256":digest}),
+        json!({
+            "group":"g-1",
+            "session":A,
+            "provider":"claude-code",
+            "summary":"retained snapshot azalea",
+            "evidence_sha256":digest,
+        }),
     );
     assert_eq!(reply["ok"], false, "{reply}");
     assert_eq!(reply["error"]["code"], "group_evidence_changed");
@@ -236,14 +242,19 @@ fn codex_group_capture_uses_host_typed_blocks_and_ask_cites_the_stored_turn() {
     f.create_private_dir_all(&dir);
     let path = dir.join(format!("rollout-2090-11-20T01-00-00-{B}.jsonl"));
     let rows = [
-        json!({"type":"session_meta","payload":{"id":B,"source":"vscode","thread_source":"user","cwd":f.home()}}),
+        json!({
+            "type":"session_meta",
+            "payload":{"id":B,"source":"vscode","thread_source":"user","cwd":f.home()},
+        }),
         json!({"timestamp":"2090-11-20T01:00:00Z","type":"response_item","payload":{
             "type":"message","role":"user","id":"codex-typed",
             "content":[{"type":"input_text","text":"Always label the saffronqueue."},
                        {"type":"input_text","text":"Exclude skill saffronqueue."}],
             "internal_chat_message_metadata_passthrough":{
                 "turn_id":"turn-1","content_item_kinds":["user.text","skill"],
-                "content_item_metadata":[{"provenance":{"type":"user"}},{"provenance":{"type":"skill"}}]
+                "content_item_metadata":[{
+                    "provenance":{"type":"user"},
+                },{"provenance":{"type":"skill"}}]
             }
         }}),
     ];
@@ -367,10 +378,14 @@ fn a_slash_command_he_typed_opens_a_group_from_its_args() {
     let f = Fixture::new();
     let formation = |extra: Value| {
         let mut row = json!({"sessionId": A, "uuid": "slash", "type": "user",
-            "entrypoint": "claude-desktop", "origin": {"kind": "human"},
-            "promptSource": "sdk", "turnOrigin": "human",
-            "timestamp": "2090-11-20T01:00:00Z",
-            "message": {"role": "user", "content": "<command-message>formation</command-message>\n<command-name>/formation</command-name>\n<command-args>duo scribe, open our release review</command-args>"}});
+        "entrypoint": "claude-desktop", "origin": {"kind": "human"},
+        "promptSource": "sdk", "turnOrigin": "human",
+        "timestamp": "2090-11-20T01:00:00Z",
+        "message": {
+            "role": "user",
+            "content":
+                "<command-message>formation</command-message>\n<command-name>/formation</command-name>\n<command-args>duo scribe, open our release review</command-args>",
+        }});
         row.as_object_mut()
             .unwrap()
             .extend(extra.as_object().unwrap().clone());

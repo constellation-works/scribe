@@ -27,16 +27,21 @@ pub const BIN: &str = env!("CARGO_BIN_EXE_scribe");
 
 /// The `idea` catcher that shipped before phase 2 (2_design.md §15.9),
 /// now a config example: tests that catch ideas declare it.
-pub const IDEA_CATCHER: &str = r#"[tags.idea]
+pub const IDEA_CATCHER: &str = concat!(
+    r#"[tags.idea]
 action = true
 description = "a future consideration worth revisiting"
 [tags.idea.capture]
 from = "user"
 route = "write"
-triggers = ["have * an idea", "had an idea", "here's an idea", "what do you think about * idea", "what if we"]
-criteria = "The user proposes something that could be built, changed or tried, and the session does not carry it out."
-not = "A direction to act now; a preference; a question of fact; an idea the session goes on to carry out."
-"#;
+triggers = ["have * an idea", "had an idea", "here's an idea", "#,
+    r#""what do you think about * idea", "what if we"]
+criteria = "The user proposes something that could be built, changed or tried, "#,
+    r#"and the session does not carry it out."
+not = "A direction to act now; a preference; a question of fact; "#,
+    r#"an idea the session goes on to carry out."
+"#,
+);
 
 /// A temporary home and data root, deleted on drop.
 pub struct Fixture {
@@ -426,7 +431,8 @@ updated: 2026-01-02T03:04:05Z
 inactive_since: null
 said: \"#scribe preferences: {content}\"
 content_from: {{kind: instruction}}
-cite: {{session: s-1, message: null, at: 2026-01-02T03:04:05Z, prompt_sha256: \"{sha}\", line: 1, cwd: /work}}
+cite: {{session: s-1, message: null, at: 2026-01-02T03:04:05Z, \
+prompt_sha256: \"{sha}\", line: 1, cwd: /work}}
 retirement_reason: null
 superseded_by: null
 review_after: null

@@ -2,8 +2,12 @@
 # scripts/check-source-style.sh [root] — STD-12 R12 blank lines between header
 # docs, the mod block, the use block, top-level items and impl methods, R16 one
 # module per use, R19 rustfmt::skip comment, R21 type/impl order, R22 member
-# order inside an inherent impl, R26 one-level super paths, and R27 four-group
-# use layout.
+# order inside an inherent impl, R26 one-level super paths, R27 four-group use
+# layout, and R13 line width.
+#
+# R13 fails any line longer than `max_width` in `rustfmt.toml` (rustfmt's default of
+# 100 when the file or key is absent), apart from a line that is one string literal
+# (with at most a trailing `,` or `;`) or one URL in a line comment.
 #
 # R26 is a text match, including comments and rustdoc links. The layout rules
 # (R12, R16, R19, R21, R22, R27) operate on module items using the same Rust
@@ -44,7 +48,7 @@ if [[ -f plugin/.orbit-plugin/tests/conformance.rs ]]; then
   scan_list+=$'\nplugin/.orbit-plugin/tests/conformance.rs'
 fi
 
-python3 -IB - "$script_dir" 3<<<"$scan_list" <<'PY'
+python3 -IB - "$script_dir" "$root" 3<<<"$scan_list" <<'PY'
 from bisect import bisect_left
 from pathlib import Path
 import re
@@ -605,8 +609,55 @@ def check_layout(source):
     yield from check_rustfmt_skip(source, lexed)
 
 
+DEFAULT_MAX_WIDTH = 100
+URL_BODY = re.compile(r"^(?:\[[^\]]*\]:\s*)?<?https?://\S+>?$")
+
+
+def max_width(root):
+    # STD-12 R13: the limit is the repository's rustfmt `max_width`.
+    path = Path(root) / "rustfmt.toml"
+    if not path.is_file():
+        return DEFAULT_MAX_WIDTH
+    for text in path.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"^\s*max_width\s*=\s*(\d+)\s*(?:#.*)?$", text)
+        if match:
+            return int(match.group(1))
+    return DEFAULT_MAX_WIDTH
+
+
+def unbreakable(covering):
+    """True when the tokens covering a line are one string literal or one URL."""
+    if not covering:
+        return False
+    first = covering[0]
+    if first.kind == "STRING":
+        return "\n" not in first.text and all(
+            token.kind == "PUNCT" and token.text in (",", ";") for token in covering[1:]
+        )
+    if len(covering) == 1 and first.kind == "COMMENT" and first.text.startswith("//"):
+        return bool(URL_BODY.match(first.text.lstrip("/!").strip()))
+    return False
+
+
+def check_width(source, lexed, limit):
+    # STD-12 R13: R5 is enforced by a script because rustfmt's
+    # `error_on_line_overflow` is unstable.
+    lines = source.splitlines()
+    spans = {}
+    for token in lexed:
+        if token.kind == "WS":
+            continue
+        for line in range(token.line, token.line + token.text.count("\n") + 1):
+            if len(lines[line - 1]) > limit:
+                spans.setdefault(line, []).append(token)
+    for number, text in enumerate(lines, 1):
+        if len(text) > limit and not unbreakable(spans.get(number, [])):
+            yield number, f"R13 limits a line to {limit} characters, found {len(text)}"
+
+
 def main():
     failed = False
+    limit = max_width(sys.argv[2])
     with open(3, encoding="utf-8") as scan_list:
         for file in scan_list.read().splitlines():
             try:
@@ -619,6 +670,9 @@ def main():
                             file=sys.stderr,
                         )
                         failed = True
+                for line, message in check_width(source, tokenize(source), limit):
+                    print(f"{file}:{line}: source-style: STD-12 {message}", file=sys.stderr)
+                    failed = True
                 for line, message in check_layout(source):
                     print(f"{file}:{line}: source-style: STD-12 {message}", file=sys.stderr)
                     failed = True

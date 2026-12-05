@@ -225,7 +225,12 @@ pub fn fill_window(answer: &mut Value, request: &Value, force_new: bool) {
 }
 
 pub fn header(answer: &Value) -> Value {
-    json!({"title": answer["title"], "summary": answer["summary"], "goals": answer["goals"], "next": answer["next"]})
+    json!({
+        "title": answer["title"],
+        "summary": answer["summary"],
+        "goals": answer["goals"],
+        "next": answer["next"],
+    })
 }
 
 /// The plugin config of a fixture whose transcripts are Claude Code's.

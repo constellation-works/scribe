@@ -3,7 +3,12 @@ fn missing_start_transcript_recovers_at_first_prompt_once() {
     let f = Fixture::new();
     let path = setup_missing_start(&f);
     write_cleared_b_transcript(&f);
-    let payload = json!({"session_id":B,"transcript_path":path,"cwd":f.home(),"prompt":"continue from handoff"});
+    let payload = json!({
+        "session_id":B,
+        "transcript_path":path,
+        "cwd":f.home(),
+        "prompt":"continue from handoff",
+    });
     let result = hook(
         &f,
         &["hook", "user-prompt-submit"],
@@ -69,7 +74,12 @@ fn blocked_first_prompt_preserves_deferred_ancestry_for_next_prompt() {
         json!([A])
     );
 
-    let payload = json!({"session_id":B,"transcript_path":path,"cwd":f.home(),"prompt":"continue from handoff"});
+    let payload = json!({
+        "session_id":B,
+        "transcript_path":path,
+        "cwd":f.home(),
+        "prompt":"continue from handoff",
+    });
     let result = hook(
         &f,
         &["hook", "user-prompt-submit"],
@@ -132,7 +142,12 @@ fn explicit_off_before_deferred_ancestry_preserves_opt_out() {
     let result = hook(
         &f,
         &["hook", "user-prompt-submit"],
-        json!({"session_id": B, "transcript_path": path, "cwd": f.home(), "prompt": "continue from handoff"}),
+        json!({
+            "session_id": B,
+            "transcript_path": path,
+            "cwd": f.home(),
+            "prompt": "continue from handoff",
+        }),
         &[("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")],
     );
     let reply: Value = serde_json::from_slice(&result.stdout).unwrap();
@@ -439,7 +454,8 @@ fn group_join_accepts_cleared_predecessor_without_replace_and_refuses_others() {
     transcript(&f, C, &[row(C, "u", "user", "unrelated")]);
     assert_eq!(join(&f, C, "g-1", &[], 1)["code"], "seat_occupied");
 
-    // D's predecessor is A (no longer the seat's newest transcript B) -> refused with seat_occupied.
+    // D's predecessor is A (no longer the seat's newest transcript B) -> refused with
+    // seat_occupied.
     cleared_transcript(&f, D, C, &[A]);
     assert_eq!(join(&f, D, "g-1", &[], 1)["code"], "seat_occupied");
 }

@@ -699,6 +699,74 @@ reject_layout R16 "a use brace group holding a second module" <<'RS'
 use crate::{error::CliError, output::Output};
 RS
 
+# --- check-source-style.sh: STD-12 R13 ---
+# R13 fails a line longer than `max_width` from rustfmt.toml, apart from a
+# line that is one string literal or one URL. Each broken tree must fail
+# with its diagnostic and its clean twin must pass.
+r13_fill() { printf 'x%.0s' $(seq 1 "$1"); }
+r13_root="$work/style-r13"
+mkdir -p "$r13_root/crates/scribe/src"
+printf 'edition = "2024"\nmax_width = 100\n' >"$r13_root/rustfmt.toml"
+r13_file="$r13_root/crates/scribe/src/lib.rs"
+
+# A 100-character code line is the widest that passes.
+{
+  printf 'fn exact() { let _ = "%s"; }\n' "$(r13_fill 74)"
+} >"$r13_file"
+if [[ $(awk '{ print length($0) }' "$r13_file") -ne 100 ]]; then
+  echo "check-gates: FAIL: R13 boundary fixture is not 100 characters wide" >&2
+  fail=1
+fi
+expect pass check-source-style.sh "$r13_root" "a code line of exactly max_width characters"
+
+# Exemption one: a line that is one string literal, bare or with a trailing , or ;.
+{
+  printf 'const BARE: &str =\n    "%s";\n\n' "$(r13_fill 120)"
+  printf 'const LIST: [&str; 1] = [\n    "%s",\n];\n' "$(r13_fill 120)"
+} >"$r13_file"
+expect pass check-source-style.sh "$r13_root" "a line that is one string literal"
+
+# Exemption two: a line that is one URL in a line comment.
+{
+  printf '/// https://example.com/%s\n' "$(r13_fill 120)"
+  printf '// [docs]: https://example.com/%s\n' "$(r13_fill 120)"
+  printf 'fn documented() {}\n'
+} >"$r13_file"
+expect pass check-source-style.sh "$r13_root" "a line that is one URL"
+
+reject_r13() {
+  local what="$1"
+  expect fail check-source-style.sh "$r13_root" "$what"
+  if ! grep -Fq "lib.rs:" "$work/out" || ! grep -Fq "STD-12 R13" "$work/out"; then
+    echo "check-gates: FAIL: $what did not report a file and the R13 diagnostic" >&2
+    fail=1
+  fi
+}
+
+printf 'fn wide() { let _ = "%s"; }\n' "$(r13_fill 76)" >"$r13_file"
+reject_r13 "a code line of 101 characters"
+
+printf 'fn bound() {\n    let text = "%s";\n}\n' "$(r13_fill 120)" >"$r13_file"
+reject_r13 "a string literal bound in a statement"
+
+printf 'const MANY: [&str; 2] = ["%s", "%s"];\n' "$(r13_fill 60)" "$(r13_fill 60)" >"$r13_file"
+reject_r13 "two string literals on one line"
+
+printf '// see the docs at https://example.com/%s\nfn documented() {}\n' "$(r13_fill 120)" >"$r13_file"
+reject_r13 "a URL after prose in a comment"
+
+printf '// %s\nfn documented() {}\n' "$(r13_fill 120)" >"$r13_file"
+reject_r13 "a long comment that is not a URL"
+
+printf 'const TEXT: &str = "first\n%s\nlast";\n' "$(r13_fill 120)" >"$r13_file"
+reject_r13 "a line inside a multi-line string literal"
+
+# max_width is read from rustfmt.toml, not fixed at 100.
+printf 'fn narrow() { let _ = "%s"; }\n' "$(r13_fill 34)" >"$r13_file"
+expect pass check-source-style.sh "$r13_root" "a 61-character line under max_width 100"
+printf 'edition = "2024"\nmax_width = 60\n' >"$r13_root/rustfmt.toml"
+reject_r13 "a 61-character line under max_width 60"
+
 # tree <name>: a fresh fixture root holding a minimal two-crate workspace.
 tree() {
   local root="$work/$1"

@@ -812,7 +812,13 @@ fn rebuild_retry_preserves_cursor_masks_header_and_rejects_a_false_status() {
         .unwrap();
     let mut over = answer.clone();
     over["summary"] = json!(format!("sensitive-value-123{}", "s".repeat(1200)));
-    let input = |answer: Value| json!({"basis": prepared["basis"], "cursor": prepared["cursor"], "answer": [answer, null]});
+    let input = |answer: Value| {
+        json!({
+            "basis": prepared["basis"],
+            "cursor": prepared["cursor"],
+            "answer": [answer, null],
+        })
+    };
     let retry = call("session-rebuild-apply", input(over.clone())).unwrap();
     assert_eq!(retry["status"], "retry_header");
     assert_eq!(retry["cursor"], prepared["cursor"]);

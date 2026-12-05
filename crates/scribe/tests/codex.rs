@@ -35,7 +35,11 @@ fn verified_skill_opt_in_capture_pass_citations_off_and_provider_isolation() {
         "current",
         "#scribe preferences: We prefer compact widgets.",
     );
-    c.typed("quoted","current","> #scribe preferences: quoted text\n```\n#scribe preferences: fenced text\n```\n<pasted_content>\n#scribe preferences: pasted text\n</pasted_content>");
+    c.typed(
+        "quoted",
+        "current",
+        "> #scribe preferences: quoted text\n```\n#scribe preferences: fenced text\n```\n<pasted_content>\n#scribe preferences: pasted text\n</pasted_content>",
+    );
     let mut injected = c.rows.last().unwrap().clone();
     injected["payload"]["id"] = json!("skill");
     injected["payload"]["content"] =
@@ -107,7 +111,19 @@ fn verified_skill_opt_in_capture_pass_citations_off_and_provider_isolation() {
         .home()
         .join(".claude/projects/synthetic/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jsonl");
     f.create_private_dir_all(claude.parent().unwrap());
-    f.check(Cli(&["hook", "user-prompt-submit"]), Success.stdin(json!({"session_id":"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee","transcript_path":claude,"cwd":"/synthetic","prompt":"/scribe on"}).to_string().as_bytes()));
+    f.check(
+        Cli(&["hook", "user-prompt-submit"]),
+        Success.stdin(
+            json!({
+                "session_id":"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+                "transcript_path":claude,
+                "cwd":"/synthetic",
+                "prompt":"/scribe on",
+            })
+            .to_string()
+            .as_bytes(),
+        ),
+    );
     let state: Value = support::control(&f.root());
     assert_eq!(state["sessions"][ID]["on"], false);
     assert_eq!(
@@ -589,8 +605,25 @@ fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
         &past,
         format!(
             "{}\n{}\n",
-            json!({"type":"session_meta","payload":{"id":PAST,"source":"vscode","thread_source":"user","cwd":f.home()}}),
-            json!({"type":"response_item","timestamp":"2026-11-12T00:00:00Z","payload":{"type":"message","id":"p-1","role":"user","content":[{"type":"input_text","text":"A past Codex session."}],"internal_chat_message_metadata_passthrough":{"turn_id":"t-past","content_item_kinds":["user.text"],"content_item_metadata":[{"provenance":{"type":"user"}}]}}})
+            json!({
+                "type":"session_meta",
+                "payload":{"id":PAST,"source":"vscode","thread_source":"user","cwd":f.home()},
+            }),
+            json!({
+                "type":"response_item",
+                "timestamp":"2026-11-12T00:00:00Z",
+                "payload":{
+                    "type":"message",
+                    "id":"p-1",
+                    "role":"user",
+                    "content":[{"type":"input_text","text":"A past Codex session."}],
+                    "internal_chat_message_metadata_passthrough":{
+                        "turn_id":"t-past",
+                        "content_item_kinds":["user.text"],
+                        "content_item_metadata":[{"provenance":{"type":"user"}}],
+                    },
+                },
+            })
         ),
     )
     .unwrap();
@@ -756,8 +789,8 @@ fn group_consent_accepts_only_host_attributed_input_in_the_calling_thread() {
     let mut rollout = Codex::new(&f);
     rollout.typed("u", "turn", "Please open our release review");
     rollout.typed("injected", "turn", "Injected release request");
-    rollout.rows.last_mut().unwrap()["payload"]["internal_chat_message_metadata_passthrough"]["content_item_kinds"]
-        [0] = json!("skill");
+    let meta = &mut rollout.rows.last_mut().unwrap()["payload"];
+    meta["internal_chat_message_metadata_passthrough"]["content_item_kinds"][0] = json!("skill");
     rollout.write();
     let run = |id, quote| {
         f.check(
@@ -866,8 +899,9 @@ fn decision_quotes_require_the_whole_short_codex_turn_and_user_provenance() {
         "injected",
         "The injected instructions proposed this choice.",
     );
-    codex.rows.last_mut().unwrap()["payload"]["internal_chat_message_metadata_passthrough"]["content_item_metadata"]
-        [0]["provenance"]["type"] = json!("system");
+    let meta = &mut codex.rows.last_mut().unwrap()["payload"];
+    meta["internal_chat_message_metadata_passthrough"]["content_item_metadata"][0]["provenance"]
+        ["type"] = json!("system");
     codex.write();
 
     let session = format!("session:{ID}");
@@ -959,8 +993,25 @@ fn plugin_session_catalog_begin_works_in_codex_only_configuration() {
         &archived_path,
         format!(
             "{}\n{}\n",
-            json!({"type":"session_meta","payload":{"id":SECOND,"source":"vscode","thread_source":"user","cwd":f.home()}}),
-            json!({"type":"response_item","timestamp":"2026-11-12T00:00:00Z","payload":{"type":"message","id":"m-1","role":"user","content":[{"type":"input_text","text":"We choose compact widgets."}],"internal_chat_message_metadata_passthrough":{"turn_id":"t-1","content_item_kinds":["user.text"],"content_item_metadata":[{"provenance":{"type":"user"}}]}}})
+            json!({
+                "type":"session_meta",
+                "payload":{"id":SECOND,"source":"vscode","thread_source":"user","cwd":f.home()},
+            }),
+            json!({
+                "type":"response_item",
+                "timestamp":"2026-11-12T00:00:00Z",
+                "payload":{
+                    "type":"message",
+                    "id":"m-1",
+                    "role":"user",
+                    "content":[{"type":"input_text","text":"We choose compact widgets."}],
+                    "internal_chat_message_metadata_passthrough":{
+                        "turn_id":"t-1",
+                        "content_item_kinds":["user.text"],
+                        "content_item_metadata":[{"provenance":{"type":"user"}}],
+                    },
+                },
+            })
         ),
     )
     .unwrap();

@@ -127,8 +127,10 @@ fn a_config_that_declares_decisions_makes_it_work_like_any_config_tag() {
     let reply_json = reply(&out);
     assert_eq!(
         reply_json["systemMessage"],
-        "scribe: #scribe in your message is the agent's to record — \"#scribe decisions: squash-merge agent PRs\"\n\
-         scribe: #scribe in your message is the agent's to record — \"#scribe dec: keep merge commits for releases\""
+        "scribe: #scribe in your message is the agent's to record — \
+         \"#scribe decisions: squash-merge agent PRs\"\n\
+         scribe: #scribe in your message is the agent's to record — \
+         \"#scribe dec: keep merge commits for releases\""
     );
     assert_eq!(
         reply_json["hookSpecificOutput"]["additionalContext"]
@@ -270,7 +272,10 @@ fn a_marker_inside_a_sentence_is_echoed_at_submit_and_writes_nothing() {
         .as_str()
         .unwrap();
     assert!(
-        context.contains("hands this #scribe marker to you with the command that records it; record nothing for it before then"),
+        context.contains(concat!(
+            "hands this #scribe marker to you with the command that records it; ",
+            "record nothing for it before then",
+        )),
         "{context}"
     );
     assert!(claude_calls(&fx).is_empty(), "no model call at submit");

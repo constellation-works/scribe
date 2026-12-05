@@ -34,7 +34,20 @@ pub(super) const OPEN: &[&str] = &[
     "task:example",
 ];
 
-pub(super) const HANDOFF: &str = "## State\nReady\n## In flight\nReview\n## Next\nShip\n## Waiting on you\nNone\n## Do not touch\nArchive\n## Pointers\nREADME.md";
+pub(super) const HANDOFF: &str = concat!(
+    "## State\n",
+    "Ready\n",
+    "## In flight\n",
+    "Review\n",
+    "## Next\n",
+    "Ship\n",
+    "## Waiting on you\n",
+    "None\n",
+    "## Do not touch\n",
+    "Archive\n",
+    "## Pointers\n",
+    "README.md",
+);
 
 pub(super) const OLD: &str = "2020-01-01T00:00:00Z";
 
@@ -373,7 +386,10 @@ pub(super) fn write_cleared_b_transcript(f: &Fixture) -> PathBuf {
         B,
         &[
             json!({"type":"tools-used"}),
-            json!({"type":"derived-from","sessions":[{"id":C,"via":"launch"},{"id":A,"via":"clear"}]}),
+            json!({
+                "type":"derived-from",
+                "sessions":[{"id":C,"via":"launch"},{"id":A,"via":"clear"}],
+            }),
         ],
     )
 }
@@ -412,9 +428,13 @@ pub(super) fn row_at(session: &str, id: &str, role: &str, body: &str, at: &str) 
 pub(super) fn desktop_rows(session: &str) -> [Value; 2] {
     [
         json!({"sessionId": session, "uuid": "slash", "type": "user",
-            "entrypoint": "claude-desktop", "origin": {"kind": "human"},
-            "promptSource": "sdk", "turnOrigin": "human", "timestamp": OLD,
-            "message": {"role": "user", "content": "<command-message>formation</command-message>\n<command-name>/formation</command-name>\n<command-args>duo scribe formationorchid</command-args>"}}),
+        "entrypoint": "claude-desktop", "origin": {"kind": "human"},
+        "promptSource": "sdk", "turnOrigin": "human", "timestamp": OLD,
+        "message": {
+            "role": "user",
+            "content":
+                "<command-message>formation</command-message>\n<command-name>/formation</command-name>\n<command-args>duo scribe formationorchid</command-args>",
+        }}),
         json!({"sessionId": session, "uuid": "queued", "type": "attachment",
             "entrypoint": "claude-desktop", "timestamp": OLD,
             "attachment": {"type": "queued_command", "prompt": "queuedorchid typed mid turn",
