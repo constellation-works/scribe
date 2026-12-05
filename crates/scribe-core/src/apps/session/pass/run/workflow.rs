@@ -1212,7 +1212,6 @@ fn new_job<'a, E>(
         segments: None,
         dropped_terms: 0,
         warnings: Vec::new(),
-        check_switch: true,
         catalog: None,
         catalog_project: None,
         persisted_targets: Vec::new(),
