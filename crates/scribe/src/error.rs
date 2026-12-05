@@ -120,6 +120,7 @@ impl From<CommandError> for CliError {
             | CommandError::RedactEnvUnset(_)
             | CommandError::HookPayload(_)
             | CommandError::SessionPassStep { .. }
+            | CommandError::Update { .. }
             | CommandError::SessionNotOn(_)
             | CommandError::SegmentNotFound { .. }
             | CommandError::ConfirmRequired { .. }

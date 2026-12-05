@@ -22,3 +22,9 @@ references beside `SKILL.md` and scaffolds provider hooks. It preserves
 unrelated configuration and refuses conflicting edits. Codex hooks require
 review and trust in **Settings > Hooks** (desktop) or `/hooks` (CLI), then a
 restart/resume. Initialization and loading this skill do not enable recording.
+
+To upgrade on the human's request, run `scribe update --check` first, then
+`scribe update --target <project-directory>`. It installs the newest release
+(through npm when npm owns the binary) and reruns `init` for that project.
+Its refusals are `init`'s: report a conflict to the human instead of editing
+around it.

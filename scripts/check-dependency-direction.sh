@@ -159,7 +159,7 @@ TOOLS=crates/scribe-tools/src
 # imports only apps earlier in it, and only through what that app's mod.rs
 # exports (`crate::apps::entry::Item`), never a flow file
 # (`crate::apps::entry::flow::…`). A new app fails until it is given a place.
-APP_ORDER='tag mark memory entry proposal session transcript group search brief consistency hook init store'
+APP_ORDER='tag mark memory entry proposal session transcript group search brief consistency hook init update store'
 for shared in common shared util; do
   [[ -e "$CORE/apps/$shared" ]] && err "apps/$shared: code two apps need goes to the lower one, to runtime or to the tools"
 done
@@ -249,8 +249,8 @@ DB_ORDER='archive files log scope codec locks memory messages groups sessions do
 CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message proposal'
 REPOSITORY_ORDER='sealed ids memory entries groups marks messages pickups proposals sessions tags'
 TOOLS_ORDER='fs host origin text voice markers project payload transcript window group_close memory_refresh session_distill'
-COMMANDS_ORDER='instruction store brief consistency entry export group hook init mark memory proposal search session tag transcript plugin'
-OUTPUT_ORDER='common entry export group hook init mark memory proposal search session store tag transcript brief consistency plugin'
+COMMANDS_ORDER='instruction store brief consistency entry export group hook init update mark memory proposal search session tag transcript plugin'
+OUTPUT_ORDER='common entry export group hook init update mark memory proposal search session store tag transcript brief consistency plugin'
 
 if ! APP_ORDER="$APP_ORDER" \
   DB_ORDER="$DB_ORDER" \

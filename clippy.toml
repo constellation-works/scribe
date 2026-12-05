@@ -62,6 +62,8 @@ disallowed-methods = [
     { path = "std::process::Command::output", reason = "Scribe runs no child process; agents run through Orbit" },
     { path = "std::process::Command::status", reason = "Scribe runs no child process; agents run through Orbit" },
     { path = "std::process::Command::spawn", reason = "Scribe runs no child process; agents run through Orbit" },
+    # cw-supervise runs a child; scribe update's apps/update/child.rs is the one caller (docs/design/scribe/4_decisions.md)
+    { path = "cw_supervise::run::Run::run", reason = "Scribe runs a child only for scribe update, through apps/update/child.rs" },
     { path = "std::process::exit", reason = "return an error or ExitCode and let main exit through normal command error handling" },
 
     # std::sync::mpsc — unbounded channels lack backpressure (STD-03)

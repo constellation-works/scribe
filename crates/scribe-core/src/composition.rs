@@ -78,7 +78,7 @@ pub const CLAUDE_CONFIG_DIR: EnvVar = EnvVar::global(
 /// runtime that is not executable on it.
 pub(crate) const PATH: EnvVar = EnvVar::global(
     "PATH",
-    "The directories searched for the `claude` or `codex` program. `init` refuses a runtime that is not executable on them.",
+    "The directories searched for the `claude` or `codex` program, and for `curl` and `npm` by `update`. `init` refuses a runtime that is not executable on them.",
 );
 
 /// `CODEX_HOME`: Codex's state directory, which Codex transcripts are read
@@ -463,23 +463,7 @@ impl Context {
                     ));
                 }
             };
-            let found = read(&PATH).is_some_and(|path| {
-                std::env::split_paths(&path).any(|dir| {
-                    let path = dir.join(program);
-                    path_metadata(&path).is_ok_and(|m| {
-                        #[cfg(unix)]
-                        {
-                            use std::os::unix::fs::PermissionsExt;
-                            m.is_file() && m.permissions().mode() & 0o111 != 0
-                        }
-                        #[cfg(not(unix))]
-                        {
-                            m.is_file()
-                        }
-                    })
-                })
-            });
-            if !found {
+            if find_on_path(program).is_none() {
                 return Err(CommandError::Usage(format!(
                     "{program} is not executable on PATH; install the selected runtime and rerun scribe init"
                 )));
@@ -504,6 +488,31 @@ impl Context {
                 Provider::Antigravity => self.antigravity_roots.first().map(PathBuf::as_path),
             }
         }
+    }
+
+    /// The first executable file named `program` in a `PATH` directory, or
+    /// `None` when there is none: what `update` runs `curl` and `npm` from.
+    #[must_use]
+    pub(crate) fn find_program(&self, program: &str) -> Option<PathBuf> {
+        find_on_path(program)
+    }
+
+    /// The working directory, when it can be read: the project `update`
+    /// converges when no `--target` is given.
+    #[must_use]
+    pub(crate) fn cwd(&self) -> Option<PathBuf> {
+        working_dir()
+    }
+
+    /// The values of the variables in `names` that are set, for a child's
+    /// environment built from an explicit allowlist (STD-05 R10). The child
+    /// gets these and nothing else.
+    #[must_use]
+    pub(crate) fn child_env(&self, names: &[&str]) -> Vec<(OsString, OsString)> {
+        names
+            .iter()
+            .filter_map(|name| env_var_os(name).map(|value| (OsString::from(name), value)))
+            .collect()
     }
 
     /// This host's name as a record label, for the records it stamps.
@@ -708,6 +717,26 @@ fn env_var_os(name: impl AsRef<std::ffi::OsStr>) -> Option<OsString> {
 )]
 fn working_dir() -> Option<PathBuf> {
     std::env::current_dir().ok()
+}
+
+/// The first executable regular file named `program` in a `PATH` directory.
+fn find_on_path(program: &str) -> Option<PathBuf> {
+    let path = read(&PATH)?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(program))
+        .find(|candidate| {
+            path_metadata(candidate).is_ok_and(|m| {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    m.is_file() && m.permissions().mode() & 0o111 != 0
+                }
+                #[cfg(not(unix))]
+                {
+                    m.is_file()
+                }
+            })
+        })
 }
 
 /// Metadata for `path`, for checking that an executable is on `PATH`.

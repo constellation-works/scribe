@@ -4,6 +4,7 @@ Usage: scribe [OPTIONS] <COMMAND>
 
 Setup:
   init         Scaffold the embedded skill and selected provider hooks
+  update       Install a scribe release and converge the projects init scaffolded
 
 Records:
   entry        Read entries and write agent notes

@@ -1,0 +1,75 @@
+//! The release rules: versions, sidecars, URLs and npm ownership.
+
+use std::path::Path;
+
+use crate::apps::update::release::*;
+
+#[test]
+fn versions_parse_with_or_without_v_and_order_numerically() {
+    let a: Version = "0.9.0".parse().unwrap_or_else(|e| panic!("{e}"));
+    let b: Version = "v0.10.0".parse().unwrap_or_else(|e| panic!("{e}"));
+    assert!(a < b);
+    assert_eq!(b.to_string(), "0.10.0");
+    assert_eq!(b.tag(), "v0.10.0");
+    for bad in [
+        "",
+        "1.2",
+        "1.2.3.4",
+        "01.2.3",
+        "1.2.3-rc.1",
+        "v",
+        "a.b.c",
+        "1..3",
+    ] {
+        assert!(bad.parse::<Version>().is_err(), "{bad:?} parsed");
+    }
+}
+
+#[test]
+fn latest_reads_tag_name() {
+    assert_eq!(
+        parse_latest(br#"{"tag_name":"v1.2.3","name":"Scribe v1.2.3"}"#),
+        "1.2.3".parse()
+    );
+    assert!(parse_latest(b"{}").is_err());
+    assert!(parse_latest(b"<html>").is_err());
+    assert!(parse_latest(br#"{"tag_name":"nightly"}"#).is_err());
+}
+
+#[test]
+fn checksum_takes_the_bare_digest_or_a_named_line() {
+    let digest = "a".repeat(64);
+    assert_eq!(
+        parse_checksum(format!("{digest}\n").as_bytes()),
+        Ok(digest.clone())
+    );
+    assert_eq!(
+        parse_checksum(format!("{digest}  scribe-x\n").as_bytes()),
+        Ok(digest)
+    );
+    assert!(parse_checksum("A".repeat(64).as_bytes()).is_err());
+    assert!(parse_checksum(b"abc").is_err());
+    assert!(parse_checksum(b"").is_err());
+}
+
+#[test]
+fn npm_ownership_is_the_package_layout() {
+    assert!(npm_owned(Path::new(
+        "/usr/lib/node_modules/@orbit-tools/scribe/binaries/scribe"
+    )));
+    assert!(!npm_owned(Path::new("/home/u/.cargo/bin/scribe")));
+    assert!(!npm_owned(Path::new(
+        "/usr/lib/node_modules/@other/scribe/binaries/scribe"
+    )));
+}
+
+#[test]
+fn asset_urls_name_the_tag_and_target() {
+    let version: Version = "0.3.0".parse().unwrap_or_else(|e| panic!("{e}"));
+    let (binary, sidecar) = asset_urls(version, "x86_64-apple-darwin");
+    assert_eq!(
+        binary,
+        "https://github.com/constellation-works/scribe/releases/download/v0.3.0/scribe-x86_64-apple-darwin"
+    );
+    assert_eq!(sidecar, format!("{binary}.sha256"));
+}

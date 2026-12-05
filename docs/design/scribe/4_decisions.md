@@ -6478,7 +6478,8 @@ Orbit runs the four schema-bound activities through configurable crews that
 default to Haiku. Scribe prepares inputs and applies answers after verifying
 their provenance, shape, bounds, redaction and optimistic checks. The
 Scribe binary spawns no child and the exec backend has no network or
-environment grants. Group close requires a supplied summary or explicit
+environment grants. (Amended for `scribe update` only: [`scribe update` runs
+supervised children](#scribe-update-runs-supervised-children).) Group close requires a supplied summary or explicit
 `--no-summary`. The generated Codex Orbit package stays.
 
 ### Alternatives
@@ -6595,3 +6596,67 @@ Scribe had no release tags at scope review. Daniel’s prerelease direction was
 store once with the current binary before upgrade. Schema 21 then drops the old
 audit table. The root `audit.jsonl` belongs to the kit. Retained archive records
 remain subject to forget.
+
+## `scribe update` runs supervised children
+
+**Recorded:** 2026-12-05 · ORB-32355 · formation request req-g-11-6440a92a (Daniel chose option A)
+**Code anchors:** `crates/scribe-core/src/apps/update/child.rs`, `crates/scribe-core/src/apps/update/flow.rs`, `crates/scribe-tools/src/fs.rs` (`replace_executable`), `clippy.toml`
+
+### Context
+
+Daniel asked for `scribe update`, modelled on `orbit update`: install the
+newest or a named release, verify it before replacing anything, upgrade an
+npm-owned binary through npm, then converge the skill and hooks `scribe init`
+scaffolded. Two existing boundaries forbid it. Scribe opens no socket
+(STD-02@11 §R6), and [the model-work decision](#scribe-prepares-and-verifies-model-work-that-orbit-runs)
+says the binary spawns no child. A release must be downloaded, and only the
+new binary embeds the new skill, so convergence must run the new binary.
+
+### Decision
+
+`scribe update` is the one command that runs children, and
+`apps/update/child.rs` is the one function that starts them. Every child
+runs under the kit's `cw-supervise`: its own process group, a deadline, a
+polite-then-forced stop, a sweep on every exit path and capped output
+(STD-03@2 §§R11–R15). Every child starts from a cleared environment plus an
+allowlist (STD-05@1 §R10): `PATH`, `HOME`, `USER`, `LOGNAME`, the locale and
+`TMPDIR`; the proxy and trust-store variables for `curl` and `npm`; the npm
+prefix, registry and user-config variables for `npm`. No credential and no
+`SCRIBE_` variable reaches a child. `clippy.toml` bans `cw_supervise`'s
+`Run::run`, and `child.rs` carries the only `#[expect]` for it.
+
+- Downloads run `curl` with the flags `install.sh` uses: no `.curlrc`,
+  HTTPS on every hop, a failure on an HTTP error. Scribe itself still opens
+  no socket. The newest release comes from the GitHub API's newest-release
+  document.
+- The binary and its `.sha256` sidecar are held in memory. The SHA-256 is
+  checked in-process before anything is written. Then
+  `scribe_tools::fs::replace_executable` stages a `0755` file beside the
+  executable and renames it over it.
+- When the executable is inside `node_modules/@orbit-tools/scribe/binaries/`,
+  npm owns it. `update` runs `npm install -g @orbit-tools/scribe@<version>`
+  and never writes the file. Without `npm` on `PATH` it fails with that
+  command (`npm_required`).
+- Convergence runs `<executable> --root <root> --provider <p> --json init
+  --target <dir>`, for each provider whose `scribe-init.json` receipt is in
+  the working directory or `--target`. `init` keeps no list of projects, so
+  `update` finds no others. `init`'s refusals stand: user edits stop it, and
+  hooks are never trusted.
+
+### Alternatives
+
+- Add an HTTP client crate. That is closer to `orbit update`, but it opens a
+  socket in scribe and adds a TLS stack to the supply chain. The process
+  boundary is needed for npm and convergence anyway.
+- Print the `curl`, `npm` and `init` commands instead of running them. That
+  needs no new boundary, but it does not update anything, which is what was
+  asked.
+
+### Consequences
+
+- `curl` is required on `PATH` for a standalone update and for the
+  newest-release lookup. `install.sh` already requires it.
+- The newest-release lookup is unauthenticated, so GitHub's limit of 60
+  requests an hour per address applies. `--version` skips the lookup.
+- A project not in the working directory needs `--target`. Each initialized
+  project converges with its own `scribe update --target <dir>`.

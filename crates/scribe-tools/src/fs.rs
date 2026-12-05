@@ -425,3 +425,54 @@ pub fn read_bounded_beneath(
         "safe project initialization requires Unix",
     ))
 }
+
+/// Replace the executable at `path` with `bytes`, as `scribe update` installs
+/// a verified release: the bytes go to a new `0755` file beside `path`
+/// (created exclusively, flushed), which is renamed over it, so a reader or
+/// a running hook sees the whole old binary or the whole new one. The staged
+/// file is removed on any failure. `path` must already be a regular file,
+/// not a link; anything else is refused before a byte is written.
+///
+/// # Errors
+///
+/// When `path` is not a regular file, or staging, flushing or the rename
+/// fails.
+#[cfg(unix)]
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "scribe update replaces its own executable: stat, stage, rename (STD-02 R5)"
+)]
+pub fn replace_executable(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() {
+        return Err(io::Error::other("the executable is a link or not a file"));
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::other("the executable has no parent directory"))?;
+    let staged = parent.join(format!(".scribe-update.{}", std::process::id()));
+    let result = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o755)
+            .open(&staged)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&staged, path)?;
+        if let Ok(dir) = std::fs::File::open(parent) {
+            // A filesystem that cannot flush a directory keeps the rename as
+            // it keeps any other.
+            let _ = dir.sync_all();
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&staged);
+    }
+    result
+}

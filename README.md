@@ -47,10 +47,11 @@ scribe entry list --tag preferences --status active
 ```
 
 1. `npm install -g @orbit-tools/scribe` downloads the release binary for your platform, checks its SHA-256 and puts `scribe` on `PATH` ([npm package](npm/README.md)).
-2. `scribe init` scaffolds the skill and hooks into a project you already have; use `--provider codex` for Codex. It grants no hook trust: restart the provider and review its hooks, then type `/scribe on` (Claude Code) or `$scribe on` (Codex) to catalog a session. Antigravity uses a [native plugin](docs/guide.md#antigravity-package) instead; the [guide](docs/guide.md) covers every integration.
+2. `scribe init` scaffolds the skill and hooks into a project you already have; use `--provider codex` for Codex. It grants no hook trust: restart the provider and review its hooks, then type `/scribe on` (Claude Code) or `$scribe on` (Codex) to catalog a session. Antigravity uses a [native plugin](docs/guide.md#antigravity-package) instead. To mark a sentence or catalog a session, install the Claude Code, Codex or Antigravity package using the [guide](docs/guide.md).
 3. Read the page from `scribe brief`. An empty data directory still prints it.
 4. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
 5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.
+6. Later, `scribe update` installs the newest release (through npm when npm installed it) and converges the project's skill and hooks; `scribe update --check` only reports. See the [guide](docs/guide.md#update).
 
 <details>
 <summary>Install without npm</summary>
@@ -78,7 +79,7 @@ The checksum installer requires `curl` and either `sha256sum` or `shasum` (`shas
 )
 ```
 
-Replace `vX.Y.Z` with a tag from the [releases](https://github.com/constellation-works/scribe/releases) and run the block, then continue with `scribe init` above. The block keeps the installer and its checksum in a private temporary directory and removes it on exit, so it never touches files in your current directory. The checksum comes from the same release as the installer: it detects corruption but does not independently authenticate a compromised release. The [installer](install.sh) checks the binary's SHA-256 before it replaces anything, then installs `scribe` to `~/.cargo/bin`. Set `SCRIBE_INSTALL_DIR` to choose another directory, and put it on `PATH`.
+Replace `vX.Y.Z` with a tag from the [releases](https://github.com/constellation-works/scribe/releases) and run the block, then continue with `scribe init` above. Later releases install with `scribe update`. The block keeps the installer and its checksum in a private temporary directory and removes it on exit, so it never touches files in your current directory. The checksum comes from the same release as the installer: it detects corruption but does not independently authenticate a compromised release. The [installer](install.sh) checks the binary's SHA-256 before it replaces anything, then installs `scribe` to `~/.cargo/bin`. Set `SCRIBE_INSTALL_DIR` to choose another directory, and put it on `PATH`.
 
 To build from a checkout instead, run `make install` with Rust at or above the `rust-version` in [Cargo.toml](Cargo.toml). It copies the `scribe` binary to `~/.cargo/bin`.
 

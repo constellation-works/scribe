@@ -1,0 +1,18 @@
+{
+  "running": "<running>",
+  "release": "9.9.9",
+  "channel": "standalone",
+  "executable": "<scribe>",
+  "binary": "available",
+  "projects": [
+    {
+      "provider": "claude-code",
+      "target": "<project>",
+      "status": "found"
+    }
+  ],
+  "changed": false,
+  "next": [
+    "Run scribe update to install 9.9.9."
+  ]
+}
