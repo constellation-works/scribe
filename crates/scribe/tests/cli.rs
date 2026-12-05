@@ -15,6 +15,7 @@ mod support;
 #[cfg(unix)]
 mod unix {
     //! Modes, links and read-only state (STD-01 R31, STD-05 R7–R9).
+
     use std::fs::{self, Permissions};
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::Path;

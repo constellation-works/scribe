@@ -521,6 +521,7 @@ pub enum WriteRefusal {
     /// `invalid_decision`: `entry close --decision` names no active decision that settles the item.
     InvalidDecision,
 }
+
 impl WriteRefusal {
     /// Stable machine-readable code.
     #[must_use]

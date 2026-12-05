@@ -33,8 +33,10 @@ use crate::voice::{
 
 /// How many hits a search returns unless told otherwise.
 pub const DEFAULT_LIMIT: usize = 20;
+
 /// The longest snippet, in characters, ellipses included.
 pub const SNIPPET_CHARS: usize = 240;
+
 /// How much of the snippet comes before the first matching word.
 const LEAD_CHARS: usize = 60;
 

@@ -38,6 +38,7 @@ pub(crate) use forget::{scrub_entry, scrub_session};
 
 /// The directory the move put the file store's files in.
 pub(crate) const MOVED_PREFIX: &str = "pre-sqlite-";
+
 /// The directory issue records went to once converted to entries.
 pub(crate) const ISSUE_PREFIX: &str = "pre-issue-";
 

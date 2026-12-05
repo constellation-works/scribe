@@ -257,9 +257,15 @@ fn leaving_preserves_a_turn_independently_written_by_a_pass() {
 }
 
 include!("groups/close.rs");
+
 include!("groups/close_effects.rs");
+
 include!("groups/seats.rs");
+
 include!("groups/clear_recovery.rs");
+
 include!("groups/turn_capture.rs");
+
 include!("groups/group_add.rs");
+
 include!("groups/backfill.rs");

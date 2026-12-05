@@ -657,4 +657,5 @@ fn an_instruction_does_not_let_entry_update_change_daniels_content() {
 }
 
 include!("instruction/approvals.rs");
+
 include!("instruction/session_resolution.rs");

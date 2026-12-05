@@ -5,7 +5,9 @@ use crate::support::command::Exit::{Capture, Success};
 use crate::support::command::Input::Cli;
 
 const DECISION_SESSION: &str = "8dc9df2b-5808-47cf-8be4-190c9c6e0711";
+
 const LATER_SESSION: &str = "1b7e5a3c-9f2d-4c8e-b6a1-2d3e4f5a6b7c";
+
 const DOC_LINK: &str = "doc:scribe/docs/design/scribe/4_decisions.md#stable-api";
 
 fn decision_transcript(fx: &Fixture, turns: &[(&str, &str)]) -> String {
@@ -520,4 +522,5 @@ fn decision_reversal_checks_links_and_commits_the_pair() {
 }
 
 include!("records/open_items.rs");
+
 include!("records/delayed_answers.rs");

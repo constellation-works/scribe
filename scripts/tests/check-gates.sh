@@ -157,6 +157,48 @@ use std::fmt;
 RS
 expect pass check-source-style.sh "$style_layout" "four use groups and an attributed mod block"
 
+cat >"$layout_file" <<'RS'
+//! Module documentation.
+#![allow(unused_imports)]
+
+mod child;
+mod other;
+
+use std::fmt;
+use ::other::Item;
+
+/// A documented constant.
+const FIRST: u8 = 1;
+
+struct Record;
+
+impl Record {
+    /// A documented method.
+    fn first(&self) {}
+
+    #[inline]
+    fn second(&self) {}
+    // An ordinary comment belongs to the method below it.
+
+    fn third(&self) {}
+}
+
+impl fmt::Debug for Record {}
+
+mod inline {
+    struct Inner;
+
+    impl Inner {
+        fn one(&self) {}
+
+        fn two(&self) {}
+    }
+}
+
+fn last() {}
+RS
+expect pass check-source-style.sh "$style_layout" "blank lines between header docs, mod and use blocks, items and impl methods"
+
 # Assert the diagnosis as well as the exit code so each case exercises its rule.
 reject_layout() {
   local rule="$1" what="$2"
@@ -190,6 +232,62 @@ RS
 reject_layout R12 "an inline module adjacent to a file module" <<'RS'
 mod inline {}
 mod child;
+RS
+
+reject_layout R12 "module docs adjacent to a use block" <<'RS'
+//! Module documentation.
+use std::fmt;
+RS
+
+reject_layout R12 "a use block adjacent to a function" <<'RS'
+use std::fmt;
+fn next() {}
+RS
+
+reject_layout R12 "two top-level items with no blank line" <<'RS'
+fn first() {}
+fn second() {}
+RS
+
+reject_layout R12 "two constants with no blank line" <<'RS'
+const FIRST: u8 = 1;
+const SECOND: u8 = 2;
+RS
+
+reject_layout R12 "an inline module adjacent to an item" <<'RS'
+mod inline {}
+struct Record;
+RS
+
+reject_layout R12 "two methods inside an impl with no blank line" <<'RS'
+struct Record;
+
+impl Record {
+    fn first(&self) {}
+    fn second(&self) {}
+}
+RS
+
+reject_layout R12 "two methods inside a trait impl with no blank line" <<'RS'
+struct Record;
+
+impl std::fmt::Debug for Record {
+    /// Documented.
+    fn fmt(&self) {}
+    #[inline]
+    fn other(&self) {}
+}
+RS
+
+reject_layout R12 "two methods inside an impl in an inline module" <<'RS'
+mod inline {
+    struct Record;
+
+    impl Record {
+        fn first(&self) {}
+        fn second(&self) {}
+    }
+}
 RS
 
 reject_layout R27 "internal imports before external imports" <<'RS'

@@ -13,6 +13,7 @@ const ID: &str = "0a1b2c3d-0000-4000-8000-0000000000d1";
 
 /// Modes that another user can write: a group or an other write bit.
 const WRITABLE_BY_OTHERS: [u32; 4] = [0o664, 0o646, 0o622, 0o666];
+
 const WRITE_REFUSAL: &str = "writable by another user";
 
 struct Setup {

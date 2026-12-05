@@ -14,6 +14,7 @@ use super::{DiscoverError, Discovered, Message, Scope, Unreadable, open_checked}
 use crate::{SessionId, Speaker, fs};
 
 const REQUEST: &str = "USER_REQUEST";
+
 const WRAPPERS: [&str; 4] = [
     REQUEST,
     "ADDITIONAL_METADATA",

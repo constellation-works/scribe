@@ -18,6 +18,7 @@ use crate::session::{LinkType, SessionId, SessionLink};
 
 /// The command word, as typed.
 const COMMAND: &str = "/scribe";
+
 /// The same command through Claude Code's plugin namespace
 /// (`/<plugin>:<command>`).
 const NAMESPACED: &str = "/scribe:scribe";

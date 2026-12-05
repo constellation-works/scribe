@@ -55,6 +55,7 @@ const PUNCTUATION: [char; 9] = [':', ',', '.', ';', '!', '?', ')', ']', '}'];
 
 /// The prepositions before the tag that ends a folded form 2 or 3 line.
 const PREPOSITIONS: [&str; 3] = ["to", "in", "under"];
+
 /// The optional determiners before that tag.
 const DETERMINERS: [&str; 2] = ["my", "the"];
 

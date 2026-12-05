@@ -12,6 +12,7 @@ use crate::models::{MemoryAnswer, PassMessage};
 use crate::session::SessionId;
 
 const TURN: &str = "My sister's wedding is on december 12 and I'm still on the seating.";
+
 const QUOTE: &str = "My sister's wedding is on december 12";
 
 fn user(uuid: &str, text: &str) -> PassMessage {

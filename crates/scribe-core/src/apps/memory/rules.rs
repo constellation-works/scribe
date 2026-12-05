@@ -51,18 +51,25 @@ pub use crate::text::{
 /// The most memory elements one pass invocation takes per session, across
 /// its windows; a refused element uses its slot (§15.5).
 pub const MAX_PER_PASS: usize = 3;
+
 /// The most undated `now` candidates one session keeps pending.
 pub const MAX_PENDING: usize = 5;
+
 /// Days a `now` item stays after its date.
 pub const NOW_KEEP_DAYS: i64 = 14;
+
 /// How many milestones the block shows, newest first.
 pub const MILESTONE_LINES: usize = 5;
+
 /// The shortest quote, in characters.
 pub const QUOTE_MIN_CHARS: usize = 8;
+
 /// The longest quote, in characters.
 pub const QUOTE_CHARS: usize = 400;
+
 /// The longest message id the model may name.
 pub const MESSAGE_CHARS: usize = 128;
+
 /// The phrases with which the user calls an event a milestone (§15.5): a
 /// stated milestone is written only when its turn holds one, matched as a
 /// capture trigger.

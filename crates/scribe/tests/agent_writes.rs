@@ -19,6 +19,7 @@ use crate::support::command::Input::Cli;
 use subject::*;
 use support::command::Exit::{Capture, Success};
 use support::{Fixture, text};
+
 fn json(bytes: &[u8]) -> serde_json::Value {
     serde_json::from_slice(bytes).unwrap()
 }
@@ -599,4 +600,5 @@ fn a_single_write_stays_audited_when_post_commit_archive_cleanup_fails() {
 }
 
 include!("agent_writes/proposals.rs");
+
 include!("agent_writes/authorship_and_findings.rs");

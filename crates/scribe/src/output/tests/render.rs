@@ -29,6 +29,7 @@ const PROSE: &str = "alpha bravo charlie delta echo foxtrot golf hotel india jul
 const HEART: &str = "\u{2764}\u{FE0F}";
 
 const SESSION_A: &str = "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02";
+
 const SESSION_B: &str = "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01";
 
 /// One list with fixture-like data: its records, the shorts it renders with,

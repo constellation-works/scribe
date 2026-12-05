@@ -1,4 +1,5 @@
 //! Dispatch app operations through the kit and settle them after the surface renders.
+
 use std::marker::PhantomData;
 
 use super::Context;
@@ -25,8 +26,11 @@ where
     O: Audited,
 {
     type State = &'a Context;
+
     type Command = Invocation<F>;
+
     type Outcome = Completed<O>;
+
     type Error = CommandError;
 
     fn audit(command: &Self::Command) -> Option<cw_app::AuditMeta> {

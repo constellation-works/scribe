@@ -25,9 +25,13 @@ use crate::commands::session::pass::short_reason;
 use crate::output::PassPayload;
 
 const ON: &str = "0a1b2c3d-0000-4000-8000-00000000000a";
+
 const NEVER: &str = "0a1b2c3d-0000-4000-8000-00000000000b";
+
 const DEFINED: &str = "by graduate to level 4 I mean a crew that merges without review";
+
 const ASSISTANT: &str = "Level 4 crews merge their own pull requests after green CI.";
+
 const NEVER_SAID: &str = "this session was never switched on and must stay unread";
 
 /// Fixed responses, answering the first session request with `first`, when set,

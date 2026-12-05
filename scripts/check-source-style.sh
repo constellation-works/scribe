@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# scripts/check-source-style.sh [root] — STD-12 R12 mod-block boundaries,
-# R16 one module per use, R19 rustfmt::skip comment, R21 type/impl order, R26 one-level super
+# scripts/check-source-style.sh [root] — STD-12 R12 blank lines between header
+# docs, the mod block, the use block, top-level items and impl methods, R16 one module per use, R19 rustfmt::skip comment, R21 type/impl order, R26 one-level super
 # paths, and R27 four-group use layout.
 #
 # R26 is a text match, including comments and rustdoc links. The layout rules
@@ -408,6 +408,25 @@ def check_layout(source):
     ]
     matching = matching_delimiters(tokens)
 
+    def blank_between(previous, item):
+        boundary = bisect_left(blanks, tokens[previous.end - 1].end)
+        return boundary < len(blanks) and blanks[boundary] < tokens[item.start].start
+
+    def check_impl_members(item):
+        # STD-12 R12: a blank line separates the methods of an impl.
+        head = item.head + (tokens[item.head].text == "unsafe")
+        if tokens[head].text != "impl":
+            return
+        body = head + 1
+        while body < item.end and tokens[body].text != "{":
+            body = matching[body] + 1 if body in matching else body + 1
+        if body >= item.end:
+            return
+        members = list(module_items(tokens, matching, body + 1, matching[body]))
+        for previous, member in zip(members, members[1:]):
+            if not blank_between(previous, member):
+                yield tokens[member.start].line, "R12 requires a blank line between methods"
+
     def check_module(start, stop):
         items = list(module_items(tokens, matching, start, stop))
         yield from check_type_impl_order(tokens, items)
@@ -423,10 +442,11 @@ def check_layout(source):
             line = tokens[item.start].line
             blank = False
             if previous is not None:
-                boundary = bisect_left(blanks, tokens[previous.end - 1].end)
-                blank = boundary < len(blanks) and blanks[boundary] < tokens[item.start].start
-                if (previous.kind == "mod") != (item.kind == "mod") and not blank:
-                    yield line, "R12 requires a blank line at a mod block boundary"
+                blank = blank_between(previous, item)
+                if not blank and not (
+                    previous.kind == item.kind and item.kind in ("header", "mod", "use")
+                ):
+                    yield line, "R12 requires a blank line between items"
 
             if item.kind == "use":
                 groups = use_groups(tokens, item, children)
@@ -445,6 +465,8 @@ def check_layout(source):
                 last_group = group
             elif item.kind == "module":
                 yield from check_module(item.head + 3, item.end - 1)
+            elif item.kind == "other":
+                yield from check_impl_members(item)
             previous = item
 
     yield from check_module(0, len(tokens))

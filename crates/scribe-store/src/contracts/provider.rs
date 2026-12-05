@@ -42,6 +42,7 @@ impl fmt::Display for Provider {
 
 impl FromStr for Provider {
     type Err = String;
+
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "claude-code" => Ok(Self::ClaudeCode),

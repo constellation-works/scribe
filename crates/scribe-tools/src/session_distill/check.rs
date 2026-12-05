@@ -31,6 +31,7 @@ pub const BUDGETS: Budgets = Budgets {
 
 /// Maximum text length of a model-written segment.
 pub const SEGMENT_CHARS: usize = 900;
+
 /// Why an answer was refused; the previous record is kept and the pass is
 /// retried.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

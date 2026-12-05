@@ -2,6 +2,7 @@
 mod private_state {
     //! STD-05 R7–R9 through the kit: the store's codes and sentences, and
     //! the root that may be a link.
+
     use std::fs::{self, Permissions};
     use std::os::unix::fs::{PermissionsExt, symlink};
 

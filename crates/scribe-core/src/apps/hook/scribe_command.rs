@@ -43,8 +43,10 @@ use crate::{Author, Provider, SessionControl, SessionId, SessionLink, SessionRec
 
 /// The hook event this replies to.
 const EVENT: &str = "UserPromptSubmit";
+
 /// The code of a `/scribe` argument that is not a command.
 const UNKNOWN_COMMAND: &str = "unknown_scribe_command";
+
 /// The commands, for a refusal.
 const USAGE: &str = "use /scribe on, /scribe off, /scribe status, /scribe on --from <id>, /scribe link <id> [--type spawned_from|continues], /scribe catalog <id>, /scribe group <slug>, /scribe group add <slug> <session-id>..., /scribe group move <session-id> <slug>, /scribe group remove <session-id>, /scribe session update <session-id> project|title <value> or /scribe continue <handoff-id>";
 

@@ -206,5 +206,6 @@ pub trait AuditNotes {
 
 impl AuditNotes for () {
     fn session(&self, _: &str) {}
+
     fn message(&self, _: &str) {}
 }

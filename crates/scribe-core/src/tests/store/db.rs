@@ -22,8 +22,11 @@ use crate::testing::ViewTestReads;
 const SECRET: &str = "sk-live-0123456789abcdef";
 
 const CHILD_ROOT: &str = "SCRIBE_TEST_DB_CHILD_ROOT";
+
 const CHILD_ID: &str = "SCRIBE_TEST_DB_CHILD_ID";
+
 const WRITERS: usize = 6;
+
 const WINDOWS: usize = 10;
 
 #[derive(Debug, PartialEq)]

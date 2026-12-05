@@ -34,6 +34,7 @@ impl Clock for FixedClock {
     fn now(&self) -> OffsetDateTime {
         self.0
     }
+
     fn now_precise(&self) -> OffsetDateTime {
         self.0
     }

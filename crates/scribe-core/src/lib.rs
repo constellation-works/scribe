@@ -207,6 +207,7 @@ pub mod text {
 pub mod voice {
     //! Compat path: the prompt half is `config::voice`, the entry half
     //! `apps::entry::rules::voice`.
+
     pub use crate::apps::entry::rules::voice::*;
     pub use crate::config::voice::*;
 }
@@ -244,15 +245,19 @@ pub mod testing {
         fn session(&self, id: &SessionId) -> Result<SessionView> {
             crate::apps::session::session_view(&self.read(), id)
         }
+
         fn list_sessions(&self, filter: &SessionFilter) -> Result<SessionList> {
             crate::apps::session::list_sessions(&self.read(), filter, None)
         }
+
         fn list_tags(&self) -> Result<TagList> {
             crate::apps::tag::list_tags(&self.read())
         }
+
         fn config(&self) -> Result<Config> {
             self.read().tags().config()
         }
+
         fn tag_definition(&self, word: &str) -> Result<(TagDef, &'static str)> {
             self.read().tags().definition(word)
         }

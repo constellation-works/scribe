@@ -38,7 +38,9 @@ use support::{Fixture, copy_private};
 /// Harness controls these tests read. They steer the test run, not the shipped
 /// program, so the usage table does not list them.
 const REPLAY_UPDATE_ENV: &str = "SCRIBE_REPLAY_UPDATE";
+
 const REDACT_FROM_ENV: &str = "SCRIBE_REDACT_FROM";
+
 const REDACT_TO_ENV: &str = "SCRIBE_REDACT_TO";
 
 #[test]

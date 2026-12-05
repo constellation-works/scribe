@@ -24,6 +24,7 @@ use crate::output::Output;
 use crate::output::PassFailure;
 
 const ID: &str = "0a1b2c3d-0000-4000-8000-0000000000c1";
+
 const DEFINED: &str = "by graduate to level 4 I mean a crew that merges without review";
 
 /// The distill activity's fixed answer, and how many windows asked for it.

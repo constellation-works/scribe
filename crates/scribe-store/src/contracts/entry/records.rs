@@ -11,6 +11,7 @@ use crate::session::SessionId;
 
 /// The tag of a decision entry.
 pub const DECISION_TAG: &str = "decision";
+
 /// The tag of an open-item entry.
 pub const OPEN_ITEM_TAG: &str = "open-item";
 

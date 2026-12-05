@@ -191,6 +191,7 @@ pub mod db {
     pub mod docs {
         pub use crate::db::docs::{put_entry, serialized};
     }
+
     pub use crate::db::write::CRASH_BEFORE_REMOVAL;
     pub use crate::db::{
         DB_FILE, REMOVE_GROUP_CAPTURE_SCHEMA, db_error, execute, memory_view, meta,
@@ -267,33 +268,43 @@ impl StoreTestReads for Store {
     fn control(&self) -> Result<ControlState> {
         self.read().sessions().control()
     }
+
     fn update_control<T>(&self, change: impl FnOnce(&mut ControlState) -> T) -> Result<T> {
         self.write(|tx| tx.sessions().change_control(change))
     }
+
     fn session_numbers(&self) -> Result<BTreeMap<SessionId, NonZeroU64>> {
         self.read().sessions().numbers()
     }
+
     fn entry(&self, id: &EntryId) -> Result<Entry> {
         self.read().entries().get(id)
     }
+
     fn list_entries(&self, filter: &EntryFilter) -> Result<EntryList> {
         self.read().entries().list(filter)
     }
+
     fn proposals(&self) -> Result<Vec<Proposal>> {
         self.read().proposals().all()
     }
+
     fn groups(&self) -> Result<Vec<Group>> {
         self.read().groups().all()
     }
+
     fn group(&self, id: &str) -> Result<Group> {
         self.read().groups().get(id)
     }
+
     fn search_group_messages(&self, group: &str, tokens: &[String]) -> Result<MessageSearch> {
         self.read().groups().search_messages(group, tokens)
     }
+
     fn search_messages(&self, tokens: &[String]) -> Result<MessageSearch> {
         self.read().messages().search(tokens)
     }
+
     fn write_messages(&self, messages: &[NewMessage], redactor: &Redactor) -> Result<usize> {
         self.write(|tx| tx.messages().put(messages, redactor))
     }
@@ -411,9 +422,11 @@ impl StoreTestInternals for Store {
     fn lock_wait(&self) -> std::time::Duration {
         self.lock_wait
     }
+
     fn group(&self, id: &str) -> Result<crate::group::Group> {
         Store::group(self, id)
     }
+
     fn search_group_messages(
         &self,
         group: &str,
@@ -421,18 +434,23 @@ impl StoreTestInternals for Store {
     ) -> Result<crate::message::MessageSearch> {
         Store::search_group_messages(self, group, tokens)
     }
+
     fn entry(&self, id: &crate::EntryId) -> Result<crate::Entry> {
         Store::entry(self, id)
     }
+
     fn proposals(&self) -> Result<Vec<crate::Proposal>> {
         Store::proposals(self)
     }
+
     fn list_entries(&self, filter: &crate::EntryFilter) -> Result<crate::EntryList> {
         Store::list_entries(self, filter)
     }
+
     fn control(&self) -> Result<crate::ControlState> {
         Store::control(self)
     }
+
     fn write_messages(
         &self,
         messages: &[crate::message::NewMessage],
@@ -440,41 +458,53 @@ impl StoreTestInternals for Store {
     ) -> Result<usize> {
         Store::write_messages(self, messages, redactor)
     }
+
     fn search_messages(&self, tokens: &[String]) -> Result<crate::message::MessageSearch> {
         Store::search_messages(self, tokens)
     }
+
     fn session_numbers(
         &self,
     ) -> Result<std::collections::BTreeMap<crate::SessionId, std::num::NonZeroU64>> {
         Store::session_numbers(self)
     }
+
     fn update_control<T>(&self, change: impl FnOnce(&mut crate::ControlState) -> T) -> Result<T> {
         Store::update_control(self, change)
     }
+
     fn load_entries(&self) -> Result<(Vec<crate::Entry>, Vec<crate::Skipped>)> {
         Store::load_entries(self)
     }
+
     fn store_tags(&self) -> Result<Vec<crate::StoreTag>> {
         Store::store_tags(self)
     }
+
     fn pickups(&self) -> Result<Vec<crate::Pickup>> {
         Store::pickups(self)
     }
+
     fn all_marks(&self) -> Result<Vec<crate::MarkRecord>> {
         Store::all_marks(self)
     }
+
     fn write_entry(&self, entry: &crate::Entry, new: bool) -> Result<()> {
         Store::write_entry(self, entry, new)
     }
+
     fn write_proposals(&self, proposals: &[crate::Proposal]) -> Result<()> {
         Store::write_proposals(self, proposals)
     }
+
     fn write_tags(&self, tags: &[crate::StoreTag]) -> Result<()> {
         Store::write_tags(self, tags)
     }
+
     fn resolve_session(&self, input: &crate::SessionId) -> Result<crate::SessionId> {
         Store::resolve_session(self, input)
     }
+
     fn resolve_session_or_typed_with(
         &self,
         input: &crate::SessionId,
@@ -482,6 +512,7 @@ impl StoreTestInternals for Store {
     ) -> Result<crate::SessionId> {
         Store::resolve_session_or_typed_with(self, input, extra_ids)
     }
+
     fn resolve_relateds_with(
         &self,
         related: &[crate::Related],
@@ -489,6 +520,7 @@ impl StoreTestInternals for Store {
     ) -> Result<Vec<crate::Related>> {
         Store::resolve_relateds_with(self, related, extra_ids)
     }
+
     fn entries_from_prompt(
         &self,
         session: &crate::SessionId,
@@ -496,33 +528,42 @@ impl StoreTestInternals for Store {
     ) -> Result<Vec<crate::Entry>> {
         Store::entries_from_prompt(self, session, prompt_sha256)
     }
+
     fn forget_messages(&self, keys: &[(crate::SessionId, String)]) -> Result<usize> {
         Store::forget_messages(self, keys)
     }
+
     fn prepare_dir(&self, dir: &std::path::Path) -> Result<()> {
         Store::prepare_dir(self, dir)
     }
+
     fn marks(&self, session: &crate::SessionId) -> Result<Vec<crate::MarkRecord>> {
         Store::marks(self, session)
     }
+
     fn memory_view(&self) -> Result<crate::MemoryView> {
         Store::memory_view(self)
     }
+
     fn memory_file(&self, input: &str) -> Result<crate::MemoryShown> {
         Store::memory_file(self, input)
     }
+
     fn profile_revision(&self, n: i64) -> Result<crate::ProfileRevision> {
         Store::profile_revision(self, n)
     }
+
     fn memory_context(
         &self,
         session: &crate::SessionId,
     ) -> Result<(Vec<crate::MemoryContext>, Vec<crate::PendingContext>)> {
         Store::memory_context(self, session)
     }
+
     fn load_sessions(&self) -> Result<crate::LoadedSessions> {
         Store::load_sessions(self)
     }
+
     fn write_window_memory<F>(
         &self,
         step: crate::MemoryStep<F>,
@@ -536,6 +577,7 @@ impl StoreTestInternals for Store {
     {
         Store::write_window_memory(self, step, now)
     }
+
     fn with_conn<T>(
         &self,
         f: impl FnOnce(&crate::db::Conn, &std::path::Path) -> Result<T>,

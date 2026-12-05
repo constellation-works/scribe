@@ -42,9 +42,11 @@ impl Codex {
             ],
         }
     }
+
     pub(super) fn typed(&mut self, id: &str, turn: &str, body: &str) {
         self.rows.push(json!({"type":"response_item","timestamp":"2026-11-12T00:00:00Z","payload":{"type":"message","id":id,"role":"user","content":[{"type":"input_text","text":body}],"internal_chat_message_metadata_passthrough":{"turn_id":turn,"content_item_kinds":["user.text"],"content_item_metadata":[{"provenance":{"type":"user"}}]}}}));
     }
+
     pub(super) fn write(&self) {
         std::fs::write(
             &self.path,
@@ -56,9 +58,11 @@ impl Codex {
         .unwrap();
         support::make_private(&self.path);
     }
+
     pub(super) fn payload(&self, event: &str, turn: &str, prompt: &str) -> Value {
         json!({"hook_event_name":event,"session_id":ID,"transcript_path":self.path,"turn_id":turn,"cwd":"/synthetic/project","prompt":prompt})
     }
+
     pub(super) fn hook(&self, f: &Fixture, event: &str, turn: &str, prompt: &str) -> Output {
         let verb = match event {
             "UserPromptSubmit" => "user-prompt-submit",
