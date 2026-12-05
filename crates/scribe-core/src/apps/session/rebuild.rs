@@ -25,7 +25,8 @@ use super::pass::{
     ActivityAnswer, PassError, PassPayload, PassReport, mask_value, masked_input, model_code, seal,
     short_reason, window_warnings,
 };
-use super::rules::{pass::window_digest, refuse_busy};
+use super::rules::pass::window_digest;
+use super::rules::refuse_busy;
 use crate::apps::tag::ConfigReads;
 use crate::models::{SessionAnswer, SessionHeader, SessionWindowInput};
 use crate::runtime::resolve::refuse_forgotten;

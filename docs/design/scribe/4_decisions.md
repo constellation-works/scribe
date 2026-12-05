@@ -4719,7 +4719,7 @@ and edit by hand. Today each one is a file, `entries/preferences/<id>.md`.
 ### Decision
 
 **Option chosen:** entries live in the `entries` table, like every other
-kind but memory. The read-only `scribe export --format markdown` writes
+kind but memory. The read-only `scribe export --as markdown <dir>` writes
 them in today's file shape. An entry is corrected through the CLI
 (`entry update`, `retire`, `forget`), as today.
 

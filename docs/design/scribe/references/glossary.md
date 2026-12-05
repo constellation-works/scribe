@@ -1,7 +1,7 @@
 ---
 type: design
 summary: "Glossary: scribe"
-last_validated: 2026-11-28
+last_validated: 2026-12-05
 ---
 
 # Glossary: scribe
@@ -13,7 +13,7 @@ Terms with a specific meaning in this project.
 | **Tag** | A named record category supplied by scribe or configured with its aliases. Shipped tags include `decision`, `handoff`, `open-item`, `preferences` and `standard`. See [specs/store.md](../specs/store.md). |
 | **Entry** | One stored record under a tag, with content, author, status and provenance. Some entries also carry a checked quote or structured decision, open-item or handoff fields. See [specs/output-contract.md](../specs/output-contract.md). |
 | **Instruction** | A typed `#scribe` marker or settlement line such as `#scribe approve <id>`. Stop hands unresolved capture markers to the agent; settlement lines approve or reject proposals, or retire or forget entries. See [4_decisions.md](../4_decisions.md#the-consistency-scan-and-stop-call-no-model). |
-| **Referent** | A reference such as "this" or "it" in a `#scribe` marker. The former form-3 referent call and the later annotation model call are retired; at Stop, eligible unsettled markers are handed to the agent for recording. `models.referent` and `models.annotation` are unused. See [2_design.md §14.6](../2_design.md#146-what-happens-to-forms-1-2-and-3). |
+| **Referent** | A reference such as "this" or "it" in a `#scribe` marker. The former form-3 referent call and the later annotation model call are retired; at Stop, eligible unsettled markers are handed to the agent for recording. The retired `[models]` settings (`models.referent`, `models.annotation`) and `[codex.models]` are refused at config load — remove them. The `[instructions]` keys `annotation`, `consistency` and `removal` are different: they still load, are checked, and no model call uses them. See [2_design.md §14.6](../2_design.md#146-what-happens-to-forms-1-2-and-3) and [specs/store.md#config](../specs/store.md#config). |
 | **Session link** | A typed link (`spawned_from` or `continues`) from one session record to another, typed by Daniel with `/scribe on --from <id>` or `/scribe link <id>` and stored on the child; children are derived. Distinct from `related`, the references a session mentions. See [2_design.md §5.4](../2_design.md#54-session-links). |
 | **Session record** | The catalog record of a session switched on with `/scribe on` or cataloged by name: a header over a log of segments. See [2_design.md §5](../2_design.md#5-scribe-on). |
 | **Header** | The title, summary (a table of contents), goals and next steps of a session record, refreshed by a pass that folds in a new window. See [2_design.md §3](../2_design.md#3-storage). |

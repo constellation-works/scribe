@@ -851,10 +851,12 @@ refuses with `provenance_failed`, `typed input not yet verified …; Stop will
 retry`), and Stop hands markers over from the rollout.
 
 `scribe mark list [--session <id>]` lists the `#scribe` markers with no
-entry from scribe, oldest first: `pending` ones, those handed to the agent
-(`refused`, `agent_handoff`) and those given up before ORB-27911 step 2a
-(`refused`, `model_failed`). It does not show whether the agent recorded a
-handed-over marker.
+entry from scribe in stored record-position order across table, piped and
+JSON output: `pending` ones, those handed to the agent (`refused`,
+`agent_handoff`) and those given up before ORB-27911 step 2a (`refused`,
+`model_failed`). The displayed `at` timestamp does not determine the order
+and carries no chronological ordering guarantee. It does not show whether the
+agent recorded a handed-over marker.
 `--json` is the list envelope with `marks`, each record in `marks.json`'s
 shape (store.md): `session`, `message`, `prompt_sha256`, `marker`,
 `outcome`, `entry`, `code`, `attempts`, `at`. The table columns are
@@ -988,21 +990,25 @@ unknown or future, or whose lengths were invalid; `gave_up` is always
 shape). A pass also carries `segments_sealed` (segments sealed in this
 invocation) and `segments` (the latest persisted record/checkpoint's segment
 count, or `null`). A rebuild job's completed pass payload includes
-`author: {kind: agent, name: <name>}`; ordinary passes have `author: null`. The
+`author: {kind: agent, name: <name>}`; ordinary passes have `author: null`.
+On the supported direct CLI path (Claude Code or Codex), the
 `scribe session rebuild` preflight instead returns `passes: []` and
 `remaining: 1`, then names the job on stderr. The job runs model windows,
 keeps its private checkpoint after a failure, and resumes it on another job
 run; it does not change the control switch (see [design §19.3.4](../2_design.md#1934-session-rebuild-scribe-session-rebuild-job)).
-Missing `--confirm` refuses with `confirm_required`, naming the current
-segment and pass counts; `transcript_missing` and `session_busy` also refuse
-before model calls. An id that resolves to no record refuses with
+On that path, missing `--confirm` refuses with `confirm_required`, naming
+the current segment and pass counts; `transcript_missing` and `session_busy`
+also refuse before model calls. An id that resolves to no record refuses with
 `session_not_found` before model calls. After the compatibility preflight admits
 the command, the rebuild preflight writes one failure audit line on refusal
 and no audit line on success: its `target` is `session:<id>` when the id
 resolves, and `null` when resolution fails. A `store_too_new` refusal at the
-compatibility preflight happens before admission and has no audit effect. The
-`scribe-session-rebuild` job writes one success audit line from its `finish`
-step when the rebuilt record replaces the visible one. (Format 19) A
+compatibility preflight happens before admission and has no audit effect.
+Antigravity direct CLI calls are refused after audit admission and before
+these shared rebuild checks, and do not print a job command. Use the
+`scribe-session-rebuild` Orbit job directly; its prepare step runs the shared
+checks. The job writes one success audit line from its `finish` step when the
+rebuilt record replaces the visible one. (Format 19) A
 pass also carries `memory_written` (format 25: `now` and milestone files
 written across persisted windows), (format 25) `memory_pending` (undated
 `now` candidates kept), `memory_promoted` and `memory_proposed` (both

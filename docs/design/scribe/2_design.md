@@ -208,8 +208,8 @@ Rules every verb keeps:
   candidates; an input that is not an id and is shorter than four
   characters is a usage error (exit 2) for every noun; no match is the
   lookup's `*_not_found` (exit 1), whose message names the id and the place
-  searched (`scribe.db` for entries and proposals, `scribe.db` for sessions
-  once they have moved into it and `sessions/` before, or the transcripts
+  searched (`scribe.db` for entries and proposals; for sessions, `scribe.db`
+  once they have moved there, else `sessions/`; or the transcripts
   directory) so a wrong `--root` shows. A session id is
   resolved before the command's own logic, so no command parses its own
   prefixes. `Store::resolve_session` resolves a cataloged session;
@@ -312,10 +312,14 @@ The manual-link row reports the hook process exit and its audited refusal code.
   tag, recorded in `updated_by`
   ([4_decisions.md](./4_decisions.md#daniel-writes-only-through-his-typed-prompt-agent-names-are-attribution)).
 - **Audit and redaction.** Each write verb is a mutating command: one
-  audit line per change or refusal (ids and codes only), store lock,
-  `write_atomic`, and every free-text argument passes the redactor before
-  it is stored. A repeated write that changes nothing prints `nothing
-  changed` and writes no audit line.
+  audit line per change, and per refusal once the command is admitted
+  (ids and codes only), store lock, `write_atomic`, and every free-text
+  argument passes the redactor before it is stored. A repeated write that
+  changes nothing prints `nothing changed` and writes no audit line. Every
+  audited command, hook writes included, runs the store compatibility
+  preflight before admission. A `store_too_new` preflight refusal comes
+  before admission: it has no audit effect and leaves the store and
+  `audit.jsonl` unchanged.
 - **Output.** Each write prints the record it wrote in the `show` shape
   (`--json`: the record object), so an agent can read back the id.
 - **Grammar.** Names follow STD-01 R1–R2, with one recorded deviation:
@@ -1655,7 +1659,10 @@ prompt fix is redone.
   cataloged as ended.
 - A session that is on and due is refused `session_busy`; `scribe session
   pass --session <id>` first, or wait for the routine.
-- It is a mutating command: one audit line (`target` `session:<id>`).
+- It is a mutating command: one audit line (`target` `session:<id>`) once
+  the store compatibility preflight admits it; a `store_too_new` preflight
+  refusal has no audit effect. The current audit split is in
+  [§19.3.4](#1934-session-rebuild-scribe-session-rebuild-job).
 - As built ([ORB-28143], [§19.3.4](#1934-session-rebuild-scribe-session-rebuild-job)):
   the windows run as the Orbit job `scribe-session-rebuild`, the checkpoint
   is a private row in `scribe.db`, and `max_active_runs: 1` with
@@ -2280,7 +2287,9 @@ Claude Code package.
 - Lines in fences, blockquotes and `<pasted_content>`, and bare `#preference`
   markers, write nothing; an unknown tag is refused with the configured
   list; replaying the same payload writes nothing new.
-- Every write and refusal is audited with ids and error codes only.
+- Every write and admitted refusal is audited with ids and error codes
+  only; a `store_too_new` preflight refusal has no audit effect
+  ([§1.1](#11-the-cli-agent-surface)).
 - `plugin/claude-code/` installs locally and a manual check in a live
   Claude Code session confirms the reply is shown to Daniel and the agent;
   the result is recorded in this doc ([§9](#9-concerns--honest-limitations)).
@@ -2479,9 +2488,13 @@ As built (S9):
   checkpoint and preserves the latest identity, links and activity fields.
 - `--author` names the requesting agent in the rebuild's pass report;
   `cataloged_by` keeps its original attribution. Rebuild does not alter
-  control state. Its refusal and success each write one audit line with
-  the session target. Repeating the confirmed command resumes after a
-  failed model window. No persisted shape changes beyond S8 were needed.
+  control state. Once the store compatibility preflight admits it, its
+  refusal and success each write one audit line with the session target; a
+  `store_too_new` preflight refusal has no audit effect. The current audit
+  split is in [§19.3.4](#1934-session-rebuild-scribe-session-rebuild-job),
+  which supersedes this summary. Repeating the confirmed command resumes
+  after a failed model window. No persisted shape changes beyond S8 were
+  needed.
 
 **S10 — Active routes.** Depends on S8.
 
@@ -2573,8 +2586,10 @@ at a shell, and Daniel's ids there come from scribe's own replies.
 - `entry add`, `entry update`, `entry retire`, `tag add`, `tag update`,
   `proposal add`, `proposal update` and `proposal settle` exist as in
   [§1.1](#11-the-cli-agent-surface); each requires `--author`, records
-  `{kind: agent, name}`, writes one audit line per change or refusal, and
-  prints the record it wrote.
+  `{kind: agent, name}`, writes one audit line per change or per refusal
+  after admission, and prints the record it wrote. A `store_too_new`
+  preflight refusal has no audit effect (the audit rule is in
+  [§1.1](#11-the-cli-agent-surface)).
 - The guard: changing a Daniel entry's content, retiring it, or settling
   a proposal whose older entry is Daniel's is refused `daniel_only` and
   changes nothing; opening a proposal against a Daniel entry works, and
@@ -7536,7 +7551,8 @@ As built ([ORB-28143]): `scribe session catalog` keeps its checks (author, trans
 
 As built ([ORB-28143]):
 
-- `scribe session rebuild <id> --author <name> --confirm` first passes the store compatibility preflight; a `store_too_new` refusal there has no audit effect. Once admitted, it runs prepare's refusals in their old order (author, resolution, `session_forgotten`, provider, `confirm_required` with the segment and pass counts, `session_busy`, `transcript_missing`, provenance, redactor), audited as `session rebuild`, then prints the `orbit job run scribe-session-rebuild` command; it starts no model and takes no lock. `rebuild-<id>.lock` is gone: `max_active_runs: 1` and the checks below replace it.
+- On the supported direct CLI path (Claude Code or Codex), `scribe session rebuild <id> --author <name> --confirm` first passes the store compatibility preflight; a `store_too_new` refusal there has no audit effect. Once admitted, it runs prepare's refusals in source order (author, resolution, `session_forgotten`, provider, `confirm_required` with the segment and pass counts, `session_busy`, `transcript_missing` for the transcript path lookup, configuration and redactor setup, then transcript provenance), audited as `session rebuild`, then prints the `orbit job run scribe-session-rebuild` command; it starts no model and takes no lock. `rebuild-<id>.lock` is gone: `max_active_runs: 1` and the checks below replace it.
+- Antigravity direct CLI dispatch is refused after audit admission and before the shared rebuild checks run. It reports the transcript-only provider refusal and prints no job command; use the `scribe-session-rebuild` Orbit job directly, whose prepare step runs those checks.
 - Every step admits the rebuild again with the same checks, so a session forgotten or switched on after prepare is refused at apply or finish, before any write.
 - The cursor (windows, sealed segments, dropped terms, warnings) and the basis (session, author, the checkpoint's mark `{through, updated}`, `expected_updated`, the window end, `final_window` and a digest of the request and the transcript through the window end) are sealed. Apply refuses a basis paired with another cursor, except the final attempt that carries a written window and finish, which require the cursor to name the basis's session and author.
 - Apply recomputes the window under the write: the stored checkpoint must still be the mark prepare read, and the window's digest and `final_window` must match; otherwise it returns `stale` and the loop prepares again. It recomputes the first answer's status before a targeted retry, as the pass apply does. A window whose answer fails its check after repair, or whose activity failed, fails the run with its code; the checkpoint keeps every window written, and the next run resumes it.

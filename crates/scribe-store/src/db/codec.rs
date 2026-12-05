@@ -393,7 +393,11 @@ fn split_body(
 }
 
 /// `control.json`'s bytes at the current format, one line break at the end.
-/// [`decode_control`] reads it back to the same state.
+/// Two callers write them: the Markdown export, and `write_stamps`, which
+/// writes the empty document as the compatibility stamp in a live root.
+/// Stamp checks (`check_stamp`) read only its `format`, to refuse a newer
+/// store; this module has no decoder that reads these bytes back into
+/// records.
 pub(crate) fn encode_control(path: &Path, state: &ControlState) -> Result<Vec<u8>> {
     encode_pretty_json(
         path,
@@ -535,7 +539,10 @@ fn has_matching_instruction(proposal: &Proposal, inst: &crate::Instruction) -> b
 }
 
 /// `proposals.json`'s bytes at the current format, by id, one line break at
-/// the end. [`decode_proposals`] reads it back to the same proposals.
+/// the end. Two callers write them: the Markdown export, and `write_stamps`,
+/// which writes the empty document as the compatibility stamp in a live root
+/// for older builds that read the file. No stamp check reads it, and this
+/// module has no decoder that reads these bytes back into records.
 pub(crate) fn encode_proposals(path: &Path, proposals: &[Proposal]) -> Result<Vec<u8>> {
     let mut sorted = proposals.to_vec();
     sorted.sort_by_key(|p| p.id);
@@ -617,7 +624,8 @@ pub(crate) fn check_marks(path: &Path, marks: &[crate::MarkRecord]) -> Result<()
     Ok(())
 }
 
-/// `marks.json`'s bytes at the current format, oldest first.
+/// `marks.json`'s bytes at the current format, in the order of the supplied
+/// records.
 pub(crate) fn encode_marks(path: &Path, marks: &[crate::MarkRecord]) -> Result<Vec<u8>> {
     encode_pretty_json(
         path,

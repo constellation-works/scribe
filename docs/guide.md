@@ -619,24 +619,13 @@ requests that change the package, and checks a published version on request.
 [Releasing](../RELEASING.md#publish-to-npm) covers publication.
 
 `clippy` is required, not optional. `make ci-fast` compiles the fixtures that
-`structure` runs (`scripts/tests/check-gates.sh`): the Clippy boundary fixtures
-need `clippy`, and the Rust 2024 dependency-direction fixtures (the braced-enum
-sibling, the standalone braced-variant declaration after a discriminant and
-attribute, five bare function-pointer cases, three braced const generic default
-cases, stringify, src/bin crate-root stringify, an inline-module stringify
-export, comparison cases including a multi-argument turbofish discriminant,
-and a braced-variant declaration after a turbofish discriminant) are compiled
-directly by
-`rustc --edition=2024 --emit=metadata`. The terminal-guard alias-scoping
-fixtures (the `self::`, `super::` and `crate::` stream reexports, the
-block-local, test-only and module-level `std::io` aliases, and an absolute
-`::` extern path beside a same-named local module) are compiled the same
-way; the extern path also passes `--extern`. The bare
-function-pointer cases include three enum sibling fixtures: two with `fn()`
-variants and one with an `unsafe extern "C" fn` variant. The other two are
-standalone struct declarations, one with a function-pointer type default and one
-with a where clause. Neither the Clippy nor the `rustc` fixtures build a Scribe
-crate.
+`structure` runs (`scripts/tests/check-gates.sh`): Clippy boundary fixtures use
+`cargo clippy` and need the `clippy` component, while terminal-guard
+alias-scoping fixtures compile with `rustc --edition=2024 --emit=metadata` and
+need only `rustc`. Neither fixture group builds the Scribe crate; the script
+holds the individual cases. The install-target checks in
+`scripts/tests/check-make-install.sh` also compile a one-file fixture crate
+named `scribe`, not the Scribe crate.
 `make ci-lint` runs `clippy`. A missing component fails the gate rather than
 skipping it (STD-04 R10); add it with `rustup component add clippy`. The Clippy
 fixtures first fetch the locked kit dependencies, so a cold cargo cache needs

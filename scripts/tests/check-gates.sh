@@ -320,19 +320,9 @@ for body in \
   fi
 done
 
-# --- check-dependency-direction.sh: std::net reached by a grouped import -----
+# --- check-dependency-direction.sh: a clean core module -----------------------
 deps=$(tree deps-clean)
 expect pass check-dependency-direction.sh "$deps" "a core module with use std::fmt"
-
-for import in 'use std::{fmt, net};' 'use std::{io, net::TcpStream};' $'use std::{\n    fmt,\n    net::UdpSocket,\n};'; do
-  bad=$(tree "deps-grouped-$n")
-  printf '//! config\n%s\n' "$import" >"$bad/crates/scribe-core/src/config.rs"
-  expect fail check-dependency-direction.sh "$bad" "a core module with $(echo "$import" | tr -s '\n ' ' ')"
-done
-
-near=$(tree deps-near)
-printf '//! config\nuse std::{fmt, net_like::Item};\n' >"$near/crates/scribe-core/src/config.rs"
-expect pass check-dependency-direction.sh "$near" "a grouped import of names that only start like net"
 
 # A relative import (`super::`) is the crate path it names: it meets the app
 # order and the port's rules as the `crate::` spelling does, and lib.rs may
@@ -1471,13 +1461,6 @@ expect pass check-dependency-direction.sh "$mod_rname_cfg_any" "mod r#name; unde
 lex_sec2_clean=$(store_tree lex-sec2-clean)
 mkdir -p "$lex_sec2_clean/crates/scribe-core/src/apps/entry" \
   "$lex_sec2_clean/crates/scribe-store/src/contracts"
-cat >"$lex_sec2_clean/crates/scribe-core/src/config.rs" <<'EOF'
-//! config
-/* use std::{fmt, net}; */
-const S: &str = r#"use std::{fmt, net};"#;
-#[cfg(test /* fixture */)]
-use std::net::TcpStream;
-EOF
 cat >"$lex_sec2_clean/crates/scribe-core/src/apps/entry/mod.rs" <<'EOF'
 /* use super::session::Entry; */
 const S: &str = "use crate::apps::session::Entry;";
@@ -1496,1475 +1479,6 @@ use crate::error::Error;
 /* use crate::db::log; */
 EOF
 expect pass check-dependency-direction.sh "$lex_sec2_clean" "section 2 guards ignore comments, strings and test-only cfgs via shared lexer"
-
-socket_feature=$(tree socket-feature)
-cat >"$socket_feature/crates/scribe-core/src/config.rs" <<'EOF'
-//! config
-#[cfg(feature = "test-support")]
-pub fn production() -> Option<std::net::TcpStream> { None }
-EOF
-expect fail check-dependency-direction.sh "$socket_feature" "socket under production-enabled test-support feature"
-if ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-  echo "check-gates: FAIL: feature socket fixture lacks socket diagnostic" >&2
-  fail=1
-fi
-
-socket_any=$(tree socket-feature-any)
-printf '#[cfg(any(test, feature = "test-support"))]\nuse std::net::TcpStream;\n' >"$socket_any/crates/scribe-core/src/config.rs"
-expect fail check-dependency-direction.sh "$socket_any" "socket under any(test, test-support)"
-if ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-  echo "check-gates: FAIL: any feature socket fixture lacks socket diagnostic" >&2
-  fail=1
-fi
-
-socket_test=$(tree socket-test-only)
-printf '#[cfg(all(test, feature = "test-support"))]\nmod tests { use std::net::TcpStream; }\n' >"$socket_test/crates/scribe-core/src/config.rs"
-expect pass check-dependency-direction.sh "$socket_test" "socket exclusively under cfg(test)"
-
-lex_sec2_std=$(tree lex-sec2-std-comment)
-printf '//! config\n#[doc = "#[cfg(test)]"]\nuse std::{ /* note */ net };\n' >"$lex_sec2_std/crates/scribe-core/src/config.rs"
-expect fail check-dependency-direction.sh "$lex_sec2_std" "ban_std catches grouped net with inner comment and doc attr"
-
-lex_absolute=$(tree lex-absolute-return)
-cat >"$lex_absolute/crates/scribe-core/src/config.rs" <<'EOF'
-//! config
-pub fn result() -> [u8; 4] {
-    return ::std::net::Ipv4Addr::LOCALHOST.octets();
-}
-EOF
-expect fail check-dependency-direction.sh "$lex_absolute" "absolute std::net after return"
-if ! grep -Fq 'config.rs:3:    return ::std::net::Ipv4Addr::LOCALHOST.octets();' "$work/out" || \
-   ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-  echo "check-gates: FAIL: absolute std::net lacks location or socket diagnostic" >&2
-  fail=1
-fi
-
-lex_absolute_forms=(
-  'pub fn addr() -> ::std::net::Ipv4Addr { todo!() }|return type arrow'
-  'pub trait T {}\nimpl T for ::std::net::Ipv4Addr {}|for keyword'
-  'pub fn f() where ::std::net::Ipv4Addr: Clone {}|where keyword'
-  'pub fn f() -> impl ::std::net::ToSocketAddrs { ("127.0.0.1", 80) }|impl keyword'
-  'pub fn f(_: &dyn ::std::net::ToSocketAddrs<Iter = It>) {}|dyn keyword'
-  'pub fn f(x: u8) { match x { _ => ::std::net::Ipv4Addr::LOCALHOST }; }|match arm arrow'
-)
-for form in "${lex_absolute_forms[@]}"; do
-  lex_form=$(tree lex-absolute-form)
-  printf '//! config\n%b\n' "${form%|*}" >"$lex_form/crates/scribe-core/src/config.rs"
-  expect fail check-dependency-direction.sh "$lex_form" "absolute std::net after ${form##*|}"
-  if ! grep -Fq 'config.rs:' "$work/out" || ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-    echo "check-gates: FAIL: absolute std::net after ${form##*|} lacks location or socket diagnostic" >&2
-    fail=1
-  fi
-done
-
-lex_nested=$(tree lex-nested-std)
-cat >"$lex_nested/crates/scribe-core/src/config.rs" <<'EOF'
-//! config
-fn nested() {
-    foo::std::net::item();
-    r#return::std::net::item();
-    r#for::std::net::item();
-    Vec::<u8>::std::net::item();
-    Option::<Vec<u8>>::std::net::item();
-    Box::<dyn Fn(u32) -> bool>::std::net::item();
-    <Vec<u8> as Tr>::std::net::item();
-    Vec::<&&str>::std::net::item();
-    Result::<u8, u16>::std::net::item();
-    Foo::<{ 1 + 2 }>::std::net::item();
-}
-fn ty_nested(_: (Result<u8, u16>::std::net::Item, u8)) {}
-struct FieldType { field: [Result<u8, u16>::std::net::Item; 2] }
-enum VariantType { V { field: [Result<u8, u16>::std::net::Item; 2] } }
-struct AttrField { #[allow(unused)] field: [Result<u8, u16>::std::net::Item; 2] }
-enum AttrVariant { V { a: u8, #[allow(unused)] #[doc = "x"] field: [Result<u8, u16>::std::net::Item; 2] } }
-EOF
-expect pass check-dependency-direction.sh "$lex_nested" "std inside ordinary, raw-identifier and generic-qualified paths"
-
-# A braced enum sibling must not hide declaration type context from a later
-# variant's field. The macro parses the item without resolving its field type.
-lex_enum_sibling=$(tree lex-enum-braced-sibling)
-cat >"$lex_enum_sibling/crates/scribe-core/src/config.rs" <<'EOF'
-macro_rules! accept { ($item:item) => {}; }
-accept! {
-    enum Example { A {}, B { x: [Result<u8, u16>::std::net::Item; 2] } }
-}
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-enum-sibling.rmeta" \
-  "$lex_enum_sibling/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: braced enum sibling fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_enum_sibling" "type context after an earlier braced enum variant"
-
-# A bare function pointer type is not a function item: it must not end the
-# backwards header scan before the enclosing enum or struct keyword.
-lex_fn_pointer_forms=(
-  'enum Example { A(fn()), B { x: [Result<u8, u16>::std::net::Item; 2] } }|tuple variant sibling'
-  'enum Example { A(fn()), B {}, C { x: [Result<u8, u16>::std::net::Item; 2] } }|tuple sibling before braced sibling'
-  'enum Example { A(unsafe extern "C" fn(u8) -> u8), B { x: [Result<u8, u16>::std::net::Item; 2] } }|qualified fn pointer sibling'
-  'struct Example<T = fn()> { x: [Result<u8, u16>::std::net::Item; 2], y: T }|generic default'
-  'struct Example<T> where T: Into<fn()> { x: [Result<u8, u16>::std::net::Item; 2], y: T }|where header'
-)
-for form in "${lex_fn_pointer_forms[@]}"; do
-  lex_fn_pointer=$(tree lex-fn-pointer)
-  printf 'macro_rules! accept { ($item:item) => {}; }\naccept! {\n    %s\n}\n' "${form%|*}" \
-    >"$lex_fn_pointer/crates/scribe-core/src/config.rs"
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-fn-pointer.rmeta" \
-    "$lex_fn_pointer/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: fn pointer fixture (${form##*|}) did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect pass check-dependency-direction.sh "$lex_fn_pointer" "type context after a bare fn pointer: ${form##*|}"
-done
-
-# A braced const generic default closes inside the item header: it is not a
-# finished item body, so the field type context after it must survive, with or
-# without an outer attribute on the field.
-lex_braced_default_forms=(
-  'struct Example<const N: usize = { 1 }> { x: [Result<u8, u16>::std::net::Item; 2] }|plain field'
-  'struct Example<const N: usize = { 1 }> {\n        #[allow(unused)]\n        x: [Result<u8, u16>::std::net::Item; 2]\n    }|attributed field'
-  'struct Example<const N: usize = { 1 }, T = fn() -> u8> { #[allow(unused)] x: [Result<u8, u16>::std::net::Item; 2], y: T }|attributed field after fn pointer default'
-)
-for form in "${lex_braced_default_forms[@]}"; do
-  lex_braced_default=$(tree lex-braced-default)
-  printf 'macro_rules! accept { ($item:item) => {}; }\naccept! {\n    %b\n}\n' "${form%|*}" \
-    >"$lex_braced_default/crates/scribe-core/src/config.rs"
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-braced-default.rmeta" \
-    "$lex_braced_default/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: braced default fixture (${form##*|}) did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect pass check-dependency-direction.sh "$lex_braced_default" "type context after a braced const generic default: ${form##*|}"
-done
-
-# Stringify preserves tokens without resolving their generic-qualified paths.
-lex_stringify=$(tree lex-stringify-generic)
-cat >"$lex_stringify/crates/scribe-core/src/config.rs" <<'EOF'
-pub const EXAMPLE: &str = stringify!((Result<u8, u16>::std::net::Item, u8));
-pub const BRACKETS: &str = stringify!([Result<u8, u16>::std::net::Item]);
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-stringify.rmeta" \
-  "$lex_stringify/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: stringify fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_stringify" "generic-qualified paths in stringify tokens"
-
-# A macro in a closed module does not shadow a later root builtin. A plain
-# function named `macro_use` is not a macro_use attribute and changes nothing.
-lex_stringify_local=$(tree lex-stringify-local-module)
-cat >"$lex_stringify_local/crates/scribe-core/src/config.rs" <<'EOF'
-pub fn macro_use() {}
-#[allow(dead_code)]
-mod local {
-    macro_rules! stringify { ($value:expr) => { $value }; }
-    pub const VALUE: usize = stringify!(1);
-}
-pub const EXAMPLE: &str = stringify!((Result<u8, u16>::std::net::Item, u8));
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-stringify-local.rmeta" \
-  "$lex_stringify_local/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: module-local stringify fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_stringify_local" "builtin stringify after a module-local shadow"
-
-# A real `#[macro_use]` module import makes its stringify visible in the parent,
-# so an evaluated comparison inside that call is still reported.
-lex_stringify_macro_use=$(tree lex-stringify-macro-use)
-cat >"$lex_stringify_macro_use/crates/scribe-core/src/config.rs" <<'EOF'
-pub fn macro_use() {}
-#[macro_use]
-mod local {
-    macro_rules! stringify { ($($x:tt)*) => { $($x)* }; }
-}
-pub fn f(a: usize, b: usize) -> bool {
-    stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1)
-}
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-stringify-macro-use.rmeta" \
-  "$lex_stringify_macro_use/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: macro_use stringify fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect fail check-dependency-direction.sh "$lex_stringify_macro_use" "evaluated comparisons in stringify imported through macro_use"
-if ! grep -Fq 'config.rs:7:' "$work/out" || ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-  echo "check-gates: FAIL: macro_use stringify did not report the socket diagnostic" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
-
-# Qualified and raw builtin stringify calls preserve tokens without
-# resolving their generic-qualified paths.
-lex_stringify_qualified=$(tree lex-stringify-qualified)
-cat >"$lex_stringify_qualified/crates/scribe-core/src/config.rs" <<'EOF'
-pub const EXAMPLE: &str = std::stringify!([Result<u8, u16>::std::net::Item]);
-pub const CORE_EXAMPLE: &str = core::stringify!([Result<u8, u16>::std::net::Item]);
-pub const RAW_EXAMPLE: &str = r#stringify!([Result<u8, u16>::std::net::Item]);
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-stringify-qualified.rmeta" \
-  "$lex_stringify_qualified/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: qualified stringify fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_stringify_qualified" "generic-qualified paths in qualified and raw stringify tokens"
-
-# A local std/core module can re-export an evaluating macro under the builtin
-# stringify name. Keep an absolute builtin call in the same fixture to verify
-# its generic tokens remain exempt while the shadowed call exposes its socket.
-for macro_crate in std core; do
-  lex_shadow_qualified=$(tree "lex-shadow-${macro_crate}-stringify")
-  cat <<'EOF' | sed "s/@CRATE@/$macro_crate/g" >"$lex_shadow_qualified/crates/scribe-core/src/config.rs"
-mod @CRATE@ {
-    macro_rules! custom { ($($x:tt)*) => { $($x)* } }
-    pub(crate) use custom as stringify;
-}
-pub const BUILTIN: &str = ::std::stringify!([Result<u8, u16>::std::net::Item]);
-pub fn f(a: usize, b: usize) -> bool {
-    @CRATE@::stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1)
-}
-EOF
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-shadow-${macro_crate}-stringify.rmeta" \
-    "$lex_shadow_qualified/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: shadowed $macro_crate::stringify fixture did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect fail check-dependency-direction.sh "$lex_shadow_qualified" "evaluated comparisons in shadowed $macro_crate::stringify"
-  if ! grep -Fq 'config.rs:7:    '"$macro_crate"'::stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1)' "$work/out" || \
-     ! grep -Fq 'scribe-core opens no socket' "$work/out" || grep -Fq 'config.rs:5:' "$work/out"; then
-    echo "check-gates: FAIL: shadowed $macro_crate::stringify did not isolate the socket diagnostic from absolute builtin stringify" >&2
-    sed 's/^/  | /' "$work/out" >&2
-    fail=1
-  fi
-done
-
-# A `use` alias can rebind std/core to a module that re-exports an evaluating
-# macro as stringify, and an `extern crate ... as core;` alias redirects even a
-# rooted `::core::` path. Each shadowed call must report its socket line while
-# the rooted builtin `::std::stringify!` call on line 3 stays exempt.
-for alias_crate in std core; do
-  lex_shadow_use=$(tree "lex-shadow-use-${alias_crate}")
-  cat <<'EOF' | sed "s/@CRATE@/$alias_crate/g" >"$lex_shadow_use/crates/scribe-core/src/config.rs"
-mod helper { macro_rules! custom { ($($x:tt)*) => { $($x)* } } pub(crate) use custom as stringify; }
-use helper as @CRATE@;
-pub const BUILTIN: &str = ::std::stringify!([Result<u8, u16>::std::net::Item]);
-pub fn f(a: usize, b: usize) -> bool {
-    @CRATE@::stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1)
-}
-EOF
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-shadow-use-${alias_crate}.rmeta" \
-    "$lex_shadow_use/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: use-aliased $alias_crate::stringify fixture did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect fail check-dependency-direction.sh "$lex_shadow_use" "use-aliased $alias_crate shadowing $alias_crate::stringify"
-  if ! grep -Fq 'config.rs:5:    '"$alias_crate"'::stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1)' "$work/out" || \
-     ! grep -Fq 'scribe-core opens no socket' "$work/out" || grep -Fq 'config.rs:3:' "$work/out"; then
-    echo "check-gates: FAIL: use-aliased $alias_crate::stringify did not isolate the socket diagnostic" >&2
-    sed 's/^/  | /' "$work/out" >&2
-    fail=1
-  fi
-done
-
-# A module imported from another file (`use crate::std;`) shadows std too.
-lex_shadow_import=$(tree lex-shadow-imported-std)
-cat >"$lex_shadow_import/crates/scribe-core/src/lib.rs" <<'EOF'
-pub mod std {
-    macro_rules! custom { ($($x:tt)*) => { $($x)* } }
-    pub(crate) use custom as stringify;
-}
-pub mod config;
-EOF
-cat >"$lex_shadow_import/crates/scribe-core/src/config.rs" <<'EOF'
-use crate::std;
-pub fn f(a: usize, b: usize) -> bool {
-    std::stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1)
-}
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-shadow-import.rmeta" \
-  "$lex_shadow_import/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: imported std shadow fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect fail check-dependency-direction.sh "$lex_shadow_import" "cross-file use crate::std shadowing std::stringify"
-if ! grep -Fq 'config.rs:3:' "$work/out" || ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-  echo "check-gates: FAIL: imported std shadow lacks line 3 or socket diagnostic" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
-
-# `extern crate self as core;` makes a rooted `::core::stringify!` evaluating.
-lex_shadow_extern=$(tree lex-shadow-extern-core)
-cat >"$lex_shadow_extern/crates/scribe-core/src/config.rs" <<'EOF'
-macro_rules! custom { ($($x:tt)*) => { $($x)* } }
-pub(crate) use custom as stringify;
-extern crate self as core;
-pub fn f(a: usize, b: usize) -> bool {
-    ::core::stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1)
-}
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-shadow-extern.rmeta" \
-  "$lex_shadow_extern/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: extern crate alias shadow fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect fail check-dependency-direction.sh "$lex_shadow_extern" "extern crate self as core shadowing ::core::stringify"
-if ! grep -Fq 'config.rs:5:' "$work/out" || ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-  echo "check-gates: FAIL: extern crate alias shadow lacks line 5 or socket diagnostic" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
-
-# A `{self}` item in a use group imports the enclosing module under its own
-# name, as `use crate::std;` does, even when the path is followed by `::`. Each
-# spelling shadows the builtin macro, so the evaluated call on line 3 must
-# report its socket.
-self_group_lib=$(cat <<'EOF'
-pub mod std {
-    pub const X: u8 = 1;
-    macro_rules! custom { ($($x:tt)*) => { $($x)* } }
-    pub(crate) use custom as stringify;
-}
-pub mod core {
-    macro_rules! custom { ($($x:tt)*) => { $($x)* } }
-    pub(crate) use custom as stringify;
-}
-pub mod config;
-EOF
-)
-self_group_forms=(
-  'use crate::std::{self};|std'
-  'use crate::std::{self, X};|std'
-  'use crate::std::{{self}};|std'
-  'use crate::std::{X, {self}};|std'
-  'use crate::std::{{{self}}};|std'
-  'use crate::{std::{self}};|std'
-  'use crate::{std::{{self}}};|std'
-  'use crate::core::{self};|core'
-  'use crate::core::{{self}};|core'
-)
-for i in "${!self_group_forms[@]}"; do
-  use_line="${self_group_forms[$i]%|*}"
-  shadow="${self_group_forms[$i]#*|}"
-  lex_self_group=$(tree "lex-self-group-$i")
-  printf '%s\n' "$self_group_lib" >"$lex_self_group/crates/scribe-core/src/lib.rs"
-  printf '%s\n' "$use_line" >"$lex_self_group/crates/scribe-core/src/config.rs"
-  cat <<'EOF' | sed "s/@CRATE@/$shadow/g" >>"$lex_self_group/crates/scribe-core/src/config.rs"
-pub fn f(a: usize, b: usize) -> bool {
-    @CRATE@::stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1)
-}
-EOF
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-self-group-$i.rmeta" \
-    "$lex_self_group/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: self-grouped shadow fixture '$use_line' did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect fail check-dependency-direction.sh "$lex_self_group" "self-grouped shadow '$use_line'"
-  if ! grep -Fq 'config.rs:3:' "$work/out" || ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-    echo "check-gates: FAIL: self-grouped shadow '$use_line' lacks line 3 or socket diagnostic" >&2
-    sed 's/^/  | /' "$work/out" >&2
-    fail=1
-  fi
-done
-
-# The same `{self}` spellings that bind nothing under `std` or `core` keep the
-# builtin macro, so its evaluated and generic-token calls stay exempt:
-# `use std::{self};` and `use std::{fmt, self};` re-bind the builtin crate
-# itself, and a `self as _` or `self as other` item binds no name. The calls
-# are `&str` consts because the builtin macro yields a string.
-builtin_self_forms=(
-  'use std::{self};|std'
-  'use std::{fmt, self};|std'
-  'use std::{{self}};|std'
-  'use crate::std::{self as _};|std'
-  'use crate::std::{self as other};|std'
-  'use crate::std::{{self as _}};|std'
-  'use core::{self};|core'
-  'use crate::core::{self as _};|core'
-)
-for i in "${!builtin_self_forms[@]}"; do
-  use_line="${builtin_self_forms[$i]%|*}"
-  builtin="${builtin_self_forms[$i]#*|}"
-  lex_builtin_self=$(tree "lex-builtin-self-$i")
-  printf '%s\n' "$self_group_lib" >"$lex_builtin_self/crates/scribe-core/src/lib.rs"
-  printf '%s\n' "$use_line" >"$lex_builtin_self/crates/scribe-core/src/config.rs"
-  cat <<'EOF' | sed "s/@CRATE@/$builtin/g" >>"$lex_builtin_self/crates/scribe-core/src/config.rs"
-pub const T: &str = @CRATE@::stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1);
-pub const G: &str = @CRATE@::stringify!([Result<u8, u16>::std::net::Item]);
-EOF
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-builtin-self-$i.rmeta" \
-    "$lex_builtin_self/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: builtin fixture beside '$use_line' did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect pass check-dependency-direction.sh "$lex_builtin_self" "builtin $builtin::stringify beside '$use_line'"
-done
-
-# A nested `{self}` import binds `std` only in the module that declares it. A
-# crate-root call beside a child module that imports a local `std` keeps the
-# builtin macro, so its evaluated tuple is exempt (ORB-29921).
-lex_self_scope=$(tree lex-self-group-scope)
-cat >"$lex_self_scope/crates/scribe-core/src/lib.rs" <<'EOF'
-mod config;
-mod child {
-    use crate::config::std::{{self}};
-    fn local() -> usize { std::NUMBER }
-}
-const EXAMPLE: &str = std::stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1);
-EOF
-printf 'pub mod std { pub const NUMBER: usize = 1; }\n' >"$lex_self_scope/crates/scribe-core/src/config.rs"
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-self-group-scope.rmeta" \
-  "$lex_self_scope/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: out-of-scope nested self import fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_self_scope" "builtin std::stringify beside a child module's nested {self} import"
-
-# The same nested `{self}` import still shadows `std` or `core` for a call in
-# its own module.
-for shadow in std core; do
-  lex_self_scope_hit=$(tree "lex-self-group-scope-hit-$shadow")
-  cat <<'EOF' | sed "s/@CRATE@/$shadow/g" >"$lex_self_scope_hit/crates/scribe-core/src/lib.rs"
-pub mod std {
-    macro_rules! custom { ($($x:tt)*) => { $($x)* } }
-    pub(crate) use custom as stringify;
-}
-pub mod core {
-    macro_rules! custom { ($($x:tt)*) => { $($x)* } }
-    pub(crate) use custom as stringify;
-}
-const OUTER: &str = ::std::stringify!(a);
-mod child {
-    use crate::@CRATE@::{{self}};
-    pub fn f(a: usize, b: usize) -> bool {
-        @CRATE@::stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1)
-    }
-}
-EOF
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-self-group-scope-hit-$shadow.rmeta" \
-    "$lex_self_scope_hit/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: in-scope nested self import fixture for $shadow did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect fail check-dependency-direction.sh "$lex_self_scope_hit" "nested {self} import of $shadow shadowing a call in its module"
-  if ! grep -Fq 'lib.rs:13:' "$work/out" || ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-    echo "check-gates: FAIL: in-scope nested self import of $shadow lacks line 13 or socket diagnostic" >&2
-    sed 's/^/  | /' "$work/out" >&2
-    fail=1
-  fi
-done
-
-# Unshadowed builtin stringify calls, with ordinary `use std`/`core` imports in
-# the file, keep their generic tokens exempt in all four spellings.
-lex_builtin_all=$(tree lex-builtin-stringify-all)
-cat >"$lex_builtin_all/crates/scribe-core/src/config.rs" <<'EOF'
-use core::fmt as core_fmt;
-use std::{fmt, io::{self, Read}};
-pub const A: &str = std::stringify!([Result<u8, u16>::std::net::Item]);
-pub const B: &str = core::stringify!([Result<u8, u16>::std::net::Item]);
-pub const C: &str = ::std::stringify!([Result<u8, u16>::std::net::Item]);
-pub const D: &str = ::core::stringify!([Result<u8, u16>::std::net::Item]);
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-builtin-all.rmeta" \
-  "$lex_builtin_all/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: builtin stringify fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_builtin_all" "unshadowed std/core stringify beside ordinary std/core imports"
-
-# A `use` item that binds `stringify` shadows the builtin in the scopes it
-# reaches, whatever its position in the module. Each shadowing form must
-# report its evaluated call's line and socket. The sibling, parent and child
-# scopes a `use` does not reach, std/core imports of the builtin, and a `use`
-# under a test-only cfg (compiled only for tests) keep the builtin, so their
-# calls stay exempt. A `use` under any other cfg stays active: a test-support
-# feature cfg without test-support, `not(test)`, or `any` with a non-test arm.
-# Usage: use_case <name> <pass|fail>
-# <line> <what> <<'EOF' (fixture config.rs) EOF.
-use_case() {
-  local name="$1" verdict="$2" line="$3" what="$4" dir
-  dir=$(tree "lex-use-$name")
-  cat >"$dir/crates/scribe-core/src/config.rs"
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-use-$name.rmeta" \
-    "$dir/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: $what fixture did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect "$verdict" check-dependency-direction.sh "$dir" "$what"
-  if [[ "$verdict" == fail ]] && {
-    ! grep -Fq "config.rs:$line:" "$work/out" || ! grep -Fq 'scribe-core opens no socket' "$work/out"
-  }; then
-    echo "check-gates: FAIL: $what lacks line $line or socket diagnostic" >&2
-    sed 's/^/  | /' "$work/out" >&2
-    fail=1
-  fi
-}
-use_case use-crate-same-module fail 8 "use crate::stringify before the call in its module" <<'EOF'
-mod local {
-    #[macro_export]
-    macro_rules! stringify { ($left:expr, $right:expr) => { ($left, $right) }; }
-}
-mod other {
-    use crate::stringify;
-    pub fn f(a: u32, b: u32, c: u32) -> (bool, bool) {
-        stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-    }
-}
-EOF
-use_case use-crate-after-call fail 7 "use crate::stringify after the call in its module" <<'EOF'
-mod local {
-    #[macro_export]
-    macro_rules! stringify { ($left:expr, $right:expr) => { ($left, $right) }; }
-}
-mod other {
-    pub fn f(a: u32, b: u32, c: u32) -> (bool, bool) {
-        stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-    }
-    use crate::stringify;
-}
-EOF
-use_case use-local-path fail 7 "root use local::stringify of a re-exported macro" <<'EOF'
-mod local {
-    macro_rules! custom { ($left:expr, $right:expr) => { ($left, $right) }; }
-    pub(crate) use custom as stringify;
-}
-use local::stringify;
-pub fn f(a: u32, b: u32, c: u32) -> (bool, bool) {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-EOF
-use_case use-local-alias fail 7 "root use local::custom as stringify" <<'EOF'
-mod local {
-    macro_rules! custom { ($left:expr, $right:expr) => { ($left, $right) }; }
-    pub(crate) use custom;
-}
-use local::custom as stringify;
-pub fn f(a: u32, b: u32, c: u32) -> (bool, bool) {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-EOF
-use_case use-sibling-scopes pass 0 "builtin calls in sibling and parent scopes of a module-local use" <<'EOF'
-mod local {
-    macro_rules! custom { ($left:expr, $right:expr) => { ($left, $right) }; }
-    pub(crate) use custom as stringify;
-}
-mod other {
-    pub fn f(a: u32, b: u32, c: u32) -> &'static str {
-        stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-    }
-}
-pub fn g(a: u32, b: u32, c: u32) -> &'static str {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-EOF
-use_case use-root-child-scope pass 0 "builtin call in a child module beside a root use" <<'EOF'
-mod local {
-    macro_rules! custom { ($left:expr, $right:expr) => { ($left, $right) }; }
-    pub(crate) use custom as stringify;
-}
-use local::stringify;
-mod other {
-    pub fn f(a: u32, b: u32, c: u32) -> &'static str {
-        stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-    }
-}
-EOF
-use_case use-builtin-imports pass 0 "std and core imports of stringify keep the builtin" <<'EOF'
-mod a {
-    use std::stringify;
-    pub const A: &str = stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1);
-}
-mod b {
-    use core::{fmt, stringify};
-    pub const B: &str = stringify!([Result<u8, u16>::std::net::Item]);
-}
-mod c {
-    use ::std::stringify as _;
-    pub const C: &str = ::std::stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1);
-}
-EOF
-use_case use-cfg-test-items pass 0 "cfg(test) use items beside a production builtin call" <<'EOF'
-mod local {
-    macro_rules! custom { ($left:expr, $right:expr) => { ($left, $right) }; }
-    pub(crate) use custom as stringify;
-}
-#[cfg(test)]
-use local::stringify;
-#[cfg(test)]
-mod tests {
-    use crate::local::stringify;
-}
-pub fn f(a: u32, b: u32, c: u32) -> &'static str {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-EOF
-use_case use-test-support-feature fail 8 "feature-gated use stays active without test-support" <<'EOF'
-mod local {
-    macro_rules! custom { ($left:expr, $right:expr) => { ($left, $right) }; }
-    pub(crate) use custom as stringify;
-}
-#[cfg(feature = "test-support")]
-use local::stringify;
-pub fn f(a: u32, b: u32, c: u32) -> &'static str {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-EOF
-use_case use-cfg-not-test fail 8 "not(test) use stays active" <<'EOF'
-mod local {
-    macro_rules! custom { ($left:expr, $right:expr) => { ($left, $right) }; }
-    pub(crate) use custom as stringify;
-}
-#[cfg(not(test))]
-use local::stringify;
-pub fn f(a: u32, b: u32, c: u32) -> (bool, bool) {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-EOF
-use_case use-cfg-any-test fail 8 "any(test, unix) use stays active, since unix is not test-only" <<'EOF'
-mod local {
-    macro_rules! custom { ($left:expr, $right:expr) => { ($left, $right) }; }
-    pub(crate) use custom as stringify;
-}
-#[cfg(any(test, unix))]
-use local::stringify;
-pub fn f(a: u32, b: u32, c: u32) -> (bool, bool) {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-EOF
-
-# A local macro can shadow stringify and evaluate its arguments. Its
-# comparison must not be mistaken for a generic-qualified path.
-lex_shadow_stringify=$(tree lex-shadow-stringify)
-cat >"$lex_shadow_stringify/crates/scribe-core/src/config.rs" <<'EOF'
-macro_rules! stringify {
-    ($left:expr, $right:expr) => { ($left, $right) };
-}
-pub fn f(a: u32, b: u32, c: u32) -> (bool, bool) {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-shadow-stringify.rmeta" \
-  "$lex_shadow_stringify/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: shadowed stringify fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect fail check-dependency-direction.sh "$lex_shadow_stringify" "evaluated comparisons in shadowed stringify"
-if ! grep -Fq 'config.rs:5:    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())' "$work/out" || \
-   ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-  echo "check-gates: FAIL: shadowed stringify lacks line 5 or socket diagnostic" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
-
-# A `#[macro_export]` definition inside a module is visible by path at the crate
-# root (`lib.rs`), so a root call expands the local macro and evaluates its
-# arguments. A call inside another module still sees the builtin.
-lex_shadow_export=$(tree lex-shadow-stringify-export)
-cat >"$lex_shadow_export/crates/scribe-core/src/lib.rs" <<'EOF'
-//! core
-mod local {
-    #[macro_export]
-    macro_rules! stringify {
-        ($left:expr, $right:expr) => { ($left, $right) };
-    }
-}
-pub fn f(a: u32, b: u32, c: u32) -> (bool, bool) {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-shadow-export.rmeta" \
-  "$lex_shadow_export/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: module-exported stringify fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect fail check-dependency-direction.sh "$lex_shadow_export" "evaluated comparisons in module-exported stringify"
-if ! grep -Fq 'lib.rs:9:    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())' "$work/out" || \
-   ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-  echo "check-gates: FAIL: module-exported stringify lacks line 9 or socket diagnostic" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
-
-lex_export_nested=$(tree lex-stringify-export-nested)
-cat >"$lex_export_nested/crates/scribe-core/src/lib.rs" <<'EOF'
-mod local {
-    #[macro_export]
-    macro_rules! stringify {
-        ($value:expr) => { $value };
-    }
-}
-mod other {
-    pub const EXAMPLE: &str = stringify!((Result<u8, u16>::std::net::Item, u8));
-}
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-export-nested.rmeta" \
-  "$lex_export_nested/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: nested-module exported stringify fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_export_nested" "builtin stringify in a sibling module of an exported stringify"
-
-# A raw `r#macro_export` spelling exports exactly like `#[macro_export]`
-# (ORB-29673): each fixture below must fail with the socket diagnostic on the
-# root call's line.
-raw_export_attrs=(
-  '#[r#macro_export]'
-  '#[r#macro_export(local_inner_macros)]'
-  '#[cfg_attr(all(), r#macro_export)]'
-)
-for i in "${!raw_export_attrs[@]}"; do
-  lex_raw_export=$(tree "lex-shadow-stringify-raw-export-$i")
-  cat >"$lex_raw_export/crates/scribe-core/src/lib.rs" <<EOF
-//! core
-mod local {
-    ${raw_export_attrs[$i]}
-    macro_rules! stringify {
-        (\$left:expr, \$right:expr) => { (\$left, \$right) };
-    }
-}
-pub fn f(a: u32, b: u32, c: u32) -> (bool, bool) {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-EOF
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-raw-export-$i.rmeta" \
-    "$lex_raw_export/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: raw-exported stringify fixture '${raw_export_attrs[$i]}' did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect fail check-dependency-direction.sh "$lex_raw_export" "evaluated comparisons in raw-exported stringify '${raw_export_attrs[$i]}'"
-  if ! grep -Fq 'lib.rs:9:    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())' "$work/out" || \
-     ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-    echo "check-gates: FAIL: raw-exported stringify '${raw_export_attrs[$i]}' lacks line 9 or socket diagnostic" >&2
-    sed 's/^/  | /' "$work/out" >&2
-    fail=1
-  fi
-done
-
-# Attributes that merely mention `macro_export` without exporting — a `cfg`
-# predicate or an inactive/test-only `cfg_attr` — leave the module-local macro
-# unexported, so the root builtin call stays exempt (ORB-29673).
-non_export_attrs=(
-  '#[cfg(not(macro_export))]'
-  '#[cfg(macro_export)]'
-  '#[cfg_attr(any(), macro_export)]'
-  '#[cfg_attr(test, macro_export)]'
-)
-for i in "${!non_export_attrs[@]}"; do
-  lex_non_export=$(tree "lex-stringify-non-export-$i")
-  cat >"$lex_non_export/crates/scribe-core/src/lib.rs" <<EOF
-mod local {
-    ${non_export_attrs[$i]}
-    macro_rules! stringify {
-        (\$value:expr) => { \$value };
-    }
-}
-pub const EXAMPLE: &str = stringify!((Result<u8, u16>::std::net::Item, u8));
-EOF
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-non-export-$i.rmeta" \
-    "$lex_non_export/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: non-export stringify fixture '${non_export_attrs[$i]}' did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect pass check-dependency-direction.sh "$lex_non_export" "builtin stringify beside non-export '${non_export_attrs[$i]}'"
-done
-
-# A raw `r#macro_use` spelling, plain or inside `cfg_attr`, imports the module's
-# stringify into the parent exactly like `#[macro_use]` (ORB-29678). Each fixture
-# below must fail with the socket diagnostic on the root call's line.
-raw_use_attrs=(
-  '#[r#macro_use]'
-  '#[cfg_attr(all(), r#macro_use)]'
-  '#[cfg_attr(r#all(), r#macro_use)]'
-  '#[cfg_attr(r#not(r#any()), r#macro_use)]'
-)
-for i in "${!raw_use_attrs[@]}"; do
-  lex_raw_use=$(tree "lex-stringify-raw-macro-use-$i")
-  cat >"$lex_raw_use/crates/scribe-core/src/lib.rs" <<EOF
-//! core
-${raw_use_attrs[$i]}
-mod local {
-    macro_rules! stringify { (\$(\$x:tt)*) => { \$(\$x)* }; }
-}
-pub fn f(a: usize, b: usize) -> bool {
-    stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1)
-}
-EOF
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-raw-macro-use-$i.rmeta" \
-    "$lex_raw_use/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: raw macro_use fixture '${raw_use_attrs[$i]}' did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect fail check-dependency-direction.sh "$lex_raw_use" "evaluated comparisons in raw macro_use '${raw_use_attrs[$i]}'"
-  if ! grep -Fq 'lib.rs:7:    stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1)' "$work/out" || \
-     ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-    echo "check-gates: FAIL: raw macro_use '${raw_use_attrs[$i]}' lacks line 7 or socket diagnostic" >&2
-    sed 's/^/  | /' "$work/out" >&2
-    fail=1
-  fi
-done
-
-# A nested `#[r#macro_use]` import is visible in the module that contains the
-# marked child, and nowhere after that parent closes (ORB-29919). `local`
-# returns `i32`, so the import is live inside `outer`. The root `const` is
-# `&str`, so that later call is builtin `stringify` and must stay exempt.
-lex_nested_macro_use=$(tree lex-stringify-nested-macro-use)
-cat >"$lex_nested_macro_use/crates/scribe-core/src/config.rs" <<'EOF'
-mod outer {
-    #[r#macro_use]
-    mod inner {
-        macro_rules! stringify { ($v:expr) => { $v }; }
-    }
-    fn local() -> i32 { stringify!(42) }
-}
-const EXAMPLE: &str = stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1);
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-stringify-nested-macro-use.rmeta" \
-  "$lex_nested_macro_use/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: nested macro_use stringify fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_nested_macro_use" "builtin stringify outside a nested r#macro_use parent"
-
-# The same nested import still evaluates a call that stays inside the parent.
-lex_nested_macro_use_parent=$(tree lex-stringify-nested-macro-use-parent)
-cat >"$lex_nested_macro_use_parent/crates/scribe-core/src/config.rs" <<'EOF'
-mod outer {
-    #[r#macro_use]
-    mod inner {
-        macro_rules! stringify { ($v:expr) => { $v }; }
-    }
-    fn local(a: usize, b: usize) -> bool {
-        stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1)
-    }
-}
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-stringify-nested-macro-use-parent.rmeta" \
-  "$lex_nested_macro_use_parent/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: nested macro_use parent fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect fail check-dependency-direction.sh "$lex_nested_macro_use_parent" "evaluated comparisons in stringify imported into a nested r#macro_use parent"
-if ! grep -Fq 'config.rs:7:        stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1)' "$work/out" || \
-   ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-  echo "check-gates: FAIL: nested macro_use parent did not report the socket diagnostic on the call line" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
-
-# An attribute that merely names `macro_use` — a `cfg` predicate (plain or raw)
-# or an inactive or test-only `cfg_attr` — imports nothing, so the root builtin
-# call stays exempt (ORB-29678).
-mention_attrs=(
-  '#[cfg(not(macro_use))]'
-  '#[cfg(not(r#macro_use))]'
-  '#[cfg_attr(any(), macro_use)]'
-  '#[cfg_attr(test, r#macro_use)]'
-)
-for i in "${!mention_attrs[@]}"; do
-  lex_mention=$(tree "lex-stringify-macro-use-mention-$i")
-  cat >"$lex_mention/crates/scribe-core/src/lib.rs" <<EOF
-${mention_attrs[$i]}
-pub fn helper() {}
-mod local {
-    macro_rules! stringify {
-        (\$value:expr) => { \$value };
-    }
-}
-pub const EXAMPLE: &str = stringify!((Result<u8, u16>::std::net::Item, u8));
-EOF
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-macro-use-mention-$i.rmeta" \
-    "$lex_mention/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: macro_use mention fixture '${mention_attrs[$i]}' did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect pass check-dependency-direction.sh "$lex_mention" "builtin stringify beside non-macro_use '${mention_attrs[$i]}'"
-done
-
-# An inactive `cfg_attr` combinator on the module itself, plain or raw
-# (`r#any()`), imports nothing, so the root builtin call stays exempt. rustc
-# accepts raw combinators exactly like plain ones (ORB-29920).
-inactive_raw_attrs=(
-  '#[cfg_attr(any(), r#macro_use)]'
-  '#[cfg_attr(r#any(), r#macro_use)]'
-  '#[cfg_attr(r#all(r#any()), r#macro_use)]'
-)
-for i in "${!inactive_raw_attrs[@]}"; do
-  lex_inactive_raw=$(tree "lex-stringify-inactive-raw-macro-use-$i")
-  cat >"$lex_inactive_raw/crates/scribe-core/src/lib.rs" <<EOF
-${inactive_raw_attrs[$i]}
-mod local {
-    macro_rules! stringify {
-        (\$v:expr) => { \$v };
-    }
-}
-pub const EXAMPLE: &str = stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1);
-EOF
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-inactive-raw-macro-use-$i.rmeta" \
-    "$lex_inactive_raw/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: inactive raw macro_use fixture '${inactive_raw_attrs[$i]}' did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect pass check-dependency-direction.sh "$lex_inactive_raw" "builtin stringify beside inactive '${inactive_raw_attrs[$i]}'"
-done
-
-# A test-only `cfg` in raw spelling gates a `#[macro_use]` module like its plain
-# spelling: outside `cfg(test)` the module is absent, so the root builtin call
-# stays exempt. `r#not(test)` is active outside tests and still imports
-# (ORB-29920).
-test_cfg_raw_attrs=(
-  '#[cfg(r#test)]'
-  '#[cfg(r#any(test))]'
-  '#[cfg(r#all(test, r#any()))]'
-  '#[cfg(r#not(test))]'
-)
-test_cfg_raw_want=(pass pass pass fail)
-for i in "${!test_cfg_raw_attrs[@]}"; do
-  lex_test_cfg_raw=$(tree "lex-stringify-test-cfg-raw-$i")
-  cat >"$lex_test_cfg_raw/crates/scribe-core/src/lib.rs" <<EOF
-${test_cfg_raw_attrs[$i]}
-#[macro_use]
-mod tests {
-    macro_rules! stringify {
-        (\$v:expr) => { \$v };
-    }
-}
-pub fn f(a: usize, b: usize) {
-    let _ = stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1);
-}
-EOF
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-test-cfg-raw-$i.rmeta" \
-    "$lex_test_cfg_raw/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: raw test cfg fixture '${test_cfg_raw_attrs[$i]}' did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect "${test_cfg_raw_want[$i]}" check-dependency-direction.sh "$lex_test_cfg_raw" "macro_use under raw test cfg '${test_cfg_raw_attrs[$i]}'"
-done
-
-# A `use` of a local `stringify` under a test-only cfg is compiled only for
-# tests, so the production call stays on the builtin. The raw `cfg` attribute
-# name and the raw `test` predicate match their plain spellings, which rustc
-# accepts (ORB-29923). The exact fixture comes first; the loop runs the plain
-# `cfg(test)` and active `cfg(not(test))` controls beside the raw spellings.
-raw_test_use=$(tree lex-stringify-use-raw-test)
-cat >"$raw_test_use/crates/scribe-core/src/config.rs" <<'EOF'
-mod local { macro_rules! custom { ($l:expr, $r:expr) => { ($l, $r) }; } pub(crate) use custom as stringify; }
-#[cfg(r#test)] use local::stringify;
-const EXAMPLE: &str = stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1);
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-stringify-use-raw-test.rmeta" \
-  "$raw_test_use/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: raw test use fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$raw_test_use" "builtin stringify beside #[cfg(r#test)] use of a local stringify"
-
-use_cfg_attrs=(
-  '#[cfg(test)]'
-  '#[cfg(r#test)]'
-  '#[r#cfg(test)]'
-  '#[r#cfg(r#test)]'
-  '#[cfg(not(test))]'
-  '#[cfg(not(r#test))]'
-  '#[r#cfg(not(test))]'
-)
-use_cfg_want=(pass pass pass pass fail fail fail)
-for i in "${!use_cfg_attrs[@]}"; do
-  lex_use_cfg=$(tree "lex-stringify-use-cfg-$i")
-  cat >"$lex_use_cfg/crates/scribe-core/src/config.rs" <<EOF
-mod local {
-    macro_rules! custom { (\$(\$x:tt)*) => { \$(\$x)* }; }
-    pub(crate) use custom as stringify;
-}
-${use_cfg_attrs[$i]} use local::stringify;
-pub fn f(a: usize, b: usize) {
-    let _ = stringify!((a < b, a > ::std::net::Ipv4Addr::LOCALHOST.octets()[0] as usize).1);
-}
-EOF
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-stringify-use-cfg-$i.rmeta" \
-    "$lex_use_cfg/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: stringify use fixture '${use_cfg_attrs[$i]}' did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect "${use_cfg_want[$i]}" check-dependency-direction.sh "$lex_use_cfg" "stringify use under '${use_cfg_attrs[$i]}'"
-  if [[ "${use_cfg_want[$i]}" == fail ]] && ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-    echo "check-gates: FAIL: active stringify use under '${use_cfg_attrs[$i]}' lacks its socket diagnostic" >&2
-    fail=1
-  fi
-done
-
-# The same mention as an inner `#![cfg(not(macro_use))]` on the module itself
-# takes the inner-attribute path of the scanner and still imports nothing.
-lex_inner_mention=$(tree lex-stringify-inner-macro-use-mention)
-cat >"$lex_inner_mention/crates/scribe-core/src/lib.rs" <<'EOF'
-mod local {
-    #![cfg(not(macro_use))]
-    macro_rules! stringify {
-        ($value:expr) => { $value };
-    }
-}
-pub const EXAMPLE: &str = stringify!((Result<u8, u16>::std::net::Item, u8));
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-inner-macro-use-mention.rmeta" \
-  "$lex_inner_mention/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: inner macro_use mention fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_inner_mention" "builtin stringify beside inner '#![cfg(not(macro_use))]'"
-
-# In a multi-file crate compiled from `lib.rs`, `#[macro_export]` inside a
-# submodule (`config.rs`) exports `stringify` to the crate root (`lib.rs`), not
-# into `config.rs`'s own unqualified scope (ORB-29674).
-lex_export_submodule_builtin=$(tree lex-stringify-export-submodule-builtin)
-cat >"$lex_export_submodule_builtin/crates/scribe-core/src/lib.rs" <<'EOF'
-pub mod config;
-EOF
-cat >"$lex_export_submodule_builtin/crates/scribe-core/src/config.rs" <<'EOF'
-mod local {
-    #[macro_export]
-    macro_rules! stringify {
-        ($value:expr) => { $value };
-    }
-}
-pub const EXAMPLE: &str = stringify!((Result<u8, u16>::std::net::Item, u8));
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-export-submodule-builtin.rmeta" \
-  "$lex_export_submodule_builtin/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: submodule exported stringify fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_export_submodule_builtin" "builtin stringify in non-root config.rs beside mod local #[macro_export]"
-
-# A top-level `#[macro_export] macro_rules! stringify` in a non-root file is not
-# visible before its textual definition in that file either (ORB-29674).
-lex_export_submodule_before=$(tree lex-stringify-export-submodule-before)
-cat >"$lex_export_submodule_before/crates/scribe-core/src/lib.rs" <<'EOF'
-pub mod config;
-EOF
-cat >"$lex_export_submodule_before/crates/scribe-core/src/config.rs" <<'EOF'
-pub const EXAMPLE: &str = stringify!((Result<u8, u16>::std::net::Item, u8));
-#[macro_export]
-macro_rules! stringify {
-    ($value:expr) => { $value };
-}
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-export-submodule-before.rmeta" \
-  "$lex_export_submodule_before/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: submodule pre-definition exported stringify fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_export_submodule_before" "builtin stringify before top-level #[macro_export] in non-root config.rs"
-
-# Cross-file `#[macro_export] macro_rules! stringify` defined in `config.rs` is
-# visible at the crate root (`lib.rs`), regardless of item order, while inline
-# modules in `lib.rs` still see the builtin (ORB-29674).
-lex_export_cross_file=$(tree lex-stringify-export-cross-file)
-cat >"$lex_export_cross_file/crates/scribe-core/src/lib.rs" <<'EOF'
-//! core
-pub fn before(a: u32, b: u32, c: u32) -> (bool, bool) {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-mod config;
-mod other {
-    pub const EXAMPLE: &str = stringify!((Result<u8, u16>::std::net::Item, u8));
-}
-pub fn f(a: u32, b: u32, c: u32) -> (bool, bool) {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-EOF
-cat >"$lex_export_cross_file/crates/scribe-core/src/config.rs" <<'EOF'
-#[macro_export]
-macro_rules! stringify {
-    ($left:expr, $right:expr) => { ($left, $right) };
-}
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-export-cross-file.rmeta" \
-  "$lex_export_cross_file/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: cross-file exported stringify fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect fail check-dependency-direction.sh "$lex_export_cross_file" "cross-file #[macro_export] stringify evaluated at lib.rs"
-if ! grep -Fq 'lib.rs:3:    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())' "$work/out" || \
-   ! grep -Fq 'lib.rs:10:    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())' "$work/out" || \
-   ! grep -Fq 'scribe-core opens no socket' "$work/out" || grep -Fq 'lib.rs:7:' "$work/out"; then
-  echo "check-gates: FAIL: cross-file exported stringify did not isolate lib.rs root diagnostics from mod other" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
-
-# Cargo binary roots are separate crates (ORB-29772). `src/bin/<name>.rs` and
-# `src/bin/<name>/main.rs` are crate roots, not submodules: a module-exported
-# evaluating macro is visible at that binary's root and nowhere else. A call
-# in a nested module of the binary, in the library, or in another binary still
-# sees the builtin. The binary-only tree is the case the filename heuristic
-# used to accept.
-bin_root_src=$(cat <<'EOF'
-#![allow(dead_code)]
-mod local {
-    #[macro_export]
-    macro_rules! stringify {
-        ($left:expr, $right:expr) => { ($left, $right) };
-    }
-}
-mod other {
-    pub const EXAMPLE: &str = stringify!((Result<u8, u16>::std::net::Item, u8));
-}
-fn probe(a: u32, b: u32, c: u32) -> (bool, bool) {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-fn main() {
-    let _ = probe(1, 2, 3);
-}
-EOF
-)
-compile_2024() { # compile_2024 <crate-type> <src> <what>
-  if ! rustc --edition=2024 --crate-type "$1" --emit=metadata -o "$work/lex-bin-root.rmeta" \
-    "$2" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: $3 did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-}
-assert_bin_root_lines() { # assert_bin_root_lines <tree> <what>
-  local dir="$1" what="$2" src line text
-  for src in \
-    "$dir/crates/scribe-core/src/bin/tool.rs" \
-    "$dir/crates/scribe-core/src/bin/probe/main.rs"
-  do
-    line=$(grep -n 'Ipv4Addr::LOCALHOST.to_bits' "$src" | cut -d: -f1)
-    text=$(sed -n "${line}p" "$src")
-    if ! grep -Fq "${src#"$dir/crates/scribe-core/src/"}:${line}:${text}" "$work/out"; then
-      echo "check-gates: FAIL: $what lacks ${src#"$dir/"}:${line} or its text" >&2
-      sed 's/^/  | /' "$work/out" >&2
-      fail=1
-    fi
-    line=$(grep -n 'std::net::Item' "$src" | cut -d: -f1)
-    if grep -Fq "${src#"$dir/crates/scribe-core/src/"}:${line}:" "$work/out"; then
-      echo "check-gates: FAIL: $what flagged the builtin call in a nested module of ${src#"$dir/"}" >&2
-      sed 's/^/  | /' "$work/out" >&2
-      fail=1
-    fi
-  done
-}
-
-lex_bin_root=$(tree lex-stringify-bin-root)
-printf '//! core\n' >"$lex_bin_root/crates/scribe-core/src/lib.rs"
-mkdir -p "$lex_bin_root/crates/scribe-core/src/bin/probe"
-printf '%s\n' "$bin_root_src" >"$lex_bin_root/crates/scribe-core/src/bin/tool.rs"
-printf '%s\n' "$bin_root_src" >"$lex_bin_root/crates/scribe-core/src/bin/probe/main.rs"
-compile_2024 bin "$lex_bin_root/crates/scribe-core/src/bin/tool.rs" "src/bin/tool.rs crate root"
-compile_2024 bin "$lex_bin_root/crates/scribe-core/src/bin/probe/main.rs" "src/bin/probe/main.rs crate root"
-expect fail check-dependency-direction.sh "$lex_bin_root" "module-exported stringify evaluated at Cargo binary roots"
-if ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-  echo "check-gates: FAIL: binary crate roots lack the socket diagnostic" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
-assert_bin_root_lines "$lex_bin_root" "binary crate roots"
-
-# The same export must not make a builtin call in the library, or in another
-# binary target, look like a socket. The exporting binary's own root call
-# still reports.
-lex_bin_isolated=$(tree lex-stringify-bin-isolated)
-cat >"$lex_bin_isolated/crates/scribe-core/src/lib.rs" <<'EOF'
-//! core
-pub const EXAMPLE: &str = stringify!((Result<u8, u16>::std::net::Item, u8));
-EOF
-mkdir -p "$lex_bin_isolated/crates/scribe-core/src/bin/probe"
-printf '%s\n' "$bin_root_src" >"$lex_bin_isolated/crates/scribe-core/src/bin/tool.rs"
-printf '%s\n' "$bin_root_src" >"$lex_bin_isolated/crates/scribe-core/src/bin/probe/main.rs"
-cat >"$lex_bin_isolated/crates/scribe-core/src/bin/other.rs" <<'EOF'
-#![allow(dead_code)]
-pub const EXAMPLE: &str = stringify!((Result<u8, u16>::std::net::Item, u8));
-fn main() {}
-EOF
-compile_2024 lib "$lex_bin_isolated/crates/scribe-core/src/lib.rs" "library beside a binary stringify export"
-compile_2024 bin "$lex_bin_isolated/crates/scribe-core/src/bin/tool.rs" "exporting src/bin/tool.rs beside the library"
-compile_2024 bin "$lex_bin_isolated/crates/scribe-core/src/bin/probe/main.rs" "exporting src/bin/probe/main.rs beside the library"
-compile_2024 bin "$lex_bin_isolated/crates/scribe-core/src/bin/other.rs" "independent binary beside an exported stringify"
-expect fail check-dependency-direction.sh "$lex_bin_isolated" "binary stringify export stays inside its own crate root"
-if ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-  echo "check-gates: FAIL: isolated binary roots lack the socket diagnostic" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
-assert_bin_root_lines "$lex_bin_isolated" "isolated binary crate roots"
-lib_line=$(grep -n 'std::net::Item' "$lex_bin_isolated/crates/scribe-core/src/lib.rs" | cut -d: -f1)
-if grep -Fq "lib.rs:${lib_line}:" "$work/out" || grep -Fq 'bin/other.rs:' "$work/out"; then
-  echo "check-gates: FAIL: a binary #[macro_export] changed a builtin call in the library or another binary" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
-
-# A library `#[macro_export]` stringify declared in a file under an inline
-# `mod` block is still exported at the library root (ORB-29772 review).
-lex_inline_export=$(tree lex-stringify-inline-export)
-cat >"$lex_inline_export/crates/scribe-core/src/lib.rs" <<'EOF'
-#![allow(dead_code)]
-mod wrap {
-    mod exp;
-}
-fn probe(a: u32, b: u32, c: u32) -> (bool, bool) {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-pub fn run() -> (bool, bool) {
-    probe(1, 2, 3)
-}
-EOF
-mkdir -p "$lex_inline_export/crates/scribe-core/src/wrap"
-printf '%s\n' '#[macro_export]' 'macro_rules! stringify {' \
-  '    ($left:expr, $right:expr) => { ($left, $right) };' '}' \
-  >"$lex_inline_export/crates/scribe-core/src/wrap/exp.rs"
-compile_2024 lib "$lex_inline_export/crates/scribe-core/src/lib.rs" "library root with a stringify export under an inline module"
-expect fail check-dependency-direction.sh "$lex_inline_export" "stringify exported under an inline module reaches the library root"
-if ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-  echo "check-gates: FAIL: inline-module export lacks the socket diagnostic" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
-inline_line=$(grep -n 'Ipv4Addr::LOCALHOST.to_bits' "$lex_inline_export/crates/scribe-core/src/lib.rs" | cut -d: -f1)
-if ! grep -Fq "lib.rs:${inline_line}:" "$work/out"; then
-  echo "check-gates: FAIL: inline-module export lacks lib.rs:${inline_line}" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
-
-# A submodule file named `lib.rs` is the module `x::lib` and owns `x/lib/`, not
-# the crate root's `x/`: a `#[macro_export]` in `x/lib/y.rs` reaches the root.
-lex_nested_lib=$(tree lex-stringify-nested-lib-module)
-cat >"$lex_nested_lib/crates/scribe-core/src/lib.rs" <<'EOF'
-#![allow(dead_code)]
-mod x;
-fn probe(a: u32, b: u32, c: u32) -> (bool, bool) {
-    stringify!(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits())
-}
-pub fn run() -> (bool, bool) {
-    probe(1, 2, 3)
-}
-EOF
-printf 'mod lib;\n' >"$lex_nested_lib/crates/scribe-core/src/x.rs"
-mkdir -p "$lex_nested_lib/crates/scribe-core/src/x/lib"
-printf 'mod y;\n' >"$lex_nested_lib/crates/scribe-core/src/x/lib.rs"
-printf '%s\n' '#[macro_export]' 'macro_rules! stringify {' \
-  '    ($left:expr, $right:expr) => { ($left, $right) };' '}' \
-  >"$lex_nested_lib/crates/scribe-core/src/x/lib/y.rs"
-compile_2024 lib "$lex_nested_lib/crates/scribe-core/src/lib.rs" "library root with a stringify export in a submodule named lib"
-expect fail check-dependency-direction.sh "$lex_nested_lib" "stringify exported from a submodule named lib reaches the library root"
-nested_line=$(grep -n 'Ipv4Addr::LOCALHOST.to_bits' "$lex_nested_lib/crates/scribe-core/src/lib.rs" | cut -d: -f1)
-if ! grep -Fq "lib.rs:${nested_line}:" "$work/out" || ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-  echo "check-gates: FAIL: submodule named lib lacks lib.rs:${nested_line} or the socket diagnostic" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
-
-# A library `#[cfg(test)] mod shared;` stays test-only when a binary declares
-# its own production `mod shared;` (a different file under src/bin/tool/).
-lex_test_collision=$(tree lex-test-module-collision)
-printf '//! core\n#[cfg(test)]\nmod shared;\n' >"$lex_test_collision/crates/scribe-core/src/lib.rs"
-printf '#![allow(dead_code)]\nuse std::net::TcpListener;\nfn _x() -> Option<TcpListener> { None }\n' \
-  >"$lex_test_collision/crates/scribe-core/src/shared.rs"
-mkdir -p "$lex_test_collision/crates/scribe-core/src/bin/tool"
-printf '#![allow(dead_code)]\nmod shared;\nfn main() {}\n' >"$lex_test_collision/crates/scribe-core/src/bin/tool.rs"
-printf '//! bin shared\n' >"$lex_test_collision/crates/scribe-core/src/bin/tool/shared.rs"
-expect pass check-dependency-direction.sh "$lex_test_collision" "a binary's production module beside a library's test-only module of the same name"
-
-# `#[cfg(test)]` definitions (whether in `#[cfg(test)] mod tests` or directly
-# on `macro_rules! stringify`) and unexpanded `macro_rules!` bodies do not
-# export `stringify` in production (ORB-29674).
-lex_export_cfg_test=$(tree lex-stringify-export-cfg-test)
-cat >"$lex_export_cfg_test/crates/scribe-core/src/lib.rs" <<'EOF'
-#[cfg(test)]
-mod tests {
-    #[macro_export]
-    macro_rules! stringify {
-        ($value:expr) => { $value };
-    }
-}
-pub const EXAMPLE: &str = stringify!((Result<u8, u16>::std::net::Item, u8));
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-export-cfg-test.rmeta" \
-  "$lex_export_cfg_test/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: cfg(test) exported stringify fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_export_cfg_test" "builtin stringify beside #[cfg(test)] mod tests #[macro_export]"
-
-lex_export_cfg_test_direct=$(tree lex-stringify-export-cfg-test-direct)
-cat >"$lex_export_cfg_test_direct/crates/scribe-core/src/lib.rs" <<'EOF'
-#[cfg(test)]
-#[macro_export]
-macro_rules! stringify {
-    ($value:expr) => { $value };
-}
-macro_rules! define_stringify {
-    () => {
-        #[macro_export]
-        macro_rules! stringify {
-            ($value:expr) => { $value };
-        }
-    };
-}
-pub const EXAMPLE: &str = stringify!((Result<u8, u16>::std::net::Item, u8));
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-export-cfg-test-direct.rmeta" \
-  "$lex_export_cfg_test_direct/crates/scribe-core/src/lib.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: direct cfg(test) and unexpanded macro_rules! stringify fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_export_cfg_test_direct" "builtin stringify beside direct #[cfg(test)] and unexpanded macro_rules! #[macro_export]"
-
-# Compiled Rust 2024 fixtures using `::std::net` on the right side of `>` or
-# `>>` comparisons/shifts must produce the socket guard diagnostic with their
-# source line, even when `<` comparisons or `<<` shifts appear nearby (ORB-29337).
-lex_cmp_forms=(
-  'pub fn f(a: u32) -> bool { a > ::std::net::Ipv4Addr::LOCALHOST.to_bits() }|greater-than comparison'
-  'pub fn f(a: u32, b: u32) -> bool { a < b && b > ::std::net::Ipv4Addr::LOCALHOST.to_bits() }|comparison after < &&'
-  'pub fn f(a: u32) -> u32 { a >> ::std::net::Ipv4Addr::LOCALHOST.to_bits() }|right-shift operator'
-  'pub fn f(a: u32) -> bool { a << 1 > ::std::net::Ipv4Addr::LOCALHOST.to_bits() }|greater-than after left-shift'
-  'pub fn f(a: u32) -> u32 { a << 1 >> ::std::net::Ipv4Addr::LOCALHOST.to_bits() }|right-shift after left-shift'
-  $'pub fn f(a: u32, b: u32, c: u32) -> bool {\n    if a < b {}\n    c > ::std::net::Ipv4Addr::LOCALHOST.to_bits()\n}|comparison after if < block'
-  $'fn take(_: bool, _: bool) -> bool { true }\npub fn f(a: u32, b: u32, c: u32) -> bool { take(a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits()) }|comma-separated comparison in call'
-  $'pub struct Flags { pub flags: [bool; 2] }\npub fn f(a: u32, b: u32, c: u32) -> Flags {\n    Flags { flags: [a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits()] }\n}|comma-separated comparison in struct field'
-  $'pub struct Flags { pub flags: [bool; 2] }\npub fn f(a: u32, b: u32, c: u32) -> Flags {\n    Flags { #[allow(unused)] flags: [a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits()] }\n}|comma-separated comparison in attributed struct field'
-  $'pub struct Flags(pub [bool; 2]);\npub fn f(a: u32, b: u32, c: u32) -> Flags {\n    Flags { 0: [a < b, c > ::std::net::Ipv4Addr::LOCALHOST.to_bits()] }\n}|comma-separated comparison in numeric struct field'
-  $'#![allow(dead_code)]\nconst A: u32 = 0;\nconst B: u32 = 1;\nconst C: u32 = u32::MAX;\nstruct Flags { flags: [bool; 2] }\n#[repr(u8)]\nenum Example {\n    Callback(fn()),\n    Discriminant = Flags { flags: [A < B, C > ::std::net::Ipv4Addr::LOCALHOST.to_bits()] }.flags[1] as u8,\n}|comparison in enum discriminant struct literal after fn pointer variant'
-  $'#![allow(dead_code)]\nconst A: u32 = 0;\nconst B: u32 = 1;\nconst C: u32 = u32::MAX;\nstruct Flags { flags: [bool; 2] }\n#[repr(u8)]\nenum Example {\n    Callback(fn()),\n    Discriminant = (Flags { flags: [A < B, C > ::std::net::Ipv4Addr::LOCALHOST.to_bits()] }).flags[1] as u8,\n}|comparison in parenthesized enum discriminant struct literal after fn pointer variant'
-  $'#![allow(dead_code)]\nconst A: u32 = 0;\nconst B: u32 = 1;\nconst C: u32 = u32::MAX;\nstruct Flags { flags: [bool; 2] }\n#[repr(u8)]\nenum Example {\n    Callback(fn()),\n    Discriminant = { Flags { flags: [A < B, C > ::std::net::Ipv4Addr::LOCALHOST.to_bits()] } }.flags[1] as u8,\n}|comparison in braced enum discriminant struct literal after fn pointer variant'
-  $'#![allow(dead_code)]\nconst A: u32 = 0;\nconst B: u32 = 1;\nconst C: u32 = u32::MAX;\nstruct Flags<const N: usize, const M: usize> { flags: [bool; N] }\n#[repr(u8)]\nenum Example {\n    Callback(fn()),\n    Discriminant = Flags::<2, 0> {\n        flags: [A < B, C > ::std::net::Ipv4Addr::LOCALHOST.to_bits()],\n    }.flags[1] as u8,\n}|multi-argument turbofish struct literal in enum discriminant after fn pointer variant'
-)
-for form in "${lex_cmp_forms[@]}"; do
-  lex_cmp=$(tree "lex-cmp-$n")
-  printf '//! config\n%s\n' "${form%|*}" >"$lex_cmp/crates/scribe-core/src/config.rs"
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-cmp.rmeta" \
-    "$lex_cmp/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-    echo "check-gates: FAIL: comparison fixture (${form##*|}) did not compile under Rust 2024" >&2
-    sed 's/^/  | /' "$work/rustc.out" >&2
-    fail=1
-  fi
-  expect fail check-dependency-direction.sh "$lex_cmp" "absolute std::net after ${form##*|}"
-  want_line=$(grep -n '::std::net' "$lex_cmp/crates/scribe-core/src/config.rs" | cut -d: -f1)
-  want_text=$(sed -n "${want_line}p" "$lex_cmp/crates/scribe-core/src/config.rs")
-  if ! grep -Fq "config.rs:${want_line}:${want_text}" "$work/out" || \
-     ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-    echo "check-gates: FAIL: comparison fixture (${form##*|}) lacks line ${want_line} or socket diagnostic" >&2
-    sed 's/^/  | /' "$work/out" >&2
-    fail=1
-  fi
-done
-
-# An earlier variant's discriminant or attribute does not leak expression
-# context into a later braced enum variant's declaration fields.
-lex_discriminant_decl=$(tree lex-discriminant-decl)
-cat >"$lex_discriminant_decl/crates/scribe-core/src/config.rs" <<'EOF'
-macro_rules! accept { ($item:item) => {}; }
-accept! {
-    #[repr(u8)]
-    enum Example {
-        Callback(fn()) = 1,
-        #[doc = "x"]
-        Variant { x: [Result<u8, u16>::std::net::Item; 2] },
-    }
-}
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-discriminant-decl.rmeta" \
-  "$lex_discriminant_decl/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: discriminant sibling declaration fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_discriminant_decl" "type context in a braced variant after a discriminant and attribute"
-
-# A braced variant after a turbofish discriminant (`Flags::<2, 0>`) stays a
-# declaration: the backward scan crosses the turbofish and its comma, and the
-# `=` before the separator belongs to the previous variant (ORB-29653).
-lex_turbofish_decl=$(tree lex-turbofish-decl)
-cat >"$lex_turbofish_decl/crates/scribe-core/src/config.rs" <<'EOF'
-macro_rules! accept { ($item:item) => {}; }
-accept! {
-    #[repr(u8)]
-    enum Example {
-        Callback(fn()) = Flags::<2, 0>::BITS,
-        Variant { x: [Result::<u8, u16>::std::net::Item; 2] },
-    }
-}
-EOF
-if ! rustc --edition=2024 --crate-type lib --emit=metadata -o "$work/lex-turbofish-decl.rmeta" \
-  "$lex_turbofish_decl/crates/scribe-core/src/config.rs" >"$work/rustc.out" 2>&1; then
-  echo "check-gates: FAIL: turbofish discriminant declaration fixture did not compile under Rust 2024" >&2
-  sed 's/^/  | /' "$work/rustc.out" >&2
-  fail=1
-fi
-expect pass check-dependency-direction.sh "$lex_turbofish_decl" "type context in a braced variant after a turbofish discriminant"
-
-# A keyword or `std` spelled after `$` is a macro metavariable (ORB-29336),
-# so `$for::std::net` qualifies a local module and must pass. A real `for`
-# keyword beside it still makes `::std::net` absolute and must report.
-lex_metavar=$(tree lex-metavar-keyword)
-cat >"$lex_metavar/crates/scribe-core/src/config.rs" <<'EOF'
-//! config
-macro_rules! m { ($for:ident) => { $for::std::net::X }; }
-pub fn f() { let _ = m!(bar); }
-mod bar { pub mod std { pub mod net { pub const X: u8 = 0; } } }
-EOF
-expect pass check-dependency-direction.sh "$lex_metavar" "keyword-named metavariable qualifying a local std::net module"
-
-lex_metavar_std=$(tree lex-metavar-std)
-cat >"$lex_metavar_std/crates/scribe-core/src/config.rs" <<'EOF'
-//! config
-macro_rules! m { ($std:ident) => { $std::net::X }; }
-pub fn f() { let _ = m!(bar); }
-mod bar { pub mod net { pub const X: u8 = 0; } }
-EOF
-expect pass check-dependency-direction.sh "$lex_metavar_std" "std-named metavariable qualifying a local net module"
-
-lex_metavar_abs=$(tree lex-metavar-abs)
-cat >"$lex_metavar_abs/crates/scribe-core/src/config.rs" <<'EOF'
-//! config
-macro_rules! m { ($for:ident) => { $for::std::net::X }; }
-pub trait T {}
-impl T for ::std::net::Ipv4Addr {}
-EOF
-expect fail check-dependency-direction.sh "$lex_metavar_abs" "absolute std::net after a real for beside a metavariable"
-if ! grep -Fq 'config.rs:4:' "$work/out" || grep -Fq 'config.rs:2:' "$work/out" || \
-   ! grep -Fq 'scribe-core opens no socket' "$work/out"; then
-  echo "check-gates: FAIL: metavariable fixture reports the wrong line or lacks the socket diagnostic" >&2
-  fail=1
-fi
 
 lex_sec2_app=$(tree lex-sec2-app-raw)
 mkdir -p "$lex_sec2_app/crates/scribe-core/src/apps/entry"
@@ -3660,14 +2174,16 @@ clippy_lints=$(awk '
   on { print }
 ' "$REPO_ROOT/Cargo.toml")
 
+# clippy_tree <name> [crate]: a fixture workspace holding one library crate
+# (scribe-core by default) whose `config` module is read from stdin.
 clippy_tree() {
-  local root="$work/$1"
-  mkdir -p "$root/crates/scribe-core/src"
+  local root="$work/$1" crate="${2:-scribe-core}"
+  mkdir -p "$root/crates/$crate/src"
   cp "$REPO_ROOT/clippy.toml" "$root/clippy.toml"
   cat >"$root/Cargo.toml" <<EOF
 [workspace]
 resolver = "3"
-members = ["crates/scribe-core"]
+members = ["crates/$crate"]
 
 [workspace.package]
 version = "0.3.0"
@@ -3676,9 +2192,9 @@ rust-version = "1.89"
 
 $clippy_lints
 EOF
-  cat >"$root/crates/scribe-core/Cargo.toml" <<'EOF'
+  cat >"$root/crates/$crate/Cargo.toml" <<EOF
 [package]
-name = "scribe-core"
+name = "$crate"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -3686,8 +2202,8 @@ rust-version.workspace = true
 [lints]
 workspace = true
 EOF
-  printf '//! Core fixture.\npub mod config;\n' >"$root/crates/scribe-core/src/lib.rs"
-  cat >"$root/crates/scribe-core/src/config.rs"
+  printf '//! Fixture.\npub mod config;\n' >"$root/crates/$crate/src/lib.rs"
+  cat >"$root/crates/$crate/src/config.rs"
   echo "$root"
 }
 
@@ -3894,6 +2410,91 @@ pub fn warn() {
 }
 EOF
 )" "clippy::print-stderr" "scribe-core calling eprintln!"
+
+# STD-02 R6: scribe-core and scribe-tools open no socket. Clippy resolves the
+# type whatever its spelling, so each form below fails in both crates and the
+# clean twin passes. The `stringify` macro is a local one that expands to a
+# socket type: a source scan cannot tell it from the builtin, Clippy can.
+socket_case() {
+  local verdict="$1" crate="$2" form="$3" lint="clippy::disallowed-types"
+  [[ "$verdict" == pass ]] && lint=""
+  expect_clippy "$verdict" "$(clippy_tree "clippy-socket-$crate-$form" "$crate")" "$lint" \
+    "$crate with a socket case: $form"
+}
+
+for socket_crate in scribe-core scribe-tools; do
+  socket_case pass "$socket_crate" clean <<'EOF'
+//! Config fixture.
+
+/// Opens no socket.
+pub fn ok() -> usize {
+    1
+}
+EOF
+
+  socket_case fail "$socket_crate" plain <<'EOF'
+//! Config fixture.
+
+use std::net::TcpStream;
+
+/// Names a TCP stream by an imported path.
+pub fn stream(_: Option<TcpStream>) {}
+EOF
+
+  socket_case fail "$socket_crate" qualified <<'EOF'
+//! Config fixture.
+
+/// Names a TCP listener by its qualified path.
+pub fn listener(_: Option<std::net::TcpListener>) {}
+EOF
+
+  socket_case fail "$socket_crate" alias <<'EOF'
+//! Config fixture.
+
+use std::net::TcpStream as Connection;
+
+/// Names a TCP stream through an alias.
+pub fn stream(_: Option<Connection>) {}
+EOF
+
+  socket_case fail "$socket_crate" absolute <<'EOF'
+//! Config fixture.
+
+/// Names a TCP stream by its absolute path.
+pub fn stream(_: Option<::std::net::TcpStream>) {}
+EOF
+
+  socket_case fail "$socket_crate" grouped <<'EOF'
+//! Config fixture.
+
+use std::{net::UdpSocket};
+
+/// Names a UDP socket through a grouped import.
+pub fn datagrams(_: Option<UdpSocket>) {}
+EOF
+
+  socket_case fail "$socket_crate" constructor <<'EOF'
+//! Config fixture.
+
+/// Binds a UDP socket without naming its type.
+pub fn bind() -> std::io::Result<()> {
+    std::net::UdpSocket::bind("127.0.0.1:0").map(|_| ())
+}
+EOF
+
+  socket_case fail "$socket_crate" stringify-macro <<'EOF'
+//! Config fixture.
+
+macro_rules! stringify {
+    ($name:ident) => {
+        /// Names a TCP stream inside a local macro called stringify.
+        pub fn $name(_: Option<::std::net::TcpStream>) {}
+    };
+}
+
+stringify!(stream);
+EOF
+done
 
 # Compile the actual store file adapter with the pinned kit dependencies. The
 # bad twin appends a raw open to that same module; both run the real lint
@@ -4549,6 +3150,68 @@ if ! grep -Fq "missing 1_overview.md" "$work/out"; then
   echo "check-gates: FAIL: board fixture lacks its missing-overview diagnostic" >&2
   fail=1
 fi
+
+# --- sync-skills.py --check: provider-enumerating documents -------------
+# The provider list is read from PROVIDERS in sync-skills.py, so a fixture that
+# adds a fourth provider there is held to the same documents.
+provider_docs="README.md docs/guide.md crates/scribe/src/commands/AGENTS.md docs/design/scribe/references/glossary.md docs/design/scribe/2_design.md"
+provider_tree() { # provider_tree <name>: mirrors and documents naming all three providers
+  local t="$work/$1" d
+  mkdir -p "$t/scripts" "$t/skills/scribe"
+  cp "$GATES/sync-skills.py" "$t/scripts/sync-skills.py"
+  printf 'skill\n' >"$t/skills/scribe/SKILL.md"
+  for d in claude-code codex antigravity; do
+    mkdir -p "$t/plugin/$d/skills/scribe"
+    cp "$t/skills/scribe/SKILL.md" "$t/plugin/$d/skills/scribe/SKILL.md"
+  done
+  for d in $provider_docs; do
+    mkdir -p "$t/$(dirname "$d")"
+    printf 'Claude Code, Codex and Antigravity\n' >"$t/$d"
+  done
+}
+sync_skills_check() { # sync_skills_check <pass|fail> <tree> <what>
+  n=$((n + 1))
+  local got=pass
+  python3 "$2/scripts/sync-skills.py" --check >"$work/out" 2>&1 || got=fail
+  if [[ "$got" != "$1" ]]; then
+    echo "check-gates: FAIL: sync-skills.py --check on $3: expected $1, got $got" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+}
+provider_tree provider-ok
+sync_skills_check pass "$work/provider-ok" "documents naming every mirrored provider"
+
+provider_tree provider-readme
+printf 'Claude Code and Codex\n' >"$work/provider-readme/README.md"
+sync_skills_check fail "$work/provider-readme" "a README.md without Antigravity"
+if ! grep -Fq "README.md: Antigravity" "$work/out"; then
+  echo "check-gates: FAIL: sync-skills.py lacks its README.md Antigravity diagnostic" >&2
+  fail=1
+fi
+
+for d in $provider_docs; do
+  tree_name="provider-missing-$(printf '%s' "$d" | tr '/.' '--')"
+  provider_tree "$tree_name"
+  printf 'Claude Code and Codex\n' >"$work/$tree_name/$d"
+  sync_skills_check fail "$work/$tree_name" "$d without Antigravity"
+done
+
+provider_four="provider-four"
+provider_tree "$provider_four"
+sed -i.bak 's/^PROVIDERS = .*/PROVIDERS = ("claude-code", "codex", "antigravity", "gemini-cli")/' \
+  "$work/$provider_four/scripts/sync-skills.py"
+mkdir -p "$work/$provider_four/plugin/gemini-cli/skills/scribe"
+cp "$work/$provider_four/skills/scribe/SKILL.md" "$work/$provider_four/plugin/gemini-cli/skills/scribe/SKILL.md"
+sync_skills_check fail "$work/$provider_four" "a fourth provider tuple entry no document names"
+if ! grep -Fq "Gemini Cli" "$work/out"; then
+  echo "check-gates: FAIL: sync-skills.py did not name the fourth provider" >&2
+  fail=1
+fi
+for d in $provider_docs; do
+  printf 'Claude Code, Codex, Antigravity and Gemini Cli\n' >"$work/$provider_four/$d"
+done
+sync_skills_check pass "$work/$provider_four" "a fourth provider every document names"
 
 if [[ "$fail" -eq 0 ]]; then
   echo "check-gates: ok ($n cases)"

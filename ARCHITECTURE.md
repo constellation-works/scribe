@@ -35,15 +35,16 @@ scribe  ->  scribe-core  ->  scribe-store
 
 The banned crates are normal and build dependencies across all targets.
 Dev-dependencies are exempt: the tests of `scribe-core` and `scribe` stage
-database states with `rusqlite`, and use `tempfile` for their roots. The
-script checks `[dependencies]`, `[build-dependencies]`,
+database states with `rusqlite`, use `tempfile` for their roots, and `scribe`'s
+renderer tests check display widths with `unicode-width`. The script checks
+`[dependencies]`, `[build-dependencies]`,
 `[target.<cfg>.dependencies]` and `[target.<cfg>.build-dependencies]`, never
 `[dev-dependencies]` or `[target.<cfg>.dev-dependencies]`.
 
-The binary's normal dependencies are `scribe-core`, the argument, output and
-host crates (`clap`, `serde`, `serde_json`, `thiserror`, `time`, `tracing`,
-`tracing-subscriber`, `unicode-width`) and, on unix, `rustix`. It is the only
-crate that declares `clap` or `tracing-subscriber`.
+The binary's normal dependencies are `scribe-core`, the kit's `cw-app` and
+`cw-cli`, `clap`, `serde`, `serde_json`, `thiserror`, `time` and
+`tracing-subscriber`. It is the only crate that declares `clap` or
+`tracing-subscriber`.
 
 The binary names only `scribe-core`. The core re-exports the store's record
 shapes at its root (`scribe_core::Entry`, `scribe_core::SessionId`, …) and
@@ -368,18 +369,20 @@ fs < host < origin < text < voice < markers < project < payload < transcript < w
 
 ## Test support
 
-Each library has a `test-support` feature that only dev-dependencies turn on,
-so a shipped build never compiles it:
+`scribe-core` and `scribe-store` each declare a `test-support` feature that
+only dev-dependencies turn on, so a shipped build never compiles it:
 
 - `scribe-store`: `fixtures` (`entry`, `session`, `segment`, `T0`),
   `Store::seed_records` (`seed.rs`), and `testing`. `testing` holds
   `StoreTestReads`, the shared helpers, and the store internals the core's
   store tests reach: `StoreTestInternals` and modules named after the store's
-  own (`codec`, `db`, `memory`, `redact`, `write`).
+  own (`codec`, `db`, `memory`, `redact`).
 - `scribe-core`: turns on the store's, re-exports `testing`, and exposes the
   `*Verbs` traits and the unaudited entry points tests drive
   (`apps::session::exec_unaudited`, `apps::hook::exec_unaudited`,
   `apps::hook::group_add`).
+- `scribe-tools`: declares no feature of its own. Its dev-dependency on
+  `scribe-store` turns on the store's `test-support` feature.
 
 The store's tests that call the `*Verbs` are in `scribe-core`
 (`src/tests/store/`), because the store cannot see the apps.
@@ -468,7 +471,9 @@ express. "Module" includes any file added later.
   or util app.
 - **The host and sockets, in the core:** `composition.rs` imports no app,
   `rustix` and `tempfile` are banned in production core dependencies, and
-  `std::net` is banned. Clippy bans subprocess execution across production code.
+  Clippy bans `std::net::{TcpStream, TcpListener, UdpSocket}` (`clippy.toml`,
+  denied workspace-wide, so spelling and aliasing do not matter). Clippy also
+  bans subprocess execution across production code.
 - **The store:** only `db/` names `cw_sqlite` or `rusqlite` (through
   `cw_sqlite::rusqlite`), and no scribe source sets journal mode,
   `synchronous`, `busy_timeout`, `user_version`, `secure_delete`,
@@ -478,8 +483,9 @@ express. "Module" includes any file added later.
   name it; `db/codec.rs` does no file I/O (it never
   names `db/files.rs`, `cw-fs` or `cw-sqlite`); `contracts/` imports no `db`
   or `repository`, has no `check_*` function and reads no clock.
-- **The tools:** nothing names `scribe_core` or `std::net`, calls
-  `Store::write`, reads the clock or draws randomness.
+- **The tools:** nothing names `scribe_core`, calls `Store::write`, reads the
+  clock or draws randomness; Clippy bans `std::net` socket types here as in
+  the core.
 - **The binary:** names no `scribe_store`, `scribe_tools` or
   `scribe_core::runtime` path; `output/` imports no `app`, `cli` or
   `commands`; `clippy.toml` lists `std::io::{stdout,stderr}` and

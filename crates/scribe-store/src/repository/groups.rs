@@ -84,7 +84,7 @@ impl<A: Access> Groups<'_, A> {
         &self,
         f: impl Fn(&ReadGroupRows<'_>) -> std::result::Result<T, RowError>,
     ) -> Result<T> {
-        self.store.read_group_rows(f)
+        self.store.read_group_rows_in_tx("read groups from", f)
     }
 
     /// [`Groups::read_rows`] inside one read transaction, so its reads see
