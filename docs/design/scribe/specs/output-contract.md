@@ -1362,7 +1362,11 @@ both packages.
 `unknown_tool`, `invalid_input`
 (unknown keys included; the no-arg tools take `{}`), `not_configured` (above),
 `internal_error` (a routine that returned no report), a model code or a store
-code. The session-pass steps never answer `session_pass_failed`: that code
+code. An `unknown_tool` message names the tool, this binary's version and
+every tool it serves, and says the installed Orbit plugin is probably older
+than the binary and to run `orbit plugin upgrade scribe`; the manifest's
+`metadata.version` moves whenever its tool set does, so an installed plugin of
+an older version is the stale one. The session-pass steps never answer `session_pass_failed`: that code
 belongs to the CLI's `scribe session pass` exit, and a failed session reaches
 the plugin in the step payloads below.
 

@@ -350,3 +350,104 @@ fn the_codex_package_leaves_only_its_three_provider_paths_without_a_default() {
             .any(|entry| entry.contains("antigravity_home"))
     );
 }
+
+/// Every string a `tool:` key holds anywhere in `value`.
+fn collect_tool_calls(value: &Value, found: &mut Vec<String>) {
+    match value {
+        Value::Mapping(map) => {
+            for (key, child) in map {
+                match (key.as_str(), child.as_str()) {
+                    (Some("tool"), Some(name)) => found.push(name.to_owned()),
+                    _ => collect_tool_calls(child, found),
+                }
+            }
+        }
+        Value::Sequence(items) => items
+            .iter()
+            .for_each(|item| collect_tool_calls(item, found)),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Tagged(_) => {}
+    }
+}
+
+/// The tool names each job and activity file calls, keyed by its path under
+/// `plugin/.orbit-plugin`, each sorted and without repeats. A file that calls
+/// no tool has no entry.
+pub fn definition_tool_calls() -> std::collections::BTreeMap<String, Vec<String>> {
+    let manifest = manifest();
+    let mut calls = std::collections::BTreeMap::new();
+    for kind in ["jobs", "activities"] {
+        for path in listed(&manifest, kind) {
+            let mut found = Vec::new();
+            collect_tool_calls(&yaml(path), &mut found);
+            found.sort();
+            found.dedup();
+            if !found.is_empty() {
+                calls.insert(path.to_owned(), found);
+            }
+        }
+    }
+    calls
+}
+
+/// The names in `spec.tools`, in manifest order.
+pub fn manifest_tool_names() -> Vec<String> {
+    let manifest = manifest();
+    tools(&manifest)
+        .into_iter()
+        .map(|t| field(t, "name").expect("a tool has a name").to_owned())
+        .collect()
+}
+
+/// The manifest's tool contract as the record `plugin/orbit-tool-sets.yaml`
+/// keeps it per version: the tools it declares and the tools its definitions
+/// call (the declared names are bare; the calls carry the `scribe.` prefix).
+fn current_tool_set() -> Value {
+    let mut names = manifest_tool_names();
+    names.sort();
+    let mut set = yaml_serde::Mapping::new();
+    set.insert("tools".into(), serde_names(&names));
+    let mut definitions = yaml_serde::Mapping::new();
+    for (path, calls) in definition_tool_calls() {
+        definitions.insert(path.into(), serde_names(&calls));
+    }
+    set.insert("definitions".into(), Value::Mapping(definitions));
+    Value::Mapping(set)
+}
+
+fn serde_names(names: &[String]) -> Value {
+    Value::Sequence(names.iter().map(|n| Value::String(n.clone())).collect())
+}
+
+// An installed plugin carries the manifest of the version it was installed
+// from, and Orbit only sees it as stale when the version moves. The binary
+// updates apart from the plugin, so a tool set that changes under an
+// unchanged version leaves installed routines calling tools the binary no
+// longer serves (ORB-32662). `plugin/orbit-tool-sets.yaml` records the tool
+// set of every version; the current one must match its record.
+#[test]
+fn the_tool_set_changes_only_with_a_manifest_version_bump() {
+    let manifest = manifest();
+    let version = manifest["metadata"]["version"]
+        .as_str()
+        .expect("metadata.version");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugin/orbit-tool-sets.yaml");
+    let record: Value =
+        yaml_serde::from_str(&std::fs::read_to_string(&path).expect("read orbit-tool-sets.yaml"))
+            .expect("orbit-tool-sets.yaml is YAML");
+    let current = current_tool_set();
+    let current_text = yaml_serde::to_string(&current).expect("serialize the tool set");
+    let Some(recorded) = record["versions"].get(version) else {
+        panic!(
+            "plugin version {version} has no entry in plugin/orbit-tool-sets.yaml. \
+             Record its tool set under versions.\"{version}\":\n{current_text}"
+        );
+    };
+    assert_eq!(
+        recorded, &current,
+        "the manifest's tools or its jobs' tool names changed under version {version}. \
+         An installed plugin of that version would call tools this binary no longer \
+         serves. Bump metadata.version in plugin/.orbit-plugin/plugin.yaml (every shipped \
+         version moves with it, RELEASING.md step 3) and record the new tool set under \
+         the new version in plugin/orbit-tool-sets.yaml:\n{current_text}"
+    );
+}

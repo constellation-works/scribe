@@ -40,6 +40,23 @@ orbit plugin enable scribe --grant fs
 `orbit plugin enable` also seeds the routines into the workspace repository's
 `.orbit/routines/`, even when `HOME` is a scratch directory.
 
+**Host the routines in one workspace per host.** The seeds have fixed names
+(`scribe-session-pass`, `scribe-consistency`, `scribe-memory-refresh`), and
+`orbit plugin enable` and `orbit plugin upgrade` seed them into whichever
+workspace runs the command. A second workspace on the same host that already
+defines routines of those names (for example one that hosts the routines from
+an earlier install) then holds duplicates, and Orbit fails to load all of that
+workspace's routines, the original and the new alike. The routines belong to
+the workspace that holds the store's `[plugins.scribe]` config. Run the
+install, upgrade and `orbit routine` commands from that workspace only. Do
+not run them from a scribe repository checkout that is a separate workspace.
+If an upgrade already seeded a duplicate, remove the newly seeded
+`scribe-*.yaml` files from the workspace that did not host the routines; the
+originals keep their enablement and schedule. Orbit's seeding does not yet
+refuse or skip a clashing name, which is Orbit's to fix; scribe renames no
+routine, because an installed routine's name is the key of its schedule, its
+enablement and its breaker state.
+
 An install after a plugin change runs:
 
 ```sh

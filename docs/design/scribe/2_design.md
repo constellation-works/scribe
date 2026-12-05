@@ -59,6 +59,27 @@ STD-01 grammar:
 and their jobs, listed under `spec.definitions`. The exec backend caps a
 deterministic call at 300 seconds. Model activities run in Orbit.
 
+**One workspace per host hosts the routines.** `orbit plugin enable` and
+`orbit plugin upgrade` seed the three routines, under those fixed names, into
+the workspace that runs the command. Seeding them into a second workspace on
+the host that already defines routines of those names makes Orbit fail to load
+every routine in that workspace. The routines belong to the workspace with the
+store's `[plugins.scribe]` config, and install and upgrade run there only
+([install](../../../plugin/.orbit-plugin/README.md#install-operator)). scribe
+keeps the names, because they key each routine's schedule, enablement and
+breaker state; refusing or skipping a clashing seed is Orbit's to do.
+
+**The tool set moves with the manifest version.** The binary updates apart
+from the installed plugin, and Orbit marks an installed plugin stale only when
+`metadata.version` changes. So a change to `spec.tools` or to the tool names
+the jobs and activities call bumps `metadata.version` (every shipped version
+moves with it, RELEASING.md step 3). `plugin/orbit-tool-sets.yaml` records the
+tool set of each version; the plugin tests (`cargo test -p scribe --test
+plugin`, part of `make ci`) fail when the current manifest differs from the
+entry for its version, and when a job calls a tool `scribe plugin call` does
+not serve. An unknown tool answers with the served tools and the upgrade step
+([output contract](./specs/output-contract.md)).
+
 | Tool | `execution_kind` | `agent_callable` | `mcp_scope` | Envelope `output` |
 |---|---|---|---|---|
 | `scribe.session-pass-prepare` | `mutating` | `false` | `none` | selected window or settlement |
