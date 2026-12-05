@@ -758,6 +758,23 @@ reject_r13 "a URL after prose in a comment"
 printf '// %s\nfn documented() {}\n' "$(r13_fill 120)" >"$r13_file"
 reject_r13 "a long comment that is not a URL"
 
+# A Unicode line separator stays inside a Rust line comment; it must not
+# shift the physical line number reported for a later token.
+r13_unicode_separator=$'\u2028'
+printf '// %s%s%s\n\nfn wide() { let _ = "%s"; }\n\nfn following() {}\n' \
+  "$(r13_fill 58)" "$r13_unicode_separator" "$(r13_fill 58)" "$(r13_fill 76)" >"$r13_file"
+expect fail check-source-style.sh "$r13_root" "a 120-character comment containing U+2028 and a later wide token line"
+for line in 1 3; do
+  if ! grep -Fq "lib.rs:$line: source-style: STD-12 R13" "$work/out"; then
+    echo "check-gates: FAIL: U+2028 width fixture lacks the R13 diagnostic on physical line $line" >&2
+    fail=1
+  fi
+done
+if grep -Fq "lib.rs:4: source-style: STD-12 R13" "$work/out"; then
+  echo "check-gates: FAIL: U+2028 shifted the later R13 diagnostic away from Rust token line 3" >&2
+  fail=1
+fi
+
 printf 'const TEXT: &str = "first\n%s\nlast";\n' "$(r13_fill 120)" >"$r13_file"
 reject_r13 "a line inside a multi-line string literal"
 
