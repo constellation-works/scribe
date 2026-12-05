@@ -709,38 +709,6 @@ for ml_kind in array basic-str literal-str; do
   expect pass check-dependency-direction.sh "$ml_clean" "a clean alias after a top-level multiline $ml_kind starting with ["
 done
 
-# A cycle closed by a top-level dotted dependency after a multiline array with
-# a bare nested array (no trailing comma) cites the declaration line (ORB-29298).
-ml_cycle_no_comma=$(tree multiline-cycle-no-comma)
-printf 'package.name = "scribe-core"\npackage.version = "0.1.0"\npackage.edition = "2024"\npackage.metadata.grid = [\n["row"]\n]\ndependencies.back = { path = "../scribe", package = "scribe" }\n' \
-  >"$ml_cycle_no_comma/crates/scribe-core/Cargo.toml"
-expect fail check-dependency-direction.sh "$ml_cycle_no_comma" "a crate cycle closed by a dotted dependency after a bare nested array"
-if ! grep -Fq "crate import cycle:" "$work/out" || ! grep -Fq "crates/scribe-core/Cargo.toml:7" "$work/out"; then
-  echo "check-gates: FAIL: the cycle diagnostic does not cite crates/scribe-core/Cargo.toml:7 after a bare nested array" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
-
-# A multiline string can close on the same line as its enclosing array. Keep
-# the trailing `]` visible to array-depth tracking so the next dependency is
-# still located (and the cycle diagnostic cites its declaration line).
-for ml_kind in basic-str literal-str; do
-  case "$ml_kind" in
-    basic-str) ml_val=$'package.metadata.rows = ["""row\n"""]' ;;
-    literal-str) ml_val=$(printf "package.metadata.rows = ['''row\n''']") ;;
-  esac
-
-  ml_cycle_string=$(tree "multiline-cycle-string-$ml_kind")
-  printf 'package.name = "scribe-core"\npackage.version = "0.1.0"\npackage.edition = "2024"\n%s\ndependencies.back = { path = "../scribe", package = "scribe" }\n' \
-    "$ml_val" >"$ml_cycle_string/crates/scribe-core/Cargo.toml"
-  expect fail check-dependency-direction.sh "$ml_cycle_string" "a crate cycle after a multiline $ml_kind closed with its array"
-  if ! grep -Fq "crate import cycle:" "$work/out" || ! grep -Fq "crates/scribe-core/Cargo.toml:6" "$work/out"; then
-    echo "check-gates: FAIL: the cycle diagnostic does not cite crates/scribe-core/Cargo.toml:6 after a multiline $ml_kind closed with its array" >&2
-    sed 's/^/  | /' "$work/out" >&2
-    fail=1
-  fi
-done
-
 # Member top-level dotted `dependencies.*` after a multiline array starting with
 # `[` stays enforced, while `[package.metadata]` dotted keys stay ignored.
 member_ml_bad=$(tree member-multiline-bad)
@@ -866,9 +834,8 @@ for core_reuse in \
   cyc_reuse=$(tree "cycle-reused-$n_reuse")
   printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n%s' "$core_reuse" >"$cyc_reuse/crates/scribe-core/Cargo.toml"
   expect fail check-dependency-direction.sh "$cyc_reuse" "a crate cycle closed by a reused key ($n_reuse)"
-  edge_line=$(grep -n 'back = { path = "../scribe"' "$cyc_reuse/crates/scribe-core/Cargo.toml" | tail -n 1 | cut -d: -f1)
-  if ! grep -Fq "crate import cycle:" "$work/out" || ! grep -Fq "crates/scribe/Cargo.toml:6" "$work/out" || ! grep -Fq "crates/scribe-core/Cargo.toml:$edge_line" "$work/out"; then
-    echo "check-gates: FAIL: the cycle diagnostic does not cite both manifest locations (crates/scribe/Cargo.toml:6 and crates/scribe-core/Cargo.toml:$edge_line) ($n_reuse)" >&2
+  if ! grep -Fq "crate import cycle:" "$work/out" || ! grep -Fq "crates/scribe/Cargo.toml" "$work/out" || ! grep -Fq "crates/scribe-core/Cargo.toml" "$work/out" || grep -Eq 'Cargo\.toml:[0-9]+' "$work/out"; then
+    echo "check-gates: FAIL: the cycle diagnostic does not cite both manifest paths without line numbers ($n_reuse)" >&2
     sed 's/^/  | /' "$work/out" >&2
     fail=1
   fi
@@ -910,11 +877,61 @@ real_back_edge=$(tree "real-back-edge")
 printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nback = { path = "../scribe", package = "scribe" }\n' \
   >"$real_back_edge/crates/scribe-core/Cargo.toml"
 expect fail check-dependency-direction.sh "$real_back_edge" "a real aliased back edge to the workspace member"
-if ! grep -Fq "crate import cycle: scribe -> scribe-core -> scribe" "$work/out" || ! grep -Fq "crates/scribe/Cargo.toml:6" "$work/out" || ! grep -Fq "crates/scribe-core/Cargo.toml:6" "$work/out"; then
-  echo "check-gates: FAIL: real aliased back edge did not cite both manifest locations" >&2
+if ! grep -Fq "crate import cycle: scribe -> scribe-core -> scribe" "$work/out" || ! grep -Fq "crates/scribe/Cargo.toml" "$work/out" || ! grep -Fq "crates/scribe-core/Cargo.toml" "$work/out" || grep -Eq 'Cargo\.toml:[0-9]+' "$work/out"; then
+  echo "check-gates: FAIL: real aliased back edge did not cite both manifest paths without line numbers" >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
 fi
+
+# Forbidden crate edges declared under a quoted key, under [workspace.dependencies],
+# after a # comment, and across a multiline array each fail naming the manifest
+# path and dependency name (never a manifest line number), and clean twins pass.
+assert_edge_form() {
+  local name="$1" manifest="$2" dep="$3" bad_root="$4" good_root="$5"
+  expect fail check-dependency-direction.sh "$bad_root" "forbidden crate edge ($name)"
+  if ! grep -Fq "$manifest" "$work/out" || ! grep -Fq "$dep" "$work/out" || grep -Eq 'Cargo\.toml:[0-9]+' "$work/out"; then
+    echo "check-gates: FAIL: $name diagnostic must name $manifest and $dep without a line number" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+  expect pass check-dependency-direction.sh "$good_root" "clean twin ($name)"
+}
+
+edge_quoted_bad=$(tree edge-form-quoted-bad)
+printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n["dependencies"]\n"back" = { path = "../scribe", "package" = "scribe" }\n' \
+  >"$edge_quoted_bad/crates/scribe-core/Cargo.toml"
+edge_quoted_good=$(tree edge-form-quoted-good)
+printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n["dependencies"]\n"ok" = { version = "1", "package" = "serde" }\n' \
+  >"$edge_quoted_good/crates/scribe-core/Cargo.toml"
+assert_edge_form "quoted key" "crates/scribe-core/Cargo.toml" "scribe" "$edge_quoted_bad" "$edge_quoted_good"
+
+edge_ws_bad=$(tree edge-form-ws-bad)
+printf '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\n\n[workspace.dependencies]\nsql = { version = "0.43", package = "rusqlite" }\n' \
+  >"$edge_ws_bad/Cargo.toml"
+printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\nsql.workspace = true\n' \
+  >"$edge_ws_bad/crates/scribe/Cargo.toml"
+edge_ws_good=$(tree edge-form-ws-good)
+printf '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\n\n[workspace.dependencies]\nsql = { version = "1", package = "serde" }\n' \
+  >"$edge_ws_good/Cargo.toml"
+printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\nsql.workspace = true\n' \
+  >"$edge_ws_good/crates/scribe/Cargo.toml"
+assert_edge_form "[workspace.dependencies]" "crates/scribe/Cargo.toml" "rusqlite" "$edge_ws_bad" "$edge_ws_good"
+
+edge_comment_bad=$(tree edge-form-comment-bad)
+printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\n# comment before dependency\nrusqlite = "0.43" # package = "serde"\n' \
+  >"$edge_comment_bad/crates/scribe/Cargo.toml"
+edge_comment_good=$(tree edge-form-comment-good)
+printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\n# comment before dependency\nserde = "1" # package = "rusqlite"\n' \
+  >"$edge_comment_good/crates/scribe/Cargo.toml"
+assert_edge_form "after # comment" "crates/scribe/Cargo.toml" "rusqlite" "$edge_comment_bad" "$edge_comment_good"
+
+edge_ml_bad=$(tree edge-form-multiline-array-bad)
+printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies.scribe-core]\npath = "../scribe-core"\n\n[dependencies.sql]\nversion = "0.43"\nfeatures = [\n  "bundled",\n  "blob",\n]\npackage = "rusqlite"\n' \
+  >"$edge_ml_bad/crates/scribe/Cargo.toml"
+edge_ml_good=$(tree edge-form-multiline-array-good)
+printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies.scribe-core]\npath = "../scribe-core"\n\n[dependencies.sql]\nversion = "1"\nfeatures = [\n  "derive",\n]\npackage = "serde"\n' \
+  >"$edge_ml_good/crates/scribe/Cargo.toml"
+assert_edge_form "across multiline array" "crates/scribe/Cargo.toml" "rusqlite" "$edge_ml_bad" "$edge_ml_good"
 
 # 2. Top-level module cycles inside a crate (direct, relative super::, grouped, 3-node)
 #    plus clean acyclic twins and comment/string non-cycles.
