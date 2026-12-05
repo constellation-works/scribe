@@ -683,3 +683,45 @@ fn the_session_pass_and_rebuild_read_only_his_typed_forms_of_a_claude_transcript
         ]
     );
 }
+
+#[test]
+fn window_digest_pins_field_order_prefix_fallback_and_unselected_raw_messages() {
+    use crate::apps::session::rules::pass::window_digest;
+
+    let t0 = serde_json::to_string(&T0).unwrap();
+    let raw = vec![
+        message("u-0", Speaker::User, "earlier window"),
+        message("u-syn", Speaker::User, "/scribe on"),
+        message("u-1", Speaker::User, "selected"),
+        message("u-1", Speaker::Assistant, "duplicate id after endpoint"),
+        message("u-2", Speaker::Assistant, "after endpoint"),
+    ];
+    let selected = vec![PassMessage {
+        uuid: String::from("u-1"),
+        role: Speaker::User,
+        text: String::from("selected"),
+        pasted: Vec::new(),
+    }];
+
+    // Matched endpoint: first UUID match (`u-1` at index 2) gives the
+    // inclusive prefix `[u-0, u-syn, u-1]`, including raw messages outside
+    // `selected` (`u-0`, `u-syn`) and excluding the duplicate `u-1` and `u-2`.
+    // `serde_json::json!` sorts object keys alphabetically (`pasted, role, text,
+    // uuid` and `at, blocks, role, uuid`); pin that exact JSON layout and SHA-256.
+    let matched_json = format!(
+        r#"[[{{"pasted":[],"role":"user","text":"selected","uuid":"u-1"}}],"/work/scribe",[{{"at":{t0},"blocks":["earlier window"],"role":"user","uuid":"u-0"}},{{"at":{t0},"blocks":["/scribe on"],"role":"user","uuid":"u-syn"}},{{"at":{t0},"blocks":["selected"],"role":"user","uuid":"u-1"}}]]"#
+    );
+    assert_eq!(
+        window_digest(&raw, &selected, "/work/scribe", "u-1"),
+        crate::text::bytes_sha256(matched_json.as_bytes()),
+    );
+
+    // Missing endpoint: falls back to the entire raw transcript.
+    let missing_json = format!(
+        r#"[[{{"pasted":[],"role":"user","text":"selected","uuid":"u-1"}}],"/work/scribe",[{{"at":{t0},"blocks":["earlier window"],"role":"user","uuid":"u-0"}},{{"at":{t0},"blocks":["/scribe on"],"role":"user","uuid":"u-syn"}},{{"at":{t0},"blocks":["selected"],"role":"user","uuid":"u-1"}},{{"at":{t0},"blocks":["duplicate id after endpoint"],"role":"assistant","uuid":"u-1"}},{{"at":{t0},"blocks":["after endpoint"],"role":"assistant","uuid":"u-2"}}]]"#
+    );
+    assert_eq!(
+        window_digest(&raw, &selected, "/work/scribe", "missing"),
+        crate::text::bytes_sha256(missing_json.as_bytes()),
+    );
+}

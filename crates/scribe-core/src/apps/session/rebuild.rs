@@ -25,7 +25,7 @@ use super::pass::{
     ActivityAnswer, PassError, PassPayload, PassReport, mask_value, masked_input, model_code, seal,
     short_reason, window_warnings,
 };
-use super::rules::refuse_busy;
+use super::rules::{pass::window_digest, refuse_busy};
 use crate::apps::tag::ConfigReads;
 use crate::models::{SessionAnswer, SessionHeader, SessionWindowInput};
 use crate::runtime::resolve::refuse_forgotten;
@@ -683,7 +683,7 @@ impl Admitted {
             final_pass: final_window,
             voice: self.config.voice(crate::voice::ModelUse::Session),
         });
-        let digest = digest(data, &request, &through);
+        let digest = window_digest(&data.messages, &request.messages, &data.cwd, &through);
         Ok(Some(Window {
             request,
             offset,
@@ -799,20 +799,6 @@ fn stored_mark(tx: &crate::Tx<'_>, id: &SessionId) -> Result<(SessionRecord, Opt
     let current = tx.sessions().get(id)?.record;
     let mark = tx.sessions().checkpoint(&current)?.as_ref().map(Mark::of);
     Ok((current, mark))
-}
-
-/// Bind the window's messages, the cwd and the transcript through its end.
-fn digest(data: &Transcript, request: &SessionWindowInput, through: &str) -> String {
-    let upto = data
-        .messages
-        .iter()
-        .position(|m| m.uuid == through)
-        .map_or(data.messages.as_slice(), |n| &data.messages[..=n]);
-    crate::text::bytes_sha256(
-        json!([request.messages, data.cwd, upto])
-            .to_string()
-            .as_bytes(),
-    )
 }
 
 /// `session rebuild`: every refusal a rebuild makes before its first

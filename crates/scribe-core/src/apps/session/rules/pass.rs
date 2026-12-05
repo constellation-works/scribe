@@ -37,6 +37,7 @@
 //! (STD-02 R5).
 
 use scribe_tools::window::Window;
+use serde_json::json;
 use std::num::NonZeroU32;
 use time::OffsetDateTime;
 
@@ -201,6 +202,22 @@ pub fn request(input: RequestInput<'_>) -> SessionWindowInput {
         final_pass,
         correction: None,
     }
+}
+
+/// Compute the optimistic SHA-256 digest binding a window's selected request
+/// messages, its working directory, and the raw transcript through `through`.
+#[must_use]
+pub(in crate::apps::session) fn window_digest(
+    messages: &[crate::transcript::Message],
+    request_messages: &[PassMessage],
+    cwd: &str,
+    through: &str,
+) -> String {
+    let upto = messages
+        .iter()
+        .position(|m| m.uuid == through)
+        .map_or(messages, |n| &messages[..=n]);
+    crate::text::bytes_sha256(json!([request_messages, cwd, upto]).to_string().as_bytes())
 }
 
 /// Check the shared answer contract and the capture rules for this pass.
