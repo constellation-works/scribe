@@ -430,7 +430,8 @@ fn an_npm_that_blocks_install_scripts_reports_how_to_download_the_binary() {
     assert_eq!(code, "npm_binary_missing");
     assert!(text.contains("postinstall"), "{text}");
     assert!(!text.contains("another prefix"), "{text}");
-    let shim = host.path(NPM_PACKAGE_DIR).join("bin/scribe.js");
+    let package = std::fs::canonicalize(host.path(NPM_PACKAGE_DIR)).unwrap();
+    let shim = package.join("bin/scribe.js");
     assert!(
         text.contains(&format!(
             "`node {} update --version {NEWEST} --target ",
