@@ -366,10 +366,10 @@ fn one_line(text: &str) -> String {
 /// `slots` of them (the rest are ignored and use no slot). In the design's
 /// order: the shape and bounds, with `owner`; the quote, a verbatim span of
 /// the user's own words of the turn it names in `messages`; the owner, the
-/// continuation and the name checks ([`screen`], with the turn's time from
-/// `sent`); the redactor (`masks` says whether it would change a text); the
-/// finance words; and the mood rule. Sensitive events are kept: `now`
-/// items and milestones may hold them. An element refused as an open step
+/// continuation, the date and the name checks ([`screen`], with the turn's
+/// time from `sent`); the redactor (`masks` says whether it would change a
+/// text); the finance words; and the mood rule. Sensitive events are kept:
+/// `now` items and milestones may hold them. An element refused as an open step
 /// gives its title to [`CheckReport::routed`].
 #[must_use]
 pub fn check(
@@ -498,19 +498,24 @@ pub fn named(title: &str, text: &str, guard: &Guard) -> bool {
         || !has_phrase(text, THE_USER)
 }
 
-/// Checks 3, 4 and 7 of §15.5, in order, on one note: [`agent_task`],
-/// [`continuation`] and [`named`]. `plan` is the element's date and its
-/// turn's local date for a dated `plan`, else `None`.
+/// Checks 3 to 7 of §15.5, in order, on one note: [`agent_task`],
+/// [`continuation`], the date checks (5 and 6) and [`named`]. `plan` is the
+/// element's date and its turn's local date for a dated `plan`, else `None`.
+/// `date` is the element's date and `turn` its turn's local date; the date
+/// checks run only when `turn` is known.
 ///
 /// # Errors
 ///
-/// [`Refusal::AgentTask`], [`Refusal::Continuation`] or [`Refusal::Named`],
+/// [`Refusal::AgentTask`], [`Refusal::Continuation`],
+/// [`Refusal::DateUnsaid`], [`Refusal::DateMismatch`] or [`Refusal::Named`],
 /// the first that holds.
 pub fn screen(
     quote: &str,
     title: &str,
     text: &str,
     plan: Option<(Date, Date)>,
+    date: Option<Date>,
+    turn: Option<Date>,
     guard: &Guard,
 ) -> Result<(), Refusal> {
     if agent_task(quote, title, text) {
@@ -518,6 +523,9 @@ pub fn screen(
     }
     if continuation(quote, plan) {
         return Err(Refusal::Continuation);
+    }
+    if let Some(turn) = turn {
+        check_date(quote, date, turn)?;
     }
     if named(title, text, guard) {
         return Err(Refusal::Named);
@@ -542,14 +550,16 @@ fn screen_draft(
     if element.kind == ElementKind::Close {
         return Ok(());
     }
+    let turn = guard.local_date(at);
     screen(
         &element.quote,
         &element.title,
         &element.text,
-        plan_days(element, date, guard.local_date(at)),
+        plan_days(element, date, turn),
+        date,
+        Some(turn),
         guard,
-    )?;
-    check_date(&element.quote, date, guard.local_date(at))
+    )
 }
 
 fn check_date(quote: &str, date: Option<Date>, turn: Date) -> Result<(), Refusal> {
@@ -679,10 +689,7 @@ fn check_one(
     let plan = (kind == ElementKind::Now && now_kind == NowKind::Plan)
         .then_some(())
         .and(day.zip(turn));
-    screen(&quote, &title, &text, plan, guard)?;
-    if let Some(turn) = turn {
-        check_date(&quote, day, turn)?;
-    }
+    screen(&quote, &title, &text, plan, day, turn, guard)?;
     if masks(&title) || masks(&text) || masks(&quote) {
         return Err(Refusal::Sensitive);
     }
@@ -832,13 +839,14 @@ pub fn user_says_milestone(turn: &str) -> bool {
 ///   [`MAX_PENDING`] per session; an undated update or completion is
 ///   refused.
 ///
-/// Checks 3, 4 and 7 ([`screen`]) run again on each draft first, and on
-/// the pending candidate a completion names, so an agent task never waits
-/// as a candidate. A candidate stores only the model's subject and text, so
-/// it is screened with its original turn from `turns` (message id, the
-/// user's own words of that turn) as the quote: a continuation or an agent
-/// request only the turn says still refuses the completion. A candidate
-/// whose turn is not in `turns` is refused [`Refusal::Unverified`].
+/// Checks 3 to 7 ([`screen`]) run again on each draft first, and checks 3,
+/// 4 and 7 on the pending candidate a completion names (it is undated), so
+/// an agent task never waits as a candidate. A candidate stores only the
+/// model's subject and text, so it is screened with its original turn from
+/// `turns` (message id, the user's own words of that turn) as the quote: a
+/// continuation or an agent request only the turn says still refuses the
+/// completion. A candidate whose turn is not in `turns` is refused
+/// [`Refusal::Unverified`].
 ///
 /// Each file's `updated` is its turn's time, so a replayed window writes
 /// the same bytes.
@@ -983,9 +991,15 @@ pub fn plan(
                         refused.push(Refusal::Unverified);
                         continue;
                     };
-                    if let Err(refusal) =
-                        screen(original, &candidate.subject, &candidate.text, None, guard)
-                    {
+                    if let Err(refusal) = screen(
+                        original,
+                        &candidate.subject,
+                        &candidate.text,
+                        None,
+                        None,
+                        None,
+                        guard,
+                    ) {
                         refused.push(refusal);
                         continue;
                     }
