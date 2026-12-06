@@ -1449,13 +1449,19 @@ For `retry_header`, supply the original `answer` and the compressed
 `header`. For `retry_window`, supply `retry_answer`. Unused request and
 report fields are null. Forward `[{"cursor": <cursor>}]` as `progress` to
 prepare the next window. The cursor and basis are sealed: forward them
-unchanged, or prepare and apply refuse them as `invalid_input`, as they do a
-`previous_status` the first answer does not recompute to. A basis for a window
+unchanged. Prepare validates the cursor, and apply checks that the basis
+matches its cursor when it proceeds with a pass or retry. On a retry with
+`previous_status` of `retry_header` or `retry_window`, apply recomputes the first answer's result
+and refuses a status mismatch as `invalid_input`. In repair carry mode,
+`previous_status` of `idle`, `written` or `failed` returns `idle` with the
+checked cursor before apply matches the basis to it; this carry may use an
+advanced cursor and does not require the first answer. A basis for a window
 discovered by catch-up carries `catch_up: true`. During a multi-window
 session the cursor carries the memory guard's normalized user-name words and
 local UTC offset, so later windows use the same admission basis. The guard is
 cleared when the cursor advances to another session. Treat the cursor as private
-host data. An ordinary prepare
+host data. The failure tool takes neither cursor nor `previous_status`, so it
+checks the prepared basis independently of the cursor. An ordinary prepare
 sets a 50-second start deadline on the run's first selection and starts no
 session or window once it (or an earlier `deadline_epoch_s`) has passed; the
 run's first window always starts, and catalog mode sets no automatic start
