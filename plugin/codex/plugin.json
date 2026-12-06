@@ -1,6 +1,6 @@
 {
   "name": "scribe",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Capture explicitly marked user preferences and catalog opted-in Codex sessions through the installed scribe binary.",
   "interface": {
     "displayName": "scribe",
