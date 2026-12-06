@@ -449,7 +449,12 @@ fn an_npm_that_blocks_install_scripts_reports_how_to_download_the_binary() {
 #[test]
 fn the_recovery_command_passes_an_awkward_target_as_one_argument() {
     let host = Host::new();
-    let exe = host.npm();
+    let package = "awk ward's/lib/node_modules/@orbit-tools/scribe";
+    host.write(
+        &format!("{package}/package.json"),
+        br#"{"name":"@orbit-tools/scribe","version":"0.3.0"}"#,
+    );
+    let exe = Host::executable(host.write(&format!("{package}/binaries/scribe"), b"old binary"));
     let project = host.write("it's a project/.claude/scribe-init.json", b"{}");
     let project = project
         .parent()
@@ -457,7 +462,7 @@ fn the_recovery_command_passes_an_awkward_target_as_one_argument() {
         .unwrap()
         .to_path_buf();
     let fake = Fake {
-        npm_blocks_scripts: Some(host.path(NPM_PACKAGE_DIR)),
+        npm_blocks_scripts: Some(host.path(package)),
         ..Fake::default()
     };
 
@@ -469,19 +474,30 @@ fn the_recovery_command_passes_an_awkward_target_as_one_argument() {
 
     let project = std::fs::canonicalize(project).unwrap();
     let quoted = format!("'{}'", project.display().to_string().replace('\'', "'\\''"));
-    let binary = std::fs::canonicalize(host.path(NPM_PACKAGE_DIR))
+    let binary = std::fs::canonicalize(host.path(package))
         .unwrap()
         .join("binaries/scribe");
+    let quoted_binary = {
+        let text = binary.to_string_lossy();
+        let plain = !text.is_empty()
+            && text
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+        if plain {
+            text.into_owned()
+        } else {
+            format!("'{}'", text.replace('\'', "'\\''"))
+        }
+    };
     assert!(
         text.contains(&format!("--target {quoted}`")),
         "the target is one shell word: {text}"
     );
     assert!(
         text.contains(&format!(
-            "then `{} update --version {NEWEST} --target {quoted}`",
-            binary.display()
+            "then `{quoted_binary} update --version {NEWEST} --target {quoted}`"
         )),
-        "{text}"
+        "the executable is one shell word: {text}"
     );
     #[cfg(unix)]
     {
