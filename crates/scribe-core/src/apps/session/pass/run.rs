@@ -601,6 +601,7 @@ impl<E: PortError> Job<'_, E> {
             &mut distilled.next,
             &routed_titles,
             window.request.budgets.next,
+            &|text| self.redactor.mask(text),
         );
         distilled.next_open = distilled
             .next_open

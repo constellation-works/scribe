@@ -616,6 +616,55 @@ fn an_agent_task_or_continuation_goes_to_next_and_never_to_memory() {
     assert_eq!(routed, 1, "{audit:?}");
 }
 
+#[test]
+fn routed_titles_fit_the_persisted_next_after_redaction() {
+    const SECRET: &str = "sv123456";
+    let ask = "Can you prepare the release notes for me?";
+    for (length, expected_routed) in [(987, 0_usize), (950, 1)] {
+        let s = Setup::new();
+        s.append(ON, &[line("user", "u-a", ask)]);
+        let mut body = answer();
+        body["next"] = json!(["x".repeat(length)]);
+        let mut task = memory_element("now", SECRET, ask, "u-a");
+        task["owner"] = json!("agent");
+        body["memory"] = json!([task]);
+        s.answer(&body);
+        s.config("[redact]\nenv = [\"TEST_SECRET\"]\n");
+        s.scribe("/scribe on");
+        let out = s.run_pass(
+            &["session", "pass", "--session", ON, "--json"],
+            &[("TEST_SECRET", SECRET)],
+        );
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            report["passes"][0]["memory_routed"], expected_routed,
+            "{report}"
+        );
+        assert_eq!(
+            report["passes"][0]["memory_refused"]["memory_agent_task"],
+            1
+        );
+        let record = s.record(ON).unwrap();
+        let next = record["next"].as_str().unwrap();
+        assert!(next.chars().count() <= 1000, "{next}");
+        assert_eq!(
+            next.contains("[redacted:TEST_SECRET]"),
+            expected_routed == 1
+        );
+        let audit = audit_log(&s);
+        assert_eq!(
+            audit
+                .iter()
+                .filter(|line| line["command"] == "session pass"
+                    && line["target"] == format!("session:{ON}/next"))
+                .count(),
+            expected_routed,
+            "{audit:?}"
+        );
+    }
+}
+
 /// A session switched on with one finished window, its transcript holding
 /// `original` (`u-o`) and an unrelated turn, and a pending candidate seeded
 /// as a row kept before the quote checks: the model's paraphrase only.
