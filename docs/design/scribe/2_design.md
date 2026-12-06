@@ -5539,6 +5539,9 @@ name any tag in the table, catcher or not.
 
 ### 15.3 Claims with context
 
+The [draft amendment on preference claims and startup review](./specs/preference-claim-review.md)
+proposes changes to admission here and to the session-start brief in §15.4.
+
 A **claim** is what a `propose` catcher opens: scribe's reading of one turn,
 which the user approves or rejects. A collected entry (`route = "write"`)
 and an annotation entry (§14) have the same fields, so every inferred
