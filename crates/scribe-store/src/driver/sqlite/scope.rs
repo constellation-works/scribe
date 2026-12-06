@@ -41,7 +41,7 @@ thread_local! {
 
 /// Holds `conn` as this thread's write connection for `root` until dropped.
 pub(crate) struct Scope {
-    previous: Option<Active>,
+    previous: Option<Option<Active>>,
 }
 
 impl Scope {
@@ -55,7 +55,9 @@ impl Scope {
                 truncate: false,
             }))
         });
-        Self { previous }
+        Self {
+            previous: Some(previous),
+        }
     }
 
     /// Ask the outermost commit under `root` to empty the WAL; `false` when
@@ -75,17 +77,18 @@ impl Scope {
 
     /// Leave the scope; `true` when a step asked for a WAL truncate.
     pub(crate) fn leave(mut self) -> bool {
-        let previous = self.previous.take();
+        let previous = self.previous.take().unwrap_or_default();
         ACTIVE.with(|a| a.replace(previous).is_some_and(|a| a.truncate))
     }
 }
 
 impl Drop for Scope {
     fn drop(&mut self) {
-        let previous = self.previous.take();
-        ACTIVE.with(|a| {
-            a.replace(previous);
-        });
+        if let Some(previous) = self.previous.take() {
+            ACTIVE.with(|a| {
+                a.replace(previous);
+            });
+        }
     }
 }
 
