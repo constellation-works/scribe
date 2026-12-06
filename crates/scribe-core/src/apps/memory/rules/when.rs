@@ -49,7 +49,10 @@ pub fn when(quote: &str, today: Date) -> Option<(Date, Date)> {
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '/'))
         .filter(|w| !w.is_empty())
         .collect();
-    let add = |n| today.checked_add(Duration::days(n));
+    let add = |n: i64| {
+        let seconds = n.checked_mul(86_400)?;
+        today.checked_add(Duration::seconds(seconds))
+    };
     let one = |d| Some((d, d));
     for (i, word) in words.iter().enumerate() {
         let next = |n: usize| words.get(i + n).copied().unwrap_or("");
