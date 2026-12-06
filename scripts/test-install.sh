@@ -13,6 +13,9 @@ esac
 
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/scribe-test-install.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT
+# The installer reports physical paths. macOS temporary directories sit behind
+# a symlink (/var -> /private/var), so compare against the resolved fixture.
+fixture=$(cd "$fixture" && pwd -P)
 mkdir "$fixture/bin" "$fixture/assets"
 cp "$artifact" "$artifact.sha256" "$fixture/assets/"
 
@@ -154,9 +157,27 @@ perl -e '
     sysopen(my $fh, $lock, O_RDWR) or die $!;
     flock($fh, LOCK_EX) or die $!;
     system("sh", "install.sh", $version) != 0 or die "installer ignored lock\n";
-' "${SCRIBE_INSTALL_DIR%/*}/.scribe-install.lock" "$version"
+' "$SCRIBE_INSTALL_DIR/.scribe-install.lock" "$version"
 cmp "$artifact" "$installed"
 test "$(cat "$SCRIBE_INSTALL_DIR/.scribe-installed.sha256")" = "$installed_digest"
+
+# The lock is in the install directory, so a parent the caller cannot write
+# does not matter, and an aliased path to the directory holds the same lock.
+mkdir -p "$fixture/locked-parent/bin"
+chmod 0555 "$fixture/locked-parent"
+ln -s "$fixture/locked-parent/bin" "$fixture/alias"
+SCRIBE_INSTALL_DIR="$fixture/alias" sh install.sh "$version"
+cmp "$artifact" "$fixture/locked-parent/bin/scribe"
+test -f "$fixture/locked-parent/bin/.scribe-install.lock"
+test ! -e "$fixture/locked-parent/.scribe-install.lock"
+SCRIBE_INSTALL_DIR="$fixture/alias" perl -e '
+    use strict; use warnings; use Fcntl qw(:DEFAULT :flock);
+    my ($lock, $version) = @ARGV;
+    sysopen(my $fh, $lock, O_RDWR) or die $!;
+    flock($fh, LOCK_EX) or die $!;
+    system("sh", "install.sh", $version) != 0 or die "installer ignored lock through an alias\n";
+' "$fixture/locked-parent/bin/.scribe-install.lock" "$version"
+chmod 0755 "$fixture/locked-parent"
 
 # Run with a PATH lacking checksum tools to cover the installer's prerequisite refusal.
 system_grep=$(command -v grep)

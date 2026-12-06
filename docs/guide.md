@@ -292,6 +292,9 @@ installer it can prove:
   beside the binary. When that receipt matches the binary, `update` downloads
   the release, checks it against the release's `.sha256` sidecar, stages it
   beside the old binary, renames it over, and rewrites the receipt.
+  Both `install.sh` and `update` serialize those writes with a persistent
+  `.scribe-install.lock` in the same directory, so the install directory
+  must be writable by you; its parent need not be.
 - **The npm package.** A binary inside the `@orbit-tools/scribe` package is
   never written: `update` runs `npm install -g @orbit-tools/scribe@<version>`,
   then checks that this package now names the release and its binary

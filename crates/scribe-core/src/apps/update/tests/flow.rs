@@ -449,12 +449,7 @@ fn concurrent_installer_updates_serialize_the_check_and_both_writes() {
     let host = Host::new();
     let exe = host.installed("bin/scribe");
     let receipt = exe.resolved.with_file_name(".scribe-installed.sha256");
-    let lock = exe
-        .resolved
-        .parent()
-        .and_then(std::path::Path::parent)
-        .unwrap()
-        .join(".scribe-install.lock");
+    let lock = exe.resolved.with_file_name(".scribe-install.lock");
     let old_digest = crate::text::bytes_sha256(b"old binary");
     let version = NEWEST.parse::<Version>().unwrap();
     let (checked_tx, checked_rx) = std::sync::mpsc::sync_channel(0);
@@ -502,6 +497,49 @@ fn concurrent_installer_updates_serialize_the_check_and_both_writes() {
     assert_eq!(
         std::fs::read_to_string(receipt).unwrap().trim(),
         crate::text::bytes_sha256(b"first")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_installation_lock_needs_no_write_access_above_the_install_directory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let host = Host::new();
+    let exe = host.installed("parent/bin/scribe");
+    let parent = host.path("parent");
+    let alias = host.path("alias");
+    std::os::unix::fs::symlink(parent.join("bin"), &alias).unwrap();
+    let receipt = exe.resolved.with_file_name(".scribe-installed.sha256");
+    let lock = exe.resolved.with_file_name(".scribe-install.lock");
+    let digest = crate::text::bytes_sha256(b"old binary");
+    let version = NEWEST.parse::<Version>().unwrap();
+    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    let replaced = replace_after_check(
+        &exe.resolved,
+        &receipt,
+        &digest,
+        b"new binary",
+        version,
+        host.dir.path(),
+        || {
+            // The lock is held now; the aliased path reaches the same file.
+            let through_alias = alias.join(".scribe-install.lock");
+            assert!(
+                cw_fs::Lock::acquire(&through_alias, "alias", std::time::Duration::ZERO).is_err()
+            );
+        },
+    );
+    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    replaced.unwrap();
+    assert!(lock.is_file());
+    assert!(!parent.join(".scribe-install.lock").exists());
+    assert_eq!(std::fs::read(&exe.resolved).unwrap(), b"new binary");
+    assert_eq!(
+        std::fs::read_to_string(receipt).unwrap().trim(),
+        crate::text::bytes_sha256(b"new binary")
     );
 }
 
