@@ -867,6 +867,52 @@ fn apply_close(s: &Setup, prepared: &Value) -> Value {
     )
 }
 
+/// The plugin's prepare result for a settled item holds to the output schema of
+/// each shipped package, whatever its recorded outcome (ORB-33227).
+#[test]
+fn a_prepared_refresh_with_a_settled_item_satisfies_both_shipped_output_schemas() {
+    let case = close_setup();
+    another_session_writes_the_item(&case);
+    let prepared = plugin_call(&case, "session-pass-prepare", json!({"sessions": [ON]}));
+    let applied = apply_close(&case, &prepared);
+    assert_eq!(applied["status"], "written", "{applied}");
+
+    let emitted = plugin_call(&case, "memory-refresh-prepare", json!({}));
+    assert_eq!(emitted["inputs"]["passed"][0]["outcome"], "cancelled");
+    let schemas = ["", "orbit-codex"]
+        .map(|package| schema::shipped(package, "schemas/memory-refresh-prepare.output.json"));
+    let with_passed = |change: &dyn Fn(&mut Value)| {
+        let mut payload = emitted.clone();
+        change(&mut payload["inputs"]["passed"][0]);
+        payload
+    };
+    for schema in &schemas {
+        assert_eq!(schema::violations(schema, &emitted), Vec::<String>::new());
+        for outcome in [json!("happened"), json!("cancelled"), Value::Null] {
+            let payload = with_passed(&|item| item["outcome"] = outcome.clone());
+            assert_eq!(
+                schema::violations(schema, &payload),
+                Vec::<String>::new(),
+                "{outcome}"
+            );
+        }
+        for (case, change) in [
+            (
+                "an unexpected field",
+                &(|i: &mut Value| i["extra"] = json!(1)) as &dyn Fn(&mut Value),
+            ),
+            ("an unknown outcome", &|i| i["outcome"] = json!("postponed")),
+            ("a non-string outcome", &|i| i["outcome"] = json!(true)),
+        ] {
+            let found = schema::violations(schema, &with_passed(change));
+            assert!(
+                found.iter().any(|v| v.starts_with("$.inputs.passed[0]")),
+                "{case}: {found:?}"
+            );
+        }
+    }
+}
+
 fn item_is_closed(s: &Setup) -> bool {
     let file = s.fx.root().join(format!("memory/now/{WEDDING_STEM}.md"));
     std::fs::read_to_string(file).is_ok_and(|text| text.contains("\nclosed:\n"))

@@ -11,7 +11,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 # 1.89 stabilized `File::try_lock`, which cw-fs's advisory lock uses; the kit
 # states the same floor.
