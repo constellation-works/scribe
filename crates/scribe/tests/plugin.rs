@@ -55,6 +55,20 @@ fn an_unknown_tool_names_the_served_tools_and_the_upgrade_step() {
     assert!(message.contains("scribe.session-pass-prepare"), "{message}");
     assert!(message.contains("scribe.memory-refresh-apply"), "{message}");
     assert!(message.contains("orbit plugin upgrade scribe"), "{message}");
+    // The source is a copy outside the repository, as the operator install says.
+    assert!(message.contains("mktemp -d"), "{message}");
+    assert!(
+        message.contains("orbit plugin upgrade scribe \"$PLUGIN_SRC\" --grant fs"),
+        "{message}"
+    );
+    assert!(
+        !message.contains("upgrade scribe <scribe checkout>"),
+        "{message}"
+    );
+    assert!(
+        message.contains("workspace that owns the scribe routines"),
+        "{message}"
+    );
     // The served list is exactly the manifest's tools.
     let mut declared: Vec<String> = conformance::manifest_tool_names()
         .into_iter()

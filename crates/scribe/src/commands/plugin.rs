@@ -234,8 +234,13 @@ fn unknown_tool_message(tool: &str) -> String {
     format!(
         "{tool} is not a scribe tool; this scribe {version} serves: {served}. \
          The installed Orbit plugin is probably older than this binary: upgrade it \
-         with `orbit plugin upgrade scribe <scribe checkout>/plugin/.orbit-plugin \
-         --grant ...`, then reset the routine breakers",
+         from the workspace that owns the scribe routines, with a copy of the \
+         checkout's plugin made outside every repository (Orbit refuses a source \
+         inside the repository it resolves, and reads only a directory named \
+         `.orbit-plugin`): `PLUGIN_SRC=\"$(mktemp -d)/.orbit-plugin\"; \
+         cp -R <scribe checkout>/plugin/.orbit-plugin \"$PLUGIN_SRC\"; \
+         orbit plugin upgrade scribe \"$PLUGIN_SRC\" --grant fs`, \
+         then reset the routine breakers",
         version = env!("CARGO_PKG_VERSION"),
     )
 }
@@ -711,6 +716,29 @@ mod tests {
         assert_eq!(error_code_of(unknown), "unknown_tool");
     }
 
+    /// The upgrade command installs from a copy Orbit accepts: named
+    /// `.orbit-plugin`, made outside the repository, never the checkout path
+    /// itself.
+    fn assert_upgrade_source_is_outside_the_repository(message: &str) {
+        assert!(message.contains("mktemp -d"), "{message}");
+        assert!(
+            message.contains("cp -R <scribe checkout>/plugin/.orbit-plugin"),
+            "{message}"
+        );
+        assert!(
+            message.contains("orbit plugin upgrade scribe \"$PLUGIN_SRC\""),
+            "{message}"
+        );
+        assert!(
+            !message.contains("upgrade scribe <scribe checkout>"),
+            "{message}"
+        );
+        assert!(
+            message.contains("workspace that owns the scribe routines"),
+            "{message}"
+        );
+    }
+
     #[test]
     fn the_unknown_tool_message_names_the_served_tools_and_the_upgrade_step() {
         let message = unknown_tool_message("scribe.session-pass");
@@ -719,6 +747,7 @@ mod tests {
             assert!(message.contains(&format!("{NAMESPACE}.{verb}")), "{verb}");
         }
         assert!(message.contains("orbit plugin upgrade scribe"), "{message}");
+        assert_upgrade_source_is_outside_the_repository(&message);
         assert!(message.contains(env!("CARGO_PKG_VERSION")), "{message}");
     }
 
