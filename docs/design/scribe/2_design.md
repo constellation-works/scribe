@@ -5934,10 +5934,12 @@ reads the last session's agent handoff first, then scribe's `summary`,
 date writes no file. The pass keeps it as a pending candidate, at most 5 per
 session, with its subject and message id, in the `now_pending` table
 (§15.7). The next windows of the same session are given those candidates. A
-later turn that gives the date ("the deadline is next Tuesday") completes
-one, and the item is written with both sessions in `sources`. When the
-session goes `final`, its pending candidates are dropped. Checks 3, 4 and 7
-run on the candidate too, so an agent task never waits as a candidate.
+later turn in that session that gives the date ("the deadline is next
+Tuesday") completes one; a completion from another session is refused as
+unknown. The item retains citations to both the candidate's message and the
+dating turn, while `sources` contains only that one session. When the session
+goes `final`, its pending candidates are dropped. Checks 3, 4 and 7 run on the
+candidate too, so an agent task never waits as a candidate.
 
 **An update** (unchanged, plus the quote). The pass is given the current
 open `now` items (file stem, title, date) and may update one in place by
