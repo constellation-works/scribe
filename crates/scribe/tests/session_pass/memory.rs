@@ -549,6 +549,13 @@ fn a_format_24_memory_item_is_not_migrated_and_the_first_memory_write_archives_i
         "{}",
         text(&shown.stderr)
     );
+    for args in [
+        vec!["search", "wedding", "--kind", "memory"],
+        vec!["search", "wedding", "--kind", "memory", "--json"],
+    ] {
+        let found = s.run(&args, b"");
+        assert!(text(&found.stderr).contains("1 format-24 memory item(s) not read"));
+    }
     // The first deterministic refresh archives it with no model call.
     s.run(&["memory", "refresh", "--json"], b"");
     assert!(!path.exists());
@@ -948,6 +955,73 @@ fn search_ids(s: &Setup, terms: &str) -> Vec<(String, String)> {
             )
         })
         .collect()
+}
+
+#[test]
+fn memory_search_reports_skipped_files_and_incomplete_views() {
+    let s = close_setup();
+    another_session_writes_the_item(&s);
+    let dir = s.fx.root().join("memory/milestones");
+    s.fx.create_private_dir_all(&dir);
+    let bad = dir.join("2026-12-01-broken.md");
+    std::fs::write(&bad, "not a memory document\n").unwrap();
+    make_private(&bad);
+    support::sql(
+        &s.fx.root(),
+        "INSERT INTO memory_journal (created, ops, done) VALUES ('2026-11-29T00:00:00Z', '[]', 0)",
+    );
+    for terms in ["wedding", "unmatchedword"] {
+        for json_mode in [false, true] {
+            let mut args = vec!["search", terms, "--kind", "memory"];
+            if json_mode {
+                args.push("--json");
+            }
+            let out = s.run(&args, b"");
+            let stderr = text(&out.stderr);
+            assert!(stderr.contains("memory_pending"), "{stderr}");
+            if json_mode {
+                let result: Value = serde_json::from_slice(&out.stdout).unwrap();
+                assert!(
+                    result["warnings"].as_array().unwrap().iter().any(|w| {
+                        w["path"]
+                            .as_str()
+                            .unwrap()
+                            .ends_with("2026-12-01-broken.md")
+                            && w["code"] == "store_corrupt"
+                    }),
+                    "{result}"
+                );
+                assert_eq!(result["total"], if terms == "wedding" { 1 } else { 0 });
+            } else {
+                assert!(stderr.contains("2026-12-01-broken.md"), "{stderr}");
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn memory_search_reports_a_read_only_copy() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = close_setup();
+    another_session_writes_the_item(&s);
+    let copy = s.fx.elsewhere("memory-copy");
+    copy_store_preserving_modes(&s.fx, &copy);
+    std::fs::remove_file(copy.join("scribe.db-wal")).unwrap();
+    std::fs::remove_file(copy.join("scribe.db-shm")).unwrap();
+    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let root = copy.display().to_string();
+    for json_mode in [false, true] {
+        let mut args = vec!["--root", &root, "search", "wedding", "--kind", "memory"];
+        if json_mode {
+            args.push("--json");
+        }
+        let out = s.fx.check(Cli(&args), Success);
+        let stderr = text(&out.stderr);
+        assert!(stderr.contains("read-only copy"), "{stderr}");
+        assert!(stderr.contains("memory history"), "{stderr}");
+    }
+    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 #[test]

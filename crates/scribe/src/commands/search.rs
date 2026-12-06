@@ -150,6 +150,8 @@ pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
         searched.read_only_copy,
         searched.message_matches,
     );
+    let memory_pending = searched.memory_pending;
+    let memory_unmigrated = searched.memory_unmigrated;
     let mut criteria = vec![format!("{:?}", query.terms)];
     if let Some(kind) = query.kind {
         criteria.push(format!("--kind {}", kind.as_str()));
@@ -194,10 +196,29 @@ pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
         ));
     }
     if read_only_copy && let Output::List { notices, .. } = &mut output {
+        let missing = if query.kind == Some(RecordKind::Memory) {
+            "memory history a live writer has not checkpointed is not shown"
+        } else {
+            "messages a live writer has not checkpointed are not shown"
+        };
         notices.push(format!(
-            "read-only copy: {} has no -wal or -shm file and its directory is read-only, so it was opened immutable; messages a live writer has not checkpointed are not shown",
+            "read-only copy: {} has no -wal or -shm file and its directory is read-only, so it was opened immutable; {missing}",
             root.join(scribe_core::DB_FILE).display()
         ));
+    }
+    if let Output::List { notices, .. } = &mut output {
+        if memory_pending {
+            notices.push(String::from(concat!(
+                "memory_pending: a memory write was interrupted; memory search may be incomplete ",
+                "until the next memory write completes it"
+            )));
+        }
+        if memory_unmigrated > 0 {
+            notices.push(format!(
+                "{memory_unmigrated} format-24 memory item(s) not read; \
+                 the next store write archives them"
+            ));
+        }
     }
     // Last, so it ends the output: the stderr line and the JSON count. When
     // hidden records also matched, the hint names only the visible entries and

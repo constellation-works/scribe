@@ -16,10 +16,14 @@ pub struct Searched {
     pub found: Found,
     /// The group it was scoped to.
     pub group: Option<crate::group::Group>,
-    /// The entry and session files that could not be read.
+    /// The entry, session and memory files that could not be read.
     pub skipped: Vec<Skipped>,
-    /// Whether the messages were read from a read-only copy of the store.
+    /// Whether the searched database was read from a read-only copy.
     pub read_only_copy: bool,
+    /// Whether an interrupted memory write has yet to be completed.
+    pub memory_pending: bool,
+    /// Legacy memory items awaiting migration and omitted from search.
+    pub memory_unmigrated: usize,
     /// For a default search that found no entry or session: how many stored
     /// messages match.
     pub message_matches: Option<usize>,
@@ -79,10 +83,17 @@ pub fn run<E>(
         Ok((found, stored.read_only_copy))
     };
     let mut read_only_copy = false;
+    let mut memory_pending = false;
+    let mut memory_unmigrated = 0;
+    let mut memory_skipped = Vec::new();
     let found = if query.kind == Some(RecordKind::Memory) {
         let memory = store.read().memory();
         let view = memory.view()?;
         let archive = memory.archive()?;
+        read_only_copy = view.read_only_copy;
+        memory_pending = view.pending;
+        memory_unmigrated = view.unmigrated;
+        memory_skipped = view.skipped;
         search::memory(
             &query,
             search::MemoryCorpus {
@@ -124,11 +135,14 @@ pub fn run<E>(
     }
     let mut skipped = entries.skipped;
     skipped.extend(sessions.skipped);
+    skipped.extend(memory_skipped);
     Ok(Searched {
         found,
         group,
         skipped,
         read_only_copy,
+        memory_pending,
+        memory_unmigrated,
         message_matches,
     })
 }
