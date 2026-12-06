@@ -5870,6 +5870,11 @@ memory tally and its audit line.
    - the text does not refer to the user as "the user". Memory text always
      says "the user", even when `[user] name` is set, because memory is the
      generic shape every user gets.
+
+     The profile's Pinned section (§15.6) is exempt from both checks: it is
+     the user's own text, copied byte for byte by every rebuild. `memory_named`
+     covers the six generated profile sections (every section but Pinned) and
+     each promoted milestone, and nothing else.
 8. **Sensitive and mood** (unchanged). Codes `memory_sensitive` and
    `memory_inferred`.
 
@@ -6144,8 +6149,10 @@ item is never promoted.
 **No new admission** (approved, not yet built). The weekly job never writes a `now` item;
 it only settles them. Its prompt (`profile_refresh.yaml`) gains: "Write the
 user as 'the user'; never a personal name." `apply` runs the `memory_named`
-test of §15.5 on the profile and on each promoted milestone, and refuses
-with `profile_named` and the existing one retry.
+test of §15.5 on the generated profile sections and on each promoted
+milestone, and refuses with `profile_named` and the existing one retry.
+Pinned is exempt (§15.5 item 7): the test does not read it, and the "the
+user" clause does not apply to it.
 
 **Output checks** (model-free, before anything is written):
 
@@ -6155,10 +6162,17 @@ with `profile_named` and the existing one retry.
 - every linked entry id exists;
 - the redactor leaves it unchanged, and the credential and sensitive gates
   pass;
+- once the amendment is built, `memory_named` on the generated sections and
+  each promoted milestone, Pinned exempt;
 - any promoted milestones named by stem and date.
 
 A failed check writes nothing, reports its code, and keeps the cursor. The
 next run retries.
+
+**Regression.** A refresh whose Pinned section is byte-identical and holds a
+known user name (for example `[user] name`) survives: neither `profile_pinned`
+nor `profile_named` is raised. The same name in a generated section is refused
+`profile_named`.
 
 **Write.** Files sit outside SQLite, so no transaction covers them. Every
 memory write (this job, and the pass's `now` and milestone writes) follows
@@ -7848,7 +7862,7 @@ The `scribe-memory-refresh` routine (`0 5 * * 0`, seeded `enabled: false`, `poli
 2. **`refresh` (`when: "{{ steps.prepare.output.nothing_new }} == false"`, `agent_loop`: `scribe_profile_refresh`, `output_schema_json: PROFILE_SCHEMA`, `fsProfile: reviewer`, `tools: []`)**:
    - Produces `ProfileAnswer` (`{profile, milestones}`).
 3. **`apply` (`when: "{{ steps.prepare.output.nothing_new }} == false"`, `plugin.tool_call`: `scribe.memory-refresh-apply`)**:
-   - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` one of those sessions, not in the future, with no unread active session between the cursor and it; `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order, `Pinned` byte-identical, <= 6,000 chars, every `<tag>-<n>` in `known`, redactor/finance/sensitive gates) and milestone bounds, commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
+   - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` one of those sessions, not in the future, with no unread active session between the cursor and it; `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order, `Pinned` byte-identical, <= 6,000 chars, every `<tag>-<n>` in `known`, redactor/finance/sensitive gates) and milestone bounds, and, once the amendment is built, `memory_named` on the generated sections and promoted milestones (`Pinned` exempt, §15.5 item 7); it commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
    - If `profile::check` or milestone validation refuses, returns `{status: "retry", correction}` without writing; one conditional `refresh_retry` (`scribe_profile_refresh` with `correction`) + `apply_retry` runs before failing with the refusal code.
    - The two agent steps (`refresh`, `refresh_retry`) have a 300-second `timeout_seconds`, as `scribe-group-close`; `prepare` and the apply steps have 60.
 
