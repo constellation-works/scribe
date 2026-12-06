@@ -5597,7 +5597,10 @@ opens nothing, as an empty subject does today.
 > table below, the "What the page leaves out" item and the paragraph after
 > them are part of the approved `now` amendment
 > of [§15.5](#155-memory-one-fixed-shape). Until it is built, the brief shows
-> every `now` item, nearest date first, until 14 days after its date.
+> every retained `now` item, nearest date first, with no date cutoff: the
+> 14-day `expired` check only makes an item eligible for the weekly job to
+> settle it (§15.6), and the row stays on the page until that run (or
+> `scribe memory forget`) removes it.
 
 `scribe brief` is **the** session-start page. It is one **model-free,
 read-only** command (no lock, no write, no audit) that only puts stored text
@@ -5759,9 +5762,11 @@ sentence that holds only because the user said it, with the words kept.
 
 This amendment replaces the `now` rules first written here, which are built
 as they stood: a dated item from the user's turns, with the "the user's own
-plan" test only in the prompt, shown on the brief until 14 days after its
-date. The owner approved it on 2026-12-05; until it is built, the rules
-above still apply.
+plan" test only in the prompt. The built brief renders every retained `now`
+file with no date cutoff; the 14 days only make an item eligible for the
+weekly job to settle it (§15.6), and the row stays visible until that run
+(or `scribe memory forget`) removes it. The owner approved it on
+2026-12-05; until it is built, the rules above still apply.
 
 **Observed need** (one user's store, read 2026-12-05). `now/` held six
 items, all in the past, and the brief showed all six. None was a plan, event
