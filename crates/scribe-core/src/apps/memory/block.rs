@@ -40,11 +40,12 @@ pub fn text(view: &MemoryView) -> String {
     memory::block(view.profile.as_ref(), &view.now, &view.milestones)
 }
 
-/// Whether the block holds nothing: no profile, no `now` item and no
-/// milestone shown.
+/// Whether the block holds nothing: no profile, no open `now` item and no
+/// milestone shown. A closed `now` item is retained in the view but not
+/// shown ([`memory::block`]), so it does not count.
 #[must_use]
 pub fn is_empty(view: &MemoryView) -> bool {
     view.profile.is_none()
-        && view.now.is_empty()
+        && view.now.iter().all(|item| item.closed.is_some())
         && memory::newest_milestones(&view.milestones).is_empty()
 }
