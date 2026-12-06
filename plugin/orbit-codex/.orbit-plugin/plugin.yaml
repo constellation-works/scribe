@@ -7,7 +7,7 @@ schemaVersion: 2
 kind: Plugin
 metadata:
   name: scribe
-  version: 0.3.0
+  version: 0.3.1
   description: >-
     The routine jobs that keep the user's scribe store current: session
     passes, the consistency scan and the memory refresh; and the session
