@@ -57,7 +57,7 @@ fn draft(title: &str, date: Option<Date>) -> Draft {
         checked: Checked {
             kind: ElementKind::Now,
             title: title.to_owned(),
-            text: format!("{title}."),
+            text: format!("{title}, as the user said."),
             quote: TURN.to_owned(),
             message: String::from("u-1"),
             date: date.map(crate::record::nullable_date::format),
@@ -76,6 +76,7 @@ fn pass(drafts: Vec<Draft>, final_pass: bool) -> PassMemory {
         drafts,
         signal: None,
         final_pass,
+        guard: Default::default(),
     }
 }
 

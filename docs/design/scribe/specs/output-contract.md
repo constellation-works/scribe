@@ -1018,13 +1018,17 @@ pass also carries `memory_written` (format 25: `now` and milestone files
 written across persisted windows), (format 25) `memory_pending` (undated
 `now` candidates kept), `memory_promoted` and `memory_proposed` (both
 always `0` since [2_design.md §15.9](../2_design.md#159-phases) phase 5;
-kept because field names are a contract) and `memory_refused`
+kept because field names are a contract), `memory_refused`
 (`{"<code>": <count>}` of elements refused: `memory_invalid`,
 `memory_unverified`, `memory_sensitive`, `memory_inferred`,
 `memory_undated`, `memory_not_stated`, `memory_unknown`,
-`memory_pending_full`); a refusal is not a failure, and the pass's audit
-line names each `memory:now/<stem>` and `memory:milestones/<stem>` it wrote
-in `targets`. *(S14, built)*
+`memory_pending_full`, `memory_agent_task`, `memory_continuation`,
+`memory_named`) and `memory_routed` (refused `memory_agent_task` and
+`memory_continuation` notes appended to the record's `next`, [design
+§15.5](../2_design.md#155-memory-one-fixed-shape)); a refusal is not a
+failure, and the pass's audit line names each `memory:now/<stem>` and
+`memory:milestones/<stem>` it wrote in `targets`, plus one
+`session:<id>/next` success line per routed note. *(S14, built)*
 The `scribe session catalog` preflight reports one session `waiting` with
 `error_code: null` and `remaining: 1`; `author` stays `null` (the catalog
 flag is not a JSON field). Its notice names the catalog job on stderr.

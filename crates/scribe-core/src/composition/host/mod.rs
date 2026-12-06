@@ -7,7 +7,7 @@ mod tests;
 pub(crate) mod transcripts;
 
 use std::path::{Path, PathBuf};
-use time::OffsetDateTime;
+use time::{OffsetDateTime, UtcOffset};
 
 use super::Context;
 #[cfg(unix)]
@@ -16,7 +16,7 @@ use crate::ClaudeCapturePosition;
 use crate::runtime::ClaudeRead;
 use crate::runtime::errors::CommandError;
 use crate::runtime::{
-    AuditNotes, Clock, Ctx, Discovered, Redaction, TranscriptState, Transcripts, Unreadable,
+    AuditNotes, Clock, Ctx, Discovered, Locale, Redaction, TranscriptState, Transcripts, Unreadable,
 };
 use crate::{Config, Project, Provider, Redactor, SessionId};
 use transcripts as payload;
@@ -26,15 +26,7 @@ impl Context {
     /// when it has unverified text to move.
     pub(crate) fn memory_user_names(&self) -> crate::Result<Vec<String>> {
         let config = crate::config::load(self.store().read().tags().config_text()?)?;
-        let mut names: Vec<String> = config.user.name().map(str::to_owned).into_iter().collect();
-        names.extend(account_names());
-        let cwd = super::working_dir();
-        let home = super::read(&super::HOME).map(PathBuf::from);
-        names.extend(scribe_tools::project::git_user_name(
-            cwd.as_deref(),
-            home.as_deref(),
-        ));
-        Ok(names)
+        Ok(self.user_names(&config, super::working_dir().as_deref()))
     }
 
     /// The store and this context's ports, for a use case's `run`.
@@ -45,6 +37,7 @@ impl Context {
             clock: self,
             transcripts: self,
             redaction: self,
+            locale: self,
         }
     }
 
@@ -74,6 +67,25 @@ impl Clock for Context {
 
     fn now_precise(&self) -> OffsetDateTime {
         OffsetDateTime::now_utc()
+    }
+}
+
+impl Locale for Context {
+    fn user_names(&self, config: &Config, cwd: Option<&Path>) -> Vec<String> {
+        let mut names: Vec<String> = config.user.name().map(str::to_owned).into_iter().collect();
+        names.extend(account_names());
+        let home = super::read(&super::HOME).map(PathBuf::from);
+        names.extend(scribe_tools::project::git_user_name(cwd, home.as_deref()));
+        names
+    }
+
+    fn local_offset(&self, at: OffsetDateTime) -> UtcOffset {
+        // `time` reads the zone only while the process has one thread, and
+        // reports an error otherwise: the date is then read in UTC.
+        UtcOffset::local_offset_at(at).unwrap_or_else(|error| {
+            tracing::debug!(%error, "could not read the local UTC offset; using UTC");
+            UtcOffset::UTC
+        })
     }
 }
 
@@ -182,7 +194,7 @@ fn account_names() -> Vec<String> {
             }
             Ok(None) => Vec::new(),
             Err(error) => {
-                tracing::warn!(%error, "could not look up the account name for memory migration");
+                tracing::warn!(%error, "could not look up the account name for memory");
                 Vec::new()
             }
         }

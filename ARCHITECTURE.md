@@ -125,7 +125,7 @@ apps/<app>/
   rules.rs, rules/   the app's pure rules
   verbs.rs           the app's private store verbs (*Verbs)
 runtime/
-  mod.rs             Ctx, the port traits (Clock, Transcripts, Redaction, AuditNotes)
+  mod.rs             Ctx, the port traits (Clock, Transcripts, Redaction, Locale, AuditNotes)
   resolve.rs         id and session resolution
   errors.rs          CommandError, read and write error mapping
   audit.rs           command audit declarations, ordered effects and instruction notes

@@ -1191,6 +1191,7 @@ pub(crate) fn finish<E: PortError>(
                 memory_proposed: 0,
                 memory_pending: 0,
                 memory_refused: std::collections::BTreeMap::new(),
+                memory_routed: 0,
             }),
         }),
         Finished::Rebased(next) => Ok(not_yet(Some(next))),

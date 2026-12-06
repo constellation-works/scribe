@@ -5,7 +5,7 @@ use time::macros::date;
 
 use crate::entry::Speaker;
 use crate::memory::{
-    self, Checked, Draft, ElementKind, Milestone, NowItem, NowKind, PassChange, Pending,
+    self, Checked, Draft, ElementKind, Guard, Milestone, NowItem, NowKind, PassChange, Pending,
     ProfileView, Refusal, profile,
 };
 use crate::models::{MemoryAnswer, PassMessage};
@@ -31,6 +31,7 @@ fn element(kind: &str, title: &str, quote: &str) -> MemoryAnswer {
         text: format!("{title}, as the user said."),
         quote: quote.to_owned(),
         message: String::from("u-1"),
+        owner: String::from("user"),
         ..MemoryAnswer::default()
     }
 }
@@ -39,8 +40,33 @@ fn never_masks(_: &str) -> bool {
     false
 }
 
+fn unsent(_: &str) -> Option<time::OffsetDateTime> {
+    None
+}
+
+/// [`memory::check`] with no turn times and no known names.
+fn check(
+    answers: &[MemoryAnswer],
+    messages: &[PassMessage],
+    slots: usize,
+    masks: &dyn Fn(&str) -> bool,
+) -> memory::CheckReport {
+    memory::check(answers, messages, slots, masks, &unsent, &Guard::default())
+}
+
+/// [`memory::plan`] with no known names.
+fn plan(
+    drafts: &[Draft],
+    now: &[NowItem],
+    milestones: &[Milestone],
+    pending: &[Pending],
+    session: &SessionId,
+) -> (Vec<PassChange>, Vec<Refusal>) {
+    memory::plan(drafts, now, milestones, pending, session, &Guard::default())
+}
+
 fn check_one(answer: MemoryAnswer, turn: &str) -> Result<Checked, Refusal> {
-    let report = memory::check(&[answer], &[user("u-1", turn)], 3, &never_masks);
+    let report = check(&[answer], &[user("u-1", turn)], 3, &never_masks);
     assert_eq!(report.used, 1);
     match (report.checked.into_iter().next(), report.refused.first()) {
         (Some(checked), None) => Ok(checked),
@@ -91,9 +117,9 @@ fn shape_finance_and_mood_refuse_before_the_write() {
         Err(Refusal::Sensitive)
     );
     let mut mood = element("now", "Sister's wedding", QUOTE);
-    mood.text = String::from("He is anxious about his sister's wedding.");
+    mood.text = String::from("The user is anxious about their sister's wedding.");
     assert_eq!(check_one(mood, TURN), Err(Refusal::Inferred));
-    let report = memory::check(
+    let report = check(
         &[element("now", "Sister's wedding", QUOTE)],
         &[user("u-1", TURN)],
         3,
@@ -105,7 +131,7 @@ fn shape_finance_and_mood_refuse_before_the_write() {
 #[test]
 fn slots_bound_the_elements_taken() {
     let answers = vec![element("now", "Sister's wedding", QUOTE); 5];
-    let report = memory::check(
+    let report = check(
         &answers,
         &[user("u-1", TURN)],
         memory::MAX_PER_PASS,
@@ -120,7 +146,7 @@ fn draft(kind: ElementKind, title: &str, date: Option<Date>, turn: &str) -> Draf
         checked: Checked {
             kind,
             title: title.to_owned(),
-            text: format!("{title}."),
+            text: format!("{title}, as the user said."),
             quote: turn.to_owned(),
             message: String::from("u-1"),
             date: date.map(crate::record::nullable_date::format),
@@ -144,7 +170,7 @@ fn a_dated_now_element_writes_a_file_by_stem_and_an_undated_one_is_kept_pending(
         TURN,
     );
     let undated = draft(ElementKind::Now, "Book the venue", None, TURN);
-    let (changes, refused) = memory::plan(&[dated, undated.clone()], &[], &[], &[], &s);
+    let (changes, refused) = plan(&[dated, undated.clone()], &[], &[], &[], &s);
     assert!(refused.is_empty());
     let PassChange::Now(item, cites) = &changes[0] else {
         panic!("a now file first, got {changes:?}")
@@ -161,9 +187,9 @@ fn a_dated_now_element_writes_a_file_by_stem_and_an_undated_one_is_kept_pending(
         session: s.clone(),
         message: String::from("u-1"),
         subject: String::from("Book the venue"),
-        text: String::from("Book the venue."),
+        text: String::from("The user has to book the venue."),
     }];
-    let (changes, _) = memory::plan(&[undated], &[], &[], &pending, &s);
+    let (changes, _) = plan(&[undated], &[], &[], &pending, &s);
     assert!(changes.is_empty());
 }
 
@@ -176,7 +202,7 @@ fn a_dated_completion_drops_its_candidate_and_names_its_session() {
         session: first.clone(),
         message: String::from("u-1"),
         subject: String::from("Book the venue"),
-        text: String::from("Book the venue."),
+        text: String::from("The user has to book the venue."),
     }];
     let mut done = draft(
         ElementKind::Now,
@@ -186,9 +212,9 @@ fn a_dated_completion_drops_its_candidate_and_names_its_session() {
     );
     done.checked.completes = Some(4);
     // The candidate belongs to another session: unknown here.
-    let (_, refused) = memory::plan(std::slice::from_ref(&done), &[], &[], &pending, &second);
+    let (_, refused) = plan(std::slice::from_ref(&done), &[], &[], &pending, &second);
     assert_eq!(refused, [Refusal::Unknown]);
-    let (changes, refused) = memory::plan(&[done], &[], &[], &pending, &first);
+    let (changes, refused) = plan(&[done], &[], &[], &pending, &first);
     assert!(refused.is_empty());
     assert_eq!(changes[0], PassChange::DropPending(4));
     let PassChange::Now(n, cites) = &changes[1] else {
@@ -200,7 +226,7 @@ fn a_dated_completion_drops_its_candidate_and_names_its_session() {
     let mut undated = draft(ElementKind::Now, "Book the venue", None, TURN);
     undated.checked.completes = Some(4);
     assert_eq!(
-        memory::plan(&[undated], &[], &[], &pending, &first).1,
+        plan(&[undated], &[], &[], &pending, &first).1,
         [Refusal::Undated]
     );
 }
@@ -214,12 +240,12 @@ fn pending_holds_at_most_five_per_session() {
             session: s.clone(),
             message: String::from("u-1"),
             subject: format!("subject {id}"),
-            text: String::from("t"),
+            text: String::from("the user"),
         })
         .collect();
     let sixth = draft(ElementKind::Now, "subject 6", None, TURN);
     assert_eq!(
-        memory::plan(&[sixth], &[], &[], &pending, &s).1,
+        plan(&[sixth], &[], &[], &pending, &s).1,
         [Refusal::PendingFull]
     );
 }
@@ -231,7 +257,7 @@ fn a_milestone_needs_a_date_and_a_turn_that_calls_it_one() {
     let said = "We shipped the release on november 20, a big day for me.";
     let day = Some(date!(2026 - 11 - 20));
     assert_eq!(
-        memory::plan(
+        plan(
             &[draft(ElementKind::Milestone, "Release shipped", day, plain)],
             &[],
             &[],
@@ -242,7 +268,7 @@ fn a_milestone_needs_a_date_and_a_turn_that_calls_it_one() {
         [Refusal::NotStated]
     );
     assert_eq!(
-        memory::plan(
+        plan(
             &[draft(ElementKind::Milestone, "Release shipped", None, said)],
             &[],
             &[],
@@ -252,7 +278,7 @@ fn a_milestone_needs_a_date_and_a_turn_that_calls_it_one() {
         .1,
         [Refusal::Undated]
     );
-    let (changes, refused) = memory::plan(
+    let (changes, refused) = plan(
         &[draft(ElementKind::Milestone, "Release shipped", day, said)],
         &[],
         &[],
@@ -281,7 +307,7 @@ fn an_update_rewrites_the_listed_item_in_place_and_an_unlisted_one_is_unknown() 
         TURN,
     );
     moved.checked.update = Some(listed.stem.clone());
-    let (changes, refused) = memory::plan(
+    let (changes, refused) = plan(
         &[moved.clone()],
         std::slice::from_ref(&listed),
         &[],
@@ -295,10 +321,7 @@ fn an_update_rewrites_the_listed_item_in_place_and_an_unlisted_one_is_unknown() 
     assert_eq!(item.stem, listed.stem);
     assert_eq!(item.date, date!(2026 - 12 - 03));
     assert_eq!(item.sources, [session(1), s.clone()]);
-    assert_eq!(
-        memory::plan(&[moved], &[], &[], &[], &s).1,
-        [Refusal::Unknown]
-    );
+    assert_eq!(plan(&[moved], &[], &[], &[], &s).1, [Refusal::Unknown]);
 }
 
 #[test]
@@ -449,4 +472,343 @@ fn a_profile_keeps_its_headings_and_pinned_and_links_only_known_entries() {
 fn the_profile_diff_lists_removed_and_added_lines() {
     assert_eq!(profile::diff("a\nb\nc\n", "a\nc\nd\n"), "- b\n+ d\n");
     assert!(profile::diff("a\n", "a\n").is_empty());
+}
+
+/// One element checked against `turn` sent at `at`, under `guard`.
+fn check_at(
+    answer: MemoryAnswer,
+    turn: &str,
+    at: time::OffsetDateTime,
+    guard: &Guard,
+) -> (Result<Checked, Refusal>, Vec<String>) {
+    let sent = |_: &str| Some(at);
+    let report = memory::check(
+        &[answer],
+        &[user("u-1", turn)],
+        3,
+        &never_masks,
+        &sent,
+        guard,
+    );
+    let outcome = match (report.checked.into_iter().next(), report.refused.first()) {
+        (Some(checked), None) => Ok(checked),
+        (None, Some(refusal)) => Err(*refusal),
+        other => panic!("one outcome expected, got {other:?}"),
+    };
+    (outcome, report.routed)
+}
+
+#[test]
+fn owner_is_required_and_an_agent_owner_is_an_agent_task() {
+    let mut missing = element("now", "Sister's wedding", QUOTE);
+    missing.owner = String::new();
+    assert_eq!(check_one(missing, TURN), Err(Refusal::Invalid));
+    let mut agent = element("now", "Sister's wedding", QUOTE);
+    agent.owner = String::from("agent");
+    let (outcome, routed) = check_at(agent, TURN, T0, &Guard::default());
+    assert_eq!(outcome, Err(Refusal::AgentTask));
+    assert_eq!(routed, ["Sister's wedding"]);
+    assert!(check_one(element("now", "Sister's wedding", QUOTE), TURN).is_ok());
+}
+
+#[test]
+fn an_agent_ask_in_the_quote_is_an_agent_task() {
+    for (turn, quote) in [
+        (
+            "Can you ship the release on friday?",
+            "Can you ship the release on friday",
+        ),
+        (
+            "Let's prepare the demo for monday.",
+            "Let's prepare the demo for monday",
+        ),
+        (
+            "I want you to file it by friday.",
+            "I want you to file it by friday",
+        ),
+        (
+            "Go ahead and run the migration tonight.",
+            "Go ahead and run the migration tonight",
+        ),
+    ] {
+        assert_eq!(
+            check_one(element("now", "Release", quote), turn),
+            Err(Refusal::AgentTask),
+            "{quote}"
+        );
+    }
+    // "you" alone is no ask.
+    let own = "I told you my flight is on friday";
+    assert!(check_one(element("now", "Flight", own), own).is_ok());
+}
+
+#[test]
+fn a_reported_request_in_the_title_or_text_is_an_agent_task() {
+    let mut text = element("now", "Release", QUOTE);
+    text.text = String::from("The user asked the agent to cut the release.");
+    assert_eq!(check_one(text, TURN), Err(Refusal::AgentTask));
+    assert_eq!(
+        check_one(element("now", "Requested release notes", QUOTE), TURN),
+        Err(Refusal::AgentTask)
+    );
+    let mut plain = element("now", "Sister's wedding", QUOTE);
+    plain.text = String::from("The user asked about the seating for the wedding.");
+    assert!(check_one(plain, TURN).is_ok());
+}
+
+#[test]
+fn a_work_reference_anywhere_is_an_agent_task() {
+    for reference in [
+        "ORB-32700",
+        "#864",
+        "issue#12",
+        "pr:scribe#2",
+        "v1.4.0",
+        "2.10.3",
+        "s-41",
+        "g-7",
+        "p-12",
+    ] {
+        assert!(memory::work_reference(reference), "{reference}");
+        assert!(
+            memory::work_reference(&format!("land {reference} today")),
+            "{reference}"
+        );
+        let mut title = element("now", &format!("Land {reference}"), QUOTE);
+        title.text = String::from("The user is landing it.");
+        assert_eq!(
+            check_one(title, TURN),
+            Err(Refusal::AgentTask),
+            "{reference}"
+        );
+        let turn = format!("I land {reference} on december 12");
+        let mut quoted = element("now", "Landing", &turn);
+        quoted.text = String::from("The user is landing it.");
+        assert_eq!(
+            check_one(quoted, &turn),
+            Err(Refusal::AgentTask),
+            "{reference}"
+        );
+    }
+    for plain in [
+        "class-12",
+        "orb-32700",
+        "1.2",
+        "December 12",
+        "2026-12-01",
+        "#tag",
+        "process-5",
+        "Ab-",
+        "v1.2",
+        "x1.2.3",
+    ] {
+        assert!(!memory::work_reference(plain), "{plain}");
+    }
+}
+
+#[test]
+fn a_continuation_phrase_in_the_quote_is_a_continuation() {
+    for (turn, quote) in [
+        ("We continue this on friday.", "We continue this on friday"),
+        ("I'll pick it up on monday.", "I'll pick it up on monday"),
+        ("Time to call it a day.", "Time to call it a day"),
+        (
+            "Next session we wrap up the docs.",
+            "Next session we wrap up the docs",
+        ),
+    ] {
+        let (outcome, routed) =
+            check_at(element("now", "Docs", quote), turn, T0, &Guard::default());
+        assert_eq!(outcome, Err(Refusal::Continuation), "{quote}");
+        assert_eq!(routed, ["Docs"]);
+    }
+}
+
+#[test]
+fn a_plan_for_the_turns_local_day_or_the_next_is_a_continuation() {
+    // T0 is 2026-11-01T10:00Z.
+    let plan = |date: &str, kind: &str| {
+        let mut e = element("now", "Sister's wedding", QUOTE);
+        e.date = Some(date.to_owned());
+        e.now_kind = Some(kind.to_owned());
+        e
+    };
+    let utc = Guard::default();
+    let day = T0.date();
+    let format = crate::record::nullable_date::format;
+    let today = format(day);
+    let tomorrow = format(day.next_day().unwrap());
+    let later = format(day + time::Duration::days(2));
+    for date in [&today, &tomorrow] {
+        assert_eq!(
+            check_at(plan(date, "plan"), TURN, T0, &utc).0,
+            Err(Refusal::Continuation),
+            "{date}"
+        );
+        // An event or a deadline that day stays admissible.
+        assert!(check_at(plan(date, "event"), TURN, T0, &utc).0.is_ok());
+        assert!(check_at(plan(date, "deadline"), TURN, T0, &utc).0.is_ok());
+    }
+    assert!(check_at(plan(&later, "plan"), TURN, T0, &utc).0.is_ok());
+    // The day is the turn's local one: at 23:00Z, twelve hours east is
+    // already the next day, so a plan two UTC days out is the local day
+    // after.
+    let late = T0 + time::Duration::hours(13);
+    let east = Guard::new(
+        std::iter::empty::<&str>(),
+        time::UtcOffset::from_hms(12, 0, 0).unwrap(),
+    );
+    assert!(check_at(plan(&later, "plan"), TURN, late, &utc).0.is_ok());
+    assert_eq!(
+        check_at(plan(&later, "plan"), TURN, late, &east).0,
+        Err(Refusal::Continuation)
+    );
+}
+
+#[test]
+fn a_known_name_or_text_without_the_user_is_named() {
+    let guard = Guard::new(["Dana Q. Smith", "dk-server", "user"], time::UtcOffset::UTC);
+    assert_eq!(guard.names(), ["dana", "smith", "server"]);
+    let mut text = element("now", "Sister's wedding", QUOTE);
+    text.text = String::from("The user, Dana, has a wedding to attend.");
+    assert_eq!(check_at(text, TURN, T0, &guard).0, Err(Refusal::Named));
+    assert_eq!(
+        check_at(element("now", "Smith's wedding", QUOTE), TURN, T0, &guard).0,
+        Err(Refusal::Named)
+    );
+    let mut third = element("now", "Sister's wedding", QUOTE);
+    third.text = String::from("Their sister's wedding is on december 12.");
+    assert_eq!(check_at(third, TURN, T0, &guard).0, Err(Refusal::Named));
+    // A name word must be whole: "Danae" is not "Dana".
+    let mut whole = element("now", "Sister's wedding", QUOTE);
+    whole.text = String::from("The user attends Danae's wedding.");
+    assert!(check_at(whole, TURN, T0, &guard).0.is_ok());
+    let (ok, routed) = check_at(element("now", "Sister's wedding", QUOTE), TURN, T0, &guard);
+    assert!(ok.is_ok());
+    assert!(routed.is_empty(), "a named note is not an open step");
+}
+
+#[test]
+fn the_checks_run_in_the_designs_order() {
+    // An agent ask, a continuation and a name in one: check 3 refuses.
+    let turn = "Can you continue this tomorrow?";
+    let mut all = element("now", "Dana continues", "Can you continue this tomorrow");
+    all.text = String::from("Dana continues.");
+    let guard = Guard::new(["Dana"], time::UtcOffset::UTC);
+    assert_eq!(check_at(all, turn, T0, &guard).0, Err(Refusal::AgentTask));
+    // A continuation and a name: check 4.
+    let turn = "We continue on friday.";
+    let mut both = element("now", "Dana continues", "We continue on friday");
+    both.text = String::from("Dana continues.");
+    assert_eq!(
+        check_at(both, turn, T0, &guard).0,
+        Err(Refusal::Continuation)
+    );
+    // The quote is checked first: an agent ask not the user's own is
+    // unverified.
+    assert_eq!(
+        check_at(element("now", "Ship", "Can you ship it"), TURN, T0, &guard).0,
+        Err(Refusal::Unverified)
+    );
+}
+
+fn message(uuid: &str, text: &str, at: time::OffsetDateTime) -> crate::transcript::Message {
+    let line = serde_json::json!({
+        "type": "user", "uuid": uuid,
+        "timestamp": at.format(&time::format_description::well_known::Rfc3339).unwrap(),
+        "message": {"role": "user", "content": text},
+    });
+    crate::transcript::parse(format!("{line}\n").as_bytes())
+        .into_iter()
+        .next()
+        .unwrap()
+}
+
+#[test]
+fn drafts_and_plan_repeat_the_checks_against_the_turn() {
+    let s = session(1);
+    let turn = "I start the new group for the release work tomorrow.";
+    let mut plan_tomorrow = draft(
+        ElementKind::Now,
+        "New group",
+        Some(T0.date().next_day().unwrap()),
+        turn,
+    );
+    plan_tomorrow.checked.now_kind = NowKind::Plan;
+    // memory::drafts: the original turn's time makes it a continuation.
+    let drafted = memory::drafts(
+        vec![plan_tomorrow.checked.clone()],
+        &[message("u-1", turn, T0)],
+        &Guard::default(),
+    );
+    assert!(drafted.drafts.is_empty());
+    assert_eq!(drafted.refused, [Refusal::Continuation]);
+    assert_eq!(drafted.routed, ["New group"]);
+    // memory::plan, under the lock.
+    assert_eq!(
+        plan(&[plan_tomorrow], &[], &[], &[], &s).1,
+        [Refusal::Continuation]
+    );
+    let guard = Guard::new(["Dana"], time::UtcOffset::UTC);
+    let named = draft(ElementKind::Now, "Dana's venue", None, TURN);
+    assert_eq!(
+        memory::plan(&[named], &[], &[], &[], &s, &guard).1,
+        [Refusal::Named]
+    );
+    // A pending candidate a completion names is checked too.
+    let pending = vec![Pending {
+        id: 4,
+        session: s.clone(),
+        message: String::from("u-1"),
+        subject: String::from("Ship ORB-12"),
+        text: String::from("The user ships ORB-12."),
+    }];
+    let mut done = draft(
+        ElementKind::Now,
+        "Book the venue",
+        Some(date!(2026 - 12 - 20)),
+        TURN,
+    );
+    done.checked.completes = Some(4);
+    assert_eq!(
+        plan(&[done], &[], &[], &pending, &s).1,
+        [Refusal::AgentTask]
+    );
+}
+
+#[test]
+fn a_routed_title_joins_next_unless_listed_or_over_budget() {
+    let titles = |t: &[&str]| t.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    let mut next = String::from("- Wrap up the docs review\n- Ship it");
+    let routed = memory::route_next(
+        &mut next,
+        &titles(&["Docs review, wrap-up!", "Start the new group"]),
+        1000,
+    );
+    assert_eq!(routed, 1);
+    assert_eq!(
+        next,
+        "- Wrap up the docs review\n- Ship it\n- Start the new group"
+    );
+    // A title already routed is listed now.
+    assert_eq!(
+        memory::route_next(&mut next, &titles(&["start THE new group"]), 1000),
+        0
+    );
+    // Into an empty next.
+    let mut empty = String::new();
+    assert_eq!(
+        memory::route_next(&mut empty, &titles(&["Run the release"]), 1000),
+        1
+    );
+    assert_eq!(empty, "- Run the release");
+    // The budget counts the whole rendered next: a note that does not fit
+    // is dropped, and a later shorter one may still fit.
+    let mut full = "- ".to_owned() + &"x".repeat(990);
+    assert_eq!(
+        memory::route_next(&mut full, &titles(&["Too long to fit", "Fits"]), 1000),
+        1
+    );
+    assert_eq!(full.chars().count(), 999);
+    assert!(full.ends_with("\n- Fits"));
 }

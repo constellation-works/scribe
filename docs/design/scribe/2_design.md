@@ -5751,7 +5751,8 @@ memory/
 Memory files are prose. Each is written whole by scribe through
 `write_atomic`. The frontmatter is small and the body is Markdown.
 
-**`now`** (amendment approved 2026-12-05, format and migration built): a dated plan, event
+**`now`** (amendment approved 2026-12-05; format, migration, checks 3, 4
+and 7 and the routing to `next` built): a dated plan, event
 or deadline of the user's own, in the user's own words. Each item rests on
 one verbatim quote of the user's typed turn, and that quote carries the date
 or the deadline. This is the standard a `#scribe` entry meets (§15.3): a
@@ -5820,8 +5821,9 @@ memory tally and its audit line.
 2. **The quote is the user's** (unchanged). A verbatim span of the user's
    own words in the turn named, in the window and in the original
    transcript, pasted blocks left out. Code `memory_unverified`.
-3. **Owner.** The answer gains one required field, `owner`: `user` or
-   `agent`. `agent` is refused. The code test below runs whatever the model
+3. **Owner** (built by ORB-32700). The answer gains one required field,
+   `owner`: `user` or `agent`. `agent` is refused; an answer without it
+   is refused `memory_invalid` by check 1. The code test below runs whatever the model
    says. Code `memory_agent_task`, refused when any of these hold:
    - the quote holds an agent-request phrase from the fixed list
      `AGENT_ASK`, matched as a capture trigger: "can you", "could you",
@@ -5834,8 +5836,8 @@ memory tally and its audit line.
      task id (`[A-Z][A-Z0-9]+-\d+`), a pull request or issue (`#\d+`,
      `pr:`), a version (`v?\d+\.\d+\.\d+`), a scribe record id (`s-\d+`,
      `g-\d+`, `p-\d+`).
-4. **Not a continuation note.** Code `memory_continuation`, refused when
-   either holds:
+4. **Not a continuation note** (built by ORB-32700). Code
+   `memory_continuation`, refused when either holds:
    - the quote holds a phrase from the fixed list `CONTINUE_WORDS`, matched
      as a capture trigger: "continue", "resume", "pick up", "pick it up",
      "pick this up", "carry on", "get back to", "come back to", "wrap up",
@@ -5852,12 +5854,14 @@ memory tally and its audit line.
    fall in that range. Code `memory_date_mismatch` when it does not. The
    plausibility window (a year before, two years after) stays as the outer
    bound.
-7. **No personal names.** Code `memory_named`, refused when either holds:
+7. **No personal names** (built by ORB-32700). Code `memory_named`,
+   refused when either holds:
    - the title or text holds a token of a known user name. Known names are
      `[user] name` when set, the OS account's login and full name, and the
      session cwd's git `user.name`. The CLI reads them once per pass (STD-02
      R5: the check itself stays pure) and matches whole words of three or
-     more letters, case-insensitive;
+     more letters, case-insensitive. The word `user` is never a name word,
+     since the text must say "the user";
    - the text does not refer to the user as "the user". Memory text always
      says "the user", even when `[user] name` is set, because memory is the
      generic shape every user gets.
@@ -5886,7 +5890,8 @@ A word like "deadline" or "due" alone is not a date phrase. The turn's local
 date uses the machine's UTC offset, read by the CLI at pass time. Messages
 stay stored in UTC.
 
-**Where a refused note goes.** An element refused `memory_agent_task` or
+**Where a refused note goes** (built by ORB-32700). An element refused
+`memory_agent_task` or
 `memory_continuation` is not dropped. Its title goes to the session record's
 `next` list, scribe's own list of open steps for the session (§16: the skill
 reads the last session's agent handoff first, then scribe's `summary`,
@@ -5901,7 +5906,14 @@ reads the last session's agent handoff first, then scribe's `summary`,
 - The prompt gains one line: "A plan to continue this work later, or a task
   for an agent, is an open next step: put it in next, never in memory."
   Later windows are told to keep the previous header, so the line stays.
-- The tally and the pass's audit line gain `routed: <n>`.
+- The tally and the pass's audit line gain `routed: <n>`: the pass report's
+  `memory_routed`, and one `session:<id>/next` success line per routed
+  note, since an audit line carries ids and codes only.
+- Notes are routed from the window's answer (`memory::check`) and the
+  original-transcript check (`memory::drafts`), before the record is
+  written. Under the store lock (`memory::plan`) the record is already
+  final, so a refusal there, such as a pending candidate a completion
+  names, is counted but not routed.
 - It is never written as a `handoff` entry. A handoff is an agent's account
   under its own author with six fixed headings (§16.1–§16.2), and the pass
   never writes or reads handoffs (§16.4).
@@ -5958,6 +5970,13 @@ amendment adds `--kind memory` over `now/`, `milestones/` and
 - **Built by ORB-32699.** Format 33 adds `said` and optional
   `closed: {outcome, at, session}` to `now` frontmatter. The pass keeps the
   verified quote it already checks. The closing behavior ships separately.
+- **Built by ORB-32700.** The `owner` field, checks 3, 4 and 7 at all three
+  points and on the pending candidate a completion names, the routing of
+  refused notes to `next` with `memory_routed`, and the prompt's "the user"
+  and next-step lines. The work-reference patterns start a word, except
+  `#\d+`. The local date is read with the machine's UTC offset through the
+  CLI's `Locale` port, UTC when it cannot be read. Checks 5 and 6 and the
+  resolver are ORB-32701.
 - `Refusal` gains `memory_agent_task`, `memory_continuation`,
   `memory_date_unsaid`, `memory_date_mismatch`, `memory_named`,
   `memory_close_early` and `memory_close_unstated`.

@@ -106,6 +106,9 @@ pub struct PassPayload {
     pub memory_pending: usize,
     /// Memory elements refused, by code (`memory_sensitive`, ...).
     pub memory_refused: std::collections::BTreeMap<&'static str, usize>,
+    /// Refused `memory_agent_task` and `memory_continuation` notes appended
+    /// to the record's `next` in persisted windows (2_design.md §15.5).
+    pub memory_routed: usize,
 }
 
 /// Report for CLI settlements, session catalog and session rebuild.
@@ -204,6 +207,9 @@ struct Job<'a, E> {
     /// tag table, and entries the pass wrote itself under `write` tags, for
     /// audit logging.
     persisted_targets: Vec<String>,
+    /// The user's known names and the local offset, read from the host on
+    /// the first window this pass checks memory in (2_design.md §15.5).
+    guard: Option<memory::Guard>,
 }
 
 impl<E: PortError> Job<'_, E> {
@@ -432,6 +438,7 @@ impl<E: PortError> Job<'_, E> {
             memory_proposed: 0,
             memory_pending: self.memory.pending,
             memory_refused: self.memory.refused.clone(),
+            memory_routed: self.memory.routed,
         }
     }
 
@@ -454,7 +461,21 @@ impl<E: PortError> Job<'_, E> {
             memory_proposed: 0,
             memory_pending: self.memory.pending,
             memory_refused: self.memory.refused.clone(),
+            memory_routed: self.memory.routed,
         }
+    }
+
+    /// The memory checks' names and offset, read once per pass.
+    fn guard(&mut self, cwd: &str) -> memory::Guard {
+        let locale = self.ctx.locale;
+        let config = self.config;
+        let now = self.ctx.clock.now();
+        self.guard
+            .get_or_insert_with(|| {
+                let cwd = (!cwd.is_empty()).then(|| Path::new(cwd));
+                memory::Guard::new(locale.user_names(config, cwd), locale.local_offset(now))
+            })
+            .clone()
     }
 
     fn read_transcript(&mut self) -> Result<Option<Conversation>, PassError> {
@@ -519,7 +540,7 @@ impl<E: PortError> Job<'_, E> {
         previous: Option<&SessionRecord>,
         data: &Conversation,
         window: &Window,
-        distilled: pass::Distilled,
+        mut distilled: pass::Distilled,
     ) -> Result<Option<SessionRecord>, PassError> {
         let Window {
             offset, end, last, ..
@@ -545,15 +566,30 @@ impl<E: PortError> Job<'_, E> {
                 )
             })
             .collect();
+        let guard = self.guard(&data.cwd);
         let masks = |text: &str| self.redactor.mask(text) != text;
+        let sent = |uuid: &str| messages.iter().find(|m| m.uuid == uuid).map(|m| m.at);
         let checked = memory::check(
             &distilled.memory,
             &conversation[offset..end],
             memory_limit,
             &masks,
+            &sent,
+            &guard,
         );
         self.memory.slots = self.memory.slots.saturating_sub(checked.used);
-        let (memory_drafts, unverified) = memory::drafts(checked.checked, messages);
+        let drafted = memory::drafts(checked.checked, messages, &guard);
+        // A note refused as an agent task or a continuation is an open
+        // step: its title joins `next` in this window's record (§15.5).
+        let routed_titles: Vec<String> = checked.routed.into_iter().chain(drafted.routed).collect();
+        let routed = memory::route_next(
+            &mut distilled.next,
+            &routed_titles,
+            window.request.budgets.next,
+        );
+        distilled.next_open = distilled
+            .next_open
+            .saturating_add(u32::try_from(routed).unwrap_or(u32::MAX));
         // Candidate slots are spent by what the model returned; write
         // slots only by what the store wrote, below, since a drafted idea
         // may still be dropped (a task outcome, a duplicate) and must not
@@ -629,11 +665,12 @@ impl<E: PortError> Job<'_, E> {
             super::PassWrite::Settle(self.switch.final_pass)
         };
         let pass_memory = crate::apps::memory::WindowMemory {
-            drafts: memory_drafts,
+            drafts: drafted.drafts,
             signal: signal
                 .zip(record.scribed_through.clone())
                 .map(|(s, t)| (t, s)),
             final_pass: record.status == crate::SessionStatus::Final,
+            guard,
         };
         // The window's messages commit in the transaction that
         // advances the record's cursor (2_design.md §15.7, phase 6).
@@ -666,7 +703,8 @@ impl<E: PortError> Job<'_, E> {
             .saturating_sub(written.written_entries.len());
         let record = written.record;
         self.memory.refuse(checked.refused);
-        self.memory.refuse(unverified);
+        self.memory.refuse(drafted.refused);
+        self.memory.routed += routed;
         self.memory.refuse(written.memory.refused);
         self.memory.written += written.memory.written.len();
         self.memory.pending += written.memory.pending;
@@ -752,6 +790,8 @@ struct MemoryTally {
     slots: usize,
     written: usize,
     pending: usize,
+    /// Refused notes appended to the record's `next`.
+    routed: usize,
     refused: std::collections::BTreeMap<&'static str, usize>,
     targets: Vec<String>,
 }
@@ -770,6 +810,7 @@ impl Default for MemoryTally {
             slots: memory::MAX_PER_PASS,
             written: 0,
             pending: 0,
+            routed: 0,
             refused: std::collections::BTreeMap::new(),
             targets: Vec::new(),
         }

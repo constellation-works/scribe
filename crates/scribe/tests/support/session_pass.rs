@@ -337,7 +337,7 @@ pub(super) fn entries_json(s: &Setup, args: &[&str]) -> Value {
 pub(super) fn memory_element(kind: &str, title: &str, quote: &str, message: &str) -> Value {
     json!({"kind": kind, "title": title, "text": format!("{title}, as the user said."),
            "quote": quote, "message": message, "date": null, "now_kind": null,
-           "update": null, "completes": null})
+           "update": null, "completes": null, "owner": "user"})
 }
 
 /// An `ON` session with two memory-bearing turns and a model answer naming

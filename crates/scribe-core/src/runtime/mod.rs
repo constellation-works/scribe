@@ -15,7 +15,7 @@ pub mod resolve;
 mod tests;
 
 use std::path::{Path, PathBuf};
-use time::OffsetDateTime;
+use time::{OffsetDateTime, UtcOffset};
 
 #[cfg(unix)]
 use crate::ClaudeCapturePosition;
@@ -39,6 +39,8 @@ pub struct Ctx<'a, E> {
     pub transcripts: &'a dyn Transcripts<Error = E>,
     /// The redactor for a config, from the environment the CLI runs in.
     pub redaction: &'a dyn Redaction<Error = E>,
+    /// The user's known names and the machine's UTC offset.
+    pub locale: &'a dyn Locale,
 }
 
 /// A port's error: a stable code and a message, as the store's errors have.
@@ -56,6 +58,18 @@ pub trait Clock {
     /// check's 30-minute window reads it, as it always has; every other site
     /// reads [`Clock::now`].
     fn now_precise(&self) -> OffsetDateTime;
+}
+
+/// What the session pass's memory checks read from the host (2_design.md
+/// §15.5 checks 4 and 7), once per pass, so the checks stay pure.
+pub trait Locale {
+    /// The user's known names: `[user] name` from `config` when set, the OS
+    /// account's login and full name, and the git `user.name` of `cwd` (the
+    /// session's working directory), when each is known.
+    fn user_names(&self, config: &Config, cwd: Option<&Path>) -> Vec<String>;
+
+    /// The machine's UTC offset at `at`: UTC when it cannot be read.
+    fn local_offset(&self, at: OffsetDateTime) -> UtcOffset;
 }
 
 /// The redactor for a config ([`Redactor`]), built from the live values of

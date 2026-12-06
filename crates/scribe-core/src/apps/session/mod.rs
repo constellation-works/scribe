@@ -262,12 +262,15 @@ impl Audited for Outcome {
     fn lines(&self) -> Vec<Line> {
         match self {
             Self::Passed(report) => pass_lines(report),
-            Self::PassPrepared(prepared) => prepared.settled.iter().filter_map(pass_line).collect(),
+            Self::PassPrepared(prepared) => prepared
+                .settled
+                .iter()
+                .flat_map(pass_payload_lines)
+                .collect(),
             Self::PassApplied(applied) => applied
                 .pass
-                .as_ref()
-                .and_then(pass_line)
-                .into_iter()
+                .iter()
+                .flat_map(pass_payload_lines)
                 .chain(
                     applied
                         .persisted_targets
@@ -276,9 +279,10 @@ impl Audited for Outcome {
                         .map(|id| Line::success(Some(id.clone()))),
                 )
                 .collect(),
-            Self::PassFailed(failure) => {
-                failure.as_deref().and_then(pass_line).into_iter().collect()
-            }
+            Self::PassFailed(failure) => failure
+                .as_deref()
+                .map(pass_payload_lines)
+                .unwrap_or_default(),
             // A switch written is one line; a resumed one writes nothing.
             Self::CatalogBegun(begun) => {
                 if begun.wrote_switch {
@@ -290,12 +294,9 @@ impl Audited for Outcome {
             // The checkpoint is private: only the finish that replaces the
             // record is a line, as the whole rebuild was one.
             Self::RebuildPrepared(_) | Self::RebuildApplied(_) => Vec::new(),
-            Self::RebuildFinished(finished) => finished
-                .pass
-                .as_ref()
-                .and_then(pass_line)
-                .into_iter()
-                .collect(),
+            Self::RebuildFinished(finished) => {
+                finished.pass.iter().flat_map(pass_payload_lines).collect()
+            }
             Self::Activity(written) => Line::written(
                 Some(format!("session:{}", written.view.record.id)),
                 written.changed,
@@ -586,9 +587,21 @@ fn pass_line(pass: &PassPayload) -> Option<Line> {
     })
 }
 
+/// A pass's line, then one `session:<id>/next` success line per refused
+/// memory note it appended to the record's `next` (2_design.md §15.5): the
+/// audit's `routed` count, ids only.
+fn pass_payload_lines(pass: &PassPayload) -> Vec<Line> {
+    let mut lines: Vec<Line> = pass_line(pass).into_iter().collect();
+    if !lines.is_empty() {
+        let target = format!("session:{}/next", pass.session);
+        lines.extend((0..pass.memory_routed).map(|_| Line::success(Some(target.clone()))));
+    }
+    lines
+}
+
 /// One line per settled or failed pass and per persisted target.
 fn pass_lines(report: &PassReport) -> Vec<Line> {
-    let mut lines: Vec<Line> = report.passes.iter().filter_map(pass_line).collect();
+    let mut lines: Vec<Line> = report.passes.iter().flat_map(pass_payload_lines).collect();
     let failed = lines.iter().any(|line| line.error_code.is_some());
     if report.switch_written && !failed {
         let target = report

@@ -206,6 +206,7 @@ pub fn run<E: PortError>(
             memory_proposed: 0,
             memory_pending: 0,
             memory_refused: std::collections::BTreeMap::new(),
+            memory_routed: 0,
         }],
         remaining: 1,
         notices: vec![format!(
