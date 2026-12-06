@@ -6002,7 +6002,9 @@ item's id, which `scribe memory show` prints; its status is `open`,
 carries no tag, project, topic or group, so `--tag`, `--project`, `--topic`
 and `--group` are usage errors with `--kind memory`; `--since` and
 `--until` read the item's own date. A search with no `--kind` still ranks
-entries and sessions only.
+entries and sessions only. Memory search reports unreadable memory files in
+the list warnings, and emits notices when an interrupted write, unmigrated
+items, or a read-only database copy may leave results incomplete or stale.
 
 **What the amendment changes.**
 
