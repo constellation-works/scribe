@@ -463,6 +463,7 @@ fn the_recovery_command_passes_an_awkward_target_as_one_argument() {
             .unwrap_or_else(|| panic!("ran")),
     );
 
+    let project = std::fs::canonicalize(project).unwrap();
     let quoted = format!("'{}'", project.display().to_string().replace('\'', "'\\''"));
     assert!(
         text.contains(&format!("--target {quoted}`")),
