@@ -746,8 +746,10 @@ name
 with `paths`, the path fragments whose mentions attribute a transcript to
 that project ([§5.8](#58-cataloging-a-past-session); none by default);
 `[redact]` with `env`, further
-variables whose values are masked; `[user]` with `name`, how prompts name
-the user (default "the user"), and `[instructions]`, per-use instruction
+variables whose values are masked; `[user]` with `name`, how prompts that
+support substitution name the user (default "the user"; session memory
+instructions always say "the user"), and `[instructions]`, per-use
+instruction
 texts that replace the shipped ones ahead of the fixed output contract
 ([specs/store.md](./specs/store.md#config)). A missing file or table is the defaults;
 an unknown key or bad value is refused, naming the file and line
@@ -6435,10 +6437,12 @@ so no kind is ever unreadable outside the binary.
 
 **Nothing shipped names a person.**
 
-- Prompts, skill text, hook messages, help, errors and output labels say
-  "the user".
-- An optional `[user] name = "…"` reaches the prompts ("the user, <name>")
-  only. Output labels and the brief never use it, because they are parsed.
+- Fixed prompt text, skill text, hook messages, help, errors and output labels
+  say "the user". Prompts that support substitution use `[user] name` when
+  set; session memory instructions always say "the user".
+- The `[user] name` substitution affects prompts only ("the user, <name>").
+  Output labels and the brief never use the configured name, because they are
+  parsed.
 - `AuthorKind::Daniel` becomes `AuthorKind::User`, serialised `user`.
   - On the file store (phases 1–2), `daniel` is still read, and the next
     write persists `user` (part of format step 23).
@@ -6454,7 +6458,7 @@ so no kind is ever unreadable outside the binary.
 
 | Key | Changes | Shipped default |
 |---|---|---|
-| `[user] name` | how prompts name the user | none: "the user" |
+| `[user] name` | how supported prompts name the user; session memory always says "the user" | none: "the user" |
 | `[tags.<name>]` `description`, `aliases`, `stale_after_days`, `action`, `require_quote`, `ask_first` | a tag's settings, as today | `preference` and `standard` as in §15.2 |
 | `[tags.<name>.capture]` `from`, `route`, `triggers`, `criteria`, `not`, `max_open` | what a catcher catches and what a catch becomes | as in §15.2; a new tag captures nothing until it has triggers |
 | `[instructions] session`, `session_header`, `profile`, `group_summary` (`annotation`, `consistency`, `removal` are accepted, checked and ignored since ORB-27911) | the user's own guidance, nonempty after trimming and at most 4,000 characters each, with no control characters other than newlines and tabs, added to that prompt in a delimited "the user's instructions" block placed **before** the fixed output contract; an ignored key is checked the same way but reaches no model | empty |
@@ -6475,7 +6479,7 @@ so no kind is ever unreadable outside the binary.
 - **The bounds.** Claim slots, the 20-open cap, the collected-entry bound,
   the brief's caps, and the profile job's input caps.
 
-**Shipped prompts**, each saying "the user":
+**Shipped prompts** use "the user" with the default configuration:
 
 | Prompt | Builder | What it asks for |
 |---|---|---|
@@ -6487,7 +6491,8 @@ so no kind is ever unreadable outside the binary.
 
 **What changes from format 22.**
 
-- The prompts drop every "Daniel" for "the user" or the configured name.
+- Prompts drop every "Daniel" for "the user" or the configured name where
+  substitution applies; session memory instructions always say "the user".
 - `[instructions]` and `[user]` are new config tables.
 - The persisted author kind `daniel` becomes `user`.
 

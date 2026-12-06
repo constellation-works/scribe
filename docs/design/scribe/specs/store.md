@@ -1193,7 +1193,8 @@ inactive_after_days = 120        # days since a session's last message
 [projects.orbit]
 paths = ["codebases/orbit"]      # path fragments counted by transcript list
 
-[user]                           # how prompts name the user; unset: "the user"
+[user]                           # how prompts name the user; default: "the user"
+# Session memory instructions always say "the user", even when a name is set.
 name = "Sam"
 
 [instructions]                   # replaces a model use's shipped instruction text
@@ -1221,9 +1222,10 @@ since ORB-27911). The retired `ask` key is rejected as unknown by the strict
 `config_invalid`. The contract stays fixed in code and always
 follows it, so an override changes what the model is told to do, never what
 scribe accepts back. Prompts name the user "the user", or `[user] name` when
-set; `{user}` and `{User}` in any instruction text stand for that noun (the
-second capitalised to open a sentence). A name that is empty, longer than 64
-characters or holds a control character or brace, and an
+set, except session memory instructions, which always say "the user". `{user}`
+and `{User}` in instruction text stand for the configured noun, or "the user"
+by default (the second capitalised to open a sentence). A name that is empty,
+longer than 64 characters or holds a control character or brace, and an
 instruction that is empty, longer than 4000 characters or holds a control
 character other than a newline or tab, are `config_invalid`. Neither key
 changes a stored record.
