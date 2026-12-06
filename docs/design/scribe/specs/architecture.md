@@ -354,6 +354,7 @@ module or import from scribe-store as needed. instead of creating logics
 spread across multiple places".
 
 ```
+activity_output.rs               the model's answer inside an Orbit agent activity's step output
 fs.rs                            the crate's only file access
 host.rs                          host-file reads the transcript and project tools share
 transcript/                      discovery, reads, claude.rs and codex.rs parsing
