@@ -5849,12 +5849,12 @@ memory tally and its audit line.
      "finish up", "next session", "call it a day", "leave it there";
    - the element is `kind: plan` and its date is the turn's local date or
      the day after.
-5. **The quote carries the date.** For a dated element only. The quote must
+5. **The quote carries the date** (built by ORB-32701). For a dated element only. The quote must
    hold a date phrase that the fixed resolver `memory::when` reads (below).
    Code `memory_date_unsaid` when it holds none. An element with no date
    stays a pending candidate, as before, and the later turn that completes
    it must carry the date phrase.
-6. **The date matches the words.** The resolver turns the phrase into a
+6. **The date matches the words** (built by ORB-32701). The resolver turns the phrase into a
    range of days, against the turn's **local** date. The model's `date` must
    fall in that range. Code `memory_date_mismatch` when it does not. The
    plausibility window (a year before, two years after) stays as the outer
@@ -5877,7 +5877,7 @@ The stem is still `<date>-<slug of title>` (`Stem::new`). Check 7 keeps
 names out of the title, so it keeps them out of the stem. `Stem::new` gains
 no filter of its own: a rewritten slug would hide the refusal.
 
-**The date resolver, `memory::when`.** Pure, fixed in code, English, as
+**The date resolver, `memory::when`** (built by ORB-32701). Pure, fixed in code, English, as
 `USER_SAYS` is. It returns a range of days or nothing:
 
 | Phrase in the quote | Range |
@@ -5981,7 +5981,7 @@ amendment adds `--kind memory` over `now/`, `milestones/` and
   and next-step lines. The work-reference patterns start a word, except
   `#\d+`. The local date is read with the machine's UTC offset through the
   CLI's `Locale` port, UTC when it cannot be read. Checks 5 and 6 and the
-  resolver are ORB-32701.
+  resolver are built by ORB-32701.
 - `Refusal` gains `memory_agent_task`, `memory_continuation`,
   `memory_date_unsaid`, `memory_date_mismatch`, `memory_named`,
   `memory_close_early` and `memory_close_unstated`.

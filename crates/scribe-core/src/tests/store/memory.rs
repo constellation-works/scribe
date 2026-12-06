@@ -53,12 +53,19 @@ fn record(n: u32, at: OffsetDateTime) -> SessionRecord {
 }
 
 fn draft(title: &str, date: Option<Date>) -> Draft {
+    let turn = match date {
+        Some(d) if d != date!(2026 - 12 - 12) => format!(
+            "My event is on {}.",
+            crate::record::nullable_date::format(d)
+        ),
+        _ => TURN.to_owned(),
+    };
     Draft {
         checked: Checked {
             kind: ElementKind::Now,
             title: title.to_owned(),
             text: format!("{title}, as the user said."),
-            quote: TURN.to_owned(),
+            quote: turn.clone(),
             message: String::from("u-1"),
             date: date.map(crate::record::nullable_date::format),
             now_kind: NowKind::Event,
@@ -66,7 +73,7 @@ fn draft(title: &str, date: Option<Date>) -> Draft {
             completes: None,
         },
         date,
-        turn: TURN.to_owned(),
+        turn,
         at: T0,
     }
 }

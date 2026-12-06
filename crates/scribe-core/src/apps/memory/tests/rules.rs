@@ -207,7 +207,7 @@ fn a_dated_completion_drops_its_candidate_and_names_its_session() {
     let mut done = draft(
         ElementKind::Now,
         "Book the venue",
-        Some(date!(2026 - 11 - 20)),
+        Some(date!(2026 - 12 - 12)),
         TURN,
     );
     done.checked.completes = Some(4);
@@ -303,7 +303,7 @@ fn an_update_rewrites_the_listed_item_in_place_and_an_unlisted_one_is_unknown() 
     let mut moved = draft(
         ElementKind::Now,
         "Hackathon deadline moved",
-        Some(date!(2026 - 12 - 03)),
+        Some(date!(2026 - 12 - 12)),
         TURN,
     );
     moved.checked.update = Some(listed.stem.clone());
@@ -319,7 +319,7 @@ fn an_update_rewrites_the_listed_item_in_place_and_an_unlisted_one_is_unknown() 
         panic!()
     };
     assert_eq!(item.stem, listed.stem);
-    assert_eq!(item.date, date!(2026 - 12 - 03));
+    assert_eq!(item.date, date!(2026 - 12 - 12));
     assert_eq!(item.sources, [session(1), s.clone()]);
     assert_eq!(plan(&[moved], &[], &[], &[], &s).1, [Refusal::Unknown]);
 }
@@ -626,43 +626,31 @@ fn a_continuation_phrase_in_the_quote_is_a_continuation() {
 
 #[test]
 fn a_plan_for_the_turns_local_day_or_the_next_is_a_continuation() {
-    // T0 is 2026-11-01T10:00Z.
-    let plan = |date: &str, kind: &str| {
-        let mut e = element("now", "Sister's wedding", QUOTE);
-        e.date = Some(date.to_owned());
-        e.now_kind = Some(kind.to_owned());
-        e
-    };
     let utc = Guard::default();
     let day = T0.date();
     let format = crate::record::nullable_date::format;
-    let today = format(day);
-    let tomorrow = format(day.next_day().unwrap());
-    let later = format(day + time::Duration::days(2));
-    for date in [&today, &tomorrow] {
-        assert_eq!(
-            check_at(plan(date, "plan"), TURN, T0, &utc).0,
-            Err(Refusal::Continuation),
-            "{date}"
-        );
-        // An event or a deadline that day stays admissible.
-        assert!(check_at(plan(date, "event"), TURN, T0, &utc).0.is_ok());
-        assert!(check_at(plan(date, "deadline"), TURN, T0, &utc).0.is_ok());
+    let run = |date: Date, kind: &str, at, guard: &Guard| {
+        let date = format(date);
+        let turn = format!("My event is on {date}.");
+        let mut e = element("now", "Event", &turn);
+        e.date = Some(date);
+        e.now_kind = Some(kind.to_owned());
+        check_at(e, &turn, at, guard).0
+    };
+    for date in [day, day.next_day().unwrap()] {
+        assert_eq!(run(date, "plan", T0, &utc), Err(Refusal::Continuation));
+        assert!(run(date, "event", T0, &utc).is_ok());
+        assert!(run(date, "deadline", T0, &utc).is_ok());
     }
-    assert!(check_at(plan(&later, "plan"), TURN, T0, &utc).0.is_ok());
-    // The day is the turn's local one: at 23:00Z, twelve hours east is
-    // already the next day, so a plan two UTC days out is the local day
-    // after.
+    let later = day + time::Duration::days(2);
+    assert!(run(later, "plan", T0, &utc).is_ok());
     let late = T0 + time::Duration::hours(13);
     let east = Guard::new(
         std::iter::empty::<&str>(),
         time::UtcOffset::from_hms(12, 0, 0).unwrap(),
     );
-    assert!(check_at(plan(&later, "plan"), TURN, late, &utc).0.is_ok());
-    assert_eq!(
-        check_at(plan(&later, "plan"), TURN, late, &east).0,
-        Err(Refusal::Continuation)
-    );
+    assert!(run(later, "plan", late, &utc).is_ok());
+    assert_eq!(run(later, "plan", late, &east), Err(Refusal::Continuation));
 }
 
 #[test]
@@ -766,7 +754,7 @@ fn drafts_and_plan_repeat_the_checks_against_the_turn() {
     let mut done = draft(
         ElementKind::Now,
         "Book the venue",
-        Some(date!(2026 - 12 - 20)),
+        Some(date!(2026 - 12 - 12)),
         TURN,
     );
     done.checked.completes = Some(4);
@@ -811,4 +799,38 @@ fn a_routed_title_joins_next_unless_listed_or_over_budget() {
     );
     assert_eq!(full.chars().count(), 999);
     assert!(full.ends_with("\n- Fits"));
+}
+
+#[test]
+fn date_words_are_required_and_use_the_turns_local_date() {
+    let guard = Guard::new(
+        std::iter::empty::<&str>(),
+        time::UtcOffset::from_hms(-8, 0, 0).unwrap(),
+    );
+    let at = time::macros::datetime!(2026-12-03 02:00 UTC);
+    let quote = "My event is tomorrow";
+    let mut item = draft(
+        ElementKind::Now,
+        "Event",
+        Some(date!(2026 - 12 - 03)),
+        quote,
+    );
+    item.at = at;
+    assert!(
+        memory::plan(&[item.clone()], &[], &[], &[], &session(1), &guard)
+            .1
+            .is_empty()
+    );
+    item.date = Some(date!(2026 - 12 - 04));
+    assert_eq!(
+        memory::plan(&[item.clone()], &[], &[], &[], &session(1), &guard).1,
+        [Refusal::DateMismatch]
+    );
+    item.checked.quote = "My event is planned".to_owned();
+    item.turn = item.checked.quote.clone();
+    item.checked.completes = Some(7);
+    assert_eq!(
+        memory::plan(&[item], &[], &[], &[], &session(1), &guard).1,
+        [Refusal::DateUnsaid]
+    );
 }
