@@ -55,3 +55,18 @@ fn resolves_table() {
     }
     assert_eq!(when("the deadline is due", today), None);
 }
+
+#[test]
+fn relative_ranges_reject_day_counts_beyond_duration_seconds() {
+    let today = date!(2026 - 12 - 02);
+    let max_duration_days = i64::MAX / 86_400;
+    let day_count = max_duration_days + 1;
+    let week_count = max_duration_days / 7 + 1;
+
+    for phrase in [
+        format!("in {day_count} days"),
+        format!("in {week_count} weeks"),
+    ] {
+        assert_eq!(when(&phrase, today), None, "{phrase}");
+    }
+}

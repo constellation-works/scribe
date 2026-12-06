@@ -899,6 +899,21 @@ fn date_words_are_required_and_use_the_turns_local_date() {
 }
 
 #[test]
+fn an_unrepresentable_relative_date_uses_the_date_unsaid_refusal() {
+    let quote = "My event is in 106751991167301 days";
+    let mut answer = element("now", "Event", quote);
+    answer.now_kind = Some("event".to_owned());
+    answer.date = Some(crate::record::nullable_date::format(
+        T0.date().next_day().unwrap(),
+    ));
+
+    assert_eq!(
+        check_at(answer, quote, T0, &Guard::default()).0,
+        Err(Refusal::DateUnsaid)
+    );
+}
+
+#[test]
 fn close_checks_outcomes_and_cites_the_turn() {
     use crate::store::CloseOutcome;
     let item = now_item("2026-12-12-wedding", date!(2026 - 12 - 12), "Wedding");
