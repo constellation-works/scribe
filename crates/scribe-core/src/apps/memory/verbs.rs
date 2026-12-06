@@ -578,8 +578,8 @@ fn checked_passed(
 /// `prepare` reads after the live cursor (§15.6), and return the backlog
 /// left after `cursor_to`, recomputed. Every id must be an active session
 /// after the cursor, at most [`REFRESH_SESSIONS`] of them; `cursor_to` must
-/// be one of them, not in the future, and skip no active session between
-/// the cursor and itself.
+/// match one of them by both ID and update timestamp, not be in the future,
+/// and skip no active session between the cursor and itself.
 fn check_refresh_sessions(
     request: &ApplyRefreshRequest,
     cursor_to: Option<&(OffsetDateTime, SessionId)>,
@@ -609,7 +609,13 @@ fn check_refresh_sessions(
     };
     let to = (*at, session.as_str());
     let behind = cursor.is_some_and(|(c_at, c_id)| to <= (*c_at, c_id.as_str()));
-    if *at > now || behind || !ids.contains(session.as_str()) {
+    if *at > now
+        || behind
+        || !ids.contains(session.as_str())
+        || !due
+            .iter()
+            .any(|r| r.id.as_str() == session.as_str() && r.updated == *at)
+    {
         return Err(not_prepared("cursor_to"));
     }
     if due
