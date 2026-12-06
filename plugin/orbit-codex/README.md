@@ -18,7 +18,7 @@ then become available through `orbit config set`. Use the actual provider state
 directory; do not point runtime writes at its parent, auth file or configuration:
 
 ```sh
-CODEX_SRC="$(mktemp -d)/.orbit-plugin"   # a copy outside the repository, same name
+CODEX_SRC="$(TMPDIR=/tmp mktemp -d)/.orbit-plugin"   # a copy outside the repository, same name
 cp -R plugin/orbit-codex/.orbit-plugin "$CODEX_SRC"
 orbit plugin upgrade scribe "$CODEX_SRC"
 orbit config set plugins.scribe.codex_home /home/<user>/.codex
@@ -56,7 +56,7 @@ default package, which loads with nothing configured and keeps routines and
 settings:
 
 ```sh
-SCRIBE_SRC="$(mktemp -d)/.orbit-plugin"   # a copy outside the repository, same name
+SCRIBE_SRC="$(TMPDIR=/tmp mktemp -d)/.orbit-plugin"   # a copy outside the repository, same name
 cp -R plugin/.orbit-plugin "$SCRIBE_SRC"
 orbit plugin upgrade scribe "$SCRIBE_SRC" --grant fs
 ```
