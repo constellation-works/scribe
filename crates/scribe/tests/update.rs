@@ -387,6 +387,23 @@ fn an_npm_that_skips_the_postinstall_reports_the_download_and_converges_nothing(
         "{stderr}"
     );
     assert!(!stderr.contains("another prefix"), "{stderr}");
+    // The approval is offered only with its condition: npm's `ignore-scripts`
+    // overrides `allow-scripts`, so the approval runs nothing while it is set.
+    let approval = stderr
+        .find(&format!(
+            "npm install -g --allow-scripts=@orbit-tools/scribe @orbit-tools/scribe@{NEWEST}"
+        ))
+        .unwrap_or_else(|| panic!("the approval command is missing: {stderr}"));
+    let condition = stderr
+        .find("npm config get ignore-scripts` prints `false`")
+        .unwrap_or_else(|| panic!("the approval has no condition: {stderr}"));
+    let shim = stderr
+        .find("bin/scribe.js update")
+        .unwrap_or_else(|| panic!("the shim route is missing: {stderr}"));
+    assert!(
+        shim < approval && condition < approval,
+        "the shim route comes first, and the approval follows its condition: {stderr}"
+    );
     assert!(
         !exe.exists(),
         "the missing binary is not recreated by update"
