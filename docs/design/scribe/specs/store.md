@@ -1000,7 +1000,7 @@ with the highest summed signal (ties: the longer user text) also with
 their kept user turns, cut at 12,000. It adds the hand edits since the last
 revision as a line diff, the migrated `profile` and `projects` history
 rows as hints while there is no revision, the `now` items, the ones past
-their 14 days, the milestones and the preference entries, and records the
+their 14 days and the closed ones, the milestones and the preference entries, and records the
 basis (the latest revision, the profile file's hash, the cursor and the
 `now` stems). With no session after the cursor, no hand edit and no passed
 item it returns `nothing_new` and the job runs no later step and writes
