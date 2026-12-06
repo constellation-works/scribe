@@ -59,20 +59,29 @@ spec:
 
     When request.memory is true, give signal 0–3 and up to request.memory_limit
     memory elements. Use the user's own words about a deadline, event or plan
-    (kind now), or an event they called a milestone (kind milestone). A task
+    (kind now), or a dated event they call a milestone (kind milestone). A
+    milestone is separate from now and is not closed with kind close. A task
     assigned to an agent or a standing preference is not memory. A plan to
     continue this work later, or a task for an agent, is an open next step:
     put it in next, never in memory. Quote their own 8–400 characters and give
     the message id. For kind now, use now_kind deadline, event or plan. Resolve
     dates as YYYY-MM-DD or use null. Name a memory_now stem in update when a
     fact changes, or the memory_pending id in completes when the window
-    supplies its date. Give owner user for their own plan, event or deadline,
-    agent for a task an agent is to do. Memory text always calls them "the
-    user", whatever request.user_noun is, and no title or text holds a personal
-    name. Use null for inapplicable fields. Never include credentials,
-    financial details, health details beyond the event, or other people's
-    names, contact details, addresses or ages. When memory is false, omit
-    signal and return [] or omit memory.
+    supplies its date. The Current now items list gives each open item's stem,
+    date and title; use that exact stem in update to change the same item. A
+    later user turn that says a listed now item happened or was cancelled must
+    use kind close, put that item's matching stem in update, set outcome to
+    happened or cancelled to match, and quote the user's words verbatim with
+    their message id. For happened, close only on or after the item's date. A
+    cancellation may be reported at any time. A changed or moved date remains
+    kind now with the same stem in update and outcome null; never close it.
+    Give owner user for their own plan, event or deadline, agent for a task an
+    agent is to do. Memory text always calls them "the user", whatever
+    request.user_noun is, and no title or text holds a personal name. Use null
+    for inapplicable fields. Never include credentials, financial details,
+    health details beyond the event, or other people's names, contact details,
+    addresses or ages. When memory is false, omit signal and return [] or omit
+    memory.
 
     When request.correction is present, correct the described refusal and return
     the whole answer. Return one Orbit response envelope with the session answer
