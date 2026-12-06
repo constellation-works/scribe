@@ -237,9 +237,14 @@ fn unknown_tool_message(tool: &str) -> String {
          from the workspace that owns the scribe routines, with a copy of the \
          checkout's plugin made outside every repository (Orbit refuses a source \
          inside the repository it resolves, and reads only a directory named \
-         `.orbit-plugin`): `PLUGIN_SRC=\"$(mktemp -d)/.orbit-plugin\"; \
-         cp -R <scribe checkout>/plugin/.orbit-plugin \"$PLUGIN_SRC\"; \
-         orbit plugin upgrade scribe \"$PLUGIN_SRC\" --grant fs`, \
+         `.orbit-plugin`; the command ignores TMPDIR, which may point into a \
+         checkout, and stops if the new directory is inside a repository): \
+         `PLUGIN_TMP=\"$(TMPDIR=/tmp mktemp -d)\"; \
+         if git -C \"$PLUGIN_TMP\" rev-parse --git-dir >/dev/null 2>&1; \
+         then echo \"$PLUGIN_TMP is inside a repository\" >&2; \
+         else PLUGIN_SRC=\"$PLUGIN_TMP/.orbit-plugin\"; \
+         cp -R <scribe checkout>/plugin/.orbit-plugin \"$PLUGIN_SRC\" && \
+         orbit plugin upgrade scribe \"$PLUGIN_SRC\" --grant fs; fi`, \
          then reset the routine breakers",
         version = env!("CARGO_PKG_VERSION"),
     )

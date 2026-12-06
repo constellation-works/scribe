@@ -19,6 +19,7 @@ mod support;
 use serde_json::json;
 
 use subject::*;
+use support::text;
 
 #[test]
 fn unknown_tools_are_refused() {
@@ -55,8 +56,8 @@ fn an_unknown_tool_names_the_served_tools_and_the_upgrade_step() {
     assert!(message.contains("scribe.session-pass-prepare"), "{message}");
     assert!(message.contains("scribe.memory-refresh-apply"), "{message}");
     assert!(message.contains("orbit plugin upgrade scribe"), "{message}");
-    // The source is a copy outside the repository, as the operator install says.
-    assert!(message.contains("mktemp -d"), "{message}");
+    // The staging step is a command; its behavior is tested in
+    // `the_upgrade_step_stages_outside_a_checkout_whatever_tmpdir_is`.
     assert!(
         message.contains("orbit plugin upgrade scribe \"$PLUGIN_SRC\" --grant fs"),
         "{message}"
@@ -78,6 +79,108 @@ fn an_unknown_tool_names_the_served_tools_and_the_upgrade_step() {
     declared.sort();
     served.sort();
     assert_eq!(served, declared);
+}
+
+/// The upgrade command the `unknown_tool` reply suggests, with the checkout placeholder filled.
+fn upgrade_command(s: &Setup, checkout: &std::path::Path) -> String {
+    let reply = s.reply("scribe.session-pass", json!({}), s.root_config());
+    let message = reply["error"]["message"].as_str().unwrap();
+    let command = message
+        .split('`')
+        .find(|part| part.contains("PLUGIN_SRC="))
+        .unwrap_or_else(|| panic!("no staging command in {message}"));
+    command.replace("<scribe checkout>", checkout.to_str().unwrap())
+}
+
+#[test]
+fn the_upgrade_step_stages_outside_a_checkout_whatever_tmpdir_is() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    let s = Setup::new();
+    // A checkout holding the plugin tree; TMPDIR points inside it.
+    let checkout = s.fx.elsewhere("checkout");
+    let plugin = checkout.join("plugin/.orbit-plugin");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(plugin.join("plugin.yaml"), "name: scribe\n").unwrap();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(&checkout)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", text(&out.stderr));
+    };
+    git(&["init", "-q"]);
+    let tmpdir = checkout.join("tmp");
+    std::fs::create_dir_all(&tmpdir).unwrap();
+    // `orbit` records the source it is given and where it sits.
+    let log = s.fx.elsewhere("orbit-args");
+    s.fx.fake_program(
+        "orbit",
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{log}'\n",
+            log = log.display()
+        ),
+    );
+    let command = upgrade_command(&s, &checkout);
+    let mut shell = Command::new("sh");
+    shell
+        .args(["-c", &command])
+        .env("TMPDIR", &tmpdir)
+        .env("PATH", s.fx.program_path())
+        .current_dir(&checkout);
+    let out = shell.output().unwrap();
+    assert!(out.status.success(), "{command}\n{}", text(&out.stderr));
+    let args = std::fs::read_to_string(&log).unwrap();
+    let args: Vec<&str> = args.lines().collect();
+    assert_eq!(&args[..2], ["plugin", "upgrade"], "{args:?}");
+    assert_eq!(&args[2..3], ["scribe"], "{args:?}");
+    assert_eq!(args[4], "--grant", "{args:?}");
+    let source = std::path::Path::new(args[3]);
+    assert_eq!(source.file_name().unwrap(), ".orbit-plugin", "{source:?}");
+    assert!(
+        !source.starts_with(&checkout),
+        "{source:?} is in the checkout"
+    );
+    assert!(!source.starts_with(&tmpdir), "{source:?} is under TMPDIR");
+    assert!(
+        source.join("plugin.yaml").is_file(),
+        "{source:?} is not a copy"
+    );
+    let inside = Command::new("git")
+        .args(["rev-parse", "--git-dir"])
+        .current_dir(source)
+        .output()
+        .unwrap();
+    assert!(
+        !inside.status.success(),
+        "{source:?} is inside a repository"
+    );
+    std::fs::remove_dir_all(source.parent().unwrap()).unwrap();
+
+    // A staging directory inside a repository is refused and nothing is upgraded.
+    std::fs::remove_file(&log).unwrap();
+    let fake = s.fx.elsewhere("bin/mktemp");
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\nmkdir -p '{0}/stage'\necho '{0}/stage'\n",
+            checkout.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let refused = shell.output().unwrap();
+    assert!(
+        text(&refused.stderr).contains("is inside a repository"),
+        "{}",
+        text(&refused.stderr)
+    );
+    assert!(
+        !log.exists(),
+        "orbit ran against a staging directory in a repository"
+    );
 }
 
 #[test]

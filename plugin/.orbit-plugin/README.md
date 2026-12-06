@@ -25,13 +25,16 @@ upgrade commands below install from a copy made outside it. The copy keeps
 the `.orbit-plugin` directory name: Orbit reads a plugin only from a directory
 named `.orbit-plugin`, and refuses a copy under any other name. Orbit copies
 the installed tree into its global root, so the temporary copy can be removed
-after the command.
+after the command. The examples set `TMPDIR=/tmp` for `mktemp` because an
+inherited `TMPDIR` may point inside a checkout; if `/tmp` is itself inside a
+repository, pick another directory, and confirm
+`git -C "$(dirname "$PLUGIN_SRC")" rev-parse` fails there.
 
 ```sh
 make install                      # puts scribe on PATH
 scribe brief                      # the CLI works first
 orbit plugin validate plugin/.orbit-plugin --render
-PLUGIN_SRC="$(mktemp -d)/.orbit-plugin"   # outside the repository, same name
+PLUGIN_SRC="$(TMPDIR=/tmp mktemp -d)/.orbit-plugin"   # outside the repository, same name
 cp -R plugin/.orbit-plugin "$PLUGIN_SRC"
 orbit plugin add "$PLUGIN_SRC"
 orbit plugin enable scribe --grant fs
@@ -62,7 +65,7 @@ An install after a plugin change runs:
 ```sh
 claude plugin marketplace update scribe-local
 claude plugin update scribe@scribe-local
-PLUGIN_SRC="$(mktemp -d)/.orbit-plugin"   # a fresh copy of the current tree
+PLUGIN_SRC="$(TMPDIR=/tmp mktemp -d)/.orbit-plugin"   # a fresh copy of the current tree
 cp -R plugin/.orbit-plugin "$PLUGIN_SRC"
 orbit plugin upgrade scribe "$PLUGIN_SRC" --grant fs
 ```
