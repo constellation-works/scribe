@@ -28,8 +28,9 @@ markers with no entry from scribe.
 `/scribe on` in Claude Code or Antigravity, or an exact `$scribe on` in Codex,
 catalogs that session. Antigravity's typed controls are
 `/scribe on|off|status|group|catalog|continue` ([Antigravity package](#antigravity-package)).
-The Orbit job `scribe-session-pass` writes records for due sessions
-and proposes qualifying claims from your turns. `scribe session pass` settles
+The Orbit job `scribe-session-pass` writes records for due sessions and
+checks the tails of switched-on sessions for turns the hooks missed. It
+proposes qualifying claims from your turns. `scribe session pass` settles
 empty or unchanged windows and points you to the job when it finds new work.
 `scribe proposal list --state open --json` shows the quotes and the source
 turns. `#scribe approve <id>` creates the entry as yours, citing the original

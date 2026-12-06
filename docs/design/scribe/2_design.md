@@ -1265,12 +1265,13 @@ have arrived, it sets `due` under the lock. `scribe hook session-end` sets
 `due` with `final: true`. The plugin ships `scribe-session-pass` seeded
 disabled for each host to review. Once enabled with `orbit routine enable`,
 it runs every 5 minutes (`*/5 * * * *`) through the `scribe-session-pass`
-Orbit job. The job takes at most five due sessions per run. Each model
-activity has a 120-second budget. Daniel reversed the manual-only choice on
+Orbit job. The job takes at most five due sessions per run, including
+sessions discovered by the [catch-up scan](#1932-session-pass-scribe-session-pass-job-and-routine).
+Each model activity has a 120-second budget. Daniel reversed the manual-only choice on
 2026-11-10: "perhaps routine was not a bad idea then? let's add that back"
 ([4_decisions.md](./4_decisions.md#consecutive-windows-and-bounded-retries-keep-session-passes-cheap)).
-Failures keep the session due and delay automatic retries by 5, 10, 20,
-40, then at most 60 minutes; a completed pass resets this state.
+Failures delay automatic retries by 5, 10, 20, 40, then at most 60 minutes.
+A completed pass resets the delay.
 The job bypasses backoff for explicitly named sessions sent as
 `--input 'sessions=["<id>"]'`. `scribe session pass --session <id>`
 can settle a named session without invoking a model.
@@ -1356,18 +1357,19 @@ candidate proposals as described below; only Daniel's later typed approval
 creates an entry. Up to S13 there
 is no backfill: sessions that were never switched on are never read. From S14 one more route reads
 a session: Daniel names a past session with `scribe session catalog <id>`
-([§5.8](#58-cataloging-a-past-session)). scribe still never scans or
-catalogs a session on its own; `transcript list` reads transcripts to help
-Daniel choose and writes nothing.
+([§5.8](#58-cataloging-a-past-session)). The routine limits catch-up to
+switched-on sessions. `transcript list` reads transcripts to help Daniel
+choose and writes nothing.
 
 As built (S4), in `scribe-core::pass` and `commands/session/pass.rs`:
 
-- Candidates are the sessions `control.json` marks on and due, by id, five
-  per run, excluding sessions whose `retry_after` is still in the future;
-  skipped sessions remain due and count in `remaining`. The transcript is
+- S4 selected up to five on-and-due sessions by id after backoff. See
+  [§19.3.2](#1932-session-pass-scribe-session-pass-job-and-routine) for
+  automatic selection with catch-up. The transcript is
   found by id under Claude Code's projects directory and passes the hooks' provenance check
   ([4_decisions.md](./4_decisions.md#a-pass-finds-its-transcript-by-session-id)).
-  No transcript or no message yet leaves the pass `waiting` and due.
+  For a hook-marked pass, no transcript or no message yet leaves the pass
+  `waiting` and due.
 - The conversation drops tool payloads, thinking, turns that open with a
   synthetic tag (`<task-notification>`, `<system-reminder>`,
   `<command-name>` and the like, except a slash command's `<command-args>`,
@@ -7851,21 +7853,23 @@ The `scribe-session-pass` routine (`*/5 * * * *`, seeded `enabled: false`, `poli
 1. **Iteration (`loop`, `max_iterations: 25`, `break_when: "{{ steps.prepare.output.done }} == true"`):**
    - **`prepare` (`plugin.tool_call`: `scribe.session-pass-prepare`)**:
      - Takes optional `{sessions, resolve, max_sessions: 5, deadline_epoch_s}` (and tracks per-run window/session budget in its input or `remaining` cursor).
-     - Starts no session or window once 50 s (`PASS_START_BY_SECONDS`) have passed since the run's first prepare, or after an earlier `deadline_epoch_s`; the run's first window always starts. What is left counts in `remaining` and stays due for the next run.
-     - Picks the next eligible window across due sessions (`on && due && retry_after <= now`, up to `MAX_PER_RUN = 5` distinct sessions per job run, or the named `--session` list).
-     - **Model-free short-circuits**: if a due session has no transcript or no messages yet (`waiting`), `prepare` leaves it due and moves to the next session; if a due session has nothing after `scribed_through` (`unchanged` or `final_pass` finalization), `prepare` settles it atomically in `scribe.db` right away without launching an `agent_loop`, returning `{done: false, needs_model: false, settled: [...]}` (or `{done: true}` once nothing remains).
+     - Starts no session or window once 50 s (`PASS_START_BY_SECONDS`) have passed since selection, or after an earlier `deadline_epoch_s`. The run's first window always starts. Known work left in the run counts in `remaining`.
+     - Admits up to `MAX_PER_RUN = 5` distinct switched-on sessions whose retry delay has elapsed. A hook's due flag admits the session as before, including its final pass. For an unmarked session with an open record or no record yet, the first prepare checks for conversation past `scribed_through`. Named sessions keep their explicit selection and bypass retry backoff.
+     - The catch-up scan checks at most 64 unmarked transcripts per run. It opens each through the provider's provenance checks and reads at most 256 KiB from the tail, plus at most 64 KiB from the opening Codex metadata. It considers complete records and uses the same conversation filters as the pass. A visible cursor uses transcript order. When the cursor is outside the tail, only messages newer than its stored segment endpoint (or the record's last write if it has no segment) supply evidence. A session without a cursor can qualify with any conversation in the tail. The bounded probe can miss turns outside its sample, for example behind an oversized trailing tool record.
+     - When there are more than 64 candidates, prepare saves the last checked short session number and the next run continues after it, wrapping around. A missing or unreadable transcript produces a warning with its session id and code and does not qualify. Across hook-marked and discovered sessions, the least recently recorded goes first, using switch-on time before the first record and the session id to break ties. A growing live session moves back after making progress. The model-free `session pass` CLI previews this selection without advancing the scan position. [Decision](4_decisions.md#session-passes-catch-up-after-hooks-miss-turns).
+     - **Model-free short-circuits**: a hook-marked or named session with no transcript or messages yet can still return `waiting`, and one with nothing after `scribed_through` can settle as `unchanged` or finalize. A catch-up hit must still contain new conversation on the normal full read before it starts an `agent_loop`. The probe does not set the due flag.
      - Otherwise returns `{done: false, needs_model: true, basis, window_request, cursor}`. The basis records the session id, control switch, record revision, window endpoint, transcript digest and the stems of the `now` items the request listed (§15.5): apply keeps only those, so a close may name only an item the model was shown, and an item another session added since prepare is not closable by that answer. The cursor carries admission, remaining claim and memory slots, and a catalog run's selection (author and project). Both are sealed: prepare refuses a continuation whose cursor no longer matches its seal, names more sessions than the selection admits, or is paired with a `catalog` selection other than the one the cursor carries (and re-checks a catalog run's author, single named session and catalog switch on every continuation), and apply and the failure tool refuse a changed basis, a basis paired with another cursor, or a `previous_status` that is not the status the first answer recomputes to (`invalid_input`).
    - **`distill`** dispatches `scribe_session_distill` only when `needs_model` is true and collects its `SessionAnswer`. The job uses fan-in to carry structured outputs and to reach the failure tool when a provider step fails. A fan-in holds the activity's step output, which is the answer beside Orbit's own record of the invocation (`provider`, `argv_redacted`, `exit_code`, `final_message` and the like); `response_result_fields` names the keys that are the model's. Every apply tool that takes an activity output (`session-pass-apply`, `session-rebuild-apply`, `memory-refresh-apply`) keeps those keys and parses only them, so `SessionAnswer`, `SessionHeader` and `ProfileAnswer` still refuse a field the model itself adds. An output without the list is the answer as it stands (the CLI's `pass-apply`).
    - **`apply` (`plugin.tool_call`: `scribe.session-pass-apply`)**: a model-free iteration carries its cursor forward. With an answer:
      - Runs `pass::check` against the re-read transcript slice up to `window_end_uuid` and the `window_request`.
-     - **Valid**: validates candidates, memory elements, redaction, `current.updated == expected_updated`, and sealed segments; commits `write_pass_window` (and `control::settle` when `last_window` is `true`, keeping `due: true` on intermediate windows); admits `session pass` audit items; returns `{status: "written", ...}`.
+     - **Valid**: validates candidates, memory elements, redaction, `current.updated == expected_updated`, and sealed segments; commits `write_pass_window` (and `control::settle` when `last_window` is `true`); admits `session pass` audit items; returns `{status: "written", ...}`. Intermediate catch-up windows advance the cursor without setting `due`. Hook-marked and named passes keep their existing checkpoint behavior.
      - **Header-only budget overrun**: returns `{status: "retry_header", header_request}` without touching `scribe.db`.
      - **Other refusal**: returns `{status: "retry_window", correction, window_request}` without writing to `scribe.db`.
-     - **Store or transcript error** (a failed commit, a transcript that fails its provenance check after prepare): records `control::fail` and returns `{status: "failed", error_code}` with the error's code, so the next run moves on to the sessions behind it. Prepare does the same for such an error while preparing.
+     - **Store or transcript error** (a failed commit, a transcript that fails its provenance check after prepare): records retry backoff and returns `{status: "failed", error_code}` with the error's code, so the next run moves on to the sessions behind it. Prepare does the same for such an error while preparing. Catch-up failures keep the hook flag clear, so the session must qualify on a fresh probe once its backoff expires.
    - **Targeted retry (`when` on `retry_header` / `retry_window`)**:
      - `compress` (`when: "{{ steps.apply.output.status }} == retry_header"`, `agent_loop`: `scribe_session_header_compress`) or `distill_retry` (`when: "{{ steps.apply.output.status }} == retry_window"`, `agent_loop`: `scribe_session_distill` with `correction`).
-     - `apply_retry` carries the cursor or checks the targeted retry through `scribe.session-pass-apply` with `repair: true`: validates the retried answer, applies deterministic `pass::repair` if only repairable bounds/start misses remain, and commits; if still invalid, records `control::fail` (`5, 10, 20, 40, 60` min backoff, keeping `due: true`), audits the failure code, and returns `{status: "failed", error_code}`.
-2. **Failure / interruption handling**: if an `agent_loop` step fails (provider timeout or capacity error), a fallback deterministic activity calls `scribe.session-pass-fail` with the fan-in's worker `errors` to record backoff against the active basis and report the failure with its code (`model_timeout` for a wall-clock timeout, `model_unavailable` for a provider unavailable, capacity or limit marker, else `model_failed`). `apply` without an answer then moves the cursor to the next session, so one provider failure does not end the run. Because only `last_window` clears `due`, an interrupted multi-window pass keeps prior persisted windows and stays due for the next run. Every deterministic step and activity worker sets `timeout_seconds`.
+     - `apply_retry` carries the cursor or checks the targeted retry through `scribe.session-pass-apply` with `repair: true`: validates the retried answer, applies deterministic `pass::repair` if only repairable bounds/start misses remain, and commits. If still invalid, it records backoff, audits the failure code, and returns `{status: "failed", error_code}`.
+2. **Failure / interruption handling**: if an `agent_loop` step fails (provider timeout or capacity error), a fallback deterministic activity calls `scribe.session-pass-fail` with the fan-in's worker `errors` to record backoff against the active basis and report the failure with its code (`model_timeout` for a wall-clock timeout, `model_unavailable` for a provider unavailable, capacity or limit marker, else `model_failed`). `apply` without an answer then moves the cursor to the next session, so one provider failure does not end the run. Interrupted passes retain their committed windows, and future catch-up scans use the advanced cursor. Every deterministic step and activity worker sets `timeout_seconds`.
 
 #### 19.3.3 `session catalog` (`scribe-session-catalog` job and CLI switch)
 

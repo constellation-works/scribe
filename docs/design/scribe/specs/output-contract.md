@@ -973,14 +973,19 @@ one line with its code; a no-op or a status writes none.
 
 `scribe session pass --json` prints `{"passes": [<pass>, ...],
 "remaining": <integer>}`: one settlement per due session handled (up to
-five by default, in session id order, or explicitly named sessions). Remaining
-includes eligible sessions with new windows and sessions waiting for backoff.
+five by default, or explicitly named sessions in session id order). Automatic
+selection includes [catch-up](../2_design.md#1932-session-pass-scribe-session-pass-job-and-routine)
+and handles the least recently recorded eligible sessions first. Remaining
+includes known eligible sessions with new windows and sessions waiting for backoff.
+Missing or unreadable transcripts found by a catch-up probe emit a warning
+with the session id and code on stderr and supply no pass row.
 When new windows need distillation the CLI prints the Orbit job command on
 stderr. A
 pass is `{"session", "result", "error_code", "passes", "dropped_terms",
 "gave_up", "windows", "warnings", "error"}`: `result` is `written`, `unchanged`
 (nothing new; `due` cleared without a model call), `waiting` (no transcript
-or message yet; still due) or `failed` (the previous record kept, still due);
+or message yet; still due) or `failed` (the previous record kept with retry
+backoff; catch-up failures leave the hook's flag clear);
 `error_code` is a stable code or `null`; `error` is present only on a failed
 pass and contains its store-redacted reason, flattened to one line and cut to
 at most 300 characters; `passes` is the record's pass
@@ -1078,7 +1083,7 @@ empty, `remaining` counts them, and stderr names the retry wait. Automatic
 retries wait 5, 10, 20, 40, then at most 60 minutes; `--session <id>` ignores
 backoff. When any pass failed, the report is printed as usual and,
 on writable stdout, the run then exits 1 with `session_pass_failed` on stderr, `error: <n>
-session pass(es) failed: <id> <code>: <reason>, ...; each stays due with retry
+session pass(es) failed: <id> <code>: <reason>, ...; automatic retries use
 backoff; use 'orbit job run scribe-session-pass' with explicit sessions to retry now` (or that message in the JSON error object
 under `--json`); on a closed stdout the run exits 0 with no aggregate pass error (EPIPE ends silently, as §Errors states). `--session <id>` naming a session that is not on exits 1
 with `session_not_on` before any pass. Each pass except a `waiting`
@@ -1395,7 +1400,8 @@ For `retry_header`, supply the original `answer` and the compressed
 report fields are null. Forward `[{"cursor": <cursor>}]` as `progress` to
 prepare the next window. The cursor and basis are sealed: forward them
 unchanged, or prepare and apply refuse them as `invalid_input`, as they do a
-`previous_status` the first answer does not recompute to. During a multi-window
+`previous_status` the first answer does not recompute to. A basis for a window
+discovered by catch-up carries `catch_up: true`. During a multi-window
 session the cursor carries the memory guard's normalized user-name words and
 local UTC offset, so later windows use the same admission basis. The guard is
 cleared when the cursor advances to another session. Treat the cursor as private

@@ -6871,3 +6871,31 @@ importer, the migrations and the legacy readers spread across `db/`.
   `db::` re-export the unmoved bodies call, and `impl Store` blocks stay in
   several units; `is_forgotten` keeps naming `rusqlite` in `db/` until its
   callers fold.
+
+## Session passes catch up after hooks miss turns
+
+**Recorded** 2026-12-06 · [ORB-32987] · **Daniel's direction** (g-11 receipt 508)
+
+### Context
+
+The provider hook outage from November 30 to December 6 left turns in
+switched-on sessions without marking those sessions due. The routine kept
+selecting the few that still had a due flag, including one growing session
+five times in 75 minutes.
+
+### Decision
+
+On its first prepare, the routine checks a bounded batch of switched-on
+sessions for new conversation after their saved cursor, as specified in
+[the session pass design](2_design.md#1932-session-pass-scribe-session-pass-job-and-routine).
+It resumes capped batches by short session number so an old empty or
+missing transcript cannot keep later sessions from being probed. Admission
+orders eligible work by oldest successful write or switch-on time. A live
+session that makes progress moves behind older work even when hooks keep
+marking it due.
+
+The probe calls no model and reports unavailable transcripts by session id
+and error code. Any session it finds still goes through normal preparation
+and window validation. Catch-up failures use the same retry delays as
+hook-marked failures. Catch-up never sets the hook's due flag, so later runs
+check whether evidence for the work is still present.

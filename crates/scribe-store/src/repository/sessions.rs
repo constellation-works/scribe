@@ -16,7 +16,7 @@
 mod export;
 
 use std::collections::BTreeMap;
-use std::num::NonZeroU64;
+use std::num::{NonZeroI64, NonZeroU64};
 use std::path::PathBuf;
 use time::OffsetDateTime;
 
@@ -134,6 +134,15 @@ impl<A: Access> Sessions<'_, A> {
     /// The store's read errors.
     pub fn control(&self) -> Result<ControlState> {
         self.store.control()
+    }
+
+    /// Last session number checked by a capped catch-up scan, if any.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn pass_scan_after(&self) -> Result<Option<NonZeroI64>> {
+        rows::read_pass_scan(&self.store.root)
     }
 
     /// The full id of the one session `input` names, or whose id starts with
@@ -290,6 +299,20 @@ impl Sessions<'_, ReadWrite> {
     /// current state, and it is written only when it changed.
     pub fn change_control<T>(&self, change: impl FnOnce(&mut ControlState) -> T) -> Result<T> {
         self.store.change_control(change)
+    }
+
+    /// Remember the end of this batch when the scan position is still current.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn advance_pass_scan(
+        &self,
+        previous: Option<NonZeroI64>,
+        through: NonZeroI64,
+    ) -> Result<()> {
+        self.store
+            .sessions_tx(|tx| tx.advance_pass_scan(previous, through))
     }
 }
 

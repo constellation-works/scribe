@@ -112,7 +112,7 @@ fn migrate_archives_unverified_now_once_and_leaves_verified_files_byte_for_byte(
     assert_eq!(
         conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
             .unwrap(),
-        22
+        23
     );
     let audit = support::audit_lines(&fx.root());
     assert_eq!(audit.len(), 1, "{audit:?}");

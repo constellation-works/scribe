@@ -412,7 +412,7 @@ fn the_next_pass_reads_only_what_came_after_scribed_through() {
         line("user", "u-2", "Next, the release crew."),
         line("assistant", "a-2", "Noted, the release crew next."),
     ]);
-    setup.mark_due();
+    assert!(!setup.due(), "no hook marked the appended turns due");
     let models = fixed(Ok(answer()));
     let passes = setup.run(&models);
     assert_eq!(passes[0].passes, Some(2));
@@ -437,6 +437,129 @@ fn the_next_pass_reads_only_what_came_after_scribed_through() {
     assert_eq!(passes[0].result, "unchanged");
     assert!(idle.asked.borrow().is_empty());
     assert!(!setup.due());
+}
+
+#[test]
+fn catch_up_admits_the_oldest_progress_before_a_growing_hook_marked_session() {
+    let setup = Setup::new();
+    setup.switch_on();
+    setup.run(&fixed(Ok(answer())));
+    setup.append(&[line("user", "u-2", "A new turn in the live session.")]);
+    setup.mark_due();
+
+    let other: SessionId = NEVER.parse().unwrap();
+    setup
+        .ctx
+        .store()
+        .update_control(|state| {
+            control::switch(
+                state,
+                &other,
+                &Switch::On,
+                setup.ctx.now() - time::Duration::days(1),
+            );
+            state.sessions.get_mut(&other).unwrap().due = false;
+        })
+        .unwrap();
+
+    let prepared = prepare_step(&setup.ctx, json!({"max_sessions": 1}));
+    assert_eq!(prepared["basis"]["session_id"], NEVER);
+    assert_eq!(prepared["cursor"]["remaining"], 1);
+    assert!(setup.due(), "the hook-marked session remains eligible");
+}
+
+#[test]
+fn catch_up_finds_a_new_turn_when_the_checkpoint_is_outside_the_tail() {
+    let setup = Setup::new();
+    setup.switch_on();
+    setup.run(&fixed(Ok(answer())));
+    setup.append(&[json!({"type": "tool", "output": "x".repeat(256 * 1024)})]);
+    let no_turn = prepare_step(&setup.ctx, json!({}));
+    assert_eq!(no_turn["done"], true, "{no_turn}");
+
+    let mut fresh = line(
+        "user",
+        "fresh",
+        "A new turn after the oversized tool output.",
+    );
+    fresh["timestamp"] = json!("2026-11-03T06:01:00Z");
+    setup.append(&[fresh]);
+    let prepared = prepare_step(&setup.ctx, json!({}));
+    assert_eq!(
+        prepared["window_request"]["messages"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(prepared["window_request"]["messages"][0]["uuid"], "fresh");
+}
+
+#[test]
+fn catch_up_rotates_past_a_full_batch_of_caught_up_sessions() {
+    let setup = Setup::new();
+    let ids: Vec<SessionId> = (1..=65)
+        .map(|index| {
+            format!("9a1b2c3d-0000-4000-8000-{index:012x}")
+                .parse()
+                .unwrap()
+        })
+        .collect();
+    let later = ids.last().unwrap();
+    for id in &ids {
+        setup.write(id.as_str(), &[]);
+    }
+    setup
+        .ctx
+        .store()
+        .update_control(|state| {
+            for id in &ids {
+                control::switch(state, id, &Switch::On, setup.ctx.now());
+                state.sessions.get_mut(id).unwrap().due = false;
+            }
+        })
+        .unwrap();
+    setup.write(
+        later.as_str(),
+        &[line("user", "n-1", "Only this session has a turn.")],
+    );
+
+    let first = prepare_step(&setup.ctx, json!({}));
+    assert_eq!(first["done"], true, "{first}");
+    let second = prepare_step(&setup.ctx, json!({}));
+    assert_eq!(second["basis"]["session_id"], later.as_str());
+}
+
+#[test]
+fn catch_up_backoff_keeps_the_session_unmarked_and_checks_its_tail_again() {
+    let setup = Setup::new();
+    setup.switch_on();
+    setup.run(&fixed(Ok(answer())));
+    setup.append(&[line("user", "u-2", "A turn after the last pass.")]);
+    let prepared = prepare_step(&setup.ctx, json!({}));
+    assert_eq!(prepared["needs_model"], true);
+    let failed = apply_step(
+        &setup.ctx,
+        json!({"basis": prepared["basis"], "cursor": prepared["cursor"], "answer": null}),
+    )
+    .unwrap();
+    assert_eq!(failed["status"], "failed");
+    let switch = switch_of(&setup);
+    assert!(!switch.due);
+    assert_eq!(switch.consecutive_failures, 1);
+    assert!(switch.retry_after.unwrap() > setup.ctx.now());
+    assert_eq!(prepare_step(&setup.ctx, json!({}))["done"], true);
+
+    let id: SessionId = ON.parse().unwrap();
+    setup
+        .ctx
+        .store()
+        .update_control(|state| {
+            state.sessions.get_mut(&id).unwrap().retry_after =
+                Some(time::OffsetDateTime::UNIX_EPOCH);
+        })
+        .unwrap();
+    assert_eq!(prepare_step(&setup.ctx, json!({}))["needs_model"], true);
 }
 
 #[test]
@@ -702,10 +825,23 @@ fn session_end_with_nothing_new_marks_the_record_final_without_a_model() {
     assert_eq!(view.record.status, scribe_core::SessionStatus::Final);
     let switch = view.control.unwrap();
     assert!(!switch.due && !switch.final_pass);
+    setup.append(&[line(
+        "user",
+        "u-2",
+        "The finalized session never catches up.",
+    )]);
+    assert!(setup.run(&models).is_empty());
+    assert!(models.asked.borrow().is_empty());
 }
 
 #[test]
 fn a_plugin_deadline_between_windows_preserves_the_checkpoint_for_the_next_run() {
+    for hook_marked in [true, false] {
+        check_interrupted_pass(hook_marked);
+    }
+}
+
+fn check_interrupted_pass(hook_marked: bool) {
     let setup = Setup::new();
     setup.write(
         ON,
@@ -714,13 +850,20 @@ fn a_plugin_deadline_between_windows_preserves_the_checkpoint_for_the_next_run()
             .collect::<Vec<_>>(),
     );
     setup.switch_on();
+    let id = ON.parse().unwrap();
+    setup
+        .ctx
+        .store()
+        .update_control(|state| {
+            state.sessions.get_mut(&id).unwrap().due = hook_marked;
+        })
+        .unwrap();
     let models = fixed(Ok(answer()));
     let report = drive(&setup.ctx, &models, &[], true);
     assert_eq!(report.remaining, 1);
     assert_eq!(report.passes[0].windows, 1);
     assert_eq!(models.asked.borrow().len(), 1);
-    assert!(setup.due());
-    let id = ON.parse().unwrap();
+    assert_eq!(setup.due(), hook_marked);
     assert_eq!(
         setup
             .ctx

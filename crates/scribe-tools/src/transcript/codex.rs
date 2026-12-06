@@ -78,16 +78,7 @@ fn session_identity(meta: &Value) -> Result<SessionId, String> {
 /// Parse a supported main user thread. Unsupported or contradictory identity
 /// metadata is refused, never guessed from message roles.
 pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
-    let mut rows = Vec::new();
-    for line in bytes.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
-        let value = serde_json::from_slice::<Value>(line).map_err(|_| {
-            String::from(
-                "unsupported Codex transcript: malformed JSONL; \
-                     retry after the host finishes writing",
-            )
-        })?;
-        rows.push(value);
-    }
+    let rows: Vec<_> = rows(bytes).collect::<Result<_, _>>()?;
     let metas: Vec<_> = rows
         .iter()
         .filter(|r| r["type"] == "session_meta")
@@ -97,7 +88,51 @@ pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
             "unsupported Codex transcript: expected one session_meta",
         ));
     }
-    let meta = &metas[0]["payload"];
+    let (session, cwd) = main_thread(&metas[0]["payload"])?;
+    let (messages, typed) = conversation(&rows)?;
+    Ok(Rollout {
+        session,
+        cwd: cwd.to_owned(),
+        typed,
+        messages,
+    })
+}
+
+/// The tail has no session metadata of its own. Verify the opening record
+/// separately and reuse the full parser's conversation and origin rules.
+pub(super) fn tail_messages(
+    header: &[u8],
+    tail: &[u8],
+    expected: &SessionId,
+) -> Result<Vec<Message>, String> {
+    let meta = rows(header)
+        .next()
+        .transpose()?
+        .filter(|row| row["type"] == "session_meta")
+        .ok_or("unsupported Codex transcript: expected opening session_meta")?;
+    let (session, _) = main_thread(&meta["payload"])?;
+    if &session != expected {
+        return Err(String::from("Codex session_meta does not match session_id"));
+    }
+    let rows: Vec<_> = rows(tail).collect::<Result<_, _>>()?;
+    conversation(&rows).map(|(messages, _)| messages)
+}
+
+fn rows(bytes: &[u8]) -> impl Iterator<Item = Result<Value, String>> {
+    bytes
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            serde_json::from_slice(line).map_err(|_| {
+                String::from(
+                    "unsupported Codex transcript: malformed JSONL; \
+                 retry after the host finishes writing",
+                )
+            })
+        })
+}
+
+fn main_thread(meta: &Value) -> Result<(SessionId, &str), String> {
     let source = meta["source"].as_str();
     if !matches!(source, Some("vscode" | "cli")) || meta["thread_source"] != "user" {
         return Err(String::from(
@@ -107,12 +142,15 @@ pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
     let session = session_identity(meta)?;
     let cwd = meta["cwd"]
         .as_str()
-        .ok_or("Codex session_meta has no cwd")?
-        .to_owned();
+        .ok_or("Codex session_meta has no cwd")?;
+    Ok((session, cwd))
+}
+
+fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String> {
     let mut messages = Vec::new();
     let mut typed = Vec::new();
     let mut ids = BTreeSet::new();
-    for row in &rows {
+    for row in rows {
         if row["type"] != "response_item" {
             continue;
         }
@@ -195,10 +233,5 @@ pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
         }
         messages.push(message);
     }
-    Ok(Rollout {
-        session,
-        cwd,
-        typed,
-        messages,
-    })
+    Ok((messages, typed))
 }

@@ -246,11 +246,15 @@ imported (see
 Its statements use `IF NOT EXISTS`, so a step replayed on a database an
 older build set back keeps its tables.
 
-### Tables (version 22)
+Version 23 adds a nullable scan position in `meta` for the session pass.
+Older databases start at the first eligible session. The position stores
+a short session number only and is omitted from exports.
+
+### Tables (version 23)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
-| `meta` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `store_id TEXT NOT NULL`, 32 hex characters; `created TEXT NOT NULL` | the first migration; one row |
+| `meta` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `store_id TEXT NOT NULL`, 32 hex characters; `created TEXT NOT NULL`; nullable `pass_scan_after INTEGER`, positive (version 23) | the first migration creates the one row. Session-pass prepare advances the scan position when it caps a batch |
 | `groups` | `id INTEGER PRIMARY KEY AUTOINCREMENT` (shown as `g-<n>`), `title` and `kind` nonblank redacted text, `project` slug, `opened` timestamp, nullable `closed` timestamp and redacted `summary`, `opener` provider session id, `related` JSON array of task, PR and repository references, nullable `slug TEXT` with unique partial index `group_open_slug` on `slug WHERE slug IS NOT NULL AND closed IS NULL` (version 12) | `group open` on a verified typed quote, `/scribe group <slug>` (or Codex `$scribe group <slug>`), `group close` by the opener or the newest transcript of the opener's seat, or with `--quote` by a session whose verified typed turn names the group |
 | `group_seats` | `group_id INTEGER` referencing the group, `name TEXT`, `role TEXT` (redacted free label), primary key `(group_id, name)` | `group join` creates the seat, `group leave` removes an empty seat |
 | `group_members` | `position INTEGER PRIMARY KEY AUTOINCREMENT`, foreign key `(group_id, seat)` to the seat, `session TEXT UNIQUE` (provider id), `author TEXT` (joining agent), `joined` (the join time, the cutoff for a member with no cursor; for `group join` the time taken before the transcript was read), nullable `turn_cursor` (provider message id), `restarted` (`1` once a displaced holder's seat was restored and its `joined` restarted, or version 19 judged it possibly restored; version 18). Index on `(group_id, seat, position)` orders the chain. | `group join` or clear inheritance appends, capture advances the cursor, `group leave` removes the caller’s row |
@@ -1058,8 +1062,9 @@ cleared from the WAL. The profile is corrected by editing it outside Pinned.
   established before the session had a record; the pass that writes
   the record moves them onto it, then clears them, in one locked call.
   `since` and `retry_after` are RFC 3339 timestamps or `null`; the failure
-  count is a saturating unsigned integer. A failed pass stays due; its next
-  automatic attempt waits 5, 10, 20, 40, then at most 60 minutes. Success
+  count is a saturating unsigned integer. After a failed pass, the next
+  automatic attempt waits 5, 10, 20, 40, then at most 60 minutes.
+  A catch-up failure sets the retry fields and leaves `due` clear. Success
   or switching off resets both retry fields. Explicit `--session` bypasses
   the delay.
 - `proposals.json` (written at format 22; through phase 7 an older file upgraded on read): `{"proposals": [{"id": "p-<n>", "kind":
