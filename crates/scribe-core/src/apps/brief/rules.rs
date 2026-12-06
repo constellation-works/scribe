@@ -1,8 +1,7 @@
 //! The session-start page (`scribe brief`, and what the `SessionStart` hook
 //! injects): a memory block, then `## Last group`, then `## Open items`,
-//! then `## Recent sessions`, then `## Open claims`. Every line carries its
-//! date, and the caps are fixed because the page goes into every interactive
-//! session.
+//! then `## Recent sessions`. Every line carries its date, and the caps are
+//! fixed because the page goes into every interactive session.
 //!
 //! - The memory block is opaque text the caller supplies: the memory
 //!   block (`scribe memory show`). It is its own top block, so the
@@ -10,12 +9,17 @@
 //!   sections below.
 //! - Open items: the open and answered items across projects, open first
 //!   then oldest, capped at ten lines, each with the id `scribe entry show`
-//!   takes.
+//!   takes. An open question in the selected project that links an open
+//!   proposal (`proposal:p-<n>`) carries a review cue naming it
+//!   ([`review_proposals`]); the expanded `entry list` and `entry show`
+//!   views use the same rule.
 //! - Recent sessions: the last five active records, the session's own
 //!   project first, titles only, each with the id `scribe session show`
 //!   takes.
 //! - Open claims: every open proposal, grouped by tag, each with the id that
-//!   settles it and the words it rests on.
+//!   settles it and the words it rests on. They are carried for `--json`
+//!   only: the text leaves the routine queue to `scribe proposal list`
+//!   (specs/preference-claim-review.md).
 //!
 //! Model-free and pure (STD-02 R5): the caller reads the records and
 //! proposals, and [`build`] only selects, orders and groups them;
@@ -121,8 +125,14 @@ impl Brief {
                 format!("{} · ", item.answer_in)
             };
             out.push_str(&format!(
-                "- {} · {} · {} · {} · {}{}\n",
-                item.id, item.state, item.asked_by, task, answer, question
+                "- {} · {} · {} · {} · {}{}{}\n",
+                item.id,
+                item.state,
+                item.asked_by,
+                task,
+                answer,
+                question,
+                review_cue(&item.review_proposals)
             ));
         }
         if self.open_items.len() > 10 {
@@ -171,25 +181,6 @@ impl Brief {
                 )),
             }
         }
-        out.push_str("\n## Open claims\n");
-        if self.claims.is_empty() {
-            out.push_str("(none)\n");
-            return out;
-        }
-        for group in &self.claims {
-            for claim in &group.claims {
-                out.push_str(&format!(
-                    "- {} · {} · {} · \"{}\"\n",
-                    claim.id,
-                    stamp(claim.opened_at),
-                    group.tag,
-                    claim.quote
-                ));
-            }
-        }
-        out.push_str(
-            "Settle a claim by typing #scribe approve <id> or #scribe reject <id>; scribe proposal show <id> shows one in full.\n",
-        );
         out
     }
 }
@@ -209,6 +200,10 @@ pub struct OpenItem {
     pub answer_in: String,
     /// The question or action.
     pub question: String,
+    /// The open proposals an open question in the selected project links
+    /// (`proposal:p-<n>`), once each in reference order; empty otherwise
+    /// ([`review_proposals`]).
+    pub review_proposals: Vec<String>,
 }
 
 /// One session in the brief.
@@ -269,9 +264,67 @@ pub struct Claim {
     pub opened_at: OffsetDateTime,
 }
 
-/// Select open items from all projects, including legacy trial records.
+/// The review cue an item's line ends in: ` · Review p-7 · scribe proposal
+/// show p-7`, the ids joined by `, ` when there are several; empty for none.
 #[must_use]
-pub fn open_items(entries: &[Entry]) -> Vec<OpenItem> {
+pub fn review_cue(ids: &[String]) -> String {
+    match ids {
+        [] => String::new(),
+        [id] => format!(" · Review {id} · scribe proposal show {id}"),
+        ids => format!(" · Review {} · scribe proposal show <id>", ids.join(", ")),
+    }
+}
+
+/// The ids of the open proposals among `proposals`.
+#[must_use]
+pub fn open_proposals(proposals: &[Proposal]) -> BTreeSet<ProposalId> {
+    proposals
+        .iter()
+        .filter(|p| p.state == ProposalState::Open)
+        .map(|p| p.id)
+        .collect()
+}
+
+/// The proposals whose review `entry` cues: for an open question (an
+/// active `open-item` with no answer) recorded in `project`, each
+/// `proposal:p-<n>` it relates that is in `open`, once, in reference order.
+/// Anything else (an answered, closed or withdrawn item, another or no
+/// project, a settled or missing proposal, an item with no link) cues none.
+/// Pure and model-free: the caller reads the proposals.
+#[must_use]
+pub fn review_proposals(
+    entry: &Entry,
+    project: Option<&Project>,
+    open: &BTreeSet<ProposalId>,
+) -> Vec<ProposalId> {
+    use crate::entry::ItemState;
+    if ItemState::of(entry) != Some(ItemState::Open) || project != Some(&entry.project) {
+        return Vec::new();
+    }
+    let mut ids: Vec<ProposalId> = Vec::new();
+    for related in &entry.related {
+        if related.kind() != crate::record::RelatedKind::Proposal {
+            continue;
+        }
+        if let Ok(id) = related.target().parse::<ProposalId>()
+            && open.contains(&id)
+            && !ids.contains(&id)
+        {
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+/// Select open items from all projects, including legacy trial records,
+/// each with the review cue [`review_proposals`] gives it for `project`
+/// against the `open` proposals.
+#[must_use]
+pub fn open_items(
+    entries: &[Entry],
+    project: Option<&Project>,
+    open: &BTreeSet<ProposalId>,
+) -> Vec<OpenItem> {
     use crate::entry::ItemState;
     let mut items: Vec<_> = entries
         .iter()
@@ -303,6 +356,10 @@ pub fn open_items(entries: &[Entry]) -> Vec<OpenItem> {
                 .as_ref()
                 .map_or_else(|| "any".to_owned(), |i| i.answer_in.to_string()),
             question: e.content.clone(),
+            review_proposals: review_proposals(e, project, open)
+                .into_iter()
+                .map(|id| id.to_string())
+                .collect(),
         })
         .collect()
 }

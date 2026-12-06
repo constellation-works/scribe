@@ -13,7 +13,3 @@
 ## Recent sessions
 - s-3 · 2026-11-02 19:40Z · constellation-works/scribe · Merge policy for agent PRs
 - s-1 · 2026-10-20 11:02Z · constellation-works/scribe · Scribe store layout
-
-## Open claims
-- p-1 · 2026-11-02 20:00Z · decisions · "merge agent PRs with a merge commit"
-Settle a claim by typing #scribe approve <id> or #scribe reject <id>; scribe proposal show <id> shows one in full.

@@ -21,7 +21,7 @@ use subject::*;
 use support::text;
 
 #[test]
-fn session_start_injects_the_start_lines_or_prints_an_empty_object() {
+fn session_start_shows_the_start_lines_to_the_user_or_prints_an_empty_object() {
     let f = support::Fixture::new();
     let agy = Agy::new(&f);
     agy.write();
@@ -30,15 +30,40 @@ fn session_start_injects_the_start_lines_or_prints_an_empty_object() {
 
     open_proposal(&f);
     let reply = Agy::hook(&f, "session-start", &agy.payload("SessionStart", ""));
-    assert!(
-        injected_system(&reply).contains("scribe: 1 proposal to review"),
+    // The count reaches the user, never the model: a claim alone injects
+    // no context.
+    assert_eq!(
+        user_markdown(&reply),
+        "scribe: 1 proposal to review — scribe proposal list",
         "{reply}"
     );
+    assert_eq!(injected_system(&reply), "", "{reply}");
     assert!(reply.get("terminationBehavior").is_none(), "{reply}");
 
     // A payload for another event is refused at this entry point.
     let wrong = Agy::hook(&f, "session-start", &agy.payload("Stop", ""));
-    assert!(injected_system(&wrong).contains("hookEventName"), "{wrong}");
+    assert!(user_markdown(&wrong).contains("hookEventName"), "{wrong}");
+}
+
+#[test]
+fn session_start_keeps_a_full_claim_queue_out_of_the_model_context() {
+    // The preferences tag at its cap (10), then the store at its cap (20).
+    for (extra, total) in [(0, 10), (10, 20)] {
+        let f = support::Fixture::new();
+        let agy = Agy::new(&f);
+        agy.write();
+        support::seed_open_claims(&f.root(), 1, 10, "preferences");
+        if extra > 0 {
+            support::seed_open_claims(&f.root(), 11, extra, "decisions");
+        }
+        let reply = Agy::hook(&f, "session-start", &agy.payload("SessionStart", ""));
+        assert_eq!(
+            user_markdown(&reply),
+            format!("scribe: {total} proposals to review — scribe proposal list"),
+            "{reply}"
+        );
+        assert_eq!(injected_system(&reply), "", "{reply}");
+    }
 }
 
 #[test]

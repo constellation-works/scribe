@@ -236,6 +236,12 @@ pub(crate) struct EntryPayload {
     /// The user's checked instruction that retired or forgot this entry;
     /// `null` otherwise.
     pub(crate) removal_instruction: Option<InstructionPayload>,
+    /// For an entry under `open-item` in `entry list` and `entry show`, the
+    /// open proposals an open question of the selected project links, once
+    /// each in reference order (`[]` when none qualify); omitted otherwise
+    /// (specs/preference-claim-review.md).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) review_proposals: Option<Vec<String>>,
 }
 
 impl EntryPayload {
@@ -248,6 +254,24 @@ impl EntryPayload {
     /// With the admission of the claim it was approved from, for `entry show`.
     pub(crate) fn with_admitted(mut self, admitted: Option<scribe_core::Admitted>) -> Self {
         self.admitted = admitted;
+        self
+    }
+
+    /// With the review cue of an open item, as
+    /// [`scribe_core::brief::review_proposals`] selects it for `project`
+    /// against the `open` proposals; other entries carry none.
+    pub(crate) fn with_review(
+        mut self,
+        entry: &Entry,
+        project: Option<&scribe_core::Project>,
+        open: &std::collections::BTreeSet<scribe_core::ProposalId>,
+    ) -> Self {
+        self.review_proposals = self.state.is_some().then(|| {
+            scribe_core::brief::review_proposals(entry, project, open)
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        });
         self
     }
 
@@ -299,6 +323,7 @@ impl From<&Entry> for EntryPayload {
                 .removal_instruction
                 .as_ref()
                 .map(InstructionPayload::from),
+            review_proposals: None,
         }
     }
 }
@@ -316,7 +341,7 @@ pub(crate) fn list<O: Write, E: Write>(
     sink.emit(&json, |_| {
         // A STATE column, last so the other columns keep their places, only
         // when the list holds an open item (2_design.md §18.5).
-        let (columns, rows): (Vec<Column>, Vec<Vec<Cell>>) =
+        let (mut columns, mut rows): (Vec<Column>, Vec<Vec<Cell>>) =
             if items.iter().any(|e| e.state.is_some()) {
                 (
                     entry_columns().into_iter().chain([left("STATE")]).collect(),
@@ -338,6 +363,22 @@ pub(crate) fn list<O: Write, E: Write>(
                         .collect(),
                 )
             };
+        // Then a REVIEW column, only when an open question cues a proposal.
+        if items.iter().any(|e| {
+            e.review_proposals
+                .as_ref()
+                .is_some_and(|ids| !ids.is_empty())
+        }) {
+            columns.push(left("REVIEW"));
+            for (row, entry) in rows.iter_mut().zip(items) {
+                let ids = entry.review_proposals.as_deref().unwrap_or_default();
+                row.push(Cell::plain(if ids.is_empty() {
+                    String::from("-")
+                } else {
+                    ids.join(",")
+                }));
+            }
+        }
         table(mode, columns, rows)
     })
 }
@@ -602,6 +643,14 @@ fn entry_record_fields(
     let mut fields = Vec::new();
     if let Some(state) = entry.state {
         fields.push(("state", state.to_owned()));
+    }
+    if let Some(ids) = entry
+        .review_proposals
+        .as_deref()
+        .filter(|ids| !ids.is_empty())
+    {
+        let cue = scribe_core::brief::review_cue(ids);
+        fields.push(("review_proposals", cue.trim_start_matches(" · ").to_owned()));
     }
     let (options, recommended) = if let Some(decision) = &entry.decision {
         fields.push(("decided_by", decision.decided_by.to_string()));

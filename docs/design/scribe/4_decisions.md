@@ -8,11 +8,11 @@ status: Draft
 feature: scribe
 doc_role: decisions
 type: design
-summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22, why a `now` item is admitted by checks in code rather than the prompt (approved and built), why an inferred preference is omitted only on positive evidence, and why scribe-store is laid out by what each unit holds (driver, codec, repository, legacy, store), superseding its layout by app and the spread legacy readers.
+summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22, why a `now` item is admitted by checks in code rather than the prompt (approved and built), why an inferred preference is omitted only on positive evidence, why the brief raises a claim only on a linked open question of the project, and why scribe-store is laid out by what each unit holds (driver, codec, repository, legacy, store), superseding its layout by app and the spread legacy readers.
 tags: [scribe, decisions]
 paths: ["Cargo.toml", "crates/**", "plugin/**", "Makefile"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237]
+related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237, ORB-33239]
 ---
 
 # scribe — Decisions
@@ -4676,7 +4676,9 @@ The full design is in [2_design.md §15](./2_design.md#15-catchers-claims-with-c
   sessions, then open claims, with fixed caps and no model call. The
   `SessionStart` hook injects it, and a manual instruction runs it. There
   is no `memory overview` verb (Daniel, 2026-11-22: "yes, put it on both
-  tasks").
+  tasks"). Refined by [The brief raises a claim only on a linked open
+  question](#the-brief-raises-a-claim-only-on-a-linked-open-question): the
+  page no longer lists the open claims.
 
 **Generic text.** Shipped text says "the user", with an optional `[user]
 name`. The output contract stays fixed in code.
@@ -6443,6 +6445,7 @@ binaries have to be proved equal to the release assets.
 - [ORB-20383] — removed the `orbit run agent` command, the `orbit.agent.invoke` tool and the worker behind them from Orbit.
 - [ORB-29305] — brought the entries to STD-06@3 §R10 and §R11: `Cost:` lines, alternatives, and `**Superseded by:**` title links.
 - [ORB-33237] — shipped the preference admission text of the approved claim-review spec.
+- [ORB-33239] — built the startup rule of the approved claim-review spec: review cues on linked open questions, no claim queue in the brief's text, the Antigravity count moved to the user channel.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
@@ -6996,3 +6999,71 @@ Specified in [specs/preference-claim-review.md](./specs/preference-claim-review.
   response retry. The planner example retained the dependency preference in
   all five slots. It explicitly qualified the reach to later similar tasks in
   three, a known gap accepted on ORB-33237 and tracked in ORB-33326.
+
+## The brief raises a claim only on a linked open question
+
+**Recorded:** 2026-12-06 · [ORB-33239] · **Daniel's direction** (he approved [specs/preference-claim-review.md](./specs/preference-claim-review.md) by merging Scribe PR #937 on 2026-12-06)
+**Code anchors:** `crates/scribe-core/src/apps/brief/rules.rs` (`review_proposals`, `Brief::text_with_ids`); `crates/scribe-core/src/apps/brief/page.rs` (`at_start`); `crates/scribe/src/output/hook.rs` (`emit_antigravity`)
+**Standing rule:** The session-start brief names a claim only as a review cue on an open question of the selected project that links it as `proposal:p-<n>`. An open claim alone gives the agent no context; the user's count of open proposals stays in the user channel.
+
+Refines [Tags are catchers, memory is a fixed synthesis, and the rest lives in one SQLite database](#tags-are-catchers-memory-is-a-fixed-synthesis-and-the-rest-lives-in-one-sqlite-database-proposed), whose brief listed every open claim.
+
+### Context
+
+The brief's `## Open claims` part listed every open proposal, up to the
+store cap of 20, in every interactive session, with a settlement prompt;
+the skill had the agent recite them. A project match said little about
+what the user needed to decide that day, and the admission rule of
+[An inferred preference is omitted only on positive evidence](#an-inferred-preference-is-omitted-only-on-positive-evidence)
+sends more claims of uncertain scope to the queue. Antigravity's
+`SessionStart` joined the user's count and the brief into one system
+message, so even the count reached the model.
+
+### Decision
+
+Specified in [specs/preference-claim-review.md](./specs/preference-claim-review.md#when-to-surface-a-claim-at-startup).
+
+1. **An explicit link selects.** An open item relating `proposal:p-<n>`
+   cues that proposal when the item is an open question (active, no
+   answer), its project is the selected one, and the proposal is open.
+   Each id appears once, in reference order. The rule is one pure function
+   shared by the brief's text, the injected context, its JSON
+   (`open_items[].review_proposals`), `entry list` and `entry show`, and
+   the skill presents it. It reads only and calls no model.
+2. **No routine queue at startup.** The text and injected context drop
+   `## Open claims` and the settlement prompt; a claim alone injects
+   nothing. JSON keeps `claims` and `claim_count`, and `scribe proposal
+   list` and `show` stay the full review.
+3. **The count stays the user's.** "N proposals to review" is still sent
+   at both caps, as Claude Code's `systemMessage` and Antigravity's
+   `metadata.user_markdown`; Antigravity's system message carries only the
+   brief.
+
+### Alternatives
+
+- **Keep listing every open claim.**
+  - Cost: up to 20 lines of review in every session's context, most
+    unrelated to the work at hand, and an agent prompted to interrupt the
+    user with them.
+- **Surface claims whose project matches the session's.**
+  - Cost: a project match names no decision, so the interruption has no
+    checkable reason.
+- **Have a model match claims to open questions while rendering.**
+  - Cost: the brief stops being model-free and read-only, and a guess from
+    shared words would decide what interrupts the user.
+
+### Consequences
+
+- An unlinked claim is first seen when the user reviews the queue
+  deliberately, prompted by the count. Cost: that discovery waits for the
+  user, the trade the spec accepts for a checkable reason behind every
+  startup interruption.
+- The person or agent recording a question adds the link when settling the
+  claim would change the answer. Rejecting or approving the claim and
+  answering the question stay separate actions.
+- `entry list` and `entry show` read the proposals for an open item's cue;
+  neither writes. The cue depends on the selected project, so `entry show`
+  run outside the item's project shows `[]`.
+- Antigravity's other `SessionStart` lines (open items, stuck actions, the
+  continuation reminder, seat messages) also move to `user_markdown`,
+  matching Claude Code, where they were already the user's alone.

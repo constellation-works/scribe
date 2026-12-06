@@ -79,7 +79,7 @@ fn an_empty_store_has_both_sections_and_says_they_are_empty() {
     assert_eq!(brief.claim_count(), 0);
     assert_eq!(
         brief.text(),
-        "# scribe brief\n\n## Open items\n(none)\n\n## Recent sessions\n(none)\n\n## Open claims\n(none)\n"
+        "# scribe brief\n\n## Open items\n(none)\n\n## Recent sessions\n(none)\n"
     );
 }
 
@@ -165,7 +165,7 @@ fn claims_are_the_open_proposals_grouped_by_tag_with_their_ids() {
 }
 
 #[test]
-fn the_text_puts_the_memory_block_first_then_dated_sessions_and_claims() {
+fn the_text_puts_the_memory_block_first_then_dated_sessions_without_the_claims() {
     let mut record = session("s-1", T0);
     record.title = String::from("Ship the brief");
     let proposals = [
@@ -194,14 +194,10 @@ fn the_text_puts_the_memory_block_first_then_dated_sessions_and_claims() {
          (none)\n\
          \n\
          ## Recent sessions\n\
-         - s-1 · 2026-11-01 11:00Z · scribe · Ship the brief\n\
-         \n\
-         ## Open claims\n\
-         - p-2 · 2026-11-01 10:00Z · decisions · \"squash-merge agent PRs\"\n\
-         - p-1 · 2026-11-01 10:00Z · preferences · \"quote 1\"\n\
-         Settle a claim by typing #scribe approve <id> or #scribe reject <id>; \
-         scribe proposal show <id> shows one in full.\n"
+         - s-1 · 2026-11-01 11:00Z · scribe · Ship the brief\n"
     );
+    // The routine queue stays in the brief's data, out of its text.
+    assert_eq!(brief.claim_count(), 2);
 }
 
 fn handoff(id: &str, session_id: &str, created: time::OffsetDateTime) -> Entry {
@@ -277,7 +273,7 @@ fn open_items_with_session_answer_in_use_short_ids() {
         closed: None,
     });
     let mut page = brief::build(&[], &[], &[], None, None, 5);
-    page.open_items = brief::open_items(std::slice::from_ref(&item));
+    page.open_items = brief::open_items(std::slice::from_ref(&item), None, &Default::default());
     assert_eq!(
         page.open_items[0].answer_in,
         format!("session:{session_full}")
@@ -333,12 +329,128 @@ fn open_items_are_ordered_capped_and_include_legacy_records() {
     retired.status = EntryStatus::Retired;
     records.push(retired);
     let mut page = brief::build(&[], &[], &[], None, None, 5);
-    page.open_items = brief::open_items(&records);
+    page.open_items = brief::open_items(&records, None, &Default::default());
     assert_eq!(page.open_items.len(), 12);
     assert_eq!(page.open_items[0].id, "open-item-2");
     assert_eq!(page.open_items[11].state, "answered");
     assert!(
         page.text()
             .contains("(+2 more: scribe entry list --tag open-item --state open --state answered)")
+    );
+}
+
+fn question(id: &str, project: &str, related: &[&str]) -> Entry {
+    use crate::entry::{AnswerIn, OpenItem};
+    let mut e = entry(id, T0);
+    e.tag = crate::entry::OPEN_ITEM_TAG.parse().unwrap();
+    e.project = Project::sanitized(project);
+    e.related = related.iter().map(|r| r.parse().unwrap()).collect();
+    e.content = String::from("Which date format should future exports use?");
+    e.item = Some(OpenItem {
+        asked_by: "captain".parse().unwrap(),
+        options: vec![],
+        recommended: None,
+        why: None,
+        blocked: "nothing".into(),
+        answer_in: AnswerIn::Any,
+        answer: None,
+        closed: None,
+    });
+    e
+}
+
+#[test]
+fn a_review_cue_needs_an_open_question_here_linking_an_open_proposal() {
+    use crate::entry::{ItemAnswer, ItemClosure};
+    let proposals = [
+        candidate(7, "preferences", ProposalState::Open, Some("UTC")),
+        candidate(9, "preferences", ProposalState::Open, None),
+        candidate(8, "preferences", ProposalState::Approved, Some("settled")),
+    ];
+    let open = brief::open_proposals(&proposals);
+    let here = Project::sanitized("scribe");
+    let ids = |e: &Entry, p: Option<&Project>| -> Vec<String> {
+        brief::review_proposals(e, p, &open)
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+
+    // Open links once each, in reference order; settled (p-8) and missing
+    // (p-404) targets and other kinds of reference are skipped.
+    let linked = question(
+        "open-item-1",
+        "scribe",
+        &[
+            "proposal:p-9",
+            "task:ORB-1",
+            "proposal:p-8",
+            "proposal:p-7",
+            "proposal:p-9",
+            "proposal:p-404",
+        ],
+    );
+    assert_eq!(ids(&linked, Some(&here)), ["p-9", "p-7"]);
+    // Another project, or none selected: no cue.
+    assert!(ids(&linked, Some(&Project::sanitized("orbit"))).is_empty());
+    assert!(ids(&linked, None).is_empty());
+    // An unlinked legacy question keeps its ordinary line.
+    assert!(ids(&question("open-item-2", "scribe", &[]), Some(&here)).is_empty());
+    // Answered, closed or withdrawn: no cue.
+    let mut answered = linked.clone();
+    if let Some(item) = answered.item.as_mut() {
+        item.answer = Some(ItemAnswer {
+            words: "ISO".into(),
+            session: "s-1".parse().unwrap(),
+            at: T0,
+            recorded_by: "captain".parse().unwrap(),
+        });
+    }
+    assert!(ids(&answered, Some(&here)).is_empty());
+    let mut closed = linked.clone();
+    closed.status = EntryStatus::Retired;
+    if let Some(item) = closed.item.as_mut() {
+        item.closed = Some(ItemClosure {
+            at: T0,
+            by: "captain".parse().unwrap(),
+            decision: None,
+            note: "done".into(),
+        });
+    }
+    assert!(ids(&closed, Some(&here)).is_empty());
+    let mut withdrawn = linked.clone();
+    withdrawn.status = EntryStatus::Retired;
+    assert!(ids(&withdrawn, Some(&here)).is_empty());
+    // Not an open item at all.
+    let mut other = linked.clone();
+    other.tag = "decisions".parse().unwrap();
+    assert!(ids(&other, Some(&here)).is_empty());
+
+    // The brief carries the cue on the question's line and in its data.
+    let mut page = brief::build(&[], &[], &proposals, Some(&here), None, 5);
+    page.open_items = brief::open_items(
+        &[linked, question("open-item-2", "scribe", &[])],
+        Some(&here),
+        &open,
+    );
+    assert_eq!(page.open_items[0].review_proposals, ["p-9", "p-7"]);
+    assert!(page.open_items[1].review_proposals.is_empty());
+    let text = page.text();
+    assert!(
+        text.contains(
+            "- open-item-1 · open · captain · ORB-1 · Which date format should future exports use? · Review p-9, p-7 · scribe proposal show <id>\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "- open-item-2 · open · captain · - · Which date format should future exports use?\n"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("Open claims"), "{text}");
+    assert_eq!(
+        brief::review_cue(&[String::from("p-7")]),
+        " · Review p-7 · scribe proposal show p-7"
     );
 }

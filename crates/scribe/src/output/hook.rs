@@ -99,8 +99,10 @@ pub(crate) fn emit<O: Write, E: Write>(sink: &mut Sink<O, E>, reply: &HookReply)
 
 /// An Antigravity hook's reply: one line of its hook JSON, always printed.
 ///
-/// - `SessionStart` injects the brief and the start lines as one system
-///   message.
+/// - `SessionStart` injects the brief (the reply's context) as the system
+///   message and shows the start lines (the proposal count and the other
+///   notices) to the user as `user_markdown`, so a count never reaches the
+///   model.
 /// - `PreInvocation` (the `UserPromptSubmit` reply) answers a `/scribe`
 ///   command to the user and terminates the invocation, so it spends no
 ///   model turn; otherwise it injects the echoes, the agent's notes as the
@@ -114,7 +116,6 @@ pub(crate) fn emit_antigravity<O: Write, E: Write>(
     reply: &HookReply,
 ) -> Result {
     let mut json = AntigravityJson::default();
-    let joined;
     match reply.event {
         "Stop" => {
             if let Some(message) = reply.message.as_deref() {
@@ -133,16 +134,13 @@ pub(crate) fn emit_antigravity<O: Write, E: Write>(
             }
         }
         "SessionStart" => {
-            joined = [reply.message.as_deref(), reply.context.as_deref()]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            if !joined.is_empty() {
+            if reply.message.is_some() || reply.context.is_some() {
                 json.inject_steps.push(AntigravityStep {
                     system_message: AntigravitySystemMessage {
-                        system_message: &joined,
-                        metadata: None,
+                        system_message: reply.context.as_deref().unwrap_or_default(),
+                        metadata: reply.message.as_deref().map(|message| AntigravityMetadata {
+                            user_markdown: message,
+                        }),
                     },
                 });
             }

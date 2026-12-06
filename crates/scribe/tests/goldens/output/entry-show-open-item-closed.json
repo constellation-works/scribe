@@ -68,5 +68,6 @@
     }
   },
   "state": "closed",
-  "removal_instruction": null
+  "removal_instruction": null,
+  "review_proposals": []
 }

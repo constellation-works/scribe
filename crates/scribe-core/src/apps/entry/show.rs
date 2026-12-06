@@ -10,6 +10,9 @@ pub struct Shown {
     pub actions: super::written::Actions,
     /// For an entry approved from a pass claim, what admitted the claim.
     pub admitted: Option<crate::Admitted>,
+    /// The open proposals, for an open question's review cue
+    /// ([`crate::brief::review_proposals`]).
+    pub open_proposals: std::collections::BTreeSet<crate::ProposalId>,
 }
 
 /// `entry show`: the entry, its action state, and, for an entry approved
@@ -22,11 +25,13 @@ pub struct Shown {
 pub fn show<E>(ctx: &crate::runtime::Ctx<'_, E>, id: &str) -> crate::Result<Shown> {
     let entry = ctx.store.resolve_entry(id)?;
     let actions = super::written::Actions::load(ctx)?;
-    let admitted = ctx
-        .store
-        .read()
-        .proposals()
-        .all()?
+    let proposals = ctx.store.read().proposals().all()?;
+    let open_proposals = proposals
+        .iter()
+        .filter(|p| p.state == crate::ProposalState::Open)
+        .map(|p| p.id)
+        .collect();
+    let admitted = proposals
         .into_iter()
         .find(|p| {
             p.kind == crate::ProposalKind::Candidate
@@ -38,5 +43,6 @@ pub fn show<E>(ctx: &crate::runtime::Ctx<'_, E>, id: &str) -> crate::Result<Show
         entry,
         actions,
         admitted,
+        open_proposals,
     })
 }

@@ -50,11 +50,13 @@ pub(super) fn output(
         Outcome::Shown(shown) => {
             let shown = *shown;
             let actions = Actions(shown.actions);
+            let project = ctx.cwd_project();
             Output::Show {
                 record: Record::Entry(Box::new(
                     actions
                         .payload(&shown.entry, window)
-                        .with_admitted(shown.admitted),
+                        .with_admitted(shown.admitted)
+                        .with_review(&shown.entry, project.as_ref(), &shown.open_proposals),
                 )),
             }
         }
@@ -88,12 +90,19 @@ fn list(listed: entry::Listed, args: Option<&ListDisplay<'_>>, ctx: &Context) ->
         empty: &empty,
     };
     let actions = Actions(listed.actions);
+    // An open question's review cue is for the selected project: the
+    // `--project` filter, else the current directory's, as `brief` selects it.
+    let project = filter.project.clone().or_else(|| ctx.cwd_project());
     let records = Records::Entries(
         found
             .listing
             .items
             .iter()
-            .map(|e| actions.payload(e, args.is_some_and(|args| args.window)))
+            .map(|e| {
+                actions
+                    .payload(e, args.is_some_and(|args| args.window))
+                    .with_review(e, project.as_ref(), &listed.open_proposals)
+            })
             .collect(),
     );
     list_output(records, found.listing.total, &found.skipped, &notice)
