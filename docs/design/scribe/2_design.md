@@ -5873,10 +5873,14 @@ memory tally and its audit line.
      says "the user", even when `[user] name` is set, because memory is the
      generic shape every user gets.
 
-     The profile's Pinned section (§15.6) is exempt from both checks: it is
-     the user's own text, copied byte for byte by every rebuild. `memory_named`
-     covers the six generated profile sections (every section but Pinned) and
-     each promoted milestone, and nothing else.
+     Pinned is exempt from both checks, but only under the approved refresh
+     amendment (§15.6), which is not yet built: once built, `apply` runs the
+     `memory_named` test on the six generated profile sections (every section
+     but Pinned) and on each promoted milestone, without reading Pinned. The
+     session-pass screening above is built and unchanged: it runs on
+     session-pass memory elements, which have no Pinned section. For the
+     refresh amendment, `memory_named` covers the generated sections and
+     promoted milestones, and nothing else.
 8. **Sensitive and mood** (unchanged). Codes `memory_sensitive` and
    `memory_inferred`.
 
@@ -6046,7 +6050,7 @@ headings are fixed in code, in this order:
 | Goals | what the user says they are working towards, short and long term |
 | Environment | machines, tools, providers, languages |
 | How they work | descriptive habits, each linking the preference entries that bind (`preferences-12`); never states a rule of its own |
-| Pinned | the user's own text, copied byte for byte by every rebuild |
+| Pinned | the user's own text, which every rebuild copies with trailing whitespace (newline, carriage return, space, tab) aside |
 
 - **Pinned.** The job never changes it. A user who wants a fact kept writes
   it there.
@@ -6166,7 +6170,8 @@ user" clause does not apply to it.
 **Output checks** (model-free, before anything is written):
 
 - the seven headings, exactly, in order;
-- Pinned byte-identical;
+- Pinned unchanged apart from trailing whitespace (newline, carriage return,
+  space, tab);
 - at most 6,000 characters;
 - every linked entry id exists;
 - the redactor leaves it unchanged, and the credential and sensitive gates
@@ -6178,10 +6183,12 @@ user" clause does not apply to it.
 A failed check writes nothing, reports its code, and keeps the cursor. The
 next run retries.
 
-**Regression.** A refresh whose Pinned section is byte-identical and holds a
-known user name (for example `[user] name`) survives: neither `profile_pinned`
-nor `profile_named` is raised. The same name in a generated section is refused
-`profile_named`.
+**Regression.** A refresh whose Pinned section matches apart from trailing
+whitespace and holds a known user name (for example `[user] name`) survives:
+`profile_pinned` is not raised, and — once the amendment is built — neither
+is `profile_named`. The same name in a generated section will be refused
+`profile_named` once the amendment is built; until then no `profile_named`
+check runs on refresh output.
 
 **Write.** Files sit outside SQLite, so no transaction covers them. Every
 memory write (this job, and the pass's `now` and milestone writes) follows
@@ -7881,7 +7888,7 @@ The `scribe-memory-refresh` routine (`0 5 * * 0`, seeded `enabled: false`, `poli
 2. **`rebuild` (`when: "{{ steps.prepare.output.nothing_new }} == false"`, single-iteration loop, `max_iterations: 1`)**:
    - **`refresh` (`agent_loop`: `scribe_profile_refresh`, `output_schema_json: PROFILE_SCHEMA`, `fsProfile: reviewer`, `tools: []`, unconditional inside the loop)**: produces `ProfileAnswer` (`{profile, milestones}`). Its step output also carries Orbit's record of the invocation; `memory-refresh-apply` reads only the keys `response_result_fields` names (§19.3.1) and still refuses an unknown field among them.
    - **`apply` (`plugin.tool_call`: `scribe.memory-refresh-apply`, unconditional inside the loop, `allow_retry: true`)**:
-   - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` one of those sessions, not in the future, with no unread active session between the cursor and it; `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order, `Pinned` byte-identical, <= 6,000 chars, every `<tag>-<n>` in `known`, redactor/finance/sensitive gates) and milestone bounds, and, once the amendment is built, `memory_named` on the generated sections and promoted milestones (`Pinned` exempt, §15.5 item 7); it commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
+   - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` one of those sessions, not in the future, with no unread active session between the cursor and it; `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order, `Pinned` unchanged apart from trailing whitespace, <= 6,000 chars, every `<tag>-<n>` in `known`, redactor/finance/sensitive gates) and milestone bounds, and, once the amendment is built, `memory_named` on the generated sections and promoted milestones (`Pinned` exempt, §15.5 item 7); it commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
    - If `profile::check` or milestone validation refuses, returns `{status: "retry", correction}` without writing; one conditional `refresh_retry` (`when: "{{ steps.apply.output.status }} == retry"`, `scribe_profile_refresh` with `correction`) + `apply_retry` (`when: "{{ steps.apply.output.status }} == retry"`, `allow_retry: false`) runs before failing with the refusal code.
    - The two agent steps (`refresh`, `refresh_retry`) have a 300-second `timeout_seconds`, as `scribe-group-close`; `prepare` and the apply steps have 60.
    - Orbit renders a tool step's `default_input` and nothing under `config`, so both jobs that template a tool's input (this one and `scribe-group-close`) put it in `default_input.input`. A `when:` may read only the output of a step that always runs, so the `rebuild` loop carries the `nothing_new == false` guard while `refresh` and `apply` carry none of their own; the retry steps read `apply`'s status, which always runs inside the loop.
