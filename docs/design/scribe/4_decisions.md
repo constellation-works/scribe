@@ -6688,7 +6688,9 @@ exception; the socket ban and the `std::net` lints stay as they are.
   The printed package-scoped approval (`npm install -g --allow-scripts=…`) is
   offered with its condition, that `npm config get ignore-scripts` prints
   `false`: npm's `ignore-scripts` overrides `allow-scripts`, so an approval
-  under it runs no postinstall and reports nothing (npm 12.0.2).
+  under it runs no postinstall and reports nothing (npm 12.0.2). After an
+  approved reinstall, the retry names the restored package binary by path so
+  another installation earlier on `PATH` cannot receive the project update.
   Paths in printed commands are shell-quoted when they need it. If the executable path exists but cannot be read as a
   regular file, update reports `npm_binary_unusable` and converges nothing;
   repair or reinstall the package before retrying. Anything

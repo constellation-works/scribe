@@ -1163,7 +1163,8 @@ profile edits or passed `now` items; otherwise it exits 2 (`usage_error`)
 directing the caller to `orbit job run scribe-memory-refresh` (or `memory
 prepare` / `memory apply`). A `now` item counts as passed when it is more
 than 14 days past its date or a session closed it; `memory prepare` lists
-each in `inputs.passed` with `stem`, `date` and `title`. `memory prepare` prints the bounded inputs,
+each in `inputs.passed` with `stem`, `date`, `title` and `outcome`
+(`happened`, `cancelled`, or null for an expired open item). `memory prepare` prints the bounded inputs,
 optimistic `basis`, `cursor_to`, `session_ids`, `backlog`, `passed_stems`,
 `user_noun` and optional `[instructions] profile` override (or
 `nothing_new: true` when nothing is due). `memory apply` reads an apply JSON
