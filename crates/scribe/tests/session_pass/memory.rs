@@ -617,6 +617,41 @@ fn an_agent_task_or_continuation_goes_to_next_and_never_to_memory() {
 }
 
 #[test]
+fn model_next_fits_after_redaction_without_routed_notes() {
+    const SECRET: &str = "sv123456";
+    for items in [
+        vec![format!("{SECRET}{}", "x".repeat(990))],
+        vec![format!("{SECRET}{}", "x".repeat(970)), "second step".into()],
+        vec![format!("ordinary {SECRET}"), "second step".into()],
+    ] {
+        let s = Setup::new();
+        s.append(ON, &[line("user", "u-a", "Continue the work.")]);
+        let mut body = answer();
+        body["next"] = json!(items);
+        body["memory"] = json!([]);
+        s.answer(&body);
+        s.config("[redact]\nenv = [\"TEST_SECRET\"]\n");
+        s.scribe("/scribe on");
+        let out = s.run_pass(
+            &["session", "pass", "--session", ON, "--json"],
+            &[("TEST_SECRET", SECRET)],
+        );
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["passes"][0]["memory_routed"], 0, "{report}");
+        let record = s.record(ON).unwrap();
+        let next = record["next"].as_str().unwrap();
+        assert!(next.chars().count() <= 1000, "{next}");
+        assert!(next.contains("[redacted:TEST_SECRET]"), "{next}");
+        assert!(!next.contains(SECRET), "{next}");
+        assert_eq!(record["next_open"], next.lines().count(), "{record}");
+        if items[0].starts_with("ordinary") {
+            assert_eq!(next, "- ordinary [redacted:TEST_SECRET]\n- second step");
+        }
+    }
+}
+
+#[test]
 fn routed_titles_fit_the_persisted_next_after_redaction() {
     const SECRET: &str = "sv123456";
     let ask = "Can you prepare the release notes for me?";
