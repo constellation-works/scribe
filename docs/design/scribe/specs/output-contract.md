@@ -105,8 +105,13 @@ Decision hit titles identify the decider (`decision, by the user` or `decision, 
 
 Search hits are best first; on a tie entries come before sessions, then
 the newest first; transcripts newest first by
-`started`. Entries are oldest first (by `created`, then `started`, ties by
-id). Proposals are ordered by number; tags by name. Table output indents the
+`started`. Entry lists are newest first by `created`, proposal lists by
+`opened_at`, and mark lists by `at`; ties use ascending identity (entry or
+proposal id, or session, message and marker for marks). Filters precede the
+entry limit. An intake must consume all matching entries before advancing its
+timestamp cursor: a truncated newest-first list cannot advance it safely,
+and records sharing a timestamp must be consumed together. Tags are ordered
+by name. Table output indents the
 title two spaces per level; plain output does not indent, and the `parent`
 column carries the nesting.
 

@@ -61,7 +61,8 @@ answer it first and do this right after.
      - if the text brief shows an overflow line, run the listed command with
        `--json` to include every open and answered item before presenting the
        brief: `scribe entry list --tag open-item --state open --state answered
-       --json`;
+       --json`; reorder these newest-first list results open first, then oldest,
+       to match the brief;
      - take each structured item's asker from `item.asked_by`, because the
        list's `author` is who filed the entry and can be someone else; for a
        trial item with `item: null`, use `author.name`, the fallback the brief

@@ -6,7 +6,7 @@ Commands:
   add     Open a proposal, including against an entry of the user's
   update  Update the reason of an open agent proposal
   settle  Approve or reject a proposal or candidate
-  list    List every proposal by id and its settlement state
+  list    List proposals, newest first
   show    Show one proposal in full: a claim's context, subject and quote
   help    Print this message or the help of the given subcommand(s)
 

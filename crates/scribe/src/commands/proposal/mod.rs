@@ -38,7 +38,7 @@ pub(crate) enum ProposalCommand {
     /// Approves or rejects a proposal about an agent entry, or a claim on the user's instruction.
     #[command(after_help = settle::SETTLE_EXAMPLES)]
     Settle(SettleArgs),
-    /// List every proposal by id and its settlement state
+    /// List proposals, newest first
     #[command(after_help = list::LIST_EXAMPLES)]
     List(ListArgs),
     /// Show one proposal in full: a claim's context, subject and quote

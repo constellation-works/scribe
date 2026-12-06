@@ -1147,7 +1147,9 @@ tag it asks first. Three guards sit in the CLI and store:
 **The read surface.** An intake reads `entry list --tag <tag> --after
 <cursor> --json`: `--after` is an RFC 3339 instant, strictly after; the
 window is left out unless `--window` is given (`window_turns` always says
-its size). Each action entry's `action` object reports its age, cancel
+its size). Results are newest first. An intake consumes all matches, including
+all records at a shared timestamp, before advancing its cursor; a truncated
+`--limit` result cannot safely advance it. Each action entry's `action` object reports its age, cancel
 window and pickups. `ask` leaves action entries out unless the question's
 scope names their tag; the skill leaves them out of the session brief.
 

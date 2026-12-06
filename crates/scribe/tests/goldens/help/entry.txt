@@ -7,7 +7,7 @@ Commands:
   update  Update an entry's content or metadata
   retire  Retire an entry with a reason
   forget  Forget an entry for good on the user's instruction
-  list    List entries, oldest first
+  list    List entries, newest first
   show    Show one entry in full: what was said, its content and its cite
   pickup  Record pickup or rejection of an action entry
   answer  Record the user's checked answer to an open item

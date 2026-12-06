@@ -34,7 +34,7 @@ pub fn list<E>(
     };
     filter.dates = crate::DateRange::checked(input.since, input.until)
         .map_err(crate::runtime::errors::ReadError::Usage)?;
-    let proposals = ctx
+    let mut proposals: Vec<_> = ctx
         .store
         .read()
         .proposals()
@@ -42,5 +42,6 @@ pub fn list<E>(
         .into_iter()
         .filter(|p| filter.matches(p))
         .collect();
+    proposals.sort_by(|a, b| b.opened_at.cmp(&a.opened_at).then_with(|| a.id.cmp(&b.id)));
     Ok((filter, proposals))
 }

@@ -1,4 +1,4 @@
-List entries, oldest first
+List entries, newest first
 
 Usage: scribe entry list [OPTIONS]
 
@@ -16,7 +16,7 @@ Options:
       --author <NAME>       Only entries written under this author name, such as user or an agent's --author [default: any]
       --author-kind <KIND>  Only entries written through this channel: user (a #scribe line or an approval), agent (entry add) or scribe (an idea the session pass captured) [default: any] [possible values: user, agent, scribe]
       --state <STATE>       Only open items in this derived state; repeat it to accept any of them [default: any entry] [possible values: open, answered, closed, withdrawn]
-      --limit <N>           Show at most this many of the matching entries, 1 or more; --json reports the total and whether the list was cut [default: all]
+      --limit <N>           Show at most this many of the matching entries, 1 or more; --json reports the total and whether the list was cut; do not advance an intake cursor from a cut list [default: all]
   -h, --help                Print help
   -V, --version             Print version
 

@@ -81,7 +81,7 @@ pub(crate) struct ListArgs {
     pub(crate) state: Vec<ItemState>,
 
     /// Show at most this many of the matching entries, 1 or more; --json reports the total and
-    /// whether the list was cut [default: all]
+    /// whether the list was cut; do not advance an intake cursor from a cut list [default: all]
     #[arg(long, value_name = "N")]
     pub(crate) limit: Option<NonZeroUsize>,
 }

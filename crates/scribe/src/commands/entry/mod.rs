@@ -59,7 +59,7 @@ pub(crate) enum EntryCommand {
     /// Blanks the entry's text and keeps its id.
     #[command(after_help = forget::FORGET_EXAMPLES)]
     Forget(ForgetArgs),
-    /// List entries, oldest first
+    /// List entries, newest first
     #[command(after_help = list::LIST_EXAMPLES)]
     List(ListArgs),
     /// Show one entry in full: what was said, its content and its cite
