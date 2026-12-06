@@ -165,7 +165,20 @@ fn a_configured_name_replaces_the_user_in_every_prompt_but_memory() {
 fn an_instruction_override_reaches_the_request_and_the_contract_stays() {
     for model_use in [ModelUse::Session, ModelUse::SessionHeader] {
         let custom = "Catch only what {user} says about release dates. {User} decides.";
-        for user in [UserName::default(), UserName::named("Sam").unwrap()] {
+        for (user, resolved_custom) in [
+            (
+                UserName::default(),
+                "Catch only what the user says about release dates. The user decides.",
+            ),
+            (
+                UserName::named("Sam").unwrap(),
+                "Catch only what Sam says about release dates. Sam decides.",
+            ),
+            (
+                UserName::named("sam").unwrap(),
+                "Catch only what sam says about release dates. sam decides.",
+            ),
+        ] {
             let default = prompt(
                 model_use,
                 Voice {
@@ -191,6 +204,10 @@ fn an_instruction_override_reaches_the_request_and_the_contract_stays() {
                 overridden.strip_prefix(&filled),
                 Some(contract),
                 "{model_use:?}"
+            );
+            assert!(
+                overridden.starts_with(resolved_custom),
+                "{model_use:?}: {overridden}"
             );
             assert!(!overridden.contains(&shipped), "{model_use:?}");
         }

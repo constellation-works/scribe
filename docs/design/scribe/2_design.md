@@ -6469,8 +6469,12 @@ so no kind is ever unreadable outside the binary.
   say "the user". Prompts that support substitution use `[user] name` when
   set; session memory instructions always say "the user".
 - The `[user] name` substitution affects prompts only and replaces the noun in
-  place: "the user" reads "Sam", not "the user, Sam". `{User}` is the same noun
-  capitalised to open a sentence, "The user" by default.
+  place: "the user" reads as the configured name, not "the user, <name>". Both
+  `{user}` and `{User}` preserve the configured name's casing. Without a
+  configured name, `{user}` expands to "the user" and `{User}` to "The user".
+  For `[user] name = "sam"`, `{User} can help {user}.` resolves to
+  `sam can help sam.`; without a name, it resolves to
+  `The user can help the user.`
   Output labels and the brief never use the configured name, because they are
   parsed.
 - `AuthorKind::Daniel` becomes `AuthorKind::User`, serialised `user`.
