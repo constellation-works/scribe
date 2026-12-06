@@ -271,7 +271,8 @@ testing.rs           test support (test-support)
   own-shape methods. It imports nothing from `db/` or `repository/`, has no
   `check_*` function and reads no clock.
 - **The layout is moving.** [The store layout](docs/design/scribe/specs/store-layout.md)
-  takes `db/` apart in ten slices; slice 1 moved the mechanism to `driver/`
+  and its [governing decision](docs/design/scribe/4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
+  take `db/` apart in ten slices; slice 1 moved the mechanism to `driver/`
   and the record formats to `codec/`. `db/mod.rs` re-exports the moved items
   under their old `db::` names for the bodies not yet moved.
 - **In-layer orders (STD-02 R39):** the three multi-module layers in
@@ -310,9 +311,14 @@ testing.rs           test support (test-support)
 ### Upgrade boundary
 
 STD-02 R44 asks for the superseded readers, the migrations and the importer
-to sit in one unit. Scribe has no such unit, so the rule is review-only.
-[The decision](docs/design/scribe/4_decisions.md#legacy-readers-migrations-and-the-importer-stay-spread-std-02-r44)
-records each retained boundary and when to reassess it. As built:
+to sit in one unit. The current [store layout decision](docs/design/scribe/4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
+governs the ten-slice migration and records each retained boundary and when
+to reassess it. The delivered slice is slice 1: it moved storage mechanisms
+to `driver/` and record formats to `codec/`. `MIGRATIONS` lives in
+`driver/sqlite/schema/` as the live schema; legacy detection and archive import
+remain under `db/` for now. Later slices 2 and 9 gather the importer, refusal
+and archive erasure in a legacy unit. The R44 rule stays review-only during
+this transition. As built:
 
 - **Schema.** `MIGRATIONS` in `driver/sqlite/schema/mod.rs` lists the
   cw-sqlite steps in order. Each step sits in the file of the table family it

@@ -5643,7 +5643,7 @@ scribe's own, and why:
 
 - **Read caps.** The kit reads only with a cap the caller states. The store
   states 64 MiB for a record, document, stamp, memory file, config or spooled
-  audit line, and 1 GiB for a file of a legacy archive (`db/files.rs`).
+  audit line, and 1 GiB for a file of a legacy archive (`driver/files.rs`).
 - **The root may be a link** ([Store state is owner-only](#store-state-is-owner-only-and-checked-on-every-load)). The kit refuses a link at the
   directory it is asked about, so the store resolves a link at the root alone
   and asks the kit about the directory it names. Nothing inside the root is
@@ -5854,16 +5854,17 @@ instead of querying `PRAGMA user_version`.
 
 What stays in scribe, per the cw-kit design:
 
-- **Thread-local write scope and savepoints** (`db/scope.rs`, `db/write.rs`):
+- **Thread-local write scope and savepoints** (`driver/sqlite/scope.rs`, `db/write.rs`):
   `Store::transaction` and `Store::write_step` hold an `Rc<cw_sqlite::Writer>`
   across multi-step writes, savepoints, in-transaction reads, and same-commit
   audit rows.
-- **Post-forget WAL truncation policy** (`db/mod.rs::truncate_wal` /
+- **Post-forget WAL truncation policy** (`driver/sqlite/mod.rs::truncate_wal` /
   `truncate_wal_of`): calls `Writer::checkpoint_truncate` /
   `Db::checkpoint_truncate` after commit and logs a warning (rather than failing
   the already-committed forget) if a concurrent reader still blocks truncation
   past the lock wait.
-- **Migration steps and queries** (`db/mod.rs::MIGRATIONS` and `db/*.rs`):
+- **Migration steps and queries** (`driver/sqlite/schema/mod.rs::MIGRATIONS`
+  and `driver/sqlite/schema/*.rs`):
   `V1` inserts `meta` via `Step::function`, and `V9` / `V10` carry
   `Step::checkpoint_truncate_before()` to preserve the schema 8/9 WAL cleanup
   barrier.
@@ -5916,7 +5917,7 @@ requires a lint expectation on the narrowest item that needs it.
 
 ### Decision
 
-The six filesystem exceptions in `db/files.rs` stay on their individual
+The six filesystem exceptions in `driver/files.rs` stay on their individual
 statements rather than moving to a module-level `#![expect]`. This is a scoped
 deviation from §R6's prescribed placement, following §R35's narrowest-item
 rule. A module-wide expectation would also cover a future raw SQLite open in
@@ -5960,7 +5961,7 @@ STD-03@2 §R2. A module-wide `#![expect(clippy::disallowed_methods)]` in
 The `Command::spawn` expectation in `providers/cli.rs` is placed on the
 single `cmd.spawn()` statement in `supervise` rather than at module scope.
 This is a scoped deviation from STD-02@8 §R6's module-level placement,
-following §R35's narrowest-item rule and matching `db/files.rs`. The
+following §R35's narrowest-item rule and matching `driver/files.rs`. The
 `provider-cli-fixture` check in `check-gates.sh` compiles the production
 adapter and verifies that `supervise` passes with `sync_channel(1)` in
 `drain`, while direct `exit`, an unbounded `mpsc::channel()` in `drain`, and
