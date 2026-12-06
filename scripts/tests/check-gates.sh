@@ -1102,8 +1102,20 @@ for file in driver/sqlite/scope.rs db/docs.rs; do
 done
 
 # A statement that changes the schema appears only under driver/sqlite/schema/,
-# in any keyword case, with a line break between its keywords (a real newline,
-# an escaped \n or \t, a backslash continuation), and after an escaped line break.
+# in any keyword case, with whitespace in the decoded SQL, including escaped
+# newlines and a space preserved before a Rust line continuation.
+# Check the key spellings against rustc's values as well as the gate below.
+cat >"$work/schema-values.rs" <<'RS'
+fn main() {
+    assert_eq!("SELECT create\
+    table FROM t;", "SELECT createtable FROM t;");
+    assert_eq!("DROP \
+    INDEX t_a;", "DROP INDEX t_a;");
+    assert_eq!("create\x0atable t (a TEXT);", "create\ntable t (a TEXT);");
+}
+RS
+rustc "$work/schema-values.rs" -o "$work/schema-values"
+"$work/schema-values"
 for stmt in 'CREATE TABLE t (a TEXT) STRICT;' 'ALTER TABLE t ADD COLUMN b TEXT;' 'DROP TABLE t;' \
   'CREATE INDEX t_a ON t (a);' 'CREATE UNIQUE INDEX t_a ON t (a);' 'DROP INDEX t_a;' \
   'CREATE TRIGGER t_ai AFTER INSERT ON t BEGIN SELECT 1; END;' 'DROP TRIGGER t_ai;' \
@@ -1113,7 +1125,8 @@ for stmt in 'CREATE TABLE t (a TEXT) STRICT;' 'ALTER TABLE t ADD COLUMN b TEXT;'
   'create virtual table f using fts5(a);' 'create View v as select 1;' \
   'Create Temp Table t2 (a text);' 'create temporary view v2 as select 1;' \
   $'CREATE\n    TABLE t (a TEXT);' 'CREATE\nTABLE t (a TEXT);' 'ALTER\tTABLE t ADD COLUMN b TEXT;' \
-  $'DROP\\\n    INDEX t_a;' 'select 1;\nCREATE TABLE t (a TEXT);' 'select 1;\tdrop table t;'; do
+  $'DROP \\\n    INDEX t_a;' 'create\x0atable t (a TEXT);' \
+  'select 1;\nCREATE TABLE t (a TEXT);' 'select 1;\tdrop table t;'; do
   bad=$(store_tree "store-schema-$n")
   printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/db/docs.rs"
   expect fail check-dependency-direction.sh "$bad" "db/docs.rs holding: $stmt"
@@ -1121,17 +1134,30 @@ for stmt in 'CREATE TABLE t (a TEXT) STRICT;' 'ALTER TABLE t ADD COLUMN b TEXT;'
     echo "check-gates: FAIL: missing schema-statement diagnostic for $stmt" >&2
     fail=1
   fi
+  if ! grep -Fq "db/docs.rs:1:const S: &str = \"${stmt%%$'\n'*}" "$work/out"; then
+    echo "check-gates: FAIL: missing offending source line for $stmt" >&2
+    fail=1
+  fi
   ok=$(store_tree "store-schema-ok-$n")
   printf 'pub(super) const S: &str = "%s";\n' "$stmt" >"$ok/crates/scribe-store/src/driver/sqlite/schema/docs.rs"
   expect pass check-dependency-direction.sh "$ok" "driver/sqlite/schema/docs.rs holding: $stmt"
 done
+bad=$(store_tree "store-schema-source-line")
+printf 'const S: &str = "select 1;\nCREATE TABLE t (a TEXT);";\n' >"$bad/crates/scribe-store/src/db/docs.rs"
+expect fail check-dependency-direction.sh "$bad" "DDL on the second line of a literal"
+if ! grep -Fq 'db/docs.rs:2:CREATE TABLE t (a TEXT);";' "$work/out"; then
+  echo "check-gates: FAIL: schema diagnostic did not retain the offending source line" >&2
+  fail=1
+fi
 for text in '// CREATE TABLE t (a TEXT);' '// create table t (a text);' \
   'const S: &str = "SELECT created FROM t; DELETE FROM t";' \
   'const S: &str = "INSERT INTO t (a) VALUES (1)";' \
   'const S: &str = "select created, dropped from t where tablet = 1";' \
   'const S: &str = "update t set index_no = 2 where drop_at is null";' \
   'const S: &str = "create a table of contents";' \
-  $'const S: &str = "select drop\n    tablet from t";'; do
+  'const S: &str = r"create\ntable t (a TEXT);";' \
+  $'const S: &str = "select drop\n    tablet from t";' \
+  $'const S: &str = "SELECT create\\\n    table FROM t;";'; do
   ok=$(store_tree "store-schema-near-$n")
   printf '%s\n' "$text" >"$ok/crates/scribe-store/src/db/docs.rs"
   expect pass check-dependency-direction.sh "$ok" "db/docs.rs holding: $text"
