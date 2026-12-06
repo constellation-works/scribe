@@ -344,6 +344,53 @@ fn migrated_legacy_now_route() {
 }
 
 #[test]
+fn unconfirmed_forget_reads_schema_21_history_without_migrating() {
+    const STEM: &str = "2026-12-01-release-ships";
+    const BODY: &str = "retained schema 21 memory";
+    let fx = Fixture::seeded();
+    seed_records(&fx.root(), &[&support::entry_text(99, "schema fixture")]);
+    let conn = Connection::open(fx.root().join("scribe.db")).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE memory_history DROP COLUMN reason;
+         PRAGMA user_version = 21;",
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO memory_history (item, kind, text, sources, removed_at)
+         VALUES (?1, 'now', ?2, '[]', '2026-11-02T20:00:00Z')",
+        (STEM, BODY),
+    )
+    .unwrap();
+    drop(conn);
+    let before = std::fs::read(fx.root().join("scribe.db")).unwrap();
+    for (id, code) in [
+        (STEM, "confirm_required"),
+        ("absent-stem", "memory_not_found"),
+    ] {
+        let out = fx.check(
+            Cli(&["memory", "forget", id, "--author", "opus", "--json"]),
+            Code(1),
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(code), "{stderr}");
+        assert_eq!(std::fs::read(fx.root().join("scribe.db")).unwrap(), before);
+    }
+    let conn = Connection::open(fx.root().join("scribe.db")).unwrap();
+    let version: u32 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 21);
+    let text: String = conn
+        .query_row(
+            "SELECT text FROM memory_history WHERE item = ?1",
+            [STEM],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(text, BODY);
+}
+
+#[test]
 fn public_forgets_leave_no_copy_of_erased_text_in_the_store() {
     entry_routes();
     concurrent_entries();

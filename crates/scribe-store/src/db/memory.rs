@@ -364,7 +364,7 @@ impl<'a> Writer<'a> {
 
     /// The history rows of `kinds`, oldest first.
     pub(crate) fn history(&self, kinds: &[&str]) -> Result<Vec<HistoryRow>> {
-        history_rows(self.conn, &self.path, kinds, None)
+        history_rows(self.conn, &self.path, kinds, None, true)
     }
 
     fn err(&self, e: rusqlite::Error) -> Error {
@@ -509,13 +509,15 @@ fn history_rows(
     path: &Path,
     kinds: &[&str],
     item: Option<&str>,
+    has_reason: bool,
 ) -> Result<Vec<HistoryRow>> {
     let err = |e| db_error("read", path, e);
+    let reason = if has_reason { "reason" } else { "NULL" };
     let mut select = conn
-        .prepare(
-            "SELECT item, kind, text, sources, removed_at, reason
-             FROM memory_history WHERE ?1 IS NULL OR item = ?1 ORDER BY id",
-        )
+        .prepare(&format!(
+            "SELECT item, kind, text, sources, removed_at, {reason}
+             FROM memory_history WHERE ?1 IS NULL OR item = ?1 ORDER BY id"
+        ))
         .map_err(err)?;
     let rows = select
         .query_map([item], |row| {
@@ -554,7 +556,7 @@ pub(crate) fn history_of(root: &Path, item: &str, kinds: &[&str]) -> Result<Vec<
         if version == 0 {
             return Ok(Vec::new());
         }
-        history_rows(conn, path, kinds, Some(item))
+        history_rows(conn, path, kinds, Some(item), version >= 22)
     })?;
     Ok(found)
 }
