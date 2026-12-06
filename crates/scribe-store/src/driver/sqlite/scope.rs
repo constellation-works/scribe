@@ -36,36 +36,41 @@ struct Active {
 }
 
 thread_local! {
-    static ACTIVE: RefCell<Option<Active>> = const { RefCell::new(None) };
+    /// Every write in progress on this thread, outermost first. A write on
+    /// another root nested inside one keeps the outer entry, so the outer
+    /// write's reads still find their connection while the inner one runs.
+    static ACTIVE: RefCell<Vec<Active>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Holds `conn` as this thread's write connection for `root` until dropped.
 pub(crate) struct Scope {
-    previous: Option<Option<Active>>,
+    /// The depth of the stack below this scope's entry; `None` once left.
+    depth: Option<usize>,
 }
 
 impl Scope {
     /// Make `conn` the connection every step of this write under `root`
     /// uses.
     pub(crate) fn enter(root: &Path, conn: Rc<SqliteWriter>) -> Self {
-        let previous = ACTIVE.with(|a| {
-            a.replace(Some(Active {
+        let depth = ACTIVE.with(|a| {
+            let mut stack = a.borrow_mut();
+            let depth = stack.len();
+            stack.push(Active {
                 root: root.to_path_buf(),
                 conn,
                 truncate: false,
-            }))
+            });
+            depth
         });
-        Self {
-            previous: Some(previous),
-        }
+        Self { depth: Some(depth) }
     }
 
     /// Ask the outermost commit under `root` to empty the WAL; `false` when
     /// no write is in progress there, so the caller checkpoints itself.
     pub(crate) fn truncate_later(root: &Path) -> bool {
         ACTIVE.with(|a| {
-            let mut active = a.borrow_mut();
-            match active.as_mut().filter(|a| a.root == root) {
+            let mut stack = a.borrow_mut();
+            match stack.iter_mut().rev().find(|a| a.root == root) {
                 Some(a) => {
                     a.truncate = true;
                     true
@@ -75,19 +80,29 @@ impl Scope {
         })
     }
 
+    /// Remove the entry at `depth` (and anything left above it). Scopes
+    /// leave in reverse order of entry, so it is the tail.
+    fn pop_at(depth: usize) -> Option<Active> {
+        ACTIVE.with(|a| {
+            let mut stack = a.borrow_mut();
+            let at = depth.min(stack.len());
+            stack.split_off(at).into_iter().next()
+        })
+    }
+
     /// Leave the scope; `true` when a step asked for a WAL truncate.
     pub(crate) fn leave(mut self) -> bool {
-        let previous = self.previous.take().unwrap_or_default();
-        ACTIVE.with(|a| a.replace(previous).is_some_and(|a| a.truncate))
+        self.depth
+            .take()
+            .and_then(Self::pop_at)
+            .is_some_and(|a| a.truncate)
     }
 }
 
 impl Drop for Scope {
     fn drop(&mut self) {
-        if let Some(previous) = self.previous.take() {
-            ACTIVE.with(|a| {
-                a.replace(previous);
-            });
+        if let Some(depth) = self.depth.take() {
+            Self::pop_at(depth);
         }
     }
 }
@@ -185,8 +200,9 @@ impl Drop for Tx<'_> {
 pub(crate) fn active(root: &Path) -> Option<Rc<SqliteWriter>> {
     ACTIVE.with(|a| {
         a.borrow()
-            .as_ref()
-            .filter(|a| a.root == root)
+            .iter()
+            .rev()
+            .find(|a| a.root == root)
             .map(|a| Rc::clone(&a.conn))
     })
 }

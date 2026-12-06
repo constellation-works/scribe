@@ -539,7 +539,19 @@ fn another_store_commit_preserves_the_outer_transaction_writer() {
 
         let result: Result<(), Error> = a.transaction(|| {
             a.write(|tx| tx.entries().put(&pending_a, true))?;
-            b.write(|tx| tx.entries().put(&committed_b, true))?;
+            b.write(|tx| {
+                tx.entries().put(&committed_b, true)?;
+                assert_eq!(
+                    a.read().entries().get(&pending_a.id).unwrap(),
+                    pending_a,
+                    "A's pending row stays visible inside B's running write"
+                );
+                assert!(
+                    a.in_write() && b.in_write(),
+                    "both roots keep their write state"
+                );
+                Ok::<(), Error>(())
+            })?;
             assert_eq!(a.read().entries().get(&pending_a.id).unwrap(), pending_a);
             if commit_outer {
                 Ok(())
