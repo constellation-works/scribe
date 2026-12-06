@@ -440,6 +440,52 @@ fn the_next_pass_reads_only_what_came_after_scribed_through() {
 }
 
 #[test]
+fn catch_up_isolates_duplicate_transcript_ids() {
+    let setup = Setup::new();
+    setup.switch_on();
+    setup.run(&fixed(Ok(answer())));
+    setup.append(&[line("user", "u-2", "A new unmarked turn.")]);
+    let duplicate_dir = setup.dir.path().join("home/.claude/projects/-other");
+    std::fs::create_dir_all(&duplicate_dir).unwrap();
+    std::fs::copy(
+        setup.transcript(NEVER),
+        duplicate_dir.join(format!("{NEVER}.jsonl")),
+    )
+    .unwrap();
+
+    let models = fixed(Ok(answer()));
+    let passes = setup.run(&models);
+    assert_eq!(passes.len(), 1);
+    assert_eq!(passes[0].result, "written", "{:?}", passes[0]);
+    assert_eq!(models.asked.borrow()[0].messages[0].uuid, "u-2");
+
+    // The duplicate itself remains ineligible, even when switched on.
+    let other: SessionId = NEVER.parse().unwrap();
+    setup
+        .ctx
+        .store()
+        .update_control(|state| {
+            control::switch(state, &other, &Switch::On, setup.ctx.now());
+            state.sessions.get_mut(&other).unwrap().due = false;
+        })
+        .unwrap();
+    let skipped = fixed(Ok(answer()));
+    assert!(setup.run(&skipped).is_empty());
+    assert!(skipped.asked.borrow().is_empty());
+    assert!(setup.ctx.store().session(&other).is_err());
+    let explicit = drive(&setup.ctx, &skipped, &[other], false);
+    assert_eq!(explicit.passes[0].result, "failed");
+    assert!(
+        explicit.passes[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("duplicate")
+    );
+    assert!(skipped.asked.borrow().is_empty());
+}
+
+#[test]
 fn catch_up_admits_the_oldest_progress_before_a_growing_hook_marked_session() {
     let setup = Setup::new();
     setup.switch_on();
