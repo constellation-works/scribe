@@ -113,8 +113,12 @@ Orbit runs session-pass, catalog and rebuild activities using the
 `session_distill_crew` and `session_header_crew` plugin settings.
 `[instructions] session` and `session_header` supply local guidance.
 
-Stop and SessionEnd mark opted-in sessions due. `scribe session pass` settles
-sessions with no new window and prints the job command when there is more work.
+Stop and SessionEnd mark opted-in sessions due. The routine also checks
+switched-on transcript tails for new turns after the last pass, including
+turns the hooks missed.
+
+`scribe session pass` settles sessions with no new window and prints the
+job command when there is more work.
 Run `orbit job run scribe-session-pass` from an authorized workspace. To select
 a switched-on session explicitly, add `--input 'sessions=["<id>"]'`.
 The Orbit routine ships disabled.

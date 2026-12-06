@@ -48,4 +48,5 @@ pub(super) const MIGRATIONS: &[Step] = &[
     Step::sql(archive::V20),
     Step::sql(documents::V21),
     Step::function(memory::migrate_v22),
+    Step::function(meta::migrate_v23),
 ];

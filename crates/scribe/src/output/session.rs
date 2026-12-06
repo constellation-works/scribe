@@ -468,7 +468,7 @@ impl PassFailure for PassReport {
                 ));
             }
             crate::error::CliError::PassFailed(format!(
-                "{} session pass(es) failed: {}; each stays due with retry backoff; use 'orbit job run scribe-session-pass' with explicit sessions to retry now",
+                "{} session pass(es) failed: {}; automatic retries use backoff; use 'orbit job run scribe-session-pass' with explicit sessions to retry now",
                 failed.len(),
                 failed.join(", ")
             ))

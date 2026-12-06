@@ -82,8 +82,7 @@ pub struct PassPayload {
     pub segments: Option<usize>,
     /// The requesting agent for a rebuild; null for routine passes.
     pub author: Option<crate::Author>,
-    /// Always `false`: a failed pass stays due and is never given up. Kept
-    /// because the `--json` shape is a contract.
+    /// Always `false`. Kept because the `--json` shape is a contract.
     pub gave_up: bool,
     /// A redacted, bounded explanation for a failure; absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -541,6 +540,7 @@ impl<E: PortError> Job<'_, E> {
         data: &Conversation,
         window: &Window,
         mut distilled: pass::Distilled,
+        checkpoint: super::PassWrite,
     ) -> Result<Option<SessionRecord>, PassError> {
         let Window {
             offset, end, last, ..
@@ -672,7 +672,7 @@ impl<E: PortError> Job<'_, E> {
         let candidates =
             pass::candidate_drafts(&candidate_answers, messages, &record, &self.config.tags);
         let mode = if !last {
-            super::PassWrite::Checkpoint
+            checkpoint
         } else if self.catalog.as_ref().is_some_and(|c| c.ended) {
             super::PassWrite::CatalogFinal
         } else if self.catalog.is_some() {

@@ -5,7 +5,7 @@
 
 #[cfg(unix)]
 use scribe_tools::transcript::ClaudeRead;
-use scribe_tools::transcript::{self, DiscoverError, Discovered, Scope};
+use scribe_tools::transcript::{self, DiscoverError, Discovered, Message, Scope};
 use std::path::{Path, PathBuf};
 
 use crate::SessionId;
@@ -41,6 +41,15 @@ pub(crate) fn read_checked(
     session: &SessionId,
 ) -> Result<Option<Vec<u8>>, Unreadable> {
     transcript::read_checked(&scope(ctx), path, session)
+}
+
+/// Read only the checked transcript tail ([`transcript::read_tail`]).
+pub(crate) fn read_tail(
+    ctx: &Context,
+    path: &Path,
+    session: &SessionId,
+) -> Result<Option<Vec<Message>>, Unreadable> {
+    transcript::read_tail(&scope(ctx), path, session)
 }
 
 /// [`read_checked`] without its Codex rollout check

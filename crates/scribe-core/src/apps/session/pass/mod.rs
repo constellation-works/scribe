@@ -246,6 +246,8 @@ struct PassParts<'a> {
 pub enum PassWrite {
     /// An intermediate window. Force the session due.
     Checkpoint,
+    /// An intermediate catch-up window. The next run probes for its remainder.
+    CatchUpCheckpoint,
     /// The last window of an ordinary pass. `bool` is `ran_final`.
     Settle(bool),
     /// The last window of a live catalog: stay on and due, clear backoff.
@@ -460,7 +462,9 @@ fn write_pass_candidates(
                             time::OffsetDateTime::UNIX_EPOCH,
                         );
                     }
-                    PassWrite::Checkpoint | PassWrite::CatalogLive => {}
+                    PassWrite::Checkpoint
+                    | PassWrite::CatchUpCheckpoint
+                    | PassWrite::CatalogLive => {}
                 }
             },
         )?;

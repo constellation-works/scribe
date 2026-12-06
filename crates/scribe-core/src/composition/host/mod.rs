@@ -6,6 +6,7 @@
 mod tests;
 pub(crate) mod transcripts;
 
+use scribe_tools::transcript::Message;
 use std::path::{Path, PathBuf};
 use time::{OffsetDateTime, UtcOffset};
 
@@ -130,6 +131,15 @@ impl Transcripts for Context {
         session: &SessionId,
     ) -> Result<Option<Vec<u8>>, Unreadable> {
         payload::read_checked(&self.with_provider(provider), path, session)
+    }
+
+    fn read_tail(
+        &self,
+        provider: Provider,
+        path: &Path,
+        session: &SessionId,
+    ) -> Result<Option<Vec<Message>>, Unreadable> {
+        payload::read_tail(&self.with_provider(provider), path, session)
     }
 
     fn read_checked_unparsed(

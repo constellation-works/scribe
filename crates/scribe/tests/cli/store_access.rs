@@ -417,7 +417,12 @@ fn audited_commands_preflight_before_any_audit_effect() {
                 assert_eq!(error["code"], "store_too_new", "{newer} {args:?}: {error}");
                 if newer == "unsettled" {
                     let message = error["error"].as_str().unwrap();
-                    for part in ["999", "22", "may not have taken effect", "wrote nothing"] {
+                    for part in [
+                        "999",
+                        "supports through version 23",
+                        "may not have taken effect",
+                        "wrote nothing",
+                    ] {
                         assert!(message.contains(part), "{message}");
                     }
                 }

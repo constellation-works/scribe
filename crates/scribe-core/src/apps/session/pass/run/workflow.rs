@@ -1,5 +1,7 @@
 //! The deterministic sides of the session-pass job.
 
+mod selection;
+
 use scribe_tools::activity_output;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -10,9 +12,11 @@ use super::{
     PortError, Redactor, SessionControl, SessionId, control, memory, pass, refuse_forgotten,
 };
 use crate::Provider;
+use crate::apps::session::pass::PassWrite;
 use crate::apps::session::rules::pass::window_digest;
 use crate::apps::tag::ConfigReads;
 use crate::models::{PassMessage, SessionAnswer, SessionHeader, SessionWindowInput};
+use selection::ProbeMode;
 
 /// How long after a job's first prepare a later session or window may start:
 /// a window may take two 120-second activity attempts and the job must end
@@ -209,6 +213,9 @@ pub struct Basis {
     /// The catalog job's selection, so apply and fail catalog with it.
     #[serde(default)]
     catalog: Option<CatalogSelection>,
+    /// This window was discovered without a hook's due flag.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    catch_up: bool,
     #[serde(default)]
     cursor_seal: String,
     #[serde(default)]
@@ -228,26 +235,36 @@ impl Basis {
         &self.session_id
     }
 
+    fn failure_due(&self) -> FailureDue {
+        if self.catch_up {
+            FailureDue::ProbeAgain
+        } else {
+            FailureDue::MarkDue
+        }
+    }
+
     fn seal_of(&self) -> String {
         let updated = self.expected_updated.and_then(|at| {
             at.format(&time::format_description::well_known::Rfc3339)
                 .ok()
         });
-        seal(
-            "basis",
-            &json!([
-                self.session_id,
-                updated,
-                self.expected_through,
-                self.switch,
-                self.window_end_uuid,
-                self.last_window,
-                self.digest,
-                self.memory_stems,
-                self.catalog,
-                self.cursor_seal,
-            ]),
-        )
+        let fields = json!([
+            self.session_id,
+            updated,
+            self.expected_through,
+            self.switch,
+            self.window_end_uuid,
+            self.last_window,
+            self.digest,
+            self.memory_stems,
+            self.catalog,
+            self.cursor_seal,
+        ]);
+        if self.catch_up {
+            seal("catch-up basis", &fields)
+        } else {
+            seal("basis", &fields)
+        }
     }
 
     fn sealed(mut self) -> Self {
@@ -265,6 +282,13 @@ impl Basis {
             ))
         }
     }
+}
+
+/// Whether an unmarked failure should acquire a durable due flag.
+#[derive(Clone, Copy)]
+enum FailureDue {
+    MarkDue,
+    ProbeAgain,
 }
 
 /// A selected window, model-free settlement, or end of the run.
@@ -452,6 +476,7 @@ pub struct FailInput {
 }
 
 enum Preparation {
+    Skip,
     NeedsModel,
     Settled(Box<PassPayload>),
     Window(Box<(Basis, Value)>),
@@ -521,6 +546,7 @@ pub(crate) fn fail<E: PortError>(
         &basis.switch,
         basis.expected_updated,
         true,
+        basis.failure_due(),
     )? {
         return Ok(None);
     }
@@ -627,33 +653,27 @@ fn check_progress<E: PortError>(
 fn select<E: PortError>(
     ctx: &Ctx<'_, E>,
     input: &SessionPassInput,
+    probes: ProbeMode,
 ) -> Result<Cursor, PassRunError<E>> {
     let named = named(ctx, input)?;
     for id in &named {
         refuse_forgotten(ctx.store, id)?;
     }
-    let state = ctx.store.read().sessions().control()?;
-    if let Some(catalog) = &input.catalog {
-        check_catalog(catalog, &named, &state)?;
-    }
-    let selected = if named.is_empty() {
-        control::due(&state)
-    } else {
-        control::chosen(&state, &named).map_err(PassRunError::SessionNotOn)?
-    };
     let max = admit_max(input, &named);
-    let now = ctx.clock.now();
     let mut cursor = Cursor {
         catalog: input.catalog.clone(),
         ..Cursor::default()
     };
-    for (id, switch) in selected {
-        let ready = !named.is_empty() || switch.retry_after.is_none_or(|at| now >= at);
-        if ready && cursor.sessions.len() < max {
-            cursor.sessions.push(id);
-        } else {
-            cursor.remaining += 1;
+    if named.is_empty() && input.catalog.is_none() {
+        selection::automatic(ctx, max, probes, &mut cursor)?;
+    } else {
+        let state = ctx.store.read().sessions().control()?;
+        if let Some(catalog) = &input.catalog {
+            check_catalog(catalog, &named, &state)?;
         }
+        let chosen = control::chosen(&state, &named).map_err(PassRunError::SessionNotOn)?;
+        cursor.remaining = chosen.len().saturating_sub(max);
+        cursor.sessions = chosen.into_iter().take(max).map(|(id, _)| id).collect();
     }
     Ok(cursor)
 }
@@ -666,7 +686,7 @@ pub(crate) fn prepare<E: PortError>(
     let cursor = match input.progress.into_iter().next() {
         Some(progress) => check_progress(ctx, &input.selection, progress.cursor)?,
         None => {
-            let mut cursor = select(ctx, &input.selection)?;
+            let mut cursor = select(ctx, &input.selection, ProbeMode::Advance)?;
             // The job's run starts here: later sessions and windows start
             // only before the cutoff. A catalog has no deadline.
             if input.selection.catalog.is_none() {
@@ -689,7 +709,7 @@ pub(crate) fn settle_only<E: PortError>(
     selection: SessionPassInput,
     provider: Provider,
 ) -> Result<PassReport, PassRunError<E>> {
-    let mut cursor = select(ctx, &selection)?;
+    let mut cursor = select(ctx, &selection, ProbeMode::Preview)?;
     let mut passes = Vec::new();
     let mut forced = Vec::new();
     let mut pending = 0;
@@ -772,15 +792,19 @@ fn prepare_one<E: PortError>(
         return Ok(result);
     };
     let found = ctx.store.read().sessions().loaded()?;
-    let allowed = |switch: &&SessionControl| {
-        switch.on
-            && (!selection.sessions.is_empty()
-                || (switch.due && switch.retry_after.is_none_or(|at| ctx.clock.now() >= at)))
-    };
-    let Some(switch) = found.control.get(&id).filter(allowed) else {
+    let automatic = selection.sessions.is_empty();
+    let Some(switch) = found.control.get(&id).filter(|switch| switch.on) else {
         result.cursor.advance();
         return Ok(result);
     };
+    let previous = found.records.iter().find(|record| record.id == id);
+    let catch_up = automatic && !switch.due;
+    if (automatic && switch.retry_after.is_some_and(|at| ctx.clock.now() < at))
+        || (catch_up && (switch.final_pass || selection::is_final(previous)))
+    {
+        result.cursor.advance();
+        return Ok(result);
+    }
     let config = ctx.store.read().tags().config()?;
     // A transcript-only CLI pass can determine whether it needs model work
     // before resolving any credential variables for settlement or preparation.
@@ -792,7 +816,6 @@ fn prepare_one<E: PortError>(
             .redactor(&config)
             .map_err(PassRunError::Port)?
     };
-    let previous = found.records.iter().find(|r| r.id == id);
     let corrupt = found
         .skipped
         .iter()
@@ -839,11 +862,18 @@ fn prepare_one<E: PortError>(
     }
     let selected = data.and_then(|data| {
         let Some((data, offset)) = data else {
+            if catch_up {
+                selection::report_probe_skip(&id, "transcript_unavailable");
+                return Ok(Preparation::Skip);
+            }
             return job
                 .nothing_new(previous, true)
                 .map(|payload| Preparation::Settled(Box::new(payload)));
         };
         if offset >= data.conversation.len() {
+            if catch_up {
+                return Ok(Preparation::Skip);
+            }
             return job
                 .nothing_new(previous, false)
                 .map(|payload| Preparation::Settled(Box::new(payload)));
@@ -877,6 +907,7 @@ fn prepare_one<E: PortError>(
                 .map(|item| item.stem.clone())
                 .collect(),
             catalog: selection.catalog.clone(),
+            catch_up,
             cursor_seal: result.cursor.seal_of(),
             seal: String::new(),
         }
@@ -887,6 +918,7 @@ fn prepare_one<E: PortError>(
         ))))
     });
     match selected {
+        Ok(Preparation::Skip) => result.cursor.advance(),
         Ok(Preparation::NeedsModel) => result.needs_model = true,
         Ok(Preparation::Window(window)) => {
             let (basis, request) = *window;
@@ -909,6 +941,11 @@ fn prepare_one<E: PortError>(
                     switch,
                     previous.map(|p| p.updated),
                     corrupt.is_none(),
+                    if catch_up {
+                        FailureDue::ProbeAgain
+                    } else {
+                        FailureDue::MarkDue
+                    },
                 )?;
             }
             result.cursor.remaining += 1;
@@ -1006,7 +1043,14 @@ pub(crate) fn apply<E: PortError>(
     // The activity failed: its fallback recorded backoff (this records it
     // when nothing did), and the run moves on to the next session.
     let Some(mut answer) = answer else {
-        let recorded = record_failure(ctx, id, &basis.switch, basis.expected_updated, true)?;
+        let recorded = record_failure(
+            ctx,
+            id,
+            &basis.switch,
+            basis.expected_updated,
+            true,
+            basis.failure_due(),
+        )?;
         cursor.remaining += 1;
         cursor.advance();
         let reply = ApplyOutput::new(ApplyStatus::Failed, cursor);
@@ -1036,6 +1080,7 @@ pub(crate) fn apply<E: PortError>(
                     &basis.switch,
                     previous.map(|record| record.updated),
                     true,
+                    basis.failure_due(),
                 )?;
             }
             cursor.remaining += 1;
@@ -1052,7 +1097,14 @@ pub(crate) fn apply<E: PortError>(
                   job: &mut Job<'_, E>,
                   err: PassError|
      -> Result<ApplyOutput, PassRunError<E>> {
-        if !record_failure(ctx, id, &basis.switch, basis.expected_updated, true)? {
+        if !record_failure(
+            ctx,
+            id,
+            &basis.switch,
+            basis.expected_updated,
+            true,
+            basis.failure_due(),
+        )? {
             return stale(cursor, job);
         }
         cursor.remaining += 1;
@@ -1155,7 +1207,12 @@ pub(crate) fn apply<E: PortError>(
     };
     match distilled {
         Ok(distilled) => {
-            let record = match job.commit(previous, &data, &window, distilled) {
+            let checkpoint = if basis.catch_up {
+                PassWrite::CatchUpCheckpoint
+            } else {
+                PassWrite::Checkpoint
+            };
+            let record = match job.commit(previous, &data, &window, distilled, checkpoint) {
                 Ok(record) => record,
                 Err(err) if err.code == "record_changed" => return stale(cursor, &mut job),
                 Err(err) => return failed(cursor, &mut job, err),
@@ -1169,7 +1226,14 @@ pub(crate) fn apply<E: PortError>(
             Ok(ApplyOutput::new(ApplyStatus::Written, cursor).reported(payload, &mut job))
         }
         Err(err) => {
-            if !record_failure(ctx, id, &basis.switch, basis.expected_updated, true)? {
+            if !record_failure(
+                ctx,
+                id,
+                &basis.switch,
+                basis.expected_updated,
+                true,
+                basis.failure_due(),
+            )? {
                 return stale(cursor, &mut job);
             }
             let reason = correction
@@ -1189,6 +1253,7 @@ fn record_failure<E: PortError>(
     expected_switch: &SessionControl,
     expected_updated: Option<OffsetDateTime>,
     check_record: bool,
+    due: FailureDue,
 ) -> crate::Result<bool> {
     ctx.store.write(|tx| {
         let mut loaded = tx.sessions().loaded()?;
@@ -1200,8 +1265,15 @@ fn record_failure<E: PortError>(
         {
             return Ok(false);
         }
-        tx.sessions()
-            .change_control(|state| control::fail(state, id, ctx.clock.now()))?;
+        let now = ctx.clock.now();
+        tx.sessions().change_control(|state| match due {
+            FailureDue::MarkDue => control::fail(state, id, now),
+            FailureDue::ProbeAgain => {
+                if let Some(switch) = state.sessions.get_mut(id) {
+                    control::back_off(switch, now);
+                }
+            }
+        })?;
         Ok(true)
     })
 }

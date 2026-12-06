@@ -367,11 +367,16 @@ pub fn settle(state: &mut ControlState, session: &SessionId, ran_final: bool) ->
 pub fn fail(state: &mut ControlState, session: &SessionId, now: OffsetDateTime) {
     if let Some(control) = state.sessions.get_mut(session).filter(|c| c.on) {
         control.due = true;
-        control.consecutive_failures = control.consecutive_failures.saturating_add(1);
-        let shift = control.consecutive_failures.saturating_sub(1).min(4);
-        let minutes = (5i64 << shift).min(60);
-        control.retry_after = Some(now.saturating_add(time::Duration::minutes(minutes)));
+        back_off(control, now);
     }
+}
+
+/// Delay another automatic attempt without changing how the session is due.
+pub(crate) fn back_off(control: &mut SessionControl, now: OffsetDateTime) {
+    control.consecutive_failures = control.consecutive_failures.saturating_add(1);
+    let shift = control.consecutive_failures.saturating_sub(1).min(4);
+    let minutes = (5i64 << shift).min(60);
+    control.retry_after = Some(now.saturating_add(time::Duration::minutes(minutes)));
 }
 
 /// The sessions a pass should run for, oldest id first: on and due. A

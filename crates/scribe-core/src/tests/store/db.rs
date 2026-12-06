@@ -4,6 +4,7 @@
 //! never load on a real host).
 
 use scribe_store::fixtures::T0;
+use std::num::NonZeroI64;
 use std::path::Path;
 use std::time::Duration;
 
@@ -112,7 +113,7 @@ fn the_first_write_creates_an_owner_only_wal_database_at_the_current_schema() {
         .unwrap();
     assert_eq!(written, 1);
     let (version, store_id) = db::meta(dir.path()).unwrap().unwrap();
-    assert_eq!(version, 22);
+    assert_eq!(version, 23);
     assert_eq!(store_id.len(), 32);
     // PERSIST_WAL: both companions outlive the last connection.
     for name in [DB_FILE, "scribe.db-wal", "scribe.db-shm"] {
@@ -121,6 +122,35 @@ fn the_first_write_creates_an_owner_only_wal_database_at_the_current_schema() {
         #[cfg(unix)]
         assert_eq!(mode(&path), 0o600, "{name}");
     }
+}
+
+#[test]
+fn a_capped_pass_scan_can_start_on_schema_22_and_keeps_a_newer_position() {
+    let dir = private_tempdir();
+    let store = Store::open(dir.path());
+    store
+        .write_messages(&[message("s-1", "m-1", "seed")], &Redactor::default())
+        .unwrap();
+    let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
+    conn.execute_batch("ALTER TABLE meta DROP COLUMN pass_scan_after; PRAGMA user_version = 22;")
+        .unwrap();
+    drop(conn);
+
+    let scan_after = || store.read().sessions().pass_scan_after().unwrap();
+    assert_eq!(scan_after(), None);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 22);
+    let through = NonZeroI64::new(64).unwrap();
+    store
+        .write(|tx| tx.sessions().advance_pass_scan(None, through))
+        .unwrap();
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 23);
+    assert_eq!(scan_after(), Some(through));
+
+    let stale = NonZeroI64::new(63).unwrap();
+    store
+        .write(|tx| tx.sessions().advance_pass_scan(None, stale))
+        .unwrap();
+    assert_eq!(scan_after(), Some(through));
 }
 
 #[test]
@@ -358,7 +388,7 @@ fn schema_nine_checkpoint_reports_a_neutral_holder_when_a_writer_is_active() {
             &Redactor::default(),
         )
         .unwrap();
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 22);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 23);
 }
 
 #[test]
@@ -539,7 +569,7 @@ fn concurrent_writer_processes_all_commit_under_wal_and_busy_timeout() {
         .search_messages(&tokens("merge"))
         .unwrap();
     assert_eq!(found.matches.len(), WRITERS * WINDOWS * 3);
-    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 22);
+    assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 23);
 }
 
 #[test]
@@ -2172,7 +2202,7 @@ fn schema_seventeen_replaces_trial_registrations_and_preserves_trial_rows() {
             &Redactor::default(),
         )
         .unwrap();
-    assert_eq!(db::meta(root).unwrap().unwrap().0, 22);
+    assert_eq!(db::meta(root).unwrap().unwrap().0, 23);
     read_trial();
     let conn = rusqlite::Connection::open(root.join(DB_FILE)).unwrap();
     let names: String = conn
@@ -2221,7 +2251,7 @@ fn schema_nineteen_marks_possible_restorations_and_preserves_existing_marks() {
         store
             .write_messages(&[message("upgrade", "m", "upgrade")], &Redactor::default())
             .unwrap();
-        assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 22);
+        assert_eq!(db::meta(dir.path()).unwrap().unwrap().0, 23);
         let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
         let marks: Vec<(i64, i64)> = conn
             .prepare("SELECT position, restarted FROM group_members ORDER BY position")
@@ -2350,7 +2380,8 @@ fn group_rows_preserve_route_labels_and_legacy_default() {
     {
         let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
         conn.execute_batch(
-            "PRAGMA user_version = 22; DROP TABLE group_members; DROP TABLE group_seats; DROP TABLE groups;",
+            "PRAGMA user_version = 23;
+             DROP TABLE group_members; DROP TABLE group_seats; DROP TABLE groups;",
         )
         .unwrap();
     }

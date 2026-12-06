@@ -134,6 +134,18 @@ pub trait Transcripts {
         session: &SessionId,
     ) -> Result<Option<Vec<u8>>, Unreadable>;
 
+    /// Read a bounded tail of complete messages from a checked transcript.
+    ///
+    /// # Errors
+    ///
+    /// [`Unreadable`]. A missing file returns `Ok(None)`.
+    fn read_tail(
+        &self,
+        provider: Provider,
+        path: &Path,
+        session: &SessionId,
+    ) -> Result<Option<Vec<scribe_tools::transcript::Message>>, Unreadable>;
+
     /// [`Transcripts::read_checked`] without its Codex rollout check: the
     /// file's path, type, owner, mode and size are checked on one open handle
     /// and its bytes returned unparsed. It differs from `read_checked` only

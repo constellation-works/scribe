@@ -1,4 +1,42 @@
 #[test]
+fn catch_up_reports_unavailable_transcripts_without_admitting_them() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.pass();
+    assert_eq!(setup.control()["due"], false);
+    let path = setup.transcript(ON);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o620)).unwrap();
+    let refused = setup.run(&["session", "pass-prepare"], b"{}");
+    assert!(refused.status.success(), "{}", text(&refused.stderr));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&refused.stdout).unwrap()["done"],
+        true
+    );
+    let warning = text(&refused.stderr);
+    assert!(
+        warning.contains(ON) && warning.contains("provenance_failed"),
+        "{warning}"
+    );
+
+    std::fs::remove_file(path).unwrap();
+    let missing = setup.run(&["session", "pass-prepare"], b"{}");
+    assert!(missing.status.success(), "{}", text(&missing.stderr));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&missing.stdout).unwrap()["done"],
+        true
+    );
+    let warning = text(&missing.stderr);
+    assert!(
+        warning.contains(ON) && warning.contains("transcript_missing"),
+        "{warning}"
+    );
+    assert_eq!(setup.control()["due"], false);
+    assert_eq!(setup.control()["retry_after"], Value::Null);
+}
+
+#[test]
 fn a_seeded_switch_is_read_without_writes_and_a_pass_writes_the_retry_state() {
     let setup = Setup::new();
     setup.config("");
@@ -477,7 +515,12 @@ fn session_names_a_switched_on_session_whose_due_was_cleared_and_passes_it() {
         "retry_after": null, "pending_links": [], "cataloged_by": null}}});
     setup.config("");
     support::seed_records(&setup.fx.root(), &[&control.to_string()]);
-    assert_eq!(setup.pass()["passes"], json!([]), "nothing is due");
+    let preview = setup.run_any(&["session", "pass", "--json"], b"");
+    assert!(preview.status.success(), "{}", text(&preview.stderr));
+    let report: Value = serde_json::from_slice(&preview.stdout).unwrap();
+    assert_eq!(report, json!({"passes": [], "remaining": 1}));
+    assert!(text(&preview.stderr).contains("orbit job run scribe-session-pass"));
+    assert_eq!(setup.control()["due"], false);
     assert!(setup.prompts().is_empty());
 
     let queued = setup.run_any(&["session", "pass", "--session", ON, "--json"], b"");

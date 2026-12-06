@@ -112,3 +112,21 @@ fn store_id(path: &Path, created: &str) -> String {
 fn now() -> String {
     stamp(OffsetDateTime::now_utc())
 }
+
+/// Store the automatic pass's scan position. A reset schema version can
+/// already have the column, so replay keeps the saved position.
+pub(super) fn migrate_v23(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    let has_position = tx.query_row(
+        "SELECT EXISTS (
+             SELECT 1 FROM pragma_table_info('meta') WHERE name = 'pass_scan_after'
+         )",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !has_position {
+        tx.execute_batch(
+            "ALTER TABLE meta ADD COLUMN pass_scan_after INTEGER CHECK (pass_scan_after > 0);",
+        )?;
+    }
+    Ok(())
+}

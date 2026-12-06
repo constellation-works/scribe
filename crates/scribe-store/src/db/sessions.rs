@@ -27,7 +27,7 @@ use cw_sqlite::rusqlite::types::Value as Sql;
 use cw_sqlite::rusqlite::{self, Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
-use std::num::NonZeroU64;
+use std::num::{NonZeroI64, NonZeroU64};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
@@ -175,6 +175,21 @@ impl<'c> SessionTx<'c> {
     /// Every switch and Codex cursor.
     pub(crate) fn control(&self) -> Result<ControlState> {
         control(&self.tx, &self.path)
+    }
+
+    /// Advance the scan only if another prepare has not advanced it first.
+    pub(crate) fn advance_pass_scan(
+        &self,
+        previous: Option<NonZeroI64>,
+        through: NonZeroI64,
+    ) -> Result<()> {
+        self.tx
+            .execute(
+                "UPDATE meta SET pass_scan_after = ?1 WHERE id = 1 AND pass_scan_after IS ?2",
+                (through, previous),
+            )
+            .map_err(|err| self.fail(err))?;
+        Ok(())
     }
 
     /// Write a record whole; returns its row number.
@@ -397,6 +412,20 @@ pub(crate) fn read_control(root: &Path) -> Result<Option<ControlState>> {
             return Ok(None);
         }
         control(conn, path).map(Some)
+    })?;
+    Ok(found)
+}
+
+/// The catch-up scan's last checked session number from a capped batch.
+pub(crate) fn read_pass_scan(root: &Path) -> Result<Option<NonZeroI64>> {
+    let (found, _) = read(root, |conn, version, path| {
+        if version < 23 {
+            return Ok(None);
+        }
+        conn.query_row("SELECT pass_scan_after FROM meta WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .map_err(|err| db_error("read", path, err))
     })?;
     Ok(found)
 }

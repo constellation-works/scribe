@@ -25,7 +25,7 @@ mod tests;
 use scribe_store::ClaudeCapturePosition;
 use scribe_store::Provider;
 use scribe_store::session::SessionId;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
 use crate::fs::{self, File, Metadata};
@@ -34,6 +34,12 @@ use crate::fs::{self, File, Metadata};
 // until ORB-27921 PR 5-12), at this module's path.
 pub use attribution::{attribute, mention_counts};
 pub use parse::*;
+
+const PASS_TAIL_BYTES: u64 = 256 * 1024;
+
+const CODEX_HEADER_BYTES: u64 = 64 * 1024;
+
+const MAX_CHECKED_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Where a provider's transcripts are, and which provider's they are.
 pub struct Scope<'a> {
@@ -353,6 +359,69 @@ pub fn read_checked(
     Ok(Some(bytes))
 }
 
+/// Read complete conversation records from a bounded tail of a checked
+/// transcript. Codex also checks its opening identity on the same handle.
+/// The caller must use a full checked read before preparing model input.
+///
+/// # Errors
+///
+/// [`Unreadable`]. A path that no longer exists returns `Ok(None)`.
+pub fn read_tail(
+    scope: &Scope<'_>,
+    path: &Path,
+    session: &SessionId,
+) -> Result<Option<Vec<Message>>, Unreadable> {
+    let Some((mut file, meta)) = open_checked(scope, path, session)? else {
+        return Ok(None);
+    };
+    if scope.provider != Provider::ClaudeCode && meta.len() > MAX_CHECKED_BYTES {
+        return Err(Unreadable::Refused(transcript_too_large(scope.provider)));
+    }
+    let mut header = Vec::new();
+    if scope.provider == Provider::Codex {
+        (&mut file)
+            .take(CODEX_HEADER_BYTES)
+            .read_to_end(&mut header)
+            .map_err(Unreadable::Io)?;
+    }
+    let start = meta.len().saturating_sub(PASS_TAIL_BYTES);
+    file.seek(SeekFrom::Start(start)).map_err(Unreadable::Io)?;
+    let mut bytes = Vec::new();
+    file.take(meta.len() - start)
+        .read_to_end(&mut bytes)
+        .map_err(Unreadable::Io)?;
+    if u64::try_from(bytes.len()).ok() != Some(meta.len() - start) {
+        return Err(Unreadable::Io(std::io::Error::from(
+            std::io::ErrorKind::UnexpectedEof,
+        )));
+    }
+
+    // Exclude the first (possibly cut) line and the provider's unfinished
+    // final line. Read only through the original snapshot's end.
+    let mut tail = bytes.as_slice();
+    if start > 0 {
+        tail = tail
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .map_or(&[], |at| &tail[at + 1..]);
+    }
+    let complete_end = tail
+        .iter()
+        .rposition(|&byte| byte == b'\n')
+        .map_or(0, |at| at + 1);
+    if complete_end < tail.len()
+        && serde_json::from_slice::<serde::de::IgnoredAny>(&tail[complete_end..]).is_err()
+    {
+        tail = &tail[..complete_end];
+    }
+    let messages = match scope.provider {
+        Provider::ClaudeCode => Ok(parse_claude(tail).0),
+        Provider::Codex => codex::tail_messages(&header, tail, session),
+        Provider::Antigravity => antigravity::parse(tail),
+    };
+    messages.map(Some).map_err(Unreadable::Refused)
+}
+
 /// [`read_checked`] without its Codex rollout check: the file's path,
 /// type, owner, mode and size are checked on the one open handle and its
 /// bytes returned unparsed, for a caller that classifies a Codex session
@@ -501,16 +570,12 @@ fn read_opened(
         file.read_to_end(&mut bytes)?;
         return Ok(bytes);
     }
-    const MAX: u64 = 64 * 1024 * 1024;
     let mut bytes = Vec::new();
-    (&mut file).take(MAX + 1).read_to_end(&mut bytes)?;
-    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX {
-        let name = if scope.provider == Provider::Antigravity {
-            "Antigravity"
-        } else {
-            "Codex"
-        };
-        return Err(invalid(format!("{name} transcript exceeds 64 MiB")));
+    (&mut file)
+        .take(MAX_CHECKED_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_CHECKED_BYTES {
+        return Err(invalid(transcript_too_large(scope.provider)));
     }
     if scope.provider == Provider::Antigravity {
         antigravity::parse(&bytes).map_err(invalid)?;
@@ -529,6 +594,15 @@ fn read_opened(
         )));
     }
     Ok(bytes)
+}
+
+fn transcript_too_large(provider: Provider) -> String {
+    let name = if provider == Provider::Antigravity {
+        "Antigravity"
+    } else {
+        "Codex"
+    };
+    format!("{name} transcript exceeds 64 MiB")
 }
 
 /// The session id a directory entry is named for, if its name is a transcript's.
