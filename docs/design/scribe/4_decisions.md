@@ -5641,9 +5641,12 @@ pinned here at one satellites commit.
 scribe's store calls `cw-fs` and keeps no copy of a file mechanism. What stays
 scribe's own, and why:
 
-- **Read caps.** The kit reads only with a cap the caller states. The store
-  states 64 MiB for a record, document, stamp, memory file, config or spooled
-  audit line, and 1 GiB for a file of a legacy archive (`driver/files.rs`).
+- **Read caps.** The kit reads only with a cap the caller states. The store's
+  ordinary file reads are capped at 64 MiB for one record, document, stamp,
+  memory file or config. Reads of one file in a legacy archive are capped at
+  1 GiB (`driver/files.rs`), including an archived session transcript or
+  `audit.jsonl`. The live root `audit.jsonl` is the kit's audit file, outside
+  the store file reads.
 - **The root may be a link** ([Store state is owner-only](#store-state-is-owner-only-and-checked-on-every-load)). The kit refuses a link at the
   directory it is asked about, so the store resolves a link at the root alone
   and asks the kit about the directory it names. Nothing inside the root is
@@ -5856,8 +5859,10 @@ What stays in scribe, per the cw-kit design:
 
 - **Thread-local write scope and savepoints** (`driver/sqlite/scope.rs`, `db/write.rs`):
   `Store::transaction` and `Store::write_step` hold an `Rc<cw_sqlite::Writer>`
-  across multi-step writes, savepoints, in-transaction reads, and same-commit
-  audit rows.
+  across multi-step SQLite writes, savepoints and in-transaction reads. The
+  kit's audit log is the separate root `audit.jsonl`, not rows in `scribe.db`:
+  itemized starts are admitted before the SQLite transaction commits, and
+  outcome rows are written after the command finishes.
 - **Post-forget WAL truncation policy** (`driver/sqlite/mod.rs::truncate_wal` /
   `truncate_wal_of`): calls `Writer::checkpoint_truncate` /
   `Db::checkpoint_truncate` after commit and logs a warning (rather than failing
@@ -5917,7 +5922,7 @@ requires a lint expectation on the narrowest item that needs it.
 
 ### Decision
 
-The six filesystem exceptions in `driver/files.rs` stay on their individual
+The seven filesystem exceptions in `driver/files.rs` stay on their individual
 statements rather than moving to a module-level `#![expect]`. This is a scoped
 deviation from §R6's prescribed placement, following §R35's narrowest-item
 rule. A module-wide expectation would also cover a future raw SQLite open in
