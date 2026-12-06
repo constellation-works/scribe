@@ -5902,7 +5902,7 @@ no filter of its own: a rewritten slug would hide the refusal.
 
 | Phrase in the quote | Range |
 |---|---|
-| `YYYY-MM-DD`, `M/D`, `D Month`, `Month D` (month-name forms may have an optional year and optional valid ordinal suffix) | that day; without a year, the next such day within the plausibility window |
+| `YYYY-MM-DD`, `M/D`, `M/D/YYYY`, `D Month`, `Month D` (slash forms take no ordinal suffix; month-name forms may have an optional year and optional valid ordinal suffix) | that day; without a year, the next such day within the plausibility window |
 | `today`, `tonight`, `this morning`, `this afternoon`, `this evening` | the turn's date |
 | `tomorrow`; `the day after tomorrow` | +1; +2 |
 | a weekday (`Friday`, `on Friday`, `this Friday`, `by Friday`) | the next such day, 0–6 days ahead |
@@ -5910,6 +5910,10 @@ no filter of its own: a rewritten slug would hide the refusal.
 | `this week`; `next week`; `this weekend`; `next weekend` | to the coming Sunday; the next Monday–Sunday; the coming Saturday–Sunday; the one after |
 | `end of the month`, `end of month`; `next month` | the month's last 3 days; the next month |
 | `in N days`, `in N weeks` | turn + N days ±1; turn + 7N days ±3 |
+
+A slash date with a year names that year: `5/2/2026` is 2026-05-02 on any turn
+date. A slash date without one, `5/2`, is the next 5/2 on or after the turn's
+date: 2027-05-02 on 2026-12-02.
 
 A word like "deadline" or "due" alone is not a date phrase. The turn's local
 date uses the machine's UTC offset, read by the CLI at pass time. Messages

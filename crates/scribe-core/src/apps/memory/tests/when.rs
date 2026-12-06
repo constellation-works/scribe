@@ -8,6 +8,8 @@ fn resolves_table() {
     let cases = [
         ("2026-12-20", date!(2026 - 12 - 20), date!(2026 - 12 - 20)),
         ("12/20", date!(2026 - 12 - 20), date!(2026 - 12 - 20)),
+        ("5/2/2026", date!(2026 - 05 - 02), date!(2026 - 05 - 02)),
+        ("5/2", date!(2027 - 05 - 02), date!(2027 - 05 - 02)),
         (
             "20th December 2026",
             date!(2026 - 12 - 20),
@@ -76,6 +78,7 @@ fn resolves_table() {
         "2x May",
         "May 2th",
         "May 12st",
+        "5/2nd",
     ] {
         assert_eq!(when(phrase, today), None, "{phrase}");
     }
