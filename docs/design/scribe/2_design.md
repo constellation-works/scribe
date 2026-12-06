@@ -6447,7 +6447,9 @@ so no kind is ever unreadable outside the binary.
 - Fixed prompt text, skill text, hook messages, help, errors and output labels
   say "the user". Prompts that support substitution use `[user] name` when
   set; session memory instructions always say "the user".
-- The `[user] name` substitution affects prompts only ("the user, <name>").
+- The `[user] name` substitution affects prompts only and replaces the noun in
+  place: "the user" reads "Sam", not "the user, Sam". `{User}` is the same noun
+  capitalised to open a sentence, "The user" by default.
   Output labels and the brief never use the configured name, because they are
   parsed.
 - `AuthorKind::Daniel` becomes `AuthorKind::User`, serialised `user`.
@@ -6468,7 +6470,7 @@ so no kind is ever unreadable outside the binary.
 | `[user] name` | how supported prompts name the user; session memory always says "the user" | none: "the user" |
 | `[tags.<name>]` `description`, `aliases`, `stale_after_days`, `action`, `require_quote`, `ask_first` | a tag's settings, as today | `preference` and `standard` as in §15.2 |
 | `[tags.<name>.capture]` `from`, `route`, `triggers`, `criteria`, `not`, `max_open` | what a catcher catches and what a catch becomes | as in §15.2; a new tag captures nothing until it has triggers |
-| `[instructions] session`, `session_header`, `profile`, `group_summary` (`annotation`, `consistency`, `removal` are accepted, checked and ignored since ORB-27911) | the user's own guidance, nonempty after trimming and at most 4,000 characters each, with no control characters other than newlines and tabs, added to that prompt in a delimited "the user's instructions" block placed **before** the fixed output contract; an ignored key is checked the same way but reaches no model | empty |
+| `[instructions] session`, `session_header`, `profile`, `group_summary` (`annotation`, `consistency`, `removal` are accepted, checked and ignored since ORB-27911) | the user's own guidance, nonempty after trimming and at most 4,000 characters each, with no control characters other than newlines and tabs, added to that prompt in a delimited "the user's instructions" block placed **before** the fixed output contract; an ignored key is checked the same way but reaches no model; `{user}` and `{User}` expand in `session`, `session_header` and `profile` only, while `group_summary` reaches its summary activity as written | empty |
 | `[sessions] inactive_after_days`, cadence keys | as today | as today |
 
 **What stays fixed in code:**
@@ -7314,7 +7316,7 @@ first check and again before the commit, so a slug reused after a close or a
 concurrent reopen cannot apply an old request to the replacement group. The
 user's explicit ask satisfies the accident guard. The caller
 takes no seat, and the success audit names the consenting message id, as `open`
-does. Without a quote the seat rule above applies unchanged. `group evidence` reads up to 16 recent active handoffs and 32 recent stored user turns, clipped per source, and returns a digest without an audit or write lock. The closer drafts a summary and supplies it with `--summary` (or `--summary -` on stdin), or explicitly selects `--no-summary`. `--if-evidence` checks the digest in the close transaction. The summary is redacted and must be 1–4,000 characters before and after redaction; related references are appended. Orbit's `scribe-group-close` job can draft the summary through its configurable `group_summary_crew` (default `haiku`); optional `[instructions] group_summary` guidance is carried to that activity. The closing
+does. Without a quote the seat rule above applies unchanged. `group evidence` reads up to 16 recent active handoffs and 32 recent stored user turns, clipped per source, and returns a digest without an audit or write lock. The closer drafts a summary and supplies it with `--summary` (or `--summary -` on stdin), or explicitly selects `--no-summary`. `--if-evidence` checks the digest in the close transaction. The summary is redacted and must be 1–4,000 characters before and after redaction; related references are appended. Orbit's `scribe-group-close` job can draft the summary through its configurable `group_summary_crew` (default `haiku`); optional `[instructions] group_summary` guidance is carried to that activity as written, with no `{user}` placeholder expansion. The closing
 timestamp, summary and success audit commit together. If store cleanup fails
 after that commit, the CLI reports the cleanup error and the committed success
 audit remains the sole audit for the attempt. Once admitted, a refusal or
