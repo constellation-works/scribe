@@ -1,6 +1,6 @@
 {
   "name": "@orbit-tools/scribe",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "npm proxy for the Scribe CLI. Downloads the matching native binary from GitHub Releases on install, verifies its SHA-256 and forwards all invocations.",
   "bin": {
     "scribe": "bin/scribe.js"

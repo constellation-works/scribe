@@ -31,7 +31,7 @@ use crate::support::command::with_env;
 use crate::support::command::{Json, Text};
 use subject::*;
 use support::command::Exit::{Capture, Success};
-use support::{Fixture, context_of, make_private, pass, text};
+use support::{Fixture, context_of, make_private, pass, schema, text};
 
 #[test]
 fn pass_candidate_waits_for_typed_approval_and_keeps_original_user_cite() {

@@ -493,7 +493,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "scribe"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "clap",
  "cw-app",
@@ -513,7 +513,7 @@ dependencies = [
 
 [[package]]
 name = "scribe-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "cw-app",
  "cw-base",
@@ -535,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "scribe-store"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "cw-app",
  "cw-base",
@@ -553,7 +553,7 @@ dependencies = [
 
 [[package]]
 name = "scribe-tools"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "rustix",
  "scribe-store",
