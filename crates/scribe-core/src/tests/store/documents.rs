@@ -526,6 +526,36 @@ fn a_repository_write_joins_the_outer_transaction() {
     assert!(held(&store));
 }
 
+#[test]
+fn another_store_commit_preserves_the_outer_transaction_writer() {
+    for commit_outer in [false, true] {
+        let dir = private_tempdir();
+        let root_a = dir.path().join("a");
+        let root_b = dir.path().join("b");
+        let a = seeded(&root_a);
+        let b = seeded(&root_b);
+        let pending_a = entry("preferences-3", 2, "outer pending entry");
+        let committed_b = entry("preferences-3", 2, "inner committed entry");
+
+        let result: Result<(), Error> = a.transaction(|| {
+            a.write(|tx| tx.entries().put(&pending_a, true))?;
+            b.write(|tx| tx.entries().put(&committed_b, true))?;
+            assert_eq!(a.read().entries().get(&pending_a.id).unwrap(), pending_a);
+            if commit_outer {
+                Ok(())
+            } else {
+                Err(Error::corrupt(&root_a, "roll back outer transaction"))
+            }
+        });
+        assert_eq!(result.is_ok(), commit_outer);
+        assert_eq!(a.read().entries().get(&pending_a.id).is_ok(), commit_outer);
+        assert_eq!(
+            b.read().entries().get(&committed_b.id).unwrap(),
+            committed_b
+        );
+    }
+}
+
 /// `store migrate` imports an archive in the write's transaction: a
 /// failure after it rolls back the import and keeps
 /// the directory; success commits both and removes the directory.
