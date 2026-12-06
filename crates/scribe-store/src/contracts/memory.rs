@@ -295,6 +295,10 @@ pub enum Refusal {
     /// `memory_unknown`: an update naming no listed `now` item, or a
     /// completion naming no pending candidate of this session.
     Unknown,
+    /// The event was reported before its date.
+    CloseEarly,
+    /// Cancellation was not stated in the quote.
+    CloseUnstated,
     /// `memory_pending_full`: the session already holds `MAX_PENDING`
     /// undated candidates.
     PendingFull,
@@ -327,6 +331,8 @@ impl Refusal {
             Self::Undated => "memory_undated",
             Self::NotStated => "memory_not_stated",
             Self::Unknown => "memory_unknown",
+            Self::CloseEarly => "memory_close_early",
+            Self::CloseUnstated => "memory_close_unstated",
             Self::PendingFull => "memory_pending_full",
             Self::AgentTask => "memory_agent_task",
             Self::Continuation => "memory_continuation",

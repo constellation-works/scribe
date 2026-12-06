@@ -153,6 +153,7 @@ fn draft(kind: ElementKind, title: &str, date: Option<Date>, turn: &str) -> Draf
             now_kind: NowKind::Event,
             update: None,
             completes: None,
+            outcome: None,
         },
         date,
         turn: turn.to_owned(),
@@ -832,5 +833,80 @@ fn date_words_are_required_and_use_the_turns_local_date() {
     assert_eq!(
         memory::plan(&[item], &[], &[], &[], &session(1), &guard).1,
         [Refusal::DateUnsaid]
+    );
+}
+
+#[test]
+fn close_checks_outcomes_and_cites_the_turn() {
+    use crate::store::CloseOutcome;
+    let item = now_item("2026-12-12-wedding", date!(2026 - 12 - 12), "Wedding");
+    let mut answer = element("close", "", "The wedding happened");
+    answer.update = Some(item.stem.to_string());
+    answer.outcome = Some("happened".into());
+    let checked = check_one(answer.clone(), "The wedding happened").unwrap();
+    let mut close = draft(ElementKind::Close, "", None, "The wedding happened");
+    close.checked = checked;
+    close.at = time::macros::datetime!(2026-12-12 12:00 UTC);
+    let second = session(2);
+    let (changes, refusals) = plan(
+        &[close.clone()],
+        std::slice::from_ref(&item),
+        &[],
+        &[],
+        &second,
+    );
+    assert!(refusals.is_empty());
+    let PassChange::Now(closed, cites) = &changes[0] else {
+        panic!("expected now write")
+    };
+    assert_eq!(
+        closed.closed.as_ref().unwrap().outcome,
+        CloseOutcome::Happened
+    );
+    assert_eq!(closed.closed.as_ref().unwrap().session, second);
+    assert_eq!(cites, &[(session(2), "u-1".to_owned())]);
+    assert!(!memory::block(None, std::slice::from_ref(closed), &[]).contains("Wedding"));
+    close.at = time::macros::datetime!(2026-12-11 12:00 UTC);
+    assert_eq!(
+        plan(
+            &[close.clone()],
+            std::slice::from_ref(&item),
+            &[],
+            &[],
+            &second
+        )
+        .1,
+        [Refusal::CloseEarly]
+    );
+    assert_eq!(
+        plan(&[close.clone()], &[], &[], &[], &second).1,
+        [Refusal::Unknown]
+    );
+    close.checked.outcome = Some(CloseOutcome::Cancelled);
+    assert_eq!(
+        plan(
+            &[close.clone()],
+            std::slice::from_ref(&item),
+            &[],
+            &[],
+            &second
+        )
+        .1,
+        [Refusal::CloseUnstated]
+    );
+    close.checked.quote = "The wedding was called off".into();
+    close.turn = close.checked.quote.clone();
+    let (changes, refused) = plan(&[close], &[item], &[], &[], &second);
+    assert!(refused.is_empty());
+    let PassChange::Now(closed, _) = &changes[0] else {
+        panic!("expected now write")
+    };
+    assert_eq!(
+        closed.closed.as_ref().unwrap().outcome,
+        CloseOutcome::Cancelled
+    );
+    assert_eq!(
+        check_one(answer, "Something else entirely"),
+        Err(Refusal::Unverified)
     );
 }

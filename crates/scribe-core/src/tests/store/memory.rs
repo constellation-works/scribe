@@ -71,6 +71,7 @@ fn draft(title: &str, date: Option<Date>) -> Draft {
             now_kind: NowKind::Event,
             update: None,
             completes: None,
+            outcome: None,
         },
         date,
         turn,
@@ -846,4 +847,50 @@ fn prepare_bounds_the_profile_it_hands_the_model() {
     let inputs = prepare_at(&store, now).inputs.unwrap();
     let cut: String = long.chars().take(crate::models::PROFILE_CHARS).collect();
     assert_eq!(inputs.profile, format!("{cut}{}", crate::models::CUT_MARK));
+}
+
+#[test]
+fn closing_is_journaled_cited_and_excluded_from_context() {
+    let dir = private_tempdir();
+    let store = Store::open(dir.path().join("store"));
+    let redactor = Redactor::default();
+    let first = record(1, T0);
+    store
+        .write_pass_memory(
+            &pass(
+                vec![draft("Sister's wedding", Some(date!(2026 - 12 - 12)))],
+                false,
+            ),
+            &redactor,
+            &first,
+        )
+        .unwrap();
+    let at = time::macros::datetime!(2026-12-12 12:00 UTC);
+    let later = record(2, at);
+    let mut close = draft("", None);
+    close.checked.kind = ElementKind::Close;
+    close.checked.update = Some("2026-12-12-sister-s-wedding".parse().unwrap());
+    close.checked.outcome = Some(crate::store::CloseOutcome::Happened);
+    close.checked.quote = "The wedding happened".into();
+    close.turn = close.checked.quote.clone();
+    close.at = at;
+    store
+        .write_pass_memory(&pass(vec![close], false), &redactor, &later)
+        .unwrap();
+    let path = store
+        .root()
+        .join("memory/now/2026-12-12-sister-s-wedding.md");
+    let content = fs::read_to_string(path).unwrap();
+    assert!(content.contains("outcome: happened"));
+    assert!(content.contains(later.id.as_str()));
+    assert!(store.memory_context(&later.id).unwrap().0.is_empty());
+    let conn = rusqlite::Connection::open(store.root().join("scribe.db")).unwrap();
+    let count: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM memory_messages WHERE item = ?1 AND session = ?2 AND message = ?3",
+            rusqlite::params!["2026-12-12-sister-s-wedding", later.id.as_str(), "u-1"],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 1);
 }

@@ -41,7 +41,8 @@ use crate::entry::Speaker;
 use crate::models::{MemoryAnswer, PassMessage};
 use crate::session::SessionId;
 use crate::store::{
-    Milestone, NowItem, NowKind, Pending, ProfileView, Refusal, Stem, TEXT_CHARS, TITLE_CHARS,
+    CloseOutcome, Milestone, NowClosed, NowItem, NowKind, Pending, ProfileView, Refusal, Stem,
+    TEXT_CHARS, TITLE_CHARS,
 };
 use crate::text::has_phrase;
 use crate::transcript;
@@ -54,6 +55,17 @@ pub use when::when;
 /// The most memory elements one pass invocation takes per session, across
 /// its windows; a refused element uses its slot (§15.5).
 pub const MAX_PER_PASS: usize = 3;
+
+/// Phrases by which the user states a cancellation.
+pub const CANCEL_WORDS: &[&str] = &[
+    "cancel",
+    "called off",
+    "not going",
+    "no longer",
+    "won't",
+    "skipping",
+    "dropped",
+];
 
 /// The most undated `now` candidates one session keeps pending.
 pub const MAX_PENDING: usize = 5;
@@ -226,6 +238,8 @@ pub enum ElementKind {
     Now,
     /// A milestone the user called one.
     Milestone,
+    /// Close a listed open item.
+    Close,
 }
 
 /// One element that passed every model-free check, on its way to the
@@ -250,6 +264,8 @@ pub struct Checked {
     pub update: Option<Stem>,
     /// The pending candidate this dates.
     pub completes: Option<i64>,
+    /// Outcome for a close.
+    pub outcome: Option<CloseOutcome>,
 }
 
 /// What [`check`] made of a window's elements.
@@ -523,6 +539,9 @@ fn screen_draft(
     at: OffsetDateTime,
     guard: &Guard,
 ) -> Result<(), Refusal> {
+    if element.kind == ElementKind::Close {
+        return Ok(());
+    }
     screen(
         &element.quote,
         &element.title,
@@ -553,15 +572,15 @@ fn check_one(
     let kind = match answer.kind.trim() {
         "now" => ElementKind::Now,
         "milestone" => ElementKind::Milestone,
+        "close" => ElementKind::Close,
         _ => return Err(Refusal::Invalid),
     };
     let title = one_line(&answer.title);
     let text = one_line(&answer.text);
     let quote = answer.quote.clone();
     let quote_chars = quote.trim().chars().count();
-    if title.is_empty()
+    if (kind != ElementKind::Close && (title.is_empty() || text.is_empty()))
         || title.chars().count() > TITLE_CHARS
-        || text.is_empty()
         || text.chars().count() > TEXT_CHARS
         || !(QUOTE_MIN_CHARS..=QUOTE_CHARS).contains(&quote_chars)
         || answer.message.is_empty()
@@ -570,6 +589,7 @@ fn check_one(
         return Err(Refusal::Invalid);
     }
     let agent = match answer.owner.trim() {
+        "" if kind == ElementKind::Close => false,
         "user" => false,
         "agent" => true,
         _ => return Err(Refusal::Invalid),
@@ -581,7 +601,7 @@ fn check_one(
             .unwrap_or("plan")
             .parse()
             .map_err(|_| Refusal::Invalid)?,
-        ElementKind::Milestone => NowKind::Event,
+        ElementKind::Milestone | ElementKind::Close => NowKind::Event,
     };
     let update = match answer
         .update
@@ -606,6 +626,18 @@ fn check_one(
         ),
         None => None,
     };
+    let outcome = if kind == ElementKind::Close {
+        if update.is_none() {
+            return Err(Refusal::Unknown);
+        }
+        Some(match answer.outcome.as_deref() {
+            Some("happened") => CloseOutcome::Happened,
+            Some("cancelled") => CloseOutcome::Cancelled,
+            _ => return Err(Refusal::Invalid),
+        })
+    } else {
+        None
+    };
     if kind == ElementKind::Milestone && (update.is_some() || completes.is_some()) {
         return Err(Refusal::Invalid);
     }
@@ -616,6 +648,20 @@ fn check_one(
     });
     if !own {
         return Err(Refusal::Unverified);
+    }
+    if kind == ElementKind::Close {
+        return Ok(Checked {
+            kind,
+            title,
+            text,
+            quote,
+            message: answer.message.clone(),
+            date: None,
+            now_kind,
+            update,
+            completes,
+            outcome,
+        });
     }
     if agent {
         return Err(Refusal::AgentTask);
@@ -656,6 +702,7 @@ fn check_one(
         now_kind,
         update,
         completes,
+        outcome,
     })
 }
 
@@ -819,6 +866,40 @@ pub fn plan(
             continue;
         }
         match (element.kind, draft.date) {
+            (ElementKind::Close, _) => {
+                let Some(item) = now
+                    .iter_mut()
+                    .find(|n| Some(&n.stem) == element.update.as_ref() && n.closed.is_none())
+                else {
+                    refused.push(Refusal::Unknown);
+                    continue;
+                };
+                let Some(outcome) = element.outcome else {
+                    refused.push(Refusal::Invalid);
+                    continue;
+                };
+                if outcome == CloseOutcome::Happened && guard.local_date(draft.at) < item.date {
+                    refused.push(Refusal::CloseEarly);
+                    continue;
+                }
+                if outcome == CloseOutcome::Cancelled
+                    && !CANCEL_WORDS
+                        .iter()
+                        .any(|word| crate::trigger::find(word, &element.quote).is_some())
+                {
+                    refused.push(Refusal::CloseUnstated);
+                    continue;
+                }
+                item.closed = Some(NowClosed {
+                    outcome,
+                    at: draft.at,
+                    session: session.clone(),
+                });
+                changes.push(PassChange::Now(
+                    item.clone(),
+                    vec![(session.clone(), element.message.clone())],
+                ));
+            }
             (ElementKind::Milestone, None) => refused.push(Refusal::Undated),
             (ElementKind::Milestone, Some(date)) => {
                 if !user_says_milestone(&draft.turn) {
@@ -898,7 +979,10 @@ pub fn plan(
                 }
                 add_source(&mut sources, session);
                 let target = match &element.update {
-                    Some(stem) => match now.iter().position(|n| &n.stem == stem) {
+                    Some(stem) => match now
+                        .iter()
+                        .position(|n| &n.stem == stem && n.closed.is_none())
+                    {
                         Some(i) => Some(i),
                         None => {
                             refused.push(Refusal::Unknown);
@@ -977,7 +1061,7 @@ pub fn block(profile: Option<&ProfileView>, now: &[NowItem], milestones: &[Miles
         None => out.push_str("## Profile\n(none)\n"),
     }
     out.push_str("## Now\n");
-    let mut now: Vec<&NowItem> = now.iter().collect();
+    let mut now: Vec<&NowItem> = now.iter().filter(|item| item.closed.is_none()).collect();
     now.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.stem.cmp(&b.stem)));
     if now.is_empty() {
         out.push_str("(none)\n");

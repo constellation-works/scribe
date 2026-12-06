@@ -5937,7 +5937,7 @@ open `now` items (file stem, title, date) and may update one in place by
 stem, for example a moved date. It never opens a second file for the same
 event. The update passes checks 1–8 like a new item.
 
-**Closing an item.** A later session can close an item:
+**Closing an item (built by ORB-32702).** A later session can close an item:
 
 - **The answer.** A memory element of a third kind, `close`, names a listed
   item's stem in `update`, gives `outcome` (`happened` or `cancelled`), and
@@ -5974,7 +5974,7 @@ amendment adds `--kind memory` over `now/`, `milestones/` and
 
 - **Built by ORB-32699.** Format 33 adds `said` and optional
   `closed: {outcome, at, session}` to `now` frontmatter. The pass keeps the
-  verified quote it already checks. The closing behavior ships separately.
+  verified quote it already checks. Closing behavior is built by ORB-32702.
 - **Built by ORB-32700.** The `owner` field, checks 3, 4 and 7 at all three
   points and on the pending candidate a completion names, the routing of
   refused notes to `next` with `memory_routed`, and the prompt's "the user"
