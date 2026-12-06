@@ -143,6 +143,48 @@ fn migrate_archives_unverified_now_once_and_leaves_verified_files_byte_for_byte(
 }
 
 #[test]
+fn migrate_completes_an_open_journal_alone_and_reports_no_legacy_now_items() {
+    let fx = Fixture::seeded();
+    assert!(!fx.root().join("memory/now").exists(), "no legacy now file");
+    assert!(!fx.root().join(ARCHIVE).exists(), "no archive");
+    support::sql(
+        &fx.root(),
+        "INSERT INTO memory_journal (created, ops, done) VALUES ('2026-11-29T00:00:00Z', '[{\"path\":\"profile.md\",\"content\":\"recovered\\n\"}]', 0)",
+    );
+    // The seeded session is still on: only archive imports need it off.
+    let moved = json(&fx.check(&["migrate", "--json"], Success));
+    assert_eq!(moved["legacy_now"], 0, "{moved}");
+    assert_eq!(moved["archives"], 0, "{moved}");
+    assert_eq!(
+        std::fs::read_to_string(fx.root().join("memory/profile.md")).unwrap(),
+        "recovered\n"
+    );
+    let conn = rusqlite::Connection::open(fx.root().join("scribe.db")).unwrap();
+    let open: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM memory_journal WHERE done = 0",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(open, 0, "the journal is closed");
+    let retired: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM memory_history WHERE reason = 'legacy_unverified'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(retired, 0);
+
+    let before = support::snapshot(&fx.root());
+    let again = fx.check(&["migrate", "--json"], Code(1));
+    let err: Value = serde_json::from_slice(&again.stderr).unwrap();
+    assert_eq!(err["code"], "migrate_blocked", "{err}");
+    assert_eq!(support::snapshot(&fx.root()), before);
+}
+
+#[test]
 fn migrate_refuses_while_a_session_is_on_then_imports_the_archive() {
     let fx = Fixture::seeded();
     leave_archive(&fx);

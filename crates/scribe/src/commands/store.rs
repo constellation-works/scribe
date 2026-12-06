@@ -1,8 +1,10 @@
 //! `scribe store migrate`: import the archives a file store left into
 //! `scribe.db` now (docs/design/scribe/2_design.md §15.7, §15.9 phase 8).
 //! Every write makes the same import on its own; this verb lets the user
-//! choose the moment and is refused while a session is switched on, while
-//! a rebuild checkpoint waits, or when there is nothing to import.
+//! choose the moment. An archive import is refused while a session is
+//! switched on or a rebuild checkpoint waits; the command as a whole is
+//! refused only when no archive, unverified now item or open memory journal
+//! is pending.
 //! The `store` app's outcomes as output, `export`'s included.
 
 use clap::{Args, Subcommand};
@@ -31,15 +33,15 @@ pub(crate) enum StoreCommand {
     /// Imports every pre-sqlite-<date>/ and pre-issue-<date>/ directory in the data directory, and
     /// any file an interrupted move left, into scribe.db's archive tables in one transaction that
     /// checks the record count of each kind, then removes the files. Every write makes this import
-    /// on its own. Archive imports are refused while a session is switched on
-    /// or a rebuild checkpoint waits. Migration is refused when there are no
-    /// archives to import and no legacy now items to migrate. A store whose
-    /// records never moved into scribe.db cannot import archives here: migrate
-    /// it with an earlier scribe build first.
+    /// on its own. Importing archives is refused while a session is switched on or a rebuild
+    /// checkpoint waits. A store whose records never moved into scribe.db cannot import archives
+    /// here: migrate it with an earlier scribe build first.
     ///
     /// Also moves unverified now items to memory history and replaces known user names in their
-    /// text. A memory-only upgrade can run while sessions are switched on. With nothing to
-    /// migrate or recover, the command writes nothing.
+    /// text, and finishes an open memory journal. These two memory steps can run while sessions
+    /// are switched on. The command is refused (migrate_blocked) only when the store has no
+    /// archive to import, no unverified now item and no open memory journal; it then writes
+    /// nothing. An open memory journal alone completes and reports zero legacy now items.
     #[command(after_help = MIGRATE_EXAMPLES)]
     Migrate(MigrateArgs),
 }

@@ -7,8 +7,9 @@
 //!   decoder (phase 8).
 //! - **Migrate.** `scribe store migrate` imports the file store's archives
 //!   into the archive tables now (`db/import.rs`), as the first write does on
-//!   its own; it is refused while a session is on, while a rebuild
-//!   checkpoint file waits, or when there is nothing to import.
+//!   its own; an archive import is refused while a session is on or a
+//!   rebuild checkpoint file waits, and the verb when no archive, unverified
+//!   now item or open memory journal is pending.
 //! - **Locks.** The per-session locks held across model calls (Codex
 //!   ingestion, rebuild) are lock files in `locks/`; they hold no data.
 

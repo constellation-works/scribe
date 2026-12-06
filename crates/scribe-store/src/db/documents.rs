@@ -103,8 +103,8 @@ impl Store {
     /// At the start of a write's transaction: record a new store's kinds as
     /// in the database, import the file store's archives (and any files an
     /// interrupted move left in the root). A file store is refused: its records never moved. `store
-    /// migrate` (`mode`) is refused first when there is nothing to import
-    /// or the import is unsafe.
+    /// migrate` (`mode`) is refused first when no archive, unverified now
+    /// item or open memory journal is pending, or an archive import is unsafe.
     pub(crate) fn import_at_write(
         &self,
         mode: Move,
