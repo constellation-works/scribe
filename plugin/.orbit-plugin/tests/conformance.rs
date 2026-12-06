@@ -1103,15 +1103,30 @@ fn release_tool_set_check_is_scoped_to_revision_and_checks_both_packages() {
             Err(format!("v0.3.1 {package}: released tool contract changed"))
         );
     }
+
+    // A revision that no release tag reaches cannot prove the released contract.
+    let untagged = git(&["commit-tree", &git(&["write-tree"]), "-m", "untagged"]);
+    assert_eq!(
+        check_release_tool_sets(
+            repo,
+            &untagged,
+            |_| None,
+            |_, _| unreachable!("no release tag reaches the untagged revision")
+        ),
+        Err("fetch complete release tag history".to_owned())
+    );
 }
 
 // Release validation needs tags reachable from the checkout, including v0.3.0,
 // and checks both packages independently. Source archives need no git data.
+// The test is ignored, so a plain run reports it skipped rather than passed
+// (STD-04 §R8). CI and the release build run it with `--ignored`, where a
+// missing tag or a mismatch in either package fails.
 #[test]
+#[ignore = "tagged-package check did not run: `git fetch --tags`, then \
+            `cargo test --locked -p scribe --test plugin \
+            released_tool_sets_match_tagged_packages -- --ignored`"]
 fn released_tool_sets_match_tagged_packages() {
-    if std::env::var_os("SCRIBE_CHECK_RELEASED_TOOL_SETS").is_none() {
-        return;
-    }
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     check_release_tool_sets(&repo, "HEAD", recorded_tool_set, |tag, package| {
         tagged_tool_set(&repo, tag, package)

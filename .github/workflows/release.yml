@@ -52,8 +52,10 @@ jobs:
         with:
           toolchain: "1.96.0"
           targets: ${{ matrix.target }}
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with: { tool: "cargo-nextest@0.9.152" }
       - name: Check released Orbit tool contracts
-        run: SCRIBE_CHECK_RELEASED_TOOL_SETS=1 cargo test --locked -p scribe --test plugin released_tool_sets_match_tagged_packages
+        run: cargo nextest run --locked -p scribe --test plugin --run-ignored only -E 'test(released_tool_sets_match_tagged_packages)' --no-tests=fail
       - name: Build and smoke-test the installer
         shell: bash
         run: |

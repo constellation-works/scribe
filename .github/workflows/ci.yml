@@ -19,7 +19,6 @@ jobs:
       # In CI a missing docs/standards/ vendor is a failure, not a warning.
       # (GitHub also sets CI=true, which makes a missing gate tool fail.)
       STANDARDS_STRICT: "1"
-      SCRIBE_CHECK_RELEASED_TOOL_SETS: "1"
     # Every input is pinned to an immutable id (STD-05 R23): actions by full
     # commit SHA (the tag in the comment is for humans and Dependabot), the
     # toolchain by version, and each tool by version; install-action checks
@@ -34,3 +33,7 @@ jobs:
         # >=0.9.144 fixes the macOS capture-pipe FD_CLOEXEC race across concurrent spawns (nextest#3553).
         with: { tool: "cargo-nextest@0.9.152,cargo-deny@0.19.9" }
       - run: make ci
+      # `make ci` runs the default selection, which reports the tagged-package
+      # check as ignored. This leg runs it, and a selection that matches no test
+      # fails (STD-04 §R8, §R10).
+      - run: cargo nextest run --locked -p scribe --test plugin --run-ignored only -E 'test(released_tool_sets_match_tagged_packages)' --no-tests=fail
