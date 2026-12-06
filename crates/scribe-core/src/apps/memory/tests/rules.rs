@@ -54,7 +54,8 @@ fn check(
     memory::check(answers, messages, slots, masks, &unsent, &Guard::default())
 }
 
-/// [`memory::plan`] with no known names.
+/// [`memory::plan`] with no known names, each candidate's turn an ordinary
+/// one ([`TURN`]).
 fn plan(
     drafts: &[Draft],
     now: &[NowItem],
@@ -62,7 +63,19 @@ fn plan(
     pending: &[Pending],
     session: &SessionId,
 ) -> (Vec<PassChange>, Vec<Refusal>) {
-    memory::plan(drafts, now, milestones, pending, session, &Guard::default())
+    let turns: Vec<(String, String)> = pending
+        .iter()
+        .map(|p| (p.message.clone(), TURN.to_owned()))
+        .collect();
+    memory::plan(
+        drafts,
+        now,
+        milestones,
+        pending,
+        session,
+        &Guard::default(),
+        &turns,
+    )
 }
 
 fn check_one(answer: MemoryAnswer, turn: &str) -> Result<Checked, Refusal> {
@@ -741,7 +754,7 @@ fn drafts_and_plan_repeat_the_checks_against_the_turn() {
     let guard = Guard::new(["Dana"], time::UtcOffset::UTC);
     let named = draft(ElementKind::Now, "Dana's venue", None, TURN);
     assert_eq!(
-        memory::plan(&[named], &[], &[], &[], &s, &guard).1,
+        memory::plan(&[named], &[], &[], &[], &s, &guard, &[]).1,
         [Refusal::Named]
     );
     // A pending candidate a completion names is checked too.
@@ -763,6 +776,55 @@ fn drafts_and_plan_repeat_the_checks_against_the_turn() {
         plan(&[done], &[], &[], &pending, &s).1,
         [Refusal::AgentTask]
     );
+}
+
+#[test]
+fn a_candidates_original_turn_is_screened_when_a_completion_names_it() {
+    let s = session(1);
+    // A row kept before the quote checks: only the model's paraphrase.
+    let pending = vec![Pending {
+        id: 4,
+        session: s.clone(),
+        message: String::from("u-1"),
+        subject: String::from("Workshop"),
+        text: String::from("The user will work on the workshop."),
+    }];
+    let mut done = draft(
+        ElementKind::Now,
+        "Workshop",
+        Some(date!(2026 - 12 - 12)),
+        TURN,
+    );
+    done.checked.completes = Some(4);
+    let guard = Guard::default();
+    let plan_with = |turns: &[(String, String)]| {
+        memory::plan(
+            std::slice::from_ref(&done),
+            &[],
+            &[],
+            &pending,
+            &s,
+            &guard,
+            turns,
+        )
+    };
+    let turn = |text: &str| vec![(String::from("u-1"), text.to_owned())];
+    // The original turn continues the work: refused, nothing written.
+    let (changes, refused) = plan_with(&turn("We will pick it up when we are back."));
+    assert_eq!(refused, [Refusal::Continuation]);
+    assert!(changes.is_empty());
+    // The original turn asks an agent: refused.
+    let (changes, refused) = plan_with(&turn("Can you prepare the workshop by Friday?"));
+    assert_eq!(refused, [Refusal::AgentTask]);
+    assert!(changes.is_empty());
+    // An ordinary original turn completes.
+    let (changes, refused) = plan_with(&turn("I am running the workshop."));
+    assert!(refused.is_empty(), "{refused:?}");
+    assert_eq!(changes[0], PassChange::DropPending(4));
+    // A turn the transcript does not hold cannot be checked.
+    let (changes, refused) = plan_with(&[]);
+    assert_eq!(refused, [Refusal::Unverified]);
+    assert!(changes.is_empty());
 }
 
 #[test]
@@ -818,20 +880,20 @@ fn date_words_are_required_and_use_the_turns_local_date() {
     );
     item.at = at;
     assert!(
-        memory::plan(&[item.clone()], &[], &[], &[], &session(1), &guard)
+        memory::plan(&[item.clone()], &[], &[], &[], &session(1), &guard, &[])
             .1
             .is_empty()
     );
     item.date = Some(date!(2026 - 12 - 04));
     assert_eq!(
-        memory::plan(&[item.clone()], &[], &[], &[], &session(1), &guard).1,
+        memory::plan(&[item.clone()], &[], &[], &[], &session(1), &guard, &[]).1,
         [Refusal::DateMismatch]
     );
     item.checked.quote = "My event is planned".to_owned();
     item.turn = item.checked.quote.clone();
     item.checked.completes = Some(7);
     assert_eq!(
-        memory::plan(&[item], &[], &[], &[], &session(1), &guard).1,
+        memory::plan(&[item], &[], &[], &[], &session(1), &guard, &[]).1,
         [Refusal::DateUnsaid]
     );
 }

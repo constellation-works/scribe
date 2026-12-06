@@ -85,6 +85,7 @@ fn pass(drafts: Vec<Draft>, final_pass: bool) -> PassMemory {
         signal: None,
         final_pass,
         guard: Default::default(),
+        candidate_turns: Vec::new(),
     }
 }
 
