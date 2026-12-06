@@ -473,3 +473,75 @@ fn session_start_gives_an_interactive_agent_the_brief() {
         "session-start wrote the store"
     );
 }
+
+/// A `now` file as the store keeps it: dated `date`, sourced from `PREVIOUS`,
+/// and closed by `CURRENT` when `closed` is set. The file is never removed.
+fn write_now_item(fx: &Fixture, stem: &str, date: &str, closed: bool) -> std::path::PathBuf {
+    let dir = fx.root().join("memory/now");
+    fx.create_private_dir_all(&dir);
+    let closing = if closed {
+        format!(
+            "said: 'I have a deadline on {date}.'\nclosed: {{outcome: happened, at: '{date}T18:00:00Z', session: {CURRENT}}}\n"
+        )
+    } else {
+        String::new()
+    };
+    let file = dir.join(format!("{stem}.md"));
+    std::fs::write(
+        &file,
+        format!(
+            "---\ndate: {date}\nkind: event\nsources: [{PREVIOUS}]\nupdated: {date}T09:00:00Z\n{closing}---\n# Deadline\n\nThe user had a deadline.\n"
+        ),
+    )
+    .unwrap();
+    make_private(&file);
+    file
+}
+
+#[test]
+fn session_start_gives_no_brief_when_the_only_now_item_is_closed() {
+    let today = &now_rfc3339()[..10];
+
+    // No memory at all: the session starts with no brief.
+    let bare = Fixture::new();
+    let cwd = project_cwd(&bare);
+    let baseline =
+        text(&start_output_from(&bare, "cli", &start_payload(Some(&cwd), CURRENT)).stdout);
+    assert_eq!(baseline, "", "no memory, no group, session or claim");
+
+    // The same store with its only `now` item closed: the file stays, and the
+    // hook is as silent as it was with no memory.
+    let fx = Fixture::new();
+    let cwd = project_cwd(&fx);
+    let file = write_now_item(&fx, &format!("{today}-deadline"), today, true);
+    let closed = text(&start_output_from(&fx, "cli", &start_payload(Some(&cwd), CURRENT)).stdout);
+    assert_eq!(closed, baseline, "a closed item is not memory to brief");
+    assert!(file.exists(), "the closed file is kept in now/");
+
+    // Standalone memory display is unchanged: the closed item stays off the
+    // block, and the file is still on disk.
+    let shown = fx.check(Cli(&["memory", "show"]), Success);
+    assert!(
+        text(&shown.stdout).contains("## Now\n(none)\n"),
+        "{}",
+        text(&shown.stdout)
+    );
+    assert!(file.exists(), "memory show leaves the closed file");
+}
+
+#[test]
+fn session_start_gives_the_memory_block_when_a_now_item_is_open() {
+    let today = &now_rfc3339()[..10];
+    let fx = Fixture::new();
+    let cwd = project_cwd(&fx);
+    write_now_item(&fx, &format!("{today}-deadline"), today, false);
+
+    let started = start_from(&fx, "cli", &start_payload(Some(&cwd), CURRENT));
+    let context = started["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{started}"));
+    assert!(
+        context.contains(&format!("- {today}-deadline · due {today} · Deadline\n")),
+        "{context}"
+    );
+}

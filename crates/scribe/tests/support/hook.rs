@@ -480,17 +480,22 @@ pub(super) fn marks_json(fx: &Fixture) -> Vec<Value> {
 }
 
 /// Run `hook session-start` as Claude Code starts a session from
-/// `entrypoint` (`cli` is interactive).
-pub(super) fn start_from(fx: &Fixture, entrypoint: &str, payload: &Value) -> Value {
-    let out = fx.check(
+/// `entrypoint` (`cli` is interactive), and return the whole run.
+pub(super) fn start_output_from(fx: &Fixture, entrypoint: &str, payload: &Value) -> Output {
+    fx.check(
         with_env(
             &["hook", "session-start"],
             "CLAUDE_CODE_ENTRYPOINT",
             entrypoint,
         ),
         Success.stdin(payload.to_string().as_bytes()),
-    );
-    reply(&out)
+    )
+}
+
+/// Run `hook session-start` as Claude Code starts a session from
+/// `entrypoint` (`cli` is interactive); the run must print one JSON line.
+pub(super) fn start_from(fx: &Fixture, entrypoint: &str, payload: &Value) -> Value {
+    reply(&start_output_from(fx, entrypoint, payload))
 }
 
 /// A Claude desktop transcript of a session that was never switched on: a
