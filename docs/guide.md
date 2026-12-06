@@ -62,9 +62,11 @@ and note what they did with `entry pickup`. The rules are
 [2_design.md §4.6](design/scribe/2_design.md#46-action-tags) and the
 [skill](../skills/scribe/SKILL.md).
 
-Prompts say "the user". `[user] name` in `config.toml` names you instead, and
+Prompts generally say "the user", or use `[user] name` from `config.toml`;
+session memory instructions always say "the user", even when a name is set.
 `[instructions]` replaces what one model use is told to do. `{user}` in that
-text stands for the name. The JSON shapes stay fixed in code
+text stands for the configured name, or "the user" by default. The JSON
+shapes stay fixed in code
 ([store spec](design/scribe/specs/store.md),
 [output contract](design/scribe/specs/output-contract.md)).
 
