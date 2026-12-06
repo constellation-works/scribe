@@ -201,6 +201,11 @@ pub struct Basis {
     window_end_uuid: String,
     last_window: bool,
     digest: String,
+    /// The stems of the `now` items the window request listed to the model
+    /// (2_design.md §15.5): a close may name only one of these, however
+    /// many items the store holds when apply reconstructs the window.
+    #[serde(default)]
+    memory_stems: Vec<String>,
     /// The catalog job's selection, so apply and fail catalog with it.
     #[serde(default)]
     catalog: Option<CatalogSelection>,
@@ -238,6 +243,7 @@ impl Basis {
                 self.window_end_uuid,
                 self.last_window,
                 self.digest,
+                self.memory_stems,
                 self.catalog,
                 self.cursor_seal,
             ]),
@@ -864,6 +870,12 @@ fn prepare_one<E: PortError>(
                 &data.cwd,
                 &window.through,
             ),
+            memory_stems: window
+                .request
+                .memory_now
+                .iter()
+                .map(|item| item.stem.clone())
+                .collect(),
             catalog: selection.catalog.clone(),
             cursor_seal: result.cursor.seal_of(),
             seal: String::new(),
@@ -1060,7 +1072,7 @@ pub(crate) fn apply<E: PortError>(
         Ok(None) => return stale(cursor, &mut job),
         Err(err) => return failed(cursor, &mut job, err),
     };
-    let window = match job.next_window(
+    let mut window = match job.next_window(
         previous,
         &known,
         &data,
@@ -1084,6 +1096,14 @@ pub(crate) fn apply<E: PortError>(
         Err(err) => return failed(cursor, &mut job, err),
     };
 
+    // The reconstruction read the live `now` items. A close may name only an
+    // item the prepared request listed (2_design.md §15.5), so an item
+    // another session added since prepare is dropped; the store still checks
+    // each listed item under its write lock.
+    window
+        .request
+        .memory_now
+        .retain(|item| basis.memory_stems.contains(&item.stem));
     let conversation = &data.conversation[..window.end];
     let voice = || config.voice(crate::voice::ModelUse::SessionHeader);
     // The final attempt recomputes the first apply's status from the first
