@@ -1268,7 +1268,7 @@ proposal, `older` and `newer` `null` for a candidate.
 
 ### Proposed claim review cues
 
-The [draft claim-review amendment](./preference-claim-review.md) adds `review_proposals` to each object in `open_items`. For a current-project open question linked to an open proposal its value might be `["p-7"]`. Emit `[]` for an ineligible item. Emit each qualifying ID once in related-reference order. Preserve `claims` and `claim_count` in JSON. Text and injected context place the cue on the question. The standalone hook notice still uses the full open-proposal count.
+The [draft claim-review amendment](./preference-claim-review.md) adds `review_proposals` to each object in `open_items`. For a current-project open question linked to an open proposal its value might be `["p-7"]`. Emit `[]` for an ineligible item. Emit each qualifying ID once in related-reference order. Preserve `claims` and `claim_count` in JSON. Text and injected context place the cue on the question. The standalone hook notice still uses the full open-proposal count. Its separation from injected agent context differs by provider. Claude Code and the core hook reply already keep the count apart (`systemMessage` for the notice, `additionalContext` for the brief). Antigravity's `SessionStart` reply does not: `crates/scribe/src/output/hook.rs` joins the count and the brief into one system message that the model receives, and `crates/scribe/tests/antigravity.rs` asserts the count appears there. Under the proposal the count must move to the user channel only (`metadata.user_markdown` in Antigravity), leaving the brief as the sole injected context. Validation of that separation covers Antigravity `SessionStart` as well as Claude Code.
 
 ## Consistency scan report
 
