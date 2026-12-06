@@ -6169,9 +6169,9 @@ idempotent: a second run with nothing new writes nothing.
    without a retry.
 
 **Settling.** `prepare` lists as passed every `now` item that is past its 14
-days **or** closed (`memory::settles`), each with its stem, date and title
-(the prepare output carries no kind or outcome: the plugin's tool contract
-stays as it was); the open items still inside their 14
+days **or** closed (`memory::settles`), each with its stem, date, title and
+close outcome (`happened`, `cancelled`, or null for an expired open item);
+the open items still inside their 14
 days go to the model as `now`. A closed item is therefore settled by the
 first run after the close, whatever its date. `apply` re-checks each under
 the lock: a named stem must still exist and be past its 14 days or closed
