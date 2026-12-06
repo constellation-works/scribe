@@ -24,7 +24,8 @@ use serde_json::Value;
 const RESULT_FIELDS: &str = "response_result_fields";
 
 /// The model's answer in a step output: only the keys `response_result_fields`
-/// lists, or `output` itself when it lists none.
+/// lists, or `output` itself when the field is absent or not an array. An empty
+/// array lists no keys, so the answer is an empty object.
 #[must_use]
 pub fn answer_of(output: Value) -> Value {
     let Value::Object(mut object) = output else {
