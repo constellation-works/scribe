@@ -319,15 +319,29 @@ installer it can prove:
   `update` says so with the command and converges nothing. When npm
   upgraded the package but skipped its postinstall (npm 12 blocks install
   scripts by default; `--ignore-scripts` skips them), the binary is missing and
-  `update` reports `npm_binary_missing`. Run the command it prints,
-  `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js update --version <version> --target '<dir>'`:
-  that package's own `scribe` shim downloads and verifies the binary, which a
-  `scribe` earlier on `PATH` from another install cannot do, then converges
-  the project. The `env -u` prefix clears the wrapper's `SCRIBE_BINARY` and
-  `SCRIBE_SKIP_DOWNLOAD` settings for that command only: with either set, the
+  `update` reports `npm_binary_missing`. The diagnostic prints the recovery
+  route for the package and project paths. When both paths are UTF-8, relay and
+  run the package-qualified Node command it prints, beginning with
+  `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node
+  <package>/bin/scribe.js update ...`, exactly as printed. That package's own
+  `scribe` shim downloads and verifies the binary, which a `scribe` earlier on
+  `PATH` from another install cannot do, then converges the project. The
+  `env -u` prefix clears the wrapper's `SCRIBE_BINARY` and
+  `SCRIBE_SKIP_DOWNLOAD` settings for this command only: with either set, the
   shim would run another binary or skip the download and leave the binary
-  missing. Run the command as printed, with the prefix. Paths in the printed commands are shell-quoted, so a directory
-  with spaces or an apostrophe stays one argument.
+  missing. Preserve both `env -u` entries and the printed quoting.
+
+  If either path is not UTF-8, the diagnostic prints a separate native
+  installer route instead of a Node command. Relay and follow that complete
+  recovery as printed: download `install.sh` and `install.sh.sha256` from the
+  release, verify the SHA-256, and install the release into a chosen UTF-8
+  directory with `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh install.sh
+  <release-tag>`. Then use the shell's native path handling to change to the
+  original project directory and run
+  `<absolute-UTF-8-directory>/scribe update --version <version> --target .`.
+  Node cannot reliably carry those native path bytes. This changes the project
+  hooks to use the separate installation; the original npm package still needs
+  repair or removal.
 - **Anything else** (`make install`, a copy, a binary changed since it was
   installed, including while the release downloaded) is never replaced. `update` reports the commands that install the
   release by hand and changes nothing.

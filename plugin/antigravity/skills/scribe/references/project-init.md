@@ -28,11 +28,29 @@ To upgrade on the human's request, run `scribe update --check` first, then
 (through npm when npm owns the binary) and reruns `init` for that project.
 
 If it reports `npm_binary_missing` (npm upgraded the package but skipped its
-postinstall), relay its `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js update ...`
-command as printed, quoting and `env -u` prefix included: that package's shim
-downloads the binary, a bare `scribe` may be another install, and the prefix
-clears `SCRIBE_BINARY` and `SCRIBE_SKIP_DOWNLOAD`, which would otherwise make
-the shim run another binary or skip the download.
+postinstall), relay and run the recovery it emits, exactly as printed. When
+the package and project paths are UTF-8, it prints a package-qualified Node
+command beginning `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node
+<package>/bin/scribe.js update ...`.
+
+Preserve the complete command, quoting, and both `env -u` entries. The
+package's shim downloads the binary; a bare `scribe` may be another install.
+The prefix clears settings that would otherwise run another binary or skip
+the download.
+
+If either path is not UTF-8, it prints a separate native installer recovery,
+not a Node command.
+
+Relay the full emitted instructions: download `install.sh` and
+`install.sh.sha256`, then verify the script's SHA-256. Install into a chosen
+UTF-8 directory with `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh
+install.sh <release-tag>`.
+
+Use the shell's native path handling to change to the original project
+directory, then run `<absolute-UTF-8-directory>/scribe update --version
+<release> --target .`. Node cannot reliably carry those native path bytes.
+This updates the project hooks to use the separate installation; the original
+npm package still needs repair or removal.
 
 A binary neither npm nor `install.sh` installed is not replaced: relay the
 commands `update` prints.
