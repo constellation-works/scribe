@@ -560,6 +560,15 @@ fn npm_upgrade(
         // another binary, and `SCRIBE_SKIP_DOWNLOAD=1` makes the installer
         // write nothing. `env -u` clears both for this one command only.
         let package_dir = package.manifest.parent().unwrap_or(package.manifest);
+        if package_dir.to_str().is_none() || target.to_str().is_none() {
+            return Err(CommandError::Update {
+                code: "npm_binary_missing",
+                message: format!(
+                    "`{command}` upgraded the npm package, but its native binary is missing because postinstall did not run; no projects were converged. The package or project path is not UTF-8, so the Node shim cannot reliably recover it. To recover without passing those paths through Node, download install.sh and install.sh.sha256 from https://github.com/constellation-works/scribe/releases/tag/{tag}, check the SHA-256, and run `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh install.sh {tag}` with a directory you choose. In your shell, change to the original project directory using its native path (for example, shell completion), then run `<absolute-UTF-8-directory>/scribe update --version {release} --target .` with that same install directory. This installs a separate native binary and updates the project hooks to use it; the original npm package still needs repair or removal.",
+                    tag = release.tag()
+                ),
+            });
+        }
         let shim = shell_word(&package_dir.join("bin").join("scribe.js"));
         let via_shim = format!(
             "{NPM_RECOVERY_ENV} node {shim} update --version {release} --target {}",
