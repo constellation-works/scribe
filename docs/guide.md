@@ -65,19 +65,21 @@ and note what they did with `entry pickup`. The rules are
 
 Prompts generally say "the user", or use `[user] name` from `config.toml`;
 session memory instructions always say "the user", even when a name is set.
-`[instructions]` replaces what one model use is told to do, except
-`group_summary`, which is optional guidance (below). In the `session`,
-`session_header` and `profile` text, `{user}` and `{User}` both expand to the
-configured name with its casing preserved. Without a configured name,
-`{user}` expands to `the user` and `{User}` to `The user`. For example, with
-`[user] name = "sam"`, `{User} can help {user}.` resolves to
-`sam can help sam.`; without a name, it resolves to
-`The user can help the user.`
-`group_summary` is the exception to both rules: it adds optional guidance
-beside the fixed instructions and reply schema of Orbit's group-close summary
-activity, and the text reaches that activity as written, so `{user}` stays
-literal
-there. The JSON shapes stay fixed in code
+Text under `[instructions]` for `session`, `session_header` and `profile` is
+guidance for the shipped Orbit activity, not a replacement for it. The session
+and header texts reach their activities as `request.instructions`; the profile
+text reaches its activity as `inputs.instructions`. Each is applied before that
+activity's fixed output contract, and the activity's shipped instructions and
+reply schema still apply. In the `session`, `session_header` and `profile`
+text, `{user}` and `{User}` both expand to the configured name with its casing
+preserved. Without a configured name, `{user}` expands to `the user` and
+`{User}` to `The user`. For example, with `[user] name = "sam"`,
+`{User} can help {user}.` resolves to `sam can help sam.`; without a name, it
+resolves to `The user can help the user.`
+`group_summary` is the exception to the placeholder rule: it adds optional
+guidance beside the fixed instructions and reply schema of Orbit's group-close
+summary activity, and the text reaches that activity as written, so `{user}`
+stays literal there. The JSON shapes stay fixed in code
 ([store spec](design/scribe/specs/store.md),
 [output contract](design/scribe/specs/output-contract.md)).
 

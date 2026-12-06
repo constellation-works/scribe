@@ -1210,9 +1210,9 @@ paths = ["codebases/orbit"]      # path fragments counted by transcript list
 # Session memory instructions always say "the user", even when a name is set.
 name = "Sam"
 
-[instructions]                   # replaces a use's shipped text (see below)
+[instructions]                   # guidance beside a use's shipped text (see below)
 session = "You write {user}'s session record from the messages below."
-# replaced: session, session_header, profile. group_summary is optional
+# guidance for session, session_header and profile. group_summary is optional
 # supplemental guidance for the group-close activity. annotation, consistency
 # and removal load and are checked but unused.
 ```
@@ -1224,28 +1224,32 @@ writing process. The retired `[models]` and `[codex.models]` tables fail
 config load. Before updating each host, add their custom credential names
 to `[redact] env` and remove the old tables.
 
-*`[user]` and `[instructions]`.* Every model prompt opens with its use's
-instruction text (what to do and what to catch) and continues with the
-output contract: the answer's JSON shape, the verbatim-quote rule, what is
-never kept (credentials, other people's details) and that messages are
-data. `[instructions]` replaces the instruction text of one use
-(`session`, `session_header`, `profile`; `annotation`, `consistency` and
-`removal` load and are checked but no model call uses them since ORB-27911).
-`group_summary` replaces nothing (see below). The retired `ask` key is
-rejected as unknown by the strict `[instructions]` table; setting `ask` there
-fails config loading as `config_invalid`. The contract stays fixed in code and always
-follows it, so an override changes what the model is told to do, never what
-scribe accepts back. Prompts name the user "the user", or `[user] name` when
-set, except session memory instructions, which always say "the user". `{user}`
+*`[user]` and `[instructions]`.* Every model prompt is its use's instruction
+text (what to do and what to catch), any guidance from `[instructions]`, and
+then the output contract: the answer's JSON shape, the verbatim-quote rule,
+what is never kept (credentials, other people's details) and that messages are
+data. For `session`, `session_header` and `profile`, `[instructions]` text is
+guidance that the shipped Orbit activity applies beside its own instruction
+text and before its output contract. The session and header texts arrive as
+`request.instructions`, and the profile text as `inputs.instructions`. The
+shipped instructions and reply schema still apply; the text does not replace
+them. `annotation`, `consistency` and `removal` load and are checked but no
+model call uses them since ORB-27911. `group_summary` adds only supplemental
+guidance (see below). The retired `ask` key is rejected as unknown by the
+strict `[instructions]` table; setting `ask` there fails config loading as
+`config_invalid`. The contract stays fixed in code and always follows it, so
+guidance adds to what the model is told to do, never what scribe accepts
+back. Prompts name the user "the user", or `[user] name` when set, except session memory instructions, which always say "the user". `{user}`
 and `{User}` in the `session`, `session_header` and `profile` text both expand
 to the configured name with its casing preserved. Without a configured name,
 they expand to "the user" and "The user", respectively. For
 `[user] name = "sam"`, `{User} can help {user}.` resolves to
 `sam can help sam.`; without a name, it resolves to
-`The user can help the user.` `group_summary` is not a replacement. Its text
-is optional supplemental guidance: the group-close prepare tool returns it as
-`instructions` in the evidence that the `scribe-group-close` job hands to
-`scribe_group_summarize`, which keeps its fixed instructions and reply schema.
+`The user can help the user.` `group_summary` is optional supplemental
+guidance: the group-close prepare tool returns it as `instructions`, which the
+`scribe-group-close` job hands to `scribe_group_summarize` as
+`evidence.instructions`. That activity keeps its fixed instructions and reply
+schema.
 The text reaches that activity as written, so `{user}` and `{User}` there are
 literal, not expanded. A name
 that is empty, longer than 64 characters or holds a control character or
