@@ -729,6 +729,70 @@ fn an_apply_with_a_forged_cursor_or_session_ids_is_refused() {
     assert!(prepare_at(&store, now).nothing_new);
 }
 
+/// The cursor timestamp is bound to the selected session, even when a forged
+/// timestamp remains between the previous cursor and `now`.
+#[test]
+fn an_apply_with_an_in_window_cursor_timestamp_mismatch_is_refused() {
+    let dir = private_tempdir();
+    let store = Store::open(dir.path().join("store"));
+    sessions(&store, 1, T0);
+    let now = T0 + Duration::days(10);
+
+    // Establish a cursor, then add one session after it so the forged batch
+    // contains exactly one selected session.
+    let first = prepare_at(&store, now);
+    assert_eq!(first.session_ids, [id(1).to_string()]);
+    assert!(matches!(
+        apply_at(&store, &first, answer(profile::template()), false, now).unwrap(),
+        ApplyRefreshOutcome::Written(_)
+    ));
+    seed(
+        store.root(),
+        &Seed {
+            sessions: vec![record(2, T0 + Duration::days(2))],
+            ..Seed::default()
+        },
+    );
+
+    let prepared = prepare_at(&store, now);
+    assert_eq!(prepared.session_ids, [id(2).to_string()]);
+    let cursor_to = prepared.cursor_to.as_ref().unwrap();
+    assert_eq!(cursor_to.at, T0 + Duration::days(2));
+    assert_eq!(cursor_to.session, id(2).to_string());
+    let cursor_before = prepared.basis.as_ref().unwrap().cursor.clone();
+    assert_eq!(
+        cursor_before,
+        Some((T0 + Duration::days(1), id(1).to_string()))
+    );
+    let profile_path = store.root().join("memory/profile.md");
+    let profile_before = fs::read(&profile_path).unwrap();
+
+    let mut forged = request_for(&prepared, answer(profile::template()), false);
+    forged.cursor_to.as_mut().unwrap().at = T0 + Duration::days(1) + Duration::hours(12);
+    assert_eq!(
+        refused_code(apply_request(&store, forged, now)),
+        "memory_changed"
+    );
+    assert_eq!(fs::read(&profile_path).unwrap(), profile_before);
+    let after_refusal = prepare_at(&store, now);
+    assert_eq!(
+        after_refusal.basis.as_ref().unwrap().cursor,
+        cursor_before,
+        "the cursor remains at the last applied session"
+    );
+    assert_eq!(after_refusal.session_ids, prepared.session_ids);
+
+    let ApplyRefreshOutcome::Written(written) =
+        apply_at(&store, &prepared, answer(profile::template()), false, now).unwrap()
+    else {
+        panic!("expected written");
+    };
+    assert_eq!((written.sessions, written.backlog), (1, 0));
+    let next = prepare_at(&store, now);
+    assert!(next.nothing_new);
+    assert!(next.session_ids.is_empty());
+}
+
 /// `memory refresh` hands a model rebuild to Orbit with an error, but the
 /// format-24 archive its prepare made stays committed (it is stepwise).
 #[test]
