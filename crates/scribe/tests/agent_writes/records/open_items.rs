@@ -586,8 +586,10 @@ fn open_items_are_answered_with_checked_words_then_closed_by_their_decision() {
         settle(&fx, "close", "open-item-3", &["--note", "Done"]),
         "item_settled",
     );
+    let mut settled = states(&fx, &["closed", "withdrawn"]);
+    settled.sort_unstable();
     assert_eq!(
-        states(&fx, &["closed", "withdrawn"]),
+        settled,
         [
             "open-item-1 closed",
             "open-item-2 closed",

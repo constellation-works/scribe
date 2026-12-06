@@ -57,11 +57,20 @@ pub fn list<E: crate::runtime::PortError>(
         .map(|id| ctx.store.read().groups().get(id))
         .transpose()?;
     let members = group.as_ref().map(crate::group::Group::members);
-    let found = ctx
+    let mut unlimited = filter.clone();
+    unlimited.limit = None;
+    let mut found = ctx
         .store
         .read()
         .entries()
-        .list_where(&filter, super::of_members(members.as_ref()))?;
+        .list_where(&unlimited, super::of_members(members.as_ref()))?;
+    found
+        .listing
+        .items
+        .sort_by(|a, b| b.created.cmp(&a.created).then_with(|| a.id.cmp(&b.id)));
+    if let Some(limit) = filter.limit {
+        found.listing.items.truncate(limit.get());
+    }
     let actions = super::written::Actions::load(ctx)?;
     Ok(Listed {
         found,

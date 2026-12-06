@@ -1,88 +1,39 @@
 {
   "entries": [
     {
-      "id": "rituals-1",
-      "tag": "rituals",
-      "status": "retired",
-      "project": "orbit",
+      "id": "decisions-2",
+      "tag": "decisions",
+      "status": "active",
+      "project": "constellation-works/scribe",
       "topics": [
-        "ci"
+        "merge-policy",
+        "release"
       ],
-      "related": [],
+      "related": [
+        "repo:constellation-works/scribe"
+      ],
       "provider": "claude-code",
       "host": "dk-server-1",
-      "created": "2026-09-15T07:30:00Z",
-      "updated": "2026-10-15T07:30:00Z",
-      "said": "#scribe rituals: run the full gate before every push #ci",
-      "content": "run the full gate before every push",
+      "created": "2026-11-02T19:05:41Z",
+      "updated": "2026-11-02T19:05:41Z",
+      "said": "#scribe add this to decision #merge-policy #release",
+      "content": "squash-merge agent PRs;\nkeep merge commits for releases",
       "content_from": {
-        "kind": "instruction",
-        "role": null,
-        "message": null,
-        "at": null
+        "kind": "message",
+        "role": "assistant",
+        "message": "9a1b2c3d-0000-4000-8000-000000000002",
+        "at": "2026-11-02T19:04:11Z"
       },
       "cite": {
-        "session": "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01",
-        "message": "9a1b2c3d-0000-4000-8000-000000000004",
-        "at": "2026-09-15T07:29:59Z",
-        "prompt_sha256": "c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3",
-        "line": 1,
-        "cwd": "/home/user/workspace/orbit"
+        "session": "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02",
+        "message": null,
+        "at": "2026-11-02T19:05:40Z",
+        "prompt_sha256": "a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1",
+        "line": 3,
+        "cwd": "/home/user/workspace/scribe"
       },
       "superseded_by": null,
       "review_after": null,
-      "author": {
-        "kind": "user",
-        "name": "user"
-      },
-      "updated_by": null,
-      "retirement_reason": null,
-      "quote": null,
-      "evidence": null,
-      "as_of": null,
-      "window_turns": null,
-      "window": null,
-      "action": null,
-      "admitted": null,
-      "approved_by": null,
-      "instruction": null,
-      "stated_by": null,
-      "outcome": null,
-      "handoff_mode": null,
-      "decision": null,
-      "item": null,
-      "state": null,
-      "removal_instruction": null
-    },
-    {
-      "id": "preferences-1",
-      "tag": "preferences",
-      "status": "active",
-      "project": "global",
-      "topics": [],
-      "related": [],
-      "provider": "claude-code",
-      "host": "dk-server-1",
-      "created": "2026-10-01T12:00:00Z",
-      "updated": "2026-10-01T12:00:00Z",
-      "said": "#scribe preferences: short commit subjects, imperative mood",
-      "content": "short commit subjects, imperative mood",
-      "content_from": {
-        "kind": "instruction",
-        "role": null,
-        "message": null,
-        "at": null
-      },
-      "cite": {
-        "session": "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01",
-        "message": "9a1b2c3d-0000-4000-8000-000000000003",
-        "at": "2026-10-01T11:59:59Z",
-        "prompt_sha256": "b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2",
-        "line": 1,
-        "cwd": "/home/user/workspace/orbit"
-      },
-      "superseded_by": null,
-      "review_after": "2027-03-30",
       "author": {
         "kind": "user",
         "name": "user"
@@ -163,36 +114,85 @@
       "removal_instruction": null
     },
     {
-      "id": "decisions-2",
-      "tag": "decisions",
+      "id": "preferences-1",
+      "tag": "preferences",
       "status": "active",
-      "project": "constellation-works/scribe",
-      "topics": [
-        "merge-policy",
-        "release"
-      ],
-      "related": [
-        "repo:constellation-works/scribe"
-      ],
+      "project": "global",
+      "topics": [],
+      "related": [],
       "provider": "claude-code",
       "host": "dk-server-1",
-      "created": "2026-11-02T19:05:41Z",
-      "updated": "2026-11-02T19:05:41Z",
-      "said": "#scribe add this to decision #merge-policy #release",
-      "content": "squash-merge agent PRs;\nkeep merge commits for releases",
+      "created": "2026-10-01T12:00:00Z",
+      "updated": "2026-10-01T12:00:00Z",
+      "said": "#scribe preferences: short commit subjects, imperative mood",
+      "content": "short commit subjects, imperative mood",
       "content_from": {
-        "kind": "message",
-        "role": "assistant",
-        "message": "9a1b2c3d-0000-4000-8000-000000000002",
-        "at": "2026-11-02T19:04:11Z"
+        "kind": "instruction",
+        "role": null,
+        "message": null,
+        "at": null
       },
       "cite": {
-        "session": "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02",
+        "session": "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01",
+        "message": "9a1b2c3d-0000-4000-8000-000000000003",
+        "at": "2026-10-01T11:59:59Z",
+        "prompt_sha256": "b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2",
+        "line": 1,
+        "cwd": "/home/user/workspace/orbit"
+      },
+      "superseded_by": null,
+      "review_after": "2027-03-30",
+      "author": {
+        "kind": "user",
+        "name": "user"
+      },
+      "updated_by": null,
+      "retirement_reason": null,
+      "quote": null,
+      "evidence": null,
+      "as_of": null,
+      "window_turns": null,
+      "window": null,
+      "action": null,
+      "admitted": null,
+      "approved_by": null,
+      "instruction": null,
+      "stated_by": null,
+      "outcome": null,
+      "handoff_mode": null,
+      "decision": null,
+      "item": null,
+      "state": null,
+      "removal_instruction": null
+    },
+    {
+      "id": "rituals-1",
+      "tag": "rituals",
+      "status": "retired",
+      "project": "orbit",
+      "topics": [
+        "ci"
+      ],
+      "related": [],
+      "provider": "claude-code",
+      "host": "dk-server-1",
+      "created": "2026-09-15T07:30:00Z",
+      "updated": "2026-10-15T07:30:00Z",
+      "said": "#scribe rituals: run the full gate before every push #ci",
+      "content": "run the full gate before every push",
+      "content_from": {
+        "kind": "instruction",
+        "role": null,
         "message": null,
-        "at": "2026-11-02T19:05:40Z",
-        "prompt_sha256": "a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1",
-        "line": 3,
-        "cwd": "/home/user/workspace/scribe"
+        "at": null
+      },
+      "cite": {
+        "session": "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01",
+        "message": "9a1b2c3d-0000-4000-8000-000000000004",
+        "at": "2026-09-15T07:29:59Z",
+        "prompt_sha256": "c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3",
+        "line": 1,
+        "cwd": "/home/user/workspace/orbit"
       },
       "superseded_by": null,
       "review_after": null,

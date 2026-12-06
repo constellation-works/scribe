@@ -22,6 +22,12 @@ pub fn list<E: PortError>(
     let session = session
         .map(|id| resolve::session_or_typed(ctx, provider, id))
         .transpose()?;
-    let marks = ctx.store.read().marks().uncataloged(session.as_ref())?;
+    let mut marks = ctx.store.read().marks().uncataloged(session.as_ref())?;
+    marks.sort_by(|a, b| {
+        b.at.cmp(&a.at)
+            .then_with(|| a.session.cmp(&b.session))
+            .then_with(|| a.message.cmp(&b.message))
+            .then_with(|| a.marker.cmp(&b.marker))
+    });
     Ok((session, marks))
 }

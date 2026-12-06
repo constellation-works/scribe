@@ -33,7 +33,7 @@ Examples:
 /// Verbs on the `mark` noun.
 #[derive(Debug, Subcommand)]
 pub(crate) enum MarkCommand {
-    /// List #scribe markers with no entry from scribe
+    /// List #scribe markers with no entry from scribe, newest first
     #[command(after_help = LIST_EXAMPLES)]
     List(ListArgs),
 }
