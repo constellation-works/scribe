@@ -1,4 +1,51 @@
 #[test]
+fn pass_continuation_keeps_the_first_windows_memory_names() {
+    let s = Setup::new();
+    let quote = "My dentist appointment is on 2026-12-04.";
+    s.config("[user]\nname = \"Zelda\"\n[catalog]\nwindow_messages = 1\n");
+    s.write(
+        ON,
+        &[line("user", "u-1", quote), line("user", "u-2", quote)],
+    );
+    s.scribe("/scribe on");
+    let config = pass::claude_config(&s.fx);
+    let call = |tool: &str, input| pass::plugin_tool(&s.fx, &[], tool, input, &config).unwrap();
+    let first = call("session-pass-prepare", json!({"sessions": [ON]}));
+    let apply = |prepared: &Value, id: &str| {
+        let mut answer = s
+            .fixed_response(&prepared["window_request"], false)
+            .unwrap();
+        let mut element = memory_element("now", "Zelda dentist appointment", quote, id);
+        element["date"] = json!("2026-12-04");
+        answer["memory"] = json!([element]);
+        call(
+            "session-pass-apply",
+            json!({
+                "basis": prepared["basis"], "cursor": prepared["cursor"],
+                "answer": [pass::orbit_output(&answer), null]
+            }),
+        )
+    };
+    let written = apply(&first, "u-1");
+    assert_eq!(written["pass"]["memory_refused"]["memory_named"], 1);
+    s.config("[user]\nname = \"Yvonne\"\n[catalog]\nwindow_messages = 1\n");
+    let second = call(
+        "session-pass-prepare",
+        json!({"progress": [{"cursor": written["cursor"]}]}),
+    );
+    let written = apply(&second, "u-2");
+    assert_eq!(written["pass"]["memory_refused"]["memory_named"], 1);
+    s.append(ON, &[line("user", "u-3", quote)]);
+    let fresh = call("session-pass-prepare", json!({"sessions": [ON]}));
+    let written = apply(&fresh, "u-3");
+    assert_eq!(
+        written["pass"]["memory_refused"]["memory_named"],
+        Value::Null
+    );
+    assert_eq!(written["pass"]["memory_written"], 1);
+}
+
+#[test]
 fn header_overruns_retry_with_only_the_header_and_preserve_the_segments() {
     let setup = Setup::new();
     let mut over = answer();

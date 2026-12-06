@@ -177,7 +177,7 @@ pub type TurnTime<'a> = &'a dyn Fn(&str) -> Option<OffsetDateTime>;
 /// What the memory checks read from outside the answer (§15.5 checks 4 and
 /// 7): the words of the user's known names and the machine's UTC offset.
 /// The CLI reads both once per pass, so the checks stay pure (STD-02 R5).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Guard {
     /// Lowercased name words of [`NAME_MIN_LETTERS`] letters or more, each
     /// once.
