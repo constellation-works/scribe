@@ -35,8 +35,9 @@ command beginning `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node
 
 Preserve the complete command, quoting, and both `env -u` entries. The
 package's shim downloads the binary; a bare `scribe` may be another install.
-The prefix clears settings that would otherwise run another binary or skip
-the download.
+The prefix clears these settings for this command only: a nonempty
+`SCRIBE_BINARY` would otherwise run another binary, and
+`SCRIBE_SKIP_DOWNLOAD=1` would otherwise skip the download.
 
 If either path is not UTF-8, it prints a separate native installer recovery,
 not a Node command.

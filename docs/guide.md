@@ -327,9 +327,10 @@ installer it can prove:
   `scribe` shim downloads and verifies the binary, which a `scribe` earlier on
   `PATH` from another install cannot do, then converges the project. The
   `env -u` prefix clears the wrapper's `SCRIBE_BINARY` and
-  `SCRIBE_SKIP_DOWNLOAD` settings for this command only: with either set, the
-  shim would run another binary or skip the download and leave the binary
-  missing. Preserve both `env -u` entries and the printed quoting.
+  `SCRIBE_SKIP_DOWNLOAD` for this command only: a nonempty `SCRIBE_BINARY`
+  would otherwise run another binary, and `SCRIBE_SKIP_DOWNLOAD=1` would
+  otherwise skip the download and leave the binary missing. Preserve both
+  `env -u` entries and the printed quoting.
 
   If either path is not UTF-8, the diagnostic prints a separate native
   installer route instead of a Node command. Relay and follow that complete
