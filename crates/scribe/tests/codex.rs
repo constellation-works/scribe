@@ -188,6 +188,52 @@ fn excluded_codex_threads_are_silent_and_unaudited() {
 }
 
 #[test]
+fn excluded_codex_threads_with_invalid_identity_are_refused_and_audited() {
+    for source in [json!("exec"), json!("codex_exec"), json!({"subagent": {}})] {
+        for case in [
+            "missing",
+            "invalid",
+            "mismatch",
+            "contradictory",
+            "invalid alias",
+        ] {
+            let f = Fixture::new();
+            let mut c = Codex::new(&f);
+            let meta = &mut c.rows[0]["payload"];
+            meta["source"] = source.clone();
+            match case {
+                "missing" => {
+                    meta.as_object_mut().unwrap().remove("id");
+                }
+                "invalid" => meta["id"] = json!("invalid"),
+                "mismatch" => meta["id"] = json!("22222222-2222-4222-8222-222222222222"),
+                "contradictory" => {
+                    meta["session_id"] = json!("22222222-2222-4222-8222-222222222222")
+                }
+                "invalid alias" => meta["session_id"] = json!(null),
+                _ => unreachable!(),
+            }
+            c.write();
+            let out = c.hook(&f, "Stop", "t", "");
+            assert!(out.status.success(), "{source}: {case}");
+            assert!(
+                text(&out.stdout).contains("not recorded"),
+                "{source}: {case}"
+            );
+            let audit = support::audit_lines(&f.root());
+            assert!(
+                audit
+                    .iter()
+                    .any(|line| line["status"] == "failure"
+                        && line["error_code"] == "provenance_failed"),
+                "{source}: {case}: {audit:?}"
+            );
+            assert!(!support::has_control(&f.root()));
+        }
+    }
+}
+
+#[test]
 fn main_thread_provenance_failure_is_refused_and_audited() {
     let f = Fixture::new();
     let mut c = Codex::new(&f);
