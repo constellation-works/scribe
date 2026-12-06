@@ -6629,7 +6629,7 @@ ORB-28931) that landed after `20d36fc`.
   annotation model call was removed in [ORB-27911], so `#scribe` markers go to
   the agent (`crates/scribe-core/src/apps/hook/annotation.rs:1–3`).
 - **Phase 4: built.** `scribe.db` holds `messages` with `messages_fts` and the
-  memory support tables (`crates/scribe-store/src/db/mod.rs`, migration 1), and
+  memory support tables (`crates/scribe-store/src/driver/sqlite/schema/meta.rs`, migration 1), and
   `scribe search --kind message` exists
   (`crates/scribe-core/src/apps/search/rules.rs`).
 - **Phase 5: built.** `memory/profile.md`, `now/` and `milestones/`
@@ -6641,7 +6641,7 @@ ORB-28931) that landed after `20d36fc`.
   under STD-14@1 (ORB-28930), so no warning remains. The `m-<n>` migration
   was not checked.
 - **Phase 6: built.** Sessions, segments, links, terms, codex cursors and
-  rebuild checkpoints are rows of `scribe.db` (`crates/scribe-store/src/db/mod.rs`,
+  rebuild checkpoints are rows of `scribe.db` (`crates/scribe-store/src/driver/sqlite/schema/sessions.rs`,
   migration 3); `s-<n>` ids; `scribe export` and `scribe store migrate`
   (`crates/scribe/src/commands/export.rs`, `commands/store.rs`).
 - **Phase 7: built.** Entries, claims, agent tags, marks, pickups and audit are

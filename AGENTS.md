@@ -32,8 +32,8 @@ scribe is a standalone Rust CLI and Orbit plugin that records explicitly marked 
 - The binary settles kit outcomes after output.
 - Audit lines carry ids and error codes, never argument values, content or model text ([decision](docs/design/scribe/4_decisions.md#mutating-commands-are-audited-through-one-guard)).
 - `--json` field names, the list envelope and the store's persisted shape are contracts: add fields, never rename or retype them (STD-01 R10).
-- A change to an exported document's shape bumps `FORMAT` in [db/codec.rs](crates/scribe-store/src/db/codec.rs).
-- A persisted-shape change appends a database migration in [db/mod.rs](crates/scribe-store/src/db/mod.rs).
+- A change to an exported document's shape bumps `FORMAT` in [codec/mod.rs](crates/scribe-store/src/codec/mod.rs).
+- A persisted-shape change appends a database migration step in [driver/sqlite/schema/](crates/scribe-store/src/driver/sqlite/schema/mod.rs).
 - Do not bump `FORMAT` unless a change also alters an exported document's shape.
 - Product behavior and decisions belong in [scribe design docs](docs/design/scribe/); new feature docs start from [the design template](docs/design/_templates/).
 

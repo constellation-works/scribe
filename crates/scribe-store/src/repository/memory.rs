@@ -21,8 +21,9 @@ use time::OffsetDateTime;
 
 use super::Memory;
 use super::{Access, ReadWrite};
-use crate::db::files;
-use crate::db::{self, FileOp, HistoryRow, Journal, MemoryCommit, Revision, Writer, codec};
+use crate::codec;
+use crate::db::{self, FileOp, HistoryRow, Journal, MemoryCommit, Revision, Writer};
+use crate::driver::files;
 use crate::error::refusal;
 use crate::error::{Error, Result};
 use crate::{LEGACY_NOW_REASON, MEMORY_DIR, RECORD_EXT, SessionId, Skipped, Store, WriteRefusal};

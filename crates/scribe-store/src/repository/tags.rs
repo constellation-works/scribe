@@ -5,8 +5,8 @@
 
 use super::Tags;
 use super::{Access, ReadWrite};
-use crate::db::files;
 use crate::db::{self, docs};
+use crate::driver::files;
 use crate::error::{Error, Result};
 use crate::{CONFIG_FILE, Store, StoreTag};
 

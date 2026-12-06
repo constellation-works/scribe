@@ -1,15 +1,16 @@
 ---
 type: design
-summary: "Spec (proposed, not built): scribe-store's db/ is split into driver/, codec/, repository/, legacy/ and store/, following the store layout of rust-cli-template; each record's SQL joins its handle and the methods of Store behind it fold in, leaving Store, Snapshot and Tx; the file-by-file mapping, the import order and the ten slices"
+summary: "Spec (approved, in progress; slice 1 built): scribe-store's db/ is split into driver/, codec/, repository/, legacy/ and store/, following the store layout of rust-cli-template; each record's SQL joins its handle and the methods of Store behind it fold in, leaving Store, Snapshot and Tx; the file-by-file mapping, the import order and the ten slices"
 last_validated: 2026-12-05
 ---
 
 # Spec: Store layout
 
-> **Status: proposal.** Nothing here is built and no task is filed. It was written for the
-> operator on 2026-12-05 against scribe at `33b0a664` [ORB-32340]. If approved it replaces
-> the store section of [architecture.md](architecture.md) and supersedes two decisions
-> ([below](#decisions-this-supersedes)).
+> **Status: approved, in progress.** Written for the operator on 2026-12-05 against
+> scribe at `33b0a664` [ORB-32340], and approved by merging it on 2026-12-06 with both
+> recommended choices. It replaces the store section of [architecture.md](architecture.md)
+> slice by slice and supersedes two decisions ([below](#decisions-this-supersedes)). Slice 1
+> is built [ORB-32790]; the [slice table](#slices) says which are.
 
 `crates/scribe-store/src/db/` goes away. The storage mechanism moves to `driver/`, the
 record formats to `codec/` and the file store's leftovers to `legacy/`. Each record's SQL
@@ -149,7 +150,7 @@ A private helper follows its one caller.
 | `db/mod.rs`: `DB_FILE`, `Conn`, `database`, `open_writer`, `open_new_writer`, `truncate_wal`, `truncate_wal_of`, `from_sqlite_error`, `write_error`, `db_error`, `meta`, `execute`, `schema`, `stamp` | `driver/sqlite/mod.rs` |
 | `db/mod.rs`: `MIGRATIONS` | `driver/sqlite/schema/mod.rs` |
 | `db/mod.rs`: the step constants, `migrate_v1`, and `store_id` and `now`, which only `migrate_v1` calls | `driver/sqlite/schema/<family>.rs` ([below](#schema-steps)) |
-| `db/mod.rs`: `is_forgotten` | `repository/tombstone.rs` |
+| `db/mod.rs`: `is_forgotten` | `repository/tombstone.rs`, in the fold that takes its last `db/` caller ([decision](../4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)) |
 | `db/mod.rs`: `read_export`, `DbExport` | `store/export.rs`, its one caller |
 | `db/scope.rs` | `driver/sqlite/scope.rs` |
 | `db/files.rs`; `lib.rs`: `prepare_dir`, `prepare_subdir`, `root_exists` | `driver/files.rs`, as functions of a root |
@@ -203,20 +204,22 @@ record family: its SQL file moves into `repository/`, the body of each `Store` m
 behind its handle becomes the handle's own, and the `Store` method is deleted. A fold
 changes signatures, so its review is not a diff of moved lines.
 
-| # | Slice | Kind | What | About |
-|---|---|---|---|---|
-| 1 | `driver/` and `codec/` | move | `db/mod.rs`, `scope.rs`, `files.rs`, `codec.rs`, `codec/entry.rs`, `log.rs` | 2,300 lines |
-| 2 | `legacy/` | move | `db/archive.rs`, `import.rs`, `import/forget.rs`, and the file-store items of `db/documents.rs` and `db/write.rs` | 1,400 lines |
-| 3 | The handle context | change | `repository/mod.rs` gains the read and write contexts and the missing-database port; each handle holds its context beside `&Store` | new code, under 200 lines |
-| 4 | messages | fold | `db/messages.rs` | 72 lines of `Store` methods |
-| 5 | documents | fold | `db/docs.rs`; entries, proposals, tags, marks, pickups | 321 |
-| 6 | groups | fold | `db/groups.rs`, `groups/claude.rs`, `groups/rows.rs` | 173 |
-| 7 | sessions | fold | `db/sessions.rs`, `db/locks.rs` | 569 |
-| 8 | memory | fold | `db/memory.rs` | 600 |
-| 9 | `legacy/` off `Store` | fold | the importer, the refusal and the archive erasure become functions of a root and a connection; the forgets' archive half moves to `Tx` | 300 |
-| 10 | `store/` | move | `Store`, `Snapshot`, `Tx`, the write, the export and `seed.rs`; the handles drop `&Store`; `db/` is deleted | 1,300 lines |
+| # | Slice | Kind | What | About | State |
+|---|---|---|---|---|---|
+| 1 | `driver/` and `codec/` | move | `db/mod.rs`, `scope.rs`, `files.rs`, `codec.rs`, `codec/entry.rs`, `log.rs` | 2,300 lines | built [ORB-32790] |
+| 2 | `legacy/` | move | `db/archive.rs`, `import.rs`, `import/forget.rs`, and the file-store items of `db/documents.rs` and `db/write.rs` | 1,400 lines | not built |
+| 3 | The handle context | change | `repository/mod.rs` gains the read and write contexts and the missing-database port; each handle holds its context beside `&Store` | new code, under 200 lines | not built |
+| 4 | messages | fold | `db/messages.rs` | 72 lines of `Store` methods | not built |
+| 5 | documents | fold | `db/docs.rs`; entries, proposals, tags, marks, pickups | 321 | not built |
+| 6 | groups | fold | `db/groups.rs`, `groups/claude.rs`, `groups/rows.rs` | 173 | not built |
+| 7 | sessions | fold | `db/sessions.rs`, `db/locks.rs` | 569 | not built |
+| 8 | memory | fold | `db/memory.rs` | 600 | not built |
+| 9 | `legacy/` off `Store` | fold | the importer, the refusal and the archive erasure become functions of a root and a connection; the forgets' archive half moves to `Tx` | 300 | not built |
+| 10 | `store/` | move | `Store`, `Snapshot`, `Tx`, the write, the export and `seed.rs`; the handles drop `&Store`; `db/` is deleted | 1,300 lines | not built |
 
-Slice 1 comes first because every other unit imports it. Slice 4 is the smallest fold
+Slice 1 comes first because every other unit imports it. Until slice 10, `db/mod.rs`
+re-exports what a move took out under the `db::` names the unmoved bodies call, since a
+move changes no body. Slice 4 is the smallest fold
 and proves the context of slice 3 before a large family depends on it. Slices 4 to 8
 can run in any order after slice 3, one at a time: each touches `repository/mod.rs`,
 the gate script and the architecture pages. `Store` stays at the crate root until
@@ -228,7 +231,7 @@ together.
 Each slice leaves the gates green and updates what names the paths it moved:
 `ARCHITECTURE.md`, [architecture.md](architecture.md),
 `scripts/check-dependency-direction.sh`, the agent guide (`AGENTS.md` points at
-`db/write.rs`, `db/codec.rs` and `db/mod.rs`) and `docs/footprint-companions.md`.
+`db/write.rs`, `codec/mod.rs` and `driver/sqlite/schema/`) and `docs/footprint-companions.md`.
 
 No path outside the crate changes in slices 1 to 8. `scribe-core` and `scribe-tools`
 name no `scribe_store::repository::…` path today; they use the crate root's re-exports
@@ -260,7 +263,8 @@ inline in `db/groups.rs` (STD-02 R19).
   `driver/sqlite/schema/` and not to `legacy/`, because they are the live schema. The
   deviation shrinks to the forget's call into `legacy/`.
 
-A decision entry recording both is written when the operator approves this spec.
+[The decision entry](../4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store) records both, and why `is_forgotten` stays in `db/` after
+slice 1: moving it while its callers are in `db/` closes an import cycle (STD-02 R39).
 
 ## Checks before a slice is filed
 
@@ -300,6 +304,7 @@ Each is an assumption this spec makes and did not verify.
 ## Task References
 
 - [ORB-32340] — the advisor record in which the operator asked for this design
+- [ORB-32790] — slice 1: `driver/` and `codec/`, and the decision entry
 - [ORB-27707] — split scribe into four crates and settled `db/` and `repository/`
 - [ORB-27921] — carried the migration to the layout by app
 - [ORB-28767] — recorded that legacy readers, migrations and the importer stay spread

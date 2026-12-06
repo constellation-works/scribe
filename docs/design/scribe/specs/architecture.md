@@ -1,7 +1,7 @@
 ---
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
-last_validated: 2026-11-26
+last_validated: 2026-12-05
 ---
 
 # Spec: Architecture
@@ -280,8 +280,10 @@ close and memory refresh. See [design §19](../2_design.md#19-replacing-the-five
 
 ```
 lib.rs               Store::open, read() -> Snapshot, write(|tx| …); the public contract modules
-db/                  the connection, schema and migrations (through cw-sqlite), row access per table;
-                     files (the store's use of cw-fs), locks, the codec, the archive import, the log check
+driver/              the storage mechanisms: sqlite/ (the connection, the write scope and, under
+                     schema/, the migrations, through cw-sqlite) and files.rs (the store's use of cw-fs)
+codec/               the record formats, no I/O; the log check
+db/                  row access per table, locks, the archive import, until the store layout moves them
 repository/          one per record: entries, sessions, messages, proposals, tags,
                      groups, memory, marks, pickups
 contracts/           record shapes
@@ -292,8 +294,9 @@ fixtures.rs          shared test records, behind test-support
 seed.rs, testing.rs  test support, behind test-support
 ```
 
-A proposal to split `db/` into units named for what they hold is in
-[store-layout.md](store-layout.md). It is not approved and nothing in it is built.
+[store-layout.md](store-layout.md) splits `db/` into units named for what they
+hold, in ten slices. It is approved; slice 1 (`driver/` and `codec/`) is built,
+and this tree shows the store after it.
 
 Invariants:
 
@@ -313,10 +316,10 @@ Invariants:
     lock.
   - `refuse_file_store` (`db/documents.rs`): a file store whose records
     never moved into `scribe.db` is refused as a format.
-  - `check_log` (`db/log.rs`): the codec runs it on every session record it
+  - `check_log` (`codec/log.rs`): the codec runs it on every session record it
     reads, and the session writer before a write. A malformed log is
     `store_corrupt`.
-  - `validate_entry` (`db/codec/entry.rs`): entry rows must agree with their
+  - `validate_entry` (`codec/entry.rs`): entry rows must agree with their
     ids and encode consistent provenance on read and write. The proposal app
     checks approval before materializing the entry in its transaction.
   - `Writer::scrub_journal` (`db/memory.rs`): remove old copies of file
@@ -333,10 +336,12 @@ Invariants:
   function that takes two records and decides something, a function named
   `check_*`, a limit or constant that belongs to a flow (window sizes, retry
   counts), or anything that reads the clock.
-- `contracts` imports nothing from `db/` or `repository/`. Only `db/` uses
-  `cw-sqlite` and its re-exported `rusqlite` (ORB-28614). `db/files` imports
-  nothing else from the store; the file layer itself is the kit's `cw-fs`
-  (ORB-28612).
+- `contracts` imports nothing from `db/` or `repository/`. Only
+  `driver/sqlite/` and `db/` use `cw-sqlite` and its re-exported `rusqlite`
+  (ORB-28614). `driver/` imports none of `db/`, `repository/`, `codec/` and
+  `Store`; `codec/` none of `db/`, `repository/`, `driver/` and `Store`.
+  `driver/files` imports nothing else from the store; the file layer itself
+  is the kit's `cw-fs` (ORB-28612).
 - `Store` stays one concrete type. A trait is added when a second backend
   exists.
 - Project scaffolding is not persistence. It is the `init` app's
@@ -493,7 +498,7 @@ denied workspace-wide in `Cargo.toml`) and
 `clippy.toml` holds the path boundaries (resolved regardless of import
 spelling), with lint expectations only on boundary owners, each scoped to the
 approved operation and never to a whole module. The store file adapter
-(`scribe-store/src/db/files.rs`) scopes its expectations to individual
+(`scribe-store/src/driver/files.rs`) scopes its expectations to individual
 statements. The host
 file-system adapter (`scribe-tools/src/fs.rs`), composition
 (`scribe-core/src/composition.rs`) and the console module
@@ -511,7 +516,7 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   `DirBuilder`) and filesystem functions (`read`, `read_to_string`, `write`,
   `remove_*`, `create_dir*`, `rename`, `copy`, `hard_link`, `soft_link`,
   `metadata`, `symlink_metadata`, `set_permissions`, `read_dir`, `read_link`,
-  `canonicalize`, `exists`) — only `scribe-store/src/db/files.rs` beside
+  `canonicalize`, `exists`) — only `scribe-store/src/driver/files.rs` beside
   `cw-fs`, `scribe-tools/src/fs.rs` for host files, and
   `scribe-core/src/composition.rs` for `PATH` metadata;
 - `std::env` reads and directory discovery (`var`, `var_os`, `vars`,
@@ -569,12 +574,15 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
 - in `scribe-tools`, nothing names `scribe_core`, calls `Store::write`,
   reads the clock or draws randomness;
 - in the store: `contracts/` imports no `db` or `repository`, reads no
-  clock and has no `fn check_`; only `db/` uses `cw-sqlite` and its
-  re-exported `rusqlite`, and no scribe source sets `journal_mode`,
+  clock and has no `fn check_`; only `driver/sqlite/` and `db/` use
+  `cw-sqlite` and its re-exported `rusqlite`, and no scribe source sets `journal_mode`,
   `synchronous`, `busy_timeout`, `user_version`, `secure_delete`,
   `PersistWal` or `wal_checkpoint` itself, so scribe.db is opened,
   configured, checkpointed and migrated only through `cw-sqlite`;
-  `db/files.rs` names nothing of the store but its error;
+  a statement that changes the schema appears only under
+  `driver/sqlite/schema/`; `driver/` imports none of `db/`, `repository/`,
+  `codec/` and `Store`, and `codec/` none of `db/`, `repository/`, `driver/`
+  and `Store`; `driver/files.rs` names nothing of the store but its error;
 - the deleted paths (`scribe-domain`, `cases/`, the binary's moved files)
   stay deleted.
 

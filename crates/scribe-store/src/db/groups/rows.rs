@@ -5,7 +5,8 @@
 use cw_sqlite::rusqlite::{self, OptionalExtension, params};
 use time::OffsetDateTime;
 
-use super::{GroupRows, HOLDS_SEAT, ReadGroupRows, RowError, Rows, db_error, stamp};
+use super::{GroupRows, HOLDS_SEAT, ReadGroupRows, RowError, Rows};
+use crate::driver::sqlite::{db_error, stamp};
 use crate::{Error, Related};
 
 const MEMBERS: &str = "SELECT gm.session FROM group_members gm WHERE gm.group_id = ?1

@@ -6,7 +6,7 @@ mod private_state {
     use std::fs::{self, Permissions};
     use std::os::unix::fs::{PermissionsExt, symlink};
 
-    use crate::db::files;
+    use crate::driver::files;
     use crate::error::Error;
 
     #[test]

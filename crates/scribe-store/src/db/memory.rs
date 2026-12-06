@@ -10,15 +10,16 @@
 //! [`revision_at`]) open read-only and never replay.
 
 use cw_sqlite::Writer as SqliteWriter;
-use cw_sqlite::rusqlite::{self, Connection, OptionalExtension, Transaction};
+use cw_sqlite::rusqlite::{self, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 use time::OffsetDateTime;
 
-use super::{DB_FILE, db_error, optimize_fts, stamp, write_error};
+use super::optimize_fts;
 use crate::Pending;
+use crate::driver::sqlite::{DB_FILE, db_error, stamp, write_error};
 use crate::error::{Error, Result};
 use crate::session::SessionId;
 
@@ -477,22 +478,6 @@ pub(super) fn read<T: Default>(
         Err(e) => return Err(super::from_sqlite_error(e, started)),
     };
     Ok((f(&reader, reader.version(), &path)?, reader.immutable()))
-}
-
-/// Add the history reason used by format 33. A database whose version
-/// was reset can already have the column.
-pub(super) fn migrate_v22(tx: &Transaction<'_>) -> rusqlite::Result<()> {
-    let has_reason = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('memory_history') WHERE name = 'reason')",
-        [],
-        |row| row.get::<_, bool>(0),
-    )?;
-    if !has_reason {
-        tx.execute_batch(
-            "ALTER TABLE memory_history ADD COLUMN reason TEXT CHECK (length(reason) >= 1);",
-        )?;
-    }
-    Ok(())
 }
 
 /// The profile revisions and journal state, read-only.

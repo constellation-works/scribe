@@ -219,6 +219,11 @@ for retired in \
   crates/scribe-store/src/candidates.rs \
   crates/scribe-store/src/audit.rs \
   crates/scribe-store/src/db/groups/close.rs \
+  crates/scribe-store/src/db/scope.rs \
+  crates/scribe-store/src/db/files.rs \
+  crates/scribe-store/src/db/codec.rs \
+  crates/scribe-store/src/db/codec \
+  crates/scribe-store/src/db/log.rs \
   crates/scribe/src/output/payload.rs \
   crates/scribe/src/output/payload \
   crates/scribe/src/output/render.rs \
@@ -245,7 +250,7 @@ done
 
 # Declared in-layer orders (STD-02 R39: layers with > ~10 units; apps/ is
 # enforced with its mod.rs-only reach-in check in section 2).
-DB_ORDER='archive files log scope codec locks memory messages groups sessions docs import write documents'
+DB_ORDER='archive locks memory messages groups sessions docs import write documents'
 CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message proposal'
 REPOSITORY_ORDER='sealed ids memory entries groups marks messages pickups proposals sessions tags'
 TOOLS_ORDER='activity_output fs host origin text voice markers project payload transcript window group_close memory_refresh session_distill'
@@ -463,41 +468,13 @@ ban(TOOLS, r"Store::write|\.write\(\s*\|", "scribe-tools must not write the stor
 ban(TOOLS, CLOCK_RX, "scribe-tools must not read the clock: take the time as an argument")
 ban(TOOLS, r"(^|[^A-Za-z0-9_])(rand|fastrand|getrandom|uuid)::", "scribe-tools must not draw randomness")
 
-def reaches_db_files(segs):
-    """True when a flattened `use` path matches `(crate|self|super)* (super|db)::files`."""
-    idx = 0
-    while idx < len(segs) and segs[idx] in ("crate", "self", "super"):
-        if (
-            segs[idx] == "super"
-            and idx + 1 < len(segs)
-            and segs[idx + 1] == "files"
-        ):
-            return True
-        idx += 1
-    return idx + 1 < len(segs) and segs[idx] == "db" and segs[idx + 1] == "files"
-
-
-# Inside scribe-store: db/codec.rs does no file I/O.
-for shape, desc in (("db/codec", "converts bytes"),):
-    fp = os.path.join(STORE, f"{shape}.rs")
-    if os.path.isdir(STORE) and not os.path.isfile(fp):
-        err(f"{fp[len('crates/'):]} is missing: update this guard with the file")
-        continue
-    io_msg = f"store/{shape}.rs {desc}; it must not do I/O"
-    ban(fp, r"(^|[^A-Za-z0-9_])(super|db)::files([^A-Za-z0-9_]|$)", io_msg)
-    if os.path.isfile(fp):
-        scanned = read_scanned(fp, file_mod_parts(STORE, fp))
-        grouped_hits = []
-        for stmt in scanned.use_stmts:
-            if stmt.is_test_only:
-                continue
-            if any(reaches_db_files(segs) for segs, _alias in stmt.paths):
-                grouped_hits.append(f"{fp}:{stmt.line}: grouped import reaches db/files.rs")
-        if grouped_hits:
-            print("\n".join(grouped_hits), file=sys.stderr)
-            err(io_msg)
-    ban(fp, r"(^|[^A-Za-z0-9_])cw_fs([^A-Za-z0-9_]|$)", io_msg)
-    ban(fp, r"(^|[^A-Za-z0-9_])cw_sqlite([^A-Za-z0-9_]|$)", f"store/{shape}.rs {desc}; it must not open SQLite")
+# Inside scribe-store: codec/ converts bytes and does no I/O.
+codec_dir = os.path.join(STORE, "codec")
+if os.path.isdir(STORE) and not os.path.isfile(os.path.join(codec_dir, "mod.rs")):
+    err(f"{codec_dir[len('crates/'):]}/mod.rs is missing: update this guard with the file")
+codec_io_msg = "scribe-store/src/codec converts bytes; it must not do I/O"
+ban(codec_dir, r"(^|[^A-Za-z0-9_])cw_fs([^A-Za-z0-9_]|$)", codec_io_msg)
+ban(codec_dir, r"(^|[^A-Za-z0-9_])cw_sqlite([^A-Za-z0-9_]|$)", "scribe-store/src/codec converts bytes; it must not open SQLite")
 
 # Composition builds the context the apps run against; it imports no app.
 ban_crate(
@@ -506,16 +483,30 @@ ban_crate(
     "composition.rs must not import the apps",
 )
 
-# Only scribe-store's db/ uses cw-sqlite and rusqlite, and no scribe source
+# Only scribe-store's driver/sqlite/ uses cw-sqlite and rusqlite (and db/,
+# until the store layout's last slice deletes it), and no scribe source
 # configures or checkpoints SQLite directly.
 for fp in iter_rs_files(STORE):
     rel = os.path.relpath(fp, STORE)
-    if rel.startswith("db" + os.sep):
+    if rel.startswith("db" + os.sep) or rel.startswith(os.path.join("driver", "sqlite") + os.sep):
         continue
     ban(
         fp,
         r"(^|[^A-Za-z0-9_])(rusqlite|cw_sqlite)([^A-Za-z0-9_]|$)",
-        f"{fp[len('crates/'):]}: only scribe-store's db/ uses cw-sqlite and rusqlite",
+        f"{fp[len('crates/'):]}: only scribe-store's driver/sqlite/ and db/ use cw-sqlite and rusqlite",
+    )
+
+# A statement that changes the schema appears only in a migration step under
+# driver/sqlite/schema/.
+schema_dir = os.path.join(STORE, "driver", "sqlite", "schema")
+for fp in iter_rs_files(STORE):
+    if fp.startswith(schema_dir + os.sep):
+        continue
+    ban(
+        fp,
+        r"(^|[^A-Za-z0-9_])(CREATE|ALTER|DROP)\s+(TABLE|INDEX|UNIQUE\s+INDEX|TRIGGER|VIEW|VIRTUAL\s+TABLE)([^A-Za-z0-9_]|$)",
+        f"{fp[len('crates/'):]}: a statement that changes the schema belongs in a step under scribe-store's driver/sqlite/schema/",
+        keep_strings=True,
     )
 
 ban(
@@ -525,10 +516,10 @@ ban(
     keep_strings=True,
 )
 
-# db/files.rs imports nothing of the store but its error.
-files_rs = os.path.join(STORE, "db", "files.rs")
+# driver/files.rs imports nothing of the store but its error.
+files_rs = os.path.join(STORE, "driver", "files.rs")
 if os.path.isfile(files_rs):
-    scanned = read_scanned(files_rs, ["db", "files"])
+    scanned = read_scanned(files_rs, ["driver", "files"])
     raw_lines = read_raw(files_rs).splitlines()
     files_hits = []
     seen_lines = set()
@@ -556,7 +547,7 @@ if os.path.isfile(files_rs):
                     files_hits.append(f"{files_rs}:{ip.line}:{shown}")
     if files_hits:
         print("\n".join(files_hits), file=sys.stderr)
-        err("scribe-store/src/db/files.rs: the cw-fs adapter imports nothing of the store but its error")
+        err("scribe-store/src/driver/files.rs: the cw-fs adapter imports nothing of the store but its error")
 
 # Only the store, project scaffold and updater use cw-fs.
 install_rs = os.path.join(CORE, "apps", "init", "install.rs")
@@ -572,7 +563,7 @@ for root_dir in (CORE, CLI, TOOLS):
         )
 
 for root_dir in (CORE, CLI, TOOLS):
-    ban(root_dir, r"(^|[^A-Za-z0-9_])cw_sqlite([^A-Za-z0-9_]|$)", "only scribe-store's db/ uses cw-sqlite")
+    ban(root_dir, r"(^|[^A-Za-z0-9_])cw_sqlite([^A-Za-z0-9_]|$)", "only scribe-store's driver/sqlite/ and db/ use cw-sqlite")
 
 # contracts/ holds record shapes only: no db/ or repository/, no check_*, no clock.
 contracts_dir = os.path.join(STORE, "contracts")
@@ -970,6 +961,38 @@ DECLARED_ORDERS = {
     ("scribe", ("output",)): os.environ["OUTPUT_ORDER"].split(),
 }
 
+# scribe-store's lower units (docs/design/scribe/specs/store-layout.md):
+# driver/ imports none of db/, repository/, codec/ and Store; codec/ imports
+# none of db/, repository/ and Store, and nothing of driver/, so it does no
+# I/O. A path is resolved through the crate root's re-exports, so
+# `crate::SessionLock` names db/ and `crate::Store` names Store.
+STORE_UNIT_BANS = {
+    "driver": (("db", "repository", "codec"), "driver/ sets a storage mechanism up: it imports none of db/, repository/, codec/ and Store"),
+    "codec": (("db", "repository", "driver"), "codec/ converts bytes and does no I/O: it imports none of db/, repository/, driver/ and Store"),
+}
+
+
+def check_store_units(file_refs, file_lines, src_dir):
+    for unit, (banned, msg) in STORE_UNIT_BANS.items():
+        hits = []
+        for fp, refs in sorted(file_refs.items()):
+            mod_parts = file_mod_parts(src_dir, fp)
+            if not mod_parts or mod_parts[0] != unit:
+                continue
+            seen = set()
+            for _mp, res, lineno in refs:
+                if not res or lineno in seen:
+                    continue
+                if res[0] in banned or res[0] == "Store":
+                    seen.add(lineno)
+                    lines = file_lines[fp]
+                    shown = lines[lineno - 1] if lineno <= len(lines) else ""
+                    hits.append(f"{fp}:{lineno}:{shown}")
+        if hits:
+            print("\n".join(hits), file=sys.stderr)
+            err(f"scribe-store/src/{msg}")
+
+
 # --- 3c. Walk every crate and every module directory ------------------------
 for pkg in workspace_packages:
     crate_name = pkg["name"]
@@ -985,6 +1008,7 @@ for pkg in workspace_packages:
         aliases["session"] = ["contracts", "session"]
 
     file_refs = {}
+    file_lines = {}
     inline_units = collections.defaultdict(set)
     for r, dirs, files in os.walk(src_dir):
         dirs[:] = sorted(d for d in dirs if d not in ("tests", "bin"))
@@ -992,6 +1016,7 @@ for pkg in workspace_packages:
             if f.endswith(".rs"):
                 fp = os.path.join(r, f)
                 file_refs[fp], scanned = extract_resolved_refs(fp, src_dir, aliases, facades)
+                file_lines[fp] = read_raw(fp).splitlines()
                 for m in scanned.inline_mods:
                     if m.is_test_only:
                         continue
@@ -999,6 +1024,9 @@ for pkg in workspace_packages:
                     facade = len(m.path) == 1 and lex.is_facade_body(body_toks)
                     if not facade or (crate_name, ()) in DECLARED_ORDERS:
                         inline_units[m.path[:-1]].add(m.path[-1])
+
+    if crate_name == "scribe-store":
+        check_store_units(file_refs, file_lines, src_dir)
 
     scopes = [()]
     for r, dirs, _files in os.walk(src_dir):

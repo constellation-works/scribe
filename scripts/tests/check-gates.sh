@@ -974,26 +974,154 @@ raw_place=$(tree root-raw-place)
 printf '//! core\npub mod apps;\npub mod r#config;\n' >"$raw_place/crates/scribe-core/src/lib.rs"
 expect pass check-dependency-direction.sh "$raw_place" "a raw spelling of a listed root place \`pub mod r#config;\`"
 
-# Inside scribe-store, db/codec.rs does no file I/O:
-# neither names db/files.rs, cw-fs or cw-sqlite (std::fs is enforced by
-# clippy.toml, and the fsio module they once named is retired).
+# Inside scribe-store, codec/ converts bytes and does no I/O, and driver/ sets a
+# storage mechanism up: codec/ imports none of db/, repository/, driver/ and
+# Store, names neither cw-fs nor cw-sqlite, and driver/ imports none of db/,
+# repository/, codec/ and Store (std::fs is enforced by clippy.toml, and the
+# fsio module they once named is retired).
 store_tree() {
   local root
   root=$(tree "$1")
-  mkdir -p "$root/crates/scribe-store/src/db" "$root/crates/scribe-store/src/repository"
+  mkdir -p "$root/crates/scribe-store/src/db" "$root/crates/scribe-store/src/repository" \
+    "$root/crates/scribe-store/src/codec" "$root/crates/scribe-store/src/driver/sqlite/schema"
   printf '[package]\nname = "scribe-store"\nversion = "0.1.0"\n' >"$root/crates/scribe-store/Cargo.toml"
   printf '//! store\n' >"$root/crates/scribe-store/src/lib.rs"
-  printf '//! codec\n' >"$root/crates/scribe-store/src/db/codec.rs"
+  printf '//! codec\n' >"$root/crates/scribe-store/src/codec/mod.rs"
+  printf '//! locks\n' >"$root/crates/scribe-store/src/db/locks.rs"
+  printf '//! driver\npub(crate) mod files;\npub(crate) mod sqlite;\n' >"$root/crates/scribe-store/src/driver/mod.rs"
+  printf '//! files\nuse crate::error::Result;\n' >"$root/crates/scribe-store/src/driver/files.rs"
+  printf '//! sqlite\npub(crate) mod schema;\nuse cw_sqlite::Db;\n' >"$root/crates/scribe-store/src/driver/sqlite/mod.rs"
+  printf '//! schema\nconst V1: &str = "CREATE TABLE t (a TEXT) STRICT;";\n' \
+    >"$root/crates/scribe-store/src/driver/sqlite/schema/mod.rs"
   echo "$root"
 }
 store=$(store_tree store-clean)
-expect pass check-dependency-direction.sh "$store" "a store whose codec and audit do no file I/O"
-for shape in db/codec; do
-  for import in 'use super::files;' 'use crate::db::files;' 'use cw_fs::Cap;' 'use cw_sqlite::Db;'; do
-    bad=$(store_tree "store-io-$n")
-    printf '//! shape\n%s\n' "$import" >"$bad/crates/scribe-store/src/${shape}.rs"
-    expect fail check-dependency-direction.sh "$bad" "a store $shape with $import"
+expect pass check-dependency-direction.sh "$store" "a store whose codec does no I/O and whose driver imports nothing above it"
+missing=$(store_tree store-codec-missing)
+mv "$missing/crates/scribe-store/src/codec/mod.rs" "$missing/crates/scribe-store/src/codec/other.rs"
+expect fail check-dependency-direction.sh "$missing" "a store without codec/mod.rs"
+
+# codec/: each import fails in any file of the unit, through direct, relative,
+# grouped, inline and root-alias paths.
+for file in codec/mod.rs codec/entry.rs; do
+  for import in 'use crate::driver::files;' 'use cw_fs::Cap;' \
+    'use cw_sqlite::Db;' 'use crate::db::docs;' 'use crate::repository::ids;' 'use crate::Store;' \
+    'use crate::{error::Error, driver::{files, sqlite}};' 'fn f() { crate::driver::files::read(); }' \
+    $'use crate::{\n    error::Error,\n    db::docs,\n};' 'pub (crate) use crate::driver::{files};' \
+    'fn f(s: &crate::Store) {}'; do
+    bad=$(store_tree "store-codec-$n")
+    printf '%s\n' "$import" >"$bad/crates/scribe-store/src/$file"
+    expect fail check-dependency-direction.sh "$bad" "a store $file with: $(echo "$import" | tr -s '\n ' ' ')"
   done
+done
+for clean_import in 'use crate::error::{Error, Result};' 'use crate::{error::Error, session::SessionRecord};' \
+  'use super::log::check_log;' 'use crate::StoreTag;' $'/*\nuse crate::driver::files;\n*/' \
+  '// use crate::db::docs;' 'const TEXT: &str = "use crate::Store;";' \
+  'struct Example { files: Vec<String> }' 'fn f(files: usize) { let files = files + 1; }'; do
+  ok=$(store_tree "store-codec-near-$n")
+  printf '%s\n' "$clean_import" >"$ok/crates/scribe-store/src/codec/mod.rs"
+  expect pass check-dependency-direction.sh "$ok" "a store codec with: $clean_import"
+done
+
+# Delimiters in line comments and literals cannot hide a later live import.
+# Check the diagnostic as well as the exit status: blanking must keep lines.
+for prefix in '// glob dir/*' 'const P: &str = "/*";' \
+  'const P: &str = r#"/*"#;' 'const P: &str = "escaped \" /*";'; do
+  bad=$(store_tree "store-lex-$n")
+  printf '%s\nuse crate::{error::Error, driver::files};\n/* trailing note */\n' "$prefix" \
+    >"$bad/crates/scribe-store/src/codec/mod.rs"
+  expect fail check-dependency-direction.sh "$bad" "a live import after $prefix"
+  if ! grep -Fq "crates/scribe-store/src/codec/mod.rs:2:" "$work/out"; then
+    echo "check-gates: FAIL: missing line 2 diagnostic for codec/mod.rs after $prefix" >&2
+    fail=1
+  fi
+done
+ok=$(store_tree "store-nested-lex-$n")
+printf '%s\n' '/* outer /* inner */' 'use crate::{error::Error, driver::files};' '*/' \
+  >"$ok/crates/scribe-store/src/codec/mod.rs"
+expect pass check-dependency-direction.sh "$ok" "a grouped import inside nested block comments"
+printf '%s\n' 'const TEXT: &str = r#"' 'use crate::{error::Error, driver::files};' '"#;' \
+  >"$ok/crates/scribe-store/src/codec/mod.rs"
+expect pass check-dependency-direction.sh "$ok" "a grouped import inside a raw string"
+
+# A relative path resolves from the file it is in.
+for spec in 'codec/mod.rs|use super::driver::files;' 'codec/entry.rs|use super::super::driver::files;' \
+  'codec/entry.rs|use super::super::Store;'; do
+  bad=$(store_tree "store-codec-rel-$n")
+  printf '%s\n' "${spec#*|}" >"$bad/crates/scribe-store/src/${spec%%|*}"
+  expect fail check-dependency-direction.sh "$bad" "a store ${spec%%|*} with: ${spec#*|}"
+  if ! grep -Fq "codec/ converts bytes and does no I/O" "$work/out"; then
+    echo "check-gates: FAIL: missing codec/ diagnostic for ${spec%%|*} with ${spec#*|}" >&2
+    fail=1
+  fi
+done
+
+# A root re-export resolves to the unit it names: codec/ reaching db/ or Store
+# through one fails.
+alias_bad=$(store_tree store-codec-alias)
+printf '//! store\nmod db;\npub use crate::db::locks::SessionLock;\n' >"$alias_bad/crates/scribe-store/src/lib.rs"
+printf '//! locks\npub struct SessionLock;\n' >"$alias_bad/crates/scribe-store/src/db/locks.rs"
+printf 'use crate::SessionLock;\n' >"$alias_bad/crates/scribe-store/src/codec/mod.rs"
+expect fail check-dependency-direction.sh "$alias_bad" "a store codec importing db/ through a root re-export"
+if ! grep -Fq "codec/ converts bytes and does no I/O" "$work/out"; then
+  echo "check-gates: FAIL: missing codec/ diagnostic through a root re-export" >&2
+  fail=1
+fi
+
+# driver/: each import fails in any file of the unit.
+for file in driver/mod.rs driver/sqlite/mod.rs driver/sqlite/schema/mod.rs; do
+  for import in 'use crate::db::docs;' 'use crate::repository::ids;' 'use crate::codec::FORMAT;' \
+    'use crate::Store;' 'use crate::{error::Result, codec::encode_entry};' \
+    'fn f() { crate::db::docs::put(); }' 'fn f(s: &crate::Store) {}'; do
+    bad=$(store_tree "store-driver-$n")
+    printf '%s\n' "$import" >>"$bad/crates/scribe-store/src/$file"
+    expect fail check-dependency-direction.sh "$bad" "a store $file with: $import"
+    if ! grep -Fq "driver/ sets a storage mechanism up" "$work/out"; then
+      echo "check-gates: FAIL: missing driver/ diagnostic for $file with $import" >&2
+      fail=1
+    fi
+  done
+done
+for clean_import in 'use crate::error::{Error, Result};' 'use crate::DEFAULT_LOCK_WAIT;' \
+  'use super::files;' '// use crate::db::docs;' 'struct StoreRoot;'; do
+  ok=$(store_tree "store-driver-near-$n")
+  printf '%s\n' "$clean_import" >>"$ok/crates/scribe-store/src/driver/sqlite/mod.rs"
+  expect pass check-dependency-direction.sh "$ok" "a store driver/sqlite with: $clean_import"
+done
+
+# Only driver/sqlite/ and db/ name cw-sqlite and rusqlite.
+for file in driver/files.rs driver/mod.rs codec/mod.rs repository/ids.rs; do
+  bad=$(store_tree "store-sqlite-$n")
+  printf 'use cw_sqlite::rusqlite::Connection;\n' >>"$bad/crates/scribe-store/src/$file"
+  expect fail check-dependency-direction.sh "$bad" "rusqlite named in $file"
+done
+for file in driver/sqlite/scope.rs db/docs.rs; do
+  ok=$(store_tree "store-sqlite-ok-$n")
+  printf 'use cw_sqlite::rusqlite::Connection;\n' >"$ok/crates/scribe-store/src/$file"
+  expect pass check-dependency-direction.sh "$ok" "rusqlite named in $file"
+done
+
+# A statement that changes the schema appears only under driver/sqlite/schema/.
+for stmt in 'CREATE TABLE t (a TEXT) STRICT;' 'ALTER TABLE t ADD COLUMN b TEXT;' 'DROP TABLE t;' \
+  'CREATE INDEX t_a ON t (a);' 'CREATE UNIQUE INDEX t_a ON t (a);' 'DROP INDEX t_a;' \
+  'CREATE TRIGGER t_ai AFTER INSERT ON t BEGIN SELECT 1; END;' 'DROP TRIGGER t_ai;' \
+  'CREATE VIRTUAL TABLE f USING fts5(a);' 'CREATE VIEW v AS SELECT 1;'; do
+  bad=$(store_tree "store-schema-$n")
+  printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/db/docs.rs"
+  expect fail check-dependency-direction.sh "$bad" "db/docs.rs holding: $stmt"
+  if ! grep -Fq "belongs in a step under scribe-store's driver/sqlite/schema/" "$work/out"; then
+    echo "check-gates: FAIL: missing schema-statement diagnostic for $stmt" >&2
+    fail=1
+  fi
+  ok=$(store_tree "store-schema-ok-$n")
+  printf 'pub(super) const S: &str = "%s";\n' "$stmt" >"$ok/crates/scribe-store/src/driver/sqlite/schema/docs.rs"
+  expect pass check-dependency-direction.sh "$ok" "driver/sqlite/schema/docs.rs holding: $stmt"
+done
+for text in '// CREATE TABLE t (a TEXT);' 'const S: &str = "SELECT created FROM t; DELETE FROM t";' \
+  'const S: &str = "INSERT INTO t (a) VALUES (1)";'; do
+  ok=$(store_tree "store-schema-near-$n")
+  printf '%s\n' "$text" >"$ok/crates/scribe-store/src/db/docs.rs"
+  expect pass check-dependency-direction.sh "$ok" "db/docs.rs holding: $text"
 done
 
 # scribe-store opens, configures and migrates scribe.db only through cw-sqlite.
@@ -1001,64 +1129,6 @@ for pragma in 'PRAGMA journal_mode = WAL' 'PRAGMA synchronous = FULL' 'PRAGMA us
   bad=$(store_tree "store-pragma-$n")
   printf '//! db\nlet _ = "%s";\n' "$pragma" >"$bad/crates/scribe-store/src/db/mod.rs"
   expect fail check-dependency-direction.sh "$bad" "scribe-store db/mod.rs setting $pragma directly"
-done
-
-# Exercise direct, relative and grouped paths in both guarded shapes, plus
-# nearby names and unrelated identifiers that must remain legal.
-for shape in db/codec; do
-  for import in 'db::files::read();' 'use super::super::db::files;' \
-    'use super::{log, files};' 'use crate::db::{self, docs, files};' \
-    'use crate::{db::files};' 'use crate::{db::{docs, files::read}};' \
-    $'use super::{\n    log,\n    files,\n};' \
-    $'use crate::db::{\n    docs,\n    files,\n};' \
-    $'use crate::{\n    db::files,\n};' \
-    'use super::super::db::{files, DB_FILE};' \
-    'use crate::db::{files, DB_FILE};' \
-    $'/*\nuse crate::db::{files, DB_FILE};\n*/\nuse crate::db::{files, DB_FILE};' \
-    $'use crate::db::{\n    docs, // done; next\n    files,\n};' \
-    $'use crate::db::{\n    docs, /* a; b */\n    files,\n};' \
-    'pub(in crate::db) use crate::db::{files as private_files};' \
-    'pub (crate) use crate::db::{files};'; do
-    bad=$(store_tree "store-path-$n")
-    printf '%s\n' "$import" >"$bad/crates/scribe-store/src/${shape}.rs"
-    expect fail check-dependency-direction.sh "$bad" "a store $shape referencing files: $import"
-  done
-  for clean_import in 'use super::{log, files_extra};' 'use crate::db::{docs, files_extra};' \
-    'use crate::{db::docs, other::files};' $'use crate::db::{\n    docs,\n    files_extra,\n};' \
-    'use super::super::db::{docs, DB_FILE};' 'pub(in crate::db) use crate::db::{docs as d};' \
-    $'use crate::db::{\n    docs, // files; not an import\n};' \
-    $'/*\nuse crate::db::{files, DB_FILE};\n*/' \
-    '/* use crate::db::{files, DB_FILE}; */' \
-    $'/*\n/* nested */\nuse crate::db::{files, DB_FILE};\n*/' \
-    '// use crate::db::{files, DB_FILE};' \
-    'struct Example { files: Vec<String> }' 'fn f(files: usize) { let files = files + 1; }'; do
-    ok=$(store_tree "store-near-$n")
-    printf '%s\n' "$clean_import" >"$ok/crates/scribe-store/src/${shape}.rs"
-    expect pass check-dependency-direction.sh "$ok" "a store $shape with unrelated files: $clean_import"
-  done
-done
-
-# Delimiters in line comments and literals cannot hide a later live import.
-# Check the diagnostic as well as the exit status: blanking must keep lines.
-for shape in db/codec; do
-  for prefix in '// glob dir/*' 'const P: &str = "/*";' \
-    'const P: &str = r#"/*"#;' 'const P: &str = "escaped \" /*";'; do
-    bad=$(store_tree "store-lex-$n")
-    printf '%s\nuse crate::db::{docs, files};\n/* trailing note */\n' "$prefix" \
-      >"$bad/crates/scribe-store/src/${shape}.rs"
-    expect fail check-dependency-direction.sh "$bad" "a live import after $prefix"
-    if ! grep -Fq "crates/scribe-store/src/${shape}.rs:2: grouped import reaches db/files.rs" "$work/out"; then
-      echo "check-gates: FAIL: missing line 2 diagnostic for $shape after $prefix" >&2
-      fail=1
-    fi
-  done
-  ok=$(store_tree "store-nested-lex-$n")
-  printf '%s\n' '/* outer /* inner */' 'use crate::db::{docs, files};' '*/' \
-    >"$ok/crates/scribe-store/src/${shape}.rs"
-  expect pass check-dependency-direction.sh "$ok" "a grouped import inside nested block comments"
-  printf '%s\n' 'const TEXT: &str = r#"' 'use crate::db::{docs, files};' '"#;' \
-    >"$ok/crates/scribe-store/src/${shape}.rs"
-  expect pass check-dependency-direction.sh "$ok" "a grouped import inside a raw string"
 done
 
 # --- check-dependency-direction.sh: unit import cycles & in-layer order (STD-02 R6, R39) ---
@@ -1668,8 +1738,8 @@ fi
 
 # 4. In-layer order enforcement without a cycle (upward edge and unlisted module).
 ord_db_bad=$(store_tree order-db-upward)
-printf '//! log\nuse super::codec;\n' >"$ord_db_bad/crates/scribe-store/src/db/log.rs"
-expect fail check-dependency-direction.sh "$ord_db_bad" "upward edge in scribe-store::db (log -> codec)"
+printf '//! archive\nuse super::locks;\n' >"$ord_db_bad/crates/scribe-store/src/db/archive.rs"
+expect fail check-dependency-direction.sh "$ord_db_bad" "upward edge in scribe-store::db (archive -> locks)"
 if ! grep -Fq "not lower in the declared order" "$work/out"; then
   echo "check-gates: FAIL: missing declared order diagnostic" >&2
   fail=1
@@ -1686,16 +1756,16 @@ fi
 # Inline siblings have the same order and edge rules as file modules.
 ord_inline=$(store_tree order-db-inline)
 cat >"$ord_inline/crates/scribe-store/src/db/mod.rs" <<'EOF'
-mod log {}
-mod codec { use super::log; }
+mod archive {}
+mod locks { use super::archive; }
 EOF
 expect pass check-dependency-direction.sh "$ord_inline" "listed inline siblings with a downward edge"
 cat >"$ord_inline/crates/scribe-store/src/db/mod.rs" <<'EOF'
-mod log { use super::codec; }
-mod codec {}
+mod archive { use super::locks; }
+mod locks {}
 EOF
-expect fail check-dependency-direction.sh "$ord_inline" "inline sibling upward edge (log -> codec)"
-if ! grep -Fq "scribe-store::db: log imports codec, which is not lower" "$work/out"; then
+expect fail check-dependency-direction.sh "$ord_inline" "inline sibling upward edge (archive -> locks)"
+if ! grep -Fq "scribe-store::db: archive imports locks, which is not lower" "$work/out"; then
   echo "check-gates: FAIL: missing inline upward-edge diagnostic" >&2
   fail=1
 fi
@@ -1736,14 +1806,14 @@ EOF
 expect pass check-dependency-direction.sh "$mixed_ok" "downward edges in plain and raw spellings, use and path"
 
 for body in \
-  $'mod r#log { use super::codec; }\nmod codec {}' \
-  $'mod log { use super::r#codec; }\nmod r#codec {}' \
-  $'mod r#log { use super::r#codec; }\nmod r#codec {}' \
-  $'mod log { fn f() { super::r#codec::g(); } }\nmod r#codec {}'; do
+  $'mod r#archive { use super::locks; }\nmod locks {}' \
+  $'mod archive { use super::r#locks; }\nmod r#locks {}' \
+  $'mod r#archive { use super::r#locks; }\nmod r#locks {}' \
+  $'mod archive { fn f() { super::r#locks::g(); } }\nmod r#locks {}'; do
   bad=$(store_tree "order-db-raw-upward-$n")
   printf '%s\n' "$body" >"$bad/crates/scribe-store/src/db/mod.rs"
   expect fail check-dependency-direction.sh "$bad" "raw upward edge: $(echo "$body" | tr -s '\n ' ' ')"
-  if ! grep -Fq "scribe-store::db: log imports codec, which is not lower" "$work/out"; then
+  if ! grep -Fq "scribe-store::db: archive imports locks, which is not lower" "$work/out"; then
     echo "check-gates: FAIL: raw upward edge lacks the canonical diagnostic" >&2
     fail=1
   fi
@@ -1760,17 +1830,17 @@ fi
 # A root re-export names its target through a raw path; the alias resolves to the
 # canonical module, so an upward edge through it fails and a downward one passes.
 alias_up=$(store_tree order-db-raw-alias-upward)
-printf 'pub use crate::db::r#codec as enc;\n' >"$alias_up/crates/scribe-store/src/lib.rs"
-printf '//! log\nuse crate::enc::Thing;\n' >"$alias_up/crates/scribe-store/src/db/log.rs"
+printf 'pub use crate::db::r#locks as enc;\n' >"$alias_up/crates/scribe-store/src/lib.rs"
+printf '//! archive\nuse crate::enc::Thing;\n' >"$alias_up/crates/scribe-store/src/db/archive.rs"
 expect fail check-dependency-direction.sh "$alias_up" "upward edge through a root alias of a raw path"
-if ! grep -Fq "scribe-store::db: log imports codec, which is not lower" "$work/out"; then
+if ! grep -Fq "scribe-store::db: archive imports locks, which is not lower" "$work/out"; then
   echo "check-gates: FAIL: root alias of a raw path lacks the canonical diagnostic" >&2
   fail=1
 fi
 alias_down=$(store_tree order-db-raw-alias-downward)
-printf 'pub use crate::db::r#log as lg;\n' >"$alias_down/crates/scribe-store/src/lib.rs"
-printf '//! log\n' >"$alias_down/crates/scribe-store/src/db/log.rs"
-printf '//! codec\nuse crate::lg::Thing;\n' >"$alias_down/crates/scribe-store/src/db/codec.rs"
+printf 'pub use crate::db::r#archive as lg;\n' >"$alias_down/crates/scribe-store/src/lib.rs"
+printf '//! archive\n' >"$alias_down/crates/scribe-store/src/db/archive.rs"
+printf '//! locks\nuse crate::lg::Thing;\n' >"$alias_down/crates/scribe-store/src/db/locks.rs"
 expect pass check-dependency-direction.sh "$alias_down" "downward edge through a root alias of a raw path"
 
 # --- test cfg attributes are read as attributes (ORB-28901) ------------------
@@ -2051,9 +2121,9 @@ cat >"$lex_sec2_clean/crates/scribe-store/src/db/mod.rs" <<'EOF'
 //! db
 /* PRAGMA journal_mode = WAL */
 EOF
-cat >"$lex_sec2_clean/crates/scribe-store/src/db/files.rs" <<'EOF'
+cat >"$lex_sec2_clean/crates/scribe-store/src/driver/files.rs" <<'EOF'
 use crate::error::Error;
-/* use crate::db::log; */
+/* use crate::db::docs; */
 EOF
 expect pass check-dependency-direction.sh "$lex_sec2_clean" "section 2 guards ignore comments, strings and test-only cfgs via shared lexer"
 
@@ -2068,8 +2138,12 @@ printf 'use crate::{ /* note */ db };\n' >"$lex_sec2_contracts/crates/scribe-sto
 expect fail check-dependency-direction.sh "$lex_sec2_contracts" "contracts grouped import catches db after inner comment"
 
 lex_sec2_files=$(store_tree lex-sec2-files)
-printf 'use crate::{error::Error, db::log};\n' >"$lex_sec2_files/crates/scribe-store/src/db/files.rs"
-expect fail check-dependency-direction.sh "$lex_sec2_files" "db/files.rs catches non-error import in same grouped use"
+printf 'use crate::{error::Error, db::docs};\n' >"$lex_sec2_files/crates/scribe-store/src/driver/files.rs"
+expect fail check-dependency-direction.sh "$lex_sec2_files" "driver/files.rs catches non-error import in same grouped use"
+if ! grep -Fq "the cw-fs adapter imports nothing of the store but its error" "$work/out"; then
+  echo "check-gates: FAIL: missing driver/files.rs diagnostic" >&2
+  fail=1
+fi
 
 # --- check-readme-links.py: README links, anchors and paths (STD-09 R12) -----
 # readme <name>: a fixture root whose README.md is read from stdin, with the
@@ -2151,13 +2225,13 @@ expect fail check-readme-links.py "$(readme_with readme-live-after-code-span '``
 expect fail check-readme-links.py "$(tree readme-absent)" "a repository with no README.md"
 
 # --- check-store-format-claims.py: marked current-format claims in the store spec ---
-# format_tree <name> <FORMAT>: a fixture root whose db/codec.rs declares FORMAT
+# format_tree <name> <FORMAT>: a fixture root whose codec/mod.rs declares FORMAT
 # and whose store spec is read from stdin.
 format_tree() {
   local root
   root=$(tree "$1")
-  mkdir -p "$root/crates/scribe-store/src/db" "$root/docs/design/scribe/specs"
-  printf 'pub(super) const FORMAT: u32 = %s;\n' "$2" >"$root/crates/scribe-store/src/db/codec.rs"
+  mkdir -p "$root/crates/scribe-store/src/codec" "$root/docs/design/scribe/specs"
+  printf 'pub(super) const FORMAT: u32 = %s;\n' "$2" >"$root/crates/scribe-store/src/codec/mod.rs"
   cat >"$root/docs/design/scribe/specs/store.md"
   echo "$root"
 }
@@ -3387,9 +3461,9 @@ EOF
 expect_clippy fail "$console_clippy" "clippy::exit" "direct exit in the console module"
 
 store_clippy="$work/clippy-store-files"
-mkdir -p "$store_clippy/src/db"
+mkdir -p "$store_clippy/src/driver"
 cp "$REPO_ROOT/clippy.toml" "$store_clippy/clippy.toml"
-cp "$REPO_ROOT/crates/scribe-store/src/db/files.rs" "$store_clippy/src/db/files.rs"
+cp "$REPO_ROOT/crates/scribe-store/src/driver/files.rs" "$store_clippy/src/driver/files.rs"
 {
   printf '[workspace]\nresolver = "3"\n\n[package]\nname = "store-files-fixture"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n'
   grep -E '^cw-(fs|sqlite) = ' "$REPO_ROOT/Cargo.toml"
@@ -3410,17 +3484,17 @@ mod error {
         fn from(_: cw_fs::Error) -> Self { Self::Other }
     }
 }
-mod db { mod files; }
+mod driver { mod files; }
 EOF
 expect_clippy pass "$store_clippy" "" "the production file adapter with scoped filesystem expectations"
-cat >>"$store_clippy/src/db/files.rs" <<'EOF'
+cat >>"$store_clippy/src/driver/files.rs" <<'EOF'
 
 fn forbidden_exit() -> ! { std::process::exit(1) }
 EOF
 expect_clippy fail "$store_clippy" "clippy::exit" "direct exit in the production file adapter"
 # Restore the adapter before testing the separate SQLite boundary.
-cp "$REPO_ROOT/crates/scribe-store/src/db/files.rs" "$store_clippy/src/db/files.rs"
-cat >>"$store_clippy/src/db/files.rs" <<'EOF'
+cp "$REPO_ROOT/crates/scribe-store/src/driver/files.rs" "$store_clippy/src/driver/files.rs"
+cat >>"$store_clippy/src/driver/files.rs" <<'EOF'
 
 fn forbidden_open(path: &std::path::Path) -> cw_sqlite::rusqlite::Result<cw_sqlite::rusqlite::Connection> {
     cw_sqlite::rusqlite::Connection::open(path)
