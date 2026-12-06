@@ -19,7 +19,7 @@ To upgrade, run `scribe update`: it runs `npm install -g @orbit-tools/scribe@<ve
 
 All arguments, standard streams, the exit status and a terminating signal pass through to the native binary. The package version always equals the Scribe release it installs, so `npm install -g @orbit-tools/scribe@0.3.0` installs Scribe `v0.3.0`.
 
-npm 12 and later block install scripts unless you approve them. If the postinstall does not run, the first `scribe` command downloads and verifies the binary the same way. To download at install time instead:
+npm 12 and later block install scripts unless you approve them. If the postinstall does not run, the first `scribe` command downloads and verifies the binary the same way, and npm's script policy stays as it is. To download at install time instead, approve the postinstall, but only when `npm config get ignore-scripts` prints `false`. `ignore-scripts`, set by a flag, the environment or npm config, overrides `allow-scripts`: while it is set, the approval runs nothing and npm reports nothing:
 
 ```sh
 npm install -g --allow-scripts=@orbit-tools/scribe @orbit-tools/scribe

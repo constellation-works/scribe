@@ -559,7 +559,7 @@ fn npm_upgrade(
         return Err(CommandError::Update {
             code: "npm_binary_missing",
             message: format!(
-                "`{command}` upgraded the package at {} to {release}, but npm did not run its postinstall (npm 12 blocks install scripts unless approved, and `--ignore-scripts` skips them), so there is no native binary at {} and no project hook can run it yet. Run `{via_shim}`: this package's own `scribe` command downloads and verifies the binary on its first run, then converges the projects. Or approve the postinstall with `npm install -g --allow-scripts={NPM_PACKAGE} {NPM_PACKAGE}@{release}`, then `{then}`",
+                "`{command}` upgraded the package at {} to {release}, but npm did not run its postinstall (npm 12 blocks install scripts unless approved, and `ignore-scripts` skips them), so there is no native binary at {} and no project hook can run it yet. Run `{via_shim}`: this package's own `scribe` command downloads and verifies the binary on its first run, then converges the projects, and npm's script policy stays as it is. Approve the postinstall instead only when `npm config get ignore-scripts` prints `false`: while `ignore-scripts` is set, npm overrides `allow-scripts` and the approval runs nothing, without a warning. Then run `npm install -g --allow-scripts={NPM_PACKAGE} {NPM_PACKAGE}@{release}`, then `{then}`",
                 package_dir.display(),
                 executable.display()
             ),
