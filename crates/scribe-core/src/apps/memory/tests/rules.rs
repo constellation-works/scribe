@@ -835,6 +835,7 @@ fn a_routed_title_joins_next_unless_listed_or_over_budget() {
         &mut next,
         &titles(&["Docs review, wrap-up!", "Start the new group"]),
         1000,
+        &str::to_owned,
     );
     assert_eq!(routed, 1);
     assert_eq!(
@@ -843,13 +844,23 @@ fn a_routed_title_joins_next_unless_listed_or_over_budget() {
     );
     // A title already routed is listed now.
     assert_eq!(
-        memory::route_next(&mut next, &titles(&["start THE new group"]), 1000),
+        memory::route_next(
+            &mut next,
+            &titles(&["start THE new group"]),
+            1000,
+            &str::to_owned
+        ),
         0
     );
     // Into an empty next.
     let mut empty = String::new();
     assert_eq!(
-        memory::route_next(&mut empty, &titles(&["Run the release"]), 1000),
+        memory::route_next(
+            &mut empty,
+            &titles(&["Run the release"]),
+            1000,
+            &str::to_owned
+        ),
         1
     );
     assert_eq!(empty, "- Run the release");
@@ -857,7 +868,12 @@ fn a_routed_title_joins_next_unless_listed_or_over_budget() {
     // is dropped, and a later shorter one may still fit.
     let mut full = "- ".to_owned() + &"x".repeat(990);
     assert_eq!(
-        memory::route_next(&mut full, &titles(&["Too long to fit", "Fits"]), 1000),
+        memory::route_next(
+            &mut full,
+            &titles(&["Too long to fit", "Fits"]),
+            1000,
+            &str::to_owned
+        ),
         1
     );
     assert_eq!(full.chars().count(), 999);

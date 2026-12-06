@@ -764,9 +764,15 @@ fn folded_words(text: &str) -> Vec<String> {
 /// item) as `- <title>` (§15.5, "Where a refused note goes"), unless an item
 /// already contains every word of the title (case-folded, punctuation
 /// dropped), or the line would take `next` past `budget` characters: such
-/// a note is dropped, still counted under its refusal code. Returns how
+/// a note is dropped, still counted under its refusal code. The budget also
+/// applies after `mask`, as it will be persisted. Returns how
 /// many it appended.
-pub fn route_next(next: &mut String, titles: &[String], budget: usize) -> usize {
+pub fn route_next(
+    next: &mut String,
+    titles: &[String],
+    budget: usize,
+    mask: &dyn Fn(&str) -> String,
+) -> usize {
     let mut routed = 0;
     for title in titles {
         let title = one_line(title);
@@ -787,7 +793,7 @@ pub fn route_next(next: &mut String, titles: &[String], budget: usize) -> usize 
         } else {
             format!("{next}\n{line}")
         };
-        if grown.chars().count() > budget {
+        if grown.chars().count() > budget || mask(&grown).chars().count() > budget {
             continue;
         }
         *next = grown;
