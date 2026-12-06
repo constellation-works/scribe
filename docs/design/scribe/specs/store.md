@@ -1223,12 +1223,14 @@ since ORB-27911). The retired `ask` key is rejected as unknown by the strict
 follows it, so an override changes what the model is told to do, never what
 scribe accepts back. Prompts name the user "the user", or `[user] name` when
 set, except session memory instructions, which always say "the user". `{user}`
-and `{User}` in instruction text stand for the configured noun, or "the user"
-by default (the second capitalised to open a sentence). A name that is empty,
-longer than 64 characters or holds a control character or brace, and an
-instruction that is empty, longer than 4000 characters or holds a control
-character other than a newline or tab, are `config_invalid`. Neither key
-changes a stored record.
+and `{User}` in the `session`, `session_header` and `profile` text stand for
+the configured noun, or "the user" by default (the second capitalised to open a
+sentence). `group_summary` is literal: its text reaches Orbit's group-close
+summary activity as written, so placeholders there are not expanded. A name
+that is empty, longer than 64 characters or holds a control character or
+brace, and an instruction that is empty, longer than 4000 characters or holds
+a control character other than a newline or tab, are `config_invalid`. Neither
+key changes a stored record.
 
 The shipped tags are `decision` (aliases `decisions`, `dec`), `open-item`
 (aliases `open-items`, `item`), `handoff` (non-action, `require_quote`, no capture

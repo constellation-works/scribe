@@ -8,8 +8,9 @@
 //! verbatim-quote rule, what is never kept, messages being data) is fixed
 //! here in code and always follows. Both halves name the person whose
 //! sessions scribe records as "the user", or by `[user] name` when the file
-//! sets one: `{user}` and `{User}` in any text stand for that noun, the
-//! second capitalised to open a sentence.
+//! sets one. `{user}` and `{User}` in the `session`, `session_header` and
+//! `profile` texts stand for that noun, the second capitalised to open a
+//! sentence. `group_summary` text reaches its activity unexpanded.
 //!
 //! No I/O (STD-02 R5).
 
