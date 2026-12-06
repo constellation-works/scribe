@@ -371,17 +371,33 @@ def ban(path, pattern, msg, keep_strings=False):
 
 
 def ban_sql(path, pattern, msg):
-    # Matches over the whole file without comments, so a statement's keywords
-    # match in any case and may be split by a line break.
+    # Match each literal's decoded SQL, not Rust escape spelling or comments.
     rx = re.compile(pattern, re.IGNORECASE)
     hits = []
     for fp in iter_rs_files(path):
-        text = read_nocomment(fp)
-        raw_lines = read_raw(fp).splitlines()
-        for m in rx.finditer(text):
-            lineno = text.count("\n", 0, m.start()) + 1
-            shown = raw_lines[lineno - 1] if lineno <= len(raw_lines) else m.group(0)
-            hits.append(f"{fp}:{lineno}:{shown}")
+        source = read_raw(fp)
+        raw_lines = source.splitlines()
+        for tok in lex.tokenize(source):
+            value = lex.unquote_rust_string(tok)
+            if value is None:
+                continue
+            raw = lex.RAW_STR_PREFIX_RE.match(tok.text)
+            suffix = '"' + raw.group(1) if raw else '"'
+            for m in rx.finditer(value):
+                lineno = tok.line
+                # Decode prefixes at source line boundaries to locate the SQL
+                # keyword even when earlier escapes change the value's length.
+                for boundary in (i for i, c in enumerate(tok.text) if c == "\n"):
+                    prefix = tok.text[:boundary]
+                    if not raw and prefix.endswith("\\"):
+                        prefix = prefix[:-1]
+                    decoded = lex.unquote_rust_string(tok._replace(text=prefix + suffix))
+                    if decoded is not None and len(decoded) <= m.start():
+                        lineno += 1
+                    else:
+                        break
+                shown = raw_lines[lineno - 1]
+                hits.append(f"{fp}:{lineno}:{shown}")
     if hits:
         print("\n".join(hits), file=sys.stderr)
         err(msg)
@@ -514,11 +530,10 @@ for fp in iter_rs_files(STORE):
     )
 
 # A statement that changes the schema appears only in a migration step under
-# driver/sqlite/schema/. A line break between its keywords counts however the
-# literal spells it: a real newline, an escaped \n, \r or \t, or a backslash
-# line continuation. An escaped \n, \r or \t also starts a statement (SQL_START).
-SQL_GAP = r"(?:\s|\\[nrt]|\\\r?\n)+"
-SQL_START = r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))"
+# driver/sqlite/schema/. Whitespace in the decoded SQL separates keywords;
+# Rust line continuations themselves remove the newline and indentation.
+SQL_GAP = r"\s+"
+SQL_START = r"(?<![A-Za-z0-9_])"
 SCHEMA_RX = (
     SQL_START + r"(?:CREATE|ALTER|DROP)" + SQL_GAP
     + r"(?:TEMP(?:ORARY)?" + SQL_GAP + r")?"
