@@ -453,6 +453,10 @@ pub enum WriteRefusal {
     /// `profile_sensitive`: the rebuilt profile or a promoted milestone holds
     /// a credential, a finance word or a sensitive event.
     ProfileSensitive,
+    /// `profile_named`: the rebuilt profile outside Pinned, or a promoted
+    /// milestone, holds a known user name (or the milestone does not say
+    /// "the user").
+    ProfileNamed,
     /// `profile_milestone`: a promoted milestone names no passed `now` item,
     /// or has no real date, title or text within bounds.
     ProfileMilestone,
@@ -571,6 +575,7 @@ impl WriteRefusal {
             Self::ProfileTooLong => "profile_too_long",
             Self::ProfileUnknownLink => "profile_unknown_link",
             Self::ProfileSensitive => "profile_sensitive",
+            Self::ProfileNamed => "profile_named",
             Self::ProfileMilestone => "profile_milestone",
             Self::MigrateBlocked => "migrate_blocked",
             Self::ExportTargetExists => "export_target_exists",

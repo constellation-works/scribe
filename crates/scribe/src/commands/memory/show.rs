@@ -16,7 +16,7 @@ Examples:
   scribe memory show
   scribe memory show --json | jq '.now[].id'
   scribe memory show profile
-  scribe memory show 2026-12-01-hackathon-deadline --json
+  scribe memory show 2099-12-01-hackathon-deadline --json
   scribe memory show --revision 3";
 
 /// Arguments to `memory show`.

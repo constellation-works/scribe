@@ -16,6 +16,8 @@
 //!
 //! No I/O (STD-02 R5).
 
+mod memory;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 use time::OffsetDateTime;
@@ -30,6 +32,8 @@ use crate::voice::{
     INSTRUCTION_YOURS, UserName, approved_line, captured_whose, day, instruction_theirs,
     outcome_text, speaker_of, stated_quote, stated_whose_of, words_label,
 };
+
+pub use memory::{MemoryCorpus, memory};
 
 /// How many hits a search returns unless told otherwise.
 pub const DEFAULT_LIMIT: usize = 20;
@@ -148,6 +152,9 @@ pub enum RecordKind {
     Session,
     /// Stored messages only (`scribe.db`, 2_design.md §15.7).
     Message,
+    /// Memory only: `now/`, `milestones/` and `memory_history`
+    /// (2_design.md §15.5).
+    Memory,
 }
 
 impl RecordKind {
@@ -158,6 +165,7 @@ impl RecordKind {
             Self::Entry => "entry",
             Self::Session => "session",
             Self::Message => "message",
+            Self::Memory => "memory",
         }
     }
 }
@@ -811,27 +819,35 @@ fn record_meta<'a>(corpus: Corpus<'a>, cite: &str) -> (Option<&'a str>, Vec<&'a 
 
 /// BM25 scores of `docs` for the `query` tokens, each times its weight.
 fn bm25(docs: &[Doc], query: &BTreeSet<String>) -> Vec<f64> {
-    let n = docs.len();
+    let units: Vec<(&[String], f64)> = docs.iter().map(|d| (&d.tokens[..], d.weight)).collect();
+    bm25_units(&units, query)
+}
+
+/// BM25 scores of units, each its tokens and weight, for the `query` tokens,
+/// each times its weight.
+fn bm25_units(units: &[(&[String], f64)], query: &BTreeSet<String>) -> Vec<f64> {
+    let n = units.len();
     if n == 0 {
         return Vec::new();
     }
-    let lengths: Vec<f64> = docs.iter().map(|d| count_f64(d.tokens.len())).collect();
+    let lengths: Vec<f64> = units.iter().map(|(t, _)| count_f64(t.len())).collect();
     let average = lengths.iter().sum::<f64>() / count_f64(n);
     let mut containing: BTreeMap<&str, usize> = BTreeMap::new();
-    for doc in docs {
-        let unique: BTreeSet<&str> = doc.tokens.iter().map(String::as_str).collect();
+    for (tokens, _) in units {
+        let unique: BTreeSet<&str> = tokens.iter().map(String::as_str).collect();
         for token in unique {
             if query.contains(token) {
                 *containing.entry(token).or_default() += 1;
             }
         }
     }
-    docs.iter()
+    units
+        .iter()
         .zip(&lengths)
-        .map(|(doc, &len)| {
+        .map(|((tokens, weight), &len)| {
             let mut score = 0.0;
             for token in query {
-                let tf = count_f64(doc.tokens.iter().filter(|t| *t == token).count());
+                let tf = count_f64(tokens.iter().filter(|t| *t == token).count());
                 if tf == 0.0 {
                     continue;
                 }
@@ -841,7 +857,7 @@ fn bm25(docs: &[Doc], query: &BTreeSet<String>) -> Vec<f64> {
                 score +=
                     idf * tf * (BM25_K1 + 1.0) / (tf + BM25_K1 * (1.0 - BM25_B + BM25_B * norm));
             }
-            score * doc.weight
+            score * weight
         })
         .collect()
 }

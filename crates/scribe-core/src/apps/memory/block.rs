@@ -3,6 +3,7 @@
 //! write, no replay.
 
 use std::path::Path;
+use time::Date;
 
 use crate::MemoryView;
 use crate::memory;
@@ -34,18 +35,19 @@ pub fn warnings(view: &MemoryView, root: &Path) -> Vec<String> {
     warnings
 }
 
-/// The block's text.
+/// The block's text on `today`.
 #[must_use]
-pub fn text(view: &MemoryView) -> String {
-    memory::block(view.profile.as_ref(), &view.now, &view.milestones)
+pub fn text(view: &MemoryView, today: Date) -> String {
+    memory::block(view.profile.as_ref(), &view.now, &view.milestones, today)
 }
 
-/// Whether the block holds nothing: no profile, no open `now` item and no
-/// milestone shown. A closed `now` item is retained in the view but not
-/// shown ([`memory::block`]), so it does not count.
+/// Whether the block holds nothing on `today`: no profile, no `now` item
+/// shown and no milestone shown. A closed `now` item and one dated more
+/// than 2 days ago are retained in the view but not shown
+/// ([`memory::shown_now`]), so they do not count.
 #[must_use]
-pub fn is_empty(view: &MemoryView) -> bool {
+pub fn is_empty(view: &MemoryView, today: Date) -> bool {
     view.profile.is_none()
-        && view.now.iter().all(|item| item.closed.is_some())
+        && memory::shown_now(&view.now, today).is_empty()
         && memory::newest_milestones(&view.milestones).is_empty()
 }

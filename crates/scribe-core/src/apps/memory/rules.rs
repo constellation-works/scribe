@@ -9,9 +9,10 @@
 //!   ([`profile`]); its `Pinned` section is the user's own and is copied
 //!   byte for byte.
 //! - `memory/now/<date>-<slug>.md`: something the user plans or must meet,
-//!   always with a date ([`NowItem`]). It stays [`NOW_KEEP_DAYS`] days past
-//!   its date; then the refresh promotes it to a milestone or moves it to
-//!   `memory_history`.
+//!   always with a date ([`NowItem`]). It shows on the block until
+//!   [`NOW_SHOWN_DAYS`] days past its date and stays in `now/` for
+//!   [`NOW_KEEP_DAYS`] days; then, or once a session closes it, the refresh
+//!   promotes it to a milestone or moves it to `memory_history`.
 //! - `memory/milestones/<date>-<slug>.md`: a dated event that changed a
 //!   profile fact or that the user called a milestone ([`Milestone`]).
 //!
@@ -72,6 +73,9 @@ pub const MAX_PENDING: usize = 5;
 
 /// Days a `now` item stays after its date.
 pub const NOW_KEEP_DAYS: i64 = 14;
+
+/// Days after its date an open `now` item still shows on the brief.
+pub const NOW_SHOWN_DAYS: i64 = 2;
 
 /// How many milestones the block shows, newest first.
 pub const MILESTONE_LINES: usize = 5;
@@ -491,11 +495,15 @@ pub fn continuation(quote: &str, plan: Option<(Date, Date)>) -> bool {
 /// one of `guard`'s name words, or its text does not say [`THE_USER`].
 #[must_use]
 pub fn named(title: &str, text: &str, guard: &Guard) -> bool {
-    guard
-        .names()
-        .iter()
-        .any(|name| has_phrase(title, name) || has_phrase(text, name))
-        || !has_phrase(text, THE_USER)
+    names_in(title, guard) || names_in(text, guard) || !has_phrase(text, THE_USER)
+}
+
+/// Whether `text` holds one of `guard`'s name words (§15.5 check 7, first
+/// half). The refresh runs only this half on the generated profile
+/// sections, which need not say "the user" in each.
+#[must_use]
+pub fn names_in(text: &str, guard: &Guard) -> bool {
+    guard.names().iter().any(|name| has_phrase(text, name))
 }
 
 /// Checks 3 to 7 of §15.5, in order, on one note: [`agent_task`],
@@ -1075,12 +1083,51 @@ pub fn expired(date: Date, today: Date) -> bool {
     date + Duration::days(NOW_KEEP_DAYS) < today
 }
 
-/// The memory block (§15.4): `## Profile (as of <date>)` with the profile
-/// in full, `## Now` with every item nearest date first, and `## Milestones`
-/// with the last [`MILESTONE_LINES`], newest first. An empty part prints
-/// its heading and `(none)`.
+/// Whether a `now` item is due for the weekly job to settle on `today`: it
+/// is past its stay ([`expired`]) or a session closed it (§15.6).
 #[must_use]
-pub fn block(profile: Option<&ProfileView>, now: &[NowItem], milestones: &[Milestone]) -> String {
+pub fn settles(item: &NowItem, today: Date) -> bool {
+    item.closed.is_some() || expired(item.date, today)
+}
+
+/// The `now` items the block shows on `today` (§15.4): the open ones dated
+/// [`NOW_SHOWN_DAYS`] days before `today` or later, oldest date first, so
+/// passed items lead. A closed item is never shown; the tail up to
+/// [`NOW_KEEP_DAYS`] stays in `now/` and in search.
+#[must_use]
+pub fn shown_now(now: &[NowItem], today: Date) -> Vec<&NowItem> {
+    let mut shown: Vec<&NowItem> = now
+        .iter()
+        .filter(|item| item.closed.is_none() && item.date + Duration::days(NOW_SHOWN_DAYS) >= today)
+        .collect();
+    shown.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.stem.cmp(&b.stem)));
+    shown
+}
+
+/// The block's `## Now` line for `item` on `today`: `due <date>` for today
+/// and later, `passed <date>` for the days before.
+#[must_use]
+pub fn now_line(item: &NowItem, today: Date) -> String {
+    format!(
+        "- {} · {} {} · {}",
+        item.stem,
+        if item.date < today { "passed" } else { "due" },
+        crate::record::nullable_date::format(item.date),
+        item.title
+    )
+}
+
+/// The memory block (§15.4): `## Profile (as of <date>)` with the profile
+/// in full, `## Now` with the [`shown_now`] items on `today`, and
+/// `## Milestones` with the last [`MILESTONE_LINES`], newest first. An empty
+/// part prints its heading and `(none)`.
+#[must_use]
+pub fn block(
+    profile: Option<&ProfileView>,
+    now: &[NowItem],
+    milestones: &[Milestone],
+    today: Date,
+) -> String {
     let mut out = String::new();
     match profile {
         Some(p) => {
@@ -1097,18 +1144,13 @@ pub fn block(profile: Option<&ProfileView>, now: &[NowItem], milestones: &[Miles
         None => out.push_str("## Profile\n(none)\n"),
     }
     out.push_str("## Now\n");
-    let mut now: Vec<&NowItem> = now.iter().filter(|item| item.closed.is_none()).collect();
-    now.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.stem.cmp(&b.stem)));
+    let now = shown_now(now, today);
     if now.is_empty() {
         out.push_str("(none)\n");
     }
     for n in now {
-        out.push_str(&format!(
-            "- {} · due {} · {}\n",
-            n.stem,
-            crate::record::nullable_date::format(n.date),
-            n.title
-        ));
+        out.push_str(&now_line(n, today));
+        out.push('\n');
     }
     out.push_str("## Milestones\n");
     let shown = newest_milestones(milestones);

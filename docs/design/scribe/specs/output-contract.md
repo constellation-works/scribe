@@ -451,8 +451,22 @@ suffix is metadata, not a third fragment):
  "total": 1, "truncated": false, "warnings": []}
 ```
 
-`--kind` takes `entry`, `session` and `message`. `--group <id>` scopes every
-kind to the group's member sessions.
+`--kind` takes `entry`, `session`, `message` and `memory`. `--group <id>`
+scopes every kind but `memory` to the group's member sessions.
+
+(2_design.md §15.5) `scribe search --kind memory` ranks the user's memory
+with the same BM25: the `now` items still in `now/` (open or closed), the
+milestones, and the `now` and milestone rows of `memory_history`. A hit's
+`kind` is `memory`; its `cite` and `id` are the item's id, which `scribe
+memory show` prints; its `status` is `open`, `happened` or `cancelled` for a
+`now` item, `milestone`, or `history`; its `title` is `<id> (<now|now,
+closed|milestone|history>) · <title>`, its `project` is `global`, its
+`topics` are empty and `author`, `active` and `as_of` are `null`; `updated`
+is the item's last revision, or the day it left memory. `--since` and
+`--until` read the item's own date. The search carries no tag, project,
+topic or group: `--tag`, `--project`, `--topic` and `--group` with `--kind
+memory` exit 2 (`usage_error`). A `now` item's `said` quote is searched
+with its title and text.
 
 (Phase 4, 2_design.md §15.7) `scribe search --kind message` searches the
 messages in `scribe.db` instead of the entries and sessions: ranked by
@@ -660,7 +674,7 @@ the message lists up to ten candidates, sorted, and how many more), `user_only`,
 `session_cataloged`, `transcript_not_found`, (format 19) `memory_not_found`,
 `memory_not_now`, (format 25) `memory_changed`, `revision_not_found`,
 `profile_shape`, `profile_pinned`, `profile_too_long`,
-`profile_unknown_link`, `profile_sensitive`, `profile_milestone`, (phase 6)
+`profile_unknown_link`, `profile_sensitive`, `profile_named`, `profile_milestone`, (phase 6)
 `migrate_blocked`, `export_target_exists` (phases 6–7 also had
 `export_needs_migrate`, removed in phase 8), `session_forgotten` (a record write to a forgotten session, or switching it
 on), `handoff_shape` and `handoff_too_long` (a `handoff` entry whose body
@@ -1103,12 +1117,14 @@ unaudited: plain and table the text
 <memory/profile.md in full>
 ## Now
 - <stem> · due <YYYY-MM-DD> · <title>
+- <stem> · passed <YYYY-MM-DD> · <title>
 ## Milestones
 - <stem> · <YYYY-MM-DD> · <title>
 ```
 
-(`## Profile` without a date when no revision wrote the file; every `now`
-item, nearest date first; the last 5 milestones, newest first; an empty
+(`## Profile` without a date when no revision wrote the file; the open `now`
+items dated 2 days before today or later, oldest date first (`due` for today
+and later, `passed` for the 2 days before; a closed item is never shown); the last 5 milestones, newest first; an empty
 part prints `(none)`), JSON `{"profile": {"text", "as_of"} or null, "now":
 [{"id", "date", "title"}], "milestones": [{"id", "date", "title"}]}`.
 Warnings go to stderr: `memory_pending` (a write was cut short; the profile
@@ -1140,7 +1156,9 @@ audit line.
 and succeeds with `result: "nothing_new"` when there are no new sessions,
 profile edits or passed `now` items; otherwise it exits 2 (`usage_error`)
 directing the caller to `orbit job run scribe-memory-refresh` (or `memory
-prepare` / `memory apply`). `memory prepare` prints the bounded inputs,
+prepare` / `memory apply`). A `now` item counts as passed when it is more
+than 14 days past its date or a session closed it; `memory prepare` lists
+each in `inputs.passed` with `stem`, `date` and `title`. `memory prepare` prints the bounded inputs,
 optimistic `basis`, `cursor_to`, `session_ids`, `backlog`, `passed_stems`,
 `user_noun` and optional `[instructions] profile` override (or
 `nothing_new: true` when nothing is due). `memory apply` reads an apply JSON
@@ -1163,7 +1181,7 @@ parsed or applied, and writes nothing. Exactly 1 MiB is read in full.
 `memory rules` prints memory's fixed rules, read-only and unaudited. JSON
 is `{"rules": [{"rule", "value", "origin": {"source", "file", "line"},
 "meaning"}]}` in a fixed order: `max_per_pass` (3), `max_pending` (5),
-`now_keep_days` (14), `milestone_lines` (5), `profile_chars` (6000) and
+`now_keep_days` (14), `now_shown_days` (2), `milestone_lines` (5), `profile_chars` (6000) and
 `user_says` (the phrases). `origin.source` is always `shipped`. Plain
 prints `<rule>\t<value>\t<origin>` lines; the table adds `meaning`.
 

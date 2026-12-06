@@ -1018,12 +1018,16 @@ from both bodies (`profile_pinned`). Entry links are checked only in the
 generated sections outside Pinned: each linked entry id must exist
 (`profile_unknown_link`). Redaction, finance words and sensitive-event
 words are also checked only in those generated sections; Pinned is exempt
-(`profile_sensitive`). A promoted milestone naming no passed item or with
-no real date is `profile_milestone`. A refusal of the first apply writes
+(`profile_sensitive`). A known user name in a generated section is
+`profile_named`; so is a promoted milestone that holds one or does not say
+"the user". A promoted milestone naming no passed item (a closed item
+counts as passed; a `cancelled` one is never promoted) or with no real date
+is `profile_milestone`. A refusal of the first apply writes
 nothing and returns a correction, and the job runs the activity once more
 with it; the second apply allows no retry, so a second refusal fails the
 run with its code. Either refusal keeps the cursor. A changed profile is a
-new revision; an unchanged one writes none. Each passed `now` item becomes
+new revision; an unchanged one writes none. A passed item is a `now` item
+more than 14 days past its date or closed by a session. Each passed `now` item becomes
 the milestone the answer names for it, or else a `memory_history` row, and
 its file is removed.
 

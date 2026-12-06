@@ -117,9 +117,14 @@ pub fn apply<E: PortError>(
 ) -> Result<ApplyRefreshOutcome, Error<E>> {
     let config = ctx.store.read().tags().config()?;
     let redactor = ctx.redaction.redactor(&config).map_err(Error::Port)?;
+    let now = ctx.clock.now();
+    let guard = crate::memory::Guard::new(
+        ctx.locale.user_names(&config, None),
+        ctx.locale.local_offset(now),
+    );
     match ctx
         .store
-        .write_refresh_prepared(request, &redactor, ctx.clock.now())
+        .write_refresh_prepared(request, &redactor, &guard, now)
     {
         Ok(written) => Ok(ApplyRefreshOutcome::Written(written)),
         Err(err) => {
@@ -182,6 +187,9 @@ fn retry_correction(err: &crate::Error) -> Option<(&'static str, String)> {
         ),
         WriteRefusal::ProfileSensitive => String::from(
             "Your previous answer was refused (profile_sensitive): remove any credential, financial detail or sensitive-event wording outside Pinned and from every milestone.",
+        ),
+        WriteRefusal::ProfileNamed => String::from(
+            "Your previous answer was refused (profile_named): write the user as 'the user' and never by a personal name, in every section except Pinned and in every milestone, and have each milestone's text say 'the user'.",
         ),
         WriteRefusal::ProfileMilestone => format!(
             "Your previous answer was refused (profile_milestone): every milestone must have a valid YYYY-MM-DD date within bounds, a non-empty title (<= {} chars), non-empty text (<= {} chars), and any non-null `now` must match a stem in passed_now.",

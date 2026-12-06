@@ -325,8 +325,9 @@ fn captured_ideas_match_goldens() {
 
 /// The memory block, each file shown, the fixed rules, and the writes on
 /// them, against the memory fixture (`tests/fixtures/memory`): a profile,
-/// two `now` items and two milestones, all with fixed dates, so the output
-/// is the same every day.
+/// two `now` items and two milestones. The `now` items are dated 2099, so the
+/// two-day `## Now` window always shows them and the output is the same every
+/// day.
 #[test]
 fn memory_matches_goldens() {
     let fx = Fixture::seeded();
@@ -363,7 +364,7 @@ fn memory_matches_goldens() {
     capture("memory-show-profile", &["memory", "show", "profile"]);
     capture(
         "memory-show-item",
-        &["memory", "show", "2026-12-01-hackathon-deadline"],
+        &["memory", "show", "2099-12-01-hackathon-deadline"],
     );
     capture(
         "memory-show-milestone",
@@ -377,7 +378,7 @@ fn memory_matches_goldens() {
         &[
             "memory",
             "ack",
-            "2026-12-12-sisters-wedding",
+            "2099-12-12-sisters-wedding",
             "--session",
             session,
             "--author",

@@ -177,7 +177,7 @@ impl Audited for Outcome {
         match self {
             Self::Show(shown) => match &**shown {
                 Shown::Item(shown) => vec![Line::success(item(shown))],
-                Shown::Revision(_) | Shown::Block(_) => vec![Line::success(None)],
+                Shown::Revision(_) | Shown::Block(..) => vec![Line::success(None)],
             },
             Self::Acked(now, changed) => {
                 Line::written(Some(format!("memory:{}", now.stem)), *changed)

@@ -1,6 +1,8 @@
 //! `scribe memory show` (2_design.md §15.4). Read-only: no lock, no audit,
 //! no write.
 
+use time::Date;
+
 use crate::runtime::Ctx;
 use crate::{MemoryShown, MemoryView, ProfileRevision, Result};
 
@@ -10,8 +12,8 @@ pub enum Shown {
     Revision(ProfileRevision),
     /// One item, or the profile.
     Item(MemoryShown),
-    /// The memory block.
-    Block(MemoryView),
+    /// The memory block, and the day it is read on.
+    Block(MemoryView, Date),
 }
 
 /// Profile revision `revision` when given, else the item `id` when given,
@@ -29,5 +31,8 @@ pub fn show<E>(ctx: &Ctx<'_, E>, revision: Option<i64>, id: Option<&str>) -> Res
     if let Some(id) = id {
         return Ok(Shown::Item(ctx.store.read().memory().file(id)?));
     }
-    Ok(Shown::Block(ctx.store.read().memory().view()?))
+    Ok(Shown::Block(
+        ctx.store.read().memory().view()?,
+        ctx.clock.now().date(),
+    ))
 }

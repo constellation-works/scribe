@@ -26,6 +26,11 @@ inactive sessions are left out unless --include-hidden.
 and group members, plus assistant turns a claim cites. SQLite FTS5 ranks
 the turns and each cites its session.
 
+--kind memory searches the user's memory: the now items still in now/ (open
+or closed), the milestones, and the settled items whose text memory_history
+keeps. Its CITE is the item's id, for scribe memory show. Memory carries no
+tag, project, topic or group, so those filters are refused with it.
+
 Examples:
   scribe search \"merge queue\"
   scribe search release --kind session --since 2026-11-01
@@ -43,6 +48,8 @@ pub(crate) enum KindArg {
     Session,
     // Stored messages only.
     Message,
+    // Memory only: now items, milestones and the history of settled items.
+    Memory,
 }
 
 /// Arguments to `search`.
@@ -96,6 +103,20 @@ pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
             "--tag filters entries only: sessions and messages carry no tag; drop --kind session or --kind message",
         )));
     }
+    if matches!(args.kind, Some(KindArg::Memory)) {
+        for (given, flag) in [
+            (args.tag.is_some(), "--tag"),
+            (args.project.is_some(), "--project"),
+            (args.group.is_some(), "--group"),
+            (!args.topic.is_empty(), "--topic"),
+        ] {
+            if given {
+                return Err(CliError::Usage(format!(
+                    "{flag} filters entries and sessions: memory carries no tag, project, topic or group; drop {flag} or --kind memory"
+                )));
+            }
+        }
+    }
     let limit = args
         .limit
         .or(NonZeroUsize::new(DEFAULT_LIMIT))
@@ -106,6 +127,7 @@ pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
             KindArg::Entry => RecordKind::Entry,
             KindArg::Session => RecordKind::Session,
             KindArg::Message => RecordKind::Message,
+            KindArg::Memory => RecordKind::Memory,
         }),
         tag: args.tag,
         project: args.project,
@@ -145,10 +167,17 @@ pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
         criteria.push(format!("--topic {topic}"));
     }
     criteria.extend(args.dates.criteria());
-    let empty = format!(
-        "no records in {}; entries come from #scribe lines, and sessions from /scribe on",
-        root.display()
-    );
+    let empty = if query.kind == Some(RecordKind::Memory) {
+        format!(
+            "no memory in {}; memory comes from sessions switched on with /scribe on, and the weekly refresh",
+            root.display()
+        )
+    } else {
+        format!(
+            "no records in {}; entries come from #scribe lines, and sessions from /scribe on",
+            root.display()
+        )
+    };
     let notice = ListNotice {
         noun: "records",
         criteria,
