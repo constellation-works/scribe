@@ -1243,6 +1243,10 @@ when it quotes none);
 consistency proposal's reason; `subject` is `null` for a consistency
 proposal, `older` and `newer` `null` for a candidate.
 
+### Proposed claim review cues
+
+The [draft claim-review amendment](./preference-claim-review.md) adds `review_proposals` to each object in `open_items`. For a current-project open question linked to an open proposal its value might be `["p-7"]`. Emit `[]` for an ineligible item. Emit each qualifying ID once in related-reference order. Preserve `claims` and `claim_count` in JSON. Text and injected context place the cue on the question. The standalone hook notice still uses the full open-proposal count.
+
 ## Consistency scan report
 
 `scribe consistency scan --json` and the Orbit tool
