@@ -75,7 +75,7 @@ fn pass_candidate_waits_for_typed_approval_and_keeps_original_user_cite() {
 
     // What admitted the claim is printed by `proposal list` and `entry show`
     // in every form.
-    let criteria = "A standing rule from the user that applies beyond the work at hand.";
+    let criteria = support::PREFERENCE_CRITERIA;
     let admitted = json!({"trigger": "I prefer", "matched": "I prefer", "criteria": criteria});
     assert_eq!(entry["admitted"], admitted);
     assert_eq!(p["candidate"]["admitted"], admitted);
@@ -360,19 +360,13 @@ fn pass_asks_for_standing_preferences_only_and_never_proposes_a_decision() {
             "the pass prompt never offers decisions: {prompt}"
         );
         assert!(!prompt.contains("message u-choice"), "{prompt}");
-        assert!(
-            prompt.contains("A standing rule from the user that applies beyond the work at hand."),
-            "{prompt}"
-        );
+        assert!(prompt.contains(support::PREFERENCE_CRITERIA), "{prompt}");
     }
     // The admission is recorded with the candidate.
     let admitted = &listed["proposals"][0]["candidate"]["admitted"];
     assert_eq!(admitted["trigger"], "always", "{admitted}");
     assert_eq!(admitted["matched"], "always");
-    assert_eq!(
-        admitted["criteria"],
-        "A standing rule from the user that applies beyond the work at hand."
-    );
+    assert_eq!(admitted["criteria"], support::PREFERENCE_CRITERIA);
     // Stored text never keeps the prompt placeholder (2_design.md §15.8).
     let stored = support::exported(&s.fx.root(), "proposals.json").unwrap();
     assert!(

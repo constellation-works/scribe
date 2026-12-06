@@ -32,8 +32,8 @@ fn with_no_capture_config_tag_show_prints_the_shipped_defaults() {
             "from": "user",
             "route": "propose",
             "triggers": SHIPPED_TRIGGERS,
-            "criteria": "A standing rule from the user that applies beyond the work at hand.",
-            "not": "A choice about one page or task; an acknowledgement; a one-off command.",
+            "criteria": support::PREFERENCE_CRITERIA,
+            "not": support::PREFERENCE_NOT,
             "max_open": 10,
             "origin": {"from": shipped, "route": shipped, "triggers": shipped,
                        "criteria": shipped, "not": shipped, "max_open": shipped}

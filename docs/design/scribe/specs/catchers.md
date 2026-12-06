@@ -36,8 +36,8 @@ stale_after_days = 180
 from = "user"                     # user | assistant | both
 route = "propose"                 # propose | write
 triggers = ["always", "never", "should not", "from now on", "I prefer", "by default"]
-criteria = "A standing rule from {user} that applies beyond the work at hand."
-not = "A choice about one page or task; an acknowledgement; a one-off command."
+criteria = "Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify."
+not = "Exclude acknowledgements and commands with no preference content. Omit equivalent guidance shown in supplied evidence, or guidance explicitly limited to this task or shift. A time bound on one duty does not limit a separate instruction unless the evidence connects them."
 max_open = 10
 ```
 
@@ -89,8 +89,18 @@ opens no claim under any route, and may name any tag, catcher or not.
 
 | Tag | From | Route | Triggers | Qualifies | Not |
 |---|---|---|---|---|---|
-| `preferences` (aliases `preference`, `pref`; "A standing rule {user} wants agents to follow."; stale after 180 days) | user | propose | "always", "never", "should not", "from now on", "I prefer", "by default" | a standing rule from the user that applies beyond the work at hand | a choice about one page or task; an acknowledgement; a one-off command |
+| `preferences` (aliases `preference`, `pref`; "A standing rule {user} wants agents to follow."; stale after 180 days) | user | propose | "always", "never", "should not", "from now on", "I prefer", "by default" | "Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify." | "Exclude acknowledgements and commands with no preference content. Omit equivalent guidance shown in supplied evidence, or guidance explicitly limited to this task or shift. A time bound on one duty does not limit a separate instruction unless the evidence connects them." |
 | `standard` (`action = true`, `require_quote = true`; "A rule for how code or docs are written across {user}'s projects, in {user}'s words."; never stale) | user | propose | "as a standard", "our standard", "every repo", "all repos", "across repos", "house style", "convention" | a rule for how code or docs are written across the user's projects | a rule for one repository or one change; a preference about how agents talk or work |
+
+The `preferences` text is the admission rule of
+[preference-claim-review.md](./preference-claim-review.md#when-to-open-an-inferred-preference):
+a credible preference of uncertain scope is kept for review with the
+uncertainty named in its context, and omission needs positive evidence in
+the window or the supplied `candidate_exclusions` (equivalent guidance
+already recorded, or an explicit limit to the present task or shift). The
+trigger gate, the quote, provenance, duplicate, redaction and cap checks are
+unchanged, and approval stays a separate user action
+([decision](../4_decisions.md#an-inferred-preference-is-omitted-only-on-positive-evidence)).
 
 `rule` (alias `rules`) holds operating rules for agents across sessions and hosts, in the user's words, including scope and source. Rules for code or documentation belong under `standard`. It ships with the same capture settings as `standard`.
 

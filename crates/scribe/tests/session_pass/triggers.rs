@@ -266,3 +266,84 @@ fn session_start_output_is_the_same_with_many_findings() {
     let err: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(err["code"], "not_action_tag", "{err}");
 }
+
+/// specs/preference-claim-review.md, replay fixture 8: the same terse UTC
+/// instruction reaches the model as a preference turn only when it carries a
+/// shipped trigger, and the turn is offered under the shipped admission text.
+#[test]
+fn a_terse_preference_turn_without_a_shipped_trigger_never_reaches_the_model() {
+    for (said, fires) in [
+        ("Show the report timestamps in UTC.", false),
+        ("I prefer UTC for the report timestamps.", true),
+    ] {
+        let s = Setup::new();
+        s.write(ON, &[line("user", "u-utc", said)]);
+        // A model that names the turn anyway opens nothing without a trigger.
+        s.answer(&candidate_answer(said, "u-utc", "preferences"));
+        s.scribe("/scribe on");
+        s.pass_session(ON);
+        let prompts = s.prompts();
+        assert_eq!(prompts.len(), 1, "{said}");
+        let prompt = &prompts[0];
+        assert_eq!(
+            prompt.contains("message u-utc (the user's turn)"),
+            fires,
+            "{prompt}"
+        );
+        assert_eq!(
+            prompt.contains("Return candidates: [] (none are requested in this window)."),
+            !fires,
+            "{prompt}"
+        );
+        assert_eq!(
+            prompt.contains(support::PREFERENCE_CRITERIA),
+            fires,
+            "{prompt}"
+        );
+        assert_eq!(prompt.contains(support::PREFERENCE_NOT), fires, "{prompt}");
+        assert_eq!(proposals(&s)["total"], u64::from(fires), "{said}");
+    }
+}
+
+/// A full-window retry that returns the same claim, a later pass over the
+/// unchanged session, and a retried pass after the claim was rejected each
+/// leave exactly the one claim, in its settled state.
+#[test]
+fn a_retried_preference_claim_opens_once_and_keeps_its_rejection() {
+    let s = Setup::new();
+    let quote = "I prefer ISO dates on every future export.";
+    s.write(ON, &[line("user", "u-1", quote)]);
+    let mut refused = candidate_answer(quote, "u-1", "preferences");
+    refused["topics"] = json!(["Invalid Topic"]);
+    let claim = candidate_answer(quote, "u-1", "preferences");
+    s.answers(&[Some(refused), Some(claim.clone())]);
+    s.scribe("/scribe on");
+    assert_eq!(s.pass()["passes"][0]["result"], "written");
+    assert_eq!(s.prompts().len(), 2, "the full-window retry ran");
+    let listed = proposals(&s);
+    assert_eq!(listed["total"], 1, "{listed}");
+    assert_eq!(listed["proposals"][0]["state"], "open");
+
+    // Nothing new to read: the next pass asks no model and opens nothing.
+    s.pass();
+    assert_eq!(s.prompts().len(), 2);
+    assert_eq!(proposals(&s)["total"], 1);
+
+    // Rejected, the claim stays rejected when a failed window is retried.
+    type_settlement(&s, "#scribe reject p-1");
+    s.append(ON, &[line("user", "u-2", quote)]);
+    let retried = candidate_answer(quote, "u-2", "preferences");
+    s.answers(&[None, None, None, Some(retried)]);
+    let failed = s.run_pass(&["session", "pass", "--json"], &[]);
+    assert_eq!(failed.status.code(), Some(1), "{}", text(&failed.stderr));
+    assert_eq!(s.prompts().len(), 3);
+    // Answers are indexed by call: the retry is the fourth model call.
+    let again: Value = serde_json::from_slice(&s.pass_session(ON).stdout).unwrap();
+    assert_eq!(again["passes"][0]["result"], "written", "{again}");
+    assert_eq!(s.prompts().len(), 4);
+    let listed = proposals(&s);
+    assert_eq!(listed["total"], 1, "{listed}");
+    assert_eq!(listed["proposals"][0]["state"], "rejected");
+    let entries: Value = s.fx.check(Cli(&["entry", "list", "--json"]), Json);
+    assert_eq!(entries["total"], 0);
+}

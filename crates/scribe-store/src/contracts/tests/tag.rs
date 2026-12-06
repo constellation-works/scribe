@@ -155,6 +155,34 @@ fn the_shipped_catchers_are_exactly_preference_and_standard() {
     }
 }
 
+/// The shipped preference admission text, word for word as
+/// specs/preference-claim-review.md approves it.
+#[test]
+fn the_shipped_preference_admission_matches_the_approved_design() {
+    use crate::tag::{CAPTURE_TEXT_CHARS, CaptureRules};
+    let rules = CaptureRules::shipped("preferences");
+    let criteria = &rules.criteria.as_ref().unwrap().value;
+    let not = &rules.not.as_ref().unwrap().value;
+    assert_eq!(
+        criteria,
+        "Name the situation, future choice, and what is new in the supplied evidence. Retain a \
+         plausible preference of unclear scope and explicitly say whether its reach beyond \
+         this task or shift is uncertain. A changed default or narrower exception can \
+         qualify."
+    );
+    assert_eq!(
+        not,
+        "Exclude acknowledgements and commands with no preference content. Omit equivalent \
+         guidance shown in supplied evidence, or guidance explicitly limited to this task or \
+         shift. A time bound on one duty does not limit a separate instruction unless the \
+         evidence connects them."
+    );
+    for text in [criteria, not] {
+        assert!(text.chars().count() <= CAPTURE_TEXT_CHARS, "{text}");
+        assert!(!text.chars().any(char::is_control), "{text}");
+    }
+}
+
 #[test]
 fn both_routes_give_the_pass_triggers_and_only_write_collects() {
     use crate::tag::{CaptureRoute, CaptureRules, Rule, RuleOrigin};

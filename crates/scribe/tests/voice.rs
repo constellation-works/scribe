@@ -21,10 +21,7 @@ fn a_configured_name_stays_out_of_tag_output() {
     let fx = subject::named_user("Sam");
     let shown: serde_json::Value = fx.check(&["show", "preferences", "--json"], Json);
     assert_eq!(shown["description"], "how the user likes things done");
-    assert_eq!(
-        shown["capture"]["criteria"],
-        "A standing rule from the user that applies beyond the work at hand."
-    );
+    assert_eq!(shown["capture"]["criteria"], support::PREFERENCE_CRITERIA);
     let listed = fx.check(&["list", "--json"], Text);
     assert!(
         !listed.contains("Sam") && !listed.contains("{user}"),
