@@ -300,7 +300,15 @@ installer it can prove:
   then checks that this package now names the release and its binary
   changed. When the `npm` on `PATH` belongs to another Node, or a
   project-local or `npx` copy of scribe ran, npm upgrades another prefix:
-  `update` says so with the command and converges nothing.
+  `update` says so with the command and converges nothing. When npm
+  upgraded the package but skipped its postinstall (npm 12 blocks install
+  scripts by default; `--ignore-scripts` skips them), the binary is missing and
+  `update` reports `npm_binary_missing`. Run the command it prints,
+  `node <package>/bin/scribe.js update --version <version> --target '<dir>'`:
+  that package's own `scribe` shim downloads and verifies the binary, which a
+  `scribe` earlier on `PATH` from another install cannot do, then converges
+  the project. Paths in the printed commands are shell-quoted, so a directory
+  with spaces or an apostrophe stays one argument.
 - **Anything else** (`make install`, a copy, a binary changed since it was
   installed, including while the release downloaded) is never replaced. `update` reports the commands that install the
   release by hand and changes nothing.

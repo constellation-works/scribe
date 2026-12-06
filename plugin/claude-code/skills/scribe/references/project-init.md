@@ -26,6 +26,12 @@ restart/resume. Initialization and loading this skill do not enable recording.
 To upgrade on the human's request, run `scribe update --check` first, then
 `scribe update --target <project-directory>`. It installs the newest release
 (through npm when npm owns the binary) and reruns `init` for that project.
+
+If it reports `npm_binary_missing` (npm upgraded the package but skipped its
+postinstall), relay its `node <package>/bin/scribe.js update ...` command
+as printed, quoting included: that package's shim downloads the binary, and a
+bare `scribe` may be another install.
+
 A binary neither npm nor `install.sh` installed is not replaced: relay the
 commands `update` prints.
 Its refusals are `init`'s: report a conflict to the human instead of editing

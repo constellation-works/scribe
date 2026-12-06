@@ -430,11 +430,49 @@ fn an_npm_that_blocks_install_scripts_reports_how_to_download_the_binary() {
     assert_eq!(code, "npm_binary_missing");
     assert!(text.contains("postinstall"), "{text}");
     assert!(!text.contains("another prefix"), "{text}");
+    let shim = host.path(NPM_PACKAGE_DIR).join("bin/scribe.js");
     assert!(
-        text.contains(&format!("`scribe update --version {NEWEST} --target ")),
-        "{text}"
+        text.contains(&format!(
+            "`node {} update --version {NEWEST} --target ",
+            shim.display()
+        )),
+        "the recovery runs this package's shim, not a `scribe` on PATH: {text}"
     );
     assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
+}
+
+#[test]
+fn the_recovery_command_passes_an_awkward_target_as_one_argument() {
+    let host = Host::new();
+    let exe = host.npm();
+    let project = host.write("it's a project/.claude/scribe-init.json", b"{}");
+    let project = project
+        .parent()
+        .and_then(Path::parent)
+        .unwrap()
+        .to_path_buf();
+    let fake = Fake {
+        npm_blocks_scripts: Some(host.path(NPM_PACKAGE_DIR)),
+        ..Fake::default()
+    };
+
+    let (text, _) = message(
+        run(&host, &fake, &exe, Some(NEWEST), false, &project)
+            .err()
+            .unwrap_or_else(|| panic!("ran")),
+    );
+
+    let quoted = format!("'{}'", project.display().to_string().replace('\'', "'\\''"));
+    assert!(
+        text.contains(&format!("--target {quoted}`")),
+        "the target is one shell word: {text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "then `scribe update --version {NEWEST} --target {quoted}`"
+        )),
+        "{text}"
+    );
 }
 
 #[test]
