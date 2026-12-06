@@ -159,6 +159,8 @@ struct Tally {
     writes: usize,
     memory: usize,
     windows: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    guard: Option<memory::Guard>,
 }
 
 impl Tally {
@@ -168,6 +170,7 @@ impl Tally {
             writes: job.write_slots,
             memory: job.memory.slots,
             windows: job.windows,
+            guard: job.guard.clone(),
         }
     }
 }
@@ -179,6 +182,7 @@ impl Default for Tally {
             writes: pass::MAX_COLLECTED,
             memory: memory::MAX_PER_PASS,
             windows: 0,
+            guard: None,
         }
     }
 }
@@ -1286,6 +1290,82 @@ fn new_job<'a, E>(
         catalog: None,
         catalog_project: None,
         persisted_targets: Vec::new(),
-        guard: None,
+        guard: tally.guard.clone(),
+    }
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use std::cell::Cell;
+    use std::path::Path;
+    use time::macros::datetime;
+    use time::{OffsetDateTime, UtcOffset};
+
+    use super::*;
+    use crate::runtime::Locale;
+
+    struct ChangingLocale(Cell<bool>);
+
+    impl Locale for ChangingLocale {
+        fn user_names(&self, _: &Config, _: Option<&Path>) -> Vec<String> {
+            vec![if self.0.get() { "Yvonne" } else { "Zelda" }.into()]
+        }
+
+        fn local_offset(&self, _: OffsetDateTime) -> UtcOffset {
+            UtcOffset::from_hms(if self.0.get() { -8 } else { 8 }, 0, 0).unwrap()
+        }
+    }
+
+    #[test]
+    fn continuation_preserves_guard_and_advance_refreshes_it() {
+        let root = tempfile::tempdir().unwrap();
+        let host_context = crate::composition::Context::at(root.path().into(), None);
+        let locale = ChangingLocale(Cell::new(false));
+        let ctx = Ctx {
+            locale: &locale,
+            ..host_context.core()
+        };
+        let host = Label::sanitized("host", "host");
+        let id = SessionId::try_from("one".to_owned()).unwrap();
+        let switch = SessionControl {
+            provider: crate::Provider::ClaudeCode,
+            on: true,
+            since: None,
+            due: true,
+            final_pass: false,
+            consecutive_failures: 0,
+            retry_after: None,
+            pending_links: Vec::new(),
+            cataloged_by: None,
+        };
+        let config = Config::default();
+        let redactor = Redactor::default();
+        let mut cursor = Cursor::default();
+        let mut first = new_job(&ctx, &host, &id, &switch, &config, &redactor, &cursor.tally);
+        let original = first.guard("");
+        cursor.tally = Tally::after(&first);
+        let serialized = serde_json::to_string(&cursor).unwrap();
+        let mut cursor: Cursor = serde_json::from_str(&serialized).unwrap();
+        cursor = cursor
+            .checked::<crate::runtime::errors::CommandError>()
+            .unwrap();
+        locale.0.set(true);
+        let mut second = new_job(&ctx, &host, &id, &switch, &config, &redactor, &cursor.tally);
+        let reused = second.guard("");
+        assert_eq!(reused, original);
+        assert!(memory::named("Zelda appointment", "the user", &reused));
+        let instant = datetime!(2026-12-01 23:30 UTC);
+        assert_eq!(
+            reused.local_date(instant),
+            datetime!(2026-12-02 00:00 UTC).date()
+        );
+        cursor.advance();
+        let mut fresh = new_job(&ctx, &host, &id, &switch, &config, &redactor, &cursor.tally);
+        let fresh = fresh.guard("");
+        assert!(!memory::named("Zelda appointment", "the user", &fresh));
+        assert_eq!(
+            fresh.local_date(instant),
+            datetime!(2026-12-01 00:00 UTC).date()
+        );
     }
 }

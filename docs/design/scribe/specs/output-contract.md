@@ -1393,7 +1393,11 @@ For `retry_header`, supply the original `answer` and the compressed
 report fields are null. Forward `[{"cursor": <cursor>}]` as `progress` to
 prepare the next window. The cursor and basis are sealed: forward them
 unchanged, or prepare and apply refuse them as `invalid_input`, as they do a
-`previous_status` the first answer does not recompute to. An ordinary prepare
+`previous_status` the first answer does not recompute to. During a multi-window
+session the cursor carries the memory guard's normalized user-name words and
+local UTC offset, so later windows use the same admission basis. The guard is
+cleared when the cursor advances to another session. Treat the cursor as private
+host data. An ordinary prepare
 sets a 50-second start deadline on the run's first selection and starts no
 session or window once it (or an earlier `deadline_epoch_s`) has passed; the
 run's first window always starts, and catalog mode sets no automatic start
