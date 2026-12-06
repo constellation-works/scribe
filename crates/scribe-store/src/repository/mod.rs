@@ -50,7 +50,7 @@ pub use crate::db::{
     CaptureState, ClaudeSeenIds, CloseHeader, GroupRows, MemberWindow, ReadGroupRows, RowError,
 };
 pub use crate::db::{FileOp, HistoryRow, MemoryCommit, PendingRow, Revision};
-pub use memory::{MemoryFiles, MemoryJournal, MemoryRows};
+pub use memory::{ARCHIVED_KINDS, MemoryFiles, MemoryJournal, MemoryRows};
 
 macro_rules! repositories {
     ($($(#[$doc:meta])* $name:ident => $repo:ident;)*) => {

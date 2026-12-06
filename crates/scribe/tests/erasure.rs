@@ -19,7 +19,7 @@ use time::format_description::well_known::Rfc3339;
 
 use crate::support::command::Input::Cli;
 use subject::*;
-use support::command::Exit::Success;
+use support::command::Exit::{Code, Success};
 use support::{Fixture, seed_records};
 
 fn entry_routes() {
@@ -266,6 +266,83 @@ fn imported_issue_route() {
     assert_eq!(unrelated["content"], "kept live issue");
 }
 
+/// An unverified `now` item the store upgrade retired survives only as a
+/// history row, a linked turn and older journal copies; forget erases all.
+fn migrated_legacy_now_route() {
+    const STEM: &str = "2026-12-01-release-ships";
+    const BODY: &str = "erase-legacy-body-5c3e1";
+    const TURN: &str = "erase-legacy-memory-turn-77b0d";
+    let fx = Fixture::new();
+    let file = fx.root().join(format!("memory/now/{STEM}.md"));
+    put(
+        &fx,
+        &file,
+        &format!(
+            "---\ndate: 2026-12-01\nkind: deadline\nsources: [{SOURCE}]\nupdated: 2026-11-02T20:00:00Z\n---\n# Release ships\n\n{BODY}\n",
+        ),
+    );
+    let forget = ["memory", "forget", STEM, "--author", "opus"];
+    let confirmed = ["memory", "forget", STEM, "--author", "opus", "--confirm"];
+    // An earlier write leaves a copy of the file in a closed journal.
+    fx.check(
+        Cli(&[
+            "memory",
+            "ack",
+            STEM,
+            "--session",
+            SOURCE,
+            "--author",
+            "opus",
+        ]),
+        Success,
+    );
+    write_turn(&Store::open(fx.root()), TURN, "memory-turn");
+    Connection::open(fx.root().join("scribe.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO memory_messages (item, session, message) VALUES (?1, ?2, 'memory-turn')",
+            (STEM, SOURCE),
+        )
+        .unwrap();
+    let markers = [BODY, TURN];
+    for marker in markers {
+        assert!(!copies(&fx.root(), marker).is_empty());
+    }
+    fx.check(Cli(&["store", "migrate", "--json"]), Success);
+    assert!(!file.exists(), "the migration removes the file");
+    let kept: i64 = db(&fx)
+        .query_row(
+            "SELECT count(*) FROM memory_history WHERE item = ?1 AND reason = 'legacy_unverified'",
+            [STEM],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 1, "the migration keeps the text in history");
+
+    // Without --confirm it names the retained item and changes nothing.
+    let before = copies(&fx.root(), BODY);
+    let named = fx.check(Cli(&[&forget[..], &["--json"]].concat()), Code(1));
+    let stderr = String::from_utf8_lossy(&named.stderr);
+    assert!(!stderr.contains("memory_not_found"), "{stderr}");
+    assert_eq!(copies(&fx.root(), BODY), before);
+
+    let out = fx.check(Cli(&[&confirmed[..], &["--json"]].concat()), Success);
+    let shown = json_output(&out);
+    assert_eq!(shown["id"], STEM, "{shown}");
+    sweep(&fx, &markers);
+    let left: i64 = db(&fx)
+        .query_row(
+            "SELECT count(*) FROM memory_history WHERE item = ?1",
+            [STEM],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, 0);
+    // Nothing is left to forget on a retry.
+    let again = fx.check(Cli(&[&confirmed[..], &["--json"]].concat()), Code(1));
+    assert!(String::from_utf8_lossy(&again.stderr).contains("memory_not_found"));
+}
+
 #[test]
 fn public_forgets_leave_no_copy_of_erased_text_in_the_store() {
     entry_routes();
@@ -273,5 +350,6 @@ fn public_forgets_leave_no_copy_of_erased_text_in_the_store() {
     session_route();
     memory_route(false);
     memory_route(true);
+    migrated_legacy_now_route();
     imported_issue_route();
 }

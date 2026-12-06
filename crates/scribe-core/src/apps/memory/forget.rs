@@ -19,7 +19,17 @@ pub fn forget<E>(
 ) -> Result<MemoryShown, Error<E>> {
     if !confirm {
         // Names the file, or refuses one that does not exist.
-        let shown = ctx.store.read().memory().file(id)?;
+        let memory = ctx.store.read().memory();
+        let shown = match memory.file(id) {
+            Ok(shown) => shown,
+            // A retired file whose text is kept in history can still be
+            // forgotten.
+            Err(e) if e.code() == "memory_not_found" => match memory.archived(id)? {
+                Some(row) => MemoryShown::Archived(row),
+                None => return Err(e.into()),
+            },
+            Err(e) => return Err(e.into()),
+        };
         return Err(Error::ConfirmRequired(Box::new(shown)));
     }
     Ok(ctx.store.forget_memory(id, author, ctx.clock.now())?)

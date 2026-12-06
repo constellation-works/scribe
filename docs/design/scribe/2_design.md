@@ -5980,6 +5980,11 @@ It replaces known user names (check 7) in the title and body with "the
 user" before storing the history row. The command records the reason in
 the audit target. It makes no model call and promotes nothing. Rerunning
 after the journal is closed and with no work pending writes nothing.
+`scribe memory forget <stem> --confirm` still erases a retired item: when no
+file has the stem, it finds the item's history row (such as
+`legacy_unverified`), deletes that row, the turns it cites and every older journal copy of the file, and
+prints the row (kind `now`, no date) as the item forgotten. A retry finds
+nothing and returns `memory_not_found`.
 On the store of the observed need, all six items move:
 every one is more than 2 days past its date, so none would be on the new
 brief, and by the new checks five would be refused `memory_agent_task` or

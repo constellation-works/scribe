@@ -333,5 +333,6 @@ fn shown_id(shown: &MemoryShown) -> String {
         MemoryShown::Profile(_) => String::from("profile"),
         MemoryShown::Now(n) => n.stem.to_string(),
         MemoryShown::Milestone(m) => m.stem.to_string(),
+        MemoryShown::Archived(row) => row.item.clone(),
     }
 }

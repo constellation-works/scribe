@@ -12,7 +12,7 @@ use crate::apps::tag::ConfigReads;
 use crate::apps::tag::check_agent_author;
 use crate::entry::EntryStatus;
 use crate::memory::{self, Milestone, NowItem, Stem, profile};
-use crate::repository::{HistoryRow, MemoryCommit};
+use crate::repository::{ARCHIVED_KINDS, HistoryRow, MemoryCommit};
 use crate::store::refusal;
 use crate::store::{bare, not_found};
 use crate::{AuthorName, MemoryShown, Redactor, Result, SessionId, Store, WriteRefusal};
@@ -233,7 +233,26 @@ impl MemoryVerbs for Store {
                         rows.remove_milestone(&item.stem),
                     )
                 } else {
-                    return Err(not_found(id, self.root()));
+                    // A file the store upgrade retired survives only as a
+                    // history row; forgetting it erases that row, the turns
+                    // it cites and every journal copy of the file.
+                    let row = rows
+                        .history(ARCHIVED_KINDS)?
+                        .into_iter()
+                        .rfind(|row| row.item == stem)
+                        .ok_or_else(|| not_found(id, self.root()))?;
+                    let op = match (row.kind.as_str(), stem.parse::<Stem>()) {
+                        ("milestones", Ok(stem)) => rows.remove_milestone(&stem),
+                        (_, Ok(stem)) => rows.remove_now(&stem),
+                        (_, Err(_)) => return Err(not_found(id, self.root())),
+                    };
+                    let commit = MemoryCommit {
+                        ops: vec![op],
+                        forget_history: vec![stem.clone()],
+                        forget_messages: vec![stem.clone()],
+                        ..MemoryCommit::default()
+                    };
+                    return Ok((commit, MemoryShown::Archived(row)));
                 };
                 let commit = MemoryCommit {
                     ops: vec![op],
