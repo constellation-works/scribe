@@ -25,9 +25,10 @@ use std::fmt::Write as _;
 use std::path::Path;
 use time::OffsetDateTime;
 
+use crate::db;
 use crate::db::archive as rows;
-use crate::db::files;
-use crate::db::{self, Conn as Connection, DB_FILE};
+use crate::driver::files;
+use crate::driver::sqlite::{Conn as Connection, DB_FILE};
 use crate::error::{Error, Result};
 use crate::{
     AUDIT_FILE, CONTROL_FILE, ENTRIES_DIR, MARKS_FILE, PICKUPS_FILE, PROPOSALS_FILE, RECORD_EXT,

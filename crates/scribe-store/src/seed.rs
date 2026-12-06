@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::Store;
-use super::db::{self, codec};
+use super::db;
+use crate::codec;
 use crate::error::{Error, Result};
 use crate::proposal::Proposal;
 use crate::session::{SessionControl, SessionId};

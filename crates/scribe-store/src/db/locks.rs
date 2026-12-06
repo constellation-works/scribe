@@ -8,8 +8,8 @@
 
 use time::OffsetDateTime;
 
-use super::codec::encode_checkpoint;
 use crate::Store;
+use crate::codec::encode_checkpoint;
 use crate::{Result, SessionId, SessionRecord};
 
 /// Serializes rebuilders of one session without holding the store lock over

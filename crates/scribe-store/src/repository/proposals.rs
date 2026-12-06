@@ -4,7 +4,8 @@
 use super::Proposals;
 use super::ids::resolve;
 use super::{Access, ReadWrite};
-use crate::db::{self, DB_FILE, docs};
+use crate::db::{self, docs};
+use crate::driver::sqlite::DB_FILE;
 use crate::error::Result;
 use crate::error::refusal;
 use crate::{EntryId, Proposal, ProposalId, ProposalKind, Store, WriteRefusal};

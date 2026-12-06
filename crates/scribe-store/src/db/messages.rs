@@ -6,12 +6,12 @@ use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::scope::Tx;
-use super::{
-    DB_FILE, database, db_error, from_sqlite_error, is_forgotten, memory, open_writer, scope,
-    stamp, truncate_wal, write_error,
-};
+use super::{is_forgotten, memory};
 use crate::Redactor;
+use crate::driver::sqlite::scope::{self, Tx};
+use crate::driver::sqlite::{
+    DB_FILE, database, db_error, from_sqlite_error, open_writer, stamp, truncate_wal, write_error,
+};
 use crate::entry::Speaker;
 use crate::error::{Error, Result};
 use crate::message::{MessageMatch, MessageSearch, NewMessage};

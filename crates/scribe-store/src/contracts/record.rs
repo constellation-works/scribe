@@ -8,8 +8,8 @@
 //! `repository/` (`scripts/check-dependency-direction.sh`). The serde shapes
 //! are what `scribe.db` rows hold and exports write as frontmatter, so a
 //! field is never renamed or retyped without a database migration
-//! (`db/mod.rs`'s `MIGRATIONS`) and, for an exported shape, a `FORMAT` bump
-//! (`db/codec.rs`).
+//! (`driver/sqlite/schema/mod.rs`'s `MIGRATIONS`) and, for an exported shape,
+//! a `FORMAT` bump (`codec/mod.rs`).
 
 /// `review_after` and other calendar dates: `YYYY-MM-DD`, `null` when
 /// absent, the key always present.

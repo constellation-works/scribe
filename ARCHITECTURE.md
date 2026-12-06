@@ -243,9 +243,13 @@ so the guard holds each to the same order.
 
 ```
 lib.rs               Store::open, read() -> Snapshot, write(|tx| …); the public contract modules
-db/                  the connection, schema and migrations (through `cw-sqlite`), row access per table (including messages and their FTS index);
-                     files.rs (the store's use of the kit's cw-fs: read caps, the root link), locks,
-                     the codec, the archive import, the log check (log.rs)
+driver/              the storage mechanisms; imports nothing of db/, repository/, codec/ or Store:
+  sqlite/            the connection, WAL truncation and error mapping (through `cw-sqlite`), the write scope (scope.rs)
+    schema/          MIGRATIONS (mod.rs) and every step, in the file of the table family it creates
+  files.rs           the store's use of the kit's cw-fs: read caps, the root link
+codec/               the record formats, bytes in and a record out, no I/O; the log check (log.rs)
+db/                  row access per table (including messages and their FTS index), locks, the archive import,
+                     and the documents as a whole, until the store layout's later slices move them
 repository/          one per record: entries, sessions, messages, proposals, tags,
                      groups, memory, marks, pickups, and id resolution (ids.rs)
 contracts/           record shapes
@@ -266,10 +270,14 @@ testing.rs           test support (test-support)
   parser that enforces the type's own invariant, serde and `Display`, and
   own-shape methods. It imports nothing from `db/` or `repository/`, has no
   `check_*` function and reads no clock.
+- **The layout is moving.** [The store layout](docs/design/scribe/specs/store-layout.md)
+  takes `db/` apart in ten slices; slice 1 moved the mechanism to `driver/`
+  and the record formats to `codec/`. `db/mod.rs` re-exports the moved items
+  under their old `db::` names for the bodies not yet moved.
 - **In-layer orders (STD-02 R39):** the three multi-module layers in
   `scribe-store` import only strictly earlier units in these orders:
   - `db/`:
-    `archive < files < log < scope < codec < locks < memory < messages < groups < sessions < docs < import < write < documents`
+    `archive < locks < memory < messages < groups < sessions < docs < import < write < documents`
   - `contracts/`:
     `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal`
   - `repository/`:
@@ -283,11 +291,11 @@ testing.rs           test support (test-support)
     verbs (`crates/scribe-core/src/apps/session/verbs.rs`) make that check and call the helper.
   - `refuse_file_store` (`db/documents.rs`): a file store whose records never
     moved into `scribe.db` is refused as a format.
-  - `check_log` (`db/log.rs`): the codec runs it when it decodes and encodes a
+  - `check_log` (`codec/log.rs`): the codec runs it when it decodes and encodes a
     session record (`encode_session` refuses a write that would not read
     back), and the session row reader runs it on each row; a malformed log is
     `store_corrupt`.
-  - `validate_entry` (`db/codec/entry.rs`): entry rows must agree with their
+  - `validate_entry` (`codec/entry.rs`): entry rows must agree with their
     ids and encode consistent provenance on read and write. The proposal app
     checks approval before materializing the entry in its transaction.
   - `Writer::scrub_journal` (`db/memory.rs`): remove copies of superseded
@@ -306,10 +314,12 @@ to sit in one unit. Scribe has no such unit, so the rule is review-only.
 [The decision](docs/design/scribe/4_decisions.md#legacy-readers-migrations-and-the-importer-stay-spread-std-02-r44)
 records each retained boundary and when to reassess it. As built:
 
-- **Schema.** `MIGRATIONS` in `db/mod.rs` lists the cw-sqlite steps in order.
-  The steps sit beside the tables they create, in `db/groups.rs`,
-  `db/groups/claude.rs`, `db/docs.rs` and `db/archive.rs`. cw-sqlite applies
-  them when a writer opens `scribe.db`, and every reader refuses a newer schema.
+- **Schema.** `MIGRATIONS` in `driver/sqlite/schema/mod.rs` lists the
+  cw-sqlite steps in order. Each step sits in the file of the table family it
+  creates or alters (`meta.rs`, `memory.rs`, `sessions.rs`, `documents.rs`,
+  `groups.rs`, `archive.rs` under `driver/sqlite/schema/`), the only place a
+  statement that changes the schema appears. cw-sqlite applies them when a
+  writer opens `scribe.db`, and every reader refuses a newer schema.
 - **Legacy detection.** `db/documents.rs` decides whether the root holds a file
   store whose records never moved (`file_store_items`, `refuse_file_store`).
   `import_at_write` runs it at the start of every write transaction, and the
@@ -333,7 +343,7 @@ records each retained boundary and when to reassess it. As built:
 What the core and the tools import from `scribe_store`:
 
 - **Contract modules:** `entry` (with `entry::records`), `handoff`, `record`,
-  `provider`, and `session` (the shapes, with `db::log`'s `check_log` and
+  `provider`, and `session` (the shapes, with `codec::log`'s `check_log` and
   `LogError`).
 - **Root shapes:** `Provider`; `Pickup`; `ClaudeSeen`, `Group`, `LastGroup`,
   `NewGroup`, `Seat`, `SeatHold`; `MarkRecord`, `MarkState` and their codes;
@@ -442,7 +452,7 @@ express. "Module" includes any file added later.
   `#![expect]`, so paths outside the annotated items stay banned within their
   owner's module (a standard stream or unbounded channel outside the console
   helpers, or an environment read outside the composition helpers):
-  `scribe-store/src/db/files.rs` (individual `std::fs` operations beside `cw-fs`),
+  `scribe-store/src/driver/files.rs` (individual `std::fs` operations beside `cw-fs`),
   `scribe-tools/src/fs.rs` (host `std::fs` adapter; item-scoped on its wrapped
   handle types and on each `std::fs` operation it forwards),
   `scribe-core/src/composition.rs` (item-scoped on the helpers that read an
@@ -486,15 +496,20 @@ express. "Module" includes any file added later.
   Clippy bans `std::net::{TcpStream, TcpListener, UdpSocket}` (`clippy.toml`,
   denied workspace-wide, so spelling and aliasing do not matter). Clippy also
   bans subprocess execution across production code.
-- **The store:** only `db/` names `cw_sqlite` or `rusqlite` (through
-  `cw_sqlite::rusqlite`), and no scribe source sets journal mode,
-  `synchronous`, `busy_timeout`, `user_version`, `secure_delete`,
-  `PersistWal` or `wal_checkpoint` itself; `db/files.rs` names nothing of the
-  store but its error; no module of the store re-implements a file mechanism:
-  `cw-fs` is the file layer, and only the store, `apps/init/install.rs` and `apps/update/flow.rs`
-  name it; `db/codec.rs` does no file I/O (it never
-  names `db/files.rs`, `cw-fs` or `cw-sqlite`); `contracts/` imports no `db`
-  or `repository`, has no `check_*` function and reads no clock.
+- **The store:** only `driver/sqlite/` and `db/` name `cw_sqlite` or
+  `rusqlite` (through `cw_sqlite::rusqlite`), and no scribe source sets
+  journal mode, `synchronous`, `busy_timeout`, `user_version`,
+  `secure_delete`, `PersistWal` or `wal_checkpoint` itself; a statement that
+  changes the schema (`CREATE`, `ALTER` or `DROP` of a table, index, trigger
+  or view) appears only under `driver/sqlite/schema/`; `driver/` imports none
+  of `db/`, `repository/`, `codec/` and `Store`; `driver/files.rs` names
+  nothing of the store but its error; no module of the store re-implements a
+  file mechanism: `cw-fs` is the file layer, and only the store,
+  `apps/init/install.rs` and `apps/update/flow.rs` name it; `codec/` does no
+  I/O (it imports none of `db/`, `repository/`, `driver/` and `Store`, and
+  never names `cw-fs` or `cw-sqlite`); `contracts/` imports no `db` or
+  `repository`, has no `check_*` function and reads no clock. A path is
+  resolved through the crate root's re-exports.
 - **The tools:** nothing names `scribe_core`, calls `Store::write`, reads the
   clock or draws randomness; Clippy bans `std::net` socket types here as in
   the core.

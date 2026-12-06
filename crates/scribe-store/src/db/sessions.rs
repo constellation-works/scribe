@@ -31,9 +31,10 @@ use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
-use super::log::check_log;
 use super::memory::read;
-use super::{DB_FILE, db_error, is_forgotten, optimize_fts, stamp};
+use super::{is_forgotten, optimize_fts};
+use crate::codec::log::check_log;
+use crate::driver::sqlite::{DB_FILE, db_error, stamp};
 use crate::error::{Error, Result};
 use crate::session::{ControlState, SessionControl, SessionId, SessionRecord};
 

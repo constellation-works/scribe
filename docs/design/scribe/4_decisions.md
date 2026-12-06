@@ -8,11 +8,11 @@ status: Draft
 feature: scribe
 doc_role: decisions
 type: design
-summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22, and why a `now` item is admitted by checks in code rather than the prompt (approved, with its format and migration built).
+summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22, why a `now` item is admitted by checks in code rather than the prompt (approved, with its format and migration built), and why scribe-store is laid out by what each unit holds (driver, codec, repository, legacy, store), superseding its layout by app and the spread legacy readers.
 tags: [scribe, decisions]
 paths: ["Cargo.toml", "crates/**", "plugin/**", "Makefile"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305]
+related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790]
 ---
 
 # scribe — Decisions
@@ -69,7 +69,7 @@ a mistaken supersession irreversible.
 ## One Markdown file per record, metadata in YAML frontmatter
 
 **Recorded:** 2026-11 · [ORB-21747] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-store/src/db/codec.rs::split_frontmatter`, `crates/scribe-store/src/db/codec.rs::decode_session`, `crates/scribe-store/src/db/codec/entry.rs::encode_entry` (current export codec)
+**Code anchors:** `crates/scribe-store/src/codec/mod.rs::split_frontmatter`, `crates/scribe-store/src/codec/mod.rs::decode_session`, `crates/scribe-store/src/codec/entry.rs::encode_entry` (current export codec)
 **Superseded by:** [Approved entries live in SQLite with a Markdown export (proposed)](#approved-entries-live-in-sqlite-with-a-markdown-export-proposed) (storage); [The file store's archives move into scribe.db once](#the-file-stores-archives-move-into-scribedb-once) (file readers and archives).
 
 ### Context
@@ -754,6 +754,8 @@ Keep the existing flat core and rely on module checks. The store and business ru
 
 ## Scribe is laid out by app, in four crates: scribe, core, store and tools
 
+**Store layout superseded by:** [Scribe-store is laid out by what each unit holds](#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store). Only the layout inside `scribe-store` (`db/`, `repository/`, `contracts/`); the four crates, one repository per record and shapes-only contracts stand.
+
 **Recorded:** 2026-11-24 · [ORB-27921] · **Daniel's direction**
 **Code anchors:** [specs/architecture.md](./specs/architecture.md); `Cargo.toml` `[workspace] members`; `scripts/check-dependency-direction.sh`; `ARCHITECTURE.md`
 
@@ -1106,7 +1108,7 @@ strict.
 ## Store format upgrades are an append-only registry
 
 **Recorded:** 2026-09 · [ORB-13134]
-**Code anchors:** `crates/scribe-store/src/db/codec.rs::FORMAT`; `crates/scribe-core/src/store/format.rs::UPGRADES` at `3d8aa6abf85e` (historical file-store upgrades)
+**Code anchors:** `crates/scribe-store/src/codec/mod.rs::FORMAT`; `crates/scribe-core/src/store/format.rs::UPGRADES` at `3d8aa6abf85e` (historical file-store upgrades)
 
 **Superseded by:** [The file store's archives move into scribe.db once](#the-file-stores-archives-move-into-scribedb-once)
 
@@ -1146,7 +1148,7 @@ Change a shipped format in place. An older reader could then rewrite a document 
 ## Store state is owner-only and checked on every load
 
 **Recorded:** 2026-09 · [ORB-13134]
-**Code anchors:** `crates/scribe-store/src/db/files.rs` (current file boundary); `crates/scribe-core/src/store/fsio.rs` at `312fb78d9444` (historical checks)
+**Code anchors:** `crates/scribe-store/src/driver/files.rs` (current file boundary); `crates/scribe-core/src/store/fsio.rs` at `312fb78d9444` (historical checks)
 
 **Superseded by:** [Store state refuses any group or other mode bit](#store-state-refuses-any-group-or-other-mode-bit) (in part)
 
@@ -1183,7 +1185,7 @@ hide the condition from the user.
 ## Store state refuses any group or other mode bit
 
 **Recorded:** 2026-11-10 · [ORB-24006]
-**Code anchors:** `crates/scribe-store/src/db/files.rs` (current file boundary); `crates/scribe-core/src/store/fsio.rs` at `312fb78d9444` (historical mode checks)
+**Code anchors:** `crates/scribe-store/src/driver/files.rs` (current file boundary); `crates/scribe-core/src/store/fsio.rs` at `312fb78d9444` (historical mode checks)
 
 ### Context
 
@@ -1220,7 +1222,7 @@ readable by other local users.
 ## One malformed record makes its file corrupt
 
 **Recorded:** 2026-09 · [ORB-13134]
-**Code anchors:** `crates/scribe-store/src/db/codec.rs::parse_frontmatter`; `crates/scribe-store/src/repository/entries.rs`
+**Code anchors:** `crates/scribe-store/src/codec/mod.rs::parse_frontmatter`; `crates/scribe-store/src/repository/entries.rs`
 
 ### Context
 
@@ -1356,7 +1358,7 @@ rules when the plugin begins to exercise their governed behavior.
 ## Frontmatter is parsed by yaml_serde, and config.toml by toml
 
 **Recorded:** 2026-11 · [ORB-21753]
-**Code anchors:** `Cargo.toml` (`yaml_serde`, `toml`, `unicode-normalization`); `crates/scribe-store/src/db/codec.rs::parse_frontmatter`; `crates/scribe-core/src/config.rs::Config::parse`
+**Code anchors:** `Cargo.toml` (`yaml_serde`, `toml`, `unicode-normalization`); `crates/scribe-store/src/codec/mod.rs::parse_frontmatter`; `crates/scribe-core/src/config.rs::Config::parse`
 
 ### Context
 
@@ -2189,7 +2191,7 @@ are structured.
 ## A session record is a rewritable header over an append-only log
 
 **Recorded:** 2026-11-10 · [ORB-23892] · **Daniel's choice**
-**Code anchors:** `crates/scribe-store/src/contracts/session.rs`; `crates/scribe-core/src/apps/session/rules/pass.rs`; `crates/scribe-store/src/db/codec.rs`
+**Code anchors:** `crates/scribe-store/src/contracts/session.rs`; `crates/scribe-core/src/apps/session/rules/pass.rs`; `crates/scribe-store/src/codec/mod.rs`
 
 ### Context
 
@@ -3184,7 +3186,7 @@ revisit.
 ## Pickups live in their own document
 
 **Recorded:** 2026-11-15 · [ORB-25112]
-**Code anchors:** `crates/scribe-store/src/repository/pickups.rs`; `crates/scribe-store/src/db/codec.rs::PickupsDocument`
+**Code anchors:** `crates/scribe-store/src/repository/pickups.rs`; `crates/scribe-store/src/codec/mod.rs::PickupsDocument`
 
 A consumer must record that it took an entry, and later that the human
 rejected its result, without rewriting the entry (entries are the human's
@@ -4454,7 +4456,7 @@ his word needs.
 
 **Recorded:** 2026-11-21 · [ORB-26503] · **Overridable by Daniel** · built
 **Refines:** "An agent settles claims and deletes records on Daniel's checked instruction" (one `instruction` per entry)
-**Code anchors:** `crates/scribe-store/src/contracts/entry.rs` (`removal_instruction`); `crates/scribe-core/src/apps/entry/verbs.rs`; `crates/scribe-store/src/db/codec/entry.rs::validate_entry`
+**Code anchors:** `crates/scribe-store/src/contracts/entry.rs` (`removal_instruction`); `crates/scribe-core/src/apps/entry/verbs.rs`; `crates/scribe-store/src/codec/entry.rs::validate_entry`
 
 ### Context
 
@@ -4624,7 +4626,7 @@ rewritten.
 
 **Recorded:** 2026-11-22 · [ORB-26640] · **Daniel's choice** ("your proposal sounds good", 2026-11-22). He confirms it when he approves the design.
 **Would supersede, once approved:** [One Markdown file per record, metadata in YAML frontmatter](#one-markdown-file-per-record-metadata-in-yaml-frontmatter), [ask ranks in memory with no persisted index](#ask-ranks-in-memory-with-no-persisted-index) for messages, and the five sections and switches of [scribe keeps a descriptive memory the pass writes without approval](#scribe-keeps-a-descriptive-memory-the-pass-writes-without-approval). The task that lands each phase adds the `**Superseded by:**` line.
-**Code anchors:** `crates/scribe-store/src/contracts/tag.rs::CaptureRules`; `crates/scribe-store/src/db/mod.rs`; `crates/scribe-core/src/apps/memory/mod.rs`
+**Code anchors:** `crates/scribe-store/src/contracts/tag.rs::CaptureRules`; `crates/scribe-store/src/driver/sqlite/mod.rs`; `crates/scribe-core/src/apps/memory/mod.rs`
 
 ### Context
 
@@ -5623,7 +5625,7 @@ start-by cutoff keep their rules, now carried by `prepare`.
 ## The file layer is the cw-kit's cw-fs
 
 **Recorded:** 2026-11-26 · ORB-28612
-**Code anchors:** `crates/scribe-store/src/db/files.rs`, `crates/scribe-core/src/apps/init/install.rs`, `crates/scribe-tools/src/fs.rs::read_bounded_beneath`
+**Code anchors:** `crates/scribe-store/src/driver/files.rs`, `crates/scribe-core/src/apps/init/install.rs`, `crates/scribe-tools/src/fs.rs::read_bounded_beneath`
 **Supersedes in part:** the code anchors of [Store state is owner-only and checked on every load](#store-state-is-owner-only-and-checked-on-every-load), [Store state refuses any group or other mode bit](#store-state-refuses-any-group-or-other-mode-bit) and the entries that name `fsio.rs`: the rules they record stand; the mechanism moved.
 
 ### Context
@@ -5786,7 +5788,7 @@ files can be reassessed when their responsibilities change.
 
 **Recorded:** 2026-11-26 · ORB-28766
 **Standard:** [STD-02@8 §R40 and §R24](../../standards/STD-02-rust-architecture-and-errors/STD-02.md)
-**Code anchors:** `crates/scribe-store/src/db/codec/entry.rs::validate_entry`,
+**Code anchors:** `crates/scribe-store/src/codec/entry.rs::validate_entry`,
 `crates/scribe-store/src/db/docs.rs::entries` and `put_entry`, `crates/scribe-store/src/db/memory.rs::Writer::scrub_journal`
 in `scribe-store`, and `crates/scribe-core/src/apps/proposal/verbs.rs::write_candidate_entry` in
 `scribe-core`.
@@ -5827,7 +5829,7 @@ account for existing records and check that they still read and replay.
 ## Opening, configuring and migrating scribe.db goes through cw-sqlite
 
 **Recorded:** 2026-11-26 · ORB-28614
-**Code anchors:** `crates/scribe-store/src/db/mod.rs`, `crates/scribe-store/src/db/scope.rs`, `crates/scribe-store/src/db/write.rs`, `crates/scribe-store/src/db/memory.rs`
+**Code anchors:** `crates/scribe-store/src/driver/sqlite/mod.rs`, `crates/scribe-store/src/driver/sqlite/scope.rs`, `crates/scribe-store/src/db/write.rs`, `crates/scribe-store/src/db/memory.rs`
 
 ### Context
 
@@ -5901,7 +5903,7 @@ What stays in scribe, per the cw-kit design:
 
 **Recorded:** 2026-11-26 · [ORB-28904]
 **Standard:** [STD-02@8 §R6 and §R35](../../standards/STD-02-rust-architecture-and-errors/STD-02.md)
-**Code anchors:** `crates/scribe-store/src/db/files.rs`, `clippy.toml`, `scripts/tests/check-gates.sh`
+**Code anchors:** `crates/scribe-store/src/driver/files.rs`, `clippy.toml`, `scripts/tests/check-gates.sh`
 
 ### Context
 
@@ -6214,7 +6216,7 @@ specific deviations and follow-up evidence.
 ## Pre-release migrations and file-store archives stay until Daniel exports them (STD-14@1 §R1)
 
 **Recorded:** 2026-11-26 · [ORB-28921] · **Daniel's direction** (export requirement from the store design)
-**Code anchors:** `AGENTS.md` persisted-shape rule; `crates/scribe-store/src/db/mod.rs` `MIGRATIONS`; `crates/scribe/src/commands/store.rs` (`store migrate`); `crates/scribe-store/src/lib.rs:49` (the archives)
+**Code anchors:** `AGENTS.md` persisted-shape rule; `crates/scribe-store/src/driver/sqlite/schema/mod.rs` `MIGRATIONS`; `crates/scribe/src/commands/store.rs` (`store migrate`); `crates/scribe-store/src/lib.rs:49` (the archives)
 
 ### Context
 
@@ -6280,8 +6282,10 @@ to zero.
 
 ## Legacy readers, migrations and the importer stay spread (STD-02 R44)
 
+**Superseded by:** [Scribe-store is laid out by what each unit holds](#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
+
 **Recorded:** 2026-11-26 · [ORB-28767] · **Daniel's direction** (option 2 of decision request dr-e28c0eede7f9afde)
-**Code anchors:** `crates/scribe-store/src/db/mod.rs` (`MIGRATIONS`, `database`); `crates/scribe-store/src/db/documents.rs` (`import_at_write`, `file_store_items`, `refuse_file_store`); `crates/scribe-store/src/db/import.rs`, `crates/scribe-store/src/db/import/forget.rs`, `crates/scribe-store/src/db/archive.rs`; `crates/scribe-store/src/db/write.rs` (`begin`, `after_commit`, `import_file_store`); `crates/scribe-core/src/apps/store/migrate.rs`
+**Code anchors:** `crates/scribe-store/src/driver/sqlite/schema/mod.rs` (`MIGRATIONS`); `crates/scribe-store/src/driver/sqlite/mod.rs` (`database`); `crates/scribe-store/src/db/documents.rs` (`import_at_write`, `file_store_items`, `refuse_file_store`); `crates/scribe-store/src/db/import.rs`, `crates/scribe-store/src/db/import/forget.rs`, `crates/scribe-store/src/db/archive.rs`; `crates/scribe-store/src/db/write.rs` (`begin`, `after_commit`, `import_file_store`); `crates/scribe-core/src/apps/store/migrate.rs`
 
 ### Context
 
@@ -6771,3 +6775,86 @@ Specified in design §15.4–§15.6 (the `now` amendment).
 - Cost: fixed English phrase lists refuse some real plans (a user's own
   "I'll pick up the car on Friday" is refused as a continuation note) and
   read no other language; a refused real plan lands in `next`, not memory.
+
+## Scribe-store is laid out by what each unit holds: driver, codec, repository, legacy, store
+
+**Recorded:** 2026-12-06 · [ORB-32790] · **Daniel's direction** (he approved [specs/store-layout.md](./specs/store-layout.md), [ORB-32340], by merging it on 2026-12-06, with its two recommended choices)
+**Code anchors:** [specs/store-layout.md](./specs/store-layout.md); `crates/scribe-store/src/driver/`; `crates/scribe-store/src/codec/`; `crates/scribe-store/src/db/mod.rs` (`is_forgotten`, the re-exports); `scripts/check-dependency-direction.sh`; `ARCHITECTURE.md`
+
+Supersedes the store layout of [Scribe is laid out by app, in four crates: scribe, core, store and tools](#scribe-is-laid-out-by-app-in-four-crates-scribe-core-store-and-tools) and [Legacy readers, migrations and the importer stay spread (STD-02 R44)](#legacy-readers-migrations-and-the-importer-stay-spread-std-02-r44).
+
+### Context
+
+`scribe-store/src/db/` held five different things: the storage mechanism,
+the record formats, the SQL of each table family, the file store's leftovers
+and methods of `Store`. Its name says nothing about what it owns (STD-02
+R43), `repository/` holds no SQL, and `Store` is implemented in 21 places.
+The layout by app settled `db/`, `repository/` and `contracts/` before
+rust-cli-template had a store layout to follow, and the R44 entry left the
+importer, the migrations and the legacy readers spread across `db/`.
+
+### Decision
+
+1. **The store's units are `driver/`, `codec/`, `repository/`, `legacy/` and
+   `store/`,** imported in that order, as [the spec](./specs/store-layout.md)
+   lays out. `db/` goes away in ten slices that land one at a time.
+2. **`legacy/` is gathered now** (the spec's first choice). Slices 2 and 9
+   move the importer, the refusal and the archive erasure into it. The
+   migration steps go to `driver/sqlite/schema/`, not `legacy/`: they are the
+   live schema. The deviation from STD-02 R44 shrinks to a forget's call into
+   `legacy/`.
+3. **`Snapshot` and `Tx` live in `store/`** (the second choice), not in
+   `repository/mod.rs` as in the template, because a forget and a read of a
+   root with no database reach `legacy/`, which sits above `repository/`.
+4. **Slice 1 moved the mechanism and the formats.** `driver/sqlite/` holds
+   the connection, the writers, WAL truncation, error mapping and the write
+   scope; `driver/sqlite/schema/` holds `MIGRATIONS`, in the same order with
+   the same text, and every step in the file of its table family (the
+   unnamed step 21 is now `V21`); `driver/files.rs` is the store's use of
+   `cw-fs`; `codec/` holds the record formats and the log check. No body
+   changed: `db/mod.rs` re-exports the moved items under the `db::` names
+   the bodies still in `db/` and `repository/` call them by, until their
+   slices move them.
+5. **`is_forgotten` stays in `db/mod.rs` until its callers leave `db/`.**
+   The slice-1 task asked to move it to `repository/tombstone.rs`, with one
+   exception to the move-only rule that Daniel approved (decision request
+   req-g-11-9073969c, option b): its signature names a result alias that
+   `driver/sqlite` exports instead of `rusqlite::Result`, because
+   `repository/` may not name `rusqlite` and no `repository/` file is
+   exempted from that ban. The move itself cannot land in slice 1. Every
+   caller of `is_forgotten` is in `db/` (`sessions.rs`, `messages.rs`,
+   `groups.rs`), and `repository/` imports `db/`, so `db/` importing
+   `repository::tombstone` closes the cycle `db -> repository -> db`, which
+   STD-02@11 §R39 forbids ("an item that two units both need moves to the
+   lower of them") and the gate rejects. It stays unchanged in `db/`, the
+   lower unit, and moves to `repository/tombstone.rs`, with the approved
+   signature exception, in the fold that takes its last `db/` caller into
+   `repository/` (slices 4, 6 and 7).
+
+### Alternatives
+
+- Keep the layout by app and the spread legacy readers. `db/` keeps
+  holding five things and `repository/` stays a forwarder to `Store`.
+- `Snapshot` and `Tx` in `repository/mod.rs`, as in the template. That
+  needs `legacy/` below `repository/`, so the tombstone and pending-forget
+  queries would move into `legacy/`.
+- For slice 1, move `is_forgotten` and exempt the `db` and `repository`
+  cycle from the gate until slice 10. That weakens a check STD-02 R6 and
+  R39 require across nine slices to move one function early.
+
+### Consequences
+
+- Each slice updates `ARCHITECTURE.md`, [architecture.md](./specs/architecture.md),
+  the agent guide, `docs/footprint-companions.md` and
+  `scripts/check-dependency-direction.sh`. The gate now holds that `driver/`
+  imports none of `db/`, `repository/`, `codec/` and `Store`, that `codec/`
+  imports none of `db/`, `repository/`, `driver/` and `Store`, that only
+  `driver/sqlite/` and `db/` name `cw-sqlite` or `rusqlite`, and that a
+  statement that changes the schema appears only under
+  `driver/sqlite/schema/`.
+- No persisted byte changes: no migration step, `FORMAT` bump, row, file or
+  export changes in any move slice.
+- Cost: until slice 10 a moved item has two paths, its new home and the
+  `db::` re-export the unmoved bodies call, and `impl Store` blocks stay in
+  several units; `is_forgotten` keeps naming `rusqlite` in `db/` until its
+  callers fold.

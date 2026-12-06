@@ -11,108 +11,16 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::memory::read;
-use super::{DB_FILE, db_error, open_writer, optimize_fts, stamp};
+use super::optimize_fts;
 use crate::contracts::group::number;
+use crate::driver::sqlite::{DB_FILE, db_error, open_writer, stamp};
 use crate::error::refusal;
 use crate::group::{Group, NewGroup, Seat, SeatHold};
 use crate::message::NewMessage;
 use crate::{Error, Label, Project, Redactor, Result, SessionId, Store, WriteRefusal};
 
-pub(super) use claude::V15;
 pub use claude::{ClaudeCapturePosition, ClaudeGroupCapture, ClaudeSeenIds};
 pub use rows::CloseHeader;
-
-pub(super) const V9: &str = "
-CREATE TABLE groups (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL CHECK (length(trim(title)) > 0),
-    kind TEXT NOT NULL CHECK (length(trim(kind)) > 0),
-    project TEXT NOT NULL,
-    opened TEXT NOT NULL,
-    closed TEXT,
-    opener TEXT NOT NULL CHECK (length(opener) BETWEEN 1 AND 128),
-    related TEXT NOT NULL CHECK (json_valid(related) AND json_type(related) = 'array')
-) STRICT;
-CREATE TABLE group_seats (
-    group_id INTEGER NOT NULL REFERENCES groups(id),
-    name TEXT NOT NULL,
-    role TEXT NOT NULL,
-    PRIMARY KEY (group_id, name)
-) STRICT;
-CREATE TABLE group_members (
-    position INTEGER PRIMARY KEY AUTOINCREMENT,
-    group_id INTEGER NOT NULL,
-    seat TEXT NOT NULL,
-    session TEXT NOT NULL UNIQUE CHECK (length(session) BETWEEN 1 AND 128),
-    author TEXT NOT NULL,
-    FOREIGN KEY (group_id, seat) REFERENCES group_seats(group_id, name)
-) STRICT;
-CREATE INDEX group_chain ON group_members(group_id, seat, position);
-";
-
-pub(super) const V11: &str = "
-ALTER TABLE groups ADD COLUMN summary TEXT;
-ALTER TABLE group_members ADD COLUMN joined TEXT;
-ALTER TABLE group_members ADD COLUMN turn_cursor TEXT;
-UPDATE group_members SET joined = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
-ALTER TABLE messages ADD COLUMN group_only INTEGER NOT NULL DEFAULT 0 CHECK (group_only IN (0, 1));
-CREATE TRIGGER messages_clear_group_summary AFTER DELETE ON messages
-BEGIN
-    UPDATE groups SET summary = NULL
-    WHERE summary IS NOT NULL \
-    AND id = (SELECT group_id FROM group_members WHERE session = old.session);
-END;
-CREATE TRIGGER handoffs_clear_group_summary AFTER UPDATE OF status ON entries
-WHEN old.tag = 'handoff' AND old.status <> 'forgotten' AND new.status = 'forgotten'
-BEGIN
-    UPDATE groups SET summary = NULL WHERE summary IS NOT NULL AND id IN (
-        SELECT gm.group_id FROM group_members gm JOIN json_each(old.related) r
-        ON r.value = 'session:' || gm.session
-    );
-END;
-";
-
-pub(super) const V12: &str = "
-ALTER TABLE groups ADD COLUMN slug TEXT;
-CREATE UNIQUE INDEX group_open_slug ON groups(slug) WHERE slug IS NOT NULL AND closed IS NULL;
-";
-
-/// Version 18 marks a holder whose seat was restored after a displacement, so
-/// an explicit backfill keeps its restarted consent window.
-pub(super) const V18: &str = "
-ALTER TABLE group_members ADD COLUMN restarted INTEGER NOT NULL DEFAULT 0 \
-CHECK (restarted IN (0, 1));
-";
-
-/// Version 19 repairs the version 18 default. A holder restored before its
-/// store reached version 18 has a reset `joined` but `restarted = 0`, and the
-/// rows cannot be told apart from a holder that never was displaced. Mark
-/// conservatively: a seat holder with a vanished `position` after its own was
-/// possibly restored, since `AUTOINCREMENT` never reuses a position and the
-/// departed displacer's row is gone. A holder with no such gap cannot have
-/// been restored, because its displacer's row would still hold a later
-/// position. A false positive only narrows an explicit backfill to turns
-/// dated since `joined`; a miss would store a turn typed during displacement.
-pub(super) const V19: &str = "
-UPDATE group_members SET restarted = 1
-WHERE position IN (
-    SELECT ranked.position
-    FROM (
-        SELECT position, COUNT(*) OVER (
-            ORDER BY position ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING
-        ) AS later_count
-        FROM group_members
-    ) ranked
-    JOIN group_members holder ON holder.position = ranked.position
-    WHERE holder.position = (
-        SELECT MAX(m2.position) FROM group_members m2
-        WHERE m2.group_id = holder.group_id AND m2.seat = holder.seat
-    )
-    AND ranked.later_count
-        < COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'group_members'), 0) \
-          - ranked.position
-);
-";
 
 /// The handoff lookup follows the session reference and ranks active handoffs across
 /// the whole seat. A single SELECT keeps metadata, chains and handoffs in one snapshot.
@@ -1130,7 +1038,7 @@ fn newest_open_seat(
 mod migration_tests {
     use cw_sqlite::rusqlite::{Connection, StatementStatus, params};
 
-    use super::{V9, V18, V19};
+    use crate::driver::sqlite::schema::groups::{V9, V18, V19};
 
     fn migration_steps(size: i64) -> i32 {
         let conn = Connection::open_in_memory().unwrap();

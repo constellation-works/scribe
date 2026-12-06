@@ -18,10 +18,12 @@
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
-use crate::db::files;
+use crate::codec;
 use crate::db::import::is_empty;
 use crate::db::write::{ImportCheck, ImportFacts, Imported, Move};
-use crate::db::{self, Conn as Connection, DB_FILE, codec, docs};
+use crate::db::{self, docs};
+use crate::driver::files;
+use crate::driver::sqlite::{Conn as Connection, DB_FILE};
 use crate::error::{Error, Result};
 use crate::session::ControlState;
 use crate::{

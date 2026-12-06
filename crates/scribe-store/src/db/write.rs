@@ -30,7 +30,8 @@ use std::rc::Rc;
 use time::OffsetDateTime;
 
 use crate::Store;
-use crate::db::{self, Conn as Connection, DB_FILE, scope};
+use crate::db;
+use crate::driver::sqlite::{Conn as Connection, DB_FILE, scope};
 use crate::error::{Error, Result};
 use crate::session::{ControlState, SessionId};
 

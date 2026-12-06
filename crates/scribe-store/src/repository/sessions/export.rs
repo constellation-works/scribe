@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::codec;
+use crate::db;
 use crate::db::documents::{ExportCounts, ExportFormat};
-use crate::db::{self, codec};
 use crate::error::{Error, Result, refusal};
 use crate::{CONTROL_FILE, LEGACY_NOW_REASON, RECORD_EXT, SESSIONS_DIR, Store, WriteRefusal};
 

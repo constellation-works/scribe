@@ -154,7 +154,7 @@ pub mod redact {
 pub mod codec {
     use std::path::Path;
 
-    pub use crate::db::codec::{encode_entry, encode_session};
+    pub use crate::codec::{encode_entry, encode_session};
 
     /// The current export format stamp.
     pub const FORMAT: u32 = crate::db::codec::FORMAT;
@@ -193,9 +193,10 @@ pub mod db {
     }
 
     pub use crate::db::write::CRASH_BEFORE_REMOVAL;
-    pub use crate::db::{
-        DB_FILE, REMOVE_GROUP_CAPTURE_SCHEMA, db_error, execute, memory_view, meta,
-        open_new_writer, open_writer, pending_read,
+    pub use crate::db::{memory_view, pending_read};
+    pub use crate::driver::sqlite::schema::groups::REMOVE_GROUP_CAPTURE_SCHEMA;
+    pub use crate::driver::sqlite::{
+        DB_FILE, db_error, execute, meta, open_new_writer, open_writer,
     };
 }
 

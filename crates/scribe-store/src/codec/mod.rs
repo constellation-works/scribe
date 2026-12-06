@@ -20,6 +20,7 @@
 //! - the memory files' codec (`now` items and milestones).
 
 mod entry;
+pub(crate) mod log;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -27,7 +28,7 @@ use std::fmt;
 use std::num::NonZeroU32;
 use std::path::Path;
 
-use super::log::check_log;
+use self::log::check_log;
 use crate::error::{Error, Result};
 use crate::proposal::Proposal;
 use crate::proposal::{ProposalKind, ProposalState};

@@ -9,37 +9,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use time::OffsetDateTime;
 
-use super::{db_error, stamp};
+use crate::driver::sqlite::{db_error, stamp};
 use crate::error::{Error, Result};
-
-/// Version 20 (phase 8): `archives`, one row per imported directory, and
-/// `archive_records`, one row per archived file (one per line of an
-/// `audit.jsonl`). The record is JSON: a Markdown file as
-/// `{"front": {...}, "body": "..."}`, a JSON document or an audit line as
-/// itself, and anything else as `{"text": "..."}` (or `{"hex": "..."}` for
-/// bytes that are not UTF-8). `IF NOT EXISTS`, so a step replayed on a
-/// database an older build set back finds its tables kept.
-pub(super) const V20: &str = "
-CREATE TABLE IF NOT EXISTS archives (
-    name     TEXT    PRIMARY KEY NOT NULL
-             CHECK (name GLOB 'pre-sqlite-*' OR name GLOB 'pre-issue-*'),
-    imported TEXT    NOT NULL,
-    files    INTEGER NOT NULL CHECK (files >= 0)
-) STRICT;
-
-CREATE TABLE IF NOT EXISTS archive_records (
-    id      INTEGER PRIMARY KEY,
-    archive TEXT    NOT NULL,
-    path    TEXT    NOT NULL CHECK (length(path) >= 1),
-    line    INTEGER NOT NULL CHECK (line >= 0),
-    kind    TEXT    NOT NULL CHECK (kind IN ('session', 'checkpoint', 'entry', 'issue',
-                'claims', 'control', 'tags', 'marks', 'pickups', 'audit', 'other')),
-    record  TEXT    NOT NULL CHECK (json_valid(record)),
-    UNIQUE (archive, path, line)
-) STRICT;
-
-CREATE INDEX IF NOT EXISTS archive_records_kind ON archive_records (kind);
-";
 
 /// One archived record.
 #[derive(Clone, Debug, PartialEq)]

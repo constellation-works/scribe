@@ -7,12 +7,12 @@
 //!   column, named as the field, as the session tables store theirs; a
 //!   claim's candidate fields are `c_<field>` beside `has_candidate`. A row
 //!   is read back through the same serde shape and the same checks a file
-//!   gets ([`crate::db::codec`]), so a hand-edited row is refused as a
+//!   gets ([`crate::codec`]), so a hand-edited row is refused as a
 //!   hand-edited file was.
 //! - **Writes.** An entry or a claim is written by its id (UPDATE, then
 //!   INSERT for a new one); tags, marks and pickups are small lists,
 //!   rewritten whole when they change. Every write runs inside the store
-//!   write's transaction ([`super::scope`]).
+//!   write's transaction ([`crate::driver::sqlite::scope`]).
 
 use cw_sqlite::rusqlite::types::Value as Sql;
 use cw_sqlite::rusqlite::{self, Connection, params_from_iter};
@@ -20,61 +20,15 @@ use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
-use super::codec;
 use super::sessions::{Col, columns, from_sql, object, quoted};
-use super::{db_error, stamp};
 use crate::MarkRecord;
 use crate::Pickup;
+use crate::codec;
+use crate::driver::sqlite::{db_error, stamp};
 use crate::entry::{Entry, EntryId};
 use crate::error::{Error, Result};
 use crate::proposal::{Proposal, ProposalId};
 use crate::tag::StoreTag;
-
-/// Allow withdrawn claims and reserve the ids of erased handoff entries.
-pub(super) const V14: &str = "
-ALTER TABLE claims RENAME TO claims_v12;
-CREATE TABLE claims (
-    n              INTEGER NOT NULL PRIMARY KEY CHECK (n >= 1),
-    kind           TEXT    NOT NULL CHECK (kind IN ('supersedes', 'stale', 'candidate')),
-    older          TEXT    NOT NULL,
-    newer          TEXT,
-    reason         TEXT    NOT NULL,
-    quotes         TEXT    NOT NULL CHECK (json_valid(quotes) AND json_type(quotes) = 'array'),
-    state          TEXT    NOT NULL CHECK (state IN ('open', 'approved', 'rejected')),
-    opened_at      TEXT    NOT NULL,
-    settled_at     TEXT,
-    settled_by     TEXT    CHECK (settled_by IS NULL OR json_valid(settled_by)),
-    author         TEXT    NOT NULL CHECK (json_valid(author)),
-    updated_by     TEXT    CHECK (updated_by IS NULL OR json_valid(updated_by)),
-    settled_author TEXT    CHECK (settled_author IS NULL OR json_valid(settled_author)),
-    closed_reason  TEXT    CHECK (closed_reason IS NULL
-                                  OR closed_reason IN ('tag_retired', \
-                                  'instructed', 'covered', 'withdrawn')),
-    instruction    TEXT    CHECK (instruction IS NULL OR json_valid(instruction)),
-    has_candidate  INTEGER NOT NULL CHECK (has_candidate IN (0, 1)),
-    c_tag          TEXT,
-    c_role         TEXT    CHECK (c_role IS NULL OR c_role IN ('user', 'assistant')),
-    c_quote        TEXT,
-    c_context      TEXT,
-    c_statement    TEXT,
-    c_subject      TEXT,
-    c_evidence     TEXT,
-    c_cite         TEXT    CHECK (c_cite IS NULL OR json_valid(c_cite)),
-    c_project      TEXT,
-    c_provider     TEXT,
-    c_host         TEXT,
-    c_admitted     TEXT    CHECK (c_admitted IS NULL OR json_valid(c_admitted)),
-    CHECK (has_candidate = 0 OR (c_tag IS NOT NULL AND c_role IS NOT NULL
-        AND c_quote IS NOT NULL AND c_cite IS NOT NULL AND c_project IS NOT NULL
-        AND c_provider IS NOT NULL AND c_host IS NOT NULL))
-) STRICT;
-INSERT INTO claims SELECT * FROM claims_v12;
-DROP TABLE claims_v12;
-
-CREATE TABLE IF NOT EXISTS deleted_handoffs (
-    id TEXT PRIMARY KEY NOT NULL
-) STRICT;
-";
 
 /// The record kinds phase 7 moves, as `record_kinds` names them.
 pub(crate) const KINDS: [&str; 5] = ["entries", "claims", "agent_tags", "marks", "pickups"];

@@ -6,25 +6,8 @@ use std::path::Path;
 use super::{CaptureState, GroupRows, ReadGroupRows, RowError, Rows, capture_state};
 use crate::ClaudeSeen;
 use crate::SessionId;
-use crate::db::db_error;
+use crate::driver::sqlite::db_error;
 use crate::error::Result;
-
-pub(in crate::db) const V15: &str = "
-CREATE TABLE group_claude_progress (
-    position INTEGER PRIMARY KEY REFERENCES group_members(position) ON DELETE CASCADE,
-    file_id TEXT NOT NULL,
-    offset INTEGER NOT NULL CHECK (offset > 0),
-    modified TEXT NOT NULL,
-    boundary TEXT NOT NULL
-) STRICT;
-CREATE TABLE group_claude_seen (
-    position INTEGER NOT NULL REFERENCES group_claude_progress(position) ON DELETE CASCADE,
-    id_hash TEXT NOT NULL,
-    permitted INTEGER CHECK (permitted IN (0, 1)),
-    message INTEGER NOT NULL CHECK (message IN (0, 1)),
-    PRIMARY KEY (position, id_hash)
-) STRICT, WITHOUT ROWID;
-";
 
 /// Byte progress in a checked Claude transcript. Local file identities
 /// and boundary hashes are rebuildable and are excluded from exports.

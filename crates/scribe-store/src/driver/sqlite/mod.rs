@@ -1,0 +1,248 @@
+//! `scribe.db`: the SQLite database beside the files
+//! (docs/design/scribe/2_design.md §15.7). Phase 4 keeps the session pass's
+//! messages here, with an FTS5 index for BM25 search, and creates the
+//! memory tables phase 5 fills. With `db/`, the only module that uses
+//! `cw-sqlite` and its re-exported `rusqlite`
+//! (scripts/check-dependency-direction.sh).
+//!
+//! Opening, owner-only file checks, WAL configuration (`synchronous = FULL`,
+//! `foreign_keys = ON`, `PersistWal`, `secure_delete = ON`), clock-bounded
+//! lock waits, read-only / immutable-copy opens, schema migrations keyed on
+//! `PRAGMA user_version`, newer-schema refusal (STD-03 R10), and WAL
+//! `TRUNCATE` checkpoints all go through `cw-sqlite`. Scribe keeps its
+//! thread-local write scope and savepoints ([`scope`]) and its migration
+//! steps ([`schema`]). `specs/store.md` gives every table's types and
+//! constraints.
+
+pub(crate) mod schema;
+pub(crate) mod scope;
+
+use cw_sqlite::rusqlite::{self, Connection};
+use cw_sqlite::{Db, Writer as SqliteWriter};
+use std::path::Path;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
+use crate::error::{Error, Result};
+use schema::MIGRATIONS;
+
+/// The database's file name under the store root.
+pub const DB_FILE: &str = "scribe.db";
+
+/// A `scribe.db` connection, as the store's writers hold it.
+pub(crate) type Conn = Connection;
+
+/// The newest schema version this build reads and writes.
+pub(crate) fn schema() -> u32 {
+    u32::try_from(MIGRATIONS.len()).unwrap_or(u32::MAX)
+}
+
+/// The `cw-sqlite` handle for `scribe.db` under `root`, with `secure_delete`
+/// enabled so forgotten or redacted text is overwritten on freed pages.
+pub(crate) fn database(root: &Path, wait: Duration) -> Db {
+    Db::new(root.join(DB_FILE), MIGRATIONS)
+        .lock_wait(wait)
+        .secure_delete(true)
+}
+
+/// Convert a `cw-sqlite` error into the store's typed [`Error`], keeping its
+/// stable code, sentence, and elapsed lock wait.
+pub(crate) fn from_sqlite_error(error: cw_sqlite::Error, started: Instant) -> Error {
+    match error {
+        cw_sqlite::Error::File(e) => Error::from(e),
+        cw_sqlite::Error::Missing { path } => Error::io(
+            "open",
+            path,
+            std::io::Error::from(std::io::ErrorKind::NotFound),
+        ),
+        cw_sqlite::Error::Locked { path, .. } => Error::Locked {
+            path,
+            holder: String::from("another scribe.db connection"),
+            waited_ms: started.elapsed().as_millis(),
+        },
+        cw_sqlite::Error::Corrupt { path, source } => Error::corrupt(path, source),
+        cw_sqlite::Error::CheckFailed { path, problems } => {
+            Error::corrupt(path, problems.join("; "))
+        }
+        cw_sqlite::Error::Incompatible {
+            path,
+            found,
+            supported,
+        } => Error::NewerFormat {
+            path,
+            found,
+            supported,
+        },
+        cw_sqlite::Error::Unsettled {
+            path,
+            high,
+            supported,
+            ..
+        } => Error::UnsettledSchema {
+            path,
+            high,
+            supported,
+        },
+        cw_sqlite::Error::NotWal { path, mode } => Error::Database {
+            action: "switch to WAL",
+            path,
+            source: format!("journal_mode stayed {mode}").into(),
+        },
+        // Only a strict read refuses this way, and scribe makes none: an
+        // ordinary read or write creates or rebuilds the log files.
+        cw_sqlite::Error::WalUnavailable {
+            path,
+            missing,
+            source,
+        } => Error::Database {
+            action: "read",
+            path,
+            source: match source {
+                Some(source) => Box::new(source),
+                None => {
+                    let files: Vec<_> = missing.iter().map(|f| f.display().to_string()).collect();
+                    format!("write-ahead log files missing: {}", files.join(", ")).into()
+                }
+            },
+        },
+        cw_sqlite::Error::Migration { path, source, .. } => Error::Database {
+            action: "migrate",
+            path,
+            source: Box::new(source),
+        },
+        cw_sqlite::Error::Sqlite {
+            action,
+            path,
+            source,
+        } => Error::Database {
+            action,
+            path,
+            source: Box::new(source),
+        },
+    }
+}
+
+/// A read-write connection opened and migrated through `cw-sqlite`. Inside a
+/// store write on this thread ([`scope::Scope`]) it is that write's
+/// connection, so the caller joins its transaction.
+pub fn open_writer(root: &Path, wait: Duration) -> Result<Rc<SqliteWriter>> {
+    if let Some(conn) = scope::active(root) {
+        return Ok(conn);
+    }
+    open_new_writer(root, wait).map(Rc::new)
+}
+
+/// [`open_writer`] on a connection of its own.
+pub fn open_new_writer(root: &Path, wait: Duration) -> Result<SqliteWriter> {
+    let started = Instant::now();
+    database(root, wait)
+        .open_writer()
+        .map_err(|e| from_sqlite_error(e, started))
+}
+
+/// Empty the WAL after a forget committed (`TRUNCATE`), so the deleted
+/// pages leave the store. A reader still holding an older snapshot keeps its
+/// frames until the next checkpoint, so a lock timeout is logged, not failed.
+pub(crate) fn truncate_wal(writer: &SqliteWriter, path: &Path) -> Result<()> {
+    if let Some(root) = path.parent()
+        && scope::Scope::truncate_later(root)
+    {
+        return Ok(());
+    }
+    let started = Instant::now();
+    match writer.checkpoint_truncate() {
+        Ok(()) => Ok(()),
+        Err(cw_sqlite::Error::Locked { .. }) => {
+            tracing::warn!(
+                path = %path.display(),
+                "a reader kept forgotten messages' old pages in the WAL until the next checkpoint"
+            );
+            Ok(())
+        }
+        Err(e) => Err(from_sqlite_error(e, started)),
+    }
+}
+
+/// [`truncate_wal`] on a new writer connection, after a forget committed
+/// in a transaction whose connection is gone.
+pub(crate) fn truncate_wal_of(root: &Path, wait: Duration) -> Result<()> {
+    if scope::Scope::truncate_later(root) {
+        return Ok(());
+    }
+    let path = root.join(DB_FILE);
+    let started = Instant::now();
+    match database(root, wait).checkpoint_truncate() {
+        Ok(()) | Err(cw_sqlite::Error::Missing { .. }) => Ok(()),
+        Err(cw_sqlite::Error::Locked { .. }) => {
+            tracing::warn!(
+                path = %path.display(),
+                "a reader kept forgotten messages' old pages in the WAL until the next checkpoint"
+            );
+            Ok(())
+        }
+        Err(e) => Err(from_sqlite_error(e, started)),
+    }
+}
+
+/// RFC 3339 UTC, as every store time is written.
+pub(crate) fn stamp(at: OffsetDateTime) -> String {
+    at.to_offset(time::UtcOffset::UTC)
+        .format(&Rfc3339)
+        .unwrap_or_default()
+}
+
+/// A write failure: `SQLITE_BUSY` past the lock wait is [`Error::Locked`].
+pub(crate) fn write_error(
+    action: &'static str,
+    path: &Path,
+    started: Instant,
+    e: rusqlite::Error,
+) -> Error {
+    from_sqlite_error(cw_sqlite::Error::sqlite(action, path, e), started)
+}
+
+/// A database failure `action` on `path`, as the store reports it: busy or
+/// locked is [`Error::Locked`], not-a-database or damaged is
+/// [`Error::Corrupt`], anything else a database error.
+pub fn db_error(action: &'static str, path: &Path, e: rusqlite::Error) -> Error {
+    from_sqlite_error(cw_sqlite::Error::sqlite(action, path, e), Instant::now())
+}
+
+/// The schema version and store id of the database under `root`, for
+/// tests; `None` when there is no database.
+#[cfg(any(test, feature = "test-support"))]
+pub fn meta(root: &Path) -> Result<Option<(u32, String)>> {
+    let path = root.join(DB_FILE);
+    let started = Instant::now();
+    let reader = match database(root, crate::DEFAULT_LOCK_WAIT).read() {
+        Ok(reader) => reader,
+        Err(cw_sqlite::Error::Missing { .. }) => return Ok(None),
+        Err(e) => return Err(from_sqlite_error(e, started)),
+    };
+    let version = reader.version();
+    let id: Option<String> = reader
+        .query_row("SELECT store_id FROM meta WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .map(Some)
+        .or_else(|e| {
+            if matches!(e, rusqlite::Error::QueryReturnedNoRows) {
+                Ok(None)
+            } else {
+                Err(e)
+            }
+        })
+        .map_err(|e| db_error("read", &path, e))?;
+    Ok(Some((version, id.unwrap_or_default())))
+}
+
+/// Run `sql` against the database under `root` read-write, for tests that
+/// check a constraint.
+#[cfg(any(test, feature = "test-support"))]
+pub fn execute(root: &Path, sql: &str) -> Result<()> {
+    let conn = open_writer(root, Duration::from_secs(5))?;
+    conn.execute_batch(sql)
+        .map_err(|e| db_error("run", &root.join(DB_FILE), e))
+}

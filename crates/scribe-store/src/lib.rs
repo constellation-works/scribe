@@ -10,20 +10,25 @@
 //!
 //! - this file, the [`Store`] facade: open the root, its layout and the
 //!   listing's skipped records;
-//! - `db/`: `scribe.db`, the SQLite database of every record kind
-//!   (2_design.md §15.7), opened, configured and migrated through `cw-sqlite`,
-//!   its row access, and the storage mechanism under it; the only user of
-//!   `cw-sqlite` and its re-exported `rusqlite`:
-//!   - `db/codec`: the current format's documents, as the export, the memory
-//!     files and rebuild checkpoints hold them, and the row checks;
+//! - `driver/`: the storage mechanisms, one module per mechanism, importing
+//!   nothing above them:
+//!   - `driver/sqlite`: `scribe.db`, the SQLite database of every record kind
+//!     (2_design.md §15.7), opened, configured and migrated through
+//!     `cw-sqlite`, the write scope, and the migration steps under
+//!     `driver/sqlite/schema`; with `db/`, the only user of `cw-sqlite` and
+//!     its re-exported `rusqlite`;
+//!   - `driver/files`: the store's use of `cw-fs` (caps, the root link),
+//!     mechanism only;
+//! - `codec/`: the current format's documents, as the export, the memory
+//!   files and rebuild checkpoints hold them, and the row checks; no I/O;
+//! - `db/`: each table family's row access, and what the store layout's later
+//!   slices move out (docs/design/scribe/specs/store-layout.md):
 //!   - `db/import`: the file store's archives in `scribe.db`, imported once
 //!     and erased from by `forget` (phase 8);
 //!   - `db/write`: a store write as one `scribe.db` transaction, and the archive
 //!     import;
 //!   - `db/locks`: the session and Codex-ingestion locks and rebuild
 //!     checkpoints;
-//!   - `db/files`: the store's use of `cw-fs` (caps, the root link),
-//!     mechanism only;
 //!   - `db/documents`: the documents as a whole: whether they moved in, the
 //!     format stamps, the first write's import and their part of `scribe
 //!     export`;
@@ -62,9 +67,11 @@
 #![deny(clippy::print_stderr, clippy::print_stdout)]
 #![cfg_attr(test, allow(clippy::expect_used, clippy::unwrap_used))]
 
+mod codec;
 mod contracts;
 mod db;
 pub mod digest;
+mod driver;
 pub mod error;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixtures;
@@ -74,11 +81,11 @@ pub mod repository;
 mod seed;
 
 /// The session shapes (the store's contracts) and the log check the store
-/// applies to every record it reads or writes (`db/log.rs`), at one path:
+/// applies to every record it reads or writes (`codec/log.rs`), at one path:
 /// `scribe_store::session::SessionRecord`, `scribe_store::session::check_log`.
 pub mod session {
+    pub use crate::codec::log::{LogError, check_log};
     pub use crate::contracts::session::*;
-    pub use crate::db::log::{LogError, check_log};
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -97,7 +104,7 @@ use contracts::proposal;
 // The domain at the paths this code had as scribe-core's `store` module.
 #[cfg(test)]
 use crate as store;
-use crate::db::files;
+use crate::driver::files;
 use crate::entry::{ContentFrom, EntryStatus, Instruction, Speaker};
 use crate::entry::{Entry, EntryFilter, EntryId};
 use crate::record::{Author, AuthorKind, Label, Project, Related, RelatedKind};
@@ -142,7 +149,8 @@ pub use db::LEGACY_NOW_REASON;
 pub use db::documents::{ExportCounts, ExportFormat};
 pub use db::locks::SessionLock;
 pub use db::write::{ImportFacts, Imported};
-pub use db::{ClaudeCapturePosition, ClaudeGroupCapture, DB_FILE};
+pub use db::{ClaudeCapturePosition, ClaudeGroupCapture};
+pub use driver::sqlite::DB_FILE;
 pub use error::{Error, Result, WriteRefusal, forgotten_refusal, refusal};
 pub use provider::Provider;
 pub use redact::{MIN_SECRET_CHARS, REDACTED_FIELDS, Redactor};
