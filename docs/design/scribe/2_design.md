@@ -6073,8 +6073,10 @@ headings are fixed in code, in this order:
 | How they work | descriptive habits, each linking the preference entries that bind (`preferences-12`); never states a rule of its own |
 | Pinned | the user's own text, which every rebuild copies with trailing whitespace (newline, carriage return, space, tab) aside |
 
-- **Pinned.** The job never changes it. A user who wants a fact kept writes
-  it there.
+- **Pinned.** The job never changes its body apart from trailing whitespace
+  (newline, carriage return, space, tab) at the end: the rebuild may
+  normalize that trailing whitespace and ensures a final newline. A user
+  who wants a fact kept writes it there.
 - **Hand edits.** An edit outside Pinned is detected: the file's sha256
   differs from the last stored revision. The job then receives the diff as
   the user's corrections. A correction wins over the job's sources unless a
@@ -6190,15 +6192,15 @@ user" clause does not apply to it.
 
 **Output checks** (model-free, before anything is written):
 
-- the seven headings, exactly, in order;
-- Pinned unchanged apart from trailing whitespace (newline, carriage return,
-  space, tab);
-- at most 6,000 characters;
-- every linked entry id exists;
-- the redactor leaves it unchanged, and the credential and sensitive gates
-  pass;
-- once the amendment is built, `memory_named` on the generated sections and
-  each promoted milestone, Pinned exempt;
+- whole-document shape: the seven headings, exactly, in order;
+- Pinned body unchanged apart from trailing whitespace (newline, carriage
+  return, space, tab) at the end;
+- whole-document size: at most 6,000 characters, Pinned included;
+- generated-section checks (Pinned exempt; they run on the six generated
+  sections only): every linked entry id exists; the redactor leaves the
+  generated text unchanged, and the credential and sensitive gates pass;
+- proposed future check: once the amendment is built, `memory_named` on the
+  generated sections and each promoted milestone, Pinned exempt;
 - any promoted milestones named by stem and date.
 
 A failed check writes nothing, reports its code, and keeps the cursor. The
@@ -7832,7 +7834,7 @@ This boundary preserves every security and correctness guarantee of the former i
 
 1. **No raw store or transcript writes by the agent.** The `agent_loop` activities run with `fsProfile: reviewer`, `require_response_envelope: true`, `on_denial: terminate`, `output_schema_json` matching the existing contract schema, and no tool grants (`tools: []` plus a `tool_disallow_list` covering all mutating Orbit tools). They never read `scribe.db` directly, never read raw transcripts outside the bounded prepared window, and never bypass provenance checks.
 2. **Offline plugin backend (`network: none`).** Once `scribe` stops spawning `claude` and `codex`, `plugin/.orbit-plugin/plugin.yaml` removes `claude` from `requires.programs` (keeping `[scribe]`), narrows `permissions.network` from `any` to `none`, and empties `permissions.env_pass` (no `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` enters `scribe plugin call`). `permissions.fs` retains `read: ["{{config.root}}", "{{config.transcripts}}", "{{config.codex_home}}", "{{config.antigravity_home}}"]` and `write: ["{{config.root}}", "{{plugin_state}}"]` so the deterministic `plugin.tool_call` steps continue to read transcripts and commit to `scribe.db` on any host.
-3. **All verification remains deterministic code.** Verbatim term and candidate quotes, `own_span` and trigger-admission rechecks, `Pinned` byte-identity, `profile::check` entry-link and sensitive gates, sealed-segment immutability, redaction, memory journals, and admission of audit starts all execute inside `apply` under the `scribe.db` write transaction.
+3. **All verification remains deterministic code.** Verbatim term and candidate quotes, `own_span` and trigger-admission rechecks, `Pinned` body equality apart from trailing whitespace (newline, carriage return, space, tab), `profile::check` entry-link and sensitive gates on the generated sections only, sealed-segment immutability, redaction, memory journals, and admission of audit starts all execute inside `apply` under the `scribe.db` write transaction.
 4. **Pure preparation and validation in `scribe-tools`.** Per [specs/architecture.md](./specs/architecture.md#scribe-tools), the pure request-serialization shapes (`SessionRequest` / `SessionHeaderRequest` / `ProfileRequest` / `CloseEvidence` payloads) and pure answer-shape / repair helpers live in `scribe-tools`, while store-coupled load/commit flows live in `apps/{session,memory,group}/`.
 
 ### 19.3 Replacing each of the five callers
@@ -7915,7 +7917,7 @@ The `scribe-memory-refresh` routine (`0 5 * * 0`, seeded `enabled: false`, `poli
 2. **`rebuild` (`when: "{{ steps.prepare.output.nothing_new }} == false"`, single-iteration loop, `max_iterations: 1`)**:
    - **`refresh` (`agent_loop`: `scribe_profile_refresh`, `output_schema_json: PROFILE_SCHEMA`, `fsProfile: reviewer`, `tools: []`, unconditional inside the loop)**: produces `ProfileAnswer` (`{profile, milestones}`). Its step output also carries Orbit's record of the invocation; `memory-refresh-apply` reads only the keys `response_result_fields` names (§19.3.1) and still refuses an unknown field among them.
    - **`apply` (`plugin.tool_call`: `scribe.memory-refresh-apply`, unconditional inside the loop, `allow_retry: true`)**:
-   - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` must match both the ID and current `updated` timestamp of one of those sessions; it must not be in the future or skip an unread active session between the cursor and it. `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order, `Pinned` unchanged apart from trailing whitespace, <= 6,000 chars, every `<tag>-<n>` in `known`, redactor/finance/sensitive gates) and milestone bounds, and, once the amendment is built, `memory_named` on the generated sections and promoted milestones (`Pinned` exempt, §15.5 item 7); it commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
+   - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` must match both the ID and current `updated` timestamp of one of those sessions; it must not be in the future or skip an unread active session between the cursor and it. `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order and <= 6,000 chars on the whole document including Pinned; `Pinned` body unchanged apart from trailing whitespace; every `<tag>-<n>` in `known` and redactor/finance/sensitive gates on the generated sections only, Pinned exempt) and milestone bounds, and, once the amendment is built (proposed), `memory_named` on the generated sections and promoted milestones (`Pinned` exempt, §15.5 item 7); it commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
    - If `profile::check` or milestone validation refuses, returns `{status: "retry", correction}` without writing; one conditional `refresh_retry` (`when: "{{ steps.apply.output.status }} == retry"`, `scribe_profile_refresh` with `correction`) + `apply_retry` (`when: "{{ steps.apply.output.status }} == retry"`, `allow_retry: false`) runs before failing with the refusal code.
    - The two agent steps (`refresh`, `refresh_retry`) have a 300-second `timeout_seconds`, as `scribe-group-close`; `prepare` and the apply steps have 60.
    - Orbit renders a tool step's `default_input` and nothing under `config`, so both jobs that template a tool's input (this one and `scribe-group-close`) put it in `default_input.input`. A `when:` may read only the output of a step that always runs, so the `rebuild` loop carries the `nothing_new == false` guard while `refresh` and `apply` carry none of their own; the retry steps read `apply`'s status, which always runs inside the loop.

@@ -20,7 +20,10 @@ Run `scribe memory show <id> --json` to read one item and its source sessions.
   `[instructions] profile` supplies local guidance in the prepared inputs.
   When the human says something in it is wrong,
   tell them to edit `memory/profile.md`: the next refresh takes the edit as
-  their correction. Lines under `## Pinned` are never rewritten.
+  their correction.
+- **Pinned.** Lines under `## Pinned` keep their body apart from trailing
+  whitespace (newline, carriage return, space, tab): the rebuild may
+  normalize that trailing whitespace and ensures a final newline.
 - **Direct apply.** `scribe memory apply` reads its request on stdin, capped at
   1 MiB. A larger request exits 2 with `usage_error` and writes nothing;
   resending the same bytes fails the same way.
