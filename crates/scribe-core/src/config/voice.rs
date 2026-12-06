@@ -9,8 +9,12 @@
 //! here in code and always follows. Both halves name the person whose
 //! sessions scribe records as "the user", or by `[user] name` when the file
 //! sets one. `{user}` and `{User}` in the `session`, `session_header` and
-//! `profile` texts stand for that noun, the second capitalised to open a
-//! sentence. `group_summary` text reaches its activity unexpanded.
+//! `profile` texts both preserve the configured name's casing. Without a
+//! configured name, they stand for `the user` and `The user`, respectively.
+//! For `[user] name = "sam"`, `{User} can help {user}.` becomes
+//! `sam can help sam.`; without a name, it becomes
+//! `The user can help the user.` `group_summary` text reaches its activity
+//! unexpanded.
 //!
 //! No I/O (STD-02 R5).
 

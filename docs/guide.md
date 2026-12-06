@@ -65,11 +65,15 @@ and note what they did with `entry pickup`. The rules are
 Prompts generally say "the user", or use `[user] name` from `config.toml`;
 session memory instructions always say "the user", even when a name is set.
 `[instructions]` replaces what one model use is told to do. In the `session`,
-`session_header` and `profile` text, `{user}` stands for the configured name,
-or "the user" by default, and `{User}` does the same at the start of a
-sentence ("The user" by default). `group_summary` is the exception: Orbit's
-group-close summary receives that text as written, with no placeholder
-expansion, so `{user}` stays literal there. The JSON shapes stay fixed in code
+`session_header` and `profile` text, `{user}` and `{User}` both expand to the
+configured name with its casing preserved. Without a configured name,
+`{user}` expands to `the user` and `{User}` to `The user`. For example, with
+`[user] name = "sam"`, `{User} can help {user}.` resolves to
+`sam can help sam.`; without a name, it resolves to
+`The user can help the user.`
+`group_summary` is the exception: Orbit's group-close summary receives that
+text as written, with no placeholder expansion, so `{user}` stays literal
+there. The JSON shapes stay fixed in code
 ([store spec](design/scribe/specs/store.md),
 [output contract](design/scribe/specs/output-contract.md)).
 
