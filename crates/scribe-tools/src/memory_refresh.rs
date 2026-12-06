@@ -29,7 +29,7 @@ mod cursor_serde {
 }
 
 use scribe_store::record::nullable;
-use scribe_store::{MemoryContext, Stem};
+use scribe_store::{CloseOutcome, MemoryContext, Stem};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -118,6 +118,21 @@ pub struct Basis {
     pub now: Vec<Stem>,
 }
 
+/// A settled item and its recorded close outcome, if closed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PassedItem {
+    /// Its file stem.
+    pub stem: String,
+    /// Its date, `YYYY-MM-DD`.
+    pub date: String,
+    /// Its title.
+    pub title: String,
+    /// A close outcome, or `None` for an expired open item.
+    #[serde(default)]
+    pub outcome: Option<CloseOutcome>,
+}
+
 /// The bounded data passed to the `scribe_profile_refresh` activity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -132,8 +147,8 @@ pub struct PreparedProfileInputs {
     pub sessions: Vec<ProfileSession>,
     /// The `now` items still ahead or within 14 days.
     pub now: Vec<MemoryContext>,
-    /// The `now` items past their 14 days, which may become milestones.
-    pub passed: Vec<MemoryContext>,
+    /// Closed or expired `now` items to settle.
+    pub passed: Vec<PassedItem>,
     /// Every milestone.
     pub milestones: Vec<MemoryContext>,
     /// Active preference entries: id and what they say, for links.

@@ -1082,6 +1082,56 @@ fn the_first_refresh_after_a_close_settles_the_item_and_never_promotes_a_cancell
     );
 }
 
+#[test]
+fn prepared_outcomes_survive_when_closing_sessions_are_outside_the_batch() {
+    let dir = private_tempdir();
+    let store = Store::open(dir.path().join("store"));
+    sessions(&store, 42, T0 - Duration::days(60));
+    store
+        .write_pass_memory(
+            &pass(
+                vec![
+                    draft("Wedding", Some(date!(2026 - 12 - 12))),
+                    draft("Dentist", Some(date!(2026 - 12 - 13))),
+                    draft("Old event", Some(date!(2026 - 11 - 05))),
+                ],
+                false,
+            ),
+            &Redactor::default(),
+            &record(1, T0),
+        )
+        .unwrap();
+    close_item(
+        &store,
+        "2026-12-12-wedding",
+        crate::store::CloseOutcome::Happened,
+        41,
+    );
+    close_item(
+        &store,
+        "2026-12-13-dentist",
+        crate::store::CloseOutcome::Cancelled,
+        42,
+    );
+
+    let prepared = prepare_at(&store, time::macros::datetime!(2026-12-13 08:00 UTC));
+    assert_eq!(prepared.session_ids.len(), 40);
+    assert!(!prepared.session_ids.contains(&id(41).to_string()));
+    assert!(!prepared.session_ids.contains(&id(42).to_string()));
+    let passed = serde_json::to_value(&prepared.inputs.as_ref().unwrap().passed).unwrap();
+    assert_eq!(
+        passed,
+        serde_json::json!([
+        {"stem": "2026-11-05-old-event", "date": "2026-11-05",
+         "title": "Old event", "outcome": null},
+        {"stem": "2026-12-12-wedding", "date": "2026-12-12",
+         "title": "Wedding", "outcome": "happened"},
+        {"stem": "2026-12-13-dentist", "date": "2026-12-13",
+         "title": "Dentist", "outcome": "cancelled"}
+        ])
+    );
+}
+
 /// `apply` refuses a known user name in a generated section or a promoted
 /// milestone as `profile_named`.
 #[test]

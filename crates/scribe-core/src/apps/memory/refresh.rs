@@ -2,6 +2,7 @@
 //! deterministic preparation and verified, journaled commit for the
 //! `scribe-memory-refresh` Orbit job and interactive agents.
 
+use scribe_tools::memory_refresh::PassedItem;
 use scribe_tools::memory_refresh::{PROFILE_CHARS, bounded};
 use scribe_tools::window::PROMPT_MESSAGE_CHARS;
 use time::Date;
@@ -79,7 +80,12 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
         passed: inputs
             .passed
             .iter()
-            .map(|n| item_ctx(&n.stem, n.date, &n.title))
+            .map(|n| PassedItem {
+                stem: n.stem.to_string(),
+                date: crate::record::nullable_date::format(n.date),
+                title: n.title.clone(),
+                outcome: n.closed.as_ref().map(|closed| closed.outcome),
+            })
             .collect(),
         milestones: inputs
             .milestones

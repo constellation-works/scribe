@@ -72,10 +72,12 @@ spec:
     sessions unless a later session contradicts it.
 
     Return milestones: inputs.passed holds the items to settle: each is past
-    its 14 days or was closed by a session. For each that happened and
-    changed a fact in the profile or that the user called a milestone, one
-    entry with its stem in now; never one for an item a session cancelled
-    (the title or the sessions say so); for a profile fact a session changed
+    its 14 days or was closed by a session. Its outcome is "happened",
+    "cancelled", or null for an expired item with no recorded close. For
+    each that happened and changed a fact in the profile or that the user
+    called a milestone, one entry with its stem in now; never promote a
+    cancelled item. For an expired open item, use the available evidence to
+    decide whether it happened; do not assume it did. For a profile fact a session changed
     (married, a new job, a new city), one with now null; each with its
     YYYY-MM-DD date, a title (<= 80 chars) and a short text (<= 400 chars)
     that says 'the user'. Return [] when none.
