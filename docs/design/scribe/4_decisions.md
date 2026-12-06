@@ -6677,6 +6677,13 @@ exception; the socket ban and the `std::net` lints stay as they are.
   overrides for that command only: `SCRIBE_BINARY` would run another binary,
   and `SCRIBE_SKIP_DOWNLOAD=1` would make the installer write nothing, so a
   recovery run from a shell that sets either would leave the binary missing.
+  If either the package or project path is not UTF-8, the diagnostic instead
+  directs the user to install the verified release in a chosen UTF-8 directory,
+  enter the original project with the shell's native path handling, and run
+  that native binary with `--target .`. Node's string paths and arguments
+  cannot reliably carry those native bytes. This changes the project hooks to
+  the separate installation; the original npm package remains to be repaired
+  or removed.
   Nothing converges until then.
   The printed package-scoped approval (`npm install -g --allow-scripts=…`) is
   offered with its condition, that `npm config get ignore-scripts` prints
