@@ -25,6 +25,10 @@ use crate::runtime::errors::CommandError;
 /// The release the fake GitHub calls newest.
 const NEWEST: &str = "9.9.9";
 
+const CONCURRENT_UPDATE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
+
+const CONCURRENT_UPDATE_POLL: std::time::Duration = std::time::Duration::from_millis(10);
+
 /// Where [`Host::npm`] puts the npm package.
 const NPM_PACKAGE_DIR: &str = "prefix/lib/node_modules/@orbit-tools/scribe";
 
@@ -487,6 +491,89 @@ fn an_installer_binary_that_changed_during_the_download_is_not_replaced() {
     assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
 }
 
+fn receive_before_deadline<T, R>(
+    receiver: &std::sync::mpsc::Receiver<T>,
+    worker: &std::thread::ScopedJoinHandle<'_, R>,
+    deadline: std::time::Instant,
+    label: &str,
+) -> T {
+    loop {
+        assert!(
+            !worker.is_finished(),
+            "{label} exited before sending its signal"
+        );
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "{label} did not send its signal before the deadline"
+        );
+        match receiver.recv_timeout(remaining.min(CONCURRENT_UPDATE_POLL)) {
+            Ok(value) => return value,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                panic!("{label} disconnected before sending its signal")
+            }
+        }
+    }
+}
+
+fn wait_for_worker_before_deadline<R>(
+    worker: &std::thread::ScopedJoinHandle<'_, R>,
+    deadline: std::time::Instant,
+    label: &str,
+) {
+    while !worker.is_finished() {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "{label} did not finish before the deadline"
+        );
+        std::thread::sleep(remaining.min(CONCURRENT_UPDATE_POLL));
+    }
+}
+
+fn assert_contender_excluded_then_resume_first(
+    lock_excluded: bool,
+    resume_tx: std::sync::mpsc::SyncSender<()>,
+) {
+    resume_tx
+        .send(())
+        .expect("the first update worker should still be waiting");
+    assert!(
+        lock_excluded,
+        "contender unexpectedly acquired the install lock"
+    );
+}
+
+#[test]
+fn unexpected_lock_acquisition_fails_after_releasing_first_worker() {
+    let deadline = std::time::Instant::now() + CONCURRENT_UPDATE_DEADLINE;
+    std::thread::scope(|scope| {
+        let (resume_tx, resume_rx) = std::sync::mpsc::sync_channel(1);
+        let first = scope.spawn(move || {
+            resume_rx
+                .recv_timeout(CONCURRENT_UPDATE_DEADLINE)
+                .expect("the contender should release the first worker");
+        });
+        let second =
+            scope.spawn(move || assert_contender_excluded_then_resume_first(false, resume_tx));
+
+        wait_for_worker_before_deadline(&first, deadline, "first update worker");
+        wait_for_worker_before_deadline(&second, deadline, "contender worker");
+
+        first.join().unwrap();
+        let panic = second
+            .join()
+            .expect_err("unexpected lock acquisition should fail the assertion");
+        let message = panic
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or_default();
+        assert_eq!(message, "contender unexpectedly acquired the install lock");
+    });
+}
+
 #[test]
 fn concurrent_installer_updates_serialize_the_check_and_both_writes() {
     let host = Host::new();
@@ -495,8 +582,9 @@ fn concurrent_installer_updates_serialize_the_check_and_both_writes() {
     let lock = exe.resolved.with_file_name(".scribe-install.lock");
     let old_digest = crate::text::bytes_sha256(b"old binary");
     let version = NEWEST.parse::<Version>().unwrap();
-    let (checked_tx, checked_rx) = std::sync::mpsc::sync_channel(0);
-    let (resume_tx, resume_rx) = std::sync::mpsc::sync_channel(0);
+    let deadline = std::time::Instant::now() + CONCURRENT_UPDATE_DEADLINE;
+    let (checked_tx, checked_rx) = std::sync::mpsc::sync_channel(1);
+    let (resume_tx, resume_rx) = std::sync::mpsc::sync_channel(1);
     std::thread::scope(|scope| {
         let executable = &exe.resolved;
         let receipt_ref = &receipt;
@@ -512,24 +600,33 @@ fn concurrent_installer_updates_serialize_the_check_and_both_writes() {
                 target,
                 || {
                     checked_tx.send(()).unwrap();
-                    resume_rx.recv().unwrap();
+                    resume_rx
+                        .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                        .expect("the contender should resume the first update worker");
                 },
             )
         });
-        checked_rx.recv().unwrap();
-        let second = scope.spawn(|| {
-            assert!(cw_fs::Lock::acquire(&lock, "competitor", std::time::Duration::ZERO).is_err());
-            resume_tx.send(()).unwrap();
+        receive_before_deadline(&checked_rx, &first, deadline, "first update worker");
+        let second_executable = &exe.resolved;
+        let second_receipt = &receipt;
+        let second_old_digest = &old_digest;
+        let second_target = host.dir.path();
+        let second = scope.spawn(move || {
+            let lock_excluded =
+                cw_fs::Lock::acquire(&lock, "competitor", std::time::Duration::ZERO).is_err();
+            assert_contender_excluded_then_resume_first(lock_excluded, resume_tx);
             replace_after_check(
-                &exe.resolved,
-                &receipt,
-                &old_digest,
+                second_executable,
+                second_receipt,
+                second_old_digest,
                 b"second",
                 version,
-                host.dir.path(),
+                second_target,
                 || {},
             )
         });
+        wait_for_worker_before_deadline(&first, deadline, "first update worker");
+        wait_for_worker_before_deadline(&second, deadline, "contender worker");
         first.join().unwrap().unwrap();
         assert_eq!(
             message(second.join().unwrap().unwrap_err()).1,
