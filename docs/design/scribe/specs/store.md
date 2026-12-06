@@ -1036,7 +1036,7 @@ item(s) not read; the next store write archives them`, and the next store
 write archives each as kind `other` and removes it
 ([The file store's archives in scribe.db](#the-file-stores-archives-in-scribedb-phase-8)).
 
-**Forget** (`memory forget <stem> --confirm`) removes the file and, in
+**Forget** (`memory forget <stem> --author <name> --confirm`) removes the file and, in
 the journal's transaction, deletes the item's `memory_history` rows, the
 messages it cites and its `memory_messages` rows, and clears older open
 and closed journal operations for that file. An FTS5 `optimize` runs in the
