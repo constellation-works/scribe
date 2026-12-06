@@ -978,6 +978,27 @@ pub fn plan(
                 });
             }
             (ElementKind::Now, Some(date)) => {
+                // Resolve the target before consuming a pending candidate. A closed
+                // item cannot be updated, including through its generated stem.
+                let target = match &element.update {
+                    Some(stem) => match now.iter().position(|n| &n.stem == stem) {
+                        Some(i) if now[i].closed.is_none() => Some(i),
+                        _ => {
+                            refused.push(Refusal::Unknown);
+                            continue;
+                        }
+                    },
+                    None => {
+                        let stem = Stem::new(date, &element.title);
+                        match now.iter().position(|n| n.stem == stem) {
+                            Some(i) if now[i].closed.is_some() => {
+                                refused.push(Refusal::Unknown);
+                                continue;
+                            }
+                            other => other,
+                        }
+                    }
+                };
                 let mut sources = Vec::new();
                 let mut cites = vec![(session.clone(), element.message.clone())];
                 if let Some(id) = element.completes {
@@ -1009,22 +1030,6 @@ pub fn plan(
                     changes.push(PassChange::DropPending(id));
                 }
                 add_source(&mut sources, session);
-                let target = match &element.update {
-                    Some(stem) => match now
-                        .iter()
-                        .position(|n| &n.stem == stem && n.closed.is_none())
-                    {
-                        Some(i) => Some(i),
-                        None => {
-                            refused.push(Refusal::Unknown);
-                            continue;
-                        }
-                    },
-                    None => {
-                        let stem = Stem::new(date, &element.title);
-                        now.iter().position(|n| n.stem == stem)
-                    }
-                };
                 let item = match target {
                     Some(i) => {
                         let n = &mut now[i];

@@ -5960,9 +5960,11 @@ Tuesday") completes one; a completion from another session is refused as
 unknown. The resulting item cites both the candidate's message and the dating
 turn; both belong to that same session. A newly written item's `sources`
 therefore contains that one session. If completion updates an existing `now`
-item by update target or matching dated stem, it keeps that item's existing
-`sources` and adds the candidate's session. When the session goes `final`, its
-pending candidates are dropped. Checks 3, 4 and 7 run on the candidate too, so
+open item by update target or matching dated stem, it keeps that item's existing
+`sources` and adds the candidate's session. A dated answer targeting a closed
+item, explicitly or by matching stem, is refused as `memory_unknown`; it
+leaves the item, its citations and any pending candidate unchanged. When the
+session goes `final`, its pending candidates are dropped. Checks 3, 4 and 7 run on the candidate too, so
 an agent task never waits as a candidate. A candidate keeps only the model's
 subject and text, so the store screens it against the user's own words of its
 original turn (found by its message id in the session's transcript): a

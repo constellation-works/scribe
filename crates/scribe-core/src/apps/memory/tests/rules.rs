@@ -1139,3 +1139,103 @@ fn close_checks_outcomes_and_cites_the_turn() {
         Err(Refusal::Unverified)
     );
 }
+
+#[test]
+fn dated_completions_cannot_change_closed_targets_or_consume_candidates() {
+    use crate::store::{CloseOutcome, NowClosed};
+
+    let s = session(2);
+    let mut closed = now_item(
+        "2026-12-12-sister-s-wedding",
+        date!(2026 - 12 - 12),
+        "Sister's wedding",
+    );
+    closed.closed = Some(NowClosed {
+        outcome: CloseOutcome::Happened,
+        at: time::macros::datetime!(2026-12-12 12:00 UTC),
+        session: session(1),
+    });
+    let pending = [Pending {
+        id: 4,
+        session: s.clone(),
+        message: "u-0".into(),
+        subject: "Book the venue".into(),
+        text: "The user has to book the venue.".into(),
+    }];
+    let mut completion = draft(
+        ElementKind::Now,
+        "Sister's wedding",
+        Some(date!(2026 - 12 - 12)),
+        TURN,
+    );
+    completion.checked.completes = Some(4);
+    for explicit in [true, false] {
+        completion.checked.update = explicit.then(|| closed.stem.clone());
+        let (changes, refusals) = plan(
+            &[completion.clone()],
+            std::slice::from_ref(&closed),
+            &[],
+            &pending,
+            &s,
+        );
+        assert_eq!(refusals, [Refusal::Unknown]);
+        assert!(changes.is_empty(), "no write, citation or pending drop");
+
+        // The same candidate remains usable by a later valid completion.
+        let mut valid = completion.clone();
+        valid.checked.update = None;
+        valid.checked.title = "Book the venue".into();
+        let (changes, refusals) = plan(
+            &[completion.clone(), valid],
+            std::slice::from_ref(&closed),
+            &[],
+            &pending,
+            &s,
+        );
+        assert_eq!(refusals, [Refusal::Unknown]);
+        assert_eq!(changes[0], PassChange::DropPending(4));
+        assert_eq!(changes.len(), 2);
+    }
+}
+
+#[test]
+fn a_close_earlier_in_the_plan_refuses_a_later_completion() {
+    use crate::store::CloseOutcome;
+
+    let s = session(2);
+    let item = now_item("2026-12-12-wedding", date!(2026 - 12 - 12), "Wedding");
+    let pending = [Pending {
+        id: 4,
+        session: s.clone(),
+        message: "u-0".into(),
+        subject: "Book the venue".into(),
+        text: "The user has to book the venue.".into(),
+    }];
+    let mut close = draft(ElementKind::Close, "", None, "The wedding happened");
+    close.checked.update = Some(item.stem.clone());
+    close.checked.outcome = Some(CloseOutcome::Happened);
+    close.at = time::macros::datetime!(2026-12-12 12:00 UTC);
+    let mut completion = draft(ElementKind::Now, "Wedding", Some(item.date), TURN);
+    completion.checked.completes = Some(4);
+    completion.checked.update = Some(item.stem.clone());
+    let (changes, refusals) = plan(
+        &[close, completion],
+        std::slice::from_ref(&item),
+        &[],
+        &pending,
+        &s,
+    );
+    assert_eq!(refusals, [Refusal::Unknown]);
+    assert_eq!(changes.len(), 1);
+    let PassChange::Now(result, cites) = &changes[0] else {
+        panic!("expected only the close write")
+    };
+    assert_eq!(result.title, item.title);
+    assert_eq!(result.text, item.text);
+    assert_eq!(result.sources, item.sources);
+    assert_eq!(
+        result.closed.as_ref().unwrap().outcome,
+        CloseOutcome::Happened
+    );
+    assert_eq!(cites, &[(s, "u-1".to_owned())]);
+}
