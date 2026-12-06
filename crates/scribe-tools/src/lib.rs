@@ -10,6 +10,8 @@
 //!   and the `/scribe` control line ([`markers::control`]);
 //! - [`origin`]: the origin guard, whether a turn was plainly typed;
 //! - [`window`]: the messages a session pass reads and the window it sends;
+//! - [`activity_output`]: the model's answer inside an Orbit agent activity's
+//!   step output;
 //! - [`fs`]: the crate's file-system access, the only module naming
 //!   `std::fs`.
 //!
@@ -22,6 +24,7 @@
 // Unit tests use unwrap/expect for fixture setup; production call sites remain linted.
 #![cfg_attr(test, allow(clippy::expect_used, clippy::unwrap_used))]
 
+pub mod activity_output;
 pub mod fs;
 pub mod group_close;
 pub mod host;

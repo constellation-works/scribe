@@ -199,7 +199,10 @@ pub struct ApplyRefreshRequest {
     /// Stems of passed `now` items captured by `prepare`.
     #[serde(default)]
     pub passed_stems: Vec<Stem>,
-    /// The model's unchecked answer.
+    /// The model's unchecked answer: the activity's step output, whose
+    /// answer keys are told from Orbit's invocation record
+    /// ([`crate::activity_output`]).
+    #[serde(deserialize_with = "crate::activity_output::deserialize")]
     pub answer: ProfileAnswer,
     /// When true, a `profile_*` validation refusal returns `{status: "retry", correction}`
     /// instead of failing, so an Orbit job can run one conditional retry.
