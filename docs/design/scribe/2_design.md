@@ -762,8 +762,10 @@ that project ([§5.8](#58-cataloging-a-past-session); none by default);
 variables whose values are masked; `[user]` with `name`, how prompts that
 support substitution name the user (default "the user"; session memory
 instructions always say "the user"), and `[instructions]`, per-use
-instruction
-texts that replace the shipped ones ahead of the fixed output contract
+guidance
+texts that the `session`, `session_header` and `profile` activities apply
+beside their shipped instructions, ahead of their fixed output contract, with
+optional `group_summary` guidance
 ([specs/store.md](./specs/store.md#config)). A missing file or table is the defaults;
 an unknown key or bad value is refused, naming the file and line
 ([specs/store.md](./specs/store.md#config)).
@@ -6521,7 +6523,7 @@ so no kind is ever unreadable outside the binary.
 | `[user] name` | how supported prompts name the user; session memory always says "the user" | none: "the user" |
 | `[tags.<name>]` `description`, `aliases`, `stale_after_days`, `action`, `require_quote`, `ask_first` | a tag's settings, as today | `preference` and `standard` as in §15.2 |
 | `[tags.<name>.capture]` `from`, `route`, `triggers`, `criteria`, `not`, `max_open` | what a catcher catches and what a catch becomes | as in §15.2; a new tag captures nothing until it has triggers |
-| `[instructions] session`, `session_header`, `profile`, `group_summary` (`annotation`, `consistency`, `removal` are accepted, checked and ignored since ORB-27911) | for `session`, `session_header` and `profile`, the user's own instruction text, which replaces that use's shipped instruction text and is followed by the fixed output contract; for `group_summary`, not a replacement: its text is passed as written to the group-close summary activity as optional supplemental guidance (`evidence.instructions`), beside that activity's fixed instructions and reply schema. Each text is nonempty after trimming, at most 4,000 characters, with no control characters other than newlines and tabs. An ignored key is checked the same way but reaches no model. `{user}` and `{User}` expand in `session`, `session_header` and `profile` only; `group_summary` keeps them literal | empty |
+| `[instructions] session`, `session_header`, `profile`, `group_summary` (`annotation`, `consistency`, `removal` are accepted, checked and ignored since ORB-27911) | for `session`, `session_header` and `profile`, the user's own guidance, which the shipped Orbit activity applies beside its own instructions and before its fixed output contract (as `request.instructions` for `session` and `session_header`, and `inputs.instructions` for `profile`), so the shipped instructions and reply schema still apply; for `group_summary`, not a replacement: its text is passed as written to the group-close summary activity as optional supplemental guidance (`evidence.instructions`), beside that activity's fixed instructions and reply schema. Each text is nonempty after trimming, at most 4,000 characters, with no control characters other than newlines and tabs. An ignored key is checked the same way but reaches no model. `{user}` and `{User}` expand in `session`, `session_header` and `profile` only; `group_summary` keeps them literal | empty |
 | `[sessions] inactive_after_days`, cadence keys | as today | as today |
 
 **What stays fixed in code:**
