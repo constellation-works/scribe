@@ -22,6 +22,11 @@ const METADATA_CAP: usize = 1024 * 1024;
 /// npm installer allows.
 const BINARY_CAP: usize = 256 * 1024 * 1024;
 
+/// Clears the npm wrapper's two download overrides for the one recovery
+/// command (`npm/README.md`, "Environment variables"): `SCRIBE_BINARY` would
+/// run another binary and `SCRIBE_SKIP_DOWNLOAD=1` would skip the download.
+const NPM_RECOVERY_ENV: &str = "env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD";
+
 /// The receipt `init` leaves for each provider, under the project.
 const RECEIPTS: [(Provider, &str); 2] = [
     (Provider::ClaudeCode, ".claude/scribe-init.json"),
@@ -550,16 +555,20 @@ fn npm_upgrade(
         // `scribe` command downloads and verifies it on first run.
         // The shim is named by path: a bare `scribe` may be another install
         // earlier on PATH, which has no way to download this package's binary.
+        // The shim honors two documented overrides that would defeat the
+        // recovery when the caller's shell sets them: `SCRIBE_BINARY` runs
+        // another binary, and `SCRIBE_SKIP_DOWNLOAD=1` makes the installer
+        // write nothing. `env -u` clears both for this one command only.
         let package_dir = package.manifest.parent().unwrap_or(package.manifest);
         let shim = shell_word(&package_dir.join("bin").join("scribe.js"));
         let via_shim = format!(
-            "node {shim} update --version {release} --target {}",
+            "{NPM_RECOVERY_ENV} node {shim} update --version {release} --target {}",
             shell_word(target)
         );
         return Err(CommandError::Update {
             code: "npm_binary_missing",
             message: format!(
-                "`{command}` upgraded the package at {} to {release}, but npm did not run its postinstall (npm 12 blocks install scripts unless approved, and `ignore-scripts` skips them), so there is no native binary at {} and no project hook can run it yet. Run `{via_shim}`: this package's own `scribe` command downloads and verifies the binary on its first run, then converges the projects, and npm's script policy stays as it is. Approve the postinstall instead only when `npm config get ignore-scripts` prints `false`: while `ignore-scripts` is set, npm overrides `allow-scripts` and the approval runs nothing, without a warning. Then run `npm install -g --allow-scripts={NPM_PACKAGE} {NPM_PACKAGE}@{release}`, then `{then}`",
+                "`{command}` upgraded the package at {} to {release}, but npm did not run its postinstall (npm 12 blocks install scripts unless approved, and `ignore-scripts` skips them), so there is no native binary at {} and no project hook can run it yet. Run `{via_shim}`: this package's own `scribe` command downloads and verifies the binary on its first run, then converges the projects, and npm's script policy stays as it is; the `env -u` prefix clears the wrapper's `SCRIBE_BINARY` and `SCRIBE_SKIP_DOWNLOAD` for this command only, since either would otherwise run another binary or skip the download. Approve the postinstall instead only when `npm config get ignore-scripts` prints `false`: while `ignore-scripts` is set, npm overrides `allow-scripts` and the approval runs nothing, without a warning. Then run `npm install -g --allow-scripts={NPM_PACKAGE} {NPM_PACKAGE}@{release}`, then `{then}`",
                 package_dir.display(),
                 executable.display()
             ),

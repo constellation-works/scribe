@@ -207,6 +207,73 @@ fs.writeFileSync(path.join(dir, 'scribe'), '#!/bin/sh\\ncat\\n', { mode: 0o755 }
   assert.match(out.stderr, /installer stdout\ninstaller stderr/);
 });
 
+// The command `scribe update` prints when npm upgraded the package but ran no postinstall
+// (crates/scribe-core/src/apps/update/flow.rs, `NPM_RECOVERY_ENV`). `env -u` clears the wrapper's
+// two download overrides for that one command.
+const RECOVERY_ENV = ['env', '-u', 'SCRIBE_BINARY', '-u', 'SCRIBE_SKIP_DOWNLOAD'];
+
+// Stands in for the package's installer: like the real one (scripts/install-binary.js, `main`) it
+// installs nothing when either override is set, and otherwise writes a binary offline.
+const OVERRIDE_AWARE_INSTALLER = `
+const fs = require('node:fs');
+const path = require('node:path');
+if (process.env.SCRIBE_SKIP_DOWNLOAD === '1' || process.env.SCRIBE_BINARY) process.exit(0);
+const dir = path.join(__dirname, '..', 'binaries');
+fs.mkdirSync(dir);
+fs.writeFileSync(path.join(dir, 'scribe'), '#!/bin/sh\\necho "package binary: $*"\\n', { mode: 0o755 });
+`;
+
+for (const override of [
+  { SCRIBE_BINARY: '/bin/echo' },
+  { SCRIBE_SKIP_DOWNLOAD: '1' },
+]) {
+  const [name] = Object.keys(override);
+
+  test(`the recovery command downloads the package binary despite ${name}`, async (context) => {
+    const args = ['update', '--version', '9.9.9', '--target', 'a project'];
+    const env = { ...process.env, ...override };
+    const recover = (wrapper) =>
+      new Promise((resolve, reject) => {
+        const [command, ...flags] = RECOVERY_ENV;
+        const child = spawn(command, [...flags, process.execPath, wrapper, ...args], {
+          env,
+          timeout: DEADLINE_MS,
+          killSignal: 'SIGKILL',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        context.after(() => child.kill('SIGKILL'));
+        const stdout = [];
+        const stderr = [];
+        child.stdout.on('data', (chunk) => stdout.push(chunk));
+        child.stderr.on('data', (chunk) => stderr.push(chunk));
+        child.on('error', reject);
+        child.on('close', (code) =>
+          resolve({
+            code,
+            stdout: Buffer.concat(stdout).toString('utf8'),
+            stderr: Buffer.concat(stderr).toString('utf8'),
+          })
+        );
+      });
+
+    // Without the prefix the setting wins, which is the shim's documented behavior.
+    const plain = packageCopy(context, OVERRIDE_AWARE_INSTALLER);
+    const without = await run(context, args, { wrapper: plain.wrapper, env: override });
+
+    assert.equal(fs.existsSync(path.join(plain.root, 'binaries/scribe')), false);
+    assert.ok(without.code !== 0 || without.stdout.length > 0, 'the setting changes the run');
+    assert.doesNotMatch(without.stdout.toString('utf8'), /package binary/);
+
+    // With it, the package's own binary is downloaded, installed and run with the arguments.
+    const copy = packageCopy(context, OVERRIDE_AWARE_INSTALLER);
+    const out = await recover(copy.wrapper);
+
+    assert.equal(out.code, 0, out.stderr);
+    assert.equal(out.stdout, `package binary: ${args.join(' ')}\n`);
+    assert.equal(fs.existsSync(path.join(copy.root, 'binaries/scribe')), true);
+  });
+}
+
 test('a first run whose install fails exits with the installer status', async (context) => {
   const { wrapper } = packageCopy(context, 'console.error("installer ran"); process.exit(3);\n');
   const out = await run(context, ['--version'], { wrapper });

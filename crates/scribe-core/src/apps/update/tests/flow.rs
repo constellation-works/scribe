@@ -438,10 +438,10 @@ fn an_npm_that_blocks_install_scripts_reports_how_to_download_the_binary() {
     let shim = package.join("bin/scribe.js");
     assert!(
         text.contains(&format!(
-            "`node {} update --version {NEWEST} --target ",
+            "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node {} update --version {NEWEST} --target ",
             shim.display()
         )),
-        "the recovery runs this package's shim, not a `scribe` on PATH: {text}"
+        "the recovery runs this package's shim, not a `scribe` on PATH, with the wrapper's download overrides cleared: {text}"
     );
     assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
 }

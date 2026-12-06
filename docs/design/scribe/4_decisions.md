@@ -6665,9 +6665,14 @@ exception; the socket ban and the `std::net` lints stay as they are.
   manifest naming the release and no binary: `update` reports
   `npm_binary_missing` with the commands that restore it, the package's
   `scribe` command (which downloads and verifies the binary on its first run)
-  through `node <package>/bin/scribe.js update --version <release> --target
-  <dir>`, named by path because a bare `scribe` may be another install that
-  cannot download this package's binary, and converges nothing until then.
+  through `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node
+  <package>/bin/scribe.js update --version <release> --target <dir>`, named by
+  path because a bare `scribe` may be another install that cannot download this
+  package's binary. The `env -u` prefix clears the wrapper's two documented
+  overrides for that command only: `SCRIBE_BINARY` would run another binary,
+  and `SCRIBE_SKIP_DOWNLOAD=1` would make the installer write nothing, so a
+  recovery run from a shell that sets either would leave the binary missing.
+  Nothing converges until then.
   The printed package-scoped approval (`npm install -g --allow-scripts=…`) is
   offered with its condition, that `npm config get ignore-scripts` prints
   `false`: npm's `ignore-scripts` overrides `allow-scripts`, so an approval
