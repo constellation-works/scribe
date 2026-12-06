@@ -527,44 +527,51 @@ fn a_repository_write_joins_the_outer_transaction() {
 }
 
 #[test]
-fn another_store_commit_preserves_the_outer_transaction_writer() {
-    for commit_outer in [false, true] {
-        let dir = private_tempdir();
-        let root_a = dir.path().join("a");
-        let root_b = dir.path().join("b");
-        let a = seeded(&root_a);
-        let b = seeded(&root_b);
-        let pending_a = entry("preferences-3", 2, "outer pending entry");
-        let committed_b = entry("preferences-3", 2, "inner committed entry");
+fn another_store_settlement_preserves_the_outer_transaction_writer() {
+    for open_a_first in [false, true] {
+        for commit_b in [false, true] {
+            for commit_a in [false, true] {
+                let dir = private_tempdir();
+                let root_a = dir.path().join("a");
+                let root_b = dir.path().join("b");
+                let a = seeded(&root_a);
+                let b = seeded(&root_b);
+                let pending_a = entry("preferences-3", 2, "outer pending entry");
+                let pending_b = entry("preferences-3", 2, "inner pending entry");
 
-        let result: Result<(), Error> = a.transaction(|| {
-            a.write(|tx| tx.entries().put(&pending_a, true))?;
-            b.write(|tx| {
-                tx.entries().put(&committed_b, true)?;
-                assert_eq!(
-                    a.read().entries().get(&pending_a.id).unwrap(),
-                    pending_a,
-                    "A's pending row stays visible inside B's running write"
-                );
-                assert!(
-                    a.in_write() && b.in_write(),
-                    "both roots keep their write state"
-                );
-                Ok::<(), Error>(())
-            })?;
-            assert_eq!(a.read().entries().get(&pending_a.id).unwrap(), pending_a);
-            if commit_outer {
-                Ok(())
-            } else {
-                Err(Error::corrupt(&root_a, "roll back outer transaction"))
+                let result: Result<(), Error> = a.transaction(|| {
+                    if open_a_first {
+                        a.write(|tx| tx.entries().put(&pending_a, true))?;
+                    }
+                    let inner: Result<(), Error> = b.write(|tx| {
+                        tx.entries().put(&pending_b, true)?;
+                        if !open_a_first {
+                            a.write(|tx| tx.entries().put(&pending_a, true))?;
+                        }
+                        assert_eq!(a.read().entries().get(&pending_a.id).unwrap(), pending_a);
+                        if commit_b {
+                            Ok(())
+                        } else {
+                            Err(Error::corrupt(&root_b, "roll back inner transaction"))
+                        }
+                    });
+                    assert_eq!(inner.is_ok(), commit_b);
+                    assert_eq!(
+                        a.read().entries().get(&pending_a.id).unwrap(),
+                        pending_a,
+                        "A's pending row remains visible after B settles"
+                    );
+                    if commit_a {
+                        Ok(())
+                    } else {
+                        Err(Error::corrupt(&root_a, "roll back outer transaction"))
+                    }
+                });
+                assert_eq!(result.is_ok(), commit_a);
+                assert_eq!(a.read().entries().get(&pending_a.id).is_ok(), commit_a);
+                assert_eq!(b.read().entries().get(&pending_b.id).is_ok(), commit_b);
             }
-        });
-        assert_eq!(result.is_ok(), commit_outer);
-        assert_eq!(a.read().entries().get(&pending_a.id).is_ok(), commit_outer);
-        assert_eq!(
-            b.read().entries().get(&committed_b.id).unwrap(),
-            committed_b
-        );
+        }
     }
 }
 

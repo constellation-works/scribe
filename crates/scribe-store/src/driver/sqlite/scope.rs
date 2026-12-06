@@ -36,33 +36,30 @@ struct Active {
 }
 
 thread_local! {
-    /// Every write in progress on this thread, outermost first. A write on
-    /// another root nested inside one keeps the outer entry, so the outer
-    /// write's reads still find their connection while the inner one runs.
+    /// Writer scopes in opening order. Lazy transactions on different roots
+    /// can settle in a different order from the one in which they opened.
     static ACTIVE: RefCell<Vec<Active>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Holds `conn` as this thread's write connection for `root` until dropped.
 pub(crate) struct Scope {
-    /// The depth of the stack below this scope's entry; `None` once left.
-    depth: Option<usize>,
+    /// The unique connection identifying this scope; `None` once left.
+    conn: Option<Rc<SqliteWriter>>,
 }
 
 impl Scope {
     /// Make `conn` the connection every step of this write under `root`
     /// uses.
     pub(crate) fn enter(root: &Path, conn: Rc<SqliteWriter>) -> Self {
-        let depth = ACTIVE.with(|a| {
+        ACTIVE.with(|a| {
             let mut stack = a.borrow_mut();
-            let depth = stack.len();
             stack.push(Active {
                 root: root.to_path_buf(),
-                conn,
+                conn: Rc::clone(&conn),
                 truncate: false,
             });
-            depth
         });
-        Self { depth: Some(depth) }
+        Self { conn: Some(conn) }
     }
 
     /// Ask the outermost commit under `root` to empty the WAL; `false` when
@@ -80,29 +77,30 @@ impl Scope {
         })
     }
 
-    /// Remove the entry at `depth` (and anything left above it). Scopes
-    /// leave in reverse order of entry, so it is the tail.
-    fn pop_at(depth: usize) -> Option<Active> {
+    /// Remove only this scope, even when another scope opened after it.
+    fn remove(conn: &Rc<SqliteWriter>) -> Option<Active> {
         ACTIVE.with(|a| {
             let mut stack = a.borrow_mut();
-            let at = depth.min(stack.len());
-            stack.split_off(at).into_iter().next()
+            let at = stack
+                .iter()
+                .position(|entry| Rc::ptr_eq(&entry.conn, conn))?;
+            Some(stack.remove(at))
         })
     }
 
     /// Leave the scope; `true` when a step asked for a WAL truncate.
     pub(crate) fn leave(mut self) -> bool {
-        self.depth
+        self.conn
             .take()
-            .and_then(Self::pop_at)
+            .and_then(|conn| Self::remove(&conn))
             .is_some_and(|a| a.truncate)
     }
 }
 
 impl Drop for Scope {
     fn drop(&mut self) {
-        if let Some(depth) = self.depth.take() {
-            Self::pop_at(depth);
+        if let Some(conn) = self.conn.take() {
+            Self::remove(&conn);
         }
     }
 }
