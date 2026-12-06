@@ -285,7 +285,10 @@ a last `STATE` column (`-` for other entries). The `AUTHOR` column is the
 entry's author, not necessarily the item's asker. In `entry list --json`, use
 `item.asked_by` when an item object is present, and `author.name` when `item`
 is null for a trial item; this is the same asker fallback the brief uses.
-The `related` array can contain `doc:<repo>/<path>#<anchor>` references.
+The `related` array can contain `doc:<repo>/<path>#<anchor>` and canonical
+`proposal:p-<n>` references. A proposal reference is retained even when its
+target is missing; it does not create or settle a proposal. Missing targets
+produce no startup review cue, as specified in [claim review](./preference-claim-review.md).
 When `decisions` resolves to the shipped `decision` tag, `ask --tag decisions`
 also includes entries filed under the historical `decisions` name.
 

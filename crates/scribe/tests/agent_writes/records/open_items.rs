@@ -625,3 +625,127 @@ fn open_items_are_answered_with_checked_words_then_closed_by_their_decision() {
     assert!(!audit.contains("Go with the stable API"));
     assert!(!audit.contains("Restarted; nothing lasting"));
 }
+
+#[test]
+fn proposal_references_round_trip_without_changing_proposals() {
+    let fx = Fixture::new();
+    fx.check(
+        &[
+            "add",
+            "--tag",
+            "preferences",
+            "--author",
+            "opus",
+            "Old preference",
+        ],
+        Success,
+    );
+    fx.check(
+        Cli(&[
+            "proposal",
+            "add",
+            "--kind",
+            "stale",
+            "--older",
+            "preferences-1",
+            "--author",
+            "opus",
+            "--reason",
+            "expired",
+        ]),
+        Success,
+    );
+    let before = json(
+        &fx.check(Cli(&["proposal", "show", "p-1", "--json"]), Success)
+            .stdout,
+    );
+    let add = add_record(
+        &fx,
+        "open-item",
+        &[
+            "--asked-by",
+            "0-chief",
+            "--blocked",
+            "nothing",
+            "--related",
+            "proposal:p-1",
+            "--related",
+            "task:ORB-42",
+            "Which format?",
+        ],
+    );
+    assert!(add.status.success(), "{add:?}");
+    assert_eq!(
+        json(&add.stdout)["related"],
+        serde_json::json!(["proposal:p-1", "task:ORB-42"])
+    );
+    let update = fx.check(
+        Cli(&[
+            "entry",
+            "update",
+            "open-item-1",
+            "--author",
+            "opus",
+            "--add-related",
+            "proposal:p-8",
+            "--json",
+        ]),
+        Success,
+    );
+    assert_eq!(
+        json(&update.stdout)["related"],
+        serde_json::json!(["proposal:p-1", "task:ORB-42", "proposal:p-8"])
+    );
+    let show = fx.check(Cli(&["entry", "show", "open-item-1", "--json"]), Success);
+    assert_eq!(
+        json(&show.stdout)["related"],
+        json(&update.stdout)["related"]
+    );
+    let list = fx.check(
+        Cli(&["entry", "list", "--related", "proposal:p-8", "--json"]),
+        Success,
+    );
+    assert_eq!(json(&list.stdout)["entries"].as_array().unwrap().len(), 1);
+    let proposals = fx.check(Cli(&["proposal", "list", "--json"]), Success);
+    assert_eq!(json(&proposals.stdout)["total"], 1);
+    assert_eq!(
+        json(
+            &fx.check(Cli(&["proposal", "show", "p-1", "--json"]), Success)
+                .stdout
+        ),
+        before
+    );
+    let remove = fx.check(
+        Cli(&[
+            "entry",
+            "update",
+            "open-item-1",
+            "--author",
+            "opus",
+            "--remove-related",
+            "proposal:p-1",
+            "--json",
+        ]),
+        Success,
+    );
+    assert_eq!(
+        json(&remove.stdout)["related"],
+        serde_json::json!(["task:ORB-42", "proposal:p-8"])
+    );
+    for bad in ["proposal:p-0", "proposal:p-01", "proposal:7"] {
+        let out = add_record(
+            &fx,
+            "open-item",
+            &[
+                "--asked-by",
+                "0-chief",
+                "--blocked",
+                "nothing",
+                "--related",
+                bad,
+                "Question",
+            ],
+        );
+        assert!(!out.status.success(), "{bad}: {out:?}");
+    }
+}

@@ -13,7 +13,7 @@ use std::str::FromStr;
 use time::OffsetDateTime;
 
 use crate::entry::{Cite, EntryId, Instruction, Speaker, TagName};
-use crate::record::{Author, Label, Project, nullable};
+use crate::record::{Author, Label, Project, nullable, proposal_number};
 
 /// The longest context paragraph a pass claim carries, in characters
 /// (2_design.md §15.3).
@@ -56,10 +56,7 @@ impl TryFrom<String> for ProposalId {
     type Error = ProposalError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        value
-            .strip_prefix("p-")
-            .filter(|n| n.bytes().all(|b| b.is_ascii_digit()) && !n.starts_with('0'))
-            .and_then(|n| n.parse::<NonZeroU64>().ok())
+        proposal_number(&value)
             .map(Self)
             .ok_or(ProposalError::InvalidId(value))
     }

@@ -51,10 +51,21 @@ fn related_references_need_a_known_kind_and_a_target() {
         serde_json::from_str::<Related>(&serde_json::to_string(&parsed).unwrap()).unwrap(),
         parsed
     );
-    for good in ["task:<id>", "repo:scribe", "session:abc"] {
+    let proposal: Related = "proposal:p-42".parse().unwrap();
+    assert_eq!(proposal.kind(), RelatedKind::Proposal);
+    assert_eq!(
+        serde_json::from_str::<Related>(&serde_json::to_string(&proposal).unwrap()).unwrap(),
+        proposal
+    );
+    for good in ["task:<id>", "repo:scribe", "session:abc", "proposal:p-1"] {
         assert!(Related::try_from(good.to_owned()).is_ok(), "{good}");
     }
     for bad in [
+        "proposal:p-0",
+        "proposal:p-01",
+        "proposal:p-",
+        "proposal:1",
+        "proposal:p-18446744073709551616",
         "issue:3",
         "task:",
         "scribe",

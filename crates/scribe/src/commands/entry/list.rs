@@ -48,7 +48,8 @@ pub(crate) struct ListArgs {
     pub(crate) topic: Vec<Topic>,
 
     /// Only entries mentioning this reference (task:<id>, pr:<owner>/<repo>#<n>, repo:<slug>,
-    /// doc:<repo>/<path>#<anchor>, or session:<id>, whose id may be a unique prefix); repeat it to
+    /// doc:<repo>/<path>#<anchor>, proposal:p-<n>, or session:<id>, whose id may be a unique
+    /// prefix); repeat it to
     /// accept any of them [default: any]
     #[arg(long, value_name = "REF")]
     pub(crate) related: Vec<Related>,

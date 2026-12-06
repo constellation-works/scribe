@@ -37,8 +37,8 @@ pub(crate) struct AddArgs {
     /// Topic, repeatable (at most five)
     #[arg(long)]
     topic: Vec<Topic>,
-    /// Related reference, repeatable (task:, pr:, repo:, doc:, session:); name the source session
-    /// for checked quotes or the writing session for action tags
+    /// Related reference, repeatable (task:, pr:, repo:, doc:, session:, proposal:p-<n>); name
+    /// the source session for checked quotes or the writing session for action tags
     #[arg(long)]
     related: Vec<scribe_core::Related>,
     /// The user's verbatim words from a related session; required for a user decision and by quote

@@ -38,10 +38,10 @@ pub(crate) struct UpdateArgs {
     /// Topic to remove, repeatable
     #[arg(long)]
     remove_topic: Vec<Topic>,
-    /// Reference to add, repeatable
+    /// Reference to add, repeatable (including proposal:p-<n>)
     #[arg(long)]
     add_related: Vec<scribe_core::Related>,
-    /// Reference to remove, repeatable
+    /// Reference to remove, repeatable (including proposal:p-<n>)
     #[arg(long)]
     remove_related: Vec<scribe_core::Related>,
 }

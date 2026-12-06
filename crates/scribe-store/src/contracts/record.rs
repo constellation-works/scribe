@@ -101,7 +101,7 @@ pub enum RecordError {
     InvalidTopics(String),
     /// A related reference did not have a known `kind:` prefix and a target.
     #[error(
-        "invalid related reference '{0}': expected task:<id>, pr:<owner>/<repo>#<n>, repo:<slug>, session:<id> or doc:<repo>/<path>#<anchor>"
+        "invalid related reference '{0}': expected task:<id>, pr:<owner>/<repo>#<n>, repo:<slug>, session:<id>, doc:<repo>/<path>#<anchor> or proposal:p-<n>"
     )]
     InvalidRelated(String),
     /// An author name was not 1-40 lowercase letters, digits, `.`, `_` or `-`.
@@ -570,6 +570,8 @@ pub enum RelatedKind {
     Session,
     /// A document section, `<repo>/<path>#<anchor>`.
     Doc,
+    /// A proposal by its canonical id.
+    Proposal,
 }
 
 impl RelatedKind {
@@ -580,6 +582,7 @@ impl RelatedKind {
             "repo" => Some(Self::Repo),
             "session" => Some(Self::Session),
             "doc" => Some(Self::Doc),
+            "proposal" => Some(Self::Proposal),
             _ => None,
         }
     }
@@ -593,12 +596,14 @@ impl RelatedKind {
             Self::Repo => "repo",
             Self::Session => "session",
             Self::Doc => "doc",
+            Self::Proposal => "proposal",
         }
     }
 }
 
 /// A reference a record mentions: `task:<id>`, `pr:<owner>/<repo>#<n>`,
-/// `repo:<slug>` or `session:<id>`.
+/// `repo:<slug>`, `session:<id>`, `doc:<repo>/<path>#<anchor>` or
+/// `proposal:p-<n>`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Related {
@@ -637,7 +642,8 @@ impl TryFrom<String> for Related {
             let ok = !target.is_empty()
                 && target.chars().count() <= Label::MAX_CHARS
                 && !target.chars().any(|c| c.is_whitespace() || c.is_control())
-                && (kind != RelatedKind::Doc || doc_target(target));
+                && (kind != RelatedKind::Doc || doc_target(target))
+                && (kind != RelatedKind::Proposal || proposal_number(target).is_some());
             ok.then(|| Self {
                 kind,
                 target: target.to_owned(),
@@ -794,4 +800,12 @@ where
     T: Deserialize<'de>,
 {
     Option::<T>::deserialize(deserializer)
+}
+
+/// Parse the canonical proposal id shared by references and proposal records.
+pub(crate) fn proposal_number(value: &str) -> Option<std::num::NonZeroU64> {
+    value
+        .strip_prefix("p-")
+        .filter(|n| n.bytes().all(|b| b.is_ascii_digit()) && !n.starts_with('0'))
+        .and_then(|n| n.parse().ok())
 }
