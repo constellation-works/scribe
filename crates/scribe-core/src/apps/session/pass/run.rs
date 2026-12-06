@@ -679,6 +679,22 @@ impl<E: PortError> Job<'_, E> {
         } else {
             super::PassWrite::Settle(self.switch.final_pass)
         };
+        // A pending candidate keeps only the model's paraphrase; the
+        // store screens its original turn when a completion names it.
+        let candidate_turns = match self.ctx.store.read().memory().pending(self.id) {
+            Ok(pending) => pending
+                .into_iter()
+                .filter_map(|p| {
+                    let own = messages
+                        .iter()
+                        .find(|m| m.uuid == p.message)
+                        .and_then(transcript::user_turn)?
+                        .own;
+                    Some((p.message, own))
+                })
+                .collect(),
+            Err(err) => return Err(PassError::new(err.code(), err.to_string())),
+        };
         let pass_memory = crate::apps::memory::WindowMemory {
             drafts: drafted.drafts,
             signal: signal
@@ -686,6 +702,7 @@ impl<E: PortError> Job<'_, E> {
                 .map(|(s, t)| (t, s)),
             final_pass: record.status == crate::SessionStatus::Final,
             guard,
+            candidate_turns,
         };
         // The window's messages commit in the transaction that
         // advances the record's cursor (2_design.md §15.7, phase 6).

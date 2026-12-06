@@ -347,6 +347,7 @@ fn memory(drafts: Vec<Draft>) -> PassMemory {
         signal: None,
         final_pass: false,
         guard: Default::default(),
+        candidate_turns: Vec::new(),
     }
 }
 

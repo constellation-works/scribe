@@ -615,3 +615,97 @@ fn an_agent_task_or_continuation_goes_to_next_and_never_to_memory() {
         .count();
     assert_eq!(routed, 1, "{audit:?}");
 }
+
+/// A session switched on with one finished window, its transcript holding
+/// `original` (`u-o`) and an unrelated turn, and a pending candidate seeded
+/// as a row kept before the quote checks: the model's paraphrase only.
+fn legacy_candidate_setup(original: &str) -> Setup {
+    let s = Setup::new();
+    s.append(
+        ON,
+        &[
+            line("user", "u-o", original),
+            line("user", "u-x", "One more thing about the crews."),
+        ],
+    );
+    let mut body = answer();
+    body["memory"] = json!([]);
+    s.answer(&body);
+    s.scribe("/scribe on");
+    let first = pass_on(&s);
+    assert_eq!(first["passes"][0]["result"], "written", "{first}");
+    support::sql(
+        &s.fx.root(),
+        &format!(
+            "INSERT INTO now_pending (session, message, subject, text, created)
+             VALUES ('{ON}', 'u-o', 'Workshop', 'The user will work on the workshop.',
+                     '2026-11-03T06:00:00Z');"
+        ),
+    );
+    s
+}
+
+/// A later turn that dates the workshop, and the model's answer completing
+/// the seeded candidate with it.
+fn complete_workshop(s: &Setup) -> Value {
+    let dating = "The workshop is on 2026-12-18";
+    s.append(ON, &[line("user", "u-d", dating)]);
+    let mut done = memory_element("now", "Workshop", dating, "u-d");
+    done["date"] = json!("2026-12-18");
+    done["now_kind"] = json!("event");
+    done["completes"] = json!("pending-1");
+    let mut body = answer();
+    body["memory"] = json!([done]);
+    s.answer(&body);
+    pass_on(s)
+}
+
+fn pending_rows(s: &Setup) -> i64 {
+    rusqlite::Connection::open(s.fx.root().join("scribe.db"))
+        .unwrap()
+        .query_row("SELECT count(*) FROM now_pending", [], |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn a_legacy_candidate_whose_original_turn_continues_the_work_is_not_completed() {
+    let s = legacy_candidate_setup("We will pick it up when we are back.");
+    let report = complete_workshop(&s);
+    let pass = &report["passes"][0];
+    assert_eq!(pass["result"], "written", "{report}");
+    assert_eq!(pass["memory_written"], 0, "{report}");
+    assert_eq!(
+        pass["memory_refused"],
+        json!({"memory_continuation": 1}),
+        "{report}"
+    );
+    assert!(!s.fx.root().join("memory/now").exists() || memory_text(&s).is_empty());
+    assert_eq!(pending_rows(&s), 1, "the candidate is not consumed");
+}
+
+#[test]
+fn a_legacy_candidate_whose_original_turn_asks_an_agent_is_not_completed() {
+    let s = legacy_candidate_setup("Can you set up the workshop for us?");
+    let report = complete_workshop(&s);
+    let pass = &report["passes"][0];
+    assert_eq!(pass["memory_written"], 0, "{report}");
+    assert_eq!(
+        pass["memory_refused"],
+        json!({"memory_agent_task": 1}),
+        "{report}"
+    );
+    assert!(!s.fx.root().join("memory/now").exists() || memory_text(&s).is_empty());
+    assert_eq!(pending_rows(&s), 1);
+}
+
+#[test]
+fn a_legacy_candidate_backed_by_an_admissible_turn_is_still_completed() {
+    let s = legacy_candidate_setup("I am running a workshop sometime.");
+    let report = complete_workshop(&s);
+    let pass = &report["passes"][0];
+    assert_eq!(pass["memory_written"], 1, "{report}");
+    assert_eq!(pass["memory_refused"], json!({}), "{report}");
+    let shown = memory_json(&s, &["show", "2026-12-18-workshop"]);
+    assert_eq!(shown["kind"], "now", "{shown}");
+    assert_eq!(pending_rows(&s), 0, "the completed candidate is dropped");
+}

@@ -17,6 +17,11 @@ pub struct WindowMemory {
     pub final_pass: bool,
     /// The names and offset the checks rerun under the lock with.
     pub guard: Guard,
+    /// The original turn of each pending candidate the model may complete:
+    /// its message id and the user's own words of that turn. A candidate
+    /// kept before the quote checks (it holds only the model's paraphrase)
+    /// is screened against this.
+    pub candidate_turns: Vec<(String, String)>,
 }
 
 /// A pass window's memory written on its own, for tests: checked against
@@ -94,6 +99,7 @@ pub fn plan_window<'a>(
             &pending,
             &session,
             &pass.guard,
+            &pass.candidate_turns,
         );
         written.refused.extend(refused);
         let mut commit = MemoryCommit::default();

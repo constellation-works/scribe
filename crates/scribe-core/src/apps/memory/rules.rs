@@ -827,8 +827,12 @@ pub fn user_says_milestone(turn: &str) -> bool {
 ///   refused.
 ///
 /// Checks 3, 4 and 7 ([`screen`]) run again on each draft first, and on
-/// the pending candidate a completion names (its subject and text), so an
-/// agent task never waits as a candidate.
+/// the pending candidate a completion names, so an agent task never waits
+/// as a candidate. A candidate stores only the model's subject and text, so
+/// it is screened with its original turn from `turns` (message id, the
+/// user's own words of that turn) as the quote: a continuation or an agent
+/// request only the turn says still refuses the completion. A candidate
+/// whose turn is not in `turns` is refused [`Refusal::Unverified`].
 ///
 /// Each file's `updated` is its turn's time, so a replayed window writes
 /// the same bytes.
@@ -840,6 +844,7 @@ pub fn plan(
     pending: &[Pending],
     session: &SessionId,
     guard: &Guard,
+    turns: &[(String, String)],
 ) -> (Vec<PassChange>, Vec<Refusal>) {
     let mut changes: Vec<PassChange> = Vec::new();
     let mut refused = Vec::new();
@@ -966,8 +971,14 @@ pub fn plan(
                         refused.push(Refusal::Unknown);
                         continue;
                     };
+                    let candidate = &pending[at];
+                    let Some((_, original)) = turns.iter().find(|(m, _)| *m == candidate.message)
+                    else {
+                        refused.push(Refusal::Unverified);
+                        continue;
+                    };
                     if let Err(refusal) =
-                        screen("", &pending[at].subject, &pending[at].text, None, guard)
+                        screen(original, &candidate.subject, &candidate.text, None, guard)
                     {
                         refused.push(refusal);
                         continue;

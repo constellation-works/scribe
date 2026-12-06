@@ -5939,7 +5939,12 @@ Tuesday") completes one; a completion from another session is refused as
 unknown. The item retains citations to both the candidate's message and the
 dating turn, while `sources` contains only that one session. When the session
 goes `final`, its pending candidates are dropped. Checks 3, 4 and 7 run on the
-candidate too, so an agent task never waits as a candidate.
+candidate too, so an agent task never waits as a candidate. A candidate keeps
+only the model's subject and text, so the store screens it against the user's
+own words of its original turn (found by its message id in the session's
+transcript): a continuation or agent request only that turn says refuses the
+completion, and the candidate stays pending. A candidate whose turn the
+transcript no longer holds is refused `memory_unverified`.
 
 **An update** (unchanged, plus the quote). The pass is given the current
 open `now` items (file stem, title, date) and may update one in place by

@@ -84,6 +84,19 @@ impl<A: Access> Memory<'_, A> {
     ) -> Result<(Vec<MemoryContext>, Vec<PendingContext>)> {
         self.store.memory_context(session)
     }
+
+    /// `session`'s pending candidates, each with the message it came from.
+    /// Reads only.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn pending(&self, session: &SessionId) -> Result<Vec<Pending>> {
+        if !self.store.root_exists()? {
+            return Ok(Vec::new());
+        }
+        db::pending_read(&self.store.root, session)
+    }
 }
 
 /// The writes, on the repository a [`Tx`](super::Tx) gives: a
