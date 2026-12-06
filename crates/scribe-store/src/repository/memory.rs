@@ -407,8 +407,9 @@ impl Store {
         Ok((
             now.iter()
                 .filter(|item| {
-                    item.sources.is_empty()
-                        || item.sources.iter().any(|id| !forgotten.contains_key(id))
+                    item.closed.is_none()
+                        && (item.sources.is_empty()
+                            || item.sources.iter().any(|id| !forgotten.contains_key(id)))
                 })
                 .map(|n| MemoryContext {
                     stem: n.stem.to_string(),
@@ -499,10 +500,14 @@ impl Store {
         for item in &mut files.now {
             let had_source = item.sources.contains(session);
             let was_raised = item.raised.as_ref().is_some_and(|r| &r.session == session);
-            if had_source || was_raised {
+            let was_closed = item.closed.as_ref().is_some_and(|c| &c.session == session);
+            if had_source || was_raised || was_closed {
                 item.sources.retain(|id| id != session);
                 if was_raised {
                     item.raised = None;
+                }
+                if was_closed {
+                    item.closed = None;
                 }
                 let path = dir.join(NOW_DIR).join(format!("{}.md", item.stem));
                 commit.ops.push(if had_source && item.sources.is_empty() {
@@ -534,7 +539,8 @@ impl Store {
             if let Some(stem) = stem.strip_prefix("now/") {
                 let item = codec::decode_now(&path, content.as_bytes(), stem)?;
                 return Ok(item.sources.contains(session)
-                    || item.raised.as_ref().is_some_and(|r| &r.session == session));
+                    || item.raised.as_ref().is_some_and(|r| &r.session == session)
+                    || item.closed.as_ref().is_some_and(|c| &c.session == session));
             }
             if let Some(stem) = stem.strip_prefix("milestones/") {
                 return Ok(codec::decode_milestone(&path, content.as_bytes(), stem)?

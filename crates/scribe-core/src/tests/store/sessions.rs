@@ -333,6 +333,7 @@ fn draft(title: &str) -> Draft {
             now_kind: NowKind::Event,
             update: None,
             completes: None,
+            outcome: None,
         },
         date: Some(day),
         turn: TURN.to_owned(),

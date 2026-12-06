@@ -18,7 +18,7 @@ pub use scribe_store::{MemoryContext, PendingContext};
 /// requested (2_design.md §13.3).
 const MEMORY_PROPERTY: &str = concat!(
     r#""memory":{"type":"array","maxItems":3,"items":{"type":"object","#,
-    r#""properties":{"kind":{"type":"string","enum":["now","milestone"]},"#,
+    r#""properties":{"kind":{"type":"string","enum":["now","milestone","close"]},"#,
     r#""title":{"type":"string","maxLength":80,"description":"one line naming the event or "#,
     r#"plan"},"text":{"type":"string","maxLength":400,"#,
     r#""description":"what the user said, third person as the user, standing alone, with "#,
@@ -29,12 +29,13 @@ const MEMORY_PROPERTY: &str = concat!(
     r#""now_kind":{"type":["string","null"],"enum":["deadline","event","plan",null]},"#,
     r#""update":{"type":["string","null"],"maxLength":64,"#,
     r#""description":"the stem of a listed now item this changes, else null"},"#,
+    r#""outcome":{"type":["string","null"],"enum":["happened","cancelled",null]},"#,
     r#""completes":{"type":["string","null"],"maxLength":32,"#,
     r#""description":"the id of a listed pending candidate this dates, else null"},"#,
     r#""owner":{"type":"string","enum":["user","agent"],"description":"user when it is "#,
     r#"the user's own plan, event or deadline; agent when it is a task for an agent"}},"#,
     r#""required":["kind","title","text","quote","message","date","now_kind","update","#,
-    r#""completes","owner"],"additionalProperties":false}},"signal":{"type":"integer","#,
+    r#""completes","owner","outcome"],"additionalProperties":false}},"signal":{"type":"integer","#,
     r#""minimum":0,"#,
     r#""maximum":3,"description":"how much this window says about who the user is: role, goals, "#,
     r#"projects, habits"}"#,
@@ -481,7 +482,10 @@ impl SessionWindowInput {
              completes (the id of a listed pending candidate a later turn dates, else null); \
              and owner (user for their own plan, event or deadline, agent for a task an agent \
              is to do). \
-             A now element without a date is kept as a pending candidate until a later turn \
+             For a close, name the listed open item in update, set outcome to happened or \
+             cancelled, and quote the user; a moved date is an update. Set outcome null \
+             otherwise. A now element without a date is kept as a pending candidate until \
+             a later turn \
              dates it. Use milestone only when the turn calls the event a milestone. Never keep \
              credentials, financial details (amounts, accounts, salaries, debts), health detail \
              beyond the event, or other people's names, contact details, addresses or ages: name \
@@ -816,11 +820,13 @@ impl SessionAnswer {
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemoryAnswer {
-    /// `now` or `milestone`.
+    /// `now`, `milestone` or `close`.
     pub kind: String,
     /// One line naming it.
+    #[serde(default)]
     pub title: String,
     /// What the user said, in the third person, standing alone.
+    #[serde(default)]
     pub text: String,
     /// The user's words, copied exactly from the named turn.
     pub quote: String,
@@ -835,6 +841,9 @@ pub struct MemoryAnswer {
     /// The stem of the listed `now` item this changes.
     #[serde(default, deserialize_with = "crate::record::nullable")]
     pub update: Option<String>,
+    /// The outcome of a close, otherwise null.
+    #[serde(default, deserialize_with = "crate::record::nullable")]
+    pub outcome: Option<String>,
     /// The id of the listed pending candidate this dates.
     #[serde(default, deserialize_with = "crate::record::nullable")]
     pub completes: Option<String>,

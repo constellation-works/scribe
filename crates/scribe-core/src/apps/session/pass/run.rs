@@ -569,7 +569,7 @@ impl<E: PortError> Job<'_, E> {
         let guard = self.guard(&data.cwd);
         let masks = |text: &str| self.redactor.mask(text) != text;
         let sent = |uuid: &str| messages.iter().find(|m| m.uuid == uuid).map(|m| m.at);
-        let checked = memory::check(
+        let mut checked = memory::check(
             &distilled.memory,
             &conversation[offset..end],
             memory_limit,
@@ -577,6 +577,21 @@ impl<E: PortError> Job<'_, E> {
             &sent,
             &guard,
         );
+        checked.checked.retain(|element| {
+            if element.kind == memory::ElementKind::Close
+                && !window.request.memory_now.iter().any(|item| {
+                    element
+                        .update
+                        .as_ref()
+                        .is_some_and(|stem| stem.as_str() == item.stem)
+                })
+            {
+                checked.refused.push(memory::Refusal::Unknown);
+                false
+            } else {
+                true
+            }
+        });
         self.memory.slots = self.memory.slots.saturating_sub(checked.used);
         let drafted = memory::drafts(checked.checked, messages, &guard);
         // A note refused as an agent task or a continuation is an open
