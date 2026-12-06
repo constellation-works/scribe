@@ -17,6 +17,13 @@ fn resolves_table() {
         ("May 2nd", date!(2027 - 05 - 02), date!(2027 - 05 - 02)),
         ("2 May", date!(2027 - 05 - 02), date!(2027 - 05 - 02)),
         ("2nd May", date!(2027 - 05 - 02), date!(2027 - 05 - 02)),
+        (
+            "May 2, please",
+            date!(2027 - 05 - 02),
+            date!(2027 - 05 - 02),
+        ),
+        ("May 2nd!", date!(2027 - 05 - 02), date!(2027 - 05 - 02)),
+        ("2nd May.", date!(2027 - 05 - 02), date!(2027 - 05 - 02)),
         ("May 12th", date!(2027 - 05 - 12), date!(2027 - 05 - 12)),
         ("12th May", date!(2027 - 05 - 12), date!(2027 - 05 - 12)),
         (
@@ -62,6 +69,9 @@ fn resolves_table() {
     assert_eq!(when("the deadline is due", today), None);
     for phrase in [
         "I may 2x my training",
+        "I may 2× my training",
+        "May 2×",
+        "2× May",
         "May 2x",
         "2x May",
         "May 2th",

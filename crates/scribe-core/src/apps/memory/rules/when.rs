@@ -56,7 +56,7 @@ fn month(word: &str) -> Option<u8> {
 pub fn when(quote: &str, today: Date) -> Option<(Date, Date)> {
     let lower = quote.to_lowercase();
     let words: Vec<&str> = lower
-        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '/'))
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '/' || c == '×'))
         .filter(|w| !w.is_empty())
         .collect();
     let add = |n: i64| {

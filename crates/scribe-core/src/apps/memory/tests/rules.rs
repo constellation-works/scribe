@@ -931,15 +931,17 @@ fn an_unrepresentable_relative_date_uses_the_date_unsaid_refusal() {
 
 #[test]
 fn a_non_date_suffix_does_not_date_a_memory_answer() {
-    let quote = "I may 2x my training";
-    let mut answer = element("now", "Training", quote);
-    answer.now_kind = Some("event".to_owned());
-    answer.date = Some(crate::record::nullable_date::format(date!(2027 - 05 - 02)));
+    for quote in ["I may 2x my training", "I may 2× my training"] {
+        let mut answer = element("now", "Training", quote);
+        answer.now_kind = Some("event".to_owned());
+        answer.date = Some(crate::record::nullable_date::format(date!(2027 - 05 - 02)));
 
-    assert_eq!(
-        check_at(answer, quote, T0, &Guard::default()).0,
-        Err(Refusal::DateUnsaid)
-    );
+        assert_eq!(
+            check_at(answer, quote, T0, &Guard::default()).0,
+            Err(Refusal::DateUnsaid),
+            "{quote}"
+        );
+    }
 }
 
 #[test]
