@@ -74,5 +74,5 @@ conformance, use an Orbit version with `plugin test --fixture-config`, an empty
 temporary HOME/Orbit workspace, and an explicit fixture JSON containing the
 three required Codex paths. Create an empty temporary `installation_id` and
 temporary `tmp` directory first. Leave `root` at its unset default to exercise
-the eight refusal cases without invoking a model. Never supply production
+the fixture's refusal cases without invoking a model. Never supply production
 provider/store paths to conformance tests.
