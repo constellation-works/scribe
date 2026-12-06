@@ -1101,11 +1101,19 @@ for file in driver/sqlite/scope.rs db/docs.rs; do
   expect pass check-dependency-direction.sh "$ok" "rusqlite named in $file"
 done
 
-# A statement that changes the schema appears only under driver/sqlite/schema/.
+# A statement that changes the schema appears only under driver/sqlite/schema/,
+# in any keyword case, with a line break between its keywords (a real newline,
+# an escaped \n or \t, a backslash continuation), and after an escaped line break.
 for stmt in 'CREATE TABLE t (a TEXT) STRICT;' 'ALTER TABLE t ADD COLUMN b TEXT;' 'DROP TABLE t;' \
   'CREATE INDEX t_a ON t (a);' 'CREATE UNIQUE INDEX t_a ON t (a);' 'DROP INDEX t_a;' \
   'CREATE TRIGGER t_ai AFTER INSERT ON t BEGIN SELECT 1; END;' 'DROP TRIGGER t_ai;' \
-  'CREATE VIRTUAL TABLE f USING fts5(a);' 'CREATE VIEW v AS SELECT 1;'; do
+  'CREATE VIRTUAL TABLE f USING fts5(a);' 'CREATE VIEW v AS SELECT 1;' \
+  'create table t (a text) strict;' 'Alter Table t add column b TEXT;' 'drop TABLE t;' \
+  'create index t_a on t (a);' 'create UNIQUE index t_a on t (a);' 'DROP index t_a;' \
+  'create virtual table f using fts5(a);' 'create View v as select 1;' \
+  'Create Temp Table t2 (a text);' 'create temporary view v2 as select 1;' \
+  $'CREATE\n    TABLE t (a TEXT);' 'CREATE\nTABLE t (a TEXT);' 'ALTER\tTABLE t ADD COLUMN b TEXT;' \
+  $'DROP\\\n    INDEX t_a;' 'select 1;\nCREATE TABLE t (a TEXT);' 'select 1;\tdrop table t;'; do
   bad=$(store_tree "store-schema-$n")
   printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/db/docs.rs"
   expect fail check-dependency-direction.sh "$bad" "db/docs.rs holding: $stmt"
@@ -1117,8 +1125,13 @@ for stmt in 'CREATE TABLE t (a TEXT) STRICT;' 'ALTER TABLE t ADD COLUMN b TEXT;'
   printf 'pub(super) const S: &str = "%s";\n' "$stmt" >"$ok/crates/scribe-store/src/driver/sqlite/schema/docs.rs"
   expect pass check-dependency-direction.sh "$ok" "driver/sqlite/schema/docs.rs holding: $stmt"
 done
-for text in '// CREATE TABLE t (a TEXT);' 'const S: &str = "SELECT created FROM t; DELETE FROM t";' \
-  'const S: &str = "INSERT INTO t (a) VALUES (1)";'; do
+for text in '// CREATE TABLE t (a TEXT);' '// create table t (a text);' \
+  'const S: &str = "SELECT created FROM t; DELETE FROM t";' \
+  'const S: &str = "INSERT INTO t (a) VALUES (1)";' \
+  'const S: &str = "select created, dropped from t where tablet = 1";' \
+  'const S: &str = "update t set index_no = 2 where drop_at is null";' \
+  'const S: &str = "create a table of contents";' \
+  $'const S: &str = "select drop\n    tablet from t";'; do
   ok=$(store_tree "store-schema-near-$n")
   printf '%s\n' "$text" >"$ok/crates/scribe-store/src/db/docs.rs"
   expect pass check-dependency-direction.sh "$ok" "db/docs.rs holding: $text"

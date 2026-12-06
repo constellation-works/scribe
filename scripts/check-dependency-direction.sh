@@ -370,6 +370,23 @@ def ban(path, pattern, msg, keep_strings=False):
         err(msg)
 
 
+def ban_sql(path, pattern, msg):
+    # Matches over the whole file without comments, so a statement's keywords
+    # match in any case and may be split by a line break.
+    rx = re.compile(pattern, re.IGNORECASE)
+    hits = []
+    for fp in iter_rs_files(path):
+        text = read_nocomment(fp)
+        raw_lines = read_raw(fp).splitlines()
+        for m in rx.finditer(text):
+            lineno = text.count("\n", 0, m.start()) + 1
+            shown = raw_lines[lineno - 1] if lineno <= len(raw_lines) else m.group(0)
+            hits.append(f"{fp}:{lineno}:{shown}")
+    if hits:
+        print("\n".join(hits), file=sys.stderr)
+        err(msg)
+
+
 def ban_crate(path, pattern, msg):
     rx = re.compile(pattern)
     hits = []
@@ -497,16 +514,25 @@ for fp in iter_rs_files(STORE):
     )
 
 # A statement that changes the schema appears only in a migration step under
-# driver/sqlite/schema/.
+# driver/sqlite/schema/. A line break between its keywords counts however the
+# literal spells it: a real newline, an escaped \n, \r or \t, or a backslash
+# line continuation. An escaped \n, \r or \t also starts a statement (SQL_START).
+SQL_GAP = r"(?:\s|\\[nrt]|\\\r?\n)+"
+SQL_START = r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))"
+SCHEMA_RX = (
+    SQL_START + r"(?:CREATE|ALTER|DROP)" + SQL_GAP
+    + r"(?:TEMP(?:ORARY)?" + SQL_GAP + r")?"
+    + r"(?:TABLE|INDEX|UNIQUE" + SQL_GAP + r"INDEX|TRIGGER|VIEW|VIRTUAL" + SQL_GAP + r"TABLE)"
+    + r"(?![A-Za-z0-9_])"
+)
 schema_dir = os.path.join(STORE, "driver", "sqlite", "schema")
 for fp in iter_rs_files(STORE):
     if fp.startswith(schema_dir + os.sep):
         continue
-    ban(
+    ban_sql(
         fp,
-        r"(^|[^A-Za-z0-9_])(CREATE|ALTER|DROP)\s+(TABLE|INDEX|UNIQUE\s+INDEX|TRIGGER|VIEW|VIRTUAL\s+TABLE)([^A-Za-z0-9_]|$)",
+        SCHEMA_RX,
         f"{fp[len('crates/'):]}: a statement that changes the schema belongs in a step under scribe-store's driver/sqlite/schema/",
-        keep_strings=True,
     )
 
 ban(
