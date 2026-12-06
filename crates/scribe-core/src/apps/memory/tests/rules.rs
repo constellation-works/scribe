@@ -691,6 +691,48 @@ fn a_known_name_or_text_without_the_user_is_named() {
 }
 
 #[test]
+fn alphanumeric_known_names_match_as_whole_case_insensitive_tokens() {
+    let guard = Guard::new(["alex42", "user"], time::UtcOffset::UTC);
+    assert_eq!(guard.names(), ["alex42"]);
+
+    assert_eq!(
+        check_at(
+            element("now", "Alex42's appointment", QUOTE),
+            TURN,
+            T0,
+            &guard,
+        )
+        .0,
+        Err(Refusal::Named)
+    );
+
+    let mut body = element("now", "Sister's wedding", QUOTE);
+    body.text = String::from("The user has an appointment with ALEX42.");
+    assert_eq!(check_at(body, TURN, T0, &guard).0, Err(Refusal::Named));
+
+    for title in ["Alex420's appointment", "Xalex42's appointment"] {
+        assert!(
+            check_at(element("now", title, QUOTE), TURN, T0, &guard)
+                .0
+                .is_ok()
+        );
+    }
+
+    let short = Guard::new(["ab12", "user"], time::UtcOffset::UTC);
+    assert!(short.names().is_empty());
+    assert!(
+        check_at(
+            element("now", "The ab12 appointment", QUOTE),
+            TURN,
+            T0,
+            &short,
+        )
+        .0
+        .is_ok()
+    );
+}
+
+#[test]
 fn the_checks_run_in_the_designs_order() {
     // An agent ask, a continuation and a name in one: check 3 refuses.
     let turn = "Can you continue this tomorrow?";

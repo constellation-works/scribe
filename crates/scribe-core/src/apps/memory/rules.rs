@@ -196,9 +196,9 @@ impl Guard {
     pub fn new(names: impl IntoIterator<Item = impl AsRef<str>>, offset: UtcOffset) -> Self {
         let mut words: Vec<String> = Vec::new();
         for name in names {
-            for word in name.as_ref().split(|c: char| !c.is_alphabetic()) {
+            for word in name.as_ref().split(|c: char| !c.is_alphanumeric()) {
                 let word = word.to_lowercase();
-                if word.chars().count() >= NAME_MIN_LETTERS
+                if word.chars().filter(|c| c.is_alphabetic()).count() >= NAME_MIN_LETTERS
                     && word != "user"
                     && !words.contains(&word)
                 {
