@@ -5,7 +5,7 @@
 //! this file.
 
 use sha2::Digest;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use yaml_serde::Value;
 
 /// The tools each definition file calls, keyed by its path.
@@ -924,4 +924,231 @@ fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
         declared_tool(m, "session-pass-prepare")["description"] = "Reworded.".into();
         None
     }));
+}
+
+/// Read the package from a release tag, rather than trusting the working record.
+fn tagged_tool_set(repo: &Path, tag: &str, package: &str) -> Value {
+    let read = |path: &str| {
+        let spec = format!("{tag}:{package}/{path}");
+        let output = std::process::Command::new("git")
+            .args(["show", &spec])
+            .current_dir(repo)
+            .output()
+            .expect("git is required to check released tool contracts");
+        assert!(
+            output.status.success(),
+            "cannot read {spec}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).expect("tagged package is UTF-8")
+    };
+    let manifest: Value = yaml_serde::from_str(&read("plugin.yaml")).unwrap();
+    let mut calls = Calls::new();
+    for kind in ["jobs", "activities"] {
+        for path in listed(&manifest, kind) {
+            let definition: Value = yaml_serde::from_str(&read(path)).unwrap();
+            let mut found = Vec::new();
+            collect_tool_calls(&definition, &mut found);
+            found.sort();
+            found.dedup();
+            if !found.is_empty() {
+                calls.insert(path.to_owned(), found);
+            }
+        }
+    }
+    tool_set(
+        &manifest,
+        &|path| serde_json::from_str(&read(path)).unwrap(),
+        &calls,
+    )
+}
+
+fn release_tags(repo: &Path, revision: &str) -> Result<Vec<String>, String> {
+    let output = std::process::Command::new("git")
+        .args(["tag", "--merged", revision, "--list", "v[0-9]*"])
+        .current_dir(repo)
+        .output()
+        .map_err(|error| format!("cannot list release tags: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "cannot list release tags: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    let tags = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    Ok(tags)
+}
+
+fn check_release_tool_sets(
+    repo: &Path,
+    revision: &str,
+    mut recorded_tool_set: impl FnMut(&str) -> Option<Value>,
+    mut tagged_tool_set: impl FnMut(&str, &str) -> Value,
+) -> Result<(), String> {
+    let tags = release_tags(repo, revision)?;
+    if !tags.iter().any(|tag| tag == "v0.3.0") {
+        return Err("fetch complete release tag history".to_owned());
+    }
+    for tag in tags {
+        let version = tag
+            .strip_prefix('v')
+            .expect("the release tag pattern starts with v");
+        let recorded =
+            recorded_tool_set(version).ok_or_else(|| format!("missing tool set for {tag}"))?;
+        for package in ["plugin/.orbit-plugin", "plugin/orbit-codex/.orbit-plugin"] {
+            let tagged = tagged_tool_set(&tag, package);
+            if recorded != tagged {
+                return Err(format!("{tag} {package}: released tool contract changed"));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn release_tool_set_check_is_scoped_to_revision_and_checks_both_packages() {
+    use std::collections::BTreeMap;
+    use std::process::Command;
+
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(repo)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.email", "scribe-test@example.invalid"]);
+    git(&["config", "user.name", "Scribe test"]);
+    let commit_and_tag = |version: &str| {
+        std::fs::write(repo.join("release"), version).unwrap();
+        git(&["add", "release"]);
+        git(&["commit", "-q", "-m", version]);
+        git(&["tag", &format!("v{version}")]);
+    };
+    commit_and_tag("0.3.0");
+    commit_and_tag("0.3.1");
+    let old_revision = git(&["rev-parse", "HEAD"]);
+    commit_and_tag("0.3.2");
+    git(&["checkout", "-q", "--detach", &old_revision]);
+
+    let contract = |version: &str| Value::String(format!("{version} contract"));
+    let records = BTreeMap::from([
+        ("0.3.0".to_owned(), contract("0.3.0")),
+        ("0.3.1".to_owned(), contract("0.3.1")),
+    ]);
+    let mut packages = BTreeMap::new();
+    for version in ["0.3.0", "0.3.1", "0.3.2"] {
+        for package in ["plugin/.orbit-plugin", "plugin/orbit-codex/.orbit-plugin"] {
+            packages.insert(
+                (format!("v{version}"), package.to_owned()),
+                contract(version),
+            );
+        }
+    }
+    let check = |records: &BTreeMap<String, Value>,
+                 packages: &BTreeMap<(String, String), Value>| {
+        check_release_tool_sets(
+            repo,
+            "HEAD",
+            |version| records.get(version).cloned(),
+            |tag, package| {
+                packages
+                    .get(&(tag.to_owned(), package.to_owned()))
+                    .unwrap()
+                    .clone()
+            },
+        )
+    };
+
+    assert_eq!(release_tags(repo, "HEAD").unwrap(), ["v0.3.0", "v0.3.1"]);
+    assert_eq!(check(&records, &packages), Ok(()));
+
+    let mut missing_record = records.clone();
+    missing_record.remove("0.3.1");
+    assert_eq!(
+        check(&missing_record, &packages),
+        Err("missing tool set for v0.3.1".to_owned())
+    );
+
+    let mut changed_record = records.clone();
+    changed_record.insert(
+        "0.3.1".to_owned(),
+        Value::String("changed contract".to_owned()),
+    );
+    assert_eq!(
+        check(&changed_record, &packages),
+        Err("v0.3.1 plugin/.orbit-plugin: released tool contract changed".to_owned())
+    );
+
+    for package in ["plugin/.orbit-plugin", "plugin/orbit-codex/.orbit-plugin"] {
+        let mut changed_package = packages.clone();
+        changed_package.insert(
+            ("v0.3.1".to_owned(), package.to_owned()),
+            Value::String("changed package contract".to_owned()),
+        );
+        assert_eq!(
+            check(&records, &changed_package),
+            Err(format!("v0.3.1 {package}: released tool contract changed"))
+        );
+    }
+
+    // A revision that no release tag reaches cannot prove the released contract.
+    let untagged = git(&["commit-tree", &git(&["write-tree"]), "-m", "untagged"]);
+    assert_eq!(
+        check_release_tool_sets(
+            repo,
+            &untagged,
+            |_| None,
+            |_, _| unreachable!("no release tag reaches the untagged revision")
+        ),
+        Err("fetch complete release tag history".to_owned())
+    );
+}
+
+// Release validation needs tags reachable from the checkout, including v0.3.0,
+// and checks both packages independently. Source archives need no git data.
+// The test is ignored, so a plain run reports it skipped rather than passed
+// (STD-04 §R8). CI and the release build run it with `--ignored`, where a
+// missing tag or a mismatch in either package fails.
+#[test]
+#[ignore = "tagged-package check did not run: `git fetch --tags`, then \
+            `cargo test --locked -p scribe --test plugin \
+            released_tool_sets_match_tagged_packages -- --ignored`"]
+fn released_tool_sets_match_tagged_packages() {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    check_release_tool_sets(&repo, "HEAD", recorded_tool_set, |tag, package| {
+        tagged_tool_set(&repo, tag, package)
+    })
+    .unwrap_or_else(|error| panic!("{error}"));
+}
+
+#[test]
+fn the_observed_schema_change_requires_a_new_version() {
+    let released = recorded_tool_set("0.3.0").unwrap();
+    let changed = recorded_tool_set("0.3.1").unwrap();
+    let mut reconstructed = changed.clone();
+    reconstructed["declarations"]["memory-refresh-apply"]["input_schema"]["sha256"] =
+        released["declarations"]["memory-refresh-apply"]["input_schema"]["sha256"].clone();
+    assert_eq!(reconstructed, released, "the released contract is accepted");
+    assert_ne!(
+        changed, released,
+        "the observed schema drift is rejected at 0.3.0"
+    );
+    assert_eq!(
+        changed["declarations"]["memory-refresh-apply"]["input_schema"]["sha256"].as_str(),
+        Some("0d4fb5c0e3acb1ea64a3dd230bafa4c4e1e5d8bc5eca5306bc41c87ed595ab8e"),
+        "the new version records the changed schema"
+    );
 }

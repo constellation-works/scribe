@@ -28,9 +28,11 @@ To upgrade on the human's request, run `scribe update --check` first, then
 (through npm when npm owns the binary) and reruns `init` for that project.
 
 If it reports `npm_binary_missing` (npm upgraded the package but skipped its
-postinstall), relay its `node <package>/bin/scribe.js update ...` command
-as printed, quoting included: that package's shim downloads the binary, and a
-bare `scribe` may be another install.
+postinstall), relay its `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js update ...`
+command as printed, quoting and `env -u` prefix included: that package's shim
+downloads the binary, a bare `scribe` may be another install, and the prefix
+clears `SCRIBE_BINARY` and `SCRIBE_SKIP_DOWNLOAD`, which would otherwise make
+the shim run another binary or skip the download.
 
 A binary neither npm nor `install.sh` installed is not replaced: relay the
 commands `update` prints.

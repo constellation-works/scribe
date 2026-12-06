@@ -9,9 +9,10 @@
 //!   ([`profile`]); its `Pinned` section is the user's own and is copied
 //!   byte for byte.
 //! - `memory/now/<date>-<slug>.md`: something the user plans or must meet,
-//!   always with a date ([`NowItem`]). It stays [`NOW_KEEP_DAYS`] days past
-//!   its date; then the refresh promotes it to a milestone or moves it to
-//!   `memory_history`.
+//!   always with a date ([`NowItem`]). It shows on the block until
+//!   [`NOW_SHOWN_DAYS`] days past its date and stays in `now/` for
+//!   [`NOW_KEEP_DAYS`] days; then, or once a session closes it, the refresh
+//!   promotes it to a milestone or moves it to `memory_history`.
 //! - `memory/milestones/<date>-<slug>.md`: a dated event that changed a
 //!   profile fact or that the user called a milestone ([`Milestone`]).
 //!
@@ -72,6 +73,9 @@ pub const MAX_PENDING: usize = 5;
 
 /// Days a `now` item stays after its date.
 pub const NOW_KEEP_DAYS: i64 = 14;
+
+/// Days after its date an open `now` item still shows on the brief.
+pub const NOW_SHOWN_DAYS: i64 = 2;
 
 /// How many milestones the block shows, newest first.
 pub const MILESTONE_LINES: usize = 5;
@@ -366,10 +370,10 @@ fn one_line(text: &str) -> String {
 /// `slots` of them (the rest are ignored and use no slot). In the design's
 /// order: the shape and bounds, with `owner`; the quote, a verbatim span of
 /// the user's own words of the turn it names in `messages`; the owner, the
-/// continuation and the name checks ([`screen`], with the turn's time from
-/// `sent`); the redactor (`masks` says whether it would change a text); the
-/// finance words; and the mood rule. Sensitive events are kept: `now`
-/// items and milestones may hold them. An element refused as an open step
+/// continuation, the date and the name checks ([`screen`], with the turn's
+/// time from `sent`); the redactor (`masks` says whether it would change a
+/// text); the finance words; and the mood rule. Sensitive events are kept:
+/// `now` items and milestones may hold them. An element refused as an open step
 /// gives its title to [`CheckReport::routed`].
 #[must_use]
 pub fn check(
@@ -491,26 +495,35 @@ pub fn continuation(quote: &str, plan: Option<(Date, Date)>) -> bool {
 /// one of `guard`'s name words, or its text does not say [`THE_USER`].
 #[must_use]
 pub fn named(title: &str, text: &str, guard: &Guard) -> bool {
-    guard
-        .names()
-        .iter()
-        .any(|name| has_phrase(title, name) || has_phrase(text, name))
-        || !has_phrase(text, THE_USER)
+    names_in(title, guard) || names_in(text, guard) || !has_phrase(text, THE_USER)
 }
 
-/// Checks 3, 4 and 7 of §15.5, in order, on one note: [`agent_task`],
-/// [`continuation`] and [`named`]. `plan` is the element's date and its
-/// turn's local date for a dated `plan`, else `None`.
+/// Whether `text` holds one of `guard`'s name words (§15.5 check 7, first
+/// half). The refresh runs only this half on the generated profile
+/// sections, which need not say "the user" in each.
+#[must_use]
+pub fn names_in(text: &str, guard: &Guard) -> bool {
+    guard.names().iter().any(|name| has_phrase(text, name))
+}
+
+/// Checks 3 to 7 of §15.5, in order, on one note: [`agent_task`],
+/// [`continuation`], the date checks (5 and 6) and [`named`]. `plan` is the
+/// element's date and its turn's local date for a dated `plan`, else `None`.
+/// `date` is the element's date and `turn` its turn's local date; the date
+/// checks run only when `turn` is known.
 ///
 /// # Errors
 ///
-/// [`Refusal::AgentTask`], [`Refusal::Continuation`] or [`Refusal::Named`],
+/// [`Refusal::AgentTask`], [`Refusal::Continuation`],
+/// [`Refusal::DateUnsaid`], [`Refusal::DateMismatch`] or [`Refusal::Named`],
 /// the first that holds.
 pub fn screen(
     quote: &str,
     title: &str,
     text: &str,
     plan: Option<(Date, Date)>,
+    date: Option<Date>,
+    turn: Option<Date>,
     guard: &Guard,
 ) -> Result<(), Refusal> {
     if agent_task(quote, title, text) {
@@ -518,6 +531,9 @@ pub fn screen(
     }
     if continuation(quote, plan) {
         return Err(Refusal::Continuation);
+    }
+    if let Some(turn) = turn {
+        check_date(quote, date, turn)?;
     }
     if named(title, text, guard) {
         return Err(Refusal::Named);
@@ -542,14 +558,16 @@ fn screen_draft(
     if element.kind == ElementKind::Close {
         return Ok(());
     }
+    let turn = guard.local_date(at);
     screen(
         &element.quote,
         &element.title,
         &element.text,
-        plan_days(element, date, guard.local_date(at)),
+        plan_days(element, date, turn),
+        date,
+        Some(turn),
         guard,
-    )?;
-    check_date(&element.quote, date, guard.local_date(at))
+    )
 }
 
 fn check_date(quote: &str, date: Option<Date>, turn: Date) -> Result<(), Refusal> {
@@ -679,10 +697,7 @@ fn check_one(
     let plan = (kind == ElementKind::Now && now_kind == NowKind::Plan)
         .then_some(())
         .and(day.zip(turn));
-    screen(&quote, &title, &text, plan, guard)?;
-    if let Some(turn) = turn {
-        check_date(&quote, day, turn)?;
-    }
+    screen(&quote, &title, &text, plan, day, turn, guard)?;
     if masks(&title) || masks(&text) || masks(&quote) {
         return Err(Refusal::Sensitive);
     }
@@ -832,13 +847,14 @@ pub fn user_says_milestone(turn: &str) -> bool {
 ///   [`MAX_PENDING`] per session; an undated update or completion is
 ///   refused.
 ///
-/// Checks 3, 4 and 7 ([`screen`]) run again on each draft first, and on
-/// the pending candidate a completion names, so an agent task never waits
-/// as a candidate. A candidate stores only the model's subject and text, so
-/// it is screened with its original turn from `turns` (message id, the
-/// user's own words of that turn) as the quote: a continuation or an agent
-/// request only the turn says still refuses the completion. A candidate
-/// whose turn is not in `turns` is refused [`Refusal::Unverified`].
+/// Checks 3 to 7 ([`screen`]) run again on each draft first, and checks 3,
+/// 4 and 7 on the pending candidate a completion names (it is undated), so
+/// an agent task never waits as a candidate. A candidate stores only the
+/// model's subject and text, so it is screened with its original turn from
+/// `turns` (message id, the user's own words of that turn) as the quote: a
+/// continuation or an agent request only the turn says still refuses the
+/// completion. A candidate whose turn is not in `turns` is refused
+/// [`Refusal::Unverified`].
 ///
 /// Each file's `updated` is its turn's time, so a replayed window writes
 /// the same bytes.
@@ -970,6 +986,27 @@ pub fn plan(
                 });
             }
             (ElementKind::Now, Some(date)) => {
+                // Resolve the target before consuming a pending candidate. A closed
+                // item cannot be updated, including through its generated stem.
+                let target = match &element.update {
+                    Some(stem) => match now.iter().position(|n| &n.stem == stem) {
+                        Some(i) if now[i].closed.is_none() => Some(i),
+                        _ => {
+                            refused.push(Refusal::Unknown);
+                            continue;
+                        }
+                    },
+                    None => {
+                        let stem = Stem::new(date, &element.title);
+                        match now.iter().position(|n| n.stem == stem) {
+                            Some(i) if now[i].closed.is_some() => {
+                                refused.push(Refusal::Unknown);
+                                continue;
+                            }
+                            other => other,
+                        }
+                    }
+                };
                 let mut sources = Vec::new();
                 let mut cites = vec![(session.clone(), element.message.clone())];
                 if let Some(id) = element.completes {
@@ -983,9 +1020,15 @@ pub fn plan(
                         refused.push(Refusal::Unverified);
                         continue;
                     };
-                    if let Err(refusal) =
-                        screen(original, &candidate.subject, &candidate.text, None, guard)
-                    {
+                    if let Err(refusal) = screen(
+                        original,
+                        &candidate.subject,
+                        &candidate.text,
+                        None,
+                        None,
+                        None,
+                        guard,
+                    ) {
                         refused.push(refusal);
                         continue;
                     }
@@ -995,22 +1038,6 @@ pub fn plan(
                     changes.push(PassChange::DropPending(id));
                 }
                 add_source(&mut sources, session);
-                let target = match &element.update {
-                    Some(stem) => match now
-                        .iter()
-                        .position(|n| &n.stem == stem && n.closed.is_none())
-                    {
-                        Some(i) => Some(i),
-                        None => {
-                            refused.push(Refusal::Unknown);
-                            continue;
-                        }
-                    },
-                    None => {
-                        let stem = Stem::new(date, &element.title);
-                        now.iter().position(|n| n.stem == stem)
-                    }
-                };
                 let item = match target {
                     Some(i) => {
                         let n = &mut now[i];
@@ -1056,12 +1083,51 @@ pub fn expired(date: Date, today: Date) -> bool {
     date + Duration::days(NOW_KEEP_DAYS) < today
 }
 
-/// The memory block (§15.4): `## Profile (as of <date>)` with the profile
-/// in full, `## Now` with every item nearest date first, and `## Milestones`
-/// with the last [`MILESTONE_LINES`], newest first. An empty part prints
-/// its heading and `(none)`.
+/// Whether a `now` item is due for the weekly job to settle on `today`: it
+/// is past its stay ([`expired`]) or a session closed it (§15.6).
 #[must_use]
-pub fn block(profile: Option<&ProfileView>, now: &[NowItem], milestones: &[Milestone]) -> String {
+pub fn settles(item: &NowItem, today: Date) -> bool {
+    item.closed.is_some() || expired(item.date, today)
+}
+
+/// The `now` items the block shows on `today` (§15.4): the open ones dated
+/// [`NOW_SHOWN_DAYS`] days before `today` or later, oldest date first, so
+/// passed items lead. A closed item is never shown; the tail up to
+/// [`NOW_KEEP_DAYS`] stays in `now/` and in search.
+#[must_use]
+pub fn shown_now(now: &[NowItem], today: Date) -> Vec<&NowItem> {
+    let mut shown: Vec<&NowItem> = now
+        .iter()
+        .filter(|item| item.closed.is_none() && item.date + Duration::days(NOW_SHOWN_DAYS) >= today)
+        .collect();
+    shown.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.stem.cmp(&b.stem)));
+    shown
+}
+
+/// The block's `## Now` line for `item` on `today`: `due <date>` for today
+/// and later, `passed <date>` for the days before.
+#[must_use]
+pub fn now_line(item: &NowItem, today: Date) -> String {
+    format!(
+        "- {} · {} {} · {}",
+        item.stem,
+        if item.date < today { "passed" } else { "due" },
+        crate::record::nullable_date::format(item.date),
+        item.title
+    )
+}
+
+/// The memory block (§15.4): `## Profile (as of <date>)` with the profile
+/// in full, `## Now` with the [`shown_now`] items on `today`, and
+/// `## Milestones` with the last [`MILESTONE_LINES`], newest first. An empty
+/// part prints its heading and `(none)`.
+#[must_use]
+pub fn block(
+    profile: Option<&ProfileView>,
+    now: &[NowItem],
+    milestones: &[Milestone],
+    today: Date,
+) -> String {
     let mut out = String::new();
     match profile {
         Some(p) => {
@@ -1078,18 +1144,13 @@ pub fn block(profile: Option<&ProfileView>, now: &[NowItem], milestones: &[Miles
         None => out.push_str("## Profile\n(none)\n"),
     }
     out.push_str("## Now\n");
-    let mut now: Vec<&NowItem> = now.iter().filter(|item| item.closed.is_none()).collect();
-    now.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.stem.cmp(&b.stem)));
+    let now = shown_now(now, today);
     if now.is_empty() {
         out.push_str("(none)\n");
     }
     for n in now {
-        out.push_str(&format!(
-            "- {} · due {} · {}\n",
-            n.stem,
-            crate::record::nullable_date::format(n.date),
-            n.title
-        ));
+        out.push_str(&now_line(n, today));
+        out.push('\n');
     }
     out.push_str("## Milestones\n");
     let shown = newest_milestones(milestones);

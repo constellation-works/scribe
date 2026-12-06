@@ -58,7 +58,7 @@ pub(super) fn run(args: &BriefArgs, ctx: &Context) -> Result<Output, CliError> {
         provider: ctx.provider(),
     };
     let Outcome::Page(page) = exec(ctx, Command::Brief(input))?;
-    let block = MemoryBlockPayload::from_view(&page.view, ctx.root());
+    let block = MemoryBlockPayload::from_view(&page.view, page.today, ctx.root());
     let mut payload = BriefPayload::new(&page.brief, block);
     payload.text = page.brief.text_with_ids(&page.ids);
     Ok(Output::Show {

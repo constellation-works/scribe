@@ -13,7 +13,7 @@ undone, so it needs --confirm. The profile is corrected by editing
 memory/profile.md: the next refresh takes the edit as the user's correction.
 
 Examples:
-  scribe memory forget 2026-12-01-hackathon-deadline --author opus --confirm";
+  scribe memory forget 2099-12-01-hackathon-deadline --author opus --confirm";
 
 /// Arguments to `memory forget`.
 #[derive(Debug, Args)]

@@ -2,13 +2,13 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-05
+updated_date: 2026-12-06
 last_validated: 2026-11-24
 status: Draft
 feature: scribe
 doc_role: design
 type: design
-summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads local provider transcripts); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database, and an amendment approved 2026-12-05 (format and migration built) to §15.4–§15.6 checks `now` admission in code, shows `now` items for 2 days after their date and lets a session close one; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the replacement jobs and §19.5 adapter deletion and config migration are built) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs.
+summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads local provider transcripts); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database, and an amendment approved 2026-12-05 (built) to §15.4–§15.6 checks `now` admission in code, shows `now` items for 2 days after their date, lets a session close one and settles closed items weekly; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the replacement jobs and §19.5 adapter deletion and config migration are built) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs.
 tags: [scribe, plugin, architecture]
 paths: ["crates/**", "plugin/**", "scripts/**", "Makefile"]
 related_features: [scribe]
@@ -5608,15 +5608,6 @@ opens nothing, as an empty subject does today.
 
 ### 15.4 The brief: one session-start page
 
-> **Amendment (approved 2026-12-05), not yet built.** The `## Now` row of the
-> table below, the "What the page leaves out" item and the paragraph after
-> them are part of the approved `now` amendment
-> of [§15.5](#155-memory-one-fixed-shape). Until it is built, the brief shows
-> every retained `now` item, nearest date first, with no date cutoff: the
-> 14-day `expired` check only makes an item eligible for the weekly job to
-> settle it (§15.6), and the row stays on the page until that run (or
-> `scribe memory forget`) removes it.
-
 `scribe brief` is **the** session-start page. It is one **model-free,
 read-only** command (no lock, no write, no audit) that only puts stored text
 together. The `SessionStart` hook injects it, and a manual instruction ("run
@@ -5769,20 +5760,17 @@ memory/
 Memory files are prose. Each is written whole by scribe through
 `write_atomic`. The frontmatter is small and the body is Markdown.
 
-**`now`** (amendment approved 2026-12-05; format, migration, checks 3, 4
-and 7 and the routing to `next` built): a dated plan, event
+**`now`** (amendment approved 2026-12-05, built): a dated plan, event
 or deadline of the user's own, in the user's own words. Each item rests on
 one verbatim quote of the user's typed turn, and that quote carries the date
 or the deadline. This is the standard a `#scribe` entry meets (§15.3): a
 sentence that holds only because the user said it, with the words kept.
 
-This amendment replaces the `now` rules first written here, which are built
-as they stood: a dated item from the user's turns, with the "the user's own
-plan" test only in the prompt. The built brief renders every retained `now`
-file with no date cutoff; the 14 days only make an item eligible for the
-weekly job to settle it (§15.6), and the row stays visible until that run
-(or `scribe memory forget`) removes it. The owner approved it on
-2026-12-05; until it is built, the rules above still apply.
+This amendment replaced the `now` rules first written here: a dated item
+from the user's turns, with the "the user's own plan" test only in the
+prompt. The brief used to render every retained `now` file with no date
+cutoff, and the row stayed visible until the weekly job (§15.6) or `scribe
+memory forget` removed it. The owner approved the amendment on 2026-12-05.
 
 **Observed need** (one user's store, read 2026-12-05). `now/` held six
 items, all in the past, and the brief showed all six. None was a plan, event
@@ -5886,14 +5874,13 @@ memory tally and its audit line.
      says "the user", even when `[user] name` is set, because memory is the
      generic shape every user gets.
 
-     Pinned is exempt from both checks, but only under the approved refresh
-     amendment (§15.6), which is not yet built: once built, `apply` runs the
-     `memory_named` test on the six generated profile sections (every section
-     but Pinned) and on each promoted milestone, without reading Pinned. The
-     session-pass screening above is built and unchanged: it runs on
-     session-pass memory elements, which have no Pinned section. For the
-     refresh amendment, `memory_named` covers the generated sections and
-     promoted milestones, and nothing else.
+     Pinned is exempt from both checks. The weekly job's `apply` (§15.6)
+     runs the name test (`profile_named`) on the six generated profile
+     sections (every section but Pinned) and `memory_named` on each promoted
+     milestone, without reading Pinned. The session-pass screening above runs
+     on session-pass memory elements, which have no Pinned section. In the
+     refresh, the test covers the generated sections and promoted milestones,
+     and nothing else.
 8. **Sensitive and mood** (unchanged). Codes `memory_sensitive` and
    `memory_inferred`.
 
@@ -5960,9 +5947,11 @@ Tuesday") completes one; a completion from another session is refused as
 unknown. The resulting item cites both the candidate's message and the dating
 turn; both belong to that same session. A newly written item's `sources`
 therefore contains that one session. If completion updates an existing `now`
-item by update target or matching dated stem, it keeps that item's existing
-`sources` and adds the candidate's session. When the session goes `final`, its
-pending candidates are dropped. Checks 3, 4 and 7 run on the candidate too, so
+open item by update target or matching dated stem, it keeps that item's existing
+`sources` and adds the candidate's session. A dated answer targeting a closed
+item, explicitly or by matching stem, is refused as `memory_unknown`; it
+leaves the item, its citations and any pending candidate unchanged. When the
+session goes `final`, its pending candidates are dropped. Checks 3, 4 and 7 run on the candidate too, so
 an agent task never waits as a candidate. A candidate keeps only the model's
 subject and text, so the store screens it against the user's own words of its
 original turn (found by its message id in the session's transcript): a
@@ -6003,10 +5992,17 @@ event. The update passes checks 1–8 like a new item.
 close it. After the 14 days, or at the first weekly run after it is closed,
 the weekly job (§15.6) promotes it to a milestone if it qualifies, or moves
 it to the `memory_history` table, where `scribe search --kind memory` still
-finds it. `scribe search` ranks entries, sessions and messages only today
-(`RecordKind`, `crates/scribe-core/src/apps/search/rules.rs`); this
-amendment adds `--kind memory` over `now/`, `milestones/` and
-`memory_history`.
+finds it. `scribe search --kind memory` (`RecordKind::Memory`,
+`crates/scribe-core/src/apps/search/rules/memory.rs`) ranks the items of
+`now/` (open and closed), `milestones/` and the `now` and milestone rows of
+`memory_history` with the same BM25 as the other kinds. A hit's cite is the
+item's id, which `scribe memory show` prints; its status is `open`,
+`happened` or `cancelled` for a `now` item, `milestone`, or `history`. A
+`now` item's `said` quote is searched with its title and text. Memory
+carries no tag, project, topic or group, so `--tag`, `--project`, `--topic`
+and `--group` are usage errors with `--kind memory`; `--since` and
+`--until` read the item's own date. A search with no `--kind` still ranks
+entries and sessions only.
 
 **What the amendment changes.**
 
@@ -6028,6 +6024,10 @@ amendment adds `--kind memory` over `now/`, `milestones/` and
   `CANCEL_WORDS`, the work-reference patterns, and `memory::when`.
 - The memory prompt says "the user" for memory elements, whatever `[user]
   name` is.
+- **Built by ORB-32703.** The brief's `## Now` window and the `due` and
+  `passed` lines (§15.4; `memory::shown_now`, `NOW_SHOWN_DAYS`), the weekly
+  job's settling of closed items, its `profile_named` check (§15.6) and
+  `scribe search --kind memory`. `memory rules` gains `now_shown_days`.
 
 **Migration (built by ORB-32699).** A `now` file written before the
 amendment has no `said`, so the new checks cannot be re-run on its quote.
@@ -6073,8 +6073,10 @@ headings are fixed in code, in this order:
 | How they work | descriptive habits, each linking the preference entries that bind (`preferences-12`); never states a rule of its own |
 | Pinned | the user's own text, which every rebuild copies with trailing whitespace (newline, carriage return, space, tab) aside |
 
-- **Pinned.** The job never changes it. A user who wants a fact kept writes
-  it there.
+- **Pinned.** The job never changes its body apart from trailing whitespace
+  (newline, carriage return, space, tab) at the end: the rebuild may
+  normalize that trailing whitespace and ensures a final newline. A user
+  who wants a fact kept writes it there.
 - **Hand edits.** An edit outside Pinned is detected: the file's sha256
   differs from the last stored revision. The job then receives the diff as
   the user's corrections. A correction wins over the job's sources unless a
@@ -6106,16 +6108,10 @@ a `now` file (`raised: {at, session}`), set by `scribe memory ack <id>`.
 - `memory forget` clears the item's history, cited turns and older file
   copies from the memory journal. It truncates the WAL after committing
   the deletion.
-- The `now` amendment (approved, above) adds its own changes, listed under
-  "What the amendment changes".
+- The `now` amendment (approved and built, above) adds its own changes,
+  listed under "What the amendment changes".
 
 ### 15.6 The weekly profile job
-
-> **Amendment (approved 2026-12-05), not yet built.** The `now` input, the
-> settling of passed and closed items and "No new admission" below are
-> part of the approved `now` amendment of
-> [§15.5](#155-memory-one-fixed-shape). Until it is built, the job settles
-> only items more than 14 days past their date.
 
 `scribe memory refresh` rebuilds `profile.md` and settles passed `now`
 items. The rebuild is the Orbit job `scribe-memory-refresh`
@@ -6163,9 +6159,8 @@ idempotent: a second run with nothing new writes nothing.
 3. `apply` (`scribe.memory-refresh-apply`, 60 s) takes the answer and the
    basis and runs the output checks below and the write under the lock. When
    a check refuses (`profile_shape`, `profile_pinned`, `profile_too_long`,
-   `profile_unknown_link`, `profile_sensitive`, `profile_milestone` or,
-   once the amendment is built, `profile_named`) it
-   writes nothing and returns `status: retry` with a correction naming the
+   `profile_unknown_link`, `profile_sensitive`, `profile_milestone` or
+   `profile_named`) it writes nothing and returns `status: retry` with a correction naming the
    code.
 4. `refresh_retry` runs the activity once more with that `correction`, and
    `apply_retry` applies its answer with `allow_retry: false`. This is the
@@ -6173,31 +6168,40 @@ idempotent: a second run with nothing new writes nothing.
    stays. Any other `apply` error (such as `memory_changed`) fails the run
    without a retry.
 
-**Settling** (approved, not yet built). `prepare` lists as passed every `now` item that is
-past its 14 days **or** closed. `apply` re-checks each under the lock: a
-named stem must still exist and be past its 14 days or closed. For each,
-the job promotes it to a milestone if it changed a profile fact or the user
-called it one, and otherwise moves it to `memory_history`. A `cancelled`
-item is never promoted.
+**Settling.** `prepare` lists as passed every `now` item that is past its 14
+days **or** closed (`memory::settles`), each with its stem, date and title
+(the prepare output carries no kind or outcome: the plugin's tool contract
+stays as it was); the open items still inside their 14
+days go to the model as `now`. A closed item is therefore settled by the
+first run after the close, whatever its date. `apply` re-checks each under
+the lock: a named stem must still exist and be past its 14 days or closed
+(`memory_changed` otherwise). For each, the job promotes it to a milestone if
+it changed a profile fact or the user called it one, and otherwise moves it
+to `memory_history`. A `cancelled` item is never promoted: a milestone that
+names one is refused `profile_milestone`.
 
-**No new admission** (approved, not yet built). The weekly job never writes a `now` item;
-it only settles them. Its prompt (`profile_refresh.yaml`) gains: "Write the
-user as 'the user'; never a personal name." `apply` runs the `memory_named`
-test of §15.5 on the generated profile sections and on each promoted
-milestone, and refuses with `profile_named` and the existing one retry.
-Pinned is exempt (§15.5 item 7): the test does not read it, and the "the
-user" clause does not apply to it.
+**No new admission.** The weekly job never writes a `now` item; it only
+settles them. Its prompt (`profile_refresh.yaml`) says: "Write the user as
+'the user'; never a personal name." `apply` reads the known user names
+through the CLI's `Locale` port (`[user] name`, the OS account's login and
+full name; there is no session cwd, so no git `user.name`) and refuses with
+`profile_named`, and the existing one retry, when a generated profile
+section holds one of them as a whole word, or when a promoted milestone
+holds one or does not say "the user" (`memory_named` of §15.5 on the
+milestone, as on a `now` item). A generated section need not say "the
+user". Pinned is exempt (§15.5 item 7): the test does not read it, and the
+"the user" clause does not apply to it.
 
 **Output checks** (model-free, before anything is written):
 
-- the seven headings, exactly, in order;
-- Pinned unchanged apart from trailing whitespace (newline, carriage return,
-  space, tab);
-- at most 6,000 characters;
-- every linked entry id exists;
-- the redactor leaves it unchanged, and the credential and sensitive gates
-  pass;
-- once the amendment is built, `memory_named` on the generated sections and
+- whole-document shape: the seven headings, exactly, in order;
+- Pinned body unchanged apart from trailing whitespace (newline, carriage
+  return, space, tab) at the end;
+- whole-document size: at most 6,000 characters, Pinned included;
+- generated-section checks (Pinned exempt; they run on the six generated
+  sections only): every linked entry id exists; the redactor leaves the
+  generated text unchanged, and the credential and sensitive gates pass;
+- `profile_named`: `memory_named` on the generated sections (names only) and
   each promoted milestone, Pinned exempt;
 - any promoted milestones named by stem and date.
 
@@ -6206,10 +6210,8 @@ next run retries.
 
 **Regression.** A refresh whose Pinned section matches apart from trailing
 whitespace and holds a known user name (for example `[user] name`) survives:
-`profile_pinned` is not raised, and — once the amendment is built — neither
-is `profile_named`. The same name in a generated section will be refused
-`profile_named` once the amendment is built; until then no `profile_named`
-check runs on refresh output.
+`profile_pinned` is not raised, and neither is `profile_named`. The same name
+in a generated section is refused `profile_named`.
 
 **Write.** Files sit outside SQLite, so no transaction covers them. Every
 memory write (this job, and the pass's `now` and milestone writes) follows
@@ -6218,8 +6220,8 @@ one order, with a **journal** in the database:
 1. **Commit, before any file is touched.** One transaction holds:
    - the new revision row;
    - the cursor;
-   - the `memory_history` rows for the `now` files past their 14 days
-     (and, once the amendment is built, the closed ones);
+   - the `memory_history` rows for the `now` files past their 14 days or
+     closed, except those promoted to a milestone;
    - one audit row per file;
    - one `memory_journal` row listing the file operations with their full
      content: write `profile.md`, write each promoted milestone, remove
@@ -7832,7 +7834,7 @@ This boundary preserves every security and correctness guarantee of the former i
 
 1. **No raw store or transcript writes by the agent.** The `agent_loop` activities run with `fsProfile: reviewer`, `require_response_envelope: true`, `on_denial: terminate`, `output_schema_json` matching the existing contract schema, and no tool grants (`tools: []` plus a `tool_disallow_list` covering all mutating Orbit tools). They never read `scribe.db` directly, never read raw transcripts outside the bounded prepared window, and never bypass provenance checks.
 2. **Offline plugin backend (`network: none`).** Once `scribe` stops spawning `claude` and `codex`, `plugin/.orbit-plugin/plugin.yaml` removes `claude` from `requires.programs` (keeping `[scribe]`), narrows `permissions.network` from `any` to `none`, and empties `permissions.env_pass` (no `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` enters `scribe plugin call`). `permissions.fs` retains `read: ["{{config.root}}", "{{config.transcripts}}", "{{config.codex_home}}", "{{config.antigravity_home}}"]` and `write: ["{{config.root}}", "{{plugin_state}}"]` so the deterministic `plugin.tool_call` steps continue to read transcripts and commit to `scribe.db` on any host.
-3. **All verification remains deterministic code.** Verbatim term and candidate quotes, `own_span` and trigger-admission rechecks, `Pinned` byte-identity, `profile::check` entry-link and sensitive gates, sealed-segment immutability, redaction, memory journals, and admission of audit starts all execute inside `apply` under the `scribe.db` write transaction.
+3. **All verification remains deterministic code.** Verbatim term and candidate quotes, `own_span` and trigger-admission rechecks, `Pinned` body equality apart from trailing whitespace (newline, carriage return, space, tab), `profile::check` entry-link and sensitive gates on the generated sections only, sealed-segment immutability, redaction, memory journals, and admission of audit starts all execute inside `apply` under the `scribe.db` write transaction.
 4. **Pure preparation and validation in `scribe-tools`.** Per [specs/architecture.md](./specs/architecture.md#scribe-tools), the pure request-serialization shapes (`SessionRequest` / `SessionHeaderRequest` / `ProfileRequest` / `CloseEvidence` payloads) and pure answer-shape / repair helpers live in `scribe-tools`, while store-coupled load/commit flows live in `apps/{session,memory,group}/`.
 
 ### 19.3 Replacing each of the five callers
@@ -7858,9 +7860,9 @@ The `scribe-session-pass` routine (`*/5 * * * *`, seeded `enabled: false`, `poli
      - Starts no session or window once 50 s (`PASS_START_BY_SECONDS`) have passed since selection, or after an earlier `deadline_epoch_s`. The run's first window always starts. Known work left in the run counts in `remaining`.
      - Admits up to `MAX_PER_RUN = 5` distinct switched-on sessions whose retry delay has elapsed. A hook's due flag admits the session as before, including its final pass. For an unmarked session with an open record or no record yet, the first prepare checks for conversation past `scribed_through`. Named sessions keep their explicit selection and bypass retry backoff.
      - The catch-up scan checks at most 64 unmarked transcripts per run. It opens each through the provider's provenance checks and reads at most 256 KiB from the tail, plus at most 64 KiB from the opening Codex metadata. It considers complete records and uses the same conversation filters as the pass. A visible cursor uses transcript order. When the cursor is outside the tail, only messages newer than its stored segment endpoint (or the record's last write if it has no segment) supply evidence. A session without a cursor can qualify with any conversation in the tail. The bounded probe can miss turns outside its sample, for example behind an oversized trailing tool record.
-     - When there are more than 64 candidates, prepare saves the last checked short session number and the next run continues after it, wrapping around. A missing or unreadable transcript produces a warning with its session id and code and does not qualify. Across hook-marked and discovered sessions, the least recently recorded goes first, using switch-on time before the first record and the session id to break ties. A growing live session moves back after making progress. The model-free `session pass` CLI previews this selection without advancing the scan position. [Decision](4_decisions.md#session-passes-catch-up-after-hooks-miss-turns).
+     - When there are more than 64 candidates, prepare saves the last checked short session number and the next run continues after it, wrapping around. A missing or unreadable transcript produces a warning with its session id and code and does not qualify. Each Claude or Codex batch lists the transcripts in one walk: a session id named by several transcripts is skipped as ambiguous without blocking the others, and a listing failure (a read error or the 100,000-entry cap) skips that provider with one warning instead of repeating the walk for each candidate. Across hook-marked and discovered sessions, the least recently recorded goes first, using switch-on time before the first record and the session id to break ties. A growing live session moves back after making progress. The model-free `session pass` CLI previews this selection without advancing the scan position. [Decision](4_decisions.md#session-passes-catch-up-after-hooks-miss-turns).
      - **Model-free short-circuits**: a hook-marked or named session with no transcript or messages yet can still return `waiting`, and one with nothing after `scribed_through` can settle as `unchanged` or finalize. A catch-up hit must still contain new conversation on the normal full read before it starts an `agent_loop`. The probe does not set the due flag.
-     - Otherwise returns `{done: false, needs_model: true, basis, window_request, cursor}`. The basis records the session id, control switch, record revision, window endpoint, transcript digest and the stems of the `now` items the request listed (§15.5): apply keeps only those, so a close may name only an item the model was shown, and an item another session added since prepare is not closable by that answer. The cursor carries admission, remaining claim and memory slots, and a catalog run's selection (author and project). Both are sealed: prepare refuses a continuation whose cursor no longer matches its seal, names more sessions than the selection admits, or is paired with a `catalog` selection other than the one the cursor carries (and re-checks a catalog run's author, single named session and catalog switch on every continuation), and apply and the failure tool refuse a changed basis, a basis paired with another cursor, or a `previous_status` that is not the status the first answer recomputes to (`invalid_input`).
+     - Otherwise returns `{done: false, needs_model: true, basis, window_request, cursor}`. The basis records the session id, control switch, record revision, window endpoint, transcript digest and the stems of the `now` items the request listed (§15.5): apply keeps only those, so a close may name only an item the model was shown, and an item another session added since prepare is not closable by that answer. The cursor carries admission, remaining claim and memory slots, and a catalog run's selection (author and project). Both are sealed: prepare refuses a continuation whose cursor no longer matches its seal, names more sessions than the selection admits, or is paired with a `catalog` selection other than the one the cursor carries (and re-checks a catalog run's author, single named session and catalog switch on every continuation), and apply and the failure tool refuse a changed basis (a basis an earlier scribe sealed, before it listed the `now` items, is refused as `invalid_input` with "run prepare again for this session": it carries no list a close could be checked against, so it is never accepted), a basis paired with another cursor, or a `previous_status` that is not the status the first answer recomputes to (`invalid_input`).
    - **`distill`** dispatches `scribe_session_distill` only when `needs_model` is true and collects its `SessionAnswer`. The job uses fan-in to carry structured outputs and to reach the failure tool when a provider step fails. A fan-in holds the activity's step output, which is the answer beside Orbit's own record of the invocation (`provider`, `argv_redacted`, `exit_code`, `final_message` and the like); `response_result_fields` names the keys that are the model's. Every apply tool that takes an activity output (`session-pass-apply`, `session-rebuild-apply`, `memory-refresh-apply`) keeps those keys and parses only them, so `SessionAnswer`, `SessionHeader` and `ProfileAnswer` still refuse a field the model itself adds. An output without the list is the answer as it stands (the CLI's `pass-apply`).
    - **`apply` (`plugin.tool_call`: `scribe.session-pass-apply`)**: a model-free iteration carries its cursor forward. With an answer:
      - Runs `pass::check` against the re-read transcript slice up to `window_end_uuid` and the `window_request`.
@@ -7915,7 +7917,7 @@ The `scribe-memory-refresh` routine (`0 5 * * 0`, seeded `enabled: false`, `poli
 2. **`rebuild` (`when: "{{ steps.prepare.output.nothing_new }} == false"`, single-iteration loop, `max_iterations: 1`)**:
    - **`refresh` (`agent_loop`: `scribe_profile_refresh`, `output_schema_json: PROFILE_SCHEMA`, `fsProfile: reviewer`, `tools: []`, unconditional inside the loop)**: produces `ProfileAnswer` (`{profile, milestones}`). Its step output also carries Orbit's record of the invocation; `memory-refresh-apply` reads only the keys `response_result_fields` names (§19.3.1) and still refuses an unknown field among them.
    - **`apply` (`plugin.tool_call`: `scribe.memory-refresh-apply`, unconditional inside the loop, `allow_retry: true`)**:
-     - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` must match both the ID and current `updated` timestamp of one of those sessions; it must not be in the future or skip an unread active session between the cursor and it. `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order, `Pinned` unchanged apart from trailing whitespace, <= 6,000 chars, every `<tag>-<n>` in `known`, redactor/finance/sensitive gates) and milestone bounds, and, once the amendment is built, `memory_named` on the generated sections and promoted milestones (`Pinned` exempt, §15.5 item 7); it commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
+     - Runs `write_refresh`: verifies `Basis` still matches (`memory_changed`) and no read session was forgotten, and recomputes under the write lock what `prepare` covers rather than trusting the request: every `passed_stems` entry must name a `now` item past its 14 days today or closed, every `session_ids` entry an active session after the cursor (at most 40), and `cursor_to` must match both the ID and current `updated` timestamp of one of those sessions; it must not be in the future or skip an unread active session between the cursor and it. `backlog` is recounted. A request outside that refuses with `memory_changed` and writes nothing. It then validates `profile::check` (7 headings in order and <= 6,000 chars on the whole document including Pinned; `Pinned` body unchanged apart from trailing whitespace; every `<tag>-<n>` in `known` and redactor/finance/sensitive gates on the generated sections only, Pinned exempt) and milestone bounds (a milestone from a `cancelled` item is refused), and `profile_named` on the generated sections and `memory_named` on promoted milestones (`Pinned` exempt, §15.5 item 7); it commits the new revision, milestones, history rows, cursor, and `memory_journal`, writes `profile.md` / milestone files / removals, closes the journal, and audits `memory refresh`.
      - If profile or milestone validation refuses, the first apply writes nothing and returns `{status: "retry", code, correction}`. The code identifies the refusal and the correction tells the retry activity what to fix; the job passes that correction to one conditional `refresh_retry` (`when: "{{ steps.apply.output.status }} == retry"`, `scribe_profile_refresh`), then applies its answer with `allow_retry: false`. If the corrected answer passes validation, `apply_retry` commits and returns `status: "written"`; if it is refused again, final apply returns an error with the refusal code and fails the run. Other apply errors such as `memory_changed` fail immediately without retry.
    - The two agent steps (`refresh`, `refresh_retry`) have a 300-second `timeout_seconds`, as `scribe-group-close`; `prepare` and the apply steps have 60.
    - Orbit renders a tool step's `default_input` and nothing under `config`; the refresh and group-close jobs template tool inputs under `default_input.input`, as do the session pass, catalog, and rebuild jobs. A `when:` may read only the output of a step that always runs, so the `rebuild` loop carries the `nothing_new == false` guard while `refresh` and `apply` carry none of their own; the retry steps read `apply`'s status, which always runs inside the loop.

@@ -10,7 +10,8 @@ use crate::MemoryVerbs;
 use crate::ProposalVerbs;
 use crate::apps::memory::{
     ApplyRefreshOutcome, ApplyRefreshRequest, Command as MemoryCommand, Error as MemoryError,
-    Outcome as MemoryOutcome, PreparedRefresh, WindowMemory as PassMemory, WindowMemoryTestWrites,
+    Outcome as MemoryOutcome, PreparedRefresh, RefreshWritten, WindowMemory as PassMemory,
+    WindowMemoryTestWrites,
 };
 use crate::apps::store::{Command as StoreCommand, Outcome as StoreOutcome};
 use crate::composition::Context;
@@ -469,6 +470,7 @@ fn a_refresh_resumes_from_its_cursor_keeps_pinned_and_is_idempotent() {
                 allow_retry: false,
             },
             &redactor,
+            &crate::memory::Guard::default(),
             now,
         )
         .unwrap();
@@ -592,7 +594,7 @@ fn a_passed_now_item_becomes_a_milestone_or_history_after_fourteen_days() {
         now: Some(String::from("2026-11-01-not-a-passed-item")),
         date: String::from("2026-11-01"),
         title: String::from("Bad milestone"),
-        text: String::from("Not in passed."),
+        text: String::from("The user has no such item."),
     });
     assert!(matches!(
         apply_at(&store, &prepared, bad, true, now).unwrap(),
@@ -606,7 +608,7 @@ fn a_passed_now_item_becomes_a_milestone_or_history_after_fourteen_days() {
         now: Some(String::from("2026-11-05-release-ships")),
         date: String::from("2026-11-05"),
         title: String::from("Release shipped"),
-        text: String::from("The release shipped."),
+        text: String::from("The user's release shipped."),
     });
     let ApplyRefreshOutcome::Written(written) =
         apply_at(&store, &prepared, promoted, false, now).unwrap()
@@ -958,4 +960,183 @@ fn closing_is_journaled_cited_and_excluded_from_context() {
         )
         .unwrap();
     assert_eq!(count, 1);
+}
+
+/// A close written by `later` on 2026-12-12 at noon.
+fn close_item(store: &Store, stem: &str, outcome: crate::store::CloseOutcome, n: u32) {
+    let at = time::macros::datetime!(2026-12-12 12:00 UTC);
+    let mut close = draft("", None);
+    close.checked.kind = ElementKind::Close;
+    close.checked.update = Some(stem.parse().unwrap());
+    close.checked.outcome = Some(outcome);
+    close.checked.quote = match outcome {
+        crate::store::CloseOutcome::Happened => "It happened",
+        crate::store::CloseOutcome::Cancelled => "The visit is called off",
+    }
+    .into();
+    close.turn = close.checked.quote.clone();
+    close.at = at;
+    store
+        .write_pass_memory(
+            &pass(vec![close], false),
+            &Redactor::default(),
+            &record(n, at),
+        )
+        .unwrap();
+}
+
+#[test]
+fn the_first_refresh_after_a_close_settles_the_item_and_never_promotes_a_cancelled_one() {
+    let dir = private_tempdir();
+    let store = Store::open(dir.path().join("store"));
+    let first = record(1, T0);
+    store
+        .write_pass_memory(
+            &pass(
+                vec![
+                    draft("Sister's wedding", Some(date!(2026 - 12 - 12))),
+                    draft("Dentist", Some(date!(2026 - 12 - 13))),
+                    draft("Conference", Some(date!(2026 - 12 - 14))),
+                ],
+                false,
+            ),
+            &Redactor::default(),
+            &first,
+        )
+        .unwrap();
+    // Only 2026-12-12 and later items exist, all well inside their 14 days:
+    // with nothing closed, nothing is due.
+    let now = time::macros::datetime!(2026-12-13 08:00 UTC);
+    assert!(prepare_at(&store, now).nothing_new);
+    close_item(
+        &store,
+        "2026-12-12-sister-s-wedding",
+        crate::store::CloseOutcome::Happened,
+        2,
+    );
+    close_item(
+        &store,
+        "2026-12-13-dentist",
+        crate::store::CloseOutcome::Cancelled,
+        3,
+    );
+    let prepared = prepare_at(&store, now);
+    let passed: Vec<&str> = prepared.passed_stems.iter().map(|s| s.as_str()).collect();
+    assert_eq!(
+        passed,
+        ["2026-12-12-sister-s-wedding", "2026-12-13-dentist"]
+    );
+    let inputs = prepared.inputs.as_ref().unwrap();
+    let titled: Vec<&str> = inputs.passed.iter().map(|p| p.stem.as_str()).collect();
+    assert_eq!(titled, passed, "the model reads each settled item");
+    let open: Vec<&str> = inputs.now.iter().map(|n| n.stem.as_str()).collect();
+    assert_eq!(
+        open,
+        ["2026-12-14-conference"],
+        "an open item is not settled"
+    );
+
+    // A cancelled item is never promoted.
+    let mut cancelled = answer(profile::template());
+    cancelled.milestones.push(ProfileMilestoneAnswer {
+        now: Some(String::from("2026-12-13-dentist")),
+        date: String::from("2026-12-13"),
+        title: String::from("Dentist visit"),
+        text: String::from("The user saw the dentist."),
+    });
+    assert_eq!(
+        refused_code(apply_at(&store, &prepared, cancelled, false, now)),
+        "profile_milestone"
+    );
+
+    let mut promoted = answer(profile::template());
+    promoted.milestones.push(ProfileMilestoneAnswer {
+        now: Some(String::from("2026-12-12-sister-s-wedding")),
+        date: String::from("2026-12-12"),
+        title: String::from("Sister's wedding"),
+        text: String::from("The user's sister married."),
+    });
+    let ApplyRefreshOutcome::Written(written) =
+        apply_at(&store, &prepared, promoted, false, now).unwrap()
+    else {
+        panic!("expected written");
+    };
+    assert_eq!(
+        written.removed,
+        ["2026-12-12-sister-s-wedding", "2026-12-13-dentist"]
+    );
+    let view = store.memory_view().unwrap();
+    let left: Vec<&str> = view.now.iter().map(|n| n.stem.as_str()).collect();
+    assert_eq!(left, ["2026-12-14-conference"]);
+    assert_eq!(view.milestones.len(), 1);
+    let archive = store.memory_archive().unwrap();
+    let kept: Vec<&str> = archive.iter().map(|r| r.item.as_str()).collect();
+    assert_eq!(
+        kept,
+        ["2026-12-13-dentist"],
+        "only the unpromoted item moves to history"
+    );
+    assert!(
+        prepare_at(&store, now).nothing_new,
+        "a second run settles nothing"
+    );
+}
+
+/// `apply` refuses a known user name in a generated section or a promoted
+/// milestone as `profile_named`.
+#[test]
+fn an_apply_naming_the_user_outside_pinned_is_refused() {
+    let dir = private_tempdir();
+    let store = Store::open(dir.path().join("store"));
+    let first = record(1, T0);
+    store
+        .write_pass_memory(
+            &pass(
+                vec![draft("Release ships", Some(date!(2026 - 11 - 05)))],
+                false,
+            ),
+            &Redactor::default(),
+            &first,
+        )
+        .unwrap();
+    let now = T0 + Duration::days(25);
+    let prepared = prepare_at(&store, now);
+    let guard = crate::memory::Guard::new(["Daniel Smith"], time::UtcOffset::UTC);
+    let write = |answer: ProfileAnswer| {
+        store.write_refresh_prepared(
+            &request_for(&prepared, answer, false),
+            &Redactor::default(),
+            &guard,
+            now,
+        )
+    };
+    let code = |result: crate::Result<RefreshWritten>| match result {
+        Err(err) => err.code(),
+        Ok(_) => "written",
+    };
+
+    let named = with_section(
+        &profile::template(),
+        "Projects",
+        "- Daniel works on scribe.",
+    );
+    assert_eq!(code(write(answer(named))), "profile_named");
+
+    let mut kept;
+    kept = answer(profile::template());
+    kept.milestones.push(ProfileMilestoneAnswer {
+        now: Some(String::from("2026-11-05-release-ships")),
+        date: String::from("2026-11-05"),
+        title: String::from("Release shipped"),
+        text: String::from("Daniel shipped the release."),
+    });
+    assert_eq!(code(write(kept.clone())), "profile_named");
+    kept.milestones[0].text = String::from("The release shipped.");
+    assert_eq!(
+        code(write(kept.clone())),
+        "profile_named",
+        "a milestone's text says 'the user'"
+    );
+    kept.milestones[0].text = String::from("The user shipped the release.");
+    assert_eq!(code(write(kept)), "written");
 }

@@ -159,10 +159,14 @@ pub(crate) struct MemoryBlockPayload {
 }
 
 impl MemoryBlockPayload {
-    /// The block of `view`, with the root it was read from for notices.
-    pub(crate) fn from_view(view: &scribe_core::MemoryView, root: &std::path::Path) -> Self {
-        let mut now: Vec<&scribe_core::memory::NowItem> = view.now.iter().collect();
-        now.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.stem.cmp(&b.stem)));
+    /// The block of `view` read on `today`, with the root it was read from
+    /// for notices.
+    pub(crate) fn from_view(
+        view: &scribe_core::MemoryView,
+        today: time::Date,
+        root: &std::path::Path,
+    ) -> Self {
+        let now = scribe_core::memory::shown_now(&view.now, today);
         let warnings = scribe_core::apps::memory::warnings(view, root);
         Self {
             profile: view.profile.as_ref().map(|p| ProfileBlockPayload {
@@ -185,7 +189,7 @@ impl MemoryBlockPayload {
                     title: m.title.clone(),
                 })
                 .collect(),
-            text: scribe_core::apps::memory::text(view),
+            text: scribe_core::apps::memory::text(view, today),
             warnings,
         }
     }
@@ -238,6 +242,11 @@ impl MemoryRulesPayload {
                     "now_keep_days",
                     serde_json::Value::from(m::NOW_KEEP_DAYS),
                     "a now item stays this many days after its date, then the weekly refresh makes it a milestone or history",
+                ),
+                rule(
+                    "now_shown_days",
+                    serde_json::Value::from(m::NOW_SHOWN_DAYS),
+                    "the memory block shows an open now item until this many days after its date, as due, then passed; a closed item is never shown",
                 ),
                 rule(
                     "milestone_lines",

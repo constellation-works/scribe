@@ -99,6 +99,12 @@ pub(crate) fn discovered_for(ctx: &Context) -> Result<Discovered, CommandError> 
     transcript::discovered_for(&scope(ctx)).map_err(listing)
 }
 
+/// [`discovered_for`] that reports duplicate ids instead of failing
+/// ([`transcript::listed_for`]).
+pub(crate) fn listed_for(ctx: &Context) -> Result<Discovered, CommandError> {
+    transcript::listed_for(&scope(ctx)).map_err(listing)
+}
+
 /// The transcript of `id` alone ([`transcript::locate_own`]).
 pub(crate) fn locate_own(ctx: &Context, id: &SessionId) -> Result<Option<PathBuf>, CommandError> {
     transcript::locate_own(&scope(ctx), id).map_err(listing)

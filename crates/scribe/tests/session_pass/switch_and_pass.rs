@@ -732,3 +732,85 @@ fn a_continuation_prepare_refuses_a_catalog_run_whose_switch_is_not_a_catalog_sw
     let (code, message) = plugin_pass_refusal(&setup, "prepare", next);
     assert_eq!(code, "invalid_input", "{message}");
 }
+
+/// Re-seal `basis` as the scribe that sealed no `memory_stems` did.
+fn earlier_sealed(basis: &Value) -> Value {
+    use sha2::{Digest, Sha256};
+
+    let fields = json!([
+        basis["session_id"],
+        basis["expected_updated"],
+        basis["expected_through"],
+        basis["switch"],
+        basis["window_end_uuid"],
+        basis["last_window"],
+        basis["digest"],
+        basis["catalog"],
+        basis["cursor_seal"],
+    ]);
+    let sealed = Sha256::digest(json!(["basis", fields]).to_string().as_bytes());
+    let mut earlier = basis.clone();
+    earlier.as_object_mut().unwrap().remove("memory_stems");
+    let hex: String = sealed.iter().map(|byte| format!("{byte:02x}")).collect();
+    earlier["seal"] = json!(hex);
+    earlier
+}
+
+fn basis_refusal(setup: &Setup, step: &str, input: Value) -> String {
+    let config = json!({
+        "root": setup.fx.root(), "transcripts": setup.fx.home().join(".claude/projects")
+    });
+    let out = pass::plugin_step(&setup.fx, &[], step, input, &config).unwrap_err();
+    let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(reply["error"]["code"], "invalid_input", "{reply}");
+    reply["error"]["message"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_basis_an_earlier_scribe_sealed_is_refused_with_the_prepare_again_route() {
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    let prepared = pass::cli_step(&setup.fx, &[], "prepare", json!({"sessions": [ON]})).unwrap();
+    let earlier = earlier_sealed(&prepared["basis"]);
+    let due = setup.control()["due"].clone();
+
+    let answer = setup
+        .fixed_response(&prepared["window_request"], false)
+        .unwrap();
+    let applied = basis_refusal(
+        &setup,
+        "apply",
+        json!({"basis": earlier, "cursor": prepared["cursor"], "answer": answer}),
+    );
+    assert!(applied.contains("earlier scribe version"), "{applied}");
+    assert!(applied.contains("run prepare again"), "{applied}");
+    let failed = basis_refusal(&setup, "fail", json!({"basis": earlier}));
+    assert!(failed.contains("run prepare again"), "{failed}");
+    assert!(setup.record(ON).is_none());
+    assert_eq!(setup.control()["due"], due);
+
+    // The old seal never vouches for a list: a basis that adds stems to it,
+    // or changes anything else, is the changed basis it always was.
+    let mut listed = earlier.clone();
+    listed["memory_stems"] = json!(["a-close"]);
+    let mut moved = earlier;
+    moved["digest"] = json!("0".repeat(64));
+    for basis in [listed, moved] {
+        let refusal = basis_refusal(&setup, "fail", json!({"basis": basis}));
+        assert!(refusal.contains("was changed"), "{refusal}");
+    }
+
+    // Preparing again issues a basis the apply accepts.
+    let again = pass::cli_step(&setup.fx, &[], "prepare", json!({"sessions": [ON]})).unwrap();
+    let answer = setup
+        .fixed_response(&again["window_request"], false)
+        .unwrap();
+    let reply = pass::cli_step(
+        &setup.fx,
+        &[],
+        "apply",
+        json!({"basis": again["basis"], "cursor": again["cursor"], "answer": answer}),
+    )
+    .unwrap();
+    assert_eq!(reply["status"], "written", "{reply}");
+}

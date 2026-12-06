@@ -31,6 +31,16 @@
       "meaning": "a now item stays this many days after its date, then the weekly refresh makes it a milestone or history"
     },
     {
+      "rule": "now_shown_days",
+      "value": 2,
+      "origin": {
+        "source": "shipped",
+        "file": null,
+        "line": null
+      },
+      "meaning": "the memory block shows an open now item until this many days after its date, as due, then passed; a closed item is never shown"
+    },
+    {
       "rule": "milestone_lines",
       "value": 5,
       "origin": {

@@ -333,6 +333,7 @@ fn memory_rules_prints_the_fixed_rules() {
             "max_per_pass",
             "max_pending",
             "now_keep_days",
+            "now_shown_days",
             "milestone_lines",
             "profile_chars",
             "user_says"
@@ -931,4 +932,123 @@ fn a_close_of_a_listed_item_that_disappeared_since_prepare_is_refused() {
         !file.exists(),
         "a refused close does not bring the item back"
     );
+}
+
+fn search_ids(s: &Setup, terms: &str) -> Vec<(String, String)> {
+    let out = s.run(&["search", terms, "--kind", "memory", "--json"], b"");
+    let found: Value = serde_json::from_slice(&out.stdout).unwrap();
+    found["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| {
+            (
+                h["id"].as_str().unwrap().to_owned(),
+                h["status"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_closed_item_leaves_the_brief_at_once_is_settled_by_the_next_refresh_and_stays_searchable() {
+    let case = close_setup();
+    another_session_writes_the_item(&case);
+    let wedding = (WEDDING_STEM.to_owned(), String::from("open"));
+    assert_eq!(search_ids(&case, "wedding"), [wedding]);
+    assert!(text(&case.run(&["brief"], b"").stdout).contains(WEDDING_STEM));
+
+    let prepared = plugin_call(&case, "session-pass-prepare", json!({"sessions": [ON]}));
+    let applied = apply_close(&case, &prepared);
+    assert_eq!(applied["status"], "written", "{applied}");
+    assert!(item_is_closed(&case), "{applied}");
+
+    // Closed: off the page and the block, still in now/ and in search.
+    assert!(!text(&case.run(&["brief"], b"").stdout).contains(WEDDING_STEM));
+    let block = memory_json(&case, &["show"]);
+    assert_eq!(block["now"], json!([]), "{block}");
+    let closed = (WEDDING_STEM.to_owned(), String::from("cancelled"));
+    assert_eq!(search_ids(&case, "wedding"), [closed]);
+    assert!(
+        case.fx
+            .root()
+            .join(format!("memory/now/{WEDDING_STEM}.md"))
+            .exists()
+    );
+
+    // The first refresh after the close settles it; a cancelled item is
+    // never promoted, so it moves to history, where search still finds it.
+    let prepared = memory_json(&case, &["prepare"]);
+    assert_eq!(
+        prepared["passed_stems"],
+        json!([WEDDING_STEM]),
+        "{prepared}"
+    );
+    assert_eq!(
+        prepared["inputs"]["passed"][0]["stem"], WEDDING_STEM,
+        "{prepared}"
+    );
+    assert_eq!(prepared["inputs"]["now"], json!([]), "{prepared}");
+    let mut answer = profile_answer("orbit.");
+    answer["milestones"] = json!([{
+        "now": WEDDING_STEM, "date": "2026-12-12",
+        "title": "Sister's wedding", "text": "The user's sister married."
+    }]);
+    let request = |answer: &Value| {
+        json!({
+            "basis": prepared["basis"], "cursor_to": prepared["cursor_to"],
+            "session_ids": prepared["session_ids"], "backlog": prepared["backlog"],
+            "passed_stems": prepared["passed_stems"], "answer": answer,
+            "allow_retry": false,
+        })
+        .to_string()
+    };
+    let refused = case.run_any(&["memory", "apply", "--json"], request(&answer).as_bytes());
+    assert_ne!(refused.status.code(), Some(0));
+    assert!(
+        text(&refused.stdout).contains("profile_milestone")
+            || text(&refused.stderr).contains("profile_milestone")
+    );
+    let written = case.run(
+        &["memory", "apply", "--json"],
+        request(&profile_answer("orbit.")).as_bytes(),
+    );
+    let written: Value = serde_json::from_slice(&written.stdout).unwrap();
+    assert_eq!(written["removed"], json!([WEDDING_STEM]), "{written}");
+    assert!(
+        !case
+            .fx
+            .root()
+            .join(format!("memory/now/{WEDDING_STEM}.md"))
+            .exists()
+    );
+    let history = (WEDDING_STEM.to_owned(), String::from("history"));
+    assert_eq!(search_ids(&case, "wedding"), [history]);
+    assert_eq!(memory_json(&case, &["prepare"])["nothing_new"], true);
+}
+
+#[test]
+fn memory_search_refuses_the_filters_memory_does_not_carry() {
+    let s = memory_setup();
+    for flag in [
+        ["--tag", "preferences"],
+        ["--project", "scribe"],
+        ["--topic", "store"],
+        ["--group", "g-1"],
+    ] {
+        let mut args = vec!["search", "wedding", "--kind", "memory"];
+        args.extend(flag);
+        let out = s.run_any(&args, b"");
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "{flag:?}: {}",
+            text(&out.stderr)
+        );
+        assert!(
+            text(&out.stderr).contains("memory carries no tag"),
+            "{}",
+            text(&out.stderr)
+        );
+    }
 }

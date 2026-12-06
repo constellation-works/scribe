@@ -174,6 +174,17 @@ pub enum CloseOutcome {
     Cancelled,
 }
 
+impl CloseOutcome {
+    /// The outcome's name.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Happened => "happened",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
 /// The turn that closed a `now` item.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

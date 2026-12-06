@@ -12,7 +12,7 @@ Run it after raising a now item the user did not bring up themselves, so the
 next session does not raise it again unprompted.
 
 Examples:
-  scribe memory ack 2026-12-01-hackathon-deadline --session <id> --author opus";
+  scribe memory ack 2099-12-01-hackathon-deadline --session <id> --author opus";
 
 /// Arguments to `memory ack`.
 #[derive(Debug, Args)]
