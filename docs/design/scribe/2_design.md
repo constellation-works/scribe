@@ -5949,15 +5949,18 @@ session, with its subject and message id, in the `now_pending` table
 (§15.7). The next windows of the same session are given those candidates. A
 later turn in that session that gives the date ("the deadline is next
 Tuesday") completes one; a completion from another session is refused as
-unknown. The item retains citations to both the candidate's message and the
-dating turn, while `sources` contains only that one session. When the session
-goes `final`, its pending candidates are dropped. Checks 3, 4 and 7 run on the
-candidate too, so an agent task never waits as a candidate. A candidate keeps
-only the model's subject and text, so the store screens it against the user's
-own words of its original turn (found by its message id in the session's
-transcript): a continuation or agent request only that turn says refuses the
-completion, and the candidate stays pending. A candidate whose turn the
-transcript no longer holds is refused `memory_unverified`.
+unknown. The resulting item cites both the candidate's message and the dating
+turn; both belong to that same session. A newly written item's `sources`
+therefore contains that one session. If completion updates an existing `now`
+item by update target or matching dated stem, it keeps that item's existing
+`sources` and adds the candidate's session. When the session goes `final`, its
+pending candidates are dropped. Checks 3, 4 and 7 run on the candidate too, so
+an agent task never waits as a candidate. A candidate keeps only the model's
+subject and text, so the store screens it against the user's own words of its
+original turn (found by its message id in the session's transcript): a
+continuation or agent request only that turn says refuses the completion, and
+the candidate stays pending. A candidate whose turn the transcript no longer
+holds is refused `memory_unverified`.
 
 **An update** (unchanged, plus the quote). The pass is given the current
 open `now` items (file stem, title, date) and may update one in place by
