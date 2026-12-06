@@ -1150,6 +1150,22 @@ for stmt in "SELECT 'x'; create table t (a text);" "SELECT 'it''s'; DROP TABLE t
   printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/db/docs.rs"
   expect fail check-dependency-direction.sh "$bad" "db/docs.rs holding DDL beside a quoted value: $stmt"
 done
+# An apostrophe inside a double-quoted identifier must not start a single-
+# quoted value that hides later DDL. Keep the same SQL allowed in migrations.
+identifier_stmt=$'SELECT 1 AS \\"it\'s\\"; CREATE TABLE t (value TEXT DEFAULT \'hello\');'
+bad=$(store_tree "store-schema-quoted-identifier-$n")
+printf 'const S: &str = "%s";\n' "$identifier_stmt" >"$bad/crates/scribe-store/src/db/docs.rs"
+expect fail check-dependency-direction.sh "$bad" "DDL after an apostrophe-bearing quoted identifier"
+if ! grep -Fq "belongs in a step under scribe-store's driver/sqlite/schema/" "$work/out"; then
+  echo "check-gates: FAIL: quoted-identifier fixture lacks the schema-statement diagnostic" >&2
+  fail=1
+fi
+ok=$(store_tree "store-schema-quoted-identifier-ok-$n")
+printf 'const S: &str = "SELECT '\''create table'\'';";\n' >"$ok/crates/scribe-store/src/db/docs.rs"
+expect pass check-dependency-direction.sh "$ok" "a schema keyword inside a single-quoted value"
+ok=$(store_tree "store-schema-quoted-identifier-migration-$n")
+printf 'pub(super) const S: &str = "%s";\n' "$identifier_stmt" >"$ok/crates/scribe-store/src/driver/sqlite/schema/docs.rs"
+expect pass check-dependency-direction.sh "$ok" "DDL after an apostrophe-bearing quoted identifier in a migration"
 bad=$(store_tree "store-schema-source-line")
 printf 'const S: &str = "select 1;\nCREATE TABLE t (a TEXT);";\n' >"$bad/crates/scribe-store/src/db/docs.rs"
 expect fail check-dependency-direction.sh "$bad" "DDL on the second line of a literal"

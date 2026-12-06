@@ -370,9 +370,13 @@ def ban(path, pattern, msg, keep_strings=False):
         err(msg)
 
 
-# SQL comments stay visible; a single-quoted value ('' escapes a quote) is data,
-# not a statement. Comments are matched first so a quote inside one opens no value.
-SQL_QUOTED_RX = re.compile(r"--[^\n]*|/\*.*?\*/|('(?:[^']|'')*')", re.DOTALL)
+# SQL comments stay visible; quoted values and identifiers are not statements.
+# Match complete double-quoted identifiers first as a unit, so an apostrophe
+# inside one cannot start a single-quoted value. Doubled quotes escape delimiters.
+SQL_QUOTED_RX = re.compile(
+    r"--[^\n]*|/\*.*?\*/|('(?:[^']|'')*'|\"(?:[^\"]|\"\")*\")",
+    re.DOTALL,
+)
 
 
 def mask_sql_values(sql):
