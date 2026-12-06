@@ -131,6 +131,9 @@ every mode.
 stderr also carries, in every mode, one notice when a list is empty (where
 records come from, or `no <noun> match <filters>` naming the flags) or cut
 (`showing N of M matching <noun>; raise or drop --limit to see the rest`).
+`scribe search --kind memory` may append the completeness notices its
+section names, so an empty or cut memory search can carry several notices
+on stderr in every mode.
 (S11) `scribe search` names its terms first among the filters (`no records
 match "<terms>" --kind session`; with `--tag` the tag follows the kind, as
 `no records match "<terms>" --tag <tag>`), and when hidden records also
@@ -473,6 +476,20 @@ topic or group: `--tag`, `--project`, `--topic` and `--group` with `--kind
 memory` exit 2 (`usage_error`). A `now` item's `said` quote is searched
 with its title and text.
 
+An empty or limited memory search may emit additional completeness
+notices on stderr in every mode, after the empty or cut notice above.
+The three conditions are an open `memory_journal` (`memory_pending: a
+memory write was interrupted; memory search may be incomplete until the
+next memory write completes it`), legacy format-24 items left out of the
+ranking (`<n> format-24 memory item(s) not read; the next store write
+archives them`), and a database opened as an immutable read-only copy
+(`read-only copy: <db path> has no -wal or -shm file and its directory is
+read-only, so it was opened immutable; memory history a live writer has
+not checkpointed is not shown`). They are stderr notices only: in `--json`
+mode stdout keeps the normal envelope and the JSON `warnings` array keeps
+only the skipped-file entries (`{"path", "code", "error"}`, one per file
+that did not parse, each also a `warning: skipped …` line on stderr).
+
 (Phase 4, 2_design.md §15.7) `scribe search --kind message` searches the
 messages in `scribe.db` instead of the entries and sessions: ranked by
 SQLite FTS5's `bm25()` (`score` is its negation, so higher is better),
@@ -616,7 +633,7 @@ breaking change and shows up as a golden diff.
 
 | Exit | Meaning | stderr |
 |------|---------|--------|
-| 0 | success, including an empty result and closed stdout; EPIPE ends silently even after a failed session pass report | warnings and at most one notice, never an EPIPE error |
+| 0 | success, including an empty result and closed stdout; EPIPE ends silently even after a failed session pass report | warnings and notices (usually one; a memory search may carry the completeness notices its section names), never an EPIPE error |
 | 1 | the command failed | `error: <message>` or `{"error": "...", "code": "..."}` |
 | 2 | usage error, including an invalid or too-short id, tag, topic, project or status | clap's rendering, or `{"error": "...", "code": "usage_error"}`; with `--json` the message keeps clap's detail (the argument name) on one line |
 
