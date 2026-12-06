@@ -6152,7 +6152,8 @@ idempotent: a second run with nothing new writes nothing.
   existing call.
 - the open `now` items and every milestone, with titles and dates only;
 - the items to settle: each `now` item past its 14 days, and each closed
-  item, with its title, date, `kind` and, for a closed item, its outcome;
+  item, with its stem, date, title and close outcome (`happened`,
+  `cancelled`, or null for an expired open item);
 - the preference entries' ids and subjects, so "How they work" can link
   them.
 
