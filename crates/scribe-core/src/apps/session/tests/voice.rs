@@ -271,7 +271,7 @@ fn shipped_tag_descriptions_and_criteria_name_the_configured_user_in_prompts() {
             "{prompt}"
         );
         assert!(
-            prompt.contains(&format!("A standing rule from {noun} that applies")),
+            prompt.contains("Retain a plausible preference of unclear scope"),
             "{prompt}"
         );
         assert!(

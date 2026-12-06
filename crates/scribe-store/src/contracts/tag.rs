@@ -50,8 +50,14 @@ const SHIPPED_CAPTURE: [(&str, CaptureRoute, &[&str], &str, &str); 2] = [
             "I prefer",
             "by default",
         ],
-        "A standing rule from {user} that applies beyond the work at hand.",
-        "A choice about one page or task; an acknowledgement; a one-off command.",
+        "Name the situation, future choice, and what is new in the supplied evidence. Retain a \
+         plausible preference of unclear scope and explicitly say whether its reach beyond \
+         this task or shift is uncertain. A changed default or narrower exception can \
+         qualify.",
+        "Exclude acknowledgements and commands with no preference content. Omit equivalent \
+         guidance shown in supplied evidence, or guidance explicitly limited to this task or \
+         shift. A time bound on one duty does not limit a separate instruction unless the \
+         evidence connects them.",
     ),
     (
         "standard",

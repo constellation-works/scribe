@@ -8,11 +8,11 @@ status: Draft
 feature: scribe
 doc_role: decisions
 type: design
-summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22, why a `now` item is admitted by checks in code rather than the prompt (approved and built), and why scribe-store is laid out by what each unit holds (driver, codec, repository, legacy, store), superseding its layout by app and the spread legacy readers.
+summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22, why a `now` item is admitted by checks in code rather than the prompt (approved and built), why an inferred preference is omitted only on positive evidence, and why scribe-store is laid out by what each unit holds (driver, codec, repository, legacy, store), superseding its layout by app and the spread legacy readers.
 tags: [scribe, decisions]
 paths: ["Cargo.toml", "crates/**", "plugin/**", "Makefile"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790]
+related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237]
 ---
 
 # scribe — Decisions
@@ -3433,6 +3433,8 @@ instead be filed directly in Orbit.
 **Recorded:** 2026-11-20 · [ORB-25980] · **Overridable by Daniel**
 **Standing rule:** Record a choice about one piece of work on its Orbit task and a design choice in the repository decision log; later decisions amend the treatment of standing choices.
 
+For inferred preferences, [An inferred preference is omitted only on positive evidence](#an-inferred-preference-is-omitted-only-on-positive-evidence) refines this: the catcher omits a choice only when the source confines it to the present task or shift.
+
 ### Context
 
 scribe shipped two memory tags, `decisions` and `preferences` ("Only
@@ -6440,6 +6442,7 @@ binaries have to be proved equal to the release assets.
 - [ORB-28142] — ran the session pass as an Orbit job of prepare, apply and fail steps.
 - [ORB-20383] — removed the `orbit run agent` command, the `orbit.agent.invoke` tool and the worker behind them from Orbit.
 - [ORB-29305] — brought the entries to STD-06@3 §R10 and §R11: `Cost:` lines, alternatives, and `**Superseded by:**` title links.
+- [ORB-33237] — shipped the preference admission text of the approved claim-review spec.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
@@ -6932,3 +6935,64 @@ and error code. Any session it finds still goes through normal preparation
 and window validation. Catch-up failures use the same retry delays as
 hook-marked failures. Catch-up never sets the hook's due flag, so later runs
 check whether evidence for the work is still present.
+
+## An inferred preference is omitted only on positive evidence
+
+**Recorded:** 2026-12-06 · [ORB-33237] · **Daniel's direction** (he approved [specs/preference-claim-review.md](./specs/preference-claim-review.md) by merging Scribe PR #937 on 2026-12-06)
+**Code anchors:** `crates/scribe-store/src/contracts/tag.rs` (`SHIPPED_CAPTURE`); [specs/catchers.md](./specs/catchers.md#the-shipped-catchers)
+**Standing rule:** The shipped `preferences` catcher keeps a credible preference of uncertain scope for review and names the uncertainty in its context. It omits one only when the evidence shows equivalent guidance already recorded or an explicit limit to the present task or shift.
+
+Refines [Decisions are recorded on their Orbit task, not in a shipped tag](#decisions-are-recorded-on-their-orbit-task-not-in-a-shipped-tag) for inferred preferences: a choice the source confines to one task still opens no claim, but general wording whose reach is unclear is kept.
+
+### Context
+
+The shipped `criteria` asked for "a standing rule … that applies beyond the
+work at hand" and `not` refused "a choice about one page or task". The model
+had to decide scope from a window that seldom settles it. It dropped
+plausible preferences said mid-task, such as a terse UTC choice, and opened
+claims that guidance shown in the same exchange already covered.
+
+### Decision
+
+Specified in [specs/preference-claim-review.md](./specs/preference-claim-review.md#when-to-open-an-inferred-preference).
+
+1. **The shipped `criteria` and `not` change** to the spec's two texts, each
+   under the 300-character field limit. Each still overrides alone in
+   config.
+2. **Omission needs positive evidence**: equivalent guidance in the window
+   or the existing `candidate_exclusions` input (15 × 400 characters, same
+   ranking), or an explicit limit to the present task or shift. A bare
+   reference to a runbook establishes neither coverage nor conflict. Check
+   a time limit against the instruction it bounds. Name any uncertainty about
+   whether the preference extends beyond the task or shift. A reversal of
+   an active entry opens a new claim.
+3. **Nothing else moves.** The trigger gate, quote, provenance, duplicate,
+   redaction, cap and retry checks, explicitly marked entries and other
+   catchers keep their rules. Approval stays a separate user action: the
+   admitted claim waits in the queue.
+
+### Alternatives
+
+- Keep "a standing rule beyond the work at hand". Scope is the hardest thing
+  to read from one window; requiring it before admission loses the evidence
+  of every uncertain case.
+- Search the repository or make a second model call to establish coverage.
+  It adds latency and a dependency the pass does not have, for a judgement
+  the user makes at review anyway.
+- Admit every triggered turn. It reopens covered duplicates and one-shift
+  instructions the source already bounds.
+
+### Consequences
+
+- More claims of uncertain scope reach the queue, each with its uncertainty
+  named. The brief's handling of open claims is the separate startup half of
+  the spec.
+- Stored claims keep the `admitted.criteria` they were opened under; only
+  new claims record the new text.
+- Cost: a false positive costs a queue row the user settles; a preference
+  the evidence wrongly reads as bounded is still lost from that pass. The
+  live replay on ORB-33237 found that the clarified text retained the
+  shift-briefing instruction in all five slots after the authorized empty
+  response retry. The planner example retained the dependency preference in
+  all five slots. It explicitly qualified the reach to later similar tasks in
+  three, a known gap accepted on ORB-33237 and tracked in ORB-33326.

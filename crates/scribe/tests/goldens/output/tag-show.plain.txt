@@ -7,6 +7,6 @@ action	-	-
 from	user	shipped
 route	propose	shipped
 triggers	"always", "never", "should not", "from now on", "I prefer", "by default"	shipped
-criteria	A standing rule from the user that applies beyond the work at hand.	shipped
-not	A choice about one page or task; an acknowledgement; a one-off command.	shipped
+criteria	Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify.	shipped
+not	Exclude acknowledgements and commands with no preference content. Omit equivalent guidance shown in supplied evidence, or guidance explicitly limited to this task or shift. A time bound on one duty does not limit a separate instruction unless the evidence connects them.	shipped
 max_open	10	shipped

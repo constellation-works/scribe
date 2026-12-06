@@ -5393,8 +5393,8 @@ stale_after_days = 180
 from = "user"                     # user | assistant | both
 route = "propose"                 # propose: a claim the user settles; write: a collected entry, no approval
 triggers = ["always", "never", "should not", "from now on", "I prefer", "by default"]
-criteria = "A standing rule from the user that applies beyond the work at hand."
-not = "A choice about one page or task; an acknowledgement; a one-off command."
+criteria = "Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify."
+not = "Exclude acknowledgements and commands with no preference content. Omit equivalent guidance shown in supplied evidence, or guidance explicitly limited to this task or shift. A time bound on one duty does not limit a separate instruction unless the evidence connects them."
 max_open = 10                     # open claims this tag may hold
 ```
 
@@ -5448,7 +5448,7 @@ explicitly modified configured `rule` retains the usual config precedence.
 
 | Tag | From | Route | Triggers | Qualifies | Not |
 |---|---|---|---|---|---|
-| `preferences` (alias `preference`, `pref`; description "A standing rule the user wants agents to follow."; `stale_after_days = 180`) | user | propose | "always", "never", "should not", "from now on", "I prefer", "by default" | a standing rule from the user that applies beyond the work at hand | a choice about one page or task; an acknowledgement; a one-off command |
+| `preferences` (alias `preference`, `pref`; description "A standing rule the user wants agents to follow."; `stale_after_days = 180`) | user | propose | "always", "never", "should not", "from now on", "I prefer", "by default" | "Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify." | "Exclude acknowledgements and commands with no preference content. Omit equivalent guidance shown in supplied evidence, or guidance explicitly limited to this task or shift. A time bound on one duty does not limit a separate instruction unless the evidence connects them." |
 | `standard` (`action = true`, `require_quote = true`, description "A rule for how code or docs are written across the user's projects, in the user's words.", no `stale_after_days`: it never goes stale, as today) | user | propose | "as a standard", "our standard", "every repo", "all repos", "across repos", "house style", "convention" | a rule for how code or docs are written across the user's projects | a rule for one repository or one change; a preference about how agents talk or work |
 | `rule` (alias `rules`; operating rules for agents across sessions and hosts, in the user's words, with scope and source; code and documentation rules belong under `standard`) | user | propose | Same capture settings as `standard` | Same as `standard` | Same as `standard` |
 
@@ -5547,8 +5547,15 @@ name any tag in the table, catcher or not.
 
 ### 15.3 Claims with context
 
-The [draft amendment on preference claims and startup review](./specs/preference-claim-review.md)
-proposes changes to admission here and to the session-start brief in §15.4.
+[Preference claims and startup review](./specs/preference-claim-review.md)
+sets admission for the shipped `preferences` catcher: the §15.2 `criteria`
+and `not` keep a credible preference of uncertain scope, with the
+uncertainty named in its context, and omit one only on positive evidence in
+the window or the supplied `candidate_exclusions` (equivalent guidance
+already recorded, or an explicit limit to the present task or shift)
+([decision](./4_decisions.md#an-inferred-preference-is-omitted-only-on-positive-evidence)).
+Approval stays a separate user action. The same spec's changes to the
+session-start brief in §15.4 are not built yet.
 
 A **claim** is what a `propose` catcher opens: scribe's reading of one turn,
 which the user approves or rejects. A collected entry (`route = "write"`)

@@ -26,6 +26,19 @@ pub const CONTEXT_TAIL: &str = "The user and the agent discussed it in this sess
 /// The binary under test, exactly as cargo built it (STD-01 R24).
 pub const BIN: &str = env!("CARGO_BIN_EXE_scribe");
 
+/// The shipped `preferences` capture `criteria`
+/// (specs/preference-claim-review.md).
+pub const PREFERENCE_CRITERIA: &str = "Name the situation, future choice, and what is new in the \
+ supplied evidence. Retain a plausible preference of unclear scope and explicitly say \
+ whether its reach beyond this task or shift is uncertain. A changed default or \
+ narrower exception can qualify.";
+
+/// The shipped `preferences` capture `not`.
+pub const PREFERENCE_NOT: &str = "Exclude acknowledgements and commands with no preference \
+ content. Omit equivalent guidance shown in supplied evidence, or guidance explicitly \
+ limited to this task or shift. A time bound on one duty does not limit a separate \
+ instruction unless the evidence connects them.";
+
 /// The `idea` catcher that shipped before phase 2 (2_design.md §15.9),
 /// now a config example: tests that catch ideas declare it.
 pub const IDEA_CATCHER: &str = concat!(
