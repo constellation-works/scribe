@@ -40,6 +40,8 @@ struct Fake {
     /// The package directory an npm that blocks install scripts replaces: a
     /// new manifest and no binary, as npm 12 leaves it.
     npm_blocks_scripts: Option<PathBuf>,
+    /// Replace the upgraded binary with a directory or a dangling symlink.
+    npm_unusable: Option<(PathBuf, bool)>,
     /// A file the binary download overwrites, as something changing the
     /// executable while the release downloads would.
     tamper: Option<PathBuf>,
@@ -107,6 +109,21 @@ impl Children for Fake {
             )
             .unwrap_or_else(|e| panic!("{e}"));
             std::fs::remove_file(package.join("binaries/scribe")).unwrap_or_else(|e| panic!("{e}"));
+        }
+        if let Some((package, symlink)) = &self.npm_unusable {
+            std::fs::write(
+                package.join("package.json"),
+                format!(r#"{{"name":"@orbit-tools/scribe","version":"{NEWEST}"}}"#),
+            )
+            .unwrap_or_else(|e| panic!("{e}"));
+            let binary = package.join("binaries/scribe");
+            std::fs::remove_file(&binary).unwrap_or_else(|e| panic!("{e}"));
+            if *symlink {
+                #[cfg(unix)]
+                std::os::unix::fs::symlink("absent", &binary).unwrap_or_else(|e| panic!("{e}"));
+            } else {
+                std::fs::create_dir(&binary).unwrap_or_else(|e| panic!("{e}"));
+            }
         }
         Ok(())
     }
@@ -418,6 +435,32 @@ fn an_npm_that_blocks_install_scripts_reports_how_to_download_the_binary() {
         "{text}"
     );
     assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
+}
+
+#[test]
+#[cfg(unix)]
+fn an_unusable_npm_binary_is_not_reported_as_missing_or_used() {
+    for symlink in [false, true] {
+        let host = Host::new();
+        let exe = host.npm();
+        let project = host.project();
+        let fake = Fake {
+            npm_unusable: Some((host.path(NPM_PACKAGE_DIR), symlink)),
+            ..Fake::default()
+        };
+        let (text, code) = message(
+            run(&host, &fake, &exe, Some(NEWEST), false, &project)
+                .err()
+                .unwrap_or_else(|| panic!("ran")),
+        );
+        assert_eq!(code, "npm_binary_unusable");
+        assert!(text.contains("unusable"), "{text}");
+        assert!(
+            !text.contains("missing") && !text.contains("postinstall"),
+            "{text}"
+        );
+        assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
+    }
 }
 
 #[test]
