@@ -469,27 +469,50 @@ fn the_recovery_command_passes_an_awkward_target_as_one_argument() {
 
     let project = std::fs::canonicalize(project).unwrap();
     let quoted = format!("'{}'", project.display().to_string().replace('\'', "'\\''"));
+    let binary = std::fs::canonicalize(host.path(NPM_PACKAGE_DIR))
+        .unwrap()
+        .join("binaries/scribe");
     assert!(
         text.contains(&format!("--target {quoted}`")),
         "the target is one shell word: {text}"
     );
     assert!(
         text.contains(&format!(
-            "then `scribe update --version {NEWEST} --target {quoted}`"
+            "then `{} update --version {NEWEST} --target {quoted}`",
+            binary.display()
         )),
         "{text}"
     );
     #[cfg(unix)]
     {
-        use std::os::unix::ffi::OsStrExt;
-        let output = std::process::Command::new("sh")
+        use std::os::unix::fs::PermissionsExt;
+        // Simulate the approved reinstall and put a different install first on PATH.
+        std::fs::write(&binary, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let other = host.write("other/scribe", b"#!/bin/sh\necho wrong-install\n");
+        std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let retry = text
+            .rsplit("then `")
+            .next()
+            .unwrap()
+            .split('`')
+            .next()
+            .unwrap();
+        let output = std::process::Command::new("/bin/sh")
             .arg("-c")
-            .arg(format!("printf %s {quoted}"))
+            .arg(retry)
             .env("HOME", host.dir.path())
+            .env("PATH", other.parent().unwrap())
             .output()
             .unwrap();
         assert!(output.status.success());
-        assert_eq!(output.stdout, project.as_os_str().as_bytes());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            format!(
+                "update\n--version\n{NEWEST}\n--target\n{}\n",
+                project.display()
+            )
+        );
     }
 }
 

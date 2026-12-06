@@ -586,6 +586,11 @@ fn npm_upgrade(
             "{NPM_RECOVERY_ENV} node {shim} update --version {release} --target {}",
             shell_word(target)
         );
+        let then = format!(
+            "{} update --version {release} --target {}",
+            shell_word(executable),
+            shell_word(target)
+        );
         return Err(CommandError::Update {
             code: "npm_binary_missing",
             message: format!(
