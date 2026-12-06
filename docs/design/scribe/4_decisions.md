@@ -6665,8 +6665,10 @@ exception; the socket ban and the `std::net` lints stay as they are.
   manifest naming the release and no binary: `update` reports
   `npm_binary_missing` with the commands that restore it, the package's
   `scribe` command (which downloads and verifies the binary on its first run)
-  through `scribe update --version <release> --target <dir>`, and converges
-  nothing until then. If the executable path exists but cannot be read as a
+  through `node <package>/bin/scribe.js update --version <release> --target
+  <dir>`, named by path because a bare `scribe` may be another install that
+  cannot download this package's binary, and converges nothing until then.
+  Paths in printed commands are shell-quoted when they need it. If the executable path exists but cannot be read as a
   regular file, update reports `npm_binary_unusable` and converges nothing;
   repair or reinstall the package before retrying. Anything
   else, such as `make install`, a copy, or a binary changed since it was

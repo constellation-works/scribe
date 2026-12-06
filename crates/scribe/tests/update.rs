@@ -378,8 +378,12 @@ fn an_npm_that_skips_the_postinstall_reports_the_download_and_converges_nothing(
         stderr.contains("npm_binary_missing") || stderr.contains("postinstall"),
         "{stderr}"
     );
+    let canonical_package = std::fs::canonicalize(&package).unwrap();
     assert!(
-        stderr.contains(&format!("scribe update --version {NEWEST} --target")),
+        stderr.contains(&format!(
+            "node {}/bin/scribe.js update --version {NEWEST} --target",
+            canonical_package.display()
+        )),
         "{stderr}"
     );
     assert!(!stderr.contains("another prefix"), "{stderr}");

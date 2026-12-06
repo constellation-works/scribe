@@ -454,6 +454,22 @@ pub(super) fn replace_after_check(
     })
 }
 
+/// `path` as one shell word: as is when it holds only characters a shell never
+/// splits or expands, otherwise in single quotes with each `'` closed, escaped
+/// and reopened.
+fn shell_word(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let plain = !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+    if plain {
+        text.into_owned()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    }
+}
+
 /// The command that upgrades the npm package to `release`.
 fn npm_command(release: Version) -> String {
     format!("npm install -g {NPM_PACKAGE}@{release}")
@@ -476,7 +492,7 @@ fn npm_upgrade(
     let command = npm_command(release);
     let then = format!(
         "scribe update --version {release} --target {}",
-        target.display()
+        shell_word(target)
     );
     children
         .npm_install(&format!("{NPM_PACKAGE}@{release}"))
@@ -513,15 +529,19 @@ fn npm_upgrade(
         // blocks install scripts by default, and `--ignore-scripts` skips
         // them), so there is no native binary yet. The package's own
         // `scribe` command downloads and verifies it on first run.
+        // The shim is named by path: a bare `scribe` may be another install
+        // earlier on PATH, which has no way to download this package's binary.
+        let package_dir = package.manifest.parent().unwrap_or(package.manifest);
+        let shim = shell_word(&package_dir.join("bin").join("scribe.js"));
+        let via_shim = format!(
+            "node {shim} update --version {release} --target {}",
+            shell_word(target)
+        );
         return Err(CommandError::Update {
             code: "npm_binary_missing",
             message: format!(
-                "`{command}` upgraded the package at {} to {release}, but npm did not run its postinstall (npm 12 blocks install scripts unless approved, and `--ignore-scripts` skips them), so there is no native binary at {} and no project hook can run it yet. Run `{then}`: the package's `scribe` command downloads and verifies the binary on its first run, then converges the projects. Or approve the postinstall with `npm install -g --allow-scripts={NPM_PACKAGE} {NPM_PACKAGE}@{release}`, then `{then}`",
-                package
-                    .manifest
-                    .parent()
-                    .unwrap_or(package.manifest)
-                    .display(),
+                "`{command}` upgraded the package at {} to {release}, but npm did not run its postinstall (npm 12 blocks install scripts unless approved, and `--ignore-scripts` skips them), so there is no native binary at {} and no project hook can run it yet. Run `{via_shim}`: this package's own `scribe` command downloads and verifies the binary on its first run, then converges the projects. Or approve the postinstall with `npm install -g --allow-scripts={NPM_PACKAGE} {NPM_PACKAGE}@{release}`, then `{then}`",
+                package_dir.display(),
                 executable.display()
             ),
         });
@@ -579,10 +599,10 @@ fn converge(
 fn by_hand(release: Version, executable: &Path, target: &Path) -> String {
     let dir = executable
         .parent()
-        .map_or_else(|| String::from("<dir>"), |dir| dir.display().to_string());
+        .map_or_else(|| String::from("<dir>"), shell_word);
     format!(
         "To install it by hand, download install.sh and install.sh.sha256 from https://github.com/constellation-works/scribe/releases/tag/{tag}, check the SHA-256 and run `SCRIBE_INSTALL_DIR={dir} sh install.sh {tag}` (or `npm install -g {NPM_PACKAGE}@{release}`), then `scribe update --version {release} --target {}`.",
-        target.display(),
+        shell_word(target),
         tag = release.tag(),
     )
 }
