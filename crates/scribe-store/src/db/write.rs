@@ -179,26 +179,28 @@ struct Open {
 }
 
 thread_local! {
-    static PENDING: RefCell<Option<Pending>> = const { RefCell::new(None) };
+    /// Every pending write on this thread, outermost first. A write on
+    /// another store nested inside one leaves the outer entry in place, so
+    /// the outer write's reads still see its pending rows.
+    static PENDING: RefCell<Vec<Pending>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Restores the thread's previous pending write and rolls back an
-/// unfinished transaction, also on a panic.
+/// Removes this write's pending entry and rolls back an unfinished
+/// transaction, also on a panic.
 struct Restore {
-    previous: Option<Option<Pending>>,
+    depth: Option<usize>,
 }
 
 impl Drop for Restore {
     fn drop(&mut self) {
-        let Some(previous) = self.previous.take() else {
+        let Some(depth) = self.depth.take() else {
             return;
         };
-        if let Some(Pending {
-            open: Some(open), ..
-        }) = PENDING.with(|p| p.replace(previous))
-        {
-            scope::rollback_outer(&open.conn);
-            drop(open.scope);
+        for pending in pop_pending(depth).into_iter().rev() {
+            if let Some(open) = pending.open {
+                scope::rollback_outer(&open.conn);
+                drop(open.scope);
+            }
         }
     }
 }
@@ -351,62 +353,45 @@ impl Store {
     /// store (begun or not): the transaction state [`Store::write`] keeps.
     #[must_use]
     pub fn in_write(&self) -> bool {
-        PENDING.with(|p| p.borrow().as_ref().is_some_and(|p| p.root == self.root))
+        with_pending(&self.root, |p| p.is_some())
     }
 
     /// Whether the current write has recovery effects to commit or finish.
     #[must_use]
     pub fn pending_recovery(&self) -> bool {
-        PENDING.with(|p| {
-            p.borrow()
-                .as_ref()
-                .filter(|p| p.root == self.root)
-                .is_some_and(|p| {
-                    p.after.journals
-                        || !p.after.archive_removals.is_empty()
-                        || p.moved
-                            .as_ref()
-                            .is_some_and(|m| m.archives > 0 || m.archived > 0)
-                })
+        with_pending(&self.root, |p| {
+            p.is_some_and(|p| {
+                p.after.journals
+                    || !p.after.archive_removals.is_empty()
+                    || p.moved
+                        .as_ref()
+                        .is_some_and(|m| m.archives > 0 || m.archived > 0)
+            })
         })
     }
 
     /// The connection of the transaction under way, if it began.
     pub(crate) fn open_conn(&self) -> Option<Rc<cw_sqlite::Writer>> {
-        PENDING.with(|p| {
-            p.borrow()
-                .as_ref()
-                .filter(|p| p.root == self.root)
-                .and_then(|p| p.open.as_ref().map(|o| Rc::clone(&o.conn)))
+        with_pending(&self.root, |p| {
+            p.and_then(|p| p.open.as_ref().map(|o| Rc::clone(&o.conn)))
         })
     }
 
     /// Note work for after the commit of the pending write; `false` when
     /// there is none, so the caller does it now.
     pub(crate) fn after(&self, f: impl FnOnce(&mut After)) -> bool {
-        PENDING.with(|p| {
-            let mut pending = p.borrow_mut();
-            match pending
-                .as_mut()
-                .filter(|p| p.root == self.root && p.open.is_some())
-            {
-                Some(pending) => {
-                    f(&mut pending.after);
-                    true
-                }
-                None => false,
+        with_pending(&self.root, |pending| match pending {
+            Some(pending) if pending.open.is_some() => {
+                f(&mut pending.after);
+                true
             }
+            _ => false,
         })
     }
 
     /// What the pending write's move did, once it began.
     pub(crate) fn moved_now(&self) -> Option<crate::Imported> {
-        PENDING.with(|p| {
-            p.borrow()
-                .as_ref()
-                .filter(|p| p.root == self.root)
-                .and_then(|p| p.moved.clone())
-        })
+        with_pending(&self.root, |p| p.and_then(|p| p.moved.clone()))
     }
 
     /// Return the transaction result and any post-commit error separately.
@@ -420,9 +405,8 @@ impl Store {
     ) -> Result<(T, Result<()>), E> {
         if self.in_write() {
             if mode == Move::ByHand {
-                let adopted = PENDING.with(|p| {
-                    let mut pending = p.borrow_mut();
-                    let Some(pending) = pending.as_mut().filter(|p| p.root == self.root) else {
+                let adopted = with_pending(&self.root, |pending| {
+                    let Some(pending) = pending else {
                         return false;
                     };
                     if pending.open.is_some() {
@@ -445,22 +429,24 @@ impl Store {
             }
             return f().map(|value| (value, Ok(())));
         }
-        let mut restore = Restore {
-            previous: Some(PENDING.with(|p| {
-                p.replace(Some(Pending {
-                    root: self.root.clone(),
-                    mode,
-                    check,
-                    now,
-                    open: None,
-                    after: After::default(),
-                    moved: None,
-                }))
-            })),
-        };
+        let depth = PENDING.with(|p| {
+            let mut stack = p.borrow_mut();
+            let depth = stack.len();
+            stack.push(Pending {
+                root: self.root.clone(),
+                mode,
+                check,
+                now,
+                open: None,
+                after: After::default(),
+                moved: None,
+            });
+            depth
+        });
+        let mut restore = Restore { depth: Some(depth) };
         let out = f();
-        let previous = restore.previous.take().unwrap_or_default();
-        let Some(pending) = PENDING.with(|p| p.replace(previous)) else {
+        restore.depth = None;
+        let Some(pending) = pop_pending(depth).into_iter().next() else {
             return out.map(|value| (value, Ok(())));
         };
         let Some(open) = pending.open else {
@@ -497,9 +483,8 @@ impl Store {
         let conn = Rc::new(db::open_new_writer(&self.root, self.lock_wait)?);
         scope::begin_outer(&conn, &path)?;
         let scope = scope::Scope::enter(&self.root, Rc::clone(&conn));
-        let begun = PENDING.with(|p| {
-            let mut pending = p.borrow_mut();
-            let pending = pending.as_mut().filter(|p| p.root == self.root)?;
+        let begun = with_pending(&self.root, |pending| {
+            let pending = pending?;
             pending.open = Some(Open {
                 conn: Rc::clone(&conn),
                 scope,
@@ -516,8 +501,8 @@ impl Store {
         };
         self.check_stamp()?;
         let moved = self.import_at_write(mode, check, now)?;
-        PENDING.with(|p| {
-            if let Some(pending) = p.borrow_mut().as_mut() {
+        with_pending(&self.root, |pending| {
+            if let Some(pending) = pending {
                 pending.moved = Some(moved);
             }
         });
@@ -559,4 +544,18 @@ fn archives_pending(conn: &Connection, path: &Path, names: &[String]) -> Result<
         }
     }
     Ok(false)
+}
+
+/// Pop this write's pending entry (and any left above it).
+fn pop_pending(depth: usize) -> Vec<Pending> {
+    PENDING.with(|p| {
+        let mut stack = p.borrow_mut();
+        let at = depth.min(stack.len());
+        stack.split_off(at)
+    })
+}
+
+/// Run `f` on the innermost pending write of `root` on this thread.
+fn with_pending<R>(root: &Path, f: impl FnOnce(Option<&mut Pending>) -> R) -> R {
+    PENDING.with(|p| f(p.borrow_mut().iter_mut().rev().find(|p| p.root == root)))
 }
