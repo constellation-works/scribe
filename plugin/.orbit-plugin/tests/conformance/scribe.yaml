@@ -67,6 +67,29 @@ tests:
     error:
       code: not_configured
       retryable: false
+- name: memory_refresh_apply_accepts_the_activity_output_as_orbit_records_it
+  tool: memory-refresh-apply
+  input:
+    basis:
+      latest: null
+      file: null
+      cursor: null
+      now: []
+    cursor_to: null
+    session_ids: []
+    backlog: 0
+    passed_stems: []
+    answer:
+      profile: ""
+      milestones: []
+      response_result_fields: [profile, milestones]
+      provider: claude
+      argv_redacted: [claude, --print]
+      exit_code: 0
+  expect:
+    error:
+      code: not_configured
+      retryable: false
 - name: memory_refresh_apply_with_an_input_key_is_invalid
   tool: memory-refresh-apply
   input:

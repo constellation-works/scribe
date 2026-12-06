@@ -153,11 +153,13 @@ fn the_routine_tools_refuse_any_input_key() {
             "session_ids": out["session_ids"],
             "backlog": out["backlog"],
             "passed_stems": out["passed_stems"],
-            "answer": {
+            // The activity's step output, as Orbit records it: the answer
+            // beside its own record of the invocation.
+            "answer": support::pass::orbit_output(&json!({
                 "profile":
                     "## Role and work\n\n## Current focus\n\n## Projects\n- scribe.\n\n## Goals\n\n## Environment\n\n## How they work\n\n## Pinned\n\n",
                 "milestones": []
-            },
+            })),
             "allow_retry": false
         }),
         cfg.clone(),

@@ -871,8 +871,46 @@ fn rebuild_retry_preserves_cursor_masks_header_and_rejects_a_false_status() {
     let mut final_input = input(over);
     final_input["repair"] = json!(true);
     final_input["previous_status"] = json!("retry_header");
-    final_input["header"] = json!([pass::header(&answer), null]);
+    final_input["header"] = json!([pass::orbit_output(&pass::header(&answer)), null]);
     let written = call("session-rebuild-apply", final_input).unwrap();
     assert_eq!(written["status"], "written", "{written}");
     assert_eq!(s.checkpoint_count(), 1);
+}
+
+// A fan-in over an Orbit agent activity holds its step output: the answer
+// beside Orbit's record of the invocation (`argv_redacted`, `provider`, ...).
+// Apply reads the answer alone, and still refuses a field the model added.
+#[test]
+fn apply_reads_the_answer_from_an_orbit_activity_output() {
+    let s = Setup::new();
+    s.scribe("/scribe on");
+    let config = pass::claude_config(&s.fx);
+    let call = |tool: &str, input| pass::plugin_tool(&s.fx, &[], tool, input, &config);
+    let prepared = call("session-pass-prepare", json!({"sessions": [ON]})).unwrap();
+    assert_eq!(prepared["needs_model"], true, "{prepared}");
+    let answer = s
+        .fixed_response(&prepared["window_request"], false)
+        .unwrap();
+    let apply = |answer: Value| {
+        json!({
+            "basis": prepared["basis"], "cursor": prepared["cursor"],
+            "answer": [answer, null],
+        })
+    };
+
+    let mut invented = answer.clone();
+    invented["segments"] = json!([]);
+    let refused = call("session-pass-apply", apply(pass::orbit_output(&invented))).unwrap_err();
+    let refused: Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert!(
+        refused.to_string().contains("unknown field `segments`"),
+        "{refused}"
+    );
+    assert_eq!(s.checkpoint_count(), 0);
+
+    let record = pass::orbit_output(&answer);
+    assert!(record["argv_redacted"].is_array(), "{record}");
+    let written = call("session-pass-apply", apply(record)).unwrap();
+    assert_eq!(written["status"], "written", "{written}");
+    assert_eq!(written["pass"]["windows"], 1, "{written}");
 }

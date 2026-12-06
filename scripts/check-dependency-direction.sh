@@ -248,7 +248,7 @@ done
 DB_ORDER='archive files log scope codec locks memory messages groups sessions docs import write documents'
 CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message proposal'
 REPOSITORY_ORDER='sealed ids memory entries groups marks messages pickups proposals sessions tags'
-TOOLS_ORDER='fs host origin text voice markers project payload transcript window group_close memory_refresh session_distill'
+TOOLS_ORDER='activity_output fs host origin text voice markers project payload transcript window group_close memory_refresh session_distill'
 COMMANDS_ORDER='instruction store brief consistency entry export group hook init update mark memory proposal search session tag transcript plugin'
 OUTPUT_ORDER='common entry export group hook init update mark memory proposal search session store tag transcript brief consistency plugin'
 

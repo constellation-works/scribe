@@ -1,5 +1,6 @@
 //! The deterministic sides of the session-pass job.
 
+use scribe_tools::activity_output;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -300,6 +301,11 @@ pub struct ApplyInput {
 }
 
 /// A CLI answer or the position-aligned results of an Orbit activity.
+///
+/// An activity's result is its step output: the model's answer beside Orbit's
+/// record of the invocation. Each is read as the answer alone
+/// ([`scribe_tools::activity_output`]); the answer type still refuses any
+/// field the model itself adds.
 #[derive(Debug)]
 pub enum ActivityAnswer<T> {
     /// A supplied answer.
@@ -320,14 +326,22 @@ impl<T> ActivityAnswer<T> {
 impl<'de, T: serde::de::DeserializeOwned> Deserialize<'de> for ActivityAnswer<T> {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = Value::deserialize(deserializer)?;
-        if value.is_array() {
-            serde_json::from_value(value)
+        let parse =
+            |value: Value| activity_output::from_output(value).map_err(serde::de::Error::custom);
+        if let Value::Array(results) = value {
+            results
+                .into_iter()
+                .map(|result| {
+                    if result.is_null() {
+                        Ok(None)
+                    } else {
+                        parse(result).map(Some)
+                    }
+                })
+                .collect::<Result<_, _>>()
                 .map(Self::FanIn)
-                .map_err(serde::de::Error::custom)
         } else {
-            serde_json::from_value(value)
-                .map(Self::One)
-                .map_err(serde::de::Error::custom)
+            parse(value).map(Self::One)
         }
     }
 }

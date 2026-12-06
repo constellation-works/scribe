@@ -71,6 +71,7 @@ fn yaml(relative: &str) -> Value {
 // and the Rust answer types used at the apply boundary.
 #[test]
 fn model_answer_contracts_match_the_apply_types() {
+    use scribe_core::apps::memory::ApplyRefreshRequest;
     use scribe_core::apps::session::{ActivityAnswer, ApplyInput};
     use scribe_core::models::{ProfileAnswer, SessionAnswer, SessionHeader};
 
@@ -107,6 +108,25 @@ fn model_answer_contracts_match_the_apply_types() {
                     "cursor": {"sessions": [], "next": 0, "remaining": 0,
                         "tally": {"candidates": 0, "writes": 0, "memory": 0, "windows": 0}},
                     "answer": [example.clone(), null]
+                });
+                serde_json::from_value::<ApplyInput>(input).unwrap();
+                // The fan-in holds the activity's step output: the answer
+                // beside Orbit's record of the invocation.
+                let recorded = super::support::pass::orbit_output(&example);
+                let fan_in = serde_json::json!([recorded.clone(), null]);
+                let parsed =
+                    serde_json::from_value::<ActivityAnswer<SessionAnswer>>(fan_in).unwrap();
+                let ActivityAnswer::FanIn(results) = parsed else {
+                    panic!("a fan-in is a list");
+                };
+                assert_eq!(serde_json::to_value(&results[0]).unwrap(), example);
+                assert!(results[1].is_none());
+                let input = serde_json::json!({
+                    "basis": null,
+                    "cursor": {"sessions": [], "next": 0, "remaining": 0,
+                        "tally": {"candidates": 0, "writes": 0, "memory": 0, "windows": 0}},
+                    "answer": [recorded, null],
+                    "retry_answer": [super::support::pass::orbit_output(&example), null]
                 });
                 serde_json::from_value::<ApplyInput>(input).unwrap();
                 let mut wrong = example.clone();
@@ -150,10 +170,38 @@ fn model_answer_contracts_match_the_apply_types() {
             "session_header_compress" => {
                 let answer: SessionHeader = serde_json::from_value(example.clone()).unwrap();
                 assert_eq!(serde_json::to_value(answer).unwrap(), example);
+                let recorded = super::support::pass::orbit_output(&example);
+                let fan_in = serde_json::json!([recorded, null]);
+                let parsed =
+                    serde_json::from_value::<ActivityAnswer<SessionHeader>>(fan_in).unwrap();
+                let ActivityAnswer::FanIn(results) = parsed else {
+                    panic!("a fan-in is a list");
+                };
+                assert_eq!(serde_json::to_value(&results[0]).unwrap(), example);
             }
             "profile_refresh" => {
                 let answer: ProfileAnswer = serde_json::from_value(example.clone()).unwrap();
                 assert_eq!(serde_json::to_value(answer).unwrap(), example);
+                let request = |answer: serde_json::Value| {
+                    serde_json::from_value::<ApplyRefreshRequest>(serde_json::json!({
+                        "basis": {"latest": null, "file": null, "cursor": null, "now": []},
+                        "answer": answer,
+                    }))
+                };
+                let recorded = super::support::pass::orbit_output(&example);
+                let parsed = request(recorded.clone()).unwrap();
+                assert_eq!(serde_json::to_value(parsed.answer).unwrap(), example);
+                let mut wrong = recorded;
+                wrong["response_result_fields"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push("segments".into());
+                wrong["segments"] = serde_json::json!([]);
+                let err = request(wrong).unwrap_err();
+                assert!(
+                    err.to_string().contains("unknown field `segments`"),
+                    "{err}"
+                );
             }
             "group_summarize" => assert!(example["summary"].is_string()),
             _ => unreachable!(),
@@ -230,26 +278,40 @@ fn the_routines_ship_disabled_and_target_their_jobs() {
         let steps = job["spec"]["steps"].as_sequence().expect("steps");
         if job_name == "scribe-memory-refresh" {
             saw_memory_refresh = true;
-            assert_eq!(steps.len(), 5, "{name}");
+            assert_eq!(steps.len(), 2, "{name}");
             assert_eq!(
                 steps[0]["spec"]["config"]["tool"].as_str(),
                 Some("scribe.memory-refresh-prepare")
             );
+            // The steps that follow a refresh share one guard: a `when:` may
+            // read only the output of a step that always runs, so `apply`
+            // carries none of its own.
+            let block = &steps[1]["loop"]["steps"].as_sequence().unwrap();
+            let shape: Vec<(&str, Option<&str>, bool)> = block
+                .iter()
+                .map(|step| {
+                    (
+                        step["id"].as_str().unwrap(),
+                        step["target"]
+                            .as_str()
+                            .or_else(|| step["spec"]["config"]["tool"].as_str()),
+                        step["when"].is_null(),
+                    )
+                })
+                .collect();
             assert_eq!(
-                steps[1]["target"].as_str(),
-                Some("activity:scribe_profile_refresh")
-            );
-            assert_eq!(
-                steps[2]["spec"]["config"]["tool"].as_str(),
-                Some("scribe.memory-refresh-apply")
-            );
-            assert_eq!(
-                steps[3]["target"].as_str(),
-                Some("activity:scribe_profile_refresh")
-            );
-            assert_eq!(
-                steps[4]["spec"]["config"]["tool"].as_str(),
-                Some("scribe.memory-refresh-apply")
+                shape,
+                [
+                    ("refresh", Some("activity:scribe_profile_refresh"), true),
+                    ("apply", Some("scribe.memory-refresh-apply"), true),
+                    (
+                        "refresh_retry",
+                        Some("activity:scribe_profile_refresh"),
+                        false
+                    ),
+                    ("apply_retry", Some("scribe.memory-refresh-apply"), false),
+                ],
+                "{name}"
             );
             continue;
         }
@@ -503,6 +565,36 @@ fn collect_tool_calls(value: &Value, found: &mut Vec<String>) {
             .iter()
             .for_each(|item| collect_tool_calls(item, found)),
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Tagged(_) => {}
+    }
+}
+
+/// Each string holding a template that sits under a `config:` key.
+fn templates_under_config(value: &Value, under_config: bool, found: &mut Vec<String>) {
+    match value {
+        Value::Mapping(map) => {
+            for (key, child) in map {
+                let config = under_config || key.as_str() == Some("config");
+                templates_under_config(child, config, found);
+            }
+        }
+        Value::Sequence(items) => items
+            .iter()
+            .for_each(|item| templates_under_config(item, under_config, found)),
+        Value::String(text) if under_config && text.contains("{{") => found.push(text.clone()),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Tagged(_) => {}
+    }
+}
+
+// Orbit renders a step's `default_input`, never its `config`: a template under
+// `config.input` reaches the tool as the literal text (`unknown variant
+// "{{ input.provider }}"`, `invalid type: string "{{ ... }}", expected usize`).
+#[test]
+fn no_job_puts_a_template_under_a_steps_config() {
+    let manifest = manifest();
+    for path in listed(&manifest, "jobs") {
+        let mut found = Vec::new();
+        templates_under_config(&yaml(path), false, &mut found);
+        assert_eq!(found, Vec::<String>::new(), "{path}");
     }
 }
 

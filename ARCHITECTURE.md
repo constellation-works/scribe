@@ -31,7 +31,7 @@ scribe  ->  scribe-core  ->  scribe-store
 | `scribe` (binary) | Argument declarations, the grouped root help, the mapping from arguments to an app's `Command`, rendering and exit codes. Rendered command payloads use the kit's `cw-cli` sink. Scribe writes startup help and version to locked stdout, usage errors to stderr, and logging to stderr; the kit's terminal probe supplies help width and the post-parse console decision. It reads no environment variable: composition reads selected host, configuration and log values and passes them alongside a `cw-app` process snapshot for the terminal decision. It declares no audit and decides nothing about a record. | `scribe-core` only | `rusqlite`, `cw-sqlite` |
 | `scribe-core` | The apps (`apps/<app>/`), the `runtime/` they run against, composition (`composition.rs`, which reads selected host, configuration and log variables and separately captures the full process environment as the terminal snapshot, and declares fixed variables in the environment usage table as `cw-app` `EnvVar`s) and the config (`config.rs`). Configured redaction variables are read live when composition builds the redactor. `apps/init/install.rs` uses `cw-fs` for scaffold writes and locking; `apps/update/flow.rs` uses its installation lock. Only `apps/update/child.rs` runs a child process, through the kit's `cw-supervise` (`scribe update`'s `curl`, `npm` and new-binary `init`). | `scribe-store`, `scribe-tools` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `rustix`, `tempfile` |
 | `scribe-store` | The data root and `scribe.db`, one repository per record, and the record shapes (`contracts/`). The only crate that touches the data root. Its file layer is the kit's `cw-fs` (durable writes, owner-only checks, capped reads, the advisory lock) and its SQLite open, configuration, migration and WAL-checkpoint layer is the kit's `cw-sqlite` (using `cw-sqlite`'s re-exported `rusqlite`); the store keeps no copy. | — | `clap`, `tracing-subscriber`, any terminal crate, direct `rusqlite` |
-| `scribe-tools` | The functions hooks and activities are built from, each subject whole in one place: transcripts found, read and parsed, the pass window, `#scribe` markers and control lines, hook payloads, project lookup, the origin guard and the text primitives. Its own `fs.rs` is its only file access. | `scribe-store` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `tempfile` |
+| `scribe-tools` | The functions hooks and activities are built from, each subject whole in one place: transcripts found, read and parsed, the pass window, `#scribe` markers and control lines, hook payloads, project lookup, the origin guard, the answer inside an Orbit activity's step output and the text primitives. Its own `fs.rs` is its only file access. | `scribe-store` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `tempfile` |
 
 The banned crates are normal and build dependencies across all targets.
 Dev-dependencies are exempt: the tests of `scribe-core` and `scribe` stage
@@ -351,6 +351,7 @@ What the core and the tools import from `scribe_store`:
 
 ```
 fs.rs                            the crate's only file access
+activity_output.rs               the model's answer inside an Orbit agent activity's step output
 host.rs                          the host's name and the host-file reads the tools share
 transcript/                      discovery, provenance-checked reads, provider parsing and project attribution
 window.rs                        a pass's window over a transcript, and its limits
@@ -371,11 +372,11 @@ what is refused stay in the app. The tools may use the store's contracts and
 a repository, but a tool that writes takes the caller's `Tx` and never calls
 `Store::write`. They take every root and every time as an argument.
 
-The top-level modules of `scribe-tools` (13 modules) import only strictly
+The top-level modules of `scribe-tools` (14 modules) import only strictly
 earlier modules in this order (STD-02 R39):
 
 ```
-fs < host < origin < text < voice < markers < project < payload < transcript < window < group_close < memory_refresh < session_distill
+activity_output < fs < host < origin < text < voice < markers < project < payload < transcript < window < group_close < memory_refresh < session_distill
 ```
 
 ## Test support
