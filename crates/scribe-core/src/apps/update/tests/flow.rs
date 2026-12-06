@@ -166,6 +166,17 @@ impl Host {
         }
     }
 
+    /// A temporary directory whose name starts with `prefix`, so a test can put
+    /// characters a shell must quote into every path under it.
+    fn with_prefix(prefix: &str) -> Self {
+        Self {
+            dir: tempfile::Builder::new()
+                .prefix(prefix)
+                .tempdir()
+                .unwrap_or_else(|e| panic!("{e}")),
+        }
+    }
+
     fn executable(path: PathBuf) -> Executable {
         let resolved = std::fs::canonicalize(&path).unwrap_or_else(|e| panic!("{e}"));
         Executable {
@@ -217,6 +228,20 @@ impl Host {
 
     fn ctx(&self) -> Context {
         Context::at(self.path("root"), None)
+    }
+}
+
+/// `path` as one POSIX shell word, quoted as the recovery message quotes it.
+fn shell_word(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let plain = !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+    if plain {
+        text.into_owned()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
     }
 }
 
@@ -417,7 +442,15 @@ fn an_npm_that_upgrades_another_prefix_is_reported_and_nothing_converges() {
 
 #[test]
 fn an_npm_that_blocks_install_scripts_reports_how_to_download_the_binary() {
-    let host = Host::new();
+    assert_npm_block_reports_the_shim_recovery(&Host::new());
+}
+
+#[test]
+fn an_npm_that_blocks_install_scripts_in_a_quoted_root_reports_how_to_download_the_binary() {
+    assert_npm_block_reports_the_shim_recovery(&Host::with_prefix("awk ward's "));
+}
+
+fn assert_npm_block_reports_the_shim_recovery(host: &Host) {
     let exe = host.npm();
     let project = host.project();
     let fake = Fake {
@@ -426,7 +459,7 @@ fn an_npm_that_blocks_install_scripts_reports_how_to_download_the_binary() {
     };
 
     let (text, code) = message(
-        run(&host, &fake, &exe, Some(NEWEST), false, &project)
+        run(host, &fake, &exe, Some(NEWEST), false, &project)
             .err()
             .unwrap_or_else(|| panic!("ran")),
     );
@@ -435,13 +468,13 @@ fn an_npm_that_blocks_install_scripts_reports_how_to_download_the_binary() {
     assert!(text.contains("postinstall"), "{text}");
     assert!(!text.contains("another prefix"), "{text}");
     let package = std::fs::canonicalize(host.path(NPM_PACKAGE_DIR)).unwrap();
-    let shim = package.join("bin/scribe.js");
+    let shim = shell_word(&package.join("bin/scribe.js"));
+    let target = shell_word(&project);
     assert!(
         text.contains(&format!(
-            "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node {} update --version {NEWEST} --target ",
-            shim.display()
+            "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node {shim} update --version {NEWEST} --target {target}`"
         )),
-        "the recovery runs this package's shim, not a `scribe` on PATH, with the wrapper's download overrides cleared: {text}"
+        "the recovery runs this package's shim, not a `scribe` on PATH, with the wrapper's download overrides cleared, and quotes both paths as shell words: {text}"
     );
     assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
 }
@@ -1000,7 +1033,7 @@ fn without_npm_the_exact_commands_are_reported() {
     assert!(
         text.contains(&format!(
             "`scribe update --version {NEWEST} --target {}`",
-            project.display()
+            shell_word(&project)
         )),
         "{text}"
     );
