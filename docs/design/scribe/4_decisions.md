@@ -6677,7 +6677,15 @@ exception; the socket ban and the `std::net` lints stay as they are.
   receipt writes with the persistent `.scribe-install.lock` advisory lock in
   the installation directory beside the receipt, so a read-only or
   differently owned parent does not stop an install or update that can
-  write the installation directory itself.
+  write the installation directory itself. During the lock-directory transition,
+  both writers first acquire the preceding generation's persistent parent
+  lock, then the installation lock. If the parent lock is absent and creation
+  is denied, they use the installation lock alone; an existing inaccessible
+  or unsafe parent lock is refused. Both lock files must remain in place while
+  any writer may use them. This writer coordinates with the preceding
+  parent-lock and installation-lock generations, but those two prior
+  generations still do not coordinate with each other. An earlier generation
+  that never locked is not serialized by this protocol.
   After acquiring it, update checks both the binary and receipt against the
   original digest, so a concurrent installation or update is not overwritten.
   The installer requires Perl for the portable lock on Linux and macOS. The staged file

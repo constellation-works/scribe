@@ -88,40 +88,55 @@ actual=$(checksum < "$scratch/scribe")
 
 mkdir -p "$install_dir"
 install_dir=$(cd "$install_dir" && pwd -P)
+lock_dir=$(dirname "$install_dir")
+[ "$lock_dir" != / ] || lock_dir=
 destination="$install_dir/scribe"
 staged=$(mktemp "$install_dir/.scribe.XXXXXX")
 install -m 0755 "$scratch/scribe" "$staged"
 # The receipt records what this installer wrote, so `scribe update` can
 # replace this binary later and leaves any other one alone.
 receipt="$install_dir/.scribe-installed.sha256"
+install_lock="$install_dir/.scribe-install.lock"
+[ "$install_dir" != / ] || install_lock=/.scribe-install.lock
 staged_receipt=$(mktemp "$install_dir/.scribe-receipt.XXXXXX")
 printf '%s\n' "$expected" > "$staged_receipt"
 chmod 0644 "$staged_receipt"
 
-# Use the same persistent flock as scribe update. It lives in the install
-# directory, beside the receipt, because that is the directory this installer
-# must already write: its parent may belong to someone else or be read-only.
-# Never remove it: deleting it would let another writer lock a different inode.
+# Take the preceding generation's parent lock first, then the current lock.
+# An absent parent lock may be skipped only when it cannot be created there.
+# Never remove either lock: another writer could lock a different inode.
 perl -e '
-    use strict; use warnings; use Fcntl qw(:DEFAULT :flock O_NOFOLLOW);
-    my ($lock, $binary, $destination, $receipt_stage, $receipt) = @ARGV;
-    sysopen(my $fh, $lock, O_RDWR | O_CREAT | O_NOFOLLOW, 0600)
-        or die "cannot open installation lock: $!\n";
-    my @s = stat($fh);
-    @s && -f _ && $s[4] == $> && ($s[2] & 077) == 0 && $s[3] == 1
-        or die "unsafe installation lock\n";
-    local $SIG{ALRM} = sub { die "installation lock timed out\n" };
-    alarm 10;
-    flock($fh, LOCK_EX) or die "cannot lock installation: $!\n";
-    alarm 0;
-    @s = stat($fh);
-    $s[3] == 1 or die "unsafe installation lock\n";
+    use strict; use warnings; use Fcntl qw(:DEFAULT :flock O_NOFOLLOW); use Errno qw(EACCES ENOENT);
+    my ($legacy, $lock, $binary, $destination, $receipt_stage, $receipt) = @ARGV;
+    sub acquire {
+        my ($path, $optional) = @_;
+        unless (sysopen(my $probe, $path, O_RDWR | O_CREAT | O_NOFOLLOW, 0600)) {
+            my $denied = $! == EACCES;
+            my $open_error = "$!";
+            my @entry = lstat($path);
+            return undef if $optional && $denied && !@entry && $! == ENOENT;
+            die "cannot open installation lock: $open_error\n";
+        } else {
+            my @s = stat($probe);
+            @s && -f _ && $s[4] == $> && ($s[2] & 077) == 0 && $s[3] == 1
+                or die "unsafe installation lock\n";
+            local $SIG{ALRM} = sub { die "installation lock timed out\n" };
+            alarm 10;
+            flock($probe, LOCK_EX) or die "cannot lock installation: $!\n";
+            alarm 0;
+            @s = stat($probe);
+            $s[3] == 1 or die "unsafe installation lock\n";
+            return $probe;
+        }
+    }
+    my $old_fh = $legacy ne $lock ? acquire($legacy, 1) : undef;
+    my $fh = acquire($lock, 0);
     for my $path ($destination, $receipt) {
         !-l $path && !-d $path or die "refusing to replace $path\n";
     }
     rename($binary, $destination) or die "cannot replace $destination: $!\n";
     rename($receipt_stage, $receipt) or die "cannot replace $receipt: $!; reinstall with install.sh\n";
-' "$install_dir/.scribe-install.lock" "$staged" "$destination" "$staged_receipt" "$receipt" ||
+' "$lock_dir/.scribe-install.lock" "$install_lock" "$staged" "$destination" "$staged_receipt" "$receipt" ||
     fail "installation failed"
 staged=
 staged_receipt=

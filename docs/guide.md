@@ -300,8 +300,12 @@ installer it can prove:
   the release, checks it against the release's `.sha256` sidecar, stages it
   beside the old binary, renames it over, and rewrites the receipt.
   Both `install.sh` and `update` serialize those writes with a persistent
-  `.scribe-install.lock` in the same directory, so the install directory
-  must be writable by you; its parent need not be.
+  `.scribe-install.lock` in the same directory. For the transition from the
+  preceding installer, they also take the persistent lock in its parent first.
+  If that lock is absent and the parent denies its creation, they proceed
+  with the installation lock alone; an existing inaccessible or unsafe parent
+  lock is an error. Do not remove either lock file while writers may run.
+  The install directory must be writable by you; its parent need not be.
 - **The npm package.** A binary inside the `@orbit-tools/scribe` package is
   never written: `update` runs `npm install -g @orbit-tools/scribe@<version>`,
   then checks that this package now names the release and its binary

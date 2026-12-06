@@ -682,6 +682,43 @@ fn concurrent_installer_updates_serialize_the_check_and_both_writes() {
 
 #[cfg(unix)]
 #[test]
+fn preceding_generation_lock_excludes_replacement() {
+    let host = Host::new();
+    let exe = host.installed("bin/scribe");
+    let receipt = exe.resolved.with_file_name(".scribe-installed.sha256");
+    let legacy = host.path(".scribe-install.lock");
+    let digest = crate::text::bytes_sha256(b"old binary");
+    let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
+    let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
+    std::thread::scope(|scope| {
+        let holder = scope.spawn(move || {
+            let _lock =
+                cw_fs::Lock::acquire(&legacy, "old writer", std::time::Duration::ZERO).unwrap();
+            ready_tx.send(()).unwrap();
+            release_rx
+                .recv_timeout(std::time::Duration::from_secs(20))
+                .unwrap();
+        });
+        ready_rx.recv().unwrap();
+        let result = replace_after_check(
+            &exe.resolved,
+            &receipt,
+            &digest,
+            b"new binary",
+            NEWEST.parse().unwrap(),
+            host.dir.path(),
+            || panic!("checked under old lock"),
+        );
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&exe.resolved).unwrap(), b"old binary");
+        assert_eq!(std::fs::read_to_string(&receipt).unwrap().trim(), digest);
+        release_tx.send(()).unwrap();
+        holder.join().unwrap();
+    });
+}
+
+#[cfg(unix)]
+#[test]
 fn the_installation_lock_needs_no_write_access_above_the_install_directory() {
     use std::os::unix::fs::PermissionsExt;
 
