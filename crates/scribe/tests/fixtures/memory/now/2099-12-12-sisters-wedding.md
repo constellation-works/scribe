@@ -1,5 +1,5 @@
 ---
-date: 2026-12-12
+date: 2099-12-12
 kind: event
 sources:
 - 7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02
@@ -10,4 +10,4 @@ raised:
 ---
 # Sister's wedding
 
-The user said their sister's wedding is on 2026-12-12.
+The user said their sister's wedding is on 2099-12-12.

@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use crate::apps::tag::ConfigReads;
 use crate::apps::tag::check_agent_author;
 use crate::entry::EntryStatus;
-use crate::memory::{self, Milestone, NowItem, Stem, profile};
+use crate::memory::{self, CloseOutcome, Milestone, NowItem, Stem, profile};
 use crate::repository::{ARCHIVED_KINDS, HistoryRow, MemoryCommit};
 use crate::store::refusal;
 use crate::store::{bare, not_found};
@@ -44,9 +44,9 @@ pub struct ProfileInputs {
     pub sessions: Vec<ProfileSession>,
     /// Sessions after the cursor left for later runs.
     pub backlog: usize,
-    /// `now` items still ahead or within their 14 days.
+    /// Open `now` items still ahead or within their 14 days.
     pub now: Vec<NowItem>,
-    /// `now` items past their 14 days.
+    /// `now` items to settle: past their 14 days, or closed by a session.
     pub passed: Vec<NowItem>,
     /// Every milestone.
     pub milestones: Vec<Milestone>,
@@ -163,6 +163,7 @@ pub trait MemoryVerbs {
         &self,
         request: &ApplyRefreshRequest,
         redactor: &Redactor,
+        guard: &memory::Guard,
         now: OffsetDateTime,
     ) -> Result<RefreshWritten>;
 }
@@ -387,7 +388,7 @@ impl MemoryVerbs for Store {
                     .now
                     .iter()
                     .cloned()
-                    .partition(|n| memory::expired(n.date, today));
+                    .partition(|n| memory::settles(n, today));
                 let preferences = entries
                     .iter()
                     .filter(|e| e.status == EntryStatus::Active && e.tag.as_str() == "preferences")
@@ -429,6 +430,7 @@ impl MemoryVerbs for Store {
         &self,
         request: &ApplyRefreshRequest,
         redactor: &Redactor,
+        guard: &memory::Guard,
         now: OffsetDateTime,
     ) -> Result<RefreshWritten> {
         let cursor_to = match &request.cursor_to {
@@ -519,6 +521,7 @@ impl MemoryVerbs for Store {
                     },
                     request,
                     &masks,
+                    guard,
                     now,
                 )
             })?;
@@ -546,8 +549,9 @@ fn after_cursor(r: &crate::SessionRecord, cursor: Option<&(OffsetDateTime, Strin
 }
 
 /// The request's `passed_stems`, recomputed under the write lock: each must
-/// name a `now` item that is past its 14 days today (§15.6). A stem that no
-/// longer names an item, or names one still current, refuses the request.
+/// name a `now` item that is past its 14 days today or closed (§15.6). A
+/// stem that no longer names an item, or names one still open and current,
+/// refuses the request.
 fn checked_passed(
     stems: &[Stem],
     now_items: &[NowItem],
@@ -562,9 +566,9 @@ fn checked_passed(
                 "memory changed while the profile was rebuilt; nothing was written, run 'orbit job run scribe-memory-refresh' again",
             ));
         };
-        if !memory::expired(item.date, today) {
+        if !memory::settles(item, today) {
             return Err(not_prepared(
-                "passed_stems names a now item within its 14 days, which",
+                "passed_stems names an open now item within its 14 days, which",
             ));
         }
         if !passed.iter().any(|existing| existing.stem == item.stem) {
@@ -635,6 +639,7 @@ fn plan_refresh_commit(
     state: RefreshCommitState<'_>,
     request: &ApplyRefreshRequest,
     masks: &dyn Fn(&str) -> bool,
+    guard: &memory::Guard,
     now: OffsetDateTime,
 ) -> Result<(MemoryCommit, RefreshWritten)> {
     let RefreshCommitState {
@@ -671,6 +676,12 @@ fn plan_refresh_commit(
             ),
         )
     })?;
+    if profile::names_generated(&text, guard) {
+        return Err(refusal(
+            WriteRefusal::ProfileNamed,
+            "the rebuilt profile was refused (profile_named): a section outside Pinned holds a known user name; nothing was written",
+        ));
+    }
     let sources: Vec<SessionId> = session_ids.iter().filter_map(|s| s.parse().ok()).collect();
     let mut commit = MemoryCommit::default();
     let mut out = RefreshWritten {
@@ -684,7 +695,7 @@ fn plan_refresh_commit(
         let bad = || {
             refusal(
                 WriteRefusal::ProfileMilestone,
-                "a promoted milestone names no passed now item, or has no real date, title or text within bounds; nothing was written",
+                "a promoted milestone names no passed now item (a cancelled one is never promoted), or has no real date, title or text within bounds; nothing was written",
             )
         };
         let title = one_line(&m.title);
@@ -708,11 +719,22 @@ fn plan_refresh_commit(
                 "a promoted milestone holds a credential or a finance word; nothing was written",
             ));
         }
+        if memory::named(&title, &body, guard) {
+            return Err(refusal(
+                WriteRefusal::ProfileNamed,
+                "a promoted milestone holds a known user name or does not say 'the user'; nothing was written",
+            ));
+        }
         let from = match m.now.as_deref().map(bare).filter(|s| !s.is_empty()) {
             Some(stem) => Some(
                 passed
                     .iter()
                     .find(|n| n.stem.as_str() == stem)
+                    .filter(|n| {
+                        n.closed
+                            .as_ref()
+                            .is_none_or(|c| c.outcome != CloseOutcome::Cancelled)
+                    })
                     .ok_or_else(bad)?,
             ),
             None => None,

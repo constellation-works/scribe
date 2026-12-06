@@ -1,2 +1,2 @@
-2026-12-01-hackathon-deadline	now	2026-12-01	Hackathon submission deadline
-text	The user said the hackathon submission is due on 2026-12-01.
+2099-12-01-hackathon-deadline	now	2099-12-01	Hackathon submission deadline
+text	The user said the hackathon submission is due on 2099-12-01.

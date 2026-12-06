@@ -138,6 +138,20 @@ pub fn check(
     Ok(())
 }
 
+/// Whether the generated sections of `text` (every section but Pinned) hold
+/// a known user name (`profile_named`, §15.6). Pinned is the user's own
+/// text and is not read. A profile without the fixed shape holds none: its
+/// shape is refused first.
+#[must_use]
+pub fn names_generated(text: &str, guard: &super::Guard) -> bool {
+    sections(text).is_some_and(|parts| {
+        parts
+            .iter()
+            .filter(|(h, _)| *h != PINNED)
+            .any(|(h, body)| super::names_in(h, guard) || super::names_in(body, guard))
+    })
+}
+
 /// The entry ids `text` names: a word `<tag>-<n>` for a tag in `tags`.
 #[must_use]
 pub fn links(text: &str, tags: &[String]) -> Vec<String> {

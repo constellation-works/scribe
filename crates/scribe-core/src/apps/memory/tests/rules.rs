@@ -372,7 +372,7 @@ fn milestone(stem: &str, date: Date, title: &str) -> Milestone {
 }
 
 #[test]
-fn the_block_prints_profile_now_nearest_first_and_the_last_five_milestones_newest_first() {
+fn the_block_prints_profile_now_oldest_first_and_the_last_five_milestones_newest_first() {
     let profile = ProfileView {
         text: profile::template(),
         as_of: Some(date!(2026 - 11 - 24)),
@@ -395,10 +395,11 @@ fn the_block_prints_profile_now_nearest_first_and_the_last_five_milestones_newes
             milestone(&format!("2026-10-0{d}-m"), day, &format!("Milestone {d}"))
         })
         .collect();
-    let block = memory::block(Some(&profile), &now, &milestones);
+    let today = date!(2026 - 12 - 02);
+    let block = memory::block(Some(&profile), &now, &milestones, today);
     let expected = format!(
         "## Profile (as of 2026-11-24)\n{}\n## Now\n\
-         - 2026-12-01-hackathon-deadline · due 2026-12-01 · Hackathon submission deadline\n\
+         - 2026-12-01-hackathon-deadline · passed 2026-12-01 · Hackathon submission deadline\n\
          - 2026-12-12-sisters-wedding · due 2026-12-12 · Sister's wedding\n\
          ## Milestones\n\
          - 2026-10-07-m · 2026-10-07 · Milestone 7\n\
@@ -410,8 +411,71 @@ fn the_block_prints_profile_now_nearest_first_and_the_last_five_milestones_newes
     );
     assert_eq!(block, expected);
     assert_eq!(
-        memory::block(None, &[], &[]),
+        memory::block(None, &[], &[], today),
         "## Profile\n(none)\n## Now\n(none)\n## Milestones\n(none)\n"
+    );
+}
+
+#[test]
+fn the_now_window_opens_two_days_before_today_and_never_shows_a_closed_item() {
+    let today = date!(2026 - 12 - 10);
+    let mut closed = now_item("2026-12-10-closed", today, "Closed");
+    closed.closed = Some(memory::NowClosed {
+        outcome: memory::CloseOutcome::Happened,
+        at: T0,
+        session: session(2),
+    });
+    let now = [
+        now_item(
+            "2026-12-07-minus-three",
+            date!(2026 - 12 - 07),
+            "Minus three",
+        ),
+        now_item("2026-12-08-minus-two", date!(2026 - 12 - 08), "Minus two"),
+        now_item("2026-12-09-minus-one", date!(2026 - 12 - 09), "Minus one"),
+        now_item("2026-12-10-today", today, "Today"),
+        now_item("2026-12-11-tomorrow", date!(2026 - 12 - 11), "Tomorrow"),
+        closed,
+    ];
+    let stems: Vec<&str> = memory::shown_now(&now, today)
+        .iter()
+        .map(|n| n.stem.as_str())
+        .collect();
+    assert_eq!(
+        stems,
+        [
+            "2026-12-08-minus-two",
+            "2026-12-09-minus-one",
+            "2026-12-10-today",
+            "2026-12-11-tomorrow"
+        ]
+    );
+    assert_eq!(
+        memory::block(None, &now, &[], today),
+        "## Profile\n(none)\n## Now\n\
+         - 2026-12-08-minus-two · passed 2026-12-08 · Minus two\n\
+         - 2026-12-09-minus-one · passed 2026-12-09 · Minus one\n\
+         - 2026-12-10-today · due 2026-12-10 · Today\n\
+         - 2026-12-11-tomorrow · due 2026-12-11 · Tomorrow\n\
+         ## Milestones\n(none)\n"
+    );
+}
+
+#[test]
+fn the_weekly_job_settles_a_closed_item_at_once_and_an_open_one_after_fourteen_days() {
+    let today = date!(2026 - 12 - 15);
+    let open = now_item("2026-12-01-open", date!(2026 - 12 - 01), "Open");
+    assert!(!memory::settles(&open, today));
+    assert!(memory::settles(&open, date!(2026 - 12 - 16)));
+    let mut closed = now_item("2026-12-14-closed", date!(2026 - 12 - 14), "Closed");
+    closed.closed = Some(memory::NowClosed {
+        outcome: memory::CloseOutcome::Cancelled,
+        at: T0,
+        session: session(2),
+    });
+    assert!(
+        memory::settles(&closed, today),
+        "closed, though dated yesterday"
     );
 }
 
@@ -1094,7 +1158,15 @@ fn close_checks_outcomes_and_cites_the_turn() {
     );
     assert_eq!(closed.closed.as_ref().unwrap().session, second);
     assert_eq!(cites, &[(session(2), "u-1".to_owned())]);
-    assert!(!memory::block(None, std::slice::from_ref(closed), &[]).contains("Wedding"));
+    assert!(
+        !memory::block(
+            None,
+            std::slice::from_ref(closed),
+            &[],
+            date!(2026 - 12 - 12)
+        )
+        .contains("Wedding")
+    );
     close.at = time::macros::datetime!(2026-12-11 12:00 UTC);
     assert_eq!(
         plan(

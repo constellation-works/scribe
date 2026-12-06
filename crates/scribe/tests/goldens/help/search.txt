@@ -12,7 +12,7 @@ Options:
       --kind <KIND>
           Only this kind of record [default: entries and sessions]
           
-          [possible values: entry, session, message]
+          [possible values: entry, session, message, memory]
 
       --tag <TAG>
           Only entries filed under this tag's name or alias; sessions and messages carry no tag [default: any]
@@ -68,6 +68,11 @@ inactive sessions are left out unless --include-hidden.
 --kind message searches the user's stored turns from switched-on sessions
 and group members, plus assistant turns a claim cites. SQLite FTS5 ranks
 the turns and each cites its session.
+
+--kind memory searches the user's memory: the now items still in now/ (open
+or closed), the milestones, and the settled items whose text memory_history
+keeps. Its CITE is the item's id, for scribe memory show. Memory carries no
+tag, project, topic or group, so those filters are refused with it.
 
 Examples:
   scribe search "merge queue"

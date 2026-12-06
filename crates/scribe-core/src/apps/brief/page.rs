@@ -7,6 +7,7 @@
 //! the proposals, takes no lock and writes nothing.
 
 use std::path::Path;
+use time::Date;
 
 use crate::apps::memory as memory_app;
 use crate::brief::{self, Brief, DEFAULT_SESSIONS};
@@ -33,6 +34,8 @@ pub struct BriefPage {
     pub brief: Brief,
     /// The memory as read.
     pub view: MemoryView,
+    /// The day the brief was read on, which sets the `## Now` window.
+    pub today: Date,
     /// Display names for the brief's ids.
     pub ids: ShortIds,
 }
@@ -44,15 +47,21 @@ pub struct BriefPage {
 /// A store read error.
 pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &BriefInput<'_>) -> crate::Result<BriefPage> {
     let view = ctx.store.read().memory().view()?;
+    let today = ctx.clock.now().date();
     let brief = build(
         ctx,
-        Some(memory_app::text(&view)),
+        Some(memory_app::text(&view, today)),
         input.project,
         None,
         input.sessions,
     )?;
     let ids = short_ids(ctx, input.provider, &brief);
-    Ok(BriefPage { brief, view, ids })
+    Ok(BriefPage {
+        brief,
+        view,
+        today,
+        ids,
+    })
 }
 
 /// The brief for `project` under the `memory` block, leaving out `exclude`
@@ -136,7 +145,8 @@ fn memory_text<E>(ctx: &Ctx<'_, E>) -> Option<String> {
             for warning in memory_app::warnings(&view, ctx.store.root()) {
                 tracing::warn!("{warning}");
             }
-            (!memory_app::is_empty(&view)).then(|| memory_app::text(&view))
+            let today = ctx.clock.now().date();
+            (!memory_app::is_empty(&view, today)).then(|| memory_app::text(&view, today))
         }
         Err(err) => {
             tracing::warn!(%err, "cannot read the memory; not injecting the memory block");
