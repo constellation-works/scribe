@@ -986,6 +986,85 @@ fn a_non_date_suffix_does_not_date_a_memory_answer() {
     }
 }
 
+/// Notes that pass owner and continuation but fail the date (a quote with no
+/// date phrase, then one whose date is not the quoted day), each under a
+/// known name in its title: the date refusal wins, not `memory_named`.
+fn date_failing_notes(tomorrow: Date) -> [(&'static str, Date, Refusal); 2] {
+    let after = tomorrow.next_day().unwrap();
+    [
+        ("Dana's venue is booked", tomorrow, Refusal::DateUnsaid),
+        (
+            "Dana's venue is booked for tomorrow",
+            after,
+            Refusal::DateMismatch,
+        ),
+    ]
+}
+
+#[test]
+fn a_date_refusal_beats_a_name_at_the_answer_stage() {
+    let guard = Guard::new(["Dana"], time::UtcOffset::UTC);
+    let tomorrow = T0.date().next_day().unwrap();
+    for (quote, date, refusal) in date_failing_notes(tomorrow) {
+        let mut answer = element("now", "Dana's venue", quote);
+        answer.now_kind = Some("event".to_owned());
+        answer.date = Some(crate::record::nullable_date::format(date));
+        let (outcome, routed) = check_at(answer, quote, T0, &guard);
+        assert_eq!(outcome, Err(refusal), "{quote}");
+        assert!(routed.is_empty(), "{quote}");
+    }
+    assert_eq!(Refusal::DateUnsaid.code(), "memory_date_unsaid");
+    assert_eq!(Refusal::DateMismatch.code(), "memory_date_mismatch");
+}
+
+#[test]
+fn a_date_refusal_beats_a_name_at_the_transcript_stage() {
+    let guard = Guard::new(["Dana"], time::UtcOffset::UTC);
+    let tomorrow = T0.date().next_day().unwrap();
+    for (quote, date, refusal) in date_failing_notes(tomorrow) {
+        let checked = draft(ElementKind::Now, "Dana's venue", Some(date), quote).checked;
+        let drafted = memory::drafts(vec![checked], &[message("u-1", quote, T0)], &guard);
+        assert!(drafted.drafts.is_empty(), "{quote}");
+        assert_eq!(drafted.refused, [refusal], "{quote}");
+        assert!(drafted.routed.is_empty(), "{quote}");
+    }
+}
+
+#[test]
+fn a_date_refusal_beats_a_name_at_the_plan_stage() {
+    let guard = Guard::new(["Dana"], time::UtcOffset::UTC);
+    let tomorrow = T0.date().next_day().unwrap();
+    for (quote, date, refusal) in date_failing_notes(tomorrow) {
+        let item = draft(ElementKind::Now, "Dana's venue", Some(date), quote);
+        let (changes, refused) = memory::plan(&[item], &[], &[], &[], &session(1), &guard, &[]);
+        assert!(changes.is_empty(), "{quote}");
+        assert_eq!(refused, [refusal], "{quote}");
+    }
+}
+
+#[test]
+fn an_agent_task_or_continuation_still_beats_the_dates_and_routes() {
+    let guard = Guard::new(["Dana"], time::UtcOffset::UTC);
+    let tomorrow = T0.date().next_day().unwrap();
+    // Both quotes lack a date phrase and the name is in the title: only
+    // checks 3 and 4 can explain the refusal.
+    for (quote, refusal) in [
+        ("We continue the venue work", Refusal::Continuation),
+        ("Can you book the venue", Refusal::AgentTask),
+    ] {
+        let mut answer = element("now", "Dana's venue", quote);
+        answer.now_kind = Some("event".to_owned());
+        answer.date = Some(crate::record::nullable_date::format(tomorrow));
+        let (outcome, routed) = check_at(answer, quote, T0, &guard);
+        assert_eq!(outcome, Err(refusal), "{quote}");
+        assert_eq!(routed, ["Dana's venue"], "{quote}");
+        let checked = draft(ElementKind::Now, "Dana's venue", Some(tomorrow), quote).checked;
+        let drafted = memory::drafts(vec![checked], &[message("u-1", quote, T0)], &guard);
+        assert_eq!(drafted.refused, [refusal], "{quote}");
+        assert_eq!(drafted.routed, ["Dana's venue"], "{quote}");
+    }
+}
+
 #[test]
 fn close_checks_outcomes_and_cites_the_turn() {
     use crate::store::CloseOutcome;
