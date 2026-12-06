@@ -6661,7 +6661,9 @@ exception; the socket ban and the `std::net` lints stay as they are.
   `npm_binary_missing` with the commands that restore it, the package's
   `scribe` command (which downloads and verifies the binary on its first run)
   through `scribe update --version <release> --target <dir>`, and converges
-  nothing until then. Anything
+  nothing until then. If the executable path exists but cannot be read as a
+  regular file, update reports `npm_binary_unusable` and converges nothing;
+  repair or reinstall the package before retrying. Anything
   else, such as `make install`, a copy, or a binary changed since it was
   installed, is reported with the commands that install the release by hand,
   and never replaced. The installer and updater serialize their binary and

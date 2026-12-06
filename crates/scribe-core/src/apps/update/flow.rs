@@ -498,6 +498,17 @@ fn npm_upgrade(
         .and_then(|document| release::npm_version(&document));
     let after = digest_of(executable);
     if installed == Some(release) && after.is_none() {
+        if !scribe_tools::fs::symlink_metadata(executable)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        {
+            return Err(CommandError::Update {
+                code: "npm_binary_unusable",
+                message: format!(
+                    "`{command}` upgraded the package to {release}, but the native binary at {} cannot be read as a regular file and is unusable; no projects were converged. Repair or reinstall the npm package, then `{then}`",
+                    executable.display()
+                ),
+            });
+        }
         // npm replaced the package but its postinstall did not run (npm 12
         // blocks install scripts by default, and `--ignore-scripts` skips
         // them), so there is no native binary yet. The package's own
