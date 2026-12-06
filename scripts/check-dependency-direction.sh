@@ -370,8 +370,22 @@ def ban(path, pattern, msg, keep_strings=False):
         err(msg)
 
 
+# SQL comments stay visible; a single-quoted value ('' escapes a quote) is data,
+# not a statement. Comments are matched first so a quote inside one opens no value.
+SQL_QUOTED_RX = re.compile(r"--[^\n]*|/\*.*?\*/|('(?:[^']|'')*')", re.DOTALL)
+
+
+def mask_sql_values(sql):
+    # Same length, so match offsets still locate the source line; NUL is neither
+    # whitespace nor an identifier character, so masked text joins no keyword.
+    return SQL_QUOTED_RX.sub(
+        lambda m: "\0" * len(m.group(0)) if m.group(1) else m.group(0), sql
+    )
+
+
 def ban_sql(path, pattern, msg):
-    # Match each literal's decoded SQL, not Rust escape spelling or comments.
+    # Match each literal's decoded SQL, not Rust escape spelling, comments or
+    # single-quoted SQL values.
     rx = re.compile(pattern, re.IGNORECASE)
     hits = []
     for fp in iter_rs_files(path):
@@ -381,6 +395,7 @@ def ban_sql(path, pattern, msg):
             value = lex.unquote_rust_string(tok)
             if value is None:
                 continue
+            value = mask_sql_values(value)
             raw = lex.RAW_STR_PREFIX_RE.match(tok.text)
             suffix = '"' + raw.group(1) if raw else '"'
             for m in rx.finditer(value):

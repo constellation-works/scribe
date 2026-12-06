@@ -580,7 +580,8 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   `PersistWal` or `wal_checkpoint` itself, so scribe.db is opened,
   configured, checkpointed and migrated only through `cw-sqlite`;
   a statement that changes the schema appears only under
-  `driver/sqlite/schema/`; `driver/` imports none of `db/`, `repository/`,
+  `driver/sqlite/schema/` (the guard reads decoded SQL and ignores text inside
+  a single-quoted value, so `SELECT 'create table'` is data, not DDL); `driver/` imports none of `db/`, `repository/`,
   `codec/` and `Store`, and `codec/` none of `db/`, `repository/`, `driver/`
   and `Store`; `driver/files.rs` names nothing of the store but its error;
 - the deleted paths (`scribe-domain`, `cases/`, the binary's moved files)

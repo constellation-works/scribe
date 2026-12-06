@@ -1142,6 +1142,14 @@ for stmt in 'CREATE TABLE t (a TEXT) STRICT;' 'ALTER TABLE t ADD COLUMN b TEXT;'
   printf 'pub(super) const S: &str = "%s";\n' "$stmt" >"$ok/crates/scribe-store/src/driver/sqlite/schema/docs.rs"
   expect pass check-dependency-direction.sh "$ok" "driver/sqlite/schema/docs.rs holding: $stmt"
 done
+# A single-quoted value is data, but DDL around one is still DDL.
+for stmt in "SELECT 'x'; create table t (a text);" "SELECT 'it''s'; DROP TABLE t;" \
+  "SELECT '''' ; Create Table t (a text);" "-- it's\nCREATE TABLE t (a TEXT);" \
+  "SELECT 'create table'; ALTER TABLE t ADD COLUMN b TEXT;"; do
+  bad=$(store_tree "store-schema-quoted-$n")
+  printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/db/docs.rs"
+  expect fail check-dependency-direction.sh "$bad" "db/docs.rs holding DDL beside a quoted value: $stmt"
+done
 bad=$(store_tree "store-schema-source-line")
 printf 'const S: &str = "select 1;\nCREATE TABLE t (a TEXT);";\n' >"$bad/crates/scribe-store/src/db/docs.rs"
 expect fail check-dependency-direction.sh "$bad" "DDL on the second line of a literal"
@@ -1157,7 +1165,14 @@ for text in '// CREATE TABLE t (a TEXT);' '// create table t (a text);' \
   'const S: &str = "create a table of contents";' \
   'const S: &str = r"create\ntable t (a TEXT);";' \
   $'const S: &str = "select drop\n    tablet from t";' \
-  $'const S: &str = "SELECT create\\\n    table FROM t;";'; do
+  $'const S: &str = "SELECT create\\\n    table FROM t;";' \
+  "const S: &str = \"SELECT 'create table';\";" \
+  "const S: &str = \"select 'CREATE  TABLE t (a TEXT)' as v;\";" \
+  "const S: &str = \"SELECT 'it''s a create table' FROM t;\";" \
+  "const S: &str = \"SELECT '''drop table''' FROM t;\";" \
+  "const S: &str = r#\"SELECT 'alter table x' FROM t;\"#;" \
+  $'const S: &str = "SELECT \'create\\ntable\' FROM t;";' \
+  "const S: &str = \"SELECT 'x' FROM t WHERE a = 'create table';\";"; do
   ok=$(store_tree "store-schema-near-$n")
   printf '%s\n' "$text" >"$ok/crates/scribe-store/src/db/docs.rs"
   expect pass check-dependency-direction.sh "$ok" "db/docs.rs holding: $text"
