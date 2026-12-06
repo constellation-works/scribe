@@ -419,9 +419,28 @@ pub(super) fn replace_after_check(
     checked: impl FnOnce(),
 ) -> Result<(), CommandError> {
     let install_dir = receipt.parent().unwrap_or_else(|| Path::new("."));
-    // Beside the receipt, in the directory this update already writes: the
-    // parent of the install directory may be read-only or owned by another user.
     let lock_path = install_dir.join(".scribe-install.lock");
+    let legacy_path = install_dir
+        .parent()
+        .unwrap_or(install_dir)
+        .join(".scribe-install.lock");
+    // Take the old lock first to serialize this writer with either prior
+    // generation. Only an absent lock that cannot be created may be skipped.
+    let _legacy_lock = if legacy_path == lock_path {
+        None
+    } else {
+        match cw_fs::Lock::acquire(&legacy_path, "scribe update", Duration::from_secs(10)) {
+            Ok(lock) => Some(lock),
+            Err(cw_fs::Error::Io { ref source, .. })
+                if source.kind() == std::io::ErrorKind::PermissionDenied
+                    && scribe_tools::fs::symlink_metadata(&legacy_path)
+                        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                None
+            }
+            Err(error) => return Err(failed(format!("could not lock installation: {error}"))),
+        }
+    };
     let _lock = cw_fs::Lock::acquire(&lock_path, "scribe update", Duration::from_secs(10))
         .map_err(|error| failed(format!("could not lock installation: {error}")))?;
     let recorded = scribe_tools::fs::read_no_follow(receipt, 1024)

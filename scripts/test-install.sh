@@ -161,6 +161,17 @@ perl -e '
 cmp "$artifact" "$installed"
 test "$(cat "$SCRIBE_INSTALL_DIR/.scribe-installed.sha256")" = "$installed_digest"
 
+# A preceding-generation writer holds the parent lock through both writes.
+perl -e '
+    use strict; use warnings; use Fcntl qw(:DEFAULT :flock);
+    my ($lock, $version) = @ARGV;
+    sysopen(my $fh, $lock, O_RDWR | O_CREAT, 0600) or die $!;
+    flock($fh, LOCK_EX) or die $!;
+    system("sh", "install.sh", $version) != 0 or die "installer ignored preceding lock\n";
+' "$(dirname "$SCRIBE_INSTALL_DIR")/.scribe-install.lock" "$version"
+cmp "$artifact" "$installed"
+test "$(cat "$receipt")" = "$installed_digest"
+
 # The lock is in the install directory, so a parent the caller cannot write
 # does not matter, and an aliased path to the directory holds the same lock.
 mkdir -p "$fixture/locked-parent/bin"
