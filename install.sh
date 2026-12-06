@@ -103,15 +103,16 @@ printf '%s\n' "$expected" > "$staged_receipt"
 chmod 0644 "$staged_receipt"
 
 # Take the preceding generation's parent lock first, then the current lock.
-# An absent parent lock may be skipped only when it cannot be created there.
+# An absent parent lock may be skipped only when its creation is denied, by
+# permission or by a read-only filesystem, and it is still absent.
 # Never remove either lock: another writer could lock a different inode.
 perl -e '
-    use strict; use warnings; use Fcntl qw(:DEFAULT :flock O_NOFOLLOW); use Errno qw(EACCES ENOENT);
+    use strict; use warnings; use Fcntl qw(:DEFAULT :flock O_NOFOLLOW); use Errno qw(EACCES ENOENT EROFS);
     my ($legacy, $lock, $binary, $destination, $receipt_stage, $receipt) = @ARGV;
     sub acquire {
         my ($path, $optional) = @_;
         unless (sysopen(my $probe, $path, O_RDWR | O_CREAT | O_NOFOLLOW, 0600)) {
-            my $denied = $! == EACCES;
+            my $denied = $! == EACCES || $! == EROFS;
             my $open_error = "$!";
             my @entry = lstat($path);
             return undef if $optional && $denied && !@entry && $! == ENOENT;

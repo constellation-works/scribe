@@ -306,9 +306,10 @@ installer it can prove:
   Both `install.sh` and `update` serialize those writes with a persistent
   `.scribe-install.lock` in the same directory. For the transition from the
   preceding installer, they also take the persistent lock in its parent first.
-  If that lock is absent and the parent denies its creation, they proceed
-  with the installation lock alone; an existing inaccessible or unsafe parent
-  lock is an error. Do not remove either lock file while writers may run.
+  If that lock is absent and the parent denies its creation, by permission or
+  because the parent is on a read-only filesystem, they proceed with the
+  installation lock alone; an existing inaccessible or unsafe parent lock is an
+  error. Do not remove either lock file while writers may run.
   The install directory must be writable by you; its parent need not be.
 - **The npm package.** A binary inside the `@orbit-tools/scribe` package is
   never written: `update` runs `npm install -g @orbit-tools/scribe@<version>`,

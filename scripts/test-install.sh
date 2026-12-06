@@ -190,6 +190,75 @@ SCRIBE_INSTALL_DIR="$fixture/alias" perl -e '
 ' "$fixture/locked-parent/bin/.scribe-install.lock" "$version"
 chmod 0755 "$fixture/locked-parent"
 
+# A read-only filesystem fails the creation of an absent legacy lock with
+# EROFS, not EACCES. A real read-only mount needs privileges this harness does
+# not have, so PERL5OPT loads a module that makes sysopen fail with the named
+# errno for one path. The installer otherwise runs unchanged.
+perl_fault="$fixture/perl-fault"
+mkdir "$perl_fault"
+cat > "$perl_fault/ScribeFault.pm" <<'PERL'
+package ScribeFault;
+use strict;
+use warnings;
+use Errno qw(EACCES EROFS);
+
+BEGIN {
+    *CORE::GLOBAL::sysopen = sub (*$$;$) {
+        my $path = $ENV{SCRIBE_FAULT_PATH};
+        if (defined $path && $_[1] eq $path) {
+            $! = ($ENV{SCRIBE_FAULT_ERRNO} // '') eq 'EACCES' ? EACCES() : EROFS();
+            return 0;
+        }
+        return @_ > 3 ? CORE::sysopen($_[0], $_[1], $_[2], $_[3]) : CORE::sysopen($_[0], $_[1], $_[2]);
+    };
+}
+
+1;
+PERL
+fault_install() {
+    SCRIBE_FAULT_ERRNO=$1 SCRIBE_FAULT_PATH=$2 SCRIBE_INSTALL_DIR=$3 \
+        PERL5OPT="-I$perl_fault -MScribeFault" sh install.sh "$version"
+}
+
+# An absent legacy lock that cannot be created on a read-only filesystem is
+# skipped, as a permission denial is: the installation lock alone serializes.
+read_only="$fixture/read-only-parent"
+mkdir -p "$read_only/bin"
+fault_install EROFS "$read_only/.scribe-install.lock" "$read_only/bin"
+cmp "$artifact" "$read_only/bin/scribe"
+test "$(cat "$read_only/bin/.scribe-installed.sha256")" = "$installed_digest"
+test ! -e "$read_only/.scribe-install.lock"
+
+# An existing legacy lock is never skipped, whatever errno opening it fails
+# with. The installer refuses before writing, so the prior binary stays.
+for errno in EROFS EACCES; do
+    refused="$fixture/refused-$errno"
+    mkdir -p "$refused/bin"
+    printf 'prior\n' > "$refused/bin/scribe"
+    : > "$refused/.scribe-install.lock"
+    if fault_install "$errno" "$refused/.scribe-install.lock" "$refused/bin" > "$refused.log" 2>&1; then
+        printf 'Installer skipped an existing legacy lock that failed with %s\n' "$errno" >&2
+        exit 1
+    fi
+    grep -F 'cannot open installation lock' "$refused.log"
+    test "$(cat "$refused/bin/scribe")" = prior
+    test ! -e "$refused/bin/.scribe-installed.sha256"
+done
+
+# A symlink at the legacy path is unsafe rather than absent, so it is refused.
+symlinked="$fixture/symlinked-parent"
+mkdir -p "$symlinked/bin"
+printf 'prior\n' > "$symlinked/bin/scribe"
+printf 'elsewhere\n' > "$fixture/symlink-target"
+ln -s "$fixture/symlink-target" "$symlinked/.scribe-install.lock"
+if SCRIBE_INSTALL_DIR="$symlinked/bin" sh install.sh "$version" > "$symlinked.log" 2>&1; then
+    printf 'Installer accepted a symlinked legacy lock\n' >&2
+    exit 1
+fi
+grep -F 'cannot open installation lock' "$symlinked.log"
+test "$(cat "$symlinked/bin/scribe")" = prior
+test "$(cat "$fixture/symlink-target")" = elsewhere
+
 # Run with a PATH lacking checksum tools to cover the installer's prerequisite refusal.
 system_grep=$(command -v grep)
 system_uname=$(command -v uname)
