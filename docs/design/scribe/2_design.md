@@ -1333,7 +1333,9 @@ counted in `remaining` alongside sessions waiting for backoff or the next run
    future, assistant and pasted citations are dropped.
 4. After every valid window, redact and atomically write the whole record
    under the store lock, advancing `scribed_through` and `passes` (successful
-   record updates). Feed the persisted record into the next window. Only
+   record updates). If redaction expands `next` beyond its 1,000-character
+   budget, shorten the redacted text to that budget and recount its retained
+   bullets. Feed the persisted record into the next window. Only
    the last window clears `due` and applies final status. A failure keeps
    all prior windows, stays due, and starts bounded retry backoff; the next
    pass resumes at the failed window. One CLI invocation processes all

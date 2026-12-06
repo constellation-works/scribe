@@ -369,6 +369,19 @@ fn write_pass_candidates(
             }
             merge_links(&mut record.links, &pending);
             redactor.session(record);
+            // Masking can expand a model-written item past the header budget.
+            // Bound the persisted text, then count only nonempty retained items.
+            let budget = scribe_tools::session_distill::BUDGETS.next;
+            if record.next.chars().count() > budget {
+                let shortened: String = record.next.chars().take(budget).collect();
+                let retained: Vec<_> = shortened
+                    .lines()
+                    .map(str::trim_end)
+                    .filter(|line| !line.is_empty() && *line != "-")
+                    .collect();
+                record.next_open = u32::try_from(retained.len()).unwrap_or(u32::MAX);
+                record.next = retained.join("\n");
+            }
             // A changed redaction configuration cannot rewrite sealed history.
             if let Some(current) = current {
                 for sealed in current
