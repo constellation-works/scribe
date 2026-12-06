@@ -31,6 +31,8 @@ scribe-core = { workspace = true, features = ["test-support"] }
 # Tests edit `scribe.db` by hand to stage states no command writes.
 rusqlite = { workspace = true }
 serde_json = { workspace = true }
+# The plugin tests digest each tool schema the manifest names.
+sha2 = { workspace = true }
 tempfile = { workspace = true }
 yaml_serde = { workspace = true }
 time = { workspace = true, features = ["macros"] }

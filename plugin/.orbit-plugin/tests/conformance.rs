@@ -4,8 +4,15 @@
 //! not agent-callable. `orbit plugin test` runs the YAML goldens beside
 //! this file.
 
+use sha2::Digest;
 use std::path::PathBuf;
 use yaml_serde::Value;
+
+/// The tools each definition file calls, keyed by its path.
+type Calls = std::collections::BTreeMap<String, Vec<String>>;
+
+/// A schema path and the document read in its place.
+type Replaced = (String, serde_json::Value);
 
 fn manifest() -> Value {
     let path =
@@ -628,55 +635,232 @@ pub fn manifest_tool_names() -> Vec<String> {
 }
 
 /// The manifest's tool contract as the record `plugin/orbit-tool-sets.yaml`
-/// keeps it per version: the tools it declares and the tools its definitions
-/// call (the declared names are bare; the calls carry the `scribe.` prefix).
-fn current_tool_set() -> Value {
-    let mut names = manifest_tool_names();
+/// keeps it per version, from the manifest, a schema reader and the tools each
+/// definition calls. `tools` holds the declared names (bare; the calls carry
+/// the `scribe.` prefix), `declarations` each tool's contract, and
+/// `definitions` the tools its jobs and activities call.
+fn tool_set(
+    manifest: &Value,
+    schema: &dyn Fn(&str) -> serde_json::Value,
+    calls: &std::collections::BTreeMap<String, Vec<String>>,
+) -> Value {
+    let mut names: Vec<String> = tools(manifest)
+        .into_iter()
+        .map(|t| field(t, "name").expect("a tool has a name").to_owned())
+        .collect();
     names.sort();
+    let mut declarations = yaml_serde::Mapping::new();
+    for tool in tools(manifest) {
+        let name = field(tool, "name").expect("a tool has a name");
+        declarations.insert(name.into(), tool_declaration(tool, schema));
+    }
+    let mut definitions = yaml_serde::Mapping::new();
+    for (path, calls) in calls {
+        definitions.insert(path.clone().into(), serde_names(calls));
+    }
     let mut set = yaml_serde::Mapping::new();
     set.insert("tools".into(), serde_names(&names));
-    let mut definitions = yaml_serde::Mapping::new();
-    for (path, calls) in definition_tool_calls() {
-        definitions.insert(path.into(), serde_names(&calls));
-    }
+    set.insert("declarations".into(), sorted(declarations));
     set.insert("definitions".into(), Value::Mapping(definitions));
     Value::Mapping(set)
+}
+
+/// A tool's declaration, every field but `name` (the key) and `description`
+/// (prose): a field added later is part of the contract by default. The
+/// `input_schema` and `output_schema` fields keep their `$ref` and the
+/// SHA-256 of the referenced document, parsed so formatting never moves it;
+/// an inline schema keeps the digest of its own content.
+fn tool_declaration(tool: &Value, schema: &dyn Fn(&str) -> serde_json::Value) -> Value {
+    let mut declaration = yaml_serde::Mapping::new();
+    for (key, value) in tool.as_mapping().expect("a tool is a mapping") {
+        match key.as_str().expect("a tool key is a string") {
+            "name" | "description" => {}
+            "input_schema" | "output_schema" => {
+                let mut kept = yaml_serde::Mapping::new();
+                let document = match value.get("$ref").and_then(Value::as_str) {
+                    Some(reference) => {
+                        kept.insert("ref".into(), reference.into());
+                        schema(reference)
+                    }
+                    None => serde_json::to_value(value).expect("an inline schema is JSON"),
+                };
+                let text = serde_json::to_string(&document).expect("a schema serializes");
+                let digest: String = sha2::Sha256::digest(text.as_bytes())
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect();
+                kept.insert("sha256".into(), digest.into());
+                declaration.insert(key.clone(), Value::Mapping(kept));
+            }
+            _ => {
+                declaration.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    sorted(declaration)
+}
+
+/// The mapping with its keys in order, so a record compares and prints the same.
+fn sorted(map: yaml_serde::Mapping) -> Value {
+    let mut entries: Vec<_> = map.into_iter().collect();
+    entries.sort_by(|a, b| a.0.as_str().cmp(&b.0.as_str()));
+    Value::Mapping(entries.into_iter().collect())
+}
+
+fn read_schema(reference: &str) -> serde_json::Value {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugin/.orbit-plugin")
+        .join(reference);
+    let text = std::fs::read_to_string(&path).expect("read a tool schema");
+    serde_json::from_str(&text).expect("a tool schema is JSON")
+}
+
+fn current_tool_set() -> Value {
+    tool_set(&manifest(), &read_schema, &definition_tool_calls())
 }
 
 fn serde_names(names: &[String]) -> Value {
     Value::Sequence(names.iter().map(|n| Value::String(n.clone())).collect())
 }
 
+/// The recorded tool set for `version`, from `plugin/orbit-tool-sets.yaml`.
+fn recorded_tool_set(version: &str) -> Option<Value> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugin/orbit-tool-sets.yaml");
+    let record: Value =
+        yaml_serde::from_str(&std::fs::read_to_string(&path).expect("read orbit-tool-sets.yaml"))
+            .expect("orbit-tool-sets.yaml is YAML");
+    record["versions"].get(version).cloned()
+}
+
 // An installed plugin carries the manifest of the version it was installed
 // from, and Orbit only sees it as stale when the version moves. The binary
-// updates apart from the plugin, so a tool set that changes under an
+// updates apart from the plugin, so a tool contract that changes under an
 // unchanged version leaves installed routines calling tools the binary no
-// longer serves (ORB-32662). `plugin/orbit-tool-sets.yaml` records the tool
-// set of every version; the current one must match its record.
+// longer serves, or calling a served tool with another schema (ORB-32662).
+// `plugin/orbit-tool-sets.yaml` records the tool contract of every version;
+// the current one must match its record.
 #[test]
 fn the_tool_set_changes_only_with_a_manifest_version_bump() {
     let manifest = manifest();
     let version = manifest["metadata"]["version"]
         .as_str()
         .expect("metadata.version");
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugin/orbit-tool-sets.yaml");
-    let record: Value =
-        yaml_serde::from_str(&std::fs::read_to_string(&path).expect("read orbit-tool-sets.yaml"))
-            .expect("orbit-tool-sets.yaml is YAML");
     let current = current_tool_set();
     let current_text = yaml_serde::to_string(&current).expect("serialize the tool set");
-    let Some(recorded) = record["versions"].get(version) else {
+    let Some(recorded) = recorded_tool_set(version) else {
         panic!(
             "plugin version {version} has no entry in plugin/orbit-tool-sets.yaml. \
              Record its tool set under versions.\"{version}\":\n{current_text}"
         );
     };
     assert_eq!(
-        recorded, &current,
-        "the manifest's tools or its jobs' tool names changed under version {version}. \
-         An installed plugin of that version would call tools this binary no longer \
-         serves. Bump metadata.version in plugin/.orbit-plugin/plugin.yaml (every shipped \
+        recorded, current,
+        "the manifest's tools, a tool's declaration (its schemas included) or its jobs' \
+         tool names changed under version {version}. An installed plugin of that version \
+         would call tools this binary no longer serves, or serves with another contract. \
+         Bump metadata.version in plugin/.orbit-plugin/plugin.yaml (every shipped \
          version moves with it, RELEASING.md step 3) and record the new tool set under \
          the new version in plugin/orbit-tool-sets.yaml:\n{current_text}"
     );
+}
+
+/// The current tool set after `change` edits the manifest, the schema reader
+/// or the definitions' calls, at the version the record keeps.
+fn changed_tool_set(change: impl FnOnce(&mut Value, &mut Calls) -> Option<Replaced>) -> Value {
+    let mut manifest = manifest();
+    let mut calls = definition_tool_calls();
+    let replaced = change(&mut manifest, &mut calls);
+    let schema = |reference: &str| match &replaced {
+        Some((path, document)) if path == reference => document.clone(),
+        _ => read_schema(reference),
+    };
+    tool_set(&manifest, &schema, &calls)
+}
+
+fn declared_tool<'a>(manifest: &'a mut Value, name: &str) -> &'a mut Value {
+    manifest["spec"]["tools"]
+        .as_sequence_mut()
+        .expect("spec.tools is a list")
+        .iter_mut()
+        .find(|t| field(t, "name") == Some(name))
+        .expect("the tool is declared")
+}
+
+/// The tool contract at the pinned version stays equal to its record until
+/// something in it changes: each case edits one thing at a fixed version and
+/// must no longer match.
+#[test]
+fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
+    let version = manifest()["metadata"]["version"]
+        .as_str()
+        .expect("metadata.version")
+        .to_owned();
+    let recorded = recorded_tool_set(&version).expect("the current version is recorded");
+    assert_eq!(changed_tool_set(|_, _| None), recorded, "the baseline");
+    let drifted = |change: &mut dyn FnMut(&mut Value, &mut Calls) -> Option<Replaced>| {
+        changed_tool_set(change) != recorded
+    };
+    // The same tool name, another schema document.
+    assert!(drifted(&mut |m, _| {
+        declared_tool(m, "session-pass-prepare")["input_schema"]["$ref"] =
+            "schemas/empty.input.json".into();
+        None
+    }));
+    assert!(drifted(&mut |m, _| {
+        declared_tool(m, "session-pass-prepare")["output_schema"]["$ref"] =
+            "schemas/routine.output.json".into();
+        None
+    }));
+    // The same reference, another document behind it.
+    assert!(drifted(&mut |_, _| Some((
+        "schemas/session-pass-prepare.input.json".to_owned(),
+        serde_json::json!({"type": "object"}),
+    ))));
+    // An inline schema in place of the reference.
+    assert!(drifted(&mut |m, _| {
+        declared_tool(m, "consistency-scan")["input_schema"] =
+            yaml_serde::from_str("{ type: object }").unwrap();
+        None
+    }));
+    // Any other field of a declaration, one the manifest does not use today too.
+    assert!(drifted(&mut |m, _| {
+        declared_tool(m, "session-pass-prepare")["execution_kind"] = "read_only".into();
+        None
+    }));
+    assert!(drifted(&mut |m, _| {
+        declared_tool(m, "session-pass-prepare")["timeout_ms"] = 1000.into();
+        None
+    }));
+    // The tool set and the names the definitions call.
+    assert!(drifted(&mut |m, _| {
+        declared_tool(m, "consistency-scan")["name"] = "consistency-scan-v2".into();
+        None
+    }));
+    assert!(drifted(&mut |m, _| {
+        m["spec"]["tools"].as_sequence_mut().unwrap().pop();
+        None
+    }));
+    assert!(drifted(&mut |m, _| {
+        let added = declared_tool(m, "consistency-scan").clone();
+        let mut added = added;
+        added["name"] = "consistency-extra".into();
+        m["spec"]["tools"].as_sequence_mut().unwrap().push(added);
+        None
+    }));
+    assert!(drifted(&mut |_, calls| {
+        calls
+            .get_mut("jobs/consistency.yaml")
+            .expect("the consistency job calls a tool")
+            .push("scribe.consistency-extra".to_owned());
+        None
+    }));
+    assert!(drifted(&mut |_, calls| {
+        calls.remove("jobs/consistency.yaml");
+        None
+    }));
+    // What the record leaves out does not move it: the description is prose.
+    assert!(!drifted(&mut |m, _| {
+        declared_tool(m, "session-pass-prepare")["description"] = "Reworded.".into();
+        None
+    }));
 }

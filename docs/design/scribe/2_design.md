@@ -69,16 +69,22 @@ store's `[plugins.scribe]` config, and install and upgrade run there only
 keeps the names, because they key each routine's schedule, enablement and
 breaker state; refusing or skipping a clashing seed is Orbit's to do.
 
-**The tool set moves with the manifest version.** The binary updates apart
+**The tool contract moves with the manifest version.** The binary updates apart
 from the installed plugin, and Orbit marks an installed plugin stale only when
-`metadata.version` changes. So a change to `spec.tools` or to the tool names
-the jobs and activities call bumps `metadata.version` (every shipped version
-moves with it, RELEASING.md step 3). `plugin/orbit-tool-sets.yaml` records the
-tool set of each version; the plugin tests (`cargo test -p scribe --test
-plugin`, part of `make ci`) fail when the current manifest differs from the
-entry for its version, and when a job calls a tool `scribe plugin call` does
-not serve. An unknown tool answers with the served tools and the upgrade step
-([output contract](./specs/output-contract.md)).
+`metadata.version` changes. So a change to `spec.tools` (a tool added, removed
+or renamed, or any field of a declaration but `description`, or the content of
+a schema document it names) or to the tool names the jobs and activities call
+bumps `metadata.version` (every shipped version moves with it, RELEASING.md
+step 3). `plugin/orbit-tool-sets.yaml` records the contract of each version:
+the tool names, each tool's declaration (`execution_kind`, `agent_callable`,
+`mcp_scope`, any other field, and for `input_schema` and `output_schema` the
+`$ref` with the SHA-256 of the parsed JSON document it names) and the tool
+names each job and activity calls. The plugin tests (`cargo test -p scribe
+--test plugin`, part of `make ci`) fail when the current manifest differs from
+the entry for its version, a fixture there shows each kind of change at a
+fixed version is caught, and they fail when a job calls a tool `scribe plugin
+call` does not serve. An unknown tool answers with the served tools and the
+upgrade step ([output contract](./specs/output-contract.md)).
 
 | Tool | `execution_kind` | `agent_callable` | `mcp_scope` | Envelope `output` |
 |---|---|---|---|---|
