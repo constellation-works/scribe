@@ -83,12 +83,11 @@ pub fn when(quote: &str, today: Date) -> Option<(Date, Date)> {
         if (parts.len() == 2 || parts.len() == 3)
             && let (Ok(m), Ok(d)) = (parts[0].parse(), parts[1].parse())
         {
-            let year = if parts.len() == 3 {
-                parts[2].parse().ok()
-            } else {
-                None
-            };
-            if let Some(date) = calendar(m, d, year, today) {
+            // A supplied year that does not parse is no date, never a missing year.
+            let year = parts.get(2).map(|year| year.parse().ok());
+            if year != Some(None)
+                && let Some(date) = calendar(m, d, year.flatten(), today)
+            {
                 return one(date);
             }
         }
