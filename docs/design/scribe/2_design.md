@@ -63,9 +63,13 @@ deterministic call at 300 seconds. Model activities run in Orbit.
 the three routines, under those fixed names, into the workspace that runs the
 command. An upgrade seeds them there if the resulting plugin is enabled; an
 upgrade that leaves it disabled does not seed routines. If another workspace
-on the host already defines any of those names, Orbit rejects every definition
-of each colliding name across the host, including the original and newly
-seeded copies. Unrelated, noncolliding routines still load in either workspace.
+on the host already loads any of those names, Orbit rejects every loaded
+definition of each colliding name across the host, including the original and
+newly seeded copies. Only successfully loaded definitions collide: a seeded
+file that Orbit skips as inactive in its workspace (plugin disabled, removed,
+or switched off there), a retired definition, or a definition that fails to
+load (for example an unresolved target) does not collide with a loadable peer.
+Unrelated, noncolliding routines still load in either workspace.
 The routines belong to the workspace with the
 store's `[plugins.scribe]` config, and install and upgrade run there only
 ([install](../../../plugin/.orbit-plugin/README.md#install-operator)). scribe

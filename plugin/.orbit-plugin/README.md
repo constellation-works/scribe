@@ -48,16 +48,22 @@ orbit plugin enable scribe --grant fs
 `orbit plugin enable` seeds them into the workspace running the command. An
 upgrade seeds them there if the resulting plugin is enabled; an upgrade that
 leaves it disabled does not seed routines. If another workspace on the same
-host already defines any of those names, Orbit rejects every definition of
-each colliding name across the host, including the original and the newly
-seeded copy. Routines with unrelated, noncolliding names still load in either
+host already loads any of those names, Orbit rejects every loaded definition
+of each colliding name across the host, including the original and the newly
+seeded copy. Only successfully loaded definitions collide: a seeded file that
+Orbit skips as inactive in its workspace (plugin disabled, removed, or
+switched off there), a retired definition, or a definition that fails to load
+(for example an unresolved target) does not collide with a loadable peer.
+Routines with unrelated, noncolliding names still load in either
 workspace. The routines belong to
 the workspace that holds the store's `[plugins.scribe]` config. Run the
 install, upgrade and `orbit routine` commands from that workspace only. Do
 not run them from a scribe repository checkout that is a separate workspace.
-If an upgrade already seeded a duplicate, remove the newly seeded
+If an upgrade already seeded a duplicate that Orbit reports as a collision
+(both copies load), remove the newly seeded
 `scribe-*.yaml` files from the workspace that did not host the routines; the
-originals keep their enablement and schedule. Orbit's seeding does not yet
+originals keep their enablement and schedule. A duplicate seed that Orbit
+skips as inactive needs no removal. Orbit's seeding does not yet
 refuse or skip a clashing name, which is Orbit's to fix; scribe renames no
 routine, because an installed routine's name is the key of its schedule, its
 enablement and its breaker state.
