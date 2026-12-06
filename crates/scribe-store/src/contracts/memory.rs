@@ -298,6 +298,17 @@ pub enum Refusal {
     /// `memory_pending_full`: the session already holds `MAX_PENDING`
     /// undated candidates.
     PendingFull,
+    /// `memory_agent_task`: the model said `owner: agent`, or the quote
+    /// asks an agent, the title or text reports a request, or any of them
+    /// holds a work reference (§15.5 check 3).
+    AgentTask,
+    /// `memory_continuation`: the quote is a note on continuing the work,
+    /// or a `plan` is dated the turn's local date or the day after (§15.5
+    /// check 4).
+    Continuation,
+    /// `memory_named`: the title or text holds a known user name, or the
+    /// text does not call the user "the user" (§15.5 check 7).
+    Named,
 }
 
 impl Refusal {
@@ -313,7 +324,18 @@ impl Refusal {
             Self::NotStated => "memory_not_stated",
             Self::Unknown => "memory_unknown",
             Self::PendingFull => "memory_pending_full",
+            Self::AgentTask => "memory_agent_task",
+            Self::Continuation => "memory_continuation",
+            Self::Named => "memory_named",
         }
+    }
+
+    /// Whether a refused element is an open step of the session rather
+    /// than memory: its title goes to the record's `next` (§15.5, "Where a
+    /// refused note goes").
+    #[must_use]
+    pub fn routes_to_next(self) -> bool {
+        matches!(self, Self::AgentTask | Self::Continuation)
     }
 }
 

@@ -561,3 +561,57 @@ fn a_format_24_memory_item_is_not_migrated_and_the_first_memory_write_archives_i
         .unwrap();
     assert!(archived >= 1, "the item is archived, not dropped");
 }
+
+#[test]
+fn an_agent_task_or_continuation_goes_to_next_and_never_to_memory() {
+    let s = Setup::new();
+    let ask = "Can you prepare the release notes by 2026-12-01?";
+    let resume = "I'll pick it up tomorrow and write it into the routing doc.";
+    let named = "My dentist appointment is on 2026-12-04.";
+    s.append(
+        ON,
+        &[
+            line("user", "u-a", ask),
+            line("user", "u-c", resume),
+            line("user", "u-n", named),
+        ],
+    );
+    let mut body = answer();
+    let mut task = memory_element("now", "Prepare the release notes", ask, "u-a");
+    task["date"] = json!("2026-12-01");
+    // Already in next ("write it into the routing doc"): nothing is added.
+    let resumed = memory_element("now", "Write the routing doc", resume, "u-c");
+    let mut dentist = memory_element("now", "Dentist appointment", named, "u-n");
+    dentist["date"] = json!("2026-12-04");
+    dentist["text"] = json!("Their dentist appointment is on 2026-12-04.");
+    body["memory"] = json!([task, resumed, dentist]);
+    s.answer(&body);
+    s.scribe("/scribe on");
+    let report = pass_on(&s);
+    let pass = &report["passes"][0];
+    assert_eq!(pass["result"], "written", "{report}");
+    assert_eq!(pass["memory_written"], 0, "{report}");
+    assert_eq!(pass["memory_pending"], 0, "{report}");
+    assert_eq!(
+        pass["memory_refused"],
+        json!({"memory_agent_task": 1, "memory_continuation": 1, "memory_named": 1}),
+        "{report}"
+    );
+    assert_eq!(pass["memory_routed"], 1, "{report}");
+    let record = s.record(ON).unwrap();
+    assert_eq!(
+        record["next"], "- write it into the routing doc\n- Prepare the release notes",
+        "{record}"
+    );
+    assert!(!s.fx.root().join("memory/now").exists() || memory_text(&s).is_empty());
+    // Never a handoff: the pass wrote no entry.
+    let entries = entries_json(&s, &[]);
+    assert_eq!(entries["entries"], json!([]), "{entries}");
+    // The audit carries the routed count: one `session:<id>/next` line.
+    let audit = audit_log(&s);
+    let routed = audit
+        .iter()
+        .filter(|l| l["command"] == "session pass" && l["target"] == format!("session:{ON}/next"))
+        .count();
+    assert_eq!(routed, 1, "{audit:?}");
+}

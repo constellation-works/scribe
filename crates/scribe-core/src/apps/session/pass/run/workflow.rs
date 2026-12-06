@@ -1272,5 +1272,6 @@ fn new_job<'a, E>(
         catalog: None,
         catalog_project: None,
         persisted_targets: Vec::new(),
+        guard: None,
     }
 }

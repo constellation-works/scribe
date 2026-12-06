@@ -2,7 +2,7 @@
 //! the plan the store runs inside the window's transaction
 //! ([`crate::repository::Sessions::commit_window`]).
 
-use crate::memory::{Draft, PassChange, Refusal, plan};
+use crate::memory::{Draft, Guard, PassChange, Refusal, plan};
 use crate::repository::{MemoryCommit, MemoryFiles, MemoryRows, PendingRow};
 use crate::{MILESTONES_DIR, MemoryStep, MemoryWritten, NOW_DIR, Result, SessionId, SessionRecord};
 
@@ -15,6 +15,8 @@ pub struct WindowMemory {
     pub signal: Option<(String, u8)>,
     /// The session's last pass: its pending candidates are dropped.
     pub final_pass: bool,
+    /// The names and offset the checks rerun under the lock with.
+    pub guard: Guard,
 }
 
 /// A pass window's memory written on its own, for tests: checked against
@@ -85,7 +87,14 @@ pub fn plan_window<'a>(
         };
         let drafts = &pass.drafts;
         let pending = rows.pending(&session)?;
-        let (changes, refused) = plan(drafts, &files.now, &files.milestones, &pending, &session);
+        let (changes, refused) = plan(
+            drafts,
+            &files.now,
+            &files.milestones,
+            &pending,
+            &session,
+            &pass.guard,
+        );
         written.refused.extend(refused);
         let mut commit = MemoryCommit::default();
         for change in changes {

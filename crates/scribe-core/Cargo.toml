@@ -33,7 +33,9 @@ scribe-tools = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-time = { workspace = true }
+# `local-offset`: the machine's UTC offset, read once per session pass for the
+# turn's local date (2_design.md §15.5).
+time = { workspace = true, features = ["local-offset"] }
 toml = { workspace = true }
 tracing = { workspace = true }
 

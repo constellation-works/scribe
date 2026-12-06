@@ -32,7 +32,7 @@
 
 pub mod profile;
 
-use time::{Date, Duration, OffsetDateTime};
+use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
 use crate::Redactor;
 use crate::entry::Speaker;
@@ -81,6 +81,59 @@ pub const USER_SAYS: &[&str] = &[
     "life changing",
 ];
 
+/// Phrases that ask an agent to do something (§15.5 check 3), matched on
+/// the quote as a capture trigger: a quote holding one is an agent task.
+pub const AGENT_ASK: &[&str] = &[
+    "can you",
+    "could you",
+    "would you",
+    "go ahead",
+    "let's",
+    "let us",
+    "make sure",
+    "I want you",
+    "I need you",
+    "you should",
+    "for you to",
+];
+
+/// Phrases that report a request (§15.5 check 3), matched as whole words
+/// on the title or text: a note holding one is an agent task.
+pub const REPORTED_ASK: &[&str] = &[
+    "asked for",
+    "asked the agent",
+    "asked to",
+    "told the agent",
+    "told it to",
+    "instructed",
+    "requested",
+];
+
+/// Phrases of a note on continuing the work (§15.5 check 4), matched on the
+/// quote as a capture trigger: it is the next session's step, not memory.
+pub const CONTINUE_WORDS: &[&str] = &[
+    "continue",
+    "resume",
+    "pick up",
+    "pick it up",
+    "pick this up",
+    "carry on",
+    "get back to",
+    "come back to",
+    "wrap up",
+    "finish up",
+    "next session",
+    "call it a day",
+    "leave it there",
+];
+
+/// How memory text names the user (§15.5 check 7), whatever `[user] name`
+/// is: memory is the generic shape every user gets.
+pub const THE_USER: &str = "the user";
+
+/// The shortest name token check 7 matches, in letters.
+pub const NAME_MIN_LETTERS: usize = 3;
+
 /// Mood words a `now` statement may hold only when its quote does (§13.4):
 /// scribe stores what was said, never an inferred state.
 pub const MOOD_WORDS: &[&str] = &[
@@ -101,6 +154,67 @@ pub const MOOD_WORDS: &[&str] = &[
     "nervous",
     "devastated",
 ];
+
+/// The turn a pass window's elements name: its id, and when it was sent
+/// (`None` when the transcript does not say).
+pub type TurnTime<'a> = &'a dyn Fn(&str) -> Option<OffsetDateTime>;
+
+/// What the memory checks read from outside the answer (§15.5 checks 4 and
+/// 7): the words of the user's known names and the machine's UTC offset.
+/// The CLI reads both once per pass, so the checks stay pure (STD-02 R5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Guard {
+    /// Lowercased name words of [`NAME_MIN_LETTERS`] letters or more, each
+    /// once.
+    names: Vec<String>,
+    /// The offset a turn's local date is read in.
+    offset: UtcOffset,
+}
+
+impl Guard {
+    /// The guard for the known `names` (`[user] name`, the account's login
+    /// and full name, the session cwd's git `user.name`) and the machine's
+    /// `offset`. A name counts by its whole words of [`NAME_MIN_LETTERS`]
+    /// letters or more; `user` is never one, since memory text must say
+    /// [`THE_USER`].
+    #[must_use]
+    pub fn new(names: impl IntoIterator<Item = impl AsRef<str>>, offset: UtcOffset) -> Self {
+        let mut words: Vec<String> = Vec::new();
+        for name in names {
+            for word in name.as_ref().split(|c: char| !c.is_alphabetic()) {
+                let word = word.to_lowercase();
+                if word.chars().count() >= NAME_MIN_LETTERS
+                    && word != "user"
+                    && !words.contains(&word)
+                {
+                    words.push(word);
+                }
+            }
+        }
+        Self {
+            names: words,
+            offset,
+        }
+    }
+
+    /// The name words it matches.
+    #[must_use]
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// The local date of a turn sent `at`.
+    #[must_use]
+    pub fn local_date(&self, at: OffsetDateTime) -> Date {
+        at.to_offset(self.offset).date()
+    }
+}
+
+impl Default for Guard {
+    fn default() -> Self {
+        Self::new(std::iter::empty::<&str>(), UtcOffset::UTC)
+    }
+}
 
 /// What kind of memory a pass element writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,8 +256,22 @@ pub struct CheckReport {
     pub checked: Vec<Checked>,
     /// One code per refused element.
     pub refused: Vec<Refusal>,
+    /// The titles of the elements refused as open steps
+    /// ([`Refusal::routes_to_next`]), in order, for the record's `next`.
+    pub routed: Vec<String>,
     /// The slots used: every element taken, written or refused.
     pub used: usize,
+}
+
+/// What [`drafts`] made of the checked elements.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Drafted {
+    /// The elements tied to their turns.
+    pub drafts: Vec<Draft>,
+    /// One code per refused element.
+    pub refused: Vec<Refusal>,
+    /// The titles of the elements refused as open steps, for `next`.
+    pub routed: Vec<String>,
 }
 
 /// A checked element tied to its turn in the original transcript, ready for
@@ -216,33 +344,197 @@ fn one_line(text: &str) -> String {
 }
 
 /// Check the model's memory elements for one window (§15.5, §13.8), at most
-/// `slots` of them (the rest are ignored and use no slot). In order: the
-/// shape and bounds; the quote, a verbatim span of the user's own words of
-/// the turn it names in `messages`; the redactor (`masks` says whether it
-/// would change a text); the finance words; and the mood rule. Sensitive
-/// events are kept: `now` items and milestones may hold them.
+/// `slots` of them (the rest are ignored and use no slot). In the design's
+/// order: the shape and bounds, with `owner`; the quote, a verbatim span of
+/// the user's own words of the turn it names in `messages`; the owner, the
+/// continuation and the name checks ([`screen`], with the turn's time from
+/// `sent`); the redactor (`masks` says whether it would change a text); the
+/// finance words; and the mood rule. Sensitive events are kept: `now`
+/// items and milestones may hold them. An element refused as an open step
+/// gives its title to [`CheckReport::routed`].
 #[must_use]
 pub fn check(
     answers: &[MemoryAnswer],
     messages: &[PassMessage],
     slots: usize,
     masks: &dyn Fn(&str) -> bool,
+    sent: TurnTime<'_>,
+    guard: &Guard,
 ) -> CheckReport {
     let mut report = CheckReport::default();
     for answer in answers.iter().take(slots) {
         report.used = report.used.saturating_add(1);
-        match check_one(answer, messages, masks) {
+        match check_one(answer, messages, masks, sent, guard) {
             Ok(checked) => report.checked.push(checked),
-            Err(refusal) => report.refused.push(refusal),
+            Err(refusal) => {
+                if refusal.routes_to_next() {
+                    report.routed.push(one_line(&answer.title));
+                }
+                report.refused.push(refusal);
+            }
         }
     }
     report
+}
+
+/// Whether `text` holds a work reference (§15.5 check 3): a task id
+/// (`[A-Z][A-Z0-9]+-\d+`), a pull request or issue (`#\d+`, `pr:`), a
+/// version (`v?\d+\.\d+\.\d+`) or a scribe record id (`s-\d+`, `g-\d+`,
+/// `p-\d+`); each but `#` starts a word.
+#[must_use]
+pub fn work_reference(text: &str) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    let digits = |from: usize| {
+        chars[from.min(chars.len())..]
+            .iter()
+            .take_while(|c| c.is_ascii_digit())
+            .count()
+    };
+    (0..chars.len()).any(|i| {
+        let c = chars[i];
+        if c == '#' && digits(i + 1) > 0 {
+            return true;
+        }
+        // The other patterns start a word.
+        if i > 0 && chars[i - 1].is_alphanumeric() {
+            return false;
+        }
+        // A task id: an uppercase letter, uppercase letters or digits, `-`,
+        // digits.
+        if c.is_ascii_uppercase() {
+            let body = chars[i + 1..]
+                .iter()
+                .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+                .count();
+            let dash = i + 1 + body;
+            if body > 0 && chars.get(dash) == Some(&'-') && digits(dash + 1) > 0 {
+                return true;
+            }
+        }
+        if c.eq_ignore_ascii_case(&'p')
+            && chars
+                .get(i + 1)
+                .is_some_and(|c| c.eq_ignore_ascii_case(&'r'))
+            && chars.get(i + 2) == Some(&':')
+        {
+            return true;
+        }
+        if matches!(c, 's' | 'g' | 'p') && chars.get(i + 1) == Some(&'-') && digits(i + 2) > 0 {
+            return true;
+        }
+        // A version: `v` or a digit starts it, then three dotted numbers.
+        let start = if c == 'v' { i + 1 } else { i };
+        let mut at = start;
+        for part in 0..3 {
+            let n = digits(at);
+            if n == 0 {
+                return false;
+            }
+            at += n;
+            if part < 2 {
+                if chars.get(at) != Some(&'.') {
+                    return false;
+                }
+                at += 1;
+            }
+        }
+        true
+    })
+}
+
+/// Whether a note is an agent's task (§15.5 check 3, after `owner`): the
+/// quote holds one of [`AGENT_ASK`] as a capture trigger, the title or text
+/// one of [`REPORTED_ASK`], or any of them a [`work_reference`].
+#[must_use]
+pub fn agent_task(quote: &str, title: &str, text: &str) -> bool {
+    AGENT_ASK
+        .iter()
+        .any(|phrase| crate::trigger::find(phrase, quote).is_some())
+        || REPORTED_ASK
+            .iter()
+            .any(|phrase| has_phrase(title, phrase) || has_phrase(text, phrase))
+        || [quote, title, text].into_iter().any(work_reference)
+}
+
+/// Whether a note continues the work (§15.5 check 4): the quote holds one
+/// of [`CONTINUE_WORDS`] as a capture trigger, or `plan` is `(date, turn)`
+/// for a `plan` element dated `date` whose turn's local date is `turn`, and
+/// `date` is that day or the next.
+#[must_use]
+pub fn continuation(quote: &str, plan: Option<(Date, Date)>) -> bool {
+    CONTINUE_WORDS
+        .iter()
+        .any(|phrase| crate::trigger::find(phrase, quote).is_some())
+        || plan.is_some_and(|(date, turn)| date == turn || turn.next_day() == Some(date))
+}
+
+/// Whether a note names the user (§15.5 check 7): its title or text holds
+/// one of `guard`'s name words, or its text does not say [`THE_USER`].
+#[must_use]
+pub fn named(title: &str, text: &str, guard: &Guard) -> bool {
+    guard
+        .names()
+        .iter()
+        .any(|name| has_phrase(title, name) || has_phrase(text, name))
+        || !has_phrase(text, THE_USER)
+}
+
+/// Checks 3, 4 and 7 of §15.5, in order, on one note: [`agent_task`],
+/// [`continuation`] and [`named`]. `plan` is the element's date and its
+/// turn's local date for a dated `plan`, else `None`.
+///
+/// # Errors
+///
+/// [`Refusal::AgentTask`], [`Refusal::Continuation`] or [`Refusal::Named`],
+/// the first that holds.
+pub fn screen(
+    quote: &str,
+    title: &str,
+    text: &str,
+    plan: Option<(Date, Date)>,
+    guard: &Guard,
+) -> Result<(), Refusal> {
+    if agent_task(quote, title, text) {
+        return Err(Refusal::AgentTask);
+    }
+    if continuation(quote, plan) {
+        return Err(Refusal::Continuation);
+    }
+    if named(title, text, guard) {
+        return Err(Refusal::Named);
+    }
+    Ok(())
+}
+
+/// The date and turn day check 4 holds a `plan` to: `Some` only for a
+/// dated `now` element of kind `plan`.
+fn plan_days(element: &Checked, date: Option<Date>, turn: Date) -> Option<(Date, Date)> {
+    date.filter(|_| element.kind == ElementKind::Now && element.now_kind == NowKind::Plan)
+        .map(|date| (date, turn))
+}
+
+/// [`screen`] on a checked element tied to its turn.
+fn screen_draft(
+    element: &Checked,
+    date: Option<Date>,
+    at: OffsetDateTime,
+    guard: &Guard,
+) -> Result<(), Refusal> {
+    screen(
+        &element.quote,
+        &element.title,
+        &element.text,
+        plan_days(element, date, guard.local_date(at)),
+        guard,
+    )
 }
 
 fn check_one(
     answer: &MemoryAnswer,
     messages: &[PassMessage],
     masks: &dyn Fn(&str) -> bool,
+    sent: TurnTime<'_>,
+    guard: &Guard,
 ) -> Result<Checked, Refusal> {
     let kind = match answer.kind.trim() {
         "now" => ElementKind::Now,
@@ -263,6 +555,11 @@ fn check_one(
     {
         return Err(Refusal::Invalid);
     }
+    let agent = match answer.owner.trim() {
+        "user" => false,
+        "agent" => true,
+        _ => return Err(Refusal::Invalid),
+    };
     let now_kind = match kind {
         ElementKind::Now => answer
             .now_kind
@@ -306,6 +603,23 @@ fn check_one(
     if !own {
         return Err(Refusal::Unverified);
     }
+    if agent {
+        return Err(Refusal::AgentTask);
+    }
+    let date = answer
+        .date
+        .as_deref()
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .map(str::to_owned);
+    let day = date
+        .as_deref()
+        .and_then(|text| crate::record::parse_day(text).ok());
+    let turn = sent(&answer.message).map(|at| guard.local_date(at));
+    let plan = (kind == ElementKind::Now && now_kind == NowKind::Plan)
+        .then_some(())
+        .and(day.zip(turn));
+    screen(&quote, &title, &text, plan, guard)?;
     if masks(&title) || masks(&text) || masks(&quote) {
         return Err(Refusal::Sensitive);
     }
@@ -321,12 +635,7 @@ fn check_one(
         text,
         quote,
         message: answer.message.clone(),
-        date: answer
-            .date
-            .as_deref()
-            .map(str::trim)
-            .filter(|d| !d.is_empty())
-            .map(str::to_owned),
+        date,
         now_kind,
         update,
         completes,
@@ -336,14 +645,12 @@ fn check_one(
 /// Tie each checked element to its turn in the original transcript, never
 /// the model's metadata: only the user's turns, and only when the quote is
 /// their own span of that turn's original text. An element that fails here
-/// is refused `memory_unverified`.
+/// is refused `memory_unverified`; one that then fails [`screen`] against
+/// its turn's time is refused with that code, and an open step gives its
+/// title to [`Drafted::routed`].
 #[must_use]
-pub fn drafts(
-    checked: Vec<Checked>,
-    messages: &[transcript::Message],
-) -> (Vec<Draft>, Vec<Refusal>) {
-    let mut out = Vec::new();
-    let mut refused = Vec::new();
+pub fn drafts(checked: Vec<Checked>, messages: &[transcript::Message], guard: &Guard) -> Drafted {
+    let mut out = Drafted::default();
     for element in checked {
         let found = messages
             .iter()
@@ -354,22 +661,75 @@ pub fn drafts(
                     && m.text().contains(&element.quote)
             });
         let Some((message, turn)) = found else {
-            refused.push(Refusal::Unverified);
+            out.refused.push(Refusal::Unverified);
             continue;
         };
-        let date = element
+        let said = element
             .date
             .as_deref()
-            .and_then(|text| crate::record::parse_day(text).ok())
-            .filter(|date| plausible_date(*date, message.at.date()));
-        out.push(Draft {
+            .and_then(|text| crate::record::parse_day(text).ok());
+        if let Err(refusal) = screen_draft(&element, said, message.at, guard) {
+            if refusal.routes_to_next() {
+                out.routed.push(element.title.clone());
+            }
+            out.refused.push(refusal);
+            continue;
+        }
+        let date = said.filter(|date| plausible_date(*date, message.at.date()));
+        out.drafts.push(Draft {
             checked: element,
             date,
             turn: turn.own,
             at: message.at,
         });
     }
-    (out, refused)
+    out
+}
+
+/// The words a `next` item or a title is compared by: case-folded, with
+/// punctuation dropped.
+fn folded_words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Append each of `titles` to the record's `next` (one `- <item>` line per
+/// item) as `- <title>` (§15.5, "Where a refused note goes"), unless an item
+/// already contains every word of the title (case-folded, punctuation
+/// dropped), or the line would take `next` past `budget` characters: such
+/// a note is dropped, still counted under its refusal code. Returns how
+/// many it appended.
+pub fn route_next(next: &mut String, titles: &[String], budget: usize) -> usize {
+    let mut routed = 0;
+    for title in titles {
+        let title = one_line(title);
+        let words = folded_words(&title);
+        if words.is_empty() {
+            continue;
+        }
+        let listed = next.lines().any(|item| {
+            let item = folded_words(item);
+            words.iter().all(|word| item.contains(word))
+        });
+        if listed {
+            continue;
+        }
+        let line = format!("- {title}");
+        let grown = if next.is_empty() {
+            line
+        } else {
+            format!("{next}\n{line}")
+        };
+        if grown.chars().count() > budget {
+            continue;
+        }
+        *next = grown;
+        routed += 1;
+    }
+    routed
 }
 
 /// Whether `date` lies within a year before and two years after `turn`.
@@ -402,6 +762,10 @@ pub fn user_says_milestone(turn: &str) -> bool {
 ///   [`MAX_PENDING`] per session; an undated update or completion is
 ///   refused.
 ///
+/// Checks 3, 4 and 7 ([`screen`]) run again on each draft first, and on
+/// the pending candidate a completion names (its subject and text), so an
+/// agent task never waits as a candidate.
+///
 /// Each file's `updated` is its turn's time, so a replayed window writes
 /// the same bytes.
 #[must_use]
@@ -411,6 +775,7 @@ pub fn plan(
     milestones: &[Milestone],
     pending: &[Pending],
     session: &SessionId,
+    guard: &Guard,
 ) -> (Vec<PassChange>, Vec<Refusal>) {
     let mut changes: Vec<PassChange> = Vec::new();
     let mut refused = Vec::new();
@@ -430,6 +795,10 @@ pub fn plan(
         let element = &draft.checked;
         if !crate::claim::own_span(&draft.turn, &element.quote) {
             refused.push(Refusal::Unverified);
+            continue;
+        }
+        if let Err(refusal) = screen_draft(element, draft.date, draft.at, guard) {
+            refused.push(refusal);
             continue;
         }
         match (element.kind, draft.date) {
@@ -499,6 +868,12 @@ pub fn plan(
                         refused.push(Refusal::Unknown);
                         continue;
                     };
+                    if let Err(refusal) =
+                        screen("", &pending[at].subject, &pending[at].text, None, guard)
+                    {
+                        refused.push(refusal);
+                        continue;
+                    }
                     let done = pending.remove(at);
                     add_source(&mut sources, &done.session);
                     cites.push((done.session.clone(), done.message.clone()));

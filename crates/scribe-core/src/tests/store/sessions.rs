@@ -326,7 +326,7 @@ fn draft(title: &str) -> Draft {
         checked: Checked {
             kind: ElementKind::Now,
             title: title.to_owned(),
-            text: format!("{title}."),
+            text: format!("{title}, as the user said."),
             quote: TURN.to_owned(),
             message: String::from("u-1"),
             date: Some(crate::record::nullable_date::format(day)),
@@ -345,6 +345,7 @@ fn memory(drafts: Vec<Draft>) -> PassMemory {
         drafts,
         signal: None,
         final_pass: false,
+        guard: Default::default(),
     }
 }
 

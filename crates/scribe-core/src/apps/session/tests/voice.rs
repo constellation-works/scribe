@@ -122,17 +122,41 @@ fn no_shipped_prompt_names_a_person_and_each_says_the_user() {
     }
 }
 
+/// The memory part of a session prompt, from its signal line to the
+/// record, and the rest.
+fn memory_part(prompt: &str) -> (String, &str) {
+    let start = prompt.find("\nReturn signal:").unwrap_or(prompt.len());
+    let end = prompt[start..]
+        .find("\nThere is no record yet")
+        .map_or(prompt.len(), |n| start + n);
+    (
+        format!("{}{}", &prompt[..start], &prompt[end..]),
+        &prompt[start..end],
+    )
+}
+
 #[test]
-fn a_configured_name_replaces_the_user_in_every_prompt() {
+fn a_configured_name_replaces_the_user_in_every_prompt_but_memory() {
     for model_use in [ModelUse::Session, ModelUse::SessionHeader] {
         let prompt = prompt(model_use, named("Sam"), false);
         assert!(!prompt.contains("Daniel"), "{model_use:?}: {prompt}");
+        let (rest, memory) = memory_part(&prompt);
         assert!(
-            !prompt.to_lowercase().contains("the user"),
+            !rest.to_lowercase().contains("the user"),
             "{model_use:?}: {prompt}"
         );
         if model_use != ModelUse::SessionHeader {
-            assert!(prompt.contains("Sam"), "{model_use:?}: {prompt}");
+            assert!(rest.contains("Sam"), "{model_use:?}: {prompt}");
+            // Memory is the generic shape every user gets (§15.5 check 7).
+            assert!(memory.contains("the user"), "{memory}");
+            assert!(!memory.contains("Sam"), "{memory}");
+            assert!(
+                memory.contains(
+                    "A plan to continue this work later, or a task for an agent, is an open \
+                     next step: put it in next, never in memory."
+                ),
+                "{memory}"
+            );
         }
     }
 }

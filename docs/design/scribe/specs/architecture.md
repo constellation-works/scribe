@@ -223,11 +223,13 @@ sees it.
   values of configured `[redact] env` variables. An app's `exec` lends a flow
   the `Ctx` built from it.
 - `Ctx` is the borrowed view a flow receives: `store`, `clock`, `transcripts`,
-  `redaction`. It has no `config` field. The port traits (`Clock`, `Transcripts`,
-  `Redaction`, `AuditNotes`) are in `runtime/mod.rs`, so test fakes
-  implement them.
+  `redaction`, `locale`. It has no `config` field. The port traits (`Clock`,
+  `Transcripts`, `Redaction`, `Locale`, `AuditNotes`) are in `runtime/mod.rs`,
+  so test fakes implement them.
 - `composition/host/` implements `runtime`'s ports on `Context`: the clock,
-  the provider transcripts on this host and the redactor, so `runtime` never
+  the provider transcripts on this host, the redactor, and the user's known
+  names and the machine's UTC offset that the session pass's memory checks
+  read once per pass (2_design.md §15.5), so `runtime` never
   imports `composition` (STD-02 R42). Transcript discovery and reads
   are `scribe-tools/src/transcript/`, beside the parsing they feed.
 - `runtime` holds four subjects and no others: the context, id resolution,

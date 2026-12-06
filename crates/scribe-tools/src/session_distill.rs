@@ -21,7 +21,8 @@ const MEMORY_PROPERTY: &str = concat!(
     r#""properties":{"kind":{"type":"string","enum":["now","milestone"]},"#,
     r#""title":{"type":"string","maxLength":80,"description":"one line naming the event or "#,
     r#"plan"},"text":{"type":"string","maxLength":400,"#,
-    r#""description":"what the user said, third person, standing alone, with the date"},"#,
+    r#""description":"what the user said, third person as the user, standing alone, with "#,
+    r#"the date"},"#,
     r#""quote":{"type":"string","minLength":8,"maxLength":400},"message":{"type":"string","#,
     r#""maxLength":128},"date":{"type":["string","null"],"maxLength":10,"#,
     r#""description":"YYYY-MM-DD resolved against the turn's date, else null"},"#,
@@ -29,9 +30,12 @@ const MEMORY_PROPERTY: &str = concat!(
     r#""update":{"type":["string","null"],"maxLength":64,"#,
     r#""description":"the stem of a listed now item this changes, else null"},"#,
     r#""completes":{"type":["string","null"],"maxLength":32,"#,
-    r#""description":"the id of a listed pending candidate this dates, else null"}},"#,
+    r#""description":"the id of a listed pending candidate this dates, else null"},"#,
+    r#""owner":{"type":"string","enum":["user","agent"],"description":"user when it is "#,
+    r#"the user's own plan, event or deadline; agent when it is a task for an agent"}},"#,
     r#""required":["kind","title","text","quote","message","date","now_kind","update","#,
-    r#""completes"],"additionalProperties":false}},"signal":{"type":"integer","minimum":0,"#,
+    r#""completes","owner"],"additionalProperties":false}},"signal":{"type":"integer","#,
+    r#""minimum":0,"#,
     r#""maximum":3,"description":"how much this window says about who the user is: role, goals, "#,
     r#"projects, habits"}"#,
 );
@@ -440,7 +444,9 @@ impl SessionWindowInput {
         if !self.memory {
             return;
         }
-        let user = self.voice.user.noun();
+        // Memory is the generic shape every user gets: it says "the user",
+        // whatever `[user] name` is (2_design.md §15.5 check 7).
+        let user = "the user";
         let _ = writeln!(
             out,
             "\nReturn signal: 0 to 3, how much this window says about who {user} is (their role, \
@@ -458,16 +464,23 @@ impl SessionWindowInput {
              agent was told to run is not memory, nor is a standing habit or a rule.",
             self.memory_limit,
         );
+        out.push_str(
+            "A plan to continue this work later, or a task for an agent, is an open next step: \
+             put it in next, never in memory.\n",
+        );
         let _ = writeln!(
             out,
-            "Each element has kind; title (one line, at most 80 characters); text (at most 400 \
-             characters, third person, standing alone, reporting what they said, never a mood, \
+            "Each element has kind; title (one line, at most 80 characters, never a personal \
+             name); text (at most 400 characters, third person, standing alone, calling them \
+             \"the user\" and never by name, reporting what they said, never a mood, \
              diagnosis or judgement they did not state); quote (8-400 characters copied exactly \
              from that turn's own text); message (that turn's id); date (YYYY-MM-DD resolved \
              against the turn's date, or null when they gave none); now_kind (deadline, event or \
              plan for kind now, else null); update (the stem of a listed now item this changes, \
              such as a moved date, else null: never open a second item for the same event); \
-             and completes (the id of a listed pending candidate a later turn dates, else null). \
+             completes (the id of a listed pending candidate a later turn dates, else null); \
+             and owner (user for their own plan, event or deadline, agent for a task an agent \
+             is to do). \
              A now element without a date is kept as a pending candidate until a later turn \
              dates it. Use milestone only when the turn calls the event a milestone. Never keep \
              credentials, financial details (amounts, accounts, salaries, debts), health detail \
@@ -825,6 +838,12 @@ pub struct MemoryAnswer {
     /// The id of the listed pending candidate this dates.
     #[serde(default, deserialize_with = "crate::record::nullable")]
     pub completes: Option<String>,
+    /// `user` for the user's own plan, event or deadline, `agent` for a
+    /// task for an agent (refused `memory_agent_task`). The schema requires
+    /// it; an answer without it reads as empty and is refused
+    /// `memory_invalid`.
+    #[serde(default)]
+    pub owner: String,
 }
 
 /// A model-suggested unmarked statement. All provenance is checked locally.
