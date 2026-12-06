@@ -479,6 +479,107 @@ fn the_recovery_command_passes_an_awkward_target_as_one_argument() {
         )),
         "{text}"
     );
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let output = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("printf %s {quoted}"))
+            .env("HOME", host.dir.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout, project.as_os_str().as_bytes());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_npm_or_project_path_gets_native_recovery_advice() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    use crate::apps::update::flow::non_utf8_npm_recovery;
+
+    // APFS rejects invalid UTF-8 names. The diagnostic uses Path values only.
+    let invalid = Path::new(OsStr::from_bytes(b"invalid\xff"));
+    let valid = Path::new("valid");
+    let release = NEWEST.parse::<Version>().unwrap();
+    assert!(non_utf8_npm_recovery(valid, valid, release).is_none());
+    for (package, project) in [(invalid, valid), (valid, invalid)] {
+        let (text, code) = message(non_utf8_npm_recovery(package, project, release).unwrap());
+        assert_eq!(code, "npm_binary_missing");
+        assert!(text.contains("not UTF-8"), "{text}");
+        assert!(text.contains("--target ."), "{text}");
+        assert!(text.contains("shell completion"), "{text}");
+        assert!(!text.contains('\u{fffd}'), "{text}");
+        assert!(!text.contains("node "), "{text}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn native_recovery_preserves_paths_on_a_non_utf8_filesystem() {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+
+    for invalid_package in [false, true] {
+        let host = Host::new();
+        let original = host.npm();
+        let original_package = host.path(NPM_PACKAGE_DIR);
+        let mut package = original_package.clone();
+        if invalid_package {
+            let prefix = host.path("prefix");
+            let new_prefix = host
+                .dir
+                .path()
+                .join(std::ffi::OsString::from_vec(b"pre\xfffix".to_vec()));
+            std::fs::rename(&prefix, &new_prefix).unwrap();
+            package = new_prefix.join("lib/node_modules/@orbit-tools/scribe");
+        }
+        let exe = if invalid_package {
+            Host::executable(package.join("binaries/scribe"))
+        } else {
+            original
+        };
+        let project = if invalid_package {
+            host.project()
+        } else {
+            let path = host
+                .dir
+                .path()
+                .join(std::ffi::OsString::from_vec(b"project\xff".to_vec()));
+            std::fs::create_dir_all(path.join(".claude")).unwrap();
+            std::fs::write(path.join(".claude/scribe-init.json"), b"{}").unwrap();
+            path
+        };
+        let invalid_path = if invalid_package { &package } else { &project };
+        assert!(invalid_path.as_os_str().as_bytes().contains(&0xff));
+        let cwd = std::process::Command::new("sh")
+            .args(["-c", "pwd -P"])
+            .current_dir(invalid_path)
+            .env("HOME", host.dir.path())
+            .output()
+            .unwrap();
+        assert!(cwd.status.success());
+        assert_eq!(
+            cwd.stdout.strip_suffix(b"\n").unwrap(),
+            std::fs::canonicalize(invalid_path)
+                .unwrap()
+                .as_os_str()
+                .as_bytes()
+        );
+        let fake = Fake {
+            npm_blocks_scripts: Some(package),
+            ..Fake::default()
+        };
+        let (text, code) = message(
+            run(&host, &fake, &exe, Some(NEWEST), false, &project)
+                .err()
+                .unwrap_or_else(|| panic!("ran")),
+        );
+        assert_eq!(code, "npm_binary_missing");
+        assert!(text.contains("--target ."), "{text}");
+    }
 }
 
 #[test]

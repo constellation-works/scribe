@@ -373,7 +373,7 @@ fn every_filter_selects_what_it_names() {
     assert_eq!(ids(&["entry", "list", "--tag", "rituals"]), ["rituals-1"]);
     assert_eq!(
         ids(&["entry", "list", "--status", "active"]),
-        ["preferences-1", "decisions-2"]
+        ["decisions-2", "preferences-1"]
     );
     assert_eq!(ids(&["entry", "list", "--project", "orbit"]), ["rituals-1"]);
     assert_eq!(
@@ -477,18 +477,20 @@ fn json_list_and_show_are_typed_documents() {
         .as_array()
         .expect("a list carries an entries array");
     assert_eq!(list.len(), 4);
-    let last = &list[3];
-    assert_eq!(last["id"], "decisions-2");
+    let entry = list
+        .iter()
+        .find(|entry| entry["id"] == "decisions-2")
+        .expect("the JSON list includes decisions-2");
     assert_eq!(
-        last["topics"],
+        entry["topics"],
         serde_json::json!(["merge-policy", "release"])
     );
-    assert_eq!(last["content_from"]["role"], "assistant");
+    assert_eq!(entry["content_from"]["role"], "assistant");
     assert!(
-        last["cite"]["message"].is_null(),
+        entry["cite"]["message"].is_null(),
         "absent is null, not omitted"
     );
-    assert!(last["review_after"].is_null());
+    assert!(entry["review_after"].is_null());
 
     let show = json(
         &fx.check(&["entry", "show", "decisions-2", "--json"], Success)

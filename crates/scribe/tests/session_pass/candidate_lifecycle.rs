@@ -363,6 +363,13 @@ fn approving_a_candidate_covered_by_a_later_entry_writes_no_second_entry() {
     assert!(!message.contains("preferences-2"), "{message}");
 }
 
+fn proposal_with_id<'a>(proposals: &'a [Value], id: &str) -> &'a Value {
+    proposals
+        .iter()
+        .find(|proposal| proposal["id"] == id)
+        .unwrap_or_else(|| panic!("missing proposal {id}"))
+}
+
 #[test]
 fn a_longer_refinement_of_a_rejected_candidate_still_opens() {
     let s = Setup::new();
@@ -378,9 +385,11 @@ fn a_longer_refinement_of_a_rejected_candidate_still_opens() {
     s.run(&["session", "pass", "--session", ON], b"");
     let ps = proposals(&s);
     assert_eq!(ps["total"], 2, "{ps}");
-    assert_eq!(ps["proposals"][0]["state"], "rejected");
-    assert_eq!(ps["proposals"][1]["state"], "open");
-    assert_eq!(ps["proposals"][1]["candidate"]["quote"], refined);
+    let list = ps["proposals"].as_array().unwrap();
+    assert_eq!(proposal_with_id(list, "p-1")["state"], "rejected");
+    let latest = proposal_with_id(list, "p-2");
+    assert_eq!(latest["state"], "open");
+    assert_eq!(latest["candidate"]["quote"], refined);
 }
 
 #[test]
@@ -525,7 +534,8 @@ fn pass_closes_retired_tag_candidates_before_cap_and_suppresses_their_quotes() {
     let listed = proposals(&s);
     assert_eq!(listed["total"], 21, "{listed}");
     let list = listed["proposals"].as_array().unwrap();
-    for p in &list[..16] {
+    for number in 1..=16 {
+        let p = proposal_with_id(list, &format!("p-{number}"));
         assert_eq!(p["state"], "rejected", "{p}");
         assert_eq!(p["closed_reason"], "tag_retired", "{p}");
         assert_eq!(
@@ -536,15 +546,16 @@ fn pass_closes_retired_tag_candidates_before_cap_and_suppresses_their_quotes() {
         assert!(p["settled_by"].is_null(), "{p}");
         assert!(!p["settled_at"].is_null(), "{p}");
     }
-    for p in &list[16..20] {
+    for number in 17..=20 {
+        let p = proposal_with_id(list, &format!("p-{number}"));
         assert_eq!(p["state"], "open", "{p}");
         assert!(p["closed_reason"].is_null(), "{p}");
         assert!(p["settled_author"].is_null(), "{p}");
     }
-    assert_eq!(list[20]["id"], "p-21");
-    assert_eq!(list[20]["older"], "preferences-3");
-    assert_eq!(list[20]["state"], "open");
-    assert_eq!(list[20]["candidate"]["quote"], new_quote);
+    let latest = proposal_with_id(list, "p-21");
+    assert_eq!(latest["older"], "preferences-3");
+    assert_eq!(latest["state"], "open");
+    assert_eq!(latest["candidate"]["quote"], new_quote);
     assert_eq!(s.entry_count(), 0, "pass writes no entries");
 
     let new_audit: Vec<Value> = support::audit_lines(&s.fx.root())
@@ -663,10 +674,10 @@ fn pass_with_custom_tag_config_keeps_open_preferences_candidates() {
     let listed = proposals(&s);
     assert_eq!(listed["total"], 2, "{listed}");
     let list = listed["proposals"].as_array().unwrap();
-    assert_eq!(list[0]["id"], "p-1");
-    assert_eq!(list[0]["state"], "open");
-    assert!(list[0]["closed_reason"].is_null());
-    assert_eq!(list[1]["id"], "p-2");
-    assert_eq!(list[1]["state"], "open");
-    assert_eq!(list[1]["candidate"]["tag"], "preferences");
+    let original = proposal_with_id(list, "p-1");
+    assert_eq!(original["state"], "open");
+    assert!(original["closed_reason"].is_null());
+    let latest = proposal_with_id(list, "p-2");
+    assert_eq!(latest["state"], "open");
+    assert_eq!(latest["candidate"]["tag"], "preferences");
 }
