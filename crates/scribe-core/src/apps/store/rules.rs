@@ -9,8 +9,8 @@ use std::path::Path;
 use crate::store::refusal;
 use crate::{ControlState, Result, SessionId, WriteRefusal};
 
-/// Refuse a migrate with nothing to import: no leftover file-store item
-/// and every archive already imported (`pending` is false).
+/// Refuse a migrate with no work pending: no archive to import, no
+/// unverified now item and no open memory journal (`pending` is false).
 ///
 /// # Errors
 ///

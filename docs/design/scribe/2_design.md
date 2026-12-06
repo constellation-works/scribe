@@ -6423,10 +6423,15 @@ so no kind is ever unreadable outside the binary.
     records: the import skips them, those at the root stay, and those
     inside an archive go with its directory.
 - Every write makes the import, and `scribe store migrate` makes it on
-  demand. It is idempotent: a store with nothing left to import is
-  refused `migrate_blocked`. It is also refused while any session is
+  demand. It is idempotent. Three kinds of work make it run: a pending
+  archive, an unverified `now` item (below) and an open memory journal.
+  A store with none of the three is refused `migrate_blocked` and nothing
+  is written. Only importing an archive is refused while any session is
   switched on and while any rebuild checkpoint `.<id>.rebuild.md` exists:
   the user resumes the rebuild (`session rebuild`) or discards it first.
+  Retiring unverified `now` items and finishing an open journal run with
+  sessions on. A store with only an open journal completes it and reports
+  zero legacy `now` items.
 - A store whose records never moved into `scribe.db` is refused
   `store_corrupt` on read and write: this build has no file decoder, so it
   is migrated with an earlier build first.
