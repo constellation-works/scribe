@@ -151,6 +151,10 @@ pub struct Discovered {
     pub files: Vec<(SessionId, PathBuf)>,
     /// The entries named like a transcript whose file type is refused.
     pub refused: Vec<(SessionId, PathBuf)>,
+    /// The session ids named by more than one transcript, kept out of
+    /// `files`. Only [`listed_for`] fills it; the other listings refuse a
+    /// duplicate instead.
+    pub ambiguous: Vec<SessionId>,
 }
 
 /// When `path` was last modified, when the file system says.
@@ -628,10 +632,12 @@ fn discover(
     dir: &Path,
     provider: Provider,
     only: Option<&SessionId>,
+    tolerant: bool,
 ) -> Result<Discovered, DiscoverError> {
     let mut pending = vec![(dir.to_path_buf(), 0usize)];
     let mut found = std::collections::BTreeMap::new();
     let mut refused = std::collections::BTreeSet::new();
+    let mut ambiguous = std::collections::BTreeSet::new();
     let mut count = 0usize;
     while let Some((parent, depth)) = pending.pop() {
         let entries = match fs::read_dir(&parent) {
@@ -674,16 +680,24 @@ fn discover(
                 refused.insert((id, entry.path()));
                 continue;
             }
-            if found.insert(id, entry.path()).is_some() {
-                return Err(DiscoverError::Refused(String::from(
-                    "ambiguous duplicate transcript session id",
-                )));
+            if ambiguous.contains(&id) {
+                continue;
+            }
+            if found.insert(id.clone(), entry.path()).is_some() {
+                if !tolerant {
+                    return Err(DiscoverError::Refused(String::from(
+                        "ambiguous duplicate transcript session id",
+                    )));
+                }
+                found.remove(&id);
+                ambiguous.insert(id);
             }
         }
     }
     Ok(Discovered {
         files: found.into_iter().collect(),
         refused: refused.into_iter().collect(),
+        ambiguous: ambiguous.into_iter().collect(),
     })
 }
 
@@ -694,33 +708,55 @@ pub fn files_for(scope: &Scope<'_>) -> Result<Vec<(SessionId, PathBuf)>, Discove
 
 /// [`files_for`], with the refused entries of every root.
 pub fn discovered_for(scope: &Scope<'_>) -> Result<Discovered, DiscoverError> {
-    discovered_only(scope, None)
+    discovered_only(scope, None, false)
+}
+
+/// [`discovered_for`] in one walk that reports a session id named twice in
+/// `ambiguous` instead of failing the whole listing, so a caller probing many
+/// sessions refuses only the ambiguous ones. Any other failure is still the
+/// listing's: a cap or a read error applies to every session alike.
+pub fn listed_for(scope: &Scope<'_>) -> Result<Discovered, DiscoverError> {
+    discovered_only(scope, None, true)
 }
 
 fn discovered_only(
     scope: &Scope<'_>,
     only: Option<&SessionId>,
+    tolerant: bool,
 ) -> Result<Discovered, DiscoverError> {
     let mut all = std::collections::BTreeMap::new();
     let mut refused = Vec::new();
+    let mut ambiguous = std::collections::BTreeSet::new();
     for root in scope.roots.iter().copied() {
         let found = match scope.provider {
             Provider::Antigravity => antigravity::discover(root, scope, only)?,
-            provider @ (Provider::ClaudeCode | Provider::Codex) => discover(root, provider, only)?,
+            provider @ (Provider::ClaudeCode | Provider::Codex) => {
+                discover(root, provider, only, tolerant)?
+            }
         };
+        ambiguous.extend(found.ambiguous);
         for (id, path) in found.files {
-            if all.insert(id, path).is_some() {
-                return Err(DiscoverError::Refused(String::from(
-                    if scope.provider == Provider::Antigravity {
-                        "session exists in multiple Antigravity transcript roots"
-                    } else {
-                        "session exists in both active and archived transcript roots"
-                    },
-                )));
+            if ambiguous.contains(&id) {
+                continue;
+            }
+            if all.insert(id.clone(), path).is_some() {
+                if !tolerant {
+                    return Err(DiscoverError::Refused(String::from(
+                        if scope.provider == Provider::Antigravity {
+                            "session exists in multiple Antigravity transcript roots"
+                        } else {
+                            "session exists in both active and archived transcript roots"
+                        },
+                    )));
+                }
+                all.remove(&id);
+                ambiguous.insert(id);
             }
         }
         refused.extend(found.refused);
     }
+    // A duplicate found in a later root also removes what an earlier one kept.
+    all.retain(|id, _| !ambiguous.contains(id));
     if scope.provider == Provider::Antigravity {
         for (id, _) in &refused {
             all.remove(id);
@@ -729,6 +765,7 @@ fn discovered_only(
     Ok(Discovered {
         files: all.into_iter().collect(),
         refused,
+        ambiguous: ambiguous.into_iter().collect(),
     })
 }
 
@@ -737,7 +774,7 @@ fn discovered_only(
 /// belonging to another session elsewhere in the tree is not an error here;
 /// a duplicate of `id` itself still is.
 pub fn locate_own(scope: &Scope<'_>, id: &SessionId) -> Result<Option<PathBuf>, DiscoverError> {
-    let found = discovered_only(scope, Some(id))?;
+    let found = discovered_only(scope, Some(id), false)?;
     let candidates = if scope.provider == Provider::Antigravity && !found.refused.is_empty() {
         found.refused
     } else {

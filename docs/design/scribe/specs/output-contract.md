@@ -977,8 +977,10 @@ five by default, or explicitly named sessions in session id order). Automatic
 selection includes [catch-up](../2_design.md#1932-session-pass-scribe-session-pass-job-and-routine)
 and handles the least recently recorded eligible sessions first. Remaining
 includes known eligible sessions with new windows and sessions waiting for backoff.
-Missing or unreadable transcripts found by a catch-up probe emit a warning
-with the session id and code on stderr and supply no pass row.
+Missing, ambiguous or unreadable transcripts found by a catch-up probe emit a
+warning with the session id and code on stderr and supply no pass row. A
+provider whose transcripts cannot be listed emits one warning for the
+provider and its candidates are not probed.
 When new windows need distillation the CLI prints the Orbit job command on
 stderr. A
 pass is `{"session", "result", "error_code", "passes", "dropped_terms",

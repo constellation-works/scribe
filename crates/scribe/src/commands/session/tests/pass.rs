@@ -20,6 +20,9 @@ use scribe_core::{Redactor, SessionId};
 use serde_json::json;
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tracing_subscriber::fmt::MakeWriter;
+use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::commands::session::pass::short_reason;
 use crate::output::PassPayload;
@@ -175,6 +178,37 @@ impl Setup {
     fn due(&self) -> bool {
         let id: SessionId = ON.parse().unwrap();
         self.ctx.store().control().unwrap().get(&id).unwrap().due
+    }
+}
+
+/// The warnings a run logs, one line each.
+#[derive(Clone, Default)]
+struct Logged(Arc<Mutex<Vec<u8>>>);
+
+impl Logged {
+    fn count(&self, text: &str) -> usize {
+        String::from_utf8_lossy(&self.0.lock().unwrap())
+            .matches(text)
+            .count()
+    }
+}
+
+impl std::io::Write for Logged {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl MakeWriter<'_> for Logged {
+    type Writer = Self;
+
+    fn make_writer(&self) -> Self {
+        self.clone()
     }
 }
 
@@ -483,6 +517,86 @@ fn catch_up_isolates_duplicate_transcript_ids() {
             .contains("duplicate")
     );
     assert!(skipped.asked.borrow().is_empty());
+}
+
+/// Run `models` with warnings captured.
+fn run_logged(setup: &Setup, models: &Answers) -> (Vec<PassPayload>, Logged) {
+    let logged = Logged::default();
+    let _guard = tracing_subscriber::fmt()
+        .with_writer(logged.clone())
+        .with_ansi(false)
+        .with_max_level(tracing_subscriber::filter::LevelFilter::WARN)
+        .finish()
+        .set_default();
+    (setup.run(models), logged)
+}
+
+/// Switch on `count` more sessions with an unmarked turn each and nothing due.
+fn switch_on_more(setup: &Setup, count: u128) {
+    for n in 0..count {
+        let id = format!("0a1b2c3d-0000-4000-8000-0000000001{n:02}");
+        setup.write(&id, &[line("user", "x-1", "An unmarked turn.")]);
+        let id: SessionId = id.parse().unwrap();
+        setup
+            .ctx
+            .store()
+            .update_control(|state| {
+                control::switch(state, &id, &Switch::On, setup.ctx.now());
+                state.sessions.get_mut(&id).unwrap().due = false;
+            })
+            .unwrap();
+    }
+}
+
+#[test]
+fn catch_up_lists_once_when_one_unrelated_id_is_duplicated() {
+    let setup = Setup::new();
+    setup.switch_on();
+    setup.run(&fixed(Ok(answer())));
+    setup.append(&[line("user", "u-2", "A new unmarked turn.")]);
+    switch_on_more(&setup, 5);
+    let duplicate_dir = setup.dir.path().join("home/.claude/projects/-other");
+    std::fs::create_dir_all(&duplicate_dir).unwrap();
+    std::fs::copy(
+        setup.transcript("0a1b2c3d-0000-4000-8000-000000000103"),
+        duplicate_dir.join("0a1b2c3d-0000-4000-8000-000000000103.jsonl"),
+    )
+    .unwrap();
+
+    let models = fixed(Ok(answer()));
+    let (passes, logged) = run_logged(&setup, &models);
+    assert_eq!(passes.len(), 1);
+    assert_eq!(passes[0].result, "written", "{:?}", passes[0]);
+    // The ambiguous session alone is skipped, from the one listing.
+    assert_eq!(logged.count("catch-up skipped the transcript"), 1);
+    assert_eq!(logged.count("ambiguous_transcript"), 1);
+    assert_eq!(logged.count("could not list transcripts"), 0);
+}
+
+#[test]
+fn catch_up_skips_the_provider_once_when_the_listing_fails() {
+    use std::os::unix::fs::PermissionsExt;
+    let setup = Setup::new();
+    setup.switch_on();
+    setup.run(&fixed(Ok(answer())));
+    setup.append(&[line("user", "u-2", "A new unmarked turn.")]);
+    switch_on_more(&setup, 5);
+    // A directory that cannot be read fails the walk for every session alike.
+    let locked = setup.dir.path().join("home/.claude/projects/-locked");
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read_dir(&locked).is_ok() {
+        return; // permissions are not enforced for this user
+    }
+
+    let models = fixed(Ok(answer()));
+    let (passes, logged) = run_logged(&setup, &models);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(passes.is_empty(), "{passes:?}");
+    assert!(models.asked.borrow().is_empty());
+    // One warning for the provider; no probe was looked up on its own.
+    assert_eq!(logged.count("could not list transcripts"), 1);
+    assert_eq!(logged.count("catch-up skipped the transcript"), 0);
 }
 
 #[test]

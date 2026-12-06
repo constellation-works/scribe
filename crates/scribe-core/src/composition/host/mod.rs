@@ -180,6 +180,10 @@ impl Transcripts for Context {
         payload::discovered_for(&self.with_provider(provider))
     }
 
+    fn listed(&self, provider: Provider) -> Result<Discovered, CommandError> {
+        payload::listed_for(&self.with_provider(provider))
+    }
+
     #[cfg(unix)]
     fn claude_window(
         &self,

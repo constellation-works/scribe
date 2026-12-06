@@ -7,4 +7,5 @@
 
 mod antigravity;
 mod claude;
+mod listing;
 mod tail;

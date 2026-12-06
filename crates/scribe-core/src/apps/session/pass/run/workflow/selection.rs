@@ -124,32 +124,39 @@ fn probe_due<'a, E: PortError>(ctx: &Ctx<'_, E>, probes: &'a [Probe<'a>]) -> Vec
         let Some(first) = same_provider.next() else {
             continue;
         };
-        // Antigravity has a direct per-id path. Claude and Codex share a
-        // directory walk for this batch instead of walking once per probe.
-        let paths = if provider == Provider::Antigravity {
+        // Antigravity has a direct per-id path. Claude and Codex share one
+        // directory walk for this batch instead of walking once per probe; a
+        // failed walk (a cap, a read error) would fail for every probe alike,
+        // so it skips the provider rather than repeating the walk per session.
+        let listing = if provider == Provider::Antigravity {
             None
         } else {
-            match ctx.transcripts.discovered(provider) {
-                Ok(found) => Some(
+            match ctx.transcripts.listed(provider) {
+                Ok(found) => Some((
                     found
                         .refused
                         .into_iter()
                         .chain(found.files)
                         .collect::<BTreeMap<_, _>>(),
-                ),
+                    found.ambiguous,
+                )),
                 Err(err) => {
                     tracing::warn!(
                         %provider,
                         error_code = err.code(),
-                        "session pass catch-up could not list transcripts; checking sessions individually"
+                        "session pass catch-up could not list transcripts; skipping the provider"
                     );
-                    None
+                    continue;
                 }
             }
         };
         for probe in std::iter::once(first).chain(same_provider) {
-            let path = match &paths {
-                Some(paths) => paths.get(probe.id).cloned(),
+            let path = match &listing {
+                Some((_, ambiguous)) if ambiguous.contains(probe.id) => {
+                    report_probe_skip(probe.id, "ambiguous_transcript");
+                    continue;
+                }
+                Some((paths, _)) => paths.get(probe.id).cloned(),
                 None => match ctx.transcripts.locate_own(provider, probe.id) {
                     Ok(path) => path,
                     Err(err) => {
