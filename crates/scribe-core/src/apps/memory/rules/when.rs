@@ -16,9 +16,19 @@ fn calendar(month: u8, date: u8, year: Option<i32>, today: Date) -> Option<Date>
 }
 
 fn number(word: &str) -> Option<u8> {
-    word.trim_end_matches(|c: char| c.is_ascii_alphabetic())
-        .parse()
-        .ok()
+    let digits = word.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let date = digits.parse::<u8>().ok()?;
+    let suffix = &word[digits.len()..];
+    let ordinal = match date % 100 {
+        11..=13 => "th",
+        _ => match date % 10 {
+            1 => "st",
+            2 => "nd",
+            3 => "rd",
+            _ => "th",
+        },
+    };
+    (suffix.is_empty() || suffix == ordinal).then_some(date)
 }
 
 fn month(word: &str) -> Option<u8> {

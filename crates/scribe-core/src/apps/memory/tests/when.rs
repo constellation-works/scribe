@@ -13,6 +13,12 @@ fn resolves_table() {
             date!(2026 - 12 - 20),
             date!(2026 - 12 - 20),
         ),
+        ("May 2", date!(2027 - 05 - 02), date!(2027 - 05 - 02)),
+        ("May 2nd", date!(2027 - 05 - 02), date!(2027 - 05 - 02)),
+        ("2 May", date!(2027 - 05 - 02), date!(2027 - 05 - 02)),
+        ("2nd May", date!(2027 - 05 - 02), date!(2027 - 05 - 02)),
+        ("May 12th", date!(2027 - 05 - 12), date!(2027 - 05 - 12)),
+        ("12th May", date!(2027 - 05 - 12), date!(2027 - 05 - 12)),
         (
             "December 20th",
             date!(2026 - 12 - 20),
@@ -54,6 +60,15 @@ fn resolves_table() {
         assert_eq!(when(phrase, today), Some((start, end)), "{phrase}");
     }
     assert_eq!(when("the deadline is due", today), None);
+    for phrase in [
+        "I may 2x my training",
+        "May 2x",
+        "2x May",
+        "May 2th",
+        "May 12st",
+    ] {
+        assert_eq!(when(phrase, today), None, "{phrase}");
+    }
 }
 
 #[test]

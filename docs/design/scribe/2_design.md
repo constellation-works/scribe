@@ -5889,7 +5889,7 @@ no filter of its own: a rewritten slug would hide the refusal.
 
 | Phrase in the quote | Range |
 |---|---|
-| `YYYY-MM-DD`, `M/D`, `D Month`, `Month D` (with or without a year or `th`) | that day; without a year, the next such day within the plausibility window |
+| `YYYY-MM-DD`, `M/D`, `D Month`, `Month D` (month-name forms may have an optional year and optional valid ordinal suffix) | that day; without a year, the next such day within the plausibility window |
 | `today`, `tonight`, `this morning`, `this afternoon`, `this evening` | the turn's date |
 | `tomorrow`; `the day after tomorrow` | +1; +2 |
 | a weekday (`Friday`, `on Friday`, `this Friday`, `by Friday`) | the next such day, 0–6 days ahead |
