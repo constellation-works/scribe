@@ -306,6 +306,10 @@ pub enum Refusal {
     /// or a `plan` is dated the turn's local date or the day after (§15.5
     /// check 4).
     Continuation,
+    /// `memory_date_unsaid`: the quote has no recognized date.
+    DateUnsaid,
+    /// `memory_date_mismatch`: the date is outside the quoted range.
+    DateMismatch,
     /// `memory_named`: the title or text holds a known user name, or the
     /// text does not call the user "the user" (§15.5 check 7).
     Named,
@@ -326,6 +330,8 @@ impl Refusal {
             Self::PendingFull => "memory_pending_full",
             Self::AgentTask => "memory_agent_task",
             Self::Continuation => "memory_continuation",
+            Self::DateUnsaid => "memory_date_unsaid",
+            Self::DateMismatch => "memory_date_mismatch",
             Self::Named => "memory_named",
         }
     }

@@ -32,6 +32,8 @@
 
 pub mod profile;
 
+mod when;
+
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
 use crate::Redactor;
@@ -47,6 +49,7 @@ use crate::transcript;
 pub use crate::text::{
     FINANCE_WORDS, SENSITIVE_WORDS, SensitiveKind, finance_word, sensitive_word,
 };
+pub use when::when;
 
 /// The most memory elements one pass invocation takes per session, across
 /// its windows; a refused element uses its slot (§15.5).
@@ -526,7 +529,18 @@ fn screen_draft(
         &element.text,
         plan_days(element, date, guard.local_date(at)),
         guard,
-    )
+    )?;
+    check_date(&element.quote, date, guard.local_date(at))
+}
+
+fn check_date(quote: &str, date: Option<Date>, turn: Date) -> Result<(), Refusal> {
+    if let Some(date) = date.filter(|date| plausible_date(*date, turn)) {
+        let (start, end) = when(quote, turn).ok_or(Refusal::DateUnsaid)?;
+        if !(start..=end).contains(&date) {
+            return Err(Refusal::DateMismatch);
+        }
+    }
+    Ok(())
 }
 
 fn check_one(
@@ -620,6 +634,9 @@ fn check_one(
         .then_some(())
         .and(day.zip(turn));
     screen(&quote, &title, &text, plan, guard)?;
+    if let Some(turn) = turn {
+        check_date(&quote, day, turn)?;
+    }
     if masks(&title) || masks(&text) || masks(&quote) {
         return Err(Refusal::Sensitive);
     }
@@ -675,7 +692,7 @@ pub fn drafts(checked: Vec<Checked>, messages: &[transcript::Message], guard: &G
             out.refused.push(refusal);
             continue;
         }
-        let date = said.filter(|date| plausible_date(*date, message.at.date()));
+        let date = said.filter(|date| plausible_date(*date, guard.local_date(message.at)));
         out.drafts.push(Draft {
             checked: element,
             date,
