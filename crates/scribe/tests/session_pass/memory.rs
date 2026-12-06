@@ -758,3 +758,142 @@ fn a_legacy_candidate_backed_by_an_admissible_turn_is_still_completed() {
     assert_eq!(shown["kind"], "now", "{shown}");
     assert_eq!(pending_rows(&s), 0, "the completed candidate is dropped");
 }
+
+/// A session whose pass may close the wedding item: `ON` has said it is
+/// called off.
+fn close_setup() -> Setup {
+    let s = memory_setup();
+    s.append(
+        ON,
+        &[line(
+            "user",
+            "u-c",
+            "The wedding is called off, she cancelled it.",
+        )],
+    );
+    s.scribe("/scribe on");
+    s
+}
+
+fn plugin_call(s: &Setup, tool: &str, input: Value) -> Value {
+    let config = pass::claude_config(&s.fx);
+    pass::plugin_tool(&s.fx, &[], tool, input, &config).unwrap()
+}
+
+/// Another session writes the wedding `now` item.
+fn another_session_writes_the_item(s: &Setup) {
+    s.write(
+        CHILD,
+        &[line(
+            "user",
+            "u-w",
+            &format!("{WEDDING_QUOTE} and I'm still on the seating."),
+        )],
+    );
+    s.scribe_in(CHILD, "/scribe on");
+    let report: Value = serde_json::from_slice(&s.pass_session(CHILD).stdout).unwrap();
+    assert_eq!(report["passes"][0]["memory_written"], 1, "{report}");
+    assert!(
+        s.fx.root()
+            .join(format!("memory/now/{WEDDING_STEM}.md"))
+            .exists()
+    );
+}
+
+/// Apply a close of the wedding item to the prepared window.
+fn apply_close(s: &Setup, prepared: &Value) -> Value {
+    let mut answer = s
+        .fixed_response(&prepared["window_request"], false)
+        .unwrap();
+    let mut close = memory_element(
+        "close",
+        "Sister's wedding",
+        "The wedding is called off",
+        "u-c",
+    );
+    close["update"] = json!(WEDDING_STEM);
+    close["outcome"] = json!("cancelled");
+    answer["memory"] = json!([close]);
+    plugin_call(
+        s,
+        "session-pass-apply",
+        json!({
+            "basis": prepared["basis"], "cursor": prepared["cursor"],
+            "answer": [pass::orbit_output(&answer), null],
+        }),
+    )
+}
+
+fn item_is_closed(s: &Setup) -> bool {
+    let file = s.fx.root().join(format!("memory/now/{WEDDING_STEM}.md"));
+    std::fs::read_to_string(file).is_ok_and(|text| text.contains("\nclosed:\n"))
+}
+
+#[test]
+fn a_close_of_an_item_added_after_prepare_is_refused() {
+    let case = close_setup();
+    let prepared = plugin_call(&case, "session-pass-prepare", json!({"sessions": [ON]}));
+    assert_eq!(prepared["needs_model"], true, "{prepared}");
+    assert!(
+        !prepared["window_request"]
+            .to_string()
+            .contains(WEDDING_STEM),
+        "{prepared}"
+    );
+    another_session_writes_the_item(&case);
+    assert!(!item_is_closed(&case));
+
+    let applied = apply_close(&case, &prepared);
+    assert_eq!(applied["status"], "written", "{applied}");
+    assert!(!item_is_closed(&case), "the unlisted item stays open");
+    assert!(
+        applied["pass"]["memory_refused"]
+            .to_string()
+            .contains("unknown"),
+        "{applied}"
+    );
+}
+
+#[test]
+fn a_close_of_a_listed_item_closes_it_under_the_store_lock() {
+    let case = close_setup();
+    another_session_writes_the_item(&case);
+    let prepared = plugin_call(&case, "session-pass-prepare", json!({"sessions": [ON]}));
+    assert!(
+        prepared["window_request"]
+            .to_string()
+            .contains(WEDDING_STEM),
+        "{prepared}"
+    );
+    let applied = apply_close(&case, &prepared);
+    assert_eq!(applied["status"], "written", "{applied}");
+    assert!(item_is_closed(&case), "{applied}");
+}
+
+#[test]
+fn a_close_of_a_listed_item_that_disappeared_since_prepare_is_refused() {
+    let case = close_setup();
+    another_session_writes_the_item(&case);
+    let prepared = plugin_call(&case, "session-pass-prepare", json!({"sessions": [ON]}));
+    case.run(
+        &[
+            "memory",
+            "forget",
+            WEDDING_STEM,
+            "--author",
+            "opus",
+            "--confirm",
+            "--json",
+        ],
+        b"",
+    );
+    let file = case.fx.root().join(format!("memory/now/{WEDDING_STEM}.md"));
+    assert!(!file.exists());
+
+    let applied = apply_close(&case, &prepared);
+    assert_eq!(applied["status"], "written", "{applied}");
+    assert!(
+        !file.exists(),
+        "a refused close does not bring the item back"
+    );
+}
