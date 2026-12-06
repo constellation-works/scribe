@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use crate::Provider;
 use crate::apps::update::child::Supervised;
 use crate::apps::update::flow::{
-    ChildError, Children, Executable, Fetch, Request, replace_after_check, update,
+    ChildError, Children, Executable, Fetch, Request, replace_after_check, take_legacy_lock, update,
 };
 use crate::apps::update::release::{self, Version};
 use crate::apps::update::{BinaryStatus, Channel, ProjectStatus};
@@ -839,6 +839,82 @@ fn preceding_generation_lock_excludes_replacement() {
         release_tx.send(()).unwrap();
         holder.join().unwrap();
     });
+}
+
+/// A failure to create a lock file, as the kernel reports it. A read-only
+/// filesystem needs a mount these tests cannot make, so the kind is injected.
+fn creation_failure(path: &Path, kind: std::io::ErrorKind) -> cw_fs::Error {
+    cw_fs::Error::Io {
+        action: "open lock file",
+        path: path.to_path_buf(),
+        source: std::io::Error::from(kind),
+    }
+}
+
+#[test]
+fn a_read_only_filesystem_skips_only_an_absent_legacy_lock() {
+    let host = Host::new();
+    let absent = host.path(".scribe-install.lock");
+    let skipped = take_legacy_lock(&absent, |path| {
+        Err(creation_failure(
+            path,
+            std::io::ErrorKind::ReadOnlyFilesystem,
+        ))
+    });
+    assert!(matches!(skipped, Ok(None)));
+
+    let present = host.write(".scribe-install.lock", b"");
+    let refused = take_legacy_lock(&present, |path| {
+        Err(creation_failure(
+            path,
+            std::io::ErrorKind::ReadOnlyFilesystem,
+        ))
+    });
+    let Err(error) = refused else {
+        panic!("an existing lock is refused");
+    };
+    let (text, code) = message(error);
+    assert_eq!(code, "update_failed");
+    assert!(text.contains("could not lock installation"), "{text}");
+}
+
+#[test]
+fn permission_denial_skips_only_an_absent_legacy_lock() {
+    let host = Host::new();
+    let absent = host.path(".scribe-install.lock");
+    let skipped = take_legacy_lock(&absent, |path| {
+        Err(creation_failure(path, std::io::ErrorKind::PermissionDenied))
+    });
+    assert!(matches!(skipped, Ok(None)));
+
+    let present = host.write(".scribe-install.lock", b"");
+    let refused = take_legacy_lock(&present, |path| {
+        Err(creation_failure(path, std::io::ErrorKind::PermissionDenied))
+    });
+    assert!(refused.is_err(), "an inaccessible existing lock is refused");
+}
+
+#[test]
+fn other_creation_failures_refuse_even_an_absent_legacy_lock() {
+    let host = Host::new();
+    let absent = host.path(".scribe-install.lock");
+    let refused = take_legacy_lock(&absent, |path| {
+        Err(creation_failure(path, std::io::ErrorKind::StorageFull))
+    });
+    assert!(refused.is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_legacy_lock_is_refused_as_unsafe() {
+    let host = Host::new();
+    let target = host.write("elsewhere", b"");
+    let legacy = host.path(".scribe-install.lock");
+    std::os::unix::fs::symlink(&target, &legacy).unwrap();
+    let refused = take_legacy_lock(&legacy, |path| {
+        cw_fs::Lock::acquire(path, "scribe update", std::time::Duration::ZERO)
+    });
+    assert!(refused.is_err());
 }
 
 #[cfg(unix)]

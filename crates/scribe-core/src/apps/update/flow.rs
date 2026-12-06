@@ -413,6 +413,29 @@ fn replace(
     replace_after_check(executable, receipt, digest, binary, release, target, || {})
 }
 
+/// Take the preceding generation's parent lock. Only an absent lock whose
+/// creation is denied, by permission or by a read-only filesystem, may be
+/// skipped; an existing lock that cannot be opened, is contended or is unsafe
+/// is refused.
+pub(super) fn take_legacy_lock(
+    legacy_path: &Path,
+    acquire: impl FnOnce(&Path) -> Result<cw_fs::Lock, cw_fs::Error>,
+) -> Result<Option<cw_fs::Lock>, CommandError> {
+    match acquire(legacy_path) {
+        Ok(lock) => Ok(Some(lock)),
+        Err(cw_fs::Error::Io { ref source, .. })
+            if matches!(
+                source.kind(),
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem
+            ) && scribe_tools::fs::symlink_metadata(legacy_path)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(failed(format!("could not lock installation: {error}"))),
+    }
+}
+
 /// The callback marks the checked point for deterministic concurrency tests.
 pub(super) fn replace_after_check(
     executable: &Path,
@@ -430,21 +453,13 @@ pub(super) fn replace_after_check(
         .unwrap_or(install_dir)
         .join(".scribe-install.lock");
     // Take the old lock first to serialize this writer with either prior
-    // generation. Only an absent lock that cannot be created may be skipped.
+    // generation.
     let _legacy_lock = if legacy_path == lock_path {
         None
     } else {
-        match cw_fs::Lock::acquire(&legacy_path, "scribe update", Duration::from_secs(10)) {
-            Ok(lock) => Some(lock),
-            Err(cw_fs::Error::Io { ref source, .. })
-                if source.kind() == std::io::ErrorKind::PermissionDenied
-                    && scribe_tools::fs::symlink_metadata(&legacy_path)
-                        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
-            {
-                None
-            }
-            Err(error) => return Err(failed(format!("could not lock installation: {error}"))),
-        }
+        take_legacy_lock(&legacy_path, |path| {
+            cw_fs::Lock::acquire(path, "scribe update", Duration::from_secs(10))
+        })?
     };
     let _lock = cw_fs::Lock::acquire(&lock_path, "scribe update", Duration::from_secs(10))
         .map_err(|error| failed(format!("could not lock installation: {error}")))?;
