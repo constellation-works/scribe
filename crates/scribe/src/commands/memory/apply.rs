@@ -13,8 +13,10 @@ const MAX_APPLY_INPUT: u64 = 1024 * 1024;
 pub(super) const APPLY_EXAMPLES: &str = "\
 Reads one JSON apply request on stdin ({basis, cursor_to, session_ids,
 backlog, passed_stems, answer[, allow_retry]}), verifies the optimistic
-basis, profile shape, Pinned byte identity, links, redaction and milestone
-bounds, and commits atomically via the memory journal.
+basis and profile shape, preserves the Pinned body apart from trailing
+newlines, carriage returns, spaces and tabs, checks links, redaction,
+finance and sensitive words in generated sections, checks milestone bounds,
+and commits atomically via the memory journal.
 
 Examples:
   scribe memory apply --json < apply.json";

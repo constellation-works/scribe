@@ -1008,20 +1008,24 @@ nothing. Otherwise the job runs the `scribe_profile_refresh` activity on the
 crew prepare returns from the plugin key `profile_refresh_crew` (default
 `haiku`), once and without the lock.
 Apply then writes under the lock only if nothing changed meanwhile (the
-basis; else `memory_changed`). The answer is
-refused whole when the profile does not have the seven headings
-(`profile_shape`), changes Pinned by a byte (`profile_pinned`), is over
-6,000 characters (`profile_too_long`), links an entry id that does not
-exist (`profile_unknown_link`) or holds a credential, finance or
-sensitive word outside Pinned (`profile_sensitive`); a promoted milestone
-naming no passed item or with no real date is `profile_milestone`. A
-refusal of the first apply writes nothing and returns a correction, and the
-job runs the activity once more with it; the second apply allows no retry,
-so a second refusal fails the run with its code. Either refusal keeps the
-cursor. A changed profile is a new revision; an
-unchanged one writes none. Each passed `now` item becomes the milestone
-the answer names for it, or else a `memory_history` row, and its file is
-removed.
+basis; else `memory_changed`). It appends a final newline to the answer if
+needed before validating it. The whole document must have the seven
+headings in order with no non-whitespace text before the first
+(`profile_shape`), and must be at most 6,000 characters including Pinned
+and that final newline (`profile_too_long`). The Pinned body must match
+after trailing newlines, carriage returns, spaces and tabs are trimmed
+from both bodies (`profile_pinned`). Entry links are checked only in the
+generated sections outside Pinned: each linked entry id must exist
+(`profile_unknown_link`). Redaction, finance words and sensitive-event
+words are also checked only in those generated sections; Pinned is exempt
+(`profile_sensitive`). A promoted milestone naming no passed item or with
+no real date is `profile_milestone`. A refusal of the first apply writes
+nothing and returns a correction, and the job runs the activity once more
+with it; the second apply allows no retry, so a second refusal fails the
+run with its code. Either refusal keeps the cursor. A changed profile is a
+new revision; an unchanged one writes none. Each passed `now` item becomes
+the milestone the answer names for it, or else a `memory_history` row, and
+its file is removed.
 
 **Migration** (§15.11; phases 5–7, history). The first memory write on a store holding
 `m-<n>.md` items migrated them through one journal: an active `now` item

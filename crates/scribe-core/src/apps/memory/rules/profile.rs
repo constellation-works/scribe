@@ -1,7 +1,8 @@
 //! `memory/profile.md`: one document, who the user is now
 //! (docs/design/scribe/2_design.md §15.5, §15.6). Its seven `## ` headings
-//! are fixed here, in order; the weekly job rebuilds it and keeps Pinned
-//! byte for byte. No I/O.
+//! are fixed here, in order; the weekly job rebuilds it and preserves the
+//! Pinned body after trimming trailing newlines, carriage returns, spaces
+//! and tabs from both bodies. No I/O.
 
 use std::collections::BTreeSet;
 
