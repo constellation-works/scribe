@@ -290,6 +290,9 @@ fixtures.rs          shared test records, behind test-support
 seed.rs, testing.rs  test support, behind test-support
 ```
 
+A proposal to split `db/` into units named for what they hold is in
+[store-layout.md](store-layout.md). It is not approved and nothing in it is built.
+
 Invariants:
 
 - **One repository per record, never per app.** Apps and records do not line
