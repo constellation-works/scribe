@@ -59,11 +59,14 @@ STD-01 grammar:
 and their jobs, listed under `spec.definitions`. The exec backend caps a
 deterministic call at 300 seconds. Model activities run in Orbit.
 
-**One workspace per host hosts the routines.** `orbit plugin enable` and
-`orbit plugin upgrade` seed the three routines, under those fixed names, into
-the workspace that runs the command. Seeding them into a second workspace on
-the host that already defines routines of those names makes Orbit fail to load
-every routine in that workspace. The routines belong to the workspace with the
+**One workspace per host hosts the routines.** `orbit plugin enable` seeds
+the three routines, under those fixed names, into the workspace that runs the
+command. An upgrade seeds them there if the resulting plugin is enabled; an
+upgrade that leaves it disabled does not seed routines. If another workspace
+on the host already defines any of those names, Orbit rejects every definition
+of each colliding name across the host, including the original and newly
+seeded copies. Unrelated, noncolliding routines still load in either workspace.
+The routines belong to the workspace with the
 store's `[plugins.scribe]` config, and install and upgrade run there only
 ([install](../../../plugin/.orbit-plugin/README.md#install-operator)). scribe
 keeps the names, because they key each routine's schedule, enablement and

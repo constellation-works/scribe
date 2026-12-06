@@ -45,11 +45,13 @@ orbit plugin enable scribe --grant fs
 
 **Host the routines in one workspace per host.** The seeds have fixed names
 (`scribe-session-pass`, `scribe-consistency`, `scribe-memory-refresh`), and
-`orbit plugin enable` and `orbit plugin upgrade` seed them into whichever
-workspace runs the command. A second workspace on the same host that already
-defines routines of those names (for example one that hosts the routines from
-an earlier install) then holds duplicates, and Orbit fails to load all of that
-workspace's routines, the original and the new alike. The routines belong to
+`orbit plugin enable` seeds them into the workspace running the command. An
+upgrade seeds them there if the resulting plugin is enabled; an upgrade that
+leaves it disabled does not seed routines. If another workspace on the same
+host already defines any of those names, Orbit rejects every definition of
+each colliding name across the host, including the original and the newly
+seeded copy. Routines with unrelated, noncolliding names still load in either
+workspace. The routines belong to
 the workspace that holds the store's `[plugins.scribe]` config. Run the
 install, upgrade and `orbit routine` commands from that workspace only. Do
 not run them from a scribe repository checkout that is a separate workspace.
