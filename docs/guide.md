@@ -316,10 +316,13 @@ installer it can prove:
   upgraded the package but skipped its postinstall (npm 12 blocks install
   scripts by default; `--ignore-scripts` skips them), the binary is missing and
   `update` reports `npm_binary_missing`. Run the command it prints,
-  `node <package>/bin/scribe.js update --version <version> --target '<dir>'`:
+  `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js update --version <version> --target '<dir>'`:
   that package's own `scribe` shim downloads and verifies the binary, which a
   `scribe` earlier on `PATH` from another install cannot do, then converges
-  the project. Paths in the printed commands are shell-quoted, so a directory
+  the project. The `env -u` prefix clears the wrapper's `SCRIBE_BINARY` and
+  `SCRIBE_SKIP_DOWNLOAD` settings for that command only: with either set, the
+  shim would run another binary or skip the download and leave the binary
+  missing. Run the command as printed, with the prefix. Paths in the printed commands are shell-quoted, so a directory
   with spaces or an apostrophe stays one argument.
 - **Anything else** (`make install`, a copy, a binary changed since it was
   installed, including while the release downloaded) is never replaced. `update` reports the commands that install the
