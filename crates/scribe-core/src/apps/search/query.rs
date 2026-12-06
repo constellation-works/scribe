@@ -1,6 +1,7 @@
 //! `scribe search` (ORB-27707 step 3d): one query over the entries, the
 //! sessions and, for `--kind message` or a default search that finds
-//! nothing else, the stored messages (2_design.md §15.2).
+//! nothing else, the stored messages (2_design.md §15.2); `--kind memory`
+//! ranks the memory instead (§15.5).
 
 use crate::apps::tag::ConfigReads;
 use crate::runtime::Ctx;
@@ -78,7 +79,20 @@ pub fn run<E>(
         Ok((found, stored.read_only_copy))
     };
     let mut read_only_copy = false;
-    let found = if query.kind == Some(RecordKind::Message) {
+    let found = if query.kind == Some(RecordKind::Memory) {
+        let memory = store.read().memory();
+        let view = memory.view()?;
+        let archive = memory.archive()?;
+        search::memory(
+            &query,
+            search::MemoryCorpus {
+                now: &view.now,
+                milestones: &view.milestones,
+                history: &archive,
+            },
+        )
+        .map_err(usage)?
+    } else if query.kind == Some(RecordKind::Message) {
         let (found, copy) = stored_messages(&query)?;
         read_only_copy = copy;
         found

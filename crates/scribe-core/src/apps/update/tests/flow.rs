@@ -496,6 +496,30 @@ fn the_recovery_command_passes_an_awkward_target_as_one_argument() {
 #[cfg(unix)]
 #[test]
 fn non_utf8_npm_or_project_path_gets_native_recovery_advice() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    use crate::apps::update::flow::non_utf8_npm_recovery;
+
+    // APFS rejects invalid UTF-8 names. The diagnostic uses Path values only.
+    let invalid = Path::new(OsStr::from_bytes(b"invalid\xff"));
+    let valid = Path::new("valid");
+    let release = NEWEST.parse::<Version>().unwrap();
+    assert!(non_utf8_npm_recovery(valid, valid, release).is_none());
+    for (package, project) in [(invalid, valid), (valid, invalid)] {
+        let (text, code) = message(non_utf8_npm_recovery(package, project, release).unwrap());
+        assert_eq!(code, "npm_binary_missing");
+        assert!(text.contains("not UTF-8"), "{text}");
+        assert!(text.contains("--target ."), "{text}");
+        assert!(text.contains("shell completion"), "{text}");
+        assert!(!text.contains('\u{fffd}'), "{text}");
+        assert!(!text.contains("node "), "{text}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn native_recovery_preserves_paths_on_a_non_utf8_filesystem() {
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
     for invalid_package in [false, true] {
@@ -554,16 +578,7 @@ fn non_utf8_npm_or_project_path_gets_native_recovery_advice() {
                 .unwrap_or_else(|| panic!("ran")),
         );
         assert_eq!(code, "npm_binary_missing");
-        assert!(text.contains("not UTF-8"), "{text}");
         assert!(text.contains("--target ."), "{text}");
-        assert!(text.contains("shell completion"), "{text}");
-        assert!(
-            !text
-                .as_bytes()
-                .windows(3)
-                .any(|bytes| bytes == [0xef, 0xbf, 0xbd])
-        );
-        assert!(!text.contains("node "), "{text}");
     }
 }
 

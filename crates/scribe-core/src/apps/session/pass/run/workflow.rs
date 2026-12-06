@@ -244,22 +244,7 @@ impl Basis {
     }
 
     fn seal_of(&self) -> String {
-        let updated = self.expected_updated.and_then(|at| {
-            at.format(&time::format_description::well_known::Rfc3339)
-                .ok()
-        });
-        let fields = json!([
-            self.session_id,
-            updated,
-            self.expected_through,
-            self.switch,
-            self.window_end_uuid,
-            self.last_window,
-            self.digest,
-            self.memory_stems,
-            self.catalog,
-            self.cursor_seal,
-        ]);
+        let fields = self.sealed_fields(true);
         if self.catch_up {
             seal("catch-up basis", &fields)
         } else {
@@ -267,15 +252,54 @@ impl Basis {
         }
     }
 
+    /// The seal an earlier scribe computed over a basis, before
+    /// `memory_stems` joined the sealed fields. It only recognizes such a
+    /// basis to name the remedy; the basis is never accepted.
+    fn earlier_seal_of(&self) -> String {
+        seal("basis", &self.sealed_fields(false))
+    }
+
+    fn sealed_fields(&self, with_stems: bool) -> Value {
+        let updated = self.expected_updated.and_then(|at| {
+            at.format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        });
+        let mut fields = vec![
+            json!(self.session_id),
+            json!(updated),
+            json!(self.expected_through),
+            json!(self.switch),
+            json!(self.window_end_uuid),
+            json!(self.last_window),
+            json!(self.digest),
+        ];
+        if with_stems {
+            fields.push(json!(self.memory_stems));
+        }
+        fields.push(json!(self.catalog));
+        fields.push(json!(self.cursor_seal));
+        Value::Array(fields)
+    }
+
     fn sealed(mut self) -> Self {
         self.seal = self.seal_of();
         self
     }
 
-    /// Refuse a basis that is not exactly one prepare returned.
+    /// Refuse a basis that is not exactly one prepare returned. A basis
+    /// sealed by an earlier scribe, which listed no `now` items, is refused
+    /// with the route to prepare again: it carries no list a close could be
+    /// checked against, so it is never accepted.
     fn checked<E>(self) -> Result<Self, PassRunError<E>> {
         if self.seal == self.seal_of() {
             Ok(self)
+        } else if !self.catch_up
+            && self.memory_stems.is_empty()
+            && self.seal == self.earlier_seal_of()
+        {
+            Err(PassRunError::Input(
+                "the prepared basis came from an earlier scribe version; run prepare again for this session",
+            ))
         } else {
             Err(PassRunError::Input(
                 "the prepared basis was changed since scribe returned it",

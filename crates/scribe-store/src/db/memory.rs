@@ -546,6 +546,18 @@ pub(crate) fn history_of(root: &Path, item: &str, kinds: &[&str]) -> Result<Vec<
     Ok(found)
 }
 
+/// Every history row of these `kinds`, oldest first, read-only; none
+/// without a database.
+pub(crate) fn history_all(root: &Path, kinds: &[&str]) -> Result<Vec<HistoryRow>> {
+    let (found, _) = read(root, |conn, version, path| {
+        if version == 0 {
+            return Ok(Vec::new());
+        }
+        history_rows(conn, path, kinds, None, version >= 22)
+    })?;
+    Ok(found)
+}
+
 /// Revision `n`, read-only.
 pub(crate) fn revision_at(root: &Path, n: i64) -> Result<Option<Revision>> {
     let (found, _) = read(root, |conn, version, path| {

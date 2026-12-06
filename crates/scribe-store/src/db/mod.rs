@@ -33,10 +33,10 @@ pub use groups::{
     CaptureState, ClaudeCapturePosition, ClaudeGroupCapture, ClaudeSeenIds, CloseHeader, GroupRows,
     MemberWindow, ReadGroupRows, RowError,
 };
-pub(crate) use memory::history_of;
 pub use memory::{FileOp, HistoryRow, MemoryCommit, PendingRow, Revision};
 pub(super) use memory::{Journal, Writer, revision_at};
 pub use memory::{LEGACY_NOW_REASON, memory_view, pending_read};
+pub(crate) use memory::{history_all, history_of};
 pub(super) use messages::{
     delete_messages, insert_group_only_in, optimize_fts, search_messages, upsert_in,
     upsert_messages,

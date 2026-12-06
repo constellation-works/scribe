@@ -20,9 +20,10 @@ pub(super) fn output(outcome: Outcome, ctx: &Context) -> Output {
             Shown::Item(shown) => Output::Show {
                 record: Record::Memory(Box::new(MemoryPayload::from_shown(&shown))),
             },
-            Shown::Block(view) => Output::Show {
+            Shown::Block(view, today) => Output::Show {
                 record: Record::MemoryBlock(Box::new(MemoryBlockPayload::from_view(
                     &view,
+                    today,
                     ctx.root(),
                 ))),
             },

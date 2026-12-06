@@ -190,6 +190,16 @@ pub trait Transcripts {
     /// When the transcripts tree cannot be listed.
     fn discovered(&self, provider: Provider) -> Result<Discovered, Self::Error>;
 
+    /// [`Transcripts::discovered`] in one walk that lists a session id named
+    /// by several transcripts in `ambiguous` instead of failing, so a batch
+    /// of sessions is checked from one listing.
+    ///
+    /// # Errors
+    ///
+    /// When the transcripts tree cannot be listed: this fails for every
+    /// session alike.
+    fn listed(&self, provider: Provider) -> Result<Discovered, Self::Error>;
+
     /// `session`'s own `provider` transcript, when there is one: another
     /// session's duplicate id elsewhere in the tree is not an error here, a
     /// duplicate of `session` itself still is.

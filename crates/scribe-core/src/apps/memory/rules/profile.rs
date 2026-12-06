@@ -1,7 +1,8 @@
 //! `memory/profile.md`: one document, who the user is now
 //! (docs/design/scribe/2_design.md §15.5, §15.6). Its seven `## ` headings
-//! are fixed here, in order; the weekly job rebuilds it and keeps Pinned
-//! byte for byte. No I/O.
+//! are fixed here, in order; the weekly job rebuilds it and preserves the
+//! Pinned body after trimming trailing newlines, carriage returns, spaces
+//! and tabs from both bodies. No I/O.
 
 use std::collections::BTreeSet;
 
@@ -135,6 +136,20 @@ pub fn check(
         return Err(ProfileRefusal::Sensitive);
     }
     Ok(())
+}
+
+/// Whether the generated sections of `text` (every section but Pinned) hold
+/// a known user name (`profile_named`, §15.6). Pinned is the user's own
+/// text and is not read. A profile without the fixed shape holds none: its
+/// shape is refused first.
+#[must_use]
+pub fn names_generated(text: &str, guard: &super::Guard) -> bool {
+    sections(text).is_some_and(|parts| {
+        parts
+            .iter()
+            .filter(|(h, _)| *h != PINNED)
+            .any(|(h, body)| super::names_in(h, guard) || super::names_in(body, guard))
+    })
 }
 
 /// The entry ids `text` names: a word `<tag>-<n>` for a tag in `tags`.

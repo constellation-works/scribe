@@ -1276,7 +1276,7 @@ fn memory_rules_fits_80_columns_cutting_value_and_meaning_and_leaving_out_meanin
 
     for width in [80, 90, 110, 140] {
         let (out, _) = rules_at(width);
-        assert_eq!(out.lines().count(), 7, "{width}:\n{out}");
+        assert_eq!(out.lines().count(), 8, "{width}:\n{out}");
         for line in out.lines() {
             assert!(line.width() <= width, "{width}: {line:?}");
         }

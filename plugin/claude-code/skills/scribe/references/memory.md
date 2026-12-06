@@ -1,16 +1,21 @@
 # Memory
 
 The brief opens with the memory block: `## Profile (as of <date>)`, the
-human's profile in full; `## Now`, every dated thing they plan, attend or
-must meet, nearest first, as `- <id> · due <date> · <title>`; and
+human's profile in full; `## Now`, the open dated things they plan, attend or
+must meet, from two days ago on, oldest first, as `- <id> · due <date> ·
+<title>` (`passed <date>` for the last two days); and
 `## Milestones`, the last five, as `- <id> · <date> · <title>`. In Codex,
 or when the brief is missing, run `scribe memory show --json` to read the
 same block. Use the human's preferences for rules.
 
 Run `scribe memory show <id> --json` to read one item and its source sessions.
+Older or closed items, milestones and settled history are found with
+`scribe search "<words>" --kind memory --json`; each hit's `cite` is the id
+for `scribe memory show`.
 
 - **Now.** Raise a `now` item at most once before its date and once after
-  it, when the conversation goes near it, and each time mark it raised for
+  it (the two days it shows as `passed`), when the conversation goes near
+  it, and each time mark it raised for
   this session: `scribe memory ack <id> --session <this session id>
   --author <name>`.
 - **Milestones.** Raise one only when the conversation goes there.
@@ -20,7 +25,10 @@ Run `scribe memory show <id> --json` to read one item and its source sessions.
   `[instructions] profile` supplies local guidance in the prepared inputs.
   When the human says something in it is wrong,
   tell them to edit `memory/profile.md`: the next refresh takes the edit as
-  their correction. Lines under `## Pinned` are never rewritten.
+  their correction.
+- **Pinned.** Lines under `## Pinned` keep their body apart from trailing
+  whitespace (newline, carriage return, space, tab): the rebuild may
+  normalize that trailing whitespace and ensures a final newline.
 - **Direct apply.** `scribe memory apply` reads its request on stdin, capped at
   1 MiB. A larger request exits 2 with `usage_error` and writes nothing;
   resending the same bytes fails the same way.

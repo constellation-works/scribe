@@ -481,11 +481,8 @@ impl<E: PortError> Job<'_, E> {
         let Some(path) = self
             .ctx
             .transcripts
-            .files(self.provider)
+            .locate_own(self.provider, self.id)
             .map_err(|e| PassError::new(e.code(), e.to_string()))?
-            .into_iter()
-            .find(|(found, _)| found == self.id)
-            .map(|(_, path)| path)
         else {
             return Ok(None);
         };

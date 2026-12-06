@@ -2,6 +2,7 @@ RULE             VALUE                                                          
 max_per_pass     3                                                                         shipped  the most now and milestone elements one pass invocation writes per session
 max_pending      5                                                                         shipped  the most undated now candidates a session holds until a later turn dates one; dropped when the session ends
 now_keep_days    14                                                                        shipped  a now item stays this many days after its date, then the weekly refresh makes it a milestone or history
+now_shown_days   2                                                                         shipped  the memory block shows an open now item until this many days after its date, as due, then passed; a closed item is never shown
 milestone_lines  5                                                                         shipped  the memory block shows this many milestones, newest first
 profile_chars    6000                                                                      shipped  the longest profile the weekly refresh writes
 user_says        "milestone", "big day", "remember this", "never forget", "life changing"  shipped  one of these phrases in the user's turn makes the event a milestone

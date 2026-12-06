@@ -372,7 +372,7 @@ fn milestone(stem: &str, date: Date, title: &str) -> Milestone {
 }
 
 #[test]
-fn the_block_prints_profile_now_nearest_first_and_the_last_five_milestones_newest_first() {
+fn the_block_prints_profile_now_oldest_first_and_the_last_five_milestones_newest_first() {
     let profile = ProfileView {
         text: profile::template(),
         as_of: Some(date!(2026 - 11 - 24)),
@@ -395,10 +395,11 @@ fn the_block_prints_profile_now_nearest_first_and_the_last_five_milestones_newes
             milestone(&format!("2026-10-0{d}-m"), day, &format!("Milestone {d}"))
         })
         .collect();
-    let block = memory::block(Some(&profile), &now, &milestones);
+    let today = date!(2026 - 12 - 02);
+    let block = memory::block(Some(&profile), &now, &milestones, today);
     let expected = format!(
         "## Profile (as of 2026-11-24)\n{}\n## Now\n\
-         - 2026-12-01-hackathon-deadline · due 2026-12-01 · Hackathon submission deadline\n\
+         - 2026-12-01-hackathon-deadline · passed 2026-12-01 · Hackathon submission deadline\n\
          - 2026-12-12-sisters-wedding · due 2026-12-12 · Sister's wedding\n\
          ## Milestones\n\
          - 2026-10-07-m · 2026-10-07 · Milestone 7\n\
@@ -410,8 +411,71 @@ fn the_block_prints_profile_now_nearest_first_and_the_last_five_milestones_newes
     );
     assert_eq!(block, expected);
     assert_eq!(
-        memory::block(None, &[], &[]),
+        memory::block(None, &[], &[], today),
         "## Profile\n(none)\n## Now\n(none)\n## Milestones\n(none)\n"
+    );
+}
+
+#[test]
+fn the_now_window_opens_two_days_before_today_and_never_shows_a_closed_item() {
+    let today = date!(2026 - 12 - 10);
+    let mut closed = now_item("2026-12-10-closed", today, "Closed");
+    closed.closed = Some(memory::NowClosed {
+        outcome: memory::CloseOutcome::Happened,
+        at: T0,
+        session: session(2),
+    });
+    let now = [
+        now_item(
+            "2026-12-07-minus-three",
+            date!(2026 - 12 - 07),
+            "Minus three",
+        ),
+        now_item("2026-12-08-minus-two", date!(2026 - 12 - 08), "Minus two"),
+        now_item("2026-12-09-minus-one", date!(2026 - 12 - 09), "Minus one"),
+        now_item("2026-12-10-today", today, "Today"),
+        now_item("2026-12-11-tomorrow", date!(2026 - 12 - 11), "Tomorrow"),
+        closed,
+    ];
+    let stems: Vec<&str> = memory::shown_now(&now, today)
+        .iter()
+        .map(|n| n.stem.as_str())
+        .collect();
+    assert_eq!(
+        stems,
+        [
+            "2026-12-08-minus-two",
+            "2026-12-09-minus-one",
+            "2026-12-10-today",
+            "2026-12-11-tomorrow"
+        ]
+    );
+    assert_eq!(
+        memory::block(None, &now, &[], today),
+        "## Profile\n(none)\n## Now\n\
+         - 2026-12-08-minus-two · passed 2026-12-08 · Minus two\n\
+         - 2026-12-09-minus-one · passed 2026-12-09 · Minus one\n\
+         - 2026-12-10-today · due 2026-12-10 · Today\n\
+         - 2026-12-11-tomorrow · due 2026-12-11 · Tomorrow\n\
+         ## Milestones\n(none)\n"
+    );
+}
+
+#[test]
+fn the_weekly_job_settles_a_closed_item_at_once_and_an_open_one_after_fourteen_days() {
+    let today = date!(2026 - 12 - 15);
+    let open = now_item("2026-12-01-open", date!(2026 - 12 - 01), "Open");
+    assert!(!memory::settles(&open, today));
+    assert!(memory::settles(&open, date!(2026 - 12 - 16)));
+    let mut closed = now_item("2026-12-14-closed", date!(2026 - 12 - 14), "Closed");
+    closed.closed = Some(memory::NowClosed {
+        outcome: memory::CloseOutcome::Cancelled,
+        at: T0,
+        session: session(2),
+    });
+    assert!(
+        memory::settles(&closed, today),
+        "closed, though dated yesterday"
     );
 }
 
@@ -986,6 +1050,85 @@ fn a_non_date_suffix_does_not_date_a_memory_answer() {
     }
 }
 
+/// Notes that pass owner and continuation but fail the date (a quote with no
+/// date phrase, then one whose date is not the quoted day), each under a
+/// known name in its title: the date refusal wins, not `memory_named`.
+fn date_failing_notes(tomorrow: Date) -> [(&'static str, Date, Refusal); 2] {
+    let after = tomorrow.next_day().unwrap();
+    [
+        ("Dana's venue is booked", tomorrow, Refusal::DateUnsaid),
+        (
+            "Dana's venue is booked for tomorrow",
+            after,
+            Refusal::DateMismatch,
+        ),
+    ]
+}
+
+#[test]
+fn a_date_refusal_beats_a_name_at_the_answer_stage() {
+    let guard = Guard::new(["Dana"], time::UtcOffset::UTC);
+    let tomorrow = T0.date().next_day().unwrap();
+    for (quote, date, refusal) in date_failing_notes(tomorrow) {
+        let mut answer = element("now", "Dana's venue", quote);
+        answer.now_kind = Some("event".to_owned());
+        answer.date = Some(crate::record::nullable_date::format(date));
+        let (outcome, routed) = check_at(answer, quote, T0, &guard);
+        assert_eq!(outcome, Err(refusal), "{quote}");
+        assert!(routed.is_empty(), "{quote}");
+    }
+    assert_eq!(Refusal::DateUnsaid.code(), "memory_date_unsaid");
+    assert_eq!(Refusal::DateMismatch.code(), "memory_date_mismatch");
+}
+
+#[test]
+fn a_date_refusal_beats_a_name_at_the_transcript_stage() {
+    let guard = Guard::new(["Dana"], time::UtcOffset::UTC);
+    let tomorrow = T0.date().next_day().unwrap();
+    for (quote, date, refusal) in date_failing_notes(tomorrow) {
+        let checked = draft(ElementKind::Now, "Dana's venue", Some(date), quote).checked;
+        let drafted = memory::drafts(vec![checked], &[message("u-1", quote, T0)], &guard);
+        assert!(drafted.drafts.is_empty(), "{quote}");
+        assert_eq!(drafted.refused, [refusal], "{quote}");
+        assert!(drafted.routed.is_empty(), "{quote}");
+    }
+}
+
+#[test]
+fn a_date_refusal_beats_a_name_at_the_plan_stage() {
+    let guard = Guard::new(["Dana"], time::UtcOffset::UTC);
+    let tomorrow = T0.date().next_day().unwrap();
+    for (quote, date, refusal) in date_failing_notes(tomorrow) {
+        let item = draft(ElementKind::Now, "Dana's venue", Some(date), quote);
+        let (changes, refused) = memory::plan(&[item], &[], &[], &[], &session(1), &guard, &[]);
+        assert!(changes.is_empty(), "{quote}");
+        assert_eq!(refused, [refusal], "{quote}");
+    }
+}
+
+#[test]
+fn an_agent_task_or_continuation_still_beats_the_dates_and_routes() {
+    let guard = Guard::new(["Dana"], time::UtcOffset::UTC);
+    let tomorrow = T0.date().next_day().unwrap();
+    // Both quotes lack a date phrase and the name is in the title: only
+    // checks 3 and 4 can explain the refusal.
+    for (quote, refusal) in [
+        ("We continue the venue work", Refusal::Continuation),
+        ("Can you book the venue", Refusal::AgentTask),
+    ] {
+        let mut answer = element("now", "Dana's venue", quote);
+        answer.now_kind = Some("event".to_owned());
+        answer.date = Some(crate::record::nullable_date::format(tomorrow));
+        let (outcome, routed) = check_at(answer, quote, T0, &guard);
+        assert_eq!(outcome, Err(refusal), "{quote}");
+        assert_eq!(routed, ["Dana's venue"], "{quote}");
+        let checked = draft(ElementKind::Now, "Dana's venue", Some(tomorrow), quote).checked;
+        let drafted = memory::drafts(vec![checked], &[message("u-1", quote, T0)], &guard);
+        assert_eq!(drafted.refused, [refusal], "{quote}");
+        assert_eq!(drafted.routed, ["Dana's venue"], "{quote}");
+    }
+}
+
 #[test]
 fn close_checks_outcomes_and_cites_the_turn() {
     use crate::store::CloseOutcome;
@@ -1015,7 +1158,15 @@ fn close_checks_outcomes_and_cites_the_turn() {
     );
     assert_eq!(closed.closed.as_ref().unwrap().session, second);
     assert_eq!(cites, &[(session(2), "u-1".to_owned())]);
-    assert!(!memory::block(None, std::slice::from_ref(closed), &[]).contains("Wedding"));
+    assert!(
+        !memory::block(
+            None,
+            std::slice::from_ref(closed),
+            &[],
+            date!(2026 - 12 - 12)
+        )
+        .contains("Wedding")
+    );
     close.at = time::macros::datetime!(2026-12-11 12:00 UTC);
     assert_eq!(
         plan(
@@ -1059,4 +1210,104 @@ fn close_checks_outcomes_and_cites_the_turn() {
         check_one(answer, "Something else entirely"),
         Err(Refusal::Unverified)
     );
+}
+
+#[test]
+fn dated_completions_cannot_change_closed_targets_or_consume_candidates() {
+    use crate::store::{CloseOutcome, NowClosed};
+
+    let s = session(2);
+    let mut closed = now_item(
+        "2026-12-12-sister-s-wedding",
+        date!(2026 - 12 - 12),
+        "Sister's wedding",
+    );
+    closed.closed = Some(NowClosed {
+        outcome: CloseOutcome::Happened,
+        at: time::macros::datetime!(2026-12-12 12:00 UTC),
+        session: session(1),
+    });
+    let pending = [Pending {
+        id: 4,
+        session: s.clone(),
+        message: "u-0".into(),
+        subject: "Book the venue".into(),
+        text: "The user has to book the venue.".into(),
+    }];
+    let mut completion = draft(
+        ElementKind::Now,
+        "Sister's wedding",
+        Some(date!(2026 - 12 - 12)),
+        TURN,
+    );
+    completion.checked.completes = Some(4);
+    for explicit in [true, false] {
+        completion.checked.update = explicit.then(|| closed.stem.clone());
+        let (changes, refusals) = plan(
+            &[completion.clone()],
+            std::slice::from_ref(&closed),
+            &[],
+            &pending,
+            &s,
+        );
+        assert_eq!(refusals, [Refusal::Unknown]);
+        assert!(changes.is_empty(), "no write, citation or pending drop");
+
+        // The same candidate remains usable by a later valid completion.
+        let mut valid = completion.clone();
+        valid.checked.update = None;
+        valid.checked.title = "Book the venue".into();
+        let (changes, refusals) = plan(
+            &[completion.clone(), valid],
+            std::slice::from_ref(&closed),
+            &[],
+            &pending,
+            &s,
+        );
+        assert_eq!(refusals, [Refusal::Unknown]);
+        assert_eq!(changes[0], PassChange::DropPending(4));
+        assert_eq!(changes.len(), 2);
+    }
+}
+
+#[test]
+fn a_close_earlier_in_the_plan_refuses_a_later_completion() {
+    use crate::store::CloseOutcome;
+
+    let s = session(2);
+    let item = now_item("2026-12-12-wedding", date!(2026 - 12 - 12), "Wedding");
+    let pending = [Pending {
+        id: 4,
+        session: s.clone(),
+        message: "u-0".into(),
+        subject: "Book the venue".into(),
+        text: "The user has to book the venue.".into(),
+    }];
+    let mut close = draft(ElementKind::Close, "", None, "The wedding happened");
+    close.checked.update = Some(item.stem.clone());
+    close.checked.outcome = Some(CloseOutcome::Happened);
+    close.at = time::macros::datetime!(2026-12-12 12:00 UTC);
+    let mut completion = draft(ElementKind::Now, "Wedding", Some(item.date), TURN);
+    completion.checked.completes = Some(4);
+    completion.checked.update = Some(item.stem.clone());
+    let (changes, refusals) = plan(
+        &[close, completion],
+        std::slice::from_ref(&item),
+        &[],
+        &pending,
+        &s,
+    );
+    assert_eq!(refusals, [Refusal::Unknown]);
+    assert_eq!(changes.len(), 1);
+    let PassChange::Now(result, cites) = &changes[0] else {
+        panic!("expected only the close write")
+    };
+    assert_eq!(result.title, item.title);
+    assert_eq!(result.text, item.text);
+    assert_eq!(result.sources, item.sources);
+    assert_eq!(
+        result.closed.as_ref().unwrap().outcome,
+        CloseOutcome::Happened
+    );
+    assert_eq!(cites, &[(s, "u-1".to_owned())]);
 }

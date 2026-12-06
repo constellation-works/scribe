@@ -72,6 +72,16 @@ impl<A: Access> Memory<'_, A> {
         self.store.memory_archived(id)
     }
 
+    /// Every removed `now` item and milestone whose text history keeps,
+    /// oldest first, for `scribe search --kind memory`. Reads only.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn archive(&self) -> Result<Vec<HistoryRow>> {
+        self.store.memory_archive()
+    }
+
     /// Profile revision `n`. Reads only.
     pub fn profile_revision(&self, n: i64) -> Result<ProfileRevision> {
         self.store.profile_revision(n)
@@ -344,6 +354,11 @@ impl Store {
         }
         let rows = db::history_of(&self.root, stem, ARCHIVED_KINDS)?;
         Ok(rows.into_iter().next_back())
+    }
+
+    /// Every history row of a removed `now` item or milestone. Reads only.
+    pub fn memory_archive(&self) -> Result<Vec<HistoryRow>> {
+        db::history_all(&self.root, ARCHIVED_KINDS)
     }
 
     /// The file `input` names: `profile`, or a `now` or milestone stem
