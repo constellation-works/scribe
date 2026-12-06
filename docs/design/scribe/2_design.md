@@ -5969,8 +5969,8 @@ event. The update passes checks 1–8 like a new item.
 `scribe memory show <stem>` and by `scribe search`, and a session can still
 close it. After the 14 days, or at the first weekly run after it is closed,
 the weekly job (§15.6) promotes it to a milestone if it qualifies, or moves
-it to the `memory_history` table, where `ask` and `scribe search` still find
-it. `scribe search` ranks entries, sessions and messages only today
+it to the `memory_history` table, where `scribe search --kind memory` still
+finds it. `scribe search` ranks entries, sessions and messages only today
 (`RecordKind`, `crates/scribe-core/src/apps/search/rules.rs`); this
 amendment adds `--kind memory` over `now/`, `milestones/` and
 `memory_history`.
