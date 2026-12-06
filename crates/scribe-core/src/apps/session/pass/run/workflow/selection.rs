@@ -141,9 +141,9 @@ fn probe_due<'a, E: PortError>(ctx: &Ctx<'_, E>, probes: &'a [Probe<'a>]) -> Vec
                     tracing::warn!(
                         %provider,
                         error_code = err.code(),
-                        "session pass catch-up could not list transcripts"
+                        "session pass catch-up could not list transcripts; checking sessions individually"
                     );
-                    continue;
+                    None
                 }
             }
         };
