@@ -46,6 +46,7 @@ impl MemoryPayload {
             scribe_core::MemoryShown::Profile(p) => Self::profile(p),
             scribe_core::MemoryShown::Now(n) => Self::now(n),
             scribe_core::MemoryShown::Milestone(m) => Self::milestone(m),
+            scribe_core::MemoryShown::Archived(row) => Self::archived(row),
         }
     }
 
@@ -75,6 +76,28 @@ impl MemoryPayload {
             sources: n.sources.iter().map(ToString::to_string).collect(),
             updated: Some(n.updated),
             raised: n.raised.clone(),
+            as_of: None,
+        }
+    }
+
+    /// A retired item known only from its history row: the date, the
+    /// `now` kind and the raise state are not kept.
+    pub(crate) fn archived(row: &scribe_core::repository::HistoryRow) -> Self {
+        let (title, text) = row.text.split_once('\n').unwrap_or((&row.text, ""));
+        Self {
+            id: row.item.clone(),
+            kind: if row.kind == "milestones" {
+                "milestone"
+            } else {
+                "now"
+            },
+            date: None,
+            now_kind: None,
+            title: Some(title.to_owned()),
+            text: text.to_owned(),
+            sources: row.sources.clone(),
+            updated: Some(row.removed_at),
+            raised: None,
             as_of: None,
         }
     }

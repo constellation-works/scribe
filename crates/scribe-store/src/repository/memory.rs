@@ -35,6 +35,9 @@ pub const NOW_DIR: &str = "now";
 /// The milestones' directory under `MEMORY_DIR`.
 pub const MILESTONES_DIR: &str = "milestones";
 
+/// The history kinds of a removed `now` item or milestone.
+pub const ARCHIVED_KINDS: &[&str] = &["now", "milestones"];
+
 /// The profile's file under `MEMORY_DIR`.
 pub const PROFILE_FILE: &str = "profile.md";
 
@@ -55,6 +58,17 @@ impl<A: Access> Memory<'_, A> {
     /// The store's read errors.
     pub fn file(&self, id: &str) -> Result<MemoryShown> {
         self.store.memory_file(id)
+    }
+
+    /// The newest history row of the removed `now` item or milestone `id`
+    /// names, when its file is gone but its retained text is not. Reads
+    /// only.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn archived(&self, id: &str) -> Result<Option<HistoryRow>> {
+        self.store.memory_archived(id)
     }
 
     /// Profile revision `n`. Reads only.
@@ -130,6 +144,10 @@ pub enum MemoryShown {
     Now(NowItem),
     /// A milestone.
     Milestone(Milestone),
+    /// A `now` item or milestone whose file is gone and whose text is kept
+    /// only in history, such as an unverified item the store upgrade
+    /// retired.
+    Archived(HistoryRow),
 }
 
 /// One profile revision, as `memory show --revision` prints it.
@@ -301,6 +319,17 @@ impl Store {
             read_only_copy: dbv.read_only_copy,
             unmigrated: legacy,
         })
+    }
+
+    /// The newest history row of the `now` item or milestone `input` names.
+    /// Reads only.
+    pub(crate) fn memory_archived(&self, input: &str) -> Result<Option<HistoryRow>> {
+        let stem = bare(input);
+        if stem.parse::<Stem>().is_err() {
+            return Ok(None);
+        }
+        let rows = db::history_of(&self.root, stem, ARCHIVED_KINDS)?;
+        Ok(rows.into_iter().next_back())
     }
 
     /// The file `input` names: `profile`, or a `now` or milestone stem

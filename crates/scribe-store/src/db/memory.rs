@@ -364,42 +364,7 @@ impl<'a> Writer<'a> {
 
     /// The history rows of `kinds`, oldest first.
     pub(crate) fn history(&self, kinds: &[&str]) -> Result<Vec<HistoryRow>> {
-        let mut select = self
-            .conn
-            .prepare(
-                "SELECT item, kind, text, sources, removed_at, reason
-                 FROM memory_history ORDER BY id",
-            )
-            .map_err(|e| self.err(e))?;
-        let rows = select
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, Option<String>>(5)?,
-                ))
-            })
-            .map_err(|e| self.err(e))?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (item, kind, text, sources, removed_at, reason) = row.map_err(|e| self.err(e))?;
-            if !kinds.contains(&kind.as_str()) {
-                continue;
-            }
-            out.push(HistoryRow {
-                item,
-                kind,
-                text,
-                sources: serde_json::from_str(&sources)
-                    .map_err(|e| Error::corrupt(&self.path, e))?,
-                removed_at: parse_time(&self.path, &removed_at)?,
-                reason,
-            });
-        }
-        Ok(out)
+        history_rows(self.conn, &self.path, kinds, None)
     }
 
     fn err(&self, e: rusqlite::Error) -> Error {
@@ -535,6 +500,63 @@ pub fn memory_view(root: &Path) -> Result<MemoryDb> {
     let (mut view, copy) = read(root, read_view)?;
     view.read_only_copy = copy;
     Ok(view)
+}
+
+/// The history rows of `kinds`, oldest first, and of `item` alone when
+/// given.
+fn history_rows(
+    conn: &Connection,
+    path: &Path,
+    kinds: &[&str],
+    item: Option<&str>,
+) -> Result<Vec<HistoryRow>> {
+    let err = |e| db_error("read", path, e);
+    let mut select = conn
+        .prepare(
+            "SELECT item, kind, text, sources, removed_at, reason
+             FROM memory_history WHERE ?1 IS NULL OR item = ?1 ORDER BY id",
+        )
+        .map_err(err)?;
+    let rows = select
+        .query_map([item], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, Option<String>>(5)?,
+            ))
+        })
+        .map_err(err)?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (item, kind, text, sources, removed_at, reason) = row.map_err(err)?;
+        if !kinds.contains(&kind.as_str()) {
+            continue;
+        }
+        out.push(HistoryRow {
+            item,
+            kind,
+            text,
+            sources: serde_json::from_str(&sources).map_err(|e| Error::corrupt(path, e))?,
+            removed_at: parse_time(path, &removed_at)?,
+            reason,
+        });
+    }
+    Ok(out)
+}
+
+/// The history rows of `item` of `kinds`, read-only; none without a
+/// database.
+pub(crate) fn history_of(root: &Path, item: &str, kinds: &[&str]) -> Result<Vec<HistoryRow>> {
+    let (found, _) = read(root, |conn, version, path| {
+        if version == 0 {
+            return Ok(Vec::new());
+        }
+        history_rows(conn, path, kinds, Some(item))
+    })?;
+    Ok(found)
 }
 
 /// Revision `n`, read-only.
