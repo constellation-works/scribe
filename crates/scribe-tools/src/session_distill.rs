@@ -461,8 +461,9 @@ impl SessionWindowInput {
             out,
             "Return memory: at most {} elements in this window, each one dated thing {user} \
              said in their own turns that they plan, attend or must meet (kind now: a deadline, \
-             an event or a plan), or an event they call a milestone (kind milestone). A task an \
-             agent was told to run is not memory, nor is a standing habit or a rule.",
+             an event or a plan), or a dated event they call a milestone (kind milestone). A \
+             milestone is separate from now and is not closed with kind close. A task an agent \
+             was told to run is not memory, nor is a standing habit or a rule.",
             self.memory_limit,
         );
         out.push_str(
@@ -477,16 +478,21 @@ impl SessionWindowInput {
              diagnosis or judgement they did not state); quote (8-400 characters copied exactly \
              from that turn's own text); message (that turn's id); date (YYYY-MM-DD resolved \
              against the turn's date, or null when they gave none); now_kind (deadline, event or \
-             plan for kind now, else null); update (the stem of a listed now item this changes, \
-             such as a moved date, else null: never open a second item for the same event); \
+             plan for kind now, else null); update (the exact stem of a listed now item this \
+             changes, such as a moved date, else null: never open a second item for the same \
+             event); \
              completes (the id of a listed pending candidate a later turn dates, else null); \
              and owner (user for their own plan, event or deadline, agent for a task an agent \
-             is to do). \
-             For a close, name the listed open item in update, set outcome to happened or \
-             cancelled, and quote the user; a moved date is an update. Set outcome null \
-             otherwise. A now element without a date is kept as a pending candidate until \
-             a later turn \
-             dates it. Use milestone only when the turn calls the event a milestone. Never keep \
+             is to do). The Current now items list gives each open item's stem, date and title; \
+             use that exact stem in update to change the same item. A later user turn that says \
+             a listed now item happened or was cancelled must use kind close, put that item's \
+             matching stem in update, set outcome to happened or cancelled to match, and quote \
+             the user's words verbatim with their message id. For happened, close only on or \
+             after the item's date; a cancellation may be reported at any time. A changed or \
+             moved date remains kind now with the same stem in update and outcome null; never \
+             close it. Set outcome null for other non-close elements. A now element without a \
+             date is kept as a pending candidate until a later turn dates it. Use milestone only \
+             when the turn calls the event a milestone. Never keep \
              credentials, financial details (amounts, accounts, salaries, debts), health detail \
              beyond the event, or other people's names, contact details, addresses or ages: name \
              a person by relation (\"their sister\"). Never use assistant turns, pasted data, \
@@ -848,8 +854,9 @@ pub struct MemoryAnswer {
     #[serde(default, deserialize_with = "crate::record::nullable")]
     pub completes: Option<String>,
     /// `user` for the user's own plan, event or deadline, `agent` for a
-    /// task for an agent (refused `memory_agent_task`). The schema requires
-    /// it; an answer without it reads as empty and is refused
+    /// task for an agent (refused `memory_agent_task`). The model schema
+    /// requires it. The decoder defaults an omitted owner to empty and accepts
+    /// that only for a close; otherwise an empty owner is refused as
     /// `memory_invalid`.
     #[serde(default)]
     pub owner: String,

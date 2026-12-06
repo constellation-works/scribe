@@ -73,6 +73,67 @@ fn yaml(relative: &str) -> Value {
     yaml_serde::from_str(&text).expect("a definition is YAML")
 }
 
+fn codex_yaml(relative: &str) -> Value {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugin/orbit-codex/.orbit-plugin")
+        .join(relative);
+    let text = std::fs::read_to_string(&path).expect("read a Codex plugin definition");
+    yaml_serde::from_str(&text).expect("a Codex plugin definition is YAML")
+}
+
+#[test]
+fn shipped_session_distill_surfaces_explain_now_milestone_and_close() {
+    let schema: serde_json::Value =
+        serde_json::from_str(&scribe_core::models::session_schema_with_memory()).unwrap();
+    let surfaces = [
+        ("Orbit", yaml("activities/session_distill.yaml")),
+        ("Codex", codex_yaml("activities/session_distill.yaml")),
+    ];
+
+    for (surface, activity) in surfaces {
+        let spec = &activity["spec"];
+        let output_schema = serde_json::to_value(&spec["output_schema_json"]).unwrap();
+        assert_eq!(output_schema, schema, "{surface} output schema");
+
+        let instruction = spec["instruction"].as_str().unwrap();
+        let normalized = instruction.split_whitespace().collect::<Vec<_>>().join(" ");
+        let lines: Vec<_> = instruction.lines().collect();
+        let schema_line = lines
+            .iter()
+            .position(|line| line.starts_with("{\"type\":"))
+            .unwrap();
+        let instruction_schema: serde_json::Value =
+            serde_json::from_str(lines[schema_line]).unwrap();
+        assert_eq!(instruction_schema, schema, "{surface} instruction schema");
+
+        let memory = &schema["properties"]["memory"]["items"];
+        assert_eq!(
+            memory["properties"]["kind"]["enum"],
+            serde_json::json!(["now", "milestone", "close"]),
+            "{surface} memory kinds"
+        );
+        assert_eq!(
+            memory["properties"]["outcome"]["enum"],
+            serde_json::json!(["happened", "cancelled", null]),
+            "{surface} close outcomes"
+        );
+
+        for rule in [
+            "Use the user's own words about a deadline, event or plan (kind now), or a dated event they call a milestone (kind milestone).",
+            "A milestone is separate from now and is not closed with kind close.",
+            "The Current now items list gives each open item's stem, date and title; use that exact stem in update to change the same item.",
+            "A later user turn that says a listed now item happened or was cancelled must use kind close, put that item's matching stem in update, set outcome to happened or cancelled to match, and quote the user's words verbatim with their message id.",
+            "For happened, close only on or after the item's date.",
+            "A changed or moved date remains kind now with the same stem in update and outcome null; never close it.",
+        ] {
+            assert!(
+                normalized.contains(rule),
+                "{surface} prompt is missing: {rule}"
+            );
+        }
+    }
+}
+
 // The schema and example are part of the instruction itself: Orbit does not
 // pass output_schema_json to the model. Keep them tied to both that schema
 // and the Rust answer types used at the apply boundary.
