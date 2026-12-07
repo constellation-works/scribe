@@ -470,4 +470,18 @@ fn a_review_cue_needs_an_open_question_here_linking_an_open_proposal() {
         ),
         "{overflow_text}"
     );
+    for (project, expected) in [
+        (
+            "editor's-project",
+            "--review-project 'editor'\\''s-project'",
+        ),
+        ("a;echo_pwned", "--review-project 'a;echo_pwned'"),
+        ("-work", "--review-project=-work"),
+        ("-a;echo_pwned", "--review-project='-a;echo_pwned'"),
+        ("$(touch-pwned)", "--review-project '$(touch-pwned)'"),
+    ] {
+        overflow.project = Some(project.parse().unwrap());
+        let text = overflow.text();
+        assert!(text.contains(expected), "{text}");
+    }
 }
