@@ -1,17 +1,17 @@
 ---
 type: design
-status: Draft
+status: Accepted
 owner: astra
 created_date: 2026-12-06
 updated_date: 2026-12-06
-summary: "Proposed admission rule for inferred preferences and a project-scoped way to surface decisions that need claim review."
+summary: "Admission rule for inferred preferences and the project-scoped link that surfaces a claim for review at session start."
 ---
 
 # Which claims deserve review?
 
 Reviewing a preference should buy the user something. Imagine opening a new session and seeing a past correction about release procedure. If the procedure is already in the release guide, approving a second copy creates upkeep. If the correction applied to one release, approving it could give the next agent the wrong instruction.
 
-This draft amends [claim admission and the brief (§15.3–15.4)](../2_design.md#153-claims-with-context). It covers two decisions with different evidence requirements. A claim can be worth keeping in the queue for later review. Interrupting someone at startup also requires a decision waiting on that claim.
+This spec amends [claim admission and the brief (§15.3–15.4)](../2_design.md#153-claims-with-context). Daniel approved it by merging Scribe PR #937; ORB-33237 built the admission rule and ORB-33239 the startup rule ([admission decision](../4_decisions.md#an-inferred-preference-is-omitted-only-on-positive-evidence), [startup decision](../4_decisions.md#the-brief-raises-a-claim-only-on-a-linked-open-question)). It covers two decisions with different evidence requirements. A claim can be worth keeping in the queue for later review. Interrupting someone at startup also requires a decision waiting on that claim.
 
 ## When to open an inferred preference
 
@@ -21,7 +21,7 @@ The [catcher](./catchers.md) already nominates turns using trigger phrases. The 
 
 Replace the shipped `tags.preferences.capture.criteria` and `tags.preferences.capture.not` values in the [catcher configuration](./catchers.md), which sets them in the `[tags.preferences.capture]` table. Both fit the existing 300-character field limit. Users can override each of these two fields independently; the separate `tags.preferences.capture.triggers` list is not changed here.
 
-| Field | Proposed default |
+| Field | Shipped default |
 |---|---|
 | `criteria` | Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify. |
 | `not` | Exclude acknowledgements and commands with no preference content. Omit equivalent guidance shown in supplied evidence, or guidance explicitly limited to this task or shift. A time bound on one duty does not limit a separate instruction unless the evidence connects them. |
@@ -42,9 +42,9 @@ The brief reads the selected project's active, open items and resolves their pro
 
 The question names the decision. The proposal detail supplies context and the original quote. Deduplicate repeated references per question, apply the existing open-item display limit, and put the same cue on the expanded item view for items beyond that limit. An answered or closed item, a settled or missing proposal, an item in another project, or an unspecified project yields no startup cue. Legacy items with no link retain their ordinary question. A link can refer to an older open proposal even if it lacks newer candidate fields.
 
-Remove the routine open-claims section and its settlement prompt from human-readable startup output. An open claim alone should no longer cause hook injection. Full review remains available through `scribe proposal list --state open` and `scribe proposal show <id>`. Preserve the existing full inventory and count in brief JSON for consumers. Return `open_items[].review_proposals` as an array of canonical proposal IDs, empty when none qualify. The draft [output contract](./output-contract.md#proposed-claim-review-cues) gives its shape. The canonical Scribe skill and its provider mirrors must present those cues and cease instructing agents to enumerate the full inventory. CLI text, hook output and the agent brief should agree. Reading the brief remains model-free and side-effect free.
+Remove the routine open-claims section and its settlement prompt from human-readable startup output. An open claim alone should no longer cause hook injection. Full review remains available through `scribe proposal list --state open` and `scribe proposal show <id>`. Preserve the existing full inventory and count in brief JSON for consumers. Return `open_items[].review_proposals` as an array of canonical proposal IDs, empty when none qualify. The [output contract](./output-contract.md#claim-review-cues) gives its shape. The canonical Scribe skill and its provider mirrors must present those cues and cease instructing agents to enumerate the full inventory. CLI text, hook output and the agent brief should agree. Reading the brief remains model-free and side-effect free.
 
-Keep the existing hook notice to the user giving the full open-proposal count and the listing command, and keep it reaching the user at capacity (10 open by default under the preference tag, 20 candidates store-wide). Its separation from injected agent context differs by provider. The core hook reply and the Claude Code envelope already keep the count apart (`systemMessage` for the notice, `additionalContext` for the brief). Antigravity's `SessionStart` reply does not: `crates/scribe/src/output/hook.rs` joins the count and the brief into one system message that the model receives, and `crates/scribe/tests/antigravity.rs` asserts that the count appears there. A claim therefore still produces model-facing text in Antigravity even after the brief's Open claims block is removed. The required separation sends the count only as user text, through `metadata.user_markdown` in Antigravity (the channel the same hook already uses for user-facing messages), and leaves the brief as the only injected context. ORB-33239 implements that delivery. A queue at capacity still refuses further candidates. The notice provides a route to free space through deliberate settlement. Claims keep their recorded state until settled through an existing lifecycle path.
+Keep the existing hook notice to the user giving the full open-proposal count and the listing command, and keep it reaching the user at capacity (10 open by default under the preference tag, 20 candidates store-wide). The notice reaches the user only. The core hook reply and the Claude Code envelope keep the count apart (`systemMessage` for the notice, `additionalContext` for the brief). Antigravity's `SessionStart` reply used to join the count and the brief into one system message the model received, so a claim still produced model-facing text there. The count now goes only as user text, through `metadata.user_markdown` in Antigravity (the channel the same hook already uses for user-facing messages), and the brief is the only injected context; ORB-33239 made that change. A queue at capacity still refuses further candidates. The notice provides a route to free space through deliberate settlement. Claims keep their recorded state until settled through an existing lifecycle path.
 
 The cost of an explicit link is that a user may first discover an unlinked claim during deliberate queue review. That trade buys a checkable reason for each startup interruption. Rejecting a claim, approving it and answering the linked question remain separate user actions.
 

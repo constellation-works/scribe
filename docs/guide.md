@@ -491,8 +491,9 @@ runs `scribe --provider antigravity hook <event>`. The wrapper uses
 `SCRIBE_BIN` (an absolute path), then `scribe` on `PATH`, then
 `~/.cargo/bin/scribe`. Without a binary it prints `{}` and records nothing.
 
-- `SessionStart` runs `hook session-start` and injects the brief, open
-  proposals and open items as one system message.
+- `SessionStart` runs `hook session-start`. It injects the brief as the
+  system message and shows you the open proposals and open items counts as
+  `user_markdown`, so the counts never reach the model.
 - `PreInvocation` runs `hook user-prompt-submit`. The prompt counts only when
   the conversation log's last host-attributed `<USER_REQUEST>` has the same
   text as `lastUserInput`; the log's words are applied. A
@@ -520,8 +521,12 @@ runs `scribe --provider antigravity hook <event>`. The wrapper uses
   proposals are open and how many open items wait for you (when nonzero)
   and, in an interactive session, gives the agent the brief
   (`scribe brief`: memory, the selected project's most recently opened group
-  when one exists, `## Open items` across projects, the last sessions, and
-  every open claim by tag; JSON adds `open_items`). Plain
+  when one exists, `## Open items` across projects, and the last sessions;
+  JSON adds `open_items` and every open claim by tag). An open question of
+  the selected project that links a proposal (`--related proposal:p-<n>`)
+  ends in `Review p-<n> · scribe proposal show p-<n>`; other claims stay off
+  the page and in `scribe proposal list`, and an open claim alone gives the
+  agent nothing. Plain
   output omits the `Last group` section and JSON omits `last_group` when that
   project has no group.
 - `UserPromptSubmit` runs `scribe hook user-prompt-submit`. It echoes each

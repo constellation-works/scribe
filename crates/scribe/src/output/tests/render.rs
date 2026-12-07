@@ -96,6 +96,7 @@ fn entry(id: &str, content: &str) -> EntryPayload {
         item: None,
         state: None,
         removal_instruction: None,
+        review_proposals: None,
     }
 }
 

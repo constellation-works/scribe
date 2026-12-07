@@ -27,6 +27,9 @@ pub struct Listed {
     pub group: Option<crate::group::Group>,
     /// The action state of each entry.
     pub actions: super::written::Actions,
+    /// The open proposals, for each open question's review cue
+    /// ([`crate::brief::review_proposals`]).
+    pub open_proposals: std::collections::BTreeSet<crate::ProposalId>,
 }
 
 /// `entry list`: resolve `--related` keeping each reference as given, check
@@ -72,10 +75,28 @@ pub fn list<E: crate::runtime::PortError>(
         found.listing.items.truncate(limit.get());
     }
     let actions = super::written::Actions::load(ctx)?;
+    let open_proposals = if found
+        .listing
+        .items
+        .iter()
+        .any(|e| crate::ItemState::of(e).is_some())
+    {
+        ctx.store
+            .read()
+            .proposals()
+            .all()?
+            .into_iter()
+            .filter(|p| p.state == crate::ProposalState::Open)
+            .map(|p| p.id)
+            .collect()
+    } else {
+        std::collections::BTreeSet::new()
+    };
     Ok(Listed {
         found,
         filter,
         group,
         actions,
+        open_proposals,
     })
 }

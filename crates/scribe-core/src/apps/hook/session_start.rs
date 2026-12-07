@@ -93,7 +93,8 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &SessionStartInput<'_>) -> Hoo
         ..crate::EntryFilter::default()
     }) {
         Ok(listed) => {
-            let n = crate::brief::open_items(&listed.listing.items).len();
+            let n =
+                crate::brief::open_items(&listed.listing.items, None, &Default::default()).len();
             (n > 0).then(|| {
                 format!(
                     "scribe: {n} open {} for you",

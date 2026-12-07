@@ -1,7 +1,8 @@
 //! `scribe brief` and the session-start brief (ORB-27707 step 3d): the
-//! memory block, then the last sessions, this project's first, then every
-//! open claim, grouped by tag with the id that settles it
-//! (`crate::brief`).
+//! memory block, then the open items, each open question of this project
+//! with the open proposals it links, then the last sessions, this
+//! project's first (`crate::brief`). Every open claim, grouped by tag, is
+//! carried for `--json` and left out of the text.
 //!
 //! Model-free and read-only: it reads the memory, the session records and
 //! the proposals, takes no lock and writes nothing.
@@ -100,7 +101,11 @@ fn build<E>(
         status: Some(EntryStatus::Active),
         ..EntryFilter::default()
     })?;
-    brief.open_items = brief::open_items(&items.listing.items);
+    brief.open_items = brief::open_items(
+        &items.listing.items,
+        project,
+        &brief::open_proposals(&proposals),
+    );
     brief.memory = memory;
     if let Some(project) = project {
         brief.last_group = ctx.store.read().groups().last(project)?;
@@ -156,10 +161,11 @@ fn memory_text<E>(ctx: &Ctx<'_, E>) -> Option<String> {
 }
 
 /// The session-start brief for `session`'s project, as text, or `None`
-/// when it has no memory, last group, session or claim, or the store cannot
-/// be read (logged, so the session still starts). Memory that cannot be
-/// read is left out (logged); the rest is still given. With no `cwd`, every
-/// project's sessions by date alone.
+/// when it has no memory, last group, session or open item, or the store
+/// cannot be read (logged, so the session still starts). An open claim
+/// alone injects nothing: the hook's user notice counts it. Memory that
+/// cannot be read is left out (logged); the rest is still given. With no
+/// `cwd`, every project's sessions by date alone and no review cue.
 pub(crate) fn at_start<E: PortError>(
     ctx: &Ctx<'_, E>,
     provider: Provider,
@@ -182,7 +188,6 @@ pub(crate) fn at_start<E: PortError>(
             if brief.memory.is_none()
                 && brief.last_group.is_none()
                 && brief.sessions.is_empty()
-                && brief.claims.is_empty()
                 && brief.open_items.is_empty() =>
         {
             None

@@ -2035,7 +2035,10 @@ context for the agent, which headless runs, routines and drains do not
 get. With no memory page, no session and no claim it adds nothing. The
 JSON keeps each claim's statement, subject and the entries it would change
 beside the quote, so the richer claim's context paragraph is one more
-field. Daniel settles each open proposal in a
+field. (Superseded by [§15.4](#154-the-brief-one-session-start-page) as
+built in ORB-33239: the brief's text no longer lists the open claims, and a
+claim alone injects nothing; an open question of the project names the
+open proposals it links.) Daniel settles each open proposal in a
 typed turn: `#scribe approve p-4` sets the older entry `superseded` (or
 `retired` for a stale proposal) and records `superseded_by`; `#scribe reject
 p-4` closes it for good. `#scribe retire <entry-id>` hides an entry directly;
@@ -5554,8 +5557,10 @@ uncertainty named in its context, and omit one only on positive evidence in
 the window or the supplied `candidate_exclusions` (equivalent guidance
 already recorded, or an explicit limit to the present task or shift)
 ([decision](./4_decisions.md#an-inferred-preference-is-omitted-only-on-positive-evidence)).
-Approval stays a separate user action. The same spec's changes to the
-session-start brief in §15.4 are not built yet.
+Approval stays a separate user action. The same spec sets which claims the
+session-start brief raises (§15.4): only an open proposal an open question
+of the selected project links
+([decision](./4_decisions.md#the-brief-raises-a-claim-only-on-a-linked-open-question)).
 
 A **claim** is what a `propose` catcher opens: scribe's reading of one turn,
 which the user approves or rejects. A collected entry (`route = "write"`)
@@ -5644,12 +5649,14 @@ said: "yes, put it on both tasks and tell the captain" (recorded on
 **Memory proper is its own block.** `scribe memory show` with no id prints
 memory and nothing else: Profile, Now and Milestones. `scribe brief` embeds
 that block verbatim, then shows the project's most recently opened group,
-recent sessions and open claims. These are part of the brief, not of
+the open items and recent sessions. These are part of the brief, not of
 `memory`, because a group and a session are their own kinds of record
-(§15.1).
+(§15.1). The open claim queue is not on the page (see **Claim review at
+startup** below).
 
-**Layout**, in this order. Dated memory items, sessions and claims carry their
-dates; the group carries its title and any retained summary:
+**Layout**, in this order. Dated memory items and sessions carry their
+dates; the group carries its title and any retained summary; the open items
+are §18.5's:
 
 ```text
 ## Profile (as of 2026-11-24)
@@ -5663,15 +5670,12 @@ dates; the group carries its title and any retained summary:
 ## Last group
 g-12 · Release review
 Review complete; the release checklist is ready.
+## Open items
+- open-item-7 · open · 0-chief · ORB-1 · Which date format should future exports use? · Review p-7 · scribe proposal show p-7
 ## Recent sessions
 - s-41 · 2026-11-21 · scribe · Annotations anywhere in a typed turn
 - s-40 · 2026-11-20 · scribe · …
 - s-37 · 2026-11-19 · orbit · …
-## Open claims
-preference
-- p-22 · preference · "squash-merge agent PRs; keep merge commits for releases"
-standard
-- p-24 · standard · "…"
 ```
 
 **Parts, line formats and caps.** The caps are fixed, because the page is
@@ -5684,20 +5688,22 @@ injected into every interactive session.
 | `## Milestones` | `- <id> · <date> · <title>` | newest first | the last 5 |
 | `## Last group` | `g-<n> · <title>`; its retained close summary follows when present, or `Still open.` for an open group without a summary | most recently opened in this project | one group; the section appears only when this project has a group |
 | `## Recent sessions` | `- <id> · <date> · <project> · <title>` (the date of its last message; titles only; the id is for `scribe session show`) | this project's sessions first, then the others, each group newest first; this session left out | the last 5 |
-| `## Open claims` | `- <id> · <tag> · "<quote>"` | grouped by tag, tags in table order, oldest first within a tag | every open claim (the store cap is 20); a quote over 200 characters is cut with `…` |
+| `## Open items` | §18.5's line, ending in ` · Review <p-id>[, <p-id>…] · scribe proposal show <id>` on an open question of this project that links an open proposal (one id: `scribe proposal show <p-id>`) | §18.5 | §18.5's 10 lines |
 
 - **Ids.** A `now` or milestone id is its file stem, the `<date>-<slug>` of
   §15.5. `scribe memory show <id>` prints that file, and `scribe memory ack
   <id>` marks it raised. A session id is `s-<n>` (§15.7), and the provider
   UUID before phase 6. A group id is `g-<n>`; `scribe group show <id>` prints
-  the group and its retained summary. A claim id is `p-<n>`.
+  the group and its retained summary. A claim id is `p-<n>`, named only in
+  an open item's review cue.
 - **Empty parts.** An empty part prints its heading and `(none)`, so a
   reader can tell it is empty and not cut off. `Last group` is optional: when
   this project has no group, the heading and section are omitted entirely.
 - **What the page leaves out.** The quotes behind memory (a `now` item's
   `said` among them), `now` items dated more than 2 days ago, closed `now`
-  items, a claim's context paragraph (§15.3), session summaries and `next`
-  items. `scribe proposal list` and `scribe session show <id>` print them,
+  items, the open claim queue and a claim's context paragraph (§15.3),
+  session summaries and `next` items. `scribe proposal list`, `scribe
+  proposal show <id>` and `scribe session show <id>` print them,
   and `scribe memory show <stem>` still prints any file in `now/`. The
   `raised` mark of §15.5 is not shown either. The skill tells the agent to
   raise a `now` item at most once before its date and once after it, and
@@ -5719,13 +5725,17 @@ injected into every interactive session.
      agreed, so the binding rules are not put on the page. They stay a read
      of their own: they bind, the page describes.
   2. **Present the brief** in the first message: the last group when present,
-     then recent sessions, then the open claims and how to settle them. The
-     group may be the only populated part outside the memory block. Use the
-     memory block; don't recite it.
+     then the open items with any review cue on its question, then recent
+     sessions. The group may be the only populated part outside the memory
+     block. Use the memory block; don't recite it, and don't rebuild the
+     claim queue from the JSON's `claims`.
 - A Codex session runs `scribe brief` through the skill until its hook adds
   it.
 - `--json` gives `{memory: {profile, now, milestones}, last_group?: {id,
-  title, closed, summary}, sessions, claims, truncated, warnings}`. The
+  title, closed, summary}, sessions, claim_count, open_items, claims,
+  warnings}`; each `open_items[]` object carries `review_proposals`, and
+  `claims` and `claim_count` keep the full open queue for consumers
+  ([output contract](./specs/output-contract.md#brief)). The
   `last_group` property is present only when the selected project has a group;
   otherwise it is omitted. `scribe memory show --json` gives the `memory`
   object alone.
@@ -5733,8 +5743,8 @@ injected into every interactive session.
 **What exists before the new memory shape, and what waits for it.**
 
 - **Now, on today's store** ([ORB-26642]):
-  - `scribe brief` with its `## Recent sessions` and `## Open claims` parts,
-    in the line formats above;
+  - `scribe brief` with its `## Recent sessions` part, in the line format
+    above (its `## Open claims` part was removed in ORB-33239);
   - the hook injecting it.
 
   Until phase 5, the memory block is today's `scribe memory show --page`
@@ -5751,6 +5761,40 @@ injected into every interactive session.
 the memory page on its own: it injects the brief, which contains the page.
 The hook's `systemMessage` line "N proposals to review" stays, because it is
 for the user, not the agent.
+
+**Claim review at startup** (approved in
+[specs/preference-claim-review.md](./specs/preference-claim-review.md#when-to-surface-a-claim-at-startup),
+built in ORB-33239;
+[decision](./4_decisions.md#the-brief-raises-a-claim-only-on-a-linked-open-question)).
+The brief raises a claim only through an explicit link: an open item
+relating `proposal:p-<n>` (§18.4's related references).
+
+- **Selection** (`scribe_core::brief::review_proposals`, pure and
+  model-free). An item cues a proposal when it is an open question (an
+  active `open-item` with no answer), its project is the selected project
+  (`--project`, else the working directory's; none selected cues nothing),
+  and the proposal is open. Each id appears once, in the item's reference
+  order. An answered, closed or withdrawn item, another project, a settled
+  or missing proposal and an item with no link cue nothing; an older open
+  claim without the newer candidate fields still qualifies.
+- **Where the cue shows.** The item's brief line (text and injected
+  context), `open_items[].review_proposals` in the brief's JSON (`[]` when
+  none), and for items past the 10-line cap the expanded views:
+  `scribe entry list` (a `REVIEW` column and `review_proposals`, for the
+  `--project` filter else the working directory's project) and `scribe
+  entry show` (a `review_proposals` field, for the working directory's
+  project).
+- **No routine queue.** The text and the injected context have no
+  `## Open claims` part and no settlement prompt, and an open claim alone
+  injects nothing. The JSON keeps `claims` and `claim_count`. `scribe
+  proposal list --state open` and `scribe proposal show <id>` remain the
+  full review.
+- **The user's count stays apart.** `SessionStart` still tells the user
+  "N proposals to review — scribe proposal list" for every open proposal,
+  at the tag cap (10) and the store cap (20) alike, through the user
+  channel only: Claude Code's `systemMessage` and Antigravity's
+  `metadata.user_markdown`. Antigravity's `SessionStart` injects only the
+  context (the brief) as its system message.
 
 ### 15.5 Memory: one fixed shape
 
@@ -7664,8 +7708,10 @@ lets him see that his answer has not yet been acted on.
 It lists open and answered items of every project, because what waits for him
 does not depend on the session's checkout; there are few. An empty part prints
 `(none)`. `--json` adds `open_items: [{id, state, asked_by, task, answer_in,
-question}]`. Decisions are not on the page: they remain entries that `search` and
-`entry show` can return.
+question, review_proposals}]`; `review_proposals` lists the open proposals
+an open question of the selected project links (§15.4, **Claim review at
+startup**), `[]` otherwise. Decisions are not on the page: they remain
+entries that `search` and `entry show` can return.
 
 **`SessionStart`'s `systemMessage`**, the line for the user beside "N
 proposals to review", adds "N open items for you" when there are open items,
@@ -8189,8 +8235,11 @@ not match the verb is refused; `hook session-end` refuses Antigravity, which
 has no such event. The adapter is `apps/hook/antigravity.rs`; the CLI
 renders its reply in Antigravity's hook protocol.
 
-`SessionStart` runs as an interactive start and injects its lines and the
-brief as one `injectSteps` system message, or prints `{}`. `PreInvocation`
+`SessionStart` runs as an interactive start and prints one `injectSteps`
+step whose system message is the brief and whose `metadata.user_markdown`
+holds its lines for the user (the proposal and open-item counts among
+them), or prints `{}`; before ORB-33239 both went into the system message
+(§15.4, **Claim review at startup**). `PreInvocation`
 never trusts `lastUserInput`: the checked log's last typed turn (a
 top-level `<USER_REQUEST>`) must have the same text, and the log's words
 are what runs. A prompt with a scribe line that the log does not show yet

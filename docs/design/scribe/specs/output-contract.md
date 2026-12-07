@@ -281,7 +281,15 @@ one-based number. An open item adds `state` before its fields and, once
 set, `answer` and `answered` (time, session and recorder), then `closed`
 (time and closer), `closed_decision` and `closed_note`. Plain and table
 list rows retain their existing columns; a list holding an open item adds
-a last `STATE` column (`-` for other entries). The `AUTHOR` column is the
+a last `STATE` column (`-` for other entries), and then a `REVIEW` column
+when an open item there cues a proposal (its ids joined by `,`; `-` for
+every other row). In `entry list` and `entry show`, an entry under
+`open-item` also has `review_proposals`: the [claim review
+cue](#claim-review-cues) for the selected project (`entry list`'s
+`--project`, else the working directory's; `entry show` the working
+directory's), `[]` when none qualify. Other entries, and entry writes, omit
+the field. `entry show` adds a `review_proposals` field, `Review <p-id>[,
+<p-id>…] · scribe proposal show <id>`, when the list is not empty. The `AUTHOR` column is the
 entry's author, not necessarily the item's asker. In `entry list --json`, use
 `item.asked_by` when an item object is present, and `author.name` when `item`
 is null for a trial item; this is the same asker fallback the brief uses.
@@ -748,10 +756,14 @@ when just one record matches. With several matches it names their ids. No line w
 switch is on or it already has a record, when no record in the project is
 that recent, or when the sessions cannot be read. (Format 19) In an
 interactive session (`CLAUDE_CODE_ENTRYPOINT` is `cli` or `claude-desktop`) with memory, a
-last group, a session or a claim to show, `SessionStart` also gives the agent the brief
+last group, a session or an open item to show, `SessionStart` also gives the agent the brief
 (as `scribe brief` prints it) as `hookSpecificOutput.additionalContext`
 (`hookEventName` `SessionStart`); a headless run (any other entrypoint, or
-none) gets none. A verified clear with a single predecessor and a current
+none) gets none. An open claim alone gives the agent nothing: the
+proposals line is for the user only. Antigravity's `SessionStart` reply
+injects the brief alone as `injectSteps[0].systemMessage.systemMessage`
+and shows these user lines as its `metadata.user_markdown`, so a count
+never reaches the model ([claim review cues](#claim-review-cues)). A verified clear with a single predecessor and a current
 `continue` handoff prepends its body to the brief and writes the link.
 A `new`, missing or legacy handoff leaves the ordinary brief alone.
 Multiple clear predecessors are named in `systemMessage`. When the single
@@ -1224,18 +1236,20 @@ lists up to ten open and answered items across projects, open first then
 oldest, with id, state, asker, first task, answer location when restricted,
 and question cut to 120 characters. A remainder line gives the count and
 list command; an empty section says `(none)`. `SessionStart` reports the
-number of open and answered items to the user when nonzero. `## Recent sessions`
+number of open and answered items to the user when nonzero. An open
+question of the selected project that links an open proposal ends in its
+[claim review cue](#claim-review-cues), ` · Review <p-id> · scribe proposal
+show <p-id>`, or ` · Review <p-id>, <p-id>… · scribe proposal show <id>`
+for several. `## Recent sessions`
 with one `- <id> · <YYYY-MM-DD HH:MMZ> · <project> · <title>` line
 per session, `<p>`'s first, each part newest first (or
 `(none)`): a recorded session with an active handoff ends in
 `[handoff: <entry-id>]`, or `[handoff: <entry-id>, mode: <continue|new>]`
 when its newest handoff has a mode. An off session with a handoff and no
 session record appears as `- <id> · <YYYY-MM-DD HH:MMZ> · <project> · no
-session record [handoff: <entry-id>]`, or with the same mode suffix when set;
-`## Open claims` with one `- <p-id> · <YYYY-MM-DD HH:MMZ> ·
-<tag> · "<quote>"` line per claim, by tag then id, and the line naming how
-to settle one (or `(none)`). A quote is on one line and cut at 200
-characters, ending in `…`. JSON:
+session record [handoff: <entry-id>]`, or with the same mode suffix when set.
+The text has no open-claims part (ORB-33239): `scribe proposal list --state
+open` and `scribe proposal show <id>` give the queue. JSON:
 
 ```json
 {"memory": {"profile", "now", "milestones"}, "warnings": ["<memory warning>"],
@@ -1243,7 +1257,7 @@ characters, ending in `…`. JSON:
  "last_group": {"id", "title", "closed", "summary"} or omitted,
  "sessions": [{"id", "project", "title", "at", "has_record", "handoff", "handoffs", "handoff_mode"}],
  "claim_count": 1,
- "open_items": [{"id", "state", "asked_by", "task", "answer_in", "question"}],
+ "open_items": [{"id", "state", "asked_by", "task", "answer_in", "question", "review_proposals": ["p-<n>"]}],
  "claims": [{"tag": "<tag>", "claims": [{"id": "p-<n>", "kind": "candidate|supersedes|stale",
    "quote", "statement", "subject", "older", "newer", "opened_at"}]}]}
 ```
@@ -1267,11 +1281,30 @@ verbatim words, or a consistency proposal's first quoted span (its reason
 when it quotes none);
 `statement` is a candidate's statement (its quote when it has none) or a
 consistency proposal's reason; `subject` is `null` for a consistency
-proposal, `older` and `newer` `null` for a candidate.
+proposal, `older` and `newer` `null` for a candidate. `claims` and
+`claim_count` are every open claim, as before; a claim's `quote` is on one
+line and cut at 200 characters, ending in `…`.
 
-### Proposed claim review cues
+### Claim review cues
 
-The [draft claim-review amendment](./preference-claim-review.md) adds `review_proposals` to each object in `open_items`. For a current-project open question linked to an open proposal its value might be `["p-7"]`. Emit `[]` for an ineligible item. Emit each qualifying ID once in related-reference order. Preserve `claims` and `claim_count` in JSON. Text and injected context place the cue on the question. The standalone hook notice still uses the full open-proposal count. Its separation from injected agent context differs by provider. Claude Code and the core hook reply already keep the count apart (`systemMessage` for the notice, `additionalContext` for the brief). Antigravity's `SessionStart` reply does not: `crates/scribe/src/output/hook.rs` joins the count and the brief into one system message that the model receives, and `crates/scribe/tests/antigravity.rs` asserts the count appears there. Under the proposal the count must move to the user channel only (`metadata.user_markdown` in Antigravity), leaving the brief as the sole injected context. Validation of that separation covers Antigravity `SessionStart` as well as Claude Code.
+Specified in [claim review](./preference-claim-review.md#when-to-surface-a-claim-at-startup)
+([decision](../4_decisions.md#the-brief-raises-a-claim-only-on-a-linked-open-question)).
+Each object in `open_items` has `review_proposals`, an array of canonical
+proposal ids: for an open question (an active open item with no answer)
+of the selected project, each open proposal its `related` names as
+`proposal:p-<n>`, once, in reference order, such as `["p-7"]`. It is `[]`
+for an answered, closed or withdrawn item, an item of another project or
+with no project selected, a settled or missing proposal, and an item with
+no link. `claims` and `claim_count` keep the full open queue. Text and
+injected context put the cue on the question's line; `entry list` and
+`entry show` carry the same field for an open item. The selection is
+model-free and reads only.
+
+The `SessionStart` user notice keeps the full open-proposal count and the
+listing command, at the tag and store caps alike, in the user channel only:
+`systemMessage` in Claude Code (beside `additionalContext`, the brief) and
+`metadata.user_markdown` in Antigravity, whose injected system message is
+the brief alone.
 
 ## Consistency scan report
 

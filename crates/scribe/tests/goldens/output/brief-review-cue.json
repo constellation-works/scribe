@@ -1,0 +1,60 @@
+{
+  "memory": {
+    "profile": null,
+    "now": [],
+    "milestones": []
+  },
+  "warnings": [],
+  "project": "scribe",
+  "sessions": [],
+  "claim_count": 2,
+  "open_items": [
+    {
+      "id": "open-item-1",
+      "state": "open",
+      "asked_by": "0-chief",
+      "task": "ORB-42",
+      "answer_in": "any",
+      "question": "Which date format should future exports use?",
+      "review_proposals": [
+        "p-1"
+      ]
+    },
+    {
+      "id": "open-item-2",
+      "state": "open",
+      "asked_by": "0-chief",
+      "task": null,
+      "answer_in": "any",
+      "question": "Restart the dashboard",
+      "review_proposals": []
+    }
+  ],
+  "claims": [
+    {
+      "tag": "preferences",
+      "claims": [
+        {
+          "id": "p-1",
+          "kind": "candidate",
+          "quote": "prefer option 1",
+          "statement": "The user prefers option 1.",
+          "subject": "option 1",
+          "older": null,
+          "newer": null,
+          "opened_at": "2026-11-15T00:06:00Z"
+        },
+        {
+          "id": "p-2",
+          "kind": "candidate",
+          "quote": "prefer option 2",
+          "statement": "The user prefers option 2.",
+          "subject": "option 2",
+          "older": null,
+          "newer": null,
+          "opened_at": "2026-11-15T00:06:00Z"
+        }
+      ]
+    }
+  ]
+}

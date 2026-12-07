@@ -479,6 +479,40 @@ pub fn seed_records(root: &Path, records: &[&str]) {
         .expect("seed records");
 }
 
+/// Seed `count` open candidate claims under `tag`, numbered from `first`, as
+/// an older store holds them: a statement and subject but no context,
+/// evidence or admission.
+pub fn seed_open_claims(root: &Path, first: u64, count: u64, tag: &str) {
+    let sha = "0".repeat(64);
+    let proposals: Vec<serde_json::Value> = (first..first + count)
+        .map(|n| {
+            serde_json::json!({
+                "id": format!("p-{n}"), "kind": "candidate", "older": format!("{tag}-{n}"),
+                "newer": null,
+                "candidate": {
+                    "tag": tag, "role": "user", "quote": format!("prefer option {n}"),
+                    "statement": format!("The user prefers option {n}."), "context": null,
+                    "subject": format!("option {n}"), "evidence": null, "admitted": null,
+                    "cite": {"session": "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02",
+                        "message": format!("u-{n}"),
+                        "at": "2026-11-15T00:00:00Z", "prompt_sha256": sha, "line": 1,
+                        "cwd": "/work/scribe"},
+                    "project": "scribe", "provider": "claude-code", "host": "host"
+                },
+                "reason": format!("Unmarked {tag} statement"), "quotes": [],
+                "state": "open", "opened_at": "2026-11-15T00:06:00Z", "settled_at": null,
+                "settled_by": null, "author": {"kind": "scribe", "name": "session-pass"},
+                "settled_author": null, "updated_by": null, "closed_reason": null,
+                "instruction": null
+            })
+        })
+        .collect();
+    seed_records(
+        root,
+        &[&serde_json::json!({"format": 33, "proposals": proposals}).to_string()],
+    );
+}
+
 /// Write a store of `count` preference entries directly, for tests that
 /// need more data than the fixture holds.
 pub fn write_entries(root: &Path, count: usize) {

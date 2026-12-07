@@ -30,8 +30,8 @@ write `--provider <provider>` before the subcommand, where `<provider>` is
 ## Start of a session: read preferences, present the brief
 
 On the first turn of every interactive session in a project, read the
-human's preferences and present the brief, the project's last sessions and
-every open claim before starting their task. If the first message is urgent,
+human's preferences and present the brief and the project's last sessions
+before starting their task. If the first message is urgent,
 answer it first and do this right after.
 
 1. Use the repository name from `git remote get-url origin` in the working
@@ -57,20 +57,28 @@ answer it first and do this right after.
      (as can `## Open items`);
    - `## Open items`: the open and answered items across projects, open first
      then oldest, each with its id, state, asker and question; it can alone
-     trigger the brief injection in `SessionStart`;
+     trigger the brief injection in `SessionStart`. An open question of this
+     project that links an open proposal ends in a review cue,
+     `· Review p-<n> · scribe proposal show p-<n>` (several ids joined by
+     `, `); in JSON it is the item's `review_proposals`, `[]` for none;
      - if the text brief shows an overflow line, run the listed command with
        `--json` to include every open and answered item before presenting the
        brief: `scribe entry list --tag open-item --state open --state answered
        --json`; reorder these newest-first list results open first, then oldest,
        to match the brief;
+       the list gives each open item's cue as `review_proposals` for the
+       project passed with `--project`, else the working directory's;
      - take each structured item's asker from `item.asked_by`, because the
        list's `author` is who filed the entry and can be someone else; for a
        trial item with `item: null`, use `author.name`, the fallback the brief
        uses for that record;
    - `## Recent sessions`: the last five, this project's first and without this
-     session's own, each a dated title with its id;
-   - `## Open claims`: every open claim, grouped by tag and dated with its id
-     `p-<n>` and the words it rests on.
+     session's own, each a dated title with its id.
+
+   The brief does not list the open claim queue. Its JSON still carries
+   `claims` and `claim_count` for other consumers; don't present them or
+   rebuild the queue from them or from `scribe proposal list`. The hook tells
+   the human the open-proposal count separately.
 
    A handoff is marked `[handoff: <entry-id>]`.
    An off session appears only through its handoff as `no session record`.
@@ -84,9 +92,12 @@ Present the brief as a short message of its own:
 
 - If `## Last group` appears, give its id and title and its retained close
   summary; for an open group without a summary, say `Still open.` Include it
-  even when there are no open items, recent sessions or open claims.
+  even when there are no open items or recent sessions.
 - Give each open item, open first then oldest, one line each with its id,
-  state and question. With none, say so in one line.
+  state and question. With none, say so in one line. Keep an item's review
+  cue on its line, naming each `p-<n>` and `scribe proposal show <id>`.
+  Settling the claim and answering the question are separate actions: the
+  human types `#scribe approve <id>` or `#scribe reject <id>` for the claim.
 - Give the date and subject of each recent session. With none, say so in
   one line.
 - For the latest session in this project, give its handoff's **State**,
@@ -95,10 +106,8 @@ Present the brief as a short message of its own:
   scribe's summary with its `session:<id>` citation, even without a handoff.
 - Every pending, unresolved or parked item from that session's handoff and
   scribe's summary and `next`, one line each.
-- Every open claim, grouped by tag, one line each with its id and the
-  quoted words. Tell the human they settle one by typing
-  `#scribe approve <id>` or `#scribe reject <id>`. With none, say so in one
-  line.
+- Mention no other claim. If the human asks to review the queue, run
+  `scribe proposal list --state open` and `scribe proposal show <id>`.
 
 Both an agent handoff and scribe's record are accounts from the time they
 were written, so an item may be done since. Say so, and check an item's

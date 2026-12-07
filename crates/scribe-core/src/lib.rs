@@ -9,7 +9,7 @@
 //!   [`Cadence`]) in `session`; whether a session is still current and who
 //!   cataloged it in [`activity`];
 //!   proposals ([`Proposal`]) in `proposal`; the session brief, the last
-//!   sessions and the open claims, in [`brief`]; the shared metadata
+//!   sessions, the open items and their claim review cues, in [`brief`]; the shared metadata
 //!   ([`Project`], [`Topic`], [`Related`], [`Author`]) in `record`; `config.toml`
 //!   ([`Config`]) in `config`; parsing a typed turn into `#scribe`
 //!   instructions and an action entry's transcript window in [`capture`];

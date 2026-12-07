@@ -788,3 +788,74 @@ fn brief_shortens_session_answer_in_but_json_keeps_the_full_id() {
         }
     }
 }
+
+/// An open question of the selected project linking an older open claim
+/// (`p-1`, a statement and no context), a dangling link
+/// (`p-9`) and a repeat: the brief's line, its JSON and the expanded list
+/// carry the one cue, and the text has no claim queue.
+#[test]
+fn review_cues_match_goldens() {
+    use scribe_core::{AgentEntry, AnswerIn, Label, OpenItem, Project, Redactor, Store, Topics};
+    let fx = Fixture::new();
+    support::seed_open_claims(&fx.root(), 1, 2, "preferences");
+    let store = Store::open(fx.root());
+    let now = time::macros::datetime!(2026-11-10 01:00 UTC);
+    let question = |content: &str, related: &[&str]| AgentEntry {
+        tag: "open-item".parse().unwrap(),
+        content: content.to_owned(),
+        project: Project::sanitized("scribe"),
+        topics: Topics::default(),
+        related: related.iter().map(|r| r.parse().unwrap()).collect(),
+        host: Label::sanitized("host", "host"),
+        quote: None,
+        decision: None,
+        item: Some(OpenItem {
+            asked_by: "0-chief".parse().unwrap(),
+            options: Vec::new(),
+            recommended: None,
+            why: None,
+            blocked: "the export job".to_owned(),
+            answer_in: AnswerIn::Any,
+            answer: None,
+            closed: None,
+        }),
+        evidence: None,
+        as_of: None,
+        handoff_mode: None,
+        self_refresh_verified: false,
+        spoken: false,
+    };
+    for entry in [
+        question(
+            "Which date format should future exports use?",
+            &[
+                "task:ORB-42",
+                "proposal:p-1",
+                "proposal:p-9",
+                "proposal:p-1",
+            ],
+        ),
+        question("Restart the dashboard", &[]),
+    ] {
+        store
+            .add_agent_entry(entry, "opus".parse().unwrap(), now, &Redactor::default())
+            .unwrap();
+    }
+    let mut failures = Vec::new();
+    for (name, args) in [
+        ("brief-review-cue", &["brief", "--project", "scribe"][..]),
+        (
+            "entry-list-review-cue",
+            &["entry", "list", "--tag", "open-item", "--project", "scribe"][..],
+        ),
+    ] {
+        for (suffix, mode) in MODES {
+            let out = fx.check(&[args, *mode].concat(), Success);
+            failures.extend(compare_golden(
+                &format!("output/{name}.{suffix}"),
+                &text(&out.stdout),
+            ));
+        }
+    }
+    report(&failures);
+}

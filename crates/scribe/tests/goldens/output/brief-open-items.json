@@ -15,7 +15,8 @@
       "asked_by": "orbit-0-capt",
       "task": "ORB-42",
       "answer_in": "any",
-      "question": "Which API should the release use?"
+      "question": "Which API should the release use?",
+      "review_proposals": []
     },
     {
       "id": "open-item-2",
@@ -23,7 +24,8 @@
       "asked_by": "0-chief",
       "task": "ORB-42",
       "answer_in": "hand",
-      "question": "Restart the dashboard"
+      "question": "Restart the dashboard",
+      "review_proposals": []
     }
   ],
   "claims": []
