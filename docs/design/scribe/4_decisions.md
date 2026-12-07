@@ -12,7 +12,7 @@ summary: Why superseded entries are hidden not removed, why one JSON file per ta
 tags: [scribe, decisions]
 paths: ["Cargo.toml", "crates/**", "plugin/**", "Makefile"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237, ORB-33239]
+related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237, ORB-33239, ORB-33240]
 ---
 
 # scribe — Decisions
@@ -6446,6 +6446,7 @@ binaries have to be proved equal to the release assets.
 - [ORB-29305] — brought the entries to STD-06@3 §R10 and §R11: `Cost:` lines, alternatives, and `**Superseded by:**` title links.
 - [ORB-33237] — shipped the preference admission text of the approved claim-review spec.
 - [ORB-33239] — built the startup rule of the approved claim-review spec: review cues on linked open questions, no claim queue in the brief's text, the Antigravity count moved to the user channel.
+- [ORB-33240] — gave the shipped preference `not` concrete exclusion examples from the Dec 6 rejected-claim review.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
@@ -6999,6 +7000,59 @@ Specified in [specs/preference-claim-review.md](./specs/preference-claim-review.
   response retry. The planner example retained the dependency preference in
   all five slots. It explicitly qualified the reach to later similar tasks in
   three, a known gap accepted on ORB-33237 and tracked in ORB-33326.
+
+## The shipped preference `not` names the exclusions the review found
+
+**Recorded:** 2026-12-06 · [ORB-33240] · **Daniel's direction** (he asked for this follow-up once [An inferred preference is omitted only on positive evidence](#an-inferred-preference-is-omitted-only-on-positive-evidence) and [The brief raises a claim only on a linked open question](#the-brief-raises-a-claim-only-on-a-linked-open-question) landed; both are on `agent-main`)
+**Code anchors:** `crates/scribe-store/src/contracts/tag.rs` (`SHIPPED_CAPTURE`); [specs/catchers.md](./specs/catchers.md#the-shipped-catchers); `crates/scribe/tests/fixtures/preference-admission.json`
+**Standing rule:** The shipped `preferences` `not` (300 characters, overridable alone in config) excludes acknowledgements, remarks that name no choice and guidance explicitly limited to one task, shift or component, omits guidance the supplied evidence itself shows, and counts a bare reference to a brief or spec as no showing.
+
+Refines [An inferred preference is omitted only on positive evidence](#an-inferred-preference-is-omitted-only-on-positive-evidence): the omission rule stays positive evidence only; this entry changes the examples the field carries.
+
+### Context
+
+A local review on 2026-12-06 found 12 rejected preference candidates among 29 rejected proposals. The rejected rows were a bounded UI instruction, a comment that named no architectural choice, feature behavior recorded as a personal preference, role-brief instructions, guidance already recorded and operational directions of unclear reach. Most early rows have no context and no stated motive, so each is an analogue of a boundary, not a veto on a topic.
+
+### Decision
+
+1. **`not` gains three concrete exclusions.** Remarks that name no choice,
+   and guidance explicitly limited to one task, shift or component, with
+   one chart's layout as the example. The old "commands with no preference
+   content" gives way to "remarks naming no choice".
+2. **Omit guidance the evidence shows; a bare reference shows nothing.**
+   The clause is "equivalent guidance shown in supplied evidence; naming a
+   seat brief or spec does not show it". The seat and brief wording covers
+   restated role instructions and product rules without making either a
+   class that is always omitted.
+3. **Unchanged:** the 300-character limit, the `criteria` text, the
+   approved boundary that a time bound on one duty does not limit a
+   separate instruction, the trigger gate, consent, settings and past
+   settlements. A local `not` still replaces the shipped one alone.
+
+### Alternatives
+
+- **Name seat and product rules as omitted classes** (`Omit a seat or product
+  rule the evidence shows already recorded`, `... such as a seat or product
+  rule`). The five-run replay showed the first admitting the quoted layout
+  standard and runbook passage in 2 of 5 and 3 of 5 runs, and the second
+  dropping a rule whose seat brief was only referenced in 4 of 5.
+- **Name commentary as an exclusion with more words** (`vague remarks`).
+  The replay still admitted the cleanliness remark in 5 of 5 runs, so
+  length bought nothing.
+- **Leave the field as shipped.** The component-scoped chart fixture was
+  admitted in 5 of 5 runs.
+
+### Consequences
+
+- On the replay (claude-haiku-5-5 at xhigh, five runs per fixture and
+  prompt), the revised `not` dropped the component-scoped chart rule in 5 of 5
+  runs, against 0 of 5; every other count held or rose. Cost: the
+  commentary fixture is still admitted in 4 of 5 runs, a known gap that the
+  user settles at review.
+- A seat rule restated after a bare brief reference still opens a claim; it
+  is a rule the next agent cannot otherwise find.
+- The `not` text now sits at exactly 300 characters, so a later addition
+  must give words back.
 
 ## The brief raises a claim only on a linked open question
 

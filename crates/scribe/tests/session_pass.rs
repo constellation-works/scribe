@@ -398,3 +398,5 @@ include!("session_pass/ideas.rs");
 include!("session_pass/memory.rs");
 
 include!("session_pass/catchers.rs");
+
+include!("session_pass/admission_fixtures.rs");

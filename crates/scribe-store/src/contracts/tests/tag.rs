@@ -172,10 +172,10 @@ fn the_shipped_preference_admission_matches_the_approved_design() {
     );
     assert_eq!(
         not,
-        "Exclude acknowledgements and commands with no preference content. Omit equivalent \
-         guidance shown in supplied evidence, or guidance explicitly limited to this task or \
-         shift. A time bound on one duty does not limit a separate instruction unless the \
-         evidence connects them."
+        "Exclude acknowledgements, remarks naming no choice, and guidance explicitly limited \
+         to one task, shift or component (one chart's layout). Omit equivalent guidance shown \
+         in supplied evidence; naming a seat brief or spec does not show it. A time bound on \
+         one duty does not limit a separate instruction."
     );
     for text in [criteria, not] {
         assert!(text.chars().count() <= CAPTURE_TEXT_CHARS, "{text}");

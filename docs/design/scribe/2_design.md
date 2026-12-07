@@ -5397,7 +5397,7 @@ from = "user"                     # user | assistant | both
 route = "propose"                 # propose: a claim the user settles; write: a collected entry, no approval
 triggers = ["always", "never", "should not", "from now on", "I prefer", "by default"]
 criteria = "Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify."
-not = "Exclude acknowledgements and commands with no preference content. Omit equivalent guidance shown in supplied evidence, or guidance explicitly limited to this task or shift. A time bound on one duty does not limit a separate instruction unless the evidence connects them."
+not = "Exclude acknowledgements, remarks naming no choice, and guidance explicitly limited to one task, shift or component (one chart's layout). Omit equivalent guidance shown in supplied evidence; naming a seat brief or spec does not show it. A time bound on one duty does not limit a separate instruction."
 max_open = 10                     # open claims this tag may hold
 ```
 
@@ -5451,7 +5451,7 @@ explicitly modified configured `rule` retains the usual config precedence.
 
 | Tag | From | Route | Triggers | Qualifies | Not |
 |---|---|---|---|---|---|
-| `preferences` (alias `preference`, `pref`; description "A standing rule the user wants agents to follow."; `stale_after_days = 180`) | user | propose | "always", "never", "should not", "from now on", "I prefer", "by default" | "Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify." | "Exclude acknowledgements and commands with no preference content. Omit equivalent guidance shown in supplied evidence, or guidance explicitly limited to this task or shift. A time bound on one duty does not limit a separate instruction unless the evidence connects them." |
+| `preferences` (alias `preference`, `pref`; description "A standing rule the user wants agents to follow."; `stale_after_days = 180`) | user | propose | "always", "never", "should not", "from now on", "I prefer", "by default" | "Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify." | "Exclude acknowledgements, remarks naming no choice, and guidance explicitly limited to one task, shift or component (one chart's layout). Omit equivalent guidance shown in supplied evidence; naming a seat brief or spec does not show it. A time bound on one duty does not limit a separate instruction." |
 | `standard` (`action = true`, `require_quote = true`, description "A rule for how code or docs are written across the user's projects, in the user's words.", no `stale_after_days`: it never goes stale, as today) | user | propose | "as a standard", "our standard", "every repo", "all repos", "across repos", "house style", "convention" | a rule for how code or docs are written across the user's projects | a rule for one repository or one change; a preference about how agents talk or work |
 | `rule` (alias `rules`; operating rules for agents across sessions and hosts, in the user's words, with scope and source; code and documentation rules belong under `standard`) | user | propose | Same capture settings as `standard` | Same as `standard` | Same as `standard` |
 
@@ -5557,6 +5557,10 @@ uncertainty named in its context, and omit one only on positive evidence in
 the window or the supplied `candidate_exclusions` (equivalent guidance
 already recorded, or an explicit limit to the present task or shift)
 ([decision](./4_decisions.md#an-inferred-preference-is-omitted-only-on-positive-evidence)).
+The `not` text also excludes remarks that name no choice and guidance
+explicitly limited to one task, shift or component, and counts a bare
+reference to a brief or spec as no showing of equivalent guidance
+([decision](./4_decisions.md#the-shipped-preference-not-names-the-exclusions-the-review-found)).
 Approval stays a separate user action. The same spec sets which claims the
 session-start brief raises (§15.4): only an open proposal an open question
 of the selected project links
