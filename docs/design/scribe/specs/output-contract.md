@@ -286,8 +286,8 @@ when an open item there cues a proposal (its ids joined by `,`; `-` for
 every other row). In `entry list` and `entry show`, an entry under
 `open-item` also has `review_proposals`: the [claim review
 cue](#claim-review-cues) for the selected project (`entry list`'s
-`--project`, else the working directory's; `entry show` the working
-directory's), `[]` when none qualify. Other entries, and entry writes, omit
+`--review-project`, else `--project`, else the working directory's; `entry show`
+the working directory's), `[]` when none qualify. Other entries, and entry writes, omit
 the field. `entry show` adds a `review_proposals` field, `Review <p-id>[,
 <p-id>…] · scribe proposal show <id>`, when the list is not empty. The `AUTHOR` column is the
 entry's author, not necessarily the item's asker. In `entry list --json`, use

@@ -1,6 +1,6 @@
 use scribe_core::apps::entry::{self, Outcome};
 use scribe_core::composition::Context;
-use scribe_core::{EntryFilter, Related};
+use scribe_core::{EntryFilter, Project, Related};
 
 use crate::commands::{DateArgs, ListNotice, list_output};
 use crate::output::{EntryPayload, Output, Record, Records};
@@ -10,6 +10,7 @@ pub(super) struct ListDisplay<'a> {
     pub(super) related: &'a [Related],
     pub(super) dates: &'a DateArgs,
     pub(super) after: Option<time::OffsetDateTime>,
+    pub(super) review_project: Option<&'a Project>,
     pub(super) window: bool,
 }
 
@@ -90,9 +91,13 @@ fn list(listed: entry::Listed, args: Option<&ListDisplay<'_>>, ctx: &Context) ->
         empty: &empty,
     };
     let actions = Actions(listed.actions);
-    // An open question's review cue is for the selected project: the
-    // `--project` filter, else the current directory's, as `brief` selects it.
-    let project = filter.project.clone().or_else(|| ctx.cwd_project());
+    // An open question's review cue is for the selected project:
+    // `--review-project`, else the `--project` filter, else the current
+    // directory's, as `brief` selects it.
+    let project = args
+        .and_then(|args| args.review_project.cloned())
+        .or_else(|| filter.project.clone())
+        .or_else(|| ctx.cwd_project());
     let records = Records::Entries(
         found
             .listing

@@ -136,9 +136,12 @@ impl Brief {
             ));
         }
         if self.open_items.len() > 10 {
+            let extra = self.open_items.len() - 10;
+            let scope = self.project.as_ref().map_or(String::new(), |project| {
+                format!(" --review-project {project}")
+            });
             out.push_str(&format!(
-                "(+{} more: scribe entry list --tag open-item --state open --state answered)\n",
-                self.open_items.len() - 10
+                "(+{extra} more: scribe entry list --tag open-item --state open --state answered{scope})\n",
             ));
         }
         out.push_str("\n## Recent sessions\n");
