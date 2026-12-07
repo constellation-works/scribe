@@ -68,7 +68,7 @@ fn admission_fixture(id: &str) -> Value {
 #[test]
 fn every_admission_fixture_is_offered_under_the_shipped_text_only_when_a_trigger_fires() {
     let fixtures = admission_fixtures();
-    assert_eq!(fixtures.len(), 20);
+    assert_eq!(fixtures.len(), 22);
     for fixture in &fixtures {
         let id = fixture["id"].as_str().unwrap();
         let fires = fixture["fires"].as_bool().unwrap();
@@ -133,6 +133,12 @@ fn the_paired_fixtures_differ_only_in_the_evidence_they_hold() {
             1,
         ),
         ("n05-product-rule-evidenced", "n06-operator-reversal", 0, 1),
+        (
+            "f11-linked-shift-bound",
+            "f12-independent-shift-bound",
+            0,
+            1,
+        ),
     ];
     for (first, second, a, b) in pairs {
         let (one, two) = (admission_fixture(first), admission_fixture(second));
@@ -140,6 +146,16 @@ fn the_paired_fixtures_differ_only_in_the_evidence_they_hold() {
         assert_eq!(two["expect"], b, "{second}");
         assert_eq!(one["turns"][0], two["turns"][0], "{first}/{second}");
         assert_ne!(one["turns"], two["turns"], "{first}/{second}: same window");
+        if first == "f11-linked-shift-bound" {
+            assert_eq!(one["turns"][1], two["turns"][1], "{first}/{second}");
+            let linked = one["turns"][2][2].as_str().unwrap();
+            let independent = two["turns"][2][2].as_str().unwrap();
+            assert_eq!(
+                linked.strip_suffix(" The same shift-end limit applies to deployment approvals."),
+                Some(independent),
+                "only the explicit connection changes"
+            );
+        }
     }
     // The known duplicate quotes the brief's text; the unknown-coverage
     // twin has the same user turn and only names the brief.

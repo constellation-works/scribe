@@ -24,7 +24,7 @@ Replace the shipped `tags.preferences.capture.criteria` and `tags.preferences.ca
 | Field | Shipped default |
 |---|---|
 | `criteria` | Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify. |
-| `not` | Exclude acknowledgements, remarks naming no choice, and guidance explicitly limited to one task, shift or component (one chart's layout). Omit equivalent guidance shown in supplied evidence; naming a seat brief or spec does not show it. A time bound on one duty does not limit a separate instruction. |
+| `not` | Exclude acknowledgements, remarks naming no choice, or guidance limited to one task, shift or component (one chart's layout). Omit equivalents if evidence shows them; a seat brief or spec alone proves nothing. Time bounds on one duty do not limit separate instructions unless evidence connects them. |
 
 The `not` text above was later refined by [ORB-33240](../4_decisions.md#the-shipped-preference-not-names-the-exclusions-the-review-found), which added concrete exclusion examples from the rejected-claim review while keeping the approved omission boundary; the shipped text is in [catchers.md](./catchers.md#the-shipped-catchers).
 
@@ -66,6 +66,8 @@ Use synthetic exchanges in a temporary store. Keep private turns and live IDs lo
 | Mid-task, a terse instruction using the shipped preference trigger *I prefer* selects UTC display. It gives no future-time qualifier. | One. Preserve scope uncertainty. As a separate deterministic gate test, an otherwise equivalent turn containing none of the `tags.preferences.capture.triggers` phrases yields zero preference nominations and zero opened preferences. Its window still reaches the model once for regular session distillation, with zero candidate slots requested; the existing session-pass trigger test asserts one model invocation, zero requested candidates and no proposal. |
 | An active entry prefers local time. The new instruction selects UTC for the same reports and scope. | One. Record a reversal even though the topics match. |
 | A standing-sounding instruction expressly expires at the end of the current shift. | Zero. The source provides the boundary. |
+| A review-failure route is limited to the shift, and the evidence explicitly connects that limit to a separate deployment-approval instruction. | Zero. The deployment instruction shares the explicit shift-end boundary. |
+| The same review-failure route is limited to the shift, while a similar deployment-approval instruction has no stated connection to that limit. | One. Keep the deployment instruction as independent; the other duty's time bound does not limit it. |
 
 Pin the configured session distillation crew, resolved model/version and inference settings. Run **five independent replays of every fixture for each prompt** (current baseline and proposed), starting each run from the same fixture store. Record the prompts, supplied exclusions, pre-apply model candidates and final counts. Report every outcome per fixture. Pass the proposed prompt only if every one of its five runs per fixture meets the expected count and the retained context preserves the specified meaning. A split result is instability even if the majority agrees. Check retry idempotence separately. A canned model response tests storage and rendering, not this judgment.
 
