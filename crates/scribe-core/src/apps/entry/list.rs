@@ -13,6 +13,8 @@ pub struct ListInput {
     pub until: Option<time::Date>,
     /// `--group`: a group id, unique prefix or project group slug.
     pub group: Option<String>,
+    /// The project for review cues.
+    pub cue_project: Option<crate::Project>,
     /// The provider whose transcripts resolve session prefixes.
     pub provider: crate::Provider,
 }
@@ -27,6 +29,8 @@ pub struct Listed {
     pub group: Option<crate::group::Group>,
     /// The action state of each entry.
     pub actions: super::written::Actions,
+    /// The selected project for review cues.
+    pub cue_project: Option<crate::Project>,
     /// The open proposals, for each open question's review cue
     /// ([`crate::brief::review_proposals`]).
     pub open_proposals: std::collections::BTreeSet<crate::ProposalId>,
@@ -75,26 +79,29 @@ pub fn list<E: crate::runtime::PortError>(
         found.listing.items.truncate(limit.get());
     }
     let actions = super::written::Actions::load(ctx)?;
-    // Read the claims only when a listed item could cue one, so an
-    // undecodable claim cannot fail a listing that shows no cue. The project
-    // the output cues for is its own to select, so it is not checked here.
-    let open_proposals = if found.listing.items.iter().any(links_proposal) {
-        ctx.store
-            .read()
-            .proposals()
-            .all()?
-            .into_iter()
-            .filter(|p| p.state == crate::ProposalState::Open)
-            .map(|p| p.id)
-            .collect()
-    } else {
-        std::collections::BTreeSet::new()
-    };
+    let ids: std::collections::BTreeSet<crate::ProposalId> = found
+        .listing
+        .items
+        .iter()
+        .filter(|entry| input.cue_project.as_ref() == Some(&entry.project) && links_proposal(entry))
+        .flat_map(|entry| &entry.related)
+        .filter(|related| related.kind() == crate::record::RelatedKind::Proposal)
+        .filter_map(|related| related.target().parse().ok())
+        .collect();
+    let mut open_proposals = std::collections::BTreeSet::new();
+    for id in ids {
+        if let Some(proposal) = ctx.store.read().proposals().get(id)?
+            && proposal.state == crate::ProposalState::Open
+        {
+            open_proposals.insert(id);
+        }
+    }
     Ok(Listed {
         found,
         filter,
         group,
         actions,
+        cue_project: input.cue_project,
         open_proposals,
     })
 }

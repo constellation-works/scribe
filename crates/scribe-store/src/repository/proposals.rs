@@ -48,6 +48,19 @@ impl<A: Access> Proposals<'_, A> {
         self.store.candidate_reserved_ids()
     }
 
+    /// The exact proposal, if present, without reading other claims.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors, including corruption in the selected claim.
+    pub fn get(&self, id: ProposalId) -> Result<Option<Proposal>> {
+        Ok(self
+            .store
+            .read_or_empty(|conn, path| docs::claim(conn, path, id))?
+            .into_iter()
+            .next())
+    }
+
     /// Every proposal, by id.
     ///
     /// # Errors

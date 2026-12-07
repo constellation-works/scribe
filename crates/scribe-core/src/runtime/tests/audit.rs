@@ -13,6 +13,7 @@ fn only_the_hook_commands_are_audited_because_every_other_command_reads() {
                 since: None,
                 until: None,
                 group: None,
+                cue_project: None,
                 provider,
             }))
             .audit(),

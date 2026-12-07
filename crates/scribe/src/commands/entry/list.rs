@@ -123,6 +123,11 @@ fn list_input(args: &ListArgs, ctx: &Context) -> entry::ListInput {
         since: args.dates.since,
         until: args.dates.until,
         group: args.group.clone(),
+        cue_project: args
+            .review_project
+            .clone()
+            .or_else(|| args.project.clone())
+            .or_else(|| ctx.cwd_project()),
         provider: ctx.provider(),
     }
 }
