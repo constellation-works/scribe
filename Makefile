@@ -149,20 +149,20 @@ goldens:
 		UPDATE_GOLDENS=$(if $(UPDATE),1,0) $(CARGO) test -p $(BINARY) --test goldens $(LOCKED); \
 	fi
 
-# The constellation standards this repo adopted are vendored under
-# docs/standards/ by operations/scripts/sync-standards.sh, which also writes
-# check.sh. Until then this warns and passes, so a fresh copy of the template
+# The constellation standards this repo adopts are declared in canon.toml and
+# vendored under docs/standards/ by `canon sync`, which also writes check.sh.
+# Until then this warns and passes, so a fresh copy of the template
 # builds; with STANDARDS_STRICT=1 (set in CI) a missing vendor fails.
 standards-check:
 	@if [ -f docs/standards/check.sh ]; then \
 		sh docs/standards/check.sh; \
 	elif [ "$(STANDARDS_STRICT)" = "1" ]; then \
 		echo "error: standards not vendored yet (no docs/standards/check.sh)." >&2; \
-		echo "       from the constellation root: operations/scripts/sync-standards.sh --adopt STD-01,STD-02,STD-03,STD-04,STD-05 <this repo>" >&2; \
+		echo "       canon adopt <STD-nn>... --canon-url https://github.com/constellation-works/constellation.git, then canon sync" >&2; \
 		exit 1; \
 	else \
 		echo "warning: standards not vendored yet (no docs/standards/check.sh); skipping." >&2; \
-		echo "         from the constellation root: operations/scripts/sync-standards.sh --adopt STD-01,STD-02,STD-03,STD-04,STD-05 <this repo>" >&2; \
+		echo "         canon adopt <STD-nn>... --canon-url https://github.com/constellation-works/constellation.git, then canon sync" >&2; \
 	fi
 
 # Pre-handoff gate for agents: every parity check CI runs that needs no build

@@ -11,3 +11,7 @@ Version history of [STD-11](STD-11.md). Adopting repos pin the `version:` in its
 - **v4 (2026-11-26):** A published context file quotes no named person and carries no dated attribution; it names a role (scribe standard-28, ORB-29003).
 - **Editorial (2026-11-27, version unchanged):** existing lines in `why.md` and `CHANGELOG.md` that quoted a person's chat words now record them as facts (the role or owner, the date, the decision), with the raw words kept in the scribe entries and tasks (scribe standard-29).
 - **Editorial (2026-11-29, version unchanged):** Frontmatter `binds` set to the values the owner approved (ORB-29717, from ORB-29563's proposed diff); editorial, version unchanged.
+- **v5 (2026-11-29):** R7: a context file also does not restate a rule another file of the same skill states; a reference names it in one clause and links it (scribe standard-37) (ORB-30413, ORB-30414, ORB-30415).
+  - adds R27: every sentence of a context file carries an instruction; no hedges, announcements, repeats or closing summaries (scribe standard-37) (ORB-30413, ORB-30414, ORB-30415).
+  - adds R28: a change may shorten or reword a context file without changing behaviour, as an exception to R18, keeping every rule, command, identifier, anchor and routing target and listing each removed sentence (scribe standard-37) (ORB-30413, ORB-30414, ORB-30415).
+- **v6 (2026-11-29):** R27: a sentence stays whole; a trim never drops the articles, verbs and connectives that make a rule readable (scribe standard-38) (ORB-30414).
