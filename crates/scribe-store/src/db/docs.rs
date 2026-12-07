@@ -1,4 +1,4 @@
-//! The document tables of `scribe.db` (docs/design/scribe/2_design.md
+//! The document tables of `scribe.db` (docs/design/0-scribe/2_design.md
 //! §15.7, phase 7): `entries`, `claims`, `agent_tags`, `marks`, `pickups`
 //! which replace `entries/`, `proposals.json`, `tags.json`,
 //! `marks.json` and `pickups.json`.

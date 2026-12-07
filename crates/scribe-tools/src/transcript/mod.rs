@@ -1,6 +1,6 @@
 //! Provider transcripts on this host: discovery under the transcript roots,
 //! the provenance check, and reads through one checked handle
-//! (docs/design/scribe/2_design.md §4.1).
+//! (docs/design/0-scribe/2_design.md §4.1).
 //!
 //! A hook payload's `transcript_path` is a claim, not authority (STD-05 R1).
 //! Before scribe acts on a session it confirms the path is this user's

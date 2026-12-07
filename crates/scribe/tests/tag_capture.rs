@@ -1,5 +1,5 @@
 //! Per-tag capture rules through the built binary
-//! (docs/design/scribe/2_design.md §11.2): `scribe tag show` with each
+//! (docs/design/0-scribe/2_design.md §11.2): `scribe tag show` with each
 //! field's origin, config overrides field by field, the refusals, and the
 //! shipped tag set.
 #![allow(clippy::expect_used, clippy::unwrap_used)]

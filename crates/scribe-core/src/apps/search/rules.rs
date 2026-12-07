@@ -1,5 +1,5 @@
 //! `scribe search`: the store's records ranked for a few words, with no
-//! model and no Orbit call (docs/design/scribe/2_design.md §6.8).
+//! model and no Orbit call (docs/design/0-scribe/2_design.md §6.8).
 //!
 //! [`search`] ranks the records the caller loaded: the units (each entry,
 //! each session header and each segment, §6.7), the tokenizer

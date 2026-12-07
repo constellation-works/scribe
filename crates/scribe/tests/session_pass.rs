@@ -1,5 +1,5 @@
 //! End-to-end tests of S4 through the built binary
-//! (docs/design/scribe/2_design.md §5, §10 S4): `/scribe on|off|status`
+//! (docs/design/0-scribe/2_design.md §5, §10 S4): `/scribe on|off|status`
 //! switching a session and blocking the prompt, the `Stop` and `SessionEnd`
 //! hooks marking a pass due without a model, and `scribe session pass`
 //! settling sessions and the prepare/apply tools writing their windows from fixed answers.

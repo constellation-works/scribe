@@ -76,7 +76,7 @@ pub trait EntryVerbs {
 
     /// Retire an entry, preserving the reason and author. An agent's note
     /// retires on the agent's word; Daniel's entry only on his checked
-    /// `instruction` (docs/design/scribe/2_design.md §12.1), which the entry
+    /// `instruction` (docs/design/0-scribe/2_design.md §12.1), which the entry
     /// then records in `removal_instruction` with its quote redacted, apart
     /// from the `instruction` an agent approved it on. Retiring keeps the
     /// text.
@@ -91,7 +91,7 @@ pub trait EntryVerbs {
     ) -> Result<(Entry, bool)>;
 
     /// Forget an entry for good on Daniel's checked `instruction`
-    /// (docs/design/scribe/2_design.md §12.4): its text and evidence are
+    /// (docs/design/0-scribe/2_design.md §12.4): its text and evidence are
     /// blanked with every proposal quote, candidate quote and reason about it
     /// ([`crate::consistency::forget`]). The entry keeps its id, tag, dates
     /// and author, records the agent in `updated_by` and the instruction's

@@ -1,5 +1,5 @@
 {
- "about": "Synthetic exchanges for the shipped preferences admission text (specs/preference-claim-review.md, specs/catchers.md): each entry is one window; `expect` is the number of preference claims a faithful reading opens, `seed` the active preference entries, `fires` whether any user turn carries a shipped trigger (default true). The deterministic test checks the gate and what reaches the model; docs/design/scribe/specs/catchers.md describes the live replay that scores `expect`.",
+ "about": "Synthetic exchanges for the shipped preferences admission text (specs/preference-claim-review.md, specs/catchers.md): each entry is one window; `expect` is the number of preference claims a faithful reading opens, `seed` the active preference entries, `fires` whether any user turn carries a shipped trigger (default true). The deterministic test checks the gate and what reaches the model; docs/design/0-scribe/specs/catchers.md describes the live replay that scores `expect`.",
  "fixtures": [
   {
    "id": "f01-layout-standard",

@@ -1,5 +1,5 @@
 //! The one redactor for persisted free text (STD-05 R13, R14;
-//! docs/design/scribe/4_decisions.md, "Persisted free text passes one
+//! docs/design/0-scribe/4_decisions.md, "Persisted free text passes one
 //! redactor").
 //!
 //! Before the store writes an entry, a session record or a proposal, every

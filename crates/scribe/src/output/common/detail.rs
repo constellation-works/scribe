@@ -73,7 +73,7 @@ where
 
 /// [`emit_detail`] for a view whose values wrap to the terminal's width: at
 /// word boundaries, each later line under the value's start. With no width
-/// (a pipe) nothing wraps (docs/design/scribe/specs/terminal-tables.md §3).
+/// (a pipe) nothing wraps (docs/design/0-scribe/specs/terminal-tables.md §3).
 pub(crate) fn emit_wrapped_detail<O, E, T, F>(
     sink: &mut Sink<O, E>,
     now: OffsetDateTime,

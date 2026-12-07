@@ -1,4 +1,4 @@
-//! The settling verbs of a typed prompt (form 4; docs/design/scribe/2_design.md
+//! The settling verbs of a typed prompt (form 4; docs/design/0-scribe/2_design.md
 //! §3, §4.2, §7): `#scribe approve <p-id>`, `#scribe reject <p-id>`,
 //! `#scribe retire <entry-id>`, `#scribe forget <entry-id>` and `#scribe
 //! forget <session-id>`.

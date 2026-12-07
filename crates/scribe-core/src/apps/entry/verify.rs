@@ -34,7 +34,7 @@ fn locate<E: PortError>(
 
 /// Refuse a quote that is not verbatim in the user's typed turns of a session
 /// the entry names (`--related session:<id>`), or whose transcript cannot be
-/// read on this host (docs/design/scribe/2_design.md §4.6). When
+/// read on this host (docs/design/0-scribe/2_design.md §4.6). When
 /// `require_all_sessions` is true (used for `handoff`, §16.1), every
 /// `session:` reference in `related` must parse as a `SessionId` and verify
 /// the quote against its transcript.

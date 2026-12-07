@@ -1,5 +1,5 @@
 //! The model's answer inside an Orbit agent activity's step output
-//! (docs/design/scribe/2_design.md §19.3).
+//! (docs/design/0-scribe/2_design.md §19.3).
 //!
 //! An agent activity's step output is its response envelope's `result` merged
 //! with Orbit's own record of the invocation (`provider`, `argv_redacted`,

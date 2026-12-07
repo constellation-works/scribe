@@ -1,5 +1,5 @@
 //! `scribe memory`: what scribe remembers about the user — the profile,
-//! `now` items and milestones (docs/design/scribe/2_design.md §15.4–§15.6,
+//! `now` items and milestones (docs/design/0-scribe/2_design.md §15.4–§15.6,
 //! §19.3.5).
 //!
 //! `show` and `rules` read only: no lock, no audit, no replay. `ack`,

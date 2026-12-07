@@ -5,7 +5,7 @@
 //! frontmatter, a **header** of three Markdown sections (`## Summary`,
 //! `## Goals`, `## Next`) that passes rewrite, and an append-only **log**,
 //! `## Log`, of numbered segments whose metadata is the frontmatter's `log`
-//! list (docs/design/scribe/2_design.md §3, §5.5; store format 4). Only the
+//! list (docs/design/0-scribe/2_design.md §3, §5.5; store format 4). Only the
 //! last segment may be open; sealed ones never change. The text is
 //! model-written: `ask` labels it a session summary and never quotes it as
 //! Daniel's words. A record also says whether it is `active` (still

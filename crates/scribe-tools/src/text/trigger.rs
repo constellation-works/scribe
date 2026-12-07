@@ -1,5 +1,5 @@
 //! Trigger phrases: the model-free first gate of a tag's capture rules
-//! (docs/design/scribe/2_design.md §11.2).
+//! (docs/design/0-scribe/2_design.md §11.2).
 //!
 //! A trigger is a phrase of words matched case-insensitively on word
 //! boundaries. Inside a phrase, `*` stands for zero to

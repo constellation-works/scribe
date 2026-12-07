@@ -1,6 +1,6 @@
 //! Proposals from the consistency routine and opted-in session passes, held until
 //! Daniel settles each with `#scribe approve` or `#scribe reject`
-//! (docs/design/scribe/2_design.md §7). Nothing changes on an entry until a
+//! (docs/design/0-scribe/2_design.md §7). Nothing changes on an entry until a
 //! proposal is approved. Pure values (STD-02 R14) and no I/O (STD-02 R5).
 //!
 //! The serde shapes are persisted in `proposals.json` (STD-02 R16): every key

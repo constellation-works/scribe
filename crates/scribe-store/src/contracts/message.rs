@@ -1,4 +1,4 @@
-//! The messages the store keeps in `scribe.db` (docs/design/scribe/2_design.md
+//! The messages the store keeps in `scribe.db` (docs/design/0-scribe/2_design.md
 //! §15.7) and hands back from a search: a message to keep, before redaction,
 //! and a search's matches. The entry and session apps decide which turns are
 //! kept.

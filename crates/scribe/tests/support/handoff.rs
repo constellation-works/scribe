@@ -138,7 +138,7 @@ Leave `crates/scribe/tests/goldens/` untouched until the contract review passes.
 
 ## Pointers
 - `crates/scribe-core/src/handoff.rs`
-- `docs/design/scribe/2_design.md`
+- `docs/design/0-scribe/2_design.md`
 "
     )
 }

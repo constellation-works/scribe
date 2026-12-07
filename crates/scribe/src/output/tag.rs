@@ -126,7 +126,7 @@ pub(crate) struct CapturePayload {
 }
 
 /// `tag show`: a tag's settings and its effective capture rules, each
-/// field with its origin (docs/design/scribe/2_design.md §11.2).
+/// field with its origin (docs/design/0-scribe/2_design.md §11.2).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct TagShowPayload {
     pub(crate) tag: String,

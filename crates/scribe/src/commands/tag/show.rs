@@ -13,7 +13,7 @@ Each capture field shows its origin: shipped (scribe's default), config
 not and max_open; each overrides its shipped default alone, and triggers
 replaces the whole list. The session pass catches a claim under a tag only
 from a turn of the speaker its from names (user, assistant or both) where
-one of its triggers occurs (docs/design/scribe/specs/catchers.md).
+one of its triggers occurs (docs/design/0-scribe/specs/catchers.md).
 
 Examples:
   scribe tag show preferences

@@ -1,5 +1,5 @@
 //! What is left of `db/` while the store layout moves
-//! (docs/design/scribe/specs/store-layout.md): the SQL and row mapping of
+//! (docs/design/0-scribe/specs/store-layout.md): the SQL and row mapping of
 //! each table family, the file store's leftovers, and the `Store` methods
 //! behind a write. The mechanism under them is `driver/` and the record
 //! formats `codec/`; the re-exports below keep the names the code still here

@@ -1,5 +1,5 @@
 //! A hook's stdin, read whole and bounded; the hook app decodes it
-//! (docs/design/scribe/2_design.md §4.1).
+//! (docs/design/0-scribe/2_design.md §4.1).
 //!
 //! The payload is a claim, not authority (STD-05 R1): any process running as
 //! the user can pipe JSON into `scribe hook`. Before a hook acts on a session,

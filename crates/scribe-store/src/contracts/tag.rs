@@ -128,7 +128,7 @@ pub struct TagDef {
     /// Memory tags only; action tags refuse the flag in config.
     pub require_evidence: bool,
     /// Which turns the session pass may turn into a claim under it
-    /// (docs/design/scribe/2_design.md §11.2): the shipped defaults for its
+    /// (docs/design/0-scribe/2_design.md §11.2): the shipped defaults for its
     /// name, field by field overridden by `[tags.<name>.capture]`. Empty
     /// for a tag with neither, which the pass never captures.
     pub capture: CaptureRules,
@@ -348,7 +348,7 @@ impl CaptureRules {
 }
 
 /// How an action tag treats agent-written entries
-/// (docs/design/scribe/2_design.md §4.6).
+/// (docs/design/0-scribe/2_design.md §4.6).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ActionTag {
     /// An agent's entry must quote Daniel's correction, found verbatim in

@@ -3,7 +3,7 @@
 //!
 //! The user edits the file and scribe only reads it; a missing file means the
 //! defaults. A bad key or value is refused at load, naming it, never
-//! defaulted (STD-02 R28; docs/design/scribe/4_decisions.md, "Environment
+//! defaulted (STD-02 R28; docs/design/0-scribe/4_decisions.md, "Environment
 //! settings fall back rather than refuse"). This module parses text; the
 //! store reads the file (STD-02 R5) and [`load`] turns its text into a
 //! [`Config`]. The tag app merges the store tags in (`apps/tag`).
@@ -148,7 +148,7 @@ pub struct ConfigError {
 }
 
 /// `[sessions]`: when the consistency routine deactivates a session by
-/// age (docs/design/scribe/2_design.md §5.7).
+/// age (docs/design/0-scribe/2_design.md §5.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionsConfig {
     /// Days since a session's last message after which the routine
@@ -192,7 +192,7 @@ pub struct Config {
     /// Explicit `[redact] env` names, required to be set for writes.
     pub redact_env: Vec<String>,
     /// Path fragments per project slug, for transcript attribution. None
-    /// by default (docs/design/scribe/2_design.md §5.8).
+    /// by default (docs/design/0-scribe/2_design.md §5.8).
     pub projects: BTreeMap<Project, Vec<String>>,
     /// `[user] name`: how prompts name the user; "the user" when unset.
     pub user: crate::voice::UserName,

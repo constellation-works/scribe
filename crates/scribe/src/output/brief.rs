@@ -59,7 +59,7 @@ pub(crate) struct BriefClaimGroupPayload {
 }
 
 /// `scribe brief`: the last sessions and the open claims
-/// (docs/design/scribe/specs/output-contract.md). Field names are a contract.
+/// (docs/design/0-scribe/specs/output-contract.md). Field names are a contract.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct BriefPayload {
     /// The memory block: `{profile, now, milestones}`.

@@ -1,4 +1,4 @@
-//! The apps (docs/design/scribe/specs/architecture.md, §Apps): one subject a
+//! The apps (docs/design/0-scribe/specs/architecture.md, §Apps): one subject a
 //! user names on the command line each, with `Command`, `Outcome`, `Error`,
 //! `run` and `exec`. ORB-27921 step 2 moved every use case here from
 //! `cases/`, which is gone.

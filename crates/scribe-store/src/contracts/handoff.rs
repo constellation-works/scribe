@@ -1,4 +1,4 @@
-//! The handoff record's shape (docs/design/scribe/2_design.md §16): the
+//! The handoff record's shape (docs/design/0-scribe/2_design.md §16): the
 //! shipped tag, the six headings and the size limit, and the `session:`
 //! references an entry carries. The checks a handoff write must pass are the
 //! entry app's (`scribe-core`'s `apps/entry/rules/handoff.rs`).

@@ -1,6 +1,6 @@
 //! End-to-end tests of `scribe hook`, the Claude Code hook entry points:
 //! `#scribe` markers echoed from a fixture `UserPromptSubmit` payload and
-//! handed to the agent at `Stop` (docs/design/scribe/2_design.md
+//! handed to the agent at `Stop` (docs/design/0-scribe/2_design.md
 //! §14), settling lines (§4.4), the reply shown to Daniel and the agent, the
 //! transcript provenance check, the audit lines, the `Stop` hook filling an
 //! older entry's cite message uuid (§4.1, §10 S2), and the `SessionStart`

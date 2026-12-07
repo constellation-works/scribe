@@ -1,6 +1,6 @@
 //! `scribe session catalog`: switch a never-switched session on by name;
 //! its windows run as the `scribe-session-catalog` Orbit job
-//! (docs/design/scribe/2_design.md §5.8, §19.3.3).
+//! (docs/design/0-scribe/2_design.md §5.8, §19.3.3).
 //!
 //! A session that already has a record or a `/scribe on` switch is refused
 //! `session_cataloged`, unless its catalog switch is still on and due; that

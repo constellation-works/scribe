@@ -1,5 +1,5 @@
 //! `scribe mark`: the `#scribe` markers scribe wrote no entry for
-//! (docs/design/scribe/2_design.md §14.5). `list` shows each one handed to
+//! (docs/design/0-scribe/2_design.md §14.5). `list` shows each one handed to
 //! the agent to record (`agent_handoff`), and each left from before
 //! ORB-27911: pending (its session's next `Stop` hands it over) or given up
 //! after every model call failed (`model_failed`). It reads only.

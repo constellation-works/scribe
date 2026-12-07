@@ -1,6 +1,6 @@
 //! `--session` and `--instruction` (ORB-27707 step 3d): the check that a
 //! write an agent runs on the user's word is backed by a turn they typed
-//! (docs/design/scribe/2_design.md §12.2, §12.5).
+//! (docs/design/0-scribe/2_design.md §12.2, §12.5).
 //!
 //! [`check`] finds the session's transcript on this host, reads it through
 //! the provenance check of §4.1 (one no-follow handle for check and read)

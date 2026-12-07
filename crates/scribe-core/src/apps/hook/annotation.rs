@@ -1,5 +1,5 @@
 //! Hand the `#scribe` markers the user typed inside their sentences to the
-//! agent, at the Stop of the turn (docs/design/scribe/2_design.md §14;
+//! agent, at the Stop of the turn (docs/design/0-scribe/2_design.md §14;
 //! ORB-27911 step 2a removed the model call that cataloged them).
 //!
 //! The prompt hook only echoed the marker. Here, after the reply, each

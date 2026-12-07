@@ -1,4 +1,4 @@
-//! The session tables of `scribe.db` (docs/design/scribe/2_design.md
+//! The session tables of `scribe.db` (docs/design/0-scribe/2_design.md
 //! §15.7, phase 6): one `sessions` row per session scribe knows, holding
 //! its record (when it has one) and its switch (when it was ever switched
 //! on); its `segments`, `session_links` and `session_terms`; the Codex

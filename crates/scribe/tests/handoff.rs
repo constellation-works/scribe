@@ -1,5 +1,5 @@
 //! End-to-end tests of agent-written session handoffs
-//! (docs/design/scribe/2_design.md §16): the shipped `handoff` tag,
+//! (docs/design/0-scribe/2_design.md §16): the shipped `handoff` tag,
 //! verbatim quote check against a human-typed turn in the target session,
 //! fixed six headings in order and size limit, off/unrecorded sessions,
 //! `session show` and `brief` rendering, `#scribe retire`, `search`

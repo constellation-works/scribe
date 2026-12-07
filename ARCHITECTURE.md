@@ -6,8 +6,8 @@ about one subject (`group`, `entry`, `session`) is in one app folder in the
 core and one repository per record in the store.
 
 This file is the layout as built. Its source is
-[the architecture spec](docs/design/scribe/specs/architecture.md)
-([decision](docs/design/scribe/4_decisions.md#scribe-is-laid-out-by-app-in-four-crates-scribe-core-store-and-tools)),
+[the architecture spec](docs/design/0-scribe/specs/architecture.md)
+([decision](docs/design/0-scribe/4_decisions.md#scribe-is-laid-out-by-app-in-four-crates-scribe-core-store-and-tools)),
 amended at the end of ORB-27921 to the tree that migration produced.
 [`scripts/check-dependency-direction.sh`](scripts/check-dependency-direction.sh)
 enforces it ([STD-02](docs/standards/STD-02-rust-architecture-and-errors/STD-02.md)
@@ -16,7 +16,7 @@ written in code formatting exists
 ([`scripts/check-architecture-map.sh`](scripts/check-architecture-map.sh),
 STD-02 R43). A new crate, edge, app or guard changes this file, the spec and
 those scripts in the same commit. Other decisions are in
-[4_decisions.md](docs/design/scribe/4_decisions.md).
+[4_decisions.md](docs/design/0-scribe/4_decisions.md).
 
 ## Crates
 
@@ -270,8 +270,8 @@ testing.rs           test support (test-support)
   parser that enforces the type's own invariant, serde and `Display`, and
   own-shape methods. It imports nothing from `db/` or `repository/`, has no
   `check_*` function and reads no clock.
-- **The layout is moving.** [The store layout](docs/design/scribe/specs/store-layout.md)
-  and its [governing decision](docs/design/scribe/4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
+- **The layout is moving.** [The store layout](docs/design/0-scribe/specs/store-layout.md)
+  and its [governing decision](docs/design/0-scribe/4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
   take `db/` apart in ten slices; slice 1 moved the mechanism to `driver/`
   and the record formats to `codec/`. `db/mod.rs` re-exports the moved items
   under their old `db::` names for the bodies not yet moved.
@@ -302,7 +302,7 @@ testing.rs           test support (test-support)
   - `Writer::scrub_journal` (`db/memory.rs`): remove copies of superseded
     file operations and copies matching an erasure predicate supplied by
     the caller. See the
-    [entry and journal decision](docs/design/scribe/4_decisions.md#entry-provenance-and-memory-journal-scrubbing-are-storage-mechanisms).
+    [entry and journal decision](docs/design/0-scribe/4_decisions.md#entry-provenance-and-memory-journal-scrubbing-are-storage-mechanisms).
   - `export_target_exists` (`repository/sessions/export.rs::prepare_target`):
     `export` refuses a target that is not an empty directory. The check is
     the precondition of the store's own filesystem write, and only the store
@@ -311,7 +311,7 @@ testing.rs           test support (test-support)
 ### Upgrade boundary
 
 STD-02 R44 asks for the superseded readers, the migrations and the importer
-to sit in one unit. The current [store layout decision](docs/design/scribe/4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
+to sit in one unit. The current [store layout decision](docs/design/0-scribe/4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
 governs the ten-slice migration and records each retained boundary and when
 to reassess it. The delivered slice is slice 1: it moved storage mechanisms
 to `driver/` and record formats to `codec/`. `MIGRATIONS` lives in

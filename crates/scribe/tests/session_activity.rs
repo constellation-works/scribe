@@ -1,5 +1,5 @@
 //! End-to-end tests of S10's manual route through the built binary
-//! (docs/design/scribe/2_design.md §5.7, §10 S10): `scribe session
+//! (docs/design/0-scribe/2_design.md §5.7, §10 S10): `scribe session
 //! deactivate` and `scribe session activate` change `active` and
 //! `keep_active`, record `active_change` with route `manual`, and write one
 //! audit line; a repeat changes nothing and writes none; deactivating a

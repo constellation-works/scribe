@@ -1,4 +1,4 @@
-//! Agent-written session handoffs (docs/design/scribe/2_design.md §16).
+//! Agent-written session handoffs (docs/design/0-scribe/2_design.md §16).
 //!
 //! A handoff is an ordinary agent-authored entry under the shipped `handoff`
 //! tag whose `related` names the session (`session:<id>`). A quote carries

@@ -1,7 +1,7 @@
 //! `scribe export`: write every record kind to a directory the user
 //! names, as Markdown and JSON in the shape of the old record files or as
 //! JSONL, one line per row and one file per table
-//! (docs/design/scribe/2_design.md §15.7).
+//! (docs/design/0-scribe/2_design.md §15.7).
 //! It is the backup, the review copy and the way out of scribe. It reads
 //! the store only: no lock, no store write, no audit line (STD-01 R31).
 

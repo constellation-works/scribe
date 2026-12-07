@@ -21,8 +21,8 @@ ENUMERATING_DOCS = (
     "README.md",
     "docs/guide.md",
     "crates/scribe/src/commands/AGENTS.md",
-    "docs/design/scribe/references/glossary.md",
-    "docs/design/scribe/2_design.md",
+    "docs/design/0-scribe/references/glossary.md",
+    "docs/design/0-scribe/2_design.md",
 )
 
 

@@ -1,5 +1,5 @@
 //! The mark app's rules: a marker refused before it is handed to the agent
-//! (docs/design/scribe/2_design.md §14.3). Pure: no I/O (STD-02 R5).
+//! (docs/design/0-scribe/2_design.md §14.3). Pure: no I/O (STD-02 R5).
 
 use crate::capture::Mark;
 use crate::tag::TagTable;

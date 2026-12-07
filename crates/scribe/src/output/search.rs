@@ -14,7 +14,7 @@ use super::common::table::{
     Cell, Result, cut, left, list_timestamp, one_line, right, shown_cite, table,
 };
 
-/// One `scribe search` hit (docs/design/scribe/specs/output-contract.md).
+/// One `scribe search` hit (docs/design/0-scribe/specs/output-contract.md).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct HitPayload {
     /// `entry`, `session` or `message`.

@@ -2,7 +2,7 @@
 //!
 //! An entry is one file, `entries/<tag>/<id>.md`: YAML frontmatter holding
 //! the fields below and a body that is [`Entry::content`], verbatim
-//! (docs/design/scribe/2_design.md §3). Pure values with validating
+//! (docs/design/0-scribe/2_design.md §3). Pure values with validating
 //! constructors (STD-02 R14) and no I/O (STD-02 R5).
 //!
 //! The serde shapes are the persisted frontmatter (STD-02 R16): every key is
@@ -364,7 +364,7 @@ impl Cite {
 }
 
 /// Daniel's checked typed instruction that authorized an agent to settle a
-/// claim or retire or forget an entry (docs/design/scribe/2_design.md §12.3, §12.7).
+/// claim or retire or forget an entry (docs/design/0-scribe/2_design.md §12.3, §12.7).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Instruction {
@@ -518,7 +518,7 @@ impl Entry {
     }
 }
 
-/// Where a pass-captured idea stands (docs/design/scribe/2_design.md
+/// Where a pass-captured idea stands (docs/design/0-scribe/2_design.md
 /// §11.6): every key is required, `null` where it does not apply.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -597,7 +597,7 @@ impl fmt::Display for OutcomeState {
 
 /// The bounded excerpt of the chat before a typed `#scribe` line under an
 /// action tag: the turns since the previous `#scribe` line of the session,
-/// oldest first, then the prompt itself (docs/design/scribe/2_design.md
+/// oldest first, then the prompt itself (docs/design/0-scribe/2_design.md
 /// §4.6), capped at 40 turns and 12,000 characters; turns past the cap
 /// were dropped from the oldest end and `truncated` says so. No new entry
 /// gets one since ORB-27911 step 2a; stored windows stay readable.

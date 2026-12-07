@@ -73,7 +73,7 @@ pub(crate) struct WindowTurnPayload {
     pub(crate) cut: bool,
 }
 
-/// An action entry's transcript window (docs/design/scribe/2_design.md §4.6).
+/// An action entry's transcript window (docs/design/0-scribe/2_design.md §4.6).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct WindowPayload {
     pub(crate) turns: Vec<WindowTurnPayload>,

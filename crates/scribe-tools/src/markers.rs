@@ -1,5 +1,5 @@
 //! `#scribe` lines: finding them in a typed turn, and the model-free
-//! settling commands (docs/design/scribe/2_design.md §4.1, §4.2, §14).
+//! settling commands (docs/design/0-scribe/2_design.md §4.1, §4.2, §14).
 //!
 //! [`lines`] reads a prompt line by line. A line is a `#scribe` line when it
 //! starts with `#scribe` (after optional leading whitespace) and is not inside

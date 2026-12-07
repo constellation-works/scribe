@@ -1,5 +1,5 @@
 //! scribe's tools: functions of host files, bytes and text that decide
-//! nothing about a record (docs/design/scribe/specs/architecture.md).
+//! nothing about a record (docs/design/0-scribe/specs/architecture.md).
 //!
 //! - [`transcript`]: provider transcripts on this host, found under the
 //!   transcript roots and read under the provenance checks;

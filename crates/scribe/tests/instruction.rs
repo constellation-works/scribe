@@ -1,4 +1,4 @@
-//! End-to-end tests of the instruction check (docs/design/scribe/2_design.md
+//! End-to-end tests of the instruction check (docs/design/0-scribe/2_design.md
 //! §12.2, §12.5): `--session` and `--instruction` on `proposal settle` and
 //! `entry retire`, given together or not at all, and each refusal code,
 //! which changes nothing in the store; then what a passing check allows

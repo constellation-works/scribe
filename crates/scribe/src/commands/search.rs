@@ -1,6 +1,6 @@
 //! `search`: every stored record ranked for a few
 //! words with BM25, with no model and no Orbit call
-//! (docs/design/scribe/2_design.md §6.8). It reads only: no lock, no audit
+//! (docs/design/0-scribe/2_design.md §6.8). It reads only: no lock, no audit
 //! line (STD-01 R31), and one load of the entries and the sessions.
 //! `--kind message` searches the messages in `scribe.db` instead, ranked by
 //! FTS5's `bm25()` (§15.7).

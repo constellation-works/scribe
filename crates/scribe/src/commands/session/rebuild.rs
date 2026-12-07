@@ -1,7 +1,7 @@
 //! `scribe session rebuild`: check that a record can be rebuilt and name
 //! the `scribe-session-rebuild` Orbit job, which rebuilds it window by
 //! window into a private checkpoint and replaces the record only when the
-//! whole transcript is in it (docs/design/scribe/2_design.md §19.3.4).
+//! whole transcript is in it (docs/design/0-scribe/2_design.md §19.3.4).
 
 use clap::Args;
 use scribe_core::apps::session::{Command, RebuildInput, exec};

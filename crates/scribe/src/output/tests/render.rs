@@ -598,7 +598,7 @@ fn the_group_plain_line_and_show_keep_every_field_and_dash_an_absent_summary() {
     assert!(shown.contains("first-session -> second-session"), "{shown}");
 }
 
-// Terminal tables (docs/design/scribe/specs/terminal-tables.md): every list
+// Terminal tables (docs/design/0-scribe/specs/terminal-tables.md): every list
 // fits the terminal, shares the width between its prose columns and leaves
 // out its optional columns in the order the spec's section 2 gives.
 

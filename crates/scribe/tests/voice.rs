@@ -1,5 +1,5 @@
 //! `[user] name` through the built binary: a configured name stays out of
-//! tag output (docs/design/scribe/specs/store.md#config).
+//! tag output (docs/design/0-scribe/specs/store.md#config).
 #![cfg(unix)]
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 #![expect(

@@ -1,5 +1,5 @@
 //! The documents as a whole in `scribe.db`: entries, claims, store tags,
-//! marks and pickups (docs/design/scribe/2_design.md §15.7,
+//! marks and pickups (docs/design/0-scribe/2_design.md §15.7,
 //! phase 7), whether they moved in and the reads over them, the first write's
 //! import of the file store's archives, and their part of `scribe export`.
 //!

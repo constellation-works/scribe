@@ -1,6 +1,6 @@
 //! `scribe transcript list` and `transcript show`: model-free readings of
 //! Claude Code transcripts that have no record and no switch
-//! (docs/design/scribe/2_design.md §5.8).
+//! (docs/design/0-scribe/2_design.md §5.8).
 //!
 //! Both read transcripts and the store and write nothing: no lock, no audit
 //! line, and they work on a read-only root. `list` is how the user picks a

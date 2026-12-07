@@ -1,6 +1,6 @@
 //! The instruction check: whether a write an agent runs on Daniel's word is
 //! backed by a turn he typed in an interactive session, recently, naming the
-//! target and the act (docs/design/scribe/2_design.md §12.2, §12.5).
+//! target and the act (docs/design/0-scribe/2_design.md §12.2, §12.5).
 //!
 //! The CLI finds the session's transcript and reads it through the
 //! provenance check (§4.1), before it takes the store lock; this module gets

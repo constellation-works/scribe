@@ -1,5 +1,5 @@
 //! The pickup shape the store keeps in `pickups.json`
-//! (docs/design/scribe/2_design.md §4.6).
+//! (docs/design/0-scribe/2_design.md §4.6).
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;

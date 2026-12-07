@@ -1,4 +1,4 @@
-//! The one quote check (docs/design/scribe/2_design.md §6.4).
+//! The one quote check (docs/design/0-scribe/2_design.md §6.4).
 //!
 //! Every place scribe accepts words as someone's — a referent span, a
 //! proposal's quotes, a claim in an answer — runs them through

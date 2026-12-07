@@ -597,7 +597,7 @@ not here. Each step compiles and passes CI alone. Existing tests and goldens
 move with their code, unmodified in content. No new test cases without
 Daniel's approval (his rule of 2026-11-23); guards go in the script.
 
-1. **Land this spec** as `docs/design/scribe/specs/architecture.md`, with the
+1. **Land this spec** as `docs/design/0-scribe/specs/architecture.md`, with the
    decision in `4_decisions.md` and the four-crate decision
    marked superseded.
 2. **Apps and runtime.** `cases/` becomes `apps/<app>/` and `runtime/`. Each

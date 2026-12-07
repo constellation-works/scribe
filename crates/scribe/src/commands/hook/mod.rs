@@ -1,5 +1,5 @@
 //! The `hook` noun: the entry points Claude Code's hooks run, each reading
-//! the hook's JSON on stdin (docs/design/scribe/2_design.md §1, §4). One
+//! the hook's JSON on stdin (docs/design/0-scribe/2_design.md §1, §4). One
 //! file per event:
 //!
 //! - `user_prompt_submit.rs`: echo the `#scribe` markers of a typed prompt

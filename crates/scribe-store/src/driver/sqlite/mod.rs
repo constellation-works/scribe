@@ -1,5 +1,5 @@
 //! `scribe.db`: the SQLite database beside the files
-//! (docs/design/scribe/2_design.md §15.7). Phase 4 keeps the session pass's
+//! (docs/design/0-scribe/2_design.md §15.7). Phase 4 keeps the session pass's
 //! messages here, with an FTS5 index for BM25 search, and creates the
 //! memory tables phase 5 fills. With `db/`, the only module that uses
 //! `cw-sqlite` and its re-exported `rusqlite`

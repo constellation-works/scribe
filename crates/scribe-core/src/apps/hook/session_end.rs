@@ -1,5 +1,5 @@
 //! `scribe hook session-end` (ORB-27707 step 3c): the session ended, so its
-//! last pass is due and final (docs/design/scribe/2_design.md §5.2).
+//! last pass is due and final (docs/design/0-scribe/2_design.md §5.2).
 //!
 //! Model-free and cheap: it reads `control.json` and, only for a session
 //! that is on, sets `due` and `final` under the store lock. A session that

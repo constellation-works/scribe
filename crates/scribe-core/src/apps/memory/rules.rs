@@ -1,7 +1,7 @@
 //! The memory app's rules.
 //!
 //! Memory: who the user is, what they have coming up, and what happened
-//! (docs/design/scribe/2_design.md §15.5, §15.6). One fixed shape, the same
+//! (docs/design/0-scribe/2_design.md §15.5, §15.6). One fixed shape, the same
 //! for every user, with no switches:
 //!
 //! - `memory/profile.md`: one document of seven sections fixed in code

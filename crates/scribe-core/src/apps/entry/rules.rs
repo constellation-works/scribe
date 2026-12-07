@@ -1,7 +1,7 @@
 //! The entry app's rules. Pure functions over loaded records: no I/O
 //! (STD-02 R5).
 //!
-//! - The entry side of the settling verbs (docs/design/scribe/2_design.md
+//! - The entry side of the settling verbs (docs/design/0-scribe/2_design.md
 //!   §3, §7): what `forget` changes, and the outcome every settling verb
 //!   reports.
 //! - Action entries: the work items a consumer outside scribe picks up
@@ -51,7 +51,7 @@ pub use records::{
     check_open_item, check_unsettled_item, item_mut, patch_decision,
 };
 
-/// The most findings one writing session may record (docs/design/scribe/
+/// The most findings one writing session may record (docs/design/0-scribe/
 /// 2_design.md, "Findings"). A write past it is refused and names it.
 pub const MAX_FINDINGS_PER_SESSION: usize = 3;
 

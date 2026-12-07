@@ -1,4 +1,4 @@
-//! What every app runs against (docs/design/scribe/specs/architecture.md,
+//! What every app runs against (docs/design/0-scribe/specs/architecture.md,
 //! §Runtime): the context, id resolution, error mapping and the audit lines a
 //! use case owes, and no other subject.
 //!

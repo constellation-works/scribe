@@ -482,7 +482,7 @@ fn public_entry_points_name_the_shipped_antigravity_routes() {
     let doc = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
     let readme = doc("README.md");
     let guide = doc("docs/guide.md");
-    let design = doc("docs/design/scribe/2_design.md");
+    let design = doc("docs/design/0-scribe/2_design.md");
     let makefile = doc("Makefile");
 
     let package = root.join("plugin/antigravity");

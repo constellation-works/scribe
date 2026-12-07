@@ -1,5 +1,5 @@
 //! `--session` and `--instruction`: the check that a write an agent runs on
-//! the user's word is backed by a turn they typed (docs/design/scribe/2_design.md
+//! the user's word is backed by a turn they typed (docs/design/0-scribe/2_design.md
 //! §12.2, §12.5).
 //!
 //! The flags come together or not at all (a usage error, exit 2). With them,

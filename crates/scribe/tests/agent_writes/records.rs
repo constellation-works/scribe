@@ -8,7 +8,7 @@ const DECISION_SESSION: &str = "8dc9df2b-5808-47cf-8be4-190c9c6e0711";
 
 const LATER_SESSION: &str = "1b7e5a3c-9f2d-4c8e-b6a1-2d3e4f5a6b7c";
 
-const DOC_LINK: &str = "doc:scribe/docs/design/scribe/4_decisions.md#stable-api";
+const DOC_LINK: &str = "doc:scribe/docs/design/0-scribe/4_decisions.md#stable-api";
 
 fn decision_transcript(fx: &Fixture, turns: &[(&str, &str)]) -> String {
     decision_transcript_in(fx, DECISION_SESSION, "2026-11-10T01:00:00Z", turns)

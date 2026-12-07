@@ -2300,9 +2300,9 @@ expect fail check-readme-links.py "$(tree readme-absent)" "a repository with no 
 format_tree() {
   local root
   root=$(tree "$1")
-  mkdir -p "$root/crates/scribe-store/src/codec" "$root/docs/design/scribe/specs"
+  mkdir -p "$root/crates/scribe-store/src/codec" "$root/docs/design/0-scribe/specs"
   printf 'pub(super) const FORMAT: u32 = %s;\n' "$2" >"$root/crates/scribe-store/src/codec/mod.rs"
-  cat >"$root/docs/design/scribe/specs/store.md"
+  cat >"$root/docs/design/0-scribe/specs/store.md"
   echo "$root"
 }
 claims_clean='The code writes format <!-- current-format -->30 and reads formats 1–<!-- current-format -->30.
@@ -2339,10 +2339,10 @@ expect fail check-store-format-claims.py "$(tree claims-absent)" "a tree with no
 
 # The published session-ID tables must match the same matrix as CLI tests.
 outcomes=$(tree outcomes)
-mkdir -p "$outcomes/scripts" "$outcomes/docs/design/scribe"
+mkdir -p "$outcomes/scripts" "$outcomes/docs/design/0-scribe"
 cp "$here/session-id-outcomes.json" "$outcomes/scripts/"
 cp "$here/../docs/guide.md" "$outcomes/docs/guide.md"
-cp "$here/../docs/design/scribe/2_design.md" "$outcomes/docs/design/scribe/2_design.md"
+cp "$here/../docs/design/0-scribe/2_design.md" "$outcomes/docs/design/0-scribe/2_design.md"
 expect pass check-session-id-outcomes.py "$outcomes" "matching session-ID outcome tables"
 sed -i.bak 's/Refused as not switched on/Stale outcome/' "$outcomes/docs/guide.md"
 expect fail check-session-id-outcomes.py "$outcomes" "a stale session-ID outcome table"
@@ -3875,7 +3875,7 @@ fi
 # --- sync-skills.py --check: provider-enumerating documents -------------
 # The provider list is read from PROVIDERS in sync-skills.py, so a fixture that
 # adds a fourth provider there is held to the same documents.
-provider_docs="README.md docs/guide.md crates/scribe/src/commands/AGENTS.md docs/design/scribe/references/glossary.md docs/design/scribe/2_design.md"
+provider_docs="README.md docs/guide.md crates/scribe/src/commands/AGENTS.md docs/design/0-scribe/references/glossary.md docs/design/0-scribe/2_design.md"
 provider_tree() { # provider_tree <name>: mirrors and documents naming all three providers
   local t="$work/$1" d
   mkdir -p "$t/scripts" "$t/skills/scribe"

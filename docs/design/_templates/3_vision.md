@@ -17,29 +17,23 @@ related_artifacts: [ORB-NNNNN]
 
 # <Feature> — Vision
 
-<!-- Scope paragraph: forward-looking. Open directions, what could change, what
-     is intentionally not built yet. Keep speculation labelled as speculation. -->
+<!-- Scope paragraph: forward-looking. What this page is a direction for, and
+     whether the owner has accepted it. Keep speculation labelled as speculation. -->
 
-## 1. Open Questions
+## 1. Outcome
 
-<!-- Numbered. Each one a question the team has not yet answered. -->
+<!-- Lead with where the work is heading, in statements a reader can check later:
+     what it is, who it is for, what it is not, what done looks like, and the
+     smallest version that proves it. The design may change; this is the direction
+     it changes toward. -->
+
+## 2. Open Questions
+
+<!-- Numbered. Each one a question nobody has answered yet. -->
 
 1. <Open question.>
 
-## 2. Prior Work
-
-<!-- Subsections by category. Prior art that informs this direction. -->
-
-### <Category>
-
-<Prior art and how it relates.>
-
-## 3. What May Be Distinctive
-
-<!-- What, if anything, is novel about this project's approach here. Honest "nothing
-     yet" is acceptable. -->
-
-## 4. References
+## 3. References
 
 **Project-internal**
 

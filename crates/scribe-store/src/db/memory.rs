@@ -1,4 +1,4 @@
-//! The memory tables of `scribe.db` (docs/design/scribe/2_design.md §15.6,
+//! The memory tables of `scribe.db` (docs/design/0-scribe/2_design.md §15.6,
 //! §15.7): the journal every memory write commits before it touches a file,
 //! the profile's revisions and cursor, `now_pending`, `memory_history` and
 //! the pass's signals.

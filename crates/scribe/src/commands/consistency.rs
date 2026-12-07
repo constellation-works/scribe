@@ -1,5 +1,5 @@
 //! The `consistency` noun: `scan`, the consistency routine's job
-//! (docs/design/scribe/2_design.md §7).
+//! (docs/design/0-scribe/2_design.md §7).
 //!
 //! The `scribe-consistency` routine runs it weekly through the plugin's
 //! `scribe.consistency-scan` tool; the user can run it too. One scan:

@@ -1,5 +1,5 @@
 //! The consistency routine and the settling verbs
-//! (docs/design/scribe/2_design.md §3, §7): which entries are due for
+//! (docs/design/0-scribe/2_design.md §3, §7): which entries are due for
 //! review, and what `#scribe approve`,
 //! `reject`, `retire` and `forget` change.
 //!

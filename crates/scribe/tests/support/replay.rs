@@ -1,7 +1,7 @@
 //! Replay fixtures for the session rebuild: recorded activity answers
 //! played back to the `scribe-session-rebuild` job's plugin steps, and the
 //! redaction that turns a private recording into one that can be checked in
-//! (docs/design/scribe/specs/replay-fixtures.md).
+//! (docs/design/0-scribe/specs/replay-fixtures.md).
 //!
 //! A recording is one directory:
 //!

@@ -1,5 +1,5 @@
 //! The session rebuild against recorded activity answers
-//! (docs/design/scribe/specs/replay-fixtures.md): every recording under
+//! (docs/design/0-scribe/specs/replay-fixtures.md): every recording under
 //! `tests/fixtures/replay/` is rebuilt through the built binary's
 //! `scribe-session-rebuild` plugin steps on a temp root, each activity
 //! answered from its calls in order, with no live model. The replay refuses

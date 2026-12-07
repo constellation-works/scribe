@@ -1,5 +1,5 @@
 //! A session pass: from a switched-on session's transcript to its distilled
-//! session record (docs/design/scribe/2_design.md §5.3).
+//! session record (docs/design/0-scribe/2_design.md §5.3).
 //!
 //! The session app reads the transcript and the Orbit job runs the model.
 //! These rules build the request, check the answer and construct the record:
