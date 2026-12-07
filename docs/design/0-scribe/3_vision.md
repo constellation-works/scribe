@@ -47,6 +47,10 @@ adjusts the configuration to match. Supporting a wide range of outcomes, and
 combinations of them, needs behaviour that can be tuned finely, through
 granular controls.
 
+What scribe holds is the record, kept where an agent that needs it can read
+it. Carrying a directive, a request or a report from one seat to another is
+Formation's.
+
 ## 2. Open Questions
 
 1. **Other providers.** Claude Code and Codex use provider hooks.
