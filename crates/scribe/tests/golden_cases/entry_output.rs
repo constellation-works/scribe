@@ -859,3 +859,78 @@ fn review_cues_match_goldens() {
     }
     report(&failures);
 }
+
+/// `entry list` reads claims only for an open question that links a proposal:
+/// a claim row that cannot be decoded does not fail a listing of open items
+/// with no such link, which keep an empty `review_proposals`; a linked
+/// question over readable claims still cues its open proposal.
+#[test]
+fn entry_list_reads_claims_only_for_linked_open_questions() {
+    use scribe_core::{AgentEntry, AnswerIn, Label, OpenItem, Project, Redactor, Store, Topics};
+    let fx = Fixture::new();
+    support::seed_open_claims(&fx.root(), 1, 2, "preferences");
+    let store = Store::open(fx.root());
+    let now = time::macros::datetime!(2026-11-10 01:00 UTC);
+    let question = |content: &str, related: &[&str]| AgentEntry {
+        tag: "open-item".parse().unwrap(),
+        content: content.to_owned(),
+        project: Project::sanitized("scribe"),
+        topics: Topics::default(),
+        related: related.iter().map(|r| r.parse().unwrap()).collect(),
+        host: Label::sanitized("host", "host"),
+        quote: None,
+        decision: None,
+        item: Some(OpenItem {
+            asked_by: "0-chief".parse().unwrap(),
+            options: Vec::new(),
+            recommended: None,
+            why: None,
+            blocked: "the export job".to_owned(),
+            answer_in: AnswerIn::Any,
+            answer: None,
+            closed: None,
+        }),
+        evidence: None,
+        as_of: None,
+        handoff_mode: None,
+        self_refresh_verified: false,
+        spoken: false,
+    };
+    store
+        .add_agent_entry(
+            question("Restart the dashboard", &["task:ORB-42"]),
+            "opus".parse().unwrap(),
+            now,
+            &Redactor::default(),
+        )
+        .unwrap();
+    let args = ["entry", "list", "--tag", "open-item", "--project", "scribe"];
+    let cues = |fx: &Fixture| -> Vec<Value> {
+        let out = fx.check(&[&args[..], &["--json"]].concat(), Success);
+        let list: Value = serde_json::from_slice(&out.stdout).unwrap();
+        list["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["review_proposals"].clone())
+            .collect()
+    };
+    support::sql(
+        &fx.root(),
+        "UPDATE claims SET opened_at = 'not a time' WHERE n = 2;",
+    );
+    assert_eq!(cues(&fx), [json!([])], "an unlinked item cues none");
+    support::sql(
+        &fx.root(),
+        "UPDATE claims SET opened_at = '2026-11-15T00:06:00Z' WHERE n = 2;",
+    );
+    store
+        .add_agent_entry(
+            question("Which date format should exports use?", &["proposal:p-1"]),
+            "opus".parse().unwrap(),
+            now + time::Duration::minutes(1),
+            &Redactor::default(),
+        )
+        .unwrap();
+    assert_eq!(cues(&fx), [json!(["p-1"]), json!([])]);
+}
