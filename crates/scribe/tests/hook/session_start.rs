@@ -721,6 +721,13 @@ fn a_linked_open_question_here_cues_its_open_proposals_in_brief_hook_list_and_sh
     );
     let elsewhere = fx.elsewhere("work/orbit");
     std::fs::create_dir_all(&elsewhere).unwrap();
+    let git = elsewhere.join(".git");
+    std::fs::create_dir_all(&git).unwrap();
+    std::fs::write(
+        git.join("config"),
+        "[remote \"origin\"]\n\turl = https://example.com/orbit.git\n",
+    )
+    .unwrap();
     let shown: Value = serde_json::from_str(&show(&elsewhere, &["--json"])).unwrap();
     assert_eq!(shown["review_proposals"], json!([]));
 
