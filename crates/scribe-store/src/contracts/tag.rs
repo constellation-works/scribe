@@ -54,10 +54,10 @@ const SHIPPED_CAPTURE: [(&str, CaptureRoute, &[&str], &str, &str); 2] = [
          plausible preference of unclear scope and explicitly say whether its reach beyond \
          this task or shift is uncertain. A changed default or narrower exception can \
          qualify.",
-        "Exclude acknowledgements, remarks naming no choice, and guidance explicitly limited \
-         to one task, shift or component (one chart's layout). Omit equivalent guidance shown \
-         in supplied evidence; naming a seat brief or spec does not show it. A time bound on \
-         one duty does not limit a separate instruction.",
+        "Exclude acknowledgements, remarks naming no choice, or guidance limited \
+         to one task, shift or component (one chart's layout). Omit equivalents if evidence \
+         shows them; a seat brief or spec alone proves nothing. Time bounds on one duty do not \
+         limit separate instructions unless evidence connects them.",
     ),
     (
         "standard",

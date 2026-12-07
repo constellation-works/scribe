@@ -726,3 +726,144 @@ fn a_linked_open_question_here_cues_its_open_proposals_in_brief_hook_list_and_sh
 
     assert_eq!(snapshot(&fx.root()), before, "selection wrote the store");
 }
+
+#[test]
+fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
+    let fx = Fixture::new();
+    let claude = Claude::new(&fx);
+    claude.write_transcript("Use ISO", "u-1");
+    support::seed_open_claims(&fx.root(), 1, 2, "preferences");
+    let review_dir = fx.elsewhere("work/review-project");
+    let other_dir = fx.elsewhere("work/other-project");
+    std::fs::create_dir_all(&review_dir).unwrap();
+    std::fs::create_dir_all(&other_dir).unwrap();
+
+    // Ten open questions in `other-project` (one linked to p-2), then an
+    // eleventh linked open question in `review-project` past row 10, plus a
+    // twelfth item answered in `other-project`.
+    add_question(&fx, "other-project", &["proposal:p-2"], "Other 1?");
+    for n in 2..=10 {
+        add_question(&fx, "other-project", &[], &format!("Other {n}?"));
+    }
+    add_question(&fx, "review-project", &["proposal:p-1"], "Review past ten?");
+    add_question(&fx, "other-project", &["proposal:p-2"], "Answered other?");
+    let session = format!("session:{SESSION}");
+    fx.check(
+        Cli(&[
+            "entry",
+            "answer",
+            "open-item-12",
+            "--author",
+            "opus",
+            "--quote",
+            "Use ISO",
+            "--related",
+            &session,
+        ]),
+        Success,
+    );
+    let before = snapshot(&fx.root());
+
+    // Run `brief --project review-project` from `other-project`.
+    let mut brief_cmd = fx.cmd(&["brief", "--project", "review-project"]);
+    brief_cmd.current_dir(&other_dir);
+    let brief_out = text(
+        &fx.check(support::command::Input::Prepared(&mut brief_cmd), Success)
+            .stdout,
+    );
+    let expected_cmd = concat!(
+        "scribe entry list --tag open-item --state open --state answered ",
+        "--review-project review-project",
+    );
+    assert!(
+        brief_out.contains(&format!("(+2 more: {expected_cmd})")),
+        "{brief_out}"
+    );
+    assert!(!brief_out.contains("Review p-2"), "{brief_out}");
+    assert!(!brief_out.contains("Review past ten?"), "{brief_out}");
+
+    // SessionStart in `review-project` advertises the exact same overflow route.
+    let hook_reply = start_from(&fx, "cli", &start_payload(Some(&review_dir), CURRENT));
+    let hook_context = hook_reply["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{hook_reply}"));
+    assert!(
+        hook_context.contains(&format!("(+2 more: {expected_cmd})")),
+        "{hook_context}"
+    );
+
+    // Follow the advertised overflow command from `other-project` (both JSON
+    // and plain text) without passing `--project` as a filter.
+    let overflow_line = brief_out
+        .lines()
+        .find(|line| line.starts_with("(+2 more: ") && line.ends_with(')'))
+        .unwrap_or_else(|| panic!("missing overflow line in:\n{brief_out}"));
+    let advertised = overflow_line
+        .strip_prefix("(+2 more: ")
+        .and_then(|s| s.strip_suffix(')'))
+        .unwrap();
+    let advertised_args: Vec<&str> = advertised.split_whitespace().skip(1).collect();
+    assert_eq!(advertised, expected_cmd);
+
+    let mut json_args = advertised_args.clone();
+    json_args.push("--json");
+    let mut list_json_cmd = fx.cmd(&json_args);
+    list_json_cmd.current_dir(&other_dir);
+    let list_json = parsed(
+        &fx.check(
+            support::command::Input::Prepared(&mut list_json_cmd),
+            Success,
+        )
+        .stdout,
+    );
+    let entries = list_json["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 12, "{list_json}");
+    let by_id: std::collections::BTreeMap<&str, &Value> = entries
+        .iter()
+        .map(|e| (e["id"].as_str().unwrap(), e))
+        .collect();
+    assert_eq!(by_id["open-item-11"]["project"], "review-project");
+    assert_eq!(by_id["open-item-11"]["state"], "open");
+    assert_eq!(by_id["open-item-11"]["review_proposals"], json!(["p-1"]));
+    assert_eq!(by_id["open-item-1"]["project"], "other-project");
+    assert_eq!(by_id["open-item-1"]["state"], "open");
+    assert_eq!(by_id["open-item-1"]["review_proposals"], json!([]));
+    assert_eq!(by_id["open-item-12"]["project"], "other-project");
+    assert_eq!(by_id["open-item-12"]["state"], "answered");
+    assert_eq!(by_id["open-item-12"]["review_proposals"], json!([]));
+
+    let mut list_plain_cmd = fx.cmd(&advertised_args);
+    list_plain_cmd.current_dir(&other_dir);
+    let plain = text(
+        &fx.check(
+            support::command::Input::Prepared(&mut list_plain_cmd),
+            Success,
+        )
+        .stdout,
+    );
+    assert_eq!(plain.lines().count(), 12, "{plain}");
+    assert!(
+        plain
+            .lines()
+            .any(|l| l.starts_with("open-item-11\t") && l.ends_with("\topen\tp-1")),
+        "{plain}"
+    );
+    assert!(
+        plain
+            .lines()
+            .any(|l| l.starts_with("open-item-1\t") && l.ends_with("\topen\t-")),
+        "{plain}"
+    );
+    assert!(
+        plain
+            .lines()
+            .any(|l| l.starts_with("open-item-12\t") && l.ends_with("\tanswered\t-")),
+        "{plain}"
+    );
+
+    assert_eq!(
+        snapshot(&fx.root()),
+        before,
+        "overflow read wrote the store"
+    );
+}

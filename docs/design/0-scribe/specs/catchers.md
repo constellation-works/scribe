@@ -37,7 +37,7 @@ from = "user"                     # user | assistant | both
 route = "propose"                 # propose | write
 triggers = ["always", "never", "should not", "from now on", "I prefer", "by default"]
 criteria = "Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify."
-not = "Exclude acknowledgements, remarks naming no choice, and guidance explicitly limited to one task, shift or component (one chart's layout). Omit equivalent guidance shown in supplied evidence; naming a seat brief or spec does not show it. A time bound on one duty does not limit a separate instruction."
+not = "Exclude acknowledgements, remarks naming no choice, or guidance limited to one task, shift or component (one chart's layout). Omit equivalents if evidence shows them; a seat brief or spec alone proves nothing. Time bounds on one duty do not limit separate instructions unless evidence connects them."
 max_open = 10
 ```
 
@@ -89,7 +89,7 @@ opens no claim under any route, and may name any tag, catcher or not.
 
 | Tag | From | Route | Triggers | Qualifies | Not |
 |---|---|---|---|---|---|
-| `preferences` (aliases `preference`, `pref`; "A standing rule {user} wants agents to follow."; stale after 180 days) | user | propose | "always", "never", "should not", "from now on", "I prefer", "by default" | "Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify." | "Exclude acknowledgements, remarks naming no choice, and guidance explicitly limited to one task, shift or component (one chart's layout). Omit equivalent guidance shown in supplied evidence; naming a seat brief or spec does not show it. A time bound on one duty does not limit a separate instruction." |
+| `preferences` (aliases `preference`, `pref`; "A standing rule {user} wants agents to follow."; stale after 180 days) | user | propose | "always", "never", "should not", "from now on", "I prefer", "by default" | "Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify." | "Exclude acknowledgements, remarks naming no choice, or guidance limited to one task, shift or component (one chart's layout). Omit equivalents if evidence shows them; a seat brief or spec alone proves nothing. Time bounds on one duty do not limit separate instructions unless evidence connects them." |
 | `standard` (`action = true`, `require_quote = true`; "A rule for how code or docs are written across {user}'s projects, in {user}'s words."; never stale) | user | propose | "as a standard", "our standard", "every repo", "all repos", "across repos", "house style", "convention" | a rule for how code or docs are written across the user's projects | a rule for one repository or one change; a preference about how agents talk or work |
 
 The `preferences` text is the admission rule of
@@ -112,15 +112,16 @@ unclear coverage stays eligible
 
 ### Replaying the shipped preference text
 
-`crates/scribe/tests/fixtures/preference-admission.json` holds twenty
+`crates/scribe/tests/fixtures/preference-admission.json` holds twenty-two
 synthetic windows, each with the claims a faithful reading opens
 (`expect`), the active entries seeded (`seed`) and whether a shipped trigger
 fires (`fires`). They cover a component-scoped choice against a recurring
 UI preference, commentary against a terse real preference, evidenced
 policy against its reversal, a known duplicate against unknown coverage
 (a quoted seat brief against a bare reference), an operational correction
-of unclear reach, the earlier omission, reversal and shift-expiry cases, and
-a terse instruction with no shipped trigger. The deterministic test
+of unclear reach, the earlier omission, reversal and shift-expiry cases, a
+pair that links a separate instruction to a shift boundary against the same
+independent instruction, and a terse instruction with no shipped trigger. The deterministic test
 (`session_pass/admission_fixtures.rs`) checks that each window reaches the
 model under the shipped `criteria` and `not` only when a trigger fires,
 with its evidence, and that a local `not` replaces the shipped one alone.

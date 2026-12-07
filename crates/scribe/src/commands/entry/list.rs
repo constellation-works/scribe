@@ -39,6 +39,11 @@ pub(crate) struct ListArgs {
     #[arg(long, value_name = "PROJECT")]
     pub(crate) project: Option<Project>,
 
+    /// Select this project (a repository slug, or global) for open-item review cues without
+    /// filtering entries [default: --project, else the current directory's project]
+    #[arg(long, value_name = "PROJECT")]
+    pub(crate) review_project: Option<Project>,
+
     /// Only entries of member sessions in this group (id, unique prefix, or project group slug)
     #[arg(long, value_name = "ID")]
     pub(crate) group: Option<String>,
@@ -94,6 +99,7 @@ pub(super) fn run(args: ListArgs, ctx: &Context) -> Result<Output, CliError> {
         related: &args.related,
         dates: &args.dates,
         after: args.after,
+        review_project: args.review_project.as_ref(),
         window: args.window,
     };
     Ok(output::output(outcome, false, Some(display), ctx))

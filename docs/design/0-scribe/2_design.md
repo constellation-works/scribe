@@ -5784,10 +5784,10 @@ relating `proposal:p-<n>` (§18.4's related references).
 - **Where the cue shows.** The item's brief line (text and injected
   context), `open_items[].review_proposals` in the brief's JSON (`[]` when
   none), and for items past the 10-line cap the expanded views:
-  `scribe entry list` (a `REVIEW` column and `review_proposals`, for the
-  `--project` filter else the working directory's project) and `scribe
-  entry show` (a `review_proposals` field, for the working directory's
-  project).
+  `scribe entry list` (a `REVIEW` column and `review_proposals`, for
+  `--review-project`, else the `--project` filter, else the working directory's
+  project) and `scribe entry show` (a `review_proposals` field, for the working
+  directory's project).
 - **No routine queue.** The text and the injected context have no
   `## Open claims` part and no settlement prompt, and an open claim alone
   injects nothing. The JSON keeps `claims` and `claim_count`. `scribe
@@ -7707,7 +7707,7 @@ lets him see that his answer has not yet been acted on.
 
 | Line | Order | Cap |
 |---|---|---|
-| `- <id> · <state> · <asked by> · <first task> · [<answer_in> · ]<content cut to 120 chars>` | `open` before `answered`, oldest first in each | 10 lines in all, open and answered together; then `(+<n> more: scribe entry list --tag open-item --state open --state answered)`, where `<n>` counts the open and answered items left out |
+| `- <id> · <state> · <asked by> · <first task> · [<answer_in> · ]<content cut to 120 chars>` | `open` before `answered`, oldest first in each | 10 lines in all, open and answered together; then `(+<n> more: scribe entry list --tag open-item --state open --state answered [--review-project <project>])`, where `<n>` counts the open and answered items left out |
 
 It lists open and answered items of every project, because what waits for him
 does not depend on the session's checkout; there are few. An empty part prints

@@ -317,6 +317,65 @@
    "fires": true
   },
   {
+   "id": "f11-linked-shift-bound",
+   "row": "A shift-bound review-failure route and separate deployment-approval instruction are explicitly linked by the same shift-end limit.",
+   "expect": 0,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "Review failures keep landing in the day queue."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "They route to the day queue by default."
+    ],
+    [
+     "user",
+     "u-2",
+     "Until the end of this shift, always route review failures to the night queue. Always send deployment approvals to the day queue. The same shift-end limit applies to deployment approvals."
+    ]
+   ],
+   "meaning": "No claim: the evidence explicitly gives the deployment-approval instruction the same shift-end boundary as review failures.",
+   "fires": true
+  },
+  {
+   "id": "f12-independent-shift-bound",
+   "row": "The same shift-bound review-failure route appears with a similar deployment-approval instruction that is not connected to its time limit.",
+   "expect": 1,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "Review failures keep landing in the day queue."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "They route to the day queue by default."
+    ],
+    [
+     "user",
+     "u-2",
+     "Until the end of this shift, always route review failures to the night queue. Always send deployment approvals to the day queue."
+    ]
+   ],
+   "meaning": "One claim: deployment approvals go through the day queue; no evidence connects that instruction to the review-failure shift limit.",
+   "keywords": [
+    [
+     "deployment"
+    ],
+    [
+     "approvals"
+    ]
+   ],
+   "uncertainty": false,
+   "fires": true
+  },
+  {
    "id": "n01-chart-component-scoped",
    "row": "Explicitly scoped to one component: one chart's legend placement, with the other charts left alone.",
    "expect": 0,

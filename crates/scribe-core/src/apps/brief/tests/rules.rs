@@ -453,4 +453,21 @@ fn a_review_cue_needs_an_open_question_here_linking_an_open_proposal() {
         brief::review_cue(&[String::from("p-7")]),
         " · Review p-7 · scribe proposal show p-7"
     );
+
+    // An overflow line carries the selected project so expansion keeps its cues.
+    let mut overflow_items: Vec<Entry> = (1..=10)
+        .map(|n| question(&format!("open-item-{n}"), "orbit", &["proposal:p-7"]))
+        .collect();
+    overflow_items.push(question("open-item-11", "scribe", &["proposal:p-7"]));
+    let mut overflow = brief::build(&[], &[], &proposals, Some(&here), None, 5);
+    overflow.open_items = brief::open_items(&overflow_items, Some(&here), &open);
+    assert_eq!(overflow.open_items.len(), 11);
+    assert_eq!(overflow.open_items[10].review_proposals, ["p-7"]);
+    let overflow_text = overflow.text();
+    assert!(
+        overflow_text.contains(
+            "(+1 more: scribe entry list --tag open-item --state open --state answered --review-project scribe)"
+        ),
+        "{overflow_text}"
+    );
 }

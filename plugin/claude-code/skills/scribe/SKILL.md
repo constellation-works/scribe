@@ -61,13 +61,11 @@ answer it first and do this right after.
      project that links an open proposal ends in a review cue,
      `· Review p-<n> · scribe proposal show p-<n>` (several ids joined by
      `, `); in JSON it is the item's `review_proposals`, `[]` for none;
-     - if the text brief shows an overflow line, run the listed command with
-       `--json` to include every open and answered item before presenting the
-       brief: `scribe entry list --tag open-item --state open --state answered
-       --json`; reorder these newest-first list results open first, then oldest,
-       to match the brief;
-       the list gives each open item's cue as `review_proposals` for the
-       project passed with `--project`, else the working directory's;
+     - if the text brief shows an overflow line, run it with `--json`: `scribe
+       entry list --tag open-item --state open --state answered --json` (keep
+       `--review-project <project>` when listed); reorder those newest-first
+       results open first, then oldest, to match the brief; `review_proposals`
+       uses `--review-project`, else `--project`, else the working directory's;
      - take each structured item's asker from `item.asked_by`, because the
        list's `author` is who filed the entry and can be someone else; for a
        trial item with `item: null`, use `author.name`, the fallback the brief
