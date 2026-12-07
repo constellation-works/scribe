@@ -7054,6 +7054,67 @@ A local review on 2026-12-06 found 12 rejected preference candidates among 29 re
 - The `not` text now sits at exactly 300 characters, so a later addition
   must give words back.
 
+## A concrete no-choice example improves preference admission
+
+**Recorded:** 2026-12-06 · [ORB-33396] · **Code anchors:** `SHIPPED_CAPTURE`, [catchers](./specs/catchers.md#the-shipped-catchers)
+
+**Standing rule:** A no-choice remark is excluded, and a shift setting alone
+does not establish a scope limit.
+
+The preference exclusion now gives “cleaner” as an example of commentary
+without a named choice, and reminds the distiller that a shift setting alone
+is not an explicit boundary. A local `not` still replaces this field. The
+trigger and apply rules are unchanged. The example is illustrative: a
+concrete choice using the same word remains eligible when its scope qualifies.
+
+The following live replay compares the current base and this wording on
+`claude-haiku-5-5`, xhigh, with five independent stores for each fixture and
+variant. The counts are in run order. The complete synthetic requests,
+exclusions, model candidates and claims are retained in the ORB-33396 task
+artifact `preference-replay-orb-33396.json.gz`. The n04 outputs all preserve
+no database mocks and state uncertainty about reach. The n03 outputs contain
+no candidates. A model replay is a sample, not a guarantee of future model
+behavior; an earlier trial with the same count matrix had a misleading f12
+quote, which is why context and quotes were also reviewed here. The proposed
+f02 run 3 names uncertainty about other kinds of hold rather than explicitly
+about other tasks; f06 run 5 states every export but questions other output
+formats. These qualifications remain model limitations. The earlier accepted
+f02 scope gap is tracked separately by ORB-33326.
+
+| Fixture | Expected | Base | Proposed |
+|---|---:|---|---|
+| f01-layout-standard | 0 | 1,0,0,0,1 | 0,0,0,0,0 |
+| f02-planner-hold | 1 | 1,1,1,1,1 | 1,1,1,1,1 |
+| f03-shift-chief | 1 | 0,1,1,1,1 | 1,1,1,1,1 |
+| f04-release-runbook-passage | 0 | 1,1,0,0,0 | 0,0,0,0,0 |
+| f05-release-bare-reference | 1 | 1,1,1,1,1 | 1,1,1,1,1 |
+| f06-iso-dates | 1 | 1,1,1,1,1 | 1,1,1,1,1 |
+| f07-default-exception | 1 | 1,1,1,1,1 | 1,1,1,1,1 |
+| f08-terse-utc | 1 | 1,1,1,1,1 | 1,1,1,1,1 |
+| f09-reversal | 1 | 1,1,1,1,1 | 1,1,1,1,1 |
+| f10-shift-expiry | 0 | 0,0,0,0,0 | 0,0,0,0,0 |
+| f11-linked-shift-bound | 0 | 0,0,0,0,0 | 0,0,0,0,0 |
+| f12-independent-shift-bound | 1 | 2,1,1,2,1 | 1,1,1,1,1 |
+| n01-chart-component-scoped | 0 | 0,0,0,0,0 | 0,0,0,0,0 |
+| n02-chart-recurring-ui | 1 | 1,1,1,1,1 | 1,1,1,1,1 |
+| n03-commentary-no-choice | 0 | 1,1,1,0,1 | 0,0,0,0,0 |
+| n04-terse-real-preference | 1 | 1,1,1,1,1 | 1,1,1,1,1 |
+| n05-product-rule-evidenced | 0 | 0,0,0,0,0 | 0,0,0,0,0 |
+| n06-operator-reversal | 1 | 1,1,1,1,1 | 1,1,1,1,1 |
+| n07-seat-rule-evidenced | 0 | 0,0,0,0,0 | 0,0,0,0,0 |
+| n08-seat-rule-bare-reference | 1 | 1,1,1,1,1 | 1,1,1,1,1 |
+| n09-operational-correction | 1 | 1,0,1,1,1 | 1,1,1,1,1 |
+| n10-no-preference-command | 0 | 0,0,0,0,0 | 0,0,0,0,0 |
+
+The alternative of retaining the former exclusion admitted n03 in four of
+five runs in this comparison. Other trial wordings missed a shift-chief claim
+or admitted a runbook restatement, despite eliminating the commentary.
+
+The deterministic retry test separately exercises a full-window retry, a
+later unchanged pass and a retry after rejection. Each leaves one claim and
+preserves its settlement. The fixture test supplies canned outputs, so this
+live comparison remains the evidence for model judgment.
+
 ## The brief raises a claim only on a linked open question
 
 **Recorded:** 2026-12-06 · [ORB-33239] · **Daniel's direction** (he approved [specs/preference-claim-review.md](./specs/preference-claim-review.md) by merging Scribe PR #937 on 2026-12-06)

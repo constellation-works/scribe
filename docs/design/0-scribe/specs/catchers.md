@@ -37,7 +37,7 @@ from = "user"                     # user | assistant | both
 route = "propose"                 # propose | write
 triggers = ["always", "never", "should not", "from now on", "I prefer", "by default"]
 criteria = "Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify."
-not = "Exclude acknowledgements, remarks naming no choice, or guidance limited to one task, shift or component (one chart's layout). Omit equivalents if evidence shows them; a seat brief or spec alone proves nothing. Time bounds on one duty do not limit separate instructions unless evidence connects them."
+not = "Exclude acknowledgements, no-choice remarks (like cleaner) and guidance explicitly limited to a task, shift or component. A shift alone is no limit; keep uncertain reach. Omit equivalents shown in evidence; bare references prove nothing. One duty's time bound does not limit another unless linked."
 max_open = 10
 ```
 
@@ -89,7 +89,7 @@ opens no claim under any route, and may name any tag, catcher or not.
 
 | Tag | From | Route | Triggers | Qualifies | Not |
 |---|---|---|---|---|---|
-| `preferences` (aliases `preference`, `pref`; "A standing rule {user} wants agents to follow."; stale after 180 days) | user | propose | "always", "never", "should not", "from now on", "I prefer", "by default" | "Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify." | "Exclude acknowledgements, remarks naming no choice, or guidance limited to one task, shift or component (one chart's layout). Omit equivalents if evidence shows them; a seat brief or spec alone proves nothing. Time bounds on one duty do not limit separate instructions unless evidence connects them." |
+| `preferences` (aliases `preference`, `pref`; "A standing rule {user} wants agents to follow."; stale after 180 days) | user | propose | "always", "never", "should not", "from now on", "I prefer", "by default" | "Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify." | "Exclude acknowledgements, no-choice remarks (like cleaner) and guidance explicitly limited to a task, shift or component. A shift alone is no limit; keep uncertain reach. Omit equivalents shown in evidence; bare references prove nothing. One duty's time bound does not limit another unless linked." |
 | `standard` (`action = true`, `require_quote = true`; "A rule for how code or docs are written across {user}'s projects, in {user}'s words."; never stale) | user | propose | "as a standard", "our standard", "every repo", "all repos", "across repos", "house style", "convention" | a rule for how code or docs are written across the user's projects | a rule for one repository or one change; a preference about how agents talk or work |
 
 The `preferences` text is the admission rule of
@@ -104,7 +104,8 @@ unchanged, and approval stays a separate user action
 
 The `not` text also names the exclusions a review of rejected claims found:
 acknowledgements, remarks that name no choice, and guidance explicitly
-limited to one task, shift or component (one chart's layout). It omits
+limited to one task, shift or component, with a concrete example of vague
+commentary. A shift setting alone is not an explicit limit. It omits
 equivalent guidance only when the supplied evidence shows it; naming a seat
 brief or spec does not show it, so a role rule or operational correction of
 unclear coverage stays eligible

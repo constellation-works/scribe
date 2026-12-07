@@ -34,10 +34,10 @@ pub const PREFERENCE_CRITERIA: &str = "Name the situation, future choice, and wh
  narrower exception can qualify.";
 
 /// The shipped `preferences` capture `not`.
-pub const PREFERENCE_NOT: &str = "Exclude acknowledgements, remarks naming no choice, or guidance \
- limited to one task, shift or component (one chart's layout). Omit equivalents if evidence \
- shows them; a seat brief or spec alone proves nothing. Time bounds on one duty do not limit \
- separate instructions unless evidence connects them.";
+pub const PREFERENCE_NOT: &str = "Exclude acknowledgements, no-choice remarks (like cleaner) \
+ and guidance explicitly limited to a task, shift or component. A shift alone is no limit; \
+ keep uncertain reach. Omit equivalents shown in evidence; bare references prove nothing. \
+ One duty's time bound does not limit another unless linked.";
 
 /// The `idea` catcher that shipped before phase 2 (2_design.md §15.9),
 /// now a config example: tests that catch ideas declare it.
