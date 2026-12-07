@@ -38,9 +38,9 @@ roadmap, changelog or tutorial inside a feature folder.
 prefix sorts it first, and its entry doc carries `id: DS-00`. It follows the scaffold
 above with these differences:
 
-- `3_vision.md` is required. It leads with the outcome scribe is building towards (what
-  it is, who it is for, what it is not, what done looks like, the smallest version that
-  proves it), then open questions and references.
+- `3_vision.md` is required. It gives the high-level picture scribe is striving towards,
+  then open questions and references. It does not say how, for whom or by what measure;
+  those belong in the overview and the design.
 - scribe has no feature folder yet, so this folder holds the mechanisms too. Once one
   is added, `1_overview.md` maps every feature folder once and links to the design
   that owns a mechanism without restating it.

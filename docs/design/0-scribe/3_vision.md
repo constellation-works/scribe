@@ -8,7 +8,7 @@ status: Draft
 feature: 0-scribe
 doc_role: vision
 type: design
-summary: Where scribe is heading — a person says a thing once and every later agent session knows it and can cite it — with what done looks like, the smallest version that proves it, the open questions and what scribe deliberately leaves out.
+summary: Where scribe is heading — a person says a thing once and every later agent session knows it and can cite it — with the open questions and what scribe deliberately leaves out.
 tags: [scribe]
 paths: ["crates/**", "plugin/**"]
 related_features: [scribe]
@@ -29,49 +29,6 @@ already made. The implementation plan is in the
 A person who works through agent sessions says a thing once. Every later
 session, of any supported provider, starts knowing it and can cite the words.
 No record attributes to them words they did not type.
-
-**What it is.** The record of what one person said, decided and worked on,
-kept on their own machine: preferences they marked, sessions they switched on,
-handoffs between sessions, and a descriptive memory. Each record of their
-words names the typed turn it came from, and the quote is checked against
-that turn. Agent-written records carry the agent's name.
-
-**Who it is for.** Daniel first, across Claude Code, Codex and Antigravity
-sessions. Then a regular user of Claude Code or Codex who wants a memory that
-stays on their machine.
-
-**What it is not.** Section 3 lists what scribe leaves out and why: nothing
-binds an agent that the person did not mark, there is no desktop or web UI,
-scribe does not catalog sessions on its own initiative, and it holds no
-tasks or calendars. There is no hosted server
-([decision](./4_decisions.md#scribe-reads-claude-code-and-codex-sessions-only)).
-
-**What done looks like.**
-
-1. A preference typed once is followed in a later session of another
-   provider with no reminder, and the entry cites the typed turn.
-2. After a clear or in a new session, the brief and the last handoff let the
-   agent continue, and the person does not retype the context.
-3. "Did I say that?" has an answer from `scribe search`: a verbatim quote
-   with its citation, or a plain statement that nothing was captured.
-4. Every entry in the person's name passes the quote check against its
-   source turn. An agent's summary is never shown as their words.
-5. Someone who is not the author installs scribe and gets the first three
-   lines without a hosted service.
-
-**The smallest version that proves it.** The first release, used for two
-weeks by one person other than its author. If their second week's sessions
-start from a brief they did not have to write, lines 1 to 3 hold outside the
-machine scribe was built on. Lines 1 to 4 can be checked on Daniel's store
-today; line 5 cannot.
-
-**What would change the direction.**
-
-- The claims queue grows faster than it is settled. Then approval one claim
-  at a time is the wrong unit (question 5).
-- Search keeps missing paraphrases, so answers of "not captured" are wrong
-  often enough to stop being trusted (question 3).
-- A regular user's sessions live with a provider scribe cannot read.
 
 ## 2. Open Questions
 

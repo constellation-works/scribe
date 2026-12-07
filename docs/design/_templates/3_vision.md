@@ -22,10 +22,9 @@ related_artifacts: [ORB-NNNNN]
 
 ## 1. Outcome
 
-<!-- Lead with where the work is heading, in statements a reader can check later:
-     what it is, who it is for, what it is not, what done looks like, and the
-     smallest version that proves it. The design may change; this is the direction
-     it changes toward. -->
+<!-- The high-level picture the work is striving towards, in a few paragraphs. No detail
+     on how, for whom or by what measure: those belong in the overview and the design.
+     The design may change; this is the direction it changes toward. -->
 
 ## 2. Open Questions
 
