@@ -933,4 +933,67 @@ fn entry_list_reads_claims_only_for_linked_open_questions() {
         )
         .unwrap();
     assert_eq!(cues(&fx), [json!(["p-1"]), json!([])]);
+    support::sql(
+        &fx.root(),
+        "UPDATE claims SET opened_at = 'not a time' WHERE n = 2;",
+    );
+    assert_eq!(cues(&fx), [json!(["p-1"]), json!([])]);
+
+    let explicit = Fixture::new();
+    support::seed_open_claims(&explicit.root(), 1, 2, "preferences");
+    let mut selected = question("Which date format should exports use?", &["proposal:p-1"]);
+    selected.project = Project::sanitized("other");
+    Store::open(explicit.root())
+        .add_agent_entry(selected, "opus".parse().unwrap(), now, &Redactor::default())
+        .unwrap();
+    support::sql(
+        &explicit.root(),
+        "UPDATE claims SET opened_at = 'not a time' WHERE n = 2;",
+    );
+    let output = explicit
+        .cmd(&[
+            "entry",
+            "list",
+            "--tag",
+            "open-item",
+            "--review-project",
+            "other",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let list: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(list["entries"][0]["review_proposals"], json!(["p-1"]));
+
+    let other = Fixture::new();
+    support::seed_open_claims(&other.root(), 1, 2, "preferences");
+    let mut foreign = question("Foreign question", &["proposal:p-2"]);
+    foreign.project = Project::sanitized("other");
+    Store::open(other.root())
+        .add_agent_entry(foreign, "opus".parse().unwrap(), now, &Redactor::default())
+        .unwrap();
+    support::sql(
+        &other.root(),
+        "UPDATE claims SET opened_at = 'not a time' WHERE n = 2;",
+    );
+    let cwd = other.elsewhere("scribe");
+    std::fs::create_dir_all(cwd.join(".git")).unwrap();
+    let output = other
+        .cmd(&["entry", "list", "--tag", "open-item", "--json"])
+        .current_dir(cwd)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let list: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(list["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(list["entries"][0]["review_proposals"], json!([]));
 }
