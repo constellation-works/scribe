@@ -75,12 +75,10 @@ pub fn list<E: crate::runtime::PortError>(
         found.listing.items.truncate(limit.get());
     }
     let actions = super::written::Actions::load(ctx)?;
-    let open_proposals = if found
-        .listing
-        .items
-        .iter()
-        .any(|e| crate::ItemState::of(e).is_some())
-    {
+    // Read the claims only when a listed item could cue one, so an
+    // undecodable claim cannot fail a listing that shows no cue. The project
+    // the output cues for is its own to select, so it is not checked here.
+    let open_proposals = if found.listing.items.iter().any(links_proposal) {
         ctx.store
             .read()
             .proposals()
@@ -99,4 +97,14 @@ pub fn list<E: crate::runtime::PortError>(
         actions,
         open_proposals,
     })
+}
+
+/// Whether `entry` could take a review cue: an open question that relates a
+/// proposal, the case [`crate::brief::review_proposals`] looks up.
+fn links_proposal(entry: &crate::Entry) -> bool {
+    crate::ItemState::of(entry) == Some(crate::ItemState::Open)
+        && entry
+            .related
+            .iter()
+            .any(|r| r.kind() == crate::record::RelatedKind::Proposal)
 }
