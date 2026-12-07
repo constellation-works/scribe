@@ -549,6 +549,7 @@ fn parsed(bytes: &[u8]) -> Value {
 
 /// An open question in `project` relating each of `related`.
 fn add_question(fx: &Fixture, project: &str, related: &[&str], question: &str) {
+    let project_arg = format!("--project={project}");
     let mut args = vec![
         "entry",
         "add",
@@ -560,8 +561,7 @@ fn add_question(fx: &Fixture, project: &str, related: &[&str], question: &str) {
         "0-chief",
         "--blocked",
         "nothing",
-        "--project",
-        project,
+        &project_arg,
     ];
     for r in related {
         args.extend(["--related", r]);
@@ -873,4 +873,53 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
         before,
         "overflow read wrote the store"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn brief_overflow_command_replays_shell_special_projects() {
+    for project in ["editor's-project", "a;echo_pwned", "-work"] {
+        let fx = Fixture::new();
+        support::seed_open_claims(&fx.root(), 1, 1, "preferences");
+        let other_dir = fx.elsewhere("other-project");
+        std::fs::create_dir_all(&other_dir).unwrap();
+        for n in 1..=10 {
+            add_question(&fx, "other-project", &[], &format!("Other {n}?"));
+        }
+        add_question(&fx, project, &["proposal:p-1"], "Selected?");
+        let project_arg = format!("--project={project}");
+        let mut brief = fx.cmd(&["brief", &project_arg]);
+        brief.current_dir(&other_dir);
+        let output = text(
+            &fx.check(support::command::Input::Prepared(&mut brief), Success)
+                .stdout,
+        );
+        let advertised = output
+            .lines()
+            .find_map(|line| line.strip_prefix("(+1 more: ")?.strip_suffix(')'))
+            .unwrap_or_else(|| panic!("missing overflow: {output}"));
+        let script = format!("scribe() {{ \"$SCRIBE_BIN\" \"$@\"; }}\n{advertised} --json");
+        let mut shell = std::process::Command::new("sh");
+        shell
+            .args(["-c", &script])
+            .env_clear()
+            .env("HOME", fx.home())
+            .env("SCRIBE_ROOT", fx.root())
+            .env("SCRIBE_BIN", support::BIN)
+            .current_dir(&other_dir);
+        let list = parsed(
+            &fx.check(support::command::Input::Prepared(&mut shell), Success)
+                .stdout,
+        );
+        let entries = list["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 11, "{project}: {list}");
+        let selected = entries.iter().find(|e| e["project"] == project).unwrap();
+        assert_eq!(selected["review_proposals"], json!(["p-1"]));
+        assert!(
+            entries
+                .iter()
+                .filter(|e| e["project"] == "other-project")
+                .all(|e| e["review_proposals"] == json!([]))
+        );
+    }
 }

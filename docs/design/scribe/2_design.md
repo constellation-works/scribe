@@ -7711,7 +7711,9 @@ lets him see that his answer has not yet been acted on.
 
 It lists open and answered items of every project, because what waits for him
 does not depend on the session's checkout; there are few. An empty part prints
-`(none)`. `--json` adds `open_items: [{id, state, asked_by, task, answer_in,
+`(none)`. The overflow command shell-quotes the selected project when needed
+and attaches a dash-leading value with `=` so it can be replayed in a POSIX
+shell. `--json` adds `open_items: [{id, state, asked_by, task, answer_in,
 question, review_proposals}]`; `review_proposals` lists the open proposals
 an open question of the selected project links (§15.4, **Claim review at
 startup**), `[]` otherwise. Decisions are not on the page: they remain

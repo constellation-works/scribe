@@ -138,7 +138,17 @@ impl Brief {
         if self.open_items.len() > 10 {
             let extra = self.open_items.len() - 10;
             let scope = self.project.as_ref().map_or(String::new(), |project| {
-                format!(" --review-project {project}")
+                let value = project.as_str();
+                let word = if value
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_./:=,@%+".contains(c))
+                {
+                    value.to_owned()
+                } else {
+                    format!("'{}'", value.replace('\'', r"'\''"))
+                };
+                let separator = if value.starts_with('-') { "=" } else { " " };
+                format!(" --review-project{separator}{word}")
             });
             out.push_str(&format!(
                 "(+{extra} more: scribe entry list --tag open-item --state open --state answered{scope})\n",
