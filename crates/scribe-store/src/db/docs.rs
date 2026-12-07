@@ -212,12 +212,24 @@ fn objects(
     spec: &[(&str, Col)],
     order: &str,
 ) -> Result<Vec<Map<String, Value>>> {
+    objects_where(conn, db, table, extra, spec, order, "")
+}
+
+fn objects_where(
+    conn: &Connection,
+    db: &Path,
+    table: &str,
+    extra: &[(&str, Col)],
+    spec: &[(&str, Col)],
+    order: &str,
+    condition: &str,
+) -> Result<Vec<Map<String, Value>>> {
     let err = |e| db_error("read", db, e);
     let all: Vec<&(&str, Col)> = extra.iter().chain(spec).collect();
     let names: Vec<String> = all.iter().map(|(n, _)| quoted(n)).collect();
     let mut select = conn
         .prepare(&format!(
-            "SELECT {} FROM {table} ORDER BY {order}",
+            "SELECT {} FROM {table} {condition} ORDER BY {order}",
             names.join(", ")
         ))
         .map_err(err)?;
@@ -447,6 +459,15 @@ pub(crate) fn deleted_handoffs(conn: &Connection, version: u32, db: &Path) -> Re
 
 /// Every claim, by id, checked as `proposals.json` was.
 pub(crate) fn claims(conn: &Connection, db: &Path) -> Result<Vec<Proposal>> {
+    claims_matching(conn, db, "")
+}
+
+/// Read one claim by its numeric id, without decoding unrelated rows.
+pub(crate) fn claim(conn: &Connection, db: &Path, id: crate::ProposalId) -> Result<Vec<Proposal>> {
+    claims_matching(conn, db, &format!("WHERE n = {}", id.number()))
+}
+
+fn claims_matching(conn: &Connection, db: &Path, condition: &str) -> Result<Vec<Proposal>> {
     let mut extra: Vec<(&str, Col)> = vec![("n", Col::Int), ("has_candidate", Col::Bool)];
     let cand: Vec<(String, Col)> = CANDIDATE
         .iter()
@@ -454,7 +475,7 @@ pub(crate) fn claims(conn: &Connection, db: &Path) -> Result<Vec<Proposal>> {
         .collect();
     extra.extend(cand.iter().map(|(n, c)| (n.as_str(), *c)));
     let mut out = Vec::new();
-    for mut obj in objects(conn, db, "claims", &extra, CLAIM, "n")? {
+    for mut obj in objects_where(conn, db, "claims", &extra, CLAIM, "n", condition)? {
         let n = obj.remove("n").and_then(|v| v.as_i64()).unwrap_or(0);
         let path = row_path(db, "claims", &format!("p-{n}"));
         obj.insert("id".into(), Value::String(format!("p-{n}")));

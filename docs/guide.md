@@ -523,8 +523,9 @@ runs `scribe --provider antigravity hook <event>`. The wrapper uses
   (`scribe brief`: memory, the selected project's most recently opened group
   when one exists, `## Open items` across projects, and the last sessions;
   JSON adds `open_items` and every open claim by tag). An open question of
-  the selected project that links a proposal (`--related proposal:p-<n>`)
-  ends in `Review p-<n> · scribe proposal show p-<n>`; other claims stay off
+  the selected project that links an open proposal (`--related proposal:p-<n>`)
+  ends in `Review p-<n> · scribe proposal show p-<n>`; settled proposals and
+  missing targets produce no cue. Other claims stay off
   the page and in `scribe proposal list`, and an open claim alone gives the
   agent nothing. Plain
   output omits the `Last group` section and JSON omits `last_group` when that

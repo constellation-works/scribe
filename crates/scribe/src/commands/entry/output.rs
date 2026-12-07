@@ -96,8 +96,7 @@ fn list(listed: entry::Listed, args: Option<&ListDisplay<'_>>, ctx: &Context) ->
     // directory's, as `brief` selects it.
     let project = args
         .and_then(|args| args.review_project.cloned())
-        .or_else(|| filter.project.clone())
-        .or_else(|| ctx.cwd_project());
+        .or(listed.cue_project);
     let records = Records::Entries(
         found
             .listing
