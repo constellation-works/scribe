@@ -172,10 +172,10 @@ fn the_shipped_preference_admission_matches_the_approved_design() {
     );
     assert_eq!(
         not,
-        "Exclude acknowledgements, remarks naming no choice, or guidance limited to one task, \
-         shift or component (one chart's layout). Omit equivalents if evidence shows them; a \
-         seat brief or spec alone proves nothing. Time bounds on one duty do not limit separate \
-         instructions unless evidence connects them."
+        "Exclude acknowledgements, no-choice remarks (like cleaner) and guidance explicitly \
+         limited to a task, shift or component. A shift alone is no limit; keep uncertain \
+         reach. Omit equivalents shown in evidence; bare references prove nothing. One duty's \
+         time bound does not limit another unless linked."
     );
     for text in [criteria, not] {
         assert!(text.chars().count() <= CAPTURE_TEXT_CHARS, "{text}");
