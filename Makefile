@@ -14,7 +14,7 @@ UPDATE ?=
 STANDARDS_STRICT ?=
 # GitHub Actions sets CI=true. There a missing gate tool fails the gate;
 # locally it warns and skips or falls back (STD-04 R10, decision in
-# docs/design/scribe/4_decisions.md).
+# docs/design/0-scribe/4_decisions.md).
 CI ?=
 
 # $(call missing_tool,<tool>,<what it provides>): fail under CI, else warn.

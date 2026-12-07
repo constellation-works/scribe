@@ -414,7 +414,7 @@ pub(super) fn profile_answer(projects: &str) -> Value {
 pub(super) fn catcher_example(name: &str) -> String {
     let spec = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/design/scribe/specs/catchers.md"
+        "/../../docs/design/0-scribe/specs/catchers.md"
     );
     let spec = std::fs::read_to_string(spec).unwrap();
     let header = format!("[tags.{name}]\n");

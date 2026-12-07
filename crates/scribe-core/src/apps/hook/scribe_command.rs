@@ -1,5 +1,5 @@
 //! `/scribe on|off|status|link|catalog`, intercepted by
-//! `scribe hook user-prompt-submit` (docs/design/scribe/2_design.md §5.1,
+//! `scribe hook user-prompt-submit` (docs/design/0-scribe/2_design.md §5.1,
 //! §5.4, §5.8; ORB-27707 step 3b).
 //!
 //! A successful `/scribe continue <handoff-id>` passes the handoff to the

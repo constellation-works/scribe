@@ -3,8 +3,8 @@
 The [README](../README.md) is the front page. This page holds the install steps,
 the command list and the operating notes that used to live there. How an agent
 should read and write the records is the [skill](../skills/scribe/SKILL.md).
-The mechanism is the [design](design/scribe/2_design.md). Every config key is
-the [store spec](design/scribe/specs/store.md).
+The mechanism is the [design](design/0-scribe/2_design.md). Every config key is
+the [store spec](design/0-scribe/specs/store.md).
 
 Each provider has its own install section: [Claude Code](#claude-code-package),
 [Codex](#codex-plugin) and [Antigravity](#antigravity-package). The
@@ -54,13 +54,13 @@ Catchers decide what the pass catches. Each tag's `[tags.<tag>.capture]` names
 whose turns it reads, the trigger phrases, whether a catch is proposed or
 written at once, and how many claims may wait open. `preferences` and
 `standard` ship. A new catcher is config only. Examples are in
-[specs/catchers.md](design/scribe/specs/catchers.md).
+[specs/catchers.md](design/0-scribe/specs/catchers.md).
 
 Action tags hold work for a consumer outside scribe. `standard` ships, and
 config may mark another tag the same way. Agents write them with `entry add`,
 and consumers read them with `entry list --tag <tag> --after <time> --window`
 and note what they did with `entry pickup`. The rules are
-[2_design.md §4.6](design/scribe/2_design.md#46-action-tags) and the
+[2_design.md §4.6](design/0-scribe/2_design.md#46-action-tags) and the
 [skill](../skills/scribe/SKILL.md).
 
 Prompts generally say "the user", or use `[user] name` from `config.toml`;
@@ -80,8 +80,8 @@ resolves to `The user can help the user.`
 guidance beside the fixed instructions and reply schema of Orbit's group-close
 summary activity, and the text reaches that activity as written, so `{user}`
 stays literal there. The JSON shapes stay fixed in code
-([store spec](design/scribe/specs/store.md),
-[output contract](design/scribe/specs/output-contract.md)).
+([store spec](design/0-scribe/specs/store.md),
+[output contract](design/0-scribe/specs/output-contract.md)).
 
 ## Commands
 
@@ -240,7 +240,7 @@ writes the records out as Markdown files, or `--as jsonl` for one file per
 table; neither includes the archives. Memory stays files under
 `memory/`. `config.toml` holds configured tags, catalog cadence, session age,
 redaction and activity instructions. The layout and every key are in the
-[store spec](design/scribe/specs/store.md).
+[store spec](design/0-scribe/specs/store.md).
 
 A store that another user owns or could write, a linked file, and a record
 from a newer build are refused. List, show, search, brief and transcript
@@ -369,7 +369,7 @@ run that stopped part way. Every child it runs (`curl`, `npm`, `init`) runs in
 its own process group with a deadline, and gets only `PATH`, `HOME`, `USER`,
 `LOGNAME`, the locale and `TMPDIR`, plus the proxy, trust-store and npm
 configuration variables the download needs
-([decision](design/scribe/4_decisions.md#scribe-update-runs-supervised-children)).
+([decision](design/0-scribe/4_decisions.md#scribe-update-runs-supervised-children)).
 
 ## Codex plugin
 
@@ -676,7 +676,7 @@ non-empty `CLICOLOR_FORCE` overrides `TERM=dumb` and never overrides
 
 Exit status is 0 on success, 1 when a command fails and 2 on a usage error.
 `--json` is the contract in the
-[output spec](design/scribe/specs/output-contract.md): a list is
+[output spec](design/0-scribe/specs/output-contract.md): a list is
 `{"<entries|sessions|proposals|tags|hits|transcripts>": [...], "total": N, "truncated": false, "warnings": [...]}`,
 one record is an object, and an error in JSON mode is one `{"error", "code"}`
 object on stderr.
@@ -708,7 +708,7 @@ plugin/.orbit-plugin/  Orbit plugin
 plugin/orbit-codex/    generated Orbit plugin with additional Codex path settings
 npm/                   npm proxy that downloads and verifies a release binary
 skills/scribe/         canonical skill, embedded by scribe init
-docs/design/scribe/    design, decisions and specs
+docs/design/0-scribe/    design, decisions and specs
 scripts/               gates run by make ci-fast (structure, README links, feature board)
 ```
 

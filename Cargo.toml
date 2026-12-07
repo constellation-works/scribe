@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-# The crates and why: docs/design/scribe/4_decisions.md. A new member needs a
+# The crates and why: docs/design/0-scribe/4_decisions.md. A new member needs a
 # policy entry in scripts/check-dependency-direction.sh and a row in
 # ARCHITECTURE.md.
 members = [
@@ -47,7 +47,7 @@ rusqlite = { version = "0.43", default-features = false, features = ["bundled"] 
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# The cite's prompt_sha256 (docs/design/scribe/2_design.md §4.1). RustCrypto,
+# The cite's prompt_sha256 (docs/design/0-scribe/2_design.md §4.1). RustCrypto,
 # MIT or Apache-2.0; no default features beyond std.
 sha2 = "0.11"
 tempfile = "3"
@@ -56,14 +56,14 @@ time = { version = "0.3", features = ["formatting", "macros", "parsing", "serde"
 # config.toml is read, never written by scribe: the parser and serde only, no
 # writer and no `debug` feature (which would pull terminal crates).
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
-# NFC for the verbatim check (docs/design/scribe/2_design.md §6.4).
+# NFC for the verbatim check (docs/design/0-scribe/2_design.md §6.4).
 unicode-normalization = "0.1"
 # Test-only display-width checks for table alignment and truncation
 # (STD-01 R14, R15): a wide CJK character or emoji takes two, a combining
 # mark none. MIT or Apache-2.0, no dependencies.
 unicode-width = { version = "0.2", default-features = false }
 # Entry and session frontmatter. The YAML organization's maintained
-# continuation of serde_yaml; why this one: docs/design/scribe/4_decisions.md
+# continuation of serde_yaml; why this one: docs/design/0-scribe/4_decisions.md
 # ("Frontmatter is parsed by yaml_serde").
 yaml_serde = "0.10"
 tracing = "0.1"

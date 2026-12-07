@@ -1,4 +1,4 @@
-//! End-to-end tests of action tags (docs/design/scribe/2_design.md §4.6):
+//! End-to-end tests of action tags (docs/design/0-scribe/2_design.md §4.6):
 //! `#scribe <tag>:` markers handed to the agent, a stored transcript window, a
 //! config-marked action tag, agent entries with their cancel window and
 //! quote check, `#scribe retire` on an agent's entry, pickups, the

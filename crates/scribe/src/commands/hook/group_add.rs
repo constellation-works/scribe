@@ -1,5 +1,5 @@
 //! `/scribe group add <slug> <session-id>...`: add past sessions to a project
-//! group on a typed line (docs/design/scribe/2_design.md §4.4): the
+//! group on a typed line (docs/design/0-scribe/2_design.md §4.4): the
 //! arguments, then the hook app's `group add`.
 //!
 //! The caller has already checked that the prompt is a typed user turn and

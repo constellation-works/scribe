@@ -33,7 +33,7 @@
 #
 # The crates, the declared layer orders and these guards are written down in
 # ARCHITECTURE.md, from the architecture spec's Guards section
-# (docs/design/scribe/specs/architecture.md); change them and this script in
+# (docs/design/0-scribe/specs/architecture.md); change them and this script in
 # the same commit (STD-02 R6).
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -1021,7 +1021,7 @@ DECLARED_ORDERS = {
     ("scribe", ("output",)): os.environ["OUTPUT_ORDER"].split(),
 }
 
-# scribe-store's lower units (docs/design/scribe/specs/store-layout.md):
+# scribe-store's lower units (docs/design/0-scribe/specs/store-layout.md):
 # driver/ imports none of db/, repository/, codec/ and Store; codec/ imports
 # none of db/, repository/ and Store, and nothing of driver/, so it does no
 # I/O. A path is resolved through the crate root's re-exports, so

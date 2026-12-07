@@ -1,5 +1,5 @@
 //! `pickups.json`: consumers' notes on action entries
-//! (docs/design/scribe/2_design.md §4.6).
+//! (docs/design/0-scribe/2_design.md §4.6).
 
 use super::Pickups;
 use super::{Access, ReadWrite};

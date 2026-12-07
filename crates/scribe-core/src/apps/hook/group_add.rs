@@ -1,5 +1,5 @@
 //! `/scribe group add <slug> <session-id>...`: add past sessions to a project
-//! group on a typed line (docs/design/scribe/2_design.md §4.4; ORB-27707
+//! group on a typed line (docs/design/0-scribe/2_design.md §4.4; ORB-27707
 //! step 3b).
 //!
 //! The caller has already checked that the prompt is a typed user turn and

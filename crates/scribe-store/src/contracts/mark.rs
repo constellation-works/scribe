@@ -1,5 +1,5 @@
 //! The mark shapes the store keeps: one marker's outcome as `marks.json`
-//! keeps it, ids and codes only, never words (docs/design/scribe/2_design.md
+//! keeps it, ids and codes only, never words (docs/design/0-scribe/2_design.md
 //! §14.5). The marker scanning is the domain's `capture`; refusing a marker
 //! is the mark app's rule.
 

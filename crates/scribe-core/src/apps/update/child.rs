@@ -1,5 +1,5 @@
 //! The adapter behind the update flow's [`Children`] port: the one place
-//! scribe runs a child process (docs/design/scribe/4_decisions.md,
+//! scribe runs a child process (docs/design/0-scribe/4_decisions.md,
 //! "`scribe update` runs supervised children"). It runs exactly three fixed
 //! command shapes, never through a shell: `curl` for one HTTPS download,
 //! `npm install -g` for one package, and the new binary's `init` for one
@@ -180,7 +180,8 @@ fn supervise(
         .stderr(Cap::truncate(STDERR_CAP));
     #[expect(
         clippy::disallowed_methods,
-        reason = "scribe update's one child-process boundary (docs/design/scribe/4_decisions.md); \
+        reason = "scribe update's one child-process boundary \
+            (docs/design/0-scribe/4_decisions.md); \
             cw-supervise owns the group, deadline and sweep"
     )]
     let outcome = run.run();

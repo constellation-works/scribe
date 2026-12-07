@@ -1,5 +1,5 @@
 //! `scribe store migrate`: import the archives a file store left into
-//! `scribe.db` now (docs/design/scribe/2_design.md §15.7, §15.9 phase 8).
+//! `scribe.db` now (docs/design/0-scribe/2_design.md §15.7, §15.9 phase 8).
 //! Every write makes the same import on its own; this verb lets the user
 //! choose the moment. An archive import is refused (`migrate_blocked`) while
 //! a session is switched on or a rebuild checkpoint waits, and that refuses

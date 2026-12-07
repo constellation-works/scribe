@@ -1,5 +1,5 @@
 //! `marks.json`: each `#scribe` annotation marker's outcome
-//! (docs/design/scribe/2_design.md §14.5).
+//! (docs/design/0-scribe/2_design.md §14.5).
 
 use super::Marks;
 use super::{Access, ReadWrite};

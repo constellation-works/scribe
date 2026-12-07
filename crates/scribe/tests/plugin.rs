@@ -1,5 +1,5 @@
 //! End-to-end tests of `scribe plugin call`, the Orbit exec backend
-//! (docs/design/scribe/2_design.md §1, §10 S5): every outcome other than a
+//! (docs/design/0-scribe/2_design.md §1, §10 S5): every outcome other than a
 //! routine tool's report is one error envelope with exit 0. The manifest's
 //! contract tests are compiled in from the plugin tree.
 #![cfg(unix)]

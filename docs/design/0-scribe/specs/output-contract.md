@@ -397,7 +397,7 @@ origin}`). Each capture field is `null` when the tag has no such rule;
 `from` is `user`, `assistant` or `both`, `route` `propose` or `write`, and
 (phase 2) `max_open` the most open claims the tag may hold: its config
 value, else 10 (origin `shipped`) for a tag with a route, else `null`
-(docs/design/scribe/specs/catchers.md); `origin` has
+(docs/design/0-scribe/specs/catchers.md); `origin` has
 one `{source, file, line}` per field, `source` `shipped`, `config` or
 `none`, and `file` and `line` set only for `config` (the config file and
 the 1-based line of the key). The lookup takes a name or alias and is

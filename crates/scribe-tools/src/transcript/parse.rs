@@ -1,5 +1,5 @@
 //! Claude Code transcripts: the session's JSONL file, read into typed
-//! messages (docs/design/scribe/2_design.md §2).
+//! messages (docs/design/0-scribe/2_design.md §2).
 //!
 //! Each line of a transcript is one JSON object. The lines this module keeps
 //! are `type: "user"` and `type: "assistant"` with a `uuid`, a `timestamp`
@@ -155,7 +155,7 @@ impl UserTurn {
     }
 }
 
-/// A model-free reading of a transcript (docs/design/scribe/2_design.md §5.8).
+/// A model-free reading of a transcript (docs/design/0-scribe/2_design.md §5.8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Survey {
     /// The first kept message, if the file has one.

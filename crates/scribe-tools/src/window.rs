@@ -2,7 +2,7 @@
 //! ([`conversation`]) and the next consecutive messages after the record's
 //! `scribed_through` within the configured limits ([`window_with_limits`]).
 //! They take messages and text and decide nothing about a record
-//! (docs/design/scribe/specs/architecture.md); the session app's pass builds
+//! (docs/design/0-scribe/specs/architecture.md); the session app's pass builds
 //! its request from them.
 
 use scribe_store::entry::Speaker;

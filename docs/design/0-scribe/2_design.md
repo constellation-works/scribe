@@ -5,7 +5,7 @@ created_date: 2026-11-02
 updated_date: 2026-12-06
 last_validated: 2026-11-24
 status: Draft
-feature: scribe
+feature: 0-scribe
 doc_role: design
 type: design
 summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads local provider transcripts); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database, and an amendment approved 2026-12-05 (built) to §15.4–§15.6 checks `now` admission in code, shows `now` items for 2 days after their date, lets a session close one and settles closed items weekly; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the replacement jobs and §19.5 adapter deletion and config migration are built) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs.
@@ -3792,7 +3792,7 @@ earlier (§5.3's "A pass writes no tag entries" and its bounds, §7's
 steps, the `SessionStart` hook of §1, which today tells only Daniel and
 never the agent), the earlier text describes what is built today and
 carries a pointer here. It reverses
-[3_vision.md §4](./3_vision.md#4-deliberately-out-of-scope) for descriptive
+[3_vision.md §3](./3_vision.md#3-deliberately-out-of-scope) for descriptive
 memory only. The reasons and the alternatives are in
 [4_decisions.md](./4_decisions.md#scribe-keeps-a-descriptive-memory-the-pass-writes-without-approval).
 

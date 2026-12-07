@@ -1,5 +1,5 @@
 //! Id resolution for every command that takes an id
-//! (docs/design/scribe/2_design.md §1.1): an exact id, or a unique prefix of
+//! (docs/design/0-scribe/2_design.md §1.1): an exact id, or a unique prefix of
 //! at least [`crate::MIN_PREFIX`] characters. An exact id wins over a prefix;
 //! an ambiguous prefix is refused `id_ambiguous` naming up to
 //! [`crate::MAX_CANDIDATES`] candidates; an input that is not an id and is

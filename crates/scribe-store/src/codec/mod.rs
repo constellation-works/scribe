@@ -4,7 +4,7 @@
 //! an error). Kept apart from the facade so the format rules (STD-02 R16,
 //! STD-03 R10, R23) read in one place and are tested without a filesystem.
 //!
-//! Since phase 8 (docs/design/scribe/2_design.md §15.9) nothing reads a file
+//! Since phase 8 (docs/design/0-scribe/2_design.md §15.9) nothing reads a file
 //! store: the records live in `scribe.db`, and the files of the file store
 //! are archive rows. What is left here:
 //!

@@ -1,4 +1,4 @@
-//! Store writes as `scribe.db` transactions (docs/design/scribe/2_design.md
+//! Store writes as `scribe.db` transactions (docs/design/0-scribe/2_design.md
 //! §15.7, phase 7), which replace the store lock and the whole-file
 //! rewrite of every document.
 //!

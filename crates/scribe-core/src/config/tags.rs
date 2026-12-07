@@ -124,7 +124,7 @@ impl RawTag {
 }
 
 /// `[tags.<name>.capture]`: each field overrides the shipped default for
-/// that field alone (docs/design/scribe/2_design.md §11.2).
+/// that field alone (docs/design/0-scribe/2_design.md §11.2).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawCapture {

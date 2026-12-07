@@ -1,4 +1,4 @@
-//! The file store's archives in `scribe.db` (docs/design/scribe/2_design.md
+//! The file store's archives in `scribe.db` (docs/design/0-scribe/2_design.md
 //! §15.7, phase 8).
 //!
 //! - **Import.** The first write (or `scribe store migrate`) imports each

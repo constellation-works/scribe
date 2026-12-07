@@ -1,5 +1,5 @@
 //! End-to-end tests of S11's read surface through the built binary
-//! (docs/design/scribe/2_design.md §1.1, §6.8, §10 S11): `scribe search`
+//! (docs/design/0-scribe/2_design.md §1.1, §6.8, §10 S11): `scribe search`
 //! ranks without a model or an Orbit call and hides hidden records unless
 //! asked; `entry list`, `session list` and `proposal list` take the new
 //! filters, and a bad date is a usage error; every command taking an id
@@ -559,7 +559,7 @@ include!("read_surface/id_resolution.rs");
 
 #[test]
 fn a_search_table_cites_a_session_by_its_display_id_and_session_show_takes_it() {
-    // docs/design/scribe/specs/terminal-tables.md rule 5.
+    // docs/design/0-scribe/specs/terminal-tables.md rule 5.
     let fx = Fixture::seeded();
     let table = text(
         &fx.check(&["search", "merge agent PRs", "--format", "table"], Success)

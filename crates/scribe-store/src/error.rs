@@ -414,7 +414,7 @@ pub enum WriteRefusal {
     FindingCap,
     /// `instruction_not_found`: the session's transcript is not on this
     /// host or not readable, or `--instruction` is in no turn Daniel
-    /// plainly typed in it (docs/design/scribe/2_design.md §12.2).
+    /// plainly typed in it (docs/design/0-scribe/2_design.md §12.2).
     InstructionNotFound,
     /// `instruction_stale`: the instruction turn is not one of his last
     /// three typed turns, or is more than 30 minutes old.

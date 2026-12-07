@@ -1,5 +1,5 @@
 //! `session deactivate` and `session activate`: the `manual` route of a
-//! session's `active` flag (docs/design/scribe/2_design.md §5.7).
+//! session's `active` flag (docs/design/0-scribe/2_design.md §5.7).
 //!
 //! An agent or the user hides a session whose feature no longer exists, with
 //! a reason (and a cite of what says so), or shows it again, optionally

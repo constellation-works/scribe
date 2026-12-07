@@ -201,7 +201,7 @@ impl<'a> Kin<'a> {
 }
 
 /// One agent-written handoff entry shown beside a session's header
-/// (docs/design/scribe/2_design.md §16).
+/// (docs/design/0-scribe/2_design.md §16).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct HandoffPayload {
     pub(crate) id: String,

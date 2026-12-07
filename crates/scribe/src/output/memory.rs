@@ -12,7 +12,7 @@ use super::common::record::{OriginPayload, Timestamp, origin_text};
 use super::common::table::{Cell, Result, cut, left, one_line, plain_line, table, yes_no};
 
 /// One memory file (`memory show <id>`, and the writes on one;
-/// docs/design/scribe/specs/output-contract.md). Field names are a
+/// docs/design/0-scribe/specs/output-contract.md). Field names are a
 /// contract.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct MemoryPayload {

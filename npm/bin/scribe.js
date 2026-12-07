@@ -38,7 +38,7 @@ function launch(binary) {
   if (state.signal) exitWithSignal(state.signal);
 
   // The binary stays in the caller's process group, so it keeps the terminal and job control
-  // (docs/design/scribe/4_decisions.md, "The npm package is a download proxy").
+  // (docs/design/0-scribe/4_decisions.md, "The npm package is a download proxy").
   try {
     state.child = spawn(binary, process.argv.slice(2), { stdio: 'inherit' });
   } catch (err) {

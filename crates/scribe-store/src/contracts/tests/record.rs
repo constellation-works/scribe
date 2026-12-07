@@ -43,7 +43,7 @@ fn related_references_need_a_known_kind_and_a_target() {
     assert_eq!(pr.kind(), RelatedKind::Pr);
     assert_eq!(pr.target(), "constellation-works/scribe#7");
     assert_eq!(pr.to_string(), "pr:constellation-works/scribe#7");
-    let doc = "doc:scribe/docs/design/scribe/4_decisions.md#agent-records";
+    let doc = "doc:scribe/docs/design/0-scribe/4_decisions.md#agent-records";
     let parsed: Related = doc.parse().unwrap();
     assert_eq!(parsed.kind(), RelatedKind::Doc);
     assert_eq!(parsed.to_string(), doc);

@@ -27,7 +27,7 @@ Leave `crates/scribe/tests/goldens/` until the contract review finishes.
 
 ## Pointers
 - `crates/scribe-core/src/handoff.rs`
-- `docs/design/scribe/2_design.md`
+- `docs/design/0-scribe/2_design.md`
 "
     .to_owned()
 }

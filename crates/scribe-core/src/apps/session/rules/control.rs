@@ -1,5 +1,5 @@
 //! The `/scribe on|off|status|link|catalog` switch transitions
-//! (docs/design/scribe/2_design.md §5.1, §5.2, §5.4, §5.8): they change a
+//! (docs/design/0-scribe/2_design.md §5.1, §5.2, §5.4, §5.8): they change a
 //! [`ControlState`] in memory ([`switch`], [`mark_due`], [`mark_final`],
 //! [`settle`]); the store persists the result under its lock and the hook
 //! words the reply. The domain's `control` recognises the line

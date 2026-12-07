@@ -1,5 +1,5 @@
 //! End-to-end tests of S6 through the built binary
-//! (docs/design/scribe/2_design.md §3, §7, §10 S6): `scribe consistency scan`
+//! (docs/design/0-scribe/2_design.md §3, §7, §10 S6): `scribe consistency scan`
 //! with a fake `claude` opening one `supersedes` proposal for a pair the
 //! model labels and one `stale` proposal per entry due for review, never
 //! proposing a settled pair again and re-applying an interrupted approval;

@@ -5,7 +5,7 @@ created_date: 2026-11-02
 updated_date: 2026-12-06
 last_validated: 2026-11-02
 status: Draft
-feature: scribe
+feature: 0-scribe
 doc_role: decisions
 type: design
 summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22, why a `now` item is admitted by checks in code rather than the prompt (approved and built), why an inferred preference is omitted only on positive evidence, why the brief raises a claim only on a linked open question of the project, and why scribe-store is laid out by what each unit holds (driver, codec, repository, legacy, store), superseding its layout by app and the spread legacy readers.
@@ -3696,7 +3696,7 @@ Alternatives considered:
 ## scribe keeps a descriptive memory the pass writes without approval
 
 **Recorded:** 2026-11-21 · [ORB-26219] · **Overridable by Daniel** · steps (a) built (ORB-26258, store format 19), (b) built (ORB-26259, store format 20) and (c) built (ORB-26260, store format 21)
-**Reverses:** [3_vision.md §4](./3_vision.md#4-deliberately-out-of-scope)'s "no inference of preferences from behaviour", for descriptive memory only
+**Reverses:** [3_vision.md §3](./3_vision.md#3-deliberately-out-of-scope)'s "no inference of preferences from behaviour", for descriptive memory only
 **Code anchors:** `crates/scribe-core/src/apps/session/rules/pass.rs`; `crates/scribe-core/src/apps/consistency/scan.rs`; `crates/scribe-core/src/apps/hook/session_start.rs`
 
 **Superseded by:** [Memory has a personal base from every typed session and a work layer from on sessions](#memory-has-a-personal-base-from-every-typed-session-and-a-work-layer-from-on-sessions) (in part, points 2 and 9)
@@ -3875,7 +3875,7 @@ since items are scribe-authored; personal life is kept only with
 
 **Recorded:** 2026-11-21 · [ORB-26240] · **Overridable by Daniel** · proposed, not built · **points 1–7 parked 2026-11-21** ([ORB-26256], below)
 **Supersedes in part:** [scribe keeps a descriptive memory the pass writes without approval](#scribe-keeps-a-descriptive-memory-the-pass-writes-without-approval), points 2 (on sessions as the only source) and 9 (`personal = false` by default, and the presets)
-**Reverses:** [3_vision.md §4](./3_vision.md#4-deliberately-out-of-scope)'s "Scanning or cataloging sessions on scribe's own initiative", for the personal base and light catalog entries of interactive sessions only
+**Reverses:** [3_vision.md §3](./3_vision.md#3-deliberately-out-of-scope)'s "Scanning or cataloging sessions on scribe's own initiative", for the personal base and light catalog entries of interactive sessions only
 **Code anchors:** `crates/scribe-core/src/memory.rs::MemoryConfig` at `1d102b175130` (`personal`, the surviving default at the time; the personal base was parked).
 
 > **Parked 2026-11-21 ([ORB-26256]).** Daniel: "park 2-5, keep 1, 6, 7".
@@ -4019,7 +4019,7 @@ recent-sessions list prefers sessions switched on in the last 14 days.
 ## scribe reads Claude Code and Codex sessions only
 
 **Recorded:** 2026-11-21 · [ORB-26256] · **Overridable by Daniel**
-**Supersedes in part:** [3_vision.md §1](./3_vision.md#1-open-questions) question 9's three routes (a ChatGPT export import, an app connector, always-on capture), and the "importing a ChatGPT export, an app connector" lines of [scribe keeps a descriptive memory the pass writes without approval](#scribe-keeps-a-descriptive-memory-the-pass-writes-without-approval) and of design §13.11
+**Supersedes in part:** [3_vision.md §2](./3_vision.md#2-open-questions) question 9's three routes (a ChatGPT export import, an app connector, always-on capture), and the "importing a ChatGPT export, an app connector" lines of [scribe keeps a descriptive memory the pass writes without approval](#scribe-keeps-a-descriptive-memory-the-pass-writes-without-approval) and of design §13.11
 **Standing rule:** Read local provider transcripts. A hosted service, connector or ChatGPT export import requires a new decision. The original two-provider limit was extended by [Antigravity is a transcript-only provider](#antigravity-is-a-transcript-only-provider).
 
 ### Context
@@ -5330,7 +5330,7 @@ chat.
 
 ## Session aliases in piped output and the brief
 
-**Code anchors:** `crates/scribe-store/src/contracts/session.rs` (`set_aliases`); `docs/design/scribe/specs/output-contract.md` (group and session ids)
+**Code anchors:** `crates/scribe-store/src/contracts/session.rs` (`set_aliases`); `docs/design/0-scribe/specs/output-contract.md` (group and session ids)
 
 Daniel chose “Yes, s-<n> alias for open-item-7” after asking “can we only show first n letters of the session_id column?”. Piped session ids, the session-start brief and group show use the stable `s-<n>` where a sessions row exists; otherwise they use the shortest unique prefix of at least eight characters. JSON and stored references retain the full provider id. This supersedes our earlier reading of STD-01@2 §R15 for piped session ids: the accepted alias is a complete, stable identifier, and keeps agent output concise.
 

@@ -1,5 +1,5 @@
 //! The messages a session pass keeps in `scribe.db`
-//! (docs/design/scribe/2_design.md §15.7), and which of a window's turns
+//! (docs/design/0-scribe/2_design.md §15.7), and which of a window's turns
 //! they are.
 //!
 //! - **What is kept.** The user's typed turns of the window, with §5.3's

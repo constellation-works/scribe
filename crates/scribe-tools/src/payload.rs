@@ -1,4 +1,4 @@
-//! What a provider sends a hook on stdin (docs/design/scribe/2_design.md
+//! What a provider sends a hook on stdin (docs/design/0-scribe/2_design.md
 //! §4.1): the fields of each payload scribe uses, and their decoding. The
 //! payload is a claim, not authority (STD-05 R1): the hook app holds its
 //! `transcript_path` to the transcript provenance check before it acts on a

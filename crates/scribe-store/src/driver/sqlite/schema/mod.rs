@@ -1,6 +1,6 @@
 //! The schema of `scribe.db`: [`MIGRATIONS`], the one ordered list of steps,
 //! and each step in the file of the table family it creates or alters
-//! (docs/design/scribe/specs/store-layout.md, "Schema steps"). A statement that
+//! (docs/design/0-scribe/specs/store-layout.md, "Schema steps"). A statement that
 //! changes the schema appears only here (scripts/check-dependency-direction.sh).
 
 mod archive;

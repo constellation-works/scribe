@@ -1,6 +1,6 @@
 //! `scribe hook user-prompt-submit`: the payload, then
 //! the hook app's `UserPromptSubmit`, which echoes the `#scribe` markers of a typed
-//! prompt and apply its settling commands (docs/design/scribe/2_design.md
+//! prompt and apply its settling commands (docs/design/0-scribe/2_design.md
 //! §4.4, §14).
 //!
 //! A turn that is not plainly typed by the user (an agent or harness wrapper

@@ -1,20 +1,21 @@
 ---
 title: scribe — Overview
+id: DS-00
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-11-28
+updated_date: 2026-12-06
 last_validated: 2026-11-02
 status: Draft
 stage: building
 next: S7 discussions unfiled
-feature: scribe
+feature: 0-scribe
 doc_role: overview
 type: design
 summary: A standalone Rust CLI and Orbit plugin that records explicit preferences, catalogs sessions Daniel turns on or names, and lets agents search and manage attributed records through the CLI and one skill.
 tags: [scribe]
 paths: ["crates/**", "plugin/**"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21744, ORB-21404, ORB-23849, ORB-23892, ORB-25977, ORB-25980, ORB-25983, ORB-25987, ORB-27638, ORB-27655, ORB-27656, ORB-27657, ORB-27911]
+related_artifacts: [ORB-21747, ORB-21744, ORB-21404, ORB-23849, ORB-23892, ORB-25977, ORB-25980, ORB-25983, ORB-25987, ORB-27638, ORB-27655, ORB-27656, ORB-27657, ORB-27911, ORB-33403]
 ---
 
 # scribe — Overview
@@ -207,6 +208,10 @@ can override.
 
 ## 5. At a glance
 
+This folder is the design for scribe as a whole (`DS-00`). scribe has no separate
+feature folder, so every mechanism is designed here. Where it is heading is in
+[3_vision.md](./3_vision.md).
+
 | Concern | Where it lives | Slice |
 |---------|--------------------|-------|
 | Entries, proposals, memory and the store | `crates/scribe-core/src/apps/{entry,proposal,memory}/`, `crates/scribe-store/` | S1, later slices |
@@ -243,5 +248,6 @@ can override.
 - [ORB-27656] — built open-item answer, close and state commands.
 - [ORB-27657] — added open items to the brief and labels to search.
 - [ORB-27911] — removed `ask`, the tmux popup and in-process model calls.
+- [ORB-33403] — moved this folder to `0-scribe`, gave it the id `DS-00` and added the outcome to the vision.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

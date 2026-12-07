@@ -1,5 +1,5 @@
 //! `memory/`: the profile, `now` items and milestones
-//! (docs/design/scribe/2_design.md §15.5, §15.6), written whole through
+//! (docs/design/0-scribe/2_design.md §15.5, §15.6), written whole through
 //! `write_atomic` and kept in step with `scribe.db` by the memory journal.
 //!
 //! - **Reads** take no lock and write nothing. With a journal left open by a

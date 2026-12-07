@@ -1,5 +1,5 @@
 //! `scribe consistency scan` (ORB-27707 step 3d), the consistency routine's
-//! job (docs/design/scribe/2_design.md §7). The CLI's `consistency.rs`
+//! job (docs/design/0-scribe/2_design.md §7). The CLI's `consistency.rs`
 //! documents the steps; this is their order. It calls no model (ORB-27911 step
 //! 2a).
 

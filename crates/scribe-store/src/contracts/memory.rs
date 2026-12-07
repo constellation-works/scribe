@@ -1,4 +1,4 @@
-//! The memory shapes the store reads and writes (docs/design/scribe/2_design.md
+//! The memory shapes the store reads and writes (docs/design/0-scribe/2_design.md
 //! §15.5, §15.6): a `now` item and a milestone with their file stems and
 //! front matter, an undated pending candidate, the profile as the block shows
 //! it, and the codes a refused element is counted by. The memory app checks

@@ -1,5 +1,5 @@
 //! Whether a session record still describes something current, and who
-//! cataloged it (docs/design/scribe/2_design.md §3, §5.7, store format 4).
+//! cataloged it (docs/design/0-scribe/2_design.md §3, §5.7, store format 4).
 //!
 //! `active` is a second state axis beside a session's `status`: `status`
 //! says whether the session has ended, `active` whether its content still

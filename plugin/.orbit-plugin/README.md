@@ -14,7 +14,7 @@ It uses `scribe plugin call` as its exec backend. Every tool has
 | `scribe-group-close` | `scribe.group-close-prepare`, `scribe.group-close-apply` | None |
 
 Settle proposals through typed `#scribe approve|reject` prompts.
-[Plugin design](../../docs/design/scribe/2_design.md#1-boundary-and-surfaces)
+[Plugin design](../../docs/design/0-scribe/2_design.md#1-boundary-and-surfaces)
 
 ## Install (operator)
 

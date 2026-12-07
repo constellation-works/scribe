@@ -1,4 +1,4 @@
-//! The origin guard (docs/design/scribe/2_design.md §4.1): whether a user
+//! The origin guard (docs/design/0-scribe/2_design.md §4.1): whether a user
 //! turn, or one Claude Code transcript line, was written by an agent or the
 //! harness rather than plainly typed by Daniel. Transcript parsing and
 //! `#scribe` capture both apply it; it is re-exported from
@@ -40,7 +40,7 @@ const AGENT_WRAPPERS: &[&str] = &[
 ];
 
 /// Origin claims read from a Claude Code transcript line or hook payload
-/// (docs/design/scribe/2_design.md §4.1).
+/// (docs/design/0-scribe/2_design.md §4.1).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OriginClaims {
     invalid: bool,
@@ -286,7 +286,7 @@ pub(crate) fn line_refused(line: &[u8]) -> bool {
     }
 }
 
-/// The origin guard (docs/design/scribe/2_design.md §4.1): whether a user
+/// The origin guard (docs/design/0-scribe/2_design.md §4.1): whether a user
 /// turn was written by an agent or the harness, not plainly typed by
 /// Daniel. `origins` are the turn's origin claims where the harness gives
 /// them (`source`, `prompt_source`, `origin`, `prompt_origin`, `turn_origin`);

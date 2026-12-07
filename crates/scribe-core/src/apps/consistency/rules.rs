@@ -1,4 +1,4 @@
-//! The consistency scan's stale step (docs/design/scribe/2_design.md §7):
+//! The consistency scan's stale step (docs/design/0-scribe/2_design.md §7):
 //! which entries are due for review, and the `stale` draft for each. Pure
 //! functions over loaded records: no I/O (STD-02 R5).
 

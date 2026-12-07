@@ -1,5 +1,5 @@
 //! Pure memory-refresh request, answer, basis and Orbit apply shapes
-//! (docs/design/scribe/2_design.md §15.6, §19.3.5).
+//! (docs/design/0-scribe/2_design.md §15.6, §19.3.5).
 //!
 //! No I/O and no store writes (STD-02 R5).
 

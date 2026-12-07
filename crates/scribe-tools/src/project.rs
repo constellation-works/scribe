@@ -1,4 +1,4 @@
-//! The project a session's cwd belongs to (docs/design/scribe/2_design.md
+//! The project a session's cwd belongs to (docs/design/0-scribe/2_design.md
 //! §3): the repository name from the git remote, else the cwd's basename.
 //!
 //! Read from git's own files, without running git: walk up from the cwd to

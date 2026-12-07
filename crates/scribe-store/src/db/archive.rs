@@ -1,4 +1,4 @@
-//! The archive tables (docs/design/scribe/2_design.md §15.7, phase 8): the
+//! The archive tables (docs/design/0-scribe/2_design.md §15.7, phase 8): the
 //! records of the `pre-sqlite-<date>/` and `pre-issue-<date>/` directories
 //! the file store left, imported once and kept as JSON so `forget` can
 //! erase from them without a file decoder.

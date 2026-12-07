@@ -1,7 +1,7 @@
 ---
 title: Design Doc Conventions
 owner: claude
-last_updated: 2026-09-26
+last_updated: 2026-12-06
 status: Accepted
 ---
 
@@ -16,7 +16,7 @@ Orbit's `docs/design/CONVENTIONS.md` (the source this template follows).
 docs/design/<feature>/
 ├── 1_overview.md     what and why
 ├── 2_design.md       how it works today; ends with Concerns & Honest Limitations
-├── 3_vision.md       open questions and directions, labelled as speculation
+├── 3_vision.md       the outcome the work heads toward, then open questions
 ├── 4_decisions.md    titled decisions with Context · Decision · Consequences (Cost:)
 ├── specs/            one prescriptive mechanism contract per file
 └── references/       glossary and other lookup docs
@@ -31,6 +31,25 @@ mv docs/design/<feature>/specs/_mechanism.md docs/design/<feature>/specs/<mechan
 
 Folder names are lowercase, hyphenated and singular. No `README.md`,
 roadmap, changelog or tutorial inside a feature folder.
+
+### The project design
+
+[`docs/design/0-scribe/`](0-scribe/1_overview.md) is the design for scribe as a whole. The `0-`
+prefix sorts it first, and its entry doc carries `id: DS-00`. It follows the scaffold
+above with these differences:
+
+- `3_vision.md` is required. It gives the high-level picture scribe is striving towards,
+  then open questions and references. It does not say how, for whom or by what measure;
+  those belong in the overview and the design.
+- scribe has no feature folder yet, so this folder holds the mechanisms too. Once one
+  is added, `1_overview.md` maps every feature folder once and links to the design
+  that owns a mechanism without restating it.
+
+A feature design adds `3_vision.md` when its shape is not settled, in the same form. No
+vision carries a Prior Work or What May Be Distinctive section.
+
+Feature designs are to carry ids `DS-01` onward in the order they began. Those ids are
+not assigned yet.
 
 ## 2. Frontmatter and sections
 

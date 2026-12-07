@@ -1,5 +1,5 @@
 //! `/scribe on|off|status|link|catalog` and the switch transitions behind it
-//! (docs/design/scribe/2_design.md §5.1, §5.2, §5.4, §5.8).
+//! (docs/design/0-scribe/2_design.md §5.1, §5.2, §5.4, §5.8).
 //!
 //! A prompt whose first line is `/scribe on`, `/scribe off`,
 //! `/scribe status`, `/scribe on --from <id>`, `/scribe link <id>` or

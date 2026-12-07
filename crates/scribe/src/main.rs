@@ -7,7 +7,7 @@
 //! probe, requested format and same snapshot determine the output mode. It resolves the context,
 //! runs
 //! the command through its app, renders, and settles the audit outcome. See ARCHITECTURE.md
-//! for the layers and docs/design/scribe/ for the design.
+//! for the layers and docs/design/0-scribe/ for the design.
 
 // Nothing in this crate uses `print!`: the output module writes to locked
 // handles so a closed pipe is an error value, not a panic (STD-01 R13).

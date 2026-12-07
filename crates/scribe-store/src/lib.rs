@@ -22,7 +22,7 @@
 //! - `codec/`: the current format's documents, as the export, the memory
 //!   files and rebuild checkpoints hold them, and the row checks; no I/O;
 //! - `db/`: each table family's row access, and what the store layout's later
-//!   slices move out (docs/design/scribe/specs/store-layout.md):
+//!   slices move out (docs/design/0-scribe/specs/store-layout.md):
 //!   - `db/import`: the file store's archives in `scribe.db`, imported once
 //!     and erased from by `forget` (phase 8);
 //!   - `db/write`: a store write as one `scribe.db` transaction, and the archive
@@ -39,7 +39,7 @@
 //! - `contracts/`: the record shapes, with no database or repository
 //!   access (empty until step 5 moves them in).
 //!
-//! The layout (docs/design/scribe/2_design.md §3, §15.7):
+//! The layout (docs/design/0-scribe/2_design.md §3, §15.7):
 //!
 //! ```text
 //! <root>/config.toml                        read-only to scribe

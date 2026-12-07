@@ -99,7 +99,7 @@ Agents can join with `scribe group join <slug> --author <name>`. See the [group 
 
 ### Terminal output
 
-Terminal lists fit the available width and omit optional columns when needed; the [terminal table spec](docs/design/scribe/specs/terminal-tables.md) names them. Detail views wrap long values, and times use a short UTC form: `HH:MM` today and `MM-DD HH:MM` on other days.
+Terminal lists fit the available width and omit optional columns when needed; the [terminal table spec](docs/design/0-scribe/specs/terminal-tables.md) names them. Detail views wrap long values, and times use a short UTC form: `HH:MM` today and `MM-DD HH:MM` on other days.
 
 ### Tags and audit
 
@@ -110,13 +110,13 @@ Audited mutating commands that reach admission leave audit lines in `audit.jsonl
 ## Learn more
 
 - [Guide](docs/guide.md) — Claude Code, Codex, Antigravity and Orbit install, the commands, and the data directory.
-- [Overview](docs/design/scribe/1_overview.md) — what scribe is for.
-- [Design](docs/design/scribe/2_design.md) — how the pieces work.
-- [Store and configuration](docs/design/scribe/specs/store.md) — directory layout and every config key.
-- [Catchers](docs/design/scribe/specs/catchers.md) — what a session pass keeps.
-- [Output contract](docs/design/scribe/specs/output-contract.md) — JSON shapes, streams and exit status.
+- [Overview](docs/design/0-scribe/1_overview.md) — what scribe is for.
+- [Design](docs/design/0-scribe/2_design.md) — how the pieces work.
+- [Store and configuration](docs/design/0-scribe/specs/store.md) — directory layout and every config key.
+- [Catchers](docs/design/0-scribe/specs/catchers.md) — what a session pass keeps.
+- [Output contract](docs/design/0-scribe/specs/output-contract.md) — JSON shapes, streams and exit status.
 - [Architecture](ARCHITECTURE.md) — crate layers and what may call what.
-- [Architecture spec](docs/design/scribe/specs/architecture.md) — the approved layout by app, amended to match the tree as built.
+- [Architecture spec](docs/design/0-scribe/specs/architecture.md) — the approved layout by app, amended to match the tree as built.
 - [Changelog](CHANGELOG.md) — notable changes.
 - [Releasing](RELEASING.md) — how a release is prepared, tagged and promoted.
 - [Agent skill](skills/scribe/SKILL.md) — how an agent reads and writes the records.

@@ -1,4 +1,4 @@
-//! Sessions in `scribe.db` (docs/design/scribe/2_design.md §15.7, phase 6):
+//! Sessions in `scribe.db` (docs/design/0-scribe/2_design.md §15.7, phase 6):
 //! where they are read from, `scribe store migrate`, `scribe export`, and
 //! a session's forget.
 //!

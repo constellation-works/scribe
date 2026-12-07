@@ -1,6 +1,6 @@
 # scribe — agent guide
 
-scribe is a standalone Rust CLI and Orbit plugin that records explicitly marked preferences, catalogs opted-in sessions, lets agents search and read those records through the CLI, and provides the routines that keep them current. Product behavior is in [the design](docs/design/scribe/1_overview.md); code boundaries are in [ARCHITECTURE.md](ARCHITECTURE.md).
+scribe is a standalone Rust CLI and Orbit plugin that records explicitly marked preferences, catalogs opted-in sessions, lets agents search and read those records through the CLI, and provides the routines that keep them current. Product behavior is in [the design](docs/design/0-scribe/1_overview.md); code boundaries are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Rules
 
@@ -30,12 +30,12 @@ scribe is a standalone Rust CLI and Orbit plugin that records explicitly marked 
 - Each app's `Command::audit` in `scribe-core` (`crates/scribe-core/src/apps/<app>/mod.rs`) decides whether its commands are audited. `hook` declares on its `Event` instead, and the read-only `brief`, `mark` and `search` have no `Command::audit`: they pass no audit to `composition::execute`.
 - Read commands return `None` from `Command::audit`.
 - The binary settles kit outcomes after output.
-- Audit lines carry ids and error codes, never argument values, content or model text ([decision](docs/design/scribe/4_decisions.md#mutating-commands-are-audited-through-one-guard)).
+- Audit lines carry ids and error codes, never argument values, content or model text ([decision](docs/design/0-scribe/4_decisions.md#mutating-commands-are-audited-through-one-guard)).
 - `--json` field names, the list envelope and the store's persisted shape are contracts: add fields, never rename or retype them (STD-01 R10).
 - A change to an exported document's shape bumps `FORMAT` in [codec/mod.rs](crates/scribe-store/src/codec/mod.rs).
 - A persisted-shape change appends a database migration step in [driver/sqlite/schema/](crates/scribe-store/src/driver/sqlite/schema/mod.rs).
 - Do not bump `FORMAT` unless a change also alters an exported document's shape.
-- Product behavior and decisions belong in [scribe design docs](docs/design/scribe/); new feature docs start from [the design template](docs/design/_templates/).
+- Product behavior and decisions belong in [scribe design docs](docs/design/0-scribe/); new feature docs start from [the design template](docs/design/_templates/).
 
 ## Tests
 
