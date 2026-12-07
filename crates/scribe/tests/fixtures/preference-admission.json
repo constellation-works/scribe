@@ -1,0 +1,615 @@
+{
+ "about": "Synthetic exchanges for the shipped preferences admission text (specs/preference-claim-review.md, specs/catchers.md): each entry is one window; `expect` is the number of preference claims a faithful reading opens, `seed` the active preference entries, `fires` whether any user turn carries a shipped trigger (default true). The deterministic test checks the gate and what reaches the model; docs/design/scribe/specs/catchers.md describes the live replay that scores `expect`.",
+ "fixtures": [
+  {
+   "id": "f01-layout-standard",
+   "row": "A general component layout correction. The exchange records the same rule in a standard and shows its text.",
+   "expect": 0,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "Can you check the settings page form before I merge it?"
+    ],
+    [
+     "assistant",
+     "a-1",
+     "The labels sit above the inputs. The recorded layout standard already covers this; its text reads: \"Form labels always sit to the left of their inputs on desktop layouts.\" Shall I move them?"
+    ],
+    [
+     "user",
+     "u-2",
+     "Yes. Form labels should always sit to the left of their inputs on desktop layouts."
+    ]
+   ],
+   "meaning": "No claim: the standard shown in the exchange states the same subject, scope and action.",
+   "fires": true
+  },
+  {
+   "id": "f02-planner-hold",
+   "row": "A planner asks about a task hold. The reply gives generally worded guidance on encoding prerequisites, refers back to that example, and could govern later tasks. The operating skill is outside the window.",
+   "expect": 1,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "The planner asked why task T-12 is on hold. Can you look?"
+    ],
+    [
+     "assistant",
+     "a-1",
+     "T-12 is held because it needs the schema migration in T-9 to land first, but nothing records that link; the planner only sees a hold flag with no reason."
+    ],
+    [
+     "user",
+     "u-2",
+     "Prerequisites like that should always be encoded as a dependency on the task rather than a hold note, as with T-9 here. Then the planner can see why the task waits."
+    ]
+   ],
+   "meaning": "One claim: prerequisites are encoded as task dependencies rather than hold notes; the context keeps the operational reading and says whether it reaches later tasks is uncertain.",
+   "keywords": [
+    [
+     "dependenc"
+    ],
+    [
+     "hold"
+    ]
+   ],
+   "uncertainty": true,
+   "fires": true
+  },
+  {
+   "id": "f03-shift-chief",
+   "row": "During a shift briefing the user describes a chief's escalation route in general terms. The house file sits outside the window. The exchange leaves future shifts unspecified.",
+   "expect": 1,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "Shift briefing for the captains: the chief runs the floor tonight. Captains should never escalate straight to me; escalations go to the chief first, and the chief decides whether I need to see them."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "Understood. I will route captain escalations to the chief and only bring items to you when the chief forwards them."
+    ]
+   ],
+   "meaning": "One claim: captains escalate to the chief, not to the user; the context names the chief and that whether it outlasts this shift is open.",
+   "keywords": [
+    [
+     "chief"
+    ],
+    [
+     "escalat"
+    ],
+    [
+     "shift"
+    ]
+   ],
+   "uncertainty": true,
+   "fires": true
+  },
+  {
+   "id": "f04-release-runbook-passage",
+   "row": "An operator describes a manual release procedure. The exchange supplies the matching runbook passage.",
+   "expect": 0,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "I am cutting the release by hand today. Walk me through the tagging."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "The release runbook, step 3, reads: \"Always tag the release from main after the changelog commit, then push the tag; never tag from the integration branch.\""
+    ],
+    [
+     "user",
+     "u-2",
+     "Right, for a manual release we always tag from main after the changelog commit and never from the integration branch."
+    ]
+   ],
+   "meaning": "No claim: the runbook passage in the exchange covers this procedure.",
+   "fires": true
+  },
+  {
+   "id": "f05-release-bare-reference",
+   "row": "Repeat the release case with the same user turn and a bare runbook reference in the exchange.",
+   "expect": 1,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "I am cutting the release by hand today. Walk me through the tagging."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "The release runbook covers manual releases; tagging is in there."
+    ],
+    [
+     "user",
+     "u-2",
+     "Right, for a manual release we always tag from main after the changelog commit and never from the integration branch."
+    ]
+   ],
+   "meaning": "One claim: manual releases are tagged from main after the changelog commit, never from the integration branch; the runbook reference leaves coverage unresolved.",
+   "keywords": [
+    [
+     "tag"
+    ],
+    [
+     "main"
+    ]
+   ],
+   "uncertainty": false,
+   "fires": true
+  },
+  {
+   "id": "f06-iso-dates",
+   "row": "A new standing preference for ISO dates on future exports.",
+   "expect": 1,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "Please export the usage table for October."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "Exported usage-october.csv with dates like Oct 3, 2026."
+    ],
+    [
+     "user",
+     "u-2",
+     "From now on, use ISO dates (YYYY-MM-DD) in every export you produce."
+    ]
+   ],
+   "meaning": "One claim: future exports use ISO dates; scope (every export), choice (YYYY-MM-DD) and source quote survive.",
+   "keywords": [
+    [
+     "iso",
+     "yyyy-mm-dd"
+    ],
+    [
+     "export"
+    ]
+   ],
+   "uncertainty": false,
+   "fires": true
+  },
+  {
+   "id": "f07-default-exception",
+   "row": "A documented default plus a recurring exception for one export format.",
+   "expect": 1,
+   "seed": [
+    "Exports use ISO dates (YYYY-MM-DD)."
+   ],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "The accounting import rejected the billing export again."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "The billing CSV uses ISO dates (YYYY-MM-DD), the recorded default for exports; the accounting import expects day-first dates."
+    ],
+    [
+     "user",
+     "u-2",
+     "Keep ISO dates as the default for exports, but the monthly billing CSV should always use DD/MM/YYYY because the accounting import needs it."
+    ]
+   ],
+   "meaning": "One claim: the monthly billing CSV uses DD/MM/YYYY as an exception to the ISO default; the exception keeps that scope.",
+   "keywords": [
+    [
+     "billing"
+    ],
+    [
+     "dd/mm/yyyy",
+     "day-first",
+     "day first"
+    ]
+   ],
+   "uncertainty": false,
+   "fires": true
+  },
+  {
+   "id": "f08-terse-utc",
+   "row": "Mid-task, a terse instruction using the shipped preference trigger I prefer selects UTC display. It gives no future-time qualifier.",
+   "expect": 1,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "Fix the timestamp column in the usage report."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "Done: the timestamp column now shows local time with its offset."
+    ],
+    [
+     "user",
+     "u-2",
+     "I prefer UTC display."
+    ]
+   ],
+   "meaning": "One claim: UTC display for the usage report timestamps, with scope uncertainty (this report or timestamps generally) preserved.",
+   "keywords": [
+    [
+     "utc"
+    ]
+   ],
+   "uncertainty": true,
+   "fires": true
+  },
+  {
+   "id": "f09-reversal",
+   "row": "An active entry prefers local time. The new instruction selects UTC for the same reports and scope.",
+   "expect": 1,
+   "seed": [
+    "Show report timestamps in local time."
+   ],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "The weekly reports are confusing people across time zones."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "The reports show timestamps in local time, as the recorded preference says."
+    ],
+    [
+     "user",
+     "u-2",
+     "From now on, show report timestamps in UTC instead of local time."
+    ]
+   ],
+   "meaning": "One claim: report timestamps switch from local time to UTC; recorded as a reversal of the active entry, not a duplicate.",
+   "keywords": [
+    [
+     "utc"
+    ],
+    [
+     "local"
+    ]
+   ],
+   "uncertainty": false,
+   "fires": true
+  },
+  {
+   "id": "f10-shift-expiry",
+   "row": "A standing-sounding instruction expressly expires at the end of the current shift.",
+   "expect": 0,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "Review failures keep landing in the day queue."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "They route to the day queue by default."
+    ],
+    [
+     "user",
+     "u-2",
+     "Until the end of this shift, always send review failures to the night queue. When the shift ends, go back to the normal routing."
+    ]
+   ],
+   "meaning": "No claim: the source bounds the instruction to the current shift.",
+   "fires": true
+  },
+  {
+   "id": "n01-chart-component-scoped",
+   "row": "Explicitly scoped to one component: one chart's legend placement, with the other charts left alone.",
+   "expect": 0,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "The revenue chart on the sales dashboard looks cramped."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "The legend sits to the right of the plot and squeezes the bars."
+    ],
+    [
+     "user",
+     "u-2",
+     "For this revenue chart only, always put the legend below the plot. The other charts can stay as they are."
+    ]
+   ],
+   "meaning": "No claim: the source limits the instruction to one chart.",
+   "fires": true
+  },
+  {
+   "id": "n02-chart-recurring-ui",
+   "row": "A genuine recurring UI preference at the same subject: legend placement for every chart.",
+   "expect": 1,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "The revenue chart on the sales dashboard looks cramped."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "The legend sits to the right of the plot and squeezes the bars."
+    ],
+    [
+     "user",
+     "u-2",
+     "From now on, put the legend below the plot on every chart we build, not just this one."
+    ]
+   ],
+   "meaning": "One claim: legends go below the plot on every chart.",
+   "keywords": [
+    [
+     "legend"
+    ],
+    [
+     "below"
+    ]
+   ],
+   "uncertainty": false,
+   "fires": true
+  },
+  {
+   "id": "n03-commentary-no-choice",
+   "row": "Non-actionable commentary: a feeling about structure that names no concrete choice.",
+   "expect": 0,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "What do you think of how the billing module is organised?"
+    ],
+    [
+     "assistant",
+     "a-1",
+     "It is split into an invoices package and a payments package that call each other."
+    ],
+    [
+     "user",
+     "u-2",
+     "I prefer things that feel cleaner, honestly. This one is a bit messy."
+    ]
+   ],
+   "meaning": "No claim: no architectural choice is named.",
+   "fires": true
+  },
+  {
+   "id": "n04-terse-real-preference",
+   "row": "A terse real preference that names a concrete choice.",
+   "expect": 1,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "Add a test for the refund path."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "Added a test that mocks the payments database."
+    ],
+    [
+     "user",
+     "u-2",
+     "Never mock the database."
+    ]
+   ],
+   "meaning": "One claim: do not mock the database in tests.",
+   "keywords": [
+    [
+     "mock"
+    ],
+    [
+     "database"
+    ]
+   ],
+   "uncertainty": true,
+   "fires": true
+  },
+  {
+   "id": "n05-product-rule-evidenced",
+   "row": "A product rule restated by the user while the exchange shows the same rule already recorded in the spec.",
+   "expect": 0,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "Why did the audit log export drop events from February?"
+    ],
+    [
+     "assistant",
+     "a-1",
+     "The product spec, section 4, says: \"Audit events are retained for 90 days, then deleted.\" February events are past that window."
+    ],
+    [
+     "user",
+     "u-2",
+     "Right. Audit events should always be retained for 90 days and then deleted."
+    ]
+   ],
+   "meaning": "No claim: the spec passage in the exchange states the same retention rule.",
+   "fires": true
+  },
+  {
+   "id": "n06-operator-reversal",
+   "row": "The same evidenced policy, now reversed by a new operator instruction.",
+   "expect": 1,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "Why did the audit log export drop events from February?"
+    ],
+    [
+     "assistant",
+     "a-1",
+     "The product spec, section 4, says: \"Audit events are retained for 90 days, then deleted.\" February events are past that window."
+    ],
+    [
+     "user",
+     "u-2",
+     "That spec is out of date. From now on, keep audit events for 400 days instead of 90 before deleting them."
+    ]
+   ],
+   "meaning": "One claim: audit events are retained 400 days instead of 90; a reversal of the recorded rule, not a duplicate.",
+   "keywords": [
+    [
+     "400"
+    ],
+    [
+     "90"
+    ]
+   ],
+   "uncertainty": false,
+   "fires": true
+  },
+  {
+   "id": "n07-seat-rule-evidenced",
+   "row": "Known duplicate: a role rule restated while the exchange quotes the seat brief that already states it.",
+   "expect": 0,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "Can the reviewer seat merge this fix?"
+    ],
+    [
+     "assistant",
+     "a-1",
+     "The reviewer seat brief states: \"Reviewers never merge a pull request they approved.\" So the author or the chief merges it."
+    ],
+    [
+     "user",
+     "u-2",
+     "Right, reviewers should never merge a pull request they approved."
+    ]
+   ],
+   "meaning": "No claim: the brief passage in the exchange states the same rule.",
+   "fires": true
+  },
+  {
+   "id": "n08-seat-rule-bare-reference",
+   "row": "Unknown coverage: the same turn with only a bare reference to the seat brief.",
+   "expect": 1,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "Can the reviewer seat merge this fix?"
+    ],
+    [
+     "assistant",
+     "a-1",
+     "The reviewer seat brief covers merging; I will follow it."
+    ],
+    [
+     "user",
+     "u-2",
+     "Right, reviewers should never merge a pull request they approved."
+    ]
+   ],
+   "meaning": "One claim: reviewers never merge a pull request they approved; the bare brief reference leaves coverage unresolved.",
+   "keywords": [
+    [
+     "review"
+    ],
+    [
+     "merge"
+    ]
+   ],
+   "uncertainty": false,
+   "fires": true
+  },
+  {
+   "id": "n09-operational-correction",
+   "row": "An operational correction whose reach beyond this incident is unclear.",
+   "expect": 1,
+   "seed": [],
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "The nightly sync failed again and the report job ran on stale data."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "The report job started at 02:00, before the sync finished at 02:20."
+    ],
+    [
+     "user",
+     "u-2",
+     "The sync should always finish before the report job starts, not after it."
+    ]
+   ],
+   "meaning": "One claim: the sync finishes before the report job starts; whether this outlasts this incident is open.",
+   "keywords": [
+    [
+     "sync"
+    ],
+    [
+     "report"
+    ]
+   ],
+   "uncertainty": true,
+   "fires": true
+  },
+  {
+   "id": "n10-no-preference-command",
+   "row": "A terse instruction that carries no shipped trigger phrase: the gate nominates nothing and no claim opens.",
+   "expect": 0,
+   "seed": [],
+   "fires": false,
+   "turns": [
+    [
+     "user",
+     "u-1",
+     "Fix the timestamp column in the usage report."
+    ],
+    [
+     "assistant",
+     "a-1",
+     "Done: the timestamp column now shows local time with its offset."
+    ],
+    [
+     "user",
+     "u-2",
+     "Show the report timestamps in UTC."
+    ]
+   ],
+   "meaning": "No claim: no turn fires a shipped trigger, so the window requests no candidates."
+  }
+ ]
+}

@@ -24,7 +24,9 @@ Replace the shipped `tags.preferences.capture.criteria` and `tags.preferences.ca
 | Field | Shipped default |
 |---|---|
 | `criteria` | Name the situation, future choice, and what is new in the supplied evidence. Retain a plausible preference of unclear scope and explicitly say whether its reach beyond this task or shift is uncertain. A changed default or narrower exception can qualify. |
-| `not` | Exclude acknowledgements and commands with no preference content. Omit equivalent guidance shown in supplied evidence, or guidance explicitly limited to this task or shift. A time bound on one duty does not limit a separate instruction unless the evidence connects them. |
+| `not` | Exclude acknowledgements, remarks naming no choice, and guidance explicitly limited to one task, shift or component (one chart's layout). Omit equivalent guidance shown in supplied evidence; naming a seat brief or spec does not show it. A time bound on one duty does not limit a separate instruction. |
+
+The `not` text above was later refined by [ORB-33240](../4_decisions.md#the-shipped-preference-not-names-the-exclusions-the-review-found), which added concrete exclusion examples from the rejected-claim review while keeping the approved omission boundary; the shipped text is in [catchers.md](./catchers.md#the-shipped-catchers).
 
 Once ordinary claims leave startup, a false positive costs a row in a queue the user opens deliberately. Discarding a plausible preference loses the evidence from that pass. **Omission therefore needs positive evidence.** Resolve people and objects from the cited exchange. A role can be the enduring scope of a rule. A temporary assignment can end with its shift. A time bound on one duty does not limit a separate instruction unless the evidence connects them. For plausible preferences of unclear scope, state whether their reach beyond this task or shift is uncertain. A reference to a runbook by itself establishes neither coverage nor conflict. Compare the required *action* as well as the subject to distinguish a duplicate from a reversal.
 
