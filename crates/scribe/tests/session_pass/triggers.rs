@@ -415,3 +415,53 @@ fn a_retried_preference_claim_opens_once_and_keeps_its_rejection() {
     let entries: Value = s.fx.check(Cli(&["entry", "list", "--json"]), Json);
     assert_eq!(entries["total"], 0);
 }
+
+#[test]
+fn an_indented_pasted_marker_example_does_not_suppress_its_turn() {
+    // §5.3: a four-space-indented `#scribe` example in a paste is code, not
+    // a marker. A turn opening with one still fires its own-text trigger,
+    // while an unindented pasted marker still excludes its whole turn, in
+    // both preparation (the firing turns the model sees) and verification
+    // (the claim the model may open).
+    let s = Setup::new();
+    let quote = "I prefer short column names.";
+    let indented =
+        format!("<pasted_content>\n    #scribe preferences: sample\n</pasted_content>\n{quote}");
+    let marked =
+        format!("{quote}\n<pasted_content>\n#scribe preferences: sample\n</pasted_content>");
+    s.write(
+        ON,
+        &[
+            line("user", "u-indented", &indented),
+            line("user", "u-marked", &marked),
+        ],
+    );
+    let mut body = answer();
+    body["candidates"] = json!([
+        {"quote": quote, "message": "u-indented", "tag": "preferences"},
+        {"quote": quote, "message": "u-marked", "tag": "preferences"},
+    ]);
+    s.answer(&body);
+    s.scribe("/scribe on");
+    s.pass_session(ON);
+    let prompts = s.prompts();
+    assert!(
+        prompts
+            .iter()
+            .any(|p| p.contains("- message u-indented (the user's turn): tag preferences")),
+        "{prompts:?}"
+    );
+    assert!(
+        prompts
+            .iter()
+            .all(|p| !p.contains("- message u-marked (the user's turn): tag preferences")),
+        "{prompts:?}"
+    );
+    let listed = proposals(&s);
+    assert_eq!(listed["total"], 1, "{listed}");
+    assert_eq!(listed["proposals"][0]["candidate"]["quote"], quote);
+    assert_eq!(
+        listed["proposals"][0]["candidate"]["cite"]["message"],
+        "u-indented"
+    );
+}
