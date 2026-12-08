@@ -1222,6 +1222,25 @@ for pragma in 'PRAGMA journal_mode = WAL' 'PRAGMA synchronous = FULL' 'PRAGMA us
 done
 
 # --- check-dependency-direction.sh: unit import cycles & in-layer order (STD-02 R6, R39) ---
+# Retired DB modules stay absent (STD-02 R17): files and directories are both
+# guarded, including the removed archive and import paths.
+for retired in \
+  crates/scribe-store/src/db/archive.rs \
+  crates/scribe-store/src/db/import.rs \
+  crates/scribe-store/src/db/import; do
+  bad=$(store_tree "store-retired-$n")
+  if [[ "$retired" == */db/import ]]; then
+    mkdir -p "$bad/$retired"
+  else
+    printf '//! retired module\n' >"$bad/$retired"
+  fi
+  expect fail check-dependency-direction.sh "$bad" "retired store path $retired"
+  if ! grep -Fq "retired path exists again: $retired" "$work/out"; then
+    echo "check-gates: FAIL: missing retired-path diagnostic for $retired" >&2
+    fail=1
+  fi
+done
+
 # 1. Crate-level cycle (two crates mutually depending in [dependencies]).
 cyc_crate=$(tree cycle-crate-bad)
 printf '[package]\nname = "scribe-core"\n\n[dependencies]\nscribe = { path = "../scribe" }\n' \
@@ -1828,8 +1847,9 @@ fi
 
 # 4. In-layer order enforcement without a cycle (upward edge and unlisted module).
 ord_db_bad=$(store_tree order-db-upward)
-printf '//! archive\nuse super::locks;\n' >"$ord_db_bad/crates/scribe-store/src/db/archive.rs"
-expect fail check-dependency-direction.sh "$ord_db_bad" "upward edge in scribe-store::db (archive -> locks)"
+printf '//! locks\nuse super::memory;\n' >"$ord_db_bad/crates/scribe-store/src/db/locks.rs"
+printf '//! memory\n' >"$ord_db_bad/crates/scribe-store/src/db/memory.rs"
+expect fail check-dependency-direction.sh "$ord_db_bad" "upward edge in scribe-store::db (locks -> memory)"
 if ! grep -Fq "not lower in the declared order" "$work/out"; then
   echo "check-gates: FAIL: missing declared order diagnostic" >&2
   fail=1
@@ -1846,16 +1866,16 @@ fi
 # Inline siblings have the same order and edge rules as file modules.
 ord_inline=$(store_tree order-db-inline)
 cat >"$ord_inline/crates/scribe-store/src/db/mod.rs" <<'EOF'
-mod archive {}
-mod locks { use super::archive; }
+mod locks {}
+mod memory { use super::locks; }
 EOF
 expect pass check-dependency-direction.sh "$ord_inline" "listed inline siblings with a downward edge"
 cat >"$ord_inline/crates/scribe-store/src/db/mod.rs" <<'EOF'
-mod archive { use super::locks; }
-mod locks {}
+mod locks { use super::memory; }
+mod memory {}
 EOF
-expect fail check-dependency-direction.sh "$ord_inline" "inline sibling upward edge (archive -> locks)"
-if ! grep -Fq "scribe-store::db: archive imports locks, which is not lower" "$work/out"; then
+expect fail check-dependency-direction.sh "$ord_inline" "inline sibling upward edge (locks -> memory)"
+if ! grep -Fq "scribe-store::db: locks imports memory, which is not lower" "$work/out"; then
   echo "check-gates: FAIL: missing inline upward-edge diagnostic" >&2
   fail=1
 fi
@@ -1896,14 +1916,14 @@ EOF
 expect pass check-dependency-direction.sh "$mixed_ok" "downward edges in plain and raw spellings, use and path"
 
 for body in \
-  $'mod r#archive { use super::locks; }\nmod locks {}' \
-  $'mod archive { use super::r#locks; }\nmod r#locks {}' \
-  $'mod r#archive { use super::r#locks; }\nmod r#locks {}' \
-  $'mod archive { fn f() { super::r#locks::g(); } }\nmod r#locks {}'; do
+  $'mod r#locks { use super::memory; }\nmod memory {}' \
+  $'mod locks { use super::r#memory; }\nmod r#memory {}' \
+  $'mod r#locks { use super::r#memory; }\nmod r#memory {}' \
+  $'mod locks { fn f() { super::r#memory::g(); } }\nmod r#memory {}'; do
   bad=$(store_tree "order-db-raw-upward-$n")
   printf '%s\n' "$body" >"$bad/crates/scribe-store/src/db/mod.rs"
   expect fail check-dependency-direction.sh "$bad" "raw upward edge: $(echo "$body" | tr -s '\n ' ' ')"
-  if ! grep -Fq "scribe-store::db: archive imports locks, which is not lower" "$work/out"; then
+  if ! grep -Fq "scribe-store::db: locks imports memory, which is not lower" "$work/out"; then
     echo "check-gates: FAIL: raw upward edge lacks the canonical diagnostic" >&2
     fail=1
   fi
@@ -1920,17 +1940,17 @@ fi
 # A root re-export names its target through a raw path; the alias resolves to the
 # canonical module, so an upward edge through it fails and a downward one passes.
 alias_up=$(store_tree order-db-raw-alias-upward)
-printf 'pub use crate::db::r#locks as enc;\n' >"$alias_up/crates/scribe-store/src/lib.rs"
-printf '//! archive\nuse crate::enc::Thing;\n' >"$alias_up/crates/scribe-store/src/db/archive.rs"
+printf 'pub use crate::db::r#memory as enc;\n' >"$alias_up/crates/scribe-store/src/lib.rs"
+printf '//! locks\nuse crate::enc::Thing;\n' >"$alias_up/crates/scribe-store/src/db/locks.rs"
+printf '//! memory\n' >"$alias_up/crates/scribe-store/src/db/memory.rs"
 expect fail check-dependency-direction.sh "$alias_up" "upward edge through a root alias of a raw path"
-if ! grep -Fq "scribe-store::db: archive imports locks, which is not lower" "$work/out"; then
+if ! grep -Fq "scribe-store::db: locks imports memory, which is not lower" "$work/out"; then
   echo "check-gates: FAIL: root alias of a raw path lacks the canonical diagnostic" >&2
   fail=1
 fi
 alias_down=$(store_tree order-db-raw-alias-downward)
-printf 'pub use crate::db::r#archive as lg;\n' >"$alias_down/crates/scribe-store/src/lib.rs"
-printf '//! archive\n' >"$alias_down/crates/scribe-store/src/db/archive.rs"
-printf '//! locks\nuse crate::lg::Thing;\n' >"$alias_down/crates/scribe-store/src/db/locks.rs"
+printf 'pub use crate::db::r#locks as lg;\n' >"$alias_down/crates/scribe-store/src/lib.rs"
+printf '//! memory\nuse crate::lg::Thing;\n' >"$alias_down/crates/scribe-store/src/db/memory.rs"
 expect pass check-dependency-direction.sh "$alias_down" "downward edge through a root alias of a raw path"
 
 # --- test cfg attributes are read as attributes (ORB-28901) ------------------

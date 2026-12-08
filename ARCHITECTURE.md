@@ -288,7 +288,7 @@ testing.rs           test support (test-support)
 - **In-layer orders (STD-02 R39):** the three multi-module layers in
   `scribe-store` import only strictly earlier units in these orders:
   - `db/`:
-    `locks < memory < groups < sessions < docs < write < documents`
+    `locks < memory < messages < groups < sessions < docs < write < documents`
   - `contracts/`:
     `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal`
   - `repository/`:
