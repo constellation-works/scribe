@@ -264,6 +264,12 @@ testing.rs           test support (test-support)
 
 - **One repository per record, never per app.** An app composes repositories
   inside one snapshot or one write.
+- **A handle holds a context beside `&Store`.** A `ReadOnly` handle holds a
+  `ReadContext` (the root, the lock wait and the `NoDatabase` port a `Snapshot`
+  supplies); a `ReadWrite` handle holds a `WriteContext` (the write's
+  connection and path, and the `AfterCommit` port for journals, stamps and
+  archive removals). Both are defined in `repository/mod.rs`, name none of
+  `Store`, `legacy/` and `db/write.rs`, and no handle method reads one yet.
 - **A snapshot only reads.** `read()` hands out `ReadOnly` repositories;
   only a `write(|tx| …)`'s `ReadWrite` repositories write, inside that
   transaction. The kit admits the command’s audit starts before commit.
@@ -275,7 +281,7 @@ testing.rs           test support (test-support)
   and its [governing decision](docs/design/0-scribe/4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
   take `db/` apart in ten slices; slice 1 moved the mechanism to `driver/`
   and the record formats to `codec/`, and slice 2 gathered the file-store
-  code in `legacy/`. `db/mod.rs` re-exports the slice 1 items for bodies
+  code in `legacy/`, and slice 3 gave each handle a context. `db/mod.rs` re-exports the slice 1 items for bodies
   not yet moved; `legacy/` imports `db/` until later folds.
 - **In-layer orders (STD-02 R39):** the three multi-module layers in
   `scribe-store` import only strictly earlier units in these orders:

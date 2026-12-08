@@ -64,7 +64,7 @@ impl Store {
             return Ok(());
         }
         let sessions = db::sessions::read_moved(&self.root)?;
-        if sessions && self.documents_moved()? {
+        if sessions && self.read().context().documents_moved()? {
             // Files an interrupted move left beside the database; the next
             // write archives them.
             return Ok(());

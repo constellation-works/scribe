@@ -176,7 +176,7 @@ impl Store {
     /// parse failure (a link, loose modes, a newer format, an I/O error)
     /// refuses the whole load.
     pub(crate) fn load_entries(&self) -> Result<(Vec<Entry>, Vec<Skipped>)> {
-        let Some(rows) = self.read_db(docs::entries)? else {
+        let Some(rows) = self.read().context().read_db(docs::entries)? else {
             self.refuse_file_store()?;
             return Ok((Vec::new(), Vec::new()));
         };
@@ -197,7 +197,7 @@ impl Store {
     /// The entry with this id.
     pub(crate) fn entry(&self, id: &EntryId) -> Result<Entry> {
         let path = self.root.join(DB_FILE);
-        if let Some(rows) = self.read_db(docs::entries)? {
+        if let Some(rows) = self.read().context().read_db(docs::entries)? {
             for row in rows {
                 match row {
                     Ok(entry) if &entry.id == id => return Ok(entry),

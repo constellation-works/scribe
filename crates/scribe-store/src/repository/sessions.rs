@@ -29,12 +29,11 @@ use crate::codec;
 use crate::db;
 use crate::db::MemoryCommit;
 use crate::db::sessions::{self as rows, SessionTx};
-use crate::driver::files;
 use crate::error::refusal;
 use crate::error::{Error, Result};
 use crate::message::NewMessage;
 use crate::{
-    CONTROL_FILE, ControlState, DB_FILE, MemoryWritten, Redactor, Related, SESSIONS_DIR, SessionId,
+    ControlState, DB_FILE, MemoryWritten, Redactor, Related, SESSIONS_DIR, SessionId,
     SessionRecord, Skipped, Store,
 };
 
@@ -754,11 +753,7 @@ impl Store {
     /// Refuses a store whose `control.json` stamp is newer than this
     /// binary: the stamp is all that file holds. Read as plain JSON.
     pub(crate) fn check_stamp(&self) -> Result<()> {
-        let path = self.root.join(CONTROL_FILE);
-        if !self.root_exists()? || !cw_fs::inspect_file(&path)? {
-            return Ok(());
-        }
-        codec::check_stamp(&path, &files::read(&path)?)
+        self.read().context().check_stamp()
     }
 
     /// Every rebuild checkpoint file of a file store,

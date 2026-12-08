@@ -18,8 +18,6 @@
 use std::path::{Path, PathBuf};
 
 use crate::codec;
-use crate::db::docs;
-use crate::driver::sqlite::Conn as Connection;
 use crate::error::Result;
 use crate::session::ControlState;
 use crate::{
@@ -55,46 +53,6 @@ pub struct ExportCounts {
 }
 
 impl Store {
-    /// Whether entries, claims, tags, marks and pickups
-    /// live in `scribe.db`. Reads only.
-    pub(crate) fn documents_moved(&self) -> Result<bool> {
-        if !self.root_exists()? {
-            return Ok(false);
-        }
-        Ok(docs::read(&self.root, |_, _, _| Ok(()))?.is_some())
-    }
-
-    /// Run `f` on the document tables when the documents live in the
-    /// database (after checking the format stamp), else `None`.
-    pub(crate) fn read_db<T>(
-        &self,
-        f: impl FnOnce(&Connection, u32, &Path) -> Result<T>,
-    ) -> Result<Option<T>> {
-        if !self.root_exists()? {
-            return Ok(None);
-        }
-        let found = docs::read(&self.root, f)?;
-        if found.is_some() {
-            self.check_stamp()?;
-        }
-        Ok(found)
-    }
-
-    /// `f` on the document tables, or nothing for a store with no
-    /// database yet; a file store is refused.
-    pub(crate) fn read_or_empty<T>(
-        &self,
-        f: impl FnOnce(&Connection, &Path) -> Result<Vec<T>>,
-    ) -> Result<Vec<T>> {
-        match self.read_db(|conn, _version, path| f(conn, path))? {
-            Some(found) => Ok(found),
-            None => {
-                self.refuse_file_store()?;
-                Ok(Vec::new())
-            }
-        }
-    }
-
     /// Rewrite the format stamps, or note it for after the write under way.
     pub(crate) fn stamp_format(&self) -> Result<()> {
         if self.after(|a| a.stamp = true) {

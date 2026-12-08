@@ -50,7 +50,7 @@ impl Marks<'_, ReadWrite> {
 impl Store {
     /// Every marker outcome, in order.
     pub(crate) fn all_marks(&self) -> Result<Vec<MarkRecord>> {
-        self.read_or_empty(docs::marks)
+        self.read().context().read_or_empty(docs::marks)
     }
 
     /// Replace the marks, in the write under way.

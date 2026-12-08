@@ -17,6 +17,15 @@
 //! callable, so a holder of a read cannot write. A [`Tx`]'s are
 //! [`ReadWrite`], and their writes join that transaction.
 //!
+//! Each repository also holds a context its [`Access`] gives it: a
+//! [`ReadContext`] from a [`Snapshot`], a [`WriteContext`] (which carries a
+//! read context) from a [`Tx`]. A context names neither [`Store`] nor
+//! `legacy/` nor `db/write.rs`: what a read does when there is no database,
+//! and the work a write leaves for after its commit, reach it through the
+//! ports [`NoDatabase`] and [`AfterCommit`], which the [`Snapshot`] and the
+//! [`Tx`] supply. Nothing in a repository reads its context yet; the
+//! record-family folds move each [`Store`] body onto it.
+//!
 //! A [`Snapshot`] reads as each read runs: every repository call opens its
 //! own read of the database (or, inside a write, sees that write's pending
 //! rows), as the store's reads always have. It does not pin one read
@@ -41,10 +50,15 @@ mod sealed {
     impl Sealed for super::ReadWrite {}
 }
 
+use std::fmt::Debug;
 use std::marker::PhantomData;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use crate::Store;
+use crate::driver::files;
+use crate::driver::sqlite::{DB_FILE, WriteConn};
 use crate::error::{Error, Result};
+use crate::{CONTROL_FILE, Store, db};
 
 pub use crate::db::{
     CaptureState, ClaudeSeenIds, CloseHeader, GroupRows, MemberWindow, ReadGroupRows, RowError,
@@ -56,12 +70,12 @@ macro_rules! repositories {
     ($($(#[$doc:meta])* $name:ident => $repo:ident;)*) => {
         impl<'s> Snapshot<'s> {
             $($(#[$doc])* #[must_use] pub fn $name(&self) -> $repo<'s, ReadOnly> {
-                $repo { store: self.store, access: PhantomData }
+                $repo { store: self.store, context: self.read, access: PhantomData }
             })*
         }
         impl<'s> Tx<'s> {
             $($(#[$doc])* #[must_use] pub fn $name(&self) -> $repo<'s, ReadWrite> {
-                $repo { store: self.store, access: PhantomData }
+                $repo { store: self.store, context: self.write, access: PhantomData }
             })*
         }
         $(
@@ -72,6 +86,8 @@ macro_rules! repositories {
             #[derive(Clone, Copy, Debug)]
             pub struct $repo<'s, A: Access = ReadOnly> {
                 store: &'s Store,
+                #[expect(dead_code, reason = "no handle method reads its context until its fold")]
+                context: A::Context<'s>,
                 access: PhantomData<A>,
             }
         )*
@@ -82,7 +98,10 @@ impl Store {
     /// A read-only view of the store: no lock and no write.
     #[must_use]
     pub fn read(&self) -> Snapshot<'_> {
-        Snapshot { store: self }
+        Snapshot {
+            store: self,
+            read: self.read_context(),
+        }
     }
 
     /// Run `f` as one store write with a [`Tx`] for its reads and writes: the
@@ -98,7 +117,7 @@ impl Store {
         &self,
         f: impl FnOnce(&Tx<'_>) -> std::result::Result<T, E>,
     ) -> std::result::Result<T, E> {
-        self.step(|| f(&Tx { store: self }))
+        self.step(|| self.in_tx(f))
     }
 
     /// [`Store::write`] that keeps its committed result when the cleanup after
@@ -113,7 +132,33 @@ impl Store {
         &self,
         f: impl FnOnce(&Tx<'_>) -> Result<T>,
     ) -> Result<(T, Result<()>)> {
-        self.write_step_with_cleanup(|| f(&Tx { store: self }))
+        self.write_step_with_cleanup(|| self.in_tx(f))
+    }
+
+    /// The root, the lock wait and the refusal of a read of this store.
+    fn read_context(&self) -> ReadContext<'_> {
+        ReadContext {
+            root: &self.root,
+            lock_wait: self.lock_wait,
+            missing: self,
+        }
+    }
+
+    /// Run `f` with a [`Tx`] on the connection of the write under way, which
+    /// the caller's step has begun.
+    fn in_tx<T, E: From<Error>>(
+        &self,
+        f: impl FnOnce(&Tx<'_>) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        let conn = db::open_writer(&self.root, self.lock_wait)?;
+        let path = self.root.join(DB_FILE);
+        let write = WriteContext {
+            read: self.read_context(),
+            conn: &conn,
+            path: &path,
+            after: self,
+        };
+        f(&Tx { store: self, write })
     }
 }
 
@@ -121,9 +166,15 @@ impl Store {
 #[derive(Clone, Copy, Debug)]
 pub struct Snapshot<'s> {
     store: &'s Store,
+    read: ReadContext<'s>,
 }
 
 impl Snapshot<'_> {
+    /// The context its repositories read with.
+    pub(crate) fn context(&self) -> ReadContext<'_> {
+        self.read
+    }
+
     /// Whether the data root exists yet; nothing is created.
     ///
     /// # Errors
@@ -140,11 +191,15 @@ impl Snapshot<'_> {
 #[derive(Clone, Copy, Debug)]
 pub struct Tx<'s> {
     store: &'s Store,
+    write: WriteContext<'s>,
 }
 
 /// What a repository may do: [`ReadOnly`] from a [`Snapshot`], [`ReadWrite`]
 /// from a [`Tx`]. Sealed, so no other capability exists.
-pub trait Access: sealed::Sealed + Clone + Copy + std::fmt::Debug {}
+pub trait Access: sealed::Sealed + Clone + Copy + Debug {
+    /// What a repository of this capability holds.
+    type Context<'s>: Clone + Copy + Debug;
+}
 
 /// The capability of a [`Snapshot`]'s repositories: their reads only. A
 /// record write is not callable on them, so a caller handed a read cannot
@@ -173,14 +228,18 @@ pub trait Access: sealed::Sealed + Clone + Copy + std::fmt::Debug {}
 #[derive(Clone, Copy, Debug)]
 pub enum ReadOnly {}
 
-impl Access for ReadOnly {}
+impl Access for ReadOnly {
+    type Context<'s> = ReadContext<'s>;
+}
 
 /// The capability of a [`Tx`]'s repositories: their reads and their writes,
 /// which join the transaction [`Store::write`] holds.
 #[derive(Clone, Copy, Debug)]
 pub enum ReadWrite {}
 
-impl Access for ReadWrite {}
+impl Access for ReadWrite {
+    type Context<'s> = WriteContext<'s>;
+}
 
 repositories! {
     /// Entries: notes, findings, handoffs, decisions and open items.
@@ -201,4 +260,148 @@ repositories! {
     marks => Marks;
     /// Consumer pickups of action entries.
     pickups => Pickups;
+}
+
+/// What a read of the store holds: the root, the lock wait, and what to do
+/// when there is no database (a [`Snapshot`] supplies the [`NoDatabase`]
+/// port). It names neither [`Store`] nor `legacy/`.
+#[derive(Clone, Copy, Debug)]
+pub struct ReadContext<'s> {
+    root: &'s Path,
+    #[expect(dead_code, reason = "no read waits on a lock until its fold")]
+    lock_wait: Duration,
+    missing: &'s dyn NoDatabase,
+}
+
+impl ReadContext<'_> {
+    /// Whether entries, claims, tags, marks and pickups live in `scribe.db`.
+    /// Reads only.
+    pub(crate) fn documents_moved(&self) -> Result<bool> {
+        if !files::inspect_root(self.root)? {
+            return Ok(false);
+        }
+        Ok(db::docs::read(self.root, |_, _, _| Ok(()))?.is_some())
+    }
+
+    /// Run `f` on the document tables when the documents live in the
+    /// database (after checking the format stamp), else `None`.
+    pub(crate) fn read_db<T>(
+        &self,
+        f: impl FnOnce(&db::Conn, u32, &Path) -> Result<T>,
+    ) -> Result<Option<T>> {
+        if !files::inspect_root(self.root)? {
+            return Ok(None);
+        }
+        let found = db::docs::read(self.root, f)?;
+        if found.is_some() {
+            self.check_stamp()?;
+        }
+        Ok(found)
+    }
+
+    /// `f` on the document tables, or nothing for a store with no
+    /// database yet, as the port decides: a file store is refused.
+    pub(crate) fn read_or_empty<T>(
+        &self,
+        f: impl FnOnce(&db::Conn, &Path) -> Result<Vec<T>>,
+    ) -> Result<Vec<T>> {
+        match self.read_db(|conn, _version, path| f(conn, path))? {
+            Some(found) => Ok(found),
+            None => {
+                self.missing.refuse()?;
+                Ok(Vec::new())
+            }
+        }
+    }
+
+    /// Refuses a store whose `control.json` stamp is newer than this
+    /// binary: the stamp is all that file holds. Read as plain JSON.
+    pub(crate) fn check_stamp(&self) -> Result<()> {
+        let path = self.root.join(CONTROL_FILE);
+        if !files::inspect_root(self.root)? || !cw_fs::inspect_file(&path)? {
+            return Ok(());
+        }
+        db::codec::check_stamp(&path, &files::read(&path)?)
+    }
+}
+
+/// What a write of the store holds: its read context, the connection of the
+/// write under way, the database path, and the work it may leave for after
+/// the commit (the [`AfterCommit`] port, which a [`Tx`] supplies). It names
+/// neither [`Store`], `legacy/` nor `db/write.rs`.
+#[derive(Clone, Copy, Debug)]
+pub struct WriteContext<'s> {
+    #[expect(dead_code, reason = "no write reads its read context until its fold")]
+    read: ReadContext<'s>,
+    #[expect(dead_code, reason = "no write uses its connection until its fold")]
+    conn: &'s WriteConn,
+    #[expect(dead_code, reason = "no write uses the database path until its fold")]
+    path: &'s Path,
+    after: &'s dyn AfterCommit,
+}
+
+impl WriteContext<'_> {
+    /// Ask for the memory journals left open to be applied after the commit;
+    /// `false` when no write is under way, so the caller does it now.
+    #[expect(dead_code, reason = "only the memory fold asks for it")]
+    pub(crate) fn journals(&self) -> bool {
+        self.after.ask(Later::Journals)
+    }
+
+    /// Ask for the format stamps to be rewritten after the commit; `false`
+    /// when no write is under way, so the caller does it now.
+    #[expect(dead_code, reason = "only the documents fold asks for it")]
+    pub(crate) fn stamp(&self) -> bool {
+        self.after.ask(Later::Stamp)
+    }
+
+    /// Ask for an imported archive path to be removed after the commit;
+    /// `false` when no write is under way, so the caller does it now.
+    #[expect(dead_code, reason = "only the importer's fold asks for it")]
+    pub(crate) fn remove_archive(&self, path: PathBuf) -> bool {
+        self.after.ask(Later::RemoveArchive(path))
+    }
+}
+
+/// The work a write leaves for after its commit.
+#[derive(Debug)]
+pub(crate) enum Later {
+    /// Apply the memory journals left open.
+    Journals,
+    /// Rewrite the format stamps.
+    Stamp,
+    /// Remove an archive directory (or leftover file) whose records are now
+    /// in the archive tables.
+    RemoveArchive(PathBuf),
+}
+
+/// What a read does when there is no database: `Err` refuses it, `Ok` reads
+/// empty. [`Store`] supplies it, from `legacy/`.
+pub(crate) trait NoDatabase: Debug {
+    /// Refuse the read of a root with no database, or accept it as empty.
+    fn refuse(&self) -> Result<()>;
+}
+
+impl NoDatabase for Store {
+    fn refuse(&self) -> Result<()> {
+        self.refuse_file_store()
+    }
+}
+
+/// Where a write asks for work after its commit. [`Store`] supplies it: the
+/// request is noted on the pending write of `db/write.rs`.
+pub(crate) trait AfterCommit: Debug {
+    /// Note `work` for after the commit; `false` when no write is under
+    /// way, so the caller does it now.
+    fn ask(&self, work: Later) -> bool;
+}
+
+impl AfterCommit for Store {
+    fn ask(&self, work: Later) -> bool {
+        self.after(|after| match work {
+            Later::Journals => after.journals = true,
+            Later::Stamp => after.stamp = true,
+            Later::RemoveArchive(path) => after.archive_removals.push(path),
+        })
+    }
 }
