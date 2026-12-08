@@ -307,7 +307,7 @@ testing.rs           test support (test-support)
   - `contracts/`:
     `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal`
   - `repository/`:
-    `sealed < ids < stamps < documents < memory < entries < messages < groups < marks < pickups < proposals < sessions < tags`
+    `sealed < ids < stamps < documents < memory < messages < entries < groups < marks < pickups < proposals < sessions < tags`
 - **The app owns product rules.** The calling app evaluates a rule requiring
   atomicity inside the store's transaction. The store owns format and
   persistence checks such as these:
@@ -516,7 +516,10 @@ express. "Module" includes any file added later.
   outside declared orders. A facade is no node, but a path through it
   (`crate::facade::item`, named or glob) is followed through any further
   re-exports to the module that defines the item, so the dependency edge and
-  any cycle it closes are kept.
+  any cycle it closes are kept. In a module layer, a reference through the
+  parent module to a type re-exported from a sibling unit or a handle whose
+  inherent methods are implemented in a sibling unit (such as `repository/mod.rs`
+  handles) resolves to that sibling unit.
   Test-only and test-support modules are excluded.
 - **App order:** every directory under `apps/` is in the order above; an app
   imports only lower apps, through their `mod.rs`; no common, shared

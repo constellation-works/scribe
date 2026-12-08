@@ -257,7 +257,7 @@ done
 # enforced with its mod.rs-only reach-in check in section 2).
 DB_ORDER='locks memory messages sessions write documents'
 CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message proposal'
-REPOSITORY_ORDER='sealed ids stamps documents memory entries messages groups marks pickups proposals sessions tags'
+REPOSITORY_ORDER='sealed ids stamps documents memory messages entries groups marks pickups proposals sessions tags'
 TOOLS_ORDER='activity_output fs host origin text voice markers project payload transcript window group_close memory_refresh session_distill'
 COMMANDS_ORDER='instruction store brief consistency entry export group hook init update mark memory proposal search session tag transcript plugin'
 OUTPUT_ORDER='common entry export group hook init update mark memory proposal search session store tag transcript brief consistency plugin'
@@ -1028,6 +1028,70 @@ def extract_resolved_refs(fp, src_dir, aliases, facades=None):
     return refs, scanned
 
 
+def resolve_impl_target(imp, scanned, file_mod, aliases, facades=None):
+    """Resolve an inherent `impl`'s target path to crate-relative segments."""
+    segs = imp.target_segments
+    if not segs:
+        return []
+    if segs[0] in ("crate", "super", "self"):
+        return resolve_to_crate(segs, imp.mod_path, aliases, facades)
+    ident = segs[0]
+    if len(segs) == 1 and ident in scanned.item_defs and imp.mod_path == file_mod:
+        return [list(imp.mod_path) + [ident]]
+    globs = []
+    for stmt in scanned.use_stmts:
+        if stmt.is_test_only:
+            continue
+        if stmt.mod_path != imp.mod_path and stmt.mod_path != imp.mod_path[: len(stmt.mod_path)]:
+            continue
+        for use_segs, binding in stmt.paths:
+            if not use_segs:
+                continue
+            if use_segs[-1] == "*":
+                globs.append((use_segs[:-1], stmt.mod_path))
+            elif (binding or use_segs[-1]) == ident:
+                return [
+                    res + list(segs[1:])
+                    for res in resolve_to_crate(use_segs, stmt.mod_path, aliases, facades)
+                ]
+    if len(segs) == 1:
+        out = []
+        for glob_segs, mod_path in globs:
+            for res in resolve_to_crate(glob_segs, mod_path, aliases, facades):
+                out.append(res + [ident])
+        return out
+    return []
+
+
+def file_calls_any_method(scanned, methods):
+    """True when non-test tokens invoke `.m(` or `::m(` for any name in `methods`."""
+    if not methods:
+        return False
+    code = scanned.code
+    n = len(code)
+    for idx in range(1, n - 1):
+        tok = code[idx]
+        if tok.kind not in ("IDENT", "RAW_IDENT"):
+            continue
+        if lex.canonical_ident(tok.text) not in methods:
+            continue
+        prev = code[idx - 1]
+        if prev.kind != "PUNCT" or prev.text not in (".", "::"):
+            continue
+        nxt = code[idx + 1]
+        if nxt.kind == "PUNCT" and (
+            nxt.text == "("
+            or (
+                nxt.text == "::"
+                and idx + 2 < n
+                and code[idx + 2].kind == "PUNCT"
+                and code[idx + 2].text == "<"
+            )
+        ):
+            return True
+    return False
+
+
 DECLARED_ORDERS = {
     ("scribe-store", ("db",)): os.environ["DB_ORDER"].split(),
     ("scribe-store", ("contracts",)): os.environ["CONTRACTS_ORDER"].split(),
@@ -1095,6 +1159,7 @@ for pkg in workspace_packages:
 
     file_refs = {}
     file_lines = {}
+    file_scanned = {}
     inline_units = collections.defaultdict(set)
     for r, dirs, files in os.walk(src_dir):
         dirs[:] = sorted(d for d in dirs if d not in ("tests", "bin"))
@@ -1102,6 +1167,7 @@ for pkg in workspace_packages:
             if f.endswith(".rs"):
                 fp = os.path.join(r, f)
                 file_refs[fp], scanned = extract_resolved_refs(fp, src_dir, aliases, facades)
+                file_scanned[fp] = scanned
                 file_lines[fp] = read_raw(fp).splitlines()
                 for m in scanned.inline_mods:
                     if m.is_test_only:
@@ -1143,6 +1209,55 @@ for pkg in workspace_packages:
         edge_loc = {}
         order_violations = []
 
+        parent_impl_types = set()
+        parent_reexports = collections.defaultdict(set)
+        sibling_impl_methods = collections.defaultdict(lambda: collections.defaultdict(set))
+        if prefix:
+            for fp, scanned in sorted(file_scanned.items()):
+                mp = tuple(file_mod_parts(src_dir, fp))
+                if mp == prefix:
+                    for stmt in scanned.use_stmts:
+                        if (
+                            stmt.is_test_only
+                            or stmt.mod_path != prefix
+                            or stmt.brace_depth != len(prefix)
+                        ):
+                            continue
+                        for segs, binding in stmt.paths:
+                            if not segs or segs[-1] == "*":
+                                continue
+                            alias_name = binding or segs[-1]
+                            for res in resolve_to_crate(segs, prefix, aliases, facades):
+                                if (
+                                    len(res) > len(prefix)
+                                    and tuple(res[: len(prefix)]) == prefix
+                                    and res[len(prefix)] in units
+                                ):
+                                    parent_reexports[alias_name].add(res[len(prefix)])
+                for imp in scanned.inherent_impls:
+                    if imp.is_test_only:
+                        continue
+                    targets = resolve_impl_target(imp, scanned, mp, aliases, facades)
+                    if imp.mod_path == prefix:
+                        for res in targets:
+                            if len(res) == len(prefix) + 1 and tuple(res[: len(prefix)]) == prefix:
+                                parent_impl_types.add(res[len(prefix)])
+                    elif (
+                        len(imp.mod_path) > len(prefix)
+                        and tuple(imp.mod_path[: len(prefix)]) == prefix
+                    ):
+                        owner_u = imp.mod_path[len(prefix)]
+                        if owner_u in units:
+                            for res in targets:
+                                if (
+                                    len(res) == len(prefix) + 1
+                                    and tuple(res[: len(prefix)]) == prefix
+                                    and res[len(prefix)] not in units
+                                ):
+                                    sibling_impl_methods[res[len(prefix)]][owner_u].update(
+                                        imp.methods
+                                    )
+
         for fp, refs in sorted(file_refs.items()):
             for mp, res, lineno in refs:
                 if len(mp) <= len(prefix) or tuple(mp[: len(prefix)]) != prefix:
@@ -1160,13 +1275,29 @@ for pkg in workspace_packages:
                 if (crate_name == "scribe-store" and not prefix and src_u == "db"
                         and res[0] == "repository" and res[1:2] and res[1] in FOLDED_LEAVES):
                     continue
-                if dst_u in units and dst_u != src_u:
-                    edges[src_u].add(dst_u)
-                    loc = f"{fp}:{lineno}"
-                    edge_loc.setdefault((src_u, dst_u), loc)
-                    if order is not None and src_u in rank and dst_u in rank:
-                        if rank[dst_u] >= rank[src_u]:
-                            order_violations.append((fp, lineno, src_u, dst_u))
+                if dst_u in units:
+                    target_units = [dst_u]
+                else:
+                    target_units = sorted(parent_reexports.get(dst_u, ()))
+                    if dst_u in sibling_impl_methods:
+                        for owner_u, methods in sorted(sibling_impl_methods[dst_u].items()):
+                            if dst_u not in parent_impl_types:
+                                if owner_u not in target_units:
+                                    target_units.append(owner_u)
+                            elif (
+                                (len(res) > len(prefix) + 1 and res[len(prefix) + 1] in methods)
+                                or file_calls_any_method(file_scanned[fp], methods)
+                            ):
+                                if owner_u not in target_units:
+                                    target_units.append(owner_u)
+                for target_u in target_units:
+                    if target_u != src_u:
+                        edges[src_u].add(target_u)
+                        loc = f"{fp}:{lineno}"
+                        edge_loc.setdefault((src_u, target_u), loc)
+                        if order is not None and src_u in rank and target_u in rank:
+                            if rank[target_u] >= rank[src_u]:
+                                order_violations.append((fp, lineno, src_u, target_u))
 
         for cyc in find_cycles(units, edges):
             locs = ", ".join(
