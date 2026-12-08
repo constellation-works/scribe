@@ -2540,6 +2540,7 @@ and weighted as his words.
 
 **Recorded:** 2026-11-10 · [ORB-23892] · **Overridable by Daniel**
 **Code anchors:** `crates/scribe-store/src/repository/documents.rs::tags` (read) and `crates/scribe-store/src/repository/documents.rs::put_tags` (write) over the `agent_tags` table; `crates/scribe-store/src/contracts/tag.rs::StoreTag` (the persisted record) and `crates/scribe-store/src/contracts/tag.rs::TagTable` (the merged table); `crates/scribe-core/src/store/tags.rs::add_agent_tag` at `f0a69e3dfe09` (historical; the `tags.json` file store, before the move into `scribe.db`)
+**Principles:** CP-1 over CP-6: `config.toml` stays Daniel's alone and agent writes stay under the store lock and audit, although one subject's tags now live in two places, which `tag list` shows with a `source` column.
 
 ### Context
 
@@ -5692,7 +5693,8 @@ scribe's own, and why:
 
 **Recorded:** 2026-11-26 · ORB-28769
 **Standard:** [STD-02@8 §R18](../../standards/STD-02-rust-architecture-and-errors/STD-02.md#logging-contracts-and-size)
-**Code anchors:** the files marked **Keep** in the table below, each over 800 lines by design (for example `crates/scribe-core/src/apps/session/rebuild.rs`)
+**Code anchors:** the files marked **Keep** in the table below, each over 800 lines by design (for example `crates/scribe-core/src/apps/session/rebuild.rs` and `crates/scribe-store/src/db/groups.rs`)
+**Principles:** CP-5, CP-6: each split or keep follows the subject a file owns, judged on measured line and method counts. CP-1 over CP-4: a Keep stays over 800 lines where its steps share an invariant, at the cost of a larger read for each reader.
 
 ### Context
 
@@ -5799,6 +5801,7 @@ files can be reassessed when their responsibilities change.
 `crates/scribe-store/src/repository/documents.rs::entries` and `put_entry`, `crates/scribe-store/src/db/memory.rs::Writer::scrub_journal`
 in `scribe-store`, and `crates/scribe-core/src/apps/proposal/verbs.rs::write_candidate_entry` in
 `scribe-core`.
+**Principles:** CP-1, CP-3: one check in the proposal app and one in the entry codec refuse a bad entry on every path, and the journal writer scrubs erased text from open and closed journals. CP-1 over CP-4: the checks run in the store rather than in each consumer, so a format change must still account for existing records.
 
 ### Decision
 
@@ -6296,6 +6299,7 @@ to zero.
 
 **Recorded:** 2026-11-26 · [ORB-28767] · **Daniel's direction** (option 2 of decision request dr-e28c0eede7f9afde)
 **Code anchors:** `crates/scribe-store/src/driver/sqlite/schema/mod.rs` (`MIGRATIONS`); `crates/scribe-store/src/driver/sqlite/mod.rs` (`database`); `crates/scribe-store/src/legacy/import.rs` (`import_at_write`, `import_file_store`), `crates/scribe-store/src/legacy/refuse.rs` (`file_store_items`, `refuse_file_store`), `crates/scribe-store/src/legacy/forget.rs`, `crates/scribe-store/src/legacy/archive.rs`; `crates/scribe-store/src/repository/mod.rs` (`ReadContext::documents_moved`); `crates/scribe-store/src/db/write.rs` (`begin`, `after_commit`); `crates/scribe-core/src/apps/store/migrate.rs`
+**Principles:** CP-1 over CP-6: a forget erases archive rows in the same commit, so its helpers stay in the legacy unit that the live path imports; CP-6 keeps each table's migration steps with its row access. CP-1 over CP-4: refusing a file store rather than reading it as empty costs a stamp read on every write.
 
 ### Context
 
