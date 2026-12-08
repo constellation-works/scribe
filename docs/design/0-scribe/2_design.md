@@ -7002,7 +7002,7 @@ session.
   not a verbatim span of at least `verbatim::MIN_QUOTE_CHARS` = 8
   characters after normalization of one of the user's typed turns in that
   session's transcript, `quote_not_found`; assistant turns and synthetic
-  harness lines do not count, text he pasted does), and `entry update` refuses
+  harness lines do not count; text he pasted does, only in a turn whose origin passes §4.1's guard), and `entry update` refuses
   adding, removing or replacing a handoff's `session:` reference
   (`handoff_session`) while still allowing edits to body, topics and
   non-session `related` references (`task:`, `pr:`, `repo:`).
@@ -7143,7 +7143,7 @@ scribe entry add --tag <tag> --author <name> --project <project> \
   a verbatim span (at least `verbatim::MIN_QUOTE_CHARS` = 8 normalized
   characters) of one of the user's plainly typed turns in that session's
   transcript (`quote_not_found`; synthetic harness lines and assistant turns
-  do not count, text he pasted does). Works in off sessions without creating a
+  do not count; text he pasted does, only in a turn whose origin passes §4.1's guard). Works in off sessions without creating a
   session record or switching the session on. A quote that `Redactor::mask`
   would alter is refused (`needs_redaction`) so stored quotes remain both
   unredacted secrets-free text and verbatim. The shared `covering_entry`

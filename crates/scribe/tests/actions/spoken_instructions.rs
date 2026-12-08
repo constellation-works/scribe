@@ -353,6 +353,115 @@ fn spoken_instruction_accepts_claude_desktop_human_turn() {
     assert_eq!(added["content"], statement);
 }
 
+/// A transcript of one user line carrying `body` and the origin claims `origin`.
+fn write_pasted_turn(fx: &Fixture, origin: Value, body: &str) {
+    let project = fx.home().join(".claude/projects/-work-scribe");
+    std::fs::create_dir_all(&project).unwrap();
+    let transcript = project.join(format!("{SESSION}.jsonl"));
+    let line = json!({
+        "type": "user",
+        "uuid": "u-paste",
+        "sessionId": SESSION,
+        "timestamp": "2026-11-22T21:52:43Z",
+        "cwd": "/work/scribe",
+        "entrypoint": "claude-desktop",
+        "origin": origin,
+        "message": {"role": "user", "content": body}
+    });
+    std::fs::write(&transcript, format!("{line}\n")).unwrap();
+    support::make_private(&transcript);
+}
+
+#[test]
+fn a_pasted_quote_is_accepted_in_a_verified_human_turn() {
+    let fx = Fixture::new();
+    let pasted = "keep progress updates short during long runs";
+    write_pasted_turn(
+        &fx,
+        json!({"kind": "human"}),
+        &format!("<pasted_content>{pasted}</pasted_content>"),
+    );
+    let added = json_of(&fx.check(
+        &[
+            "add",
+            "--tag",
+            "preferences",
+            "--author",
+            "opus",
+            "--related",
+            &format!("session:{SESSION}"),
+            "--quote",
+            pasted,
+            "--spoken",
+            "The user prefers short progress updates.",
+            "--json",
+        ],
+        Success,
+    ));
+    assert_eq!(added["quote"], pasted);
+}
+
+#[test]
+fn a_pasted_quote_is_refused_in_a_turn_the_origin_guard_rejects() {
+    let fx = Fixture::new();
+    let pasted = "keep progress updates short during long runs";
+    write_pasted_turn(
+        &fx,
+        json!({"kind": "task-notification"}),
+        &format!("<pasted_content>{pasted}</pasted_content>"),
+    );
+    assert_eq!(
+        refused(
+            &fx,
+            &[
+                "entry",
+                "add",
+                "--tag",
+                "preferences",
+                "--author",
+                "opus",
+                "--related",
+                &format!("session:{SESSION}"),
+                "--quote",
+                pasted,
+                "--spoken",
+                "The user prefers short progress updates.",
+            ]
+        ),
+        "quote_not_found"
+    );
+    assert!(!entries_of_tag(&fx, "preferences"));
+
+    // A harness wrapper inside a paste is still not his.
+    let wrapped =
+        "<task-notification>keep progress updates short during long runs</task-notification>";
+    write_pasted_turn(
+        &fx,
+        json!({"kind": "human"}),
+        &format!("<pasted_content>{wrapped}</pasted_content>"),
+    );
+    assert_eq!(
+        refused(
+            &fx,
+            &[
+                "entry",
+                "add",
+                "--tag",
+                "preferences",
+                "--author",
+                "opus",
+                "--related",
+                &format!("session:{SESSION}"),
+                "--quote",
+                pasted,
+                "--spoken",
+                "The user prefers short progress updates.",
+            ]
+        ),
+        "quote_not_found"
+    );
+}
+
 #[test]
 fn spoken_instruction_entry_remains_editable_for_content_and_metadata() {
     let fx = Fixture::new();
