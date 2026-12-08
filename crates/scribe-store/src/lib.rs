@@ -23,15 +23,20 @@
 //!   files and rebuild checkpoints hold them, and the row checks; no I/O;
 //! - `db/`: each table family's row access, and what the store layout's later
 //!   slices move out (docs/design/0-scribe/specs/store-layout.md):
-//!   - `db/import`: the file store's archives in `scribe.db`, imported once
-//!     and erased from by `forget` (phase 8);
-//!   - `db/write`: a store write as one `scribe.db` transaction, and the archive
-//!     import;
+//!   - `db/write`: a store write as one `scribe.db` transaction, which runs
+//!     the legacy import first (`legacy/import.rs`);
 //!   - `db/locks`: the session and Codex-ingestion locks and rebuild
 //!     checkpoints;
 //!   - `db/documents`: the documents as a whole: whether they moved in, the
-//!     format stamps, the first write's import and their part of `scribe
-//!     export`;
+//!     format stamps and their part of `scribe export`;
+//! - `legacy/`: the file store's archives, the one-time importer and the
+//!   refusal of a file store whose records never moved in (phase 8):
+//!   - `legacy/import`: the importer, run at the start of every write
+//!     (`import_at_write`) and by `scribe store migrate` (`import_file_store`);
+//!   - `legacy/archive`: the archive tables, which hold the imported records
+//!     as JSON;
+//!   - `legacy/forget`: erasure from the archive rows, for a forget;
+//!   - `legacy/refuse`: refusal of a root whose file store never moved in;
 //! - `repository/`: one repository per record (entries, sessions,
 //!   proposals, tags, groups, memory, messages, marks, pickups), each
 //!   with the reads and writes under it, and `ids`, the id resolution they
