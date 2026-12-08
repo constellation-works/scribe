@@ -1070,8 +1070,28 @@ def resolve_impl_target(imp, scanned, file_mod, aliases, facades=None):
     return []
 
 
-def file_calls_any_method(scanned, methods):
-    """True when non-test tokens invoke `.m(` or `::m(` for any name in `methods`."""
+def receiver_may_be_handle(code, idx, handle_names):
+    """False when the call at `code[idx]` is provably on a type other than the handle.
+
+    Only a type-named receiver can be ruled out without type inference: a
+    capitalised path segment before `.` or `::` (`Local.run()`, `Local::run()`).
+    Variables, call results, `Self` and constant-like names stay possible.
+    """
+    recv = code[idx - 2] if idx >= 2 else None
+    if recv is None or recv.kind not in ("IDENT", "RAW_IDENT"):
+        return True
+    name = lex.canonical_ident(recv.text)
+    if name in handle_names or name == "Self":
+        return True
+    return not (name[:1].isupper() and not name.isupper())
+
+
+def file_calls_any_method(scanned, methods, handle_names):
+    """True when non-test tokens invoke `.m(` or `::m(` for any name in `methods`.
+
+    A call whose receiver is a different named type does not reach the handle
+    (`handle_names` are the spellings the file may use for it).
+    """
     if not methods:
         return False
     code = scanned.code
@@ -1095,8 +1115,19 @@ def file_calls_any_method(scanned, methods):
                 and code[idx + 2].text == "<"
             )
         ):
-            return True
+            if receiver_may_be_handle(code, idx, handle_names):
+                return True
     return False
+
+
+def handle_spellings(scanned, type_name):
+    """Names a file binds the parent-defined `type_name` to (itself and `as` aliases)."""
+    names = {type_name}
+    for stmt in scanned.use_stmts:
+        for use_segs, binding in stmt.paths:
+            if use_segs and use_segs[-1] == type_name and binding:
+                names.add(binding)
+    return names
 
 
 DECLARED_ORDERS = {
@@ -1296,7 +1327,11 @@ for pkg in workspace_packages:
                                     target_units.append(owner_u)
                             elif (
                                 (len(res) > len(prefix) + 1 and res[len(prefix) + 1] in methods)
-                                or file_calls_any_method(file_scanned[fp], methods)
+                                or file_calls_any_method(
+                                    file_scanned[fp],
+                                    methods,
+                                    handle_spellings(file_scanned[fp], dst_u),
+                                )
                             ):
                                 if owner_u not in target_units:
                                     target_units.append(owner_u)
