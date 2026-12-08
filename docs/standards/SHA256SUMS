@@ -1,4 +1,4 @@
-22ad33433518d6a210d1a9a553a10204eac6e189f1a118cb4e19bed974688f75  README.md
+709029a4615b2928be2d73b5937b628a970bd080b63b5069438be37e4e0ff097  README.md
 45f0674a3fc76b4d680f966e6e289b1c4b757c5995b2f8500708a7a3b779de11  STD-01-cli-surface/CHANGELOG.md
 cc13fd88fc9d1fe52632176c5af08093af7e9d75da5c8bd8718a8cb16fc3d60e  STD-01-cli-surface/INDEX.md
 371248788169ce2f2d66dc7005d5f5c025ad2c66aafc138a8ac7321c1d5582e5  STD-01-cli-surface/STD-01.md
@@ -49,7 +49,7 @@ b138bc67c2ce9c77bfbb3c1f47fcef8d42d2382d3c2529ba56f6f40bb4a28ed4  STD-06-design-
 393f9e849f3843fca81dccaa20eb775a9cc1fb9d773c7e4bc4106bd4c1e00a14  STD-11-agent-context/INDEX.md
 dd19db2b29c03bd2e0d5b5391a6f93edb8908f86b7899516017b1b852a913ef6  STD-11-agent-context/STD-11.md
 1f07122ba967297a132477d54414e591c13d447cceaf5b03a2be840d484f1857  STD-11-agent-context/checks.md
-d8af0cf5c3f013e798e12858a5fe7ac8fd5cfeac170002d87c72ee13b1d3eab9  STD-11-agent-context/checks/agent-context.sh
+84f5c42a6d15faf6a5ea3c9d19e88318c5e80c8baecd57c9a4bb7a1ec507b8de  STD-11-agent-context/checks/agent-context.sh
 7f5da6358c40ee623b099fb60e124ad5d043a38c60046df407671dfe3d5a9a3b  STD-11-agent-context/exemplars.md
 466cda8406bae81d8d90fb442278fe8af2f8a261c1c510cfa0d9f14ded7b9c6e  STD-11-agent-context/rules.toml
 e291ecf4e6b3e88ff204b057f4d719a3678f8442a0653ef210d780fd0fbd474a  STD-11-agent-context/why.md
@@ -64,7 +64,7 @@ ec1d8aa21eb98862345a36d52b620463ed462f0fc452bdc66787fdd758e98fb1  STD-12-source-
 7cff526c10feac15930865592274badee824f6866cb8b97ebc1cd7fcddc3a881  STD-12-source-style/rust/rules.md
 0fbded8b974956d20f9bfb980be7ef1924d50e9f5c38d605ea2d4777a2e5abcd  STD-12-source-style/rust/why.md
 13c072973499f39aab3a60e438d161801243988f08f2d4e6335410357303c589  STD-12-source-style/why.md
-de56ec2a0294ddbc8f1d95e6d385f1fa3882bf8b6a8e070221da050753e862cc  canon.lock
+ff4d1b437f476f5b08388efb131b4d7a3ca0338a46803c8df8fd1ffc9db0a844  canon.lock
 15cd0d4e19dee4cf9ca4192faa4a7d94288a2005d819f2061c701019f8a999b8  check.sh
 f7084b1c6c1893df41b4aef00ac1a997f5ecadc134a0a3945feda66f1513f834  principles/CHANGELOG.md
 526e987109300c88c9f805decc4af34e34290fb4576190cb31a0fdaa96870220  principles/principles.md
