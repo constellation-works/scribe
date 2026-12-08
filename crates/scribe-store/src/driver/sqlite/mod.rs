@@ -31,9 +31,12 @@ use schema::MIGRATIONS;
 
 pub(crate) use columns::{Col, columns, from_sql, object, quoted};
 pub(crate) use cw_sqlite::Error as SqliteError;
+#[cfg(test)]
+pub(crate) use cw_sqlite::rusqlite::StatementStatus;
 pub(crate) use cw_sqlite::rusqlite::types::Value as SqlValue;
 pub(crate) use cw_sqlite::rusqlite::{
-    Error as SqlFailure, ErrorCode as SqlErrorCode, Result as SqlResult, params, params_from_iter,
+    Error as SqlFailure, ErrorCode as SqlErrorCode, OptionalExtension, Result as SqlResult,
+    Statement as SqlStatement, params, params_from_iter,
 };
 
 /// The database's file name under the store root.

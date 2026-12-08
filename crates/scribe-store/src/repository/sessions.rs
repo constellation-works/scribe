@@ -565,19 +565,6 @@ impl Store {
             .collect()
     }
 
-    fn group_session_ids(&self) -> Result<Vec<String>> {
-        Ok(self
-            .groups()?
-            .into_iter()
-            .flat_map(|g| {
-                let mut ids: Vec<String> =
-                    g.members().into_iter().map(|id| id.to_string()).collect();
-                ids.push(g.opener);
-                ids
-            })
-            .collect())
-    }
-
     fn session_id_universe(
         &self,
         loaded: &crate::repository::sessions::LoadedSessions,
@@ -626,7 +613,10 @@ impl Store {
             )
             .chain(handoffs.iter().map(|id| id.as_str().to_owned()))
             .collect();
-        ids.extend(self.group_session_ids()?);
+        for group in self.read().groups().all()? {
+            ids.extend(group.members().into_iter().map(|id| id.to_string()));
+            ids.push(group.opener);
+        }
         ids.extend(extra_ids.iter().cloned());
         ids.sort();
         ids.dedup();

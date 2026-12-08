@@ -317,9 +317,9 @@ impl StoreTestReads for Store {
 pub trait StoreTestInternals {
     /// How long a write waits for the store lock (`Store::lock_wait`).
     fn lock_wait(&self) -> std::time::Duration;
-    /// Group `id`. (`Store::group`).
+    /// Group `id`. ([`crate::repository::Groups::get`]).
     fn group(&self, id: &str) -> Result<crate::group::Group>;
-    /// Search `group`'s stored messages. (`Store::search_group_messages`).
+    /// Search `group`'s stored messages. ([`crate::repository::Groups::search_messages`]).
     fn search_group_messages(
         &self,
         group: &str,
@@ -427,7 +427,7 @@ impl StoreTestInternals for Store {
     }
 
     fn group(&self, id: &str) -> Result<crate::group::Group> {
-        Store::group(self, id)
+        self.read().groups().get(id)
     }
 
     fn search_group_messages(
@@ -435,7 +435,7 @@ impl StoreTestInternals for Store {
         group: &str,
         tokens: &[String],
     ) -> Result<crate::message::MessageSearch> {
-        Store::search_group_messages(self, group, tokens)
+        self.read().groups().search_messages(group, tokens)
     }
 
     fn entry(&self, id: &crate::EntryId) -> Result<crate::Entry> {

@@ -588,7 +588,7 @@ pub(crate) fn erase(
             )
             .map_err(err)?;
     }
-    changed += super::groups::erase_session_rows(conn, db, id, now)?;
+    changed += crate::repository::groups::erase_session_rows(conn, db, id, now)?;
     changed += conn
         .execute(
             "DELETE FROM session_links WHERE type = 'continues' AND target = ?1",

@@ -218,7 +218,9 @@ for retired in \
   crates/scribe-store/src/pickups.rs \
   crates/scribe-store/src/candidates.rs \
   crates/scribe-store/src/audit.rs \
-  crates/scribe-store/src/db/groups/close.rs \
+  crates/scribe-store/src/db/groups.rs \
+  crates/scribe-store/src/db/groups \
+  crates/scribe-store/src/repository/groups.rs \
   crates/scribe-store/src/db/archive.rs \
   crates/scribe-store/src/db/import.rs \
   crates/scribe-store/src/db/import \
@@ -253,9 +255,9 @@ done
 
 # Declared in-layer orders (STD-02 R39: layers with > ~10 units; apps/ is
 # enforced with its mod.rs-only reach-in check in section 2).
-DB_ORDER='locks memory messages groups sessions write documents'
+DB_ORDER='locks memory messages sessions write documents'
 CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message proposal'
-REPOSITORY_ORDER='sealed ids stamps documents memory entries groups marks messages pickups proposals sessions tags'
+REPOSITORY_ORDER='sealed ids stamps documents memory entries messages groups marks pickups proposals sessions tags'
 TOOLS_ORDER='activity_output fs host origin text voice markers project payload transcript window group_close memory_refresh session_distill'
 COMMANDS_ORDER='instruction store brief consistency entry export group hook init update mark memory proposal search session tag transcript plugin'
 OUTPUT_ORDER='common entry export group hook init update mark memory proposal search session store tag transcript brief consistency plugin'
@@ -540,14 +542,14 @@ ban_crate(
 
 # The record families and helpers already folded into repository/ (their SQL
 # and row mapping beside the handle) are leaves of that unit.
-FOLDED_LEAVES = ("messages", "documents", "stamps", "entries", "proposals", "tags", "marks", "pickups")
+FOLDED_LEAVES = ("messages", "documents", "stamps", "entries", "proposals", "tags", "marks", "pickups", "groups")
 
 # The folded record families name neither the old database unit nor the store
 # (apart from entries.rs's call into legacy::forget, which neither pattern reads).
 for leaf in FOLDED_LEAVES:
-    leaf_path = os.path.join(STORE, "repository", leaf + ".rs")
-    if os.path.isfile(leaf_path):
-        ban(leaf_path, r"\b(?:crate::db|Store)\b", f"{leaf} repository names neither crate::db nor Store")
+    leaf_path = os.path.join(STORE, "repository", leaf)
+    for path in (leaf_path, leaf_path + ".rs"):
+        ban(path, r"\b(?:crate::db|Store)\b", f"{leaf} repository names neither crate::db nor Store")
 
 # Only scribe-store's driver/sqlite/ uses cw-sqlite and rusqlite (and db/,
 # until the store layout's last slice deletes it), and no scribe source
@@ -1051,7 +1053,7 @@ STORE_UNIT_BANS = {
 def check_store_units(file_refs, file_lines, src_dir):
     for fp, refs in sorted(file_refs.items()):
         parts = file_mod_parts(src_dir, fp)
-        if len(parts) != 2 or parts[0] != "repository" or parts[1] not in FOLDED_LEAVES:
+        if len(parts) < 2 or parts[0] != "repository" or parts[1] not in FOLDED_LEAVES:
             continue
         for _mp, res, lineno in refs:
             if res and res[0] in ("db", "Store"):
@@ -1152,7 +1154,7 @@ for pkg in workspace_packages:
                     continue
                 dst_u = res[len(prefix)]
                 # Transitional use of a folded, independently guarded leaf
-                # (messages, the documents' SQL, the stamps): the db ->
+                # (messages, the documents' SQL, the stamps, groups): the db ->
                 # repository aggregate edge is not a cycle through a leaf that
                 # names neither db nor Store. Other repository edges remain checked.
                 if (crate_name == "scribe-store" and not prefix and src_u == "db"

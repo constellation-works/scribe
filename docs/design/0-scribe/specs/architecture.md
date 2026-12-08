@@ -286,7 +286,7 @@ legacy/              file-store archives, import, erasure and refusal
 codec/               the record formats, no I/O; the log check
 db/                  row access per remaining table and locks, until the store layout moves them
 repository/          one per record: entries, sessions, messages, proposals, tags,
-                     groups, memory, marks, pickups; the documents' shared SQL and
+                     groups (groups/), memory, marks, pickups; the documents' shared SQL and
                      row mapping (documents.rs) and the format stamps (stamps.rs)
 contracts/           record shapes
 error.rs             the store's Error and refusal codes
@@ -299,12 +299,13 @@ seed.rs, testing.rs  test support, behind test-support
 [store-layout.md](store-layout.md) splits `db/` into units named for what they
 hold, in ten slices. It is approved; slices 1 (`driver/` and `codec/`), 2 (`legacy/`) and
 3 (the handle context), 4 (messages, including SQL and its FTS index in
-`repository/messages.rs`) and 5 (the documents: entries, proposals, tags, marks and
+`repository/messages.rs`), 5 (the documents: entries, proposals, tags, marks and
 pickups with their shared SQL in `repository/documents.rs`, and the format stamps in
-`repository/stamps.rs`) are built, and this tree shows the store after them.
-`db/mod.rs` temporarily re-exports the guarded folded leaves for the remaining
-database families and the importer; the cycle gate checks those leaves separately
-until they fold.
+`repository/stamps.rs`) and 6 (the group handle, roster and membership rows, close
+evidence and Claude capture in `repository/groups/`) are built. `db/mod.rs`
+temporarily re-exports folded helpers for the remaining database families and the
+importer, and `db/sessions.rs` calls group membership erasure in
+`repository/groups/`. The cycle gate checks the folded leaves separately.
 
 Invariants:
 
@@ -314,10 +315,12 @@ Invariants:
 - **A snapshot only reads.** `read()` hands out `ReadOnly` repositories,
   on which no record write is callable; only a `write(|tx| …)`'s
   `ReadWrite` repositories write, inside that transaction. The kit admits the command’s audit starts before commit.
-- **A handle holds a context beside `&Store`.** `repository/mod.rs` defines both
+- **A handle holds a context.** `repository/mod.rs` defines the contexts
   and `Snapshot` and `Tx` build them; messages (slice 4, [ORB-32793]) and
-  the entries, proposals, tags, marks and pickups (slice 5, [ORB-32794]) read their
-  context, and a write is a savepoint on the context's connection. A `ReadOnly` handle holds a `ReadContext`: the root, the lock
+  the entries, proposals, tags, marks and pickups (slice 5, [ORB-32794]) use their
+  context. The group handle (slice 6, [ORB-32795]) holds only its context.
+  A write is a savepoint on the context's connection. A `ReadOnly` handle
+  holds a `ReadContext`: the root, the lock
   wait and the `NoDatabase` port, which says whether a read of a root with no
   database refuses or reads empty (`Snapshot` supplies `legacy::refuse`). A
   `ReadWrite` handle holds a `WriteContext`: a read context, the connection and
@@ -326,9 +329,9 @@ Invariants:
   `journals()`, `stamp()` and `remove_archive(path)` ask for work after the
   commit. The port is noted on the pending write of `db/write.rs`, so no
   thread-local of the context's own exists. The WAL truncate request
-  (`Scope::truncate_later`, `driver/sqlite/`) stays a separate registry: its
-  callers fold in slices 7 and 8, which may add a fourth request to the
-  context. `read_db`, `read_or_empty`, `documents_moved` and `check_stamp` are
+  (`Scope::truncate_later`, `driver/sqlite/`) stays a separate registry. The
+  group row writer reaches it through the driver on the context's connection.
+  `read_db`, `read_or_empty`, `documents_moved` and `check_stamp` are
   functions of the read context. The context types name none of `Store`, `legacy/` and
   `db/write.rs`; `Snapshot` and `Tx` may name all three until slice 10.
 - **The app owns product rules and use cases.** `CloseGroupOutcome`,
@@ -590,6 +593,8 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   directory; every layer with more than about ten units (`apps/`, `db/`,
   `contracts/`, `repository/`, `scribe-tools`, `commands/`, `output/`) obeys its
   declared order in `ARCHITECTURE.md`;
+- folded repositories, including all of `repository/groups/`, name neither
+  `crate::db` nor `Store`. They use the SQLite driver's re-exports;
 - the app order: an app imports only apps below it, and only through
   `apps::<app>::` paths that `mod.rs` exports; a relative `super::` path
   counts as the `crate::` path it names;

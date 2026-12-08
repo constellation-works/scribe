@@ -1,12 +1,11 @@
 //! Incremental Claude group capture, scoped to one membership position.
 
-use cw_sqlite::rusqlite::{self, Connection, OptionalExtension};
 use std::path::Path;
 
-use super::{CaptureState, GroupRows, ReadGroupRows, RowError, Rows, capture_state};
+use super::membership::{CaptureState, GroupRows, ReadGroupRows, RowError, Rows, capture_state};
 use crate::ClaudeSeen;
 use crate::SessionId;
-use crate::driver::sqlite::db_error;
+use crate::driver::sqlite::{Conn, OptionalExtension, SqlStatement, db_error};
 use crate::error::Result;
 
 /// Byte progress in a checked Claude transcript. Local file identities
@@ -82,6 +81,17 @@ impl GroupRows<'_> {
         }
         Ok(())
     }
+
+    /// Delete membership row `position`'s Claude transcript progress.
+    pub fn clear_progress(&self, position: i64) -> Rows<()> {
+        self.conn
+            .execute(
+                "DELETE FROM group_claude_progress WHERE position = ?1",
+                [position],
+            )
+            .map(drop)
+            .map_err(|e| self.fail(e))
+    }
 }
 
 impl<'c> ReadGroupRows<'c> {
@@ -108,7 +118,7 @@ impl<'c> ReadGroupRows<'c> {
 pub struct ClaudeSeenIds<'r, 'c> {
     rows: &'r ReadGroupRows<'c>,
     position: i64,
-    lookup: rusqlite::Statement<'c>,
+    lookup: SqlStatement<'c>,
 }
 
 impl ClaudeSeenIds<'_, '_> {
@@ -129,7 +139,7 @@ impl ClaudeSeenIds<'_, '_> {
 }
 
 fn snapshot(
-    conn: &Connection,
+    conn: &Conn,
     version: u32,
     path: &Path,
     session: &SessionId,
@@ -152,12 +162,4 @@ fn snapshot(
         None
     };
     Ok(Some(ClaudeGroupCapture { member, progress }))
-}
-
-pub(super) fn clear_progress(conn: &Connection, member: i64) -> rusqlite::Result<()> {
-    conn.execute(
-        "DELETE FROM group_claude_progress WHERE position = ?1",
-        [member],
-    )?;
-    Ok(())
 }

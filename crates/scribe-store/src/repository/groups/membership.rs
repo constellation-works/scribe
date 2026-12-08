@@ -1,47 +1,22 @@
-//! Group records and exclusive seat membership. Every decision and its write share
-//! the store transaction. Provider ids have no foreign key to cataloged sessions.
+//! Group rows, seat membership, and the capture window of each member.
 
-mod claude;
-mod rows;
-
-use cw_sqlite::Writer as SqliteWriter;
-use cw_sqlite::rusqlite::{self, Connection, OptionalExtension, params};
 use std::path::Path;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::memory::read;
-use super::optimize_fts;
-use crate::contracts::group::number;
-use crate::driver::sqlite::{DB_FILE, db_error, open_writer, stamp};
-use crate::error::refusal;
-use crate::group::{Group, NewGroup, Seat, SeatHold};
+use super::{ReadContext, messages};
+use crate::driver::sqlite::{
+    Conn, OptionalExtension, SqlFailure, SqlResult, WriteConn, db_error, params, stamp,
+    truncate_wal,
+};
+use crate::group::{NewGroup, SeatHold};
 use crate::message::NewMessage;
-use crate::{Error, Label, Project, Redactor, Result, SessionId, Store, WriteRefusal};
-
-pub use claude::{ClaudeCapturePosition, ClaudeGroupCapture, ClaudeSeenIds};
-pub use rows::CloseHeader;
-
-/// The handoff lookup follows the session reference and ranks active handoffs across
-/// the whole seat. A single SELECT keeps metadata, chains and handoffs in one snapshot.
-const ROSTER: &str = "
-WITH handoffs AS (
-    SELECT substr(r.value, 9) AS session, e.id, e.created, e.n
-    FROM entries e JOIN json_each(e.related) r
-    WHERE e.tag = 'handoff' AND e.status = 'active' AND substr(r.value, 1, 8) = 'session:'
-)
-SELECT g.id, g.title, g.kind, g.project, g.opened, g.closed, g.opener, g.related,
-       s.name, s.role, m.session, h.id, h.created, h.n, {summary}, {slug}
-FROM groups g LEFT JOIN group_seats s ON s.group_id = g.id
-LEFT JOIN group_members m ON m.group_id = s.group_id AND m.seat = s.name
-LEFT JOIN handoffs h ON h.session = m.session
-WHERE ?1 IS NULL OR g.id = ?1
-ORDER BY g.id DESC, s.name, m.position";
+use crate::{Error, Label, Project, Redactor, Result, SessionId};
 
 /// A membership row (alias `m`) holds its seat only while it is the seat's newest
 /// position. A session that a later member replaced keeps its row as history but
 /// holds nothing. Seat lookup and turn capture both use this one rule.
-const HOLDS_SEAT: &str = "m.position = (
+pub(super) const HOLDS_SEAT: &str = "m.position = (
                SELECT MAX(m2.position)
                FROM group_members m2
                WHERE m2.group_id = m.group_id AND m2.seat = m.seat
@@ -50,180 +25,6 @@ const HOLDS_SEAT: &str = "m.position = (
 struct RemovedMember {
     group: i64,
     removed: usize,
-}
-
-impl Store {
-    /// Groups newest first, including seats and their active handoffs.
-    pub(crate) fn groups(&self) -> Result<Vec<Group>> {
-        self.read_groups(|conn, version, path| roster(conn, version, path, None))
-    }
-
-    /// The most recently opened group in the project.
-    pub(crate) fn last_group(&self, project: &Project) -> Result<Option<crate::LastGroup>> {
-        self.read_groups(|conn, version, path| {
-            let summary = if version >= 11 { "summary" } else { "NULL" };
-            conn.query_row(
-                &format!(
-                    "SELECT id, title, closed, {summary} FROM groups \
-                    WHERE project = ?1 ORDER BY id DESC LIMIT 1"
-                ),
-                [project.as_str()],
-                |row| {
-                    Ok(crate::LastGroup {
-                        id: format!("g-{}", row.get::<_, i64>(0)?),
-                        title: row.get(1)?,
-                        closed: row.get(2)?,
-                        summary: row.get(3)?,
-                    })
-                },
-            )
-            .optional()
-            .map_err(|e| db_error("read last group from", path, e))
-        })
-    }
-
-    pub(crate) fn group_number(&self, input: &str) -> Result<i64> {
-        // Open project slugs take precedence over id prefixes.
-        let slug = self.read_groups(|conn, version, path| {
-            if version < 12 {
-                return Ok(None);
-            }
-            conn.query_row(
-                "SELECT id FROM groups WHERE slug = ?1 ORDER BY closed IS NULL DESC, id DESC LIMIT 1",
-                [input],
-                |r| r.get::<_, i64>(0),
-            )
-            .optional()
-            .map_err(|e| db_error("read group slug from", path, e))
-        })?;
-        if let Some(n) = slug {
-            return Ok(n);
-        }
-        // An exact id wins, including when a longer id starts with it.
-        let ids = self.read_groups(|conn, _version, path| {
-            let fail = |e| db_error("read group ids from", path, e);
-            let mut query = conn
-                .prepare(
-                    "SELECT 'g-' || id FROM groups WHERE instr('g-' || id, ?1) = 1 ORDER BY id",
-                )
-                .map_err(fail)?;
-            query
-                .query_map([input], |r| r.get::<_, String>(0))
-                .map_err(fail)?
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(fail)
-        })?;
-        if ids.is_empty() && number(input).is_some() {
-            return Err(self.missing_group(input));
-        }
-        crate::resolve_prefix(input, &ids)?
-            .as_deref()
-            .and_then(number)
-            .ok_or_else(|| self.missing_group(input))
-    }
-
-    /// One group by exact id or unique prefix.
-    pub(crate) fn group(&self, id: &str) -> Result<Group> {
-        let n = self.group_number(id)?;
-        self.read_groups(|conn, version, path| roster(conn, version, path, Some(n)))?
-            .pop()
-            .ok_or_else(|| self.missing_group(id))
-    }
-
-    /// Search only stored messages whose session belongs to this group.
-    /// The database checks membership in the same read as the messages.
-    pub(crate) fn search_group_messages(
-        &self,
-        group: &str,
-        tokens: &[String],
-    ) -> Result<crate::message::MessageSearch> {
-        let n = self.group_number(group)?;
-        super::search_messages(self.root(), tokens, Some(n))
-    }
-
-    /// Run `f` over the group rows of one write step: the store's lock and
-    /// transaction (the write under way, when there is one), with `action`
-    /// naming the write in a database error.
-    pub(crate) fn group_rows<T>(
-        &self,
-        action: &'static str,
-        f: impl FnOnce(&GroupRows<'_>) -> Result<T>,
-    ) -> Result<T> {
-        self.write_step(|| {
-            let conn = open_writer(self.root(), self.lock_wait)?;
-            let path = self.root().join(DB_FILE);
-            f(&GroupRows {
-                rows: ReadGroupRows {
-                    conn: &conn,
-                    version: conn.version(),
-                    path: &path,
-                    action,
-                },
-                writer: &conn,
-            })
-        })
-    }
-
-    /// Run `f` over the group rows of one read inside one read transaction, so
-    /// that its reads see one state; `T::default()` before the store has
-    /// groups, and `action` names the read in a database error. Both
-    /// `cw_sqlite::Reader` and an active write scope already hold a transaction
-    /// for the connection's snapshot.
-    pub(crate) fn read_group_rows_in_tx<T: Default>(
-        &self,
-        action: &'static str,
-        f: impl FnOnce(&ReadGroupRows<'_>) -> Result<T, RowError>,
-    ) -> Result<T> {
-        self.read_groups(|conn, version, path| {
-            f(&ReadGroupRows {
-                conn,
-                version,
-                path,
-                action,
-            })
-            .map_err(|e| e.0)
-        })
-    }
-
-    /// Whether a deferred ancestry check is pending for `session`.
-    pub(crate) fn deferred_ancestry(&self, session: &SessionId) -> Result<bool> {
-        self.read_groups(|conn, version, path| {
-            if version < 13 {
-                return Ok(false);
-            }
-            conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM deferred_ancestry WHERE session = ?1)",
-                [session.as_str()],
-                |row| row.get::<_, bool>(0),
-            )
-            .map_err(|e| db_error("read deferred ancestry from", path, e))
-        })
-    }
-
-    fn read_groups<T: Default>(
-        &self,
-        f: impl FnOnce(&Connection, u32, &Path) -> Result<T>,
-    ) -> Result<T> {
-        if !self.root_exists()? {
-            return Ok(T::default());
-        }
-        self.read().context().check_stamp()?;
-        let (result, _) = read(self.root(), |conn, version, path| {
-            if version < 9 {
-                Ok(T::default())
-            } else {
-                f(conn, version, path)
-            }
-        })?;
-        Ok(result)
-    }
-
-    fn missing_group(&self, id: &str) -> Error {
-        refusal(
-            WriteRefusal::GroupNotFound,
-            format!("no group {id} under {}", self.root().display()),
-        )
-    }
 }
 
 /// A member's capture row in an open group ([`ReadGroupRows::capture_state`]).
@@ -244,8 +45,8 @@ pub struct CaptureState {
 /// Reads and mutations report the rows as they are; their meaning and any
 /// write refusal are the caller's responsibility.
 pub struct GroupRows<'c> {
-    rows: ReadGroupRows<'c>,
-    writer: &'c SqliteWriter,
+    pub(super) rows: ReadGroupRows<'c>,
+    pub(super) writer: &'c WriteConn,
 }
 
 impl GroupRows<'_> {
@@ -275,7 +76,7 @@ impl GroupRows<'_> {
             .map_err(|e| self.fail(e))
     }
 
-    /// Store `turns` as `session`'s group turns, masked by `redactor`;
+    /// Save `turns` as `session`'s group turns, masked by `redactor`;
     /// returns how many rows were inserted.
     pub fn store_turns(
         &self,
@@ -395,12 +196,12 @@ impl GroupRows<'_> {
 
     /// Optimize the message search index after rows were deleted.
     pub fn optimize_search(&self) -> Rows<()> {
-        optimize_fts(self.conn).map_err(|e| self.fail(e))
+        messages::optimize_fts(self.conn).map_err(|e| self.fail(e))
     }
 
     /// Truncate the write-ahead log.
     pub fn truncate_wal(&self) -> Rows<()> {
-        Ok(super::truncate_wal(self.writer, self.rows.path)?)
+        Ok(truncate_wal(self.writer, self.rows.path)?)
     }
 
     /// Set `session`'s joined time and capture cursor as stored.
@@ -443,7 +244,7 @@ impl GroupRows<'_> {
             .map_err(|e| self.fail(e))
     }
 
-    /// Store the selected `turns` as `session`'s group turns, masked by
+    /// Save the selected `turns` as `session`'s group turns, masked by
     /// `redactor`; returns how many rows were inserted.
     pub fn store_selected(
         &self,
@@ -466,11 +267,6 @@ impl GroupRows<'_> {
             .map(drop)
             .map_err(|e| self.fail(e))
     }
-
-    /// Delete membership row `position`'s Claude transcript progress.
-    pub fn clear_progress(&self, position: i64) -> Rows<()> {
-        claude::clear_progress(self.conn, position).map_err(|e| self.fail(e))
-    }
 }
 
 impl<'c> std::ops::Deref for GroupRows<'c> {
@@ -483,10 +279,10 @@ impl<'c> std::ops::Deref for GroupRows<'c> {
 
 /// Read-only access to group rows, including inside a write transaction.
 pub struct ReadGroupRows<'c> {
-    conn: &'c Connection,
-    version: u32,
-    path: &'c Path,
-    action: &'static str,
+    pub(super) conn: &'c Conn,
+    pub(super) version: u32,
+    pub(super) path: &'c Path,
+    pub(super) action: &'static str,
 }
 
 impl ReadGroupRows<'_> {
@@ -502,7 +298,7 @@ impl ReadGroupRows<'_> {
         query
             .query_map([project.as_str()], |row| row.get(0))
             .map_err(|e| self.fail(e))?
-            .collect::<rusqlite::Result<Vec<_>>>()
+            .collect::<SqlResult<Vec<_>>>()
             .map_err(|e| self.fail(e))
     }
 
@@ -513,7 +309,7 @@ impl ReadGroupRows<'_> {
 
     /// Whether `session`'s catalog row is forgotten.
     pub fn session_forgotten(&self, session: &SessionId) -> Rows<bool> {
-        super::is_forgotten(self.conn, session).map_err(|e| self.fail(e))
+        ReadContext::is_forgotten(self.conn, session).map_err(|e| self.fail(e))
     }
 
     /// The group `session` is a member of, with its slug or else its id.
@@ -674,7 +470,7 @@ impl ReadGroupRows<'_> {
         newest_open_seat(self.conn, session).map_err(|e| self.fail(e))
     }
 
-    fn fail(&self, e: rusqlite::Error) -> RowError {
+    pub(super) fn fail(&self, e: SqlFailure) -> RowError {
         RowError(db_error(self.action, self.path, e))
     }
 }
@@ -693,7 +489,7 @@ pub struct MemberWindow {
 }
 
 /// A [`ReadGroupRows`] or [`GroupRows`] call's failure. It converts into [`Error`].
-pub struct RowError(Error);
+pub struct RowError(pub(super) Error);
 
 impl std::fmt::Debug for RowError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -713,13 +509,13 @@ impl From<RowError> for Error {
     }
 }
 
-type Rows<T> = std::result::Result<T, RowError>;
+pub(super) type Rows<T> = std::result::Result<T, RowError>;
 
 /// Drop a forgotten session's seat membership, clear derived summaries, and
 /// restart any restored holder's capture window. A seat that still has members
 /// keeps its role and chain.
-pub(super) fn erase_session_rows(
-    conn: &Connection,
+pub(crate) fn erase_session_rows(
+    conn: &Conn,
     path: &Path,
     id: &SessionId,
     now: OffsetDateTime,
@@ -738,7 +534,7 @@ pub(super) fn erase_session_rows(
 /// Remove `session` from its seat, prune an empty seat, and restart any
 /// restored holder's capture window when `session` held the seat.
 fn remove_seat_member(
-    conn: &Connection,
+    conn: &Conn,
     path: &Path,
     action: &'static str,
     session: &SessionId,
@@ -790,76 +586,15 @@ fn remove_seat_member(
     Ok(Some(RemovedMember { group, removed }))
 }
 
-fn roster(conn: &Connection, version: u32, path: &Path, number: Option<i64>) -> Result<Vec<Group>> {
-    let fail = |e| db_error("read groups from", path, e);
-    let summary = if version >= 11 { "g.summary" } else { "NULL" };
-    let slug = if version >= 12 { "g.slug" } else { "NULL" };
-    let sql = ROSTER.replace("{summary}", summary).replace("{slug}", slug);
-    let mut query = conn.prepare(&sql).map_err(fail)?;
-    let mut rows = query.query([number]).map_err(fail)?;
-    let mut groups: Vec<Group> = Vec::new();
-    let mut newest = None;
-    while let Some(row) = rows.next().map_err(fail)? {
-        let id = format!("g-{}", row.get::<_, i64>(0).map_err(fail)?);
-        if groups.last().is_none_or(|g| g.id != id) {
-            let related: String = row.get(7).map_err(fail)?;
-            groups.push(Group {
-                id,
-                slug: row.get(15).map_err(fail)?,
-                title: row.get(1).map_err(fail)?,
-                kind: row.get(2).map_err(fail)?,
-                project: row.get(3).map_err(fail)?,
-                opened: row.get(4).map_err(fail)?,
-                closed: row.get(5).map_err(fail)?,
-                summary: row.get(14).map_err(fail)?,
-                opener: row.get(6).map_err(fail)?,
-                related: serde_json::from_str(&related).map_err(|e| Error::corrupt(path, e))?,
-                seats: Vec::new(),
-            });
-        }
-        let Some(name) = row.get::<_, Option<String>>(8).map_err(fail)? else {
-            continue;
-        };
-        if let Some(group) = groups.last_mut() {
-            if group.seats.last().is_none_or(|s| s.name != name) {
-                newest = None;
-                group.seats.push(Seat {
-                    name,
-                    role: row.get(9).map_err(fail)?,
-                    transcripts: Vec::new(),
-                    newest_handoff: None,
-                });
-            }
-            let session: String = row.get(10).map_err(fail)?;
-            if let Some(seat) = group.seats.last_mut() {
-                if seat.transcripts.last().map(SessionId::as_str) != Some(&session) {
-                    seat.transcripts
-                        .push(session.parse().map_err(|e| Error::corrupt(path, e))?);
-                }
-                if let Some(created) = row.get::<_, Option<String>>(12).map_err(fail)? {
-                    let at = OffsetDateTime::parse(&created, &Rfc3339)
-                        .map_err(|e| Error::corrupt(path, e))?;
-                    let key = (at, row.get::<_, i64>(13).map_err(fail)?);
-                    if newest.is_none_or(|prior| key > prior) {
-                        newest = Some(key);
-                        seat.newest_handoff = row.get(11).map_err(fail)?;
-                    }
-                }
-            }
-        }
-    }
-    Ok(groups)
-}
-
 /// Seat `session` in group `n` under `seat`, a member seat the caller
 /// chose so that a join never displaces anyone.
 fn seat_member(
-    conn: &Connection,
+    conn: &Conn,
     n: i64,
     session: &SessionId,
     seat: &str,
     now: OffsetDateTime,
-) -> rusqlite::Result<()> {
+) -> SqlResult<()> {
     conn.execute(
         "INSERT INTO group_seats(group_id,name,role) VALUES (?1,?2,'member')",
         params![n, seat],
@@ -872,7 +607,7 @@ fn seat_member(
 }
 
 fn write_captured_turns(
-    conn: &Connection,
+    conn: &Conn,
     path: &Path,
     session: &SessionId,
     turns: Vec<&NewMessage>,
@@ -881,7 +616,7 @@ fn write_captured_turns(
     if turns.is_empty() {
         return Ok(0);
     }
-    let inserted = super::insert_group_only_in(
+    let inserted = messages::insert_group_only_in(
         conn,
         path,
         std::time::Instant::now(),
@@ -897,8 +632,8 @@ fn write_captured_turns(
     Ok(inserted)
 }
 
-fn capture_state(
-    conn: &Connection,
+pub(super) fn capture_state(
+    conn: &Conn,
     version: u32,
     path: &Path,
     session: &SessionId,
@@ -941,7 +676,7 @@ fn capture_state(
 }
 
 /// The seat the session holds now.
-fn held_seat(conn: &Connection, session: &SessionId) -> rusqlite::Result<Option<SeatHold>> {
+fn held_seat(conn: &Conn, session: &SessionId) -> SqlResult<Option<SeatHold>> {
     conn.query_row(
         &format!(
             "SELECT m.group_id, m.seat, s.role
@@ -963,7 +698,7 @@ fn held_seat(conn: &Connection, session: &SessionId) -> rusqlite::Result<Option<
 
 /// Whether the session has ever been a member. `session` is unique across the
 /// store, so a historical row blocks a second insert for that session.
-fn has_membership(conn: &Connection, session: &SessionId) -> rusqlite::Result<bool> {
+fn has_membership(conn: &Conn, session: &SessionId) -> SqlResult<bool> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM group_members WHERE session = ?1)",
         [session.as_str()],
@@ -971,7 +706,7 @@ fn has_membership(conn: &Connection, session: &SessionId) -> rusqlite::Result<bo
     )
 }
 
-fn open_project_group(conn: &Connection, slug: &str) -> rusqlite::Result<Option<i64>> {
+fn open_project_group(conn: &Conn, slug: &str) -> SqlResult<Option<i64>> {
     conn.query_row(
         "SELECT id FROM groups WHERE slug=?1 AND closed IS NULL",
         [slug],
@@ -980,10 +715,7 @@ fn open_project_group(conn: &Connection, slug: &str) -> rusqlite::Result<Option<
     .optional()
 }
 
-fn project_group_membership(
-    conn: &Connection,
-    session: &SessionId,
-) -> rusqlite::Result<Option<(i64, String)>> {
+fn project_group_membership(conn: &Conn, session: &SessionId) -> SqlResult<Option<(i64, String)>> {
     conn.query_row(
         "SELECT m.group_id, COALESCE(g.slug, 'g-' || g.id) FROM group_members m JOIN groups g ON g.id=m.group_id WHERE m.session=?1",
         [session.as_str()],
@@ -993,12 +725,12 @@ fn project_group_membership(
 }
 
 fn insert_project_group(
-    conn: &Connection,
+    conn: &Conn,
     slug: &str,
     project: &Project,
     now: OffsetDateTime,
     opener: &SessionId,
-) -> rusqlite::Result<i64> {
+) -> SqlResult<i64> {
     conn.query_row(
         "INSERT INTO groups(title,kind,project,opened,opener,related,slug) VALUES (?1,'project',?2,?3,?4,'[]',?1) RETURNING id",
         params![slug, project.as_str(), stamp(now), opener.as_str()],
@@ -1006,7 +738,7 @@ fn insert_project_group(
     )
 }
 
-fn has_open_groups(conn: &Connection) -> rusqlite::Result<bool> {
+fn has_open_groups(conn: &Conn) -> SqlResult<bool> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM groups WHERE closed IS NULL)",
         [],
@@ -1015,9 +747,9 @@ fn has_open_groups(conn: &Connection) -> rusqlite::Result<bool> {
 }
 
 fn newest_open_seat(
-    conn: &Connection,
+    conn: &Conn,
     session: &SessionId,
-) -> rusqlite::Result<Option<(i64, String, String, String)>> {
+) -> SqlResult<Option<(i64, String, String, String)>> {
     conn.query_row(
         &format!(
             "SELECT g.id, s.name, s.role, m.author
@@ -1036,12 +768,11 @@ fn newest_open_seat(
 
 #[cfg(test)]
 mod migration_tests {
-    use cw_sqlite::rusqlite::{Connection, StatementStatus, params};
-
     use crate::driver::sqlite::schema::groups::{V9, V18, V19};
+    use crate::driver::sqlite::{Conn, StatementStatus, params};
 
     fn migration_steps(size: i64) -> i32 {
-        let conn = Connection::open_in_memory().unwrap();
+        let conn = Conn::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
         conn.execute_batch(V9).unwrap();
         conn.execute_batch(V18).unwrap();

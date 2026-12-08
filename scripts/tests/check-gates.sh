@@ -1100,15 +1100,20 @@ for clean_import in 'use crate::error::{Error, Result};' 'use crate::DEFAULT_LOC
 done
 
 # A folded record family cannot depend on the old database unit or Store.
-for leaf in messages documents stamps entries proposals tags marks pickups; do
+for file in messages.rs documents.rs stamps.rs entries.rs proposals.rs tags.rs marks.rs pickups.rs \
+  groups/mod.rs groups/membership.rs groups/nested/rows.rs; do
   for import in 'use crate::db::docs;' 'use crate::{db, error::Error};' 'use crate::Store;' 'fn f(s: &Store) {}'; do
-    bad=$(store_tree "store-$leaf-$n")
-    printf '%s\n' "$import" >"$bad/crates/scribe-store/src/repository/$leaf.rs"
-    expect fail check-dependency-direction.sh "$bad" "$leaf repository with: $import"
+    bad=$(store_tree "store-folded-$n")
+    path="$bad/crates/scribe-store/src/repository/$file"
+    mkdir -p "$(dirname "$path")"
+    printf '%s\n' "$import" >"$path"
+    expect fail check-dependency-direction.sh "$bad" "repository/$file with: $import"
   done
-  ok=$(store_tree "store-$leaf-clean-$n")
-  printf '%s\n' 'use crate::driver::sqlite::Conn;' '// Store and crate::db are historical names' >"$ok/crates/scribe-store/src/repository/$leaf.rs"
-  expect pass check-dependency-direction.sh "$ok" "$leaf repository using the driver"
+  ok=$(store_tree "store-folded-clean-$n")
+  path="$ok/crates/scribe-store/src/repository/$file"
+  mkdir -p "$(dirname "$path")"
+  printf '%s\n' 'use crate::driver::sqlite::Conn;' '// Store and crate::db are historical names' >"$path"
+  expect pass check-dependency-direction.sh "$ok" "repository/$file using the driver"
 done
 # Only a folded leaf may be used from db/ without closing an import cycle.
 ok=$(store_tree "store-db-leaf-$n")
@@ -1839,14 +1844,14 @@ if ! grep -Fq "scribe::output: module 'extra' has no place in the declared order
 fi
 
 cyc_db_ok=$(store_tree cycle-db-clean)
-printf '//! groups\n' >"$cyc_db_ok/crates/scribe-store/src/db/groups.rs"
-printf '//! sessions\nuse super::groups;\n' >"$cyc_db_ok/crates/scribe-store/src/db/sessions.rs"
-expect pass check-dependency-direction.sh "$cyc_db_ok" "acyclic scribe-store::db downward edge (sessions -> groups)"
+printf '//! memory\n' >"$cyc_db_ok/crates/scribe-store/src/db/memory.rs"
+printf '//! sessions\nuse super::memory;\n' >"$cyc_db_ok/crates/scribe-store/src/db/sessions.rs"
+expect pass check-dependency-direction.sh "$cyc_db_ok" "acyclic scribe-store::db downward edge (sessions -> memory)"
 
 cyc_db_bad=$(store_tree cycle-db-bad)
-printf '//! groups\nuse super::sessions;\n' >"$cyc_db_bad/crates/scribe-store/src/db/groups.rs"
-printf '//! sessions\nuse super::groups;\n' >"$cyc_db_bad/crates/scribe-store/src/db/sessions.rs"
-expect fail check-dependency-direction.sh "$cyc_db_bad" "in-layer module cycle in scribe-store::db (groups <-> sessions)"
+printf '//! memory\nuse super::sessions;\n' >"$cyc_db_bad/crates/scribe-store/src/db/memory.rs"
+printf '//! sessions\nuse super::memory;\n' >"$cyc_db_bad/crates/scribe-store/src/db/sessions.rs"
+expect fail check-dependency-direction.sh "$cyc_db_bad" "in-layer module cycle in scribe-store::db (memory <-> sessions)"
 if ! grep -Fq "scribe-store::db import cycle:" "$work/out"; then
   echo "check-gates: FAIL: missing scribe-store::db cycle diagnostic" >&2
   fail=1
@@ -1910,15 +1915,15 @@ fi
 # fails in every spelling, and its diagnostic names the canonical module.
 raw_ok=$(store_tree order-db-raw-permitted)
 cat >"$raw_ok/crates/scribe-store/src/db/mod.rs" <<'EOF'
-mod r#groups {}
-mod r#sessions { use super::r#groups; }
+mod r#memory {}
+mod r#sessions { use super::r#memory; }
 EOF
 expect pass check-dependency-direction.sh "$raw_ok" "raw inline siblings with a downward edge"
 
 mixed_ok=$(store_tree order-db-mixed-permitted)
 cat >"$mixed_ok/crates/scribe-store/src/db/mod.rs" <<'EOF'
-mod groups {}
-mod r#sessions { use super::groups; fn f() { super::r#groups::g(); } }
+mod memory {}
+mod r#sessions { use super::memory; fn f() { super::r#memory::g(); } }
 EOF
 expect pass check-dependency-direction.sh "$mixed_ok" "downward edges in plain and raw spellings, use and path"
 
