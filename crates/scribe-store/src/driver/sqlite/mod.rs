@@ -28,6 +28,9 @@ use time::format_description::well_known::Rfc3339;
 use crate::error::{Error, Result};
 use schema::MIGRATIONS;
 
+pub(crate) use cw_sqlite::Error as SqliteError;
+pub(crate) use cw_sqlite::rusqlite::{Result as SqlResult, params};
+
 /// The database's file name under the store root.
 pub const DB_FILE: &str = "scribe.db";
 

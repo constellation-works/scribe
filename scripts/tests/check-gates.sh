@@ -1099,6 +1099,16 @@ for clean_import in 'use crate::error::{Error, Result};' 'use crate::DEFAULT_LOC
   expect pass check-dependency-direction.sh "$ok" "a store driver/sqlite with: $clean_import"
 done
 
+# The folded messages file cannot depend on the old database unit or Store.
+for import in 'use crate::db::docs;' 'use crate::{db, error::Error};' 'use crate::Store;' 'fn f(s: &Store) {}'; do
+  bad=$(store_tree "store-messages-$n")
+  printf '%s\n' "$import" >"$bad/crates/scribe-store/src/repository/messages.rs"
+  expect fail check-dependency-direction.sh "$bad" "messages repository with: $import"
+done
+ok=$(store_tree "store-messages-clean-$n")
+printf '%s\n' 'use crate::driver::sqlite::Conn;' '// Store and crate::db are historical names' >"$ok/crates/scribe-store/src/repository/messages.rs"
+expect pass check-dependency-direction.sh "$ok" "messages repository using the driver"
+
 # Only driver/sqlite/ and db/ name cw-sqlite and rusqlite.
 for file in driver/files.rs driver/mod.rs codec/mod.rs repository/ids.rs; do
   bad=$(store_tree "store-sqlite-$n")

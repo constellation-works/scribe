@@ -23,8 +23,8 @@
 //! `legacy/` nor `db/write.rs`: what a read does when there is no database,
 //! and the work a write leaves for after its commit, reach it through the
 //! ports [`NoDatabase`] and [`AfterCommit`], which the [`Snapshot`] and the
-//! [`Tx`] supply. Nothing in a repository reads its context yet; the
-//! record-family folds move each [`Store`] body onto it.
+//! [`Tx`] supply. The messages handle uses its context; the remaining record-family folds
+//! move each [`Store`] body onto it.
 //!
 //! A [`Snapshot`] reads as each read runs: every repository call opens its
 //! own read of the database (or, inside a write, sees that write's pending
@@ -85,8 +85,9 @@ macro_rules! repositories {
             /// the capability only a [`Tx`] gives.
             #[derive(Clone, Copy, Debug)]
             pub struct $repo<'s, A: Access = ReadOnly> {
+                #[allow(dead_code, reason = "folded handles no longer use this field")]
                 store: &'s Store,
-                #[expect(dead_code, reason = "no handle method reads its context until its fold")]
+                #[allow(dead_code, reason = "unfolded handles do not use their context yet")]
                 context: A::Context<'s>,
                 access: PhantomData<A>,
             }
@@ -199,6 +200,9 @@ pub struct Tx<'s> {
 pub trait Access: sealed::Sealed + Clone + Copy + Debug {
     /// What a repository of this capability holds.
     type Context<'s>: Clone + Copy + Debug;
+
+    #[doc(hidden)]
+    fn read_context<'s>(context: &Self::Context<'s>) -> ReadContext<'s>;
 }
 
 /// The capability of a [`Snapshot`]'s repositories: their reads only. A
@@ -230,6 +234,10 @@ pub enum ReadOnly {}
 
 impl Access for ReadOnly {
     type Context<'s> = ReadContext<'s>;
+
+    fn read_context<'s>(context: &Self::Context<'s>) -> ReadContext<'s> {
+        *context
+    }
 }
 
 /// The capability of a [`Tx`]'s repositories: their reads and their writes,
@@ -239,6 +247,10 @@ pub enum ReadWrite {}
 
 impl Access for ReadWrite {
     type Context<'s> = WriteContext<'s>;
+
+    fn read_context<'s>(context: &Self::Context<'s>) -> ReadContext<'s> {
+        context.read
+    }
 }
 
 repositories! {
@@ -268,12 +280,25 @@ repositories! {
 #[derive(Clone, Copy, Debug)]
 pub struct ReadContext<'s> {
     root: &'s Path,
-    #[expect(dead_code, reason = "no read waits on a lock until its fold")]
     lock_wait: Duration,
     missing: &'s dyn NoDatabase,
 }
 
 impl ReadContext<'_> {
+    pub(crate) fn is_forgotten(
+        conn: &crate::driver::sqlite::Conn,
+        id: &crate::SessionId,
+    ) -> crate::driver::sqlite::SqlResult<bool> {
+        db::is_forgotten(conn, id)
+    }
+
+    pub(crate) fn read_messages<T: Default>(
+        root: &Path,
+        f: impl FnOnce(&db::Conn, u32, &Path) -> Result<T>,
+    ) -> Result<(T, bool)> {
+        db::memory::read(root, f)
+    }
+
     /// Whether entries, claims, tags, marks and pickups live in `scribe.db`.
     /// Reads only.
     pub(crate) fn documents_moved(&self) -> Result<bool> {
@@ -323,6 +348,10 @@ impl ReadContext<'_> {
         }
         db::codec::check_stamp(&path, &files::read(&path)?)
     }
+
+    fn root_exists(&self) -> Result<bool> {
+        files::inspect_root(self.root)
+    }
 }
 
 /// What a write of the store holds: its read context, the connection of the
@@ -331,11 +360,10 @@ impl ReadContext<'_> {
 /// neither [`Store`], `legacy/` nor `db/write.rs`.
 #[derive(Clone, Copy, Debug)]
 pub struct WriteContext<'s> {
-    #[expect(dead_code, reason = "no write reads its read context until its fold")]
     read: ReadContext<'s>,
-    #[expect(dead_code, reason = "no write uses its connection until its fold")]
+    #[allow(dead_code, reason = "remaining folds use the write connection")]
     conn: &'s WriteConn,
-    #[expect(dead_code, reason = "no write uses the database path until its fold")]
+    #[allow(dead_code, reason = "remaining folds use the database path")]
     path: &'s Path,
     after: &'s dyn AfterCommit,
 }

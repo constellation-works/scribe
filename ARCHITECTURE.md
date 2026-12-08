@@ -249,7 +249,7 @@ driver/              the storage mechanisms; imports nothing of db/, repository/
   files.rs           the store's use of the kit's cw-fs: read caps, the root link
 legacy/              file-store archives, import, erasure and refusal
 codec/               the record formats, bytes in and a record out, no I/O; the log check (log.rs)
-db/                  row access per table (including messages and their FTS index), locks,
+db/                  row access per remaining table, locks,
                      and the documents as a whole, until the store layout's later slices move them
 repository/          one per record: entries, sessions, messages, proposals, tags,
                      groups, memory, marks, pickups, and id resolution (ids.rs)
@@ -269,7 +269,7 @@ testing.rs           test support (test-support)
   supplies); a `ReadWrite` handle holds a `WriteContext` (the write's
   connection and path, and the `AfterCommit` port for journals, stamps and
   archive removals). Both are defined in `repository/mod.rs`, name none of
-  `Store`, `legacy/` and `db/write.rs`, and no handle method reads one yet.
+  `Store`, `legacy/` and `db/write.rs`; the messages handle uses its context.
 - **A snapshot only reads.** `read()` hands out `ReadOnly` repositories;
   only a `write(|tx| …)`'s `ReadWrite` repositories write, inside that
   transaction. The kit admits the command’s audit starts before commit.
@@ -281,12 +281,14 @@ testing.rs           test support (test-support)
   and its [governing decision](docs/design/0-scribe/4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
   take `db/` apart in ten slices; slice 1 moved the mechanism to `driver/`
   and the record formats to `codec/`, and slice 2 gathered the file-store
-  code in `legacy/`, and slice 3 gave each handle a context. `db/mod.rs` re-exports the slice 1 items for bodies
-  not yet moved; `legacy/` imports `db/` until later folds.
+  code in `legacy/`, slice 3 gave each handle a context, and slice 4 folded messages and its FTS index into `repository/messages.rs`. `db/mod.rs` re-exports the slice 1 items for bodies
+  not yet moved; `legacy/` imports `db/` until later folds. `db/mod.rs` temporarily
+  re-exports the guarded messages leaf for the remaining database families; the
+  cycle gate checks that leaf separately until those families fold.
 - **In-layer orders (STD-02 R39):** the three multi-module layers in
   `scribe-store` import only strictly earlier units in these orders:
   - `db/`:
-    `locks < memory < messages < groups < sessions < docs < write < documents`
+    `locks < memory < groups < sessions < docs < write < documents`
   - `contracts/`:
     `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal`
   - `repository/`:

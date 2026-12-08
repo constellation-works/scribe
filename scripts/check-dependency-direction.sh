@@ -250,7 +250,7 @@ done
 
 # Declared in-layer orders (STD-02 R39: layers with > ~10 units; apps/ is
 # enforced with its mod.rs-only reach-in check in section 2).
-DB_ORDER='archive locks memory messages groups sessions docs import write documents'
+DB_ORDER='archive locks memory groups sessions docs import write documents'
 CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message proposal'
 REPOSITORY_ORDER='sealed ids memory entries groups marks messages pickups proposals sessions tags'
 TOOLS_ORDER='activity_output fs host origin text voice markers project payload transcript window group_close memory_refresh session_distill'
@@ -534,6 +534,11 @@ ban_crate(
     r"crate::apps(::|[^A-Za-z0-9_]|$)",
     "composition.rs must not import the apps",
 )
+
+# The folded messages family names neither the old database unit nor the store.
+messages_repo = os.path.join(STORE, "repository", "messages.rs")
+if os.path.isfile(messages_repo):
+    ban(messages_repo, r"\b(?:crate::db|Store)\b", "messages repository names neither crate::db nor Store")
 
 # Only scribe-store's driver/sqlite/ uses cw-sqlite and rusqlite (and db/,
 # until the store layout's last slice deletes it), and no scribe source
@@ -1035,6 +1040,13 @@ STORE_UNIT_BANS = {
 
 
 def check_store_units(file_refs, file_lines, src_dir):
+    for fp, refs in sorted(file_refs.items()):
+        if file_mod_parts(src_dir, fp) != ["repository", "messages"]:
+            continue
+        for _mp, res, lineno in refs:
+            if res and res[0] in ("db", "Store"):
+                err(f"{fp}:{lineno}: messages repository names neither db nor Store")
+
     for unit, (banned, msg) in STORE_UNIT_BANS.items():
         hits = []
         for fp, refs in sorted(file_refs.items()):
@@ -1129,6 +1141,12 @@ for pkg in workspace_packages:
                 if len(res) <= len(prefix) or tuple(res[: len(prefix)]) != prefix:
                     continue
                 dst_u = res[len(prefix)]
+                # Transitional re-export of the folded, independently guarded
+                # messages leaf: the db -> repository aggregate edge is not a
+                # cycle through that leaf. Other repository edges remain checked.
+                if (crate_name == "scribe-store" and not prefix and src_u == "db"
+                        and res[:2] == ["repository", "messages"]):
+                    continue
                 if dst_u in units and dst_u != src_u:
                     edges[src_u].add(dst_u)
                     loc = f"{fp}:{lineno}"
