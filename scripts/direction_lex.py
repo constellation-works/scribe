@@ -114,6 +114,9 @@ PATH_PREFIX_KEYWORDS = frozenset(
 # same-named local module. Callers that leave the flag unset still see
 # identifiers only, so `::std` stays `std`.
 ABSOLUTE_PATH_SEGMENT = "::"
+# Alias marker for `use ... as _`: unlike an unaliased import (`alias is None`),
+# an anonymous import brings no identifier into scope.
+ANONYMOUS_ALIAS = "_"
 # Keywords that cannot appear at depth 0 inside `<...>` generic arguments or
 # qualified paths (`as`, `for`, `fn`, `unsafe`, `extern`, `const`, `mut`,
 # `dyn`, `impl`, `async`, `crate`, `self`, `super`, `Self` can).
@@ -1053,6 +1056,11 @@ def flatten_use_tokens(
     default drops it: crate-relative gates still see `::std::io` as `std::io`.
     The terminal guard sets the flag, because a dropped `::` makes an
     extern-prelude path look like a same-named local module.
+
+    An unaliased import (`use a::B`) yields `alias = None`; an anonymous import
+    (`use a::B as _`) yields `alias = ANONYMOUS_ALIAS` (`"_"`) so callers can
+    distinguish an unaliased import from one that binds no name (use
+    `bound_use_name`).
     """
     out: List[Tuple[Tuple[str, ...], Optional[str]]] = []
     for item in _split_top_level_commas(toks):
@@ -1095,8 +1103,7 @@ def flatten_use_tokens(
             and item[-2].text == "as"
             and item[-1].kind in ("IDENT", "RAW_IDENT")
         ):
-            cand = canonical_ident(item[-1].text)
-            alias = None if cand == "_" else cand
+            alias = canonical_ident(item[-1].text)
             path_part = item[:-2]
 
         segs = _extract_path_segments(path_part, keep_absolute=keep_absolute)
@@ -1107,6 +1114,19 @@ def flatten_use_tokens(
         else:
             out.append((prefix + segs, alias))
     return out
+
+
+def bound_use_name(
+    segs: Sequence[str], alias: Optional[str]
+) -> Optional[str]:
+    """Return the local identifier bound by a flattened `(segs, alias)` pair, or None.
+
+    Glob imports (`*`) and anonymous imports (`as _`, where `alias ==
+    ANONYMOUS_ALIAS`) bind no identifier in the importing scope.
+    """
+    if not segs or segs[-1] == "*" or alias == ANONYMOUS_ALIAS:
+        return None
+    return alias or segs[-1]
 
 
 def _extract_path_segments(

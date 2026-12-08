@@ -59,6 +59,7 @@ from typing import NamedTuple
 
 sys.path.insert(0, sys.argv[1])
 from direction_lex import (
+    bound_use_name,
     canonical_ident,
     flatten_use_tokens,
     is_test_cfg_attr,
@@ -395,8 +396,8 @@ def check_type_impl_order(tokens, items):
     for item in items:
         if item.kind == "use":
             for path, alias in flatten_use_tokens(tokens[item.head + 1:item.end - 1], keep_absolute=True):
-                if path:
-                    name = alias or path[-1]
+                name = bound_use_name(path, alias)
+                if name is not None:
                     if path[0] in ("std", "core", "alloc"):
                         std_names.add(name)
                     else:
