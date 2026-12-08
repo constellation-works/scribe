@@ -2095,6 +2095,69 @@ if ! grep -Fq "scribe-store::repository: messages imports entries, which is not 
   fail=1
 fi
 
+# A same-named method on an unrelated local receiver is not a call on the
+# parent handle; a real `Dual::run` call (method or path form) still is.
+repo_dual_same_name_ok=$(repo_handle_tree order-repo-dual-same-name-local)
+cat >>"$repo_dual_same_name_ok/crates/scribe-store/src/repository/entries.rs" <<'EOF'
+use super::Dual;
+impl Dual {
+    pub(crate) fn run(&self) {}
+}
+EOF
+cat >>"$repo_dual_same_name_ok/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+use super::Dual;
+pub struct Local;
+impl Local {
+    pub fn run(&self) {}
+}
+pub fn go(dual: Dual) {
+    dual.core_only();
+    Local.run();
+    Local::run(&Local);
+}
+EOF
+expect pass check-dependency-direction.sh "$repo_dual_same_name_ok" "same-named method on an unrelated local receiver creates no sibling edge"
+
+repo_dual_same_name_bad=$(repo_handle_tree order-repo-dual-same-name-handle)
+cat >>"$repo_dual_same_name_bad/crates/scribe-store/src/repository/entries.rs" <<'EOF'
+use super::Dual;
+impl Dual {
+    pub(crate) fn run(&self) {}
+}
+EOF
+cat >>"$repo_dual_same_name_bad/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+use super::Dual;
+pub struct Local;
+impl Local {
+    pub fn run(&self) {}
+}
+pub fn go(dual: Dual) {
+    Local.run();
+    dual.run();
+}
+EOF
+expect fail check-dependency-direction.sh "$repo_dual_same_name_bad" "Dual::run call beside an unrelated same-named receiver catches upward edge"
+if ! grep -Fq "scribe-store::repository: messages imports entries, which is not lower" "$work/out"; then
+  echo "check-gates: FAIL: dual-type same-name method lacks the canonical diagnostic" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
+repo_dual_path_bad=$(repo_handle_tree order-repo-dual-path-call)
+cat >>"$repo_dual_path_bad/crates/scribe-store/src/repository/entries.rs" <<'EOF'
+use super::Dual;
+impl Dual {
+    pub(crate) fn run(&self) {}
+}
+EOF
+cat >>"$repo_dual_path_bad/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+use super::Dual as Handle;
+pub fn go(dual: Handle) {
+    Handle::run(&dual);
+}
+EOF
+expect fail check-dependency-direction.sh "$repo_dual_path_bad" "aliased Dual::run path call catches upward edge"
+
 # --- test cfg attributes are read as attributes (ORB-28901) ------------------
 # A test-only cfg is read from the attribute itself. Text that only looks like
 # one (a doc string, a comment) is not a cfg, a comment inside a cfg is ignored,
