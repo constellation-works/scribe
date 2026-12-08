@@ -1268,6 +1268,11 @@ for pkg in workspace_packages:
                             if not segs or segs[-1] == "*":
                                 continue
                             alias_name = binding or segs[-1]
+                            # An unqualified head naming a child module is a
+                            # module-relative path, as in `pub use entries::Record;`
+                            # (Rust 2018 uniform paths): resolve it as `self::`.
+                            if segs[0] in units and segs[0] not in ("crate", "self", "super"):
+                                segs = ("self",) + tuple(segs)
                             for res in resolve_to_crate(segs, prefix, aliases, facades):
                                 if (
                                     len(res) > len(prefix)
