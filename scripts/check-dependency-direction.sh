@@ -1097,6 +1097,8 @@ def file_calls_any_method(scanned, methods, handle_names):
     code = scanned.code
     n = len(code)
     for idx in range(1, n - 1):
+        if idx in scanned.test_only_code_indices:
+            continue
         tok = code[idx]
         if tok.kind not in ("IDENT", "RAW_IDENT"):
             continue

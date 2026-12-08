@@ -2095,6 +2095,27 @@ if ! grep -Fq "scribe-store::repository: messages imports entries, which is not 
   fail=1
 fi
 
+repo_dual_test_only=$(repo_handle_tree order-repo-dual-test-only-sibling-method)
+cat >>"$repo_dual_test_only/crates/scribe-store/src/repository/entries.rs" <<'EOF'
+use super::Dual;
+impl Dual {
+    pub(crate) fn sibling_only(&self) {}
+}
+EOF
+cat >>"$repo_dual_test_only/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+use super::Dual;
+pub fn run(dual: Dual) {
+    dual.core_only();
+}
+#[cfg(test)]
+#[test]
+fn test_sibling_method_is_excluded() {
+    let dual = Dual;
+    dual.sibling_only();
+}
+EOF
+expect pass check-dependency-direction.sh "$repo_dual_test_only" "a test-only sibling method call does not create an edge beside a parent method call"
+
 # A same-named method on an unrelated local receiver is not a call on the
 # parent handle; a real `Dual::run` call (method or path form) still is.
 repo_dual_same_name_ok=$(repo_handle_tree order-repo-dual-same-name-local)

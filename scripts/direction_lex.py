@@ -80,6 +80,7 @@ class ScannedFile(NamedTuple):
     inline_paths: Tuple[InlinePath, ...]
     item_defs: frozenset
     inherent_impls: Tuple[InherentImpl, ...] = ()
+    test_only_code_indices: frozenset = frozenset()
 
 
 RAW_STR_PREFIX_RE = re.compile(r'(?:br|cr|r)(#*)"')
@@ -1480,6 +1481,7 @@ def scan_file(
     inline_paths: List[InlinePath] = []
     item_defs: Set[str] = set()
     inherent_impls: List[InherentImpl] = []
+    test_only_code_indices: Set[int] = set()
 
     stack: List[_Frame] = []
     paren_depth = 0
@@ -1499,6 +1501,8 @@ def scan_file(
 
     while i < n:
         tok = code[i]
+        if current_test_only():
+            test_only_code_indices.add(i)
 
         # Inner attribute `#![...]` (does not attach to the following item)
         if (
@@ -1807,4 +1811,5 @@ def scan_file(
         inline_paths=tuple(inline_paths),
         item_defs=frozenset(item_defs),
         inherent_impls=tuple(inherent_impls),
+        test_only_code_indices=frozenset(test_only_code_indices),
     )
