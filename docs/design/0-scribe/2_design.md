@@ -6405,7 +6405,8 @@ with phase 4):
   `id_ambiguous` and erases nothing; the echo names the full id erased. A
   UUID or a prefix cut at a group boundary reads as a session, not an entry
   id, even when its last group is all digits. The existing typed-turn gate
-  excludes peer, scheduled, harness and pasted content. In one audited
+  excludes peer, scheduled and harness content; a whole line pasted into
+  Daniel's own turn is read as typed. In one audited
   transaction, scribe erases the header, summary, goals, next, segments,
   indexed turns, checkpoints and switch. The forgotten row keeps its ids
   and the forget timestamp. A pass, catalog or `/scribe on` refuses to

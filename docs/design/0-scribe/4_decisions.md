@@ -7256,9 +7256,9 @@ around their shortcomings. please get rid of that entirely".
   send.
 - Agent and harness wrappers keep refusing a turn even inside a paste: they
   mark another actor's words, which are not his to vouch for.
-- The session record still keeps pasted blocks apart as pasted data
-  ([specs/store.md](./specs/store.md)). That labels where text came from
-  for the catalog; it decides nothing about his authority.
+- The transient pass input keeps pasted blocks apart as pasted data; persisted
+  user message text omits them ([specs/store.md](./specs/store.md)). That
+  retention boundary decides nothing about his authority.
 
 ### Alternatives
 
