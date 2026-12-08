@@ -274,7 +274,7 @@ impl Store {
         db::database(&self.root, self.lock_wait)
             .preflight()
             .map_err(|error| db::from_sqlite_error(error, started))?;
-        self.check_stamp()
+        self.read().context().check_stamp()
     }
 
     /// The data directory.

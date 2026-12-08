@@ -14,6 +14,7 @@
 //! steps ([`schema`]). `specs/store.md` gives every table's types and
 //! constraints.
 
+pub(crate) mod columns;
 pub(crate) mod schema;
 pub(crate) mod scope;
 
@@ -28,8 +29,12 @@ use time::format_description::well_known::Rfc3339;
 use crate::error::{Error, Result};
 use schema::MIGRATIONS;
 
+pub(crate) use columns::{Col, columns, from_sql, object, quoted};
 pub(crate) use cw_sqlite::Error as SqliteError;
-pub(crate) use cw_sqlite::rusqlite::{Result as SqlResult, params};
+pub(crate) use cw_sqlite::rusqlite::types::Value as SqlValue;
+pub(crate) use cw_sqlite::rusqlite::{
+    Error as SqlFailure, ErrorCode as SqlErrorCode, Result as SqlResult, params, params_from_iter,
+};
 
 /// The database's file name under the store root.
 pub const DB_FILE: &str = "scribe.db";

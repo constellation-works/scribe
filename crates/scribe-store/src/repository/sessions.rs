@@ -379,7 +379,7 @@ impl Store {
             return Ok(ControlState::default());
         }
         match db::sessions::read_control(&self.root)? {
-            Some(state) => self.check_stamp().map(|()| state),
+            Some(state) => self.read().context().check_stamp().map(|()| state),
             None => {
                 self.refuse_file_store()?;
                 Ok(ControlState::default())
@@ -585,7 +585,9 @@ impl Store {
         extra_ids: &[String],
     ) -> Result<Vec<String>> {
         let handoffs: Vec<SessionId> = if include_handoffs {
-            self.load_entries()?
+            self.read()
+                .entries()
+                .all()?
                 .0
                 .iter()
                 .filter(|e| {
@@ -725,7 +727,7 @@ impl Store {
             self.refuse_file_store()?;
             return Ok(LoadedSessions::default());
         };
-        self.check_stamp()?;
+        self.read().context().check_stamp()?;
         let mut loaded = LoadedSessions {
             numbers: found.numbers,
             control: found.control,
@@ -748,12 +750,6 @@ impl Store {
             }
         }
         Ok(loaded)
-    }
-
-    /// Refuses a store whose `control.json` stamp is newer than this
-    /// binary: the stamp is all that file holds. Read as plain JSON.
-    pub(crate) fn check_stamp(&self) -> Result<()> {
-        self.read().context().check_stamp()
     }
 
     /// Every rebuild checkpoint file of a file store,

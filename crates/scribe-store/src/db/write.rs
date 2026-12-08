@@ -33,6 +33,7 @@ use crate::Store;
 use crate::db;
 use crate::driver::sqlite::{Conn as Connection, DB_FILE, scope};
 use crate::error::{Error, Result};
+use crate::repository::stamps;
 
 /// What `scribe store migrate`, or a write's own import, did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -404,7 +405,7 @@ impl Store {
                 "a store write began outside its transaction",
             ));
         };
-        self.check_stamp()?;
+        self.read().context().check_stamp()?;
         let moved = self.import_at_write(mode, check, now)?;
         with_pending(&self.root, |pending| {
             if let Some(pending) = pending {
@@ -433,7 +434,7 @@ impl Store {
             self.remove_archive(path)?;
         }
         if after.stamp || !after.archive_removals.is_empty() {
-            self.stamp_format()?;
+            stamps::stamp_format(&self.root, self)?;
         }
         if after.journals {
             self.apply_open_journals()?;

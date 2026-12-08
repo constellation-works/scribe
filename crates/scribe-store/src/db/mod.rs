@@ -5,7 +5,6 @@
 //! formats `codec/`; the re-exports below keep the names the code still here
 //! calls them by until its slice moves it.
 
-pub(super) mod docs;
 pub(crate) mod documents;
 mod groups;
 pub(crate) mod locks;
@@ -28,6 +27,12 @@ pub(crate) use crate::driver::sqlite::{
 };
 pub(super) use crate::repository::messages::{
     insert_group_only_in, optimize_fts, search_messages, upsert_in,
+};
+// The documents' SQL, which lives with their handles, under the names the
+// importer, the archive erasure and the export call it by.
+pub(crate) use crate::repository::documents::{
+    PendingArchiveForget, TextDigest, delete_pending_archive_forgets,
+    mark_moved as mark_documents_moved, moved as documents_moved, pending_archive_forgets,
 };
 pub use groups::{
     CaptureState, ClaudeCapturePosition, ClaudeGroupCapture, ClaudeSeenIds, CloseHeader, GroupRows,
@@ -59,7 +64,7 @@ pub(crate) fn read_export(
     let (found, _) = memory::read(root, |conn, version, path| {
         let sessions_moved =
             sessions::moved(conn, version).map_err(|e| db_error("read", path, e))?;
-        let docs_moved = docs::moved(conn, version).map_err(|e| db_error("read", path, e))?;
+        let docs_moved = documents_moved(conn, version).map_err(|e| db_error("read", path, e))?;
         let mut rows = Vec::new();
         if sessions_moved {
             rows.extend(sessions::export_rows(conn, version, path, session_tables)?);

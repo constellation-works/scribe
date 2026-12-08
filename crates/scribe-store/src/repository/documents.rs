@@ -1,7 +1,8 @@
 //! The document tables of `scribe.db` (docs/design/0-scribe/2_design.md
 //! §15.7, phase 7): `entries`, `claims`, `agent_tags`, `marks`, `pickups`
 //! which replace `entries/`, `proposals.json`, `tags.json`,
-//! `marks.json` and `pickups.json`.
+//! `marks.json` and `pickups.json`. The SQL and row mapping the entry,
+//! proposal, tag, mark and pickup handles share.
 //!
 //! - **Columns.** A top-level field of a record's serde shape is its own
 //!   column, named as the field, as the session tables store theirs; a
@@ -14,17 +15,19 @@
 //!   rewritten whole when they change. Every write runs inside the store
 //!   write's transaction ([`crate::driver::sqlite::scope`]).
 
-use cw_sqlite::rusqlite::types::Value as Sql;
-use cw_sqlite::rusqlite::{self, Connection, params_from_iter};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
-use super::sessions::{Col, columns, from_sql, object, quoted};
+use super::ReadContext;
 use crate::MarkRecord;
 use crate::Pickup;
 use crate::codec;
-use crate::driver::sqlite::{db_error, stamp};
+use crate::driver::sqlite::scope::Scope;
+use crate::driver::sqlite::{
+    Col, Conn as Connection, SqlErrorCode, SqlFailure, SqlResult, SqlValue as Sql, columns,
+    db_error, from_sql, object, params_from_iter, quoted, stamp,
+};
 use crate::entry::{Entry, EntryId};
 use crate::error::{Error, Result};
 use crate::proposal::{Proposal, ProposalId};
@@ -247,7 +250,7 @@ fn objects_where(
     Ok(out)
 }
 
-fn insert(conn: &Connection, table: &str, spec: &[&str], values: Vec<Sql>) -> rusqlite::Result<()> {
+fn insert(conn: &Connection, table: &str, spec: &[&str], values: Vec<Sql>) -> SqlResult<()> {
     let names: Vec<String> = spec.iter().map(|n| quoted(n)).collect();
     let marks: Vec<String> = (1..=spec.len()).map(|i| format!("?{i}")).collect();
     conn.execute(
@@ -267,7 +270,7 @@ fn names<'a>(spec: &'a [(&'a str, Col)]) -> impl Iterator<Item = &'a str> {
 
 /// Whether the documents live in the database: schema 5 or newer and a
 /// `record_kinds` row for every kind of [`KINDS`].
-pub(crate) fn moved(conn: &Connection, version: u32) -> rusqlite::Result<bool> {
+pub(crate) fn moved(conn: &Connection, version: u32) -> SqlResult<bool> {
     if version < 5 {
         return Ok(false);
     }
@@ -287,7 +290,7 @@ pub(crate) fn mark_moved(
     conn: &Connection,
     now: OffsetDateTime,
     moved_to: impl Fn(&str) -> Option<String>,
-) -> rusqlite::Result<()> {
+) -> SqlResult<()> {
     for kind in KINDS {
         conn.execute(
             "INSERT INTO record_kinds (kind, moved_at, moved_to) VALUES (?1, ?2, ?3)
@@ -304,7 +307,7 @@ pub(crate) fn read<T>(
     root: &Path,
     f: impl FnOnce(&Connection, u32, &Path) -> Result<T>,
 ) -> Result<Option<T>> {
-    let (found, _) = super::memory::read(root, |conn, version, path| {
+    let (found, _) = ReadContext::read_database(root, |conn, version, path| {
         if !moved(conn, version).map_err(|e| db_error("read", path, e))? {
             return Ok(None);
         }
@@ -368,7 +371,7 @@ pub fn put_entry(
     db: &Path,
     entry: &Entry,
     new: bool,
-    fail: impl Fn(rusqlite::Error) -> Error,
+    fail: impl Fn(SqlFailure) -> Error,
 ) -> Result<()> {
     let id = entry.id.to_string();
     codec::validate_entry(
@@ -407,7 +410,7 @@ pub fn put_entry(
         insert(conn, "entries", &cols, values).map_err(|e| {
             if matches!(
                 e.sqlite_error_code(),
-                Some(rusqlite::ErrorCode::ConstraintViolation)
+                Some(SqlErrorCode::ConstraintViolation)
             ) && new
             {
                 Error::io(
@@ -509,7 +512,7 @@ pub(crate) fn put_claims(
     db: &Path,
     before: &[Proposal],
     after: &[Proposal],
-    fail: impl Fn(rusqlite::Error) -> Error,
+    fail: impl Fn(SqlFailure) -> Error,
 ) -> Result<()> {
     let n_of = |id: ProposalId| i64::try_from(id.number()).unwrap_or(i64::MAX);
     for claim in after {
@@ -572,7 +575,7 @@ pub(crate) fn put_claims(
 /// `proposals.json` left none.
 fn leave_no_old_page(db: &Path) {
     if let Some(root) = db.parent() {
-        super::scope::Scope::truncate_later(root);
+        Scope::truncate_later(root);
     }
 }
 
@@ -599,7 +602,7 @@ pub(crate) fn put_tags(
     conn: &Connection,
     db: &Path,
     tags: &[StoreTag],
-    fail: impl Fn(rusqlite::Error) -> Error,
+    fail: impl Fn(SqlFailure) -> Error,
 ) -> Result<()> {
     conn.execute("DELETE FROM agent_tags", []).map_err(&fail)?;
     let cols: Vec<&str> = names(TAG).collect();
@@ -643,7 +646,7 @@ fn put_list<T: serde::Serialize>(
     table: &str,
     spec: &[(&str, Col)],
     items: &[T],
-    fail: impl Fn(rusqlite::Error) -> Error,
+    fail: impl Fn(SqlFailure) -> Error,
 ) -> Result<()> {
     conn.execute(&format!("DELETE FROM {table}"), [])
         .map_err(&fail)?;
@@ -670,7 +673,7 @@ pub(crate) fn put_marks(
     conn: &Connection,
     db: &Path,
     marks: &[MarkRecord],
-    fail: impl Fn(rusqlite::Error) -> Error,
+    fail: impl Fn(SqlFailure) -> Error,
 ) -> Result<()> {
     put_list(conn, db, "marks", MARK, marks, fail)
 }
@@ -687,7 +690,7 @@ pub(crate) fn put_pickups(
     conn: &Connection,
     db: &Path,
     pickups: &[Pickup],
-    fail: impl Fn(rusqlite::Error) -> Error,
+    fail: impl Fn(SqlFailure) -> Error,
 ) -> Result<()> {
     put_list(conn, db, "pickups", PICKUP, pickups, fail)
 }
@@ -747,7 +750,7 @@ pub(crate) fn pending_archive_forgets(
 pub(crate) fn delete_pending_archive_forgets(
     conn: &Connection,
     ids: &[i64],
-    fail: impl Fn(rusqlite::Error) -> Error,
+    fail: impl Fn(SqlFailure) -> Error,
 ) -> Result<()> {
     for &id in ids {
         conn.execute("DELETE FROM pending_archive_forgets WHERE id = ?1", [id])

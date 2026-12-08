@@ -187,9 +187,9 @@ pub mod codec {
 
 /// Store internals of `db` that scribe-core's store tests reach.
 pub mod db {
-    /// Store internals of `db::docs` that scribe-core's store tests reach.
+    /// Store internals of `repository::documents` that scribe-core's store tests reach.
     pub mod docs {
-        pub use crate::db::docs::{put_entry, serialized};
+        pub use crate::repository::documents::{put_entry, serialized};
     }
 
     pub use crate::db::write::CRASH_BEFORE_REMOVAL;
@@ -439,15 +439,15 @@ impl StoreTestInternals for Store {
     }
 
     fn entry(&self, id: &crate::EntryId) -> Result<crate::Entry> {
-        Store::entry(self, id)
+        self.read().entries().get(id)
     }
 
     fn proposals(&self) -> Result<Vec<crate::Proposal>> {
-        Store::proposals(self)
+        self.read().proposals().all()
     }
 
     fn list_entries(&self, filter: &crate::EntryFilter) -> Result<crate::EntryList> {
-        Store::list_entries(self, filter)
+        self.read().entries().list(filter)
     }
 
     fn control(&self) -> Result<crate::ControlState> {
@@ -477,31 +477,31 @@ impl StoreTestInternals for Store {
     }
 
     fn load_entries(&self) -> Result<(Vec<crate::Entry>, Vec<crate::Skipped>)> {
-        Store::load_entries(self)
+        self.read().entries().all()
     }
 
     fn store_tags(&self) -> Result<Vec<crate::StoreTag>> {
-        Store::store_tags(self)
+        self.read().tags().all()
     }
 
     fn pickups(&self) -> Result<Vec<crate::Pickup>> {
-        Store::pickups(self)
+        self.read().pickups().all()
     }
 
     fn all_marks(&self) -> Result<Vec<crate::MarkRecord>> {
-        Store::all_marks(self)
+        self.read().marks().all()
     }
 
     fn write_entry(&self, entry: &crate::Entry, new: bool) -> Result<()> {
-        Store::write_entry(self, entry, new)
+        self.write(|tx| tx.entries().put(entry, new))
     }
 
     fn write_proposals(&self, proposals: &[crate::Proposal]) -> Result<()> {
-        Store::write_proposals(self, proposals)
+        self.write(|tx| tx.proposals().put_all(proposals))
     }
 
     fn write_tags(&self, tags: &[crate::StoreTag]) -> Result<()> {
-        Store::write_tags(self, tags)
+        self.write(|tx| tx.tags().put_all(tags))
     }
 
     fn resolve_session(&self, input: &crate::SessionId) -> Result<crate::SessionId> {
@@ -529,7 +529,7 @@ impl StoreTestInternals for Store {
         session: &crate::SessionId,
         prompt_sha256: &str,
     ) -> Result<Vec<crate::Entry>> {
-        Store::entries_from_prompt(self, session, prompt_sha256)
+        self.read().entries().from_prompt(session, prompt_sha256)
     }
 
     fn forget_messages(&self, keys: &[(crate::SessionId, String)]) -> Result<usize> {
@@ -546,7 +546,7 @@ impl StoreTestInternals for Store {
     }
 
     fn marks(&self, session: &crate::SessionId) -> Result<Vec<crate::MarkRecord>> {
-        Store::marks(self, session)
+        self.read().marks().of_session(session)
     }
 
     fn memory_view(&self) -> Result<crate::MemoryView> {
@@ -651,12 +651,12 @@ pub fn seed(root: &std::path::Path, seed: &Seed) -> super::Store {
             let before = crate::session::ControlState::default();
             db::sessions::put_control(conn, path, &before, &seed.control)?;
             for entry in &seed.entries {
-                db::docs::put_entry(conn, path, entry, true, fail)?;
+                crate::repository::documents::put_entry(conn, path, entry, true, fail)?;
             }
-            db::docs::put_claims(conn, path, &[], &seed.claims, fail)?;
-            db::docs::put_tags(conn, path, &seed.tags, fail)?;
-            db::docs::put_marks(conn, path, &seed.marks, fail)?;
-            db::docs::put_pickups(conn, path, &seed.pickups, fail)?;
+            crate::repository::documents::put_claims(conn, path, &[], &seed.claims, fail)?;
+            crate::repository::documents::put_tags(conn, path, &seed.tags, fail)?;
+            crate::repository::documents::put_marks(conn, path, &seed.marks, fail)?;
+            crate::repository::documents::put_pickups(conn, path, &seed.pickups, fail)?;
             Ok(())
         })
         .unwrap();

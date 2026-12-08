@@ -249,10 +249,12 @@ driver/              the storage mechanisms; imports nothing of db/, repository/
   files.rs           the store's use of the kit's cw-fs: read caps, the root link
 legacy/              file-store archives, import, erasure and refusal
 codec/               the record formats, bytes in and a record out, no I/O; the log check (log.rs)
-db/                  row access per remaining table, locks,
-                     and the documents as a whole, until the store layout's later slices move them
+db/                  row access per remaining table, locks, and the documents'
+                     export, until the store layout's later slices move them
 repository/          one per record: entries, sessions, messages, proposals, tags,
-                     groups, memory, marks, pickups, and id resolution (ids.rs)
+                     groups, memory, marks, pickups, and id resolution (ids.rs); the
+                     documents' shared SQL and row mapping (documents.rs) and the
+                     format stamps (stamps.rs)
 contracts/           record shapes
 error.rs             Error, Result, WriteRefusal and the refusal codes
 digest.rs            the content hashes records carry
@@ -269,7 +271,9 @@ testing.rs           test support (test-support)
   supplies); a `ReadWrite` handle holds a `WriteContext` (the write's
   connection and path, and the `AfterCommit` port for journals, stamps and
   archive removals). Both are defined in `repository/mod.rs`, name none of
-  `Store`, `legacy/` and `db/write.rs`; the messages handle uses its context.
+  `Store`, `legacy/` and `db/write.rs`; the messages, entries, proposals, tags,
+  marks and pickups handles use theirs, and a write step is a savepoint on the
+  write's connection (`WriteContext::step`).
 - **A snapshot only reads.** `read()` hands out `ReadOnly` repositories;
   only a `write(|tx| …)`'s `ReadWrite` repositories write, inside that
   transaction. The kit admits the command’s audit starts before commit.
@@ -281,18 +285,23 @@ testing.rs           test support (test-support)
   and its [governing decision](docs/design/0-scribe/4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
   take `db/` apart in ten slices; slice 1 moved the mechanism to `driver/`
   and the record formats to `codec/`, and slice 2 gathered the file-store
-  code in `legacy/`, slice 3 gave each handle a context, and slice 4 folded messages and its FTS index into `repository/messages.rs`. `db/mod.rs` re-exports the slice 1 items for bodies
-  not yet moved; `legacy/` imports `db/` until later folds. `db/mod.rs` temporarily
-  re-exports the guarded messages leaf for the remaining database families; the
-  cycle gate checks that leaf separately until those families fold.
+  code in `legacy/`, slice 3 gave each handle a context, and slice 4 folded messages and its FTS index into `repository/messages.rs`, and slice 5
+  folded the entry, proposal, tag, mark and pickup SQL into `repository/documents.rs`
+  and their handles, and the format stamps into `repository/stamps.rs`. `db/mod.rs`
+  re-exports the slice 1 items for bodies not yet moved; `legacy/` imports `db/` until
+  later folds. `db/mod.rs` temporarily re-exports the guarded folded leaves (messages,
+  the documents' SQL and the stamps) for the remaining database families and the
+  importer; the cycle gate checks those leaves separately until those families fold.
+  The folded files name neither `crate::db` nor `Store`; `entries.rs` keeps its one
+  call into `legacy::forget` until slice 9.
 - **In-layer orders (STD-02 R39):** the three multi-module layers in
   `scribe-store` import only strictly earlier units in these orders:
   - `db/`:
-    `locks < memory < messages < groups < sessions < docs < write < documents`
+    `locks < memory < messages < groups < sessions < write < documents`
   - `contracts/`:
     `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal`
   - `repository/`:
-    `sealed < ids < memory < entries < groups < marks < messages < pickups < proposals < sessions < tags`
+    `sealed < ids < stamps < documents < memory < entries < groups < marks < messages < pickups < proposals < sessions < tags`
 - **The app owns product rules.** The calling app evaluates a rule requiring
   atomicity inside the store's transaction. The store owns format and
   persistence checks such as these:

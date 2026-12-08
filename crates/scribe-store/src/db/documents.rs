@@ -1,26 +1,19 @@
-//! The format stamps and `scribe export` output for the database documents:
-//! entries, claims, store tags, marks and pickups
-//! (docs/design/0-scribe/2_design.md §15.7, phase 7). Reads of these documents,
-//! including whether they moved into `scribe.db`, belong to
-//! [`ReadContext`](crate::repository::ReadContext).
+//! `scribe export` output for the database documents: entries, claims, store
+//! tags, marks and pickups (docs/design/0-scribe/2_design.md §15.7, phase 7).
+//! The documents' reads and writes belong to their handles in `repository/`
+//! and the format stamps to `repository/stamps.rs`; slice 10 of the store
+//! layout moves this export to `store/`.
 //!
 //! - **The legacy import.** Every write's transaction runs the legacy import
 //!   first (`legacy/import.rs`): it records a new store's kinds as moved and
 //!   imports the `pre-sqlite-*` and `pre-issue-*` archives into the archive
 //!   tables (`legacy/archive.rs`).
-//! - **Stamps.** `control.json`, `proposals.json`, `tags.json`, `marks.json`
-//!   and `pickups.json` are empty documents at the current format, so an
-//!   older build refuses the store.
 
 use std::path::{Path, PathBuf};
 
 use crate::codec;
 use crate::error::Result;
-use crate::session::ControlState;
-use crate::{
-    CONTROL_FILE, ENTRIES_DIR, MARKS_FILE, PICKUPS_FILE, PROPOSALS_FILE, RECORD_EXT, Store,
-    TAGS_FILE,
-};
+use crate::{ENTRIES_DIR, MARKS_FILE, PICKUPS_FILE, PROPOSALS_FILE, RECORD_EXT, Store, TAGS_FILE};
 
 /// The format of `scribe export`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,14 +43,6 @@ pub struct ExportCounts {
 }
 
 impl Store {
-    /// Rewrite the format stamps, or note it for after the write under way.
-    pub(crate) fn stamp_format(&self) -> Result<()> {
-        if self.after(|a| a.stamp = true) {
-            return Ok(());
-        }
-        self.write_stamps()
-    }
-
     /// `scribe export --as markdown` of the documents: one file per entry,
     /// `proposals.json`, `tags.json`, `marks.json`, `pickups.json` and
     /// `audit.jsonl`, at the current format: a copy to read and keep, which
@@ -68,7 +53,8 @@ impl Store {
         write: &mut dyn FnMut(String, &[u8]) -> Result<()>,
         out: &mut crate::ExportCounts,
     ) -> Result<()> {
-        let (mut entries, skipped) = self.load_entries()?;
+        let read = self.read();
+        let (mut entries, skipped) = read.entries().all()?;
         entries.sort_by(|a, b| a.id.cmp(&b.id));
         for entry in &entries {
             let rel = format!(
@@ -81,7 +67,7 @@ impl Store {
         }
         out.entries = entries.len();
         out.skipped.extend(skipped.into_iter().map(|s| s.path));
-        let proposals = self.proposals()?;
+        let proposals = read.proposals().all()?;
         let path = target.join(PROPOSALS_FILE);
         write(
             PROPOSALS_FILE.to_owned(),
@@ -91,39 +77,18 @@ impl Store {
         let path = target.join(TAGS_FILE);
         write(
             TAGS_FILE.to_owned(),
-            &codec::encode_tags(&path, &self.store_tags()?)?,
+            &codec::encode_tags(&path, &read.tags().all()?)?,
         )?;
         let path = target.join(MARKS_FILE);
         write(
             MARKS_FILE.to_owned(),
-            &codec::encode_marks(&path, &self.all_marks()?)?,
+            &codec::encode_marks(&path, &read.marks().all()?)?,
         )?;
         let path = target.join(PICKUPS_FILE);
         write(
             PICKUPS_FILE.to_owned(),
-            &codec::encode_pickups(&path, &self.pickups()?)?,
+            &codec::encode_pickups(&path, &read.pickups().all()?)?,
         )?;
-        Ok(())
-    }
-
-    /// `control.json`, `proposals.json`, `tags.json`, `marks.json` and
-    /// `pickups.json` at the current format with nothing in them: what
-    /// they held lives in `scribe.db`, and each makes an older build that
-    /// reads it refuse the store (STD-03 R10).
-    fn write_stamps(&self) -> Result<()> {
-        let control = self.root.join(CONTROL_FILE);
-        cw_fs::write_atomic(
-            &control,
-            &codec::encode_control(&control, &ControlState::default())?,
-        )?;
-        let proposals = self.root.join(PROPOSALS_FILE);
-        cw_fs::write_atomic(&proposals, &codec::encode_proposals(&proposals, &[])?)?;
-        let tags = self.root.join(TAGS_FILE);
-        cw_fs::write_atomic(&tags, &codec::encode_tags(&tags, &[])?)?;
-        let marks = self.root.join(MARKS_FILE);
-        cw_fs::write_atomic(&marks, &codec::encode_marks(&marks, &[])?)?;
-        let pickups = self.root.join(PICKUPS_FILE);
-        cw_fs::write_atomic(&pickups, &codec::encode_pickups(&pickups, &[])?)?;
         Ok(())
     }
 }

@@ -1099,15 +1099,22 @@ for clean_import in 'use crate::error::{Error, Result};' 'use crate::DEFAULT_LOC
   expect pass check-dependency-direction.sh "$ok" "a store driver/sqlite with: $clean_import"
 done
 
-# The folded messages file cannot depend on the old database unit or Store.
-for import in 'use crate::db::docs;' 'use crate::{db, error::Error};' 'use crate::Store;' 'fn f(s: &Store) {}'; do
-  bad=$(store_tree "store-messages-$n")
-  printf '%s\n' "$import" >"$bad/crates/scribe-store/src/repository/messages.rs"
-  expect fail check-dependency-direction.sh "$bad" "messages repository with: $import"
+# A folded record family cannot depend on the old database unit or Store.
+for leaf in messages documents stamps entries proposals tags marks pickups; do
+  for import in 'use crate::db::docs;' 'use crate::{db, error::Error};' 'use crate::Store;' 'fn f(s: &Store) {}'; do
+    bad=$(store_tree "store-$leaf-$n")
+    printf '%s\n' "$import" >"$bad/crates/scribe-store/src/repository/$leaf.rs"
+    expect fail check-dependency-direction.sh "$bad" "$leaf repository with: $import"
+  done
+  ok=$(store_tree "store-$leaf-clean-$n")
+  printf '%s\n' 'use crate::driver::sqlite::Conn;' '// Store and crate::db are historical names' >"$ok/crates/scribe-store/src/repository/$leaf.rs"
+  expect pass check-dependency-direction.sh "$ok" "$leaf repository using the driver"
 done
-ok=$(store_tree "store-messages-clean-$n")
-printf '%s\n' 'use crate::driver::sqlite::Conn;' '// Store and crate::db are historical names' >"$ok/crates/scribe-store/src/repository/messages.rs"
-expect pass check-dependency-direction.sh "$ok" "messages repository using the driver"
+# Only a folded leaf may be used from db/ without closing an import cycle.
+ok=$(store_tree "store-db-leaf-$n")
+printf 'use crate::driver::sqlite::Conn;\n' >"$ok/crates/scribe-store/src/repository/documents.rs"
+printf 'pub(crate) use crate::repository::documents::moved;\n' >"$ok/crates/scribe-store/src/db/mod.rs"
+expect pass check-dependency-direction.sh "$ok" "db re-exporting a folded repository leaf"
 
 # Only driver/sqlite/ and db/ name cw-sqlite and rusqlite.
 for file in driver/files.rs driver/mod.rs codec/mod.rs repository/ids.rs; do
@@ -1115,7 +1122,7 @@ for file in driver/files.rs driver/mod.rs codec/mod.rs repository/ids.rs; do
   printf 'use cw_sqlite::rusqlite::Connection;\n' >>"$bad/crates/scribe-store/src/$file"
   expect fail check-dependency-direction.sh "$bad" "rusqlite named in $file"
 done
-for file in driver/sqlite/scope.rs db/docs.rs; do
+for file in driver/sqlite/scope.rs db/sessions.rs; do
   ok=$(store_tree "store-sqlite-ok-$n")
   printf 'use cw_sqlite::rusqlite::Connection;\n' >"$ok/crates/scribe-store/src/$file"
   expect pass check-dependency-direction.sh "$ok" "rusqlite named in $file"
@@ -1148,13 +1155,13 @@ for stmt in 'CREATE TABLE t (a TEXT) STRICT;' 'ALTER TABLE t ADD COLUMN b TEXT;'
   $'DROP \\\n    INDEX t_a;' 'create\x0atable t (a TEXT);' \
   'select 1;\nCREATE TABLE t (a TEXT);' 'select 1;\tdrop table t;'; do
   bad=$(store_tree "store-schema-$n")
-  printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/db/docs.rs"
-  expect fail check-dependency-direction.sh "$bad" "db/docs.rs holding: $stmt"
+  printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/db/sessions.rs"
+  expect fail check-dependency-direction.sh "$bad" "db/sessions.rs holding: $stmt"
   if ! grep -Fq "belongs in a step under scribe-store's driver/sqlite/schema/" "$work/out"; then
     echo "check-gates: FAIL: missing schema-statement diagnostic for $stmt" >&2
     fail=1
   fi
-  if ! grep -Fq "db/docs.rs:1:const S: &str = \"${stmt%%$'\n'*}" "$work/out"; then
+  if ! grep -Fq "db/sessions.rs:1:const S: &str = \"${stmt%%$'\n'*}" "$work/out"; then
     echo "check-gates: FAIL: missing offending source line for $stmt" >&2
     fail=1
   fi
@@ -1167,29 +1174,29 @@ for stmt in "SELECT 'x'; create table t (a text);" "SELECT 'it''s'; DROP TABLE t
   "SELECT '''' ; Create Table t (a text);" "-- it's\nCREATE TABLE t (a TEXT);" \
   "SELECT 'create table'; ALTER TABLE t ADD COLUMN b TEXT;"; do
   bad=$(store_tree "store-schema-quoted-$n")
-  printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/db/docs.rs"
-  expect fail check-dependency-direction.sh "$bad" "db/docs.rs holding DDL beside a quoted value: $stmt"
+  printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/db/sessions.rs"
+  expect fail check-dependency-direction.sh "$bad" "db/sessions.rs holding DDL beside a quoted value: $stmt"
 done
 # An apostrophe inside a double-quoted identifier must not start a single-
 # quoted value that hides later DDL. Keep the same SQL allowed in migrations.
 identifier_stmt=$'SELECT 1 AS \\"it\'s\\"; CREATE TABLE t (value TEXT DEFAULT \'hello\');'
 bad=$(store_tree "store-schema-quoted-identifier-$n")
-printf 'const S: &str = "%s";\n' "$identifier_stmt" >"$bad/crates/scribe-store/src/db/docs.rs"
+printf 'const S: &str = "%s";\n' "$identifier_stmt" >"$bad/crates/scribe-store/src/db/sessions.rs"
 expect fail check-dependency-direction.sh "$bad" "DDL after an apostrophe-bearing quoted identifier"
 if ! grep -Fq "belongs in a step under scribe-store's driver/sqlite/schema/" "$work/out"; then
   echo "check-gates: FAIL: quoted-identifier fixture lacks the schema-statement diagnostic" >&2
   fail=1
 fi
 ok=$(store_tree "store-schema-quoted-identifier-ok-$n")
-printf 'const S: &str = "SELECT '\''create table'\'';";\n' >"$ok/crates/scribe-store/src/db/docs.rs"
+printf 'const S: &str = "SELECT '\''create table'\'';";\n' >"$ok/crates/scribe-store/src/db/sessions.rs"
 expect pass check-dependency-direction.sh "$ok" "a schema keyword inside a single-quoted value"
 ok=$(store_tree "store-schema-quoted-identifier-migration-$n")
 printf 'pub(super) const S: &str = "%s";\n' "$identifier_stmt" >"$ok/crates/scribe-store/src/driver/sqlite/schema/docs.rs"
 expect pass check-dependency-direction.sh "$ok" "DDL after an apostrophe-bearing quoted identifier in a migration"
 bad=$(store_tree "store-schema-source-line")
-printf 'const S: &str = "select 1;\nCREATE TABLE t (a TEXT);";\n' >"$bad/crates/scribe-store/src/db/docs.rs"
+printf 'const S: &str = "select 1;\nCREATE TABLE t (a TEXT);";\n' >"$bad/crates/scribe-store/src/db/sessions.rs"
 expect fail check-dependency-direction.sh "$bad" "DDL on the second line of a literal"
-if ! grep -Fq 'db/docs.rs:2:CREATE TABLE t (a TEXT);";' "$work/out"; then
+if ! grep -Fq 'db/sessions.rs:2:CREATE TABLE t (a TEXT);";' "$work/out"; then
   echo "check-gates: FAIL: schema diagnostic did not retain the offending source line" >&2
   fail=1
 fi
@@ -1210,8 +1217,8 @@ for text in '// CREATE TABLE t (a TEXT);' '// create table t (a text);' \
   $'const S: &str = "SELECT \'create\\ntable\' FROM t;";' \
   "const S: &str = \"SELECT 'x' FROM t WHERE a = 'create table';\";"; do
   ok=$(store_tree "store-schema-near-$n")
-  printf '%s\n' "$text" >"$ok/crates/scribe-store/src/db/docs.rs"
-  expect pass check-dependency-direction.sh "$ok" "db/docs.rs holding: $text"
+  printf '%s\n' "$text" >"$ok/crates/scribe-store/src/db/sessions.rs"
+  expect pass check-dependency-direction.sh "$ok" "db/sessions.rs holding: $text"
 done
 
 # scribe-store opens, configures and migrates scribe.db only through cw-sqlite.

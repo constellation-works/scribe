@@ -207,7 +207,7 @@ impl Store {
         if !self.root_exists()? {
             return Ok(T::default());
         }
-        self.check_stamp()?;
+        self.read().context().check_stamp()?;
         let (result, _) = read(self.root(), |conn, version, path| {
             if version < 9 {
                 Ok(T::default())

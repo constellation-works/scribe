@@ -267,7 +267,7 @@ pub(crate) fn search_messages(
         return Ok(MessageSearch::default());
     }
     let query = fts_query(tokens);
-    let (matches, read_only_copy) = ReadContext::read_messages(root, |conn, version, path| {
+    let (matches, read_only_copy) = ReadContext::read_database(root, |conn, version, path| {
         read_matches(conn, version, path, &query, group)
     })?;
     Ok(MessageSearch {
