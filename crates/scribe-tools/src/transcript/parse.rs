@@ -28,6 +28,7 @@ use time::format_description::well_known::Rfc3339;
 
 use crate::control;
 use crate::entry::Speaker;
+use crate::markers::{PasteTag, next_paste_tag};
 use crate::origin;
 
 pub use crate::markers::slash_command_args;
@@ -58,12 +59,6 @@ const SYNTHETIC: &[&str] = &[
     "<bash-stderr>",
     "<user-prompt-submit-hook>",
 ];
-
-const PASTED_OPEN: &str = "<pasted_content";
-
-/// A closing tag; the desktop app repeats the block's id in it
-/// (`</pasted_content id="454a">`), so it runs to the next `>`.
-const PASTED_CLOSE: &str = "</pasted_content";
 
 /// One message of the conversation.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -884,23 +879,18 @@ fn split_pasted(text: &str) -> (String, Vec<String>) {
     (own.trim().to_owned(), pasted)
 }
 
-/// `text` with each `<pasted_content …>` and `</pasted_content …>` tag cut
-/// away and the pasted text left in place, trimmed.
+/// `text` with each `<pasted_content …>` opening tag and the
+/// `</pasted_content …>` tag that closes its block cut away and the pasted
+/// text left in place, trimmed. Any other text, a closing-looking literal
+/// with no block open included, stays as typed.
 fn unwrap_pasted(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
-    loop {
-        let open = rest.find(PASTED_OPEN);
-        let close = rest.find(PASTED_CLOSE);
-        let at = match (open, close) {
-            (Some(o), Some(c)) => o.min(c),
-            (Some(o), None) => o,
-            (None, Some(c)) => c,
-            (None, None) => break,
-        };
-        out.push_str(&rest[..at]);
-        let tag = &rest[at..];
-        rest = tag.find('>').map_or("", |end| &tag[end + 1..]);
+    let mut inside = false;
+    while let Some((kind, range)) = next_paste_tag(rest, inside) {
+        out.push_str(&rest[..range.start]);
+        rest = &rest[range.end..];
+        inside = kind == PasteTag::Open;
         // The harness puts each tag on its own line: drop the line break it
         // leaves, so the pasted lines read as typed.
         if out.ends_with('\n') {
@@ -919,16 +909,24 @@ fn split_pasted_raw(text: &str) -> (String, Vec<String>) {
     let mut own = String::new();
     let mut pasted = Vec::new();
     let mut rest = text;
-    while let Some(open) = rest.find(PASTED_OPEN) {
-        own.push_str(&rest[..open]);
-        let after = &rest[open..];
-        let body_start = after.find('>').map_or(after.len(), |i| i + 1);
-        let body = &after[body_start..];
-        match body.find(PASTED_CLOSE) {
+    while let Some((_, open)) = next_paste_tag(rest, false) {
+        own.push_str(&rest[..open.start]);
+        let body = &rest[open.end..];
+        // A second opening tag inside the block is pasted text; the block
+        // runs to the first closing tag, or to the end of the turn.
+        let mut at = 0;
+        let mut close = None;
+        while let Some((kind, range)) = next_paste_tag(&body[at..], true) {
+            if kind == PasteTag::Close {
+                close = Some(at + range.start..at + range.end);
+                break;
+            }
+            at += range.end;
+        }
+        match close {
             Some(close) => {
-                pasted.push(body[..close].trim().to_owned());
-                let tag = &body[close..];
-                rest = tag.find('>').map_or("", |end| &tag[end + 1..]);
+                pasted.push(body[..close.start].trim().to_owned());
+                rest = &body[close.end..];
             }
             None => {
                 pasted.push(body.trim().to_owned());
