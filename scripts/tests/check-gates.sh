@@ -1965,6 +1965,120 @@ printf 'pub use crate::db::r#locks as lg;\n' >"$alias_down/crates/scribe-store/s
 printf '//! memory\nuse crate::lg::Thing;\n' >"$alias_down/crates/scribe-store/src/db/memory.rs"
 expect pass check-dependency-direction.sh "$alias_down" "downward edge through a root alias of a raw path"
 
+# A parent-defined repository handle whose methods are implemented in a sibling
+# module carries that sibling dependency: upward fails, corrected order passes,
+# and a parent-implemented type creates no edge.
+repo_handle_tree() {
+  local root
+  root=$(store_tree "$1")
+  cat >"$root/crates/scribe-store/src/repository/mod.rs" <<'EOF'
+macro_rules! repositories {
+    ($($repo:ident),* $(,)?) => {
+        $(pub struct $repo;)*
+    };
+}
+repositories!(Entries, Messages);
+
+pub struct Shared;
+impl Shared {
+    pub fn ok(&self) {}
+}
+
+pub struct Dual;
+impl Dual {
+    pub fn core_only(&self) {}
+}
+EOF
+  printf '//! entries\nuse super::Entries;\nimpl Entries {\n    pub(crate) fn erase(&self) {}\n}\n' \
+    >"$root/crates/scribe-store/src/repository/entries.rs"
+  printf '//! messages\nuse super::Messages;\nimpl Messages {\n    pub(crate) fn forget_cited(&self) {}\n}\n' \
+    >"$root/crates/scribe-store/src/repository/messages.rs"
+  echo "$root"
+}
+
+repo_handle_up=$(repo_handle_tree order-repo-handle-upward)
+cat >>"$repo_handle_up/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+use super::Entries;
+pub fn run(entries: Entries) {
+    entries.erase();
+}
+EOF
+expect fail check-dependency-direction.sh "$repo_handle_up" "upward repository handle-method edge (messages -> Entries::erase)"
+if ! grep -Fq "scribe-store::repository: messages imports entries, which is not lower" "$work/out"; then
+  echo "check-gates: FAIL: upward repository handle-method edge lacks the canonical diagnostic" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
+repo_handle_ok=$(repo_handle_tree order-repo-handle-clean)
+cat >>"$repo_handle_ok/crates/scribe-store/src/repository/entries.rs" <<'EOF'
+use super::{Messages, Shared};
+pub fn erase_residue(messages: Messages, shared: Shared) {
+    shared.ok();
+    messages.forget_cited();
+}
+EOF
+expect pass check-dependency-direction.sh "$repo_handle_ok" "downward repository handle-method edge (entries -> Messages::forget_cited) and parent-implemented Shared"
+
+repo_handle_inline_up=$(repo_handle_tree order-repo-handle-inline-upward)
+cat >>"$repo_handle_inline_up/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+pub fn run() {
+    super::Entries.erase();
+}
+EOF
+expect fail check-dependency-direction.sh "$repo_handle_inline_up" "upward inline repository handle-method edge (messages -> super::Entries.erase)"
+if ! grep -Fq "scribe-store::repository: messages imports entries, which is not lower" "$work/out"; then
+  echo "check-gates: FAIL: upward inline repository handle-method edge lacks the canonical diagnostic" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
+repo_handle_test=$(repo_handle_tree order-repo-handle-cfg-test)
+cat >>"$repo_handle_test/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+#[cfg(test)]
+use super::Entries;
+#[cfg(test)]
+fn check(entries: Entries) {
+    entries.erase();
+}
+EOF
+expect pass check-dependency-direction.sh "$repo_handle_test" "test-only upward repository handle-method edge"
+
+repo_dual_ok=$(repo_handle_tree order-repo-dual-parent-method)
+cat >>"$repo_dual_ok/crates/scribe-store/src/repository/entries.rs" <<'EOF'
+use super::Dual;
+impl Dual {
+    pub(crate) fn sibling_only(&self) {}
+}
+EOF
+cat >>"$repo_dual_ok/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+use super::Dual;
+pub fn run(dual: Dual) {
+    dual.core_only();
+}
+EOF
+expect pass check-dependency-direction.sh "$repo_dual_ok" "parent-implemented method on dual type creates no sibling edge"
+
+repo_dual_bad=$(repo_handle_tree order-repo-dual-sibling-method)
+cat >>"$repo_dual_bad/crates/scribe-store/src/repository/entries.rs" <<'EOF'
+use super::Dual;
+impl Dual {
+    pub(crate) fn sibling_only(&self) {}
+}
+EOF
+cat >>"$repo_dual_bad/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+use super::Dual;
+pub fn run(dual: Dual) {
+    dual.sibling_only();
+}
+EOF
+expect fail check-dependency-direction.sh "$repo_dual_bad" "sibling-implemented method on dual type catches upward edge"
+if ! grep -Fq "scribe-store::repository: messages imports entries, which is not lower" "$work/out"; then
+  echo "check-gates: FAIL: dual-type sibling method lacks the canonical diagnostic" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
 # --- test cfg attributes are read as attributes (ORB-28901) ------------------
 # A test-only cfg is read from the attribute itself. Text that only looks like
 # one (a doc string, a comment) is not a cfg, a comment inside a cfg is ignored,

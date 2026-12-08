@@ -63,6 +63,14 @@ class InlinePath(NamedTuple):
     end_char: int
 
 
+class InherentImpl(NamedTuple):
+    mod_path: Tuple[str, ...]
+    is_test_only: bool
+    target_segments: Tuple[str, ...]
+    methods: Tuple[str, ...]
+    line: int
+
+
 class ScannedFile(NamedTuple):
     tokens: Tuple[Token, ...]
     code: Tuple[Token, ...]
@@ -71,6 +79,7 @@ class ScannedFile(NamedTuple):
     use_stmts: Tuple[UseStmt, ...]
     inline_paths: Tuple[InlinePath, ...]
     item_defs: frozenset
+    inherent_impls: Tuple[InherentImpl, ...] = ()
 
 
 RAW_STR_PREFIX_RE = re.compile(r'(?:br|cr|r)(#*)"')
@@ -1280,6 +1289,180 @@ class _Frame(NamedTuple):
     line: int
 
 
+def _scan_inherent_impl(
+    code: Sequence[Token],
+    impl_idx: int,
+    mod_path: Tuple[str, ...],
+    is_test_only: bool,
+    test_support: bool,
+) -> Optional[InherentImpl]:
+    """Parse an inherent `impl` header and its method names without advancing `scan_file`."""
+    n = len(code)
+    k = impl_idx + 1
+    if k < n and code[k].kind == "PUNCT" and code[k].text == "<":
+        angle = 1
+        paren_d = 0
+        bracket_d = 0
+        brace_d = 0
+        k += 1
+        while k < n and angle > 0:
+            t = code[k]
+            if t.kind == "PUNCT":
+                if t.text == "(":
+                    paren_d += 1
+                elif t.text == ")":
+                    paren_d = max(0, paren_d - 1)
+                elif t.text == "[":
+                    bracket_d += 1
+                elif t.text == "]":
+                    bracket_d = max(0, bracket_d - 1)
+                elif t.text == "{":
+                    brace_d += 1
+                elif t.text == "}":
+                    brace_d = max(0, brace_d - 1)
+                elif paren_d == 0 and bracket_d == 0 and brace_d == 0:
+                    if t.text == "<":
+                        angle += 1
+                    elif t.text == ">" and not _is_adjacent_punct(code, k - 1, k, "-", ">"):
+                        angle -= 1
+            k += 1
+
+    if k >= n or code[k].kind not in ("IDENT", "RAW_IDENT") or (
+        code[k].kind == "IDENT" and code[k].text in PATH_PREFIX_KEYWORDS
+    ):
+        return None
+
+    target_segs = [canonical_ident(code[k].text)]
+    k += 1
+    while (
+        k + 1 < n
+        and code[k].kind == "PUNCT"
+        and code[k].text == "::"
+        and code[k + 1].kind in ("IDENT", "RAW_IDENT")
+    ):
+        target_segs.append(canonical_ident(code[k + 1].text))
+        k += 2
+
+    angle = 0
+    paren_d = 0
+    bracket_d = 0
+    body_open: Optional[int] = None
+    while k < n:
+        t = code[k]
+        if t.kind == "PUNCT":
+            if t.text == "(":
+                paren_d += 1
+            elif t.text == ")":
+                paren_d = max(0, paren_d - 1)
+            elif t.text == "[":
+                bracket_d += 1
+            elif t.text == "]":
+                bracket_d = max(0, bracket_d - 1)
+            elif paren_d == 0 and bracket_d == 0:
+                if t.text == "<":
+                    angle += 1
+                elif t.text == ">" and not _is_adjacent_punct(code, k - 1, k, "-", ">"):
+                    angle = max(0, angle - 1)
+                elif angle == 0 and t.text == "{":
+                    body_open = k
+                    break
+                elif angle == 0 and t.text == ";":
+                    return None
+        elif (
+            angle == 0
+            and paren_d == 0
+            and bracket_d == 0
+            and t.kind == "IDENT"
+            and t.text == "for"
+            and not (k + 1 < n and code[k + 1].kind == "PUNCT" and code[k + 1].text == "<")
+        ):
+            return None
+        k += 1
+
+    if body_open is None:
+        return None
+
+    methods: List[str] = []
+    m = body_open + 1
+    b_depth = 0
+    p_depth = 0
+    br_depth = 0
+    m_item_start = True
+    m_test_cfg = False
+    while m < n:
+        mt = code[m]
+        if m_item_start and b_depth == 0 and p_depth == 0 and br_depth == 0:
+            if (
+                mt.kind == "PUNCT"
+                and mt.text == "#"
+                and m + 1 < n
+                and code[m + 1].kind == "PUNCT"
+                and code[m + 1].text == "["
+            ):
+                attrs, next_m = _parse_outer_attrs(code, m)
+                if has_test_cfg(attrs, test_support):
+                    m_test_cfg = True
+                m = next_m
+                continue
+            _m_vis, m_after = parse_visibility(code, m)
+            q = m_after
+            while q < n:
+                if code[q].kind == "IDENT" and code[q].text in ("const", "async", "unsafe"):
+                    q += 1
+                elif code[q].kind == "IDENT" and code[q].text == "extern":
+                    q += 1
+                    if q < n and code[q].kind == "STRING":
+                        q += 1
+                else:
+                    break
+            if (
+                _is_item_keyword(code, q, ("fn",))
+                and q + 1 < n
+                and code[q + 1].kind in ("IDENT", "RAW_IDENT")
+                and not m_test_cfg
+            ):
+                methods.append(canonical_ident(code[q + 1].text))
+        if mt.kind == "PUNCT":
+            if mt.text == "{":
+                b_depth += 1
+                m_test_cfg = False
+                m_item_start = True
+            elif mt.text == "}":
+                if b_depth == 0:
+                    break
+                b_depth -= 1
+                m_test_cfg = False
+                m_item_start = p_depth == 0 and br_depth == 0
+            elif mt.text == "(":
+                p_depth += 1
+                m_item_start = False
+            elif mt.text == ")":
+                p_depth = max(0, p_depth - 1)
+                m_item_start = False
+            elif mt.text == "[":
+                br_depth += 1
+                m_item_start = False
+            elif mt.text == "]":
+                br_depth = max(0, br_depth - 1)
+                m_item_start = False
+            elif mt.text == ";" and b_depth == 0 and p_depth == 0 and br_depth == 0:
+                m_test_cfg = False
+                m_item_start = True
+            else:
+                m_item_start = False
+        else:
+            m_item_start = False
+        m += 1
+
+    return InherentImpl(
+        mod_path=mod_path,
+        is_test_only=is_test_only,
+        target_segments=tuple(target_segs),
+        methods=tuple(methods),
+        line=code[impl_idx].line,
+    )
+
+
 def scan_file(
     src: str,
     base_mod: Sequence[str] = (),
@@ -1296,6 +1479,7 @@ def scan_file(
     use_stmts: List[UseStmt] = []
     inline_paths: List[InlinePath] = []
     item_defs: Set[str] = set()
+    inherent_impls: List[InherentImpl] = []
 
     stack: List[_Frame] = []
     paren_depth = 0
@@ -1461,6 +1645,28 @@ def scan_file(
                     ):
                         item_defs.add(canonical_ident(code[after_vis + 2].text))
 
+                if vis is None and at_module_scope():
+                    impl_idx = None
+                    if kw == "impl":
+                        impl_idx = after_vis
+                    elif (
+                        kw == "unsafe"
+                        and after_vis + 1 < n
+                        and code[after_vis + 1].kind == "IDENT"
+                        and code[after_vis + 1].text == "impl"
+                    ):
+                        impl_idx = after_vis + 1
+                    if impl_idx is not None:
+                        imp = _scan_inherent_impl(
+                            code,
+                            impl_idx,
+                            current_mod_path(),
+                            current_test_only(),
+                            test_support,
+                        )
+                        if imp is not None:
+                            inherent_impls.append(imp)
+
         # Track parens/brackets/braces and statement boundaries
         if tok.kind == "PUNCT":
             if tok.text == "(":
@@ -1600,4 +1806,5 @@ def scan_file(
         use_stmts=tuple(use_stmts),
         inline_paths=tuple(inline_paths),
         item_defs=frozenset(item_defs),
+        inherent_impls=tuple(inherent_impls),
     )
