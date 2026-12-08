@@ -10,7 +10,9 @@ last_validated: 2026-12-05
 > scribe at `33b0a664` [ORB-32340], and approved by merging it on 2026-12-06 with both
 > recommended choices. It replaces the store section of [architecture.md](architecture.md)
 > slice by slice and supersedes two decisions ([below](#decisions-this-supersedes)). Slice 1
-> is built [ORB-32790]; the [slice table](#slices) says which are.
+> is built [ORB-32790]; the [slice table](#slices) says which are. Amended on 2026-12-08
+> for slice 2, with the operator's approval: [the import types](#slice-2-and-the-import-types)
+> [ORB-33736].
 
 `crates/scribe-store/src/db/` goes away. The storage mechanism moves to `driver/`, the
 record formats to `codec/` and the file store's leftovers to `legacy/`. Each record's SQL
@@ -170,7 +172,8 @@ A private helper follows its one caller.
 | `db/documents.rs`: `stamp_format`, `write_stamps`; `Store::check_stamp` | `repository/stamps.rs` |
 | `db/documents.rs`: `export_documents`; `repository/sessions/export.rs` | `store/export.rs` |
 | `db/write.rs`: the pending write, `transaction`, `step`, `begin`, `after_commit`, `After` | `store/tx.rs` |
-| `db/write.rs`: `Imported`, `Move`, `ImportCheck`, `ImportFacts` | `legacy/import.rs` |
+| `db/write.rs`: the definitions of `Imported`, `Move`, `ImportCheck`, `ImportFacts` | stay while `legacy/` imports `db/` ([below](#slice-2-and-the-import-types)); then `legacy/import.rs`, in slice 9, or in slice 10 with the write if `legacy/` still imports `db/` |
+| `db/write.rs`: the `impl ImportFacts` block, `archives_pending`, `Store::migration_pending`, `Store::import_file_store` | `legacy/import.rs` |
 | `lib.rs`: `Store`, `open`, `preflight`, the layout constants, `Skipped` | `store/mod.rs` |
 | `lib.rs`: `resolve_id_index`, `resolve_prefix`, `ambiguous_id` | `repository/ids.rs` |
 | `repository/mod.rs`: `Snapshot`, `Tx`, `read`, `write`, `write_with_cleanup` | `store/snapshot.rs`, `store/tx.rs` |
@@ -178,7 +181,8 @@ A private helper follows its one caller.
 | `seed.rs` | `store/seed.rs` |
 
 The items of `db/documents.rs` and `db/locks.rs` are placed by name. Their bodies were
-not read.
+not read. `db/write.rs`, `db/archive.rs`, `db/import.rs` and `db/import/forget.rs` were
+read at `fc3aee21` for the slice-2 amendment.
 
 ### Schema steps
 
@@ -198,8 +202,12 @@ at once, so the files are per family, not per table.
 
 ## Slices
 
-Two kinds. A **move** carries whole items and whole `impl` blocks, changes no body, and
-widens visibility to `pub(crate)` only where the move needs it. A **fold** takes one
+Two kinds. A **move** carries whole items and whole `impl` blocks and widens visibility
+to `pub(crate)` only where the move needs it. It changes no body, except that a path
+written inline that names a moved item is retargeted, as a `use` line is. An item that a
+body left behind names stays where it is when the unit it would move to imports the unit
+it leaves (STD-02 R39), and moves in the slice that takes its last such caller. A
+**fold** takes one
 record family: its SQL file moves into `repository/`, the body of each `Store` method
 behind its handle becomes the handle's own, and the `Store` method is deleted. A fold
 changes signatures, so its review is not a diff of moved lines.
@@ -207,19 +215,19 @@ changes signatures, so its review is not a diff of moved lines.
 | # | Slice | Kind | What | About | State |
 |---|---|---|---|---|---|
 | 1 | `driver/` and `codec/` | move | `db/mod.rs`, `scope.rs`, `files.rs`, `codec.rs`, `codec/entry.rs`, `log.rs` | 2,300 lines | built [ORB-32790] |
-| 2 | `legacy/` | move | `db/archive.rs`, `import.rs`, `import/forget.rs`, and the file-store items of `db/documents.rs` and `db/write.rs` | 1,400 lines | not built |
+| 2 | `legacy/` | move | `db/archive.rs`, `import.rs`, `import/forget.rs`, and the file-store items of `db/documents.rs` and `db/write.rs`; the four import type definitions stay | 1,400 lines | not built |
 | 3 | The handle context | change | `repository/mod.rs` gains the read and write contexts and the missing-database port; each handle holds its context beside `&Store` | new code, under 200 lines | not built |
 | 4 | messages | fold | `db/messages.rs` | 72 lines of `Store` methods | not built |
 | 5 | documents | fold | `db/docs.rs`; entries, proposals, tags, marks, pickups | 321 | not built |
 | 6 | groups | fold | `db/groups.rs`, `groups/claude.rs`, `groups/rows.rs` | 173 | not built |
 | 7 | sessions | fold | `db/sessions.rs`, `db/locks.rs` | 569 | not built |
 | 8 | memory | fold | `db/memory.rs` | 600 | not built |
-| 9 | `legacy/` off `Store` | fold | the importer, the refusal and the archive erasure become functions of a root and a connection; the forgets' archive half moves to `Tx` | 300 | not built |
+| 9 | `legacy/` off `Store` | fold | the importer, the refusal and the archive erasure become functions of a root and a connection; the forgets' archive half moves to `Tx`; the import types leave `db/write.rs` | 300 | not built |
 | 10 | `store/` | move | `Store`, `Snapshot`, `Tx`, the write, the export and `seed.rs`; the handles drop `&Store`; `db/` is deleted | 1,300 lines | not built |
 
 Slice 1 comes first because every other unit imports it. Until slice 10, `db/mod.rs`
-re-exports what a move took out under the `db::` names the unmoved bodies call, since a
-move changes no body. Slice 4 is the smallest fold
+re-exports what a move took out under the `db::` names the unmoved bodies call, where
+the unit that received it does not import `db/`. Slice 4 is the smallest fold
 and proves the context of slice 3 before a large family depends on it. Slices 4 to 8
 can run in any order after slice 3, one at a time: each touches `repository/mod.rs`,
 the gate script and the architecture pages. `Store` stays at the crate root until
@@ -227,6 +235,34 @@ slice 10, when nothing below it names it.
 
 The five small records of slice 5 share one SQL file, `db/docs.rs`, so they fold
 together.
+
+### Slice 2 and the import types
+
+`legacy/` imports `db/` until the folds: the importer reads tombstones and pending
+archive forgets from the live tables, and the archive erasure reads `db/docs.rs`. So
+`db/` names nothing in `legacy/`, and re-exports nothing of it (STD-02 R39). The slice
+as first written closed the cycle `db -> legacy -> db` in two places [ORB-32791]:
+
+- **The pending write holds the import types.** `Pending` in `db/write.rs` has a
+  `Move`, an `ImportCheck` and an `Imported`. Their definitions and that of
+  `ImportFacts` stay in `db/write.rs`, the lower unit, as `is_forgotten` stayed in
+  slice 1. The `impl ImportFacts` block goes to `legacy/import.rs` with
+  `archives_pending`, which it calls and which reads the archive rows, and with
+  `Store::migration_pending` and `Store::import_file_store`, which the mapping had not
+  placed.
+- **Three bodies name a moved module by its path.** `archives_pending` calls
+  `db::archive::imported`, and `repository/entries.rs` and `repository/sessions.rs`
+  call `crate::db::import::scrub_entry` and `scrub_session`. A re-export under the old
+  `db::` name would be an import of `legacy/` by `db/`, so slice 2 retargets those
+  three paths and nothing else in a body.
+
+The definitions move to `legacy/import.rs` once `legacy/` no longer imports `db/`:
+in slice 9, or in slice 10 with the write. If the gate reports a cycle after this, the
+slice stops and reports the edge; it does not declare a module under another unit.
+
+The write still calls `Store::import_at_write` as a method, which the gate does not
+read as an edge. That dependency of the write on `legacy/` is real and ends when the
+write moves above `legacy/` in slice 10.
 
 Each slice leaves the gates green and updates what names the paths it moved:
 `ARCHITECTURE.md`, [architecture.md](architecture.md),
@@ -288,7 +324,10 @@ Each is an assumption this spec makes and did not verify.
   checked.
 - **Nothing was compiled.** The mapping comes from each file's item list, its import
   lines and the bodies of `db/write.rs`, `repository/mod.rs`, `repository/messages.rs`
-  and `repository/pickups.rs`.
+  and `repository/pickups.rs`. The slice-2 amendment was not compiled either, and the
+  gate was not run on its layout: its list of edges comes from a search of
+  `crates/scribe-store/src` at `fc3aee21`. That `db/` imports nothing from
+  `repository/` is taken from the decision entry.
 
 ## Choices for the operator
 
@@ -305,6 +344,8 @@ Each is an assumption this spec makes and did not verify.
 
 - [ORB-32340] — the advisor record in which the operator asked for this design
 - [ORB-32790] — slice 1: `driver/` and `codec/`, and the decision entry
+- [ORB-32791] — slice 2: `legacy/`; its first run stopped on the import cycle
+- [ORB-33736] — the advisor record of the slice-2 amendment
 - [ORB-27707] — split scribe into four crates and settled `db/` and `repository/`
 - [ORB-27921] — carried the migration to the layout by app
 - [ORB-28767] — recorded that legacy readers, migrations and the importer stay spread
