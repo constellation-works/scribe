@@ -332,9 +332,11 @@ pub fn stuck(
 /// (`verify::quote`) asks for that separately.
 #[must_use]
 pub fn quote_found(messages: &[Message], quote: &str) -> bool {
-    user_turns(messages)
-        .iter()
-        .any(|turn| verbatim::contains(&turn.own, quote))
+    user_turns(messages).iter().any(|turn| {
+        turn.own_segments
+            .iter()
+            .any(|segment| verbatim::contains(segment, quote))
+    })
 }
 
 // --- write checks: text ---

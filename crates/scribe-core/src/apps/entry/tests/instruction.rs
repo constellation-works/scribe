@@ -1094,3 +1094,25 @@ fn codex_control_lines_do_not_age_out_the_instruction() {
     let spoken = codex_conversation(rollout.as_bytes(), &session()).unwrap();
     assert_eq!(run(&spoken, "approve p-4", Act::Approve, "p-4"), "ok");
 }
+
+#[test]
+fn own_word_segments_split_across_removed_blockquotes_and_fences() {
+    use crate::instruction::own_word_segments;
+
+    assert_eq!(
+        own_word_segments("Use narrow\n> only for the draft\ncolumn names."),
+        ["Use narrow", "column names."]
+    );
+    assert_eq!(
+        own_word_segments("Use narrow\n```\nonly for the draft\n```\ncolumn names."),
+        ["Use narrow", "column names."]
+    );
+    assert_eq!(
+        own_word_segments("Use narrow\n~~~\nonly for the draft\n~~~\ncolumn names."),
+        ["Use narrow", "column names."]
+    );
+    assert_eq!(
+        own_word_segments("Use narrow\n\ncolumn names."),
+        ["Use narrow\n\ncolumn names."]
+    );
+}

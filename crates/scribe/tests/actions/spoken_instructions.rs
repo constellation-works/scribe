@@ -463,6 +463,113 @@ fn a_pasted_quote_is_refused_in_a_turn_the_origin_guard_rejects() {
 }
 
 #[test]
+fn a_spoken_quote_cannot_cross_a_removed_pasted_block_blockquote_or_fence() {
+    let quote = "Use narrow column names.";
+    let session = format!("session:{SESSION}");
+
+    for (name, body) in [
+        (
+            "pasted_block",
+            "Use narrow <pasted_content>only for the draft </pasted_content>column names.",
+        ),
+        (
+            "blockquote",
+            "Use narrow\n> only for the draft\ncolumn names.",
+        ),
+        (
+            "backtick_fence",
+            "Use narrow\n```\nonly for the draft\n```\ncolumn names.",
+        ),
+        (
+            "tilde_fence",
+            "Use narrow\n~~~\nonly for the draft\n~~~\ncolumn names.",
+        ),
+        (
+            "blockquote_inside_verified_paste",
+            "<pasted_content>Use narrow\n> only for the draft\ncolumn names.</pasted_content>",
+        ),
+        (
+            "fence_inside_verified_paste",
+            "<pasted_content>Use narrow\n```\nonly for the draft\n```\ncolumn names.</pasted_content>",
+        ),
+    ] {
+        let fx = Fixture::new();
+        write_pasted_turn(&fx, json!({"kind": "human"}), body);
+        assert_eq!(
+            refused(
+                &fx,
+                &[
+                    "entry",
+                    "add",
+                    "--tag",
+                    "preferences",
+                    "--author",
+                    "opus",
+                    "--related",
+                    &session,
+                    "--quote",
+                    quote,
+                    "--spoken",
+                    "The user prefers narrow column names.",
+                ]
+            ),
+            "quote_not_found",
+            "{name} (verified human turn)"
+        );
+        assert!(!entries_of_tag(&fx, "preferences"), "{name}");
+
+        let fx_cli = Fixture::new();
+        let claude = Claude::new(&fx_cli);
+        claude.write(&[("u-1", "user", body)]);
+        assert_eq!(
+            refused(
+                &fx_cli,
+                &[
+                    "entry",
+                    "add",
+                    "--tag",
+                    "preferences",
+                    "--author",
+                    "opus",
+                    "--related",
+                    &session,
+                    "--quote",
+                    quote,
+                    "--spoken",
+                    "The user prefers narrow column names.",
+                ]
+            ),
+            "quote_not_found",
+            "{name} (cli turn)"
+        );
+        assert!(!entries_of_tag(&fx_cli, "preferences"), "{name}");
+    }
+
+    // A contiguous quote across a plain blank line (no removed markup) still succeeds.
+    let fx = Fixture::new();
+    let claude = Claude::new(&fx);
+    claude.write(&[("u-1", "user", "Use narrow\n\ncolumn names.")]);
+    let added = json_of(&fx.check(
+        &[
+            "add",
+            "--tag",
+            "preferences",
+            "--author",
+            "opus",
+            "--related",
+            &session,
+            "--quote",
+            quote,
+            "--spoken",
+            "The user prefers narrow column names.",
+            "--json",
+        ],
+        Success,
+    ));
+    assert_eq!(added["quote"], quote);
+}
+
+#[test]
 fn spoken_instruction_entry_remains_editable_for_content_and_metadata() {
     let fx = Fixture::new();
     let claude = Claude::new(&fx);

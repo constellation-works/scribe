@@ -118,3 +118,34 @@ fn a_quote_is_found_only_in_daniels_typed_turns_pasted_text_left_to_the_provenan
         "every size needs its unit, never"
     ));
 }
+
+#[test]
+fn a_quote_is_not_assembled_across_a_removed_pasted_block() {
+    let messages = [
+        Message {
+            uuid: String::from("m-paste-split"),
+            role: Speaker::User,
+            at: T0,
+            blocks: vec![String::from(
+                "Use narrow <pasted_content>only for the draft </pasted_content>column names.",
+            )],
+        },
+        Message {
+            uuid: String::from("m-side"),
+            role: Speaker::User,
+            at: T0,
+            blocks: vec![String::from(
+                "Always keep progress updates concise <pasted_content>draft</pasted_content> and name units in every column.",
+            )],
+        },
+    ];
+    assert!(!action::quote_found(&messages, "Use narrow column names."));
+    assert!(action::quote_found(
+        &messages,
+        "Always keep progress updates concise"
+    ));
+    assert!(action::quote_found(
+        &messages,
+        "and name units in every column."
+    ));
+}

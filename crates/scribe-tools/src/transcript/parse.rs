@@ -135,6 +135,9 @@ struct RawAttachment<'a> {
 pub struct UserTurn {
     /// Words he typed, pasted blocks removed.
     pub own: String,
+    /// Contiguous typed spans separated by removed pasted blocks,
+    /// non-whitespace-only spans in order.
+    pub own_segments: Vec<String>,
     /// Pasted blocks, in order, trimmed and without the tags.
     pub pasted: Vec<String>,
     /// The whole turn as he sent it, pasted blocks in place without their
@@ -817,9 +820,10 @@ pub fn user_turn(message: &Message) -> Option<UserTurn> {
             text.as_str()
         }
     };
-    let (own, pasted) = split_pasted(words);
+    let (own, own_segments, pasted) = split_pasted(words);
     (!own.is_empty() || !pasted.is_empty()).then(|| UserTurn {
         own,
+        own_segments,
         pasted,
         said: unwrap_pasted(words),
     })
@@ -872,11 +876,11 @@ fn flatten_cut(text: &str, limit: usize) -> String {
         .collect()
 }
 
-/// A user turn's own words and the blocks pasted into it. An unclosed block
-/// runs to the end of the turn.
-fn split_pasted(text: &str) -> (String, Vec<String>) {
-    let (own, pasted) = split_pasted_raw(text);
-    (own.trim().to_owned(), pasted)
+/// A user turn's own words, contiguous non-pasted spans, and the blocks
+/// pasted into it. An unclosed block runs to the end of the turn.
+fn split_pasted(text: &str) -> (String, Vec<String>, Vec<String>) {
+    let (own, own_segments, pasted) = split_pasted_raw(text);
+    (own.trim().to_owned(), own_segments, pasted)
 }
 
 /// `text` with each `<pasted_content …>` opening tag and the
@@ -905,12 +909,19 @@ fn unwrap_pasted(text: &str) -> String {
 }
 
 /// [`split_pasted`] with the own words left untrimmed.
-fn split_pasted_raw(text: &str) -> (String, Vec<String>) {
+fn split_pasted_raw(text: &str) -> (String, Vec<String>, Vec<String>) {
     let mut own = String::new();
+    let mut own_segments = Vec::new();
     let mut pasted = Vec::new();
     let mut rest = text;
+    let push_own = |slice: &str, own: &mut String, segments: &mut Vec<String>| {
+        own.push_str(slice);
+        if !slice.trim().is_empty() {
+            segments.push(slice.to_owned());
+        }
+    };
     while let Some((_, open)) = next_paste_tag(rest, false) {
-        own.push_str(&rest[..open.start]);
+        push_own(&rest[..open.start], &mut own, &mut own_segments);
         let body = &rest[open.end..];
         // A second opening tag inside the block is pasted text; the block
         // runs to the first closing tag, or to the end of the turn.
@@ -934,7 +945,7 @@ fn split_pasted_raw(text: &str) -> (String, Vec<String>) {
             }
         }
     }
-    own.push_str(rest);
+    push_own(rest, &mut own, &mut own_segments);
     pasted.retain(|p| !p.is_empty());
-    (own, pasted)
+    (own, own_segments, pasted)
 }
