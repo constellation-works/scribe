@@ -125,58 +125,33 @@ fi
 
 status=0
 
-if terminal_raw=$(scan "$TERMINAL"); then
-  :
-else
-  scan_rc=$?
-  echo "terminal-guard: cannot scan the Rust sources under crates/" >&2
-  exit "$scan_rc"
-fi
-filter_rc=0
-terminal_hits=$(filter_allowlist "$terminal_raw" "$OUTPUT_DIR/") || filter_rc=$?
-if [[ "$filter_rc" -ne 0 ]]; then
-  exit "$filter_rc"
-fi
-if [[ -n "$terminal_hits" ]]; then
-  echo "$terminal_hits" >&2
-  echo "terminal-guard: terminal state and probes belong to $OUTPUT_DIR only" >&2
-  status=1
-fi
+check_rule() {
+  local allow_prefix="$1" message="$2"
+  shift 2
+  local raw hits scan_rc filter_rc=0
+  if raw=$("$@"); then
+    :
+  else
+    scan_rc=$?
+    if [[ "$1" == scan ]]; then
+      echo "terminal-guard: cannot scan the Rust sources under crates/" >&2
+    fi
+    exit "$scan_rc"
+  fi
+  hits=$(filter_allowlist "$raw" "$allow_prefix") || filter_rc=$?
+  if [[ "$filter_rc" -ne 0 ]]; then
+    exit "$filter_rc"
+  fi
+  if [[ -n "$hits" ]]; then
+    echo "$hits" >&2
+    echo "$message" >&2
+    status=1
+  fi
+}
 
-if stream_raw=$(scan_stream_reexports); then
-  :
-else
-  scan_rc=$?
-  exit "$scan_rc"
-fi
-filter_rc=0
-stream_hits=$(filter_allowlist "$stream_raw" "$OUTPUT_DIR/") || filter_rc=$?
-if [[ "$filter_rc" -ne 0 ]]; then
-  exit "$filter_rc"
-fi
-if [[ -n "$stream_hits" ]]; then
-  echo "$stream_hits" >&2
-  echo "terminal-guard: public standard stream reexports belong to $OUTPUT_DIR only" >&2
-  status=1
-fi
-
-if env_raw=$(scan "$ENV_NAMES"); then
-  :
-else
-  scan_rc=$?
-  echo "terminal-guard: cannot scan the Rust sources under crates/" >&2
-  exit "$scan_rc"
-fi
-filter_rc=0
-env_hits=$(filter_allowlist "$env_raw" "$COMPOSITION:") || filter_rc=$?
-if [[ "$filter_rc" -ne 0 ]]; then
-  exit "$filter_rc"
-fi
-if [[ -n "$env_hits" ]]; then
-  echo "$env_hits" >&2
-  echo "terminal-guard: terminal and log environment names are captured by $COMPOSITION only" >&2
-  status=1
-fi
+check_rule "$OUTPUT_DIR/" "terminal-guard: terminal state and probes belong to $OUTPUT_DIR only" scan "$TERMINAL"
+check_rule "$OUTPUT_DIR/" "terminal-guard: public standard stream reexports belong to $OUTPUT_DIR only" scan_stream_reexports
+check_rule "$COMPOSITION:" "terminal-guard: terminal and log environment names are captured by $COMPOSITION only" scan "$ENV_NAMES"
 
 if [[ "$status" -ne 0 ]]; then
   exit 1
