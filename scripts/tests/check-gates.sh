@@ -2698,7 +2698,8 @@ expect pass check-terminal-guard.sh "$stream_owner" \
 # so these cases exercise valid Rust source rather than lexer-only fragments.
 rustc_fixture() {
   local source="$1" name="$2"
-  if ! rustc --edition=2024 --crate-type lib --emit=metadata \
+  shift 2
+  if ! rustc --edition=2024 --crate-type lib --emit=metadata "$@" \
     -o "$work/$name.rmeta" "$source" >"$work/rustc.out" 2>&1; then
     echo "check-gates: FAIL: rustc rejected $name" >&2
     sed 's/^/  | /' "$work/rustc.out" >&2
@@ -2757,6 +2758,75 @@ EOF
     "order-repo-named-reexport-downward-$reexport_tag"
   expect pass check-dependency-direction.sh "$repo_reexport_down" \
     "downward repository dependency through a named parent re-export via $reexport_down_form (entries -> messages)"
+done
+
+# Rust 2024 resolves `::entries` and `::{entries::Record}` from the extern
+# prelude, not from a same-named child module `repository::entries` (STD-02 R39).
+# Using `record.ext` in `messages.rs` proves rustc resolved `super::Record` to
+# the external crate rather than local `repository::entries::Record`.
+cat >"$work/extern-entries.rs" <<'EOF'
+pub struct Record {
+    pub ext: u8,
+}
+EOF
+rustc_fixture "$work/extern-entries.rs" libentries --crate-name entries
+
+for abs_form in "::entries::Record" "::{entries::Record}" "::entries::{Record}"; do
+  abs_tag=$(printf '%s' "$abs_form" | tr -c 'A-Za-z0-9' '_')
+  repo_abs_ext=$(repo_reexport_tree "order-repo-abs-extern-$abs_tag")
+  printf 'pub use %s;\n' "$abs_form" \
+    >>"$repo_abs_ext/crates/scribe-store/src/repository/mod.rs"
+  cat >"$repo_abs_ext/crates/scribe-store/src/repository/entries.rs" <<'EOF'
+pub struct Record {
+    pub local: u8,
+}
+EOF
+  cat >"$repo_abs_ext/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+use super::Record;
+pub fn consume(record: Record) -> u8 {
+    record.ext
+}
+EOF
+  rustc_fixture "$repo_abs_ext/crates/scribe-store/src/lib.rs" \
+    "order-repo-abs-extern-$abs_tag" \
+    --extern entries="$work/libentries.rmeta"
+  expect pass check-dependency-direction.sh "$repo_abs_ext" \
+    "absolute extern parent re-export via $abs_form beside same-named child entries"
+done
+
+# The same Rust 2024 extern-prelude rule holds at the crate root: `pub use ::db::Handle;`
+# does not turn `crate::Handle` into an alias of the local `db` unit.
+cat >"$work/extern-db.rs" <<'EOF'
+pub struct Handle {
+    pub ext: u8,
+}
+EOF
+rustc_fixture "$work/extern-db.rs" libdb --crate-name db
+
+for abs_root_form in "::db::Handle" "::{db::Handle}"; do
+  abs_root_tag=$(printf '%s' "$abs_root_form" | tr -c 'A-Za-z0-9' '_')
+  root_abs_ext=$(store_tree "root-abs-extern-$abs_root_tag")
+  cat >"$root_abs_ext/crates/scribe-store/src/lib.rs" <<EOF
+pub mod db;
+pub mod driver;
+pub use $abs_root_form;
+EOF
+  cat >"$root_abs_ext/crates/scribe-store/src/db/mod.rs" <<'EOF'
+pub struct Handle {
+    pub local: u8,
+}
+EOF
+  cat >"$root_abs_ext/crates/scribe-store/src/driver/mod.rs" <<'EOF'
+use crate::Handle;
+pub fn open(handle: Handle) -> u8 {
+    handle.ext
+}
+EOF
+  rustc_fixture "$root_abs_ext/crates/scribe-store/src/lib.rs" \
+    "root-abs-extern-$abs_root_tag" \
+    --extern db="$work/libdb.rmeta"
+  expect pass check-dependency-direction.sh "$root_abs_ext" \
+    "crate-root absolute extern re-export via $abs_root_form beside same-named db unit"
 done
 
 self_alias_bad=$(guard_tree guard-stream-self-alias-bad)
