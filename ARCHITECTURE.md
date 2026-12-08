@@ -290,8 +290,11 @@ testing.rs           test support (test-support)
   folded the entry, proposal, tag, mark and pickup SQL into `repository/documents.rs`
   and their handles, and the format stamps into `repository/stamps.rs`. Slice 6
   folded the group handle, roster and membership rows, close evidence and Claude
-  capture into `repository/groups/`. `db/mod.rs` re-exports the slice 1 items
-  and the folded document and message helpers for bodies not yet moved.
+  capture into `repository/groups/`. `db/documents.rs` holds the `scribe export`
+  output, the format stamps live in `repository/stamps.rs` (called directly by
+  `db/write.rs`), and `db/mod.rs` re-exports the slice 1 items and the folded
+  message (`repository/messages.rs`) and document-SQL (`repository/documents.rs`)
+  helpers for bodies not yet moved.
   `db/sessions.rs` calls group membership erasure in `repository/groups/`, and
   `legacy/` imports `db/` until later folds. The cycle gate checks the folded
   leaves separately until the remaining families fold.

@@ -8,8 +8,8 @@ use crate::driver::sqlite::db_error;
 use crate::error::Result;
 
 impl<A: Access> Marks<'_, A> {
-    /// Every marker outcome of `session`, in file order; none for a missing
-    /// file or store. Reads only.
+    /// Every marker outcome of `session`, in `position` order; none when the
+    /// store holds none. Reads only.
     ///
     /// # Errors
     ///
@@ -32,8 +32,9 @@ impl<A: Access> Marks<'_, A> {
     }
 
     /// The markers no entry or answer settled yet ([`MarkRecord::uncataloged`]):
-    /// pending a retry or given up after `MAX_ATTEMPTS`, of `session` or of
-    /// every session, in file order. Reads only.
+    /// pending a retry, given up after `MAX_ATTEMPTS`, or handed to the agent
+    /// (`agent_handoff`), of `session` or of every session, in `position`
+    /// order. Reads only.
     ///
     /// # Errors
     ///
