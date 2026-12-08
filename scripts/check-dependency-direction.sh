@@ -1316,11 +1316,20 @@ for pkg in workspace_packages:
 
         parent_impl_types = set()
         parent_reexports = collections.defaultdict(set)
+        # A child declared only under a test-only cfg is absent from the normal
+        # build, so an unqualified head of that name in the parent is not a
+        # module-relative path (it names an extern crate or other binding).
+        prod_children = set()
+        test_children = set()
         sibling_impl_methods = collections.defaultdict(lambda: collections.defaultdict(set))
         if prefix:
             for fp, scanned in sorted(file_scanned.items()):
                 mp = tuple(file_mod_parts(src_dir, fp))
                 if mp == prefix:
+                    for fm in scanned.file_mods:
+                        if fm.brace_depth != 0:
+                            continue
+                        (test_children if fm.is_test_only else prod_children).add(fm.name)
                     for stmt in scanned.use_stmts:
                         if (
                             stmt.is_test_only
@@ -1347,7 +1356,13 @@ for pkg in workspace_packages:
                             # An unqualified head naming a child module is a
                             # module-relative path, as in `pub use entries::Record;`
                             # (Rust 2018 uniform paths): resolve it as `self::`.
-                            if segs[0] in units and segs[0] not in ("crate", "self", "super"):
+                            if (
+                                segs[0] in units
+                                and segs[0] not in ("crate", "self", "super")
+                                and not (
+                                    segs[0] in test_children and segs[0] not in prod_children
+                                )
+                            ):
                                 segs = ("self",) + tuple(segs)
                             for res in resolve_to_crate(segs, prefix, aliases, facades):
                                 if (

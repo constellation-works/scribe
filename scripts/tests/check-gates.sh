@@ -2881,6 +2881,60 @@ EOF
     "absolute extern parent re-export via $abs_form beside same-named child entries"
 done
 
+# An unqualified parent re-export names a child module only when the child is
+# in the normal build. With `#[cfg(test)] pub mod entries;` the head `entries`
+# is the extern crate, so `messages` has no edge to the test-only sibling. A
+# production `entries` sibling (cases above) still yields the upward edge, and
+# a test-only sibling of another name leaves that edge in place.
+repo_test_child_ext=$(repo_reexport_tree "order-repo-test-child-extern")
+cat >"$repo_test_child_ext/crates/scribe-store/src/repository/mod.rs" <<'EOF'
+#[cfg(test)]
+pub mod entries;
+pub mod messages;
+pub use entries::Record;
+EOF
+cat >"$repo_test_child_ext/crates/scribe-store/src/repository/entries.rs" <<'EOF'
+pub struct Record {
+    pub local: u8,
+}
+EOF
+cat >"$repo_test_child_ext/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+use super::Record;
+pub fn consume(record: Record) -> u8 {
+    record.ext
+}
+EOF
+rustc_fixture "$repo_test_child_ext/crates/scribe-store/src/lib.rs" \
+  "order-repo-test-child-extern" --extern entries="$work/libentries.rmeta"
+expect pass check-dependency-direction.sh "$repo_test_child_ext" \
+  "unqualified extern parent re-export beside a cfg(test)-only child entries"
+
+repo_test_other_up=$(repo_reexport_tree "order-repo-test-other-upward")
+cat >"$repo_test_other_up/crates/scribe-store/src/repository/mod.rs" <<'EOF'
+pub mod entries;
+pub mod messages;
+#[cfg(test)]
+pub mod fixtures;
+pub use entries::Record;
+EOF
+printf 'pub struct Record;\n' \
+  >"$repo_test_other_up/crates/scribe-store/src/repository/entries.rs"
+printf 'pub struct Fixture;\n' \
+  >"$repo_test_other_up/crates/scribe-store/src/repository/fixtures.rs"
+cat >"$repo_test_other_up/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+use super::Record;
+pub fn consume(_: Record) {}
+EOF
+rustc_fixture "$repo_test_other_up/crates/scribe-store/src/lib.rs" \
+  "order-repo-test-other-upward"
+expect fail check-dependency-direction.sh "$repo_test_other_up" \
+  "upward re-export of a production entries sibling beside a cfg(test)-only sibling"
+if ! grep -Fq "scribe-store::repository: messages imports entries, which is not lower" "$work/out"; then
+  echo "check-gates: FAIL: production sibling re-export beside a test-only child lacks the canonical upward diagnostic" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
 # The same Rust 2024 extern-prelude rule holds at the crate root: `pub use ::db::Handle;`
 # does not turn `crate::Handle` into an alias of the local `db` unit.
 cat >"$work/extern-db.rs" <<'EOF'
