@@ -2657,40 +2657,44 @@ EOF
   echo "$root"
 }
 
-repo_reexport_up=$(repo_reexport_tree order-repo-named-reexport-upward)
-cat >>"$repo_reexport_up/crates/scribe-store/src/repository/mod.rs" <<'EOF'
-pub use crate::repository::entries::Record;
-EOF
-printf 'pub struct Record;\n' \
-  >"$repo_reexport_up/crates/scribe-store/src/repository/entries.rs"
-cat >"$repo_reexport_up/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+# The declaration may name the child module unqualified, through self::, or
+# through crate::; all three resolve to the same sibling edge (STD-02 R6).
+for reexport_form in "entries" "self::entries" "crate::repository::entries"; do
+  reexport_tag=${reexport_form//:/_}
+  repo_reexport_up=$(repo_reexport_tree "order-repo-named-reexport-upward-$reexport_tag")
+  printf 'pub use %s::Record;\n' "$reexport_form" \
+    >>"$repo_reexport_up/crates/scribe-store/src/repository/mod.rs"
+  printf 'pub struct Record;\n' \
+    >"$repo_reexport_up/crates/scribe-store/src/repository/entries.rs"
+  cat >"$repo_reexport_up/crates/scribe-store/src/repository/messages.rs" <<'EOF'
 use super::Record;
 pub fn consume(_: Record) {}
 EOF
-rustc_fixture "$repo_reexport_up/crates/scribe-store/src/lib.rs" \
-  order-repo-named-reexport-upward
-expect fail check-dependency-direction.sh "$repo_reexport_up" \
-  "upward repository dependency through a named parent re-export (messages -> entries)"
-if ! grep -Fq "scribe-store::repository: messages imports entries, which is not lower" "$work/out"; then
-  echo "check-gates: FAIL: named parent re-export lacks the canonical upward diagnostic" >&2
-  sed 's/^/  | /' "$work/out" >&2
-  fail=1
-fi
+  rustc_fixture "$repo_reexport_up/crates/scribe-store/src/lib.rs" \
+    "order-repo-named-reexport-upward-$reexport_tag"
+  expect fail check-dependency-direction.sh "$repo_reexport_up" \
+    "upward repository dependency through a named parent re-export via $reexport_form (messages -> entries)"
+  if ! grep -Fq "scribe-store::repository: messages imports entries, which is not lower" "$work/out"; then
+    echo "check-gates: FAIL: named parent re-export via $reexport_form lacks the canonical upward diagnostic" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
 
-repo_reexport_down=$(repo_reexport_tree order-repo-named-reexport-downward)
-cat >>"$repo_reexport_down/crates/scribe-store/src/repository/mod.rs" <<'EOF'
-pub use crate::repository::messages::Record;
-EOF
-printf 'pub struct Record;\n' \
-  >"$repo_reexport_down/crates/scribe-store/src/repository/messages.rs"
-cat >"$repo_reexport_down/crates/scribe-store/src/repository/entries.rs" <<'EOF'
+  reexport_down_form=${reexport_form//entries/messages}
+  repo_reexport_down=$(repo_reexport_tree "order-repo-named-reexport-downward-$reexport_tag")
+  printf 'pub use %s::Record;\n' "$reexport_down_form" \
+    >>"$repo_reexport_down/crates/scribe-store/src/repository/mod.rs"
+  printf 'pub struct Record;\n' \
+    >"$repo_reexport_down/crates/scribe-store/src/repository/messages.rs"
+  cat >"$repo_reexport_down/crates/scribe-store/src/repository/entries.rs" <<'EOF'
 use super::Record;
 pub fn consume(_: Record) {}
 EOF
-rustc_fixture "$repo_reexport_down/crates/scribe-store/src/lib.rs" \
-  order-repo-named-reexport-downward
-expect pass check-dependency-direction.sh "$repo_reexport_down" \
-  "downward repository dependency through a named parent re-export (entries -> messages)"
+  rustc_fixture "$repo_reexport_down/crates/scribe-store/src/lib.rs" \
+    "order-repo-named-reexport-downward-$reexport_tag"
+  expect pass check-dependency-direction.sh "$repo_reexport_down" \
+    "downward repository dependency through a named parent re-export via $reexport_down_form (entries -> messages)"
+done
 
 self_alias_bad=$(guard_tree guard-stream-self-alias-bad)
 cat >>"$self_alias_bad/crates/scribe/src/commands/entry.rs" <<'EOF'
