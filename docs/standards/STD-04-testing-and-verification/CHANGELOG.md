@@ -2,6 +2,7 @@
 
 Version history of [STD-04](STD-04.md). Adopting repos pin the `version:` in its frontmatter as `STD-04@<version>`; a version changes only when a rule is added, removed or changed in meaning.
 
+- **Editorial (2026-12-08, version unchanged):** Frontmatter `binds.tags` adds `performance` and `perf-review` so performance tasks bind `STD-04` ahead of the `STD-15` fold; editorial, version unchanged (ORB-33292).
 - **Editorial (2026-12-06, version unchanged):** R1, R18, R22 and R23 identify the current review and cleanup references and the policy integration test. (ORB-33005).
 - **Editorial (2026-12-03, version unchanged):** exemplar pointers into Orbit repointed to the paths and symbols that resolve at Orbit `agent-main` after its architecture restructure. No rule changed (ORB-29404).
 - **Editorial (2026-11-29, version unchanged):** Frontmatter `binds` set to the values the owner approved (ORB-29717, from ORB-29563's proposed diff); editorial, version unchanged.

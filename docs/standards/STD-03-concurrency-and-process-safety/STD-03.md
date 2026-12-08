@@ -2,8 +2,10 @@
 id: STD-03-concurrency-and-process-safety
 title: Concurrency and process safety — locks, channels, durable writes, state evolution, subprocess lifecycles, destructive operations, remote effects, test containment and resource bounds
 summary: Normative rules for async locking, bounded queues and waits, cleanup guards, atomic and locked durable writes, version skew and append-only migrations, subprocess supervision and process identity, pinned inputs and interference-scoped guards, ownership-proven destruction, outcome-unknown remote calls, test-fixture safety and resource ceilings; follow it in any project that runs concurrent code, spawns processes, talks to peers, or persists state.
-tags: [standard, concurrency, subprocess, testing, durability, migrations, git, rust, python]
+tags: [standard, rust]
 version: 2
+status: active
+concern: "Is this safe when two things run at once, when a process dies midway, and when two versions meet the same state?"
 created_date: 2026-09-26
 updated_date: 2026-11-25
 last_validated: 2026-09-26
