@@ -361,9 +361,9 @@ impl ReadContext<'_> {
 #[derive(Clone, Copy, Debug)]
 pub struct WriteContext<'s> {
     read: ReadContext<'s>,
-    #[allow(dead_code, reason = "remaining folds use the write connection")]
+    #[expect(dead_code, reason = "remaining folds use the write connection")]
     conn: &'s WriteConn,
-    #[allow(dead_code, reason = "remaining folds use the database path")]
+    #[expect(dead_code, reason = "remaining folds use the database path")]
     path: &'s Path,
     after: &'s dyn AfterCommit,
 }
