@@ -842,7 +842,7 @@ impl Store {
                 rows::register(conn, path, id)?;
             }
             let (files, archive_changed) =
-                crate::db::import::scrub_session(conn, path, id, number)?;
+                crate::legacy::forget::scrub_session(conn, path, id, number)?;
             let (erased, already, mut changed) =
                 rows::erase(conn, path, id, now)?.ok_or_else(|| Error::SessionNotFound {
                     id: id.clone(),

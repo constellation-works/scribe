@@ -12,6 +12,7 @@ use crate::db::{self, docs};
 use crate::driver::sqlite::DB_FILE;
 use crate::error::refusal;
 use crate::error::{Error, Result};
+use crate::legacy::forget as import;
 use crate::record::Listing;
 use crate::{Entry, EntryFilter, EntryId, Proposal, SessionId, Skipped, Store};
 
@@ -236,7 +237,7 @@ impl Store {
         // The cited turns' stored messages go first: they hold the words
         // the forget removes, and deleting them again is a no-op.
         self.forget_cited_messages(entry, proposals)?;
-        self.with_conn(|conn, path| crate::db::import::scrub_entry(conn, path, entry, proposals))
+        self.with_conn(|conn, path| import::scrub_entry(conn, path, entry, proposals))
             .map(drop)
     }
 

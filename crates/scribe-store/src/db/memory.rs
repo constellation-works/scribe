@@ -462,7 +462,7 @@ fn read_view(conn: &Connection, version: u32, path: &Path) -> Result<MemoryDb> {
 
 /// Read `f` from the database under `root` read-only through `cw-sqlite`.
 /// A missing or empty database reads as `T::default()`.
-pub(super) fn read<T: Default>(
+pub(crate) fn read<T: Default>(
     root: &Path,
     f: impl FnOnce(&Connection, u32, &Path) -> Result<T>,
 ) -> Result<(T, bool)> {

@@ -33,7 +33,6 @@ use crate::Store;
 use crate::db;
 use crate::driver::sqlite::{Conn as Connection, DB_FILE, scope};
 use crate::error::{Error, Result};
-use crate::session::{ControlState, SessionId};
 
 /// What `scribe store migrate`, or a write's own import, did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -113,50 +112,6 @@ pub struct ImportFacts<'a> {
     pub(crate) store: &'a Store,
     pub(crate) conn: &'a Connection,
     pub(crate) leftovers: &'a [String],
-}
-
-impl ImportFacts<'_> {
-    /// Whether any file-store material is left: items only a file store holds,
-    /// or a `pre-sqlite-*`/`pre-issue-*` archive not yet in the tables.
-    ///
-    /// # Errors
-    ///
-    /// The store's read errors.
-    pub fn archives_pending(&self) -> Result<bool> {
-        Ok(!self.leftovers.is_empty()
-            || archives_pending(
-                self.conn,
-                &self.store.root.join(DB_FILE),
-                &self.store.archive_dirs()?,
-            )?)
-    }
-
-    /// Whether unverified `now` items or open memory journals remain.
-    ///
-    /// # Errors
-    ///
-    /// The store's read errors.
-    pub fn legacy_now_pending(&self) -> Result<bool> {
-        self.store.legacy_now_pending()
-    }
-
-    /// The sessions' switches.
-    ///
-    /// # Errors
-    ///
-    /// The store's read errors.
-    pub fn control(&self) -> Result<ControlState> {
-        self.store.control()
-    }
-
-    /// Every rebuild checkpoint file of a file store, by session.
-    ///
-    /// # Errors
-    ///
-    /// The store's read errors.
-    pub fn checkpoint_files(&self) -> Result<Vec<(SessionId, PathBuf)>> {
-        self.store.checkpoint_files()
-    }
 }
 
 /// The write transaction of this thread, until its command ends.
@@ -250,56 +205,6 @@ impl Store {
         f: impl FnOnce() -> Result<T, E>,
     ) -> Result<(T, Result<()>), E> {
         self.transaction_with_cleanup(Move::AtWrite, None, OffsetDateTime::now_utc(), f)
-    }
-
-    /// Whether `store migrate` has anything to move or recover, without
-    /// opening a writer or making an audit record.
-    ///
-    /// # Errors
-    ///
-    /// Store read errors.
-    pub fn migration_pending(&self) -> Result<bool> {
-        if self.legacy_now_pending()? || !self.file_store_items()?.is_empty() {
-            return Ok(true);
-        }
-        let archives = self.archive_dirs()?;
-        if archives.is_empty() {
-            return Ok(false);
-        }
-        let (pending, _) = db::memory::read(&self.root, |conn, version, path| {
-            if version < 20 {
-                return Ok(None);
-            }
-            archives_pending(conn, path, &archives).map(Some)
-        })?;
-        Ok(pending.unwrap_or(true))
-    }
-
-    /// `scribe store migrate`'s write: import the file store's archives and
-    /// move unverified `now` items to history in one transaction, then remove
-    /// their files. `check` runs inside it first, under
-    /// its lock and before anything is imported, and its refusal leaves the
-    /// store as it was.
-    ///
-    /// # Errors
-    ///
-    /// `check`'s refusal; `store_corrupt` for a file store whose records
-    /// never moved; store failures.
-    pub fn import_file_store(
-        &self,
-        now: OffsetDateTime,
-        known_names: impl FnOnce() -> Result<Vec<String>>,
-        check: impl FnOnce(&ImportFacts<'_>) -> Result<()> + 'static,
-    ) -> Result<Imported> {
-        self.transaction_as(Move::ByHand, Some(Box::new(check)), now, || {
-            let legacy_now = self.write_step(|| {
-                let conn = db::open_writer(&self.root, self.lock_wait)?;
-                self.archive_legacy_now(&mut db::Writer::new(&conn, &self.root), now, known_names)
-            })?;
-            let mut moved = self.moved_now().unwrap_or_default();
-            moved.legacy_now = legacy_now;
-            Ok::<_, Error>(moved)
-        })
     }
 
     /// [`Store::transaction`] making `mode`'s move, dated `now`; `check`
@@ -535,15 +440,6 @@ impl Store {
         }
         Ok(())
     }
-}
-
-fn archives_pending(conn: &Connection, path: &Path, names: &[String]) -> Result<bool> {
-    for name in names {
-        if !db::archive::imported(conn, path, name)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 /// Pop this write's pending entry (and any left above it).

@@ -247,8 +247,9 @@ driver/              the storage mechanisms; imports nothing of db/, repository/
   sqlite/            the connection, WAL truncation and error mapping (through `cw-sqlite`), the write scope (scope.rs)
     schema/          MIGRATIONS (mod.rs) and every step, in the file of the table family it creates
   files.rs           the store's use of the kit's cw-fs: read caps, the root link
+legacy/              file-store archives, import, erasure and refusal
 codec/               the record formats, bytes in and a record out, no I/O; the log check (log.rs)
-db/                  row access per table (including messages and their FTS index), locks, the archive import,
+db/                  row access per table (including messages and their FTS index), locks,
                      and the documents as a whole, until the store layout's later slices move them
 repository/          one per record: entries, sessions, messages, proposals, tags,
                      groups, memory, marks, pickups, and id resolution (ids.rs)
@@ -273,12 +274,13 @@ testing.rs           test support (test-support)
 - **The layout is moving.** [The store layout](docs/design/0-scribe/specs/store-layout.md)
   and its [governing decision](docs/design/0-scribe/4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
   take `db/` apart in ten slices; slice 1 moved the mechanism to `driver/`
-  and the record formats to `codec/`. `db/mod.rs` re-exports the moved items
-  under their old `db::` names for the bodies not yet moved.
+  and the record formats to `codec/`, and slice 2 gathered the file-store
+  code in `legacy/`. `db/mod.rs` re-exports the slice 1 items for bodies
+  not yet moved; `legacy/` imports `db/` until later folds.
 - **In-layer orders (STD-02 R39):** the three multi-module layers in
   `scribe-store` import only strictly earlier units in these orders:
   - `db/`:
-    `archive < locks < memory < messages < groups < sessions < docs < import < write < documents`
+    `locks < memory < messages < groups < sessions < docs < write < documents`
   - `contracts/`:
     `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal`
   - `repository/`:
@@ -290,7 +292,7 @@ testing.rs           test support (test-support)
     tombstone, and every writer that touches a session refuses it under the
     write lock. The store's session writers (`db/`) and the core's session
     verbs (`crates/scribe-core/src/apps/session/verbs.rs`) make that check and call the helper.
-  - `refuse_file_store` (`db/documents.rs`): a file store whose records never
+  - `refuse_file_store` (`legacy/refuse.rs`): a file store whose records never
     moved into `scribe.db` is refused as a format.
   - `check_log` (`codec/log.rs`): the codec runs it when it decodes and encodes a
     session record (`encode_session` refuses a write that would not read
@@ -313,11 +315,10 @@ testing.rs           test support (test-support)
 STD-02 R44 asks for the superseded readers, the migrations and the importer
 to sit in one unit. The current [store layout decision](docs/design/0-scribe/4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
 governs the ten-slice migration and records each retained boundary and when
-to reassess it. The delivered slice is slice 1: it moved storage mechanisms
-to `driver/` and record formats to `codec/`. `MIGRATIONS` lives in
-`driver/sqlite/schema/` as the live schema; legacy detection and archive import
-remain under `db/` for now. Later slices 2 and 9 gather the importer, refusal
-and archive erasure in a legacy unit. The R44 rule stays review-only during
+to reassess it. Slices 1 and 2 moved storage mechanisms to `driver/`, record formats to
+`codec/`, and the file-store importer, refusal and archive erasure to `legacy/`.
+`MIGRATIONS` lives in `driver/sqlite/schema/` as the live schema. Slice 9
+moves the remaining legacy methods off `Store`. The R44 rule stays review-only during
 this transition. As built:
 
 - **Schema.** `MIGRATIONS` in `driver/sqlite/schema/mod.rs` lists the
@@ -326,15 +327,15 @@ this transition. As built:
   `groups.rs`, `archive.rs` under `driver/sqlite/schema/`), the only place a
   statement that changes the schema appears. cw-sqlite applies them when a
   writer opens `scribe.db`, and every reader refuses a newer schema.
-- **Legacy detection.** `db/documents.rs` decides whether the root holds a file
+- **Legacy detection.** `legacy/refuse.rs` decides whether the root holds a file
   store whose records never moved (`file_store_items`, `refuse_file_store`).
   `import_at_write` runs it at the start of every write transaction, and the
   reads run it when a record set is not in `scribe.db`.
-- **Archive importer.** `db/import.rs` imports the `pre-sqlite-*` and
+- **Archive importer.** `legacy/import.rs` imports the `pre-sqlite-*` and
   `pre-issue-*` directories and any leftover files into the tables in
-  `db/archive.rs`, inside the write's transaction. `after_commit` removes them
+  `legacy/archive.rs`, inside the write's transaction. `after_commit` removes them
   after the commit. A session or entry forget erases from those rows through
-  `db/import/forget.rs`.
+  `legacy/forget.rs`.
 - **Core adapter.** `scribe store migrate` is the `Migrate` command of the
   `store` app. `crates/scribe-core/src/apps/store/migrate.rs` supplies the refusals (`check_migrate`)
   and calls `Store::import_file_store`, which runs them inside its write, under
@@ -511,7 +512,7 @@ express. "Module" includes any file added later.
   of `db/`, `repository/`, `codec/` and `Store`; `driver/files.rs` names
   nothing of the store but its error; no module of the store re-implements a
   file mechanism: `cw-fs` is the file layer, and only the store,
-  `apps/init/install.rs` and `apps/update/flow.rs` name it; `codec/` does no
+  `apps/init/install.rs` and `apps/update/flow.rs` name it; `driver/`, `codec/` and `contracts/` import nothing from `legacy/`; `codec/` does no
   I/O (it imports none of `db/`, `repository/`, `driver/` and `Store`, and
   never names `cw-fs` or `cw-sqlite`); `contracts/` imports no `db` or
   `repository`, has no `check_*` function and reads no clock. A path is

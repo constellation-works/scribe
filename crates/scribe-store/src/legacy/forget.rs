@@ -5,11 +5,11 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::db::archive::{self as rows, ArchiveRow};
 use crate::db::docs;
 use crate::driver::sqlite::Conn as Connection;
 use crate::entry::{Entry, EntryId};
 use crate::error::{Error, Result};
+use crate::legacy::archive::{self as rows, ArchiveRow};
 use crate::proposal::Proposal;
 use crate::session::SessionId;
 
