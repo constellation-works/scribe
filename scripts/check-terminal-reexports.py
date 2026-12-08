@@ -33,12 +33,13 @@ def scan(path):
         changed = False
         for stmt in statements:
             for segments, alias in use_paths(stmt):
-                if not segments or segments[-1] == "*":
+                bound = lex.bound_use_name(segments, alias)
+                if bound is None:
                     continue
                 resolved = expand(segments, stmt.mod_path, aliases, crate_root)
                 if resolved[:1] != ("std",):
                     continue
-                key = (stmt.mod_path, alias or segments[-1])
+                key = (stmt.mod_path, bound)
                 if key not in aliases:
                     aliases[key] = resolved
                     changed = True
@@ -47,9 +48,10 @@ def scan(path):
         if stmt.vis != "pub":
             continue
         if any(
-            expand(segments, stmt.mod_path, aliases, crate_root)
+            alias != lex.ANONYMOUS_ALIAS
+            and expand(segments, stmt.mod_path, aliases, crate_root)
             in (("std", "io", "stdout"), ("std", "io", "stderr"), ("std", "io", "*"))
-            for segments, _ in use_paths(stmt)
+            for segments, alias in use_paths(stmt)
         ):
             print(f"{path}:{stmt.line}: public standard stream reexport")
 

@@ -2760,6 +2760,93 @@ EOF
     "downward repository dependency through a named parent re-export via $reexport_down_form (entries -> messages)"
 done
 
+# An anonymous import (`use ... as _;`) in the parent binds no name there, so an
+# independently defined parent item of the same spelling belongs to the parent,
+# not the later sibling. Direct anonymous imports in an earlier sibling and
+# named parent re-exports still create the sibling edge (STD-02 R39).
+for anon_form in "entries::Record as _" "self::entries::Record as _" "crate::repository::entries::Record as _" "entries::{Record as _}"; do
+  anon_tag=$(printf '%s' "$anon_form" | tr -c 'A-Za-z0-9' '_')
+  repo_anon=$(repo_reexport_tree "order-repo-anon-parent-$anon_tag")
+  cat >>"$repo_anon/crates/scribe-store/src/repository/mod.rs" <<EOF
+pub use $anon_form;
+pub struct Record;
+EOF
+  printf 'pub trait Record {}\n' \
+    >"$repo_anon/crates/scribe-store/src/repository/entries.rs"
+  cat >"$repo_anon/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+use super::Record;
+pub fn consume(_: Record) {}
+EOF
+  rustc_fixture "$repo_anon/crates/scribe-store/src/lib.rs" \
+    "order-repo-anon-parent-$anon_tag"
+  expect pass check-dependency-direction.sh "$repo_anon" \
+    "anonymous parent trait import via $anon_form alongside parent struct Record"
+done
+
+repo_anon_named_up=$(repo_reexport_tree "order-repo-anon-plus-named-upward")
+cat >>"$repo_anon_named_up/crates/scribe-store/src/repository/mod.rs" <<'EOF'
+pub use entries::Record as _;
+pub use entries::Other;
+pub struct Record;
+EOF
+cat >"$repo_anon_named_up/crates/scribe-store/src/repository/entries.rs" <<'EOF'
+pub trait Record {}
+pub struct Other;
+EOF
+cat >"$repo_anon_named_up/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+use super::Other;
+pub fn consume(_: Other) {}
+EOF
+rustc_fixture "$repo_anon_named_up/crates/scribe-store/src/lib.rs" \
+  "order-repo-anon-plus-named-upward"
+expect fail check-dependency-direction.sh "$repo_anon_named_up" \
+  "named sibling re-export beside anonymous trait import still catches upward edge (messages -> entries)"
+if ! grep -Fq "scribe-store::repository: messages imports entries, which is not lower" "$work/out"; then
+  echo "check-gates: FAIL: named re-export beside anonymous import lacks canonical upward diagnostic" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
+repo_anon_direct_up=$(repo_reexport_tree "order-repo-anon-direct-upward")
+cat >>"$repo_anon_direct_up/crates/scribe-store/src/repository/mod.rs" <<'EOF'
+pub use entries::Record as _;
+pub struct Record;
+EOF
+printf 'pub trait Record {}\n' \
+  >"$repo_anon_direct_up/crates/scribe-store/src/repository/entries.rs"
+cat >"$repo_anon_direct_up/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+use super::entries::Record as _;
+use super::Record;
+pub fn consume(_: Record) {}
+EOF
+rustc_fixture "$repo_anon_direct_up/crates/scribe-store/src/lib.rs" \
+  "order-repo-anon-direct-upward"
+expect fail check-dependency-direction.sh "$repo_anon_direct_up" \
+  "direct anonymous trait import from later sibling still rejects upward edge (messages -> entries)"
+if ! grep -Fq "scribe-store::repository: messages imports entries, which is not lower" "$work/out"; then
+  echo "check-gates: FAIL: direct anonymous sibling import lacks canonical upward diagnostic" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
+root_anon_clean=$(store_tree "root-anon-parent")
+cat >"$root_anon_clean/crates/scribe-store/src/lib.rs" <<'EOF'
+pub mod db;
+pub mod driver;
+pub use db::Handle as _;
+pub struct Handle;
+EOF
+printf 'pub trait Handle {}\n' \
+  >"$root_anon_clean/crates/scribe-store/src/db/mod.rs"
+cat >"$root_anon_clean/crates/scribe-store/src/driver/mod.rs" <<'EOF'
+use crate::Handle;
+pub fn open(_: Handle) {}
+EOF
+rustc_fixture "$root_anon_clean/crates/scribe-store/src/lib.rs" \
+  "root-anon-parent"
+expect pass check-dependency-direction.sh "$root_anon_clean" \
+  "crate-root anonymous import alongside parent struct Handle"
+
 # Rust 2024 resolves `::entries` and `::{entries::Record}` from the extern
 # prelude, not from a same-named child module `repository::entries` (STD-02 R39).
 # Using `record.ext` in `messages.rs` proves rustc resolved `super::Record` to

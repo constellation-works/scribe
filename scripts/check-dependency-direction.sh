@@ -863,8 +863,8 @@ def collect_root_aliases(src_dir, top_units):
                 if seg_list[0] == "crate":
                     seg_list = seg_list[1:]
                 if len(seg_list) >= 2 and seg_list[0] in top_units and seg_list[-1] != "*":
-                    alias = binding or seg_list[-1]
-                    if alias not in top_units:
+                    alias = lex.bound_use_name(seg_list, binding)
+                    if alias is not None and alias not in top_units:
                         candidates[alias].add(tuple(seg_list))
     return {k: list(next(iter(v))) for k, v in candidates.items() if len(v) == 1}
 
@@ -930,8 +930,10 @@ class RootFacades:
                 res = lex.resolve_path(segs, facade_path)
                 if segs and segs[-1] == "*":
                     globs.append(res[:-1] if res else None)
-                elif segs:
-                    named[binding or segs[-1]] = res
+                else:
+                    name = lex.bound_use_name(segs, binding)
+                    if name is not None:
+                        named[name] = res
         return named, globs
 
     def module_scanned(self, parts):
@@ -996,7 +998,7 @@ class RootFacades:
             for segs, binding in stmt.paths:
                 if segs and segs[-1] == "*":
                     globs.append(segs)
-                elif segs and (binding or segs[-1]) == name:
+                elif lex.bound_use_name(segs, binding) == name:
                     return True, self.follow(segs, module, tail, depth)
         found = []
         for segs in globs:
@@ -1062,7 +1064,7 @@ def resolve_impl_target(imp, scanned, file_mod, aliases, facades=None):
                 continue
             if use_segs[-1] == "*":
                 globs.append((use_segs[:-1], stmt.mod_path))
-            elif (binding or use_segs[-1]) == ident:
+            elif lex.bound_use_name(use_segs, binding) == ident:
                 return [
                     res + list(segs[1:])
                     for res in resolve_to_crate(use_segs, stmt.mod_path, aliases, facades)
@@ -1165,7 +1167,7 @@ def handle_spellings(scanned, type_name):
         if stmt.is_test_only:
             continue
         for use_segs, binding in stmt.paths:
-            if use_segs and binding:
+            if use_segs and binding and binding != lex.ANONYMOUS_ALIAS:
                 aliases.append((use_segs[-1], binding))
     type_alias_eqs = []
     for idx in range(len(code) - 3):
@@ -1334,13 +1336,14 @@ for pkg in workspace_packages:
                         ):
                             # Rust 2024 resolves a leading `::` from the extern
                             # prelude, never from a same-named child module.
+                            # An anonymous import (`as _`) binds no parent name.
+                            alias_name = lex.bound_use_name(segs, binding)
                             if (
                                 not segs
-                                or segs[-1] == "*"
                                 or segs[0] == lex.ABSOLUTE_PATH_SEGMENT
+                                or alias_name is None
                             ):
                                 continue
-                            alias_name = binding or segs[-1]
                             # An unqualified head naming a child module is a
                             # module-relative path, as in `pub use entries::Record;`
                             # (Rust 2018 uniform paths): resolve it as `self::`.
