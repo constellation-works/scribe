@@ -2,8 +2,10 @@
 id: STD-02-rust-architecture-and-errors
 title: Rust architecture and errors — layering, visibility, typed errors, failure semantics, idiom and naming, logging, and test layout for constellation Rust projects
 summary: Normative structure and failure rules for any constellation Rust repo (workspace or single-crate CLI) — dependency direction, crate splits, visibility, one definition per rule, typed thiserror errors translated at the boundary, errors that name verified causes, exhaustive matches, load-time config validation, unknown-never-reads-as-success, fail-closed vs fail-open, batch isolation, preconditions before side effects, no boolean mode parameters, Rust API naming, borrow-general signatures, reasoned and expiring lint suppressions, lossless persisted shapes, tracing, dead code, test layout — plus the copyable lint, dependency-direction and cargo-deny gates. Read before creating or restructuring a Rust project or designing how it fails.
-tags: [standard, rust, architecture, errors, failure-semantics, idioms, naming, testing, lints]
+tags: [standard, rust, errors, naming]
 version: 11
+status: active
+concern: "Is the code layered, are its boundaries and errors typed, and does it fail in a way a caller can act on?"
 created_date: 2026-09-26
 updated_date: 2026-11-26
 last_validated: 2026-09-26

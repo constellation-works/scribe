@@ -2,8 +2,10 @@
 id: STD-05-security-boundaries
 title: Security boundaries — authority, filesystem containment, child environments, redaction, local network surfaces, supply chain and consent
 summary: Normative trust-boundary rules for constellation CLIs and small local services — authority from host-owned state, symlink-safe path containment, private local state, allowlisted child environments, value-based redaction at the durability boundary, loopback surfaces that check Host and Origin, no phoning home, digest-bound consent, pinned and verified supply chain, CSPRNG tokens; follow it in any tool that runs untrusted children, persists state, or listens on a socket.
-tags: [standard, security, sandbox, secrets, redaction, supply-chain, network]
+tags: [standard]
 version: 1
+status: active
+concern: "Does this keep authority, files, secrets and the network inside their boundaries?"
 created_date: 2026-09-26
 updated_date: 2026-11-25
 last_validated: 2026-09-26

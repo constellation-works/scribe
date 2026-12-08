@@ -13,14 +13,14 @@ This directory holds read-only copies of the standards this repository adopts fr
 | STD-03 | 2 | Concurrency and process safety — locks, channels, durable writes, state evolution, subprocess lifecycles, destructive operations, remote effects, test containment and resource bounds | [STD-03-concurrency-and-process-safety/STD-03.md](STD-03-concurrency-and-process-safety/STD-03.md) |
 | STD-04 | 2 | Testing and verification — test design, hermetic tests, honest gates, docs as contracts, and evidence-based verification conduct | [STD-04-testing-and-verification/STD-04.md](STD-04-testing-and-verification/STD-04.md) |
 | STD-05 | 1 | Security boundaries — authority, filesystem containment, child environments, redaction, local network surfaces, supply chain and consent | [STD-05-security-boundaries/STD-05.md](STD-05-security-boundaries/STD-05.md) |
-| STD-06 | 5 | Design docs and feature tracking — one folder per feature, a delivery stage separate from doc approval, a generated feature board, admitted decisions, and tasks tagged with their feature | [STD-06-design-docs-and-feature-tracking/STD-06.md](STD-06-design-docs-and-feature-tracking/STD-06.md) |
+| STD-06 | 6 | Design docs and feature tracking — one folder per feature, a delivery stage separate from doc approval, a generated feature board, admitted decisions, and tasks tagged with their feature | [STD-06-design-docs-and-feature-tracking/STD-06.md](STD-06-design-docs-and-feature-tracking/STD-06.md) |
 | STD-11 | 6 | Agent context files — skills and instruction files loaded by an agent harness | [STD-11-agent-context/STD-11.md](STD-11-agent-context/STD-11.md) |
-| STD-12 | 7 | Source style — names, vertical spacing, line width and the formatter gate, as a language-neutral core with one profile per language | [STD-12-source-style/STD-12.md](STD-12-source-style/STD-12.md) |
+| STD-12 | 9 | Language and source style — names, layout and idiom, as a common core with one subgroup per language | [STD-12-source-style/STD-12.md](STD-12-source-style/STD-12.md) |
 | STD-14 | 1 | Pre-release legacy support — no compatibility code before a project's first release tag | [STD-14-pre-release-legacy-support/STD-14.md](STD-14-pre-release-legacy-support/STD-14.md) |
 
 Each standard is a directory. `STD-nn.md` holds its rules, where they apply and how to deviate: read it first. `why.md` explains each rule, `checks.md` names what enforces it, `exemplars.md` gives worked examples, `CHANGELOG.md` records its versions, and `rules.toml` indexes its rules.
 
-Source: `https://github.com/constellation-works/constellation.git` at commit `ef77b940cc85394af76573e62bccf8a90199fc1c`; `canon.lock` records each standard's pin.
+Source: `https://github.com/constellation-works/constellation.git` at commit `13eb67ac525b6dd2c4eebc3440169456386a3da3`; `canon.lock` records each standard's pin.
 
 ## Normative
 
@@ -44,3 +44,17 @@ From this repository's root:
     canon sync
     # change the declared set, then sync
     canon adopt STD-nn
+
+Profile: [cli, rust, service, stateful, ui]
+Principles v1: [principles.md](principles/principles.md)
+- STD-01: common
+- STD-02: common
+- STD-03: common
+- STD-04: common
+- STD-05: common
+- STD-06: common
+- STD-11: common
+- STD-12: common, rust
+- STD-14: common
+
+0 deviations recorded in canon.toml.

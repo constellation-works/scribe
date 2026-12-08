@@ -2,8 +2,11 @@
 id: STD-14-pre-release-legacy-support
 title: Pre-release legacy support — no compatibility code before a project's first release tag
 summary: "Normative rules for unreleased projects (no release tag in the repository): delete superseded format and layout code instead of keeping readers, importers, migrations or compatibility shims until a release exists; follow in any application or tool."
-tags: [standard, releases, legacy, compatibility, stateful]
+tags: [standard, stateful]
 version: 1
+status: deprecated
+successor: STD-03
+concern: "What does an unreleased project owe to state or layouts written by an earlier version?"
 created_date: 2026-11-26
 updated_date: 2026-11-26
 last_validated: 2026-11-26
