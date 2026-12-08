@@ -1,4 +1,4 @@
-//! The redactor built from a `Config` (`Redactor::from_config`), whose
+//! The redactor built from a `Config` (`Config::redactor`), whose
 //! config left the store with `config` (ORB-27921 PR 5-13).
 
 use scribe_store::fixtures::{T0, entry};
@@ -8,15 +8,12 @@ use scribe_store::testing::redact::{
 };
 
 use crate::config::Config;
-use crate::config::RedactorFromConfig;
 use crate::{MIN_SECRET_CHARS, Redactor};
 
 #[test]
 fn a_configured_secret_is_masked_in_every_covered_field() {
     let config = Config::parse("[redact]\nenv = [\"GITHUB_TOKEN\"]\n").unwrap();
-    let redactor = Redactor::from_config(&config, |name| {
-        (name == "GITHUB_TOKEN").then(|| SECRET.to_owned())
-    });
+    let redactor = config.redactor(|name| (name == "GITHUB_TOKEN").then(|| SECRET.to_owned()));
     let leak = format!("the token is {SECRET}, keep it");
     let masked = "the token is [redacted:GITHUB_TOKEN], keep it";
 
@@ -62,6 +59,18 @@ fn a_configured_secret_is_masked_in_every_covered_field() {
 #[test]
 fn short_unset_and_overlapping_values_are_handled() {
     let short = "x".repeat(MIN_SECRET_CHARS - 1);
+    let config = Config::parse("[redact]\nenv = [\"SHORT\", \"MISSING\"]\n").unwrap();
+    let configured = config.redactor(|name| (name == "SHORT").then(|| short.clone()));
+    assert_eq!(
+        configured.mask(&short),
+        short,
+        "configured value is too short"
+    );
+    assert_eq!(
+        configured.mask("ordinary text"),
+        "ordinary text",
+        "missing value"
+    );
     let redactor = Redactor::new([
         (String::from("SHORT"), short.clone()),
         (String::from("INNER"), String::from("abcdefgh")),
@@ -74,7 +83,7 @@ fn short_unset_and_overlapping_values_are_handled() {
         "longest first"
     );
     assert_eq!(redactor.mask("abcdefgh"), "[redacted:INNER]");
-    let unset = Redactor::from_config(&Config::default(), |_| None);
+    let unset = Config::default().redactor(|_| None);
     assert_eq!(
         unset.mask("ordinary stored text"),
         "ordinary stored text",

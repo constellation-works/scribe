@@ -260,6 +260,15 @@ impl Config {
         }
     }
 
+    /// Build a redactor from the named variables using the supplied lookup.
+    pub fn redactor(&self, lookup: impl Fn(&str) -> Option<String>) -> crate::Redactor {
+        crate::Redactor::new(
+            self.secret_names()
+                .into_iter()
+                .filter_map(|name| lookup(&name).map(|value| (name, value))),
+        )
+    }
+
     /// Every environment variable whose value the redactor masks, each once.
     #[must_use]
     pub fn secret_names(&self) -> Vec<String> {
@@ -392,25 +401,6 @@ struct RawRedact {
 struct RawProject {
     #[serde(default)]
     paths: Vec<String>,
-}
-
-/// The store's [`Redactor`](crate::Redactor) built from a [`Config`], at the
-/// call it had in the store (`Redactor::from_config`).
-pub trait RedactorFromConfig {
-    /// A redactor for the variables `config` names, their values looked up
-    /// with `lookup` (the process environment, in the CLI).
-    fn from_config(config: &Config, lookup: impl Fn(&str) -> Option<String>) -> Self;
-}
-
-impl RedactorFromConfig for crate::Redactor {
-    fn from_config(config: &Config, lookup: impl Fn(&str) -> Option<String>) -> Self {
-        Self::new(
-            config
-                .secret_names()
-                .into_iter()
-                .filter_map(|name| lookup(&name).map(|value| (name, value))),
-        )
-    }
 }
 
 fn line_of(text: &str, offset: usize) -> usize {
