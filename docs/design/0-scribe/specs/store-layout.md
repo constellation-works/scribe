@@ -219,7 +219,7 @@ changes signatures, so its review is not a diff of moved lines.
 | 3 | The handle context | change | `repository/mod.rs` gains the read and write contexts and the missing-database port; each handle holds its context beside `&Store` | new code, under 200 lines | built [ORB-32792] |
 | 4 | messages | fold | `db/messages.rs` | 72 lines of `Store` methods | built [ORB-32793] |
 | 5 | documents | fold | `db/docs.rs`; entries, proposals, tags, marks, pickups | 321 | built [ORB-32794] |
-| 6 | groups | fold | `db/groups.rs`, `groups/claude.rs`, `groups/rows.rs` | 173 | not built |
+| 6 | groups | fold | `db/groups.rs`, `groups/claude.rs`, `groups/rows.rs` | 173 | built [ORB-32795] |
 | 7 | sessions | fold | `db/sessions.rs`, `db/locks.rs` | 569 | not built |
 | 8 | memory | fold | `db/memory.rs` | 600 | not built |
 | 9 | `legacy/` off `Store` | fold | the importer, the refusal and the archive erasure become functions of a root and a connection; the forgets' archive half moves to `Tx`; the import types leave `db/write.rs` | 300 | not built |
@@ -284,9 +284,10 @@ calls the two forgets (`tx.sessions().erase` and `tx.entries().erase_residue`), 
 - **The export stays in the store.** STD-02 R40 puts a flow that spans records in the
   calling app. `store/export.rs` is one.
 
-Also left alone: `contracts/` (the template says `contract/`), the three test-support
-files (the template has one `test_support.rs`) and the `migration_tests` module written
-inline in `db/groups.rs` (STD-02 R19).
+Also left alone: `contracts/` (the template says `contract/`) and the layout of the
+three test-support files (the template has one `test_support.rs`). The group
+`migration_tests` module stays inline in `repository/groups/membership.rs`
+(STD-02 R19).
 
 ## Decisions this supersedes
 

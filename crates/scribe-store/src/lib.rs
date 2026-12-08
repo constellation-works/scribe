@@ -21,7 +21,7 @@
 //!     mechanism only;
 //! - `codec/`: the current format's documents, as the export, the memory
 //!   files and rebuild checkpoints hold them, and the row checks; no I/O;
-//! - `db/`: each table family's row access, and what the store layout's later
+//! - `db/`: the remaining table families' row access and what the store layout's later
 //!   slices move out (docs/design/0-scribe/specs/store-layout.md):
 //!   - `db/write`: a store write as one `scribe.db` transaction, which runs
 //!     the legacy import first (`legacy/import.rs`);
@@ -41,7 +41,8 @@
 //! - `repository/`: one repository per record (entries, sessions,
 //!   proposals, tags, groups, memory, messages, marks, pickups), each
 //!   with the reads and writes under it, and `ids`, the id resolution they
-//!   share.
+//!   share. `repository/groups/` holds the group handle and its roster,
+//!   membership, close evidence and Claude capture rows.
 //! - `contracts/`: the record shapes, with no database or repository
 //!   access (empty until step 5 moves them in).
 //!
@@ -156,12 +157,12 @@ pub use db::LEGACY_NOW_REASON;
 pub use db::documents::{ExportCounts, ExportFormat};
 pub use db::locks::SessionLock;
 pub use db::write::{ImportFacts, Imported};
-pub use db::{ClaudeCapturePosition, ClaudeGroupCapture};
 pub use driver::sqlite::DB_FILE;
 pub use error::{Error, Result, WriteRefusal, forgotten_refusal, refusal};
 pub use provider::Provider;
 pub use redact::{MIN_SECRET_CHARS, REDACTED_FIELDS, Redactor};
 pub use repository::entries::EntryList;
+pub use repository::groups::{ClaudeCapturePosition, ClaudeGroupCapture};
 pub use repository::memory::{
     MILESTONES_DIR, MemoryShown, MemoryStep, MemoryView, MemoryWritten, NOW_DIR, PROFILE_FILE,
     ProfileRevision,

@@ -6,7 +6,6 @@
 //! calls them by until its slice moves it.
 
 pub(crate) mod documents;
-mod groups;
 pub(crate) mod locks;
 pub(crate) mod memory;
 pub(super) mod sessions;
@@ -25,18 +24,12 @@ pub(crate) use crate::driver::sqlite::{
     Conn, DB_FILE, database, db_error, from_sqlite_error, open_new_writer, open_writer, schema,
     scope, truncate_wal, truncate_wal_of, write_error,
 };
-pub(super) use crate::repository::messages::{
-    insert_group_only_in, optimize_fts, search_messages, upsert_in,
-};
+pub(super) use crate::repository::messages::{optimize_fts, upsert_in};
 // The documents' SQL, which lives with their handles, under the names the
 // importer, the archive erasure and the export call it by.
 pub(crate) use crate::repository::documents::{
     PendingArchiveForget, TextDigest, delete_pending_archive_forgets,
     mark_moved as mark_documents_moved, moved as documents_moved, pending_archive_forgets,
-};
-pub use groups::{
-    CaptureState, ClaudeCapturePosition, ClaudeGroupCapture, ClaudeSeenIds, CloseHeader, GroupRows,
-    MemberWindow, ReadGroupRows, RowError,
 };
 pub use memory::{FileOp, HistoryRow, MemoryCommit, PendingRow, Revision};
 pub(super) use memory::{Journal, Writer, revision_at};

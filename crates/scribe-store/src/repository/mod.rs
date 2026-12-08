@@ -8,7 +8,7 @@
 //! still on [`Store`] move onto this surface in the steps that follow, and
 //! are then removed.
 //!
-//! One file per record holds its repository and the [`Store`] reads and
+//! One module per record holds its repository and the reads and
 //! writes under it: `entries`, `sessions`, `proposals`, `tags`, `groups`,
 //! `memory`, `messages`, `marks`, `pickups` and `audit`; `ids` resolves an
 //! exact id or a unique prefix for any of them.
@@ -23,7 +23,7 @@
 //! `legacy/` nor `db/write.rs`: what a read does when there is no database,
 //! and the work a write leaves for after its commit, reach it through the
 //! ports [`NoDatabase`] and [`AfterCommit`], which the [`Snapshot`] and the
-//! [`Tx`] supply. The messages, entries, proposals, tags, marks and pickups
+//! [`Tx`] supply. The messages, entries, proposals, tags, groups, marks and pickups
 //! handles use their context; the remaining record-family folds move each
 //! [`Store`] body onto it. `documents` holds the SQL and row mapping the
 //! entries, proposals, tags, marks and pickups handles share, and `stamps`
@@ -66,10 +66,11 @@ use crate::driver::sqlite::{Conn, DB_FILE, WriteConn};
 use crate::error::{Error, Result};
 use crate::{Store, db};
 
-pub use crate::db::{
-    CaptureState, ClaudeSeenIds, CloseHeader, GroupRows, MemberWindow, ReadGroupRows, RowError,
-};
 pub use crate::db::{FileOp, HistoryRow, MemoryCommit, PendingRow, Revision};
+pub use groups::{
+    CaptureState, ClaudeSeenIds, CloseHeader, GroupRows, Groups, MemberWindow, ReadGroupRows,
+    RowError,
+};
 pub use memory::{ARCHIVED_KINDS, MemoryFiles, MemoryJournal, MemoryRows};
 
 macro_rules! repositories {
@@ -176,7 +177,7 @@ pub struct Snapshot<'s> {
     read: ReadContext<'s>,
 }
 
-impl Snapshot<'_> {
+impl<'s> Snapshot<'s> {
     /// The context its repositories read with.
     pub(crate) fn context(&self) -> ReadContext<'_> {
         self.read
@@ -191,6 +192,12 @@ impl Snapshot<'_> {
     pub fn exists(&self) -> Result<bool> {
         self.store.root_exists()
     }
+
+    /// Session groups and their seats.
+    #[must_use]
+    pub fn groups(&self) -> Groups<'s, ReadOnly> {
+        Groups { context: self.read }
+    }
 }
 
 /// The reads and writes of one store transaction ([`Store::write`]). Its
@@ -199,6 +206,16 @@ impl Snapshot<'_> {
 pub struct Tx<'s> {
     store: &'s Store,
     write: WriteContext<'s>,
+}
+
+impl<'s> Tx<'s> {
+    /// Session groups and their seats.
+    #[must_use]
+    pub fn groups(&self) -> Groups<'s, ReadWrite> {
+        Groups {
+            context: self.write,
+        }
+    }
 }
 
 /// What a repository may do: [`ReadOnly`] from a [`Snapshot`], [`ReadWrite`]
@@ -268,8 +285,6 @@ repositories! {
     proposals => Proposals;
     /// The config and the store tags.
     tags => Tags;
-    /// Session groups and their seats.
-    groups => Groups;
     /// The descriptive memory.
     memory => Memory;
     /// Stored session messages.

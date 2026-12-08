@@ -2,11 +2,10 @@
 //! chain and the close itself. The close's flow and its refusals are the
 //! caller's (`scribe-core`'s group app).
 
-use cw_sqlite::rusqlite::{self, OptionalExtension, params};
 use time::OffsetDateTime;
 
-use super::{GroupRows, HOLDS_SEAT, ReadGroupRows, RowError, Rows};
-use crate::driver::sqlite::{db_error, stamp};
+use super::membership::{GroupRows, HOLDS_SEAT, ReadGroupRows, RowError, Rows};
+use crate::driver::sqlite::{OptionalExtension, SqlFailure, SqlResult, db_error, params, stamp};
 use crate::{Error, Related};
 
 const MEMBERS: &str = "SELECT gm.session FROM group_members gm WHERE gm.group_id = ?1
@@ -90,7 +89,7 @@ impl ReadGroupRows<'_> {
         handoffs
             .query_map([n], |r| Ok((r.get(0)?, r.get(1)?)))
             .map_err(|e| self.evidence_fail(e))?
-            .collect::<rusqlite::Result<Vec<_>>>()
+            .collect::<SqlResult<Vec<_>>>()
             .map_err(|e| self.evidence_fail(e))
     }
 
@@ -108,11 +107,11 @@ impl ReadGroupRows<'_> {
         turns
             .query_map([n], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .map_err(|e| self.evidence_fail(e))?
-            .collect::<rusqlite::Result<Vec<_>>>()
+            .collect::<SqlResult<Vec<_>>>()
             .map_err(|e| self.evidence_fail(e))
     }
 
-    fn evidence_fail(&self, e: rusqlite::Error) -> RowError {
+    fn evidence_fail(&self, e: SqlFailure) -> RowError {
         RowError(db_error("read evidence for group close from", self.path, e))
     }
 }

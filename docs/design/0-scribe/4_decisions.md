@@ -1472,7 +1472,7 @@ holding member's cursor passes turns already stored (`ON CONFLICT DO NOTHING`
 counts zero new rows). Claude capture also advances the transcript byte
 position through records that produce no eligible turn. That bookkeeping is unlogged, as
 [§17](./2_design.md#17-session-groups-and-seats) records.
-**Code anchors:** `crates/scribe-core/src/runtime/audit.rs::HookOutcome`; `crates/scribe-core/src/apps/hook/scribe_command.rs`; `crates/scribe-core/src/apps/hook/session_start.rs`; `crates/scribe-store/src/db/groups.rs`
+**Code anchors:** `crates/scribe-core/src/runtime/audit.rs::HookOutcome`; `crates/scribe-core/src/apps/hook/scribe_command.rs`; `crates/scribe-core/src/apps/hook/session_start.rs`; `crates/scribe-store/src/repository/groups/membership.rs`; `crates/scribe-store/src/repository/groups/claude.rs`
 
 ### Context
 
@@ -5692,7 +5692,7 @@ scribe's own, and why:
 
 **Recorded:** 2026-11-26 · ORB-28769
 **Standard:** [STD-02@8 §R18](../../standards/STD-02-rust-architecture-and-errors/STD-02.md#logging-contracts-and-size)
-**Code anchors:** the files marked **Keep** in the table below, each over 800 lines by design (for example `crates/scribe-core/src/apps/session/rebuild.rs` and `crates/scribe-store/src/db/groups.rs`)
+**Code anchors:** the files marked **Keep** in the table below, each over 800 lines by design (for example `crates/scribe-core/src/apps/session/rebuild.rs`)
 
 ### Context
 
@@ -5711,7 +5711,7 @@ workflow. R18 uses size to prompt a responsibility check.
 | `crates/scribe-store/src/repository/sessions.rs` | 1,223 | **Split.** `repository/sessions/export.rs` owns export formats, table selection and target directory writes. The session repository keeps access to records, control, checkpoints and id resolution. |
 | `crates/scribe-core/src/apps/session/rebuild.rs` | 1,219 | **Keep.** Prepare, apply and finish share one checkpoint and transcript admission contract. The basis, digest and optimistic checks need to agree all the way through promotion. |
 | `crates/scribe-core/src/apps/session/pass/run/workflow.rs` | 1,203 | **Keep.** Selection, prepare, apply and fail implement one resumable pass protocol. Cursor validation, the prepared basis and cumulative tallies span the steps, which are reviewed together when resumption changes. |
-| `crates/scribe-store/src/db/groups.rs` | 1,165 | **Keep.** `db/groups/claude.rs` and `db/groups/rows.rs` already group capture progress and close-evidence rows. The remaining group, roster and seat operations share membership, capture-consent and erasure invariants in the same database transaction. |
+| Groups (then `db/groups.rs`) | 1,165 | **Split in slice 6** of the [store layout](specs/store-layout.md#slices). `repository/groups/` holds the handle, roster, membership, close evidence and Claude capture together, with the same transaction boundaries. |
 | `crates/scribe-core/src/config.rs` | 1,112 | **Split.** `config/tags.rs` owns `[tags]` deserialization, capture overrides and the collision rules for shipped names and aliases. The parent owns top-level config parsing and combines the resolved tables. |
 | `crates/scribe-store/src/db/sessions.rs` | 1,067 | **Keep.** This is the SQL mapping of a session aggregate. Header, log, links, terms, control, checkpoint and tombstone writes share the parent id and transaction. These operations can be checked against the same record reconstruction and erasure paths. |
 | `crates/scribe-store/src/legacy/import.rs` | 1,042 | **Split.** `legacy/forget.rs` owns erasure and matching across imported archive rows. The import keeps directory discovery, decoding, counting and cleanup, and calls the same erasure code to replay pending forgets. |
