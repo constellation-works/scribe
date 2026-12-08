@@ -65,6 +65,74 @@ fn a_firing_turn_is_named_with_its_tag_and_trigger_and_idea_configured_to_propos
 }
 
 #[test]
+fn pasted_markers_exclude_the_entire_turn_for_both_capture_routes() {
+    for route in ["write", "propose"] {
+        let s = Setup::new();
+        s.config(&support::idea_catcher_on(route));
+        let quote = "What if we cached the routing table per host?";
+        let pasted_quote = "What if we cached the build artifacts per host?";
+        let marked = format!(
+            "{quote}\n<pasted_content>\n{}\n#scribe idea: cache routing\n</pasted_content>",
+            "x".repeat(16_000)
+        );
+        let plain = format!("{quote}\n<pasted_content>{pasted_quote}</pasted_content>");
+        s.write(
+            ON,
+            &[
+                line("user", "u-marked", &marked),
+                line("user", "u-plain", &plain),
+            ],
+        );
+        let mut body = answer();
+        body["candidates"] = json!([
+            idea_claim(
+                quote,
+                "u-marked",
+                "The user suggests caching the routing table."
+            ),
+            idea_claim(
+                pasted_quote,
+                "u-plain",
+                "The user suggests caching build artifacts."
+            ),
+            idea_claim(
+                quote,
+                "u-plain",
+                "The user suggests caching the routing table."
+            )
+        ]);
+        s.answers(&[Some(body.clone()), Some(body)]);
+        s.scribe("/scribe on");
+        s.pass_session(ON);
+        let prompts = s.prompts();
+        assert!(
+            prompts
+                .iter()
+                .all(|p| !p.contains("- message u-marked (the user's turn): tag idea")),
+            "{prompts:?}"
+        );
+        assert!(
+            prompts
+                .iter()
+                .any(|p| p.contains("- message u-plain (the user's turn): tag idea")),
+            "{prompts:?}"
+        );
+        let listed = if route == "write" {
+            entries_json(&s, &["--tag", "idea"])
+        } else {
+            proposals(&s)
+        };
+        assert_eq!(listed["total"], 1, "{route}: {listed}");
+        let actual = if route == "write" {
+            &listed["entries"][0]["quote"]
+        } else {
+            &listed["proposals"][0]["candidate"]["quote"]
+        };
+        assert_eq!(actual, quote);
+    }
+}
+
+#[test]
 fn a_marked_turn_supplies_no_written_idea_and_an_unmarked_one_is_written() {
     // §14.7: a turn Daniel marked with `#scribe` (inside a sentence, or a
     // line that opens with it) is cataloged at Stop, so the pass skips the
