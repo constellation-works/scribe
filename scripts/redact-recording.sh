@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# scripts/redact-recording.sh — redact a session rebuild replay recording so
-# it holds no readable text, in one step (docs/design/0-scribe/specs/replay-fixtures.md).
+# scripts/redact-recording.sh — create a replay recording with free text
+# obscured by a keyed substitution (docs/design/0-scribe/specs/replay-fixtures.md).
 #
 #   scripts/redact-recording.sh <recording-dir> <output-dir> < key-file
 #   printf '%s\n' "$KEY" | scripts/redact-recording.sh <recording-dir> <output-dir>
