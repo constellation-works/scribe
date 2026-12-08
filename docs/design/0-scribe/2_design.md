@@ -6760,7 +6760,7 @@ ORB-28931) that landed after `20d36fc`.
   (`crates/scribe-store/src/db/locks.rs`), as §15.11 says.
 - **Phase 8: built.** [ORB-26657] (`8c4d4e1`) removed the file store:
   `store/format.rs` and `UPGRADES` are gone, and the archive import is
-  migration 20 (`crates/scribe-store/src/db/archive.rs`).
+  migration 20 (`crates/scribe-store/src/driver/sqlite/schema/archive.rs`).
 - **Not built, as §15.12 says:** embeddings over messages, storing every
   assistant turn, per-user memory sections or switches, a hosted store, and a
   configurable profile layout.

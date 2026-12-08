@@ -1,16 +1,16 @@
 //! The documents as a whole in `scribe.db`: entries, claims, store tags,
 //! marks and pickups (docs/design/0-scribe/2_design.md §15.7,
-//! phase 7), whether they moved in and the reads over them, the first write's
-//! import of the file store's archives, and their part of `scribe export`.
+//! phase 7), whether they moved in and the reads over them, and their part of
+//! `scribe export`.
 //!
 //! - **Reads.** Every read comes from the database. A root that still holds
 //!   a file store (records in `sessions/`, `entries/`, the JSON documents, and
 //!   no `scribe.db` they moved into) is refused: this build has no file decoder
 //!   (phase 8). Reads take no lock and write nothing (STD-01 R31).
-//! - **The first write.** [`Store::import_at_write`] runs at the start of the
-//!   first write's transaction: it records a new store's kinds as moved,
+//! - **The legacy import.** Every write's transaction runs the legacy import
+//!   first (`legacy/import.rs`): it records a new store's kinds as moved and
 //!   imports the `pre-sqlite-*` and `pre-issue-*` archives into the archive
-//!   tables (`db/import`).
+//!   tables (`legacy/archive.rs`).
 //! - **Stamps.** `control.json`, `proposals.json`, `tags.json`, `marks.json`
 //!   and `pickups.json` are empty documents at the current format, so an
 //!   older build refuses the store.

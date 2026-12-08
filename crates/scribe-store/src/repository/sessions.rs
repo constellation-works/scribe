@@ -6,8 +6,8 @@
 //!   whose sessions never moved in is refused: this build has no file
 //!   decoder (phase 8).
 //! - **Migrate.** `scribe store migrate` imports the file store's archives
-//!   into the archive tables now (`db/import.rs`), as the first write does on
-//!   its own; an archive import is refused while a session is on or a
+//!   into the archive tables now (`legacy/import.rs`), as the first write
+//!   does on its own; an archive import is refused while a session is on or a
 //!   rebuild checkpoint file waits, and the verb when no archive, unverified
 //!   now item or open memory journal is pending.
 //! - **Locks.** The per-session locks held across model calls (Codex
