@@ -12,7 +12,7 @@ summary: Why superseded entries are hidden not removed, why one JSON file per ta
 tags: [scribe, decisions]
 paths: ["Cargo.toml", "crates/**", "plugin/**", "Makefile"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237, ORB-33239, ORB-33240]
+related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237, ORB-33239, ORB-33240, ORB-33396]
 ---
 
 # scribe — Decisions
@@ -6447,6 +6447,7 @@ binaries have to be proved equal to the release assets.
 - [ORB-33237] — shipped the preference admission text of the approved claim-review spec.
 - [ORB-33239] — built the startup rule of the approved claim-review spec: review cues on linked open questions, no claim queue in the brief's text, the Antigravity count moved to the user channel.
 - [ORB-33240] — gave the shipped preference `not` concrete exclusion examples from the Dec 6 rejected-claim review.
+- [ORB-33396] — refined the shipped preference `not` with the concrete no-choice commentary example and the shift-setting clarification.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
@@ -7005,7 +7006,7 @@ Specified in [specs/preference-claim-review.md](./specs/preference-claim-review.
 
 **Recorded:** 2026-12-06 · [ORB-33240] · **Daniel's direction** (he asked for this follow-up once [An inferred preference is omitted only on positive evidence](#an-inferred-preference-is-omitted-only-on-positive-evidence) and [The brief raises a claim only on a linked open question](#the-brief-raises-a-claim-only-on-a-linked-open-question) landed; both are on `agent-main`)
 **Code anchors:** `crates/scribe-store/src/contracts/tag.rs` (`SHIPPED_CAPTURE`); [specs/catchers.md](./specs/catchers.md#the-shipped-catchers); `crates/scribe/tests/fixtures/preference-admission.json`
-**Historical standing rule:** The shipped `preferences` `not` (300 characters, overridable alone in config) excludes acknowledgements, remarks that name no choice and guidance explicitly limited to one task, shift or component, omits guidance the supplied evidence itself shows, and counts a bare reference to a brief or spec as no showing. This records the wording and length in effect at ORB-33240. The current shipped rule is 299 characters and adds the evidence-linked scope exception in [§15.2](./2_design.md#152-tags-are-catchers) and the [catchers table](./specs/catchers.md#the-shipped-catchers); its text remains subject to the 300-character limit. The alternatives and replays below are evidence for the historical wording, not replays of the current rule.
+**Historical standing rule:** The shipped `preferences` `not` (300 characters, overridable alone in config) excludes acknowledgements, remarks that name no choice and guidance explicitly limited to one task, shift or component, omits guidance the supplied evidence itself shows, and counts a bare reference to a brief or spec as no showing. This records the wording and length in effect at ORB-33240. The current shipped rule is 297 characters as refined by [A concrete no-choice example improves preference admission](#a-concrete-no-choice-example-improves-preference-admission) ([ORB-33396]), carrying the concrete no-choice example and the shift-setting clarification alongside the evidence-linked scope exception in [§15.2](./2_design.md#152-tags-are-catchers) and the [catchers table](./specs/catchers.md#the-shipped-catchers); its text remains subject to the 300-character limit. The alternatives and replays below are evidence for the historical wording, not replays of the current rule.
 
 Refines [An inferred preference is omitted only on positive evidence](#an-inferred-preference-is-omitted-only-on-positive-evidence): the omission rule stays positive evidence only; this entry changes the examples the field carries.
 
@@ -7114,6 +7115,8 @@ The deterministic retry test separately exercises a full-window retry, a
 later unchanged pass and a retry after rejection. Each leaves one claim and
 preserves its settlement. The fixture test supplies canned outputs, so this
 live comparison remains the evidence for model judgment.
+
+Cost: the field now sits at 297 characters, so a later addition must still give words back within the 300-character limit; the f02 run 3 and f06 run 5 qualifications above and the ORB-33326 scope gap remain as review-time costs.
 
 ## The brief raises a claim only on a linked open question
 

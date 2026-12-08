@@ -109,7 +109,7 @@ commentary. A shift setting alone is not an explicit limit. It omits
 equivalent guidance only when the supplied evidence shows it; naming a seat
 brief or spec does not show it, so a role rule or operational correction of
 unclear coverage stays eligible
-([decision](../4_decisions.md#the-shipped-preference-not-names-the-exclusions-the-review-found)).
+([historical decision](../4_decisions.md#the-shipped-preference-not-names-the-exclusions-the-review-found); [refinement](../4_decisions.md#a-concrete-no-choice-example-improves-preference-admission)).
 
 ### Replaying the shipped preference text
 
