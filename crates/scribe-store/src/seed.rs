@@ -51,7 +51,7 @@ impl Store {
                         .find_map(|line| line.strip_prefix("id: "))
                         .ok_or_else(|| Error::corrupt(path, "a session record without an id"))?;
                     let record = codec::decode_session(path, text.as_bytes(), id.trim())?;
-                    db::sessions::put_record(conn, path, &record)?;
+                    crate::repository::sessions::put_record(conn, path, &record)?;
                 } else {
                     let entry = codec::decode_entry(path, text.as_bytes())?;
                     let fail = |e| db::db_error("seed", path, e);
@@ -84,13 +84,13 @@ fn seed_document(conn: &db::Conn, path: &Path, text: &str) -> Result<()> {
         crate::repository::documents::put_claims(conn, path, &before, &after, fail)?;
     }
     if doc.sessions.is_some() || doc.codex_cursors.is_some() {
-        let before = db::sessions::control(conn, path)?;
+        let before = crate::repository::sessions::control(conn, path)?;
         let mut after = before.clone();
         after.sessions.extend(doc.sessions.unwrap_or_default());
         after
             .codex_cursors
             .extend(doc.codex_cursors.unwrap_or_default());
-        db::sessions::put_control(conn, path, &before, &after)?;
+        crate::repository::sessions::put_control(conn, path, &before, &after)?;
     }
     Ok(())
 }

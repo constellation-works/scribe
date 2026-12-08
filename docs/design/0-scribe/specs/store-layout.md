@@ -1,6 +1,6 @@
 ---
 type: design
-summary: "Spec (approved, in progress; slice 1 built): scribe-store's db/ is split into driver/, codec/, repository/, legacy/ and store/, following the store layout of rust-cli-template; each record's SQL joins its handle and the methods of Store behind it fold in, leaving Store, Snapshot and Tx; the file-by-file mapping, the import order and the ten slices"
+summary: "Spec (approved, in progress; slices 1–7 built): scribe-store's db/ is split into driver/, codec/, repository/, legacy/ and store/, following the store layout of rust-cli-template; each record's SQL joins its handle and the methods of Store behind it fold in, leaving Store, Snapshot and Tx; the file-by-file mapping, the import order and the ten slices"
 last_validated: 2026-12-05
 ---
 
@@ -9,8 +9,8 @@ last_validated: 2026-12-05
 > **Status: approved, in progress.** Written for the operator on 2026-12-05 against
 > scribe at `33b0a664` [ORB-32340], and approved by merging it on 2026-12-06 with both
 > recommended choices. It replaces the store section of [architecture.md](architecture.md)
-> slice by slice and supersedes two decisions ([below](#decisions-this-supersedes)). Slice 1
-> is built [ORB-32790]; the [slice table](#slices) says which are. Amended on 2026-12-08
+> slice by slice and supersedes two decisions ([below](#decisions-this-supersedes)). The
+> [slice table](#slices) records the seven built slices. Amended on 2026-12-08
 > for slice 2, with the operator's approval: [the import types](#slice-2-and-the-import-types)
 > [ORB-33736].
 
@@ -220,7 +220,7 @@ changes signatures, so its review is not a diff of moved lines.
 | 4 | messages | fold | `db/messages.rs` | 72 lines of `Store` methods | built [ORB-32793] |
 | 5 | documents | fold | `db/docs.rs`; entries, proposals, tags, marks, pickups | 321 | built [ORB-32794] |
 | 6 | groups | fold | `db/groups.rs`, `groups/claude.rs`, `groups/rows.rs` | 173 | built [ORB-32795] |
-| 7 | sessions | fold | `db/sessions.rs`, `db/locks.rs` | 569 | not built |
+| 7 | sessions | fold | `db/sessions.rs`, `db/locks.rs` | 569 | built [ORB-32796] |
 | 8 | memory | fold | `db/memory.rs` | 600 | not built |
 | 9 | `legacy/` off `Store` | fold | the importer, the refusal and the archive erasure become functions of a root and a connection; the forgets' archive half moves to `Tx`; the import types leave `db/write.rs` | 300 | not built |
 | 10 | `store/` | move | `Store`, `Snapshot`, `Tx`, the write, the export and `seed.rs`; the handles drop `&Store`; `db/` is deleted | 1,300 lines | not built |
@@ -234,7 +234,11 @@ the gate script and the architecture pages. `Store` stays at the crate root unti
 slice 10, when nothing below it names it.
 
 The five small records of slice 5 share one SQL file, `db/docs.rs`, so they fold
-together.
+together. Slice 7 also moves the shared forgotten-session check to
+`repository/tombstone.rs`, as its last caller in `db/` moved with the sessions.
+`Store::lock_codex_ingestion` remains the public entry point for a hook's
+advisory file lock outside the write transaction and forwards to the session
+checkpoint module.
 
 ### Slice 2 and the import types
 

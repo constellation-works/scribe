@@ -301,14 +301,16 @@ hold, in ten slices. It is approved; slices 1 (`driver/` and `codec/`), 2 (`lega
 3 (the handle context), 4 (messages, including SQL and its FTS index in
 `repository/messages.rs`), 5 (the documents: entries, proposals, tags, marks and
 pickups with their shared SQL in `repository/documents.rs`, and the format stamps in
-`repository/stamps.rs`) and 6 (the group handle, roster and membership rows, close
-evidence and Claude capture in `repository/groups/`) are built. `db/documents.rs`
-holds the `scribe export` output, the format stamps live in `repository/stamps.rs`
-(called directly by `db/write.rs`), and `db/mod.rs` temporarily re-exports the
-folded message (`repository/messages.rs`) and document-SQL
-(`repository/documents.rs`) helpers for the remaining database families and the
-importer; `db/sessions.rs` calls group membership erasure in
-`repository/groups/`. The cycle gate checks the folded leaves separately.
+`repository/stamps.rs`), 6 (the group handle, roster and membership rows, close
+evidence and Claude capture in `repository/groups/`) and 7 (session reads, writes,
+row mapping, selector resolution, checkpoints, advisory locks and erasure in
+`repository/sessions/`) are built. The shared forgotten-session check lives in
+`repository/tombstone.rs`. `Store::lock_codex_ingestion` forwards to the session
+lock for hooks that acquire it outside a database transaction. The live session
+erasure calls group membership erasure in `repository/groups/`. `db/documents.rs`
+and `repository/sessions/export.rs` still hold store-wide export code.
+`db/mod.rs` re-exports folded SQL helpers for the remaining database code and
+the legacy importer. The cycle gate checks the folded leaves separately.
 
 Invariants:
 
@@ -321,7 +323,9 @@ Invariants:
 - **A handle holds a context.** `repository/mod.rs` defines the contexts
   and `Snapshot` and `Tx` build them; messages (slice 4, [ORB-32793]) and
   the entries, proposals, tags, marks and pickups (slice 5, [ORB-32794]) use their
-  context. The group handle (slice 6, [ORB-32795]) holds only its context.
+  context. The entries, messages, groups (slice 6, [ORB-32795]) and sessions
+  (slice 7, [ORB-32796]) handles hold only their contexts. The session write
+  context supplies the memory handle until the memory fold.
   A write is a savepoint on the context's connection. A `ReadOnly` handle
   holds a `ReadContext`: the root, the lock
   wait and the `NoDatabase` port, which says whether a read of a root with no
@@ -596,8 +600,10 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   directory; every layer with more than about ten units (`apps/`, `db/`,
   `contracts/`, `repository/`, `scribe-tools`, `commands/`, `output/`) obeys its
   declared order in `ARCHITECTURE.md`;
-- folded repositories, including all of `repository/groups/`, name neither
-  `crate::db` nor `Store`. They use the SQLite driver's re-exports;
+- folded repositories, including `repository/groups/` and `repository/sessions/`,
+  name neither `crate::db` nor `Store`. They use the SQLite driver's re-exports.
+  The store-wide `repository/sessions/export.rs` moves in slice 10 and is exempt
+  from the folded repository rule until then;
 - the app order: an app imports only apps below it, and only through
   `apps::<app>::` paths that `mod.rs` exports; a relative `super::` path
   counts as the `crate::` path it names;

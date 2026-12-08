@@ -132,7 +132,7 @@ impl Store {
                 }
             }
             None => {
-                let loaded = self.load_sessions()?;
+                let loaded = self.read().sessions().loaded()?;
                 let mut records = loaded.records;
                 records.sort_by(|a, b| a.started.cmp(&b.started).then_with(|| a.id.cmp(&b.id)));
                 for record in &records {

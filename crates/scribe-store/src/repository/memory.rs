@@ -17,6 +17,7 @@
 //!   phase 8), and a read only counts them.
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 use time::OffsetDateTime;
 
 use super::Memory;
@@ -25,6 +26,7 @@ use super::{Access, ReadWrite};
 use crate::codec;
 use crate::db::{self, FileOp, HistoryRow, Journal, MemoryCommit, Revision, Writer};
 use crate::driver::files;
+use crate::driver::sqlite::{Conn, WriteConn};
 use crate::error::refusal;
 use crate::error::{Error, Result};
 use crate::{LEGACY_NOW_REASON, MEMORY_DIR, RECORD_EXT, SessionId, Skipped, Store, WriteRefusal};
@@ -127,6 +129,105 @@ impl Memory<'_, ReadWrite> {
         f: impl FnOnce(&MemoryRows<'_>, &MemoryFiles) -> Result<(MemoryCommit, T)>,
     ) -> Result<(T, MemoryJournal)> {
         self.store.memory_commit(now, f)
+    }
+
+    /// Plan the memory part of a session window on the write's connection.
+    pub(super) fn plan_window<F>(
+        &self,
+        conn: &WriteConn,
+        step: MemoryStep<F>,
+    ) -> Result<(MemoryCommit, MemoryWritten)>
+    where
+        F: FnOnce(&MemoryRows<'_>, &MemoryFiles) -> Result<(MemoryCommit, MemoryWritten)>,
+    {
+        if matches!(step, MemoryStep::Skip) {
+            return Ok((MemoryCommit::default(), MemoryWritten::default()));
+        }
+        let mut writer = Writer::new(conn, self.store.root());
+        self.store.window_memory(&mut writer, step)
+    }
+
+    /// Stage memory rows and return whether a journal needs to be applied.
+    pub(super) fn stage_window(
+        &self,
+        conn: &Conn,
+        path: &Path,
+        started: Instant,
+        commit: &MemoryCommit,
+        now: OffsetDateTime,
+    ) -> Result<bool> {
+        let (journal, _) = db::memory::stage(conn, path, started, commit, now)?;
+        Ok(journal.is_some())
+    }
+
+    /// Remove session occurrences and retire items without any other source.
+    /// The existing journal keeps the file changes in step with the audit.
+    pub(super) fn erase_session(
+        &self,
+        conn: &WriteConn,
+        session: &SessionId,
+        now: OffsetDateTime,
+    ) -> Result<bool> {
+        let mut writer = Writer::new(conn, self.store.root());
+        let mut files = self.store.files_after_journals(&mut writer)?;
+        let mut commit = MemoryCommit::default();
+        let dir = self.store.memory_dir();
+        for item in &mut files.now {
+            let had_source = item.sources.contains(session);
+            let was_raised = item.raised.as_ref().is_some_and(|r| &r.session == session);
+            let was_closed = item.closed.as_ref().is_some_and(|c| &c.session == session);
+            if had_source || was_raised || was_closed {
+                item.sources.retain(|id| id != session);
+                if was_raised {
+                    item.raised = None;
+                }
+                if was_closed {
+                    item.closed = None;
+                }
+                let path = dir.join(NOW_DIR).join(format!("{}.md", item.stem));
+                commit.ops.push(if had_source && item.sources.is_empty() {
+                    remove_op(NOW_DIR, &item.stem)
+                } else {
+                    now_op(&path, item)?
+                });
+            }
+        }
+        for item in &mut files.milestones {
+            if item.sources.contains(session) {
+                item.sources.retain(|id| id != session);
+                let path = dir.join(MILESTONES_DIR).join(format!("{}.md", item.stem));
+                commit.ops.push(if item.sources.is_empty() {
+                    remove_op(MILESTONES_DIR, &item.stem)
+                } else {
+                    milestone_op(&path, item)?
+                });
+            }
+        }
+        let changed = writer.forget_session(session)?;
+        let journal = self.store.commit_memory(&mut writer, &commit, now)?;
+        let scrubbed = writer.scrub_journal(journal.as_ref(), |op| {
+            let (Some(content), Some(stem)) = (&op.content, op.path.strip_suffix(RECORD_EXT))
+            else {
+                return Ok(false);
+            };
+            let path = self.store.op_path(&op.path)?;
+            if let Some(stem) = stem.strip_prefix("now/") {
+                let item = codec::decode_now(&path, content.as_bytes(), stem)?;
+                return Ok(item.sources.contains(session)
+                    || item.raised.as_ref().is_some_and(|r| &r.session == session)
+                    || item.closed.as_ref().is_some_and(|c| &c.session == session));
+            }
+            if let Some(stem) = stem.strip_prefix("milestones/") {
+                return Ok(codec::decode_milestone(&path, content.as_bytes(), stem)?
+                    .sources
+                    .contains(session));
+            }
+            if stem.starts_with("m-") {
+                return Ok(content.contains(session.as_str()));
+            }
+            Ok(false)
+        })?;
+        Ok(changed || scrubbed || journal.is_some())
     }
 
     /// Discard every earlier copy of the files `journal` removed, from open
@@ -302,7 +403,7 @@ impl Store {
         let (mut milestones, more) = self.read_items(MILESTONES_DIR, codec::decode_milestone)?;
         skipped.extend(more);
         let legacy = self.legacy_count()?;
-        if let Some(forgotten) = crate::db::sessions::read_forgotten(&self.root)? {
+        if let Some(forgotten) = db::sessions::read_forgotten(&self.root)? {
             let live = |id: &SessionId| !forgotten.contains_key(id);
             now.retain_mut(|item| {
                 let sourced = !item.sources.is_empty();
@@ -432,7 +533,7 @@ impl Store {
             return Ok((Vec::new(), Vec::new()));
         }
         let (now, _) = self.read_items(NOW_DIR, codec::decode_now)?;
-        let forgotten = crate::db::sessions::read_forgotten(&self.root)?.unwrap_or_default();
+        let forgotten = db::sessions::read_forgotten(&self.root)?.unwrap_or_default();
         let pending = db::pending_read(&self.root, session)?;
         Ok((
             now.iter()
@@ -457,41 +558,6 @@ impl Store {
         ))
     }
 
-    /// A pass window's memory step under the lock the caller holds, after
-    /// any open journal is replayed: `Plan` runs the caller's planner
-    /// against this write's rows and the current files. The pass commits
-    /// the returned rows and journal in its own transaction, with the
-    /// record.
-    pub(crate) fn window_memory<F>(
-        &self,
-        writer: &mut Writer<'_>,
-        step: MemoryStep<F>,
-    ) -> Result<(MemoryCommit, MemoryWritten)>
-    where
-        F: FnOnce(&MemoryRows<'_>, &MemoryFiles) -> Result<(MemoryCommit, MemoryWritten)>,
-    {
-        let plan = match step {
-            MemoryStep::Skip => return Ok((MemoryCommit::default(), MemoryWritten::default())),
-            MemoryStep::Replay => {
-                if !writer.open_journals()?.is_empty() && !self.defer_journals() {
-                    self.prepare_subdir(&self.memory_dir())?;
-                    self.replay(writer)?;
-                }
-                return Ok((MemoryCommit::default(), MemoryWritten::default()));
-            }
-            MemoryStep::Plan(plan) => plan,
-        };
-        let dir = self.memory_dir();
-        let files = self.prepare_memory(writer)?;
-        plan(
-            &MemoryRows {
-                writer: &*writer,
-                dir: &dir,
-            },
-            &files,
-        )
-    }
-
     /// A pass window's memory step written on its own, for tests: run and
     /// committed through one journal, as the pass's transaction does.
     #[cfg(any(test, feature = "test-support"))]
@@ -513,76 +579,6 @@ impl Store {
         drop(conn);
         stamps::stamp_format(&self.root, self)?;
         Ok(written)
-    }
-
-    /// Remove session occurrences and retire items without any other source.
-    /// The existing journal keeps the file changes in step with the audit.
-    pub(crate) fn erase_session_memory(
-        &self,
-        session: &SessionId,
-        now: OffsetDateTime,
-    ) -> Result<bool> {
-        let conn = db::open_writer(&self.root, self.lock_wait)?;
-        let mut writer = Writer::new(&conn, &self.root);
-        let mut files = self.files_after_journals(&mut writer)?;
-        let mut commit = MemoryCommit::default();
-        let dir = self.memory_dir();
-        for item in &mut files.now {
-            let had_source = item.sources.contains(session);
-            let was_raised = item.raised.as_ref().is_some_and(|r| &r.session == session);
-            let was_closed = item.closed.as_ref().is_some_and(|c| &c.session == session);
-            if had_source || was_raised || was_closed {
-                item.sources.retain(|id| id != session);
-                if was_raised {
-                    item.raised = None;
-                }
-                if was_closed {
-                    item.closed = None;
-                }
-                let path = dir.join(NOW_DIR).join(format!("{}.md", item.stem));
-                commit.ops.push(if had_source && item.sources.is_empty() {
-                    remove_op(NOW_DIR, &item.stem)
-                } else {
-                    now_op(&path, item)?
-                });
-            }
-        }
-        for item in &mut files.milestones {
-            if item.sources.contains(session) {
-                item.sources.retain(|id| id != session);
-                let path = dir.join(MILESTONES_DIR).join(format!("{}.md", item.stem));
-                commit.ops.push(if item.sources.is_empty() {
-                    remove_op(MILESTONES_DIR, &item.stem)
-                } else {
-                    milestone_op(&path, item)?
-                });
-            }
-        }
-        let changed = writer.forget_session(session)?;
-        let journal = self.commit_memory(&mut writer, &commit, now)?;
-        let scrubbed = writer.scrub_journal(journal.as_ref(), |op| {
-            let (Some(content), Some(stem)) = (&op.content, op.path.strip_suffix(RECORD_EXT))
-            else {
-                return Ok(false);
-            };
-            let path = self.op_path(&op.path)?;
-            if let Some(stem) = stem.strip_prefix("now/") {
-                let item = codec::decode_now(&path, content.as_bytes(), stem)?;
-                return Ok(item.sources.contains(session)
-                    || item.raised.as_ref().is_some_and(|r| &r.session == session)
-                    || item.closed.as_ref().is_some_and(|c| &c.session == session));
-            }
-            if let Some(stem) = stem.strip_prefix("milestones/") {
-                return Ok(codec::decode_milestone(&path, content.as_bytes(), stem)?
-                    .sources
-                    .contains(session));
-            }
-            if stem.starts_with("m-") {
-                return Ok(content.contains(session.as_str()));
-            }
-            Ok(false)
-        })?;
-        Ok(changed || scrubbed || journal.is_some())
     }
 
     /// One memory write inside the write under way, with its rows and the
@@ -675,6 +671,41 @@ impl Store {
         self.commit_memory(writer, &commit, now)?;
         stamps::stamp_format(&self.root, self)?;
         Ok(count)
+    }
+
+    /// A pass window's memory step under the lock the caller holds, after
+    /// any open journal is replayed: `Plan` runs the caller's planner
+    /// against this write's rows and the current files. The pass commits
+    /// the returned rows and journal in its own transaction, with the
+    /// record.
+    fn window_memory<F>(
+        &self,
+        writer: &mut Writer<'_>,
+        step: MemoryStep<F>,
+    ) -> Result<(MemoryCommit, MemoryWritten)>
+    where
+        F: FnOnce(&MemoryRows<'_>, &MemoryFiles) -> Result<(MemoryCommit, MemoryWritten)>,
+    {
+        let plan = match step {
+            MemoryStep::Skip => return Ok((MemoryCommit::default(), MemoryWritten::default())),
+            MemoryStep::Replay => {
+                if !writer.open_journals()?.is_empty() && !self.defer_journals() {
+                    self.prepare_subdir(&self.memory_dir())?;
+                    self.replay(writer)?;
+                }
+                return Ok((MemoryCommit::default(), MemoryWritten::default()));
+            }
+            MemoryStep::Plan(plan) => plan,
+        };
+        let dir = self.memory_dir();
+        let files = self.prepare_memory(writer)?;
+        plan(
+            &MemoryRows {
+                writer: &*writer,
+                dir: &dir,
+            },
+            &files,
+        )
     }
 
     fn memory_dir(&self) -> PathBuf {

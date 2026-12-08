@@ -23,11 +23,11 @@
 //! `legacy/` nor `db/write.rs`: what a read does when there is no database,
 //! and the work a write leaves for after its commit, reach it through the
 //! ports [`NoDatabase`] and [`AfterCommit`], which the [`Snapshot`] and the
-//! [`Tx`] supply. The messages, entries, proposals, tags, groups, marks and pickups
-//! handles use their context; the remaining record-family folds move each
-//! [`Store`] body onto it. `documents` holds the SQL and row mapping the
-//! entries, proposals, tags, marks and pickups handles share, and `stamps`
-//! the format stamps.
+//! [`Tx`] supply. The messages, entries, proposals, tags, groups, marks, pickups
+//! and sessions handles use their contexts. The remaining record-family folds
+//! move the bodies of the remaining [`Store`] methods onto their handles.
+//! `documents` holds the SQL and row mapping the entries, proposals, tags,
+//! marks and pickups handles share. `stamps` holds the format stamps.
 //!
 //! A [`Snapshot`] reads as each read runs: every repository call opens its
 //! own read of the database (or, inside a write, sees that write's pending
@@ -46,6 +46,7 @@ pub(crate) mod proposals;
 pub(crate) mod sessions;
 pub(crate) mod stamps;
 pub(crate) mod tags;
+pub(crate) mod tombstone;
 
 mod sealed {
     pub trait Sealed {}
@@ -72,6 +73,7 @@ pub use groups::{
     RowError,
 };
 pub use memory::{ARCHIVED_KINDS, MemoryFiles, MemoryJournal, MemoryRows};
+pub use sessions::Sessions;
 
 macro_rules! repositories {
     ($($(#[$doc:meta])* $name:ident => $repo:ident;)*) => {
@@ -100,6 +102,27 @@ macro_rules! repositories {
             }
         )*
     };
+}
+
+/// Entries: notes, findings, handoffs, decisions and open items.
+#[derive(Clone, Copy, Debug)]
+pub struct Entries<'s, A: Access = ReadOnly> {
+    context: A::Context<'s>,
+    access: PhantomData<A>,
+}
+
+/// Stored session messages.
+#[derive(Clone, Copy, Debug)]
+pub struct Messages<'s, A: Access = ReadOnly> {
+    context: A::Context<'s>,
+    access: PhantomData<A>,
+}
+
+/// The descriptive memory.
+#[derive(Clone, Copy, Debug)]
+pub struct Memory<'s, A: Access = ReadOnly> {
+    store: &'s Store,
+    access: PhantomData<A>,
 }
 
 impl Store {
@@ -165,6 +188,10 @@ impl Store {
             conn: &conn,
             path: &path,
             after: self,
+            memory: Memory {
+                store: self,
+                access: PhantomData,
+            },
         };
         f(&Tx { store: self, write })
     }
@@ -196,7 +223,40 @@ impl<'s> Snapshot<'s> {
     /// Session groups and their seats.
     #[must_use]
     pub fn groups(&self) -> Groups<'s, ReadOnly> {
-        Groups { context: self.read }
+        self.read.groups()
+    }
+
+    /// Entries: notes, findings, handoffs, decisions and open items.
+    #[must_use]
+    pub fn entries(&self) -> Entries<'s, ReadOnly> {
+        self.read.entries()
+    }
+
+    /// Session records, numbers, and on/off state.
+    #[must_use]
+    pub fn sessions(&self) -> Sessions<'s, ReadOnly> {
+        Sessions {
+            context: self.read,
+            access: PhantomData,
+        }
+    }
+
+    /// Stored session messages.
+    #[must_use]
+    pub fn messages(&self) -> Messages<'s, ReadOnly> {
+        Messages {
+            context: self.read,
+            access: PhantomData,
+        }
+    }
+
+    /// The descriptive memory.
+    #[must_use]
+    pub fn memory(&self) -> Memory<'s, ReadOnly> {
+        Memory {
+            store: self.store,
+            access: PhantomData,
+        }
     }
 }
 
@@ -215,6 +275,39 @@ impl<'s> Tx<'s> {
         Groups {
             context: self.write,
         }
+    }
+
+    /// Entries: notes, findings, handoffs, decisions and open items.
+    #[must_use]
+    pub fn entries(&self) -> Entries<'s, ReadWrite> {
+        Entries {
+            context: self.write,
+            access: PhantomData,
+        }
+    }
+
+    /// Session records, numbers, and on/off state.
+    #[must_use]
+    pub fn sessions(&self) -> Sessions<'s, ReadWrite> {
+        Sessions {
+            context: self.write,
+            access: PhantomData,
+        }
+    }
+
+    /// Stored session messages.
+    #[must_use]
+    pub fn messages(&self) -> Messages<'s, ReadWrite> {
+        Messages {
+            context: self.write,
+            access: PhantomData,
+        }
+    }
+
+    /// The descriptive memory.
+    #[must_use]
+    pub fn memory(&self) -> Memory<'s, ReadWrite> {
+        self.write.memory
     }
 }
 
@@ -277,18 +370,10 @@ impl Access for ReadWrite {
 }
 
 repositories! {
-    /// Entries: notes, findings, handoffs, decisions and open items.
-    entries => Entries;
-    /// Sessions: their records, `s-<n>` numbers and on/off control state.
-    sessions => Sessions;
     /// Proposals and claims.
     proposals => Proposals;
     /// The config and the store tags.
     tags => Tags;
-    /// The descriptive memory.
-    memory => Memory;
-    /// Stored session messages.
-    messages => Messages;
     /// `#scribe` marker outcomes.
     marks => Marks;
     /// Consumer pickups of action entries.
@@ -305,14 +390,7 @@ pub struct ReadContext<'s> {
     missing: &'s dyn NoDatabase,
 }
 
-impl ReadContext<'_> {
-    pub(crate) fn is_forgotten(
-        conn: &crate::driver::sqlite::Conn,
-        id: &crate::SessionId,
-    ) -> crate::driver::sqlite::SqlResult<bool> {
-        db::is_forgotten(conn, id)
-    }
-
+impl<'s> ReadContext<'s> {
     /// Run `f` on `scribe.db` under `root`, as the folded handles read it:
     /// the write's own connection inside a store write on this thread, so a
     /// [`Tx`] read sees its pending writes, else a read-only connection.
@@ -369,6 +447,17 @@ impl ReadContext<'_> {
         stamps::check_stamp(self.root)
     }
 
+    fn entries(&self) -> Entries<'s, ReadOnly> {
+        Entries {
+            context: *self,
+            access: PhantomData,
+        }
+    }
+
+    fn groups(&self) -> Groups<'s, ReadOnly> {
+        Groups { context: *self }
+    }
+
     fn root_exists(&self) -> Result<bool> {
         files::inspect_root(self.root)
     }
@@ -384,6 +473,8 @@ pub struct WriteContext<'s> {
     conn: &'s WriteConn,
     path: &'s Path,
     after: &'s dyn AfterCommit,
+    // Until the memory fold, session writes compose with this handle.
+    memory: Memory<'s, ReadWrite>,
 }
 
 impl WriteContext<'_> {
@@ -404,7 +495,6 @@ impl WriteContext<'_> {
 
     /// Ask for the memory journals left open to be applied after the commit;
     /// `false` when no write is under way, so the caller does it now.
-    #[expect(dead_code, reason = "only the memory fold asks for it")]
     pub(crate) fn journals(&self) -> bool {
         self.after.ask(Later::Journals)
     }

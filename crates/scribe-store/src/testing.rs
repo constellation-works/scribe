@@ -157,31 +157,31 @@ pub mod codec {
     pub use crate::codec::{encode_entry, encode_session};
 
     /// The current export format stamp.
-    pub const FORMAT: u32 = crate::db::codec::FORMAT;
+    pub const FORMAT: u32 = crate::codec::FORMAT;
 
     /// Encode the store's control export document.
     pub fn encode_control(path: &Path, state: &crate::ControlState) -> crate::Result<Vec<u8>> {
-        crate::db::codec::encode_control(path, state)
+        crate::codec::encode_control(path, state)
     }
 
     /// Encode the store's proposals export document.
     pub fn encode_proposals(path: &Path, proposals: &[crate::Proposal]) -> crate::Result<Vec<u8>> {
-        crate::db::codec::encode_proposals(path, proposals)
+        crate::codec::encode_proposals(path, proposals)
     }
 
     /// Encode the store's tags export document.
     pub fn encode_tags(path: &Path, tags: &[crate::StoreTag]) -> crate::Result<Vec<u8>> {
-        crate::db::codec::encode_tags(path, tags)
+        crate::codec::encode_tags(path, tags)
     }
 
     /// Encode the store's pickups export document.
     pub fn encode_pickups(path: &Path, pickups: &[crate::Pickup]) -> crate::Result<Vec<u8>> {
-        crate::db::codec::encode_pickups(path, pickups)
+        crate::codec::encode_pickups(path, pickups)
     }
 
     /// Encode the store's marks export document.
     pub fn encode_marks(path: &Path, marks: &[crate::MarkRecord]) -> crate::Result<Vec<u8>> {
-        crate::db::codec::encode_marks(path, marks)
+        crate::codec::encode_marks(path, marks)
     }
 }
 
@@ -331,7 +331,7 @@ pub trait StoreTestInternals {
     fn proposals(&self) -> Result<Vec<crate::Proposal>>;
     /// The entries `filter` selects. (`Store::list_entries`).
     fn list_entries(&self, filter: &crate::EntryFilter) -> Result<crate::EntryList>;
-    /// The on/off state. (`Store::control`).
+    /// The on/off state. (`crate::repository::Sessions::control`).
     fn control(&self) -> Result<crate::ControlState>;
     /// Store typed turns. (`Messages::put`).
     fn write_messages(
@@ -341,11 +341,11 @@ pub trait StoreTestInternals {
     ) -> Result<usize>;
     /// Search the stored messages. (`Messages::search`).
     fn search_messages(&self, tokens: &[String]) -> Result<crate::message::MessageSearch>;
-    /// Every session's number. (`Store::session_numbers`).
+    /// Every session's number. (`crate::repository::Sessions::numbers`).
     fn session_numbers(
         &self,
     ) -> Result<std::collections::BTreeMap<crate::SessionId, std::num::NonZeroU64>>;
-    /// Change the on/off state under the store lock (`Store::update_control`).
+    /// Change the on/off state under the store lock.
     fn update_control<T>(&self, change: impl FnOnce(&mut crate::ControlState) -> T) -> Result<T>;
     /// Every entry, and the rows that did not read. (`Store::load_entries`).
     fn load_entries(&self) -> Result<(Vec<crate::Entry>, Vec<crate::Skipped>)>;
@@ -361,17 +361,17 @@ pub trait StoreTestInternals {
     fn write_proposals(&self, proposals: &[crate::Proposal]) -> Result<()>;
     /// Write the store tags. (`Store::write_tags`).
     fn write_tags(&self, tags: &[crate::StoreTag]) -> Result<()>;
-    /// Resolve a session id or prefix. (`Store::resolve_session`).
+    /// Resolve a session id or prefix. (`crate::repository::Sessions::resolve`).
     fn resolve_session(&self, input: &crate::SessionId) -> Result<crate::SessionId>;
     /// Resolve a session id or prefix, also among `extra_ids`.
-    /// (`Store::resolve_session_or_typed_with`).
+    /// (`crate::repository::Sessions::resolve_or_typed_with`).
     fn resolve_session_or_typed_with(
         &self,
         input: &crate::SessionId,
         extra_ids: &[String],
     ) -> Result<crate::SessionId>;
     /// Resolve the session references in `related`, also among `extra_ids`.
-    /// (`Store::resolve_relateds_with`).
+    /// (`crate::repository::Sessions::resolve_relateds_with`).
     fn resolve_relateds_with(
         &self,
         related: &[crate::Related],
@@ -400,7 +400,7 @@ pub trait StoreTestInternals {
         &self,
         session: &crate::SessionId,
     ) -> Result<(Vec<crate::MemoryContext>, Vec<crate::PendingContext>)>;
-    /// Every session record. (`Store::load_sessions`).
+    /// Every session record. (`crate::repository::Sessions::loaded`).
     fn load_sessions(&self) -> Result<crate::LoadedSessions>;
     /// Run a pass window's memory step outside a session write.
     /// (`Store::write_window_memory`).
@@ -451,7 +451,7 @@ impl StoreTestInternals for Store {
     }
 
     fn control(&self) -> Result<crate::ControlState> {
-        Store::control(self)
+        self.read().sessions().control()
     }
 
     fn write_messages(
@@ -469,11 +469,11 @@ impl StoreTestInternals for Store {
     fn session_numbers(
         &self,
     ) -> Result<std::collections::BTreeMap<crate::SessionId, std::num::NonZeroU64>> {
-        Store::session_numbers(self)
+        self.read().sessions().numbers()
     }
 
     fn update_control<T>(&self, change: impl FnOnce(&mut crate::ControlState) -> T) -> Result<T> {
-        Store::update_control(self, change)
+        self.write(|tx| tx.sessions().change_control(change))
     }
 
     fn load_entries(&self) -> Result<(Vec<crate::Entry>, Vec<crate::Skipped>)> {
@@ -505,7 +505,7 @@ impl StoreTestInternals for Store {
     }
 
     fn resolve_session(&self, input: &crate::SessionId) -> Result<crate::SessionId> {
-        Store::resolve_session(self, input)
+        self.read().sessions().resolve(input)
     }
 
     fn resolve_session_or_typed_with(
@@ -513,7 +513,9 @@ impl StoreTestInternals for Store {
         input: &crate::SessionId,
         extra_ids: &[String],
     ) -> Result<crate::SessionId> {
-        Store::resolve_session_or_typed_with(self, input, extra_ids)
+        self.read()
+            .sessions()
+            .resolve_or_typed_with(input, extra_ids)
     }
 
     fn resolve_relateds_with(
@@ -521,7 +523,9 @@ impl StoreTestInternals for Store {
         related: &[crate::Related],
         extra_ids: &[String],
     ) -> Result<Vec<crate::Related>> {
-        Store::resolve_relateds_with(self, related, extra_ids)
+        self.read()
+            .sessions()
+            .resolve_relateds_with(related, extra_ids)
     }
 
     fn entries_from_prompt(
@@ -569,7 +573,7 @@ impl StoreTestInternals for Store {
     }
 
     fn load_sessions(&self) -> Result<crate::LoadedSessions> {
-        Store::load_sessions(self)
+        self.read().sessions().loaded()
     }
 
     fn write_window_memory<F>(
@@ -646,10 +650,10 @@ pub fn seed(root: &std::path::Path, seed: &Seed) -> super::Store {
         .with_conn(|conn, path| {
             let fail = |e| db::db_error("seed", path, e);
             for record in &seed.sessions {
-                db::sessions::put_record(conn, path, record)?;
+                crate::repository::sessions::put_record(conn, path, record)?;
             }
             let before = crate::session::ControlState::default();
-            db::sessions::put_control(conn, path, &before, &seed.control)?;
+            crate::repository::sessions::put_control(conn, path, &before, &seed.control)?;
             for entry in &seed.entries {
                 crate::repository::documents::put_entry(conn, path, entry, true, fail)?;
             }

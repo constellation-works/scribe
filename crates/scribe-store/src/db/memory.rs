@@ -607,7 +607,7 @@ fn pending_rows(conn: &Connection, session: &SessionId) -> rusqlite::Result<Vec<
 /// and a journal row when it has file operations. Returns the journal and
 /// how many messages a forget erased; after committing, the caller
 /// truncates the WAL when that is more than none.
-pub(super) fn stage(
+pub(crate) fn stage(
     conn: &Connection,
     path: &Path,
     started: Instant,
