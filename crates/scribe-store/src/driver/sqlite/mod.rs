@@ -28,6 +28,9 @@ use time::format_description::well_known::Rfc3339;
 use crate::error::{Error, Result};
 use schema::MIGRATIONS;
 
+pub(crate) use cw_sqlite::Error as SqliteError;
+pub(crate) use cw_sqlite::rusqlite::{Result as SqlResult, params};
+
 /// The database's file name under the store root.
 pub const DB_FILE: &str = "scribe.db";
 
@@ -48,6 +51,17 @@ pub(crate) fn database(root: &Path, wait: Duration) -> Db {
     Db::new(root.join(DB_FILE), MIGRATIONS)
         .lock_wait(wait)
         .secure_delete(true)
+}
+
+/// Whether `scribe.db` exists under `root`. A read: nothing is created and no
+/// write lock is taken, so a store with no database stays without one.
+pub(crate) fn database_exists(root: &Path, wait: Duration) -> Result<bool> {
+    let started = Instant::now();
+    match database(root, wait).read() {
+        Ok(_) => Ok(true),
+        Err(cw_sqlite::Error::Missing { .. }) => Ok(false),
+        Err(e) => Err(from_sqlite_error(e, started)),
+    }
 }
 
 /// Convert a `cw-sqlite` error into the store's typed [`Error`], keeping its

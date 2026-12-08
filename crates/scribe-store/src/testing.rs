@@ -333,13 +333,13 @@ pub trait StoreTestInternals {
     fn list_entries(&self, filter: &crate::EntryFilter) -> Result<crate::EntryList>;
     /// The on/off state. (`Store::control`).
     fn control(&self) -> Result<crate::ControlState>;
-    /// Store typed turns. (`Store::write_messages`).
+    /// Store typed turns. (`Messages::put`).
     fn write_messages(
         &self,
         messages: &[crate::message::NewMessage],
         redactor: &crate::Redactor,
     ) -> Result<usize>;
-    /// Search the stored messages. (`Store::search_messages`).
+    /// Search the stored messages. (`Messages::search`).
     fn search_messages(&self, tokens: &[String]) -> Result<crate::message::MessageSearch>;
     /// Every session's number. (`Store::session_numbers`).
     fn session_numbers(
@@ -383,7 +383,7 @@ pub trait StoreTestInternals {
         session: &crate::SessionId,
         prompt_sha256: &str,
     ) -> Result<Vec<crate::Entry>>;
-    /// Erase the stored messages `keys` name. (`Store::forget_messages`).
+    /// Erase the stored messages `keys` name. (`Messages::forget_messages`).
     fn forget_messages(&self, keys: &[(crate::SessionId, String)]) -> Result<usize>;
     /// Create `dir` owner-only, or check it is. (`Store::prepare_dir`).
     fn prepare_dir(&self, dir: &std::path::Path) -> Result<()>;
@@ -459,11 +459,11 @@ impl StoreTestInternals for Store {
         messages: &[crate::message::NewMessage],
         redactor: &crate::Redactor,
     ) -> Result<usize> {
-        Store::write_messages(self, messages, redactor)
+        self.write(|tx| tx.messages().put(messages, redactor))
     }
 
     fn search_messages(&self, tokens: &[String]) -> Result<crate::message::MessageSearch> {
-        Store::search_messages(self, tokens)
+        self.read().messages().search(tokens)
     }
 
     fn session_numbers(
@@ -533,7 +533,12 @@ impl StoreTestInternals for Store {
     }
 
     fn forget_messages(&self, keys: &[(crate::SessionId, String)]) -> Result<usize> {
-        Store::forget_messages(self, keys)
+        // Outside a write, a forget on a store with no database deletes nothing
+        // and creates none; the write below would create the database.
+        if keys.is_empty() || !crate::driver::sqlite::database_exists(&self.root, self.lock_wait)? {
+            return Ok(0);
+        }
+        self.write(|tx| tx.messages().forget_messages(keys))
     }
 
     fn prepare_dir(&self, dir: &std::path::Path) -> Result<()> {

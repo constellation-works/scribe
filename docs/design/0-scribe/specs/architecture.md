@@ -297,7 +297,10 @@ seed.rs, testing.rs  test support, behind test-support
 
 [store-layout.md](store-layout.md) splits `db/` into units named for what they
 hold, in ten slices. It is approved; slices 1 (`driver/` and `codec/`), 2 (`legacy/`) and
-3 (the handle context) are built, and this tree shows the store after them.
+3 (the handle context) and 4 (messages, including SQL and its FTS index in
+`repository/messages.rs`) are built, and this tree shows the store after them.
+`db/mod.rs` temporarily re-exports the guarded messages leaf for remaining
+database families; the cycle gate checks that leaf separately until they fold.
 
 Invariants:
 
@@ -308,8 +311,8 @@ Invariants:
   on which no record write is callable; only a `write(|tx| …)`'s
   `ReadWrite` repositories write, inside that transaction. The kit admits the command’s audit starts before commit.
 - **A handle holds a context beside `&Store`.** `repository/mod.rs` defines both
-  and `Snapshot` and `Tx` build them; no handle method reads one yet (slice 3,
-  [ORB-32792]). A `ReadOnly` handle holds a `ReadContext`: the root, the lock
+  and `Snapshot` and `Tx` build them; messages reads its context (slice 4,
+  [ORB-32793]). A `ReadOnly` handle holds a `ReadContext`: the root, the lock
   wait and the `NoDatabase` port, which says whether a read of a root with no
   database refuses or reads empty (`Snapshot` supplies `legacy::refuse`). A
   `ReadWrite` handle holds a `WriteContext`: a read context, the connection and
