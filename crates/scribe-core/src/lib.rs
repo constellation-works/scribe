@@ -274,7 +274,7 @@ pub use apps::session::{SessionList, SessionView};
 pub use apps::tag::TagList;
 pub use apps::tag::rules::{check_agent_author, check_description};
 pub use composition::after_output;
-pub use config::{Config, ConfigError, RedactorFromConfig, SessionsConfig, unresolved_redact_env};
+pub use config::{Config, ConfigError, SessionsConfig, unresolved_redact_env};
 pub use entry::{
     AgentEntry, AnswerIn, Cite, ContentFrom, Decision, Entry, EntryError, EntryFilter, EntryId,
     EntryPatch, EntryStatus, Instruction, InvalidAnswerIn, InvalidItemState, ItemAnswer,

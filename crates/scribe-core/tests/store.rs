@@ -9,7 +9,6 @@
     reason = "store integration tests copy fixture trees and inspect scribe.db directly"
 )]
 
-use scribe_core::RedactorFromConfig;
 use scribe_core::TagVerbs;
 use scribe_core::testing::StoreTestReads;
 use scribe_core::testing::ViewTestReads;
@@ -268,9 +267,8 @@ fn a_world_readable_database_still_refuses_a_write() {
 fn the_redactor_masks_a_value_from_the_store_config() {
     let (_dir, store) = store();
     let config = store.config().unwrap();
-    let redactor = Redactor::from_config(&config, |name| {
-        (name == "GITHUB_TOKEN").then(|| String::from("ghp_0123456789abcdef"))
-    });
+    let redactor = config
+        .redactor(|name| (name == "GITHUB_TOKEN").then(|| String::from("ghp_0123456789abcdef")));
     let mut entry = store.entry(&"decisions-2".parse().unwrap()).unwrap();
     entry.content = String::from("token ghp_0123456789abcdef here");
     redactor.entry(&mut entry);

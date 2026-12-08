@@ -20,9 +20,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
-use crate::config::{
-    ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY, RedactorFromConfig,
-};
+use crate::config::{ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY};
 use crate::runtime::errors::CommandError;
 use crate::{Config, Label, Provider, Redactor, SessionId, Store, unresolved_redact_env};
 
@@ -541,7 +539,7 @@ impl Context {
                 );
                 return Err(CommandError::RedactEnvUnset(missing));
             }
-            Ok(Redactor::from_config(config, |name| {
+            Ok(config.redactor(|name| {
                 env_var(name)
             }))
         }
