@@ -1,30 +1,27 @@
 //! What is left of `db/` while the store layout moves
-//! (docs/design/0-scribe/specs/store-layout.md): the SQL and row mapping of
-//! each table family, the file store's leftovers, and the `Store` methods
-//! behind a write. The mechanism under them is `driver/` and the record
-//! formats `codec/`; the re-exports below keep the names the code still here
-//! calls them by until its slice moves it.
+//! (docs/design/0-scribe/specs/store-layout.md): the memory SQL and row
+//! mapping, the store-wide export, and the methods behind a write. The
+//! re-exports keep the paths used by code still awaiting its fold.
 
 pub(crate) mod documents;
-pub(crate) mod locks;
 pub(crate) mod memory;
-pub(super) mod sessions;
 pub(crate) mod write;
 
-use cw_sqlite::rusqlite::{self, Connection};
 use std::path::Path;
 
 use crate::error::Result;
 
 // The moved items under the `db::` names the bodies still here and in
 // `repository/` call them by (a move changes no body).
-pub(crate) use crate::codec;
 pub(crate) use crate::driver::files;
 pub(crate) use crate::driver::sqlite::{
     Conn, DB_FILE, database, db_error, from_sqlite_error, open_new_writer, open_writer, schema,
-    scope, truncate_wal, truncate_wal_of, write_error,
+    scope, truncate_wal, truncate_wal_of,
 };
-pub(super) use crate::repository::messages::{optimize_fts, upsert_in};
+pub(super) use crate::repository::messages::optimize_fts;
+// The importer reads session rows through this facade until slice 9 moves
+// the archive scrub out of the session handle.
+pub(crate) use crate::repository::sessions;
 // The documents' SQL, which lives with their handles, under the names the
 // importer, the archive erasure and the export call it by.
 pub(crate) use crate::repository::documents::{
@@ -80,14 +77,4 @@ pub(crate) fn read_export(
         })
     })?;
     Ok(found)
-}
-
-/// Whether `id` has a forgotten row in `sessions`.
-pub(super) fn is_forgotten(conn: &Connection, id: &crate::SessionId) -> rusqlite::Result<bool> {
-    conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sessions
-         WHERE provider_session = ?1 AND forgotten IS NOT NULL)",
-        [id.as_str()],
-        |row| row.get(0),
-    )
 }

@@ -6757,7 +6757,7 @@ ORB-28931) that landed after `20d36fc`.
 - **Phase 7: built.** Entries, claims, agent tags, marks, pickups and audit are
   rows of `scribe.db` (migration 5), landed in [ORB-26656] (`14c0b18`). The
   per-session locks remain lock files in `locks/`
-  (`crates/scribe-store/src/db/locks.rs`), as §15.11 says.
+  (`crates/scribe-store/src/repository/sessions/checkpoint.rs`), as §15.11 says.
 - **Phase 8: built.** [ORB-26657] (`8c4d4e1`) removed the file store:
   `store/format.rs` and `UPGRADES` are gone, and the archive import is
   migration 20 (`crates/scribe-store/src/driver/sqlite/schema/archive.rs`).

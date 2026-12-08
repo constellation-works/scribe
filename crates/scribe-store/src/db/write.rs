@@ -162,8 +162,9 @@ impl Drop for Restore {
 }
 
 impl Store {
-    /// Run `f` on the connection of the write under way, beginning it if
-    /// needed: the document writers' way in.
+    /// Run test setup on the connection of the write under way, beginning
+    /// it if needed.
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn with_conn<T>(
         &self,
         f: impl FnOnce(&Connection, &Path) -> Result<T>,

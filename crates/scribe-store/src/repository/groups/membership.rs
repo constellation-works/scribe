@@ -4,13 +4,14 @@ use std::path::Path;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::{ReadContext, messages};
+use super::messages;
 use crate::driver::sqlite::{
     Conn, OptionalExtension, SqlFailure, SqlResult, WriteConn, db_error, params, stamp,
     truncate_wal,
 };
 use crate::group::{NewGroup, SeatHold};
 use crate::message::NewMessage;
+use crate::repository::tombstone::is_forgotten;
 use crate::{Error, Label, Project, Redactor, Result, SessionId};
 
 /// A membership row (alias `m`) holds its seat only while it is the seat's newest
@@ -309,7 +310,7 @@ impl ReadGroupRows<'_> {
 
     /// Whether `session`'s catalog row is forgotten.
     pub fn session_forgotten(&self, session: &SessionId) -> Rows<bool> {
-        ReadContext::is_forgotten(self.conn, session).map_err(|e| self.fail(e))
+        is_forgotten(self.conn, session).map_err(|e| self.fail(e))
     }
 
     /// The group `session` is a member of, with its slug or else its id.

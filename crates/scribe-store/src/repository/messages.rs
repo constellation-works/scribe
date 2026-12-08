@@ -15,6 +15,7 @@ use crate::driver::sqlite::{
 use crate::entry::Speaker;
 use crate::error::{Error, Result};
 use crate::message::{MessageMatch, MessageSearch, NewMessage};
+use crate::repository::tombstone::is_forgotten;
 use crate::session::SessionId;
 
 impl<A: Access> Messages<'_, A> {
@@ -184,8 +185,7 @@ fn write_messages<'a>(
     let mut checked = std::collections::BTreeSet::new();
     for m in messages {
         if checked.insert(&m.session)
-            && ReadContext::is_forgotten(conn, &m.session)
-                .map_err(|e| db_error("write messages to", path, e))?
+            && is_forgotten(conn, &m.session).map_err(|e| db_error("write messages to", path, e))?
         {
             return Err(crate::forgotten_refusal(
                 &m.session,

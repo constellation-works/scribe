@@ -21,12 +21,11 @@
 //!     mechanism only;
 //! - `codec/`: the current format's documents, as the export, the memory
 //!   files and rebuild checkpoints hold them, and the row checks; no I/O;
-//! - `db/`: the remaining table families' row access and what the store layout's later
-//!   slices move out (docs/design/0-scribe/specs/store-layout.md):
+//! - `db/`: the remaining memory row access and store operations to move
+//!   (docs/design/0-scribe/specs/store-layout.md):
 //!   - `db/write`: a store write as one `scribe.db` transaction, which runs
 //!     the legacy import first (`legacy/import.rs`);
-//!   - `db/locks`: the session and Codex-ingestion locks and rebuild
-//!     checkpoints;
+//!   - `db/memory`: the memory SQL and journal rows;
 //!   - `db/documents`: `scribe export` output for the database documents;
 //!     document reads and writes belong to their handles in `repository/`
 //!     and the format stamps to `repository/stamps.rs`;
@@ -42,7 +41,9 @@
 //!   proposals, tags, groups, memory, messages, marks, pickups), each
 //!   with the reads and writes under it, and `ids`, the id resolution they
 //!   share. `repository/groups/` holds the group handle and its roster,
-//!   membership, close evidence and Claude capture rows.
+//!   membership, close evidence and Claude capture rows. `repository/sessions/`
+//!   holds the session handle, SQL and row mapping, rebuild checkpoints,
+//!   and the Codex ingestion lock.
 //! - `contracts/`: the record shapes, with no database or repository
 //!   access (empty until step 5 moves them in).
 //!
@@ -155,7 +156,6 @@ pub use contracts::tag::{
 pub(crate) use cw_app::audit::FILE as AUDIT_FILE;
 pub use db::LEGACY_NOW_REASON;
 pub use db::documents::{ExportCounts, ExportFormat};
-pub use db::locks::SessionLock;
 pub use db::write::{ImportFacts, Imported};
 pub use driver::sqlite::DB_FILE;
 pub use error::{Error, Result, WriteRefusal, forgotten_refusal, refusal};
@@ -168,7 +168,9 @@ pub use repository::memory::{
     ProfileRevision,
 };
 pub use repository::memory::{bare, not_found};
-pub use repository::sessions::{LoadedSessions, SessionErasure, SessionForget, SessionRow};
+pub use repository::sessions::{
+    LoadedSessions, SessionErasure, SessionForget, SessionLock, SessionRow,
+};
 pub use repository::{Snapshot, Tx};
 // The entry and handoff shapes, as modules: callers name them by path
 // (`scribe_store::entry::Entry`, `scribe_store::handoff::MAX_CHARS`).
@@ -282,6 +284,11 @@ impl Store {
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Serialize Codex prompt ingestion for one session across lifecycle hooks.
+    pub fn lock_codex_ingestion(&self, id: &SessionId) -> Result<SessionLock> {
+        repository::sessions::lock_codex_ingestion(self.root(), self.lock_wait, id)
     }
 
     fn prepare_dir(&self, dir: &Path) -> Result<()> {

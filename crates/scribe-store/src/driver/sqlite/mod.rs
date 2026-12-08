@@ -36,7 +36,7 @@ pub(crate) use cw_sqlite::rusqlite::StatementStatus;
 pub(crate) use cw_sqlite::rusqlite::types::Value as SqlValue;
 pub(crate) use cw_sqlite::rusqlite::{
     Error as SqlFailure, ErrorCode as SqlErrorCode, OptionalExtension, Result as SqlResult,
-    Statement as SqlStatement, params, params_from_iter,
+    Row as SqlRow, Statement as SqlStatement, params, params_from_iter,
 };
 
 /// The database's file name under the store root.
@@ -63,6 +63,7 @@ pub(crate) fn database(root: &Path, wait: Duration) -> Db {
 
 /// Whether `scribe.db` exists under `root`. A read: nothing is created and no
 /// write lock is taken, so a store with no database stays without one.
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn database_exists(root: &Path, wait: Duration) -> Result<bool> {
     let started = Instant::now();
     match database(root, wait).read() {

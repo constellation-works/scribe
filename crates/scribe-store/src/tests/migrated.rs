@@ -63,7 +63,7 @@ fn phase_seven_store_loads_and_exports_unchanged() {
     };
     assert_eq!(count("SELECT count(*) FROM audit"), 5);
     let store = Store::open(&root);
-    assert_eq!(store.load_sessions().unwrap().records.len(), 1);
+    assert_eq!(store.read().sessions().loaded().unwrap().records.len(), 1);
     assert_eq!(store.load_entries().unwrap().0.len(), 2);
     assert_eq!(store.proposals().unwrap().len(), 1);
     for (name, format) in [
@@ -99,7 +99,7 @@ fn phase_seven_store_loads_and_exports_unchanged() {
             )
         })
         .unwrap();
-    assert_eq!(store.load_sessions().unwrap().records.len(), 1);
+    assert_eq!(store.read().sessions().loaded().unwrap().records.len(), 1);
     assert_eq!(store.load_entries().unwrap().0.len(), 2);
     assert_eq!(store.proposals().unwrap().len(), 1);
     assert_eq!(

@@ -23,27 +23,26 @@
 //! The functions take a connection or a transaction the caller opened; the
 //! store holds its lock around every write.
 
-use cw_sqlite::rusqlite::types::Value as Sql;
-use cw_sqlite::rusqlite::{self, Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::num::{NonZeroI64, NonZeroU64};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
-use super::memory::read;
-use super::{is_forgotten, optimize_fts};
 use crate::codec::log::check_log;
-use crate::driver::sqlite::{Col, DB_FILE, columns, db_error, from_sql, object, quoted, stamp};
-use crate::error::{Error, Result};
+use crate::driver::sqlite::{
+    Col, Conn, OptionalExtension, SqlResult, SqlRow, SqlValue as Sql, columns, db_error, from_sql,
+    object, params_from_iter, quoted, stamp,
+};
+use crate::error::{Error, Result, forgotten_refusal};
+use crate::repository::ReadContext;
+use crate::repository::tombstone::is_forgotten;
 use crate::session::{ControlState, SessionControl, SessionId, SessionRecord};
-
-pub(crate) use crate::error::forgotten_refusal;
 
 /// A record's frontmatter fields, as columns of `sessions`. `id`, `links`,
 /// `terms` and `log` have their own homes; the body sections are
 /// `summary`, `goals` and `next`.
-const RECORD: &[(&str, Col)] = &[
+pub(super) const RECORD: &[(&str, Col)] = &[
     ("status", Col::Text),
     ("active", Col::Bool),
     ("keep_active", Col::Bool),
@@ -67,7 +66,7 @@ const RECORD: &[(&str, Col)] = &[
 ];
 
 /// A switch's fields, as `sw_<field>` columns of `sessions`.
-const SWITCH: &[(&str, Col)] = &[
+pub(super) const SWITCH: &[(&str, Col)] = &[
     ("provider", Col::Text),
     ("on", Col::Bool),
     ("since", Col::Text),
@@ -129,143 +128,6 @@ pub(crate) struct Tombstone {
     pub at: OffsetDateTime,
 }
 
-/// What [`forget`] erased.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Erased {
-    /// Its `messages` rows deleted.
-    pub messages: usize,
-    /// Its segment rows deleted.
-    pub segments: usize,
-    /// Whether it was switched on, and is now off.
-    pub was_on: bool,
-}
-
-/// One write transaction on the session tables (`BEGIN IMMEDIATE`), so the
-/// store's write paths need no SQLite types. Dropped without
-/// [`SessionTx::commit`], it rolls back.
-pub(crate) struct SessionTx<'c> {
-    tx: super::scope::Tx<'c>,
-    path: PathBuf,
-    started: std::time::Instant,
-}
-
-impl<'c> SessionTx<'c> {
-    /// Begin on a writer connection for the database under `root`: inside a
-    /// store write, a savepoint of its transaction.
-    pub(crate) fn begin(conn: &'c Connection, root: &Path) -> Result<Self> {
-        let path = db_path(root);
-        let tx = super::scope::Tx::begin(conn, &path, "write sessions to")?;
-        let started = tx.started();
-        Ok(Self { tx, path, started })
-    }
-
-    /// Every switch and Codex cursor.
-    pub(crate) fn control(&self) -> Result<ControlState> {
-        control(&self.tx, &self.path)
-    }
-
-    /// Advance the scan only if another prepare has not advanced it first.
-    pub(crate) fn advance_pass_scan(
-        &self,
-        previous: Option<NonZeroI64>,
-        through: NonZeroI64,
-    ) -> Result<()> {
-        self.tx
-            .execute(
-                "UPDATE meta SET pass_scan_after = ?1 WHERE id = 1 AND pass_scan_after IS ?2",
-                (through, previous),
-            )
-            .map_err(|err| self.fail(err))?;
-        Ok(())
-    }
-
-    /// Write a record whole; returns its row number.
-    pub(crate) fn put_record(&self, record: &SessionRecord) -> Result<i64> {
-        put_record(&self.tx, &self.path, record)
-    }
-
-    /// Write the switches and cursors that changed.
-    pub(crate) fn put_control(&self, before: &ControlState, after: &ControlState) -> Result<()> {
-        put_control(&self.tx, &self.path, before, after)
-    }
-
-    /// Keep a rebuild checkpoint; `false` when `id` has no row. A forgotten
-    /// session keeps none: its words were erased, so nothing re-persists them.
-    pub(crate) fn put_checkpoint(
-        &self,
-        id: &SessionId,
-        text: &str,
-        now: OffsetDateTime,
-    ) -> Result<bool> {
-        if is_forgotten(&self.tx, id).map_err(|e| self.fail(e))? {
-            return Err(forgotten_refusal(id, "nothing is written to it"));
-        }
-        Ok(put_checkpoint(&self.tx, id, text, now).map_err(|e| self.fail(e))? > 0)
-    }
-
-    /// Drop a rebuild checkpoint.
-    pub(crate) fn drop_checkpoint(&self, id: &SessionId) -> Result<()> {
-        drop_checkpoint(&self.tx, id).map_err(|e| self.fail(e))
-    }
-
-    /// Upsert a window's messages, each redacted first, in this
-    /// transaction. Returns how many rows changed.
-    pub(crate) fn upsert_messages(
-        &self,
-        messages: &[crate::message::NewMessage],
-        redactor: &crate::Redactor,
-    ) -> Result<usize> {
-        super::upsert_in(&self.tx, &self.path, self.started, messages, redactor)
-    }
-
-    /// Stage a memory commit's rows and journal in this transaction.
-    pub(crate) fn stage_memory(
-        &self,
-        commit: &super::MemoryCommit,
-        now: OffsetDateTime,
-    ) -> Result<(Option<super::Journal>, usize)> {
-        super::memory::stage(&self.tx, &self.path, self.started, commit, now)
-    }
-
-    fn fail(&self, e: rusqlite::Error) -> Error {
-        super::write_error("write sessions to", &self.path, self.started, e)
-    }
-
-    /// Commit.
-    pub(crate) fn commit(self) -> Result<()> {
-        self.tx.commit()
-    }
-}
-
-impl crate::Store {
-    /// Set one session record field, `title` or `project`, to `value`, in
-    /// the write under way; returns how many rows changed (0 when the session
-    /// has no record or was forgotten).
-    pub(crate) fn set_session_field(
-        &self,
-        id: &SessionId,
-        field: crate::session::SessionField,
-        value: &str,
-    ) -> Result<usize> {
-        self.write_step(|| {
-            let conn = super::open_writer(self.root(), self.lock_wait)?;
-            let path = self.root().join(DB_FILE);
-            let sql = match field {
-                crate::session::SessionField::Project => {
-                    "UPDATE sessions SET project=?2 \
-                     WHERE provider_session=?1 AND has_record=1 AND forgotten IS NULL"
-                }
-                crate::session::SessionField::Title => {
-                    "UPDATE sessions SET title=?2 \
-                     WHERE provider_session=?1 AND has_record=1 AND forgotten IS NULL"
-                }
-            };
-            conn.execute(sql, (id.as_str(), value))
-                .map_err(|e| db_error("update session in", &path, e))
-        })
-    }
-}
-
 /// Where a row lives, for an error: `<root>/scribe.db#s-<n>`.
 fn row_path(db: &Path, n: i64) -> PathBuf {
     PathBuf::from(format!("{}#s-{n}", db.display()))
@@ -273,7 +135,7 @@ fn row_path(db: &Path, n: i64) -> PathBuf {
 
 /// Whether the sessions live in the database: schema 3 or newer and a
 /// `record_kinds` row for them.
-pub(crate) fn moved(conn: &Connection, version: u32) -> rusqlite::Result<bool> {
+pub(crate) fn moved(conn: &Conn, version: u32) -> SqlResult<bool> {
     if version < 3 {
         return Ok(false);
     }
@@ -286,10 +148,10 @@ pub(crate) fn moved(conn: &Connection, version: u32) -> rusqlite::Result<bool> {
 
 /// Record that the sessions moved in, and where their files went.
 pub(crate) fn mark_moved(
-    conn: &Connection,
+    conn: &Conn,
     now: OffsetDateTime,
     moved_to: Option<&str>,
-) -> rusqlite::Result<()> {
+) -> SqlResult<()> {
     conn.execute(
         "INSERT INTO record_kinds (kind, moved_at, moved_to) VALUES ('sessions', ?1, ?2)
          ON CONFLICT (kind) DO NOTHING",
@@ -301,7 +163,7 @@ pub(crate) fn mark_moved(
 /// The sessions, read-only, when they live in the database; `None` when
 /// they are still files (or there is no database).
 pub(crate) fn read_sessions(root: &Path) -> Result<Option<Sessions>> {
-    let (found, _) = read(root, |conn, version, path| {
+    let (found, _) = ReadContext::read_database(root, |conn, version, path| {
         if !moved(conn, version).map_err(|e| db_error("read", path, e))? {
             return Ok(None);
         }
@@ -310,33 +172,10 @@ pub(crate) fn read_sessions(root: &Path) -> Result<Option<Sessions>> {
     Ok(found)
 }
 
-/// Forgotten session ids, without loading session payloads.
-/// `None` means sessions have not moved into the database yet.
-pub(crate) fn read_forgotten(root: &Path) -> Result<Option<BTreeMap<SessionId, Tombstone>>> {
-    let (found, _) = read(root, |conn, version, path| {
-        if !moved(conn, version).map_err(|e| db_error("read", path, e))? {
-            return Ok(None);
-        }
-        forgotten(conn, version, path).map(Some)
-    })?;
-    Ok(found)
-}
-
-/// Check the tombstone without decoding any session record or switch.
-pub(crate) fn read_is_forgotten(root: &Path, id: &SessionId) -> Result<bool> {
-    let (found, _) = read(root, |conn, version, path| {
-        if version < 4 {
-            return Ok(false);
-        }
-        is_forgotten(conn, id).map_err(|e| db_error("read", path, e))
-    })?;
-    Ok(found)
-}
-
 /// The switches and cursors, read-only, when the sessions live in the
 /// database; `None` when they are still files.
 pub(crate) fn read_control(root: &Path) -> Result<Option<ControlState>> {
-    let (found, _) = read(root, |conn, version, path| {
+    let (found, _) = ReadContext::read_database(root, |conn, version, path| {
         if !moved(conn, version).map_err(|e| db_error("read", path, e))? {
             return Ok(None);
         }
@@ -347,7 +186,7 @@ pub(crate) fn read_control(root: &Path) -> Result<Option<ControlState>> {
 
 /// The catch-up scan's last checked session number from a capped batch.
 pub(crate) fn read_pass_scan(root: &Path) -> Result<Option<NonZeroI64>> {
-    let (found, _) = read(root, |conn, version, path| {
+    let (found, _) = ReadContext::read_database(root, |conn, version, path| {
         if version < 23 {
             return Ok(None);
         }
@@ -359,28 +198,16 @@ pub(crate) fn read_pass_scan(root: &Path) -> Result<Option<NonZeroI64>> {
     Ok(found)
 }
 
-/// The rebuild checkpoint of `id`, read-only; `None` when the sessions are
-/// still files or there is none.
-pub(crate) fn read_checkpoint(root: &Path, id: &SessionId) -> Result<Option<String>> {
-    let (found, _) = read(root, |conn, version, path| {
-        if !moved(conn, version).map_err(|e| db_error("read", path, e))? {
-            return Ok(None);
-        }
-        checkpoint(conn, version, id).map_err(|e| db_error("read", path, e))
-    })?;
-    Ok(found)
-}
-
 /// Whether the sessions live in the database, read-only.
 pub(crate) fn read_moved(root: &Path) -> Result<bool> {
-    let (found, _) = read(root, |conn, version, path| {
+    let (found, _) = ReadContext::read_database(root, |conn, version, path| {
         moved(conn, version).map_err(|e| db_error("read", path, e))
     })?;
     Ok(found)
 }
 
 /// Every session, switch and cursor.
-pub(crate) fn load(conn: &Connection, version: u32, db: &Path) -> Result<Sessions> {
+pub(crate) fn load(conn: &Conn, version: u32, db: &Path) -> Result<Sessions> {
     let err = |e| db_error("read sessions from", db, e);
     let mut out = Sessions::default();
     {
@@ -487,41 +314,8 @@ pub(crate) fn load(conn: &Connection, version: u32, db: &Path) -> Result<Session
     Ok(out)
 }
 
-/// When each forgotten session was forgotten; none before schema 4, which
-/// a reader of a database no writer has migrated yet still sees.
-pub(crate) fn forgotten(
-    conn: &Connection,
-    version: u32,
-    db: &Path,
-) -> Result<BTreeMap<SessionId, Tombstone>> {
-    let err = |e| db_error("read sessions from", db, e);
-    let mut out = BTreeMap::new();
-    if version < 4 {
-        return Ok(out);
-    }
-    let mut select = conn
-        .prepare(
-            "SELECT id, provider_session, forgotten FROM sessions
-             WHERE forgotten IS NOT NULL ORDER BY id",
-        )
-        .map_err(err)?;
-    let mut rows = select.query([]).map_err(err)?;
-    while let Some(row) = rows.next().map_err(err)? {
-        let n: i64 = row.get(0).map_err(err)?;
-        let id: String = row.get(1).map_err(err)?;
-        let at: String = row.get(2).map_err(err)?;
-        let id: SessionId = id.parse().map_err(|e| Error::corrupt(row_path(db, n), e))?;
-        let at = OffsetDateTime::parse(&at, &time::format_description::well_known::Rfc3339)
-            .map_err(|e| Error::corrupt(row_path(db, n), format!("forgotten: {e}")))?;
-        let number = NonZeroU64::new(u64::try_from(n).unwrap_or(0))
-            .ok_or_else(|| Error::corrupt(row_path(db, n), "row id is not positive"))?;
-        out.insert(id, Tombstone { number, at });
-    }
-    Ok(out)
-}
-
 /// A joined session can be known before it writes its first captured turn.
-pub(crate) fn has_group_membership(conn: &Connection, path: &Path, id: &SessionId) -> Result<bool> {
+pub(crate) fn has_group_membership(conn: &Conn, path: &Path, id: &SessionId) -> Result<bool> {
     conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM group_members WHERE session = ?1)",
         [id.as_str()],
@@ -530,113 +324,8 @@ pub(crate) fn has_group_membership(conn: &Connection, path: &Path, id: &SessionI
     .map_err(|e| db_error("read group membership in", path, e))
 }
 
-/// Allocate an id for a session previously known only by a handoff or membership.
-pub(crate) fn register(conn: &Connection, db: &Path, id: &SessionId) -> Result<()> {
-    conn.execute(
-        "INSERT INTO sessions(provider_session, has_record, has_switch) VALUES (?1, 0, 0)
-         ON CONFLICT(provider_session) DO NOTHING",
-        [id.as_str()],
-    )
-    .map_err(|e| db_error("register a session in", db, e))?;
-    Ok(())
-}
-
-/// Erase the session and its directly owned rows. A tombstone keeps both
-/// ids and the first forget timestamp. Reapplying also cleans residue from
-/// older versions and reports whether that cleanup changed anything.
-pub(crate) fn erase(
-    conn: &Connection,
-    db: &Path,
-    id: &SessionId,
-    now: OffsetDateTime,
-) -> Result<Option<(Erased, bool, bool)>> {
-    let err = |e| db_error("forget a session in", db, e);
-    let row: Option<(i64, bool, bool)> = conn
-        .query_row(
-            "SELECT id, forgotten IS NOT NULL, coalesce(sw_on, 0) FROM sessions
-             WHERE provider_session = ?1",
-            [id.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()
-        .map_err(err)?;
-    let Some((n, already, was_on)) = row else {
-        return Ok(None);
-    };
-    let messages = conn
-        .execute("DELETE FROM messages WHERE session = ?1", [id.as_str()])
-        .map_err(err)?;
-    let segments = conn
-        .execute("DELETE FROM segments WHERE session = ?1", [n])
-        .map_err(err)?;
-    let mut changed = messages + segments;
-    for table in ["session_terms", "rebuild_checkpoints", "session_links"] {
-        changed += conn
-            .execute(&format!("DELETE FROM {table} WHERE session = ?1"), [n])
-            .map_err(err)?;
-    }
-    for (table, key) in [
-        ("now_pending", "session"),
-        ("pass_signals", "session"),
-        ("codex_cursors", "session"),
-        ("marks", "session"),
-    ] {
-        changed += conn
-            .execute(
-                &format!("DELETE FROM {table} WHERE {key} = ?1"),
-                [id.as_str()],
-            )
-            .map_err(err)?;
-    }
-    changed += crate::repository::groups::erase_session_rows(conn, db, id, now)?;
-    changed += conn
-        .execute(
-            "DELETE FROM session_links WHERE type = 'continues' AND target = ?1",
-            [id.as_str()],
-        )
-        .map_err(err)?;
-    changed += conn
-        .execute(
-            "UPDATE sessions SET sw_pending_links = (SELECT json_group_array(json(link.value))
-             FROM json_each(sw_pending_links) AS link
-             WHERE NOT (link.value ->> 'type' = 'continues' AND link.value ->> 'session' = ?1))
-         WHERE EXISTS (SELECT 1 FROM json_each(sw_pending_links) AS link
-             WHERE link.value ->> 'type' = 'continues' AND link.value ->> 'session' = ?1)",
-            [id.as_str()],
-        )
-        .map_err(err)?;
-    let clear = RECORD
-        .iter()
-        .map(|(name, _)| format!("{} = NULL", quoted(name)))
-        .chain(SWITCH.iter().map(|(name, _)| format!("sw_{name} = NULL")))
-        .collect::<Vec<_>>()
-        .join(", ");
-    changed += conn
-        .execute(
-            &format!(
-                "UPDATE sessions SET forgotten = coalesce(forgotten, ?2),
-             has_record = 0, has_switch = 0, summary = NULL, goals = NULL, next = NULL, {clear}
-             WHERE id = ?1 AND (forgotten IS NULL OR has_record = 1 OR has_switch = 1)"
-            ),
-            (n, stamp(now)),
-        )
-        .map_err(err)?;
-    if messages > 0 {
-        optimize_fts(conn).map_err(err)?;
-    }
-    Ok(Some((
-        Erased {
-            messages,
-            segments,
-            was_on,
-        },
-        already,
-        changed > 0,
-    )))
-}
-
 /// Every segment, by row: its metadata object and its text, in order.
-fn segments(conn: &Connection, db: &Path) -> Result<BTreeMap<i64, Vec<(Value, String)>>> {
+fn segments(conn: &Conn, db: &Path) -> Result<BTreeMap<i64, Vec<(Value, String)>>> {
     let err = |e| db_error("read sessions from", db, e);
     let names: Vec<String> = SEGMENT.iter().map(|(n, _)| quoted(n)).collect();
     let sql = format!(
@@ -665,10 +354,10 @@ fn segments(conn: &Connection, db: &Path) -> Result<BTreeMap<i64, Vec<(Value, St
 
 /// The rows of `sql`, whose first column is the session row, grouped by it.
 fn lists(
-    conn: &Connection,
+    conn: &Conn,
     db: &Path,
     sql: &str,
-    item: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<Value>,
+    item: impl Fn(&SqlRow<'_>) -> SqlResult<Value>,
 ) -> Result<BTreeMap<i64, Vec<Value>>> {
     let err = |e| db_error("read sessions from", db, e);
     let mut select = conn.prepare(sql).map_err(err)?;
@@ -684,7 +373,7 @@ fn lists(
 }
 
 /// Every switch and Codex cursor.
-pub(crate) fn control(conn: &Connection, db: &Path) -> Result<ControlState> {
+pub(crate) fn control(conn: &Conn, db: &Path) -> Result<ControlState> {
     let err = |e| db_error("read sessions from", db, e);
     let names: Vec<String> = SWITCH.iter().map(|(n, _)| format!("sw_{n}")).collect();
     let sql = format!(
@@ -732,7 +421,7 @@ pub(crate) fn control(conn: &Connection, db: &Path) -> Result<ControlState> {
 /// Write `record` whole: its row's record columns (the row created when
 /// missing, its switch kept), then its segments, links and terms replaced.
 /// Returns its row number.
-pub(crate) fn put_record(conn: &Connection, db: &Path, record: &SessionRecord) -> Result<i64> {
+pub(crate) fn put_record(conn: &Conn, db: &Path, record: &SessionRecord) -> Result<i64> {
     let corrupt = |e: String| Error::corrupt(db, format!("session {}: {e}", record.id));
     let err = |e| db_error("write a session to", db, e);
     if is_forgotten(conn, &record.id).map_err(err)? {
@@ -805,19 +494,11 @@ pub(crate) fn put_record(conn: &Connection, db: &Path, record: &SessionRecord) -
     Ok(n)
 }
 
-/// Write what changed from `before` to `after`: each changed switch (its
-/// row created header-only when missing), each switch removed, and each
-/// Codex cursor added, changed or removed.
 /// Write `names` (quoted columns) of the session `values[0]` names, with
 /// `flag` (`has_record` or `has_switch`) set, and return its row id. An
 /// UPDATE first, then an INSERT for a new session: an UPSERT would spend an
 /// AUTOINCREMENT id on every update, leaving gaps in the `s-<n>` numbers.
-fn upsert_session(
-    conn: &Connection,
-    flag: &str,
-    names: &[String],
-    values: Vec<Sql>,
-) -> rusqlite::Result<i64> {
+fn upsert_session(conn: &Conn, flag: &str, names: &[String], values: Vec<Sql>) -> SqlResult<i64> {
     let marks: Vec<String> = (2..=names.len() + 1).map(|i| format!("?{i}")).collect();
     let sets: Vec<String> = names
         .iter()
@@ -844,8 +525,11 @@ fn upsert_session(
     conn.query_row(&insert, params_from_iter(values), |row| row.get(0))
 }
 
+/// Write what changed from `before` to `after`: each changed switch (its
+/// row created header-only when missing), each switch removed, and each
+/// Codex cursor added, changed or removed.
 pub(crate) fn put_control(
-    conn: &Connection,
+    conn: &Conn,
     db: &Path,
     before: &ControlState,
     after: &ControlState,
@@ -900,121 +584,58 @@ pub(crate) fn put_control(
     Ok(())
 }
 
-/// The rebuild checkpoint of `id`: a session record's file text.
-pub(crate) fn checkpoint(
-    conn: &Connection,
-    version: u32,
-    id: &SessionId,
-) -> rusqlite::Result<Option<String>> {
-    // Schema 4 is the first with `sessions.forgotten`. A forgotten session
-    // keeps no checkpoint, including one an older build left before the
-    // version 8 repair deletes the row.
-    let sql = if version >= 4 {
-        "SELECT c.record FROM rebuild_checkpoints c JOIN sessions s ON s.id = c.session
-         WHERE s.provider_session = ?1 AND s.forgotten IS NULL"
-    } else {
-        "SELECT c.record FROM rebuild_checkpoints c JOIN sessions s ON s.id = c.session
-         WHERE s.provider_session = ?1"
-    };
-    conn.query_row(sql, [id.as_str()], |row| row.get(0))
-        .optional()
+/// Forgotten session ids, without loading session payloads.
+/// `None` means sessions have not moved into the database yet.
+pub(crate) fn read_forgotten(root: &Path) -> Result<Option<BTreeMap<SessionId, Tombstone>>> {
+    let (found, _) = ReadContext::read_database(root, |conn, version, path| {
+        if !moved(conn, version).map_err(|e| db_error("read", path, e))? {
+            return Ok(None);
+        }
+        forgotten(conn, version, path).map(Some)
+    })?;
+    Ok(found)
 }
 
-/// Keep `text` as the rebuild checkpoint of `id`, which has a row.
-pub(crate) fn put_checkpoint(
-    conn: &Connection,
-    id: &SessionId,
-    text: &str,
-    now: OffsetDateTime,
-) -> rusqlite::Result<usize> {
-    conn.execute(
-        "INSERT INTO rebuild_checkpoints (session, record, created)
-         SELECT id, ?2, ?3 FROM sessions WHERE provider_session = ?1
-         ON CONFLICT (session) DO UPDATE SET record = excluded.record, created = excluded.created",
-        (id.as_str(), text, stamp(now)),
-    )
+/// Check the tombstone without decoding any session record or switch.
+pub(crate) fn read_is_forgotten(root: &Path, id: &SessionId) -> Result<bool> {
+    let (found, _) = ReadContext::read_database(root, |conn, version, path| {
+        if version < 4 {
+            return Ok(false);
+        }
+        is_forgotten(conn, id).map_err(|e| db_error("read", path, e))
+    })?;
+    Ok(found)
 }
 
-/// Drop the rebuild checkpoint of `id`, if any.
-pub(crate) fn drop_checkpoint(conn: &Connection, id: &SessionId) -> rusqlite::Result<()> {
-    conn.execute(
-        "DELETE FROM rebuild_checkpoints WHERE session =
-             (SELECT id FROM sessions WHERE provider_session = ?1)",
-        [id.as_str()],
-    )?;
-    Ok(())
-}
-
-/// The database file under `root`, for errors.
-pub(crate) fn db_path(root: &Path) -> PathBuf {
-    root.join(DB_FILE)
-}
-
-/// Convert one SQLite column value into the JSON value `export_rows` writes.
-pub(super) fn export_sql_value(sql: Sql) -> Value {
-    match sql {
-        Sql::Null => Value::Null,
-        Sql::Integer(n) => Value::Number(n.into()),
-        Sql::Real(f) => serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number),
-        Sql::Text(s) => Value::String(s),
-        Sql::Blob(b) => Value::String(String::from_utf8_lossy(&b).into_owned()),
-    }
-}
-
-/// Every table's rows as JSON objects, for `scribe export --as jsonl`:
-/// `(table, row)` in table order, then row order. Reads only.
-pub(crate) fn export_rows(
-    conn: &Connection,
+/// When each forgotten session was forgotten; none before schema 4, which
+/// a reader of a database no writer has migrated yet still sees.
+pub(crate) fn forgotten(
+    conn: &Conn,
     version: u32,
     db: &Path,
-    tables: &[(&'static str, &str)],
-) -> Result<Vec<(&'static str, Value)>> {
-    let err = |e| db_error("export", db, e);
-    let mut out = Vec::new();
-    for &(table, order) in tables {
-        let mut select = conn
-            .prepare(&export_select(table, order, version))
-            .map_err(err)?;
-        let names: Vec<String> = select.column_names().map(str::to_owned).collect();
-        let mut rows = select.query([]).map_err(err)?;
-        while let Some(row) = rows.next().map_err(err)? {
-            let mut obj = Map::new();
-            for (i, name) in names.iter().enumerate() {
-                let value = export_sql_value(row.get::<_, Sql>(i).map_err(err)?);
-                obj.insert(name.clone(), value);
-            }
-            // A database last written by an older build can still carry
-            // the original header on its tombstone.
-            if table == "sessions" && obj.get("forgotten").is_some_and(|v| !v.is_null()) {
-                for (name, value) in &mut obj {
-                    match name.as_str() {
-                        "id" | "provider_session" | "forgotten" => {}
-                        "has_record" | "has_switch" => *value = Value::from(0),
-                        _ => *value = Value::Null,
-                    }
-                }
-            }
-            out.push((table, Value::Object(obj)));
-        }
+) -> Result<BTreeMap<SessionId, Tombstone>> {
+    let err = |e| db_error("read sessions from", db, e);
+    let mut out = BTreeMap::new();
+    if version < 4 {
+        return Ok(out);
+    }
+    let mut select = conn
+        .prepare(
+            "SELECT id, provider_session, forgotten FROM sessions
+             WHERE forgotten IS NOT NULL ORDER BY id",
+        )
+        .map_err(err)?;
+    let mut rows = select.query([]).map_err(err)?;
+    while let Some(row) = rows.next().map_err(err)? {
+        let n: i64 = row.get(0).map_err(err)?;
+        let id: String = row.get(1).map_err(err)?;
+        let at: String = row.get(2).map_err(err)?;
+        let id: SessionId = id.parse().map_err(|e| Error::corrupt(row_path(db, n), e))?;
+        let at = OffsetDateTime::parse(&at, &time::format_description::well_known::Rfc3339)
+            .map_err(|e| Error::corrupt(row_path(db, n), format!("forgotten: {e}")))?;
+        let number = NonZeroU64::new(u64::try_from(n).unwrap_or(0))
+            .ok_or_else(|| Error::corrupt(row_path(db, n), "row id is not positive"))?;
+        out.insert(id, Tombstone { number, at });
     }
     Ok(out)
-}
-
-/// The `SELECT` [`export_rows`] runs for one table. Deletion residue from
-/// older builds is omitted even on a read-only database.
-fn export_select(table: &str, order: &str, version: u32) -> String {
-    if version >= 4
-        && matches!(
-            table,
-            "rebuild_checkpoints" | "segments" | "session_terms" | "session_links"
-        )
-    {
-        return format!(
-            "SELECT c.* FROM {table} AS c
-             JOIN sessions AS s ON s.id = c.session
-             WHERE s.forgotten IS NULL
-             ORDER BY {order}"
-        );
-    }
-    format!("SELECT * FROM {table} ORDER BY {order}")
 }

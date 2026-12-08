@@ -209,7 +209,6 @@ impl Entries<'_, ReadWrite> {
         // The cited turns' stored messages go first: they hold the words
         // the forget removes, and deleting them again is a no-op.
         let messages = Messages {
-            store: self.store,
             context: self.context,
             access: PhantomData::<ReadWrite>,
         };

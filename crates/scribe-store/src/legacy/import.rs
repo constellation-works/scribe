@@ -396,7 +396,7 @@ impl ImportFacts<'_> {
     ///
     /// The store's read errors.
     pub fn control(&self) -> Result<ControlState> {
-        self.store.control()
+        self.store.read().sessions().control()
     }
 
     /// Every rebuild checkpoint file of a file store, by session.
@@ -405,7 +405,7 @@ impl ImportFacts<'_> {
     ///
     /// The store's read errors.
     pub fn checkpoint_files(&self) -> Result<Vec<(SessionId, PathBuf)>> {
-        self.store.checkpoint_files()
+        db::sessions::checkpoint_files(self.store.root())
     }
 }
 
