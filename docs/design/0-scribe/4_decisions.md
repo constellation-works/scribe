@@ -6833,7 +6833,7 @@ Specified in design §15.4–§15.6 (the `now` amendment).
 ## Scribe-store is laid out by what each unit holds: driver, codec, repository, legacy, store
 
 **Recorded:** 2026-12-06 · [ORB-32790] · **Daniel's direction** (he approved [specs/store-layout.md](./specs/store-layout.md), [ORB-32340], by merging it on 2026-12-06, with its two recommended choices)
-**Code anchors:** [specs/store-layout.md](./specs/store-layout.md); `crates/scribe-store/src/driver/`; `crates/scribe-store/src/codec/`; `crates/scribe-store/src/db/mod.rs` (`is_forgotten`, the re-exports); `scripts/check-dependency-direction.sh`; `ARCHITECTURE.md`
+**Code anchors:** [specs/store-layout.md](./specs/store-layout.md); `crates/scribe-store/src/driver/`; `crates/scribe-store/src/codec/`; `crates/scribe-store/src/db/mod.rs` (`is_forgotten`, the re-exports); `crates/scribe-store/src/db/write.rs` (the import types); `scripts/check-dependency-direction.sh`; `ARCHITECTURE.md`
 
 Supersedes the store layout of [Scribe is laid out by app, in four crates: scribe, core, store and tools](#scribe-is-laid-out-by-app-in-four-crates-scribe-core-store-and-tools) and [Legacy readers, migrations and the importer stay spread (STD-02 R44)](#legacy-readers-migrations-and-the-importer-stay-spread-std-02-r44).
 
@@ -6884,6 +6884,23 @@ importer, the migrations and the legacy readers spread across `db/`.
    lower unit, and moves to `repository/tombstone.rs`, with the approved
    signature exception, in the fold that takes its last `db/` caller into
    `repository/` (slices 4, 6 and 7).
+6. **Slice 2 leaves the import type definitions in `db/write.rs`, and a move
+   may retarget an inline path.** Amended 2026-12-08 [ORB-33736], after the
+   first run of slice 2 stopped on the cycle `db -> legacy -> db`
+   [ORB-32791]. `legacy/` imports `db/` until the folds, so `db/` names
+   nothing in `legacy/` (STD-02@11 §R39, as in item 5). The pending write
+   holds a `Move`, an `ImportCheck` and an `Imported`, so the definitions of
+   `Imported`, `Move`, `ImportCheck` and `ImportFacts` stay in `db/write.rs`
+   and move to `legacy/import.rs` once `legacy/` no longer imports `db/`: in
+   slice 9, or in slice 10 with the write. The `impl ImportFacts` block,
+   `archives_pending`, `Store::migration_pending` and
+   `Store::import_file_store` move to `legacy/import.rs` in slice 2. A move
+   still changes no body, except that a path written inline that names a
+   moved item is retargeted, as a `use` line is. Slice 2 has three: in
+   `archives_pending`, and the calls to `scrub_entry` and `scrub_session` in
+   `repository/entries.rs` and `repository/sessions.rs`. Daniel, 2026-12-08
+   about 02:18Z, in the chief's chat, to "Approve the ORB-32791 spec
+   amendment as the advisor recommended?": "Approve it".
 
 ### Alternatives
 
@@ -6895,6 +6912,12 @@ importer, the migrations and the legacy readers spread across `db/`.
 - For slice 1, move `is_forgotten` and exempt the `db` and `repository`
   cycle from the gate until slice 10. That weakens a check STD-02 R6 and
   R39 require across nine slices to move one function early.
+- For slice 2, declare `db/write.rs` under `legacy/`, as the stopped run's
+  candidate did. That passes the gate by changing which unit owns the
+  write.
+- For slice 2, leave `db/archive.rs` and `db/import/forget.rs` in `db/` so
+  that no body changes. That keeps 842 of the slice's 1,400 lines out of
+  `legacy/`.
 
 ### Consequences
 
@@ -6911,7 +6934,8 @@ importer, the migrations and the legacy readers spread across `db/`.
 - Cost: until slice 10 a moved item has two paths, its new home and the
   `db::` re-export the unmoved bodies call, and `impl Store` blocks stay in
   several units; `is_forgotten` keeps naming `rusqlite` in `db/` until its
-  callers fold.
+  callers fold; the import type definitions sit in `db/write.rs`, apart from
+  the `impl ImportFacts` block, until slice 9 or 10.
 
 ## Session passes catch up after hooks miss turns
 
