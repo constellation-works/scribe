@@ -852,9 +852,15 @@ def collect_root_aliases(src_dir, top_units):
         for stmt in scanned.use_stmts:
             if stmt.is_test_only or stmt.brace_depth != 0:
                 continue
-            for segs, binding in stmt.paths:
+            for segs, binding in lex.flatten_use_tokens(
+                stmt.tree_toks, keep_absolute=True
+            ):
+                # Rust 2024 resolves a leading `::` from the extern prelude,
+                # never from a same-named root module.
+                if not segs or segs[0] == lex.ABSOLUTE_PATH_SEGMENT:
+                    continue
                 seg_list = list(segs)
-                if seg_list and seg_list[0] == "crate":
+                if seg_list[0] == "crate":
                     seg_list = seg_list[1:]
                 if len(seg_list) >= 2 and seg_list[0] in top_units and seg_list[-1] != "*":
                     alias = binding or seg_list[-1]
@@ -1323,8 +1329,16 @@ for pkg in workspace_packages:
                             or stmt.brace_depth != 0
                         ):
                             continue
-                        for segs, binding in stmt.paths:
-                            if not segs or segs[-1] == "*":
+                        for segs, binding in lex.flatten_use_tokens(
+                            stmt.tree_toks, keep_absolute=True
+                        ):
+                            # Rust 2024 resolves a leading `::` from the extern
+                            # prelude, never from a same-named child module.
+                            if (
+                                not segs
+                                or segs[-1] == "*"
+                                or segs[0] == lex.ABSOLUTE_PATH_SEGMENT
+                            ):
                                 continue
                             alias_name = binding or segs[-1]
                             # An unqualified head naming a child module is a
