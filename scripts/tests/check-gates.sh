@@ -2580,6 +2580,55 @@ rustc_fixture() {
   fi
 }
 
+# A named type re-exported by repository/mod.rs carries the same sibling edge
+# as importing that type from its owning module. Compile both fixtures first so
+# the gate sees valid Rust 2024 module trees.
+repo_reexport_tree() {
+  local root
+  root=$(store_tree "$1")
+  printf 'pub mod repository;\n' >"$root/crates/scribe-store/src/lib.rs"
+  cat >"$root/crates/scribe-store/src/repository/mod.rs" <<'EOF'
+pub mod entries;
+pub mod messages;
+EOF
+  echo "$root"
+}
+
+repo_reexport_up=$(repo_reexport_tree order-repo-named-reexport-upward)
+cat >>"$repo_reexport_up/crates/scribe-store/src/repository/mod.rs" <<'EOF'
+pub use crate::repository::entries::Record;
+EOF
+printf 'pub struct Record;\n' \
+  >"$repo_reexport_up/crates/scribe-store/src/repository/entries.rs"
+cat >"$repo_reexport_up/crates/scribe-store/src/repository/messages.rs" <<'EOF'
+use super::Record;
+pub fn consume(_: Record) {}
+EOF
+rustc_fixture "$repo_reexport_up/crates/scribe-store/src/lib.rs" \
+  order-repo-named-reexport-upward
+expect fail check-dependency-direction.sh "$repo_reexport_up" \
+  "upward repository dependency through a named parent re-export (messages -> entries)"
+if ! grep -Fq "scribe-store::repository: messages imports entries, which is not lower" "$work/out"; then
+  echo "check-gates: FAIL: named parent re-export lacks the canonical upward diagnostic" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
+repo_reexport_down=$(repo_reexport_tree order-repo-named-reexport-downward)
+cat >>"$repo_reexport_down/crates/scribe-store/src/repository/mod.rs" <<'EOF'
+pub use crate::repository::messages::Record;
+EOF
+printf 'pub struct Record;\n' \
+  >"$repo_reexport_down/crates/scribe-store/src/repository/messages.rs"
+cat >"$repo_reexport_down/crates/scribe-store/src/repository/entries.rs" <<'EOF'
+use super::Record;
+pub fn consume(_: Record) {}
+EOF
+rustc_fixture "$repo_reexport_down/crates/scribe-store/src/lib.rs" \
+  order-repo-named-reexport-downward
+expect pass check-dependency-direction.sh "$repo_reexport_down" \
+  "downward repository dependency through a named parent re-export (entries -> messages)"
+
 self_alias_bad=$(guard_tree guard-stream-self-alias-bad)
 cat >>"$self_alias_bad/crates/scribe/src/commands/entry.rs" <<'EOF'
 use std::io as host_io;

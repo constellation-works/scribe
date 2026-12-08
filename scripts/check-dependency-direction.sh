@@ -1227,7 +1227,10 @@ for pkg in workspace_packages:
                         if (
                             stmt.is_test_only
                             or stmt.mod_path != prefix
-                            or stmt.brace_depth != len(prefix)
+                            # The lexer records brace depth within the file, so
+                            # a module-scope use is at depth zero regardless of
+                            # the module's path in the crate.
+                            or stmt.brace_depth != 0
                         ):
                             continue
                         for segs, binding in stmt.paths:
