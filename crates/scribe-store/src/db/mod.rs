@@ -5,13 +5,11 @@
 //! formats `codec/`; the re-exports below keep the names the code still here
 //! calls them by until its slice moves it.
 
-pub(super) mod archive;
 pub(super) mod docs;
 pub(crate) mod documents;
 mod groups;
-pub(crate) mod import;
 pub(crate) mod locks;
-mod memory;
+pub(crate) mod memory;
 mod messages;
 pub(super) mod sessions;
 pub(crate) mod write;

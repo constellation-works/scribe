@@ -75,6 +75,7 @@ mod driver;
 pub mod error;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixtures;
+mod legacy;
 mod redact;
 pub mod repository;
 #[cfg(feature = "test-support")]

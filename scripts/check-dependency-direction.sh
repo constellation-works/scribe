@@ -1024,11 +1024,13 @@ DECLARED_ORDERS = {
 # scribe-store's lower units (docs/design/0-scribe/specs/store-layout.md):
 # driver/ imports none of db/, repository/, codec/ and Store; codec/ imports
 # none of db/, repository/ and Store, and nothing of driver/, so it does no
-# I/O. A path is resolved through the crate root's re-exports, so
+# I/O. Driver, codec and contracts also import nothing from legacy/.
+# A path is resolved through the crate root's re-exports, so
 # `crate::SessionLock` names db/ and `crate::Store` names Store.
 STORE_UNIT_BANS = {
-    "driver": (("db", "repository", "codec"), "driver/ sets a storage mechanism up: it imports none of db/, repository/, codec/ and Store"),
-    "codec": (("db", "repository", "driver"), "codec/ converts bytes and does no I/O: it imports none of db/, repository/, driver/ and Store"),
+    "driver": (("db", "repository", "codec", "legacy"), "driver/ sets a storage mechanism up: it imports none of db/, repository/, codec/, legacy/ and Store"),
+    "contracts": (("legacy",), "contracts/ imports nothing from legacy/"),
+    "codec": (("db", "repository", "driver", "legacy"), "codec/ converts bytes and does no I/O: it imports none of db/, repository/, driver/, legacy/ and Store"),
 }
 
 

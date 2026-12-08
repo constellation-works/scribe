@@ -3,13 +3,12 @@
 //! the file store left, imported once and kept as JSON so `forget` can
 //! erase from them without a file decoder.
 
-use cw_sqlite::rusqlite::Connection;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 use time::OffsetDateTime;
 
-use crate::driver::sqlite::{db_error, stamp};
+use crate::driver::sqlite::{Conn as Connection, db_error, stamp};
 use crate::error::{Error, Result};
 
 /// One archived record.

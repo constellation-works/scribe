@@ -282,8 +282,9 @@ close and memory refresh. See [design §19](../2_design.md#19-replacing-the-five
 lib.rs               Store::open, read() -> Snapshot, write(|tx| …); the public contract modules
 driver/              the storage mechanisms: sqlite/ (the connection, the write scope and, under
                      schema/, the migrations, through cw-sqlite) and files.rs (the store's use of cw-fs)
+legacy/              file-store archives, import, erasure and refusal
 codec/               the record formats, no I/O; the log check
-db/                  row access per table, locks, the archive import, until the store layout moves them
+db/                  row access per table and locks, until the store layout moves them
 repository/          one per record: entries, sessions, messages, proposals, tags,
                      groups, memory, marks, pickups
 contracts/           record shapes
@@ -295,8 +296,8 @@ seed.rs, testing.rs  test support, behind test-support
 ```
 
 [store-layout.md](store-layout.md) splits `db/` into units named for what they
-hold, in ten slices. It is approved; slice 1 (`driver/` and `codec/`) is built,
-and this tree shows the store after it.
+hold, in ten slices. It is approved; slices 1 (`driver/` and `codec/`) and 2 (`legacy/`) are built,
+and this tree shows the store after them.
 
 Invariants:
 
@@ -314,7 +315,7 @@ Invariants:
   - `forgotten_refusal` (`error.rs`): a forgotten session is a tombstone,
     and every writer that touches a session refuses it under the write
     lock.
-  - `refuse_file_store` (`db/documents.rs`): a file store whose records
+  - `refuse_file_store` (`legacy/refuse.rs`): a file store whose records
     never moved into `scribe.db` is refused as a format.
   - `check_log` (`codec/log.rs`): the codec runs it on every session record it
     reads, and the session writer before a write. A malformed log is
@@ -340,6 +341,8 @@ Invariants:
   `driver/sqlite/` and `db/` use `cw-sqlite` and its re-exported `rusqlite`
   (ORB-28614). `driver/` imports none of `db/`, `repository/`, `codec/` and
   `Store`; `codec/` none of `db/`, `repository/`, `driver/` and `Store`.
+  `driver/`, `codec/` and `contracts/` import nothing from `legacy/`;
+  the importer uses `db/` until the later folds.
   `driver/files` imports nothing else from the store; the file layer itself
   is the kit's `cw-fs` (ORB-28612).
 - `Store` stays one concrete type. A trait is added when a second backend

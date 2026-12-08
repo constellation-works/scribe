@@ -1001,6 +1001,16 @@ missing=$(store_tree store-codec-missing)
 mv "$missing/crates/scribe-store/src/codec/mod.rs" "$missing/crates/scribe-store/src/codec/other.rs"
 expect fail check-dependency-direction.sh "$missing" "a store without codec/mod.rs"
 
+# Lower units cannot import the file-store legacy unit.
+for file in driver/mod.rs codec/mod.rs contracts/entry.rs; do
+  for import in 'use crate::legacy::import;' 'use crate::{legacy::archive, error::Error};' 'fn f() { crate::legacy::forget::scrub(); }'; do
+    bad=$(store_tree "store-legacy-$n")
+    mkdir -p "$bad/crates/scribe-store/src/contracts"
+    printf '%s\n' "$import" >"$bad/crates/scribe-store/src/$file"
+    expect fail check-dependency-direction.sh "$bad" "lower store unit $file importing legacy: $import"
+  done
+done
+
 # codec/: each import fails in any file of the unit, through direct, relative,
 # grouped, inline and root-alias paths.
 for file in codec/mod.rs codec/entry.rs; do

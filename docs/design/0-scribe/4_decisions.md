@@ -5397,7 +5397,7 @@ archives alone, and phase 8 was to drop them after a 30-day window. Daniel:
 decoders) and "no need for compatibility window. we haven't had any release
 yet."
 
-**Code anchors:** `crates/scribe-store/src/db/archive.rs`; `crates/scribe-store/src/db/documents.rs::import_at_write`
+**Code anchors:** `crates/scribe-store/src/legacy/archive.rs`; `crates/scribe-store/src/legacy/import.rs::import_at_write`
 
 ### Decision
 
@@ -5714,7 +5714,7 @@ workflow. R18 uses size to prompt a responsibility check.
 | `crates/scribe-store/src/db/groups.rs` | 1,165 | **Keep.** `db/groups/claude.rs` and `db/groups/rows.rs` already group capture progress and close-evidence rows. The remaining group, roster and seat operations share membership, capture-consent and erasure invariants in the same database transaction. |
 | `crates/scribe-core/src/config.rs` | 1,112 | **Split.** `config/tags.rs` owns `[tags]` deserialization, capture overrides and the collision rules for shipped names and aliases. The parent owns top-level config parsing and combines the resolved tables. |
 | `crates/scribe-store/src/db/sessions.rs` | 1,067 | **Keep.** This is the SQL mapping of a session aggregate. Header, log, links, terms, control, checkpoint and tombstone writes share the parent id and transaction. These operations can be checked against the same record reconstruction and erasure paths. |
-| `crates/scribe-store/src/db/import.rs` | 1,042 | **Split.** `db/import/forget.rs` owns erasure and matching across imported archive rows. The import keeps directory discovery, decoding, counting and cleanup, and calls the same erasure code to replay pending forgets. |
+| `crates/scribe-store/src/legacy/import.rs` | 1,042 | **Split.** `db/import/forget.rs` owns erasure and matching across imported archive rows. The import keeps directory discovery, decoding, counting and cleanup, and calls the same erasure code to replay pending forgets. |
 | `crates/scribe-store/src/db/codec.rs` | 1,028 | **Split.** `db/codec/entry.rs` owns entry validation and its Markdown shape. The parent keeps the format probe and frontmatter handling shared by record codecs and stamps. |
 | `crates/scribe-tools/src/transcript/parse.rs` | 988 | **Split.** `transcript/attribution.rs` owns path mention counts and project selection, which operate on transcript bytes independently of message decoding. Parsing and survey keep the same borrowed line shapes, typed-turn checks and replay handling. |
 | `crates/scribe-store/src/repository/memory.rs` | 962 | **Keep.** Reads, staging and recovery share one view of files overlaid by the pending memory journal. Separating them by operation would spread path validation and the crash-recovery protocol across files. |
@@ -6295,7 +6295,7 @@ to zero.
 **Superseded by:** [Scribe-store is laid out by what each unit holds](#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
 
 **Recorded:** 2026-11-26 · [ORB-28767] · **Daniel's direction** (option 2 of decision request dr-e28c0eede7f9afde)
-**Code anchors:** `crates/scribe-store/src/driver/sqlite/schema/mod.rs` (`MIGRATIONS`); `crates/scribe-store/src/driver/sqlite/mod.rs` (`database`); `crates/scribe-store/src/db/documents.rs` (`import_at_write`, `file_store_items`, `refuse_file_store`); `crates/scribe-store/src/db/import.rs`, `crates/scribe-store/src/db/import/forget.rs`, `crates/scribe-store/src/db/archive.rs`; `crates/scribe-store/src/db/write.rs` (`begin`, `after_commit`, `import_file_store`); `crates/scribe-core/src/apps/store/migrate.rs`
+**Code anchors:** `crates/scribe-store/src/driver/sqlite/schema/mod.rs` (`MIGRATIONS`); `crates/scribe-store/src/driver/sqlite/mod.rs` (`database`); `crates/scribe-store/src/db/documents.rs` (`import_at_write`, `file_store_items`, `refuse_file_store`); `crates/scribe-store/src/legacy/import.rs`, `crates/scribe-store/src/legacy/forget.rs`, `crates/scribe-store/src/legacy/archive.rs`; `crates/scribe-store/src/db/write.rs` (`begin`, `after_commit`, `import_file_store`); `crates/scribe-core/src/apps/store/migrate.rs`
 
 ### Context
 
