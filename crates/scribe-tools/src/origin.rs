@@ -24,6 +24,9 @@ const PLAIN_SOURCES: &[&str] = &[
 /// Opening tags of agent- or system-written user turns. A prompt carrying
 /// one of these anywhere is not Daniel's typing, however a `#scribe` line
 /// sits inside it.
+/// The wrapper the harness puts around text he pastes into his own turn.
+const PASTED_OPEN: &str = "<pasted-content";
+
 const AGENT_WRAPPERS: &[&str] = &[
     "<agent-message",
     "<task-notification",
@@ -292,8 +295,9 @@ pub(crate) fn line_refused(line: &[u8]) -> bool {
 /// them (`source`, `prompt_source`, `origin`, `prompt_origin`, `turn_origin`);
 /// `prompt` is its text. A non-plain origin value, an agent wrapper anywhere in
 /// the prompt, or a prompt opening with a markup tag (a plainly typed prompt
-/// does not open that way) is not his. An accident guard (STD-05 R5): a
-/// process running as Daniel can still forge a plain turn.
+/// does not open that way) is not his. A prompt opening with the harness's
+/// `<pasted_content>` wrapper is: text he pastes is his. An accident guard
+/// (STD-05 R5): a process running as Daniel can still forge a plain turn.
 #[must_use]
 pub fn agent_originated(origins: &[&str], prompt: &str) -> bool {
     if origins.iter().any(|source| !is_plain_or_empty(source)) {
@@ -305,6 +309,9 @@ pub fn agent_originated(origins: &[&str], prompt: &str) -> bool {
         return true;
     }
     let trimmed = lower.trim_start_matches('\u{feff}').trim_start();
+    if trimmed.starts_with(PASTED_OPEN) {
+        return false;
+    }
     trimmed
         .strip_prefix('<')
         .is_some_and(|rest| rest.chars().next().is_some_and(|c| c.is_ascii_alphabetic()))

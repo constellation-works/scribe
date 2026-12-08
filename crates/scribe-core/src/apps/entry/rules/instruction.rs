@@ -103,7 +103,8 @@ pub struct Spoken {
     /// The message as the conversation holds it.
     pub message: Message,
     /// For a user turn Daniel plainly typed (§4.1's origin guard), his own
-    /// words: pasted blocks, code fences and blockquotes left out. `None`
+    /// words: the text he pasted kept in place, code fences and blockquotes
+    /// left out. `None`
     /// for an assistant message and for a user turn that is not his.
     pub typed: Option<String>,
     /// The harness entry point the transcript records for this message, as
@@ -268,8 +269,8 @@ impl ClaudeGroupTurns {
                 seen.push((id, current));
             }
             if !previous.message
-                && let Some(words) = verified_words(&message, permitted == Some(true))
-                && let Some(turn) = crate::message::typed_turn(&self.session, &message, &words)
+                && let Some(typed) = verified_turn(&message, permitted == Some(true))
+                && let Some(turn) = crate::message::typed_turn(&self.session, &message, &typed.own)
             {
                 turns.push(turn);
             }
@@ -552,8 +553,8 @@ fn has_phrase(tokens: &[String], phrase: &str) -> bool {
             .any(|w| w.iter().zip(&words).all(|(t, p)| t == p))
 }
 
-/// His own words in a typed turn: pasted blocks, code fences and
-/// blockquotes left out, lines joined by `\n`.
+/// His own words in a typed turn: code fences and blockquotes left out,
+/// pasted text kept as his, lines joined by `\n`.
 #[must_use]
 pub fn own_words(text: &str) -> String {
     capture::plain_lines(text)
@@ -583,13 +584,16 @@ pub fn claude_session_conversation_raw_typed(bytes: &[u8], session: &SessionId) 
 /// Verified Claude turns with the same text selection as the session pass.
 #[must_use]
 pub fn claude_group_turns(bytes: &[u8], session: &SessionId) -> Vec<crate::message::NewMessage> {
-    read_claude_conversation(&claude_session_lines(bytes, session), str::to_owned)
-        .into_iter()
-        .filter(|turn| turn.entrypoint.is_none() || turn.interactive)
-        .filter_map(|turn| {
-            crate::message::typed_turn(session, &turn.message, turn.typed.as_deref()?)
-        })
-        .collect()
+    // The session record keeps his pasted blocks apart, as the session pass does.
+    read_claude_turns(
+        &claude_session_lines(bytes, session),
+        |turn| turn.own,
+        str::to_owned,
+    )
+    .into_iter()
+    .filter(|turn| turn.entrypoint.is_none() || turn.interactive)
+    .filter_map(|turn| crate::message::typed_turn(session, &turn.message, turn.typed.as_deref()?))
+    .collect()
 }
 
 fn claude_session_lines(bytes: &[u8], session: &SessionId) -> Vec<u8> {
@@ -629,14 +633,24 @@ pub fn claude_conversation_raw_typed(bytes: &[u8]) -> Vec<Spoken> {
 }
 
 fn read_claude_conversation(bytes: &[u8], own: impl Fn(&str) -> String) -> Vec<Spoken> {
+    read_claude_turns(bytes, |turn| turn.said, own)
+}
+
+/// The conversation with each verified user turn's words: `words` picks them
+/// from the turn, and `own` filters them.
+fn read_claude_turns(
+    bytes: &[u8],
+    words: impl Fn(transcript::UserTurn) -> String,
+    own: impl Fn(&str) -> String,
+) -> Vec<Spoken> {
     let claims = claude_claims(bytes);
     transcript::parse(bytes)
         .into_iter()
         .map(|message| {
             let claim = claims.get(&message.uuid);
             let entrypoint = claim.and_then(|c| c.entrypoint.clone());
-            let typed = verified_words(&message, claim.is_some_and(|c| !c.origin_blocked))
-                .map(|words| own(&words))
+            let typed = verified_turn(&message, claim.is_some_and(|c| !c.origin_blocked))
+                .map(|turn| own(&words(turn)))
                 .filter(|own| !own.trim().is_empty());
             let interactive = entrypoint
                 .as_deref()
@@ -651,12 +665,12 @@ fn read_claude_conversation(bytes: &[u8], own: impl Fn(&str) -> String) -> Vec<S
         .collect()
 }
 
-fn verified_words(message: &Message, permitted: bool) -> Option<String> {
+fn verified_turn(message: &Message, permitted: bool) -> Option<transcript::UserTurn> {
     let turn = transcript::user_turn(message)?;
     let text = message.text();
     // The guard reads his words: a slash command's args, not its harness tags.
     let checked = transcript::slash_command_args(&text).unwrap_or(&text);
-    (permitted && !capture::agent_originated(&[], checked)).then_some(turn.own)
+    (permitted && !capture::agent_originated(&[], checked)).then_some(turn)
 }
 
 fn claude_claims(bytes: &[u8]) -> BTreeMap<String, Claims> {
@@ -728,7 +742,7 @@ pub fn codex_conversation(bytes: &[u8], session: &SessionId) -> Result<Vec<Spoke
         .into_iter()
         .map(|message| {
             let typed = transcript::user_turn(&message)
-                .map(|turn| own_words(&turn.own))
+                .map(|turn| own_words(&turn.said))
                 .filter(|own| !own.trim().is_empty());
             Spoken {
                 message,
@@ -753,7 +767,7 @@ pub fn antigravity_conversation(bytes: &[u8], session: &SessionId) -> Result<Vec
         .into_iter()
         .map(|message| {
             let typed = transcript::user_turn(&message)
-                .map(|turn| own_words(&turn.own))
+                .map(|turn| own_words(&turn.said))
                 .filter(|own| !own.trim().is_empty());
             Spoken {
                 message,

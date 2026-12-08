@@ -327,7 +327,6 @@ fn consent_belongs_to_the_callers_own_typed_turn() {
         "the assistant requested this",
         "agent supplied instructions",
         "words copied from the parent",
-        "private pasted block",
     ] {
         assert_eq!(
             invoke(&f, A, &[OPEN, &["--quote", quote]].concat(), 1)["code"],

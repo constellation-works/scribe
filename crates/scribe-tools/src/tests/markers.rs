@@ -47,7 +47,7 @@ fn each_settling_line_is_numbered_within_the_prompt() {
 }
 
 #[test]
-fn lines_in_fences_blockquotes_and_pasted_content_are_not_instructions() {
+fn lines_in_fences_and_blockquotes_are_not_instructions_but_pasted_lines_are() {
     let prompt = "\
 ```
 #scribe approve p-1
@@ -63,7 +63,20 @@ fn lines_in_fences_blockquotes_and_pasted_content_are_not_instructions() {
 </pasted_content>
 <pasted_content>#scribe approve p-6</pasted_content>
 #scribe approve p-7";
-    assert_eq!(parse(prompt), [(14, "settle")]);
+    assert_eq!(
+        parse(prompt),
+        [(11, "settle"), (13, "settle"), (14, "settle")]
+    );
+}
+
+#[test]
+fn a_turn_he_pasted_whole_settles_every_line_the_desktop_app_wrapped() {
+    // The desktop app's wrapping, ids on both tags, as recorded 2026-12-08.
+    let prompt = concat!(
+        "\n\n<pasted_content id=\"454a\">\n#scribe approve p-33\n",
+        "#scribe reject p-38\n</pasted_content id=\"454a\">\n",
+    );
+    assert_eq!(parse(prompt), [(4, "settle"), (5, "settle")]);
 }
 
 #[test]
@@ -302,7 +315,6 @@ fn a_mention_writes_nothing() {
         "he wrote “#scribe” there",
         "```\nsome #scribe here\n```",
         "> quoted #scribe here",
-        "<pasted_content>\npasted #scribe here\n</pasted_content>",
         "    indented #scribe code",
         "#scribe approve p-4",
         "#scribe forget preferences-2",
@@ -310,6 +322,11 @@ fn a_mention_writes_nothing() {
     ] {
         assert!(annotation::marks(text).is_empty(), "{text}");
     }
+    // Text he pastes is his: a marker in it marks the turn.
+    assert_eq!(
+        annotation::marks("<pasted_content>\npasted #scribe here\n</pasted_content>").len(),
+        1
+    );
 }
 
 #[test]

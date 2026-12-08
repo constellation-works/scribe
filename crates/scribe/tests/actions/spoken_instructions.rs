@@ -59,7 +59,8 @@ fn spoken_instruction_entry_requires_verbatim_quote_in_named_session_and_eligibl
         "quote_required"
     );
 
-    // Refused: non-verbatim quote, assistant words, pasted block, or wrong session.
+    // Refused: non-verbatim quote, assistant words, or wrong session. A
+    // pasted block is his words (4_decisions.md), so it is not refused.
     assert_eq!(
         refused(
             &fx,
@@ -94,26 +95,6 @@ fn spoken_instruction_entry_requires_verbatim_quote_in_named_session_and_eligibl
                 &session,
                 "--quote",
                 "I can record that in your preferences if you ask.",
-                "--spoken",
-                "The user prefers short progress updates.",
-            ]
-        ),
-        "quote_not_found"
-    );
-    assert_eq!(
-        refused(
-            &fx,
-            &[
-                "entry",
-                "add",
-                "--tag",
-                "preferences",
-                "--author",
-                "opus",
-                "--related",
-                &session,
-                "--quote",
-                "never paste rules as typed",
                 "--spoken",
                 "The user prefers short progress updates.",
             ]

@@ -112,7 +112,6 @@ fn a_prompt_without_an_instruction_line_writes_and_prints_nothing() {
     let mut payload = claude.payload("user-prompt-submit.json");
     payload["prompt"] = json!(
         "```\n#scribe preferences: fenced\n```\n> #scribe preferences: quoted\n\
-         <pasted_content>\n#scribe preferences: pasted\n</pasted_content>\n\
          #decision bare marker\n#preferences another\nplain `#scribe` mention\n\
          a \"#scribe\" in quotes"
     );

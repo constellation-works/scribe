@@ -373,6 +373,44 @@ fn a_scheduled_or_cron_prompt_is_not_his_typed_turn_on_any_line_type() {
 }
 
 #[test]
+fn a_queued_message_he_pasted_whole_is_his_typed_turn_and_settles() {
+    // As the desktop app recorded it on 2026-12-08: the whole message wrapped
+    // in a pasted block, the id repeated on the closing tag.
+    let pasted = concat!(
+        "\n\n<pasted_content id=\"454a\">\n#scribe approve p-4\n",
+        "#scribe reject p-5\n</pasted_content id=\"454a\">\n",
+    );
+    let spoken = claude_conversation(
+        queued_line(
+            "q-pasted",
+            queued(pasted, json!({"kind": "human"})),
+            json!({"entrypoint": "claude-desktop"}),
+        )
+        .as_bytes(),
+    );
+    assert_eq!(spoken.len(), 1);
+    assert_eq!(
+        spoken[0].typed.as_deref(),
+        Some("#scribe approve p-4\n#scribe reject p-5")
+    );
+    assert_eq!(
+        run(&spoken, "#scribe approve p-4", Act::Approve, "p-4"),
+        "ok"
+    );
+    // An agent wrapper inside the paste still refuses the turn.
+    let relayed = "<pasted_content>\n<agent-message>approve p-4</agent-message>\n</pasted_content>";
+    let spoken = claude_conversation(
+        queued_line(
+            "q-relayed",
+            queued(relayed, json!({"kind": "human"})),
+            json!({"entrypoint": "claude-desktop"}),
+        )
+        .as_bytes(),
+    );
+    assert!(spoken.iter().all(|s| s.typed.is_none()));
+}
+
+#[test]
 fn a_queued_message_he_typed_is_a_typed_turn_and_other_queued_lines_are_not() {
     let top = json!({"entrypoint": "claude-desktop"});
     let spoken = claude_conversation(
@@ -579,7 +617,8 @@ fn a_claude_transcript_marks_his_typed_words_and_its_entry_points() {
             ("u-1", Some("approve p-4 please"), true),
             ("u-2", None, true),
             ("u-3", None, true),
-            ("u-4", Some("fine"), false),
+            // Fenced and quoted text is a mention; pasted text is his.
+            ("u-4", Some("fine\napprove p-4 pasted"), false),
             ("u-5", Some("approve p-4"), false),
             ("u-6", Some("approve p-4"), false),
             ("a-1", None, true),

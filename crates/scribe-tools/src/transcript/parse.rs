@@ -61,7 +61,9 @@ const SYNTHETIC: &[&str] = &[
 
 const PASTED_OPEN: &str = "<pasted_content";
 
-const PASTED_CLOSE: &str = "</pasted_content>";
+/// A closing tag; the desktop app repeats the block's id in it
+/// (`</pasted_content id="454a">`), so it runs to the next `>`.
+const PASTED_CLOSE: &str = "</pasted_content";
 
 /// One message of the conversation.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -132,13 +134,17 @@ struct RawAttachment<'a> {
     origin: Option<serde_json::Value>,
 }
 
-/// One of Daniel's turns: his own words, and the blocks pasted into it.
+/// One of Daniel's turns: the words he typed, and the blocks he pasted
+/// into it, kept apart for the session record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserTurn {
     /// Words he typed, pasted blocks removed.
     pub own: String,
     /// Pasted blocks, in order, trimmed and without the tags.
     pub pasted: Vec<String>,
+    /// The whole turn as he sent it, pasted blocks in place without their
+    /// tags, trimmed. Text he pastes is his: an instruction check reads this.
+    pub said: String,
 }
 
 impl UserTurn {
@@ -817,7 +823,11 @@ pub fn user_turn(message: &Message) -> Option<UserTurn> {
         }
     };
     let (own, pasted) = split_pasted(words);
-    (!own.is_empty() || !pasted.is_empty()).then_some(UserTurn { own, pasted })
+    (!own.is_empty() || !pasted.is_empty()).then(|| UserTurn {
+        own,
+        pasted,
+        said: unwrap_pasted(words),
+    })
 }
 
 /// Daniel's turns, in transcript order.
@@ -874,6 +884,36 @@ fn split_pasted(text: &str) -> (String, Vec<String>) {
     (own.trim().to_owned(), pasted)
 }
 
+/// `text` with each `<pasted_content …>` and `</pasted_content …>` tag cut
+/// away and the pasted text left in place, trimmed.
+fn unwrap_pasted(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    loop {
+        let open = rest.find(PASTED_OPEN);
+        let close = rest.find(PASTED_CLOSE);
+        let at = match (open, close) {
+            (Some(o), Some(c)) => o.min(c),
+            (Some(o), None) => o,
+            (None, Some(c)) => c,
+            (None, None) => break,
+        };
+        out.push_str(&rest[..at]);
+        let tag = &rest[at..];
+        rest = tag.find('>').map_or("", |end| &tag[end + 1..]);
+        // The harness puts each tag on its own line: drop the line break it
+        // leaves, so the pasted lines read as typed.
+        if out.ends_with('\n') {
+            rest = rest
+                .strip_prefix("\r\n")
+                .or_else(|| rest.strip_prefix('\n'))
+                .unwrap_or(rest);
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_owned()
+}
+
 /// [`split_pasted`] with the own words left untrimmed.
 fn split_pasted_raw(text: &str) -> (String, Vec<String>) {
     let mut own = String::new();
@@ -887,7 +927,8 @@ fn split_pasted_raw(text: &str) -> (String, Vec<String>) {
         match body.find(PASTED_CLOSE) {
             Some(close) => {
                 pasted.push(body[..close].trim().to_owned());
-                rest = &body[close + PASTED_CLOSE.len()..];
+                let tag = &body[close..];
+                rest = tag.find('>').map_or("", |end| &tag[end + 1..]);
             }
             None => {
                 pasted.push(body.trim().to_owned());
