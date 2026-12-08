@@ -364,7 +364,9 @@ repository document. It is stored and filtered as a reference string.
 ### Messages
 
 - **What is kept.** For each pass window, the user's turns with their own
-  typed words (pasted blocks out, as today), less fenced code (a line
+  typed words (pasted blocks kept apart as pasted data in the record,
+  although they count as his words for instructions, markers and quotes,
+  2_design.md §4.1), less fenced code (a line
   opening with three or more backticks or tildes, through its closing
   line or the end); a turn left empty is not kept. The only assistant
   turns kept are those a claim or collected entry of the window cites,

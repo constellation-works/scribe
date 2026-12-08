@@ -52,8 +52,9 @@ fn verified_skill_opt_in_capture_pass_citations_off_and_provider_isolation() {
     c.write();
     // The typed `#scribe preferences:` line folds into the annotation marker
     // (2_design.md §14.6) and Codex's Stop hands it to the agent, with its
-    // tag as the hint; the quoted, fenced, pasted and injected ones are not
-    // markers, so the agent gets one marker and only one mark is written.
+    // tag as the hint, and so is the pasted one: text he pastes is his. The
+    // quoted, fenced and injected ones are not markers, and one mark is
+    // written for each marker.
     let reply = c.hook(&f, "Stop", "current", "");
     let out = text(&reply.stdout);
     assert!(out.contains("scribe: on"), "{out}");
@@ -64,13 +65,8 @@ fn verified_skill_opt_in_capture_pass_citations_off_and_provider_isolation() {
         "{out}"
     );
     assert!(out.contains("scribe entry add --tag preferences "), "{out}");
-    for excluded in [
-        "historical",
-        "quoted text",
-        "fenced text",
-        "pasted text",
-        "injected skill",
-    ] {
+    assert!(out.contains("#scribe preferences: pasted text"), "{out}");
+    for excluded in ["historical", "quoted text", "fenced text", "injected skill"] {
         assert!(
             !out.contains(excluded),
             "{excluded} reached the agent: {out}"
@@ -78,9 +74,16 @@ fn verified_skill_opt_in_capture_pass_citations_off_and_provider_isolation() {
     }
     assert!(entries(&f).is_empty());
     let marks = marks_json(&f);
-    assert_eq!(marks.len(), 1);
-    assert_eq!(marks[0]["message"], "capture");
-    assert_eq!(marks[0]["code"], "agent_handoff");
+    // One mark for the typed turn, one for the pasted line of the "quoted" turn.
+    let turns: Vec<&str> = marks
+        .iter()
+        .map(|m| m["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(turns, ["capture", "quoted"], "{marks:?}");
+    assert!(
+        marks.iter().all(|m| m["code"] == "agent_handoff"),
+        "{marks:?}"
+    );
     let control: Value = support::control(&f.root());
     assert_eq!(control["sessions"][ID]["provider"], "codex");
     let before = support::snapshot(&f.root());

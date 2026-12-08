@@ -4507,6 +4507,8 @@ as the approval's evidence.
 
 ## `#scribe` is an annotation, cataloged at the end of the turn
 
+**Superseded by:** [Text Daniel pastes into his own turn is his](#text-daniel-pastes-into-his-own-turn-is-his) (in part: pasted content holds markers)
+
 **Recorded:** 2026-11-21 · [ORB-26510] · **Overridable by Daniel** · approved 2026-11-21 ("Approve as proposed"); step 1 built ([ORB-26529], store format 22), steps 2 and 3 not built
 **Refines:** [`#scribe` capture in 2_design.md §4](./2_design.md#4-scribe), [A claim carries a statement (§11.1)](./2_design.md#111-a-claim-carries-a-statement)
 **Code anchors:** `crates/scribe-tools/src/markers.rs`; `crates/scribe-core/src/apps/hook/annotation.rs` (current handoff, amended below)
@@ -6452,6 +6454,7 @@ binaries have to be proved equal to the release assets.
 - [ORB-33239] — built the startup rule of the approved claim-review spec: review cues on linked open questions, no claim queue in the brief's text, the Antigravity count moved to the user channel.
 - [ORB-33240] — gave the shipped preference `not` concrete exclusion examples from the Dec 6 rejected-claim review.
 - [ORB-33396] — refined the shipped preference `not` with the concrete no-choice commentary example and the shift-setting clarification.
+- [ORB-33922] — made text Daniel pastes into his own turn count as his for `#scribe` lines, markers, settle instructions and quotes.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
@@ -7213,3 +7216,64 @@ Specified in [specs/preference-claim-review.md](./specs/preference-claim-review.
 - Antigravity's other `SessionStart` lines (open items, stuck actions, the
   continuation reminder, seat messages) also move to `user_markdown`,
   matching Claude Code, where they were already the user's alone.
+
+## Text Daniel pastes into his own turn is his
+
+**Recorded:** 2026-12-08 · [ORB-33922] · **Daniel's direction** (in the formation chief's session, 2026-12-08, relayed by the chief)
+**Code anchors:** `crates/scribe-tools/src/markers.rs` (`plain_lines`, `without_paste_tags`); `crates/scribe-tools/src/origin.rs` (`agent_originated`); `crates/scribe-tools/src/transcript/parse.rs` (`UserTurn::said`, `unwrap_pasted`); `crates/scribe-core/src/apps/entry/rules/instruction.rs` (`verified_turn`); `crates/scribe-core/src/apps/entry/verify.rs` (`typed_turns`)
+**Standing rule:** Text Daniel pastes into a turn he typed is his. Wherever scribe asks whether words are his (a `#scribe` line or marker, `proposal settle --instruction`, a `--quote` check), a `<pasted_content>` block counts like typed text, only the harness's tags left out. The guards against other actors stay: agent and harness wrappers, scheduled and loop prompts, `isMeta` lines and non-human origins.
+**Principles:** CP-1, CP-3: one rule for his words on every check and every provider, and agents still cannot speak as him. CP-8: a skip that dropped his own settlement lines without a word is removed rather than patched with a notice.
+
+Supersedes the `<pasted_content>` exclusion in
+[`#scribe` is an annotation, cataloged at the end of the turn](#scribe-is-an-annotation-cataloged-at-the-end-of-the-turn)
+and in §4.1 of [2_design.md](./2_design.md).
+
+### Context
+
+§4.1 skipped `#scribe` lines inside a `<pasted_content>` block so that a
+pasted log, an old transcript or another agent's output could never act as
+his instruction, and the instruction and quote checks left pasted blocks
+out of his words. On 2026-12-08 Daniel pasted ten settlement lines
+(`#scribe approve p-33` … `p-42`) copied from an agent's reply. The desktop
+app wrapped them in a pasted block, so none settled and nothing told him.
+When the reason for the skip was put to him, he answered: "the underlying
+assumption of that is: humans are so incompetent that we need to build
+around their shortcomings. please get rid of that entirely".
+
+### Decision
+
+- The prompt hook reads a pasted block's lines as his: a settlement line in
+  it settles and a marker in it marks the turn (`markers::plain_lines`).
+- A turn opening with the `<pasted_content>` wrapper is a plain typed turn,
+  not a prompt opening with a markup tag (`origin::agent_originated`).
+- `proposal settle --instruction` and every `--quote` check read the whole
+  turn with pasted text in place (`UserTurn::said`), for Claude Code, Codex
+  and Antigravity alike.
+- Code fences and blockquotes stay skipped. They are not a guard against
+  him: they are markup he writes himself to mention text rather than say
+  it, where a pasted block is the harness's wrapping of what he chose to
+  send.
+- Agent and harness wrappers keep refusing a turn even inside a paste: they
+  mark another actor's words, which are not his to vouch for.
+- The session record still keeps pasted blocks apart as pasted data
+  ([specs/store.md](./specs/store.md)). That labels where text came from
+  for the catalog; it decides nothing about his authority.
+
+### Alternatives
+
+- **Keep the skip and tell him when pasted settlement lines did not apply**
+  (ORB-33913). Cost: it keeps the assumption he rejected, and every paste
+  of his own lines still needs a second, typed message.
+- **Also drop the fence and blockquote skips.** Cost: a fence or quote is
+  his own deliberate mention, such as showing `#scribe approve p-4` as an
+  example, and reading it as an instruction would act against what he
+  wrote.
+
+### Consequences
+
+- Whatever he pastes acts as typed. A pasted log that holds a whole-line
+  `#scribe approve|reject|retire|forget` settles it, and a pasted
+  `#scribe` marker is handed to the agent.
+- A text he pasted is accepted as his quote for a recorded preference,
+  handoff, standard or group open.
+- ORB-33913 is rejected as superseded.

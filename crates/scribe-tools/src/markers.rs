@@ -3,9 +3,11 @@
 //!
 //! [`lines`] reads a prompt line by line. A line is a `#scribe` line when it
 //! starts with `#scribe` (after optional leading whitespace) and is not inside
-//! a code fence, a blockquote or a `<pasted_content>` block, so a pasted log
-//! or a quoted message that happens to contain `#scribe` never acts. A bare
-//! `#decision` or any other hashtag is not one.
+//! a code fence or a blockquote, the markup he writes to mention text rather
+//! than say it. Text he pastes is his: a `<pasted_content>` block's lines are
+//! read like the rest of his turn, its tags left out (4_decisions.md, "Text
+//! Daniel pastes into his own turn is his"). A bare `#decision` or any other
+//! hashtag is not one.
 //!
 //! Since §14 step 2 a `#scribe` line records nothing here: like a marker
 //! inside a sentence it marks the turn, and the same turn's `Stop` catalogs
@@ -287,8 +289,8 @@ pub fn settles(said: &str) -> bool {
 }
 
 /// The instruction lines of `prompt`, unparsed: `(number from 1, the line
-/// as typed)`. Lines in code fences, blockquotes and `<pasted_content>`
-/// blocks are skipped. Empty for a prompt with no `#scribe` line, which
+/// as typed)`. Lines in code fences and blockquotes are skipped; a pasted
+/// block's lines are read as his. Empty for a prompt with no `#scribe` line, which
 /// is most of them.
 #[must_use]
 pub fn lines(prompt: &str) -> Vec<(u32, &str)> {
@@ -300,21 +302,18 @@ pub fn lines(prompt: &str) -> Vec<(u32, &str)> {
 
 /// The lines of `prompt` that are typed text: `(number from 1, the line
 /// without its `\r`)`, every line inside a code fence (and the fence lines
-/// themselves), a blockquote line and a `<pasted_content>` block left out.
+/// themselves) and a blockquote line left out. A `<pasted_content>` block's
+/// lines are his words like any other: only its tags are left out, and a
+/// line holding nothing but a tag is dropped.
 #[must_use]
 pub fn plain_lines(prompt: &str) -> Vec<(u32, &str)> {
     let mut found = Vec::new();
     let mut fence: Option<(char, usize)> = None;
-    let mut pasted = false;
     for (index, raw) in prompt.split('\n').enumerate() {
-        let line = raw.strip_suffix('\r').unwrap_or(raw);
-        let trimmed = line.trim_start();
-        if pasted {
-            if line.contains("</pasted_content>") {
-                pasted = false;
-            }
+        let Some(line) = without_paste_tags(raw.strip_suffix('\r').unwrap_or(raw)) else {
             continue;
-        }
+        };
+        let trimmed = line.trim_start();
         if let Some((mark, len)) = fence {
             if fence_marker(trimmed).is_some_and(|(m, l)| m == mark && l >= len)
                 && trimmed.trim_start_matches(mark).trim().is_empty()
@@ -327,10 +326,6 @@ pub fn plain_lines(prompt: &str) -> Vec<(u32, &str)> {
             fence = Some(open);
             continue;
         }
-        if let Some(at) = line.find("<pasted_content") {
-            pasted = !line[at..].contains("</pasted_content>");
-            continue;
-        }
         if trimmed.starts_with('>') {
             continue;
         }
@@ -338,6 +333,31 @@ pub fn plain_lines(prompt: &str) -> Vec<(u32, &str)> {
         found.push((number, line));
     }
     found
+}
+
+/// `line` with a `<pasted_content …>` opening tag before its text and a
+/// `</pasted_content …>` closing tag after it cut away; `None` when a tag was
+/// all the line held. The harness wraps whatever he pastes in these tags.
+fn without_paste_tags(line: &str) -> Option<&str> {
+    const OPEN: &str = "<pasted_content";
+    const CLOSE: &str = "</pasted_content";
+    let mut rest = line;
+    let mut tagged = false;
+    if let Some(at) = rest.find(OPEN).filter(|at| rest[..*at].trim().is_empty())
+        && let Some(end) = rest[at..].find('>')
+    {
+        rest = &rest[at + end + 1..];
+        tagged = true;
+    }
+    if let Some(at) = rest.find(CLOSE)
+        && rest[at..]
+            .find('>')
+            .is_some_and(|end| rest[at + end + 1..].trim().is_empty())
+    {
+        rest = &rest[..at];
+        tagged = true;
+    }
+    (!tagged || !rest.trim().is_empty()).then_some(rest)
 }
 
 /// A fence opener or closer: three or more backticks or tildes.
@@ -495,8 +515,8 @@ fn tail(rest: &str) -> Option<String> {
 
 /// The markers of a typed turn, in text order, numbered from 1 (§14.1).
 ///
-/// Lines inside code fences, blockquotes and `<pasted_content>` blocks hold
-/// none (as `capture::plain_lines` leaves them out), nor does an indented
+/// Lines inside code fences and blockquotes hold none (as
+/// `capture::plain_lines` leaves them out; a pasted block's lines are his), nor does an indented
 /// code line or a whole-line settling command (form 4). Within a line,
 /// a token in an inline code span or a double-quoted span (`"…"`, `“…”`) is
 /// a mention, not a marker; a backtick or quote with no partner on its line

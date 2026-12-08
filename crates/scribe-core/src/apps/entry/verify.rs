@@ -205,7 +205,7 @@ pub(crate) fn self_refresh<E: PortError>(
                 crate::transcript::parse(&bytes)
                     .iter()
                     .filter_map(crate::transcript::user_turn)
-                    .any(|turn| !turn.own.trim().is_empty())
+                    .any(|turn| !turn.said.trim().is_empty())
             };
             if typed {
                 return Ok(());
@@ -378,7 +378,7 @@ fn typed_turns(provider: Provider, session: &SessionId, bytes: &[u8]) -> TypedTu
         Provider::Antigravity => crate::transcript::antigravity::parse(bytes)
             .unwrap_or_default()
             .iter()
-            .filter_map(|message| Some((message.at, crate::transcript::user_turn(message)?.own)))
+            .filter_map(|message| Some((message.at, crate::transcript::user_turn(message)?.said)))
             .collect(),
         Provider::Codex => {
             let Ok(rollout) = crate::codex::parse(bytes) else {
@@ -397,7 +397,7 @@ fn typed_turns(provider: Provider, session: &SessionId, bytes: &[u8]) -> TypedTu
                         .entry(typed.turn_id)
                         .or_insert_with(|| (typed.message.at, Vec::new()))
                         .1
-                        .push(turn.own);
+                        .push(turn.said);
                 }
             }
             turns

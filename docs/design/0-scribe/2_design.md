@@ -799,8 +799,12 @@ environment refuses the write instead of storing text unmasked
 that starts with `#scribe` or `#scribe/` (after optional leading
 whitespace). A `#scribe` line must end there or continue with whitespace;
 `#scribe/` is the global-marker attempt, including a malformed one.
-Lines inside code fences, blockquotes and `<pasted_content>` blocks are
-skipped (the orbit-office `markers.rs` rule). Each such line is one
+Lines inside code fences and blockquotes are skipped: they are markup he
+writes to mention text rather than say it (the orbit-office `markers.rs`
+rule). Text he pastes is his: a `<pasted_content>` block's lines are read
+like the rest of his turn, only the harness's tags left out
+([Text Daniel pastes into his own turn is his](./4_decisions.md#text-daniel-pastes-into-his-own-turn-is-his)).
+Each such line is one
 instruction; a turn with two lines writes two entries. A bare `#preference`,
 `#preferences` or any
 other hashtag is not an instruction and captures nothing, with no reply.
@@ -809,7 +813,8 @@ Only Daniel writes scribe: a user-role turn that is not plainly typed by
 him records nothing, settles nothing and does not run `/scribe`. The hook
 skips a turn whose prompt carries an agent or harness wrapper
 (`<agent-message>`, `<task-notification>`, `<side-sessions-event>`, a
-scheduled/loop wrapper, or any prompt opening with a markup tag), whose
+scheduled/loop wrapper, or any prompt opening with a markup tag other than
+the harness's `<pasted_content>` wrapper around text he pasted), whose
 line is `isMeta: true`, or whose payload origin field (`source`,
 `prompt_source`/`promptSource`, `origin` — a string, or an object with a
 non-empty string `kind` — `prompt_origin`/`promptOrigin`,
@@ -2331,8 +2336,8 @@ Claude Code package.
 - `scribe hook user-prompt-submit` with a fixture hook payload writes exactly
   one entry per `#scribe` line for forms 1 and 2, with `said`, `content`,
   `cite` and an echo carrying tag, text and id.
-- Lines in fences, blockquotes and `<pasted_content>`, and bare `#preference`
-  markers, write nothing; an unknown tag is refused with the configured
+- Lines in fences and blockquotes, and bare `#preference` markers, write
+  nothing; a line in a `<pasted_content>` block is his and is read as typed; an unknown tag is refused with the configured
   list; replaying the same payload writes nothing new.
 - Every write and admitted refusal is audited with ids and error codes
   only; a `store_too_new` preflight refusal has no audit effect
@@ -3539,8 +3544,9 @@ runs these checks; any failure refuses the command and changes nothing.
    `instruction_not_found`.
 2. **His typed turn.** `--instruction` is a verbatim span (§6.4's check) of
    one user turn that §4.1's origin guard accepts as plainly typed:
-   no agent or harness wrapper, not inside a fence, blockquote or
-   `<pasted_content>` block, not a sidechain or meta line. Otherwise
+   no agent or harness wrapper, not inside a fence or blockquote, not a
+   sidechain or meta line. Text he pasted into the turn counts as his words.
+   Otherwise
    `instruction_not_found`. A short answer below §6.4's 8 characters
    ("yes") passes when it is his whole turn; when several of his turns
    hold the span, the latest is the instruction.
@@ -4948,7 +4954,8 @@ whitespace or `:`. It may sit anywhere in a sentence. These never hold a
 marker, because they are text about scribe or text he did not write:
 
 - code fences, indented code and inline code spans (`` `#scribe` ``);
-- blockquotes and `<pasted_content>` blocks (as §4.1 today);
+- blockquotes (as §4.1 today; a `<pasted_content>` block is his text and
+  may hold a marker);
 - a span in double quotes on the same line (`"…"` or `“…”`).
 
 A turn with a marker is a **marked turn**. Its markers are numbered from 1
@@ -6993,8 +7000,8 @@ session.
   reference of a handoff against its transcript (refusing a quote that is
   not a verbatim span of at least `verbatim::MIN_QUOTE_CHARS` = 8
   characters after normalization of one of the user's typed turns in that
-  session's transcript, `quote_not_found`; assistant turns, pasted blocks
-  and synthetic harness lines do not count), and `entry update` refuses
+  session's transcript, `quote_not_found`; assistant turns and synthetic
+  harness lines do not count, text he pasted does), and `entry update` refuses
   adding, removing or replacing a handoff's `session:` reference
   (`handoff_session`) while still allowing edits to body, topics and
   non-session `related` references (`task:`, `pr:`, `repo:`).
@@ -7134,8 +7141,8 @@ scribe entry add --tag <tag> --author <name> --project <project> \
   session:<id>` are both required (`quote_required`), and `--quote` must be
   a verbatim span (at least `verbatim::MIN_QUOTE_CHARS` = 8 normalized
   characters) of one of the user's plainly typed turns in that session's
-  transcript (`quote_not_found`; pasted blocks, synthetic harness lines and
-  assistant turns do not count). Works in off sessions without creating a
+  transcript (`quote_not_found`; synthetic harness lines and assistant turns
+  do not count, text he pasted does). Works in off sessions without creating a
   session record or switching the session on. A quote that `Redactor::mask`
   would alter is refused (`needs_redaction`) so stored quotes remain both
   unredacted secrets-free text and verbatim. The shared `covering_entry`
@@ -7297,8 +7304,8 @@ explicit `--provider`, composition resolves these variables in that order;
 an explicit provider uses only its own variable and never falls back. Scribe
 checks the supplied quote against the user’s
 own words in a typed turn of its local transcript. Claude history copied
-from a different session, pasted material and agent-originated turns cannot
-authorize an open. Codex uses host-attributed user input. The audit line
+from a different session and agent-originated turns cannot authorize an
+open; text he pasted into his own turn can. Codex uses host-attributed user input. The audit line
 records the group, session and message ids. The user’s quoted text stays
 in the transcript. Opening gives consent to store the user's typed turns of
 member sessions while the group is open. Seat selection takes a separate join,

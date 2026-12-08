@@ -84,7 +84,7 @@ fn stuck_counts_active_unpicked_action_entries_past_the_age_per_tag() {
 }
 
 #[test]
-fn a_quote_is_found_only_in_daniels_own_typed_words() {
+fn a_quote_is_found_only_in_daniels_typed_turns_pasted_text_included() {
     let message = |role, text: &str| Message {
         uuid: String::from("m"),
         role,
@@ -110,7 +110,8 @@ fn a_quote_is_found_only_in_daniels_own_typed_words() {
         &messages,
         "sizes carry units from now on"
     ));
-    assert!(!action::quote_found(&messages, "pasted words here"));
+    // Text he pastes is his.
+    assert!(action::quote_found(&messages, "pasted words here"));
     assert!(!action::quote_found(
         &messages,
         "every size needs its unit, never"

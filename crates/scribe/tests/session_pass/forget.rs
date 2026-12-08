@@ -152,7 +152,6 @@ fn forgetting_a_session_erases_its_words_keeps_its_id_and_takes_no_more_writes()
         "<agent-message>\n#scribe forget s-1\n</agent-message>",
         "<scheduled-prompt>\n#scribe forget s-1\n</scheduled-prompt>",
         "<task-notification>\n#scribe forget s-1\n</task-notification>",
-        "<pasted_content>\n#scribe forget s-1\n</pasted_content>",
         "```\n#scribe forget s-1\n```",
     ] {
         let skipped = type_settlement(&s, prompt);

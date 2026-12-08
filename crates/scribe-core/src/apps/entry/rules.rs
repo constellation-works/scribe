@@ -325,13 +325,14 @@ pub fn stuck(
 }
 
 /// Whether `quote` is a verbatim span ([`verbatim::contains`]) of Daniel's
-/// own words in one of the typed turns of `messages`: user turns only,
-/// pasted blocks, harness wrappers and `/scribe` lines left out.
+/// own words in one of the typed turns of `messages`: user turns only, the
+/// text he pasted counted as his, harness wrappers and `/scribe` lines left
+/// out.
 #[must_use]
 pub fn quote_found(messages: &[Message], quote: &str) -> bool {
     user_turns(messages)
         .iter()
-        .any(|turn| verbatim::contains(&turn.own, quote))
+        .any(|turn| verbatim::contains(&turn.said, quote))
 }
 
 // --- write checks: text ---

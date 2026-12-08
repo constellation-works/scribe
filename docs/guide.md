@@ -531,8 +531,8 @@ runs `scribe --provider antigravity hook <event>`. The wrapper uses
   output omits the `Last group` section and JSON omits `last_group` when that
   project has no group.
 - `UserPromptSubmit` runs `scribe hook user-prompt-submit`. It echoes each
-  `#scribe` marker of the typed prompt (code fences, blockquotes, pasted
-  blocks and quoted mentions are skipped), applies each whole-line
+  `#scribe` marker of the typed prompt (code fences, blockquotes and quoted
+  mentions are skipped; text you paste counts as typed), applies each whole-line
   `#scribe approve|reject|retire|forget`, and replies with what it marked,
   settled or refused.
 - `Stop` runs `scribe hook stop`. It hands the session's open markers to the
