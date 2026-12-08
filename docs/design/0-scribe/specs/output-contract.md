@@ -837,7 +837,8 @@ no action is needed, even beside a settled one.
 
 (Format 22, 2_design.md §14.) A `#scribe` marker, inside a sentence or
 opening a line that is not a settling command (§14.6; outside inline code,
-double quotes, fences, blockquotes, indented code and pasted content),
+double quotes, fences, blockquotes and indented code, including eligible
+text pasted into the user's own turn),
 writes nothing at submit and calls no model.
 The `UserPromptSubmit` reply echoes `scribe: marked — cataloged after the
 reply` (`marked <n> times` for several markers), with the agent note
