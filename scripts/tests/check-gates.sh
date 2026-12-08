@@ -2200,6 +2200,13 @@ repo_dual_alias_cases=(
   "type-path|type Handle = super::Dual; pub fn go(dual: Handle) { Handle::run(&dual); }"
   "chained-use|use super::Dual as First; use self::First as Second; pub fn go(dual: Second) { Second::run(&dual); }"
   "type-chain|use super::Dual as First; type Handle = First; pub fn go(dual: Handle) { Handle::run(&dual); }"
+  "type-lifetime|type Handle<'s> = super::Dual<'s>; pub fn go(dual: Handle<'_>) { Handle::run(&dual); }"
+  "type-default-arg|type Handle<'s, A = super::ReadOnly> = super::Dual<'s, A>; pub fn go(dual: Handle<'_>) { Handle::run(&dual); }"
+  "type-default-arrow|type Handle<'s, F = fn() -> u8> = super::Dual<'s>; pub fn go(dual: Handle<'_>) { Handle::run(&dual); }"
+  "type-default-nested|type Handle<'s, A = Vec<Option<u8>>> = super::Dual<'s, A>; pub fn go(dual: Handle<'_>) { Handle::run(&dual); }"
+  "type-default-const-block|type Handle<'s, const B: bool = { 1 >= 0 }> = super::Dual<'s>; pub fn go(dual: Handle<'_>) { Handle::run(&dual); }"
+  "type-generic-import|use super::Dual; type Handle<T> = Dual<T>; pub fn go(dual: Handle<u8>) { Handle::run(&dual); }"
+  "type-generic-chain|type First<'s> = super::Dual<'s>; type Handle<'s> = First<'s>; pub fn go(dual: Handle<'_>) { Handle::run(&dual); }"
 )
 for alias_case in "${repo_dual_alias_cases[@]}"; do
   alias_name=${alias_case%%|*}
@@ -2220,6 +2227,31 @@ expect pass check-dependency-direction.sh "$repo_dual_alias_unrelated" "type ali
 repo_dual_alias_test_only=$(repo_dual_alias_tree order-repo-dual-alias-test-only \
   'use super::Dual; pub struct Local; impl Local { pub fn run(&self) {} } pub fn go(dual: Dual) { dual.core_only(); Local.run(); } #[cfg(test)] use super::super::Dual as Local; #[cfg(test)] type Other = Dual;')
 expect pass check-dependency-direction.sh "$repo_dual_alias_test_only" "a test-only as/type alias does not leak into production receiver filtering"
+
+# A generic alias keeps its parameters, so a constructor call through it still
+# reaches the parent handle; a test-only generic alias and a generic alias of an
+# unrelated type do not reach it.
+repo_dual_alias_ctor=$(repo_dual_alias_tree order-repo-dual-alias-ctor \
+  "type Handle<'s> = super::Dual<'s>; pub fn go(u: &()) -> Handle<'_> { Handle::from_unit(u) }")
+cat >>"$repo_dual_alias_ctor/crates/scribe-store/src/repository/entries.rs" <<'EOF2'
+impl Dual {
+    pub(crate) fn from_unit(_u: &()) {}
+}
+EOF2
+expect fail check-dependency-direction.sh "$repo_dual_alias_ctor" "Dual::from_unit through a generic alias catches upward edge"
+if ! grep -Fq "scribe-store::repository: messages imports entries, which is not lower" "$work/out"; then
+  echo "check-gates: FAIL: generic alias constructor lacks the canonical diagnostic" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
+repo_dual_alias_test_only_generic=$(repo_dual_alias_tree order-repo-dual-alias-test-only-generic \
+  "use super::Dual; pub struct Local; impl Local { pub fn run(&self) {} } pub fn go(dual: Dual) { dual.core_only(); Local.run(); } #[cfg(test)] type Local<'s> = super::Dual<'s>;")
+expect pass check-dependency-direction.sh "$repo_dual_alias_test_only_generic" "a test-only generic alias does not leak into production receiver filtering"
+
+repo_dual_alias_unrelated_generic=$(repo_dual_alias_tree order-repo-dual-alias-unrelated-generic \
+  "use super::Dual; pub struct Local<'s>(core::marker::PhantomData<&'s ()>); impl Local<'_> { pub fn run(&self) {} } type Other<'s> = Local<'s>; pub fn go(dual: Dual) { dual.core_only(); Other::run(&Local(core::marker::PhantomData)); }")
+expect pass check-dependency-direction.sh "$repo_dual_alias_unrelated_generic" "a generic type alias of an unrelated local type creates no sibling edge"
 
 # --- test cfg attributes are read as attributes (ORB-28901) ------------------
 # A test-only cfg is read from the attribute itself. Text that only looks like
