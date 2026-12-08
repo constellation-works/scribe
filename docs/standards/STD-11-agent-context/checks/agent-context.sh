@@ -52,10 +52,10 @@ paragraph_check() {
           if (standard == "11" && NR == 1 && line == "---") { fm=1; next }
           if (fm) { if (line == "---") fm=0; next }
           # Tooling-managed blocks: the legacy sync block and the block Canon writes.
-          # A marker counts only outside fences and inline code spans and on its own
-          # line, so a literal marker in an example never opens managed mode and the
-          # prose after the example stays subject to the limit.
-          bare=line; gsub(/`[^`]*`/, "", bare); sub(/^[ \t]+/, "", bare); sub(/[ \t]+$/, "", bare)
+          # A marker counts only outside fences and on its own line, so a literal marker
+          # in an example never opens managed mode and the prose after the example stays
+          # subject to the limit.
+          bare=line; sub(/^[ \t]+/, "", bare); sub(/[ \t]+$/, "", bare)
           if (!managed && !fence && bare == "<!-- constellation-standards:begin -->") { flush(); managed="<!-- constellation-standards:end -->"; next }
           if (!managed && !fence && bare == "<!-- canon:begin -->") { flush(); managed="<!-- canon:end -->"; next }
           if (managed) { if (bare == managed) managed=""; next }
