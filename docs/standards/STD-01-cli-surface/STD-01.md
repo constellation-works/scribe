@@ -9,7 +9,7 @@ concern: "Does the command surface keep its contract with scripts and people: gr
 created_date: 2026-09-26
 updated_date: 2026-11-29
 last_validated: 2026-09-26
-related: [STD-02-rust-architecture-and-errors, STD-03-concurrency-and-process-safety, STD-04-testing-and-verification, STD-05-security-boundaries]
+related: [STD-02-architecture-and-errors, STD-03-concurrency-and-process-safety, STD-04-testing-and-verification, STD-05-security-boundaries]
 binds:
   tags: [cli]
   globs: ["**/cli.rs", "**/cli/**", "**/help.rs", "**/usage_error.rs", "**/parse.rs", "**/main.rs", "**/command/**", "**/commands/**", "**/output/**", "**/tests/goldens/**", "**/tests/help_goldens/**", "**/tests/output_goldens/**", "**/cli.py"]

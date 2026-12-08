@@ -9,7 +9,7 @@ concern: "Does the source read the same way everywhere: names, layout and idiom?
 created_date: 2026-11-25
 updated_date: 2026-12-08
 last_validated: 2026-11-25
-related: [STD-02-rust-architecture-and-errors, STD-09-project-docs]
+related: [STD-02-architecture-and-errors, STD-09-project-docs]
 binds:
   globs: ["**/*.rs", "**/*.py", "**/*.ts", "**/*.tsx", "**/*.sh"]
 ---
