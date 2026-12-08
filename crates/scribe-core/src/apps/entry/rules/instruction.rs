@@ -567,14 +567,20 @@ pub fn own_words(text: &str) -> String {
 /// Contiguous spans of his own words in a typed turn: code fences and
 /// blockquotes left out (splitting into a new span wherever lines were
 /// dropped so a quote cannot span across removed markup), pasted text kept
-/// as his.
+/// as his: lines the harness paste tags alone separate stay in one span.
 #[must_use]
 pub fn own_word_segments(text: &str) -> Vec<String> {
+    let paste_only: std::collections::HashSet<u32> =
+        capture::paste_tag_only_lines(text).into_iter().collect();
     let mut segments = Vec::new();
     let mut current = String::new();
     let mut prev_line: Option<u32> = None;
     for (line_no, line) in capture::plain_lines(text) {
-        if prev_line.is_some_and(|prev| line_no != prev + 1) && !current.is_empty() {
+        let continues = prev_line.is_some_and(|prev| {
+            let next = prev.saturating_add(1);
+            line_no == next || (next..line_no).all(|skipped| paste_only.contains(&skipped))
+        });
+        if !continues && !current.is_empty() {
             segments.push(std::mem::take(&mut current));
         }
         if !current.is_empty() {
