@@ -94,7 +94,12 @@ pub(crate) fn quote<E: PortError>(
         match ctx.transcripts.read(provider, &path) {
             Ok(bytes) => {
                 let messages = crate::transcript::parse(&bytes);
-                Ok(crate::action::quote_found(&messages, quote))
+                // Pasted text is his only in a turn the provider's origin
+                // checks admit as human; his own typing needs no more.
+                Ok(crate::action::quote_found(&messages, quote)
+                    || verified_words(provider, id, &bytes)
+                        .iter()
+                        .any(|words| crate::verbatim::contains(words, quote)))
             }
             Err(err) => {
                 tracing::warn!(path = %path.display(), %err, "cannot read the transcript");
@@ -365,6 +370,24 @@ fn not_found(flag: &str) -> crate::Error {
         message: format!(
             "{flag} must be verbatim in a typed turn in a named session on this host; a short quote must be the whole turn"
         ),
+    }
+}
+
+/// The words of each turn the provider's origin checks admit as Daniel's,
+/// pasted text in place: the text a pasted span of a quote may come from.
+/// A Claude turn the harness or an agent originated, or one wrapped as a
+/// harness message, has none; code fences and blockquotes stay out.
+fn verified_words(provider: Provider, session: &SessionId, bytes: &[u8]) -> Vec<String> {
+    match provider {
+        Provider::ClaudeCode => instruction::claude_session_conversation(bytes, session)
+            .into_iter()
+            .filter(|turn| turn.interactive || turn.entrypoint.is_none())
+            .filter_map(|turn| turn.typed)
+            .collect(),
+        Provider::Antigravity | Provider::Codex => typed_turns(provider, session, bytes)
+            .into_iter()
+            .map(|(_, words)| words)
+            .collect(),
     }
 }
 
