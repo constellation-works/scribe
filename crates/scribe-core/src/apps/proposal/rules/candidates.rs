@@ -94,12 +94,12 @@ pub(crate) fn fire(tag: &TagDef, own: &str) -> Option<trigger::Fired> {
     trigger::first_fired(triggers, &own_lines(own))
 }
 
-/// Whether Daniel marked the turn whose own words are `own` (2_design.md
+/// Whether Daniel marked the supplied turn (2_design.md
 /// §5.3, §14.7): a `#scribe` marker inside a sentence, as
 /// [`crate::annotation::marks`] finds it (refused markers included, and
 /// since §14.6 every line-start form but a settling command), or a line
 /// that opens with the marker, which adds the form-4 settling lines. Fenced, quoted
-/// and pasted lines hold neither, as `capture::plain_lines` leaves them out.
+/// lines hold neither; pasted text is included when the whole turn is supplied.
 /// The pass skips the whole turn; it never reads `marks.json`.
 pub(crate) fn is_marked(own: &str) -> bool {
     !crate::annotation::marks(own).is_empty()
@@ -327,7 +327,13 @@ pub fn candidate_drafts(
             // The original text check also rejects a span joined across pasted data
             // or a window's truncation marker.
             let own = match message.role {
-                Speaker::User => transcript::user_turn(message)?.own,
+                Speaker::User => {
+                    let turn = transcript::user_turn(message)?;
+                    if is_marked(&turn.said) {
+                        return None;
+                    }
+                    turn.own
+                }
                 Speaker::Assistant => raw.trim().to_owned(),
             };
             if !own_span(&own, &answer.quote) || !raw.contains(&answer.quote) {

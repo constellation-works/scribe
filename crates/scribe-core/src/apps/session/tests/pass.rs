@@ -523,6 +523,49 @@ fn repair_never_places_a_relocated_segment_after_a_start_the_model_kept() {
 }
 
 #[test]
+fn candidate_verification_rechecks_the_complete_turn_including_paste() {
+    use crate::models::EntryCandidateAnswer;
+    let quote = "I prefer short names for every build.";
+    let pasted = "I prefer long names for every build.";
+    let turns = vec![
+        message(
+            "marked",
+            Speaker::User,
+            &format!(
+                "{quote}\n<pasted_content>#scribe preferences: use short names</pasted_content>"
+            ),
+        ),
+        message(
+            "plain",
+            Speaker::User,
+            &format!("{quote}\n<pasted_content>{pasted}</pasted_content>"),
+        ),
+    ];
+    let claim = |id: &str, text: &str| EntryCandidateAnswer {
+        quote: text.to_owned(),
+        message: id.to_owned(),
+        tag: "preferences".to_owned(),
+        context: "The user discussed build names. The user prefers short names.".to_owned(),
+        subject: "build names".to_owned(),
+        ..Default::default()
+    };
+    let claims = [
+        claim("marked", quote),
+        claim("plain", pasted),
+        claim("plain", quote),
+    ];
+    let drafts = pass::candidate_drafts(
+        &claims,
+        &turns,
+        &session("s-1", T0),
+        &crate::tag::TagTable::defaults(),
+    );
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].candidate.quote, quote);
+    assert_eq!(drafts[0].candidate.cite.message.as_deref(), Some("plain"));
+}
+
+#[test]
 fn a_claim_needs_a_subject_and_a_context_within_their_bounds() {
     use crate::models::{EntryCandidateAnswer, FiringTurn};
     let turns: Vec<Message> = (1..=5)

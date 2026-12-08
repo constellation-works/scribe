@@ -13,8 +13,8 @@ use crate::models::SessionWindowInput;
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState};
 use crate::{
-    Config, Label, Project, Provider, Redactor, SessionControl, SessionId, SessionRecord, memory,
-    pass, transcript,
+    Config, Label, Project, Provider, Redactor, SessionControl, SessionId, SessionRecord, Speaker,
+    memory, pass, transcript,
 };
 
 pub use workflow::{
@@ -278,7 +278,25 @@ impl<E: PortError> Job<'_, E> {
         });
         // The trigger gate (2_design.md §11.2): no Daniel turn in the
         // window fires a capture tag's trigger, no claim is requested.
-        let (turns, rules) = pass::capture_request(&self.config.tags, &request.messages);
+        // Check the complete original turn, including paste and text beyond a
+        // window cut, before considering its own words for triggers.
+        let eligible: Vec<_> = request
+            .messages
+            .iter()
+            .filter(|message| {
+                message.role != Speaker::User
+                    || data
+                        .messages
+                        .iter()
+                        .find(|original| {
+                            original.uuid == message.uuid && original.role == Speaker::User
+                        })
+                        .and_then(transcript::user_turn)
+                        .is_some_and(|turn| !crate::apps::proposal::is_marked(&turn.said))
+            })
+            .cloned()
+            .collect();
+        let (turns, rules) = pass::capture_request(&self.config.tags, &eligible);
         request.candidate_limit = if turns.is_empty() {
             0
         } else {

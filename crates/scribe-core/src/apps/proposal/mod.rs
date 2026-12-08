@@ -25,6 +25,7 @@ use crate::{AuthorName, Cite, Proposal, ProposalFilter, Redactor, Store};
 
 pub use list::ListInput;
 pub use rules::candidates;
+pub(crate) use rules::candidates::is_marked;
 pub use rules::candidates::{
     MAX_CANDIDATES, MAX_COLLECTED, admission, candidate_drafts, candidate_exclusions,
     capture_request, write_exclusions,
