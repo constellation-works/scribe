@@ -302,9 +302,12 @@ hold, in ten slices. It is approved; slices 1 (`driver/` and `codec/`), 2 (`lega
 `repository/messages.rs`), 5 (the documents: entries, proposals, tags, marks and
 pickups with their shared SQL in `repository/documents.rs`, and the format stamps in
 `repository/stamps.rs`) and 6 (the group handle, roster and membership rows, close
-evidence and Claude capture in `repository/groups/`) are built. `db/mod.rs`
-temporarily re-exports folded helpers for the remaining database families and the
-importer, and `db/sessions.rs` calls group membership erasure in
+evidence and Claude capture in `repository/groups/`) are built. `db/documents.rs`
+holds the `scribe export` output, the format stamps live in `repository/stamps.rs`
+(called directly by `db/write.rs`), and `db/mod.rs` temporarily re-exports the
+folded message (`repository/messages.rs`) and document-SQL
+(`repository/documents.rs`) helpers for the remaining database families and the
+importer; `db/sessions.rs` calls group membership erasure in
 `repository/groups/`. The cycle gate checks the folded leaves separately.
 
 Invariants:

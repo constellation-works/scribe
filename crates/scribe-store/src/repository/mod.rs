@@ -313,8 +313,9 @@ impl ReadContext<'_> {
         db::is_forgotten(conn, id)
     }
 
-    /// Run `f` on a read-only connection to `scribe.db` under `root`, as the
-    /// folded handles read it.
+    /// Run `f` on `scribe.db` under `root`, as the folded handles read it:
+    /// the write's own connection inside a store write on this thread, so a
+    /// [`Tx`] read sees its pending writes, else a read-only connection.
     pub(crate) fn read_database<T: Default>(
         root: &Path,
         f: impl FnOnce(&db::Conn, u32, &Path) -> Result<T>,

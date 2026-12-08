@@ -301,8 +301,9 @@ pub(crate) fn mark_moved(
     Ok(())
 }
 
-/// Run `f` on a read-only connection when the documents live in the
-/// database; `None` when they are still files (or there is no database).
+/// Run `f` on the write's connection inside a store write, else a read-only
+/// connection, when the documents live in the database; `None` when they are
+/// still files (or there is no database).
 pub(crate) fn read<T>(
     root: &Path,
     f: impl FnOnce(&Connection, u32, &Path) -> Result<T>,

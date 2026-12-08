@@ -27,9 +27,9 @@
 //!     the legacy import first (`legacy/import.rs`);
 //!   - `db/locks`: the session and Codex-ingestion locks and rebuild
 //!     checkpoints;
-//!   - `db/documents`: the format stamps and their part of `scribe export`;
-//!     document reads and whether they moved into `scribe.db` belong to
-//!     [`repository::ReadContext`];
+//!   - `db/documents`: `scribe export` output for the database documents;
+//!     document reads and writes belong to their handles in `repository/`
+//!     and the format stamps to `repository/stamps.rs`;
 //! - `legacy/`: the file store's archives, the one-time importer and the
 //!   refusal of a file store whose records never moved in (phase 8):
 //!   - `legacy/import`: the importer, run at the start of every write
