@@ -31,6 +31,7 @@ use scribe_store::TagTable;
 use scribe_store::entry::{EntryId, TagName};
 use scribe_store::record::{Topic, Topics};
 use scribe_store::session::SessionId;
+use std::borrow::Cow;
 use std::fmt;
 
 /// The marker that opens a `#scribe` line, or marks a turn anywhere in a
@@ -270,6 +271,13 @@ impl Mark {
     }
 }
 
+/// A harness paste tag found by [`next_paste_tag`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PasteTag {
+    Open,
+    Close,
+}
+
 /// Every settling line of `prompt` (form 4), in order, parsed. A `#scribe`
 /// line that does not open with a settling verb is a marker, not a command,
 /// and is not here (`crate::annotation::marks` has it).
@@ -277,7 +285,7 @@ impl Mark {
 pub fn scan(prompt: &str) -> Vec<Parsed> {
     lines(prompt)
         .into_iter()
-        .filter_map(|(line, said)| parse(line, said))
+        .filter_map(|(line, said)| parse(line, &said))
         .collect()
 }
 
@@ -293,7 +301,7 @@ pub fn settles(said: &str) -> bool {
 /// block's lines are read as his. Empty for a prompt with no `#scribe` line, which
 /// is most of them.
 #[must_use]
-pub fn lines(prompt: &str) -> Vec<(u32, &str)> {
+pub fn lines(prompt: &str) -> Vec<(u32, Cow<'_, str>)> {
     plain_lines(prompt)
         .into_iter()
         .filter(|(_, line)| is_instruction(line.trim_start()))
@@ -306,11 +314,13 @@ pub fn lines(prompt: &str) -> Vec<(u32, &str)> {
 /// lines are his words like any other: only its tags are left out, and a
 /// line holding nothing but a tag is dropped.
 #[must_use]
-pub fn plain_lines(prompt: &str) -> Vec<(u32, &str)> {
+pub fn plain_lines(prompt: &str) -> Vec<(u32, Cow<'_, str>)> {
     let mut found = Vec::new();
     let mut fence: Option<(char, usize)> = None;
+    let mut pasting = false;
     for (index, raw) in prompt.split('\n').enumerate() {
-        let Some(line) = without_paste_tags(raw.strip_suffix('\r').unwrap_or(raw)) else {
+        let Some(line) = without_paste_tags(raw.strip_suffix('\r').unwrap_or(raw), &mut pasting)
+        else {
             continue;
         };
         let trimmed = line.trim_start();
@@ -335,29 +345,58 @@ pub fn plain_lines(prompt: &str) -> Vec<(u32, &str)> {
     found
 }
 
-/// `line` with a `<pasted_content …>` opening tag before its text and a
-/// `</pasted_content …>` closing tag after it cut away; `None` when a tag was
-/// all the line held. The harness wraps whatever he pastes in these tags.
-fn without_paste_tags(line: &str) -> Option<&str> {
+/// The first harness paste wrapper in `text`: its kind and the byte range of
+/// the whole tag, `>` included. An opening tag is `<pasted_content` then
+/// whitespace or `>`; a closing tag is `</pasted_content` then whitespace or
+/// `>` (the desktop app repeats the block's id in it), found only while
+/// `inside` a block, so a closing-looking literal with no wrapper before it
+/// and a longer name such as `</pasted_content_examples>` are typed text.
+pub(crate) fn next_paste_tag(
+    text: &str,
+    inside: bool,
+) -> Option<(PasteTag, std::ops::Range<usize>)> {
     const OPEN: &str = "<pasted_content";
     const CLOSE: &str = "</pasted_content";
+    let mut from = 0;
+    while let Some(lt) = text[from..].find('<').map(|i| from + i) {
+        from = lt + 1;
+        let tail = &text[lt..];
+        let (kind, name) = if tail.starts_with(OPEN) {
+            (PasteTag::Open, OPEN)
+        } else if inside && tail.starts_with(CLOSE) {
+            (PasteTag::Close, CLOSE)
+        } else {
+            continue;
+        };
+        let after = &tail[name.len()..];
+        if !after.starts_with(|c: char| c == '>' || c.is_whitespace()) {
+            continue;
+        }
+        if let Some(end) = after.find('>') {
+            return Some((kind, lt..lt + name.len() + end + 1));
+        }
+    }
+    None
+}
+
+/// `line` with its harness paste tags cut away and everything else kept;
+/// `None` when a tag was all the line held. `inside` is whether an earlier
+/// line left a block open, and is updated for the next line.
+fn without_paste_tags<'a>(line: &'a str, inside: &mut bool) -> Option<std::borrow::Cow<'a, str>> {
+    let mut out = String::new();
     let mut rest = line;
     let mut tagged = false;
-    if let Some(at) = rest.find(OPEN).filter(|at| rest[..*at].trim().is_empty())
-        && let Some(end) = rest[at..].find('>')
-    {
-        rest = &rest[at + end + 1..];
+    while let Some((kind, range)) = next_paste_tag(rest, *inside) {
+        out.push_str(&rest[..range.start]);
+        rest = &rest[range.end..];
+        *inside = kind == PasteTag::Open;
         tagged = true;
     }
-    if let Some(at) = rest.find(CLOSE)
-        && rest[at..]
-            .find('>')
-            .is_some_and(|end| rest[at + end + 1..].trim().is_empty())
-    {
-        rest = &rest[..at];
-        tagged = true;
+    if !tagged {
+        return Some(std::borrow::Cow::Borrowed(line));
     }
-    (!tagged || !rest.trim().is_empty()).then_some(rest)
+    out.push_str(rest);
+    (!out.trim().is_empty()).then_some(std::borrow::Cow::Owned(out))
 }
 
 /// A fence opener or closer: three or more backticks or tildes.
@@ -529,6 +568,7 @@ pub fn marks(text: &str) -> Vec<Mark> {
     let mut found = Vec::new();
     for (line, said) in plain_lines(text) {
         // A settling line is a command (form 4); an indented line is code.
+        let said = said.as_ref();
         if settles(said) || said.starts_with("    ") || said.starts_with('\t') {
             continue;
         }

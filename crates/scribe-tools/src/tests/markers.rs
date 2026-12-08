@@ -342,3 +342,55 @@ fn a_settling_verb_a_bad_opener_and_a_fourth_marker_are_refused_before_any_call(
     assert_eq!(four[3].problem, Some(MarkProblem::TooMany));
     assert_eq!(MarkProblem::TooMany.code(), "too_many_marks");
 }
+
+/// The text of each plain line of `prompt`, tags cut away.
+fn plain(prompt: &str) -> Vec<String> {
+    capture::plain_lines(prompt)
+        .into_iter()
+        .map(|(_, line)| line.into_owned())
+        .collect()
+}
+
+#[test]
+fn only_the_harness_paste_wrappers_are_cut_and_typed_look_alikes_stay() {
+    // A longer tag name, or a closing tag with no block open, is typed text.
+    for text in [
+        "see </pasted_content_examples> for that",
+        "the </pasted_content> tag closes a block",
+        "<pasted_content_examples> and </pasted_content_examples>",
+        "an opening <pasted_contents> look-alike",
+    ] {
+        assert_eq!(plain(text), [text], "{text}");
+    }
+    // A wrapper with surrounding prose on one line leaves both and the paste.
+    assert_eq!(
+        plain("before <pasted_content id=\"7\">middle</pasted_content id=\"7\"> after"),
+        ["before middle after"]
+    );
+    assert_eq!(
+        plain("a <pasted_content>b</pasted_content> c <pasted_content>d</pasted_content> e"),
+        ["a b c d e"]
+    );
+    // A multi-line block keeps its lines; the tag-only lines go.
+    assert_eq!(
+        plain("one\n<pasted_content id=\"1\">\ntwo\nthree</pasted_content id=\"1\">\nfour"),
+        ["one", "two", "three", "four"]
+    );
+    // A block left open runs on; a closing look-alike after it closes it.
+    assert_eq!(plain("<pasted_content>\ntwo\nthree"), ["two", "three"]);
+}
+
+#[test]
+fn a_mixed_inline_wrapper_leaves_no_markup_and_its_marker_marks() {
+    let text = "keep <pasted_content>#scribe idea: x</pasted_content> going";
+    assert_eq!(plain(text), ["keep #scribe idea: x going"]);
+    assert_eq!(annotation::marks(text).len(), 1);
+    // Fenced and quoted mentions of a wrapper stay excluded.
+    for text in [
+        "```\n<pasted_content>#scribe approve p-1</pasted_content>\n```",
+        "> <pasted_content>#scribe approve p-1</pasted_content>",
+    ] {
+        assert!(capture::lines(text).is_empty(), "{text}");
+        assert!(annotation::marks(text).is_empty(), "{text}");
+    }
+}

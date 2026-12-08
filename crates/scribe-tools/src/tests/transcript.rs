@@ -349,3 +349,31 @@ fn a_queued_message_he_typed_is_a_user_turn_and_other_queued_lines_are_not() {
     assert_eq!(own, ["can you create the scribe group"]);
     assert_eq!(transcript::survey(raw.as_bytes()).user_turns, 1);
 }
+
+fn said_of(text: &str) -> String {
+    let raw = format!("{}\n", user("u-1", "2026-10-15T10:00:00Z", text));
+    let messages = transcript::parse(raw.as_bytes());
+    let turns = transcript::user_turns(&messages);
+    assert_eq!(turns.len(), 1, "{text}");
+    turns[0].said.clone()
+}
+
+#[test]
+fn a_turn_reads_as_typed_with_only_its_matching_paste_wrappers_cut() {
+    // Typed look-alikes survive whole.
+    for text in [
+        "see </pasted_content_examples> here",
+        "a stray </pasted_content> tag alone",
+        "an <pasted_contents> look-alike",
+    ] {
+        assert_eq!(said_of(text), text);
+    }
+    assert_eq!(
+        said_of("a <pasted_content id=\"1\">b</pasted_content id=\"1\"> c"),
+        "a b c"
+    );
+    assert_eq!(
+        said_of("one\n<pasted_content id=\"1\">\ntwo\n</pasted_content id=\"1\">\nthree"),
+        "one\ntwo\nthree"
+    );
+}
