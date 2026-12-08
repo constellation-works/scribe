@@ -5694,7 +5694,7 @@ scribe's own, and why:
 ## Split large Rust modules where responsibilities diverge
 
 **Recorded:** 2026-11-26 · ORB-28769
-**Standard:** [STD-02@8 §R18](../../standards/STD-02-rust-architecture-and-errors/STD-02.md#logging-contracts-and-size)
+**Standard:** [STD-02@8 §R18](../../standards/STD-02-architecture-and-errors/STD-02.md#logging-contracts-and-size)
 **Code anchors:** the files marked **Keep** in the table below, each over 800 lines by design (for example `crates/scribe-core/src/apps/session/rebuild.rs` and `crates/scribe-core/src/apps/session/pass/run/workflow.rs`)
 **Principles:** CP-5, CP-6: each split or keep follows the subject a file owns, judged on measured line and method counts. CP-1 over CP-4: a Keep stays over 800 lines where its steps share an invariant, at the cost of a larger read for each reader.
 
@@ -5798,7 +5798,7 @@ files can be reassessed when their responsibilities change.
 ## Entry provenance and memory journal scrubbing are storage mechanisms
 
 **Recorded:** 2026-11-26 · ORB-28766
-**Standard:** [STD-02@8 §R40 and §R24](../../standards/STD-02-rust-architecture-and-errors/STD-02.md)
+**Standard:** [STD-02@8 §R40 and §R24](../../standards/STD-02-architecture-and-errors/STD-02.md)
 **Code anchors:** `crates/scribe-store/src/codec/entry.rs::validate_entry`,
 `crates/scribe-store/src/repository/documents.rs::entries` and `put_entry`, `crates/scribe-store/src/db/memory.rs::Writer::scrub_journal`
 in `scribe-store`, and `crates/scribe-core/src/apps/proposal/verbs.rs::write_candidate_entry` in
@@ -5917,7 +5917,7 @@ What stays in scribe, per the cw-kit design:
 ## Store file lint expectations stay statement-scoped
 
 **Recorded:** 2026-11-26 · [ORB-28904]
-**Standard:** [STD-02@8 §R6 and §R35](../../standards/STD-02-rust-architecture-and-errors/STD-02.md)
+**Standard:** [STD-02@8 §R6 and §R35](../../standards/STD-02-architecture-and-errors/STD-02.md)
 **Code anchors:** `crates/scribe-store/src/driver/files.rs`, `clippy.toml`, `scripts/tests/check-gates.sh`
 
 ### Context
@@ -5957,7 +5957,7 @@ cw-sqlite” diagnostic.
 **Superseded by:** [Scribe prepares and verifies model work that Orbit runs](#scribe-prepares-and-verifies-model-work-that-orbit-runs)
 
 **Recorded:** 2026-11-26 · [ORB-28889]
-**Standard:** [STD-02@8 §R6 and §R35](../../standards/STD-02-rust-architecture-and-errors/STD-02.md), [STD-03@2 §R2](../../standards/STD-03-concurrency-and-process-safety/STD-03.md)
+**Standard:** [STD-02@8 §R6 and §R35](../../standards/STD-02-architecture-and-errors/STD-02.md), [STD-03@2 §R2](../../standards/STD-03-concurrency-and-process-safety/STD-03.md)
 **Code anchors:** `crates/scribe-core/src/providers/cli.rs#supervise`, `crates/scribe-core/src/providers/cli.rs#drain`, `clippy.toml`, `scripts/tests/check-gates.sh`
 
 ### Context
