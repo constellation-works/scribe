@@ -55,7 +55,7 @@ impl Store {
                 } else {
                     let entry = codec::decode_entry(path, text.as_bytes())?;
                     let fail = |e| db::db_error("seed", path, e);
-                    db::docs::put_entry(conn, path, &entry, false, fail)?;
+                    crate::repository::documents::put_entry(conn, path, &entry, false, fail)?;
                 }
             }
             Ok(())
@@ -76,12 +76,12 @@ fn seed_document(conn: &db::Conn, path: &Path, text: &str) -> Result<()> {
         ));
     }
     if let Some(proposals) = doc.proposals {
-        let before = db::docs::claims(conn, path)?;
+        let before = crate::repository::documents::claims(conn, path)?;
         let mut after = before.clone();
         after.extend(proposals);
         codec::check_proposals(path, &after)?;
         let fail = |e| db::db_error("seed", path, e);
-        db::docs::put_claims(conn, path, &before, &after, fail)?;
+        crate::repository::documents::put_claims(conn, path, &before, &after, fail)?;
     }
     if doc.sessions.is_some() || doc.codex_cursors.is_some() {
         let before = db::sessions::control(conn, path)?;

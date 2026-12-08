@@ -206,12 +206,12 @@ pub(crate) mod archive_import {
             for (id, tombstone) in db::sessions::forgotten(conn, db::schema(), db)? {
                 scrub_session(conn, db, &id, Some(tombstone.number))?;
             }
-            let pending = db::docs::pending_archive_forgets(conn, db)?;
+            let pending = db::pending_archive_forgets(conn, db)?;
             for item in &pending {
                 forget::scrub_pending_entry(conn, db, item)?;
             }
             let ids: Vec<i64> = pending.iter().map(|p| p.id).collect();
-            db::docs::delete_pending_archive_forgets(conn, &ids, |e| {
+            db::delete_pending_archive_forgets(conn, &ids, |e| {
                 db::db_error("clear pending archive forgets in", db, e)
             })
         }
@@ -360,7 +360,6 @@ use time::OffsetDateTime;
 
 use crate::Store;
 use crate::db;
-use crate::db::docs;
 use crate::db::write::{ImportCheck, ImportFacts, Imported, Move};
 use crate::driver::sqlite::{Conn as Connection, DB_FILE};
 use crate::error::{Error, Result};
@@ -427,7 +426,7 @@ impl Store {
         let fail = |e| db::db_error("move documents into", &path, e);
         let version = conn.version();
         let sessions_moved = db::sessions::moved(&conn, version).map_err(fail)?;
-        let documents_moved = docs::moved(&conn, version).map_err(fail)?;
+        let documents_moved = db::documents_moved(&conn, version).map_err(fail)?;
         let leftovers = self.file_store_items()?;
         if !(leftovers.is_empty() || sessions_moved && documents_moved) {
             return Err(self.file_store_error());
@@ -443,7 +442,7 @@ impl Store {
             db::sessions::mark_moved(&conn, now, None).map_err(fail)?;
         }
         if !documents_moved {
-            docs::mark_moved(&conn, now, |_| None).map_err(fail)?;
+            db::mark_documents_moved(&conn, now, |_| None).map_err(fail)?;
             self.after(|a| a.stamp = true);
         }
         let mut moved = Imported::default();

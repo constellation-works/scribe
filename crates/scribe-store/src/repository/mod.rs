@@ -23,14 +23,18 @@
 //! `legacy/` nor `db/write.rs`: what a read does when there is no database,
 //! and the work a write leaves for after its commit, reach it through the
 //! ports [`NoDatabase`] and [`AfterCommit`], which the [`Snapshot`] and the
-//! [`Tx`] supply. The messages handle uses its context; the remaining record-family folds
-//! move each [`Store`] body onto it.
+//! [`Tx`] supply. The messages, entries, proposals, tags, marks and pickups
+//! handles use their context; the remaining record-family folds move each
+//! [`Store`] body onto it. `documents` holds the SQL and row mapping the
+//! entries, proposals, tags, marks and pickups handles share, and `stamps`
+//! the format stamps.
 //!
 //! A [`Snapshot`] reads as each read runs: every repository call opens its
 //! own read of the database (or, inside a write, sees that write's pending
 //! rows), as the store's reads always have. It does not pin one read
 //! transaction across calls.
 
+pub(crate) mod documents;
 pub(crate) mod entries;
 pub(crate) mod groups;
 pub(crate) mod ids;
@@ -40,6 +44,7 @@ pub(crate) mod messages;
 pub(crate) mod pickups;
 pub(crate) mod proposals;
 pub(crate) mod sessions;
+pub(crate) mod stamps;
 pub(crate) mod tags;
 
 mod sealed {
@@ -56,9 +61,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::driver::files;
-use crate::driver::sqlite::{DB_FILE, WriteConn};
+use crate::driver::sqlite::scope;
+use crate::driver::sqlite::{Conn, DB_FILE, WriteConn};
 use crate::error::{Error, Result};
-use crate::{CONTROL_FILE, Store, db};
+use crate::{Store, db};
 
 pub use crate::db::{
     CaptureState, ClaudeSeenIds, CloseHeader, GroupRows, MemberWindow, ReadGroupRows, RowError,
@@ -292,7 +298,9 @@ impl ReadContext<'_> {
         db::is_forgotten(conn, id)
     }
 
-    pub(crate) fn read_messages<T: Default>(
+    /// Run `f` on a read-only connection to `scribe.db` under `root`, as the
+    /// folded handles read it.
+    pub(crate) fn read_database<T: Default>(
         root: &Path,
         f: impl FnOnce(&db::Conn, u32, &Path) -> Result<T>,
     ) -> Result<(T, bool)> {
@@ -305,7 +313,7 @@ impl ReadContext<'_> {
         if !files::inspect_root(self.root)? {
             return Ok(false);
         }
-        Ok(db::docs::read(self.root, |_, _, _| Ok(()))?.is_some())
+        Ok(documents::read(self.root, |_, _, _| Ok(()))?.is_some())
     }
 
     /// Run `f` on the document tables when the documents live in the
@@ -317,7 +325,7 @@ impl ReadContext<'_> {
         if !files::inspect_root(self.root)? {
             return Ok(None);
         }
-        let found = db::docs::read(self.root, f)?;
+        let found = documents::read(self.root, f)?;
         if found.is_some() {
             self.check_stamp()?;
         }
@@ -342,11 +350,7 @@ impl ReadContext<'_> {
     /// Refuses a store whose `control.json` stamp is newer than this
     /// binary: the stamp is all that file holds. Read as plain JSON.
     pub(crate) fn check_stamp(&self) -> Result<()> {
-        let path = self.root.join(CONTROL_FILE);
-        if !files::inspect_root(self.root)? || !cw_fs::inspect_file(&path)? {
-            return Ok(());
-        }
-        db::codec::check_stamp(&path, &files::read(&path)?)
+        stamps::check_stamp(self.root)
     }
 
     fn root_exists(&self) -> Result<bool> {
@@ -361,14 +365,27 @@ impl ReadContext<'_> {
 #[derive(Clone, Copy, Debug)]
 pub struct WriteContext<'s> {
     read: ReadContext<'s>,
-    #[expect(dead_code, reason = "remaining folds use the write connection")]
     conn: &'s WriteConn,
-    #[expect(dead_code, reason = "remaining folds use the database path")]
     path: &'s Path,
     after: &'s dyn AfterCommit,
 }
 
 impl WriteContext<'_> {
+    /// Run `f` as one step of the write under way, on its connection and the
+    /// database path: a savepoint inside the write's transaction, rolled back
+    /// when `f` refuses and released into the write when it returns. `action`
+    /// names the step in a lock or database error.
+    pub(crate) fn step<T>(
+        &self,
+        action: &'static str,
+        f: impl FnOnce(&Conn, &Path) -> Result<T>,
+    ) -> Result<T> {
+        let step = scope::Tx::begin(self.conn, self.path, action)?;
+        let out = f(&step, self.path)?;
+        step.commit()?;
+        Ok(out)
+    }
+
     /// Ask for the memory journals left open to be applied after the commit;
     /// `false` when no write is under way, so the caller does it now.
     #[expect(dead_code, reason = "only the memory fold asks for it")]
@@ -378,7 +395,7 @@ impl WriteContext<'_> {
 
     /// Ask for the format stamps to be rewritten after the commit; `false`
     /// when no write is under way, so the caller does it now.
-    #[expect(dead_code, reason = "only the documents fold asks for it")]
+    #[expect(dead_code, reason = "only the memory fold asks for it")]
     pub(crate) fn stamp(&self) -> bool {
         self.after.ask(Later::Stamp)
     }

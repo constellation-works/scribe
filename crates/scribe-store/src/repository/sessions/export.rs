@@ -60,7 +60,7 @@ impl Store {
                 if !db.sessions_moved || !db.docs_moved {
                     self.refuse_file_store()?;
                 }
-                self.check_stamp()?;
+                self.read().context().check_stamp()?;
                 Some(db.rows)
             }
         };

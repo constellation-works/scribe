@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::db::docs;
+use crate::db::{PendingArchiveForget, TextDigest};
 use crate::driver::sqlite::Conn as Connection;
 use crate::entry::{Entry, EntryId};
 use crate::error::{Error, Result};
@@ -53,7 +53,7 @@ impl TextMatcher {
         }
     }
 
-    fn digests(salt: &str, digests: &[docs::TextDigest], db: &Path) -> Result<Self> {
+    fn digests(salt: &str, digests: &[TextDigest], db: &Path) -> Result<Self> {
         Ok(Self {
             texts: Vec::new(),
             digests: Some(DigestMatcher::new(salt, digests, db)?),
@@ -78,7 +78,7 @@ struct DigestMatcher {
 }
 
 impl DigestMatcher {
-    fn new(salt: &str, digests: &[docs::TextDigest], db_path: &Path) -> Result<Self> {
+    fn new(salt: &str, digests: &[TextDigest], db_path: &Path) -> Result<Self> {
         let mut digests_by_len: BTreeMap<usize, Vec<[u8; 32]>> = BTreeMap::new();
         for d in digests {
             let bytes = decode_hex_32(&d.sha256).ok_or_else(|| {
@@ -126,7 +126,7 @@ impl DigestMatcher {
 pub(super) fn scrub_pending_entry(
     conn: &Connection,
     db: &Path,
-    item: &docs::PendingArchiveForget,
+    item: &PendingArchiveForget,
 ) -> Result<()> {
     let matcher = TextMatcher::digests(&item.salt, &item.digests, db)?;
     scrub_entry_with(conn, db, &item.entry, None, matcher)?;

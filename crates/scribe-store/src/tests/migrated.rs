@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crate::store::{ExportFormat, Store};
-use crate::testing::private_tempdir;
+use crate::testing::{StoreTestInternals, private_tempdir};
 
 fn compare_tree(expected: &Path, actual: &Path) {
     let mut names: Vec<_> = std::fs::read_dir(expected)

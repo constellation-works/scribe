@@ -284,9 +284,10 @@ driver/              the storage mechanisms: sqlite/ (the connection, the write 
                      schema/, the migrations, through cw-sqlite) and files.rs (the store's use of cw-fs)
 legacy/              file-store archives, import, erasure and refusal
 codec/               the record formats, no I/O; the log check
-db/                  row access per table and locks, until the store layout moves them
+db/                  row access per remaining table and locks, until the store layout moves them
 repository/          one per record: entries, sessions, messages, proposals, tags,
-                     groups, memory, marks, pickups
+                     groups, memory, marks, pickups; the documents' shared SQL and
+                     row mapping (documents.rs) and the format stamps (stamps.rs)
 contracts/           record shapes
 error.rs             the store's Error and refusal codes
 digest.rs            the content hashes records carry
@@ -297,10 +298,13 @@ seed.rs, testing.rs  test support, behind test-support
 
 [store-layout.md](store-layout.md) splits `db/` into units named for what they
 hold, in ten slices. It is approved; slices 1 (`driver/` and `codec/`), 2 (`legacy/`) and
-3 (the handle context) and 4 (messages, including SQL and its FTS index in
-`repository/messages.rs`) are built, and this tree shows the store after them.
-`db/mod.rs` temporarily re-exports the guarded messages leaf for remaining
-database families; the cycle gate checks that leaf separately until they fold.
+3 (the handle context), 4 (messages, including SQL and its FTS index in
+`repository/messages.rs`) and 5 (the documents: entries, proposals, tags, marks and
+pickups with their shared SQL in `repository/documents.rs`, and the format stamps in
+`repository/stamps.rs`) are built, and this tree shows the store after them.
+`db/mod.rs` temporarily re-exports the guarded folded leaves for the remaining
+database families and the importer; the cycle gate checks those leaves separately
+until they fold.
 
 Invariants:
 
@@ -311,8 +315,9 @@ Invariants:
   on which no record write is callable; only a `write(|tx| …)`'s
   `ReadWrite` repositories write, inside that transaction. The kit admits the command’s audit starts before commit.
 - **A handle holds a context beside `&Store`.** `repository/mod.rs` defines both
-  and `Snapshot` and `Tx` build them; messages reads its context (slice 4,
-  [ORB-32793]). A `ReadOnly` handle holds a `ReadContext`: the root, the lock
+  and `Snapshot` and `Tx` build them; messages (slice 4, [ORB-32793]) and
+  the entries, proposals, tags, marks and pickups (slice 5, [ORB-32794]) read their
+  context, and a write is a savepoint on the context's connection. A `ReadOnly` handle holds a `ReadContext`: the root, the lock
   wait and the `NoDatabase` port, which says whether a read of a root with no
   database refuses or reads empty (`Snapshot` supplies `legacy::refuse`). A
   `ReadWrite` handle holds a `WriteContext`: a read context, the connection and
@@ -322,9 +327,9 @@ Invariants:
   commit. The port is noted on the pending write of `db/write.rs`, so no
   thread-local of the context's own exists. The WAL truncate request
   (`Scope::truncate_later`, `driver/sqlite/`) stays a separate registry: its
-  callers fold in slices 5, 7 and 8, which may add a fourth request to the
-  context. `read_db`, `read_or_empty` and `documents_moved` are functions of
-  the read context. The context types name none of `Store`, `legacy/` and
+  callers fold in slices 7 and 8, which may add a fourth request to the
+  context. `read_db`, `read_or_empty`, `documents_moved` and `check_stamp` are
+  functions of the read context. The context types name none of `Store`, `legacy/` and
   `db/write.rs`; `Snapshot` and `Tx` may name all three until slice 10.
 - **The app owns product rules and use cases.** `CloseGroupOutcome`,
   `PassWrite` and `PassWritten` are in the apps whose flows produce them.

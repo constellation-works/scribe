@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
 use super::Memory;
+use super::stamps;
 use super::{Access, ReadWrite};
 use crate::codec;
 use crate::db::{self, FileOp, HistoryRow, Journal, MemoryCommit, Revision, Writer};
@@ -510,7 +511,7 @@ impl Store {
         self.commit_memory(&mut writer, &commit, now)?;
         drop(writer);
         drop(conn);
-        self.stamp_format()?;
+        stamps::stamp_format(&self.root, self)?;
         Ok(written)
     }
 
@@ -672,7 +673,7 @@ impl Store {
         }
         let count = commit.history.len();
         self.commit_memory(writer, &commit, now)?;
-        self.stamp_format()?;
+        stamps::stamp_format(&self.root, self)?;
         Ok(count)
     }
 
@@ -855,7 +856,7 @@ impl Store {
         let journal = self.commit_memory(&mut writer, &commit, now)?;
         drop(writer);
         drop(conn);
-        self.stamp_format()?;
+        stamps::stamp_format(&self.root, self)?;
         Ok((out, journal))
     }
 

@@ -34,7 +34,7 @@ use time::OffsetDateTime;
 use super::memory::read;
 use super::{is_forgotten, optimize_fts};
 use crate::codec::log::check_log;
-use crate::driver::sqlite::{DB_FILE, db_error, stamp};
+use crate::driver::sqlite::{Col, DB_FILE, columns, db_error, from_sql, object, quoted, stamp};
 use crate::error::{Error, Result};
 use crate::session::{ControlState, SessionControl, SessionId, SessionRecord};
 
@@ -96,19 +96,6 @@ const SEGMENT: &[(&str, Col)] = &[
 
 /// The body sections, after the [`RECORD`] columns.
 const BODY: [&str; 3] = ["summary", "goals", "next"];
-
-/// How a field is stored.
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Col {
-    /// A string, as TEXT.
-    Text,
-    /// A bool, as 0 or 1.
-    Bool,
-    /// A whole number, as INTEGER.
-    Int,
-    /// A list or an object, as its JSON text.
-    Json,
-}
 
 /// A session row that did not decode.
 #[derive(Debug)]
@@ -277,64 +264,6 @@ impl crate::Store {
                 .map_err(|e| db_error("update session in", &path, e))
         })
     }
-}
-
-pub(super) fn quoted(name: &str) -> String {
-    format!("\"{name}\"")
-}
-
-pub(super) fn to_sql(
-    field: &str,
-    value: Option<&Value>,
-    col: Col,
-) -> std::result::Result<Sql, String> {
-    Ok(match (value.unwrap_or(&Value::Null), col) {
-        (Value::Null, _) => Sql::Null,
-        (Value::String(s), Col::Text) => Sql::Text(s.clone()),
-        (Value::Bool(b), Col::Bool) => Sql::Integer(i64::from(*b)),
-        (Value::Number(n), Col::Int) => Sql::Integer(
-            n.as_i64()
-                .ok_or_else(|| format!("{field} is out of range"))?,
-        ),
-        (v, Col::Json) => Sql::Text(v.to_string()),
-        (v, _) => return Err(format!("{field} has an unexpected shape: {v}")),
-    })
-}
-
-pub(super) fn from_sql(field: &str, value: Sql, col: Col) -> std::result::Result<Value, String> {
-    Ok(match (value, col) {
-        (Sql::Null, _) => Value::Null,
-        (Sql::Text(s), Col::Text) => Value::String(s),
-        (Sql::Integer(i), Col::Bool) => Value::Bool(i != 0),
-        (Sql::Integer(i), Col::Int) => Value::Number(i.into()),
-        (Sql::Text(s), Col::Json) => {
-            serde_json::from_str(&s).map_err(|e| format!("{field} is not JSON: {e}"))?
-        }
-        (_, _) => return Err(format!("{field} has the wrong column type")),
-    })
-}
-
-/// The JSON object a value serializes to.
-pub(super) fn object<T: serde::Serialize>(
-    value: &T,
-) -> std::result::Result<Map<String, Value>, String> {
-    match serde_json::to_value(value).map_err(|e| e.to_string())? {
-        Value::Object(map) => Ok(map),
-        other @ (Value::Null
-        | Value::Bool(_)
-        | Value::Number(_)
-        | Value::String(_)
-        | Value::Array(_)) => Err(format!("expected an object, found {other}")),
-    }
-}
-
-pub(super) fn columns(
-    obj: &Map<String, Value>,
-    spec: &[(&str, Col)],
-) -> std::result::Result<Vec<Sql>, String> {
-    spec.iter()
-        .map(|(name, col)| to_sql(name, obj.get(*name), *col))
-        .collect()
 }
 
 /// Where a row lives, for an error: `<root>/scribe.db#s-<n>`.
