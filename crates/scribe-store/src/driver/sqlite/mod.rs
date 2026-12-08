@@ -34,6 +34,9 @@ pub const DB_FILE: &str = "scribe.db";
 /// A `scribe.db` connection, as the store's writers hold it.
 pub(crate) type Conn = Connection;
 
+/// The connection of a store write, as [`open_writer`] hands it out.
+pub(crate) type WriteConn = SqliteWriter;
+
 /// The newest schema version this build reads and writes.
 pub(crate) fn schema() -> u32 {
     u32::try_from(MIGRATIONS.len()).unwrap_or(u32::MAX)

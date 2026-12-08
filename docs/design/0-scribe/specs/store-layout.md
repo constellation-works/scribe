@@ -216,7 +216,7 @@ changes signatures, so its review is not a diff of moved lines.
 |---|---|---|---|---|---|
 | 1 | `driver/` and `codec/` | move | `db/mod.rs`, `scope.rs`, `files.rs`, `codec.rs`, `codec/entry.rs`, `log.rs` | 2,300 lines | built [ORB-32790] |
 | 2 | `legacy/` | move | `db/archive.rs`, `import.rs`, `import/forget.rs`, and the file-store items of `db/documents.rs` and `db/write.rs`; the four import type definitions stay | 1,400 lines | built [ORB-32791] |
-| 3 | The handle context | change | `repository/mod.rs` gains the read and write contexts and the missing-database port; each handle holds its context beside `&Store` | new code, under 200 lines | not built |
+| 3 | The handle context | change | `repository/mod.rs` gains the read and write contexts and the missing-database port; each handle holds its context beside `&Store` | new code, under 200 lines | built [ORB-32792] |
 | 4 | messages | fold | `db/messages.rs` | 72 lines of `Store` methods | not built |
 | 5 | documents | fold | `db/docs.rs`; entries, proposals, tags, marks, pickups | 321 | not built |
 | 6 | groups | fold | `db/groups.rs`, `groups/claude.rs`, `groups/rows.rs` | 173 | not built |

@@ -56,6 +56,8 @@ impl<A: Access> Proposals<'_, A> {
     pub fn get(&self, id: ProposalId) -> Result<Option<Proposal>> {
         Ok(self
             .store
+            .read()
+            .context()
             .read_or_empty(|conn, path| docs::claim(conn, path, id))?
             .into_iter()
             .next())
@@ -87,7 +89,7 @@ impl Proposals<'_, ReadWrite> {
 impl Store {
     /// Every proposal, by id; none when there are none.
     pub(crate) fn proposals(&self) -> Result<Vec<Proposal>> {
-        let mut proposals = self.read_or_empty(docs::claims)?;
+        let mut proposals = self.read().context().read_or_empty(docs::claims)?;
         proposals.sort_by_key(|p| p.id);
         Ok(proposals)
     }
@@ -150,6 +152,8 @@ impl Store {
             .map(|p| p.older)
             .collect();
         let deleted = self
+            .read()
+            .context()
             .read_db(crate::db::docs::deleted_handoffs)?
             .unwrap_or_default();
         ids.extend(deleted);

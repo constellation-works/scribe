@@ -35,7 +35,7 @@ impl Pickups<'_, ReadWrite> {
 impl Store {
     /// Every pickup, oldest first; none for a missing store. Reads only.
     pub(crate) fn pickups(&self) -> Result<Vec<Pickup>> {
-        self.read_or_empty(docs::pickups)
+        self.read().context().read_or_empty(docs::pickups)
     }
 
     /// Replace the pickups, in the write under way.

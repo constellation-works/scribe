@@ -296,8 +296,8 @@ seed.rs, testing.rs  test support, behind test-support
 ```
 
 [store-layout.md](store-layout.md) splits `db/` into units named for what they
-hold, in ten slices. It is approved; slices 1 (`driver/` and `codec/`) and 2 (`legacy/`) are built,
-and this tree shows the store after them.
+hold, in ten slices. It is approved; slices 1 (`driver/` and `codec/`), 2 (`legacy/`) and
+3 (the handle context) are built, and this tree shows the store after them.
 
 Invariants:
 
@@ -307,6 +307,22 @@ Invariants:
 - **A snapshot only reads.** `read()` hands out `ReadOnly` repositories,
   on which no record write is callable; only a `write(|tx| …)`'s
   `ReadWrite` repositories write, inside that transaction. The kit admits the command’s audit starts before commit.
+- **A handle holds a context beside `&Store`.** `repository/mod.rs` defines both
+  and `Snapshot` and `Tx` build them; no handle method reads one yet (slice 3,
+  [ORB-32792]). A `ReadOnly` handle holds a `ReadContext`: the root, the lock
+  wait and the `NoDatabase` port, which says whether a read of a root with no
+  database refuses or reads empty (`Snapshot` supplies `legacy::refuse`). A
+  `ReadWrite` handle holds a `WriteContext`: a read context, the connection and
+  path of the write under way (a `Tx` has them because `Store::write` begins the
+  transaction before its closure runs) and the `AfterCommit` port, through which
+  `journals()`, `stamp()` and `remove_archive(path)` ask for work after the
+  commit. The port is noted on the pending write of `db/write.rs`, so no
+  thread-local of the context's own exists. The WAL truncate request
+  (`Scope::truncate_later`, `driver/sqlite/`) stays a separate registry: its
+  callers fold in slices 5, 7 and 8, which may add a fourth request to the
+  context. `read_db`, `read_or_empty` and `documents_moved` are functions of
+  the read context. The context types name none of `Store`, `legacy/` and
+  `db/write.rs`; `Snapshot` and `Tx` may name all three until slice 10.
 - **The app owns product rules and use cases.** `CloseGroupOutcome`,
   `PassWrite` and `PassWritten` are in the apps whose flows produce them.
   Each app runs its atomic checks inside the store transaction. Store
