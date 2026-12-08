@@ -79,7 +79,9 @@ fn daniel_turns_drop_synthetic_lines_and_slash_scribe_and_a_survey_cuts_at_300()
     let messages = transcript::parse(raw.as_bytes());
     let turns = transcript::user_turns(&messages);
     assert_eq!(turns.len(), 2, "synthetic and /scribe are not Daniel's");
+    assert_eq!(turns[0].own_segments, [long.as_str()]);
     assert_eq!(turns[1].own, "keep  this");
+    assert_eq!(turns[1].own_segments, ["keep ", " this"]);
     assert_eq!(turns[1].pasted, ["pasted note"]);
     let survey = transcript::survey(raw.as_bytes());
     assert_eq!(survey.user_turns, 2);

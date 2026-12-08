@@ -564,6 +564,31 @@ pub fn own_words(text: &str) -> String {
         .join("\n")
 }
 
+/// Contiguous spans of his own words in a typed turn: code fences and
+/// blockquotes left out (splitting into a new span wherever lines were
+/// dropped so a quote cannot span across removed markup), pasted text kept
+/// as his.
+#[must_use]
+pub fn own_word_segments(text: &str) -> Vec<String> {
+    let mut segments = Vec::new();
+    let mut current = String::new();
+    let mut prev_line: Option<u32> = None;
+    for (line_no, line) in capture::plain_lines(text) {
+        if prev_line.is_some_and(|prev| line_no != prev + 1) && !current.is_empty() {
+            segments.push(std::mem::take(&mut current));
+        }
+        if !current.is_empty() {
+            current.push('\n');
+        }
+        current.push_str(&line);
+        prev_line = Some(line_no);
+    }
+    if !current.is_empty() {
+        segments.push(current);
+    }
+    segments
+}
+
 fn string(value: Option<&serde_json::Value>) -> Option<String> {
     value.and_then(serde_json::Value::as_str).map(str::to_owned)
 }

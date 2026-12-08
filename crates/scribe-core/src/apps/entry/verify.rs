@@ -376,13 +376,15 @@ fn not_found(flag: &str) -> crate::Error {
 /// The words of each turn the provider's origin checks admit as Daniel's,
 /// pasted text in place: the text a pasted span of a quote may come from.
 /// A Claude turn the harness or an agent originated, or one wrapped as a
-/// harness message, has none; code fences and blockquotes stay out.
+/// harness message, has none; code fences and blockquotes stay out, and
+/// spans separated by removed markup stay apart.
 fn verified_words(provider: Provider, session: &SessionId, bytes: &[u8]) -> Vec<String> {
     match provider {
-        Provider::ClaudeCode => instruction::claude_session_conversation(bytes, session)
+        Provider::ClaudeCode => instruction::claude_session_conversation_raw_typed(bytes, session)
             .into_iter()
             .filter(|turn| turn.interactive || turn.entrypoint.is_none())
             .filter_map(|turn| turn.typed)
+            .flat_map(|typed| instruction::own_word_segments(&typed))
             .collect(),
         Provider::Antigravity | Provider::Codex => typed_turns(provider, session, bytes)
             .into_iter()
