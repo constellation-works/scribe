@@ -1,4 +1,4 @@
-//! `scribe entry forget` (ORB-27707 step 3d).
+//! Forgets an entry only after its instruction is verified and confirmed.
 
 use super::instruction::{self as instruction_check, Instruction};
 use super::verbs::EntryVerbs;
