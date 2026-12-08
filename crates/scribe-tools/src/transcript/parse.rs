@@ -141,7 +141,8 @@ pub struct UserTurn {
     /// Pasted blocks, in order, trimmed and without the tags.
     pub pasted: Vec<String>,
     /// The whole turn as he sent it, pasted blocks in place without their
-    /// tags, trimmed. Text he pastes is his: an instruction check reads this.
+    /// tags, outer blank lines removed with indentation kept. Text he
+    /// pastes is his: an instruction check reads this.
     pub said: String,
 }
 
@@ -877,16 +878,39 @@ fn flatten_cut(text: &str, limit: usize) -> String {
 }
 
 /// A user turn's own words, contiguous non-pasted spans, and the blocks
-/// pasted into it. An unclosed block runs to the end of the turn.
+/// pasted into it. An unclosed block runs to the end of the turn. Outer blank
+/// lines are removed, but the indentation of the first and last content lines
+/// is kept, so an indented `#scribe` example stays code for the marker check.
 fn split_pasted(text: &str) -> (String, Vec<String>, Vec<String>) {
     let (own, own_segments, pasted) = split_pasted_raw(text);
-    (own.trim().to_owned(), own_segments, pasted)
+    (
+        trim_outer_blank_lines(&own).to_owned(),
+        own_segments,
+        pasted,
+    )
+}
+
+/// Outer blank lines removed, keeping the indentation of the first and
+/// last content lines. A global `trim()` would promote a leading indented
+/// `#scribe` example in a paste to column 0 and mark the whole turn, while
+/// [`crate::markers::marks`] excludes indented code.
+fn trim_outer_blank_lines(text: &str) -> &str {
+    let mut start = 0;
+    for line in text.split_inclusive('\n') {
+        if line.trim().is_empty() {
+            start += line.len();
+        } else {
+            break;
+        }
+    }
+    text[start..].trim_end()
 }
 
 /// `text` with each `<pasted_content …>` opening tag and the
 /// `</pasted_content …>` tag that closes its block cut away and the pasted
-/// text left in place, trimmed. Any other text, a closing-looking literal
-/// with no block open included, stays as typed.
+/// text left in place, with outer blank lines removed (indentation kept).
+/// Any other text, a closing-looking literal with no block open included,
+/// stays as typed.
 fn unwrap_pasted(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -905,7 +929,7 @@ fn unwrap_pasted(text: &str) -> String {
         }
     }
     out.push_str(rest);
-    out.trim().to_owned()
+    trim_outer_blank_lines(&out).to_owned()
 }
 
 /// [`split_pasted`] with the own words left untrimmed.

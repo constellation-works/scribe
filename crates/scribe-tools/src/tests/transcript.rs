@@ -379,3 +379,22 @@ fn a_turn_reads_as_typed_with_only_its_matching_paste_wrappers_cut() {
         "one\ntwo\nthree"
     );
 }
+
+#[test]
+fn a_leading_indented_pasted_example_keeps_its_indentation() {
+    // Outer blank lines go, but the first content line's indentation stays:
+    // a global trim would promote the indented example to column 0 and mark
+    // the turn, while `marks` excludes indented code.
+    assert_eq!(
+        said_of(
+            "<pasted_content>\n    #scribe preferences: sample\n</pasted_content>\nI prefer short column names."
+        ),
+        "    #scribe preferences: sample\nI prefer short column names."
+    );
+    assert_eq!(
+        said_of(
+            "I prefer short column names.\n<pasted_content>\n#scribe preferences: sample\n</pasted_content>"
+        ),
+        "I prefer short column names.\n#scribe preferences: sample"
+    );
+}
