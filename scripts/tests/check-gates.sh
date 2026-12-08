@@ -2179,6 +2179,48 @@ pub fn go(dual: Handle) {
 EOF
 expect fail check-dependency-direction.sh "$repo_dual_path_bad" "aliased Dual::run path call catches upward edge"
 
+# A local `type` alias or a chained `use` alias of the parent handle is still
+# the handle; a test-only alias does not rename an unrelated production type.
+# alias_case <name> <messages.rs body>: entries implements Dual::run.
+repo_dual_alias_tree() {
+  local root
+  root=$(repo_handle_tree "$1")
+  cat >>"$root/crates/scribe-store/src/repository/entries.rs" <<'EOF2'
+use super::Dual;
+impl Dual {
+    pub(crate) fn run(&self) {}
+}
+EOF2
+  printf '%s\n' "$2" >>"$root/crates/scribe-store/src/repository/messages.rs"
+  echo "$root"
+}
+
+repo_dual_alias_cases=(
+  "type-use|use super::Dual; type Handle = Dual; pub fn go(dual: Handle) { Handle::run(&dual); }"
+  "type-path|type Handle = super::Dual; pub fn go(dual: Handle) { Handle::run(&dual); }"
+  "chained-use|use super::Dual as First; use self::First as Second; pub fn go(dual: Second) { Second::run(&dual); }"
+  "type-chain|use super::Dual as First; type Handle = First; pub fn go(dual: Handle) { Handle::run(&dual); }"
+)
+for alias_case in "${repo_dual_alias_cases[@]}"; do
+  alias_name=${alias_case%%|*}
+  alias_body=${alias_case#*|}
+  alias_bad=$(repo_dual_alias_tree "order-repo-dual-alias-$alias_name" "$alias_body")
+  expect fail check-dependency-direction.sh "$alias_bad" "Dual::run through a $alias_name alias catches upward edge"
+  if ! grep -Fq "scribe-store::repository: messages imports entries, which is not lower" "$work/out"; then
+    echo "check-gates: FAIL: $alias_name alias of the dual handle lacks the canonical diagnostic" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+done
+
+repo_dual_alias_unrelated=$(repo_dual_alias_tree order-repo-dual-alias-unrelated \
+  'use super::Dual; pub struct Local; impl Local { pub fn run(&self) {} } type Other = Local; pub fn go(dual: Dual) { dual.core_only(); Other::run(&Local); Local.run(); }')
+expect pass check-dependency-direction.sh "$repo_dual_alias_unrelated" "type alias of an unrelated local type creates no sibling edge"
+
+repo_dual_alias_test_only=$(repo_dual_alias_tree order-repo-dual-alias-test-only \
+  'use super::Dual; pub struct Local; impl Local { pub fn run(&self) {} } pub fn go(dual: Dual) { dual.core_only(); Local.run(); } #[cfg(test)] use super::super::Dual as Local; #[cfg(test)] type Other = Dual;')
+expect pass check-dependency-direction.sh "$repo_dual_alias_test_only" "a test-only as/type alias does not leak into production receiver filtering"
+
 # --- test cfg attributes are read as attributes (ORB-28901) ------------------
 # A test-only cfg is read from the attribute itself. Text that only looks like
 # one (a doc string, a comment) is not a cfg, a comment inside a cfg is ignored,
