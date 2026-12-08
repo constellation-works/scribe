@@ -597,11 +597,20 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
 - unit import cycles and declared in-layer orders (STD-02 R6, R39): the
   import graph is acyclic between crates, between the top-level modules of
   every crate, and between the sibling modules of every layer and module
-  directory; every layer with more than about ten units (`apps/`, `db/`,
-  `contracts/`, `repository/`, `scribe-tools`, `commands/`, `output/`) obeys its
-  declared order in `ARCHITECTURE.md`;
-- folded repositories, including `repository/groups/` and `repository/sessions/`,
-  name neither `crate::db` nor `Store`. They use the SQLite driver's re-exports.
+  directory. In a module layer, a reference through the parent module
+  (`mod.rs`) to a type the parent re-exports from a sibling unit, or to a
+  handle whose inherent methods a sibling unit implements (such as the
+  `repository/mod.rs` handles), is an edge to that sibling unit. When the parent
+  also implements that handle, the edge counts only when the reference names,
+  or the file calls, one of the sibling's methods. Test-only code is excluded.
+  Every layer with more than about ten units (`apps/`, `db/`, `contracts/`,
+  `repository/`, `scribe-tools`, `commands/`, `output/`) obeys its declared
+  order in `ARCHITECTURE.md`. In the `repository/` order there, `messages` sits
+  below `entries`, so a path from `messages` to an `entries` unit, direct or
+  through the parent, is an order violation;
+- folded repositories, including all of `repository/groups/` and
+  `repository/sessions/`, name neither `crate::db` nor `Store`. They use the
+  SQLite driver's re-exports.
   The store-wide `repository/sessions/export.rs` moves in slice 10 and is exempt
   from the folded repository rule until then;
 - the app order: an app imports only apps below it, and only through
