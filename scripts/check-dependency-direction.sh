@@ -219,6 +219,9 @@ for retired in \
   crates/scribe-store/src/candidates.rs \
   crates/scribe-store/src/audit.rs \
   crates/scribe-store/src/db/groups/close.rs \
+  crates/scribe-store/src/db/archive.rs \
+  crates/scribe-store/src/db/import.rs \
+  crates/scribe-store/src/db/import \
   crates/scribe-store/src/db/scope.rs \
   crates/scribe-store/src/db/files.rs \
   crates/scribe-store/src/db/codec.rs \
@@ -250,7 +253,7 @@ done
 
 # Declared in-layer orders (STD-02 R39: layers with > ~10 units; apps/ is
 # enforced with its mod.rs-only reach-in check in section 2).
-DB_ORDER='archive locks memory groups sessions docs import write documents'
+DB_ORDER='locks memory messages groups sessions docs write documents'
 CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message proposal'
 REPOSITORY_ORDER='sealed ids memory entries groups marks messages pickups proposals sessions tags'
 TOOLS_ORDER='activity_output fs host origin text voice markers project payload transcript window group_close memory_refresh session_distill'
