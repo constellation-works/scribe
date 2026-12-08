@@ -5695,7 +5695,7 @@ scribe's own, and why:
 
 **Recorded:** 2026-11-26 · ORB-28769
 **Standard:** [STD-02@8 §R18](../../standards/STD-02-rust-architecture-and-errors/STD-02.md#logging-contracts-and-size)
-**Code anchors:** the files marked **Keep** in the table below, each over 800 lines by design (for example `crates/scribe-core/src/apps/session/rebuild.rs` and `crates/scribe-store/src/db/groups.rs`)
+**Code anchors:** the files marked **Keep** in the table below, each over 800 lines by design (for example `crates/scribe-core/src/apps/session/rebuild.rs` and `crates/scribe-store/src/db/sessions.rs`)
 **Principles:** CP-5, CP-6: each split or keep follows the subject a file owns, judged on measured line and method counts. CP-1 over CP-4: a Keep stays over 800 lines where its steps share an invariant, at the cost of a larger read for each reader.
 
 ### Context
