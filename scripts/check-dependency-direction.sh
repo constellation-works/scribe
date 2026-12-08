@@ -1131,7 +1131,7 @@ def file_calls_any_method(scanned, methods, handle_names):
 
 
 def _type_alias_target(code, eq_idx, names):
-    """Alias target's last path segment when `code[eq_idx]` is `=` of `type X = path;`."""
+    """Alias target's last path segment when `code[eq_idx]` is `=` of `type X<...> = path;`."""
     n = len(code)
     j = eq_idx + 1
     last = None
@@ -1153,12 +1153,50 @@ def _type_alias_target(code, eq_idx, names):
     return last if end.kind == "PUNCT" and end.text in (";", "<") else None
 
 
+def _type_alias_eq(code, name_idx):
+    """Index of the `=` in `type NAME<...> = ...;`, or None when there is none.
+
+    Generic parameters may hold `=` (`A = super::ReadOnly`), `->`
+    (`F: Fn() -> u8`) and, inside a `{ ... }` const block, `>=` comparisons.
+    The scan tracks bracket depth, does not read the `>` of `->` as a closer,
+    and ignores `<` and `>` inside braces, where they are operators or balanced
+    turbofish. A `;` at depth 0, or a closer with nothing open, ends the scan
+    first: a trait's `type Item<'a>;` has no alias `=`.
+    """
+    depth = 0
+    braces = 0
+    for j in range(name_idx + 1, len(code)):
+        tok = code[j]
+        if tok.kind != "PUNCT":
+            continue
+        text = tok.text
+        if depth == 0 and text == "=":
+            return j
+        if text == ">" and code[j - 1].kind == "PUNCT" and code[j - 1].text == "-":
+            continue
+        if braces and text in ("<", ">"):
+            continue
+        if text in ("<", "(", "[", "{"):
+            depth += 1
+            if text == "{":
+                braces += 1
+        elif text in (">", ")", "]", "}"):
+            depth -= 1
+            if text == "}":
+                braces -= 1
+            if depth < 0:
+                return None
+        elif text == ";" and depth == 0:
+            return None
+    return None
+
+
 def handle_spellings(scanned, type_name):
     """Names a non-test file binds the parent-defined `type_name` to.
 
-    Itself, `use ... as` aliases and `type X = path;` aliases, followed through
-    chains (`use super::T as A; use self::A as B;`, `type H = A;`) to a fixpoint.
-    Test-only items bind nothing the production code sees.
+    Itself, `use ... as` aliases and `type X<...> = path;` aliases, followed
+    through chains (`use super::T as A; use self::A as B;`, `type H = A;`) to a
+    fixpoint. Test-only items bind nothing the production code sees.
     """
     names = {type_name}
     code = scanned.code
@@ -1176,13 +1214,12 @@ def handle_spellings(scanned, type_name):
         tok = code[idx]
         if tok.kind != "IDENT" or tok.text != "type":
             continue
-        name_tok, eq = code[idx + 1], code[idx + 2]
-        if (
-            name_tok.kind in ("IDENT", "RAW_IDENT")
-            and eq.kind == "PUNCT"
-            and eq.text == "="
-        ):
-            type_alias_eqs.append((lex.canonical_ident(name_tok.text), idx + 2))
+        name_tok = code[idx + 1]
+        if name_tok.kind not in ("IDENT", "RAW_IDENT"):
+            continue
+        eq_idx = _type_alias_eq(code, idx + 1)
+        if eq_idx is not None:
+            type_alias_eqs.append((lex.canonical_ident(name_tok.text), eq_idx))
     changed = True
     while changed:
         changed = False
