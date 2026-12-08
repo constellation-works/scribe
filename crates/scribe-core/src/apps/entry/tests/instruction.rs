@@ -1116,3 +1116,47 @@ fn own_word_segments_split_across_removed_blockquotes_and_fences() {
         ["Use narrow\n\ncolumn names."]
     );
 }
+
+#[test]
+fn own_word_segments_stay_contiguous_across_paste_tags() {
+    use crate::instruction::{own_word_segments, own_words};
+
+    for text in [
+        "Use narrow\n<pasted_content>\ncolumn names.\n</pasted_content>",
+        "<pasted_content>\nUse narrow\n</pasted_content>\ncolumn names.",
+        "Use narrow\n<pasted_content id=\"7\">\ncolumn names.\n</pasted_content id=\"7\">",
+    ] {
+        assert_eq!(
+            own_word_segments(text),
+            ["Use narrow\ncolumn names."],
+            "{text:?}"
+        );
+        assert_eq!(own_word_segments(text), [own_words(text)], "{text:?}");
+    }
+    // Blockquotes and fences still split outside a paste block.
+    assert_eq!(
+        own_word_segments(
+            "Use narrow\n<pasted_content>\ncolumn names.\n</pasted_content>\n> only for the draft\nmore."
+        ),
+        ["Use narrow\ncolumn names.", "more."]
+    );
+    assert_eq!(
+        own_word_segments(
+            "Use narrow\n<pasted_content>\ncolumn names.\n</pasted_content>\n```\nonly for the draft\n```\nmore."
+        ),
+        ["Use narrow\ncolumn names.", "more."]
+    );
+    // Blockquotes and fences still split inside a paste block.
+    assert_eq!(
+        own_word_segments(
+            "Use narrow\n<pasted_content>\n> only for the draft\ncolumn names.\n</pasted_content>\nafter."
+        ),
+        ["Use narrow", "column names.\nafter."]
+    );
+    assert_eq!(
+        own_word_segments(
+            "Use narrow\n<pasted_content>\n```\nonly for the draft\n```\ncolumn names.\n</pasted_content>\nafter."
+        ),
+        ["Use narrow", "column names.\nafter."]
+    );
+}
