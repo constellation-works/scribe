@@ -533,6 +533,11 @@ impl StoreTestInternals for Store {
     }
 
     fn forget_messages(&self, keys: &[(crate::SessionId, String)]) -> Result<usize> {
+        // Outside a write, a forget on a store with no database deletes nothing
+        // and creates none; the write below would create the database.
+        if keys.is_empty() || !crate::driver::sqlite::database_exists(&self.root, self.lock_wait)? {
+            return Ok(0);
+        }
         self.write(|tx| tx.messages().forget_messages(keys))
     }
 

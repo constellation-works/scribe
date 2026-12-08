@@ -53,6 +53,17 @@ pub(crate) fn database(root: &Path, wait: Duration) -> Db {
         .secure_delete(true)
 }
 
+/// Whether `scribe.db` exists under `root`. A read: nothing is created and no
+/// write lock is taken, so a store with no database stays without one.
+pub(crate) fn database_exists(root: &Path, wait: Duration) -> Result<bool> {
+    let started = Instant::now();
+    match database(root, wait).read() {
+        Ok(_) => Ok(true),
+        Err(cw_sqlite::Error::Missing { .. }) => Ok(false),
+        Err(e) => Err(from_sqlite_error(e, started)),
+    }
+}
+
 /// Convert a `cw-sqlite` error into the store's typed [`Error`], keeping its
 /// stable code, sentence, and elapsed lock wait.
 pub(crate) fn from_sqlite_error(error: cw_sqlite::Error, started: Instant) -> Error {
