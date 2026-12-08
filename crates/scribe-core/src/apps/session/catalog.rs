@@ -188,26 +188,7 @@ pub fn run<E: PortError>(
     let begun = begin(ctx, provider, id, Author::agent(author.clone()))?;
     let job_input = catalog_job_input(&begun.id, author, project.as_ref(), provider);
     Ok(PassReport {
-        passes: vec![PassPayload {
-            session: begun.id.to_string(),
-            result: "waiting",
-            error_code: None,
-            passes: None,
-            dropped_terms: 0,
-            windows: 0,
-            segments_sealed: 0,
-            segments: None,
-            author: None,
-            gave_up: false,
-            error: None,
-            warnings: Vec::new(),
-            memory_written: 0,
-            memory_promoted: 0,
-            memory_proposed: 0,
-            memory_pending: 0,
-            memory_refused: std::collections::BTreeMap::new(),
-            memory_routed: 0,
-        }],
+        passes: vec![PassPayload::new(begun.id.to_string(), "waiting")],
         remaining: 1,
         notices: vec![format!(
             "the catalog switch is on; run orbit job run scribe-session-catalog --input '{job_input}' to write its windows"
