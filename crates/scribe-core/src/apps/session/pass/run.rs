@@ -110,6 +110,36 @@ pub struct PassPayload {
     pub memory_routed: usize,
 }
 
+impl PassPayload {
+    /// Zero/empty/constant contract defaults for a session flow result.
+    ///
+    /// Callers override only their flow-specific fields; the `--json`
+    /// contract constants (`gave_up: false`, `memory_promoted: 0`,
+    /// `memory_proposed: 0`) stay owned here.
+    pub fn new(session: impl Into<String>, result: &'static str) -> Self {
+        Self {
+            session: session.into(),
+            result,
+            error_code: None,
+            passes: None,
+            dropped_terms: 0,
+            windows: 0,
+            segments_sealed: 0,
+            segments: None,
+            author: None,
+            gave_up: false,
+            error: None,
+            warnings: Vec::new(),
+            memory_written: 0,
+            memory_promoted: 0,
+            memory_proposed: 0,
+            memory_pending: 0,
+            memory_refused: std::collections::BTreeMap::new(),
+            memory_routed: 0,
+        }
+    }
+}
+
 /// Report for CLI settlements, session catalog and session rebuild.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PassReport {
@@ -436,50 +466,33 @@ impl<E: PortError> Job<'_, E> {
         })
     }
 
+    /// Copy this invocation's window/memory tallies onto `payload`.
+    fn populate_tallies(&self, payload: &mut PassPayload) {
+        payload.dropped_terms = self.dropped_terms;
+        payload.windows = self.windows;
+        payload.segments_sealed = self.segments_sealed;
+        payload.warnings.clone_from(&self.warnings);
+        payload.memory_written = self.memory.written;
+        payload.memory_pending = self.memory.pending;
+        payload.memory_refused.clone_from(&self.memory.refused);
+        payload.memory_routed = self.memory.routed;
+    }
+
     fn failure_payload(&self, failure: PassError) -> PassPayload {
-        PassPayload {
-            session: self.id.to_string(),
-            result: "failed",
-            error_code: Some(failure.code),
-            passes: None,
-            dropped_terms: self.dropped_terms,
-            windows: self.windows,
-            segments_sealed: self.segments_sealed,
-            segments: self.segments,
-            author: None,
-            gave_up: false,
-            error: Some(short_reason(self.redactor, &failure.message)),
-            warnings: self.warnings.clone(),
-            memory_written: self.memory.written,
-            memory_promoted: 0,
-            memory_proposed: 0,
-            memory_pending: self.memory.pending,
-            memory_refused: self.memory.refused.clone(),
-            memory_routed: self.memory.routed,
-        }
+        let mut payload = PassPayload::new(self.id.to_string(), "failed");
+        payload.error_code = Some(failure.code);
+        payload.segments = self.segments;
+        payload.error = Some(short_reason(self.redactor, &failure.message));
+        self.populate_tallies(&mut payload);
+        payload
     }
 
     fn payload(&self, result: &'static str, record: Option<&SessionRecord>) -> PassPayload {
-        PassPayload {
-            session: self.id.to_string(),
-            result,
-            error_code: None,
-            passes: record.map(|r| r.passes),
-            dropped_terms: self.dropped_terms,
-            windows: self.windows,
-            segments_sealed: self.segments_sealed,
-            segments: record.map(|r| r.log.len()),
-            author: None,
-            gave_up: false,
-            error: None,
-            warnings: self.warnings.clone(),
-            memory_written: self.memory.written,
-            memory_promoted: 0,
-            memory_proposed: 0,
-            memory_pending: self.memory.pending,
-            memory_refused: self.memory.refused.clone(),
-            memory_routed: self.memory.routed,
-        }
+        let mut payload = PassPayload::new(self.id.to_string(), result);
+        payload.passes = record.map(|r| r.passes);
+        payload.segments = record.map(|r| r.log.len());
+        self.populate_tallies(&mut payload);
+        payload
     }
 
     /// The memory checks' names and offset, read once per pass.

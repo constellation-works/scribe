@@ -1173,25 +1173,16 @@ pub(crate) fn finish<E: PortError>(
             done: true,
             finished: true,
             next_expected: None,
-            pass: Some(PassPayload {
-                session: admitted.id.to_string(),
-                result: "written",
-                error_code: None,
-                passes: Some(written.passes),
-                dropped_terms: cursor.dropped_terms,
-                windows: cursor.windows,
-                segments_sealed: cursor.segments_sealed + usize::from(sealed_at_finish),
-                segments: Some(written.log.len()),
-                author: Some(Author::agent(basis.author.clone())),
-                gave_up: false,
-                error: None,
-                warnings: cursor.warnings,
-                memory_written: 0,
-                memory_promoted: 0,
-                memory_proposed: 0,
-                memory_pending: 0,
-                memory_refused: std::collections::BTreeMap::new(),
-                memory_routed: 0,
+            pass: Some({
+                let mut payload = PassPayload::new(admitted.id.to_string(), "written");
+                payload.passes = Some(written.passes);
+                payload.dropped_terms = cursor.dropped_terms;
+                payload.windows = cursor.windows;
+                payload.segments_sealed = cursor.segments_sealed + usize::from(sealed_at_finish);
+                payload.segments = Some(written.log.len());
+                payload.author = Some(Author::agent(basis.author.clone()));
+                payload.warnings = cursor.warnings;
+                payload
             }),
         }),
         Finished::Rebased(next) => Ok(not_yet(Some(next))),
