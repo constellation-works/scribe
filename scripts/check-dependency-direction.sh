@@ -1122,13 +1122,70 @@ def file_calls_any_method(scanned, methods, handle_names):
     return False
 
 
+def _type_alias_target(code, eq_idx, names):
+    """Alias target's last path segment when `code[eq_idx]` is `=` of `type X = path;`."""
+    n = len(code)
+    j = eq_idx + 1
+    last = None
+    while j < n:
+        tok = code[j]
+        if tok.kind == "PUNCT" and tok.text == "::":
+            j += 1
+        elif tok.kind in ("IDENT", "RAW_IDENT"):
+            last = lex.canonical_ident(tok.text)
+            j += 1
+            if j < n and code[j].kind == "PUNCT" and code[j].text == "::":
+                continue
+            break
+        else:
+            return None
+    if last is None or last not in names or j >= n:
+        return None
+    end = code[j]
+    return last if end.kind == "PUNCT" and end.text in (";", "<") else None
+
+
 def handle_spellings(scanned, type_name):
-    """Names a file binds the parent-defined `type_name` to (itself and `as` aliases)."""
+    """Names a non-test file binds the parent-defined `type_name` to.
+
+    Itself, `use ... as` aliases and `type X = path;` aliases, followed through
+    chains (`use super::T as A; use self::A as B;`, `type H = A;`) to a fixpoint.
+    Test-only items bind nothing the production code sees.
+    """
     names = {type_name}
+    code = scanned.code
+    aliases = []
     for stmt in scanned.use_stmts:
+        if stmt.is_test_only:
+            continue
         for use_segs, binding in stmt.paths:
-            if use_segs and use_segs[-1] == type_name and binding:
+            if use_segs and binding:
+                aliases.append((use_segs[-1], binding))
+    type_alias_eqs = []
+    for idx in range(len(code) - 3):
+        if idx in scanned.test_only_code_indices:
+            continue
+        tok = code[idx]
+        if tok.kind != "IDENT" or tok.text != "type":
+            continue
+        name_tok, eq = code[idx + 1], code[idx + 2]
+        if (
+            name_tok.kind in ("IDENT", "RAW_IDENT")
+            and eq.kind == "PUNCT"
+            and eq.text == "="
+        ):
+            type_alias_eqs.append((lex.canonical_ident(name_tok.text), idx + 2))
+    changed = True
+    while changed:
+        changed = False
+        for source, binding in aliases:
+            if source in names and binding not in names:
                 names.add(binding)
+                changed = True
+        for binding, eq_idx in type_alias_eqs:
+            if binding not in names and _type_alias_target(code, eq_idx, names):
+                names.add(binding)
+                changed = True
     return names
 
 
