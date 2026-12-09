@@ -1,14 +1,21 @@
 ---
 title: Design Doc Conventions
 owner: claude
-last_updated: 2026-12-06
+created_date: 2026-11-02
+updated_date: 2026-12-08
+last_validated: 2026-12-08
 status: Accepted
 ---
 
 # Design Doc Conventions
 
 How design docs under `docs/design/<feature>/` are laid out, condensed from
-Orbit's `docs/design/CONVENTIONS.md` (the source this template follows).
+Orbit's `docs/design/CONVENTIONS.md` (the source this template follows) and bound by
+[STD-06](../standards/STD-06-design-docs-and-feature-tracking/STD-06.md). Orbit's copy
+is not in this checkout, so a change to its conventions reaches this file only when
+someone syncs it by hand. Orbit's sections on archiving (`_archived/`), rollup decisions,
+the ownership table and the not-yet-built lints are not carried over: scribe has one
+design folder and no archive.
 
 ## 1. Folder layout
 
@@ -29,8 +36,11 @@ cp -r docs/design/_templates docs/design/<feature>
 mv docs/design/<feature>/specs/_mechanism.md docs/design/<feature>/specs/<mechanism>.md
 ```
 
-Folder names are lowercase, hyphenated and singular. No `README.md`,
-roadmap, changelog or tutorial inside a feature folder.
+Folder names are lowercase, hyphenated and singular. The four numbered files are the
+only top-level files; no `README.md`, roadmap, changelog or tutorial sits inside a
+feature folder. Delete `3_vision.md`, `specs/` or `references/` when the feature has no
+use for them. `scripts/generate-feature-board.py` refuses any other top-level
+`N_*.md` file in a feature folder.
 
 ### The project design
 
@@ -53,10 +63,31 @@ not assigned yet.
 
 ## 2. Frontmatter and sections
 
-Every numbered doc keeps the frontmatter from `_templates/` (`title` equals
-the H1, `status` is `Draft` until reviewed, then `Accepted`; `doc_role`
-matches the `1_`–`4_` prefix) and ends with a **Task References** section
-listing only the task ids cited in that doc, each with a verb phrase.
+Every numbered doc keeps the frontmatter from `_templates/` and fills its
+placeholders:
+
+- `title` equals the H1.
+- `owner` is the accountable agent family.
+- `created_date` and `updated_date` are `YYYY-MM-DD`; `updated_date` changes with every
+  content edit, and `last_validated` is the date the doc was last checked against the
+  code.
+- `status` is `Draft` until the feature lead approves the doc, then `Accepted`. It records
+  approval only, never delivery.
+- `feature` is the folder slug and `doc_role` matches the `1_`–`4_` prefix.
+- `summary` is a one-line hook for agent retrieval.
+- The entry doc, `1_overview.md`, also carries `stage` (`idea`, `designing`, `building`,
+  `shipped` or `parked`) and `next` (one line, about 100 characters at most, naming the
+  next step and its task). The feature lead changes them in the same change that moves
+  the feature, and body text must not contradict `stage`.
+
+`docs/design/FEATURES.md` is generated from the entry docs by `make feature-board`;
+`make feature-board-check` (part of `make ci-fast`) fails when it is stale, or when an
+entry doc lacks `title`, `owner`, `stage` or `next`, or has an unknown `stage`. Never
+hand-edit the board. The other fields are reviewed, not checked.
+
+Every numbered doc ends with a **Task References** section listing only the task ids
+cited in that doc, each with a verb phrase, then the line the templates carry
+(``Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.``).
 
 ## 3. What earns a decision entry
 
@@ -71,9 +102,23 @@ Either way it names a real alternative and a non-trivial `Cost:`. Everything
 else is design prose in `2_design.md`. A departure from an adopted
 constellation standard is always a decision entry, citing `STD-nn@<version> §Rn`.
 
+Each entry is a unique `## <title>` heading, then **Recorded**
+(`<date> · [ORB-NNNNN]`), **Code anchors** or **Paths** (door 1), **Principles**
+(STD-06 §R16: the `CP-n` principles that decided it, and any it traded off), and
+**Context**, **Decision** and **Consequences**, copied from
+`_templates/4_decisions.md`. A decision is linked by its title anchor
+(`./4_decisions.md#decision-title`); supersession is a
+`**Superseded by:** [New title](#new-title)` link and the old entry stays in place.
+The Principles line binds new and changed entries; older entries are not scrubbed.
+
 ## 4. Links and ids
 
 Relative links only (`./`, `../`). Task ids are plain bracketed text
-(`[ORB-NNNNN]`), never links, and always come with what the task did.
-Design docs may cite tracker ids; user-facing text (help, output, errors)
-never does.
+(`[ORB-NNNNN]`), never links, and always come with what the task did. To point at the
+decision a task recorded, name the task in plain text and link the decision by its
+title: `[ORB-NNNNN] (decision: [Title](./4_decisions.md#title))`, never
+`[ORB-NNNNN](./4_decisions.md#title)`. Design docs may cite tracker ids; user-facing
+text (help, output, errors) never does.
+
+Section references from a sibling doc use the file name, as in `[2_design.md §6.3]`, not
+a bare `§6.3`.
