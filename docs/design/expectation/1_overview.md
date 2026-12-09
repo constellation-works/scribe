@@ -4,9 +4,9 @@ owner: claude
 created_date: 2026-12-08
 updated_date: 2026-12-08
 last_validated: 2026-12-08
-status: Draft
+status: Accepted
 stage: designing
-next: The owner reviews the draft design and settles the four points in section 4 (ORB-34327)
+next: Build stage 1, declared expectations and the brief block; its task depends on ORB-34327
 feature: expectation
 doc_role: overview
 type: design
@@ -27,7 +27,7 @@ line of prose saying where this user stands on one such quality, relative to
 the model's default. Scribe derives the lines from how the user has corrected
 agents, lets the user declare any line themselves, and puts the set in the
 session-start brief. Nothing here is built; this is the design
-[ORB-34327] asks for.
+[ORB-34327] asks for. The owner approved it as drafted on 2026-12-08.
 
 ## 1. Motivation
 
@@ -86,26 +86,27 @@ sessions.
 | What an agent reads | [2_design.md §6](./2_design.md#6-reading) | [ORB-34327] |
 | Build order | [2_design.md §7](./2_design.md#7-stages) | [ORB-34327] |
 
-## 4. Points for the Owner
+## 4. Points the Owner Settled
 
-Each has a recommendation; the design is written to it.
+The owner approved the design as drafted on 2026-12-08, and with it the
+recommended answer to each point.
 
-1. **Which sessions the derive job may read.** Recommended: only sessions
-   scribe may already read (switched on, cataloged, or under group consent),
-   as for every other memory
+1. **Which sessions the derive job may read.** Only sessions scribe may
+   already read (switched on, cataloged, or under group consent), as for
+   every other memory
    ([decision](./4_decisions.md#only-sessions-scribe-may-already-read)).
-   The alternative is one read of every local transcript at setup, which
-   gives more evidence and crosses the consent line once.
-2. **No approval step.** Recommended: an observed line goes to the brief
-   without the user approving it, because it describes and does not bind
+   One read of every local transcript at setup stays an open question
+   ([3_vision.md §2](./3_vision.md#2-open-questions)).
+2. **No approval step.** An observed line goes to the brief without the
+   user approving it, because it describes and does not bind
    ([decision](./4_decisions.md#expectations-are-not-preference-claims)).
-3. **The shipped qualities.** Recommended: the seven in
+3. **The shipped qualities.** The seven in
    [2_design.md §1](./2_design.md#1-qualities). Five come from the
    measurement; `level` and `challenge` come from what the owner said and
    have no measured evidence yet.
-4. **The labelling crew.** The measurement used Sonnet. Recommended: ship
-   the default the other scribe jobs use and compare it with the measured
-   labels in stage 2 before trusting it.
+4. **The labelling crew.** The measurement used Sonnet. The job ships the
+   default the other scribe jobs use, and stage 2 compares it with the
+   measured labels before it is trusted.
 
 ## Task References
 

@@ -4,7 +4,7 @@ owner: claude
 created_date: 2026-12-08
 updated_date: 2026-12-08
 last_validated: 2026-12-08
-status: Draft
+status: Accepted
 feature: expectation
 doc_role: design
 type: design
@@ -17,7 +17,7 @@ related_artifacts: [ORB-34327]
 
 # Expectations — Design
 
-Proposed; nothing in this document is built. It covers the whole mechanism
+Approved by the owner on 2026-12-08; nothing in this document is built. It covers the whole mechanism
 at the level of its big pieces: what is stored, what a model is asked, what
 is decided in code, and what an agent reads. Field widths, error codes and
 the job's step contracts are left to the build tasks, which follow the

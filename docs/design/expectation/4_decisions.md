@@ -4,7 +4,7 @@ owner: claude
 created_date: 2026-12-08
 updated_date: 2026-12-08
 last_validated: 2026-12-08
-status: Draft
+status: Accepted
 feature: expectation
 doc_role: decisions
 type: design
@@ -19,8 +19,7 @@ related_artifacts: [ORB-34327]
 
 Record non-obvious decisions here by title. Task references carry provenance; superseded decisions remain in place so their original reasoning stays legible. See [CONVENTIONS.md §3](../CONVENTIONS.md#3-what-earns-a-decision-entry) for the admission rule and required `Cost:` line.
 
-All six are proposed with the draft design and take effect when the owner
-approves it.
+The owner approved all six with the design on 2026-12-08.
 
 ## An expectation is prose against the default
 

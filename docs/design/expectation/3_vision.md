@@ -4,7 +4,7 @@ owner: claude
 created_date: 2026-12-08
 updated_date: 2026-12-08
 last_validated: 2026-12-08
-status: Draft
+status: Accepted
 feature: expectation
 doc_role: vision
 type: design
@@ -17,8 +17,8 @@ related_artifacts: [ORB-34327]
 
 # Expectations — Vision
 
-This page is the direction for expectations. The owner has not yet accepted
-it. The design in [2_design.md](./2_design.md) may change; it changes
+This page is the direction for expectations, accepted by the owner with the
+design on 2026-12-08. The design in [2_design.md](./2_design.md) may change; it changes
 toward this.
 
 ## 1. Outcome
