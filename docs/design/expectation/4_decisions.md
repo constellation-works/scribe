@@ -2,7 +2,7 @@
 title: Expectations — Decisions
 owner: claude
 created_date: 2026-12-08
-updated_date: 2026-12-08
+updated_date: 2026-12-09
 last_validated: 2026-12-08
 status: Accepted
 feature: expectation
@@ -12,14 +12,14 @@ summary: The standing rules of the expectations design — prose not numbers, de
 tags: [expectation]
 paths: ["docs/design/expectation/**"]
 related_features: [0-scribe]
-related_artifacts: [ORB-34327]
+related_artifacts: [ORB-34327, ORB-34360]
 ---
 
 # Expectations — Decisions
 
 Record non-obvious decisions here by title. Task references carry provenance; superseded decisions remain in place so their original reasoning stays legible. See [CONVENTIONS.md §3](../CONVENTIONS.md#3-what-earns-a-decision-entry) for the admission rule and required `Cost:` line.
 
-The owner approved all six with the design on 2026-12-08.
+The owner approved all six with the design on 2026-12-08. The sessions entry is qualified by [ORB-34360], which keeps group consent out of the derive sources.
 
 ## An expectation is prose against the default
 
@@ -151,22 +151,43 @@ Scribe never opens a preference claim from an expectation.
 Reactions are rare, so more history gives better lines. The measurement
 read every local transcript. Scribe's rule is that memory is written only
 from sessions the user switched on, named for catalog, or put under group
-consent.
+consent. Group consent is narrower than the other two: the group stores the
+human's typed words alone, as group-only turns, and no memory pass reads
+them. A reaction needs the reply before the user's turn
+([2_design.md §2](./2_design.md#2-reactions)), which a group-only session
+never stores.
 
 ### Decision
 
-The derive job reads candidates only from sessions scribe may already read.
+The derive job reads candidates only from sessions switched on for memory
+or named for catalog, each from its own transcript as the session pass
+reads it. Group consent alone is not a source: a group-only turn is never a
+candidate and its reply is never fetched. A session that holds both a group
+seat and a switch or catalog name is read on that switch, not on the seat.
 A user who wants more history in the first sample names those sessions for
 catalog first, with the command that exists.
+
+*Qualified 2026-12-09 ([ORB-34360]).* The sentence "or put under group
+consent" in the context, and the overview's earlier reading of "sessions
+scribe may already read", took group consent as a source. It was never one
+for memory, and derive adds no consent surface, so the design keeps each
+source's scope instead of widening group consent to cover a reply nobody
+agreed to store. Letting group-only sessions count would need a new consent
+the owner has not given.
 
 ### Consequences
 
 - No new consent surface, and no stored trace of a session the user left
-  off.
-- Cost: a user who switches few sessions on gets few lines, and those late.
+  off, whether or not it is in a group.
+- Stage 2 checks it with the examples in
+  [2_design.md §7](./2_design.md#7-stages).
+- Cost: a user who switches few sessions on gets few lines, and those
+  late; a correction typed in an off, group-only session is lost to the
+  derive job.
 
 ## Task References
 
 - [ORB-34327] — wrote the design these decisions belong to.
+- [ORB-34360] — settled that group consent alone is not a derive source.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

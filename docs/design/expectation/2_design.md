@@ -2,7 +2,7 @@
 title: Expectations — Design
 owner: claude
 created_date: 2026-12-08
-updated_date: 2026-12-08
+updated_date: 2026-12-09
 last_validated: 2026-12-08
 status: Accepted
 feature: expectation
@@ -12,7 +12,7 @@ summary: How scribe keeps one line of prose per quality saying how a user wants 
 tags: [expectation]
 paths: ["docs/design/expectation/**"]
 related_features: [0-scribe]
-related_artifacts: [ORB-34327]
+related_artifacts: [ORB-34327, ORB-34360]
 ---
 
 # Expectations — Design
@@ -57,10 +57,22 @@ pushes the agent toward one pole of one quality. It is the only evidence an
 observed expectation rests on.
 
 **Candidates.** Every typed user turn that directly follows an assistant
-reply, in a session scribe may already read, with the exclusions the
-session pass applies to typed turns (pasted blocks, code, synthetic and
-meta turns). Turns over 500 characters are skipped: in the measurement they
+reply, in a session switched on for memory or named for catalog, with the
+exclusions the session pass applies to typed turns (pasted blocks, code,
+synthetic and meta turns). Turns over 500 characters are skipped: in the measurement they
 were briefs and ideas, not reactions.
+
+**Group consent is not a source.** A turn stored only on group consent
+(`group_only = 1`) is never a candidate, and the reply before it is never
+read for it: the group stores the human's words alone, for group reads, and
+no memory pass reads them. A session that is off and in a group therefore
+contributes nothing, and a correction typed in it is not evidence. A
+session that is also switched on or named for catalog is read from its own
+transcript, as the session pass reads it, so its turns and the replies
+before them are candidates whether or not it is in a group. The derive job
+never reads group rows to find a reply, never reads a transcript for a
+session that has only group consent, and stores no trace of one
+([decision](./4_decisions.md#only-sessions-scribe-may-already-read)).
 
 **Labelling.** A model sees the head and tail of the reply and the user's
 message, and returns:
@@ -212,7 +224,16 @@ One at a time; each is used before the next is built.
    brief block. No model. A user can tune their agents on the first day.
 2. **Derived.** The reactions table, the job and `derive --sample`. Checked
    by running it on the history the measurement used and comparing the
-   directions it finds.
+   directions it finds, and by these source examples:
+   - an off session in a group, with a typed correction held as a
+     group-only turn: no candidate, no reaction row, and no read of its
+     transcript for a reply;
+   - the same session after `session catalog` names it: the turn and the
+     reply before it are a candidate, read from the transcript;
+   - a switched-on session in a group: its turns are candidates once, from
+     the transcript, not again from group rows;
+   - leaving the group, or forgetting the session, removes its reactions
+     as for any session.
 3. **Kept current.** The routine, standing and the per-model counts.
 
 Not built until a need is seen: a line per model; a report of the user's
@@ -243,12 +264,13 @@ unplaced notes.
   block can say overlapping things in different words.
 - **The brief grows.** Up to 2,000 characters are added to every session
   start.
-- **Thin for a user who switches few sessions on.** Only readable sessions
-  are evidence
+- **Thin for a user who switches few sessions on.** Only sessions switched
+  on or named for catalog are evidence, not those held on group consent
   ([decision](./4_decisions.md#only-sessions-scribe-may-already-read)).
 
 ## Task References
 
 - [ORB-34327] — wrote this design.
+- [ORB-34360] — settled that group consent alone is not a derive source.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

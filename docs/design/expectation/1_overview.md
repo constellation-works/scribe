@@ -2,7 +2,7 @@
 title: Expectations — Overview
 owner: claude
 created_date: 2026-12-08
-updated_date: 2026-12-08
+updated_date: 2026-12-09
 last_validated: 2026-12-08
 status: Accepted
 stage: designing
@@ -14,7 +14,7 @@ summary: A short record, per user, of how they want agents to behave where that 
 tags: [expectation]
 paths: ["docs/design/expectation/**"]
 related_features: [0-scribe]
-related_artifacts: [ORB-34327, ORB-34273]
+related_artifacts: [ORB-34327, ORB-34273, ORB-34360]
 ---
 
 # Expectations — Overview
@@ -92,8 +92,9 @@ The owner approved the design as drafted on 2026-12-08, and with it the
 recommended answer to each point.
 
 1. **Which sessions the derive job may read.** Only sessions scribe may
-   already read (switched on, cataloged, or under group consent), as for
-   every other memory
+   already read for memory (switched on or named for catalog), as for every
+   other memory. Group consent alone does not qualify: its stored turns are
+   the human's words with no preceding reply, and they feed no memory pass
    ([decision](./4_decisions.md#only-sessions-scribe-may-already-read)).
    One read of every local transcript at setup stays an open question
    ([3_vision.md §2](./3_vision.md#2-open-questions)).
@@ -112,5 +113,6 @@ recommended answer to each point.
 
 - [ORB-34327] — wrote this design.
 - [ORB-34273] — the advisor record that holds the measurement note of 2026-12-09.
+- [ORB-34360] — settled that group consent alone is not a derive source.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
