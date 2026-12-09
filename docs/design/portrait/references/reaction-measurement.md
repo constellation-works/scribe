@@ -53,6 +53,20 @@ samples:
 About 50 of the 130 corrections fit no cluster: a misread request, a
 placement, a point of taste in one design, or a fact only the user held.
 
+## Message length
+
+Counted afterwards on the random 1,200, with the same labels, to set the portrait's
+minimum length. Each row is messages shorter than the cut.
+
+| Shorter than | Messages | Share of all text | Acceptances | Corrections | Positive manner |
+|---|---|---|---|---|---|
+| 20 characters | 190 (15%) | 2.3% | 134 of 263 | 2 of 68 | 4 of 10 |
+| 30 characters | 299 (24%) | 4.8% | 163 of 263 | 9 of 68 | 4 of 10 |
+| 40 characters | 403 (33%) | 8.1% | 183 of 263 | 14 of 68 | 7 of 10 |
+
+No negative manner reaction was shorter than 40 characters. The median message was 60
+characters long.
+
 ## What was not checked
 
 - No second labeller and no agreement rate.
