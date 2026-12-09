@@ -836,6 +836,20 @@ pub fn user_turns(messages: &[Message]) -> Vec<UserTurn> {
     messages.iter().filter_map(user_turn).collect()
 }
 
+/// The reply a typed turn answers: the message just before `uuid` in
+/// `messages`, when that message is the assistant's
+/// (docs/design/portrait/2_design.md §1). `messages` is in the order
+/// [`parse`] returns, which keeps only the text-bearing lines that are neither
+/// sidechain nor meta, so a tool call and a tool result are not in it. `None`
+/// when `uuid` is not there, is the first message, or follows another message
+/// of the user's. It never looks further back than that one message.
+#[must_use]
+pub fn reply_before<'a>(messages: &'a [Message], uuid: &str) -> Option<&'a Message> {
+    let at = messages.iter().position(|m| m.uuid == uuid)?;
+    let before = at.checked_sub(1).and_then(|i| messages.get(i))?;
+    (before.role == Speaker::Assistant).then_some(before)
+}
+
 /// Survey `bytes`. Times come from kept messages; turn counts use the pass's
 /// rule for whose turn is whose.
 #[must_use]
