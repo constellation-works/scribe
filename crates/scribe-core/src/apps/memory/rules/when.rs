@@ -83,10 +83,17 @@ pub fn when(quote: &str, today: Date) -> Option<(Date, Date)> {
         if (parts.len() == 2 || parts.len() == 3)
             && let (Ok(m), Ok(d)) = (parts[0].parse(), parts[1].parse())
         {
-            // A supplied year that does not parse is no date, never a missing year.
-            let year = parts.get(2).map(|year| year.parse().ok());
-            if year != Some(None)
-                && let Some(date) = calendar(m, d, year.flatten(), today)
+            // A supplied year must be exactly four ASCII digits. One that is not is no date,
+            // never a missing year.
+            let year = match parts.get(2) {
+                None => Some(None),
+                Some(year) if year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit()) => {
+                    year.parse().ok().map(Some)
+                }
+                Some(_) => None,
+            };
+            if let Some(year) = year
+                && let Some(date) = calendar(m, d, year, today)
             {
                 return one(date);
             }

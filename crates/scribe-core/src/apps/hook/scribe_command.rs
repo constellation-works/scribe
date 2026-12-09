@@ -14,7 +14,8 @@
 //! cataloged is refused with its code and changes nothing.
 //!
 //! `/scribe catalog <id>` is the user's only way to catalog a past session by
-//! name: it writes the catalog switch with `cataloged_by: {kind: daniel}`
+//! name: it writes the catalog switch with `cataloged_by.by` attributed to
+//! the user (`kind: user`, `name: user`)
 //! (as `session catalog` does, with the same checks and the same
 //! `session_cataloged` refusal) and runs no window, because a catalog can
 //! take many model calls; `session catalog` or the next `session pass` runs
