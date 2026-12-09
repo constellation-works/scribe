@@ -4718,7 +4718,7 @@ name`. The output contract stays fixed in code.
 ## Approved entries live in SQLite with a Markdown export (proposed)
 
 **Recorded:** 2026-11-22 · [ORB-26640] · **Daniel's choice** (decision 1 of the accepted proposal)
-**Code anchors:** `crates/scribe-store/src/repository/entries.rs`; `crates/scribe-store/src/repository/sessions/export.rs`
+**Code anchors:** `crates/scribe-store/src/repository/entries.rs`; `crates/scribe-store/src/db/export.rs`
 
 ### Context
 
@@ -5712,7 +5712,7 @@ workflow. R18 uses size to prompt a responsibility check.
 | `crates/scribe/src/output/render.rs` | 2,222 | **Split.** `output/render/detail.rs` owns single-record output and the untruncated detail fields. Lists and command reports still use the shared row and formatting helpers in the parent, including the rows also used by plain detail output. |
 | `crates/scribe/src/output/payload.rs` | 2,061 | **Split.** `output/payload/session.rs` owns session records, logs and handoffs. `output/payload/memory.rs` owns memory reads, rules and refresh results. The parent assembles these and the other payloads into the shared output enums. |
 | `crates/scribe-store/src/db/mod.rs` | 1,229 | **Split.** `repository/messages.rs` now owns message row writes, deletion and FTS queries (slice 4). Connection setup, read-only fallback, WAL checkpointing and the append-only migration registry stay together in the database module. |
-| Sessions (then `repository/sessions.rs`) | 1,223 | **Split.** `repository/sessions/export.rs` owns export formats, table selection and target directory writes. The session repository keeps access to records, control, checkpoints and id resolution. |
+| Sessions (then `repository/sessions.rs`) | 1,223 | **Split.** `db/export.rs` owns export formats, table selection and target directory writes. The session repository keeps access to records, control, checkpoints and id resolution. |
 | `crates/scribe-core/src/apps/session/rebuild.rs` | 1,219 | **Keep.** Prepare, apply and finish share one checkpoint and transcript admission contract. The basis, digest and optimistic checks need to agree all the way through promotion. |
 | `crates/scribe-core/src/apps/session/pass/run/workflow.rs` | 1,203 | **Keep.** Selection, prepare, apply and fail implement one resumable pass protocol. Cursor validation, the prepared basis and cumulative tallies span the steps, which are reviewed together when resumption changes. |
 | Groups (then `db/groups.rs`) | 1,165 | **Split in slice 6** of the [store layout](specs/store-layout.md#slices). `repository/groups/` holds the handle, roster, membership, close evidence and Claude capture together, with the same transaction boundaries. |
@@ -6323,9 +6323,9 @@ The store does not conform to R44. No `legacy` or `migrate` unit exists. Superse
 | Piece | Owned in | Called by |
 |---|---|---|
 | Migration steps | `driver/sqlite/schema/mod.rs` (`MIGRATIONS`), each step in the file of its table family: `meta.rs` (`migrate_v1`, V1, `migrate_v23`), `memory.rs` (V2, `migrate_v22`), `sessions.rs` (V3, V4, V8, V10), `documents.rs` (V5, V7, V14, V17, V21), `groups.rs` (V9, V11–V13, V15, V18, V19), `archive.rs` (V6, V16, V20) | cw-sqlite applies them when a writer opens `scribe.db` (`database`, `open_writer`, `open_new_writer`). Readers refuse a newer schema against `MIGRATIONS.len()`. |
-| Archive importer | `legacy/import.rs` (`import_archives`, `import_leftovers`, `replay_forgets`, `remove_archive`); tables and row access in `legacy/archive.rs`; reads through `driver/files.rs::read_archived` | `import_at_write` (`legacy/import.rs`), run from `begin` (`db/write.rs`) at the start of every write transaction; `Store::import_file_store` for `store migrate`; `after_commit` removes the imported directories. |
-| Legacy detection and refusal | `legacy/refuse.rs` (`file_store_items`, `refuse_file_store`, `document_has_content`); `repository/mod.rs` (`ReadContext::documents_moved`); `repository/tombstone.rs` (`moved`); `repository/sessions/rows.rs` (`read_moved`); `repository/documents.rs` (`moved`) | `import_at_write` on every write. `refuse_file_store`, through the `NoDatabase` port, from `Entries::all` and `Entries::get` (`repository/entries.rs`), `Sessions::control` and `Sessions::loaded` (`repository/sessions/mod.rs`), `audit_lines` (`repository/audit.rs`), `export` (`repository/sessions/export.rs`) and `ReadContext::read_or_empty` (`repository/mod.rs`), each when the documents are not in `scribe.db`. |
-| Forget over archive rows | `legacy/forget.rs` (`scrub_session`, `scrub_entry`, `scrub_pending_entry`) | `Sessions::erase` (`repository/sessions/forget.rs`) and `Entries::erase_residue` (`repository/entries.rs`) on a live forget; `replay_forgets` in the importer. |
+| Archive importer | `legacy/import.rs` (`import_archives`, `import_leftovers`, `replay_forgets`, `remove_archive`); tables and row access in `legacy/archive.rs`; reads through `driver/files.rs::read_archived` | `import_at_write` (`legacy/import.rs`), run from `begin` (`db/write.rs`) at the start of every write transaction; `Store::import_file_store` (`db/write.rs`) for `store migrate`; `after_commit` removes the imported directories. |
+| Legacy detection and refusal | `legacy/refuse.rs` (`file_store_items`, `refuse_file_store`, `document_has_content`); `repository/tombstone.rs` (`moved`); `repository/sessions/rows.rs` (`read_moved`); `repository/documents.rs` (`moved`) | `import_at_write` on every write. `Snapshot` supplies `refuse_file_store` through `NoDatabase` for the entry and session handles, `export` (`db/export.rs`) and `ReadContext::read_or_empty` (`repository/mod.rs`), each when the records are not in `scribe.db`. |
+| Forget over archive rows | `legacy/forget.rs` (`scrub_session`, `scrub_entry`, `scrub_pending_entry`) | `Tx::erase_session` and `Tx::erase_entry_residue` (`db/write.rs`) on a live forget; `replay_forgets` in the importer. |
 | Format-24 memory count | `repository/memory/files.rs` (`legacy_count`), and the journal branch that applies, without reading, a format-24 operation | `Memory::view`; the warning in `apps/memory/block.rs`. |
 | Serde and rule reads of superseded shapes | `contracts/record.rs` (`AuthorKind::User`, alias `daniel`); `contracts/proposal.rs` (`context`, `statement`); `contracts/entry/records.rs` (trial entries without `item`); `apps/entry/rules/records.rs`; `apps/brief/rules.rs` (`open_items`) | serde on every read of a persisted record; the core's entry and brief rules. |
 
@@ -6845,7 +6845,7 @@ Specified in design §15.4–§15.6 (the `now` amendment).
 ## Scribe-store is laid out by what each unit holds: driver, codec, repository, legacy, store
 
 **Recorded:** 2026-12-06 · [ORB-32790] · **Daniel's direction** (he approved [specs/store-layout.md](./specs/store-layout.md), [ORB-32340], by merging it on 2026-12-06, with its two recommended choices)
-**Code anchors:** [specs/store-layout.md](./specs/store-layout.md); `crates/scribe-store/src/driver/`; `crates/scribe-store/src/codec/`; `crates/scribe-store/src/db/mod.rs` (`is_forgotten`, the re-exports); `crates/scribe-store/src/db/write.rs` (the import types); `scripts/check-dependency-direction.sh`; `ARCHITECTURE.md`
+**Code anchors:** [specs/store-layout.md](./specs/store-layout.md); `crates/scribe-store/src/driver/`; `crates/scribe-store/src/codec/`; `crates/scribe-store/src/repository/tombstone.rs`; `crates/scribe-store/src/legacy/import.rs` (the importer and import types); `crates/scribe-store/src/db/write.rs` (the write and `Tx` forgets); `scripts/check-dependency-direction.sh`; `ARCHITECTURE.md`
 
 Supersedes the store layout of [Scribe is laid out by app, in four crates: scribe, core, store and tools](#scribe-is-laid-out-by-app-in-four-crates-scribe-core-store-and-tools) and [Legacy readers, migrations and the importer stay spread (STD-02 R44)](#legacy-readers-migrations-and-the-importer-stay-spread-std-02-r44).
 
@@ -6914,6 +6914,14 @@ importer, the migrations and the legacy readers spread across `db/`.
    Daniel, 2026-12-08 about 02:18Z, in the chief's chat, to
    "Approve the ORB-32791 spec
    amendment as the advisor recommended?": "Approve it".
+7. **Slice 9 coordinates both halves of a forget in `Tx`.** The entry
+   forget erases cited live messages before erasing archive residue. The
+   session forget registers the session if needed, erases the archive rows,
+   then erases the live session rows, documents and memory in one savepoint.
+   The live path's STD-02 R44 deviation is the call from `Tx` to
+   `legacy/forget.rs`. The importer and refusal are functions; the import
+   types now live in `legacy/import.rs`. The store-wide exporter joins the
+   write in `db/` so `repository/` can be used by `legacy/` without a cycle.
 
 ### Alternatives
 

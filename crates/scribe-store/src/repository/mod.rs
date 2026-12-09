@@ -60,11 +60,11 @@ use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::Store;
 use crate::driver::files;
 use crate::driver::sqlite::scope;
 use crate::driver::sqlite::{self, Conn, DB_FILE, WriteConn};
 use crate::error::{Error, Result};
-use crate::{Store, db};
 
 pub use groups::{
     CaptureState, ClaudeSeenIds, CloseHeader, GroupRows, Groups, MemberWindow, ReadGroupRows,
@@ -80,12 +80,12 @@ macro_rules! repositories {
     ($($(#[$doc:meta])* $name:ident => $repo:ident;)*) => {
         impl<'s> Snapshot<'s> {
             $($(#[$doc])* #[must_use] pub fn $name(&self) -> $repo<'s, ReadOnly> {
-                $repo { store: self.store, context: self.read, access: PhantomData }
+                $repo { context: self.read, access: PhantomData }
             })*
         }
         impl<'s> Tx<'s> {
             $($(#[$doc])* #[must_use] pub fn $name(&self) -> $repo<'s, ReadWrite> {
-                $repo { store: self.store, context: self.write, access: PhantomData }
+                $repo { context: self.write, access: PhantomData }
             })*
         }
         $(
@@ -95,9 +95,6 @@ macro_rules! repositories {
             /// the capability only a [`Tx`] gives.
             #[derive(Clone, Copy, Debug)]
             pub struct $repo<'s, A: Access = ReadOnly> {
-                #[allow(dead_code, reason = "folded handles no longer use this field")]
-                store: &'s Store,
-                #[allow(dead_code, reason = "unfolded handles do not use their context yet")]
                 context: A::Context<'s>,
                 access: PhantomData<A>,
             }
@@ -123,10 +120,7 @@ impl Store {
     /// A read-only view of the store: no lock and no write.
     #[must_use]
     pub fn read(&self) -> Snapshot<'_> {
-        Snapshot {
-            store: self,
-            read: self.read_context(),
-        }
+        Snapshot::new(self)
     }
 
     /// Run `f` as one store write with a [`Tx`] for its reads and writes: the
@@ -167,19 +161,10 @@ impl Store {
         path: &'s Path,
     ) -> WriteContext<'s> {
         WriteContext {
-            read: self.read_context(),
+            read: self.read().context(),
             conn,
             path,
             after: self,
-        }
-    }
-
-    /// The root, the lock wait and the refusal of a read of this store.
-    fn read_context(&self) -> ReadContext<'_> {
-        ReadContext {
-            root: &self.root,
-            lock_wait: self.lock_wait,
-            missing: self,
         }
     }
 
@@ -189,23 +174,32 @@ impl Store {
         &self,
         f: impl FnOnce(&Tx<'_>) -> std::result::Result<T, E>,
     ) -> std::result::Result<T, E> {
-        let conn = db::open_writer(&self.root, self.lock_wait)?;
+        let conn = sqlite::open_writer(&self.root, self.lock_wait)?;
         let path = self.root.join(DB_FILE);
         let write = self.write_context(&conn, &path);
-        f(&Tx { store: self, write })
+        f(&Tx { write })
     }
 }
 
 /// A read of the store ([`Store::read`]).
 #[derive(Clone, Copy, Debug)]
 pub struct Snapshot<'s> {
-    store: &'s Store,
     read: ReadContext<'s>,
 }
 
 impl<'s> Snapshot<'s> {
+    fn new(store: &'s Store) -> Self {
+        Self {
+            read: ReadContext {
+                root: &store.root,
+                lock_wait: store.lock_wait,
+                missing: store,
+            },
+        }
+    }
+
     /// The context its repositories read with.
-    pub(crate) fn context(&self) -> ReadContext<'_> {
+    pub(crate) fn context(&self) -> ReadContext<'s> {
         self.read
     }
 
@@ -216,7 +210,7 @@ impl<'s> Snapshot<'s> {
     /// The privacy errors for a root that is a link, another user's or open
     /// to others.
     pub fn exists(&self) -> Result<bool> {
-        self.store.root_exists()
+        self.read.root_exists()
     }
 
     /// Session groups and their seats.
@@ -234,10 +228,7 @@ impl<'s> Snapshot<'s> {
     /// Session records, numbers, and on/off state.
     #[must_use]
     pub fn sessions(&self) -> Sessions<'s, ReadOnly> {
-        Sessions {
-            context: self.read,
-            access: PhantomData,
-        }
+        self.read.sessions()
     }
 
     /// Stored session messages.
@@ -252,7 +243,7 @@ impl<'s> Snapshot<'s> {
     /// The descriptive memory.
     #[must_use]
     pub fn memory(&self) -> Memory<'s, ReadOnly> {
-        Memory::new(self.read)
+        self.read.memory()
     }
 }
 
@@ -260,11 +251,15 @@ impl<'s> Snapshot<'s> {
 /// reads see the transaction's own pending writes.
 #[derive(Clone, Copy, Debug)]
 pub struct Tx<'s> {
-    store: &'s Store,
     write: WriteContext<'s>,
 }
 
 impl<'s> Tx<'s> {
+    /// The context of the transaction under way.
+    pub(crate) fn context(&self) -> WriteContext<'s> {
+        self.write
+    }
+
     /// Session groups and their seats.
     #[must_use]
     pub fn groups(&self) -> Groups<'s, ReadWrite> {
@@ -397,20 +392,11 @@ impl<'s> ReadContext<'s> {
         sqlite::read(root, f)
     }
 
-    /// Whether entries, claims, tags, marks and pickups live in `scribe.db`.
-    /// Reads only.
-    pub(crate) fn documents_moved(&self) -> Result<bool> {
-        if !files::inspect_root(self.root)? {
-            return Ok(false);
-        }
-        Ok(documents::read(self.root, |_, _, _| Ok(()))?.is_some())
-    }
-
     /// Run `f` on the document tables when the documents live in the
     /// database (after checking the format stamp), else `None`.
     pub(crate) fn read_db<T>(
         &self,
-        f: impl FnOnce(&db::Conn, u32, &Path) -> Result<T>,
+        f: impl FnOnce(&Conn, u32, &Path) -> Result<T>,
     ) -> Result<Option<T>> {
         if !files::inspect_root(self.root)? {
             return Ok(None);
@@ -426,7 +412,7 @@ impl<'s> ReadContext<'s> {
     /// database yet, as the port decides: a file store is refused.
     pub(crate) fn read_or_empty<T>(
         &self,
-        f: impl FnOnce(&db::Conn, &Path) -> Result<Vec<T>>,
+        f: impl FnOnce(&Conn, &Path) -> Result<Vec<T>>,
     ) -> Result<Vec<T>> {
         match self.read_db(|conn, _version, path| f(conn, path))? {
             Some(found) => Ok(found),
@@ -441,6 +427,22 @@ impl<'s> ReadContext<'s> {
     /// binary: the stamp is all that file holds. Read as plain JSON.
     pub(crate) fn check_stamp(&self) -> Result<()> {
         stamps::check_stamp(self.root)
+    }
+
+    /// Ask the port whether a root without database records may read empty.
+    pub(crate) fn refuse_missing_database(&self) -> Result<()> {
+        self.missing.refuse()
+    }
+
+    pub(crate) fn sessions(&self) -> Sessions<'s, ReadOnly> {
+        Sessions {
+            context: *self,
+            access: PhantomData,
+        }
+    }
+
+    pub(crate) fn memory(&self) -> Memory<'s, ReadOnly> {
+        Memory::new(*self)
     }
 
     fn entries(&self) -> Entries<'s, ReadOnly> {
@@ -472,6 +474,18 @@ pub struct WriteContext<'s> {
 }
 
 impl<'s> WriteContext<'s> {
+    pub(crate) fn read(&self) -> ReadContext<'s> {
+        self.read
+    }
+
+    pub(crate) fn connection(&self) -> &'s WriteConn {
+        self.conn
+    }
+
+    pub(crate) fn truncate_wal(&self) -> Result<()> {
+        sqlite::truncate_wal_of(self.read.root, self.read.lock_wait)
+    }
+
     pub(crate) fn memory(&self) -> Memory<'s, ReadWrite> {
         Memory::new(*self)
     }
@@ -505,7 +519,6 @@ impl<'s> WriteContext<'s> {
 
     /// Ask for an imported archive path to be removed after the commit;
     /// `false` when no write is under way, so the caller does it now.
-    #[expect(dead_code, reason = "only the importer's fold asks for it")]
     pub(crate) fn remove_archive(&self, path: PathBuf) -> bool {
         self.after.ask(Later::RemoveArchive(path))
     }
@@ -528,12 +541,6 @@ pub(crate) enum Later {
 pub(crate) trait NoDatabase: Debug {
     /// Refuse the read of a root with no database, or accept it as empty.
     fn refuse(&self) -> Result<()>;
-}
-
-impl NoDatabase for Store {
-    fn refuse(&self) -> Result<()> {
-        self.refuse_file_store()
-    }
 }
 
 /// Where a write asks for work after its commit. [`Store`] supplies it: the

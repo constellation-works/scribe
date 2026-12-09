@@ -79,11 +79,7 @@ impl Memory<'_, ReadWrite> {
 
     /// Remove session occurrences and retire items without any other source.
     /// The existing journal keeps the file changes in step with the audit.
-    pub(in crate::repository) fn erase_session(
-        &self,
-        session: &SessionId,
-        now: OffsetDateTime,
-    ) -> Result<bool> {
+    pub(crate) fn erase_session(&self, session: &SessionId, now: OffsetDateTime) -> Result<bool> {
         let mut writer = Writer::new(self.context.conn, self.context.read.root);
         let mut files = self.files_after_journals(&mut writer)?;
         let mut commit = MemoryCommit::default();

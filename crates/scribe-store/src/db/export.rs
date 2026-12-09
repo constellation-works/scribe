@@ -58,7 +58,7 @@ impl Store {
             ExportFormat::Jsonl => {
                 let db = db::read_export(&self.root, SESSION_EXPORT_TABLES, DOC_EXPORT_TABLES)?;
                 if !db.sessions_moved || !db.docs_moved {
-                    self.refuse_file_store()?;
+                    self.read().context().refuse_missing_database()?;
                 }
                 self.read().context().check_stamp()?;
                 Some(db.rows)

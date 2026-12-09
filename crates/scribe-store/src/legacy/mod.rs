@@ -3,4 +3,4 @@
 pub(crate) mod archive;
 pub(crate) mod forget;
 pub(crate) mod import;
-mod refuse;
+pub(crate) mod refuse;

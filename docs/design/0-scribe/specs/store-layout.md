@@ -1,6 +1,6 @@
 ---
 type: design
-summary: "Spec (approved, in progress; slices 1–8 built): scribe-store's db/ is split into driver/, codec/, repository/, legacy/ and store/, following the store layout of rust-cli-template; each record's SQL joins its handle and the methods of Store behind it fold in, leaving Store, Snapshot and Tx; the file-by-file mapping, the import order and the ten slices"
+summary: "Spec (approved, in progress; slices 1–9 built): scribe-store's db/ is split into driver/, codec/, repository/, legacy/ and store/, following the store layout of rust-cli-template; each record's SQL joins its handle and the methods of Store behind it fold in, leaving Store, Snapshot and Tx; the file-by-file mapping, the import order and the ten slices"
 last_validated: 2026-12-05
 ---
 
@@ -10,7 +10,7 @@ last_validated: 2026-12-05
 > scribe at `33b0a664` [ORB-32340], and approved by merging it on 2026-12-06 with both
 > recommended choices. It replaces the store section of [architecture.md](architecture.md)
 > slice by slice and supersedes two decisions ([below](#decisions-this-supersedes)). The
-> [slice table](#slices) records the eight built slices. Amended on 2026-12-08
+> [slice table](#slices) records the nine built slices. Amended on 2026-12-08
 > for slice 2, with the operator's approval: [the import types](#slice-2-and-the-import-types)
 > [ORB-33736].
 
@@ -136,7 +136,8 @@ takes a `Store`.
 The template keeps them in `repository/mod.rs`. Scribe cannot, because two things a `Tx`
 or a `Snapshot` does reach `legacy/`, which is above `repository/`:
 
-- a forget erases from the archive rows (`import::scrub_entry`, `import::scrub_session`);
+- a forget erases from the archive rows (`legacy::forget::scrub_entry` and
+  `legacy::forget::scrub_session`);
 - a read of a root with no database asks whether a file store is still there.
 
 `legacy/` cannot go below `repository/` either: the importer reads tombstones and the
@@ -168,12 +169,12 @@ A private helper follows its one caller.
 | `db/import/forget.rs` | `legacy/forget.rs` |
 | `db/documents.rs`: `import_at_write` | `legacy/import.rs` |
 | `db/documents.rs`: `file_store_items`, `refuse_file_store`, `file_store_error`, `document_has_content`, `LEGACY_MEMORY_PREFIX` | `legacy/refuse.rs` |
-| `db/documents.rs`: `read_db`, `read_or_empty`, `documents_moved` | the read context in `repository/mod.rs` |
+| `db/documents.rs`: `read_db`, `read_or_empty`, `documents_moved` | the read context in `repository/mod.rs`; the moved check is part of `legacy/refuse.rs` in slice 9 |
 | `db/documents.rs`: `stamp_format`, `write_stamps`; `Store::check_stamp` | `repository/stamps.rs` |
-| `db/documents.rs`: `export_documents`; `repository/sessions/export.rs` | `store/export.rs` |
+| `db/documents.rs`: `export_documents`; `db/export.rs` (from `repository/sessions/export.rs` in slice 9) | `store/export.rs` |
 | `db/write.rs`: the pending write, `transaction`, `step`, `begin`, `after_commit`, `After` | `store/tx.rs` |
-| `db/write.rs`: the definitions of `Imported`, `Move`, `ImportCheck`, `ImportFacts` | stay while `legacy/` imports `db/` ([below](#slice-2-and-the-import-types)); then `legacy/import.rs`, in slice 9, or in slice 10 with the write if `legacy/` still imports `db/` |
-| `db/write.rs`: the `impl ImportFacts` block, `archives_pending`, `Store::migration_pending`, `Store::import_file_store` | `legacy/import.rs` |
+| `db/write.rs`: `Imported`, `Move`, `ImportCheck`, `ImportFacts` and `archives_pending` | `legacy/import.rs` in slice 9 ([below](#slice-2-and-the-import-types)) |
+| `db/write.rs`: `Store::migration_pending` and `Store::import_file_store` | store-wide methods in `db/write.rs` in slice 9, calling `legacy/import.rs`; move with `Store` in slice 10 |
 | `lib.rs`: `Store`, `open`, `preflight`, the layout constants, `Skipped` | `store/mod.rs` |
 | `lib.rs`: `resolve_id_index`, `resolve_prefix`, `ambiguous_id` | `repository/ids.rs` |
 | `repository/mod.rs`: `Snapshot`, `Tx`, `read`, `write`, `write_with_cleanup` | `store/snapshot.rs`, `store/tx.rs` |
@@ -222,8 +223,8 @@ changes signatures, so its review is not a diff of moved lines.
 | 6 | groups | fold | `db/groups.rs`, `groups/claude.rs`, `groups/rows.rs` | 173 | built [ORB-32795] |
 | 7 | sessions | fold | `db/sessions.rs`, `db/locks.rs` | 569 | built [ORB-32796] |
 | 8 | memory | fold | `db/memory.rs` | 600 | built [ORB-32797] |
-| 9 | `legacy/` off `Store` | fold | the importer, the refusal and the archive erasure become functions of a root and a connection; the forgets' archive half moves to `Tx`; the import types leave `db/write.rs` | 300 | not built |
-| 10 | `store/` | move | `Store`, `Snapshot`, `Tx`, the write, the export and `seed.rs`; the handles drop `&Store`; `db/` is deleted | 1,300 lines | not built |
+| 9 | `legacy/` off `Store` | fold | the importer and refusal become functions; `Tx` coordinates the two halves of a forget; the import types leave `db/write.rs` and the store-wide exporter joins `db/` | 300 | built [ORB-32798] |
+| 10 | `store/` | move | `Store`, `Snapshot`, `Tx`, the write, the export and `seed.rs`; `db/` is deleted | 1,300 lines | not built |
 
 Slice 1 comes first because every other unit imports it. Until slice 10, `db/mod.rs`
 re-exports what a move took out under the `db::` names the unmoved bodies call, where
@@ -260,13 +261,11 @@ as first written closed the cycle `db -> legacy -> db` in two places [ORB-32791]
   `db::` name would be an import of `legacy/` by `db/`, so slice 2 retargets those
   three paths and nothing else in a body.
 
-The definitions move to `legacy/import.rs` once `legacy/` no longer imports `db/`:
-in slice 9, or in slice 10 with the write. If the gate reports a cycle after this, the
-slice stops and reports the edge; it does not declare a module under another unit.
-
-The write still calls `Store::import_at_write` as a method, which the gate does not
-read as an edge. That dependency of the write on `legacy/` is real and ends when the
-write moves above `legacy/` in slice 10.
+Slice 9 moved those definitions into `legacy/import.rs`. The write passes the
+root and its write context to `import_at_write`; the legacy importer calls the
+repository directly for live rows. The exporter joined the rest of the store-wide
+code in `db/` so the write can call `legacy/` without an import cycle. Slice 10
+moves that store-wide code to `store/`.
 
 Each slice leaves the gates green and updates what names the paths it moved:
 `ARCHITECTURE.md`, [architecture.md](architecture.md),
@@ -275,9 +274,8 @@ Each slice leaves the gates green and updates what names the paths it moved:
 
 No path outside the crate changes in slices 1 to 8. `scribe-core` and `scribe-tools`
 name no `scribe_store::repository::…` path today; they use the crate root's re-exports
-and the handles' methods, which each slice keeps. Slice 9 changes how `scribe-core`
-calls the two forgets (`tx.sessions().erase` and `tx.entries().erase_residue`), unless
-`Tx` keeps methods of those names.
+and the handles' methods. Slice 9 changes the three forget call sites to
+`tx.erase_session` and `tx.erase_entry_residue`.
 
 ## What this does not do
 
@@ -317,9 +315,9 @@ Each is an assumption this spec makes and did not verify.
   thread-local in `db/write.rs`: the memory journal once, the stamps and the importer
   five times. Slice 3 has to give the write context the same request without
   `repository/` importing `store/`.
-- **The forget's order.** `erase_session` erases the archive rows between registering
-  the session and erasing its live rows. Slice 9 assumes the archive half can run as a
-  separate call in the same write.
+- **The forget's order.** Slice 9 keeps the archive scrub between session
+  registration and live erasure. `Tx::erase_session` runs all three on the same
+  connection inside one savepoint.
 - **Methods of `Store` that call each other across records.** `export_documents` calls
   `load_entries`, and `erase_session` calls `erase_session_memory`. Each fold turns such
   a call into one between handles; the full list was not made.

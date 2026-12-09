@@ -249,7 +249,7 @@ driver/              the storage mechanisms; imports nothing of db/, repository/
   files.rs           the store's use of the kit's cw-fs: read caps, the root link
 legacy/              file-store archives, import, erasure and refusal
 codec/               the record formats, bytes in and a record out, no I/O; the log check (log.rs)
-db/                  the store-wide export (mod.rs, documents.rs) and
+db/                  the store-wide export (export.rs, mod.rs, documents.rs) and
                      write coordination (write.rs) until slice 10 moves them
 repository/          one per record: entries, sessions, messages, proposals, tags,
                      groups (groups/), memory (memory/), marks, pickups, and id resolution (ids.rs); the
@@ -300,16 +300,14 @@ testing.rs           test support (test-support)
   SQL and row mapping into `rows.rs`, file handling into `files.rs`, and writes
   and journal recovery into `write.rs`. Memory and sessions share tombstone
   reads from `repository/tombstone.rs`.
-  `db/documents.rs` and `repository/sessions/export.rs` hold store-wide
-  export code. `db/mod.rs` re-exports folded SQL helpers for the remaining
-  database code and the legacy importer. The cycle gate checks the folded
-  leaves separately. Folded record code names neither `crate::db` nor
-  `Store`. The session and entry forgets call `legacy::forget` until slice 9,
-  and the store-wide exporter moves out of the session directory in slice 10.
+  Slice 9 made the importer and refusal functions of the root and their
+  read or write inputs. Store-wide export now lives entirely in `db/`.
+  `db/` can call into `legacy/` and `repository/`, and the importer uses
+  `repository/` for live rows.
 - **In-layer orders (STD-02 R39):** the three multi-module layers in
   `scribe-store` import only strictly earlier units in these orders:
   - `db/`:
-    `write < documents`
+    `write < documents < export`
   - `contracts/`:
     `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal`
   - `repository/`:
@@ -334,7 +332,7 @@ testing.rs           test support (test-support)
     file operations and copies matching an erasure predicate supplied by
     the caller. See the
     [entry and journal decision](docs/design/0-scribe/4_decisions.md#entry-provenance-and-memory-journal-scrubbing-are-storage-mechanisms).
-  - `export_target_exists` (`repository/sessions/export.rs::prepare_target`):
+  - `export_target_exists` (`db/export.rs::prepare_target`):
     `export` refuses a target that is not an empty directory. The check is
     the precondition of the store's own filesystem write, and only the store
     touches the filesystem.
@@ -347,8 +345,8 @@ governs the ten-slice migration and records each retained boundary and when
 to reassess it. Slices 1 and 2 moved storage mechanisms to `driver/`, record formats to
 `codec/`, and the file-store importer, refusal and archive erasure to `legacy/`.
 `MIGRATIONS` lives in `driver/sqlite/schema/` as the live schema. Slice 9
-moves the remaining legacy methods off `Store`. The R44 rule stays review-only during
-this transition. As built:
+moved the remaining legacy methods off `Store`. The guards enforce the
+dependencies of `legacy/`; the R44 deviation still covers live archive erasure.
 
 - **Schema.** `MIGRATIONS` in `driver/sqlite/schema/mod.rs` lists the
   cw-sqlite steps in order. Each step sits in the file of the table family it
@@ -358,13 +356,19 @@ this transition. As built:
   writer opens `scribe.db`, and every reader refuses a newer schema.
 - **Legacy detection.** `legacy/refuse.rs` decides whether the root holds a file
   store whose records never moved (`file_store_items`, `refuse_file_store`).
-  `import_at_write` runs it at the start of every write transaction, and the
-  reads run it when a record set is not in `scribe.db`.
+  `import_at_write` checks at the start of every write transaction.
+  `Snapshot` supplies the refusal through the read context's `NoDatabase`
+  port for reads of record sets outside `scribe.db`.
 - **Archive importer.** `legacy/import.rs` imports the `pre-sqlite-*` and
   `pre-issue-*` directories and any leftover files into the tables in
-  `legacy/archive.rs`, inside the write's transaction. `after_commit` removes them
-  after the commit. A session or entry forget erases from those rows through
-  `legacy/forget.rs`.
+  `legacy/archive.rs`, on the write's connection. It reads tombstones and
+  pending archive forgets through `repository/` and requests removals through
+  `WriteContext`. `after_commit` removes the files.
+- **Forget.** `Tx` runs the repositories' live erasure and
+  `legacy/forget.rs`'s archive erasure in one write. An entry forget deletes
+  cited messages before scrubbing archive rows. A session forget registers
+  the session if needed, scrubs archive rows, then erases live session rows,
+  documents and memory in the same savepoint.
 - **Core adapter.** `scribe store migrate` is the `Migrate` command of the
   `store` app. `crates/scribe-core/src/apps/store/migrate.rs` supplies the refusals (`check_migrate`)
   and calls `Store::import_file_store`, which runs them inside its write, under
@@ -546,7 +550,10 @@ express. "Module" includes any file added later.
   file mechanism: `cw-fs` is the file layer, and only the store,
   `apps/init/install.rs` and `apps/update/flow.rs` name it; `driver/`, `codec/` and `contracts/` import nothing from `legacy/`; `codec/` does no
   I/O (it imports none of `db/`, `repository/`, `driver/` and `Store`, and
-  never names `cw-fs` or `cw-sqlite`); `contracts/` imports no `db` or
+  never names `cw-fs` or `cw-sqlite`); `legacy/` imports neither `db/` nor
+  `Store`; `repository/` imports neither `db/` nor `legacy/` and only
+  `repository/mod.rs` names `Store` for access composition.
+  `contracts/` imports no `db` or
   `repository`, has no `check_*` function and reads no clock. A path is
   resolved through the crate root's re-exports.
 - **The tools:** nothing names `scribe_core`, calls `Store::write`, reads the

@@ -2,18 +2,14 @@
 //! items in `scribe.db`, their listing and lookup, and a forget's erasure
 //! of an entry or of a session's handoffs.
 
-use std::marker::PhantomData;
-use time::OffsetDateTime;
-
 use super::ids::resolve;
-use super::{Access, Entries, Messages, ReadContext, ReadWrite, documents};
+use super::{Access, Entries, ReadContext, ReadWrite, documents};
 use crate::WriteRefusal;
 use crate::driver::sqlite::{DB_FILE, db_error};
 use crate::error::refusal;
 use crate::error::{Error, Result};
-use crate::legacy::forget as import;
 use crate::record::Listing;
-use crate::{Entry, EntryFilter, EntryId, Proposal, SessionId, Skipped};
+use crate::{Entry, EntryFilter, EntryId, SessionId, Skipped};
 
 impl<'s, A: Access> Entries<'s, A> {
     /// The entry an exact id or a unique prefix of at least four characters
@@ -193,33 +189,6 @@ impl<'s, A: Access> Entries<'s, A> {
 /// The writes, on the repository a [`Tx`](super::Tx) gives: a
 /// [`Snapshot`](super::Snapshot)'s cannot write.
 impl Entries<'_, ReadWrite> {
-    /// Erase `entry` from the stored messages it cites and from the archive
-    /// tables, in the write under way (`proposals`: the claims before the
-    /// forget).
-    ///
-    /// # Errors
-    ///
-    /// The store's write errors.
-    pub fn erase_residue(
-        &self,
-        entry: &Entry,
-        proposals: &[Proposal],
-        _now: OffsetDateTime,
-    ) -> Result<()> {
-        // The cited turns' stored messages go first: they hold the words
-        // the forget removes, and deleting them again is a no-op.
-        let messages = Messages {
-            context: self.context,
-            access: PhantomData::<ReadWrite>,
-        };
-        messages.forget_cited_messages(entry, proposals)?;
-        self.context
-            .step("write to", |conn, path| {
-                import::scrub_entry(conn, path, entry, proposals)
-            })
-            .map(drop)
-    }
-
     /// Write `entry` in the transaction under way; `new` refuses to replace
     /// an existing row, since ids come from the listing and a taken id means
     /// the listing missed it.

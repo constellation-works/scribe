@@ -221,6 +221,7 @@ for retired in \
   crates/scribe-store/src/db/locks.rs \
   crates/scribe-store/src/db/sessions.rs \
   crates/scribe-store/src/repository/sessions.rs \
+  crates/scribe-store/src/repository/sessions/export.rs \
   crates/scribe-store/src/db/memory.rs \
   crates/scribe-store/src/repository/memory.rs \
   crates/scribe-store/src/db/groups.rs \
@@ -260,7 +261,7 @@ done
 
 # Declared in-layer orders (STD-02 R39: layers with > ~10 units; apps/ is
 # enforced with its mod.rs-only reach-in check in section 2).
-DB_ORDER='write documents'
+DB_ORDER='write documents export'
 CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message proposal'
 REPOSITORY_ORDER='sealed ids tombstone stamps documents messages memory entries groups marks pickups proposals sessions tags'
 TOOLS_ORDER='activity_output fs host origin text voice markers project payload transcript window group_close memory_refresh session_distill'
@@ -545,20 +546,12 @@ ban_crate(
     "composition.rs must not import the apps",
 )
 
-# The record families and helpers already folded into repository/ (their SQL
-# and row mapping beside the handle) are leaves of that unit.
-FOLDED_LEAVES = ("messages", "documents", "stamps", "entries", "proposals", "tags", "marks", "pickups", "groups", "sessions", "memory", "tombstone")
-
-# Slice 10 moves the store-wide exporter out of the sessions directory.
-SESSION_EXPORT = os.path.join(STORE, "repository", "sessions", "export.rs")
-
-# Folded record families name neither the old database unit nor the store.
-for leaf in FOLDED_LEAVES:
-    leaf_path = os.path.join(STORE, "repository", leaf)
-    for path in (leaf_path, leaf_path + ".rs"):
-        for fp in iter_rs_files(path):
-            if fp != SESSION_EXPORT:
-                ban(fp, r"\b(?:crate::db|Store)\b", f"{leaf} repository names neither crate::db nor Store")
+# Only the access composition still in repository/mod.rs names Store.
+REPOSITORY_MOD = os.path.join(STORE, "repository", "mod.rs")
+for fp in iter_rs_files(os.path.join(STORE, "repository")):
+    if fp != REPOSITORY_MOD:
+        ban(fp, r"\bStore\b", "repository handles do not name Store")
+ban(os.path.join(STORE, "legacy"), r"\bStore\b", "legacy/ does not name Store")
 
 # Only scribe-store's driver/sqlite/ uses cw-sqlite and rusqlite (and db/,
 # until the store layout's last slice deletes it), and no scribe source
@@ -1248,25 +1241,20 @@ DECLARED_ORDERS = {
 # scribe-store's lower units (docs/design/0-scribe/specs/store-layout.md):
 # driver/ imports none of db/, repository/, codec/ and Store; codec/ imports
 # none of db/, repository/ and Store, and nothing of driver/, so it does no
-# I/O. Driver, codec and contracts also import nothing from legacy/.
+# I/O. Repository handles import neither db/ nor legacy/, and legacy/
+# reads live records through repository/ without importing db/.
 # A path is resolved through the crate root's re-exports, so
 # `crate::SessionLock` names repository/ and `crate::Store` names Store.
 STORE_UNIT_BANS = {
     "driver": (("db", "repository", "codec", "legacy"), "driver/ sets a storage mechanism up: it imports none of db/, repository/, codec/, legacy/ and Store"),
     "contracts": (("legacy",), "contracts/ imports nothing from legacy/"),
     "codec": (("db", "repository", "driver", "legacy"), "codec/ converts bytes and does no I/O: it imports none of db/, repository/, driver/, legacy/ and Store"),
+    "repository": (("db", "legacy"), "repository/ imports neither db/ nor legacy/"),
+    "legacy": (("db",), "legacy/ imports neither db/ nor Store"),
 }
 
 
 def check_store_units(file_refs, file_lines, src_dir):
-    for fp, refs in sorted(file_refs.items()):
-        parts = file_mod_parts(src_dir, fp)
-        if fp == SESSION_EXPORT or len(parts) < 2 or parts[0] != "repository" or parts[1] not in FOLDED_LEAVES:
-            continue
-        for _mp, res, lineno in refs:
-            if res and res[0] in ("db", "Store"):
-                err(f"{fp}:{lineno}: {parts[1]} repository names neither db nor Store")
-
     for unit, (banned, msg) in STORE_UNIT_BANS.items():
         hits = []
         for fp, refs in sorted(file_refs.items()):
@@ -1277,7 +1265,7 @@ def check_store_units(file_refs, file_lines, src_dir):
             for _mp, res, lineno in refs:
                 if not res or lineno in seen:
                     continue
-                if res[0] in banned or res[0] == "Store":
+                if res[0] in banned or (res[0] == "Store" and fp != REPOSITORY_MOD):
                     seen.add(lineno)
                     lines = file_lines[fp]
                     shown = lines[lineno - 1] if lineno <= len(lines) else ""
@@ -1444,13 +1432,6 @@ for pkg in workspace_packages:
                 if len(res) <= len(prefix) or tuple(res[: len(prefix)]) != prefix:
                     continue
                 dst_u = res[len(prefix)]
-                # Transitional use of a folded, independently guarded leaf
-                # (such as sessions or the shared document SQL): the db ->
-                # repository aggregate edge is not a cycle through a leaf that
-                # names neither db nor Store. Other repository edges remain checked.
-                if (crate_name == "scribe-store" and not prefix and src_u == "db"
-                        and res[0] == "repository" and res[1:2] and res[1] in FOLDED_LEAVES):
-                    continue
                 if dst_u in units:
                     target_units = [dst_u]
                 else:

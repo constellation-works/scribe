@@ -2,7 +2,6 @@
 //! Reads use the snapshot's context. Writes join the transaction under way.
 
 mod checkpoint;
-mod export;
 mod export_rows;
 mod forget;
 mod resolve;
