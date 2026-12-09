@@ -5842,6 +5842,7 @@ account for existing records and check that they still read and replay.
 
 **Recorded:** 2026-11-26 · ORB-28614
 **Code anchors:** `crates/scribe-store/src/driver/sqlite/mod.rs`, `crates/scribe-store/src/driver/sqlite/scope.rs`, `crates/scribe-store/src/db/write.rs`, `crates/scribe-store/src/repository/memory/rows.rs`
+**Principles:** CP-3, CP-7: one kit owns the open, pragma, checkpoint and migration-loop mechanisms, so scribe reaches them only through `cw-sqlite` and keeps no copy. CP-1 over CP-4: the kit's reads refuse where the old `immutable=1` fallback would silently omit committed WAL pages, at the cost of a pinned revision and four behaviour changes now in force.
 
 ### Context
 
