@@ -39,8 +39,8 @@ Use the last tag whose version files match it. Wait until in-flight feature work
 
 Task work never edits `CHANGELOG.md` ([AGENTS.md](AGENTS.md)). A release-preparation task Daniel authorizes (tagged `release`, titled `Prepare … v<X.Y.Z>`) compiles it:
 
-- Rename the content of `## Unreleased` into `## <X.Y.Z>` and keep an empty `## Unreleased` heading above it.
-- Under it, `### Breaking Changes` (minor bumps and the first release; one bullet each, with the migration as a phrase) and `### Highlights` (3 to 6 user-facing items).
+- Rename the content of `## Unreleased` into `## <X.Y.Z> - <YYYY-MM-DD>` (the planned tag date) and keep an empty `## Unreleased` heading above it (STD-09 §R18).
+- Under it, `### Breaking` (minor bumps and the first release; one line each, ending in its migration as `X -> do Y`, STD-09 §R19) and `### Highlights` (3 to 6 user-facing items). Sections released before 0.4.0 keep their older headings.
 - It is a short consumer-facing note, not a commit log. Cite task IDs as pointers.
 - Released sections are frozen; never reflow them.
 
@@ -159,7 +159,7 @@ Review and publish the draft release the tag workflow created. Do not create the
 
   The draft-state check and authenticated download ensure this inspects the unpublished release assets. Any missing pair, mismatch or difference from the tagged installer stops the check. After publishing, the verified README install path may be used as an optional smoke check for only the current machine's target; it does not replace the four-pair draft check.
 
-Replace the generated notes with the compiled `## <X.Y.Z>` section of `CHANGELOG.md`, then publish. The README Quick start installs from this release, so publish before announcing.
+Replace the generated notes with the compiled `## <X.Y.Z> - <YYYY-MM-DD>` section of `CHANGELOG.md`, then publish. The README Quick start installs from this release, so publish before announcing.
 
 The release carries only these binaries and the installer. The npm package downloads them from the published release; publish it afterwards, as in [Publish to npm](#publish-to-npm). A Homebrew formula is deferred.
 
