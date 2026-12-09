@@ -1,6 +1,6 @@
 {
   "name": "scribe",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Capture explicitly marked user preferences and catalog opted-in Antigravity conversations through the installed scribe binary.",
   "author": {
     "name": "Constellation Works"
