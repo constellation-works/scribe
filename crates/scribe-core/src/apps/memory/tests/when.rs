@@ -82,6 +82,10 @@ fn resolves_table() {
         "5/2/2026th",
         "5/2/",
         "5/2/x",
+        "5/2/26",
+        "5/2/0",
+        "5/2/026",
+        "5/2/10000",
     ] {
         assert_eq!(when(phrase, today), None, "{phrase}");
     }
