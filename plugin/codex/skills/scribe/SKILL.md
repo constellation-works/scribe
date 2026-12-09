@@ -120,8 +120,11 @@ Don't act on an item unless the human asks.
   Attribute agent notes to their authors. Any agent may add, update or retire
   an agent note, add or update a tag, and open, update or settle an agent
   proposal. The record keeps who changed it.
-- Reserve the human's name and `user`, `scribe`, `consistency` and
-  `session-pass`. Scribe refuses these names on agent writes.
+- Do not write under the human's name. Scribe refuses these reserved
+  `--author` names on agent writes: `user`, the human's name as stores before
+  format 23 wrote it, `scribe`, `consistency`, `session-pass` and
+  `tag-retired`. Scribe checks only that fixed set, so the rule against
+  writing under the human's name still applies to every other name.
   Limit changes to the human's entries to topics and related references.
   Leave proposals about their entries for the human to settle.
 - Write a preference or memory entry only when the human explicitly asks.
