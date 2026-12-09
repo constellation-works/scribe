@@ -14,8 +14,8 @@ Orbit's `docs/design/CONVENTIONS.md` (the source this template follows) and boun
 [STD-06](../standards/STD-06-design-docs-and-feature-tracking/STD-06.md). Orbit's copy
 is not in this checkout, so a change to its conventions reaches this file only when
 someone syncs it by hand. Orbit's sections on archiving (`_archived/`), rollup decisions,
-the ownership table and the not-yet-built lints are not carried over: scribe has one
-design folder and no archive.
+the ownership table and the not-yet-built lints are not carried over: scribe has no
+archive.
 
 ## 1. Folder layout
 
@@ -51,9 +51,9 @@ above with these differences:
 - `3_vision.md` is required. It gives the high-level picture scribe is striving towards,
   then open questions and references. It does not say how, for whom or by what measure;
   those belong in the overview and the design.
-- scribe has no feature folder yet, so this folder holds the mechanisms too. Once one
-  is added, `1_overview.md` maps every feature folder once and links to the design
-  that owns a mechanism without restating it.
+- It holds every mechanism designed before the first feature folder. `1_overview.md`
+  maps every feature folder once and links to the design that owns a mechanism
+  without restating it.
 
 A feature design adds `3_vision.md` when its shape is not settled, in the same form. No
 vision carries a Prior Work or What May Be Distinctive section.
