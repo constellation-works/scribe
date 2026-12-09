@@ -23,9 +23,8 @@
 //! `legacy/` nor `db/write.rs`: what a read does when there is no database,
 //! and the work a write leaves for after its commit, reach it through the
 //! ports [`NoDatabase`] and [`AfterCommit`], which the [`Snapshot`] and the
-//! [`Tx`] supply. The messages, entries, proposals, tags, groups, marks, pickups
-//! and sessions handles use their contexts. The remaining record-family folds
-//! move the bodies of the remaining [`Store`] methods onto their handles.
+//! [`Tx`] supply. The messages, entries, proposals, tags, groups, marks, pickups,
+//! sessions and memory handles use their contexts.
 //! `documents` holds the SQL and row mapping the entries, proposals, tags,
 //! marks and pickups handles share. `stamps` holds the format stamps.
 //!
@@ -63,16 +62,18 @@ use std::time::Duration;
 
 use crate::driver::files;
 use crate::driver::sqlite::scope;
-use crate::driver::sqlite::{Conn, DB_FILE, WriteConn};
+use crate::driver::sqlite::{self, Conn, DB_FILE, WriteConn};
 use crate::error::{Error, Result};
 use crate::{Store, db};
 
-pub use crate::db::{FileOp, HistoryRow, MemoryCommit, PendingRow, Revision};
 pub use groups::{
     CaptureState, ClaudeSeenIds, CloseHeader, GroupRows, Groups, MemberWindow, ReadGroupRows,
     RowError,
 };
-pub use memory::{ARCHIVED_KINDS, MemoryFiles, MemoryJournal, MemoryRows};
+pub use memory::{
+    ARCHIVED_KINDS, FileOp, HistoryRow, Memory, MemoryCommit, MemoryFiles, MemoryJournal,
+    MemoryRows, PendingRow, Revision,
+};
 pub use sessions::Sessions;
 
 macro_rules! repositories {
@@ -118,13 +119,6 @@ pub struct Messages<'s, A: Access = ReadOnly> {
     access: PhantomData<A>,
 }
 
-/// The descriptive memory.
-#[derive(Clone, Copy, Debug)]
-pub struct Memory<'s, A: Access = ReadOnly> {
-    store: &'s Store,
-    access: PhantomData<A>,
-}
-
 impl Store {
     /// A read-only view of the store: no lock and no write.
     #[must_use]
@@ -166,6 +160,20 @@ impl Store {
         self.write_step_with_cleanup(|| self.in_tx(f))
     }
 
+    /// The connection and after-commit port of the write under way.
+    pub(crate) fn write_context<'s>(
+        &'s self,
+        conn: &'s WriteConn,
+        path: &'s Path,
+    ) -> WriteContext<'s> {
+        WriteContext {
+            read: self.read_context(),
+            conn,
+            path,
+            after: self,
+        }
+    }
+
     /// The root, the lock wait and the refusal of a read of this store.
     fn read_context(&self) -> ReadContext<'_> {
         ReadContext {
@@ -183,16 +191,7 @@ impl Store {
     ) -> std::result::Result<T, E> {
         let conn = db::open_writer(&self.root, self.lock_wait)?;
         let path = self.root.join(DB_FILE);
-        let write = WriteContext {
-            read: self.read_context(),
-            conn: &conn,
-            path: &path,
-            after: self,
-            memory: Memory {
-                store: self,
-                access: PhantomData,
-            },
-        };
+        let write = self.write_context(&conn, &path);
         f(&Tx { store: self, write })
     }
 }
@@ -253,10 +252,7 @@ impl<'s> Snapshot<'s> {
     /// The descriptive memory.
     #[must_use]
     pub fn memory(&self) -> Memory<'s, ReadOnly> {
-        Memory {
-            store: self.store,
-            access: PhantomData,
-        }
+        Memory::new(self.read)
     }
 }
 
@@ -307,7 +303,7 @@ impl<'s> Tx<'s> {
     /// The descriptive memory.
     #[must_use]
     pub fn memory(&self) -> Memory<'s, ReadWrite> {
-        self.write.memory
+        self.write.memory()
     }
 }
 
@@ -396,9 +392,9 @@ impl<'s> ReadContext<'s> {
     /// [`Tx`] read sees its pending writes, else a read-only connection.
     pub(crate) fn read_database<T: Default>(
         root: &Path,
-        f: impl FnOnce(&db::Conn, u32, &Path) -> Result<T>,
+        f: impl FnOnce(&Conn, u32, &Path) -> Result<T>,
     ) -> Result<(T, bool)> {
-        db::memory::read(root, f)
+        sqlite::read(root, f)
     }
 
     /// Whether entries, claims, tags, marks and pickups live in `scribe.db`.
@@ -473,11 +469,13 @@ pub struct WriteContext<'s> {
     conn: &'s WriteConn,
     path: &'s Path,
     after: &'s dyn AfterCommit,
-    // Until the memory fold, session writes compose with this handle.
-    memory: Memory<'s, ReadWrite>,
 }
 
-impl WriteContext<'_> {
+impl<'s> WriteContext<'s> {
+    pub(crate) fn memory(&self) -> Memory<'s, ReadWrite> {
+        Memory::new(*self)
+    }
+
     /// Run `f` as one step of the write under way, on its connection and the
     /// database path: a savepoint inside the write's transaction, rolled back
     /// when `f` refuses and released into the write when it returns. `action`
@@ -499,11 +497,10 @@ impl WriteContext<'_> {
         self.after.ask(Later::Journals)
     }
 
-    /// Ask for the format stamps to be rewritten after the commit; `false`
-    /// when no write is under way, so the caller does it now.
-    #[expect(dead_code, reason = "only the memory fold asks for it")]
-    pub(crate) fn stamp(&self) -> bool {
-        self.after.ask(Later::Stamp)
+    /// Rewrite the format stamps after the commit, or now if no write is
+    /// under way.
+    pub(crate) fn stamp(&self) -> Result<()> {
+        stamps::stamp_format(self.read.root, self.after)
     }
 
     /// Ask for an imported archive path to be removed after the commit;

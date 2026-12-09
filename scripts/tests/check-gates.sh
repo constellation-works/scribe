@@ -1068,8 +1068,8 @@ done
 # A root re-export resolves to the unit it names: codec/ reaching db/ or Store
 # through one fails.
 alias_bad=$(store_tree store-codec-alias)
-printf '//! store\nmod db;\npub use crate::db::memory::FixtureRow;\n' >"$alias_bad/crates/scribe-store/src/lib.rs"
-printf '//! memory\npub struct FixtureRow;\n' >"$alias_bad/crates/scribe-store/src/db/memory.rs"
+printf '//! store\nmod db;\npub use crate::db::write::FixtureRow;\n' >"$alias_bad/crates/scribe-store/src/lib.rs"
+printf '//! write\npub struct FixtureRow;\n' >"$alias_bad/crates/scribe-store/src/db/write.rs"
 printf 'use crate::FixtureRow;\n' >"$alias_bad/crates/scribe-store/src/codec/mod.rs"
 expect fail check-dependency-direction.sh "$alias_bad" "a store codec importing db/ through a root re-export"
 if ! grep -Fq "codec/ converts bytes and does no I/O" "$work/out"; then
@@ -1101,7 +1101,8 @@ done
 # A folded record family cannot depend on the old database unit or Store.
 for file in messages.rs documents.rs stamps.rs tombstone.rs entries.rs proposals.rs tags.rs marks.rs pickups.rs \
   groups/mod.rs groups/membership.rs groups/nested/rows.rs \
-  sessions/mod.rs sessions/rows.rs sessions/nested/rows.rs; do
+  sessions/mod.rs sessions/rows.rs sessions/nested/rows.rs \
+  memory/mod.rs memory/rows.rs memory/nested/rows.rs; do
   for import in 'use crate::db::docs;' 'use crate::{db, error::Error};' 'use crate::Store;' 'fn f(s: &Store) {}'; do
     bad=$(store_tree "store-folded-$n")
     path="$bad/crates/scribe-store/src/repository/$file"
@@ -1125,10 +1126,10 @@ mkdir -p "$bad/crates/scribe-store/src/repository/sessions/nested"
 printf '%s\n' 'use crate::{Store, db};' >"$bad/crates/scribe-store/src/repository/sessions/nested/export.rs"
 expect fail check-dependency-direction.sh "$bad" "a nested sessions module named export importing Store"
 
-for path in db/locks.rs db/sessions.rs repository/sessions.rs; do
-  bad=$(store_tree "store-retired-sessions-$n")
+for path in db/locks.rs db/sessions.rs repository/sessions.rs db/memory.rs repository/memory.rs; do
+  bad=$(store_tree "store-retired-store-path-$n")
   touch "$bad/crates/scribe-store/src/$path"
-  expect fail check-dependency-direction.sh "$bad" "a retired session path $path"
+  expect fail check-dependency-direction.sh "$bad" "a retired repository path $path"
 done
 
 # Only a folded leaf may be used from db/ without closing an import cycle.
@@ -1143,7 +1144,7 @@ for file in driver/files.rs driver/mod.rs codec/mod.rs repository/ids.rs; do
   printf 'use cw_sqlite::rusqlite::Connection;\n' >>"$bad/crates/scribe-store/src/$file"
   expect fail check-dependency-direction.sh "$bad" "rusqlite named in $file"
 done
-for file in driver/sqlite/scope.rs db/memory.rs; do
+for file in driver/sqlite/scope.rs db/write.rs; do
   ok=$(store_tree "store-sqlite-ok-$n")
   printf 'use cw_sqlite::rusqlite::Connection;\n' >"$ok/crates/scribe-store/src/$file"
   expect pass check-dependency-direction.sh "$ok" "rusqlite named in $file"
@@ -1176,13 +1177,13 @@ for stmt in 'CREATE TABLE t (a TEXT) STRICT;' 'ALTER TABLE t ADD COLUMN b TEXT;'
   $'DROP \\\n    INDEX t_a;' 'create\x0atable t (a TEXT);' \
   'select 1;\nCREATE TABLE t (a TEXT);' 'select 1;\tdrop table t;'; do
   bad=$(store_tree "store-schema-$n")
-  printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/db/memory.rs"
-  expect fail check-dependency-direction.sh "$bad" "db/memory.rs holding: $stmt"
+  printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/db/write.rs"
+  expect fail check-dependency-direction.sh "$bad" "db/write.rs holding: $stmt"
   if ! grep -Fq "belongs in a step under scribe-store's driver/sqlite/schema/" "$work/out"; then
     echo "check-gates: FAIL: missing schema-statement diagnostic for $stmt" >&2
     fail=1
   fi
-  if ! grep -Fq "db/memory.rs:1:const S: &str = \"${stmt%%$'\n'*}" "$work/out"; then
+  if ! grep -Fq "db/write.rs:1:const S: &str = \"${stmt%%$'\n'*}" "$work/out"; then
     echo "check-gates: FAIL: missing offending source line for $stmt" >&2
     fail=1
   fi
@@ -1195,29 +1196,29 @@ for stmt in "SELECT 'x'; create table t (a text);" "SELECT 'it''s'; DROP TABLE t
   "SELECT '''' ; Create Table t (a text);" "-- it's\nCREATE TABLE t (a TEXT);" \
   "SELECT 'create table'; ALTER TABLE t ADD COLUMN b TEXT;"; do
   bad=$(store_tree "store-schema-quoted-$n")
-  printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/db/memory.rs"
-  expect fail check-dependency-direction.sh "$bad" "db/memory.rs holding DDL beside a quoted value: $stmt"
+  printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/db/write.rs"
+  expect fail check-dependency-direction.sh "$bad" "db/write.rs holding DDL beside a quoted value: $stmt"
 done
 # An apostrophe inside a double-quoted identifier must not start a single-
 # quoted value that hides later DDL. Keep the same SQL allowed in migrations.
 identifier_stmt=$'SELECT 1 AS \\"it\'s\\"; CREATE TABLE t (value TEXT DEFAULT \'hello\');'
 bad=$(store_tree "store-schema-quoted-identifier-$n")
-printf 'const S: &str = "%s";\n' "$identifier_stmt" >"$bad/crates/scribe-store/src/db/memory.rs"
+printf 'const S: &str = "%s";\n' "$identifier_stmt" >"$bad/crates/scribe-store/src/db/write.rs"
 expect fail check-dependency-direction.sh "$bad" "DDL after an apostrophe-bearing quoted identifier"
 if ! grep -Fq "belongs in a step under scribe-store's driver/sqlite/schema/" "$work/out"; then
   echo "check-gates: FAIL: quoted-identifier fixture lacks the schema-statement diagnostic" >&2
   fail=1
 fi
 ok=$(store_tree "store-schema-quoted-identifier-ok-$n")
-printf 'const S: &str = "SELECT '\''create table'\'';";\n' >"$ok/crates/scribe-store/src/db/memory.rs"
+printf 'const S: &str = "SELECT '\''create table'\'';";\n' >"$ok/crates/scribe-store/src/db/write.rs"
 expect pass check-dependency-direction.sh "$ok" "a schema keyword inside a single-quoted value"
 ok=$(store_tree "store-schema-quoted-identifier-migration-$n")
 printf 'pub(super) const S: &str = "%s";\n' "$identifier_stmt" >"$ok/crates/scribe-store/src/driver/sqlite/schema/docs.rs"
 expect pass check-dependency-direction.sh "$ok" "DDL after an apostrophe-bearing quoted identifier in a migration"
 bad=$(store_tree "store-schema-source-line")
-printf 'const S: &str = "select 1;\nCREATE TABLE t (a TEXT);";\n' >"$bad/crates/scribe-store/src/db/memory.rs"
+printf 'const S: &str = "select 1;\nCREATE TABLE t (a TEXT);";\n' >"$bad/crates/scribe-store/src/db/write.rs"
 expect fail check-dependency-direction.sh "$bad" "DDL on the second line of a literal"
-if ! grep -Fq 'db/memory.rs:2:CREATE TABLE t (a TEXT);";' "$work/out"; then
+if ! grep -Fq 'db/write.rs:2:CREATE TABLE t (a TEXT);";' "$work/out"; then
   echo "check-gates: FAIL: schema diagnostic did not retain the offending source line" >&2
   fail=1
 fi
@@ -1238,8 +1239,8 @@ for text in '// CREATE TABLE t (a TEXT);' '// create table t (a text);' \
   $'const S: &str = "SELECT \'create\\ntable\' FROM t;";' \
   "const S: &str = \"SELECT 'x' FROM t WHERE a = 'create table';\";"; do
   ok=$(store_tree "store-schema-near-$n")
-  printf '%s\n' "$text" >"$ok/crates/scribe-store/src/db/memory.rs"
-  expect pass check-dependency-direction.sh "$ok" "db/memory.rs holding: $text"
+  printf '%s\n' "$text" >"$ok/crates/scribe-store/src/db/write.rs"
+  expect pass check-dependency-direction.sh "$ok" "db/write.rs holding: $text"
 done
 
 # scribe-store opens, configures and migrates scribe.db only through cw-sqlite.
@@ -1875,9 +1876,9 @@ fi
 
 # 4. In-layer order enforcement without a cycle (upward edge and unlisted module).
 ord_db_bad=$(store_tree order-db-upward)
-printf '//! memory\nuse super::write;\n' >"$ord_db_bad/crates/scribe-store/src/db/memory.rs"
-printf '//! write\n' >"$ord_db_bad/crates/scribe-store/src/db/write.rs"
-expect fail check-dependency-direction.sh "$ord_db_bad" "upward edge in scribe-store::db (memory -> write)"
+printf '//! write\nuse super::documents;\n' >"$ord_db_bad/crates/scribe-store/src/db/write.rs"
+printf '//! documents\n' >"$ord_db_bad/crates/scribe-store/src/db/documents.rs"
+expect fail check-dependency-direction.sh "$ord_db_bad" "upward edge in scribe-store::db (write -> documents)"
 if ! grep -Fq "not lower in the declared order" "$work/out"; then
   echo "check-gates: FAIL: missing declared order diagnostic" >&2
   fail=1
@@ -1894,16 +1895,16 @@ fi
 # Inline siblings have the same order and edge rules as file modules.
 ord_inline=$(store_tree order-db-inline)
 cat >"$ord_inline/crates/scribe-store/src/db/mod.rs" <<'EOF'
-mod memory {}
-mod write { use super::memory; }
+mod write {}
+mod documents { use super::write; }
 EOF
 expect pass check-dependency-direction.sh "$ord_inline" "listed inline siblings with a downward edge"
 cat >"$ord_inline/crates/scribe-store/src/db/mod.rs" <<'EOF'
-mod memory { use super::write; }
-mod write {}
+mod write { use super::documents; }
+mod documents {}
 EOF
-expect fail check-dependency-direction.sh "$ord_inline" "inline sibling upward edge (memory -> write)"
-if ! grep -Fq "scribe-store::db: memory imports write, which is not lower" "$work/out"; then
+expect fail check-dependency-direction.sh "$ord_inline" "inline sibling upward edge (write -> documents)"
+if ! grep -Fq "scribe-store::db: write imports documents, which is not lower" "$work/out"; then
   echo "check-gates: FAIL: missing inline upward-edge diagnostic" >&2
   fail=1
 fi
@@ -1944,14 +1945,14 @@ EOF
 expect pass check-dependency-direction.sh "$mixed_ok" "downward edges in plain and raw spellings, use and path"
 
 for body in \
-  $'mod r#memory { use super::write; }\nmod write {}' \
-  $'mod memory { use super::r#write; }\nmod r#write {}' \
-  $'mod r#memory { use super::r#write; }\nmod r#write {}' \
-  $'mod memory { fn f() { super::r#write::g(); } }\nmod r#write {}'; do
+  $'mod r#write { use super::documents; }\nmod documents {}' \
+  $'mod write { use super::r#documents; }\nmod r#documents {}' \
+  $'mod r#write { use super::r#documents; }\nmod r#documents {}' \
+  $'mod write { fn f() { super::r#documents::g(); } }\nmod r#documents {}'; do
   bad=$(store_tree "order-db-raw-upward-$n")
   printf '%s\n' "$body" >"$bad/crates/scribe-store/src/db/mod.rs"
   expect fail check-dependency-direction.sh "$bad" "raw upward edge: $(echo "$body" | tr -s '\n ' ' ')"
-  if ! grep -Fq "scribe-store::db: memory imports write, which is not lower" "$work/out"; then
+  if ! grep -Fq "scribe-store::db: write imports documents, which is not lower" "$work/out"; then
     echo "check-gates: FAIL: raw upward edge lacks the canonical diagnostic" >&2
     fail=1
   fi
@@ -1968,17 +1969,17 @@ fi
 # A root re-export names its target through a raw path; the alias resolves to the
 # canonical module, so an upward edge through it fails and a downward one passes.
 alias_up=$(store_tree order-db-raw-alias-upward)
-printf 'pub use crate::db::r#write as enc;\n' >"$alias_up/crates/scribe-store/src/lib.rs"
-printf '//! memory\nuse crate::enc::Thing;\n' >"$alias_up/crates/scribe-store/src/db/memory.rs"
-printf '//! write\n' >"$alias_up/crates/scribe-store/src/db/write.rs"
+printf 'pub use crate::db::r#documents as enc;\n' >"$alias_up/crates/scribe-store/src/lib.rs"
+printf '//! write\nuse crate::enc::Thing;\n' >"$alias_up/crates/scribe-store/src/db/write.rs"
+printf '//! documents\n' >"$alias_up/crates/scribe-store/src/db/documents.rs"
 expect fail check-dependency-direction.sh "$alias_up" "upward edge through a root alias of a raw path"
-if ! grep -Fq "scribe-store::db: memory imports write, which is not lower" "$work/out"; then
+if ! grep -Fq "scribe-store::db: write imports documents, which is not lower" "$work/out"; then
   echo "check-gates: FAIL: root alias of a raw path lacks the canonical diagnostic" >&2
   fail=1
 fi
 alias_down=$(store_tree order-db-raw-alias-downward)
-printf 'pub use crate::db::r#memory as lg;\n' >"$alias_down/crates/scribe-store/src/lib.rs"
-printf '//! write\nuse crate::lg::Thing;\n' >"$alias_down/crates/scribe-store/src/db/write.rs"
+printf 'pub use crate::db::r#write as lg;\n' >"$alias_down/crates/scribe-store/src/lib.rs"
+printf '//! documents\nuse crate::lg::Thing;\n' >"$alias_down/crates/scribe-store/src/db/documents.rs"
 expect pass check-dependency-direction.sh "$alias_down" "downward edge through a root alias of a raw path"
 
 # A parent-defined repository handle whose methods are implemented in a sibling

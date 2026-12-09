@@ -20,12 +20,13 @@ use crate::{
     ControlState, DB_FILE, Error, Result, SESSIONS_DIR, SessionId, SessionRecord, Skipped,
 };
 
+pub(crate) use super::tombstone::{forgotten, moved};
 pub use crate::session::SessionForget;
 pub use checkpoint::SessionLock;
 pub(crate) use checkpoint::{checkpoint_files, lock_codex_ingestion};
 pub(crate) use export_rows::export_rows;
 pub use forget::SessionErasure;
-pub(crate) use rows::{forgotten, mark_moved, moved, read_forgotten, read_moved};
+pub(crate) use rows::{mark_moved, read_moved};
 
 #[cfg(feature = "test-support")]
 pub(crate) use rows::control;
@@ -120,7 +121,7 @@ impl<A: Access> Sessions<'_, A> {
     ///
     /// The store's read errors.
     pub fn forgotten_ids(&self) -> Result<Vec<SessionId>> {
-        Ok(rows::read_forgotten(self.read_context().root)?
+        Ok(super::tombstone::read_forgotten(self.read_context().root)?
             .map(|forgotten| forgotten.into_keys().collect())
             .unwrap_or_default())
     }

@@ -284,9 +284,9 @@ driver/              the storage mechanisms: sqlite/ (the connection, the write 
                      schema/, the migrations, through cw-sqlite) and files.rs (the store's use of cw-fs)
 legacy/              file-store archives, import, erasure and refusal
 codec/               the record formats, no I/O; the log check
-db/                  row access per remaining table and locks, until the store layout moves them
+db/                  the store-wide export (mod.rs, documents.rs) and write coordination (write.rs)
 repository/          one per record: entries, sessions, messages, proposals, tags,
-                     groups (groups/), memory, marks, pickups; the documents' shared SQL and
+                     groups (groups/), memory (memory/), marks, pickups; the documents' shared SQL and
                      row mapping (documents.rs) and the format stamps (stamps.rs)
 contracts/           record shapes
 error.rs             the store's Error and refusal codes
@@ -302,9 +302,11 @@ hold, in ten slices. It is approved; slices 1 (`driver/` and `codec/`), 2 (`lega
 `repository/messages.rs`), 5 (the documents: entries, proposals, tags, marks and
 pickups with their shared SQL in `repository/documents.rs`, and the format stamps in
 `repository/stamps.rs`), 6 (the group handle, roster and membership rows, close
-evidence and Claude capture in `repository/groups/`) and 7 (session reads, writes,
+evidence and Claude capture in `repository/groups/`), 7 (session reads, writes,
 row mapping, selector resolution, checkpoints, advisory locks and erasure in
-`repository/sessions/`) are built. The shared forgotten-session check lives in
+`repository/sessions/`) and 8 (the memory handle in `repository/memory/mod.rs`,
+SQL and row mapping in `rows.rs`, file handling in `files.rs` and writes and journal
+recovery in `write.rs`) are built. The shared forgotten-session check and reads live in
 `repository/tombstone.rs`. `Store::lock_codex_ingestion` forwards to the session
 lock for hooks that acquire it outside a database transaction. The live session
 erasure calls group membership erasure in `repository/groups/`. `db/documents.rs`
@@ -324,8 +326,9 @@ Invariants:
   and `Snapshot` and `Tx` build them; messages (slice 4, [ORB-32793]) and
   the entries, proposals, tags, marks and pickups (slice 5, [ORB-32794]) use their
   context. The entries, messages, groups (slice 6, [ORB-32795]) and sessions
-  (slice 7, [ORB-32796]) handles hold only their contexts. The session write
-  context supplies the memory handle until the memory fold.
+  (slice 7, [ORB-32796]) handles hold only their contexts, as does memory
+  (slice 8, [ORB-32797]). Session writes build a memory handle from the
+  same context so both families share the same connection and commit.
   A write is a savepoint on the context's connection. A `ReadOnly` handle
   holds a `ReadContext`: the root, the lock
   wait and the `NoDatabase` port, which says whether a read of a root with no
@@ -357,7 +360,7 @@ Invariants:
   - `validate_entry` (`codec/entry.rs`): entry rows must agree with their
     ids and encode consistent provenance on read and write. The proposal app
     checks approval before materializing the entry in its transaction.
-  - `Writer::scrub_journal` (`db/memory.rs`): remove old copies of file
+  - `Writer::scrub_journal` (`repository/memory/rows.rs`): remove old copies of file
     operations superseded by a replacement or identified by the caller's
     erasure predicate.
   - `export_target_exists` (`repository/sessions/export.rs::prepare_target`):
@@ -608,8 +611,8 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   order in `ARCHITECTURE.md`. In the `repository/` order there, `messages` sits
   below `entries`, so a path from `messages` to an `entries` unit, direct or
   through the parent, is an order violation;
-- folded repositories, including all of `repository/groups/` and
-  `repository/sessions/`, name neither `crate::db` nor `Store`. They use the
+- folded repositories, including `repository/groups/`,
+  `repository/sessions/` and `repository/memory/`, name neither `crate::db` nor `Store`. They use the
   SQLite driver's re-exports.
   The store-wide `repository/sessions/export.rs` moves in slice 10 and is exempt
   from the folded repository rule until then;

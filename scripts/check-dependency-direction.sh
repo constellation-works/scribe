@@ -221,6 +221,8 @@ for retired in \
   crates/scribe-store/src/db/locks.rs \
   crates/scribe-store/src/db/sessions.rs \
   crates/scribe-store/src/repository/sessions.rs \
+  crates/scribe-store/src/db/memory.rs \
+  crates/scribe-store/src/repository/memory.rs \
   crates/scribe-store/src/db/groups.rs \
   crates/scribe-store/src/db/groups \
   crates/scribe-store/src/repository/groups.rs \
@@ -258,9 +260,9 @@ done
 
 # Declared in-layer orders (STD-02 R39: layers with > ~10 units; apps/ is
 # enforced with its mod.rs-only reach-in check in section 2).
-DB_ORDER='memory write documents'
+DB_ORDER='write documents'
 CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message proposal'
-REPOSITORY_ORDER='sealed ids tombstone stamps documents memory messages entries groups marks pickups proposals sessions tags'
+REPOSITORY_ORDER='sealed ids tombstone stamps documents messages memory entries groups marks pickups proposals sessions tags'
 TOOLS_ORDER='activity_output fs host origin text voice markers project payload transcript window group_close memory_refresh session_distill'
 COMMANDS_ORDER='instruction store brief consistency entry export group hook init update mark memory proposal search session tag transcript plugin'
 OUTPUT_ORDER='common entry export group hook init update mark memory proposal search session store tag transcript brief consistency plugin'
@@ -545,7 +547,7 @@ ban_crate(
 
 # The record families and helpers already folded into repository/ (their SQL
 # and row mapping beside the handle) are leaves of that unit.
-FOLDED_LEAVES = ("messages", "documents", "stamps", "entries", "proposals", "tags", "marks", "pickups", "groups", "sessions", "tombstone")
+FOLDED_LEAVES = ("messages", "documents", "stamps", "entries", "proposals", "tags", "marks", "pickups", "groups", "sessions", "memory", "tombstone")
 
 # Slice 10 moves the store-wide exporter out of the sessions directory.
 SESSION_EXPORT = os.path.join(STORE, "repository", "sessions", "export.rs")

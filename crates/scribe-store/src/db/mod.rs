@@ -1,10 +1,9 @@
 //! What is left of `db/` while the store layout moves
-//! (docs/design/0-scribe/specs/store-layout.md): the memory SQL and row
-//! mapping, the store-wide export, and the methods behind a write. The
+//! (docs/design/0-scribe/specs/store-layout.md): the store-wide export
+//! and the methods behind a write. The
 //! re-exports keep the paths used by code still awaiting its fold.
 
 pub(crate) mod documents;
-pub(crate) mod memory;
 pub(crate) mod write;
 
 use std::path::Path;
@@ -15,10 +14,9 @@ use crate::error::Result;
 // `repository/` call them by (a move changes no body).
 pub(crate) use crate::driver::files;
 pub(crate) use crate::driver::sqlite::{
-    Conn, DB_FILE, database, db_error, from_sqlite_error, open_new_writer, open_writer, schema,
-    scope, truncate_wal, truncate_wal_of,
+    Conn, database, db_error, from_sqlite_error, open_new_writer, open_writer, schema,
+    truncate_wal_of,
 };
-pub(super) use crate::repository::messages::optimize_fts;
 // The importer reads session rows through this facade until slice 9 moves
 // the archive scrub out of the session handle.
 pub(crate) use crate::repository::sessions;
@@ -28,10 +26,6 @@ pub(crate) use crate::repository::documents::{
     PendingArchiveForget, TextDigest, delete_pending_archive_forgets,
     mark_moved as mark_documents_moved, moved as documents_moved, pending_archive_forgets,
 };
-pub use memory::{FileOp, HistoryRow, MemoryCommit, PendingRow, Revision};
-pub(super) use memory::{Journal, Writer, revision_at};
-pub use memory::{LEGACY_NOW_REASON, memory_view, pending_read};
-pub(crate) use memory::{history_all, history_of};
 
 /// What `scribe export --as jsonl` read from `scribe.db`, with which record
 /// kinds already live there.
@@ -51,7 +45,7 @@ pub(crate) fn read_export(
     session_tables: &[(&'static str, &str)],
     doc_tables: &[(&'static str, &str)],
 ) -> Result<DbExport> {
-    let (found, _) = memory::read(root, |conn, version, path| {
+    let (found, _) = crate::driver::sqlite::read(root, |conn, version, path| {
         let sessions_moved =
             sessions::moved(conn, version).map_err(|e| db_error("read", path, e))?;
         let docs_moved = documents_moved(conn, version).map_err(|e| db_error("read", path, e))?;

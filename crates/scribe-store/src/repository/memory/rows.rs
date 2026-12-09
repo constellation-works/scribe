@@ -3,24 +3,25 @@
 //! the profile's revisions and cursor, `now_pending`, `memory_history` and
 //! the pass's signals.
 //!
-//! A memory write commits one transaction ([`commit`]) holding its rows and
+//! A memory write commits one transaction ([`Writer::commit`]) holding its rows and
 //! one `memory_journal` row listing its file operations with their full
-//! content; the store then applies them and [`close`]s the journal. The next
+//! content; the store then applies them and [`Writer::close`]s the journal. The next
 //! write replays a journal left open by a crash. Reads ([`memory_view`],
 //! [`revision_at`]) open read-only and never replay.
 
-use cw_sqlite::Writer as SqliteWriter;
-use cw_sqlite::rusqlite::{self, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 use time::OffsetDateTime;
 
-use super::optimize_fts;
 use crate::Pending;
-use crate::driver::sqlite::{DB_FILE, db_error, stamp, write_error};
+use crate::driver::sqlite::{
+    Conn, DB_FILE, OptionalExtension, SqlFailure, SqlResult, WriteConn, db_error, read, scope,
+    stamp, truncate_wal, write_error,
+};
 use crate::error::{Error, Result};
+use crate::repository::messages::optimize_fts;
 use crate::session::SessionId;
 
 const SELECT_REVISION: &str = "SELECT n, created, content, file_sha256 FROM profile_revisions";
@@ -167,13 +168,13 @@ pub struct MemoryDb {
 
 /// The writer's view of the memory tables, on an open writer connection.
 pub(crate) struct Writer<'a> {
-    conn: &'a SqliteWriter,
+    conn: &'a WriteConn,
     path: std::path::PathBuf,
 }
 
 impl<'a> Writer<'a> {
     /// Wrap a writer connection for the database under `root`.
-    pub(crate) fn new(conn: &'a SqliteWriter, root: &Path) -> Self {
+    pub(crate) fn new(conn: &'a WriteConn, root: &Path) -> Self {
         Self {
             conn,
             path: root.join(DB_FILE),
@@ -258,7 +259,7 @@ impl<'a> Writer<'a> {
                 Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
             })
             .map_err(fail)?
-            .collect::<rusqlite::Result<Vec<_>>>()
+            .collect::<SqlResult<Vec<_>>>()
             .map_err(fail)?;
         let mut changed = false;
         for (id, raw) in rows {
@@ -339,7 +340,7 @@ impl<'a> Writer<'a> {
                 Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
             })
             .map_err(|e| self.err(e))?;
-        rows.collect::<rusqlite::Result<BTreeMap<_, _>>>()
+        rows.collect::<SqlResult<BTreeMap<_, _>>>()
             .map_err(|e| self.err(e))
     }
 
@@ -358,7 +359,7 @@ impl<'a> Writer<'a> {
             .query_map([session], |row| row.get::<_, String>(0))
             .map_err(|e| self.err(e))?;
         let texts = rows
-            .collect::<rusqlite::Result<Vec<_>>>()
+            .collect::<SqlResult<Vec<_>>>()
             .map_err(|e| self.err(e))?;
         Ok(texts.join("\n\n"))
     }
@@ -368,7 +369,7 @@ impl<'a> Writer<'a> {
         history_rows(self.conn, &self.path, kinds, None, true)
     }
 
-    fn err(&self, e: rusqlite::Error) -> Error {
+    fn err(&self, e: SqlFailure) -> Error {
         db_error("write memory to", &self.path, e)
     }
 
@@ -380,12 +381,12 @@ impl<'a> Writer<'a> {
         now: OffsetDateTime,
     ) -> Result<Option<Journal>> {
         let path = self.path.clone();
-        let tx = super::scope::Tx::begin(self.conn, &path, "write memory to")?;
+        let tx = scope::Tx::begin(self.conn, &path, "write memory to")?;
         let started = tx.started();
         let (journal, erased) = stage(&tx, &path, started, commit, now)?;
         tx.commit()?;
         if erased > 0 {
-            super::truncate_wal(self.conn, &path)?;
+            truncate_wal(self.conn, &path)?;
         }
         Ok(journal)
     }
@@ -394,7 +395,7 @@ impl<'a> Writer<'a> {
     /// written profile's sha256 on its revision.
     pub(crate) fn close(&mut self, journal: &Journal, file_sha256: Option<&str>) -> Result<()> {
         let path = self.path.clone();
-        let tx = super::scope::Tx::begin(self.conn, &path, "close the memory journal in")?;
+        let tx = scope::Tx::begin(self.conn, &path, "close the memory journal in")?;
         let fail = |e| tx.fail(e);
         tx.execute(
             "UPDATE memory_journal SET done = 1 WHERE id = ?1",
@@ -426,7 +427,7 @@ fn revision_row(path: &Path, row: (i64, String, String, Option<String>)) -> Resu
     })
 }
 
-fn read_view(conn: &Connection, version: u32, path: &Path) -> Result<MemoryDb> {
+fn read_view(conn: &Conn, version: u32, path: &Path) -> Result<MemoryDb> {
     let fail = |e| db_error("read", path, e);
     if version == 0 {
         return Ok(MemoryDb::default());
@@ -460,26 +461,6 @@ fn read_view(conn: &Connection, version: u32, path: &Path) -> Result<MemoryDb> {
     })
 }
 
-/// Read `f` from the database under `root` read-only through `cw-sqlite`.
-/// A missing or empty database reads as `T::default()`.
-pub(crate) fn read<T: Default>(
-    root: &Path,
-    f: impl FnOnce(&Connection, u32, &Path) -> Result<T>,
-) -> Result<(T, bool)> {
-    let path = root.join(DB_FILE);
-    // Inside a store write on this thread, read what it has written so far.
-    if let Some(writer) = super::scope::active(root) {
-        return Ok((f(&writer, writer.version(), &path)?, false));
-    }
-    let started = Instant::now();
-    let reader = match super::database(root, crate::DEFAULT_LOCK_WAIT).read() {
-        Ok(reader) => reader,
-        Err(cw_sqlite::Error::Missing { .. }) => return Ok((T::default(), false)),
-        Err(e) => return Err(super::from_sqlite_error(e, started)),
-    };
-    Ok((f(&reader, reader.version(), &path)?, reader.immutable()))
-}
-
 /// The profile revisions and journal state, read-only.
 pub fn memory_view(root: &Path) -> Result<MemoryDb> {
     let (mut view, copy) = read(root, read_view)?;
@@ -490,7 +471,7 @@ pub fn memory_view(root: &Path) -> Result<MemoryDb> {
 /// The history rows of `kinds`, oldest first, and of `item` alone when
 /// given.
 fn history_rows(
-    conn: &Connection,
+    conn: &Conn,
     path: &Path,
     kinds: &[&str],
     item: Option<&str>,
@@ -587,7 +568,7 @@ pub fn pending_read(root: &Path, session: &SessionId) -> Result<Vec<Pending>> {
     Ok(found)
 }
 
-fn pending_rows(conn: &Connection, session: &SessionId) -> rusqlite::Result<Vec<Pending>> {
+fn pending_rows(conn: &Conn, session: &SessionId) -> SqlResult<Vec<Pending>> {
     let mut select = conn.prepare(
         "SELECT id, message, subject, text FROM now_pending WHERE session = ?1 ORDER BY id",
     )?;
@@ -608,7 +589,7 @@ fn pending_rows(conn: &Connection, session: &SessionId) -> rusqlite::Result<Vec<
 /// how many messages a forget erased; after committing, the caller
 /// truncates the WAL when that is more than none.
 pub(crate) fn stage(
-    conn: &Connection,
+    conn: &Conn,
     path: &Path,
     started: Instant,
     commit: &MemoryCommit,

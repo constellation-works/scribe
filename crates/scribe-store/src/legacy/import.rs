@@ -361,7 +361,7 @@ use time::OffsetDateTime;
 use crate::Store;
 use crate::db;
 use crate::db::write::{ImportCheck, ImportFacts, Imported, Move};
-use crate::driver::sqlite::{Conn as Connection, DB_FILE};
+use crate::driver::sqlite::{self, Conn as Connection, DB_FILE};
 use crate::error::{Error, Result};
 use crate::session::{ControlState, SessionId};
 
@@ -387,7 +387,7 @@ impl ImportFacts<'_> {
     ///
     /// The store's read errors.
     pub fn legacy_now_pending(&self) -> Result<bool> {
-        self.store.legacy_now_pending()
+        self.store.read().memory().legacy_now_pending()
     }
 
     /// The sessions' switches.
@@ -463,14 +463,14 @@ impl Store {
     ///
     /// Store read errors.
     pub fn migration_pending(&self) -> Result<bool> {
-        if self.legacy_now_pending()? || !self.file_store_items()?.is_empty() {
+        if self.read().memory().legacy_now_pending()? || !self.file_store_items()?.is_empty() {
             return Ok(true);
         }
         let archives = self.archive_dirs()?;
         if archives.is_empty() {
             return Ok(false);
         }
-        let (pending, _) = db::memory::read(&self.root, |conn, version, path| {
+        let (pending, _) = sqlite::read(&self.root, |conn, version, path| {
             if version < 20 {
                 return Ok(None);
             }
@@ -496,10 +496,7 @@ impl Store {
         check: impl FnOnce(&ImportFacts<'_>) -> Result<()> + 'static,
     ) -> Result<Imported> {
         self.transaction_as(Move::ByHand, Some(Box::new(check)), now, || {
-            let legacy_now = self.write_step(|| {
-                let conn = db::open_writer(&self.root, self.lock_wait)?;
-                self.archive_legacy_now(&mut db::Writer::new(&conn, &self.root), now, known_names)
-            })?;
+            let legacy_now = self.write(|tx| tx.memory().archive_legacy_now(now, known_names))?;
             let mut moved = self.moved_now().unwrap_or_default();
             moved.legacy_now = legacy_now;
             Ok::<_, Error>(moved)

@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use time::OffsetDateTime;
 
-use super::rows;
 use crate::driver::files;
 use crate::driver::sqlite::{Conn, OptionalExtension, SqlResult, db_error, stamp};
 use crate::repository::ReadContext;
@@ -78,7 +77,7 @@ pub(crate) fn checkpoint_files(root: &Path) -> Result<Vec<(SessionId, PathBuf)>>
 /// still files or there is none.
 pub(crate) fn read_checkpoint(root: &Path, id: &SessionId) -> Result<Option<String>> {
     let (found, _) = ReadContext::read_database(root, |conn, version, path| {
-        if !rows::moved(conn, version).map_err(|e| db_error("read", path, e))? {
+        if !super::moved(conn, version).map_err(|e| db_error("read", path, e))? {
             return Ok(None);
         }
         checkpoint(conn, version, id).map_err(|e| db_error("read", path, e))

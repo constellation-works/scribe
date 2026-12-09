@@ -6751,7 +6751,7 @@ ORB-28931) that landed after `20d36fc`.
   `scribe search --kind message` exists
   (`crates/scribe-core/src/apps/search/rules.rs`).
 - **Phase 5: built.** `memory/profile.md`, `now/` and `milestones/`
-  (`crates/scribe-store/src/repository/memory.rs`), `scribe memory refresh`,
+  (`crates/scribe-store/src/repository/memory/`), `scribe memory refresh`,
   and the weekly job (`plugin/.orbit-plugin/jobs/memory_refresh.yaml`). Any
   `[memory]` key is refused as `config_invalid` (STD-14@1)
   (`crates/scribe-core/src/config.rs` `RawConfig` with
