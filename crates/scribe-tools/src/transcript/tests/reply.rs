@@ -116,3 +116,45 @@ fn a_turn_missing_from_the_transcript_has_no_reply() {
     assert!(transcript::reply_before(&messages, "u-missing").is_none());
     assert!(transcript::reply_before(&[], "u-1").is_none());
 }
+
+#[test]
+fn a_blank_assistant_text_is_no_reply_and_takes_no_earlier_one() {
+    // `parse` keeps these lines: each carries a text block, even a blank one.
+    let messages = read(&[
+        said("u-1", "user", "Which queue?"),
+        said("a-1", "assistant", "The release one or the merge one?"),
+        said("u-2", "user", "The release one."),
+        said("a-2", "assistant", ""),
+        said("u-3", "user", "Go on."),
+        line(
+            "a-3",
+            "assistant",
+            json!([
+                {"type": "text", "text": "\n\n"},
+                {"type": "tool_use", "id": "t-2", "name": "Bash", "input": {}}
+            ]),
+            json!({}),
+        ),
+        said("u-4", "user", "Did it run?"),
+        said("a-4", "assistant", " \t "),
+        said("u-5", "user", "Hello?"),
+    ]);
+    assert_eq!(
+        uuids(&messages),
+        [
+            "u-1", "a-1", "u-2", "a-2", "u-3", "a-3", "u-4", "a-4", "u-5"
+        ]
+    );
+    let reply = transcript::reply_before(&messages, "u-2").map(Message::text);
+    assert_eq!(
+        reply.as_deref(),
+        Some("The release one or the merge one?"),
+        "a turn after a text reply still answers it"
+    );
+    for turn in ["u-3", "u-4", "u-5"] {
+        assert!(
+            transcript::reply_before(&messages, turn).is_none(),
+            "{turn} follows a blank assistant message, which is no reply, and takes no earlier reply"
+        );
+    }
+}
