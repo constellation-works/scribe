@@ -76,8 +76,8 @@ The model is told to prefer `none` when unsure, and it does not see the
 current expectations, so it cannot label toward them.
 
 **Corrections count.** A correction of the work is evidence even when it
-says nothing about manner. "No need for a compatibility window" is a
-`restraint` reaction toward `lean`. The measurement found ten times more
+says nothing about manner. A message that turns down a compatibility path
+the agent added is a `restraint` reaction toward `lean`. The measurement found ten times more
 corrections than manner reactions
 ([decision](./4_decisions.md#corrections-of-the-work-are-evidence)).
 
@@ -231,8 +231,8 @@ unplaced notes.
 - **One-sidedness may be an artefact.** No reaction asked an agent to ask
   first, but agents may never have overshot. Standing would show it; the
   history cannot.
-- **A correction can be about the product, not the agent.** "This needs no
-  backfill" may be a view of one feature. The labeller cannot always tell,
+- **A correction can be about the product, not the agent.** Turning down a
+  backfill may be a view of one feature. The labeller cannot always tell,
   and the leak goes into `restraint`.
 - **"Your default" differs by model.** One line serves every model, so a
   line right for one may overshoot on another until standing catches it.

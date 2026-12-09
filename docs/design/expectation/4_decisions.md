@@ -104,7 +104,7 @@ two-sided, and enough toward the same pole mark it as not holding.
 
 Users rarely type a reaction to how an agent behaved. They do correct the
 work, and the corrections cluster by kind: an agent that keeps adding
-unneeded protection is told "no need" each time, about a different thing.
+unneeded protection is told so each time, about a different thing.
 
 ### Decision
 
