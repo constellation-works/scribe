@@ -213,8 +213,9 @@ far is designed here. Where it is heading is in [3_vision.md](./3_vision.md).
 
 Feature folders:
 
-- [expectation](../expectation/1_overview.md): how a user wants agents to behave where
-  that differs from a model's default. Proposed, not built.
+- [portrait](../portrait/1_overview.md): a model's cold read of the user's own typed
+  messages, ending in a few lines on what an agent should do differently. Accepted,
+  not built.
 
 | Concern | Where it lives | Slice |
 |---------|--------------------|-------|
@@ -236,7 +237,8 @@ Feature folders:
 ## Task References
 
 - [ORB-21747] — designed the standalone scribe plugin.
-- [ORB-34327] — designed expectations, the first feature folder.
+- [ORB-34327] — designed expectations, the first feature folder, since withdrawn.
+- [ORB-34427] — designed the portrait, which replaced expectations.
 - [ORB-21744] — the orbit-office scribe redesign this plugin supersedes (archived).
 - [ORB-21404] — the on-call task the scribe redesign was spawned from.
 - [ORB-23849] — session links between session records.
