@@ -2,8 +2,8 @@
 title: Portrait — Design
 owner: claude
 created_date: 2026-12-08
-updated_date: 2026-12-08
-last_validated: 2026-12-08
+updated_date: 2026-12-09
+last_validated: 2026-12-09
 status: Accepted
 feature: portrait
 doc_role: design
@@ -12,32 +12,39 @@ summary: How scribe draws a sample of the user's typed messages, has one model r
 tags: [portrait]
 paths: ["docs/design/portrait/**"]
 related_features: [0-scribe]
-related_artifacts: [ORB-34427]
+related_artifacts: [ORB-34427, ORB-34455]
 ---
 
 # Portrait — Design
 
 ## 1. The sample
 
-The sample is drawn from the `messages` table, which holds the user's and the
-assistant's text for sessions the user switched on or named for catalog. Nothing else
-is read.
+The sample is drawn from the `messages` table, which holds the user's typed turns of
+sessions the user switched on or named for catalog. It holds an assistant message only
+when a claim cites it
+([decision](../0-scribe/4_decisions.md#the-store-keeps-only-the-assistant-turns-a-claim-cites-proposed)).
+The table does not keep the order of turns, so it cannot say what a turn answers. Each
+turn's reply is read
+from its session's transcript instead, in `prepare`, as
+[the next section](#where-the-reply-comes-from) sets out. Nothing else is read.
 
 | Rule | Value |
 |---|---|
-| Which messages | A user message of 20 to 500 characters that directly follows an assistant message. |
+| Which messages | A user message of 20 to 500 characters in the table that has a reply. |
+| Reply | The message just before the turn in its session's transcript, when it is an assistant message with text. Tool calls, tool results and sidechain replies are never the reply. |
 | Left out as too short | Messages under 20 characters. The sample opens with one line giving their share of the messages that otherwise qualify. |
+| Left out for no reply | A message with no reply by the rule above: its transcript is gone or unreadable, it is the first in the transcript, or another of the user's messages comes before it. A reply that fails the gate in [the privacy notes](#the-reply-and-the-privacy-boundary) is left out with its message. Nothing is given an earlier reply instead. |
 | Window | The last 180 days. |
 | Draw | Uniformly at random, a fresh draw each run. |
-| Size | At most 1,000 messages and 300,000 characters in all. |
-| Context | Each message comes with its date and the last 150 characters of the assistant message before it. |
+| Size | At most 1,000 messages and 300,000 characters in all, counting each reply's tail. |
+| Context | Each message comes with its date and the last 150 characters of its reply. |
 | Order | By date, so the reader can see change over time. |
-| Too little | Fewer than 200 messages of 20 to 500 characters: the job writes nothing and says so. |
+| Too little | Fewer than 200 messages of 20 to 500 characters with a reply: the job writes nothing and says so. |
 
-The 500-character cut keeps typed replies and drops pasted material. The assistant's
-tail is there because a reply like a bare "yes" means nothing without the question.
-It is the one place memory reads an assistant's words, and they are context only: a
-citation always names a user message.
+The 500-character cut keeps typed replies and drops pasted material. The reply's tail
+is there because a reply like a bare "yes" means nothing without the question. It is
+the one place memory reads an assistant's words. They are context only, scribe does not
+store them, and a citation always names a user message.
 
 The 20-character floor drops bare approvals, which say little alone and would
 otherwise take about one place in seven. In the trial's sample, messages under 20
@@ -48,6 +55,62 @@ approval is itself a finding.
 
 The trial read 1,200 messages over five months, with no minimum length. The floor of
 200 messages is a guess.
+
+### Where the reply comes from
+
+The store cannot give a turn's reply. Its row ids follow insertion, and a window writes its
+cited assistant turns after its user turns (`message::window` appends them), so the ids
+are not the turn order. The store also leaves out every assistant message no claim cites.
+The transcript holds the order and every message in it. So `prepare` reads the reply
+there, through the transcript reader and the provider check the session pass uses:
+
+1. Read the transcript into the reader's messages, in file order. The reader keeps the
+   text-bearing user and assistant lines that are neither sidechain nor meta, and drops
+   tool calls, tool results and meta lines. A reply made of several text lines leaves
+   its last text as the one before the next turn.
+2. Find the turn by its message id, the transcript line's `uuid`.
+3. Take the message just before it. If that is the assistant's, its last 150 characters,
+   after the checks in [the privacy notes](#the-reply-and-the-privacy-boundary), are the
+   turn's reply. If it is not, or there is none, the turn is left out.
+
+The rule is `transcript::reply_before` in `crates/scribe-tools/src/transcript/parse.rs`.
+It looks only at the message before the turn, so a turn with no reply is never given an
+earlier one. Two regression checks pin it. `transcript::tests::reply` covers a transcript
+with tool lines, a sidechain reply, a turn after a turn and a turn missing from the
+transcript. The existing `a_window_keeps_typed_user_turns_and_only_the_assistant_turns_a_claim_cites`
+test in `apps/session/tests/message.rs` holds that an uncited assistant message stays
+out of the store.
+
+Why not the alternatives:
+
+- **Store the tail when the pass writes the turn.** The pass has the reply in hand. But
+  that stores assistant words no claim cites, which the store decision rules out.
+  Widening it is Daniel's decision, and this design does not make it.
+- **Use the nearest assistant message the store holds.** That silently gives a turn an
+  earlier reply, when its real reply was a tool call or was never written. Avoiding
+  exactly that is the point of this section.
+- **Drop the reply.** The reader would see a correction without what it corrects, and
+  §2 asks it to find corrections.
+
+### The reply and the privacy boundary
+
+- **Nothing new is stored.** No table, column or file gets assistant text. The store is
+  as it was.
+- **The transcript is read in `prepare` only.** It is deterministic code, reading the
+  sessions the user switched on or named for catalog, which are the sessions the table
+  holds. The model reads no transcript and has no tools, as the Orbit job rule requires
+  ([0-scribe §19.2](../0-scribe/2_design.md#192-core-split-deterministic-scribe-boundary-vs-orbit-agent_loop-jobs)).
+- **Only the tail leaves `prepare`.** The reader parses the whole transcript, but the job
+  keeps each sampled turn's reply tail and drops the rest in memory.
+- **A tail passes the store's checks first.** It is redacted with the store's redactor
+  and must pass the finance and sensitive-event check that a stored message must pass. A
+  reply that fails is left out with its message, and counted.
+- **Tails reach the job's record.** They are in the prepared sample, the same job record
+  that holds the sampled user messages. That is a new place for assistant words, and it
+  lasts as long as that record does. The build settles how long Orbit keeps a step's
+  output and records the answer here.
+- **Forgetting.** A tail is not stored, so `scribe forget` has none to erase. Forgetting
+  does not reach the portrait's references (§8).
 
 ## 2. The read
 
@@ -89,9 +152,9 @@ evidence of a standing habit, a warning the trial's own reader gave.
 ## 4. What is kept
 
 `memory/portrait.md`: the portrait, then the lines, with a header giving the date, the
-window, the number of messages read and the model. Each sample number is replaced by a
-reference to the session and message, in the form scribe already prints for a message
-hit, so a reader can open what a claim rests on.
+window, the number of messages read, the number left out for no reply and the model.
+Each sample number is replaced by a reference to the session and message, in the form
+scribe already prints for a message hit, so a reader can open what a claim rests on.
 
 Each run replaces the file. The user does not edit it: what they want kept goes in the
 profile's Pinned section, which no job changes.
@@ -118,8 +181,8 @@ profile's existing 6,000-character cap.
 
 `scribe-portrait` is an Orbit job shaped like the weekly profile job:
 
-1. **`prepare`** draws the sample and returns it with the numbering, or reports that
-   there is too little to read.
+1. **`prepare`** draws the sample, reads each turn's reply from its transcript, and
+   returns the sample with the numbering, or reports that there is too little to read.
 2. **`read`** runs the model on the crew named by the plugin config key
    `portrait_crew`, default `sonnet`.
 3. **`apply`** runs the checks and writes the file, or returns the reason for one
@@ -151,8 +214,16 @@ first portrait is made.
 - **The cheapest crew was not tried.**
 - **The 20-character minimum was not tried.** The trial read had none; the minimum
   comes from counting what it would have dropped.
-- **The `messages` table was read as a schema, not as a store.** That it holds both
-  roles for every session switched on is taken from its definition.
+- **The store and the reply rule were read, not run.** That the table holds only typed
+  turns and cited assistant messages comes from `message::window` and its test. The
+  reply rule is tested on fixture transcripts, not on the owner's. The build runs it on
+  a few real sessions before the prompt is trusted. A turn typed while the agent was busy
+  is a queued command, which the reader keeps as a turn too. The text before it may be
+  the middle of a reply rather than its end, and the sample does not tell the two apart.
+- **Forgetting does not reach the portrait.** `scribe forget` erases a session's record
+  and stored messages. `memory/portrait.md` cites its messages by session and id, and
+  nothing here removes or rebuilds it. The build decides how a forgotten session's
+  claims leave the portrait.
 - **Cost.** The trial run used about 206,000 tokens, reading the file in parts with a
   tool. One prompt over a 300,000-character sample should be under half of that; this
   is an estimate.
@@ -162,5 +233,7 @@ first portrait is made.
 ## Task References
 
 - [ORB-34427] — wrote this design.
+- [ORB-34455] — set where a turn's reply comes from, after the store was found not to
+  hold it.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

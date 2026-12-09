@@ -2,17 +2,17 @@
 title: Portrait — Decisions
 owner: claude
 created_date: 2026-12-08
-updated_date: 2026-12-08
-last_validated: 2026-12-08
+updated_date: 2026-12-09
+last_validated: 2026-12-09
 status: Accepted
 feature: portrait
 doc_role: decisions
 type: design
-summary: The standing rules of the portrait — a cold read in place of labelled reactions, a reader given nothing but the sample, checked citations, lines in the brief and the full text out of it.
+summary: The standing rules of the portrait — a cold read in place of labelled reactions, a reader given nothing but the sample, checked citations, lines in the brief and the full text out of it, and a turn's reply read from its transcript rather than the store.
 tags: [portrait]
 paths: ["docs/design/portrait/**"]
 related_features: [0-scribe]
-related_artifacts: [ORB-34427, ORB-34327]
+related_artifacts: [ORB-34427, ORB-34327, ORB-34455]
 ---
 
 # Portrait — Decisions
@@ -20,7 +20,9 @@ related_artifacts: [ORB-34427, ORB-34327]
 Record non-obvious decisions here by title. Task references carry provenance; superseded decisions remain in place so their original reasoning stays legible. See [CONVENTIONS.md §3](../CONVENTIONS.md#3-what-earns-a-decision-entry) for the admission rule and required `Cost:` line.
 
 The first entry is the owner's decision of 2026-12-08. The owner approved the next
-four with the design the same day, and set the last one after it.
+four with the design the same day, and set the fifth after it. The sixth, on where a
+turn's reply comes from, was settled by [ORB-34455] on 2026-12-09 and is for the owner
+to confirm before the build.
 
 ## A cold read replaces labelled reactions
 
@@ -173,9 +175,51 @@ share of otherwise qualifying messages that were left out as too short.
   10 positive reactions were under 20 characters. The trial read had no minimum, so
   the cut itself is untried.
 
+## A turn's reply comes from its transcript, not the store
+
+**Recorded:** 2026-12-09 · [ORB-34455] · not yet confirmed by Daniel
+**Principles:** CP-1, CP-3: a statement about what a person said must trace to the reply it answers, and a missing reply stays missing; one rule for what the store keeps, not widened to serve the portrait
+
+### Context
+
+The sample pairs each typed turn with the assistant message just before it. The design
+said the `messages` table supplied that message. It does not: its rows are not kept in
+turn order, and it holds an assistant message only when a claim cites it. This was found while
+settling the source, before the build.
+
+### Decision
+
+`prepare` reads a turn's reply from its session's transcript, through the transcript
+reader and the provider check the session pass uses. The reply is the message just
+before the turn in that reader's order, when that message is the assistant's. A turn
+with no such reply is left out and counted, and is never given an earlier reply. Only
+the last 150 characters of a reply leave `prepare`, after the store's redactor and
+sensitive-event check. The store keeps nothing it did not keep before.
+
+### Alternatives
+
+- **Store the tail when the pass writes the turn.** Reads would be simple. It stores
+  assistant words no claim cites, which the store decision rules out, and it needs its
+  own forget path. That reverses a decision Daniel made, so it is not taken here.
+- **Use the nearest assistant message the store holds.** Quietly attributes a reply the
+  turn does not answer, when the real one was a tool call or was never written.
+- **Drop the reply.** The reader then sees a correction without what it corrects, which
+  the portrait exists to find.
+
+### Consequences
+
+- No table, column, migration or format change. The store is as it was.
+- The portrait reads transcripts of switched-on sessions in `prepare`. Assistant words
+  reach the job's prepared sample, for as long as Orbit keeps that record. The build
+  checks how long that is.
+- A session whose transcript has gone drops out of the sample, and the header counts it.
+- Cost: the rule is tested on fixture transcripts, not yet on the owner's. Each run
+  parses every sampled session's transcript once, which the store read did not need.
+
 ## Task References
 
 - [ORB-34427] — wrote the design these decisions belong to.
 - [ORB-34327] — wrote the expectations design the first entry withdraws.
+- [ORB-34455] — settled where a turn's reply comes from, for the owner to confirm.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
