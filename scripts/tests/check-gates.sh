@@ -69,15 +69,27 @@ if grep -Fq 'architecture-map: no crates' "$work/out" || grep -Fq 'architecture-
   echo "check-gates: FAIL: architecture-map via sh reported success without checking the fixture" >&2
   fail=1
 fi
-n=$((n + 1))
-architecture_map_no_bash=pass
-PATH="$work/no-bash" /bin/sh "$architecture_map_bad/scripts/check-architecture-map.sh" \
-  >"$work/out" 2>&1 || architecture_map_no_bash=fail
-if [[ "$architecture_map_no_bash" != fail ]] || \
-    ! grep -Fq 'architecture-map: cannot run: bash not found' "$work/out"; then
-  echo "check-gates: FAIL: architecture-map reported success when bash re-exec was unavailable" >&2
-  sed 's/^/  | /' "$work/out" >&2
+architecture_map_non_bash_shell=
+for candidate in /bin/dash /usr/bin/dash /bin/zsh /usr/bin/zsh; do
+  if [[ -x "$candidate" ]] && "$candidate" -c 'test -z "${BASH_VERSION:-}"'; then
+    architecture_map_non_bash_shell="$candidate"
+    break
+  fi
+done
+if [[ -z "$architecture_map_non_bash_shell" ]]; then
+  echo "check-gates: FAIL: no non-Bash shell available to verify architecture-map bash guard" >&2
   fail=1
+else
+  n=$((n + 1))
+  architecture_map_no_bash=pass
+  /usr/bin/env -u BASH_VERSION PATH="$work/no-bash" "$architecture_map_non_bash_shell" \
+    "$architecture_map_bad/scripts/check-architecture-map.sh" >"$work/out" 2>&1 || architecture_map_no_bash=fail
+  if [[ "$architecture_map_no_bash" != fail ]] || \
+      ! grep -Fq 'architecture-map: cannot run: bash not found' "$work/out"; then
+    echo "check-gates: FAIL: architecture-map reported success when bash re-exec was unavailable" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
 fi
 
 architecture_map_clean="$work/architecture-map-clean"
