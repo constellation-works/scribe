@@ -279,69 +279,47 @@ close and memory refresh. See [design §19](../2_design.md#19-replacing-the-five
 ## `scribe-store`
 
 ```
-lib.rs               Store::open, read() -> Snapshot, write(|tx| …); the public contract modules
-driver/              the storage mechanisms: sqlite/ (the connection, the write scope and, under
-                     schema/, the migrations, through cw-sqlite) and files.rs (the store's use of cw-fs)
-legacy/              file-store archives, import, erasure and refusal
-codec/               the record formats, no I/O; the log check
-db/                  the store-wide export (export.rs, mod.rs, documents.rs) and write coordination (write.rs)
-repository/          one per record: entries, sessions, messages, proposals, tags,
-                     groups (groups/), memory (memory/), marks, pickups; the documents' shared SQL and
-                     row mapping (documents.rs) and the format stamps (stamps.rs)
-contracts/           record shapes
-error.rs             the store's Error and refusal codes
+lib.rs               module declarations and crate-root re-exports
+store/               Store (mod.rs), Snapshot (snapshot.rs), Tx and writes (tx.rs),
+                     store-wide export (export.rs), and test seeding (seed.rs)
+legacy/              file-store archive rows, import, erasure and refusal
+repository/          contexts and handles for entries, sessions, messages, proposals,
+                     tags, groups, memory, marks and pickups; id resolution, format
+                     stamps, tombstones and the documents' shared SQL and row mapping
+codec/               record formats, bytes in and a record out, and the log check
+driver/              storage mechanisms
+  files.rs           the store's use of cw-fs: caps, root links, directory setup and shared filenames
+  sqlite/            connection setup, WAL truncation, error mapping and write scope
+    schema/          MIGRATIONS and each step grouped by table family
 digest.rs            the content hashes records carry
-redact.rs            the Redactor applied at the repository boundary
-fixtures.rs          shared test records, behind test-support
-seed.rs, testing.rs  test support, behind test-support
+redact.rs            redaction of persisted free-text fields
+error.rs             Error, Result, WriteRefusal, refusal codes and Skipped records
+contracts/           record shapes
+fixtures.rs          shared test records
+testing.rs           test support
 ```
 
-[store-layout.md](store-layout.md) splits `db/` into units named for what they
-hold, in ten slices. It is approved; slices 1 (`driver/` and `codec/`), 2 (`legacy/`) and
-3 (the handle context), 4 (messages, including SQL and its FTS index in
-`repository/messages.rs`), 5 (the documents: entries, proposals, tags, marks and
-pickups with their shared SQL in `repository/documents.rs`, and the format stamps in
-`repository/stamps.rs`), 6 (the group handle, roster and membership rows, close
-evidence and Claude capture in `repository/groups/`), 7 (session reads, writes,
-row mapping, selector resolution, checkpoints, advisory locks and erasure in
-`repository/sessions/`) and 8 (the memory handle in `repository/memory/mod.rs`,
-SQL and row mapping in `rows.rs`, file handling in `files.rs` and writes and journal
-recovery in `write.rs`) and 9 (legacy import, refusal and archive erasure
-off `Store`) are built. The shared forgotten-session check and reads live in
-`repository/tombstone.rs`. `Store::lock_codex_ingestion` forwards to the session
-lock for hooks that acquire it outside a database transaction. The live session
-erasure calls group membership erasure in `repository/groups/`. Store-wide export
-and write coordination live in `db/` until slice 10 moves them to `store/`.
+The [store layout](store-layout.md) is built. `Store` owns the root, provides
+`Snapshot` and `Tx`, and coordinates the write lifecycle and store-wide export.
+Its fields are private to `store/`. The crate root re-exports the public types
+and record modules. `Store::lock_codex_ingestion` forwards to the session lock
+so hooks can acquire it outside a database transaction.
 
-Invariants:
-
-- **One repository per record, never per app.** Apps and records do not line
-  up: the session app writes sessions, messages, proposals, entries and
-  memory. An app composes repositories inside one snapshot or one write.
-- **A snapshot only reads.** `read()` hands out `ReadOnly` repositories,
-  on which no record write is callable; only a `write(|tx| …)`'s
-  `ReadWrite` repositories write, inside that transaction. The kit admits the command’s audit starts before commit.
-- **A handle holds a context.** `repository/mod.rs` defines the contexts
-  and `Snapshot` and `Tx` build them; messages (slice 4, [ORB-32793]) and
-  the entries, proposals, tags, marks and pickups (slice 5, [ORB-32794]) use their
-  context. The entries, messages, groups (slice 6, [ORB-32795]) and sessions
-  (slice 7, [ORB-32796]) handles hold only their contexts, as does memory
-  (slice 8, [ORB-32797]). Session writes build a memory handle from the
-  same context so both families share the same connection and commit.
-  A write is a savepoint on the context's connection. A `ReadOnly` handle
-  holds a `ReadContext`: the root, the lock
-  wait and the `NoDatabase` port, which says whether a read of a root with no
-  database refuses or reads empty (`Snapshot` supplies `legacy::refuse`). A
-  `ReadWrite` handle holds a `WriteContext`: a read context, the connection and
-  path of the write under way (a `Tx` has them because `Store::write` begins the
-  transaction before its closure runs) and the `AfterCommit` port, through which
-  `journals()`, `stamp()` and `remove_archive(path)` ask for work after the
-  commit. The port is noted on the pending write of `db/write.rs`, so no
-  thread-local of the context's own exists. The WAL truncate request
-  (`Scope::truncate_later`, `driver/sqlite/`) stays a separate registry. The
-  group row writer reaches it through the driver on the context's connection.
-  `read_db`, `read_or_empty` and `check_stamp` are functions of the read
-  context. The context types name none of `Store`, `legacy/` and `db/write.rs`.
+- **One repository per record.** An app composes repositories inside a
+  snapshot or write. Each handle holds its access context. Repositories own
+  record queries and row mapping, and share the forgotten-session check in
+  `repository/tombstone.rs`.
+- **Reads.** A `Snapshot` builds a `ReadContext` with the root, lock wait and
+  the `NoDatabase` callback supplied by `legacy/refuse.rs`. Each
+  `ReadOnly` handle call opens its own read. Inside a write, reads see the
+  pending rows on the write's connection.
+- **Writes.** A `Tx` builds a `WriteContext` with the read context, the
+  write's connection and path, and the `AfterCommit` callback. A
+  `ReadWrite` handle's write step is a savepoint on that connection, shared
+  across record families. The pending write in `store/tx.rs` records deferred
+  journals, format stamps and archive removals. The SQLite write scope
+  records requests to truncate the WAL. The kit admits the command's audit
+  starts before commit.
 - **The write coordinates the import and both halves of a forget.** At the
   first write, the importer uses the open connection and reads tombstones
   and pending archive forgets through `repository/`. It requests
@@ -370,7 +348,7 @@ Invariants:
   - `Writer::scrub_journal` (`repository/memory/rows.rs`): remove old copies of file
     operations superseded by a replacement or identified by the caller's
     erasure predicate.
-  - `export_target_exists` (`db/export.rs::prepare_target`):
+  - `export_target_exists` (`store/export.rs::prepare_target`):
     `export` refuses a target that is not an empty directory. The check is
     the precondition of the store's own filesystem write, and only the
     store touches the filesystem.
@@ -381,17 +359,12 @@ Invariants:
   function that takes two records and decides something, a function named
   `check_*`, a limit or constant that belongs to a flow (window sizes, retry
   counts), or anything that reads the clock.
-- `contracts` imports nothing from `db/` or `repository/`. Only
-  `driver/sqlite/` and `db/` use `cw-sqlite` and its re-exported `rusqlite`
-  (ORB-28614). `driver/` imports none of `db/`, `repository/`, `codec/` and
-  `Store`; `codec/` none of `db/`, `repository/`, `driver/` and `Store`.
-  `driver/`, `codec/` and `contracts/` import nothing from `legacy/`;
-  `legacy/` uses `repository/` to access live rows and imports neither
-  `db/` nor `Store`.
-  `driver/files` imports nothing else from the store; the file layer itself
-  is the kit's `cw-fs` (ORB-28612).
-- `Store` stays one concrete type. A trait is added when a second backend
-  exists.
+- **Unit order (STD-02 R39).** Each unit imports only lower units:
+  `contracts < error < digest, redact < driver < codec < repository < legacy < store`.
+  Digest and redaction share a level. Only `driver/sqlite/` uses the SQLite
+  libraries. The codec converts records and bytes without I/O. The
+  repositories use the driver's types for database access. The legacy importer
+  uses repositories for live rows. The store layer supplies inputs through repository contexts.
 - Project scaffolding is not persistence. It is the `init` app's
   (`apps/init/install.rs`).
 - The updater (`apps/update/flow.rs`) also uses `cw-fs` for the installation
@@ -614,15 +587,13 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   `repository/mod.rs` handles), is an edge to that sibling unit. When the parent
   also implements that handle, the edge counts only when the reference names,
   or the file calls, one of the sibling's methods. Test-only code is excluded.
-  Every layer with more than about ten units (`apps/`, `db/`, `contracts/`,
+  Every layer with more than about ten units (`apps/`, `store/`, `contracts/`,
   `repository/`, `scribe-tools`, `commands/`, `output/`) obeys its declared
   order in `ARCHITECTURE.md`. In the `repository/` order there, `messages` sits
   below `entries`, so a path from `messages` to an `entries` unit, direct or
   through the parent, is an order violation;
-- repositories import neither `db/` nor `legacy/`. The handles use the
-  SQLite driver's re-exports. Only `repository/mod.rs` names `Store`
-  for access composition until slice 10. `legacy/` imports neither `db/`
-  nor `Store`;
+- the store follows the unit order above, resolving crate-root re-exports
+  to their owning units. The repository and legacy units never name `Store`;
 - the app order: an app imports only apps below it, and only through
   `apps::<app>::` paths that `mod.rs` exports; a relative `super::` path
   counts as the `crate::` path it names;
@@ -633,20 +604,12 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   `scribe_core::runtime` path;
 - in `scribe-tools`, nothing names `scribe_core`, calls `Store::write`,
   reads the clock or draws randomness;
-- in the store: `contracts/` imports no `db` or `repository`, reads no
-  clock and has no `fn check_`; only `driver/sqlite/` and `db/` use
-  `cw-sqlite` and its re-exported `rusqlite`, and no scribe source sets `journal_mode`,
-  `synchronous`, `busy_timeout`, `user_version`, `secure_delete`,
-  `PersistWal` or `wal_checkpoint` itself, so scribe.db is opened,
-  configured, checkpointed and migrated only through `cw-sqlite`;
-  a statement that changes the schema appears only under
-  `driver/sqlite/schema/` (the guard reads decoded SQL, ignores text inside
-  single-quoted values, and treats a complete double-quoted identifier as one
-  token, including any apostrophe it contains, so `SELECT 'create table'` is
-  data, not DDL); `driver/` imports none of `db/`, `repository/`,
-  `codec/` and `Store`, and `codec/` none of `db/`, `repository/`, `driver/`
-  and `Store`; `driver/files.rs` names nothing of the store but its error;
-- the deleted paths (`scribe-domain`, `cases/`, the binary's moved files)
+- in the store, contracts read no clock and have no `fn check_`. Only
+  `driver/sqlite/` names `cw_sqlite` or `rusqlite`. Connection setup,
+  checkpointing and migrations use `cw-sqlite`; schema-changing SQL lives
+  in `driver/sqlite/schema/`. The codec imports no driver and names no
+  `cw-fs`. The file driver imports only the store's errors;
+- the deleted paths (`scribe-domain`, `cases/`, the retired store database directory and the binary's moved files)
   stay deleted.
 
 ## Migration

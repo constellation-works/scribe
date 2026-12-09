@@ -37,7 +37,6 @@ pub(crate) use write::crash_after_commit;
 pub use write::{MemoryJournal, MemoryRows};
 
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) use files::prepare_subdir;
 #[cfg(any(test, feature = "test-support"))]
 pub use rows::{memory_view, pending_read};
 #[cfg(any(test, feature = "test-support"))]
@@ -56,7 +55,7 @@ pub const ARCHIVED_KINDS: &[&str] = &["now", "milestones"];
 pub const PROFILE_FILE: &str = "profile.md";
 
 /// The descriptive memory. Its reads take any [`Access`]; only the handle
-/// from a [`Tx`](super::Tx) can write.
+/// from a [`Tx`](crate::Tx) can write.
 #[derive(Clone, Copy, Debug)]
 pub struct Memory<'s, A: Access = ReadOnly> {
     context: A::Context<'s>,

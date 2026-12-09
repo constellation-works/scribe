@@ -17,6 +17,37 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::error::{Error, Result};
 
+/// The configuration file's name under the data directory.
+pub(crate) const CONFIG_FILE: &str = "config.toml";
+
+/// The entries directory's name under the data directory.
+pub(crate) const ENTRIES_DIR: &str = "entries";
+
+/// The session records directory's name under the data directory.
+pub(crate) const SESSIONS_DIR: &str = "sessions";
+
+/// The memory directory's name under the data directory.
+pub(crate) const MEMORY_DIR: &str = "memory";
+
+/// The control document's name under the data directory.
+pub(crate) const CONTROL_FILE: &str = "control.json";
+
+/// The proposals document's name under the data directory.
+pub(crate) const PROPOSALS_FILE: &str = "proposals.json";
+
+/// The store tags' stamp file.
+pub(crate) const TAGS_FILE: &str = "tags.json";
+
+/// Consumers' pickups of action entries, from format 8.
+pub(crate) const PICKUPS_FILE: &str = "pickups.json";
+
+/// Each `#scribe` annotation marker's outcome, from format 22
+/// (2_design.md §14.5).
+pub(crate) const MARKS_FILE: &str = "marks.json";
+
+/// A record file's extension.
+pub(crate) const RECORD_EXT: &str = ".md";
+
 /// The most bytes the store reads from one record, document, stamp, memory
 /// file or config. Far above anything the store writes;
 /// it bounds a file that grew without limit (STD-02 R31).
@@ -56,6 +87,29 @@ pub(crate) fn inspect_root(root: &Path) -> Result<bool> {
         Some(real) => cw_fs::inspect_dir(&real).map_err(Error::from),
         None => Ok(false),
     }
+}
+
+/// Create the data directory owner-only if it does not exist.
+pub(crate) fn prepare_dir(root: &Path) -> Result<()> {
+    if !inspect_root(root)? {
+        cw_fs::create_private_dir(root)?;
+    }
+    Ok(())
+}
+
+/// Create a directory inside the root owner-only if it does not exist.
+pub(crate) fn prepare_subdir(dir: &Path) -> Result<()> {
+    if !cw_fs::inspect_dir(dir)? {
+        cw_fs::create_private_dir(dir)?;
+    }
+    Ok(())
+}
+
+/// Names that can be records: not hidden. A writer stages its temporary file
+/// as a dot-file beside the target, and an editor leaves swap files the
+/// same way; neither is a record.
+pub(crate) fn visible(names: Vec<String>) -> impl Iterator<Item = String> {
+    names.into_iter().filter(|n| !n.starts_with('.'))
 }
 
 /// The names in the data directory, sorted; none when it does not exist.

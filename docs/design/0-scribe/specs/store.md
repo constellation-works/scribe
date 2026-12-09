@@ -164,7 +164,7 @@ metadata (see
 The SQLite database of [2_design.md §15.7](../2_design.md#157-storage-one-sqlite-database),
 opened, configured, checkpointed and migrated through the kit's `cw-sqlite`
 (which compiles bundled SQLite with FTS5 on and re-exports `rusqlite`).
-Only `scribe-store`'s `db/` opens it. It holds the session pass's
+Only `scribe-store`'s `driver/sqlite/` opens it. It holds the session pass's
 messages (phase 4) and memory's rows (phase 5): the pending `now`
 candidates, removed items' history, the profile revisions and cursor, the
 memory journal and each pass window's signal; sessions (phase 6); entries,

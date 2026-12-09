@@ -18,7 +18,7 @@ impl<'r> Files<'r> {
     }
 
     pub(super) fn prepare(&self) -> Result<()> {
-        prepare_subdir(&self.dir())
+        files::prepare_subdir(&self.dir())
     }
 
     pub(super) fn dir(&self) -> PathBuf {
@@ -65,7 +65,7 @@ impl<'r> Files<'r> {
             match &op.content {
                 Some(content) => {
                     if let Some(parent) = path.parent() {
-                        prepare_subdir(parent)?;
+                        files::prepare_subdir(parent)?;
                     }
                     cw_fs::write_atomic(&path, content.as_bytes())?;
                     if op.path == PROFILE_FILE {
@@ -91,7 +91,7 @@ impl<'r> Files<'r> {
         if !cw_fs::inspect_dir(&self.dir())? || !cw_fs::inspect_dir(&dir)? {
             return Ok((items, skipped));
         }
-        let mut names: Vec<String> = crate::visible(cw_fs::list(&dir)?).collect();
+        let mut names: Vec<String> = files::visible(cw_fs::list(&dir)?).collect();
         names.sort();
         for name in names {
             let Some(stem) = name.strip_suffix(RECORD_EXT) else {
@@ -117,7 +117,7 @@ impl<'r> Files<'r> {
         if !cw_fs::inspect_dir(&dir)? {
             return Ok(0);
         }
-        Ok(crate::visible(cw_fs::list(&dir)?)
+        Ok(files::visible(cw_fs::list(&dir)?)
             .filter(|name| {
                 name.strip_suffix(RECORD_EXT)
                     .is_some_and(|stem| stem.starts_with("m-"))
@@ -191,13 +191,6 @@ impl<'r> Files<'r> {
         // left is applied but not read: the next store write archives the file.
         Ok(())
     }
-}
-
-pub(crate) fn prepare_subdir(dir: &Path) -> Result<()> {
-    if !cw_fs::inspect_dir(dir)? {
-        cw_fs::create_private_dir(dir)?;
-    }
-    Ok(())
 }
 
 pub(super) fn sha256(text: &str) -> String {

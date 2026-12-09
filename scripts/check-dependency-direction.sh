@@ -201,8 +201,9 @@ for retired in \
   crates/scribe/src/commands/hook/codex.rs \
   crates/scribe-store/src/init.rs \
   crates/scribe-store/src/db.rs \
+  crates/scribe-store/src/db \
+  crates/scribe-store/src/seed.rs \
   crates/scribe-store/src/fsio.rs \
-  crates/scribe-store/src/db/fsio.rs \
   crates/scribe-store/src/tests/fsio.rs \
   crates/scribe-store/src/write.rs \
   crates/scribe-store/src/codec.rs \
@@ -218,23 +219,10 @@ for retired in \
   crates/scribe-store/src/pickups.rs \
   crates/scribe-store/src/candidates.rs \
   crates/scribe-store/src/audit.rs \
-  crates/scribe-store/src/db/locks.rs \
-  crates/scribe-store/src/db/sessions.rs \
   crates/scribe-store/src/repository/sessions.rs \
   crates/scribe-store/src/repository/sessions/export.rs \
-  crates/scribe-store/src/db/memory.rs \
   crates/scribe-store/src/repository/memory.rs \
-  crates/scribe-store/src/db/groups.rs \
-  crates/scribe-store/src/db/groups \
   crates/scribe-store/src/repository/groups.rs \
-  crates/scribe-store/src/db/archive.rs \
-  crates/scribe-store/src/db/import.rs \
-  crates/scribe-store/src/db/import \
-  crates/scribe-store/src/db/scope.rs \
-  crates/scribe-store/src/db/files.rs \
-  crates/scribe-store/src/db/codec.rs \
-  crates/scribe-store/src/db/codec \
-  crates/scribe-store/src/db/log.rs \
   crates/scribe/src/output/payload.rs \
   crates/scribe/src/output/payload \
   crates/scribe/src/output/render.rs \
@@ -261,7 +249,7 @@ done
 
 # Declared in-layer orders (STD-02 R39: layers with > ~10 units; apps/ is
 # enforced with its mod.rs-only reach-in check in section 2).
-DB_ORDER='write documents export'
+STORE_ORDER='snapshot tx export seed'
 CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message proposal'
 REPOSITORY_ORDER='sealed ids tombstone stamps documents messages memory entries groups marks pickups proposals sessions tags'
 TOOLS_ORDER='activity_output fs host origin text voice markers project payload transcript window group_close memory_refresh session_distill'
@@ -269,7 +257,7 @@ COMMANDS_ORDER='instruction store brief consistency entry export group hook init
 OUTPUT_ORDER='common entry export group hook init update mark memory proposal search session store tag transcript brief consistency plugin'
 
 if ! APP_ORDER="$APP_ORDER" \
-  DB_ORDER="$DB_ORDER" \
+  STORE_ORDER="$STORE_ORDER" \
   CONTRACTS_ORDER="$CONTRACTS_ORDER" \
   REPOSITORY_ORDER="$REPOSITORY_ORDER" \
   TOOLS_ORDER="$TOOLS_ORDER" \
@@ -537,7 +525,6 @@ if os.path.isdir(STORE) and not os.path.isfile(os.path.join(codec_dir, "mod.rs")
     err(f"{codec_dir[len('crates/'):]}/mod.rs is missing: update this guard with the file")
 codec_io_msg = "scribe-store/src/codec converts bytes; it must not do I/O"
 ban(codec_dir, r"(^|[^A-Za-z0-9_])cw_fs([^A-Za-z0-9_]|$)", codec_io_msg)
-ban(codec_dir, r"(^|[^A-Za-z0-9_])cw_sqlite([^A-Za-z0-9_]|$)", "scribe-store/src/codec converts bytes; it must not open SQLite")
 
 # Composition builds the context the apps run against; it imports no app.
 ban_crate(
@@ -546,24 +533,18 @@ ban_crate(
     "composition.rs must not import the apps",
 )
 
-# Only the access composition still in repository/mod.rs names Store.
-REPOSITORY_MOD = os.path.join(STORE, "repository", "mod.rs")
-for fp in iter_rs_files(os.path.join(STORE, "repository")):
-    if fp != REPOSITORY_MOD:
-        ban(fp, r"\bStore\b", "repository handles do not name Store")
+# The lower units cannot name Store, even without an import.
+ban(os.path.join(STORE, "repository"), r"\bStore\b", "repository/ does not name Store")
 ban(os.path.join(STORE, "legacy"), r"\bStore\b", "legacy/ does not name Store")
 
-# Only scribe-store's driver/sqlite/ uses cw-sqlite and rusqlite (and db/,
-# until the store layout's last slice deletes it), and no scribe source
-# configures or checkpoints SQLite directly.
-for fp in iter_rs_files(STORE):
-    rel = os.path.relpath(fp, STORE)
-    if rel.startswith("db" + os.sep) or rel.startswith(os.path.join("driver", "sqlite") + os.sep):
+# Only the SQLite driver names the SQLite libraries.
+for fp in iter_rs_files(STORE, exclude_tests=False):
+    if os.path.relpath(fp, STORE).startswith(os.path.join("driver", "sqlite") + os.sep):
         continue
     ban(
         fp,
-        r"(^|[^A-Za-z0-9_])(rusqlite|cw_sqlite)([^A-Za-z0-9_]|$)",
-        f"{fp[len('crates/'):]}: only scribe-store's driver/sqlite/ and db/ use cw-sqlite and rusqlite",
+        r"\b(rusqlite|cw_sqlite)\b",
+        "only scribe-store's driver/sqlite/ uses cw-sqlite and rusqlite",
     )
 
 # A statement that changes the schema appears only in a migration step under
@@ -641,31 +622,10 @@ for root_dir in (CORE, CLI, TOOLS):
         )
 
 for root_dir in (CORE, CLI, TOOLS):
-    ban(root_dir, r"(^|[^A-Za-z0-9_])cw_sqlite([^A-Za-z0-9_]|$)", "only scribe-store's driver/sqlite/ and db/ use cw-sqlite")
+    ban(root_dir, r"(^|[^A-Za-z0-9_])cw_sqlite([^A-Za-z0-9_]|$)", "only scribe-store's driver/sqlite/ uses cw-sqlite")
 
-# contracts/ holds record shapes only: no db/ or repository/, no check_*, no clock.
+# contracts/ holds record shapes only: no check_* and no clock.
 contracts_dir = os.path.join(STORE, "contracts")
-ban(
-    contracts_dir,
-    r"(crate|super)::(db|repository)([^A-Za-z0-9_]|$)",
-    "scribe-store/src/contracts: contracts import nothing from db/ or repository/",
-)
-contracts_hits = []
-for fp in iter_rs_files(contracts_dir):
-    scanned = read_scanned(fp, file_mod_parts(STORE, fp))
-    raw_lines = read_raw(fp).splitlines()
-    for stmt in scanned.use_stmts:
-        if stmt.is_test_only:
-            continue
-        for segs, _alias in stmt.paths:
-            if len(segs) >= 2 and segs[0] in ("crate", "super") and segs[1] in ("db", "repository"):
-                shown = raw_lines[stmt.line - 1] if stmt.line <= len(raw_lines) else ""
-                contracts_hits.append(f"{fp}:{stmt.line}:{shown}")
-                break
-if contracts_hits:
-    print("\n".join(contracts_hits), file=sys.stderr)
-    err("scribe-store/src/contracts: contracts import nothing from db/ or repository/")
-
 ban(
     contracts_dir,
     r"(^|[^A-Za-z0-9_])fn\s+check_",
@@ -1230,7 +1190,7 @@ def handle_spellings(scanned, type_name):
 
 
 DECLARED_ORDERS = {
-    ("scribe-store", ("db",)): os.environ["DB_ORDER"].split(),
+    ("scribe-store", ("store",)): os.environ["STORE_ORDER"].split(),
     ("scribe-store", ("contracts",)): os.environ["CONTRACTS_ORDER"].split(),
     ("scribe-store", ("repository",)): os.environ["REPOSITORY_ORDER"].split(),
     ("scribe-tools", ()): os.environ["TOOLS_ORDER"].split(),
@@ -1238,41 +1198,39 @@ DECLARED_ORDERS = {
     ("scribe", ("output",)): os.environ["OUTPUT_ORDER"].split(),
 }
 
-# scribe-store's lower units (docs/design/0-scribe/specs/store-layout.md):
-# driver/ imports none of db/, repository/, codec/ and Store; codec/ imports
-# none of db/, repository/ and Store, and nothing of driver/, so it does no
-# I/O. Repository handles import neither db/ nor legacy/, and legacy/
-# reads live records through repository/ without importing db/.
-# A path is resolved through the crate root's re-exports, so
-# `crate::SessionLock` names repository/ and `crate::Store` names Store.
-STORE_UNIT_BANS = {
-    "driver": (("db", "repository", "codec", "legacy"), "driver/ sets a storage mechanism up: it imports none of db/, repository/, codec/, legacy/ and Store"),
-    "contracts": (("legacy",), "contracts/ imports nothing from legacy/"),
-    "codec": (("db", "repository", "driver", "legacy"), "codec/ converts bytes and does no I/O: it imports none of db/, repository/, driver/, legacy/ and Store"),
-    "repository": (("db", "legacy"), "repository/ imports neither db/ nor legacy/"),
-    "legacy": (("db",), "legacy/ imports neither db/ nor Store"),
+# Store layout spec (docs/design/0-scribe/specs/store-layout.md, Unit rules).
+# The crate-root re-exports resolve to their defining layer. Digest and
+# redaction share a level, so neither may depend on the other.
+STORE_LEVELS = ("contracts", "error", "digest redact", "driver", "codec", "repository", "legacy", "store")
+STORE_RANK = {
+    unit: rank for rank, level in enumerate(STORE_LEVELS) for unit in level.split()
+}
+STORE_UNIT_RULES = {
+    "driver": " (driver/ sets a storage mechanism up)",
+    "codec": " (codec/ converts bytes and does no I/O)",
 }
 
 
-def check_store_units(file_refs, file_lines, src_dir):
-    for unit, (banned, msg) in STORE_UNIT_BANS.items():
-        hits = []
-        for fp, refs in sorted(file_refs.items()):
-            mod_parts = file_mod_parts(src_dir, fp)
-            if not mod_parts or mod_parts[0] != unit:
+def check_store_units(file_refs, src_dir):
+    for fp, refs in sorted(file_refs.items()):
+        mod_parts = file_mod_parts(src_dir, fp)
+        if not mod_parts or mod_parts[0] not in STORE_RANK:
+            continue
+        unit = mod_parts[0]
+        reported = set()
+        for _mp, res, lineno in refs:
+            if not res:
                 continue
-            seen = set()
-            for _mp, res, lineno in refs:
-                if not res or lineno in seen:
-                    continue
-                if res[0] in banned or (res[0] == "Store" and fp != REPOSITORY_MOD):
-                    seen.add(lineno)
-                    lines = file_lines[fp]
-                    shown = lines[lineno - 1] if lineno <= len(lines) else ""
-                    hits.append(f"{fp}:{lineno}:{shown}")
-        if hits:
-            print("\n".join(hits), file=sys.stderr)
-            err(f"scribe-store/src/{msg}")
+            # Store is also recognized in small fixtures without the root re-export.
+            target = "store" if res[0] == "Store" else res[0]
+            if target == unit or (lineno, target) in reported:
+                continue
+            above = target in STORE_RANK and STORE_RANK[target] >= STORE_RANK[unit]
+            codec_io = unit == "codec" and target == "driver"
+            if above or codec_io:
+                reported.add((lineno, target))
+                rule = STORE_UNIT_RULES.get(unit, "")
+                err(f"{fp}:{lineno}: {unit}/ cannot import {target}/ under the store unit rules{rule}")
 
 
 # --- 3c. Walk every crate and every module directory ------------------------
@@ -1310,7 +1268,7 @@ for pkg in workspace_packages:
                         inline_units[m.path[:-1]].add(m.path[-1])
 
     if crate_name == "scribe-store":
-        check_store_units(file_refs, file_lines, src_dir)
+        check_store_units(file_refs, src_dir)
 
     scopes = [()]
     for r, dirs, _files in os.walk(src_dir):

@@ -1,13 +1,17 @@
 //! Read-only store export to a new or empty directory.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use super::Store;
 use crate::codec;
-use crate::db;
-use crate::db::documents::{ExportCounts, ExportFormat};
+use crate::driver::{files, sqlite};
 use crate::error::{Error, Result, refusal};
-use crate::{CONTROL_FILE, LEGACY_NOW_REASON, RECORD_EXT, SESSIONS_DIR, Store, WriteRefusal};
+use crate::repository::{documents as document_rows, sessions};
+use crate::{
+    CONTROL_FILE, ENTRIES_DIR, LEGACY_NOW_REASON, MARKS_FILE, PICKUPS_FILE, PROPOSALS_FILE,
+    RECORD_EXT, SESSIONS_DIR, TAGS_FILE, WriteRefusal,
+};
 
 /// Every session table `scribe export --as jsonl` writes (phase 6), with
 /// its row order.
@@ -30,6 +34,33 @@ const DOC_EXPORT_TABLES: &[(&str, &str)] = &[
     ("pickups", "position"),
 ];
 
+/// The format of `scribe export`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportFormat {
+    /// One file per session, the shape of today's record files, and
+    /// `control.json`.
+    Markdown,
+    /// One line per row, one file per table.
+    Jsonl,
+}
+
+/// What `scribe export` wrote.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExportCounts {
+    /// The files written, relative to the target directory, in order.
+    pub files: Vec<String>,
+    /// Sessions written.
+    pub sessions: usize,
+    /// Entries written.
+    pub entries: usize,
+    /// Claims written.
+    pub claims: usize,
+    /// Audit lines written.
+    pub audit_lines: usize,
+    /// Records that did not read, so were not written.
+    pub skipped: Vec<PathBuf>,
+}
+
 #[derive(serde::Serialize)]
 struct ExportAudit<'a> {
     format: u32,
@@ -38,6 +69,18 @@ struct ExportAudit<'a> {
     reason: Option<&'static str>,
     #[serde(flatten)]
     record: &'a cw_app::Record,
+}
+
+/// What `scribe export --as jsonl` read from `scribe.db`, with which record
+/// kinds already live there.
+#[derive(Default)]
+struct DbExport {
+    /// Whether the session tables live in `scribe.db`.
+    sessions_moved: bool,
+    /// Whether the document tables live in `scribe.db`.
+    docs_moved: bool,
+    /// Rows from whichever kinds live in `scribe.db`, in table then row order.
+    rows: Vec<(&'static str, serde_json::Value)>,
 }
 
 impl Store {
@@ -54,9 +97,9 @@ impl Store {
         let mut out = ExportCounts::default();
         let rows = match as_format {
             ExportFormat::Markdown => None,
-            ExportFormat::Jsonl if !self.root_exists()? => Some(Vec::new()),
+            ExportFormat::Jsonl if !files::inspect_root(&self.root)? => Some(Vec::new()),
             ExportFormat::Jsonl => {
-                let db = db::read_export(&self.root, SESSION_EXPORT_TABLES, DOC_EXPORT_TABLES)?;
+                let db = read_export(&self.root, SESSION_EXPORT_TABLES, DOC_EXPORT_TABLES)?;
                 if !db.sessions_moved || !db.docs_moved {
                     self.read().context().refuse_missing_database()?;
                 }
@@ -162,6 +205,55 @@ impl Store {
         out.files = files;
         Ok(out)
     }
+
+    /// `scribe export --as markdown` of the documents: one file per entry,
+    /// `proposals.json`, `tags.json`, `marks.json`, `pickups.json` and
+    /// `audit.jsonl`, at the current format: a copy to read and keep, which
+    /// no build reads back as a store.
+    fn export_documents(
+        &self,
+        target: &Path,
+        write: &mut dyn FnMut(String, &[u8]) -> Result<()>,
+        out: &mut ExportCounts,
+    ) -> Result<()> {
+        let read = self.read();
+        let (mut entries, skipped) = read.entries().all()?;
+        entries.sort_by(|a, b| a.id.cmp(&b.id));
+        for entry in &entries {
+            let rel = format!(
+                "{ENTRIES_DIR}/{}/{}{RECORD_EXT}",
+                entry.tag.as_str(),
+                entry.id
+            );
+            let bytes = codec::encode_entry(&target.join(&rel), entry)?;
+            write(rel, &bytes)?;
+        }
+        out.entries = entries.len();
+        out.skipped.extend(skipped.into_iter().map(|s| s.path));
+        let proposals = read.proposals().all()?;
+        let path = target.join(PROPOSALS_FILE);
+        write(
+            PROPOSALS_FILE.to_owned(),
+            &codec::encode_proposals(&path, &proposals)?,
+        )?;
+        out.claims = proposals.len();
+        let path = target.join(TAGS_FILE);
+        write(
+            TAGS_FILE.to_owned(),
+            &codec::encode_tags(&path, &read.tags().all()?)?,
+        )?;
+        let path = target.join(MARKS_FILE);
+        write(
+            MARKS_FILE.to_owned(),
+            &codec::encode_marks(&path, &read.marks().all()?)?,
+        )?;
+        let path = target.join(PICKUPS_FILE);
+        write(
+            PICKUPS_FILE.to_owned(),
+            &codec::encode_pickups(&path, &read.pickups().all()?)?,
+        )?;
+        Ok(())
+    }
 }
 
 fn legacy_now_reason(record: &cw_app::Record) -> Option<&'static str> {
@@ -180,15 +272,15 @@ fn legacy_now_reason(record: &cw_app::Record) -> Option<&'static str> {
 /// filesystem. It is one of the store's documented exceptions to holding
 /// no rule (ARCHITECTURE.md).
 fn prepare_target(target: &Path) -> Result<()> {
-    match db::files::symlink_metadata(target)? {
+    match files::symlink_metadata(target)? {
         None => {
             if let Some(parent) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
-                db::files::create_dir_all(parent)?;
+                files::create_dir_all(parent)?;
             }
             Ok(cw_fs::create_private_dir(target)?)
         }
         Some(meta) if meta.is_dir() => {
-            if db::files::dir_is_non_empty(target)? {
+            if files::dir_is_non_empty(target)? {
                 return Err(refusal(
                     WriteRefusal::ExportTargetExists,
                     format!(
@@ -204,4 +296,39 @@ fn prepare_target(target: &Path) -> Result<()> {
             format!("{} exists and is not a directory", target.display()),
         )),
     }
+}
+
+/// Read every moved table's rows for `scribe export --as jsonl`, read-only.
+fn read_export(
+    root: &Path,
+    session_tables: &[(&'static str, &str)],
+    doc_tables: &[(&'static str, &str)],
+) -> Result<DbExport> {
+    let (found, _) = sqlite::read(root, |conn, version, path| {
+        let sessions_moved =
+            sessions::moved(conn, version).map_err(|e| sqlite::db_error("read", path, e))?;
+        let docs_moved =
+            document_rows::moved(conn, version).map_err(|e| sqlite::db_error("read", path, e))?;
+        let mut rows = Vec::new();
+        if sessions_moved {
+            rows.extend(sessions::export_rows(conn, version, path, session_tables)?);
+        }
+        if docs_moved {
+            rows.extend(sessions::export_rows(conn, version, path, doc_tables)?);
+        }
+        if version >= 9 {
+            let tables = [
+                ("groups", "id"),
+                ("group_seats", "group_id, name"),
+                ("group_members", "position"),
+            ];
+            rows.extend(sessions::export_rows(conn, version, path, &tables)?);
+        }
+        Ok(DbExport {
+            sessions_moved,
+            docs_moved,
+            rows,
+        })
+    })?;
+    Ok(found)
 }

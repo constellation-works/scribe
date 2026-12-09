@@ -185,19 +185,19 @@ pub mod codec {
     }
 }
 
-/// Store internals of `db` that scribe-core's store tests reach.
+/// Database and transaction internals that scribe-core's store tests reach.
 pub mod db {
     /// Store internals of `repository::documents` that scribe-core's store tests reach.
     pub mod docs {
         pub use crate::repository::documents::{put_entry, serialized};
     }
 
-    pub use crate::db::write::CRASH_BEFORE_REMOVAL;
     pub use crate::driver::sqlite::schema::groups::REMOVE_GROUP_CAPTURE_SCHEMA;
     pub use crate::driver::sqlite::{
         DB_FILE, db_error, execute, meta, open_new_writer, open_writer,
     };
     pub use crate::repository::memory::{memory_view, pending_read};
+    pub use crate::store::tx::CRASH_BEFORE_REMOVAL;
 }
 
 /// Store internals of `memory` that scribe-core's store tests reach.
@@ -385,7 +385,7 @@ pub trait StoreTestInternals {
     ) -> Result<Vec<crate::Entry>>;
     /// Erase the stored messages `keys` name. (`Messages::forget_messages`).
     fn forget_messages(&self, keys: &[(crate::SessionId, String)]) -> Result<usize>;
-    /// Create `dir` owner-only, or check it is. (`Store::prepare_dir`).
+    /// Create `dir` owner-only, or check it is. (`driver::files::prepare_dir`).
     fn prepare_dir(&self, dir: &std::path::Path) -> Result<()>;
     /// The marks of `session`. (`Store::marks`).
     fn marks(&self, session: &crate::SessionId) -> Result<Vec<crate::MarkRecord>>;
@@ -418,13 +418,13 @@ pub trait StoreTestInternals {
     /// A store write's connection (`Store::with_conn`).
     fn with_conn<T>(
         &self,
-        f: impl FnOnce(&crate::db::Conn, &std::path::Path) -> Result<T>,
+        f: impl FnOnce(&crate::driver::sqlite::Conn, &std::path::Path) -> Result<T>,
     ) -> Result<T>;
 }
 
 impl StoreTestInternals for Store {
     fn lock_wait(&self) -> std::time::Duration {
-        self.lock_wait
+        self.lock_wait()
     }
 
     fn group(&self, id: &str) -> Result<crate::group::Group> {
@@ -540,14 +540,16 @@ impl StoreTestInternals for Store {
     fn forget_messages(&self, keys: &[(crate::SessionId, String)]) -> Result<usize> {
         // Outside a write, a forget on a store with no database deletes nothing
         // and creates none; the write below would create the database.
-        if keys.is_empty() || !crate::driver::sqlite::database_exists(&self.root, self.lock_wait)? {
+        if keys.is_empty()
+            || !crate::driver::sqlite::database_exists(self.root(), self.lock_wait())?
+        {
             return Ok(0);
         }
         self.write(|tx| tx.messages().forget_messages(keys))
     }
 
     fn prepare_dir(&self, dir: &std::path::Path) -> Result<()> {
-        Store::prepare_dir(self, dir)
+        crate::driver::files::prepare_dir(dir)
     }
 
     fn marks(&self, session: &crate::SessionId) -> Result<Vec<crate::MarkRecord>> {
@@ -592,25 +594,27 @@ impl StoreTestInternals for Store {
             &crate::repository::MemoryFiles,
         ) -> Result<(crate::repository::MemoryCommit, crate::MemoryWritten)>,
     {
+        use crate::driver::files;
         use crate::driver::sqlite::{DB_FILE, open_writer};
-        use crate::repository::{memory, stamps};
+        use crate::repository::stamps;
+        use crate::store::tx::request_after_commit;
 
         let root = self.root();
-        self.prepare_dir(root)?;
-        memory::prepare_subdir(&root.join(crate::MEMORY_DIR))?;
+        files::prepare_dir(root)?;
+        files::prepare_subdir(&root.join(crate::MEMORY_DIR))?;
         let written = {
-            let conn = open_writer(root, self.lock_wait)?;
+            let conn = open_writer(root, self.lock_wait())?;
             let path = root.join(DB_FILE);
             let handle = self.write_context(&conn, &path).memory();
             handle.write_window_for_test(step, now)?
         };
-        stamps::stamp_format(root, self)?;
+        stamps::stamp_format(root, request_after_commit)?;
         Ok(written)
     }
 
     fn with_conn<T>(
         &self,
-        f: impl FnOnce(&crate::db::Conn, &std::path::Path) -> Result<T>,
+        f: impl FnOnce(&crate::driver::sqlite::Conn, &std::path::Path) -> Result<T>,
     ) -> Result<T> {
         Store::with_conn(self, f)
     }
@@ -654,7 +658,7 @@ pub fn on_disk(root: &std::path::Path, needle: &str) -> bool {
 /// commands write them: every kind lives in the database, as in a store
 /// any write since phase 8 left.
 pub fn seed(root: &std::path::Path, seed: &Seed) -> super::Store {
-    use super::db;
+    use crate::driver::sqlite;
     if !root.exists() {
         std::fs::create_dir(root).unwrap();
         #[cfg(unix)]
@@ -666,7 +670,7 @@ pub fn seed(root: &std::path::Path, seed: &Seed) -> super::Store {
     let store = super::Store::open(root);
     store
         .with_conn(|conn, path| {
-            let fail = |e| db::db_error("seed", path, e);
+            let fail = |e| sqlite::db_error("seed", path, e);
             for record in &seed.sessions {
                 crate::repository::sessions::put_record(conn, path, record)?;
             }

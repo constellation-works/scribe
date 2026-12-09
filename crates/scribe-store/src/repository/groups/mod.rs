@@ -23,7 +23,7 @@ pub use membership::{CaptureState, GroupRows, MemberWindow, ReadGroupRows, RowEr
 /// Session groups and their seats.
 ///
 /// Reads take any [`Access`]; writes need [`ReadWrite`], the capability only
-/// a [`Tx`](super::Tx) gives.
+/// a [`Tx`](crate::Tx) gives.
 #[derive(Clone, Copy, Debug)]
 pub struct Groups<'s, A: Access = ReadOnly> {
     pub(super) context: A::Context<'s>,
@@ -92,7 +92,7 @@ impl<A: Access> Groups<'_, A> {
         if ids.is_empty() && number(input).is_some() {
             return Err(self.missing_group(input));
         }
-        crate::resolve_prefix(input, &ids)?
+        super::ids::resolve_prefix(input, &ids)?
             .as_deref()
             .and_then(number)
             .ok_or_else(|| self.missing_group(input))
@@ -284,14 +284,14 @@ impl<A: Access> Groups<'_, A> {
     }
 }
 
-/// The writes, on the repository a [`Tx`](super::Tx) gives: a
-/// [`Snapshot`](super::Snapshot)'s cannot write.
+/// The writes, on the repository a [`Tx`](crate::Tx) gives: a
+/// [`Snapshot`](crate::Snapshot)'s cannot write.
 impl Groups<'_, ReadWrite> {
     /// Run `f` over the group rows in one write step, `action` naming the
     /// write in a database error (`"join group in"`), part of the
-    /// [`Tx`](super::Tx)'s write.
+    /// [`Tx`](crate::Tx)'s write.
     ///
-    /// The mutators compile on a [`Tx`](super::Tx):
+    /// The mutators compile on a [`Tx`](crate::Tx):
     ///
     /// ```
     /// # fn example(

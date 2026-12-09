@@ -4718,7 +4718,7 @@ name`. The output contract stays fixed in code.
 ## Approved entries live in SQLite with a Markdown export (proposed)
 
 **Recorded:** 2026-11-22 · [ORB-26640] · **Daniel's choice** (decision 1 of the accepted proposal)
-**Code anchors:** `crates/scribe-store/src/repository/entries.rs`; `crates/scribe-store/src/db/export.rs`
+**Code anchors:** `crates/scribe-store/src/repository/entries.rs`; `crates/scribe-store/src/store/export.rs`
 
 ### Context
 
@@ -5712,7 +5712,7 @@ workflow. R18 uses size to prompt a responsibility check.
 | `crates/scribe/src/output/render.rs` | 2,222 | **Split.** `output/render/detail.rs` owns single-record output and the untruncated detail fields. Lists and command reports still use the shared row and formatting helpers in the parent, including the rows also used by plain detail output. |
 | `crates/scribe/src/output/payload.rs` | 2,061 | **Split.** `output/payload/session.rs` owns session records, logs and handoffs. `output/payload/memory.rs` owns memory reads, rules and refresh results. The parent assembles these and the other payloads into the shared output enums. |
 | `crates/scribe-store/src/db/mod.rs` | 1,229 | **Split.** `repository/messages.rs` now owns message row writes, deletion and FTS queries (slice 4). Connection setup, read-only fallback, WAL checkpointing and the append-only migration registry stay together in the database module. |
-| Sessions (then `repository/sessions.rs`) | 1,223 | **Split.** `db/export.rs` owns export formats, table selection and target directory writes. The session repository keeps access to records, control, checkpoints and id resolution. |
+| Sessions (then `repository/sessions.rs`) | 1,223 | **Split.** `store/export.rs` owns export formats, table selection and target directory writes. The session repository keeps access to records, control, checkpoints and id resolution. |
 | `crates/scribe-core/src/apps/session/rebuild.rs` | 1,219 | **Keep.** Prepare, apply and finish share one checkpoint and transcript admission contract. The basis, digest and optimistic checks need to agree all the way through promotion. |
 | `crates/scribe-core/src/apps/session/pass/run/workflow.rs` | 1,203 | **Keep.** Selection, prepare, apply and fail implement one resumable pass protocol. Cursor validation, the prepared basis and cumulative tallies span the steps, which are reviewed together when resumption changes. |
 | Groups (then `db/groups.rs`) | 1,165 | **Split in slice 6** of the [store layout](specs/store-layout.md#slices). `repository/groups/` holds the handle, roster, membership, close evidence and Claude capture together, with the same transaction boundaries. |
@@ -5841,7 +5841,7 @@ account for existing records and check that they still read and replay.
 ## Opening, configuring and migrating scribe.db goes through cw-sqlite
 
 **Recorded:** 2026-11-26 · ORB-28614
-**Code anchors:** `crates/scribe-store/src/driver/sqlite/mod.rs`, `crates/scribe-store/src/driver/sqlite/scope.rs`, `crates/scribe-store/src/db/write.rs`, `crates/scribe-store/src/repository/memory/rows.rs`
+**Code anchors:** `crates/scribe-store/src/driver/sqlite/mod.rs`, `crates/scribe-store/src/driver/sqlite/scope.rs`, `crates/scribe-store/src/store/tx.rs`, `crates/scribe-store/src/repository/memory/rows.rs`
 **Principles:** CP-3, CP-7: one kit owns the open, pragma, checkpoint and migration-loop mechanisms, so scribe reaches them only through `cw-sqlite` and keeps no copy. CP-1 over CP-4: the kit's reads refuse where the old `immutable=1` fallback would silently omit committed WAL pages, at the cost of a pinned revision and four behaviour changes now in force.
 
 ### Context
@@ -5867,7 +5867,7 @@ instead of querying `PRAGMA user_version`.
 
 What stays in scribe, per the cw-kit design:
 
-- **Thread-local write scope and savepoints** (`driver/sqlite/scope.rs`, `db/write.rs`):
+- **Thread-local write scope and savepoints** (`driver/sqlite/scope.rs`, `store/tx.rs`):
   `Store::transaction` and `Store::write_step` hold an `Rc<cw_sqlite::Writer>`
   across multi-step SQLite writes, savepoints and in-transaction reads. The
   kit's audit log is the separate root `audit.jsonl`, not rows in `scribe.db`:
@@ -6301,7 +6301,7 @@ to zero.
 **Superseded by:** [Scribe-store is laid out by what each unit holds](#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
 
 **Recorded:** 2026-11-26 · [ORB-28767] · **Daniel's direction** (option 2 of decision request dr-e28c0eede7f9afde)
-**Code anchors:** `crates/scribe-store/src/driver/sqlite/schema/mod.rs` (`MIGRATIONS`); `crates/scribe-store/src/driver/sqlite/mod.rs` (`database`); `crates/scribe-store/src/legacy/import.rs` (`import_at_write`, `import_file_store`), `crates/scribe-store/src/legacy/refuse.rs` (`file_store_items`, `refuse_file_store`), `crates/scribe-store/src/legacy/forget.rs`, `crates/scribe-store/src/legacy/archive.rs`; `crates/scribe-store/src/repository/mod.rs` (`ReadContext::documents_moved`); `crates/scribe-store/src/db/write.rs` (`begin`, `after_commit`); `crates/scribe-core/src/apps/store/migrate.rs`
+**Code anchors:** `crates/scribe-store/src/driver/sqlite/schema/mod.rs` (`MIGRATIONS`); `crates/scribe-store/src/driver/sqlite/mod.rs` (`database`); `crates/scribe-store/src/legacy/import.rs` (`import_at_write`, `import_file_store`), `crates/scribe-store/src/legacy/refuse.rs` (`file_store_items`, `refuse_file_store`), `crates/scribe-store/src/legacy/forget.rs`, `crates/scribe-store/src/legacy/archive.rs`; `crates/scribe-store/src/repository/mod.rs` (`ReadContext::documents_moved`); `crates/scribe-store/src/store/tx.rs` (`begin`, `after_commit`); `crates/scribe-core/src/apps/store/migrate.rs`
 **Principles:** CP-1 over CP-6: a forget erases archive rows in the same commit, so its helpers stay in the legacy unit that the live path imports; CP-6 keeps each table's migration steps with its row access. CP-1 over CP-4: refusing a file store rather than reading it as empty costs a stamp read on every write.
 
 ### Context
@@ -6323,9 +6323,9 @@ The store does not conform to R44. No `legacy` or `migrate` unit exists. Superse
 | Piece | Owned in | Called by |
 |---|---|---|
 | Migration steps | `driver/sqlite/schema/mod.rs` (`MIGRATIONS`), each step in the file of its table family: `meta.rs` (`migrate_v1`, V1, `migrate_v23`), `memory.rs` (V2, `migrate_v22`), `sessions.rs` (V3, V4, V8, V10), `documents.rs` (V5, V7, V14, V17, V21), `groups.rs` (V9, V11–V13, V15, V18, V19), `archive.rs` (V6, V16, V20) | cw-sqlite applies them when a writer opens `scribe.db` (`database`, `open_writer`, `open_new_writer`). Readers refuse a newer schema against `MIGRATIONS.len()`. |
-| Archive importer | `legacy/import.rs` (`import_archives`, `import_leftovers`, `replay_forgets`, `remove_archive`); tables and row access in `legacy/archive.rs`; reads through `driver/files.rs::read_archived` | `import_at_write` (`legacy/import.rs`), run from `begin` (`db/write.rs`) at the start of every write transaction; `Store::import_file_store` (`db/write.rs`) for `store migrate`; `after_commit` removes the imported directories. |
-| Legacy detection and refusal | `legacy/refuse.rs` (`file_store_items`, `refuse_file_store`, `document_has_content`); `repository/tombstone.rs` (`moved`); `repository/sessions/rows.rs` (`read_moved`); `repository/documents.rs` (`moved`) | `import_at_write` on every write. `Snapshot` supplies `refuse_file_store` through `NoDatabase` for the entry and session handles, `export` (`db/export.rs`) and `ReadContext::read_or_empty` (`repository/mod.rs`), each when the records are not in `scribe.db`. |
-| Forget over archive rows | `legacy/forget.rs` (`scrub_session`, `scrub_entry`, `scrub_pending_entry`) | `Tx::erase_session` and `Tx::erase_entry_residue` (`db/write.rs`) on a live forget; `replay_forgets` in the importer. |
+| Archive importer | `legacy/import.rs` (`import_archives`, `import_leftovers`, `replay_forgets`, `remove_archive`); tables and row access in `legacy/archive.rs`; reads through `driver/files.rs::read_archived` | `import_at_write` (`legacy/import.rs`), run from `begin` (`store/tx.rs`) at the start of every write transaction; `Store::import_file_store` (`store/tx.rs`) for `store migrate`; `after_commit` removes the imported directories. |
+| Legacy detection and refusal | `legacy/refuse.rs` (`file_store_items`, `refuse_file_store`, `document_has_content`); `repository/tombstone.rs` (`moved`); `repository/sessions/rows.rs` (`read_moved`); `repository/documents.rs` (`moved`) | `import_at_write` on every write. `Snapshot` supplies `refuse_file_store` through `NoDatabase` for the entry and session handles, `export` (`store/export.rs`) and `ReadContext::read_or_empty` (`repository/mod.rs`), each when the records are not in `scribe.db`. |
+| Forget over archive rows | `legacy/forget.rs` (`scrub_session`, `scrub_entry`, `scrub_pending_entry`) | `Tx::erase_session` and `Tx::erase_entry_residue` (`store/tx.rs`) on a live forget; `replay_forgets` in the importer. |
 | Format-24 memory count | `repository/memory/files.rs` (`legacy_count`), and the journal branch that applies, without reading, a format-24 operation | `Memory::view`; the warning in `apps/memory/block.rs`. |
 | Serde and rule reads of superseded shapes | `contracts/record.rs` (`AuthorKind::User`, alias `daniel`); `contracts/proposal.rs` (`context`, `statement`); `contracts/entry/records.rs` (trial entries without `item`); `apps/entry/rules/records.rs`; `apps/brief/rules.rs` (`open_items`) | serde on every read of a persisted record; the core's entry and brief rules. |
 
@@ -6335,7 +6335,7 @@ The core adapter is not a reader and conforms. `scribe store migrate` and `scrib
 
 Each boundary below is a deviation from STD-02@10 §R44 and is retained as stated.
 
-1. **Migration steps, spread over five modules.** Retained because the steps are the schema's ordered history. `MIGRATIONS` in `db/mod.rs` keeps their order in one list, and each step's SQL sits beside the tables it creates, so a table's DDL and its row access are read together. Moving them into one unit changes no behaviour and splits each table's history from its queries. *Reassess* at the first release tag (STD-14@1 §R2), or when a change to the chain makes a `migrate` unit worth cutting.
+1. **Migration steps, spread over five modules.** Retained because the steps are the schema's ordered history. `MIGRATIONS` in `driver/sqlite/schema/mod.rs` keeps their order in one list, and each step's SQL sits beside the tables it creates, so a table's DDL and its row access are read together. Moving them into one unit changes no behaviour and splits each table's history from its queries. *Reassess* at the first release tag (STD-14@1 §R2), or when a change to the chain makes a `migrate` unit worth cutting.
 
 2. **Archive importer and its tables.** Retained because ORB-26657 imports each archive inside the write's own transaction and removes it after the commit. The import therefore uses the write's connection, and the removal waits for that commit. Retaining the archives is the STD-14@1 §R1 entry above, and this placement follows from it. *Reassess* when the export gate in that entry closes (Daniel approves removal and an export keeps the archive tables), or at the first release tag. Removal retires the importer, `replay_forgets` and the forget code over archive rows together.
 
@@ -6845,7 +6845,7 @@ Specified in design §15.4–§15.6 (the `now` amendment).
 ## Scribe-store is laid out by what each unit holds: driver, codec, repository, legacy, store
 
 **Recorded:** 2026-12-06 · [ORB-32790] · **Daniel's direction** (he approved [specs/store-layout.md](./specs/store-layout.md), [ORB-32340], by merging it on 2026-12-06, with its two recommended choices)
-**Code anchors:** [specs/store-layout.md](./specs/store-layout.md); `crates/scribe-store/src/driver/`; `crates/scribe-store/src/codec/`; `crates/scribe-store/src/repository/tombstone.rs`; `crates/scribe-store/src/legacy/import.rs` (the importer and import types); `crates/scribe-store/src/db/write.rs` (the write and `Tx` forgets); `scripts/check-dependency-direction.sh`; `ARCHITECTURE.md`
+**Code anchors:** [specs/store-layout.md](./specs/store-layout.md); `crates/scribe-store/src/driver/`; `crates/scribe-store/src/codec/`; `crates/scribe-store/src/repository/tombstone.rs`; `crates/scribe-store/src/legacy/import.rs` (the importer and import types); `crates/scribe-store/src/store/tx.rs` (the write and `Tx` forgets); `scripts/check-dependency-direction.sh`; `ARCHITECTURE.md`
 
 Supersedes the store layout of [Scribe is laid out by app, in four crates: scribe, core, store and tools](#scribe-is-laid-out-by-app-in-four-crates-scribe-core-store-and-tools) and [Legacy readers, migrations and the importer stay spread (STD-02 R44)](#legacy-readers-migrations-and-the-importer-stay-spread-std-02-r44).
 
@@ -6921,7 +6921,12 @@ importer, the migrations and the legacy readers spread across `db/`.
    The live path's STD-02 R44 deviation is the call from `Tx` to
    `legacy/forget.rs`. The importer and refusal are functions; the import
    types now live in `legacy/import.rs`. The store-wide exporter joins the
-   write in `db/` so `repository/` can be used by `legacy/` without a cycle.
+   write in the interim database module so `legacy/` can use `repository/`.
+8. **Slice 10 finishes the store layout** [ORB-32799]. The store's root type,
+   read view, transactions, seed and export live in `store/`. The repository
+   contexts carry callbacks for missing databases and post-commit work.
+   Shared filenames and the lock default live in the driver, and `Skipped`
+   lives with the store errors so the lower units can use them.
 
 ### Alternatives
 
@@ -6942,14 +6947,9 @@ importer, the migrations and the legacy readers spread across `db/`.
 
 ### Consequences
 
-- Each slice updates `ARCHITECTURE.md`, [architecture.md](./specs/architecture.md),
-  the agent guide, `docs/footprint-companions.md` and
-  `scripts/check-dependency-direction.sh`. The gate now holds that `driver/`
-  imports none of `db/`, `repository/`, `codec/` and `Store`, that `codec/`
-  imports none of `db/`, `repository/`, `driver/` and `Store`, that only
-  `driver/sqlite/` and `db/` name `cw-sqlite` or `rusqlite`, and that a
-  statement that changes the schema appears only under
-  `driver/sqlite/schema/`.
+- The architecture map, spec and dependency gate describe the built unit order
+  and the retired database directory. Only `driver/sqlite/` names `cw-sqlite`
+  or `rusqlite`. Schema-changing SQL lives under `driver/sqlite/schema/`.
 - No persisted byte changes: no migration step, `FORMAT` bump, row, file or
   export changes in any move slice.
 - Cost: until slice 10 a moved item has two paths, its new home and the

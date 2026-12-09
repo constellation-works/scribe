@@ -26,8 +26,8 @@ pub(crate) fn check_stamp(root: &Path) -> Result<()> {
 
 /// Rewrite the format stamps under `root`, or ask `after` to note it for the
 /// write under way.
-pub(crate) fn stamp_format(root: &Path, after: &dyn AfterCommit) -> Result<()> {
-    if after.ask(Later::Stamp) {
+pub(crate) fn stamp_format(root: &Path, after: AfterCommit) -> Result<()> {
+    if after(root, Later::Stamp) {
         return Ok(());
     }
     write_stamps(root)

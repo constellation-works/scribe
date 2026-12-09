@@ -1,16 +1,16 @@
 ---
 type: design
-summary: "Spec (approved, in progress; slices 1–9 built): scribe-store's db/ is split into driver/, codec/, repository/, legacy/ and store/, following the store layout of rust-cli-template; each record's SQL joins its handle and the methods of Store behind it fold in, leaving Store, Snapshot and Tx; the file-by-file mapping, the import order and the ten slices"
+summary: "Spec (built; all ten slices complete): scribe-store's db/ is split into driver/, codec/, repository/, legacy/ and store/, following the store layout of rust-cli-template; each record's SQL joins its handle and the methods of Store behind it fold in, leaving Store, Snapshot and Tx; the file-by-file mapping, the import order and the ten slices"
 last_validated: 2026-12-05
 ---
 
 # Spec: Store layout
 
-> **Status: approved, in progress.** Written for the operator on 2026-12-05 against
+> **Status: built.** Written for the operator on 2026-12-05 against
 > scribe at `33b0a664` [ORB-32340], and approved by merging it on 2026-12-06 with both
 > recommended choices. It replaces the store section of [architecture.md](architecture.md)
 > slice by slice and supersedes two decisions ([below](#decisions-this-supersedes)). The
-> [slice table](#slices) records the nine built slices. Amended on 2026-12-08
+> [slice table](#slices) records all ten built slices. Amended on 2026-12-08
 > for slice 2, with the operator's approval: [the import types](#slice-2-and-the-import-types)
 > [ORB-33736].
 
@@ -56,8 +56,8 @@ onto this surface in the steps that follow, and are then removed".
 crates/scribe-store/src/
   lib.rs            the public face: re-exports only
   store/            the store as a caller holds it
-    mod.rs          Store: open, preflight, the root layout, read(), write(), transaction()
-    snapshot.rs     Snapshot: one read, and each record's read handle
+    mod.rs          Store: open, preflight, the data root and advisory lock
+    snapshot.rs     Snapshot: the read context and each record's read handle
     tx.rs           Tx: one write, each record's handle, the write under way, after-commit work
     export.rs       scribe export: every record family written out as files
     seed.rs         seed records (test-support)
@@ -78,14 +78,14 @@ crates/scribe-store/src/
     mod.rs  entry.rs  log.rs
   driver/           one module per storage mechanism
     mod.rs
-    files.rs        the store's use of cw-fs
+    files.rs        cw-fs, directory helpers and shared filenames
     sqlite/
       mod.rs        DB_FILE, database(), the writers, WAL truncation, error mapping, meta, schema(), stamp
       scope.rs      the write scope and its nested transaction
       schema/
         mod.rs      MIGRATIONS, the one ordered list, and nothing else
         meta.rs  memory.rs  sessions.rs  documents.rs  groups.rs  archive.rs
-  contracts/  error.rs  digest.rs  redact.rs  fixtures.rs  testing.rs    unchanged
+  contracts/  error.rs (including Skipped)  digest.rs  redact.rs  fixtures.rs  testing.rs
 ```
 
 `schema/` sits beside the `mod.rs` that opens the database it migrates. Scribe has one
@@ -116,8 +116,7 @@ The top-level units import only earlier ones (STD-02 R39):
 
 ### What a handle holds
 
-Today a handle is `{ store: &Store }`, so a handle and `Store` can only live in one unit.
-In the target a handle holds a context that `repository/mod.rs` defines and `Snapshot` or
+A handle holds a context that `repository/mod.rs` defines and `Snapshot` or
 `Tx` builds:
 
 - **For a read:** the root, and what to do when there is no database. The second is a
@@ -175,7 +174,8 @@ A private helper follows its one caller.
 | `db/write.rs`: the pending write, `transaction`, `step`, `begin`, `after_commit`, `After` | `store/tx.rs` |
 | `db/write.rs`: `Imported`, `Move`, `ImportCheck`, `ImportFacts` and `archives_pending` | `legacy/import.rs` in slice 9 ([below](#slice-2-and-the-import-types)) |
 | `db/write.rs`: `Store::migration_pending` and `Store::import_file_store` | store-wide methods in `db/write.rs` in slice 9, calling `legacy/import.rs`; move with `Store` in slice 10 |
-| `lib.rs`: `Store`, `open`, `preflight`, the layout constants, `Skipped` | `store/mod.rs` |
+| `lib.rs`: `Store`, `open`, `preflight` | `store/mod.rs` |
+| `lib.rs`: the shared filenames, default lock wait, `Skipped` | `driver/files.rs`, `driver/sqlite/mod.rs`, `error.rs` respectively |
 | `lib.rs`: `resolve_id_index`, `resolve_prefix`, `ambiguous_id` | `repository/ids.rs` |
 | `repository/mod.rs`: `Snapshot`, `Tx`, `read`, `write`, `write_with_cleanup` | `store/snapshot.rs`, `store/tx.rs` |
 | `repository/mod.rs`: `Access`, `ReadOnly`, `ReadWrite`, the handle types | stay |
@@ -224,7 +224,7 @@ changes signatures, so its review is not a diff of moved lines.
 | 7 | sessions | fold | `db/sessions.rs`, `db/locks.rs` | 569 | built [ORB-32796] |
 | 8 | memory | fold | `db/memory.rs` | 600 | built [ORB-32797] |
 | 9 | `legacy/` off `Store` | fold | the importer and refusal become functions; `Tx` coordinates the two halves of a forget; the import types leave `db/write.rs` and the store-wide exporter joins `db/` | 300 | built [ORB-32798] |
-| 10 | `store/` | move | `Store`, `Snapshot`, `Tx`, the write, the export and `seed.rs`; `db/` is deleted | 1,300 lines | not built |
+| 10 | `store/` | move | `Store`, `Snapshot`, `Tx`, the write, the export and `seed.rs`; `db/` is deleted | 1,300 lines | built [ORB-32799] |
 
 Slice 1 comes first because every other unit imports it. Until slice 10, `db/mod.rs`
 re-exports what a move took out under the `db::` names the unmoved bodies call, where
@@ -270,7 +270,7 @@ moves that store-wide code to `store/`.
 Each slice leaves the gates green and updates what names the paths it moved:
 `ARCHITECTURE.md`, [architecture.md](architecture.md),
 `scripts/check-dependency-direction.sh`, the agent guide (`AGENTS.md` points at
-`db/write.rs`, `codec/mod.rs` and `driver/sqlite/schema/`) and `docs/footprint-companions.md`.
+`store/tx.rs`, `codec/mod.rs` and `driver/sqlite/schema/`) and `docs/footprint-companions.md`.
 
 No path outside the crate changes in slices 1 to 8. `scribe-core` and `scribe-tools`
 name no `scribe_store::repository::…` path today; they use the crate root's re-exports
@@ -287,7 +287,7 @@ and the handles' methods. Slice 9 changes the three forget call sites to
   calling app. `store/export.rs` is one.
 
 Also left alone: `contracts/` (the template says `contract/`) and the layout of the
-three test-support files (the template has one `test_support.rs`). The group
+test-support modules other than the seed move. The group
 `migration_tests` module stays inline in `repository/groups/membership.rs`
 (STD-02 R19).
 
@@ -347,6 +347,7 @@ Each is an assumption this spec makes and did not verify.
 
 - [ORB-32340] — the advisor record in which the operator asked for this design
 - [ORB-32790] — slice 1: `driver/` and `codec/`, and the decision entry
+- [ORB-32799] — slice 10: the store facade, read view, writes and export
 - [ORB-32791] — slice 2: `legacy/`; its first run stopped on the import cycle
 - [ORB-33736] — the advisor record of the slice-2 amendment
 - [ORB-27707] — split scribe into four crates and settled `db/` and `repository/`
