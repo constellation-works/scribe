@@ -48,8 +48,8 @@ A measurement on the owner's history
   corrects work says how they want it done.
 - **Every direction found is one-sided.** Across 4,924 messages there is no
   case of the user wanting an agent to ask first, and none of wanting less
-  checking. The one apparent pair, "too verbose" against "explain this
-  term", is two qualities: length and level. A one-sided direction is a
+  checking. The one apparent pair, complaints of length against requests
+  to explain a term, is two qualities: length and level. A one-sided direction is a
   sentence, and a number adds nothing to it.
 - **Some expectations are a choice, not an observation.** The owner prefers
   an agent that holds them to a bar even when that is unpleasant. Tuning
