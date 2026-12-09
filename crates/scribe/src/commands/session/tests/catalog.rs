@@ -444,15 +444,23 @@ fn a_live_catalog_keeps_the_recorded_project_when_resumed_with_another() {
 }
 
 #[test]
-fn an_agent_catalog_is_recorded_as_an_agent_and_no_cli_catalog_records_daniel() {
+fn an_agent_catalog_is_recorded_as_an_agent_and_no_cli_catalog_records_the_user() {
     let setup = Setup::new();
     let old = setup.stamp(time::Duration::hours(25));
     setup.write_at(&[("u-1", &old, &format!("Crews. {DEFINED}."))]);
 
-    // Every reserved name is refused before any switch or model call;
-    // `--author daniel` has no terminal exception (Daniel catalogs through
-    // `/scribe catalog <id>` in his prompt).
-    for name in ["daniel", "scribe", "consistency"] {
+    // Every reserved name of `AuthorName::is_reserved` is refused before any
+    // switch or model call, the legacy `daniel` included; `--author user` has
+    // no terminal exception (the user catalogs through `/scribe catalog <id>`
+    // in their prompt).
+    for name in [
+        "user",
+        "daniel",
+        "scribe",
+        "consistency",
+        "session-pass",
+        "tag-retired",
+    ] {
         let models = fake(Ok(answer()));
         let err = setup.run_by(&models, name).unwrap_err();
         assert_eq!(err.code(), "reserved_author", "{name}");
@@ -486,16 +494,28 @@ fn an_agent_catalog_is_recorded_as_an_agent_and_no_cli_catalog_records_daniel() 
 }
 
 #[test]
-fn a_daniel_catalog_switch_is_finished_by_session_catalog_and_keeps_daniel() {
+fn a_user_catalog_switch_is_finished_by_session_catalog_and_keeps_user() {
     let setup = Setup::new();
     let old = setup.stamp(time::Duration::hours(25));
     setup.write_at(&[("u-1", &old, &format!("Crews. {DEFINED}."))]);
-    // What `/scribe catalog <id>` writes: the switch, no window.
+    // What `/scribe catalog <id>` writes: the switch, no window, stored as the
+    // user (the typed hook's `Author::user()`).
     let begun = catalog::begin(&setup.ctx, &setup.id(), scribe_core::Author::user()).unwrap();
     assert!(begun.wrote_switch);
     assert!(setup.ctx.store().session(&setup.id()).is_err());
+    let switch = setup
+        .ctx
+        .store()
+        .control()
+        .unwrap()
+        .get(&setup.id())
+        .cloned()
+        .unwrap();
+    let by = switch.cataloged_by.unwrap().by;
+    assert_eq!(by.kind, AuthorKind::User);
+    assert_eq!(by.name.as_str(), "user");
 
-    // An agent running the windows resumes it; the attribution stays Daniel's.
+    // An agent running the windows resumes it; the attribution stays the user's.
     let report = setup.run(&fake(Ok(answer())), None).unwrap();
     assert!(!report.switch_written);
     let view = setup.ctx.store().session(&setup.id()).unwrap();
@@ -505,7 +525,7 @@ fn a_daniel_catalog_switch_is_finished_by_session_catalog_and_keeps_daniel() {
 }
 
 #[test]
-fn a_daniel_catalog_switch_is_finished_as_a_catalog_by_an_ordinary_pass() {
+fn a_user_catalog_switch_is_finished_as_a_catalog_by_an_ordinary_pass() {
     let setup = Setup::new();
     let old = setup.stamp(time::Duration::hours(25));
     setup.write_at(&[("u-1", &old, &format!("Crews. {DEFINED}."))]);
