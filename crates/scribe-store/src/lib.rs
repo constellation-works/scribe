@@ -21,11 +21,10 @@
 //!     mechanism only;
 //! - `codec/`: the current format's documents, as the export, the memory
 //!   files and rebuild checkpoints hold them, and the row checks; no I/O;
-//! - `db/`: the remaining memory row access and store operations to move
-//!   (docs/design/0-scribe/specs/store-layout.md):
+//! - `db/`: database-wide operations that do not belong to an individual
+//!   repository or the SQLite driver:
 //!   - `db/write`: a store write as one `scribe.db` transaction, which runs
 //!     the legacy import first (`legacy/import.rs`);
-//!   - `db/memory`: the memory SQL and journal rows;
 //!   - `db/documents`: `scribe export` output for the database documents;
 //!     document reads and writes belong to their handles in `repository/`
 //!     and the format stamps to `repository/stamps.rs`;
@@ -43,7 +42,8 @@
 //!   share. `repository/groups/` holds the group handle and its roster,
 //!   membership, close evidence and Claude capture rows. `repository/sessions/`
 //!   holds the session handle, SQL and row mapping, rebuild checkpoints,
-//!   and the Codex ingestion lock.
+//!   and the Codex ingestion lock. `repository/memory/` owns memory rows,
+//!   item files and journal recovery.
 //! - `contracts/`: the record shapes, with no database or repository
 //!   access (empty until step 5 moves them in).
 //!
