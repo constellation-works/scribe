@@ -5,12 +5,12 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::db::{PendingArchiveForget, TextDigest};
 use crate::driver::sqlite::Conn as Connection;
 use crate::entry::{Entry, EntryId};
 use crate::error::{Error, Result};
 use crate::legacy::archive::{self as rows, ArchiveRow};
 use crate::proposal::Proposal;
+use crate::repository::documents::{PendingArchiveForget, TextDigest};
 use crate::session::SessionId;
 
 /// The tag converted issue records carry.

@@ -4,28 +4,22 @@
 //! re-exports keep the paths used by code still awaiting its fold.
 
 pub(crate) mod documents;
+mod export;
 pub(crate) mod write;
 
 use std::path::Path;
 
 use crate::error::Result;
+use crate::repository::{documents as document_rows, sessions};
 
-// The moved items under the `db::` names the bodies still here and in
-// `repository/` call them by (a move changes no body).
+// The moved items under their old `db::` names until the final slice.
 pub(crate) use crate::driver::files;
 pub(crate) use crate::driver::sqlite::{
-    Conn, database, db_error, from_sqlite_error, open_new_writer, open_writer, schema,
-    truncate_wal_of,
+    database, db_error, from_sqlite_error, open_new_writer, truncate_wal_of,
 };
-// The importer reads session rows through this facade until slice 9 moves
-// the archive scrub out of the session handle.
-pub(crate) use crate::repository::sessions;
-// The documents' SQL, which lives with their handles, under the names the
-// importer, the archive erasure and the export call it by.
-pub(crate) use crate::repository::documents::{
-    PendingArchiveForget, TextDigest, delete_pending_archive_forgets,
-    mark_moved as mark_documents_moved, moved as documents_moved, pending_archive_forgets,
-};
+
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use crate::driver::sqlite::Conn;
 
 /// What `scribe export --as jsonl` read from `scribe.db`, with which record
 /// kinds already live there.
@@ -48,7 +42,8 @@ pub(crate) fn read_export(
     let (found, _) = crate::driver::sqlite::read(root, |conn, version, path| {
         let sessions_moved =
             sessions::moved(conn, version).map_err(|e| db_error("read", path, e))?;
-        let docs_moved = documents_moved(conn, version).map_err(|e| db_error("read", path, e))?;
+        let docs_moved =
+            document_rows::moved(conn, version).map_err(|e| db_error("read", path, e))?;
         let mut rows = Vec::new();
         if sessions_moved {
             rows.extend(sessions::export_rows(conn, version, path, session_tables)?);

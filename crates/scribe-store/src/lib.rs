@@ -155,9 +155,9 @@ pub use contracts::tag::{
 };
 pub(crate) use cw_app::audit::FILE as AUDIT_FILE;
 pub use db::documents::{ExportCounts, ExportFormat};
-pub use db::write::{ImportFacts, Imported};
 pub use driver::sqlite::DB_FILE;
 pub use error::{Error, Result, WriteRefusal, forgotten_refusal, refusal};
+pub use legacy::import::{ImportFacts, Imported};
 pub use provider::Provider;
 pub use redact::{MIN_SECRET_CHARS, REDACTED_FIELDS, Redactor};
 pub use repository::entries::EntryList;
@@ -299,6 +299,12 @@ impl Store {
 
     fn root_exists(&self) -> Result<bool> {
         files::inspect_root(&self.root)
+    }
+}
+
+impl repository::NoDatabase for Store {
+    fn refuse(&self) -> Result<()> {
+        legacy::refuse::refuse_file_store(&self.root)
     }
 }
 

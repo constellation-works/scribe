@@ -12,7 +12,7 @@
 //!   must take place outside the transaction.
 //! - **The archive import.** The first write imports the file store's
 //!   `pre-sqlite-<date>/` and `pre-issue-<date>/` archives into the archive
-//!   tables in its own transaction ([`Store::import_at_write`]), checking
+//!   tables in its own transaction ([`import::import_at_write`]), checking
 //!   the row count of each kind. A write that refuses rolls the import back
 //!   with it. Each JSON document a format-26 build reads is kept as an
 //!   empty stamp at the current format, so that build refuses the store
@@ -25,53 +25,19 @@
 //!   removed.
 
 use std::cell::RefCell;
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use time::OffsetDateTime;
 
 use crate::Store;
 use crate::db;
-use crate::driver::sqlite::{Conn as Connection, DB_FILE, scope};
+use crate::driver::sqlite::{DB_FILE, scope};
 use crate::error::{Error, Result};
+use crate::legacy::forget;
+use crate::legacy::import::{self, ImportCheck, ImportFacts, Imported, Move};
 use crate::repository::stamps;
-
-/// What `scribe store migrate`, or a write's own import, did.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Imported {
-    /// Session records imported (always 0 since phase 8: only archives are
-    /// imported).
-    pub sessions: usize,
-    /// Switches imported (always 0 since phase 8).
-    pub switches: usize,
-    /// Codex cursors imported (always 0 since phase 8).
-    pub cursors: usize,
-    /// Rebuild checkpoints imported (always 0 since phase 8).
-    pub checkpoints: usize,
-    /// Entries imported (always 0 since phase 8).
-    pub entries: usize,
-    /// Claims imported (always 0 since phase 8).
-    pub claims: usize,
-    /// Store tags imported (always 0 since phase 8).
-    pub tags: usize,
-    /// Annotation marks imported (always 0 since phase 8).
-    pub marks: usize,
-    /// Pickups imported (always 0 since phase 8).
-    pub pickups: usize,
-    /// Retired migration count (zero).
-    pub audit_lines: usize,
-    /// Audit lines that did not parse (always 0 since phase 8).
-    pub audit_torn: usize,
-    /// Where files went (always `None` since phase 8: archives are
-    /// imported, then removed).
-    pub moved_to: Option<String>,
-    /// `pre-sqlite-*` and `pre-issue-*` directories imported into the
-    /// archive tables.
-    pub archives: usize,
-    /// Archived records imported.
-    pub archived: usize,
-    /// Unverified `now` items moved to memory history.
-    pub legacy_now: usize,
-}
+use crate::{Entry, Proposal, SessionErasure, SessionId, Tx};
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
@@ -90,29 +56,6 @@ pub(crate) struct After {
     pub(crate) archive_removals: Vec<PathBuf>,
     /// Rewrite the format stamps.
     pub(crate) stamp: bool,
-}
-
-/// Which move a write makes: its own, or `store migrate`'s.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Move {
-    /// At a write: never refused, so hooks keep working; a rebuild
-    /// checkpoint becomes a row.
-    AtWrite,
-    /// `store migrate`: refused while a session is on, while a rebuild
-    /// checkpoint file waits, or when there is no archive to import.
-    ByHand,
-}
-
-/// The check `store migrate` runs before its import, inside its write
-/// ([`Store::import_file_store`]).
-pub(crate) type ImportCheck = Box<dyn FnOnce(&ImportFacts<'_>) -> Result<()>>;
-
-/// What `store migrate`'s check reads, inside its write and before
-/// anything is imported. Each read is made when asked for.
-pub struct ImportFacts<'a> {
-    pub(crate) store: &'a Store,
-    pub(crate) conn: &'a Connection,
-    pub(crate) leftovers: &'a [String],
 }
 
 /// The write transaction of this thread, until its command ends.
@@ -165,13 +108,44 @@ impl Store {
     /// Run test setup on the connection of the write under way, beginning
     /// it if needed.
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn with_conn<T>(
-        &self,
-        f: impl FnOnce(&Connection, &Path) -> Result<T>,
-    ) -> Result<T> {
+    pub(crate) fn with_conn<T>(&self, f: impl FnOnce(&db::Conn, &Path) -> Result<T>) -> Result<T> {
         self.write_step(|| {
             let conn = self.begin()?;
             f(&conn, &self.root.join(DB_FILE))
+        })
+    }
+
+    /// Whether `store migrate` has anything to move or recover, without
+    /// opening a writer or making an audit record.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn migration_pending(&self) -> Result<bool> {
+        import::migration_pending(&self.root, self.read().context())
+    }
+
+    /// `scribe store migrate`'s write: import the file store's archives and
+    /// move unverified `now` items to history in one transaction, then remove
+    /// their files. `check` runs inside it first, under
+    /// its lock and before anything is imported, and its refusal leaves the
+    /// store as it was.
+    ///
+    /// # Errors
+    ///
+    /// `check`'s refusal; `store_corrupt` for a file store whose records
+    /// never moved; store failures.
+    pub fn import_file_store(
+        &self,
+        now: OffsetDateTime,
+        known_names: impl FnOnce() -> Result<Vec<String>>,
+        check: impl FnOnce(&ImportFacts<'_>) -> Result<()> + 'static,
+    ) -> Result<Imported> {
+        self.transaction_as(Move::ByHand, Some(Box::new(check)), now, || {
+            let legacy_now = self.write(|tx| tx.memory().archive_legacy_now(now, known_names))?;
+            let mut moved = self.moved_now().unwrap_or_default();
+            moved.legacy_now = legacy_now;
+            Ok::<_, Error>(moved)
         })
     }
 
@@ -407,7 +381,8 @@ impl Store {
             ));
         };
         self.read().context().check_stamp()?;
-        let moved = self.import_at_write(mode, check, now)?;
+        let write = self.write_context(&conn, &path);
+        let moved = import::import_at_write(&self.root, write, mode, check, now)?;
         with_pending(&self.root, |pending| {
             if let Some(pending) = pending {
                 pending.moved = Some(moved);
@@ -432,7 +407,7 @@ impl Store {
             ));
         }
         for path in &after.archive_removals {
-            self.remove_archive(path)?;
+            import::remove_archive(&self.root, path)?;
         }
         if after.stamp || !after.archive_removals.is_empty() {
             stamps::stamp_format(&self.root, self)?;
@@ -442,6 +417,56 @@ impl Store {
             self.write(|tx| tx.memory().replay_open())?;
         }
         Ok(())
+    }
+}
+
+impl Tx<'_> {
+    /// Erase the stored messages that `entry` cites, then scrub the archive
+    /// rows in the same write. `proposals` are the claims before the forget.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn erase_entry_residue(&self, entry: &Entry, proposals: &[Proposal]) -> Result<()> {
+        self.messages().forget_cited_messages(entry, proposals)?;
+        self.context()
+            .step("write to", |conn, path| {
+                forget::scrub_entry(conn, path, entry, proposals)
+            })
+            .map(drop)
+    }
+
+    /// Register the session if needed, then erase its archives, live rows,
+    /// documents and memory within one write step.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SessionNotFound`] when it has no row, the document erasure's
+    /// error, and the store's write errors.
+    pub fn erase_session(
+        &self,
+        id: &SessionId,
+        number: Option<NonZeroU64>,
+        now: OffsetDateTime,
+        documents: impl FnOnce() -> Result<bool>,
+    ) -> Result<SessionErasure> {
+        let write = self.context();
+        let sessions = self.sessions();
+        write.step("write to", |conn, path| {
+            if number.is_none() {
+                sessions.register_for_forget(conn, id)?;
+            }
+            let (files, archive_changed) = forget::scrub_session(conn, path, id, number)?;
+            let mut erased = sessions.erase_rows(conn, id, now)?;
+            erased.changed |= documents()?;
+            erased.changed |= self.memory().erase_session(id, now)?;
+            erased.changed |= archive_changed;
+            erased.files = files;
+            if erased.changed || files > 0 {
+                write.truncate_wal()?;
+            }
+            Ok(erased)
+        })
     }
 }
 

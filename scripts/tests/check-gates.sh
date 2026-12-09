@@ -1168,7 +1168,7 @@ for clean_import in 'use crate::error::{Error, Result};' 'use crate::DEFAULT_LOC
   expect pass check-dependency-direction.sh "$ok" "a store driver/sqlite with: $clean_import"
 done
 
-# A folded record family cannot depend on the old database unit or Store.
+# A repository handle cannot depend on db/, legacy/ or Store.
 for file in messages.rs documents.rs stamps.rs tombstone.rs entries.rs proposals.rs tags.rs marks.rs pickups.rs \
   groups/mod.rs groups/membership.rs groups/nested/rows.rs \
   sessions/mod.rs sessions/rows.rs sessions/nested/rows.rs \
@@ -1186,23 +1186,32 @@ for file in messages.rs documents.rs stamps.rs tombstone.rs entries.rs proposals
   printf '%s\n' 'use crate::driver::sqlite::Conn;' '// Store and crate::db are historical names' >"$path"
   expect pass check-dependency-direction.sh "$ok" "repository/$file using the driver"
 done
-# The store-wide session exporter keeps its imports until slice 10.
-ok=$(store_tree store-session-export)
-mkdir -p "$ok/crates/scribe-store/src/repository/sessions"
-printf '%s\n' 'use crate::{Store, db};' >"$ok/crates/scribe-store/src/repository/sessions/export.rs"
-expect pass check-dependency-direction.sh "$ok" "the transitional store-wide export"
-bad=$(store_tree store-session-nested-export)
-mkdir -p "$bad/crates/scribe-store/src/repository/sessions/nested"
-printf '%s\n' 'use crate::{Store, db};' >"$bad/crates/scribe-store/src/repository/sessions/nested/export.rs"
-expect fail check-dependency-direction.sh "$bad" "a nested sessions module named export importing Store"
+for import in 'use crate::legacy::forget;' 'use crate::{legacy as old, error::Error};' \
+  'use super::super::legacy::forget;' 'fn f() { crate::legacy::forget::scrub_entry(); }'; do
+  bad=$(store_tree "store-repository-legacy-$n")
+  printf '%s\n' "$import" >"$bad/crates/scribe-store/src/repository/entries.rs"
+  expect fail check-dependency-direction.sh "$bad" "a repository handle with: $import"
+done
+for import in 'impl Store {}' 'use crate::Store as Root;' 'use crate::db::write::ImportFacts;'; do
+  bad=$(store_tree "store-legacy-dependency-$n")
+  mkdir -p "$bad/crates/scribe-store/src/legacy"
+  printf '%s\n' "$import" >"$bad/crates/scribe-store/src/legacy/import.rs"
+  expect fail check-dependency-direction.sh "$bad" "legacy import with: $import"
+done
+ok=$(store_tree "store-legacy-repository-$n")
+mkdir -p "$ok/crates/scribe-store/src/legacy"
+printf '%s\n' 'use crate::repository::documents;' >"$ok/crates/scribe-store/src/legacy/import.rs"
+printf '%s\n' 'use crate::legacy::import;' >"$ok/crates/scribe-store/src/db/write.rs"
+expect pass check-dependency-direction.sh "$ok" "write composition using legacy and legacy using a repository"
 
-for path in db/locks.rs db/sessions.rs repository/sessions.rs db/memory.rs repository/memory.rs; do
+for path in db/locks.rs db/sessions.rs repository/sessions.rs repository/sessions/export.rs db/memory.rs repository/memory.rs; do
   bad=$(store_tree "store-retired-store-path-$n")
+  mkdir -p "$(dirname "$bad/crates/scribe-store/src/$path")"
   touch "$bad/crates/scribe-store/src/$path"
   expect fail check-dependency-direction.sh "$bad" "a retired repository path $path"
 done
 
-# Only a folded leaf may be used from db/ without closing an import cycle.
+# Store-wide code may use folded repositories.
 ok=$(store_tree "store-db-leaf-$n")
 printf 'use crate::driver::sqlite::Conn;\n' >"$ok/crates/scribe-store/src/repository/documents.rs"
 printf 'pub(crate) use crate::repository::documents::moved;\n' >"$ok/crates/scribe-store/src/db/mod.rs"

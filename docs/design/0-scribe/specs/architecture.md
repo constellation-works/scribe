@@ -284,7 +284,7 @@ driver/              the storage mechanisms: sqlite/ (the connection, the write 
                      schema/, the migrations, through cw-sqlite) and files.rs (the store's use of cw-fs)
 legacy/              file-store archives, import, erasure and refusal
 codec/               the record formats, no I/O; the log check
-db/                  the store-wide export (mod.rs, documents.rs) and write coordination (write.rs)
+db/                  the store-wide export (export.rs, mod.rs, documents.rs) and write coordination (write.rs)
 repository/          one per record: entries, sessions, messages, proposals, tags,
                      groups (groups/), memory (memory/), marks, pickups; the documents' shared SQL and
                      row mapping (documents.rs) and the format stamps (stamps.rs)
@@ -306,13 +306,12 @@ evidence and Claude capture in `repository/groups/`), 7 (session reads, writes,
 row mapping, selector resolution, checkpoints, advisory locks and erasure in
 `repository/sessions/`) and 8 (the memory handle in `repository/memory/mod.rs`,
 SQL and row mapping in `rows.rs`, file handling in `files.rs` and writes and journal
-recovery in `write.rs`) are built. The shared forgotten-session check and reads live in
+recovery in `write.rs`) and 9 (legacy import, refusal and archive erasure
+off `Store`) are built. The shared forgotten-session check and reads live in
 `repository/tombstone.rs`. `Store::lock_codex_ingestion` forwards to the session
 lock for hooks that acquire it outside a database transaction. The live session
-erasure calls group membership erasure in `repository/groups/`. `db/documents.rs`
-and `repository/sessions/export.rs` still hold store-wide export code.
-`db/mod.rs` re-exports folded SQL helpers for the remaining database code and
-the legacy importer. The cycle gate checks the folded leaves separately.
+erasure calls group membership erasure in `repository/groups/`. Store-wide export
+and write coordination live in `db/` until slice 10 moves them to `store/`.
 
 Invariants:
 
@@ -341,9 +340,17 @@ Invariants:
   thread-local of the context's own exists. The WAL truncate request
   (`Scope::truncate_later`, `driver/sqlite/`) stays a separate registry. The
   group row writer reaches it through the driver on the context's connection.
-  `read_db`, `read_or_empty`, `documents_moved` and `check_stamp` are
-  functions of the read context. The context types name none of `Store`, `legacy/` and
-  `db/write.rs`; `Snapshot` and `Tx` may name all three until slice 10.
+  `read_db`, `read_or_empty` and `check_stamp` are functions of the read
+  context. The context types name none of `Store`, `legacy/` and `db/write.rs`.
+- **The write coordinates the import and both halves of a forget.** At the
+  first write, the importer uses the open connection and reads tombstones
+  and pending archive forgets through `repository/`. It requests
+  post-commit archive removals through `WriteContext`. A forget coordinates
+  live erasure in the repositories and archive erasure in `legacy/forget.rs`
+  using `Tx`. Entry erasure removes cited messages before archive residue.
+  Session erasure registers the session if it needs a number, scrubs the
+  archives, then erases live session rows, documents and memory in the same
+  savepoint.
 - **The app owns product rules and use cases.** `CloseGroupOutcome`,
   `PassWrite` and `PassWritten` are in the apps whose flows produce them.
   Each app runs its atomic checks inside the store transaction. Store
@@ -363,7 +370,7 @@ Invariants:
   - `Writer::scrub_journal` (`repository/memory/rows.rs`): remove old copies of file
     operations superseded by a replacement or identified by the caller's
     erasure predicate.
-  - `export_target_exists` (`repository/sessions/export.rs::prepare_target`):
+  - `export_target_exists` (`db/export.rs::prepare_target`):
     `export` refuses a target that is not an empty directory. The check is
     the precondition of the store's own filesystem write, and only the
     store touches the filesystem.
@@ -379,7 +386,8 @@ Invariants:
   (ORB-28614). `driver/` imports none of `db/`, `repository/`, `codec/` and
   `Store`; `codec/` none of `db/`, `repository/`, `driver/` and `Store`.
   `driver/`, `codec/` and `contracts/` import nothing from `legacy/`;
-  the importer uses `db/` until the later folds.
+  `legacy/` uses `repository/` to access live rows and imports neither
+  `db/` nor `Store`.
   `driver/files` imports nothing else from the store; the file layer itself
   is the kit's `cw-fs` (ORB-28612).
 - `Store` stays one concrete type. A trait is added when a second backend
@@ -611,11 +619,10 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   order in `ARCHITECTURE.md`. In the `repository/` order there, `messages` sits
   below `entries`, so a path from `messages` to an `entries` unit, direct or
   through the parent, is an order violation;
-- folded repositories, including `repository/groups/`,
-  `repository/sessions/` and `repository/memory/`, name neither `crate::db` nor `Store`. They use the
-  SQLite driver's re-exports.
-  The store-wide `repository/sessions/export.rs` moves in slice 10 and is exempt
-  from the folded repository rule until then;
+- repositories import neither `db/` nor `legacy/`. The handles use the
+  SQLite driver's re-exports. Only `repository/mod.rs` names `Store`
+  for access composition until slice 10. `legacy/` imports neither `db/`
+  nor `Store`;
 - the app order: an app imports only apps below it, and only through
   `apps::<app>::` paths that `mod.rs` exports; a relative `super::` path
   counts as the `crate::` path it names;

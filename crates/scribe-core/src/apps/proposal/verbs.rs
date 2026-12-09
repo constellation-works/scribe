@@ -389,7 +389,7 @@ impl ProposalVerbs for Store {
                 // The stored messages first (2_design.md §15.7): they hold the
                 // words the forget removes, and deleting them again is a no-op;
                 // the archive tables are erased in the same write.
-                tx.entries().erase_residue(entry, &before_proposals, now)?;
+                tx.erase_entry_residue(entry, &before_proposals)?;
             }
             if proposals != before_proposals {
                 tx.proposals().put_all(&proposals)?;
@@ -771,7 +771,7 @@ fn forget_session(
         Err(error) => return Err(error),
     };
     let number = tx.sessions().numbers()?.get(&id).copied();
-    let erased = tx.sessions().erase(&id, number, now, || {
+    let erased = tx.erase_session(&id, number, now, || {
         crate::apps::entry::erase_session_documents(tx, &id, now)
     })?;
     let number = tx.sessions().numbers()?.get(&id).copied();
