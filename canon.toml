@@ -1,3 +1,228 @@
 [adopt]
+format = 2
 canon = "https://github.com/constellation-works/constellation.git"
-standards = ["STD-01", "STD-02", "STD-03", "STD-04", "STD-05", "STD-06", "STD-11", "STD-12"]
+standards = ["STD-01", "STD-02", "STD-03", "STD-04", "STD-05", "STD-06", "STD-08", "STD-09", "STD-11", "STD-12"]
+profile = ["cli", "rust", "service", "stateful"]
+
+[[adopt.declined]]
+standard = "STD-07"
+version = 20
+reason = "scribe renders no operator-facing screen; its terminal output falls under STD-01 (review when ORB-29541's dashboard page is built)"
+decision = "docs/design/0-scribe/4_decisions.md#std-07-is-declined-scribe-renders-no-screen"
+
+# --- Waivers ---
+
+[[adopt.deviation]]
+rule = "STD-01@6 §R37"
+decision = "docs/design/0-scribe/4_decisions.md#an-entry-id-wider-than-the-terminal-is-cut-std-016-r37"
+kind = "waiver"
+scope = "entry-list fixed ID column is truncated with an ellipsis only when terminal width is narrower than the ID"
+
+[[adopt.deviation]]
+rule = "STD-02@4 §R28"
+decision = "docs/design/0-scribe/4_decisions.md#environment-settings-fall-back-rather-than-refuse"
+kind = "waiver"
+scope = "unrecognized SCRIBE_FORMAT falls back to auto and unparseable SCRIBE_LOG warns and falls back to warn"
+
+[[adopt.deviation]]
+rule = "STD-02@8 §R6"
+decision = "docs/design/0-scribe/4_decisions.md#store-file-lint-expectations-stay-statement-scoped"
+kind = "waiver"
+scope = "statement-scoped clippy::disallowed_methods expectations in crates/scribe-store/src/driver/files.rs"
+
+[[adopt.deviation]]
+rule = "STD-02@11 §R6"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-update-runs-supervised-children"
+kind = "waiver"
+scope = "statement-scoped clippy::disallowed_methods expectation on cw-supervise Run::run in crates/scribe-core/src/apps/update/child.rs"
+
+[[adopt.deviation]]
+rule = "STD-02@8 §R45"
+decision = "docs/design/0-scribe/4_decisions.md#application-units-are-sliced-by-subject-std-02-r45"
+kind = "waiver"
+scope = "export shares apps/store/ with store migrate, and the plugin transport dispatches across subject apps"
+
+[[adopt.deviation]]
+rule = "STD-03@2 §R11"
+decision = "docs/design/0-scribe/4_decisions.md#the-npm-package-is-a-download-proxy"
+kind = "waiver"
+scope = "npm/bin/scribe.js command shim launches the scribe binary in the caller process group"
+
+[[adopt.deviation]]
+rule = "STD-03@2 §R12"
+decision = "docs/design/0-scribe/4_decisions.md#the-npm-package-is-a-download-proxy"
+kind = "waiver"
+scope = "npm/bin/scribe.js command shim forwards termination signals directly to the scribe binary"
+
+[[adopt.deviation]]
+rule = "STD-03@2 §R13"
+decision = "docs/design/0-scribe/4_decisions.md#the-npm-package-is-a-download-proxy"
+kind = "waiver"
+scope = "npm/bin/scribe.js command shim waits on the scribe binary without process-group sweep"
+
+[[adopt.deviation]]
+rule = "STD-03@2 §R22"
+decision = "docs/design/0-scribe/4_decisions.md#the-npm-package-is-a-download-proxy"
+kind = "waiver"
+scope = "npm/bin/scribe.js command shim enforces no wall-clock deadline on the interactive scribe binary"
+
+[[adopt.deviation]]
+rule = "STD-03@3 §R33"
+decision = "docs/design/0-scribe/4_decisions.md#pre-release-migrations-and-file-store-archives-stay-until-daniel-exports-them-std-141-r1"
+kind = "waiver"
+scope = "pre-release MIGRATIONS chain, file-store archive importer, and legacy readers remain until Daniel exports archive tables and approves removal"
+
+[[adopt.deviation]]
+rule = "STD-03@3 §R34"
+decision = "docs/design/0-scribe/4_decisions.md#pre-release-migrations-and-file-store-archives-stay-until-daniel-exports-them-std-141-r1"
+kind = "waiver"
+scope = "legacy archive and schema migration paths stay active pre-release until archive export completes or the first release tag"
+
+[[adopt.deviation]]
+rule = "STD-04@2 §R10"
+decision = "docs/design/0-scribe/4_decisions.md#missing-gate-tools-warn-locally-and-fail-in-ci"
+kind = "waiver"
+scope = "local Makefile runs warn and skip or fall back when cargo-deny or cargo-nextest is missing (CI=true fails)"
+
+[[adopt.deviation]]
+rule = "STD-04@2 §R10"
+decision = "docs/design/0-scribe/4_decisions.md#standards-check-warns-locally-and-fails-in-ci"
+kind = "waiver"
+scope = "local make standards-check warns when docs/standards/check.sh is absent (STANDARDS_STRICT=1 fails)"
+
+[[adopt.deviation]]
+rule = "STD-05@1 §R8"
+decision = "docs/design/0-scribe/4_decisions.md#store-state-is-owner-only-and-checked-on-every-load"
+kind = "waiver"
+scope = "owner-only mode creation is a no-op on non-Unix platforms without Unix mode bits"
+
+[[adopt.deviation]]
+rule = "STD-05@1 §R9"
+decision = "docs/design/0-scribe/4_decisions.md#store-state-is-owner-only-and-checked-on-every-load"
+kind = "waiver"
+scope = "owner-only mode verification on load is a no-op on non-Unix platforms without Unix mode bits"
+
+[[adopt.deviation]]
+rule = "STD-08@4 §R10"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "waiver"
+scope = "human usage errors keep clap multi-line tips and usage lines on stderr (aligned with STD-01@6 §R19)"
+
+[[adopt.deviation]]
+rule = "STD-09@6 §R15"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "waiver"
+scope = "vendored read-only canon files under docs/standards/ carry no project-doc type/summary frontmatter"
+
+[[adopt.deviation]]
+rule = "STD-09@6 §R29"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "waiver"
+scope = "vendored read-only canon files under docs/standards/ carry no created_date/updated_date frontmatter"
+
+# --- Debts ---
+
+[[adopt.deviation]]
+rule = "STD-02@10 §R44"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store"
+kind = "debt"
+scope = "remaining db/ modules and forget calls into legacy/ until store-layout slice 10 removes db/"
+until = "ORB-32799"
+
+[[adopt.deviation]]
+rule = "STD-09@6 §R8"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "debt"
+scope = "README.md Quick start currently lists 6 numbered steps instead of at most 5"
+until = "ORB-34213"
+
+[[adopt.deviation]]
+rule = "STD-09@6 §R15"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "debt"
+scope = "root and docs/ project Markdown files lacking type and one-sentence summary YAML frontmatter"
+until = "ORB-34213"
+
+[[adopt.deviation]]
+rule = "STD-09@6 §R16"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "debt"
+scope = "generated docs/INDEX.md and CI regeneration check are not yet added"
+until = "ORB-34213"
+
+[[adopt.deviation]]
+rule = "STD-09@6 §R17"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "debt"
+scope = "CI link/anchor checking currently covers README.md only rather than all root and docs/ Markdown files"
+until = "ORB-34213"
+
+[[adopt.deviation]]
+rule = "STD-09@6 §R21"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "debt"
+scope = "ARCHITECTURE.md holds full per-component details instead of a slim overview deferring to docs/architecture/"
+until = "ORB-34213"
+
+[[adopt.deviation]]
+rule = "STD-09@6 §R23"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "debt"
+scope = "docs/architecture/README.md and per-component docs/architecture/<component>.md pages do not exist yet"
+until = "ORB-34213"
+
+[[adopt.deviation]]
+rule = "STD-09@6 §R25"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "debt"
+scope = "root SECURITY.md does not exist yet"
+until = "ORB-34213"
+
+[[adopt.deviation]]
+rule = "STD-09@6 §R26"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "debt"
+scope = "root CONTRIBUTING.md does not exist yet"
+until = "ORB-34213"
+
+[[adopt.deviation]]
+rule = "STD-09@6 §R29"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "debt"
+scope = "existing project docs missing created_date/updated_date or using legacy last_updated frontmatter"
+until = "ORB-34213"
+
+[[adopt.deviation]]
+rule = "STD-12@4 §R1"
+decision = "docs/design/0-scribe/4_decisions.md#std-124-gates-deferred-at-adoption-are-recorded-per-rule"
+kind = "debt"
+scope = "plural Rust module/directory names and 9 plural scripts/ filenames deferred pending cleanup"
+until = "ORB-34214"
+
+[[adopt.deviation]]
+rule = "STD-12@4 §R2"
+decision = "docs/design/0-scribe/4_decisions.md#std-124-gates-deferred-at-adoption-are-recorded-per-rule"
+kind = "debt"
+scope = "clippy::min_ident_chars across Rust crates and 173 one-letter bindings in scripts/ deferred pending cleanup"
+until = "ORB-34214"
+
+[[adopt.deviation]]
+rule = "STD-12@9 §R3"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "debt"
+scope = "no Python/shell formatter gate configured in CI yet (STD-12@9 step 5b)"
+until = "ORB-34214"
+
+[[adopt.deviation]]
+rule = "STD-12@9 §R4"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "debt"
+scope = "3 missing post-docstring/post-import blank lines in scripts/*.py (STD-12@9 step 5b)"
+until = "ORB-34214"
+
+[[adopt.deviation]]
+rule = "STD-12@9 §R5"
+decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
+kind = "debt"
+scope = "408 lines exceeding 100 chars across 17 scripts/*.py and scripts/*.sh files (STD-12@9 step 5b)"
+until = "ORB-34214"

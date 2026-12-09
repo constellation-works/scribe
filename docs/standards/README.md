@@ -14,12 +14,14 @@ This directory holds read-only copies of the standards this repository adopts fr
 | STD-04 | 3 | Testing and verification — test design, hermetic tests, honest gates, docs as contracts, and evidence-based verification conduct | [STD-04-testing-and-verification/STD-04.md](STD-04-testing-and-verification/STD-04.md) |
 | STD-05 | 1 | Security boundaries — authority, filesystem containment, child environments, redaction, local network surfaces, supply chain and consent | [STD-05-security-boundaries/STD-05.md](STD-05-security-boundaries/STD-05.md) |
 | STD-06 | 6 | Design docs and feature tracking — one folder per feature, a delivery stage separate from doc approval, a generated feature board, admitted decisions, and tasks tagged with their feature | [STD-06-design-docs-and-feature-tracking/STD-06.md](STD-06-design-docs-and-feature-tracking/STD-06.md) |
+| STD-08 | 4 | Economy — bounded agent context, delta-only records, one channel per ask, bookkeeping off the page, one-line errors, complete stored records, size stated at design time | [STD-08-economy/STD-08.md](STD-08-economy/STD-08.md) |
+| STD-09 | 6 | Project docs — a shared structure for the README and common repository documentation | [STD-09-project-docs/STD-09.md](STD-09-project-docs/STD-09.md) |
 | STD-11 | 6 | Agent context files — skills and instruction files loaded by an agent harness | [STD-11-agent-context/STD-11.md](STD-11-agent-context/STD-11.md) |
 | STD-12 | 9 | Language and source style — names, layout and idiom, as a common core with one subgroup per language | [STD-12-source-style/STD-12.md](STD-12-source-style/STD-12.md) |
 
 Each standard is a directory. `STD-nn.md` holds its rules, where they apply and how to deviate: read it first. `why.md` explains each rule, `checks.md` names what enforces it, `exemplars.md` gives worked examples, `CHANGELOG.md` records its versions, and `rules.toml` indexes its rules.
 
-Source: `https://github.com/constellation-works/constellation.git` at commit `5a2de20c206d4bc1ae56b6f5f2a2b3ea6259a569`; `canon.lock` records each standard's pin.
+Source: `https://github.com/constellation-works/constellation.git` at commit `5fe649fbb44623b5de9e463f047fa2ed6b4e624e`; `canon.lock` records each standard's pin.
 
 ## Normative
 
@@ -44,7 +46,7 @@ From this repository's root:
     # change the declared set, then sync
     canon adopt STD-nn
 
-Profile: [cli, rust, service, stateful, ui]
+Profile: [cli, rust, service, stateful]
 Principles v1: [principles.md](principles/principles.md)
 - STD-01: common
 - STD-02: common, rust
@@ -52,7 +54,10 @@ Principles v1: [principles.md](principles/principles.md)
 - STD-04: common
 - STD-05: common
 - STD-06: common
+- STD-08: common
+- STD-09: common
 - STD-11: common
 - STD-12: common, rust
+- Declined STD-07: scribe renders no operator-facing screen; its terminal output falls under STD-01 (review when ORB-29541's dashboard page is built)
 
-0 deviations recorded in canon.toml.
+33 deviations recorded in canon.toml.
