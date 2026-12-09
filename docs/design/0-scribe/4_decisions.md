@@ -2,7 +2,7 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-06
+updated_date: 2026-12-09
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
@@ -12,7 +12,7 @@ summary: Why superseded entries are hidden not removed, why one JSON file per ta
 tags: [scribe, decisions]
 paths: ["Cargo.toml", "crates/**", "plugin/**", "Makefile"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237, ORB-33239, ORB-33240, ORB-33396]
+related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237, ORB-33239, ORB-33240, ORB-33326, ORB-33396]
 ---
 
 # scribe — Decisions
@@ -6454,6 +6454,7 @@ binaries have to be proved equal to the release assets.
 - [ORB-33239] — built the startup rule of the approved claim-review spec: review cues on linked open questions, no claim queue in the brief's text, the Antigravity count moved to the user channel.
 - [ORB-33240] — gave the shipped preference `not` concrete exclusion examples from the Dec 6 rejected-claim review.
 - [ORB-33396] — refined the shipped preference `not` with the concrete no-choice commentary example and the shift-setting clarification.
+- [ORB-33326] — defined the follow-up design distinguishing same-kind recurrence from broader applicability on `f02-planner-hold`, evaluated the recorded datasets, and gated any prompt change on an approved plan and bounded 22-fixture replay.
 - [ORB-33922] — made text Daniel pastes into his own turn count as his for `#scribe` lines, markers, settle instructions and quotes.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
@@ -7149,6 +7150,36 @@ preserves its settlement. The fixture test supplies canned outputs, so this
 live comparison remains the evidence for model judgment.
 
 Cost: the field now sits at 297 characters, so a later addition must still give words back within the 300-character limit; the f02 run 3 and f06 run 5 qualifications above and the ORB-33326 scope gap remain as review-time costs.
+
+## Preference admission separates same-kind recurrence from broader applicability
+
+**Recorded:** 2026-12-09 · [ORB-33326] · **Code anchors:** `crates/scribe-store/src/contracts/tag.rs::SHIPPED_CAPTURE`; `crates/scribe/tests/fixtures/preference-admission.json`; [preference-claim-review.md](./specs/preference-claim-review.md#follow-up-design-recurrence-uncertainty-vs-broader-applicability-orb-33326)
+**Principles:** CP-5 over CP-4: evaluate the recorded `f02` and 22-fixture datasets and require a bounded five-run replay before altering `SHIPPED_CAPTURE`; CP-1: report the recorded recurrence split and `final-replay` duplicate regressions directly without masking instability.
+**Standing rule:** Revisions to the shipped `preferences` `criteria` or `not` keep scope uncertainty focused on whether a directive recurs on later similar tasks rather than whether it reaches other kinds of work, preserve omission of supplied duplicates and explicitly bounded instructions, and change `SHIPPED_CAPTURE` only after an owner-approved plan passes the 22-fixture five-run bounded protocol.
+
+Refines [An inferred preference is omitted only on positive evidence](#an-inferred-preference-is-omitted-only-on-positive-evidence) and [A concrete no-choice example improves preference admission](#a-concrete-no-choice-example-improves-preference-admission).
+
+### Context
+
+In the landed PR #957 replay (`ORB-33237` `clarified-replay`), `f02-planner-hold` opened the dependency-over-hold-note claim in 5 of 5 proposed runs, but only 3 of 5 explicitly qualified recurrence on later similar tasks while 2 of 5 treated recurrence as likely/general and placed uncertainty solely on which holds count as prerequisites or whether the rule reaches other kinds of hold. In the subsequent `ORB-33396` replay of the current `agent-main` text (`candidate17`), all 22 fixtures passed expected counts (110/110), and 4 of 5 `f02` runs questioned reach beyond `T-12`/`T-9`/this task while run 3 still framed uncertainty solely as reach to other kinds of hold.
+
+### Decision
+
+Specified in [specs/preference-claim-review.md](./specs/preference-claim-review.md#follow-up-design-recurrence-uncertainty-vs-broader-applicability-orb-33326).
+
+1. **Separate the two scope questions in the design.** Recurrence uncertainty asks whether an example-anchored rule applies again on later similar tasks of the same class; broader applicability asks whether it extends to other classes of work. Universal phrasing such as `"always"` in one mid-task exchange does not settle same-kind recurrence.
+2. **Preserve all omission and admission invariants.** Any future approved wording must retain uncertain-scope admissions (`f02`, `f03`, `f05`, `f08`, `n04`, `n08`, `n09`), keep supplied duplicates (`f01`, `f04`, `n05`, `n07`) and explicitly bounded or no-choice turns (`f10`, `f11`, `n01`, `n03`, `n10`) at zero claims, and stay within the 300-character limit (`criteria` 253/300, `not` 297/300).
+3. **Keep `SHIPPED_CAPTURE` unchanged until an approved plan passes the bounded protocol.** No new live replay runs without an approved plan, and no shipped prompt edit lands without 5/5 count and semantic passes across all 22 fixtures on the pinned `claude-haiku-5-5` (`xhigh`) crew.
+
+### Alternatives
+
+- **Ask `criteria` explicitly for both recurrence and reach to other kinds of work.** Rejected by the recorded `ORB-33237` `final-replay` data (`criteria` 273 chars, `not` 265 chars): `f02` dropped from 3/5 to 2/5 strict recurrence (runs 3 and 5 treated `"always"` as settling recurrence and left only other kinds of work open), while `f01-layout-standard` regressed to 3/5 admitted and `f04-release-runbook-passage` regressed to 2/5 admitted because `"other kinds of work"` opened a loophole past shown standards and runbooks.
+- **Edit `SHIPPED_CAPTURE` directly without an approved plan and bounded 22-fixture live replay.** Forbidden by [catchers.md](./specs/catchers.md#replaying-the-shipped-preference-text) and `ORB-33326`'s plan gate, and empirically unsafe given the `final-replay` regressions.
+
+### Consequences
+
+- Reviewers and future task plans have an exact baseline, recorded failure analysis, and three-gate acceptance protocol before touching `SHIPPED_CAPTURE`.
+- Cost: the remaining `ORB-33396` run-3 `f02` framing limitation (`other kinds of hold` in 1 of 5 runs) stays unpatched in `SHIPPED_CAPTURE` until an owner-approved plan authorizes a candidate edit and 220-slot bounded replay.
 
 ## The brief raises a claim only on a linked open question
 
