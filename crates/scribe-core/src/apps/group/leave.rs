@@ -1,5 +1,4 @@
-//! `scribe group leave` (ORB-27707 step 3c): remove the calling session from
-//! its seat.
+//! `scribe group leave`: remove the calling session from its seat.
 
 use super::verbs::GroupVerbs;
 use crate::SessionId;
@@ -9,7 +8,7 @@ use crate::runtime::Ctx;
 ///
 /// # Errors
 ///
-/// A store error, or the session holds no seat.
+/// A store error, or the session has no group membership.
 pub fn run<E>(ctx: &Ctx<'_, E>, session: &SessionId) -> crate::Result<String> {
     ctx.store.leave_group(session)
 }
