@@ -27,7 +27,7 @@
 - R10 · review · A `4_decisions.md` entry MUST be admitted through one of two doors:
 - R11 · review · A decision entry is addressed by its unique `##` title.
 - R15 · review · A design doc tracked in a public repository MUST NOT quote a person's chat words.
-- R16 · review · Each `4_decisions.md` entry MUST carry a `Principles:` line naming, as `CP-n`, the canon principles (`docs/standards/pr…
+- R16 · review · Each `4_decisions.md` entry MUST carry a `**Principles:**` line naming, as `CP-n`, the canon principles (`docs/standard…
 
 ### Tasks and progress
 

@@ -2,17 +2,17 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-06
+updated_date: 2026-12-09
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
 doc_role: decisions
 type: design
-summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22, why a `now` item is admitted by checks in code rather than the prompt (approved and built), why an inferred preference is omitted only on positive evidence, why the brief raises a claim only on a linked open question of the project, and why scribe-store is laid out by what each unit holds (driver, codec, repository, legacy, store), superseding its layout by app and the spread legacy readers.
+summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22, why a `now` item is admitted by checks in code rather than the prompt (approved and built), why an inferred preference is omitted only on positive evidence, why the brief raises a claim only on a linked open question of the project, why scribe-store is laid out by what each unit holds (driver, codec, repository, legacy, store), superseding its layout by app and the spread legacy readers, and why scribe records its format-2 Canon profile, declines STD-07@20, adopts STD-08@4 and STD-09@6, and reconciles its Canon deviations.
 tags: [scribe, decisions]
 paths: ["Cargo.toml", "crates/**", "plugin/**", "Makefile"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237, ORB-33239, ORB-33240, ORB-33396]
+related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237, ORB-33239, ORB-33240, ORB-33350, ORB-33396, ORB-34213, ORB-34214]
 ---
 
 # scribe — Decisions
@@ -6455,6 +6455,9 @@ binaries have to be proved equal to the release assets.
 - [ORB-33240] — gave the shipped preference `not` concrete exclusion examples from the Dec 6 rejected-claim review.
 - [ORB-33396] — refined the shipped preference `not` with the concrete no-choice commentary example and the shift-setting clarification.
 - [ORB-33922] — made text Daniel pastes into his own turn count as his for `#scribe` lines, markers, settle instructions and quotes.
+- [ORB-33350] — recorded scribe's format-2 Canon profile, the `STD-07@20` decline, `STD-08@4` and `STD-09@6` adoption, and reconciled `canon.toml` deviations.
+- [ORB-34213] — tracks the `STD-09@6` documentation conformance debt opened at adoption.
+- [ORB-34214] — tracks the deferred `STD-12@4` and `STD-12@9` source-style and script cleanup debt.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
@@ -7278,3 +7281,105 @@ around their shortcomings. please get rid of that entirely".
 - A text he pasted is accepted as his quote for a recorded preference,
   handoff, standard or group open.
 - ORB-33913 is rejected as superseded.
+
+## STD-07 is declined: scribe renders no screen
+
+**Recorded:** 2026-12-09 · [ORB-33350] · **0-chief decision (2026-12-08, g-13, under Daniel's operator authority)**
+**Code anchors:** `canon.toml` (`[adopt] profile`, `[[adopt.declined]]`)
+**Principles:** CP-4 over CP-3: a standard that binds no file here costs a reader its rules for nothing.
+
+### Context
+
+Canon format 2 records each adopter's profile and each active standard it does
+not adopt. Scribe is a Rust command-line tool that maintains a local SQLite
+store and ships Orbit routine plugins; it renders no operator- or user-facing
+screen, and no tracked file matches `STD-07`'s UI globs. Its terminal output
+contract is governed by `STD-01`. A proposed dashboard page for Scribe is
+deferred to [ORB-29541].
+
+### Decision
+
+Declare `profile = ["cli", "rust", "service", "stateful"]` (`ui` omitted) and
+decline `STD-07` at version 20 in `canon.toml` (`[[adopt.declined]]`), as
+approved by `0-chief` on Daniel's behalf on 2026-12-08 (`g-13`). Revisit this
+decline if and when [ORB-29541]'s dashboard page is built.
+
+### Alternatives
+
+- **Adopt `STD-07@20` now.** Rejected: every UI rule and check would bind
+  against a repository that renders no screen.
+
+### Consequences
+
+- `canon status` clears the `unreviewed_standard` warning for `STD-07`, and no
+  `ui` checks run here.
+- Cost: if a future dashboard page adds UI files before revisiting this entry,
+  those files will stay uncovered by `STD-07` until `canon status` flags the
+  decline due or [ORB-29541] adopts `STD-07` and adds `ui` to `profile`.
+
+## Scribe adopts format-2 Canon profile, STD-08@4 and STD-09@6, and reconciles deviations
+
+**Recorded:** 2026-12-09 · [ORB-33350] · **0-chief decision (2026-12-08, g-13)** and reconciled adopter record
+**Code anchors:** `canon.toml` (`[adopt]`, `[[adopt.deviation]]`); `docs/standards/canon.lock`; `AGENTS.md`
+
+### Context
+
+`0-chief` (under Daniel's 2026-12-08 operator authority) approved adding
+`STD-08@4` (Economy) and `STD-09@6` (Project docs) to `canon.toml` alongside the
+eight existing standards (`STD-01`, `STD-02`, `STD-03`, `STD-04`, `STD-05`,
+`STD-06`, `STD-11`, `STD-12`), with any rule failing at adoption recorded as a
+`debt` deviation tied to a task. (`STD-08` remains active at v4 in the
+constellation canon, so no successor split applies.) Format 2 also requires
+existing divergence decisions to be declared in `canon.toml` with their
+existing decision anchor, `kind`, and `scope`.
+
+### Decision
+
+1. **Adopt `STD-08@4` and `STD-09@6` in `canon.toml`.**
+   - **`STD-08@4 §R10` (waiver):** Human usage errors keep clap's multi-line tips
+     and usage line on stderr rather than collapsing to one line (consistent with
+     [Usage errors keep clap's rendering](#usage-errors-keep-claps-rendering)
+     and `STD-01@6 §R19`).
+   - **`STD-09@6 §R15`, `§R29` for vendored standards (waiver):** Vendored
+     files under `docs/standards/` are read-only canon copies verified by
+     `SHA256SUMS` and carry no project-doc `type`/`summary`/`created_date`/`updated_date`
+     frontmatter.
+   - **`STD-09@6` adoption gaps (`§R8`, `§R15`, `§R16`, `§R17`, `§R21`, `§R23`,
+     `§R25`, `§R26`, `§R29` — debt, `until = "ORB-34213"`):** Scribe currently
+     has a 6-step Quick start in `README.md` (`§R8`), root and `docs/` project
+     Markdown files lacking `type`/`summary`/`created_date`/`updated_date`
+     frontmatter or using `last_updated` (`§R15`, `§R29`), no generated
+     `docs/INDEX.md` (`§R16`), CI link checking limited to `README.md` (`§R17`),
+     a 575-line `ARCHITECTURE.md` without `docs/architecture/` component pages
+     (`§R21`, `§R23`), and no `SECURITY.md` or `CONTRIBUTING.md` (`§R25`,
+     `§R26`). [ORB-34213] tracks closing all of them.
+2. **Register existing `4_decisions.md` deviations and deferred `STD-12` debt in
+   `canon.toml`.**
+   - Waivers citing existing entries here: `STD-01@6 §R37`, `STD-02@4 §R28`,
+     `STD-02@8 §R6` (`files.rs`), `STD-02@11 §R6` (`child.rs`), `STD-02@8 §R45`,
+     `STD-03@2 §R11`–`§R13` and `§R22`, `STD-03@3 §R33`–`§R34` (successors to
+     retired `STD-14@1 §R1`–`§R2`), `STD-04@2 §R10` (local `Makefile` tool and
+     vendored-check warnings), and `STD-05@1 §R8`–`§R9` (non-Unix modes).
+   - `STD-02@10 §R44` (`debt`, `until = "ORB-32799"`): remaining `db/` store
+     modules and `forget` calls into `legacy/` until layout slice 10 finishes.
+   - `STD-12@4 §R1`, `§R2` and `STD-12@9 §R3`, `§R4`, `§R5` (`debt`,
+     `until = "ORB-34214"`): plural Rust and `scripts/` filenames, one-letter
+     bindings, missing Python/shell CI formatter, 3 missing Python blank lines,
+     and 408 lines over 100 columns in `scripts/` recorded at `STD-12@9` step 5b.
+
+### Alternatives
+
+- **Fix every `STD-09@6` and `STD-12@9` finding inside `ORB-33350`.** Rejected:
+  that expands a Canon metadata sync into broad repository documentation and
+  script refactoring outside the task's approved footprint.
+- **Leave existing `4_decisions.md` deviations out of `canon.toml`.** Rejected:
+  `canon-structure` acceptance requires retained divergence decisions to be
+  machine-readable in `canon.toml` with `decision`, `kind`, and `scope`.
+
+### Consequences
+
+- `canon lint`, `canon check`, and `canon status` read every active decline,
+  waiver, and debt directly from `canon.toml`.
+- Cost: two proposed follow-up tasks ([ORB-34213] and [ORB-34214]) must be
+  approved and delivered to clear the `debt` entries, and `canon status` will
+  flag them if those tasks close without removing the entries from `canon.toml`.
