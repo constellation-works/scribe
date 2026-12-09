@@ -25,20 +25,29 @@ is read.
 
 | Rule | Value |
 |---|---|
-| Which messages | A user message of at most 500 characters that directly follows an assistant message. |
+| Which messages | A user message of 20 to 500 characters that directly follows an assistant message. |
+| Left out as too short | Messages under 20 characters. The sample opens with one line giving their share of the messages that otherwise qualify. |
 | Window | The last 180 days. |
 | Draw | Uniformly at random, a fresh draw each run. |
 | Size | At most 1,000 messages and 300,000 characters in all. |
 | Context | Each message comes with its date and the last 150 characters of the assistant message before it. |
 | Order | By date, so the reader can see change over time. |
-| Too little | Fewer than 200 eligible messages: the job writes nothing and says so. |
+| Too little | Fewer than 200 messages of 20 to 500 characters: the job writes nothing and says so. |
 
 The 500-character cut keeps typed replies and drops pasted material. The assistant's
 tail is there because a reply like a bare "yes" means nothing without the question.
 It is the one place memory reads an assistant's words, and they are context only: a
 citation always names a user message.
 
-The trial read 1,200 messages over five months. The floor of 200 is a guess.
+The 20-character floor drops bare approvals, which say little alone and would
+otherwise take about one place in seven. In the trial's sample, messages under 20
+characters were 15% of the messages and 2% of the text: half of all approvals and 2
+of 68 corrections ([measurement](references/reaction-measurement.md#message-length)).
+The share left out is given to the reader because how much of a user's typing is bare
+approval is itself a finding.
+
+The trial read 1,200 messages over five months, with no minimum length. The floor of
+200 messages is a guess.
 
 ## 2. The read
 
@@ -140,6 +149,8 @@ first portrait is made.
 - **A portrait that reads true is not shown to change how agents behave.** A hand
   trial of lines in the brief is being measured separately.
 - **The cheapest crew was not tried.**
+- **The 20-character minimum was not tried.** The trial read had none; the minimum
+  comes from counting what it would have dropped.
 - **The `messages` table was read as a schema, not as a store.** That it holds both
   roles for every session switched on is taken from its definition.
 - **Cost.** The trial run used about 206,000 tokens, reading the file in parts with a

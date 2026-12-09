@@ -19,8 +19,8 @@ related_artifacts: [ORB-34427, ORB-34327]
 
 Record non-obvious decisions here by title. Task references carry provenance; superseded decisions remain in place so their original reasoning stays legible. See [CONVENTIONS.md §3](../CONVENTIONS.md#3-what-earns-a-decision-entry) for the admission rule and required `Cost:` line.
 
-The first entry is the owner's decision of 2026-12-08. The owner approved the other
-four with the design the same day.
+The first entry is the owner's decision of 2026-12-08. The owner approved the next
+four with the design the same day, and set the last one after it.
 
 ## A cold read replaces labelled reactions
 
@@ -143,6 +143,35 @@ when it cites the messages.
 
 - A portrait can be blunt about how a person works and silent about their finances.
 - Cost: a claim that needs a refused detail to make sense is dropped whole.
+
+## The sample leaves out messages under 20 characters
+
+**Recorded:** 2026-12 · [ORB-34427]
+**Principles:** CP-4, CP-5: a place in the sample should go to a message that says something, and the cut was set by counting what it drops
+
+### Context
+
+The sample is capped at 1,000 messages. A bare approval of a few characters takes one
+of those places and says little, even with the agent's words before it. The owner
+asked for a minimum length after the design was approved. Counted on the trial's
+sample, messages under 20 characters were 15% of the messages and 2% of the text:
+half of all approvals, and 2 of 68 corrections. Under 30 characters the cut would
+take 9 of the 68 corrections, and under 40, 14
+([measurement](references/reaction-measurement.md#message-length)).
+
+### Decision
+
+A message under 20 characters is not drawn. The sample opens with one line giving the
+share of otherwise qualifying messages that were left out as too short.
+
+### Consequences
+
+- About one place in seven goes to a message with more in it.
+- The reader still learns how much of the user's typing is bare approval, from the
+  one line.
+- Cost: short praise and a few short corrections are lost; in the trial's sample 4 of
+  10 positive reactions were under 20 characters. The trial read had no minimum, so
+  the cut itself is untried.
 
 ## Task References
 
