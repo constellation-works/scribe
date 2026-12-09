@@ -1,7 +1,8 @@
 //! A session forget's erasure from the entries and claims: its handoffs
 //! deleted, its provenance detached from the entries it cites, and the
-//! claims it raised withdrawn. The session app's forget runs it inside its
-//! write, at the step [`scribe_store::Tx::erase_session`] gives it.
+//! claims it raised withdrawn. Proposal settlement handles session forgetting
+//! inside its write; its `forget_session` path passes this function as the
+//! callback to [`scribe_store::Tx::erase_session`].
 
 use time::OffsetDateTime;
 
