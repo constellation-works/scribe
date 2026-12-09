@@ -222,8 +222,8 @@ fn after_cursor<'a>(state: &CaptureState, messages: &'a [NewMessage]) -> Option<
 /// it is new whatever its timestamp, since a turn appended while the cursor's
 /// snapshot was being read can be dated before the membership was committed.
 /// Restoring a displaced holder's seat clears its cursor (`leave_group`,
-/// `Sessions::erase`), so the new join time cuts off the turns typed during the
-/// displacement.
+/// `scribe_store::Tx::erase_session`), so the new join time cuts off the turns
+/// typed during the displacement.
 fn turns_since<'a>(state: &CaptureState, messages: &'a [NewMessage]) -> Vec<&'a NewMessage> {
     if state.cursor.is_some() {
         return messages.iter().collect();

@@ -1,7 +1,7 @@
 //! A session forget's erasure from the entries and claims: its handoffs
 //! deleted, its provenance detached from the entries it cites, and the
 //! claims it raised withdrawn. The session app's forget runs it inside its
-//! write, at the step [`crate::repository::Sessions::erase`] gives it.
+//! write, at the step [`scribe_store::Tx::erase_session`] gives it.
 
 use time::OffsetDateTime;
 
