@@ -80,6 +80,38 @@ fn parses_only_explicit_requests_and_planner_text() {
 }
 
 #[test]
+fn reply_lookup_uses_the_previous_retained_message_after_a_blank_planner_response() {
+    let bytes = jsonl(&[
+        row(
+            1,
+            "USER_EXPLICIT",
+            "USER_INPUT",
+            "<USER_REQUEST>What changed?</USER_REQUEST>",
+        ),
+        row(2, "MODEL", "PLANNER_RESPONSE", "The earlier response."),
+        row(3, "MODEL", "PLANNER_RESPONSE", " \t "),
+        row(
+            4,
+            "USER_EXPLICIT",
+            "USER_INPUT",
+            "<USER_REQUEST>Anything else?</USER_REQUEST>",
+        ),
+    ]);
+
+    let messages = transcript::parse(bytes.as_bytes());
+    assert_eq!(
+        messages
+            .iter()
+            .map(|message| message.uuid.as_str())
+            .collect::<Vec<_>>(),
+        ["antigravity-1", "antigravity-2", "antigravity-4"]
+    );
+    let reply = transcript::reply_before(&messages, "antigravity-4").unwrap();
+    assert_eq!(reply.uuid, "antigravity-2");
+    assert_eq!(reply.text(), "The earlier response.");
+}
+
+#[test]
 fn a_later_invalid_row_refuses_the_entire_log() {
     let input = jsonl(&[row(
         1,

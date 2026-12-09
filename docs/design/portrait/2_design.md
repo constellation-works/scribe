@@ -31,9 +31,9 @@ from its session's transcript instead, in `prepare`, as
 | Rule | Value |
 |---|---|
 | Which messages | A user message of 20 to 500 characters in the table that has a reply. |
-| Reply | The message just before the turn in its session's transcript, when it is an assistant message with non-whitespace text. Tool calls, tool results and sidechain replies are never the reply. An empty or whitespace-only assistant message is no reply. |
+| Reply | The message just before the turn in its parsed transcript, when it is an assistant message with non-whitespace text. Tool calls, tool results and sidechain replies are never the reply. Claude Code and Codex keep empty or whitespace-only assistant text blocks in order, so they are no reply; Antigravity drops empty or whitespace-only planner responses before lookup, so the previous retained message can be the reply. |
 | Left out as too short | Messages under 20 characters. The sample opens with one line giving their share of the messages that otherwise qualify. |
-| Left out for no reply | A message with no reply by the rule above: its transcript is gone or unreadable, it is the first in the transcript, another of the user's messages comes before it, or the immediately preceding assistant message is empty or whitespace-only. A reply that fails the gate in [the privacy notes](#the-reply-and-the-privacy-boundary) is left out with its message. Nothing is given an earlier reply instead. |
+| Left out for no reply | A message with no reply by the rule above: its transcript is gone or unreadable, it is the first in the parsed transcript, or the immediately preceding parsed message is not an assistant message with non-whitespace text. A reply that fails the gate in [the privacy notes](#the-reply-and-the-privacy-boundary) is left out with its message. Blank assistant handling follows each provider's parser, as described below; lookup does not search further back in the parsed messages. |
 | Window | The last 180 days. |
 | Draw | Uniformly at random, a fresh draw each run. |
 | Size | At most 1,000 messages and 300,000 characters in all, counting each reply's tail. |
@@ -64,17 +64,21 @@ are not the turn order. The store also leaves out every assistant message no cla
 The transcript holds the order and every message in it. So `prepare` reads the reply
 there, through the transcript reader and the provider check the session pass uses:
 
-1. Read the transcript into the reader's messages, in file order. The reader keeps the
-   user and assistant lines with a text block that are neither sidechain nor meta, even
-   when an assistant's text block is empty or whitespace-only, and drops tool calls,
-   tool results and meta lines. A reply made of several text lines leaves its last text
-   as the one before the next turn.
+1. Read the transcript into the reader's messages, in file order. Claude Code and Codex
+   keep user and assistant lines with a text block that are neither sidechain nor meta,
+   including empty or whitespace-only assistant text blocks. Antigravity keeps explicit
+   user inputs and nonblank planner responses, and drops empty or whitespace-only
+   planner responses. All three drop tool calls, tool results and meta lines. A reply
+   made of several text lines leaves its last text as the one before the next turn.
 2. Find the turn by its message id, the transcript line's `uuid`.
 3. Take the message just before it. It is the turn's reply only if it is an assistant
    message with non-whitespace text; its last 150 characters, after the checks in [the
-   privacy notes](#the-reply-and-the-privacy-boundary), are the reply. If that message
-   is not an assistant message, has empty or whitespace-only text, or there is none,
-   the turn is left out. The rule does not look further back for an earlier reply.
+   privacy notes](#the-reply-and-the-privacy-boundary), are the reply. If that parsed
+   message is not an assistant message, has empty or whitespace-only text, or there is
+   none, the turn is left out. Thus a turn after a blank Claude Code or Codex assistant
+   message has no reply. Antigravity has already dropped a blank planner response, so a
+   prior nonblank planner response can become the immediately preceding parsed message
+   and answer the turn. Lookup does not search further back than that one parsed message.
 
 The rule is `transcript::reply_before` in `crates/scribe-tools/src/transcript/parse.rs`.
 It looks only at the message before the turn, so a turn with no reply is never given an
