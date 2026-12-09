@@ -1,3 +1,10 @@
+---
+type: guide
+summary: For contributors, this covers where the repository came from, its layout, the gate targets with their optional local tools, and the checks for the npm package.
+created_date: 2026-12-09
+updated_date: 2026-12-09
+---
+
 # Developing scribe
 
 For contributors. The [guide](guide.md) is for people who use scribe; the
