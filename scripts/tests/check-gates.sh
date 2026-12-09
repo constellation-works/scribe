@@ -28,6 +28,64 @@ expect() {
   fi
 }
 
+# --- check-architecture-map.sh: STD-02 R43 survives a non-bash invocation --
+architecture_map_tree() { # architecture_map_tree <root>
+  mkdir -p "$1/scripts" "$1/crates/fixture/src"
+  cp "$GATES/check-architecture-map.sh" "$1/scripts/"
+  cat >"$1/Cargo.toml" <<'TOML'
+[workspace]
+members = ["crates/fixture"]
+resolver = "2"
+TOML
+  cat >"$1/crates/fixture/Cargo.toml" <<'TOML'
+[package]
+name = "fixture"
+version = "0.1.0"
+edition = "2024"
+TOML
+  printf '//! Fixture crate.\n' >"$1/crates/fixture/src/lib.rs"
+}
+architecture_map_expect() { # architecture_map_expect <pass|fail> <shell> <root> <what>
+  n=$((n + 1))
+  local got=pass
+  "$2" "$3/scripts/check-architecture-map.sh" >"$work/out" 2>&1 || got=fail
+  if [[ "$got" != "$1" ]]; then
+    echo "check-gates: FAIL: check-architecture-map.sh via $2 on $4: expected $1, got $got" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+}
+
+architecture_map_bad="$work/architecture-map-bad"
+architecture_map_tree "$architecture_map_bad"
+printf '# Architecture map fixture\n' >"$architecture_map_bad/ARCHITECTURE.md"
+architecture_map_expect fail bash "$architecture_map_bad" "a broken map under bash"
+if ! grep -Fq 'crate `fixture`' "$work/out"; then
+  echo "check-gates: FAIL: architecture-map broken fixture lacks its missing-crate diagnostic" >&2
+  fail=1
+fi
+architecture_map_expect fail sh "$architecture_map_bad" "a broken map under sh"
+if grep -Fq 'architecture-map: no crates' "$work/out" || grep -Fq 'architecture-map: ok' "$work/out"; then
+  echo "check-gates: FAIL: architecture-map via sh reported success without checking the fixture" >&2
+  fail=1
+fi
+n=$((n + 1))
+architecture_map_no_bash=pass
+PATH="$work/no-bash" /bin/sh "$architecture_map_bad/scripts/check-architecture-map.sh" \
+  >"$work/out" 2>&1 || architecture_map_no_bash=fail
+if [[ "$architecture_map_no_bash" != fail ]] || \
+    ! grep -Fq 'architecture-map: cannot run: bash not found' "$work/out"; then
+  echo "check-gates: FAIL: architecture-map reported success when bash re-exec was unavailable" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
+architecture_map_clean="$work/architecture-map-clean"
+architecture_map_tree "$architecture_map_clean"
+printf '## `fixture` — Fixture crate\n' >"$architecture_map_clean/ARCHITECTURE.md"
+architecture_map_expect pass bash "$architecture_map_clean" "a clean map under bash"
+architecture_map_expect pass sh "$architecture_map_clean" "a clean map under sh"
+
 # --- check-source-style.sh: STD-12 R26 ----------------------------------
 style_one_level="$work/style-one-level"
 mkdir -p "$style_one_level/crates/scribe-core/src/apps/session"

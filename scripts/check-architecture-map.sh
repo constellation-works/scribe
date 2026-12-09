@@ -23,6 +23,15 @@
 # the gate until the doc names it, with no edit here. Whether a unit's
 # sentence matches its `//!` sentence stays a review matter. Needs cargo and
 # python3.
+if [ -z "${BASH_VERSION:-}" ]; then
+  if ! command -v bash >/dev/null 2>&1; then
+    echo "architecture-map: cannot run: bash not found" >&2
+    exit 2
+  fi
+  exec bash "$0" "$@"
+  echo "architecture-map: cannot run: bash re-exec failed" >&2
+  exit 2
+fi
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
