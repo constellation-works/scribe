@@ -78,9 +78,8 @@ impl<'r> Files<'r> {
         Ok(profile_sha)
     }
 
-    /// Replay every open journal: apply its operations, then close it.
-    /// Every item file under `memory/<sub>/`, in stem order, and the files
-    /// that did not parse. Reads only.
+    /// Read every item file under `memory/<sub>/` in stem order, and return
+    /// the files that did not parse.
     pub(super) fn read_items<T>(
         &self,
         sub: &str,
