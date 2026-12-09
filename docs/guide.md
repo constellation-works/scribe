@@ -1,6 +1,8 @@
 ---
 type: guide
 summary: Install scribe for Claude Code, Codex, Antigravity and Orbit, then use its commands, data directory and settings.
+created_date: 2026-11-22
+updated_date: 2026-12-09
 ---
 
 # Using scribe
