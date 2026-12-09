@@ -103,11 +103,13 @@ else is design prose in `2_design.md`. A departure from an adopted
 constellation standard is always a decision entry, citing `STD-nn@<version> §Rn`.
 
 Each entry is a unique `## <title>` heading, then **Recorded**
-(`<date> · [ORB-NNNNN]`), **Code anchors** or **Paths** (door 1), **Principles**
-(STD-06 §R16: the `CP-n` principles that decided it, and any it traded off), and
-**Context**, **Decision** and **Consequences**, copied from
-`_templates/4_decisions.md`. A decision is linked by its title anchor
-(`./4_decisions.md#decision-title`); supersession is a
+(`YYYY-MM · [ORB-NNNNN]`), **Code anchors** or **Paths** (door 1 only; door 2 has neither
+line), **Principles** (STD-06 §R16: the `CP-n` principles that decided it, written
+`CP-a over CP-b: <reason>` when one was traded off, or `CP-a: <reason>` when none was),
+and `### Context`, `### Decision` and `### Consequences` headings, copied from
+`_templates/4_decisions.md`. **Code anchors** gives `path::symbol` where one exists;
+**Paths** lists paths where no single symbol fits (STD-06 §R10). A decision is linked
+by its title anchor (`./4_decisions.md#decision-title`); supersession is a
 `**Superseded by:** [New title](#new-title)` link and the old entry stays in place.
 The Principles line binds new and changed entries; older entries are not scrubbed.
 
