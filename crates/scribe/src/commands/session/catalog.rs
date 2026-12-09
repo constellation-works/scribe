@@ -14,10 +14,12 @@
 //!
 //! Who cataloged it is a channel, like every `author`. The CLI records
 //! `kind: agent` under the caller's `--author` and refuses the reserved
-//! names (`daniel`, `scribe`, `consistency`) `reserved_author`, with or
-//! without a terminal: the user catalogs by typing `/scribe catalog <id>` in
-//! their prompt, which the hook turns into a catalog switch with
-//! `cataloged_by: {kind: daniel}` ([`begin`]); the job, or the next
+//! names (`user`, its pre-format-23 spelling `daniel`, `scribe`,
+//! `consistency`, `session-pass` and `tag-retired`, the set
+//! `AuthorName::is_reserved` names) `reserved_author`, with or without a
+//! terminal: the user catalogs by typing `/scribe catalog <id>` in their
+//! prompt, which the hook turns into a catalog switch with
+//! `cataloged_by: {kind: user}` ([`begin`]); the job, or the next
 //! `session pass`, then runs its windows and keeps that attribution
 //! (4_decisions.md "The user writes only through their typed prompt").
 
@@ -48,9 +50,10 @@ a newer one stays on and due. A failed catalog stays due; run the job again
 to resume, or let the next session pass finish it. Writes no entries.
 
 A new catalog is recorded as kind agent under --author; the reserved names
-user, scribe and consistency are refused. The user catalogs as themselves by
-typing /scribe catalog <id> in their prompt; the job run on that session
-afterwards runs its windows and keeps cataloged_by user.
+user (and its name in older stores), scribe, consistency, session-pass and
+tag-retired are refused. The user catalogs as themselves by typing
+/scribe catalog <id> in their prompt; the job run on that session afterwards
+runs its windows and keeps cataloged_by user.
 
 Examples:
   scribe session catalog <id> --author opus

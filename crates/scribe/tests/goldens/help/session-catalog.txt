@@ -45,9 +45,10 @@ a newer one stays on and due. A failed catalog stays due; run the job again
 to resume, or let the next session pass finish it. Writes no entries.
 
 A new catalog is recorded as kind agent under --author; the reserved names
-user, scribe and consistency are refused. The user catalogs as themselves by
-typing /scribe catalog <id> in their prompt; the job run on that session
-afterwards runs its windows and keeps cataloged_by user.
+user (and its name in older stores), scribe, consistency, session-pass and
+tag-retired are refused. The user catalogs as themselves by typing
+/scribe catalog <id> in their prompt; the job run on that session afterwards
+runs its windows and keeps cataloged_by user.
 
 Examples:
   scribe session catalog <id> --author opus
