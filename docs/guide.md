@@ -87,8 +87,9 @@ stays literal there. The JSON shapes stay fixed in code
 
 These are the lines `scribe --help` and each command's `--help` document.
 `<id>` is an id or a unique prefix of at least four characters. `--author` is
-the agent name on a write; the reserved names are `user`, `scribe`,
-`consistency`, `session-pass` and `tag-retired`.
+the agent name on a write; the reserved names are `user`, `daniel` (the retired
+name for the user, still refused), `scribe`, `consistency`, `session-pass` and
+`tag-retired`.
 
 ```sh
 scribe entry list --tag preferences --status active

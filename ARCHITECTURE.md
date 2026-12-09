@@ -10,7 +10,7 @@ This file is the layout as built. Its source is
 ([decision](docs/design/0-scribe/4_decisions.md#scribe-is-laid-out-by-app-in-four-crates-scribe-core-store-and-tools)),
 amended at the end of ORB-27921 to the tree that migration produced.
 [`scripts/check-dependency-direction.sh`](scripts/check-dependency-direction.sh)
-enforces it ([STD-02](docs/standards/STD-02-rust-architecture-and-errors/STD-02.md)
+enforces it ([STD-02](docs/standards/STD-02-architecture-and-errors/STD-02.md)
 R1–R6, R39). Every crate and top-level module has its place here, and every path
 written in code formatting exists
 ([`scripts/check-architecture-map.sh`](scripts/check-architecture-map.sh),
