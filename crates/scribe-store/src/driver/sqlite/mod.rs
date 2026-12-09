@@ -150,6 +150,26 @@ pub(crate) fn from_sqlite_error(error: cw_sqlite::Error, started: Instant) -> Er
     }
 }
 
+/// Read `f` from the database under `root` read-only through `cw-sqlite`.
+/// A missing or empty database reads as `T::default()`.
+pub(crate) fn read<T: Default>(
+    root: &Path,
+    f: impl FnOnce(&Connection, u32, &Path) -> Result<T>,
+) -> Result<(T, bool)> {
+    let path = root.join(DB_FILE);
+    // Inside a store write on this thread, read what it has written so far.
+    if let Some(writer) = scope::active(root) {
+        return Ok((f(&writer, writer.version(), &path)?, false));
+    }
+    let started = Instant::now();
+    let reader = match database(root, crate::DEFAULT_LOCK_WAIT).read() {
+        Ok(reader) => reader,
+        Err(cw_sqlite::Error::Missing { .. }) => return Ok((T::default(), false)),
+        Err(e) => return Err(from_sqlite_error(e, started)),
+    };
+    Ok((f(&reader, reader.version(), &path)?, reader.immutable()))
+}
+
 /// A read-write connection opened and migrated through `cw-sqlite`. Inside a
 /// store write on this thread ([`scope::Scope`]) it is that write's
 /// connection, so the caller joins its transaction.

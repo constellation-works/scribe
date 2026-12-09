@@ -54,10 +54,7 @@ impl Sessions<'_, ReadWrite> {
                     path: path.to_path_buf(),
                 })?;
             changed |= documents()?;
-            changed |= self
-                .context
-                .memory
-                .erase_session(self.context.conn, id, now)?;
+            changed |= self.context.memory().erase_session(id, now)?;
             changed |= archive_changed;
             if changed || files > 0 {
                 truncate_wal_of(self.context.read.root, self.context.read.lock_wait)?;

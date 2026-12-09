@@ -249,10 +249,10 @@ driver/              the storage mechanisms; imports nothing of db/, repository/
   files.rs           the store's use of the kit's cw-fs: read caps, the root link
 legacy/              file-store archives, import, erasure and refusal
 codec/               the record formats, bytes in and a record out, no I/O; the log check (log.rs)
-db/                  row access per remaining table, locks, and the documents'
-                     export, until the store layout's later slices move them
+db/                  the store-wide export (mod.rs, documents.rs) and
+                     write coordination (write.rs) until slice 10 moves them
 repository/          one per record: entries, sessions, messages, proposals, tags,
-                     groups (groups/), memory, marks, pickups, and id resolution (ids.rs); the
+                     groups (groups/), memory (memory/), marks, pickups, and id resolution (ids.rs); the
                      documents' shared SQL and row mapping (documents.rs) and the
                      format stamps (stamps.rs)
 contracts/           record shapes
@@ -272,10 +272,10 @@ testing.rs           test support (test-support)
   connection and path, and the `AfterCommit` port for journals, stamps and
   archive removals). Both are defined in `repository/mod.rs`, name none of
   `Store`, `legacy/` and `db/write.rs`; the messages, entries, proposals, tags,
-  groups, marks, pickups and sessions handles use theirs. A write step is a
-  savepoint on the write's connection (`WriteContext::step`). The entries,
-  messages, groups and sessions handles hold only their contexts. The session
-  write context supplies the memory handle until the memory fold.
+  groups, marks, pickups, sessions and memory handles use theirs. A write step
+  is a savepoint on the write's connection (`WriteContext::step`). Session
+  writes build a memory handle from the same context to stage or erase memory
+  alongside their own rows.
 - **A snapshot only reads.** `read()` hands out `ReadOnly` repositories;
   only a `write(|tx| …)`'s `ReadWrite` repositories write, inside that
   transaction. The kit admits the command’s audit starts before commit.
@@ -296,6 +296,10 @@ testing.rs           test support (test-support)
   into `repository/sessions/`. The shared forgotten-session check lives in
   `repository/tombstone.rs`. `Store::lock_codex_ingestion` forwards to the
   session lock so the hooks can acquire it outside a database transaction.
+  Slice 8 folded the memory handle and reads into `repository/memory/mod.rs`,
+  SQL and row mapping into `rows.rs`, file handling into `files.rs`, and writes
+  and journal recovery into `write.rs`. Memory and sessions share tombstone
+  reads from `repository/tombstone.rs`.
   `db/documents.rs` and `repository/sessions/export.rs` hold store-wide
   export code. `db/mod.rs` re-exports folded SQL helpers for the remaining
   database code and the legacy importer. The cycle gate checks the folded
@@ -305,11 +309,11 @@ testing.rs           test support (test-support)
 - **In-layer orders (STD-02 R39):** the three multi-module layers in
   `scribe-store` import only strictly earlier units in these orders:
   - `db/`:
-    `memory < write < documents`
+    `write < documents`
   - `contracts/`:
     `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal`
   - `repository/`:
-    `sealed < ids < tombstone < stamps < documents < memory < messages < entries < groups < marks < pickups < proposals < sessions < tags`
+    `sealed < ids < tombstone < stamps < documents < messages < memory < entries < groups < marks < pickups < proposals < sessions < tags`
 - **The app owns product rules.** The calling app evaluates a rule requiring
   atomicity inside the store's transaction. The store owns format and
   persistence checks such as these:
@@ -326,7 +330,7 @@ testing.rs           test support (test-support)
   - `validate_entry` (`codec/entry.rs`): entry rows must agree with their
     ids and encode consistent provenance on read and write. The proposal app
     checks approval before materializing the entry in its transaction.
-  - `Writer::scrub_journal` (`db/memory.rs`): remove copies of superseded
+  - `Writer::scrub_journal` (`repository/memory/rows.rs`): remove copies of superseded
     file operations and copies matching an erasure predicate supplied by
     the caller. See the
     [entry and journal decision](docs/design/0-scribe/4_decisions.md#entry-provenance-and-memory-journal-scrubbing-are-storage-mechanisms).

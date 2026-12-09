@@ -193,11 +193,11 @@ pub mod db {
     }
 
     pub use crate::db::write::CRASH_BEFORE_REMOVAL;
-    pub use crate::db::{memory_view, pending_read};
     pub use crate::driver::sqlite::schema::groups::REMOVE_GROUP_CAPTURE_SCHEMA;
     pub use crate::driver::sqlite::{
         DB_FILE, db_error, execute, meta, open_new_writer, open_writer,
     };
+    pub use crate::repository::memory::{memory_view, pending_read};
 }
 
 /// Store internals of `memory` that scribe-core's store tests reach.
@@ -389,13 +389,15 @@ pub trait StoreTestInternals {
     fn prepare_dir(&self, dir: &std::path::Path) -> Result<()>;
     /// The marks of `session`. (`Store::marks`).
     fn marks(&self, session: &crate::SessionId) -> Result<Vec<crate::MarkRecord>>;
-    /// The memory files and their revisions. (`Store::memory_view`).
+    /// The memory files and their revisions.
     fn memory_view(&self) -> Result<crate::MemoryView>;
-    /// One memory file by name. (`Store::memory_file`).
+    /// Every retained history row of a removed `now` item or milestone.
+    fn memory_archive(&self) -> Result<Vec<crate::repository::HistoryRow>>;
+    /// One memory file by name.
     fn memory_file(&self, input: &str) -> Result<crate::MemoryShown>;
-    /// Profile revision `n`. (`Store::profile_revision`).
+    /// Profile revision `n`.
     fn profile_revision(&self, n: i64) -> Result<crate::ProfileRevision>;
-    /// The memory context a pass of `session` reads. (`Store::memory_context`).
+    /// The memory context a pass of `session` reads.
     fn memory_context(
         &self,
         session: &crate::SessionId,
@@ -403,7 +405,6 @@ pub trait StoreTestInternals {
     /// Every session record. (`crate::repository::Sessions::loaded`).
     fn load_sessions(&self) -> Result<crate::LoadedSessions>;
     /// Run a pass window's memory step outside a session write.
-    /// (`Store::write_window_memory`).
     fn write_window_memory<F>(
         &self,
         step: crate::MemoryStep<F>,
@@ -554,22 +555,26 @@ impl StoreTestInternals for Store {
     }
 
     fn memory_view(&self) -> Result<crate::MemoryView> {
-        Store::memory_view(self)
+        self.read().memory().view()
+    }
+
+    fn memory_archive(&self) -> Result<Vec<crate::repository::HistoryRow>> {
+        self.read().memory().archive()
     }
 
     fn memory_file(&self, input: &str) -> Result<crate::MemoryShown> {
-        Store::memory_file(self, input)
+        self.read().memory().file(input)
     }
 
     fn profile_revision(&self, n: i64) -> Result<crate::ProfileRevision> {
-        Store::profile_revision(self, n)
+        self.read().memory().profile_revision(n)
     }
 
     fn memory_context(
         &self,
         session: &crate::SessionId,
     ) -> Result<(Vec<crate::MemoryContext>, Vec<crate::PendingContext>)> {
-        Store::memory_context(self, session)
+        self.read().memory().context(session)
     }
 
     fn load_sessions(&self) -> Result<crate::LoadedSessions> {
@@ -587,7 +592,20 @@ impl StoreTestInternals for Store {
             &crate::repository::MemoryFiles,
         ) -> Result<(crate::repository::MemoryCommit, crate::MemoryWritten)>,
     {
-        Store::write_window_memory(self, step, now)
+        use crate::driver::sqlite::{DB_FILE, open_writer};
+        use crate::repository::{memory, stamps};
+
+        let root = self.root();
+        self.prepare_dir(root)?;
+        memory::prepare_subdir(&root.join(crate::MEMORY_DIR))?;
+        let written = {
+            let conn = open_writer(root, self.lock_wait)?;
+            let path = root.join(DB_FILE);
+            let handle = self.write_context(&conn, &path).memory();
+            handle.write_window_for_test(step, now)?
+        };
+        stamps::stamp_format(root, self)?;
+        Ok(written)
     }
 
     fn with_conn<T>(

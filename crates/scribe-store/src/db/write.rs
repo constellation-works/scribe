@@ -438,7 +438,8 @@ impl Store {
             stamps::stamp_format(&self.root, self)?;
         }
         if after.journals {
-            self.apply_open_journals()?;
+            crate::repository::memory::crash_after_commit(&self.root)?;
+            self.write(|tx| tx.memory().replay_open())?;
         }
         Ok(())
     }

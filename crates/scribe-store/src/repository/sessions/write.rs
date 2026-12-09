@@ -93,9 +93,10 @@ impl Sessions<'_, ReadWrite> {
     {
         let conn = self.context.conn;
         let path = self.context.path;
+        let memory_handle = self.context.memory();
         // Plan memory before starting the session step, then commit its
         // rows and journal together with the session and messages.
-        let (memory_commit, memory_written) = self.context.memory.plan_window(conn, memory)?;
+        let (memory_commit, memory_written) = memory_handle.plan_window(memory)?;
         let tx = scope::Tx::begin(conn, path, "write sessions to")?;
         let mut state = rows::control(&tx, path)?;
         let before = state.clone();
@@ -103,13 +104,7 @@ impl Sessions<'_, ReadWrite> {
             rows::put_record(&tx, path, record)?;
             messages::upsert_in(&tx, path, tx.started(), messages, redactor)?;
             if !memory_commit.is_empty()
-                && self.context.memory.stage_window(
-                    &tx,
-                    path,
-                    tx.started(),
-                    &memory_commit,
-                    record.updated,
-                )?
+                && memory_handle.stage_window(&tx, tx.started(), &memory_commit, record.updated)?
             {
                 self.context.journals();
             }

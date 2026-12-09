@@ -154,7 +154,6 @@ pub use contracts::tag::{
     RuleOrigin, StoreTag, TagDef, TagError, TagTable,
 };
 pub(crate) use cw_app::audit::FILE as AUDIT_FILE;
-pub use db::LEGACY_NOW_REASON;
 pub use db::documents::{ExportCounts, ExportFormat};
 pub use db::write::{ImportFacts, Imported};
 pub use driver::sqlite::DB_FILE;
@@ -164,8 +163,8 @@ pub use redact::{MIN_SECRET_CHARS, REDACTED_FIELDS, Redactor};
 pub use repository::entries::EntryList;
 pub use repository::groups::{ClaudeCapturePosition, ClaudeGroupCapture};
 pub use repository::memory::{
-    MILESTONES_DIR, MemoryShown, MemoryStep, MemoryView, MemoryWritten, NOW_DIR, PROFILE_FILE,
-    ProfileRevision,
+    LEGACY_NOW_REASON, MILESTONES_DIR, MemoryShown, MemoryStep, MemoryView, MemoryWritten, NOW_DIR,
+    PROFILE_FILE, ProfileRevision,
 };
 pub use repository::memory::{bare, not_found};
 pub use repository::sessions::{
@@ -293,13 +292,6 @@ impl Store {
 
     fn prepare_dir(&self, dir: &Path) -> Result<()> {
         if !files::inspect_root(dir)? {
-            cw_fs::create_private_dir(dir)?;
-        }
-        Ok(())
-    }
-
-    fn prepare_subdir(&self, dir: &Path) -> Result<()> {
-        if !cw_fs::inspect_dir(dir)? {
             cw_fs::create_private_dir(dir)?;
         }
         Ok(())
