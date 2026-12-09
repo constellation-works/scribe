@@ -19,12 +19,19 @@ related_artifacts: [ORB-NNNNN]
 
 Record non-obvious decisions here by title. Task references carry provenance; superseded decisions remain in place so their original reasoning stays legible. See [CONVENTIONS.md §3](../CONVENTIONS.md#3-what-earns-a-decision-entry) for the admission rule and required `Cost:` line.
 
-<!-- Copy ONE of the two blocks below for each new decision. Delete this comment in real docs. -->
+<!-- Copy ONE of the two blocks below for each new decision. Delete this comment in real docs.
+     Door 1 (the block with a code line) explains surprising code: **Code anchors:** names it as
+     `path::symbol` where one exists, and **Paths:** lists the paths when no single symbol fits.
+     Door 2 (the block without one) governs future decisions and has neither line.
+     Both blocks carry **Principles:** (STD-06 §R16): the CP-n ids from
+     docs/standards/principles/principles.md that decided the entry, written `CP-a over CP-b`
+     when a principle was traded off (drop `over CP-b` when none was), then one clause of reason. -->
 
 ## <short title, noun phrase>
 
 **Recorded:** YYYY-MM · [ORB-NNNNN]
 **Code anchors:** `crates/<crate>/src/<file>.rs::<symbol>`
+**Principles:** CP-a over CP-b: <why CP-a decided it, in one clause>
 
 ### Context
 
@@ -42,6 +49,7 @@ Record non-obvious decisions here by title. Task references carry provenance; su
 ## <short title, noun phrase>
 
 **Recorded:** YYYY-MM · [ORB-NNNNN]
+**Principles:** CP-a over CP-b: <why CP-a decided it, in one clause>
 
 ### Context
 
