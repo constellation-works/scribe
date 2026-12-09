@@ -4,7 +4,7 @@ owner: claude
 created_date: 2026-12-08
 updated_date: 2026-12-08
 last_validated: 2026-12-08
-status: Draft
+status: Accepted
 feature: portrait
 doc_role: decisions
 type: design
@@ -19,8 +19,8 @@ related_artifacts: [ORB-34427, ORB-34327]
 
 Record non-obvious decisions here by title. Task references carry provenance; superseded decisions remain in place so their original reasoning stays legible. See [CONVENTIONS.md §3](../CONVENTIONS.md#3-what-earns-a-decision-entry) for the admission rule and required `Cost:` line.
 
-The first entry is the owner's decision of 2026-12-08. The others are proposed with
-the design and stand once the owner approves it.
+The first entry is the owner's decision of 2026-12-08. The owner approved the other
+four with the design the same day.
 
 ## A cold read replaces labelled reactions
 

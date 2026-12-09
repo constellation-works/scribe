@@ -4,9 +4,9 @@ owner: claude
 created_date: 2026-12-08
 updated_date: 2026-12-08
 last_validated: 2026-12-08
-status: Draft
+status: Accepted
 stage: designing
-next: The owner settles the four points in section 4 [ORB-34427]
+next: Build stage 1, the job and the file [ORB-34440]
 feature: portrait
 doc_role: overview
 type: design
@@ -65,23 +65,24 @@ job reads the user's own words from three sessions only, on the cheapest crew.
 | **Lines** | Up to seven sentences on what an agent should do differently. They are what a session is shown. |
 | **Pinned** | The user's own text in the profile. It wins over a line. |
 
-## 4. Points for the owner
+## 4. What the owner settled
 
-**Settled.** The owner withdrew the expectations design on 2026-12-08 in favour of this
-approach. Its build is not carried out.
+The owner withdrew the expectations design on 2026-12-08 in favour of this approach,
+and approved this design the same day. Its build is in three stages
+([2_design.md §7](2_design.md#7-stages)); the expectations build is not carried out.
 
-Four points are open. Each has one recommendation. The reasons are in
+Four points were settled as recommended. The reasons are in
 [4_decisions.md](4_decisions.md).
 
-1. **How often.** Recommended: monthly. How a person works moves slowly, and each run
-   reads about a thousand messages.
-2. **Which model.** Recommended: a Sonnet-class crew by default, in its own config key.
-   The trial used one. The cheapest crew was not tried.
-3. **What a session sees.** Recommended: the lines only, through the profile. The full
-   portrait is printed by `scribe memory show portrait` to whoever runs it.
-4. **Sensitive content.** Recommended: the rule memory already has, unchanged. A
-   portrait never keeps money, health or other people's details. It may describe a
-   pattern of behaviour that is unflattering, with its messages cited.
+1. **How often.** Monthly. How a person works moves slowly, and each run reads about a
+   thousand messages.
+2. **Which model.** A Sonnet-class crew by default, in its own config key. The trial
+   used one. The cheapest crew was not tried.
+3. **What a session sees.** The lines only, through the profile. The full portrait is
+   printed by `scribe memory show portrait` to whoever runs it.
+4. **Sensitive content.** The rule memory already has, unchanged. A portrait never
+   keeps money, health or other people's details. It may describe a pattern of
+   behaviour that is unflattering, with its messages cited.
 
 ## 5. At a glance
 
@@ -99,6 +100,7 @@ messages scribe holds                 scribe-portrait job              every ses
 ## Task References
 
 - [ORB-34427] — wrote this design.
+- [ORB-34440] — builds stage 1.
 - [ORB-34327] — wrote the expectations design this one replaces.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

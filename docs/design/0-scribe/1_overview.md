@@ -214,7 +214,7 @@ far is designed here. Where it is heading is in [3_vision.md](./3_vision.md).
 Feature folders:
 
 - [portrait](../portrait/1_overview.md): a model's cold read of the user's own typed
-  messages, ending in a few lines on what an agent should do differently. Proposed,
+  messages, ending in a few lines on what an agent should do differently. Accepted,
   not built.
 
 | Concern | Where it lives | Slice |

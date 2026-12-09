@@ -4,7 +4,7 @@ owner: claude
 created_date: 2026-12-08
 updated_date: 2026-12-08
 last_validated: 2026-12-08
-status: Draft
+status: Accepted
 feature: portrait
 doc_role: design
 type: design
