@@ -1,14 +1,17 @@
 ---
 type: design
-summary: "Measurement behind the expectations design: how often one user's typed messages react to or correct an agent, and what the corrections cluster into."
+summary: "How often one user's typed messages react to or correct an agent, and what the corrections cluster into; measured for the withdrawn expectations design and kept as background to the portrait."
 last_validated: 2026-12-08
 ---
 
 # Measurement: reactions in one user's history
 
-The evidence the [design](../2_design.md) starts from. It was run once, by
-hand, on the owner's history on 2026-12-09 (UTC); the working files were
-not kept. The note of record is on [ORB-34273].
+Measured for the expectations design, which the portrait replaced (see
+[the decision](../4_decisions.md#a-cold-read-replaces-labelled-reactions)). It is
+kept because it sizes what a portrait's sample holds: about one typed message in
+twenty corrects the agent. It was run once, by hand, on the owner's history on
+2026-12-09 (UTC); the working files were not kept. The note of record is on
+[ORB-34273].
 
 ## Method
 

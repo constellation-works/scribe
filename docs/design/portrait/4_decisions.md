@@ -1,0 +1,152 @@
+---
+title: Portrait — Decisions
+owner: claude
+created_date: 2026-12-08
+updated_date: 2026-12-08
+last_validated: 2026-12-08
+status: Draft
+feature: portrait
+doc_role: decisions
+type: design
+summary: The standing rules of the portrait — a cold read in place of labelled reactions, a reader given nothing but the sample, checked citations, lines in the brief and the full text out of it.
+tags: [portrait]
+paths: ["docs/design/portrait/**"]
+related_features: [0-scribe]
+related_artifacts: [ORB-34427, ORB-34327]
+---
+
+# Portrait — Decisions
+
+Record non-obvious decisions here by title. Task references carry provenance; superseded decisions remain in place so their original reasoning stays legible. See [CONVENTIONS.md §3](../CONVENTIONS.md#3-what-earns-a-decision-entry) for the admission rule and required `Cost:` line.
+
+The first entry is the owner's decision of 2026-12-08. The others are proposed with
+the design and stand once the owner approves it.
+
+## A cold read replaces labelled reactions
+
+**Recorded:** 2026-12 · [ORB-34427]
+**Principles:** CP-5 over CP-2: a trial on real history beat the shape that had been designed first, though one run is thin evidence
+
+### Context
+
+The expectations design, approved the same day, kept a list of qualities, labelled
+every user turn, counted evidence against thresholds and tracked whether each line was
+holding. Before any of it was built, one model was given 1,200 of the owner's messages
+and asked for a portrait ([the trial](references/cold-read-trial.md)). The owner judged
+the portrait better than what the design would have produced.
+
+### Decision
+
+The expectations design is withdrawn and its build is not carried out. Scribe gets the
+portrait in its place. The expectations folder is removed; its measurement is kept as
+[a reference](references/reaction-measurement.md).
+
+### Consequences
+
+- One job and one prompt, where the withdrawn design had a quality list, a label per
+  turn, thresholds, a standing per line and four commands.
+- A portrait says things a list of qualities has no place for: how a person decides,
+  what they turn into rules, how they delegate.
+- Cost: nothing counts evidence beyond three citations a line, and nothing tracks
+  whether a line is holding. The trial read missed the largest group of corrections
+  the hand reading had found.
+
+## The reader is given nothing but the sample
+
+**Recorded:** 2026-12 · [ORB-34427]
+**Principles:** CP-1 over CP-3: a read that cannot inherit an earlier mistake matters more than lines that stay the same from month to month
+
+### Context
+
+The profile job is given the current profile and rewrites it, so a wrong statement can
+survive every rebuild until someone corrects it. A reader shown an earlier portrait, or
+a list of what to look for, tends to return it confirmed.
+
+### Decision
+
+Each run gives the model the sample and nothing else: no profile, no preference
+entries, no earlier portrait, no qualities.
+
+### Consequences
+
+- A wrong claim lasts one run at most, unless the messages keep supporting it.
+- The user's lasting word is the profile's Pinned section, not an edit to the portrait.
+- Cost: two runs can word the same habit differently, or disagree at the margin, and
+  how much is not measured.
+
+## Every claim cites messages and the job checks the citations
+
+**Recorded:** 2026-12 · [ORB-34427]
+**Principles:** CP-1, CP-5: a statement about a person must be traceable to what they wrote
+
+### Context
+
+Scribe's records cite their sources. A portrait is a model's judgement of a person,
+which is the kind of text most likely to be believed without checking. In the trial
+every claim carried message numbers, and the 20 looked up were real and said what was
+claimed.
+
+### Decision
+
+The model cites sample numbers for every claim. The job refuses a citation that is not
+in the sample, and refuses a line that cites fewer than three messages. Stored
+citations point at the session and message.
+
+### Consequences
+
+- A reader can open the messages behind any claim.
+- A line cannot rest on a single remark.
+- Cost: the check proves a cited message exists, not that it supports the claim.
+
+## A session is shown the lines, not the portrait
+
+**Recorded:** 2026-12 · [ORB-34427]
+**Principles:** CP-4: a session reads seven lines it can act on, not several thousand characters about a person
+
+### Context
+
+The brief carries the profile in full to every session. A portrait runs to several
+thousand characters, most of which describes the user without changing what an agent
+does. It can also say things about a person that have no place in every session's
+opening page.
+
+### Decision
+
+Only the lines enter the profile, and so the brief. The portrait stays in
+`memory/portrait.md` and is printed on request.
+
+### Consequences
+
+- The brief grows by at most seven lines.
+- The lines are descriptions to adapt to. An instruction or a preference entry wins,
+  and Pinned wins over a line.
+- Cost: the portrait is not private from agents. Any agent that can run `scribe` can
+  print it.
+
+## The memory rule on sensitive content applies unchanged
+
+**Recorded:** 2026-12 · [ORB-34427]
+**Principles:** CP-3: one rule for what memory never keeps
+
+### Context
+
+Memory never keeps credentials, money, health details or other people's identifying
+details. A cold read of someone's messages will meet all four.
+
+### Decision
+
+The portrait is checked against the same rule, by the same model-free redactor and
+word lists. It may describe a pattern of behaviour, including an unflattering one,
+when it cites the messages.
+
+### Consequences
+
+- A portrait can be blunt about how a person works and silent about their finances.
+- Cost: a claim that needs a refused detail to make sense is dropped whole.
+
+## Task References
+
+- [ORB-34427] — wrote the design these decisions belong to.
+- [ORB-34327] — wrote the expectations design the first entry withdraws.
+
+> Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
