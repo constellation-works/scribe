@@ -3,7 +3,7 @@ title: scribe — Overview
 id: DS-00
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-06
+updated_date: 2026-12-08
 last_validated: 2026-11-02
 status: Draft
 stage: building
@@ -15,7 +15,7 @@ summary: A standalone Rust CLI and Orbit plugin that records explicit preference
 tags: [scribe]
 paths: ["crates/**", "plugin/**"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21744, ORB-21404, ORB-23849, ORB-23892, ORB-25977, ORB-25980, ORB-25983, ORB-25987, ORB-27638, ORB-27655, ORB-27656, ORB-27657, ORB-27911, ORB-33403]
+related_artifacts: [ORB-21747, ORB-21744, ORB-21404, ORB-23849, ORB-23892, ORB-25977, ORB-25980, ORB-25983, ORB-25987, ORB-27638, ORB-27655, ORB-27656, ORB-27657, ORB-27911, ORB-33403, ORB-34327]
 ---
 
 # scribe — Overview
@@ -208,9 +208,13 @@ can override.
 
 ## 5. At a glance
 
-This folder is the design for scribe as a whole (`DS-00`). scribe has no separate
-feature folder, so every mechanism is designed here. Where it is heading is in
-[3_vision.md](./3_vision.md).
+This folder is the design for scribe as a whole (`DS-00`). Every mechanism built so
+far is designed here. Where it is heading is in [3_vision.md](./3_vision.md).
+
+Feature folders:
+
+- [expectation](../expectation/1_overview.md): how a user wants agents to behave where
+  that differs from a model's default. Proposed, not built.
 
 | Concern | Where it lives | Slice |
 |---------|--------------------|-------|
@@ -232,6 +236,7 @@ feature folder, so every mechanism is designed here. Where it is heading is in
 ## Task References
 
 - [ORB-21747] — designed the standalone scribe plugin.
+- [ORB-34327] — designed expectations, the first feature folder.
 - [ORB-21744] — the orbit-office scribe redesign this plugin supersedes (archived).
 - [ORB-21404] — the on-call task the scribe redesign was spawned from.
 - [ORB-23849] — session links between session records.
