@@ -109,8 +109,8 @@ impl<'s, A: Access> Proposals<'s, A> {
     }
 }
 
-/// The writes, on the repository a [`Tx`](super::Tx) gives: a
-/// [`Snapshot`](super::Snapshot)'s cannot write.
+/// The writes, on the repository a [`Tx`](crate::Tx) gives: a
+/// [`Snapshot`](crate::Snapshot)'s cannot write.
 impl Proposals<'_, ReadWrite> {
     /// Write the proposals that changed against the stored ones, in the
     /// write under way.

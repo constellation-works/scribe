@@ -89,7 +89,7 @@ impl<'s, A: Access> Entries<'s, A> {
     pub fn all(&self) -> Result<(Vec<Entry>, Vec<Skipped>)> {
         let read = self.read_context();
         let Some(rows) = read.read_db(documents::entries)? else {
-            read.missing.refuse()?;
+            read.refuse_missing_database()?;
             return Ok((Vec::new(), Vec::new()));
         };
         let mut entries = Vec::new();
@@ -123,7 +123,7 @@ impl<'s, A: Access> Entries<'s, A> {
                 }
             }
         } else {
-            read.missing.refuse()?;
+            read.refuse_missing_database()?;
         }
         Err(Error::EntryNotFound {
             id: id.clone(),
@@ -186,8 +186,8 @@ impl<'s, A: Access> Entries<'s, A> {
     }
 }
 
-/// The writes, on the repository a [`Tx`](super::Tx) gives: a
-/// [`Snapshot`](super::Snapshot)'s cannot write.
+/// The writes, on the repository a [`Tx`](crate::Tx) gives: a
+/// [`Snapshot`](crate::Snapshot)'s cannot write.
 impl Entries<'_, ReadWrite> {
     /// Write `entry` in the transaction under way; `new` refuses to replace
     /// an existing row, since ids come from the listing and a taken id means

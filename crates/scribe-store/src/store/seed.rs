@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::Store;
-use super::db;
 use crate::codec;
+use crate::driver::sqlite;
 use crate::error::{Error, Result};
 use crate::proposal::Proposal;
 use crate::session::{SessionControl, SessionId};
@@ -54,7 +54,7 @@ impl Store {
                     crate::repository::sessions::put_record(conn, path, &record)?;
                 } else {
                     let entry = codec::decode_entry(path, text.as_bytes())?;
-                    let fail = |e| db::db_error("seed", path, e);
+                    let fail = |e| sqlite::db_error("seed", path, e);
                     crate::repository::documents::put_entry(conn, path, &entry, false, fail)?;
                 }
             }
@@ -63,7 +63,7 @@ impl Store {
     }
 }
 
-fn seed_document(conn: &db::Conn, path: &Path, text: &str) -> Result<()> {
+fn seed_document(conn: &sqlite::Conn, path: &Path, text: &str) -> Result<()> {
     let doc: Document = serde_json::from_str(text).map_err(|e| Error::corrupt(path, e))?;
     if doc.format != codec::FORMAT {
         return Err(codec::shape(
@@ -80,7 +80,7 @@ fn seed_document(conn: &db::Conn, path: &Path, text: &str) -> Result<()> {
         let mut after = before.clone();
         after.extend(proposals);
         codec::check_proposals(path, &after)?;
-        let fail = |e| db::db_error("seed", path, e);
+        let fail = |e| sqlite::db_error("seed", path, e);
         crate::repository::documents::put_claims(conn, path, &before, &after, fail)?;
     }
     if doc.sessions.is_some() || doc.codex_cursors.is_some() {

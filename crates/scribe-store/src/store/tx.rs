@@ -30,14 +30,17 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use time::OffsetDateTime;
 
-use crate::Store;
-use crate::db;
-use crate::driver::sqlite::{DB_FILE, scope};
+use super::Store;
+use crate::driver::files;
+use crate::driver::sqlite::{self, DB_FILE, WriteConn, scope};
 use crate::error::{Error, Result};
 use crate::legacy::forget;
 use crate::legacy::import::{self, ImportCheck, ImportFacts, Imported, Move};
-use crate::repository::stamps;
-use crate::{Entry, Proposal, SessionErasure, SessionId, Tx};
+use crate::repository::{
+    Entries, Groups, Later, Marks, Memory, Messages, Pickups, Proposals, ReadWrite, Sessions, Tags,
+    WriteContext, stamps,
+};
+use crate::{Entry, Proposal, SessionErasure, SessionId};
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
@@ -48,14 +51,14 @@ thread_local! {
 
 /// What a write leaves to do once it commits.
 #[derive(Debug, Default)]
-pub(crate) struct After {
+struct After {
     /// Apply the memory journals left open.
-    pub(crate) journals: bool,
+    journals: bool,
     /// Archive directories (and leftover files) whose records are now in
     /// the archive tables, to remove.
-    pub(crate) archive_removals: Vec<PathBuf>,
+    archive_removals: Vec<PathBuf>,
     /// Rewrite the format stamps.
-    pub(crate) stamp: bool,
+    stamp: bool,
 }
 
 /// The write transaction of this thread, until its command ends.
@@ -73,7 +76,7 @@ struct Pending {
 
 /// The transaction, once the first write began it.
 struct Open {
-    conn: Rc<cw_sqlite::Writer>,
+    conn: Rc<WriteConn>,
     scope: scope::Scope,
 }
 
@@ -108,11 +111,54 @@ impl Store {
     /// Run test setup on the connection of the write under way, beginning
     /// it if needed.
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn with_conn<T>(&self, f: impl FnOnce(&db::Conn, &Path) -> Result<T>) -> Result<T> {
+    pub(crate) fn with_conn<T>(
+        &self,
+        f: impl FnOnce(&sqlite::Conn, &Path) -> Result<T>,
+    ) -> Result<T> {
         self.write_step(|| {
             let conn = self.begin()?;
             f(&conn, &self.root.join(DB_FILE))
         })
+    }
+
+    /// Run `f` as one store write with a [`Tx`] for its reads and writes: the
+    /// store's lock and `BEGIN IMMEDIATE` are taken before `f` runs, inside
+    /// the command's transaction when there is one ([`Store::transaction`]),
+    /// and `f`'s writes commit when it returns `Ok`; an `Err` rolls back
+    /// everything `f` wrote. No model call may run inside.
+    ///
+    /// # Errors
+    ///
+    /// `f`'s error, and [`Store::transaction`]'s.
+    pub fn write<T, E: From<Error>>(
+        &self,
+        f: impl FnOnce(&Tx<'_>) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        self.step(|| self.in_tx(f))
+    }
+
+    /// [`Store::write`] that keeps its committed result when the cleanup after
+    /// the commit fails, and returns that cleanup's outcome beside it: the
+    /// store's write-with-cleanup step. Run it outside a pending write, so
+    /// the commit is its own.
+    ///
+    /// # Errors
+    ///
+    /// `f`'s error, and [`Store::transaction`]'s.
+    pub fn write_with_cleanup<T>(
+        &self,
+        f: impl FnOnce(&Tx<'_>) -> Result<T>,
+    ) -> Result<(T, Result<()>)> {
+        self.write_step_with_cleanup(|| self.in_tx(f))
+    }
+
+    /// The connection and after-commit port of the write under way.
+    pub(crate) fn write_context<'s>(
+        &'s self,
+        conn: &'s WriteConn,
+        path: &'s Path,
+    ) -> WriteContext<'s> {
+        WriteContext::new(self.read().context(), conn, path, request_after_commit)
     }
 
     /// Whether `store migrate` has anything to move or recover, without
@@ -183,53 +229,6 @@ impl Store {
         self.transaction_with_cleanup(Move::AtWrite, None, OffsetDateTime::now_utc(), f)
     }
 
-    /// [`Store::transaction`] making `mode`'s move, dated `now`; `check`
-    /// is `store migrate`'s.
-    pub(crate) fn transaction_as<T, E: From<Error>>(
-        &self,
-        mode: Move,
-        check: Option<ImportCheck>,
-        now: OffsetDateTime,
-        f: impl FnOnce() -> std::result::Result<T, E>,
-    ) -> std::result::Result<T, E> {
-        let (value, cleanup) = self.transaction_with_cleanup(mode, check, now, f)?;
-        cleanup?;
-        Ok(value)
-    }
-
-    /// Run `f` as one store write: inside the command's transaction when
-    /// there is one, else in a transaction of its own. A refusal rolls back
-    /// everything `f` wrote.
-    pub(crate) fn write_step<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
-        self.step(f)
-    }
-
-    /// [`Store::write_step`] for any error a store error converts into: the
-    /// same lock, transaction and savepoint ([`Store::write`] runs on it).
-    pub(crate) fn step<T, E: From<Error>>(
-        &self,
-        f: impl FnOnce() -> std::result::Result<T, E>,
-    ) -> std::result::Result<T, E> {
-        self.transaction(|| {
-            let conn = self.begin()?;
-            let step = scope::Tx::begin(&conn, &self.root.join(DB_FILE), "write to")?;
-            let out = f()?;
-            step.commit()?;
-            Ok(out)
-        })
-    }
-
-    /// Run a write and retain its committed result even if cleanup fails.
-    /// The caller must run outside a pending write to observe the commit.
-    pub(crate) fn write_step_with_cleanup<T>(
-        &self,
-        f: impl FnOnce() -> Result<T>,
-    ) -> Result<(T, Result<()>)> {
-        self.transaction_with_cleanup(Move::AtWrite, None, OffsetDateTime::now_utc(), || {
-            self.write_step(f)
-        })
-    }
-
     /// Whether a write transaction is pending on this thread for this
     /// store (begun or not): the transaction state [`Store::write`] keeps.
     #[must_use]
@@ -251,27 +250,71 @@ impl Store {
         })
     }
 
+    /// Run `f` with a [`Tx`] on the connection of the write under way, which
+    /// the caller's step has begun.
+    fn in_tx<T, E: From<Error>>(
+        &self,
+        f: impl FnOnce(&Tx<'_>) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        let conn = sqlite::open_writer(&self.root, self.lock_wait)?;
+        let path = self.root.join(DB_FILE);
+        let write = self.write_context(&conn, &path);
+        f(&Tx { write })
+    }
+
+    /// [`Store::transaction`] making `mode`'s move, dated `now`; `check`
+    /// is `store migrate`'s.
+    fn transaction_as<T, E: From<Error>>(
+        &self,
+        mode: Move,
+        check: Option<ImportCheck>,
+        now: OffsetDateTime,
+        f: impl FnOnce() -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        let (value, cleanup) = self.transaction_with_cleanup(mode, check, now, f)?;
+        cleanup?;
+        Ok(value)
+    }
+
+    /// Run `f` as one store write: inside the command's transaction when
+    /// there is one, else in a transaction of its own. A refusal rolls back
+    /// everything `f` wrote.
+    fn write_step<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.step(f)
+    }
+
+    /// [`Store::write_step`] for any error a store error converts into: the
+    /// same lock, transaction and savepoint ([`Store::write`] runs on it).
+    fn step<T, E: From<Error>>(
+        &self,
+        f: impl FnOnce() -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        self.transaction(|| {
+            let conn = self.begin()?;
+            let step = scope::Tx::begin(&conn, &self.root.join(DB_FILE), "write to")?;
+            let out = f()?;
+            step.commit()?;
+            Ok(out)
+        })
+    }
+
+    /// Run a write and retain its committed result even if cleanup fails.
+    /// The caller must run outside a pending write to observe the commit.
+    fn write_step_with_cleanup<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<(T, Result<()>)> {
+        self.transaction_with_cleanup(Move::AtWrite, None, OffsetDateTime::now_utc(), || {
+            self.write_step(f)
+        })
+    }
+
     /// The connection of the transaction under way, if it began.
-    pub(crate) fn open_conn(&self) -> Option<Rc<cw_sqlite::Writer>> {
+    fn open_conn(&self) -> Option<Rc<WriteConn>> {
         with_pending(&self.root, |p| {
             p.and_then(|p| p.open.as_ref().map(|o| Rc::clone(&o.conn)))
         })
     }
 
-    /// Note work for after the commit of the pending write; `false` when
-    /// there is none, so the caller does it now.
-    pub(crate) fn after(&self, f: impl FnOnce(&mut After)) -> bool {
-        with_pending(&self.root, |pending| match pending {
-            Some(pending) if pending.open.is_some() => {
-                f(&mut pending.after);
-                true
-            }
-            _ => false,
-        })
-    }
-
     /// What the pending write's move did, once it began.
-    pub(crate) fn moved_now(&self) -> Option<crate::Imported> {
+    fn moved_now(&self) -> Option<crate::Imported> {
         with_pending(&self.root, |p| p.and_then(|p| p.moved.clone()))
     }
 
@@ -355,13 +398,13 @@ impl Store {
 
     /// Begin the pending transaction at its first write, moving any record
     /// kind still in files in first; or the one already begun.
-    fn begin(&self) -> Result<Rc<cw_sqlite::Writer>> {
+    fn begin(&self) -> Result<Rc<WriteConn>> {
         if let Some(conn) = self.open_conn() {
             return Ok(conn);
         }
-        self.prepare_dir(&self.root)?;
+        files::prepare_dir(&self.root)?;
         let path = self.root.join(DB_FILE);
-        let conn = Rc::new(db::open_new_writer(&self.root, self.lock_wait)?);
+        let conn = Rc::new(sqlite::open_new_writer(&self.root, self.lock_wait)?);
         scope::begin_outer(&conn, &path)?;
         let scope = scope::Scope::enter(&self.root, Rc::clone(&conn));
         let begun = with_pending(&self.root, |pending| {
@@ -396,7 +439,7 @@ impl Store {
     /// removed and open memory journals applied.
     fn after_commit(&self, after: After, _now: OffsetDateTime, truncate: bool) -> Result<()> {
         if truncate {
-            db::truncate_wal_of(&self.root, self.lock_wait)?;
+            sqlite::truncate_wal_of(&self.root, self.lock_wait)?;
         }
         #[cfg(any(test, feature = "test-support"))]
         if !after.archive_removals.is_empty() && CRASH_BEFORE_REMOVAL.with(|c| c.replace(false)) {
@@ -410,13 +453,81 @@ impl Store {
             import::remove_archive(&self.root, path)?;
         }
         if after.stamp || !after.archive_removals.is_empty() {
-            stamps::stamp_format(&self.root, self)?;
+            stamps::stamp_format(&self.root, request_after_commit)?;
         }
         if after.journals {
             crate::repository::memory::crash_after_commit(&self.root)?;
             self.write(|tx| tx.memory().replay_open())?;
         }
         Ok(())
+    }
+}
+
+/// The reads and writes of one store transaction ([`Store::write`]). Its
+/// reads see the transaction's own pending writes.
+#[derive(Clone, Copy, Debug)]
+pub struct Tx<'s> {
+    write: WriteContext<'s>,
+}
+
+impl<'s> Tx<'s> {
+    /// The context of the transaction under way.
+    pub(crate) fn context(&self) -> WriteContext<'s> {
+        self.write
+    }
+
+    /// Session groups and their seats.
+    #[must_use]
+    pub fn groups(&self) -> Groups<'s, ReadWrite> {
+        self.write.groups()
+    }
+
+    /// Entries: notes, findings, handoffs, decisions and open items.
+    #[must_use]
+    pub fn entries(&self) -> Entries<'s, ReadWrite> {
+        Entries::new(self.write)
+    }
+
+    /// Session records, numbers, and on/off state.
+    #[must_use]
+    pub fn sessions(&self) -> Sessions<'s, ReadWrite> {
+        self.write.sessions()
+    }
+
+    /// Stored session messages.
+    #[must_use]
+    pub fn messages(&self) -> Messages<'s, ReadWrite> {
+        Messages::new(self.write)
+    }
+
+    /// The descriptive memory.
+    #[must_use]
+    pub fn memory(&self) -> Memory<'s, ReadWrite> {
+        self.write.memory()
+    }
+
+    /// Proposals and claims.
+    #[must_use]
+    pub fn proposals(&self) -> Proposals<'s, ReadWrite> {
+        Proposals::new(self.write)
+    }
+
+    /// The config and the store tags.
+    #[must_use]
+    pub fn tags(&self) -> Tags<'s, ReadWrite> {
+        Tags::new(self.write)
+    }
+
+    /// `#scribe` marker outcomes.
+    #[must_use]
+    pub fn marks(&self) -> Marks<'s, ReadWrite> {
+        Marks::new(self.write)
+    }
+
+    /// Consumer pickups of action entries.
+    #[must_use]
+    pub fn pickups(&self) -> Pickups<'s, ReadWrite> {
+        Pickups::new(self.write)
     }
 }
 
@@ -468,6 +579,21 @@ impl Tx<'_> {
             Ok(erased)
         })
     }
+}
+
+/// Record work on the current write, or return false so the caller runs it now.
+pub(crate) fn request_after_commit(root: &Path, work: Later) -> bool {
+    with_pending(root, |pending| match pending {
+        Some(pending) if pending.open.is_some() => {
+            match work {
+                Later::Journals => pending.after.journals = true,
+                Later::Stamp => pending.after.stamp = true,
+                Later::RemoveArchive(path) => pending.after.archive_removals.push(path),
+            }
+            true
+        }
+        _ => false,
+    })
 }
 
 /// Pop this write's pending entry (and any left above it).

@@ -2,8 +2,9 @@
 
 use std::path::Path;
 
-use crate::store::{ExportFormat, Store};
+use crate::driver::sqlite;
 use crate::testing::{StoreTestInternals, private_tempdir};
+use crate::{ExportFormat, Store};
 
 fn compare_tree(expected: &Path, actual: &Path) {
     let mut names: Vec<_> = std::fs::read_dir(expected)
@@ -54,12 +55,14 @@ fn phase_seven_store_loads_and_exports_unchanged() {
         )
         .unwrap();
     }
-    let db_path = root.join("scribe.db");
     let count = |query: &str| -> i64 {
-        cw_sqlite::rusqlite::Connection::open(&db_path)
-            .unwrap()
-            .query_row(query, [], |row| row.get(0))
-            .unwrap()
+        let (count, _) = sqlite::read(&root, |conn, _, path| {
+            conn.query_row(query, [], |row| row.get(0))
+                .map(Some)
+                .map_err(|error| sqlite::db_error("read", path, error))
+        })
+        .unwrap();
+        count.expect("migrated fixture database is present")
     };
     assert_eq!(count("SELECT count(*) FROM audit"), 5);
     let store = Store::open(&root);

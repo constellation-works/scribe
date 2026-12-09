@@ -120,14 +120,13 @@ decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-pro
 kind = "waiver"
 scope = "vendored read-only canon files under docs/standards/ carry no created_date/updated_date frontmatter"
 
-# --- Debts ---
-
 [[adopt.deviation]]
 rule = "STD-02@10 §R44"
 decision = "docs/design/0-scribe/4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store"
-kind = "debt"
-scope = "remaining db/ modules and forget calls into legacy/ until store-layout slice 10 removes db/"
-until = "ORB-32799"
+kind = "waiver"
+scope = "live forgets call legacy/forget.rs to erase imported archive rows"
+
+# --- Debts ---
 
 [[adopt.deviation]]
 rule = "STD-09@6 §R8"

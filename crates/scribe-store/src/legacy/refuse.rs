@@ -10,6 +10,10 @@ use crate::{
     TAGS_FILE,
 };
 
+/// The legacy issue records' directory: a file store kind removed in
+/// phase 2, refused like the rest of a file store.
+const ISSUES_DIR: &str = "issues";
+
 /// The legacy memory items' directory entries (`memory/m-<n>.md`).
 const LEGACY_MEMORY_PREFIX: &str = "m-";
 
@@ -23,7 +27,7 @@ pub(crate) fn file_store_items(root: &Path) -> Result<Vec<String>> {
     if !files::inspect_root(root)? {
         return Ok(items);
     }
-    for dir in [SESSIONS_DIR, ENTRIES_DIR, crate::ISSUES_DIR] {
+    for dir in [SESSIONS_DIR, ENTRIES_DIR, ISSUES_DIR] {
         if cw_fs::inspect_dir(&root.join(dir))? {
             items.push(dir.to_owned());
         }

@@ -1,7 +1,7 @@
 //! `scribe.db`: the SQLite database beside the files
 //! (docs/design/0-scribe/2_design.md §15.7). Phase 4 keeps the session pass's
 //! messages here, with an FTS5 index for BM25 search, and creates the
-//! memory tables phase 5 fills. With `db/`, the only module that uses
+//! memory tables phase 5 fills. This is the only unit that uses
 //! `cw-sqlite` and its re-exported `rusqlite`
 //! (scripts/check-dependency-direction.sh).
 //!
@@ -41,6 +41,9 @@ pub(crate) use cw_sqlite::rusqlite::{
 
 /// The database's file name under the store root.
 pub const DB_FILE: &str = "scribe.db";
+
+/// The default SQLite writer wait and per-session advisory lock wait (STD-03 R7).
+pub(crate) const DEFAULT_LOCK_WAIT: Duration = Duration::from_secs(10);
 
 /// A `scribe.db` connection, as the store's writers hold it.
 pub(crate) type Conn = Connection;
@@ -162,7 +165,7 @@ pub(crate) fn read<T: Default>(
         return Ok((f(&writer, writer.version(), &path)?, false));
     }
     let started = Instant::now();
-    let reader = match database(root, crate::DEFAULT_LOCK_WAIT).read() {
+    let reader = match database(root, DEFAULT_LOCK_WAIT).read() {
         Ok(reader) => reader,
         Err(cw_sqlite::Error::Missing { .. }) => return Ok((T::default(), false)),
         Err(e) => return Err(from_sqlite_error(e, started)),
@@ -262,7 +265,7 @@ pub fn db_error(action: &'static str, path: &Path, e: rusqlite::Error) -> Error 
 pub fn meta(root: &Path) -> Result<Option<(u32, String)>> {
     let path = root.join(DB_FILE);
     let started = Instant::now();
-    let reader = match database(root, crate::DEFAULT_LOCK_WAIT).read() {
+    let reader = match database(root, DEFAULT_LOCK_WAIT).read() {
         Ok(reader) => reader,
         Err(cw_sqlite::Error::Missing { .. }) => return Ok(None),
         Err(e) => return Err(from_sqlite_error(e, started)),

@@ -352,6 +352,15 @@ impl From<cw_fs::Error> for Error {
 /// `Result` with this crate's [`Error`].
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
+/// A record file a listing left out because it did not parse.
+#[derive(Debug)]
+pub struct Skipped {
+    /// The file.
+    pub path: PathBuf,
+    /// Why: always [`Error::Corrupt`], which names the file.
+    pub error: Error,
+}
+
 /// Domain classification of a refused direct write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteRefusal {
