@@ -1808,16 +1808,18 @@ names of its own.
 cataloged-by-name session; the Orbit job `scribe-session-catalog` runs its
 passes to the end (as built, [ORB-28143], [§19.3.3](#1933-session-catalog-scribe-session-catalog-job-and-cli-switch)). Who cataloged
 it is a channel. The CLI records `kind: agent` under the caller's name and
-refuses the reserved names (`daniel`, `scribe`, `consistency`)
+refuses the reserved names (`daniel` (the legacy user name), `user`,
+`scribe`, `consistency`, `session-pass`, and `tag-retired`) with
 `reserved_author`, with or without a terminal. Daniel catalogs as himself
 by typing `/scribe catalog <id>` (an id or a unique prefix) in a Claude
 Code prompt: the `UserPromptSubmit` hook makes the same checks, writes the
-same switch with `cataloged_by: {at, by: {kind: daniel}}` and blocks the
-prompt with what it did, but runs no window, because a catalog can be dozens
+same switch with
+`cataloged_by: {at, by: {kind: user, name: user}}` and blocks the prompt
+with what it did, but runs no window, because a catalog can be dozens
 of model calls. The next `session pass` runs them (a pass of a switch with
 `cataloged_by` runs as a catalog: `origin: catalog`, the attribution
 kept, final and off when the transcript has ended), or `orbit job run
-scribe-session-catalog` runs them now; either keeps Daniel's attribution
+scribe-session-catalog` runs them now; either keeps the user's attribution
 ([4_decisions.md](./4_decisions.md#daniel-writes-only-through-his-typed-prompt-agent-names-are-attribution)):
 
 - The transcript is found and checked as a pass finds it. A session that
@@ -2750,9 +2752,10 @@ with no parsed times is left out, because a date bound is always set.
 `session catalog` checks the transcript and the redactor before it writes
 the switch. `cataloged_by.by` is `{kind: agent, name}` under the caller's
 name, and a reserved name is refused `reserved_author` before the
-transcript is resolved; `{kind: daniel}` comes only from `/scribe catalog
-<id>` (ORB-24030, which replaced an interactive-terminal `--author daniel`
-channel that a faked pty could pass). Age is the last kept message's timestamp, not the file mtime;
+transcript is resolved; `{kind: user, name: user}` comes only from
+`/scribe catalog <id>` (ORB-24030, which replaced an interactive-terminal
+`--author daniel` channel that a faked pty could pass). Age is the last kept
+message's timestamp, not the file mtime;
 at least 24 hours old, the last window is final and the switch turns off
 in the same store lock. A newer transcript stays on and due, and that
 write clears retry backoff. An empty conversation writes no record, leaves
