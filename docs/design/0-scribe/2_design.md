@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-06
+updated_date: 2026-12-09
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
@@ -12,7 +12,7 @@ summary: How the scribe plugin is bounded (one binary; users write through provi
 tags: [scribe, plugin, architecture]
 paths: ["crates/**", "plugin/**", "scripts/**", "Makefile"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-23995, ORB-24005, ORB-26214, ORB-26204, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26642, ORB-26656, ORB-26657, ORB-26826, ORB-26827, ORB-27638, ORB-27655, ORB-27656, ORB-27657, ORB-27911, ORB-28068, ORB-28109]
+related_artifacts: [ORB-21747, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-23995, ORB-24005, ORB-26214, ORB-26204, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26642, ORB-26656, ORB-26657, ORB-26826, ORB-26827, ORB-27638, ORB-27655, ORB-27656, ORB-27657, ORB-27911, ORB-28068, ORB-28109, ORB-33326]
 ---
 
 # scribe — Design
@@ -5568,6 +5568,11 @@ The `not` text also excludes remarks that name no choice and guidance
 explicitly limited to one task, shift or component, and counts a bare
 reference to a brief or spec as no showing of equivalent guidance
 ([decision](./4_decisions.md#the-shipped-preference-not-names-the-exclusions-the-review-found)).
+The `ORB-33326` follow-up design distinguishes recurrence uncertainty on later
+similar tasks from broader applicability to other kinds of work and leaves
+`SHIPPED_CAPTURE` unchanged pending an approved plan and bounded 22-fixture
+replay ([follow-up spec](./specs/preference-claim-review.md#follow-up-design-recurrence-uncertainty-vs-broader-applicability-orb-33326);
+[decision](./4_decisions.md#preference-admission-separates-same-kind-recurrence-from-broader-applicability)).
 Approval stays a separate user action. The same spec sets which claims the
 session-start brief raises (§15.4): only an open proposal an open question
 of the selected project links
@@ -8159,6 +8164,10 @@ Daniel approved §19 on 2026-11-25 with these four answers ("Approve"); its `age
   steps that could go without a job; holds Daniel's words that §19 carries out.
 - [ORB-28109] — the scribe captain's assignment of 2026-11-25; Daniel's
   answers to §19.7 are quoted there.
+- [ORB-33326] — authored the follow-up design distinguishing recurrence on
+  later similar tasks from broader applicability to other kinds of work,
+  evaluated the recorded `f02` and existing fixture datasets, and set the
+  pre-change bounded evaluation protocol without modifying `SHIPPED_CAPTURE`.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 

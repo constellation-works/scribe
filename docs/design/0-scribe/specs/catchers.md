@@ -1,7 +1,7 @@
 ---
 type: design
 summary: "Spec: catchers — the [tags.<tag>.capture] fields (from, route, triggers, criteria, not, max_open), how the session pass applies them, the shipped preferences, standard and rule catchers, and example catchers (orbit, todo, issue, idea) that are config only"
-last_validated: 2026-11-26
+last_validated: 2026-12-09
 ---
 
 # Spec: Catchers
@@ -134,8 +134,12 @@ The judgment is scored by the live replay of
 five independent stores per fixture and prompt on the configured session
 distillation crew, from the same fixture store, recording the pre-apply
 model candidates, the supplied exclusions and the final counts. Change the
-shipped `not` only with that comparison, and report every outcome per
-fixture. A split result is instability.
+shipped `criteria` or `not` only with that comparison, and report every outcome per
+fixture. A split result is instability. The `ORB-33326` follow-up design for
+`f02-planner-hold` ([recurrence vs. broader applicability](./preference-claim-review.md#follow-up-design-recurrence-uncertainty-vs-broader-applicability-orb-33326))
+keeps `SHIPPED_CAPTURE` unchanged and defers any new live replay until an
+approved plan authorizes a wording candidate under that bounded 22-fixture
+protocol.
 
 `rule` (alias `rules`) holds operating rules for agents across sessions and hosts, in the user's words, including scope and source. Rules for code or documentation belong under `standard`. It ships with the same capture settings as `standard`.
 
