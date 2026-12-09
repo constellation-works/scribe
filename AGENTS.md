@@ -18,6 +18,7 @@ scribe is a standalone Rust CLI and Orbit plugin that records explicitly marked 
 - `make ci-fast`, `make ci-lint`, and `make goldens` must pass before review.
 - After changing help or output, run `make goldens UPDATE=1` and review the diff as a contract change.
 - `make ci` runs the full test and doctest suite in CI on Linux and macOS.
+- [docs/development.md](docs/development.md) lists each gate target, the optional local tools and the layout of the tree.
 - A change to `npm/` or `scripts/smoke-npm-install.sh` also passes `npm test --prefix npm` and `scripts/smoke-npm-install.sh --local-package-check`.
 
 ## Code

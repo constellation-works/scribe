@@ -110,6 +110,7 @@ Audited mutating commands that reach admission leave audit lines in `audit.jsonl
 ## Learn more
 
 - [Guide](docs/guide.md) — Claude Code, Codex, Antigravity and Orbit install, the commands, and the data directory.
+- [Development](docs/development.md) — where the repository came from, its layout, and the local gates.
 - [Overview](docs/design/0-scribe/1_overview.md) — what scribe is for.
 - [Design](docs/design/0-scribe/2_design.md) — how the pieces work.
 - [Store and configuration](docs/design/0-scribe/specs/store.md) — directory layout and every config key.
