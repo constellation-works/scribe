@@ -1,4 +1,4 @@
-.PHONY: help build test goldens fmt fmt-check clippy deny structure readme-links feature-board-check feature-board standards-check ci-fast ci-lint ci install update-plugins clean
+.PHONY: help build test goldens fmt fmt-check clippy deny structure readme-links docs-index-check docs-index feature-board-check feature-board standards-check ci-fast ci-lint ci install update-plugins clean
 
 CARGO ?= cargo
 # Every build uses the committed Cargo.lock as is; a stale lock fails instead
@@ -29,12 +29,13 @@ endef
 help:
 	@echo "scribe make targets"
 	@echo ""
-	@echo "  make ci-fast          Pre-handoff gate: fmt, structure, readme-links, feature-board, standards-check (no Scribe product crate build; compiles Clippy and rustc fixtures, needs clippy)"
+	@echo "  make ci-fast          Pre-handoff gate: fmt, structure, readme-links, docs-index, feature-board, standards-check (no Scribe product crate build; compiles Clippy and rustc fixtures, needs clippy)"
 	@echo "  make ci-lint          clippy -D warnings (required) + cargo-deny (skipped locally if not installed)"
 	@echo "  make test             All tests (nextest when installed, else cargo test) + doctests"
 	@echo "  make goldens          Compare --help and output goldens with the built binary"
 	@echo "  make goldens UPDATE=1 Regenerate goldens after an intended surface change"
 	@echo "  make standards-check  Run the vendored standards check (docs/standards/check.sh)"
+	@echo "  make docs-index       Regenerate docs/INDEX.md"
 	@echo "  make feature-board    Regenerate docs/design/FEATURES.md"
 	@echo "  make ci               Everything above; what CI runs"
 	@echo "  make update-plugins   Refresh the installed Claude Code, Codex and Antigravity plugins from this checkout"
@@ -89,11 +90,17 @@ structure:
 	./scripts/tests/check-release-versions.sh
 	./scripts/tests/check-make-install.sh
 
-# STD-09 R12: every relative link, heading anchor and image path in README.md
-# resolves, in Markdown and in HTML href, src and srcset. External URLs are not
-# checked: the gate needs no network.
+# STD-09 R12, R17: every relative link, heading anchor and image path in README.md
+# and covered root and docs/ Markdown files resolves, in Markdown and in HTML
+# href, src and srcset. External URLs are not checked: the gate needs no network.
 readme-links:
 	python3 scripts/check-readme-links.py
+
+docs-index-check:
+	python3 scripts/generate-docs-index.py --check
+
+docs-index:
+	python3 scripts/generate-docs-index.py
 
 feature-board-check:
 	python3 scripts/generate-feature-board.py --check
@@ -170,7 +177,7 @@ standards-check:
 # the Scribe crates: the Clippy cases need cargo clippy, so the gate needs it,
 # and the rustc cases compile fixture files directly. Goldens need the binary, so
 # they are their own target.
-ci-fast: fmt-check structure readme-links feature-board-check standards-check
+ci-fast: fmt-check structure readme-links docs-index-check feature-board-check standards-check
 
 ci-lint: clippy deny
 

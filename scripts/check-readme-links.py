@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""scripts/check-readme-links.py [root] — STD-09 R12: every relative link,
-heading anchor and image path in README.md resolves on the checked-out tree.
+"""scripts/check-readme-links.py [root] — STD-09 R12 & R17: every relative link,
+heading anchor and image path in README.md and every root and docs/ Markdown
+file that STD-09 R15 covers resolves on the checked-out tree.
 
 Checked: Markdown links and images, reference definitions, and the href, src
-and srcset attributes of HTML tags. A fragment is checked against the README's
-own headings and anchors, or against the headings of the Markdown file it names.
+and srcset attributes of HTML tags. A fragment is checked against the target
+Markdown file's headings and anchors (or the document's own when path is empty).
 Not checked: URLs with a scheme or host (http, https, mailto, ...), which need
 the network.
 
@@ -27,6 +28,7 @@ from urllib.parse import unquote, urlsplit
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.DOTALL)
 # A backtick fence line carries no backtick after it: "```x```" is a code span.
 FENCE_OPEN = re.compile(r"^\s*(`{3,}(?=[^`]*$)|~{3,})")
+YAML_FRONTMATTER = re.compile(r"\A---\n.*?\n---(?:\n|\Z)", re.DOTALL)
 LINK = re.compile(
     r"!?\[(?:[^\[\]\\]|\\.|\[[^\[\]]*\])*\]"
     r"\(\s*(?:<(?P<angle>[^>\n]+)>|"
@@ -41,9 +43,13 @@ ATTRIBUTE = re.compile(
     r"""\s([A-Za-z_:][-A-Za-z0-9_:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?"""
 )
 LINKED_ATTRIBUTES = ("href", "src", "srcset")
-NAMED_ANCHOR = re.compile(r"""<[A-Za-z][^>]*?\s(?:id|name)\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
+NAMED_ANCHOR = re.compile(
+    r"""<[A-Za-z][^>]*?\s(?:id|name)\s*=\s*["']([^"']+)["']""", re.IGNORECASE
+)
 ATX_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
 SETEXT_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
+
+ROOT_AGENT_FILES = {"AGENTS.md", "CLAUDE.md", "GEMINI.md"}
 
 
 def blank(match):
@@ -52,7 +58,8 @@ def blank(match):
 
 
 def mask(text):
-    """Blank HTML comments and fenced code blocks, which are not live links."""
+    """Blank YAML frontmatter, HTML comments and fenced code blocks, which are not live links."""
+    text = YAML_FRONTMATTER.sub(blank, text, count=1)
     text = re.sub(r"<!--.*?-->", blank, text, flags=re.DOTALL)
     lines = text.splitlines(keepends=True)
     fence = None
@@ -75,8 +82,9 @@ def slug_of(heading):
     text = re.sub(r"<[^>]*>", "", text)
     text = re.sub(r"(?<!\w)(_+)(.+?)\1(?!\w)", r"\2", text)
     text = unescape(text.replace("*", "").replace("~", "")).strip().lower()
-    kept = "".join(char for char in text
-                   if char in " -_" or unicodedata.category(char)[0] in "LNM")
+    kept = "".join(
+        char for char in text if char in " -_" or unicodedata.category(char)[0] in "LNM"
+    )
     return kept.replace(" ", "-")
 
 
@@ -91,8 +99,12 @@ def anchors(text):
         atx = ATX_HEADING.match(line)
         if atx:
             heading = atx[1] or ""
-        elif (index and SETEXT_UNDERLINE.fullmatch(line) and lines[index - 1].strip()
-              and not ATX_HEADING.match(lines[index - 1])):
+        elif (
+            index
+            and SETEXT_UNDERLINE.fullmatch(line)
+            and lines[index - 1].strip()
+            and not ATX_HEADING.match(lines[index - 1])
+        ):
             heading = lines[index - 1].strip()
         if heading is None:
             continue
@@ -151,7 +163,7 @@ def destinations(text):
     return found
 
 
-def check_destination(root, document, destination):
+def check_destination(root, document, destination, anchor_cache):
     """Return (error, internal). `error` is a message when the destination does not resolve,
     else None; `internal` is False for an external URL, which is not checked."""
     destination = unescape(re.sub(r"\\(.)", r"\1", destination.strip()))
@@ -160,40 +172,83 @@ def check_destination(root, document, destination):
         return None, False
     path = unquote(url.path)
     if path:
-        target = exact_path(root, path.lstrip("/"))
+        if path.startswith("/"):
+            relative = path.lstrip("/")
+        else:
+            doc_dir = document.parent.relative_to(root).as_posix()
+            relative = path if doc_dir == "." else f"{doc_dir}/{path}"
+        target = exact_path(root, relative)
         if target is None:
             return f"missing link target: {destination}", True
     else:
         target = document
     if url.fragment and target.is_file() and target.suffix.lower() in (".md", ".markdown"):
-        if unquote(url.fragment) not in anchors(target.read_text(encoding="utf-8")):
+        if target not in anchor_cache:
+            anchor_cache[target] = anchors(target.read_text(encoding="utf-8"))
+        if unquote(url.fragment) not in anchor_cache[target]:
             return f"missing heading anchor: {destination}", True
     return None, True
 
 
+def collect_documents(root):
+    """Return README.md followed by all root and docs/ Markdown files covered by STD-09 R15."""
+    documents = [root / "README.md"]
+    for path in sorted(root.glob("*.md")):
+        if not path.is_file() or path.name == "README.md" or path.name in ROOT_AGENT_FILES:
+            continue
+        if path.name == "CHANGELOG.md":
+            # CHANGELOG.md is compiled at release time and holds a narrowed §R15 debt.
+            lines = path.read_text(encoding="utf-8").splitlines()
+            if not lines or lines[0] != "---":
+                continue
+        documents.append(path)
+
+    docs_dir = root / "docs"
+    if docs_dir.is_dir():
+        for path in sorted(docs_dir.rglob("*.md")):
+            if not path.is_file():
+                continue
+            parts = path.relative_to(root).parts
+            if len(parts) >= 2 and parts[1] == "standards":
+                continue
+            if len(parts) >= 3 and parts[1] == "design" and parts[2] == "_templates":
+                continue
+            documents.append(path)
+    return documents
+
+
 def check(root):
-    document = root / "README.md"
-    if not document.is_file():
+    readme = root / "README.md"
+    if not readme.is_file():
         print("readme-links: README.md is missing", file=sys.stderr)
         return 1
-    text = document.read_text(encoding="utf-8")
-    masked = mask(text)
+
+    documents = collect_documents(root)
+    anchor_cache = {}
     errors = []
     checked = 0
-    for offset, destination in destinations(masked):
-        error, internal = check_destination(root, document, destination)
-        if internal:
-            checked += 1
-        if error:
-            line = masked.count("\n", 0, offset) + 1
-            errors.append(f"README.md:{line}: {error}")
+    for document in documents:
+        rel_doc = document.relative_to(root).as_posix()
+        text = document.read_text(encoding="utf-8")
+        masked = mask(text)
+        for offset, destination in destinations(masked):
+            error, internal = check_destination(root, document, destination, anchor_cache)
+            if internal:
+                checked += 1
+            if error:
+                line = masked.count("\n", 0, offset) + 1
+                errors.append(f"{rel_doc}:{line}: {error}")
+
     for error in errors:
         print(error, file=sys.stderr)
     if errors:
-        print(f"readme-links: {len(errors)} broken references in README.md (add or fix the "
-              "path, anchor or case; STD-09 R12)", file=sys.stderr)
+        print(
+            f"readme-links: {len(errors)} broken references across root/docs "
+            "(add or fix the path, anchor or case; STD-09 R12, R17)",
+            file=sys.stderr,
+        )
         return 1
-    print(f"readme-links: ok ({checked} relative references)")
+    print(f"readme-links: ok ({checked} relative references across {len(documents)} files)")
     return 0
 
 

@@ -1,6 +1,8 @@
 ---
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
+created_date: 2026-11-24
+updated_date: 2026-12-09
 last_validated: 2026-12-05
 ---
 

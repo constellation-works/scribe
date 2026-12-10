@@ -1,3 +1,10 @@
+---
+type: guide
+summary: How to prepare, tag, verify, and promote a scribe release, publish @orbit-tools/scribe to npm, and handle hotfixes.
+created_date: 2026-11-29
+updated_date: 2026-12-09
+---
+
 # Releasing scribe
 
 How to cut a scribe release. Release preparation (steps 1–6) is ordinary work an authorized task can do. Tagging, publishing and promoting to `main` (steps 7–10) and [publishing to npm](#publish-to-npm) belong to Daniel alone; an agent never runs them.

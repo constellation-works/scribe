@@ -1,3 +1,10 @@
+---
+type: design
+summary: Format, playback behavior, synthetic cases, and redaction procedure for deterministic session-rebuild replay fixtures.
+created_date: 2026-11-10
+updated_date: 2026-12-09
+---
+
 # Session rebuild replay fixtures
 
 Three rebuild fixes in a row passed their own tests and then failed on a

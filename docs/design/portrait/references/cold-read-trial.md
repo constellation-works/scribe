@@ -1,6 +1,8 @@
 ---
 type: design
 summary: "The trial behind the portrait: one model read 1,200 of one user's typed messages cold and wrote a profile with citations, compared against a hand reading of the same history."
+created_date: 2026-12-08
+updated_date: 2026-12-08
 last_validated: 2026-12-08
 ---
 
