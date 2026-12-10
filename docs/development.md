@@ -72,7 +72,10 @@ alias-scoping fixtures compile with `rustc --edition=2024 --emit=metadata` and
 need only `rustc`. Neither fixture group builds the Scribe crate; the script
 holds the individual cases. The install-target checks in
 `scripts/tests/check-make-install.sh` also compile a one-file fixture crate
-named `scribe`, not the Scribe crate.
+named `scribe`, not the Scribe crate. `scripts/tests/check-cleanup-branches.sh`
+builds scratch repositories and checks that `make cleanup-branches CONFIRM=1`
+saves staged and working-tree changes (a second `.index.patch` when they differ)
+before removing a worktree.
 `make ci-lint` runs `clippy`. A missing component fails the gate rather than
 skipping it (STD-04 R10); add it with `rustup component add clippy`. The Clippy
 fixtures first fetch the locked kit dependencies, so a cold cargo cache needs

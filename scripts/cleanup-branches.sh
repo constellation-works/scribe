@@ -6,7 +6,8 @@
 # and changes nothing.
 #
 # With --confirm (DESTRUCTIVE): saves each dirty worktree's uncommitted
-# changes as a patch in a reported directory (not deleted), then force-removes
+# changes as a patch in a reported directory (not deleted; staged changes the
+# working tree no longer shows go in a second .index.patch), then force-removes
 # the selected worktrees and force-deletes the selected local branches.
 # Never prompts or reads stdin; --confirm is the only confirmation flag.
 #
@@ -132,9 +133,34 @@ save_worktree_patch() {
         fi
     done <"$untracked_list"
 
-    if [[ ! -s "$patch_file" ]]; then
-        if ! git -C "$wt_path" diff --cached --binary "$base" </dev/null >"$patch_file"; then
-            return 1
+    # `diff $base` collapses the index into the working tree, so a staged change
+    # the working tree later reverses (or alters) leaves no trace in it. Keep the
+    # index state (HEAD -> index) in `<name>.index.patch` when a staged path also
+    # differs between index and working tree. Restore with `git apply` on the main
+    # patch (working tree), then `git apply --cached` on the index patch.
+    local index_patch="${patch_file%.patch}.index.patch"
+    rm -f "$index_patch"
+    local index_state="$inventory_dir/index.patch"
+    local staged_paths="$inventory_dir/staged-paths"
+    if ! git -C "$wt_path" diff --cached --binary "$base" </dev/null >"$index_state"; then
+        return 1
+    fi
+    if [[ -s "$index_state" ]]; then
+        if [[ ! -s "$patch_file" ]]; then
+            # The working tree matches HEAD; the index patch is the only state.
+            cp "$index_state" "$patch_file" || return 1
+        else
+            if ! git -C "$wt_path" diff --cached --name-only -z "$base" </dev/null >"$staged_paths"; then
+                return 1
+            fi
+            local unstaged_rc=0
+            git -C "$wt_path" diff --quiet --pathspec-from-file="$staged_paths" --pathspec-file-nul </dev/null || unstaged_rc=$?
+            if [[ "$unstaged_rc" -gt 1 ]]; then
+                return 1
+            fi
+            if [[ "$unstaged_rc" -eq 1 ]]; then
+                cp "$index_state" "$index_patch" || return 1
+            fi
         fi
     fi
 
@@ -376,7 +402,7 @@ for i in ${selected_wt_indices[@]+"${selected_wt_indices[@]}"}; do
         safe_label=${label//[^A-Za-z0-9._-]/_}
         patch_file="$patch_dir/$(printf '%03d' "$patch_idx")-${safe_label}.patch"
         if ! save_worktree_patch "$wt_path" "$patch_file"; then
-            rm -f "$patch_file"
+            rm -f "$patch_file" "${patch_file%.patch}.index.patch"
             echo "cleanup-branches: failed to save uncommitted changes; keeping dirty worktree: $wt_path" >&2
             failed_items+=("worktree: $wt_path")
             failures=$((failures + 1))
@@ -384,6 +410,9 @@ for i in ${selected_wt_indices[@]+"${selected_wt_indices[@]}"}; do
         fi
         saved_patches=$((saved_patches + 1))
         echo "Saved dirty worktree patch: $patch_file (worktree: $wt_path, branch: $label)"
+        if [[ -s "${patch_file%.patch}.index.patch" ]]; then
+            echo "Saved dirty worktree index patch: ${patch_file%.patch}.index.patch (after git apply of the patch above, run git apply --cached on it)"
+        fi
     fi
 
     echo "Removing worktree: $wt_path (branch: ${branch:-detached})"
