@@ -1,6 +1,8 @@
 ---
 type: design
 summary: "Spec (built): which columns keep the width in scribe's terminal tables, which are left out and in what order, the 80-column fit, and wrapped values in detail views"
+created_date: 2026-11-28
+updated_date: 2026-12-06
 last_validated: 2026-12-04
 ---
 

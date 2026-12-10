@@ -1,6 +1,8 @@
 ---
 type: design
 summary: "How often one user's typed messages react to or correct an agent, and what the corrections cluster into; measured for the withdrawn expectations design and kept as background to the portrait."
+created_date: 2026-12-08
+updated_date: 2026-12-09
 last_validated: 2026-12-08
 ---
 

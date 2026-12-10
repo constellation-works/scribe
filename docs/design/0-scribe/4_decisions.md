@@ -6458,7 +6458,7 @@ binaries have to be proved equal to the release assets.
 - [ORB-33326] — defined the follow-up design distinguishing same-kind recurrence from broader applicability on `f02-planner-hold`, evaluated the recorded datasets, and gated any prompt change on an approved plan and bounded 22-fixture replay.
 - [ORB-33922] — made text Daniel pastes into his own turn count as his for `#scribe` lines, markers, settle instructions and quotes.
 - [ORB-33350] — recorded scribe's format-2 Canon profile, the `STD-07@20` decline, `STD-08@4` and `STD-09@6` adoption, and reconciled `canon.toml` deviations.
-- [ORB-34213] — tracks the `STD-09@6` documentation conformance debt opened at adoption.
+- [ORB-34213] — resolved the `STD-09@6` documentation conformance debt (`§R8`, `§R16`, `§R17`, `§R21`, `§R23`, `§R25`, `§R26`, `§R29`, and `§R15` for all covered root and `docs/` files), leaving only `CHANGELOG.md`'s `§R15` debt for release preparation.
 - [ORB-34214] — tracks the deferred `STD-12@4` and `STD-12@9` source-style and script cleanup debt.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
@@ -7385,14 +7385,16 @@ existing decision anchor, `kind`, and `scope`.
      `SHA256SUMS` and carry no project-doc `type`/`summary`/`created_date`/`updated_date`
      frontmatter.
    - **`STD-09@6` adoption gaps (`§R8`, `§R15`, `§R16`, `§R17`, `§R21`, `§R23`,
-     `§R25`, `§R26`, `§R29` — debt, `until = "ORB-34213"`):** Scribe currently
-     has a 6-step Quick start in `README.md` (`§R8`), root and `docs/` project
+     `§R25`, `§R26`, `§R29` — opened under [ORB-34213]):** Scribe originally
+     had a 6-step Quick start in `README.md` (`§R8`), root and `docs/` project
      Markdown files lacking `type`/`summary`/`created_date`/`updated_date`
-     frontmatter or using `last_updated` (`§R15`, `§R29`), no generated
-     `docs/INDEX.md` (`§R16`), CI link checking limited to `README.md` (`§R17`),
-     a 575-line `ARCHITECTURE.md` without `docs/architecture/` component pages
-     (`§R21`, `§R23`), and no `SECURITY.md` or `CONTRIBUTING.md` (`§R25`,
-     `§R26`). [ORB-34213] tracks closing all of them.
+     frontmatter (`§R15`, `§R29`), no generated `docs/INDEX.md` (`§R16`), CI link
+     checking limited to `README.md` (`§R17`), a 575-line `ARCHITECTURE.md`
+     without `docs/architecture/` component pages (`§R21`, `§R23`), and no
+     `SECURITY.md` or `CONTRIBUTING.md` (`§R25`, `§R26`). [ORB-34213] resolved
+     all of these except `CHANGELOG.md` (`STD-09@6 §R15` debt, `until = "2027-01-09"`),
+     which tasks never edit (`AGENTS.md`, `STD-09@6 §R20`) and which receives
+     frontmatter at the next release preparation.
 2. **Register existing `4_decisions.md` deviations and deferred `STD-12` debt in
    `canon.toml`.**
    - Waivers citing existing entries here: `STD-01@6 §R37`, `STD-02@4 §R28`,
@@ -7420,6 +7422,8 @@ existing decision anchor, `kind`, and `scope`.
 
 - `canon lint`, `canon check`, and `canon status` read every active decline,
   waiver, and debt directly from `canon.toml`.
-- Cost: two proposed follow-up tasks ([ORB-34213] and [ORB-34214]) must be
-  approved and delivered to clear the `debt` entries, and `canon status` will
-  flag them if those tasks close without removing the entries from `canon.toml`.
+- Cost: [ORB-34213] resolved the `STD-09@6` gaps except the narrowed
+  `CHANGELOG.md` `§R15` debt (`until = "2027-01-09"`), which stays until release
+  preparation compiles `CHANGELOG.md`; [ORB-34214] remains open to clear the
+  `STD-12` debt entries, and `canon status` will flag any debt whose `until`
+  target closes without removing the entry from `canon.toml`.
