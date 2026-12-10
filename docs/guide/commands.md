@@ -2,28 +2,28 @@
 type: guide
 summary: List scribe's command lines, and explain how ids and prefixes work and what an id that matches nothing does.
 created_date: 2026-12-09
-updated_date: 2026-12-09
+updated_date: 2026-12-10
 reader: someone who runs scribe by hand or from an agent and wants the exact commands
 question: which commands does scribe have, how do I name an entry or session by id, and what happens when an id matches nothing?
 ---
 
 # Commands
 
-This page lists the `scribe` command lines for entries, tags, proposals, sessions, memory, search and transcripts, for anyone who runs them by hand or from an agent, then explains ids and prefixes.
+This page lists the `scribe` command lines grouped by what you want to do, for anyone who runs them by hand or from an agent, then explains ids, prefixes, and unmatched session ids.
 
-- [The command list](#the-command-list)
-- [Search](#search)
+- [Read and write entries](#read-and-write-entries)
+- [Manage tags and proposals](#manage-tags-and-proposals)
+- [Inspect and run sessions](#inspect-and-run-sessions)
+- [Read the brief, memory, search, and transcripts](#read-the-brief-memory-search-and-transcripts)
+- [Authors, help, and repeated writes](#authors-help-and-repeated-writes)
 - [Ids and prefixes](#ids-and-prefixes)
 - [An id that matches no session](#an-id-that-matches-no-session)
-- [Agent notes and repeated writes](#agent-notes-and-repeated-writes)
 
-## The command list
+## Read and write entries
 
-These are the lines `scribe --help` and each command's `--help` document.
-`<id>` is an id or a unique prefix of at least four characters. `--author` is
-the agent name on a write; the reserved names are `user`, `daniel` (the retired
-name for the user, still refused), `scribe`, `consistency`, `session-pass` and
-`tag-retired`.
+Use these commands to read, add, update, close, retire, or forget entries (the notes, preferences, decisions, [action tags](marks.md#action-tags), and open items scribe stores).
+
+List and show stored entries by tag, topic, date, related reference, or transcript window:
 
 ```sh
 scribe entry list --tag preferences --status active
@@ -33,33 +33,78 @@ scribe entry list --related task:<id> --related pr:<owner>/<repo>#<n>
 scribe entry list --tag standard --after 2026-11-15T09:00:00Z --window --json
 scribe entry show <id> --json
 scribe entry show <id> --window
+```
+
+Add an agent note, spoken preference, standard, decision, or open item (a question or task waiting for you):
+
+```sh
 scribe entry add --tag preferences --author opus 'Use the stable API'
 scribe entry add --tag preferences --author opus --related session:<id> --quote '<their words>' --spoken 'The user prefers short updates.'
 scribe entry add --tag standard --author opus --related session:<id> --quote '<quoted words>' 'Name the unit in every size'
 scribe entry add --tag decision --author opus --decided-by user --quote '<their words>' --related session:<id> --related task:<id> 'Keep the stable API'
 scribe entry add --tag open-item --author opus --asked-by 0-chief --blocked 'Local checks' --answer-in hand 'Restart the dashboard'
+```
+
+Track open items and record consumer pickups on [action tags](marks.md#action-tags):
+
+```sh
 scribe entry list --tag open-item --state open --state answered
 scribe entry answer <id> --author opus --quote '<their words>' --related session:<id>
 scribe entry close <id> --author opus --decision <id>
 scribe entry close <id> --author opus --note 'Restarted; nothing lasting'
 scribe entry pickup <id> --author standards-intake --result task:<id>
+```
+
+Edit an entry's metadata, hide it (`retire`), or blank its text (`forget`):
+
+```sh
 scribe entry update <id> --author opus --add-topic api
 scribe entry retire <id> --author opus --reason 'No longer applies'
 scribe entry retire <id> --author opus --reason 'The user asked' --session <id> --instruction '<their words>'
 scribe entry forget <id> --author opus --session <id> --instruction '<their words>' --confirm
+```
+
+## Manage tags and proposals
+
+Use these commands to view or define tags and to review [proposals](marks.md#settle-a-proposal) (candidate records waiting for approval or rejection).
+
+List, add, and alias tags:
+
+```sh
 scribe tag list
 scribe tag add notes --author opus --description 'Agent notes'
 scribe tag update notes --author opus --add-alias note
+```
+
+List, open, update, and settle proposals:
+
+```sh
 scribe proposal list --state open --author-kind scribe
 scribe proposal list --entry <id> --since 2026-11-01
 scribe proposal add --kind stale --older <id> --reason 'Review needed' --author opus
 scribe proposal update <id> --author opus --reason 'New evidence'
 scribe proposal settle <id> --approve --author opus
 scribe proposal settle <id> --reject --author opus --session <id> --instruction '<their words>'
+```
+
+## Inspect and run sessions
+
+Use these commands to list [sessions](sessions.md), inspect their logs, trigger passes, catalog or rebuild records, and toggle active state.
+
+List and show cataloged sessions:
+
+```sh
 scribe session list --project scribe
 scribe session list --since 2026-11-01 --status final --topic store --topic release
 scribe session show <id> --log
 scribe session show <id> --json
+```
+
+`scribe session list` shows the newest session first, by when it was last updated (ties broken by id), in the table, piped output, and `--json`. Passing `--limit N` keeps the `N` most recently updated sessions.
+
+Run a [session pass](sessions.md), rebuild a session, or catalog a past session (using the matching Orbit jobs—Orbit is the job runner for scribe's model steps):
+
+```sh
 scribe session pass --json
 scribe session pass --session <id> --json
 orbit job run scribe-session-pass --input 'sessions=["<id>"]'
@@ -67,50 +112,71 @@ scribe session rebuild <id> --author <name> --confirm
 orbit job run scribe-session-rebuild --input '{"session":"<id>","author":"<name>","confirm":true}'
 scribe session catalog <id> --author <name>
 orbit job run scribe-session-catalog --input '{"session":"<id>","author":"<name>"}'
+```
+
+Mark a session inactive or bring it back as active:
+
+```sh
 scribe session deactivate <id> --author opus --reason 'the feature was removed'
 scribe session activate <id> --author opus --pin
+```
+
+## Read the brief, memory, search, and transcripts
+
+Use these commands to print the session-start brief, manage long-term memory, search stored records, scan for stale items, and inspect raw host transcripts.
+
+Print the brief (the summary injected at session start) and inspect or refresh memory:
+
+```sh
 scribe brief
 scribe memory show
 scribe memory refresh
 scribe memory prepare --json
+```
+
+Search records by keyword and run the consistency scan:
+
+```sh
 scribe search "merge policy" --kind session --since 2026-11-01
 scribe search "merge queue" --kind message
 scribe consistency scan --json
+```
+
+`scribe search` finds records by their words with no model call. The Orbit plugin runs the background routines ([install](../../plugin/.orbit-plugin/README.md)).
+
+Inspect raw transcripts for a provider (for example, Codex):
+
+```sh
 scribe --provider codex transcript list --since 2026-10-01 --min-turns 1 --json
 scribe --provider codex transcript show <id> --json
 ```
 
-`scribe session list` shows the newest session first, by when it was last
-updated (ties by id), in the table, piped output and `--json`; `--limit N`
-keeps the N most recently updated.
+## Authors, help, and repeated writes
 
-## Search
+These lines match what `scribe --help` and each subcommand's `--help` document. `<id>` is a full id or a unique prefix of at least four characters.
 
-`scribe search` finds records by their words, with no model call. The Orbit
-plugin runs the routines ([install](../../plugin/.orbit-plugin/README.md)).
+`--author` names the agent on a write. Six names are reserved and refused: `user`, `daniel` (the retired name for the user, still refused), `scribe`, `consistency`, `session-pass`, and `tag-retired`.
+
+An agent's own notes have no typed-turn citation; `scribe search` labels them `agent note (<name>)`. Repeating an unchanged write prints the record with `nothing changed` on stderr and writes no [audit event](data.md#the-audit-log).
 
 ## Ids and prefixes
 
-A session id may be given as a unique prefix of at least four characters
-wherever a command or a typed `#scribe` or `/scribe` line takes one: `session
-show 7c2b`, `--related session:7c2b`, `#scribe forget 7c2b`. A terminal `session
-list` (flat or `--tree`) and `transcript list` table print each session id as
-its shortest prefix that no other session in the store shares, at least eight
-characters (the first group of a Claude Code UUID), and a prefix printed there
-is accepted back. A terminal `group show` and `mark list` print a cataloged
-session as its `s-<n>` alias instead. Piped output prints that alias for every
-listing. A session with no alias shows its shortest prefix instead. An alias
-such as `s-3` is accepted back as a session id. `--json` keeps the full
-provider id. A prefix that matches several sessions is refused with
-`id_ambiguous` and the matching ids, and nothing changes. A record written from
-a prefix stores the full id, and a command that changes something names it.
+Anywhere a command or a typed `#scribe` or `/scribe` line takes a session id, you can give a unique prefix of at least four characters (such as `session show 7c2b`, `--related session:7c2b`, or `#scribe forget 7c2b`). A cataloged session's `s-<n>` alias (such as `s-3`) is also accepted back as a session id.
+
+How scribe prints session ids depends on the command and output mode:
+
+| Output | Printed session id |
+| --- | --- |
+| Terminal `session list` (flat or `--tree`) and `transcript list` | Shortest unique prefix across the store, at least eight characters (the first group of a Claude Code UUID); accepted back on input. |
+| Terminal `group show` and `mark list` | The cataloged session's `s-<n>` alias, or its shortest prefix when it has no alias. |
+| Piped output (every listing) | The `s-<n>` alias, or its shortest prefix when it has no alias. |
+| `--json` | The full provider id. |
+
+A prefix that matches several sessions is refused with `id_ambiguous` and the matching ids, and nothing changes. A record written from a prefix stores the full id, and a command that changes something names that full id.
 
 ## An id that matches no session
 
-What an id that matches no session does depends on what the command does with
-it:
-
-The manual-link row reports the hook process exit and its audited refusal code.
+What an unmatched session id does depends on the command. The manual-link row reports the hook process exit and its audited refusal code.
 
 <!-- session-id-outcomes:start -->
 | Case | Outcome | Exit | Error code |
@@ -123,47 +189,32 @@ The manual-link row reports the hook process exit and its audited refusal code.
 | Instruction lookup by ambiguous transcript prefix | Refused; no entry changes | 2 | `id_ambiguous` |
 <!-- session-id-outcomes:end -->
 
+Each command handles an unmatched id as follows:
 
-- A command that acts on a session the store knows refuses it with a not-found
-  error (`session_not_found`) and changes nothing: `session show`, `session
-  activate`, `session deactivate`, `session rebuild` and `#scribe forget`.
-- `session pass --session <id>` refuses it as not switched on
-  (`session_not_on`).
-- The `/scribe link <id>` and `/scribe on --from <id>` resolvers keep an
-  unmatched target as typed, but the final link check requires an otherwise
-  valid target known by a session record or switch. Otherwise it refuses with
-  `link_unknown_session` and changes no link or switch; a target known by a
-  switch can be linked before its record is cataloged. `/scribe group add
-  <slug> <id>...` keeps unmatched member ids as typed; those members need not
-  have been cataloged.
-- `scribe memory ack <now-id> --session <id> --author <name>` accepts and records
-  the supplied id even when it has no cataloged session.
-- An instruction check resolves `--session <id>` as a unique prefix across
-  stored sessions and local transcripts, including uncataloged sessions. If
-  there is no match, it keeps the id as typed for transcript lookup. If there
-  is no matching transcript on this host, the check returns
-  `instruction_not_found`. The transcript file's provenance is checked before
-  its bytes are read or its Codex source is classified: a path that is not
-  under this host's transcripts root or not named for the session, a provider
-  that does not match `--provider`, a link, a file that is not regular, a file
-  another user owns, or a file with a group or other write bit returns
-  `instruction_not_found`. So a group-writable Codex `exec` rollout returns
-  `instruction_not_found`, and the same rollout private to this user returns
-  `not_interactive`. For Codex, before parsing the rollout or comparing its
-  `session_meta` id with the requested id, scribe requires a
-  `session_meta.payload.source` of `cli` or `vscode`; a missing or unsupported
-  source, including a rollout with no `session_meta`, returns
-  `not_interactive`. After an allowed source, a rollout that fails parsing or
-  identifies another session returns `instruction_not_found`. A genuine I/O
-  error finding or reading a transcript is `io_error`. Other noninteractive
-  sessions, such as a private Codex `exec` rollout, return `not_interactive`.
-- A `session:<id>` reference is not a lookup. `--related` on `entry add` and
-  `entry update --add-related` keeps an id that matches no session as written:
-  `entry add --tag preferences --related session:abcd` succeeds on a store with
-  no session `abcd`, because the session may never have been cataloged.
+| Command | Behavior for an unmatched id |
+| --- | --- |
+| `session show`, `session activate`, `session deactivate`, `session rebuild`, `#scribe forget` | Refused with `session_not_found`; nothing changes. |
+| `session pass --session <id>` | Refused as not switched on (`session_not_on`). |
+| `/scribe link <id>`, `/scribe on --from <id>` | Keeps the id during resolution, then refuses with `link_unknown_session` unless a session record or switch knows it. |
+| `/scribe group add <slug> <id>...` | Keeps unmatched member ids as typed; members need not have been cataloged. |
+| `scribe memory ack <now-id> --session <id> --author <name>` | Accepts and records the supplied id even when it has no cataloged session. |
+| `entry add --related session:<id>`, `entry update --add-related session:<id>` | Not a lookup; keeps the id as written because the session may never have been cataloged. |
 
-## Agent notes and repeated writes
+For `/scribe link <id>` and `/scribe on --from <id>`, a target known by a recording switch (from `/scribe on`) can be linked before its session record is cataloged; a refusal changes no link or switch. On `entry add`, `entry add --tag preferences --related session:abcd` succeeds on a store with no session `abcd`.
 
-An agent's own notes have no typed-turn citation. `scribe search` labels them
-`agent note (<name>)`. Repeating an unchanged write prints the record with
-`nothing changed` on stderr and writes no audit event.
+### Instruction check and transcript provenance
+
+An instruction check resolves `--session <id>` as a unique prefix across stored sessions and local transcripts, including uncataloged sessions. If nothing matches, it keeps the id as typed for transcript lookup and returns `instruction_not_found` when no matching transcript exists on this host.
+
+Scribe checks the transcript file's provenance (where it lives and who can write it) before reading its bytes or classifying a Codex source. For Codex, before parsing the rollout (Codex's transcript file) or comparing its `session_meta` id with the requested id, scribe requires `session_meta.payload.source` to be `cli` or `vscode`.
+
+| Condition | Error code |
+| --- | --- |
+| Path not under this host's transcripts root or not named for the session | `instruction_not_found` |
+| Transcript provider does not match `--provider` | `instruction_not_found` |
+| Symbolic link, non-regular file, file owned by another user, or group/other write bit set | `instruction_not_found` |
+| Missing or unsupported Codex `session_meta.payload.source` (including no `session_meta`) or private Codex `exec` rollout | `not_interactive` |
+| Codex rollout with allowed source that fails parsing or identifies another session | `instruction_not_found` |
+| Genuine I/O error finding or reading a transcript | `io_error` |
+
+Because provenance runs first, a group-writable Codex `exec` rollout returns `instruction_not_found`, while the same rollout private to this user returns `not_interactive`. Other noninteractive sessions return `not_interactive`.
