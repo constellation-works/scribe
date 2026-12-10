@@ -2,7 +2,7 @@
 type: guide
 summary: Write scribe's skill and hooks into an existing project with scribe init.
 created_date: 2026-12-09
-updated_date: 2026-12-09
+updated_date: 2026-12-10
 reader: someone who has a project and wants scribe's skill and hooks in it
 question: how do I set up scribe in a project with scribe init?
 ---
@@ -11,34 +11,53 @@ question: how do I set up scribe in a project with scribe init?
 
 Run `scribe init --provider codex --target /absolute/path/to/project`, or `--provider claude-code`, to write scribe's skill and hooks into a project that already exists.
 
-The provider-neutral skill is [skills/scribe/SKILL.md](../../skills/scribe/SKILL.md).
-It is embedded in the binary, so installing `scribe` is enough to initialize
-another project:
+## Run scribe init
+
+The provider-neutral [scribe skill](../../skills/scribe/SKILL.md) is embedded in the `scribe` binary, so installing `scribe` is enough to set up another project:
 
 ```sh
 scribe init --provider codex --target /absolute/path/to/project
 scribe init --provider claude-code --target /absolute/path/to/project
 ```
 
-Init requires the selected runtime on `PATH` and an existing project. Codex
-receives the skill under `.agents/skills/scribe/` and `.codex/hooks.json`. Claude
-receives the skill under `.claude/skills/scribe/` and `.claude/settings.json`.
-Both skill directories include `SKILL.md`, its references and evaluation
-cases. The hook command names the absolute installed `scribe`. Unrelated hooks and
-configuration are preserved. A private `scribe-init.json` receipt in the
-provider configuration directory tracks owned skill content and hook
-definitions; it is format 2 and also records the bundled skill files. This binary
-reads formats 1 and 2 and refuses any other format as an unsupported receipt
-format. Repeating init reports unchanged files. An upgrade replaces only
-unchanged owned artifacts. Your edits produce a conflict instead of an
-overwrite. The persistent `.scribe-init.lock` serializes initialization; do not
-remove it while an initializer is running. Created state is owner-only.
-Symlinked or foreign-writable targets are refused.
+`scribe init` requires an existing project directory and the selected runtime (`codex` or `claude`) on `PATH`. It writes the skill and lifecycle hooks (commands the harness runs at session events). Do not initialize project hooks and install the native plugin for the same project unless you want both hook sources.
 
-Init does not grant hook trust, turn cataloging on, or enable a scheduler.
-Restart the provider after installation. Codex requires review of the hooks in
-**Settings > Hooks** (desktop) or `/hooks` (CLI). A changed package needs that
-review again. You type `/scribe on`, `/scribe off`, `/scribe status` or `/scribe group <slug>`, or an
-exact Codex `$scribe on|off|status` or `$scribe group <slug>` (including a Codex skill mention link `[$scribe](.../scribe/SKILL.md) group <slug>`). Loading the skill changes no recording
-state. Do not initialize project hooks and install the native plugin for the
-same project unless you want both hook sources.
+## Finish setup after init
+
+`scribe init` does not grant hook trust, turn cataloging on, or enable a scheduler. Restart the provider after running it.
+
+In Codex, review the hooks in **Settings > Hooks** (desktop) or `/hooks` (CLI). A changed package needs that review again.
+
+Loading the skill changes no recording state. Type one of these exact control commands in a session to manage cataloging (see [sessions](sessions.md) and [session groups](groups.md)):
+
+| Action | Claude Code or Codex | Codex skill form |
+| --- | --- | --- |
+| Start cataloging | `/scribe on` | `$scribe on` |
+| Stop cataloging | `/scribe off` | `$scribe off` |
+| Check status | `/scribe status` | `$scribe status` |
+| Join or open a group | `/scribe group <slug>` | `$scribe group <slug>` or `[$scribe](.../scribe/SKILL.md) group <slug>` |
+
+## What scribe init writes
+
+`scribe init` writes the skill directory (including `SKILL.md`, its references, and its evaluation cases), the provider's hook configuration, and a private `scribe-init.json` receipt (a file recording what `init` owns).
+
+| Provider | Skill directory | Hook config | Receipt |
+| --- | --- | --- | --- |
+| Codex | `.agents/skills/scribe/` | `.codex/hooks.json` | `.codex/scribe-init.json` |
+| Claude Code | `.claude/skills/scribe/` | `.claude/settings.json` | `.claude/scribe-init.json` |
+
+Each hook command points to the absolute path of the installed `scribe` binary. Unrelated hooks and configuration are preserved, and created state is owner-only.
+
+## Receipts, locks and refusals
+
+The private `scribe-init.json` receipt in the provider configuration directory tracks owned skill content and hook definitions. It uses format 2, which also records the bundled skill files; this binary reads formats 1 and 2.
+
+A persistent `.scribe-init.lock` file in the project root serializes initialization so two runs cannot collide. Do not remove it while an initializer is running.
+
+| Case | What `scribe init` does |
+| --- | --- |
+| Repeated run with no changes | Reports every owned file as unchanged. |
+| Upgrade with unchanged owned files | Replaces only unchanged owned artifacts. |
+| Owned file edited by you | Stops with a conflict instead of overwriting your edits. |
+| Receipt format other than 1 or 2 | Refuses it as an unsupported receipt format. |
+| Symlinked or foreign-writable target | Refuses the target without writing. |
