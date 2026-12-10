@@ -11,6 +11,13 @@ question: what can I set, and what does each setting do?
 
 This page lists the environment variables scribe reads, with their defaults and the flags that override them, then the output format, color, exit status and activity instructions, for anyone who configures scribe.
 
+- [Environment variables](#environment-variables)
+- [Output format](#output-format)
+- [Color](#color)
+- [Exit status](#exit-status)
+- [Instructions and prompts](#instructions-and-prompts)
+- [Upgrading an older config](#upgrading-an-older-config)
+
 ## Environment variables
 
 Each variable scribe reads by name is listed here, generated from its declarations in `scribe_core::composition` and `scribe_core::config`.
@@ -49,6 +56,10 @@ Scribe masks the three default credential variables (`CLAUDE_CODE_OAUTH_TOKEN`, 
 `SCRIBE_FORMAT` defaults to `auto`: it selects a table on terminal stdout and tab-separated lines otherwise. `--format auto|table|json` overrides that setting, and `--json` is shorthand for `--format json`.
 
 `COLUMNS` sets the truncation width for table output only when stdout is a terminal, accepting a trimmed positive integer. An unset, empty, zero, or invalid value falls back to the measured terminal width; if no width is available, the table is not truncated. `COLUMNS` has no effect when stdout is not a terminal.
+
+### Terminal tables and detail views
+
+Terminal lists fit the available width and omit optional columns when needed; the [terminal table spec](../design/0-scribe/specs/terminal-tables.md) names them. Detail views wrap long values, and times use a short UTC form: `HH:MM` today and `MM-DD HH:MM` on other days.
 
 ## Color
 
