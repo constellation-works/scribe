@@ -56,12 +56,26 @@ SHELL_STRING_LINE = re.compile(
 URL_COMMENT = re.compile(r"^#\s*(?:\S+\s+)?<?https?://\S+>?$")
 HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_]\w*)\1")
 PYTHON_COMMAND = re.compile(r"\bpython3?\b")
-SHELL_BINDING = (
-    re.compile(r"(?:^|[;&|({]\s*|\bthen\s+|\bdo\s+|\belse\s+)([A-Za-z])\+?="),
-    re.compile(r"\bfor\s+([A-Za-z])\s+in\b"),
-    re.compile(r"\b(?:local|declare|export|readonly)\s+(?:-\w+\s+)*([A-Za-z])\b(?!-)"),
-    re.compile(r"\bread\s+(?:-\w+\s+(?:\S+\s+)?)*(?:\w+\s+)*([A-Za-z])\s*(?:$|[;<|&])"),
-)
+SHELL_REDIRECTION = re.compile(r"(?:\d+)?(?:<<<|<<-|<<|<&|<>|<|>>|>&|>\||>|&>>|&>)")
+SHELL_ASSIGNMENT = re.compile(r"^([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=")
+SHELL_DECL_IDENT = re.compile(r"^([A-Za-z_]\w*)(?:$|\+?=|\[)")
+SHELL_READ_IDENT = re.compile(r"^([A-Za-z_]\w*)(?:$|\[)")
+SHELL_FOR_VAR = re.compile(r"^([A-Za-z_]\w*)$")
+SHELL_DECL_FLAG = re.compile(r"^[-+][A-Za-z]+$")
+SHELL_PREFIX_KEYWORDS = {
+    "then",
+    "do",
+    "else",
+    "elif",
+    "if",
+    "while",
+    "until",
+    "!",
+    "time",
+    "coproc",
+    "{",
+}
+SHELL_DECL_KEYWORDS = {"local", "declare", "export", "readonly"}
 SHELL_FUNCTION = re.compile(r"^(?:function\s+)?[A-Za-z_][\w-]*\s*\(\)\s*\{?\s*$")
 
 
@@ -275,12 +289,11 @@ def describe(node):
 def check_shell(relative, lines, shell_code):
     findings = []
     for number, code, opens_in_quote in shell_code:
-        for pattern in SHELL_BINDING:
-            for match in pattern.finditer(code):
-                findings.append(
-                    f"{relative}:{number}: script-style: STD-12 R2 names a binding for what it "
-                    f"holds, not one letter: `{match.group(1)}`"
-                )
+        for name in shell_bindings(code, opens_in_quote):
+            findings.append(
+                f"{relative}:{number}: script-style: STD-12 R2 names a binding for what it "
+                f"holds, not one letter: `{name}`"
+            )
         line = lines[number - 1]
         if opens_in_quote or not SHELL_FUNCTION.match(line):
             continue
@@ -293,6 +306,237 @@ def check_shell(relative, lines, shell_code):
                 "this function"
             )
     return findings
+
+
+def shell_bindings(code, opens_in_quote):
+    """Return each one-letter variable bound on one blanked shell line."""
+    found = []
+    subcommands = []
+    index = 0
+    mode = "prefix"
+    if opens_in_quote:
+        for position, char in enumerate(code):
+            if char in ("'", '"'):
+                index = position + 1
+                mode = "other"
+                break
+        else:
+            return found
+
+    expect_redir_target = False
+    decl_double_dash = False
+    read_double_dash = False
+    read_expect_arg = None
+
+    while index < len(code):
+        char = code[index]
+        if char in " \t":
+            index += 1
+            continue
+        if code.startswith("((", index):
+            index = find_closing_delimiter(code, index + 2, "(", "))")
+            mode = "other"
+            expect_redir_target = False
+            continue
+        if char in ";&|()":
+            index += separator_length(code, index)
+            mode = "prefix"
+            expect_redir_target = False
+            continue
+        if expect_redir_target:
+            expect_redir_target = False
+            index = consume_redirection_target(code, index, subcommands)
+            continue
+        redir = SHELL_REDIRECTION.match(code, index)
+        if redir:
+            index = redir.end()
+            if index < len(code) and code[index] not in " \t;&|()":
+                index = consume_redirection_target(code, index, subcommands)
+            else:
+                expect_redir_target = True
+            continue
+        word, index = read_shell_word(code, index, subcommands)
+        if not word:
+            index += 1
+            continue
+
+        if mode == "prefix":
+            if word in SHELL_PREFIX_KEYWORDS:
+                continue
+            if word == "function":
+                mode = "func_name"
+                continue
+            if word == "for":
+                mode = "for_var"
+                continue
+            if word in SHELL_DECL_KEYWORDS:
+                mode = "decl"
+                decl_double_dash = False
+                continue
+            if word == "read":
+                mode = "read"
+                read_double_dash = False
+                read_expect_arg = None
+                continue
+            assign = SHELL_ASSIGNMENT.match(word)
+            if assign:
+                record_if_one_letter(assign.group(1), found)
+                continue
+            mode = "other"
+        elif mode == "func_name":
+            mode = "prefix"
+        elif mode == "for_var":
+            match = SHELL_FOR_VAR.match(word)
+            if match and next_token_starts_for_body(code, index):
+                record_if_one_letter(match.group(1), found)
+            mode = "other"
+        elif mode == "decl":
+            if not decl_double_dash and word == "--":
+                decl_double_dash = True
+                continue
+            if not decl_double_dash and SHELL_DECL_FLAG.match(word):
+                continue
+            match = SHELL_DECL_IDENT.match(word)
+            if match:
+                record_if_one_letter(match.group(1), found)
+        elif mode == "read":
+            if read_expect_arg is not None:
+                if read_expect_arg == "binding":
+                    match = SHELL_READ_IDENT.match(word)
+                    if match:
+                        record_if_one_letter(match.group(1), found)
+                read_expect_arg = None
+                continue
+            if not read_double_dash and word == "--":
+                read_double_dash = True
+                continue
+            if not read_double_dash and word.startswith("-") and len(word) > 1:
+                read_expect_arg = parse_read_flags(word[1:], found)
+                continue
+            match = SHELL_READ_IDENT.match(word)
+            if match:
+                record_if_one_letter(match.group(1), found)
+
+    for subcommand in subcommands:
+        found.extend(shell_bindings(subcommand, False))
+    return found
+
+
+def record_if_one_letter(name, found):
+    if len(name) == 1 and ("a" <= name <= "z" or "A" <= name <= "Z"):
+        found.append(name)
+
+
+def separator_length(code, index):
+    if code.startswith(";;&", index):
+        return 3
+    for two_char in (";;", ";&", "&&", "||", "|&"):
+        if code.startswith(two_char, index):
+            return 2
+    return 1
+
+
+def next_token_starts_for_body(code, index):
+    rest = code[index:].lstrip(" \t")
+    return rest == "in" or rest.startswith(("in ", "in\t", ";", "do ", "do\t")) or rest == "do"
+
+
+def parse_read_flags(flags, found):
+    for offset, flag in enumerate(flags):
+        if flag in "dinNptu":
+            if offset + 1 == len(flags):
+                return "skip"
+            return None
+        if flag == "a":
+            if offset + 1 < len(flags):
+                match = SHELL_READ_IDENT.match(flags[offset + 1 :])
+                if match:
+                    record_if_one_letter(match.group(1), found)
+                return None
+            return "binding"
+    return None
+
+
+def consume_redirection_target(code, index, subcommands):
+    if code.startswith("<(", index) or code.startswith(">(", index):
+        end = find_closing_delimiter(code, index + 2, "(", ")")
+        tail = end - 1 if end > index + 2 and code[end - 1] == ")" else end
+        subcommands.append(code[index + 2 : tail])
+        return end
+    _, next_index = read_shell_word(code, index, subcommands)
+    return next_index
+
+
+def read_shell_word(code, start, subcommands):
+    index = start
+    while index < len(code):
+        char = code[index]
+        if char in " \t;&|()<>":
+            break
+        if char == "\\":
+            index += 2
+            continue
+        if code.startswith("$'", index):
+            index = find_closing_quote(code, index + 2, "'")
+            continue
+        if char in ("'", '"'):
+            index = find_closing_quote(code, index + 1, char)
+            continue
+        if code.startswith("$((", index):
+            index = find_closing_delimiter(code, index + 3, "(", "))")
+            continue
+        if code.startswith("$(", index):
+            end = find_closing_delimiter(code, index + 2, "(", ")")
+            tail = end - 1 if end > index + 2 and code[end - 1] == ")" else end
+            subcommands.append(code[index + 2 : tail])
+            index = end
+            continue
+        if code.startswith("${", index):
+            index = find_closing_delimiter(code, index + 2, "{", "}")
+            continue
+        if char == "=" and index + 1 < len(code) and code[index + 1] == "(":
+            index = find_closing_delimiter(code, index + 2, "(", ")")
+            continue
+        index += 1
+    return code[start:index], index
+
+
+def find_closing_quote(code, start, quote_char):
+    index = start
+    while index < len(code):
+        if code[index] == "\\" and quote_char != "'":
+            index += 2
+            continue
+        if code[index] == quote_char:
+            return index + 1
+        index += 1
+    return len(code)
+
+
+def find_closing_delimiter(code, start, open_char, close_seq):
+    close_char = ")" if open_char == "(" else "}"
+    depth = 1
+    index = start
+    while index < len(code):
+        if code[index] == "\\":
+            index += 2
+            continue
+        if code.startswith("$'", index):
+            index = find_closing_quote(code, index + 2, "'")
+            continue
+        if code[index] in ("'", '"'):
+            index = find_closing_quote(code, index + 1, code[index])
+            continue
+        if len(close_seq) == 2 and depth == 1 and code.startswith(close_seq, index):
+            return index + 2
+        if code[index] == open_char:
+            depth += 1
+        elif code[index] == close_char:
+            depth -= 1
+            if depth == 0 and len(close_seq) == 1:
+                return index + 1
+        index += 1
+    return len(code)
 
 
 def scan_shell(lines):

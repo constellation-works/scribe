@@ -2854,37 +2854,37 @@ print("yes" if found else "no")
 # consumed via both `[dependencies.sql] workspace = true` and `sql.workspace = true`.
 for form in ws-subtable-dotted-use ws-subtable-subtable-use ws-dotted-subtable-use; do
   for pkg in rusqlite serde; do
-    f=$(tree "meta-$form-$pkg")
+    meta_tree=$(tree "meta-$form-$pkg")
     case "$form" in
       ws-subtable-dotted-use)
         printf \
           '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\n\n[workspace.dependencies.sql]\nversion = "0.43"\npackage = "%s"\n' \
-          "$pkg" >"$f/Cargo.toml"
+          "$pkg" >"$meta_tree/Cargo.toml"
         printf \
           '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nsql.workspace = true\n' \
-          >"$f/crates/scribe/Cargo.toml"
+          >"$meta_tree/crates/scribe/Cargo.toml"
         ;;
       ws-subtable-subtable-use)
         printf \
           '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\n\n[workspace.dependencies.sql]\nversion = "0.43"\n'\''package'\'' = "%s"\n' \
-          "$pkg" >"$f/Cargo.toml"
+          "$pkg" >"$meta_tree/Cargo.toml"
         printf \
           '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies.sql]\nworkspace = true\n' \
-          >"$f/crates/scribe/Cargo.toml"
+          >"$meta_tree/crates/scribe/Cargo.toml"
         ;;
       ws-dotted-subtable-use)
         printf \
           '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\ndependencies.sql.version = "0.43"\ndependencies.sql."package" = "%s"\n' \
-          "$pkg" >"$f/Cargo.toml"
+          "$pkg" >"$meta_tree/Cargo.toml"
         printf \
           '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies.sql]\nworkspace = true\n' \
-          >"$f/crates/scribe/Cargo.toml"
+          >"$meta_tree/crates/scribe/Cargo.toml"
         ;;
     esac
     if [[ "$pkg" == rusqlite ]]; then
-      assert_agrees_with_metadata "$f" "$form ($pkg)" yes
+      assert_agrees_with_metadata "$meta_tree" "$form ($pkg)" yes
     else
-      assert_agrees_with_metadata "$f" "$form ($pkg)" no
+      assert_agrees_with_metadata "$meta_tree" "$form ($pkg)" no
     fi
   done
 done
@@ -5338,12 +5338,42 @@ script_style fail "$root" "a one-letter Python loop variable" \
 root=$(script_tree script-py-lambda)
 printf '\n\nKEY = sorted([], key=lambda p: p)\n' >>"$root/scripts/clean.py"
 script_style fail "$root" "a one-letter lambda parameter" "not one letter: \`p\`"
-for binding in 'for f in a b; do :; done' 'local n=1' 'x=1' 'read -r l <"$0"' 'export d=1'; do
+for binding in \
+  'for f in a b; do :; done' \
+  'local n=1' \
+  'x=1' \
+  'read -r l <"$0"' \
+  'export d=1' \
+  'read -r first x last <<< "1 2 3"' \
+  'read -r x first last <<< "1 2 3"' \
+  'read -r -a x <<< "1 2"'; do
   root=$(script_tree "script-sh-letter-$case_count")
   printf '%s\n' "$binding" >>"$root/scripts/clean.sh"
   script_style fail "$root" "a one-letter shell binding: $binding" \
     "scripts/clean.sh:20: script-style: STD-12 R2"
 done
+root=$(script_tree script-sh-indented-assign)
+printf '\nindented_assign() {\n  x=1\n}\n' >>"$root/scripts/clean.sh"
+script_style fail "$root" "an indented standalone shell assignment" \
+  "scripts/clean.sh:22: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+root=$(script_tree script-sh-indented-local)
+printf '\nindented_local() {\n  local whole=1 x=2\n}\n' >>"$root/scripts/clean.sh"
+script_style fail "$root" "an indented multi-name local binding" \
+  "scripts/clean.sh:22: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+root=$(script_tree script-sh-multi-clean)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+
+clean_multi() {
+  local whole=1 second=2
+  local hyphen=a-b && echo x
+  whole=3
+  read -r first middle last <<< "1 2 3"
+  read -r -d a delim_rest <<< "1a2"
+  echo "  x=1" '  local whole=1 x=2' "read -r first x last <<< \"1 2 3\""
+}
+EOF
+script_style pass "$root" \
+  "indented descriptive bindings, multi-name local/read and quoted bindings"
 root=$(script_tree script-embedded-py)
 printf "python3 - <<'PY'\nfor k in []:\n    pass\nPY\n" >>"$root/scripts/clean.sh"
 script_style fail "$root" "a one-letter binding in an embedded <<'PY' heredoc" \
