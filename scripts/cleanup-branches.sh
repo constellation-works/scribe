@@ -2,13 +2,15 @@
 # Default (dry run): lists every linked worktree and local branch that would
 # be removed (every linked worktree and local branch except the primary and
 # invoking checkouts, main, agent-main and their checked-out branches),
-# marking DIRTY worktrees, UNMERGED worktrees/branches, and orbit/* branches,
+# marking DIRTY and IGNORED worktrees, UNMERGED worktrees/branches, and orbit/* branches,
 # and changes nothing.
 #
 # With --confirm (DESTRUCTIVE): saves each dirty worktree's uncommitted
 # changes as a patch in a reported directory (not deleted; staged changes the
-# working tree no longer shows go in a second .index.patch), then force-removes
-# the selected worktrees and force-deletes the selected local branches.
+# working tree no longer shows go in a second .index.patch) and its ignored
+# files (which may be user data, not output) as a .ignored.tar beside it, then
+# force-removes the selected worktrees and force-deletes the selected local
+# branches. A worktree whose changes or ignored files cannot be saved is kept.
 # Never prompts or reads stdin; --confirm is the only confirmation flag.
 #
 # WARNING: Do not run with --confirm on a host where an Orbit drain is in
@@ -25,10 +27,13 @@ Lists every linked worktree and local branch except the primary and invoking
 checkouts, main, agent-main and their checked-out branches.
 
   (no flags)  Dry run: print worktrees and branches that would be removed,
-              marking DIRTY, UNMERGED, and ORBIT items; change nothing.
-  --confirm   Save each dirty worktree's uncommitted changes as a patch in a
-              reported directory, then force-remove selected worktrees and
-              force-delete selected local branches (DESTRUCTIVE).
+              marking DIRTY, IGNORED, UNMERGED, and ORBIT items; change nothing.
+  --confirm   Save each dirty worktree's uncommitted changes as a patch, and
+              each worktree's ignored files as a .ignored.tar, in a reported
+              directory, then force-remove selected worktrees and
+              force-delete selected local branches (DESTRUCTIVE). A worktree
+              whose ignored files exceed CLEANUP_BRANCHES_IGNORED_MAX_BYTES
+              (default 268435456; 0 means no limit) is kept, not removed.
   -h, --help  Show this help and exit.
 
 Do not run with --confirm on a host where an Orbit drain is in progress.
@@ -167,6 +172,37 @@ save_worktree_patch() {
     [[ -s "$patch_file" ]]
 }
 
+# Ignored files are invisible to `status --porcelain` and to the patch above,
+# yet may be user data rather than reproducible output. Archives the
+# NUL-delimited paths in $2 from worktree $1 into $3 (extract with `tar -xf` in
+# a checkout). Returns 0 when the list is empty (no archive written), 10 when it
+# saved an archive, and any other status when recoverability cannot be
+# established.
+save_worktree_ignored() {
+    local wt_path=$1
+    local list_file=$2
+    local archive=$3
+    [[ -s "$list_file" ]] || return 0
+    if ! tar -cf "$archive" -C "$wt_path" --null -T "$list_file" </dev/null; then
+        rm -f "$archive"
+        return 1
+    fi
+    local max=${CLEANUP_BRANCHES_IGNORED_MAX_BYTES:-268435456}
+    if [[ ! "$max" =~ ^[0-9]+$ ]]; then
+        echo "cleanup-branches: CLEANUP_BRANCHES_IGNORED_MAX_BYTES must be a number of bytes: $max" >&2
+        rm -f "$archive"
+        return 1
+    fi
+    local size
+    size=$(wc -c <"$archive") || { rm -f "$archive"; return 1; }
+    if [[ "$max" -ne 0 && "$size" -gt "$max" ]]; then
+        echo "cleanup-branches: ignored files hold $((size)) bytes, over the $max byte limit (CLEANUP_BRANCHES_IGNORED_MAX_BYTES)" >&2
+        rm -f "$archive"
+        return 1
+    fi
+    return 10
+}
+
 # NUL-delimited porcelain keeps every byte of a path, including newlines.
 # Read from a file so a producer failure cannot be hidden by a pipeline.
 wt_paths=()
@@ -270,6 +306,15 @@ if [[ "$confirm" -eq 0 ]]; then
                     marks+=("UNREADABLE")
                 elif [[ -n "$status_out" ]]; then
                     marks+=("DIRTY")
+                fi
+                if [[ "$status_rc" -eq 0 ]]; then
+                    ignored_rc=0
+                    git -C "$wt_path" ls-files --others --ignored --exclude-standard -z </dev/null >"$inventory_dir/ignored" 2>/dev/null || ignored_rc=$?
+                    if [[ "$ignored_rc" -ne 0 ]]; then
+                        marks+=("UNREADABLE")
+                    elif [[ -s "$inventory_dir/ignored" ]]; then
+                        marks+=("IGNORED")
+                    fi
                 fi
 
                 if wt_head=$(git -C "$wt_path" rev-parse --verify -q HEAD </dev/null 2>/dev/null); then
@@ -386,12 +431,22 @@ for i in ${selected_wt_indices[@]+"${selected_wt_indices[@]}"}; do
         continue
     fi
 
-    if [[ -n "$status_out" ]]; then
+    ignored_list="$inventory_dir/ignored"
+    ignored_rc=0
+    git -C "$wt_path" ls-files --others --ignored --exclude-standard -z </dev/null >"$ignored_list" 2>/dev/null || ignored_rc=$?
+    if [[ "$ignored_rc" -ne 0 ]]; then
+        echo "cleanup-branches: failed to list ignored files; keeping: $wt_path" >&2
+        failed_items+=("worktree: $wt_path")
+        failures=$((failures + 1))
+        continue
+    fi
+
+    if [[ -n "$status_out" || -s "$ignored_list" ]]; then
         if [[ -z "$patch_dir" ]]; then
             tmp_base=${TMPDIR:-/tmp}
             tmp_base=${tmp_base%/}
             if ! patch_dir=$(mktemp -d "$tmp_base/cleanup-branches-patches.XXXXXX"); then
-                echo "cleanup-branches: failed to create patch directory; keeping dirty worktree: $wt_path" >&2
+                echo "cleanup-branches: failed to create patch directory; keeping worktree: $wt_path" >&2
                 failed_items+=("worktree: $wt_path")
                 failures=$((failures + 1))
                 continue
@@ -401,17 +456,35 @@ for i in ${selected_wt_indices[@]+"${selected_wt_indices[@]}"}; do
         label=${branch:-detached}
         safe_label=${label//[^A-Za-z0-9._-]/_}
         patch_file="$patch_dir/$(printf '%03d' "$patch_idx")-${safe_label}.patch"
-        if ! save_worktree_patch "$wt_path" "$patch_file"; then
-            rm -f "$patch_file" "${patch_file%.patch}.index.patch"
-            echo "cleanup-branches: failed to save uncommitted changes; keeping dirty worktree: $wt_path" >&2
+        ignored_archive="${patch_file%.patch}.ignored.tar"
+        if [[ -n "$status_out" ]]; then
+            if ! save_worktree_patch "$wt_path" "$patch_file"; then
+                rm -f "$patch_file" "${patch_file%.patch}.index.patch"
+                echo "cleanup-branches: failed to save uncommitted changes; keeping dirty worktree: $wt_path" >&2
+                failed_items+=("worktree: $wt_path")
+                failures=$((failures + 1))
+                continue
+            fi
+            saved_patches=$((saved_patches + 1))
+            echo "Saved dirty worktree patch: $patch_file (worktree: $wt_path, branch: $label)"
+            if [[ -s "${patch_file%.patch}.index.patch" ]]; then
+                echo "Saved dirty worktree index patch: ${patch_file%.patch}.index.patch (after git apply of the patch above, run git apply --cached on it)"
+            fi
+        fi
+        ignored_saved=0
+        ignored_save_rc=0
+        save_worktree_ignored "$wt_path" "$ignored_list" "$ignored_archive" || ignored_save_rc=$?
+        if [[ "$ignored_save_rc" -eq 10 ]]; then
+            ignored_saved=1
+        elif [[ "$ignored_save_rc" -ne 0 ]]; then
+            echo "cleanup-branches: failed to save ignored files; keeping worktree: $wt_path" >&2
             failed_items+=("worktree: $wt_path")
             failures=$((failures + 1))
             continue
         fi
-        saved_patches=$((saved_patches + 1))
-        echo "Saved dirty worktree patch: $patch_file (worktree: $wt_path, branch: $label)"
-        if [[ -s "${patch_file%.patch}.index.patch" ]]; then
-            echo "Saved dirty worktree index patch: ${patch_file%.patch}.index.patch (after git apply of the patch above, run git apply --cached on it)"
+        if [[ "$ignored_saved" -eq 1 ]]; then
+            saved_patches=$((saved_patches + 1))
+            echo "Saved ignored files archive: $ignored_archive (worktree: $wt_path, branch: $label; restore with tar -xf in a checkout)"
         fi
     fi
 

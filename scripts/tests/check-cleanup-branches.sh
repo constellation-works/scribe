@@ -90,6 +90,57 @@ if [[ ! -d "$case_dir/wt" ]]; then
   ok "staged-only: staged content recovered" test "$(cat "$case_dir/restored/a")" = staged
 fi
 
+# --- ignored file in an otherwise clean worktree ---------------------------
+# Ignored files can be user data; the cleanup must save them or keep the tree.
+new_case ignored-only
+printf '*.local\n' >"$case_dir/repo/.gitignore"
+git -C "$case_dir/repo" add .gitignore
+git -C "$case_dir/repo" commit -q -m ignore
+git -C "$case_dir/wt" merge -q --ff-only agent-main
+printf 'unique ignored content\n' >"$case_dir/wt/notes.local"
+mkdir "$case_dir/wt/sub"
+printf 'nested\n' >"$case_dir/wt/sub/deep.local"
+ok "ignored-only: setup is a clean status" test -z "$(git -C "$case_dir/wt" status --porcelain)"
+ok "ignored-only: dry run marks IGNORED" grep -q 'IGNORED' < <(cd "$case_dir/repo" && "$SCRIPT")
+ok "ignored-only: cleanup saves or refuses" confirm_cleanup
+if [[ ! -d "$case_dir/wt" ]]; then
+  ok "ignored-only: archive saved" test "$(ls "$patch_dir"/*.ignored.tar | wc -l)" -eq 1
+  ok "ignored-only: restore" restore
+  ok "ignored-only: extract" tar -xf "$(ls "$patch_dir"/*.ignored.tar)" -C "$case_dir/restored"
+  ok "ignored-only: file recovered" test "$(cat "$case_dir/restored/notes.local")" = "unique ignored content"
+  ok "ignored-only: nested file recovered" test "$(cat "$case_dir/restored/sub/deep.local")" = nested
+fi
+
+# --- ignored file beside a tracked edit ------------------------------------
+new_case ignored-dirty
+printf '*.local\n' >"$case_dir/repo/.gitignore"
+git -C "$case_dir/repo" add .gitignore
+git -C "$case_dir/repo" commit -q -m ignore
+git -C "$case_dir/wt" merge -q --ff-only agent-main
+printf 'a1\n' >"$case_dir/wt/a"
+printf 'unique ignored content\n' >"$case_dir/wt/notes.local"
+ok "ignored-dirty: cleanup saves or refuses" confirm_cleanup
+if [[ ! -d "$case_dir/wt" ]]; then
+  ok "ignored-dirty: restore" restore
+  ok "ignored-dirty: extract" tar -xf "$(ls "$patch_dir"/*.ignored.tar)" -C "$case_dir/restored"
+  ok "ignored-dirty: edit recovered" test "$(cat "$case_dir/restored/a")" = a1
+  ok "ignored-dirty: file recovered" test "$(cat "$case_dir/restored/notes.local")" = "unique ignored content"
+fi
+
+# --- ignored files over the size limit keep the worktree -------------------
+new_case ignored-large
+printf '*.local\n' >"$case_dir/repo/.gitignore"
+git -C "$case_dir/repo" add .gitignore
+git -C "$case_dir/repo" commit -q -m ignore
+git -C "$case_dir/wt" merge -q --ff-only agent-main
+head -c 20000 /dev/zero >"$case_dir/wt/big.local"
+large_cleanup() {
+  local rc=0
+  (cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" CLEANUP_BRANCHES_IGNORED_MAX_BYTES=1000 "$SCRIPT" --confirm) >/dev/null 2>&1 || rc=$?
+  [[ "$rc" -ne 0 && -f "$case_dir/wt/big.local" ]]
+}
+ok "ignored-large: worktree and file kept, exit nonzero" large_cleanup
+
 # --- control: plain staged and unstaged edits stay one patch ----------------
 new_case plain
 printf 'a1\n' >"$case_dir/wt/a"

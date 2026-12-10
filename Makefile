@@ -237,7 +237,7 @@ update-plugins:
 clean:
 	$(CARGO) clean
 
-# Destructive with CONFIRM=1: discards in-progress task branches and worktrees (uncommitted work is saved as patches first).
+# Destructive with CONFIRM=1: discards in-progress task branches and worktrees (uncommitted work and ignored files are saved first).
 cleanup-branches:
 ifeq ($(CONFIRM),1)
 	./scripts/cleanup-branches.sh --confirm
