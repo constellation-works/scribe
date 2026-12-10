@@ -2,7 +2,7 @@
 type: guide
 summary: Put sessions in a group with a typed /scribe group line, and see who scribe takes as the caller.
 created_date: 2026-12-09
-updated_date: 2026-12-09
+updated_date: 2026-12-10
 reader: someone who runs several sessions on one piece of work and wants them together
 question: how do I put sessions in a group, and which session does scribe take as the caller?
 ---
@@ -45,7 +45,7 @@ Inside Antigravity,
 commands. Group commands infer the caller from `CLAUDE_CODE_SESSION_ID`, then
 `CODEX_THREAD_ID`, then `ANTIGRAVITY_CONVERSATION_ID`. An explicit
 `--provider` selects only that provider's session variable and does not fall
-back. List and show work from any shell with access to the same roots. back.
+back.
 
 ```sh
 scribe group join <group> --as reviewer --author aide
