@@ -5391,6 +5391,72 @@ if [[ "$listed" != "bin/launcher scripts/clean.sh " ]]; then
   fail=1
 fi
 
+# Make's formatter recipes must fail closed if source enumeration fails:
+# partial output must not reach the formatter through xargs.
+format_fixture="$work/format-enumeration"
+mkdir -p "$format_fixture/bin"
+cat >"$format_fixture/list-sources" <<'SH'
+#!/bin/sh
+if [ "$1" = "$FAIL_LANGUAGE" ]; then
+  if [ "$FAIL_OUTPUT" = partial ]; then
+    printf 'partial-source\0'
+  fi
+  exit 17
+fi
+printf '%s-source\0' "$1"
+SH
+cat >"$format_fixture/bin/cargo" <<'SH'
+#!/bin/sh
+exit 0
+SH
+cat >"$format_fixture/bin/rustfmt" <<'SH'
+#!/bin/sh
+exit 0
+SH
+cat >"$format_fixture/bin/record-formatter" <<'SH'
+#!/bin/sh
+printf '%s\n' "$1" >>"$FMT_LOG"
+exit 0
+SH
+chmod +x "$format_fixture/list-sources" "$format_fixture/bin/"*
+
+format_listing_failure() { # format_listing_failure <target> <language> <formatter> <output>
+  local target=$1
+  local language=$2
+  local formatter=$3
+  local failure_output=$4
+  local invocation_log="$work/formatter-invocations"
+  local got=pass
+  case_count=$((case_count + 1))
+  : >"$invocation_log"
+  FAIL_LANGUAGE="$language" FAIL_OUTPUT="$failure_output" \
+    FMT_LOG="$invocation_log" CI=true \
+    PATH="$format_fixture/bin:$PATH" \
+    make -f "$REPO_ROOT/Makefile" "$target" \
+      CARGO="$format_fixture/bin/cargo" \
+      RUFF="$format_fixture/bin/record-formatter ruff" \
+      SHFMT="$format_fixture/bin/record-formatter shfmt" \
+      SCRIPT_SOURCES="$format_fixture/list-sources" TEST_CASES= \
+      >"$work/out" 2>&1 || got=fail
+  if [[ "$got" != fail ]]; then
+    echo "check-gate: FAIL: make $target passed when $language enumeration failed" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+  if grep -Fxq "$formatter" "$invocation_log"; then
+    echo "check-gate: FAIL: make $target invoked $formatter after $language listing failed" >&2
+    sed 's/^/  | /' "$invocation_log" >&2
+    fail=1
+  fi
+}
+
+for failure_output in partial empty; do
+  for target in fmt fmt-check; do
+    format_listing_failure "$target" python ruff "$failure_output"
+    format_listing_failure "$target" shell shfmt "$failure_output"
+  done
+done
+
 if [[ "$fail" -eq 0 ]]; then
   echo "check-gate: ok ($case_count cases)"
 fi
