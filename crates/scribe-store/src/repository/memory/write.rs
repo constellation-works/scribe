@@ -8,7 +8,7 @@ use super::file::sha256;
 use super::row::{self, Journal, Writer};
 use super::{
     FileOp, HistoryRow, LEGACY_NOW_REASON, MILESTONES_DIR, Memory, MemoryCommit, MemoryFiles,
-    MemoryStep, MemoryWritten, NOW_DIR, PROFILE_FILE, Revision,
+    MemoryStep, MemoryWritten, NOW_DIR, PORTRAIT_FILE, PROFILE_FILE, Revision,
 };
 use crate::codec;
 use crate::driver::sqlite::{Conn, scope};
@@ -25,14 +25,21 @@ thread_local! {
 impl Memory<'_, ReadWrite> {
     /// Replace `memory/portrait.md` with `text` in the write under way
     /// (docs/design/portrait/2_design.md §4). The file is written whole, at
-    /// once; no row or journal records it, and no revision of the earlier
-    /// portrait is kept.
+    /// once after commit, using the memory journal for recovery.
     ///
     /// # Errors
     ///
     /// The store's write errors.
     pub fn replace_portrait(&self, text: &str) -> Result<()> {
-        self.files().write_portrait(text)?;
+        let mut writer = Writer::new(self.context.conn, self.context.read.root);
+        let commit = MemoryCommit {
+            ops: vec![FileOp {
+                path: PORTRAIT_FILE.to_owned(),
+                content: Some(text.to_owned()),
+            }],
+            ..MemoryCommit::default()
+        };
+        self.commit_memory(&mut writer, &commit, OffsetDateTime::now_utc())?;
         self.context.stamp()
     }
 

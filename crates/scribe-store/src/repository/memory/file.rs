@@ -25,7 +25,7 @@ impl<'r> Files<'r> {
         self.root.join(MEMORY_DIR)
     }
 
-    /// A journal path, checked: `profile.md`, `now/<stem>.md`,
+    /// A journal path, checked: `profile.md`, `portrait.md`, `now/<stem>.md`,
     /// `milestones/<stem>.md` or a format-24 `m-<n>.md`.
     pub(super) fn op_path(&self, rel: &str) -> Result<PathBuf> {
         let bad = || {
@@ -35,6 +35,7 @@ impl<'r> Files<'r> {
             )
         };
         let valid = rel == PROFILE_FILE
+            || rel == PORTRAIT_FILE
             || rel
                 .strip_suffix(RECORD_EXT)
                 .and_then(|stem| {
@@ -139,13 +140,6 @@ impl<'r> Files<'r> {
 
     pub(super) fn portrait_text(&self) -> Result<Option<String>> {
         self.text(PORTRAIT_FILE)
-    }
-
-    /// Replace `memory/portrait.md` with `text`, atomically.
-    pub(super) fn write_portrait(&self, text: &str) -> Result<()> {
-        self.prepare()?;
-        cw_fs::write_atomic(&self.dir().join(PORTRAIT_FILE), text.as_bytes())?;
-        Ok(())
     }
 
     /// Every memory file a write needs, refusing one that does not parse:

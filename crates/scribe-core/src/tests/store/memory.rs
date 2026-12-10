@@ -117,6 +117,44 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 #[test]
+fn portrait_replacement_rolls_back_and_recovers_after_commit() {
+    let dir = private_tempdir();
+    let root = dir.path().join("store");
+    let store = Store::open(&root);
+    let file = root.join("memory/portrait.md");
+    store
+        .write(|tx| tx.memory().replace_portrait("old portrait"))
+        .unwrap();
+    let failed: Result<(), Error> = store.write(|tx| {
+        tx.memory().replace_portrait("rolled back")?;
+        Err(Error::corrupt(&root, "failure after replacement"))
+    });
+    assert!(failed.is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "old portrait");
+
+    CRASH_AFTER_COMMIT.with(|c| c.set(true));
+    assert!(
+        store
+            .write(|tx| tx.memory().replace_portrait("new portrait"))
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "old portrait");
+    store
+        .write(|tx| tx.memory().commit(T0, |_, _| Ok((Default::default(), ()))))
+        .unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "new portrait");
+    let conn = rusqlite::Connection::open(root.join(db::DB_FILE)).unwrap();
+    let copies: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM memory_journal WHERE ops LIKE '%portrait%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(copies, 0, "closed journals do not keep portrait copies");
+}
+
+#[test]
 fn an_undated_candidate_is_pending_and_the_final_pass_drops_it() {
     let dir = private_tempdir();
     let store = Store::open(dir.path().join("store"));

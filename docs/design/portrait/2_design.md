@@ -240,9 +240,12 @@ first portrait is made.
   session cite and message id a message hit carries; several are joined with `; `. The
   model is the `model` field of Orbit's record of the read when it has one, else the
   crew name.
-- **The write.** `apply` replaces `memory/portrait.md` in one `Store::write`, audited
-  as `memory portrait` with target `memory:portrait`. A refusal writes nothing and is
-  not audited as a write. Store formats and the schema do not change.
+- **The write.** `apply` journals the replacement in one `Store::write`, audited
+  as `memory portrait` with target `memory:portrait`. The file is replaced after
+  transaction commit and audit admission; an interrupted replacement is replayed
+  by the next memory write. The journal drops portrait content when replay closes it.
+  A refusal writes nothing and is not audited as a write. Store formats and the
+  schema do not change.
 - **Showing it.** `scribe memory show portrait` prints the file, as `kind` `portrait`
   in `--json`; with no file it fails with `memory_not_found` and names the job.
 
