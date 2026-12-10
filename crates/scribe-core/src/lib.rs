@@ -54,7 +54,7 @@ pub mod action {
 }
 
 /// `annotation` at its old path: the marker scanning (the domain's
-/// `capture`, now `scribe_tools::markers`), the mark shapes (the store's
+/// `capture`, now `scribe_tools::marker`), the mark shapes (the store's
 /// contracts) and the refusal of a marker (`app/mark`).
 pub mod annotation {
     pub use crate::app::mark::rule::{CheckRefusal, record_tag_refusal};
@@ -66,7 +66,7 @@ pub mod app;
 pub mod composition;
 
 /// `capture` at its old path: the marker scanning and the settling-line
-/// parser (`scribe_tools::markers`), a typed turn and its prompt hashes
+/// parser (`scribe_tools::marker`), a typed turn and its prompt hashes
 /// (`app/hook`), and the origin guard and hashes it re-exported.
 pub mod capture {
     pub use crate::app::hook::rule::{Turn, prompt_hashes};

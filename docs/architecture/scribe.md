@@ -25,7 +25,7 @@ Command handlers declare no audit, read no environment variables directly, open 
 main.rs              read selected host, configuration and log values and capture one full terminal environment snapshot (composition), probe help width before parsing, decide console output from the snapshot, console probe and parsed format, resolve Context, run, render, map the result to an exit code
 cli.rs               clap declarations
 help.rs              the grouped root help
-command/<noun>.rs   a noun with three or fewer verbs: arguments -> apps::<app>::Command; Outcome -> payload
+command/<noun>.rs   a noun with three or fewer verbs: arguments -> app::<app>::Command; Outcome -> payload
 command/<noun>/     nouns with four or more verbs (entry, group, memory, proposal, session, tag): noun dispatch, per-verb arguments and shared rendering
 command/hook/       maps the four hook event verbs to app events; sibling modules provide helpers
 output/              CLI output layer (STD-02 R48); the sink itself is the kit's `cw-cli`
@@ -77,9 +77,9 @@ common < entry < export < group < hook < init < update < mark < memory < proposa
 - **Internal:** `scribe-core` only. `scribe-core` re-exports `scribe-store` record shapes at its root (`scribe_core::Entry`, `scribe_core::SessionId`, …) and moved modules (`scribe_core::handoff`, `scribe_core::capture`, `scribe_core::origin`, …) so rendering needs no direct dependency on `scribe-store` or `scribe-tools`.
 - **Normal external:** `cw-app`, `cw-cli`, `clap`, `serde`, `serde_json`, `thiserror`, `time`, `tracing-subscriber`. `scribe` is the only crate that declares `clap` or `tracing-subscriber`.
 - **Banned:** `rusqlite`, `cw-sqlite` (in normal and build dependencies; dev-dependencies may stage test databases with `rusqlite`, use `tempfile`, and measure display widths with `unicode-width`).
-- **Guards:** The binary never names `scribe_store`, `scribe_tools`, or `scribe_core::runtime`, and `output/` never imports `app`, `cli`, or `commands`. `clippy.toml` denies `std::io::{stdout,stderr}` and `IsTerminal::is_terminal` workspace-wide; only the three item-scoped `#[expect(clippy::disallowed_methods)]` helpers in `output/common/console.rs` (`stdout_lock`, `stderr_lock`, `stderr_handle`) access streams directly, while terminal detection uses `cw_cli::Probe::detect`. `main.rs` denies `clippy::print_stdout` and `clippy::print_stderr`, `Cargo.toml` denies `clippy::dbg_macro`, and `scripts/check-terminal-guard.sh` keeps stream re-exports and `Terminal::(decide|detect)` / `Probe::detect` inside `output/`.
+- **Guards:** The binary never names `scribe_store`, `scribe_tools`, or `scribe_core::runtime`, and `output/` never imports `app`, `cli`, or `command`. `clippy.toml` denies `std::io::{stdout,stderr}` and `IsTerminal::is_terminal` workspace-wide; only the three item-scoped `#[expect(clippy::disallowed_methods)]` helpers in `output/common/console.rs` (`stdout_lock`, `stderr_lock`, `stderr_handle`) access streams directly, while terminal detection uses `cw_cli::Probe::detect`. `main.rs` denies `clippy::print_stdout` and `clippy::print_stderr`, `Cargo.toml` denies `clippy::dbg_macro`, and `scripts/check-terminal-guard.sh` keeps stream re-exports and `Terminal::(decide|detect)` / `Probe::detect` inside `output/`.
 
 ## Entry points
 
-- `crates/scribe/src/main.rs` (`main`, `run`): builds `Env` and `Context`, parses `Cli`, runs `commands::run`, computes `commands::short_ids`, emits output, and settles the audit outcome.
+- `crates/scribe/src/main.rs` (`main`, `run`): builds `Env` and `Context`, parses `Cli`, runs `command::run`, computes `command::short_ids`, emits output, and settles the audit outcome.
 - Integration test targets live in `crates/scribe/tests/` (`support/<subject>.rs` and `include!` case files).

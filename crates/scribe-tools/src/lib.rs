@@ -6,7 +6,7 @@
 //! - [`project`]: the project a working directory belongs to, from git's own
 //!   files;
 //! - [`host`]: this host's name;
-//! - [`markers`]: the `#scribe` markers and settling lines of a typed turn,
+//! - [`marker`]: the `#scribe` markers and settling lines of a typed turn,
 //!   and the `/scribe` control line ([`marker::control`]);
 //! - [`origin`]: the origin guard, whether a turn was plainly typed;
 //! - [`window`]: the messages a session pass reads and the window it sends;

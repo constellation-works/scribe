@@ -2,7 +2,7 @@
 # socket, channel, SQLite-open and standard-stream boundaries, resolved by Clippy
 # regardless of path spelling. Allowed boundary owners carry
 # `#[expect(..., reason = "...")]` scoped to the approved operation itself — the
-# statement in scribe-store's driver/files.rs,
+# statement in scribe-store's driver/file.rs,
 # the item (a field, a function or a binding) in scribe-tools' fs.rs,
 # scribe-core's composition.rs and scribe's output/common/console.rs. No module
 # carries a module-wide `#![expect(...)]`, so a path outside its owner's
@@ -13,11 +13,11 @@
 too-many-arguments-threshold = 7
 
 disallowed-types = [
-    { path = "std::fs::File", reason = "file I/O belongs to cw-fs (via scribe-store's driver/files.rs) for store paths or scribe_tools::fs for host files" },
-    { path = "std::fs::OpenOptions", reason = "file I/O belongs to cw-fs (via scribe-store's driver/files.rs) for store paths or scribe_tools::fs for host files" },
-    { path = "std::fs::ReadDir", reason = "directory listing belongs to cw-fs (via scribe-store's driver/files.rs) for store paths or scribe_tools::fs for host directories" },
-    { path = "std::fs::DirEntry", reason = "directory listing belongs to cw-fs (via scribe-store's driver/files.rs) for store paths or scribe_tools::fs for host directories" },
-    { path = "std::fs::DirBuilder", reason = "create directories through cw-fs::create_private_dir or scribe-store's driver/files.rs" },
+    { path = "std::fs::File", reason = "file I/O belongs to cw-fs (via scribe-store's driver/file.rs) for store paths or scribe_tools::fs for host files" },
+    { path = "std::fs::OpenOptions", reason = "file I/O belongs to cw-fs (via scribe-store's driver/file.rs) for store paths or scribe_tools::fs for host files" },
+    { path = "std::fs::ReadDir", reason = "directory listing belongs to cw-fs (via scribe-store's driver/file.rs) for store paths or scribe_tools::fs for host directories" },
+    { path = "std::fs::DirEntry", reason = "directory listing belongs to cw-fs (via scribe-store's driver/file.rs) for store paths or scribe_tools::fs for host directories" },
+    { path = "std::fs::DirBuilder", reason = "create directories through cw-fs::create_private_dir or scribe-store's driver/file.rs" },
 
     # std::net — scribe opens no socket (STD-02 R6); every constructor needs one of these types
     { path = "std::net::TcpStream", reason = "scribe opens no socket (STD-02 R6); no crate makes a TCP connection" },
@@ -26,26 +26,26 @@ disallowed-types = [
 ]
 
 disallowed-methods = [
-    # std::fs — store files go through cw-fs (scribe-store's driver/files.rs); host files go through scribe_tools::fs
-    { path = "std::fs::read", reason = "read store files through cw-fs / scribe-store's driver/files.rs, or host files through scribe_tools::fs" },
-    { path = "std::fs::read_to_string", reason = "read store files through cw-fs / scribe-store's driver/files.rs, or host files through scribe_tools::fs" },
+    # std::fs — store files go through cw-fs (scribe-store's driver/file.rs); host files go through scribe_tools::fs
+    { path = "std::fs::read", reason = "read store files through cw-fs / scribe-store's driver/file.rs, or host files through scribe_tools::fs" },
+    { path = "std::fs::read_to_string", reason = "read store files through cw-fs / scribe-store's driver/file.rs, or host files through scribe_tools::fs" },
     { path = "std::fs::write", reason = "write durable files through cw-fs::write_atomic in scribe-store or app/init/install.rs" },
-    { path = "std::fs::remove_file", reason = "remove files through cw-fs / scribe-store's driver/files.rs" },
-    { path = "std::fs::remove_dir", reason = "remove directories through scribe-store's driver/files.rs" },
-    { path = "std::fs::remove_dir_all", reason = "remove directories through scribe-store's driver/files.rs" },
-    { path = "std::fs::create_dir", reason = "create directories through cw-fs::create_private_dir or scribe-store's driver/files.rs" },
-    { path = "std::fs::create_dir_all", reason = "create directories through cw-fs::create_private_dir or scribe-store's driver/files.rs" },
+    { path = "std::fs::remove_file", reason = "remove files through cw-fs / scribe-store's driver/file.rs" },
+    { path = "std::fs::remove_dir", reason = "remove directories through scribe-store's driver/file.rs" },
+    { path = "std::fs::remove_dir_all", reason = "remove directories through scribe-store's driver/file.rs" },
+    { path = "std::fs::create_dir", reason = "create directories through cw-fs::create_private_dir or scribe-store's driver/file.rs" },
+    { path = "std::fs::create_dir_all", reason = "create directories through cw-fs::create_private_dir or scribe-store's driver/file.rs" },
     { path = "std::fs::rename", reason = "replace files atomically through cw-fs::write_atomic" },
-    { path = "std::fs::copy", reason = "copy files through scribe-store's driver/files.rs or scribe_tools::fs" },
-    { path = "std::fs::hard_link", reason = "link files through scribe-store's driver/files.rs" },
-    { path = "std::fs::soft_link", reason = "link files through scribe-store's driver/files.rs" },
-    { path = "std::fs::metadata", reason = "stat store paths through cw-fs / scribe-store's driver/files.rs, or host paths through scribe_tools::fs" },
-    { path = "std::fs::symlink_metadata", reason = "stat store paths through cw-fs / scribe-store's driver/files.rs, or host paths through scribe_tools::fs" },
-    { path = "std::fs::set_permissions", reason = "set modes through cw-fs::create_private_dir or scribe-store's driver/files.rs" },
-    { path = "std::fs::read_dir", reason = "list store directories through cw-fs::list / scribe-store's driver/files.rs, or host directories through scribe_tools::fs" },
-    { path = "std::fs::read_link", reason = "read links through scribe-store's driver/files.rs or scribe_tools::fs" },
-    { path = "std::fs::canonicalize", reason = "resolve paths through scribe-store's driver/files.rs, scribe_tools::fs, or scribe_core::composition" },
-    { path = "std::fs::exists", reason = "check paths through cw-fs / scribe-store's driver/files.rs or scribe_tools::fs" },
+    { path = "std::fs::copy", reason = "copy files through scribe-store's driver/file.rs or scribe_tools::fs" },
+    { path = "std::fs::hard_link", reason = "link files through scribe-store's driver/file.rs" },
+    { path = "std::fs::soft_link", reason = "link files through scribe-store's driver/file.rs" },
+    { path = "std::fs::metadata", reason = "stat store paths through cw-fs / scribe-store's driver/file.rs, or host paths through scribe_tools::fs" },
+    { path = "std::fs::symlink_metadata", reason = "stat store paths through cw-fs / scribe-store's driver/file.rs, or host paths through scribe_tools::fs" },
+    { path = "std::fs::set_permissions", reason = "set modes through cw-fs::create_private_dir or scribe-store's driver/file.rs" },
+    { path = "std::fs::read_dir", reason = "list store directories through cw-fs::list / scribe-store's driver/file.rs, or host directories through scribe_tools::fs" },
+    { path = "std::fs::read_link", reason = "read links through scribe-store's driver/file.rs or scribe_tools::fs" },
+    { path = "std::fs::canonicalize", reason = "resolve paths through scribe-store's driver/file.rs, scribe_tools::fs, or scribe_core::composition" },
+    { path = "std::fs::exists", reason = "check paths through cw-fs / scribe-store's driver/file.rs or scribe_tools::fs" },
 
     # std::env — resolved inputs flow down from composition (STD-02 R3)
     { path = "std::env::var", reason = "capture environment variables in scribe_core::composition and pass values down" },

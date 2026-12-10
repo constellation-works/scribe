@@ -45,7 +45,7 @@ text/                            tokens, normalization, verbatim comparison, cla
 The top-level modules of `scribe-tools` (14 modules) import only strictly earlier modules in this order (STD-02 R39):
 
 ```
-activity_output < fs < host < origin < text < voice < markers < project < payload < transcript < window < group_close < memory_refresh < session_distill
+activity_output < fs < host < origin < text < voice < marker < project < payload < transcript < window < group_close < memory_refresh < session_distill
 ```
 
 ## Dependencies
@@ -57,4 +57,4 @@ activity_output < fs < host < origin < text < voice < markers < project < payloa
 
 ## Entry points
 
-- `crates/scribe-tools/src/lib.rs`: exports all 14 tool modules (`activity_output`, `fs`, `group_close`, `host`, `markers`, `memory_refresh`, `origin`, `payload`, `project`, `session_distill`, `text`, `transcript`, `voice`, `window`).
+- `crates/scribe-tools/src/lib.rs`: exports all 14 tool modules (`activity_output`, `fs`, `group_close`, `host`, `marker`, `memory_refresh`, `origin`, `payload`, `project`, `session_distill`, `text`, `transcript`, `voice`, `window`).

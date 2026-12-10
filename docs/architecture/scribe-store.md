@@ -47,7 +47,7 @@ testing.rs           test support
   `digest` and `redact` share a level; `codec` performs no I/O and imports no `driver`. Within declared layers:
   - `store/`: `snapshot < tx < export < seed`
   - `contract/`: `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal`
-  - `repository/`: `sealed < ids < tombstone < stamps < documents < messages < memory < entries < groups < marks < pickups < proposals < sessions < tags`
+  - `repository/`: `sealed < id < tombstone < stamp < document < message < memory < entry < group < mark < pickup < proposal < session < tag`
 - **Format and persistence invariants:** While calling apps enforce atomic product rules, the store enforces persistence checks: `forgotten_refusal` (`error.rs`, `repository/session/`, and `crates/scribe-core/src/app/session/verb.rs`), `refuse_file_store` (`legacy/refuse.rs`), `check_log` (`codec/log.rs`), `validate_entry` (`codec/entry.rs`), `Writer::scrub_journal` (`repository/memory/row.rs`), and `export_target_exists` (`store/export.rs::prepare_target`).
 
 ### Upgrade boundary
@@ -62,7 +62,7 @@ Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `rep
 
 `scribe-core` and `scribe-tools` import from `scribe_store`:
 
-- Contract modules: `entry` (with `entry::records`), `handoff`, `record`, `provider`, `session` (with `codec::log::{check_log, LogError}`).
+- Contract modules: `entry` (with `entry/record.rs`), `handoff`, `record`, `provider`, `session` (with `codec::log::{check_log, LogError}`).
 - Root shapes: `Provider`, `Pickup`, `ClaudeSeen`, `Group`, `LastGroup`, `NewGroup`, `Seat`, `SeatHold`, `MarkRecord`, `MarkState` and codes, plus memory, message, proposal, and tag shapes.
 - Store and utilities: `Store`, `Snapshot`, `Tx`, `repository`, `SessionLock`, `ImportFacts`, `Imported`, `ClaudeCapturePosition`, `ClaudeGroupCapture`, `DB_FILE`, `digest`, `Redactor`, `REDACTED_FIELDS`, `MIN_SECRET_CHARS`.
 - Errors and IDs: `error`, `Error`, `Result`, `WriteRefusal`, `refusal`, `forgotten_refusal`, `group_number`, `EntryList`, and session/memory read results.
@@ -72,7 +72,7 @@ Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `rep
 - **Internal:** None.
 - **Banned:** `clap`, `tracing-subscriber`, any terminal crate, direct `rusqlite` (`driver/sqlite/` uses `cw-sqlite`'s re-exported `rusqlite` only).
 - **Guards:** Only `driver/sqlite/` names `cw_sqlite` or `rusqlite`; SQLite setup, checkpointing, and migrations go through `cw-sqlite` with schema-changing SQL restricted to `driver/sqlite/schema/`. `codec` never imports `driver` or `cw-fs`; `driver/file.rs` imports only `error` and holds item-scoped `#[expect(clippy::disallowed_methods)]` beside `cw-fs`. `repository/` and `legacy/` never name `Store`; `contract/` have no `check_*` functions and read no clock.
-- **Test support:** The `test-support` feature exposes `fixtures`, `Store::seed_records` (`seed.rs`), and `testing` (`StoreTestReads`, `StoreTestInternals`, and `codec`/`db`/`memory`/`redact` helpers).
+- **Test support:** The `test-support` feature exposes `fixture`, `Store::seed_records` (`seed.rs`), and `testing` (`StoreTestReads`, `StoreTestInternals`, and `codec`/`db`/`memory`/`redact` helpers).
 
 ## Entry points
 
