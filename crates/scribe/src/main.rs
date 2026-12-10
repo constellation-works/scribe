@@ -16,7 +16,7 @@
 #![cfg_attr(test, allow(clippy::expect_used, clippy::unwrap_used))]
 
 mod cli;
-mod commands;
+mod command;
 mod error;
 mod help;
 mod output;
@@ -48,9 +48,9 @@ fn run() -> ExitCode {
             let ctx = ctx
                 .with_provider(explicit_provider.unwrap_or_default())
                 .with_caller_provider(explicit_provider);
-            let output = commands::run(cli.command, &ctx)?;
+            let output = command::run(cli.command, &ctx)?;
             let shorts = if console.shortens_ids() {
-                commands::short_ids(&output, &ctx)
+                command::short_ids(&output, &ctx)
             } else {
                 scribe_core::ShortIds::default()
             };

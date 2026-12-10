@@ -23,12 +23,12 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
-use crate::driver::files;
+use crate::driver::file;
 use crate::driver::sqlite::{self, Conn as Connection, DB_FILE, db_error, schema};
 use crate::error::{Error, Result};
 use crate::legacy::archive as rows;
 use crate::legacy::{forget, refuse};
-use crate::repository::{ReadContext, WriteContext, documents, sessions};
+use crate::repository::{ReadContext, WriteContext, document, session};
 use crate::session::{ControlState, SessionId};
 use crate::{
     AUDIT_FILE, CONTROL_FILE, ENTRIES_DIR, MARKS_FILE, PICKUPS_FILE, PROPOSALS_FILE, RECORD_EXT,
@@ -151,7 +151,7 @@ impl ImportFacts<'_> {
     ///
     /// The store's read errors.
     pub fn checkpoint_files(&self) -> Result<Vec<(SessionId, PathBuf)>> {
-        sessions::checkpoint_files(self.root)
+        session::checkpoint_files(self.root)
     }
 }
 
@@ -171,8 +171,8 @@ pub(crate) fn import_at_write(
     let path = root.join(DB_FILE);
     let fail = |e| db_error("move documents into", &path, e);
     let version = conn.version();
-    let sessions_moved = sessions::moved(conn, version).map_err(fail)?;
-    let documents_moved = documents::moved(conn, version).map_err(fail)?;
+    let sessions_moved = session::moved(conn, version).map_err(fail)?;
+    let documents_moved = document::moved(conn, version).map_err(fail)?;
     let leftovers = refuse::file_store_items(root)?;
     if !(leftovers.is_empty() || sessions_moved && documents_moved) {
         return Err(refuse::file_store_error(root));
@@ -186,10 +186,10 @@ pub(crate) fn import_at_write(
         })?;
     }
     if !sessions_moved {
-        sessions::mark_moved(conn, now, None).map_err(fail)?;
+        session::mark_moved(conn, now, None).map_err(fail)?;
     }
     if !documents_moved {
-        documents::mark_moved(conn, now, |_| None).map_err(fail)?;
+        document::mark_moved(conn, now, |_| None).map_err(fail)?;
         write.stamp()?;
     }
     let mut moved = Imported::default();
@@ -237,11 +237,11 @@ fn archives_pending(conn: &Connection, path: &Path, names: &[String]) -> Result<
 
 /// The archive directories under the root, by name.
 fn archive_dirs(root: &Path) -> Result<Vec<String>> {
-    if !files::inspect_root(root)? {
+    if !file::inspect_root(root)? {
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
-    for name in files::list_root(root)? {
+    for name in file::list_root(root)? {
         if (name.starts_with(MOVED_PREFIX) || name.starts_with(ISSUE_PREFIX))
             && cw_fs::inspect_dir(&root.join(&name))?
         {
@@ -313,7 +313,7 @@ fn import_leftovers(
 pub(crate) fn remove_archive(root: &Path, path: &Path) -> Result<()> {
     if !is_dir(path)? {
         return if cw_fs::inspect_file(path)? {
-            files::remove(root, path)
+            file::remove(root, path)
         } else {
             Ok(())
         };
@@ -321,10 +321,10 @@ pub(crate) fn remove_archive(root: &Path, path: &Path) -> Result<()> {
     if !cw_fs::inspect_dir(path)? {
         return Ok(());
     }
-    for name in files::list_all(path)? {
+    for name in file::list_all(path)? {
         remove_archive(root, &path.join(name))?;
     }
-    files::remove_empty_dir(path)
+    file::remove_empty_dir(path)
 }
 
 /// Import the files under `dir` (only `only` of its entries, when
@@ -350,7 +350,7 @@ fn import_dir(
     let mut expected: BTreeMap<String, usize> = BTreeMap::new();
     for rel in &files {
         let path = dir.join(rel);
-        let bytes = files::read_archived(&path)?;
+        let bytes = file::read_archived(&path)?;
         let kind = classify(rel, issue);
         if kind == "audit" {
             for (n, line) in bytes.split(|b| *b == b'\n').enumerate() {
@@ -388,15 +388,15 @@ fn import_dir(
 /// were files erased: every forgotten session, and every entry forget
 /// whose archive cleanup had not finished.
 fn replay_forgets(conn: &Connection, db: &Path) -> Result<()> {
-    for (id, tombstone) in sessions::forgotten(conn, schema(), db)? {
+    for (id, tombstone) in session::forgotten(conn, schema(), db)? {
         forget::scrub_session(conn, db, &id, Some(tombstone.number))?;
     }
-    let pending = documents::pending_archive_forgets(conn, db)?;
+    let pending = document::pending_archive_forgets(conn, db)?;
     for item in &pending {
         forget::scrub_pending_entry(conn, db, item)?;
     }
     let ids: Vec<i64> = pending.iter().map(|p| p.id).collect();
-    documents::delete_pending_archive_forgets(conn, &ids, |e| {
+    document::delete_pending_archive_forgets(conn, &ids, |e| {
         db_error("clear pending archive forgets in", db, e)
     })
 }
@@ -424,7 +424,7 @@ fn collect(path: &Path, rel: &str, out: &mut Vec<String>) -> Result<()> {
 /// Whether `path` is a directory itself (a link is not followed, and is
 /// refused by the inspection that follows).
 fn is_dir(path: &Path) -> Result<bool> {
-    Ok(files::symlink_metadata(path)?.is_some_and(|meta| meta.is_dir()))
+    Ok(file::symlink_metadata(path)?.is_some_and(|meta| meta.is_dir()))
 }
 
 /// The kind of the archived file at `rel`.

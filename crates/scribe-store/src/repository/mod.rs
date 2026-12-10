@@ -5,18 +5,18 @@
 //! Writes use that connection and savepoints. The contexts accept callbacks
 //! for missing databases and post-commit work.
 
-pub(crate) mod documents;
-pub(crate) mod entries;
-pub(crate) mod groups;
-pub(crate) mod ids;
-pub(crate) mod marks;
+pub(crate) mod document;
+pub(crate) mod entry;
+pub(crate) mod group;
+pub(crate) mod id;
+pub(crate) mod mark;
 pub(crate) mod memory;
-pub(crate) mod messages;
-pub(crate) mod pickups;
-pub(crate) mod proposals;
-pub(crate) mod sessions;
-pub(crate) mod stamps;
-pub(crate) mod tags;
+pub(crate) mod message;
+pub(crate) mod pickup;
+pub(crate) mod proposal;
+pub(crate) mod session;
+pub(crate) mod stamp;
+pub(crate) mod tag;
 pub(crate) mod tombstone;
 
 mod sealed {
@@ -32,12 +32,12 @@ use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::driver::files;
+use crate::driver::file;
 use crate::driver::sqlite::scope;
 use crate::driver::sqlite::{self, Conn, WriteConn};
 use crate::error::Result;
 
-pub use groups::{
+pub use group::{
     CaptureState, ClaudeSeenIds, CloseHeader, GroupRows, Groups, MemberWindow, ReadGroupRows,
     RowError,
 };
@@ -45,7 +45,7 @@ pub use memory::{
     ARCHIVED_KINDS, FileOp, HistoryRow, Memory, MemoryCommit, MemoryFiles, MemoryJournal,
     MemoryRows, PendingRow, Revision,
 };
-pub use sessions::Sessions;
+pub use session::Sessions;
 
 macro_rules! repositories {
     ($($(#[$doc:meta])* $repo:ident;)*) => {
@@ -172,7 +172,7 @@ impl<'s> ReadContext<'s> {
     }
 
     pub(crate) fn root_exists(&self) -> Result<bool> {
-        files::inspect_root(self.root)
+        file::inspect_root(self.root)
     }
 
     /// Run `f` on the document tables when the documents live in the
@@ -184,7 +184,7 @@ impl<'s> ReadContext<'s> {
         if !self.root_exists()? {
             return Ok(None);
         }
-        let found = documents::read(self.root, f)?;
+        let found = document::read(self.root, f)?;
         if found.is_some() {
             self.check_stamp()?;
         }
@@ -209,7 +209,7 @@ impl<'s> ReadContext<'s> {
     /// Refuses a store whose `control.json` stamp is newer than this
     /// binary: the stamp is all that file holds. Read as plain JSON.
     pub(crate) fn check_stamp(&self) -> Result<()> {
-        stamps::check_stamp(self.root)
+        stamp::check_stamp(self.root)
     }
 
     /// Ask the port whether a root without database records may read empty.
@@ -314,7 +314,7 @@ impl<'s> WriteContext<'s> {
     /// Rewrite the format stamps after the commit, or now if no write is
     /// under way.
     pub(crate) fn stamp(&self) -> Result<()> {
-        stamps::stamp_format(self.read.root, self.after)
+        stamp::stamp_format(self.read.root, self.after)
     }
 
     /// Ask for an imported archive path to be removed after the commit;

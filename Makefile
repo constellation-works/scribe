@@ -65,35 +65,35 @@ fmt-check:
 # terminal/stream ownership (STD-01 R17), one-level parent paths (STD-12 R26),
 # current-format claims in the store spec against FORMAT, shipped version
 # parity (RELEASING.md step 3), and the cases that test those gates themselves
-# (STD-04 R2, R12). The fixture groups in check-gates.sh are Clippy boundary
+# (STD-04 R2, R12). The fixture groups in check-gate.sh are Clippy boundary
 # checks and terminal-guard alias-scoping checks. The Clippy fixtures use cargo
 # clippy and need the clippy component; the rustc fixtures use Rust 2024
 # metadata compilation and need only rustc. Neither group builds the Scribe
-# crate. See scripts/tests/check-gates.sh for individual cases. The install
+# crate. See scripts/tests/check-gate.sh for individual cases. The install
 # target checks (scripts/tests/check-make-install.sh) also compile a one-file
 # fixture crate named scribe, not the Scribe crate.
 structure:
 	./scripts/check-architecture-map.sh
-	./scripts/check-footprint-companions.sh
-	python3 scripts/sync-skills.py --check
-	python3 scripts/sync-orbit-packages.py --check
+	./scripts/check-footprint-companion.sh
+	python3 scripts/sync-skill.py --check
+	python3 scripts/sync-orbit-package.py --check
 	./scripts/check-dependency-direction.sh
-	./scripts/check-test-modules.sh
+	./scripts/check-test-module.sh
 	./scripts/check-terminal-guard.sh
 	./scripts/check-source-style.sh
-	python3 scripts/check-store-format-claims.py
-	python3 scripts/check-session-id-outcomes.py
-	python3 scripts/check-release-versions.py
-	./scripts/tests/check-gates.sh
+	python3 scripts/check-store-format-claim.py
+	python3 scripts/check-session-id-outcome.py
+	python3 scripts/check-release-version.py
+	./scripts/tests/check-gate.sh
 	./scripts/tests/check-release-promotion.sh
-	./scripts/tests/check-release-versions.sh
+	./scripts/tests/check-release-version.sh
 	./scripts/tests/check-make-install.sh
 
 # STD-09 R12: every relative link, heading anchor and image path in README.md
 # resolves, in Markdown and in HTML href, src and srcset. External URLs are not
 # checked: the gate needs no network.
 readme-links:
-	python3 scripts/check-readme-links.py
+	python3 scripts/check-readme-link.py
 
 feature-board-check:
 	python3 scripts/generate-feature-board.py --check

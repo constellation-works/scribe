@@ -2,7 +2,7 @@
 //! phase-7 move left, imported once by the next write and then removed,
 //! and `forget` erasing from them as it erases from the live rows.
 
-use scribe_store::fixtures::{T0, session};
+use scribe_store::fixture::{T0, session};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
@@ -10,7 +10,7 @@ use std::path::Path;
 
 use super::{Seed, on_disk, private_tempdir, seed};
 use crate::ProposalVerbs;
-use crate::apps::store::MigrateTestWrites;
+use crate::app::store::MigrateTestWrites;
 use crate::consistency::{Settle, Settled};
 use crate::control::{self, Switch};
 use crate::entry::{Cite, Entry};
@@ -83,7 +83,7 @@ fn record(s: &str, words: &str) -> crate::SessionRecord {
 
 /// Daniel's entry `n`, typed in `session`.
 fn entry(n: u32, session: &str, words: &str) -> Entry {
-    let mut e = scribe_store::fixtures::entry(&format!("preferences-{n}"), T0);
+    let mut e = scribe_store::fixture::entry(&format!("preferences-{n}"), T0);
     e.content = words.to_owned();
     e.said = format!("#scribe preferences: {words}");
     e.cite = Some(cite(session));
@@ -486,7 +486,7 @@ fn forgetting_an_open_item_keeps_audit_lines_that_share_only_structural_words() 
     const ITEM_BODY: &str = "Restart the dashboard";
     const BLOCKED: &str = "the deploy waits on the cache";
     const STRUCTURAL_NOTE: &str = "many runners finished";
-    let mut item = scribe_store::fixtures::entry("open-item-4", T0);
+    let mut item = scribe_store::fixture::entry("open-item-4", T0);
     item.content = ITEM_BODY.to_owned();
     item.said.clear();
     item.author = crate::Author::agent("0-chief".parse().unwrap());
@@ -538,7 +538,7 @@ fn forgetting_an_open_item_keeps_audit_lines_that_share_only_structural_words() 
 fn forgetting_a_decision_keeps_audit_lines_that_share_only_structural_words() {
     const RATIONALE: &str = "the nightly export is cheaper";
     const OPTION: &str = "weekly export";
-    let mut decision = scribe_store::fixtures::entry("decision-5", T0);
+    let mut decision = scribe_store::fixture::entry("decision-5", T0);
     decision.content = String::from("Export the notes nightly");
     decision.said.clear();
     decision.author = crate::Author::agent("0-chief".parse().unwrap());

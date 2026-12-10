@@ -10,7 +10,7 @@ use crate::entry::{Entry, EntryId};
 use crate::error::{Error, Result};
 use crate::legacy::archive::{self as rows, ArchiveRow};
 use crate::proposal::Proposal;
-use crate::repository::documents::{PendingArchiveForget, TextDigest};
+use crate::repository::document::{PendingArchiveForget, TextDigest};
 use crate::session::SessionId;
 
 /// The tag converted issue records carry.

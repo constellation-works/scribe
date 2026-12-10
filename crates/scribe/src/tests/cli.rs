@@ -3,7 +3,7 @@ use cw_cli::Format;
 use std::ffi::OsString;
 
 use crate::cli::Cli;
-use crate::commands::{Command, EntryCommand};
+use crate::command::{Command, EntryCommand};
 
 #[test]
 fn the_command_tree_is_internally_consistent() {

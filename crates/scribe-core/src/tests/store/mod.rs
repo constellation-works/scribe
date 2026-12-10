@@ -10,10 +10,10 @@
 
 mod archive;
 mod db;
-mod documents;
+mod document;
 mod memory;
 mod rebuild;
-mod sessions;
+mod session;
 // The store facade's tests, named as they were inside the store.
 #[allow(clippy::module_inception)]
 mod store;

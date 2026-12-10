@@ -35,13 +35,13 @@ Four failures in the code at `763052c`:
 - **One subject is spread over four places.** A group change touches
   `scribe-domain/src/group.rs` and `checks/group.rs`, eleven `group*` files in
   `scribe-core/src/cases/`, `scribe-store/src/db/groups.rs`, and
-  `crates/scribe/src/commands/group.rs`.
+  `crates/scribe/src/command/group.rs`.
 - **`cases/` is flat.** 50 files side by side (`entry`, `entry_cmd`,
   `entry_verify`; `proposal`, `proposal_cmd`, `proposal_command`). The
   refactor that was meant to remove a flat structure rebuilt one.
 - **The binary is not just a CLI.** It holds composition (`app.rs`), the
   model adapters and their process supervision (`models.rs`, `models/`), the
-  port implementations (`commands/ports.rs`) and 25 KB of hook payload
+  port implementations (`command/ports.rs`) and 25 KB of hook payload
   parsing.
 - **The domain's rings follow the imports, not a design.** `ARCHITECTURE.md`
   lists five modules moved to another ring and six more the plan never named,
@@ -76,9 +76,9 @@ and the moved modules at the paths they had in it (`scribe_core::handoff`,
 ```
 main.rs              read selected host, configuration and log values and capture one full terminal environment snapshot (composition), probe help width before parsing, decide console output from the snapshot, console probe and parsed format, resolve Context, dispatch, map the result to an exit code
 cli.rs               clap declarations
-commands/<noun>.rs   a noun with three or fewer verbs: arguments -> apps::<app>::Command; Outcome -> payload
-commands/<noun>/     nouns with four or more verbs (entry, group, memory, proposal, session, tag): noun dispatch, per-verb arguments and shared rendering
-commands/hook/       maps the four hook event verbs to app events; sibling modules provide helpers
+command/<noun>.rs   a noun with three or fewer verbs: arguments -> app::<app>::Command; Outcome -> payload
+command/<noun>/     nouns with four or more verbs (entry, group, memory, proposal, session, tag): noun dispatch, per-verb arguments and shared rendering
+command/hook/       maps the four hook event verbs to app events; sibling modules provide helpers
 output/              one file per top-level command (STD-02 R48), shared helpers under output/common/, wiring in output/mod.rs; the sink is the kit's cw-cli
   mod.rs             module wiring, re-exports and dispatch enums (`Output`, `Record`, `Records`)
   <command>.rs       one file per top-level command holding its payloads and rendering
@@ -90,7 +90,7 @@ help.rs
 A command handler does three things and nothing else:
 
 1. turn parsed arguments into the app's `Command`;
-2. call `scribe_core::apps::<app>::exec`;
+2. call `scribe_core::app::<app>::exec`;
 3. turn the `Outcome` into an output payload.
 
 Invariants:
@@ -142,21 +142,21 @@ the app that owns the operation.
 
 ```
 lib.rs               pub mod apps, composition; the store's shapes and the moved modules re-exported
-apps/
+app/
   <app>/
     mod.rs           Command (with audit and subject), Outcome, Error, exec, run: dispatch only
     <flow>.rs        one file per command or hook event
-    rules.rs         this app's pure rules (rules/ when it outgrows one file)
-    verbs.rs         the app's private store verbs
+    rule.rs         this app's pure rules (rule/ when it outgrows one file)
+    verb.rs         the app's private store verbs
 runtime/
   mod.rs             Ctx, the port traits
   resolve.rs         id and session resolution
-  errors.rs          CommandError, read and write error mapping
+  error.rs          CommandError, read and write error mapping
   audit.rs           command audit declarations, ordered effects and instruction notes
 composition.rs       Env, Context: roots, store and host state; on-demand redactor construction
 composition/host/    the runtime port traits implemented on Context: the clock, transcripts, redactor construction
 config.rs            config.toml shapes and parsing
-config/tags.rs       tag and capture config, including the shipped-tag merge
+config/tag.rs       tag and capture config, including the shipped-tag merge
 config/voice.rs      the prompt half of voice
 ```
 
@@ -196,9 +196,9 @@ config/voice.rs      the prompt half of voice
   A flow never interleaves reads and writes outside one write closure, and
   never holds a snapshot across a write.
 - The `*Verbs` extension traits on `Store` (`EntryVerbs`, `GroupVerbs`,
-  `SessionVerbs`, …) are private to their app (`apps/<app>/verbs.rs`). They
+  `SessionVerbs`, …) are private to their app (`app/<app>/verb.rs`). They
   are exported only under `test-support`, for tests. No production code
-  outside `apps/<app>/` calls them.
+  outside `app/<app>/` calls them.
 - **An app may call another app only through that app's `run` or a function
   its `mod.rs` re-exports.** It never imports another app's `rules` or a flow
   file. App imports form a directed acyclic order, held in the guard script.
@@ -208,7 +208,7 @@ config/voice.rs      the prompt half of voice
   ```
   tag < mark < memory < entry < proposal < session < transcript < group < search < brief < consistency < hook < init < update < store
   ```
-- There is no `apps/common`, `apps/shared` or `apps/util`. Code two apps need
+- There is no `app/common`, `app/shared` or `app/util`. Code two apps need
   goes to the lower of the two in the order above, to `runtime` if it is about
   the context (ids, errors, audit), or to `scribe-tools` if it is about
   transcripts, windows, markers or payloads.
@@ -288,14 +288,14 @@ repository/          contexts and handles for entries, sessions, messages, propo
                      stamps, tombstones and the documents' shared SQL and row mapping
 codec/               record formats, bytes in and a record out, and the log check
 driver/              storage mechanisms
-  files.rs           the store's use of cw-fs: caps, root links, directory setup and shared filenames
+  file.rs           the store's use of cw-fs: caps, root links, directory setup and shared filenames
   sqlite/            connection setup, WAL truncation, error mapping and write scope
     schema/          MIGRATIONS and each step grouped by table family
 digest.rs            the content hashes records carry
 redact.rs            redaction of persisted free-text fields
 error.rs             Error, Result, WriteRefusal, refusal codes and Skipped records
-contracts/           record shapes
-fixtures.rs          shared test records
+contract/           record shapes
+fixture.rs          shared test records
 testing.rs           test support
 ```
 
@@ -345,14 +345,14 @@ so hooks can acquire it outside a database transaction.
   - `validate_entry` (`codec/entry.rs`): entry rows must agree with their
     ids and encode consistent provenance on read and write. The proposal app
     checks approval before materializing the entry in its transaction.
-  - `Writer::scrub_journal` (`repository/memory/rows.rs`): remove old copies of file
+  - `Writer::scrub_journal` (`repository/memory/row.rs`): remove old copies of file
     operations superseded by a replacement or identified by the caller's
     erasure predicate.
   - `export_target_exists` (`store/export.rs::prepare_target`):
     `export` refuses a target that is not an empty directory. The check is
     the precondition of the store's own filesystem write, and only the
     store touches the filesystem.
-- **`contracts/` holds shapes only.** Allowed: type definitions, a
+- **`contract/` holds shapes only.** Allowed: type definitions, a
   constructor or parser that enforces the type's own invariant (`EntryId`
   accepts `e-<n>`, `TagName` its character set), serde and `Display`
   implementations, and conversions between two contract types. Not allowed: a
@@ -366,8 +366,8 @@ so hooks can acquire it outside a database transaction.
   repositories use the driver's types for database access. The legacy importer
   uses repositories for live rows. The store layer supplies inputs through repository contexts.
 - Project scaffolding is not persistence. It is the `init` app's
-  (`apps/init/install.rs`).
-- The updater (`apps/update/flow.rs`) also uses `cw-fs` for the installation
+  (`app/init/install.rs`).
+- The updater (`app/update/flow.rs`) also uses `cw-fs` for the installation
   lock shared with `install.sh`.
 
 ## `scribe-tools`
@@ -385,7 +385,7 @@ fs.rs                            the crate's only file access
 host.rs                          host-file reads the transcript and project tools share
 transcript/                      discovery, reads, claude.rs and codex.rs parsing
 window.rs                        the turns a pass or a capture looks at
-markers.rs, markers/control.rs   `#scribe` markers, settling lines, `/scribe` commands
+marker.rs, marker/control.rs   `#scribe` markers, settling lines, `/scribe` commands
 origin.rs                        whether a prompt was typed by the user
 payload.rs                       hook payloads -> typed events
 project.rs                       the project a working directory belongs to
@@ -435,55 +435,55 @@ request.
 
 ### `scribe-domain`
 
-| Module | Shapes to `store/contracts/` | Functions to |
+| Module | Shapes to `store/contract/` | Functions to |
 |---|---|---|
 | `record`, `provider` | all | — |
 | `origin` | — | amended: `tools/origin.rs` (it classifies a prompt's text) |
-| `entry`, `entry/records`, `action`, `handoff` | `Entry`, ids, statuses, patches, filters, `Mode` | `apps/entry/rules` |
-| `session`, `activity`, `control` | `SessionRecord`, ids, `ControlState`, activity shapes | `apps/session/rules`; `control::parse` to `tools/markers`; amended: `check_log` to `store/db/log.rs` |
-| `proposal`, `pass/candidates` | `Proposal`, ids, states, `EntryCandidate` | `apps/proposal/rules` |
-| `tag` | `TagName` and tag shapes | `apps/tag/rules` |
-| `group` | group and seat shapes | `apps/group/rules` |
-| `memory/mod`, `memory/profile` | memory items, profile shapes | `apps/memory/rules` |
-| `message` | `Message` rows | `apps/session/rules` |
+| `entry`, `entry/record`, `action`, `handoff` | `Entry`, ids, statuses, patches, filters, `Mode` | `app/entry/rule` |
+| `session`, `activity`, `control` | `SessionRecord`, ids, `ControlState`, activity shapes | `app/session/rule`; `control::parse` to `tools/markers`; amended: `check_log` to `store/db/log.rs` |
+| `proposal`, `pass/candidates` | `Proposal`, ids, states, `EntryCandidate` | `app/proposal/rule` |
+| `tag` | `TagName` and tag shapes | `app/tag/rule` |
+| `group` | group and seat shapes | `app/group/rule` |
+| `memory/mod`, `memory/profile` | memory items, profile shapes | `app/memory/rule` |
+| `message` | `Message` rows | `app/session/rule` |
 | `transcript`, `transcript/codex` | the parsed message shape | `tools/transcript/` |
 | `text`, `verbatim`, `claim`, `trigger` | — | `tools/text` (the hashes to the store's `digest`) |
-| `capture` | — | marker scanning to `tools/markers`; settling rules to `apps/hook/rules` |
-| `annotation` | mark shapes | `apps/mark/rules` |
-| `pass`, `pass/repair`, `instruction` | — | `apps/session/rules/` (window building to `tools/window`) |
-| `voice` | — | amended: the prompt half to `core/config/voice.rs`, the entry half to `apps/entry/rules/voice.rs` |
-| `brief` | — | `apps/brief/rules` |
-| `consistency` | — | `apps/consistency/rules` |
-| `search` | — | `apps/search/rules`; the tokenizer to `tools/text` |
-| `checks/{entry,records}` | — | `apps/entry/rules` |
+| `capture` | — | marker scanning to `tools/markers`; settling rules to `app/hook/rule` |
+| `annotation` | mark shapes | `app/mark/rule` |
+| `pass`, `pass/repair`, `instruction` | — | `app/session/rule/` (window building to `tools/window`) |
+| `voice` | — | amended: the prompt half to `core/config/voice.rs`, the entry half to `app/entry/rule/voice.rs` |
+| `brief` | — | `app/brief/rule` |
+| `consistency` | — | `app/consistency/rule` |
+| `search` | — | `app/search/rule`; the tokenizer to `tools/text` |
+| `checks/{entry,records}` | — | `app/entry/rule` |
 | `checks/{group,memory,tag,admin}` | — | the app of the same name |
-| `checks/candidates` | — | `apps/proposal/rules` |
+| `checks/candidates` | — | `app/proposal/rule` |
 | `models` | — | Orbit activity shapes in `scribe-tools`; model adapters deleted in §19.5 |
 | `config` | — | `core/config.rs` |
-| `error` | — | amended: `store/error.rs` (the store's `Error`, which every store call returns); the apps' `CommandError` is `core/runtime/errors.rs` |
+| `error` | — | amended: `store/error.rs` (the store's `Error`, which every store call returns); the apps' `CommandError` is `core/runtime/error.rs` |
 | `redact` | — | `store/redact.rs` |
-| `fixtures` | — | `store/fixtures.rs`, behind `test-support` |
+| `fixtures` | — | `store/fixture.rs`, behind `test-support` |
 
 ### `scribe-core/src/cases/`
 
 | Files | To |
 |---|---|
-| `entry`, `entry_cmd`, `entry_verify`, `pickup` | `apps/entry/` |
-| `group`, `group/capture`, `group/close`, `group_add`, `group_backfill`, `group_close`, `group_cmd`, `group_join`, `group_leave`, `group_open`, `group_turns` | `apps/group/` |
-| `session`, `session_activity`, `catalog`, `rebuild`, `pass`, `pass/run`, `continuation`, `transcript`, `codex`, `scribe_command` | `apps/session/` |
-| `mark`, `mark_retry`, `annotation` | `apps/mark/` |
-| `proposal`, `proposal_cmd`, `proposal_command` | `apps/proposal/` |
-| `memory`, `memory_block`, `memory_cmd` | `apps/memory/` |
-| `tag`, `tag_cmd` | `apps/tag/` |
-| `search` | `apps/search/` |
-| `brief` | `apps/brief/` |
-| `consistency_scan` | `apps/consistency/` |
-| `hook`, `session_start`, `session_end`, `stop`, `user_prompt_submit`, `instruction_check` | `apps/hook/` |
+| `entry`, `entry_cmd`, `entry_verify`, `pickup` | `app/entry/` |
+| `group`, `group/capture`, `group/close`, `group_add`, `group_backfill`, `group_close`, `group_cmd`, `group_join`, `group_leave`, `group_open`, `group_turns` | `app/group/` |
+| `session`, `session_activity`, `catalog`, `rebuild`, `pass`, `pass/run`, `continuation`, `transcript`, `codex`, `scribe_command` | `app/session/` |
+| `mark`, `mark_retry`, `annotation` | `app/mark/` |
+| `proposal`, `proposal_cmd`, `proposal_command` | `app/proposal/` |
+| `memory`, `memory_block`, `memory_cmd` | `app/memory/` |
+| `tag`, `tag_cmd` | `app/tag/` |
+| `search` | `app/search/` |
+| `brief` | `app/brief/` |
+| `consistency_scan` | `app/consistency/` |
+| `hook`, `session_start`, `session_end`, `stop`, `user_prompt_submit`, `instruction_check` | `app/hook/` |
 | `ctx`, `resolve`, `read_error`, `write_error`, `audit` | `runtime/` |
 
 Inside an app, a `<noun>_cmd` or `<noun>_command` file is the dispatcher and
 becomes `mod.rs`; the rest become flow files named for their command
-(`apps/group/{open,join,leave,add,close,backfill,turns}.rs`).
+(`app/group/{open,join,leave,add,close,backfill,turns}.rs`).
 
 ### `scribe-store`
 
@@ -493,8 +493,8 @@ becomes `mod.rs`; the rest become flow files named for their command
 | `repo.rs` | `repository/mod.rs` (`Snapshot`, `Tx`) and one file per record |
 | `documents`, `sessions`, `memory`, `tags`, `marks`, `pickups`, `candidates`, `ids` | the repository of that record; id resolution helpers stay beside it |
 | command audit | `composition/execute.rs` and the kit audit log |
-| `lib.rs` list and view types | `contracts/` when a command returns them, else the repository |
-| `init` | `scribe-core/src/apps/admin/` |
+| `lib.rs` list and view types | `contract/` when a command returns them, else the repository |
+| `init` | `scribe-core/src/app/admin/` |
 | `seed`, `testing` | unchanged, behind `test-support` |
 
 ### `scribe` (binary)
@@ -503,11 +503,11 @@ becomes `mod.rs`; the rest become flow files named for their command
 |---|---|
 | `app.rs` | `scribe-core/src/composition.rs` |
 | `models.rs`, `models/codex.rs` | Deleted in §19.5 of the design |
-| `commands/ports.rs` | the clock to `scribe-core/src/runtime/host.rs`; transcript discovery and reads to `scribe-tools/src/transcript/` |
+| `command/ports.rs` | the clock to `scribe-core/src/runtime/host.rs`; transcript discovery and reads to `scribe-tools/src/transcript/` |
 | `audit_middleware.rs` | `scribe-core/src/runtime/audit.rs` |
-| `commands/hook/payload.rs` | `scribe-tools/src/payload.rs` |
-| `commands/hook/project.rs`, `group_add.rs`, `group_turns*`, `codex.rs`, `stop.rs`, `session_*.rs`, `user_prompt_submit.rs` | whatever is not argument mapping goes to `apps/hook/` |
-| `commands/session/{pass,catalog,rebuild,activity}.rs` | whatever is not argument mapping goes to `apps/session/` |
+| `command/hook/payload.rs` | `scribe-tools/src/payload.rs` |
+| `command/hook/project.rs`, `group_add.rs`, `group_turns*`, `codex.rs`, `stop.rs`, `session_*.rs`, `user_prompt_submit.rs` | whatever is not argument mapping goes to `app/hook/` |
+| `command/session/{pass,catalog,rebuild,activity}.rs` | whatever is not argument mapping goes to `app/session/` |
 
 ## Guards
 
@@ -519,7 +519,7 @@ denied workspace-wide in `Cargo.toml`) and
 `clippy.toml` holds the path boundaries (resolved regardless of import
 spelling), with lint expectations only on boundary owners, each scoped to the
 approved operation and never to a whole module. The store file adapter
-(`scribe-store/src/driver/files.rs`) scopes its expectations to individual
+(`scribe-store/src/driver/file.rs`) scopes its expectations to individual
 statements. The host
 file-system adapter (`scribe-tools/src/fs.rs`), composition
 (`scribe-core/src/composition.rs`) and the console module
@@ -529,7 +529,7 @@ uses a module-level `#![expect(...)]`: a module-wide expectation would also
 silence every other disallowed path in that module, so a standard stream in
 the file or composition adapters or an unbounded channel in the console module
 would lint clean. The independent `clippy::exit` lint and the print-macro
-bans stay active in every owner. `scripts/tests/check-gates.sh` compiles each
+bans stay active in every owner. `scripts/tests/check-gate.sh` compiles each
 adapter's real expectations and requires an unapproved standard stream, an
 unrelated disallowed method and a direct exit to fail. The boundaries:
 
@@ -537,7 +537,7 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   `DirBuilder`) and filesystem functions (`read`, `read_to_string`, `write`,
   `remove_*`, `create_dir*`, `rename`, `copy`, `hard_link`, `soft_link`,
   `metadata`, `symlink_metadata`, `set_permissions`, `read_dir`, `read_link`,
-  `canonicalize`, `exists`) — only `scribe-store/src/driver/files.rs` beside
+  `canonicalize`, `exists`) — only `scribe-store/src/driver/file.rs` beside
   `cw-fs`, `scribe-tools/src/fs.rs` for host files, and
   `scribe-core/src/composition.rs` for `PATH` metadata;
 - `std::env` reads and directory discovery (`var`, `var_os`, `vars`,
@@ -567,7 +567,7 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
 - `std::net::{TcpStream, TcpListener, UdpSocket}` are banned in every crate
   through `clippy::disallowed_types`, so no spelling (alias, absolute path,
   grouped import or macro expansion) opens a socket in `scribe-core` or
-  `scribe-tools`; `scripts/tests/check-gates.sh` requires each of those
+  `scribe-tools`; `scripts/tests/check-gate.sh` requires each of those
   spellings to fail in both crates.
 - `rusqlite::Connection::open` and its `open_with_flags` forms (banned with no
   production exemption since `scribe-store` opens `scribe.db` through
@@ -587,18 +587,18 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   `repository/mod.rs` handles), is an edge to that sibling unit. When the parent
   also implements that handle, the edge counts only when the reference names,
   or the file calls, one of the sibling's methods. Test-only code is excluded.
-  Every layer with more than about ten units (`apps/`, `store/`, `contracts/`,
-  `repository/`, `scribe-tools`, `commands/`, `output/`) obeys its declared
+  Every layer with more than about ten units (`app/`, `store/`, `contract/`,
+  `repository/`, `scribe-tools`, `command/`, `output/`) obeys its declared
   order in `ARCHITECTURE.md`. In the `repository/` order there, `messages` sits
   below `entries`, so a path from `messages` to an `entries` unit, direct or
   through the parent, is an order violation;
 - the store follows the unit order above, resolving crate-root re-exports
   to their owning units. The repository and legacy units never name `Store`;
 - the app order: an app imports only apps below it, and only through
-  `apps::<app>::` paths that `mod.rs` exports; a relative `super::` path
+  `app::<app>::` paths that `mod.rs` exports; a relative `super::` path
   counts as the `crate::` path it names;
 - the core's root modules are `apps`, `composition`, `config` and `runtime`: `lib.rs` declares a file module only for one of them;
-- no `apps/common`, `apps/shared` or `apps/util`;
+- no `app/common`, `app/shared` or `app/util`;
 - `composition.rs` imports no app;
 - the binary names no `scribe_store`, `scribe_tools` or
   `scribe_core::runtime` path;
@@ -623,16 +623,16 @@ Daniel's approval (his rule of 2026-11-23); guards go in the script.
 1. **Land this spec** as `docs/design/0-scribe/specs/architecture.md`, with the
    decision in `4_decisions.md` and the four-crate decision
    marked superseded.
-2. **Apps and runtime.** `cases/` becomes `apps/<app>/` and `runtime/`. Each
+2. **Apps and runtime.** `cases/` becomes `app/<app>/` and `runtime/`. Each
    app gets `Command`, `Outcome`, `Error`, `run` and `exec`. Handlers in the
    binary call `exec`. The app order guard arrives.
 3. **Composition out of the binary.** `app.rs`, the port implementations,
    the audit guard moves into the core. The model adapters were moved and later deleted in §19.5. After this
    step the binary depends on nothing but `scribe-core`, and its tiers table
    in `ARCHITECTURE.md` is one row.
-4. **Store layout.** `db/`, `repository/` and an empty `contracts/`; use-case
+4. **Store layout.** `db/`, `repository/` and an empty `contract/`; use-case
    types leave `lib.rs`; `init.rs` moves to `admin`.
-5. **Dissolve `scribe-domain`.** Shapes to `contracts/`; transcript, window,
+5. **Dissolve `scribe-domain`.** Shapes to `contract/`; transcript, window,
    marker and payload code to the new `scribe-tools` crate; rules to their
    apps; `config` and `error` to the core. One record family per pull request (entry, session, proposal, …) so
    each is reviewable; the crate is deleted in the last one.
@@ -666,10 +666,10 @@ invariants.
   admin`), as the imports set it (#425–#431). ORB-28770 later split
   `admin` into `init` and `store` and added `transcript` (#537); the last
   bullet below has the current order.
-- **The store's error is `store/error.rs`**, not `core/runtime/errors.rs`
+- **The store's error is `store/error.rs`**, not `core/runtime/error.rs`
   (#449). Every store call returns it, and the store sits below the core.
 - **`voice` is split** (#454): the prompt half is `core/config/voice.rs`,
-  the entry half `apps/entry/rules/voice.rs`.
+  the entry half `app/entry/rule/voice.rs`.
 - **Storage mechanisms stay in the store**, including the four refusals
   from #440, #444, #468 and #470 and the
   [entry provenance and journal checks](../4_decisions.md#entry-provenance-and-memory-journal-scrubbing-are-storage-mechanisms).
@@ -686,9 +686,9 @@ invariants.
 - **`scribe-tools` bans `tempfile`** as well, and it, like the contracts,
   reads no clock.
 - **The `admin` app is split by subject** (ORB-28770; [decision](../4_decisions.md#application-units-are-sliced-by-subject-std-02-r45),
-  STD-02@8 §R45). `init` is its own app (`apps/init/`, with the scaffold in
+  STD-02@8 §R45). `init` is its own app (`app/init/`, with the scaffold in
   `install.rs`). `store` holds `store migrate` and `export`, which both act on
-  the one store resource. `transcript` is its own app (`apps/transcript/`) and
+  the one store resource. `transcript` is its own app (`app/transcript/`) and
   reaches `session` and `tag` only through their public exports. The app order
   in the layer rules is the current one; the total order quoted above is
   ORB-27921's, with `admin` last. `plugin` is no app, so it has no row in the

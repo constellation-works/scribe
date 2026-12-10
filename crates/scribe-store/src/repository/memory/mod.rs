@@ -16,8 +16,8 @@
 //!   archives them with the other files the file store left (§15.7,
 //!   phase 8), and a read only counts them.
 
-mod files;
-mod rows;
+mod file;
+mod row;
 mod write;
 
 use std::marker::PhantomData;
@@ -30,15 +30,15 @@ use crate::error::{Error, Result, refusal};
 use crate::{MEMORY_DIR, RECORD_EXT, SessionId, Skipped, WriteRefusal};
 use crate::{MemoryContext, PendingContext};
 use crate::{Milestone, NowItem, Pending, ProfileView, Refusal, Stem};
-use files::Files;
+use file::Files;
 
-pub use rows::{FileOp, HistoryRow, LEGACY_NOW_REASON, MemoryCommit, PendingRow, Revision};
+pub use row::{FileOp, HistoryRow, LEGACY_NOW_REASON, MemoryCommit, PendingRow, Revision};
 pub(crate) use write::crash_after_commit;
 pub use write::{MemoryJournal, MemoryRows};
 
 #[cfg(any(test, feature = "test-support"))]
 #[cfg(any(test, feature = "test-support"))]
-pub use rows::{memory_view, pending_read};
+pub use row::{memory_view, pending_read};
 #[cfg(any(test, feature = "test-support"))]
 pub use write::CRASH_AFTER_COMMIT;
 
@@ -107,7 +107,7 @@ impl<'s, A: Access> Memory<'s, A> {
                 !sourced || !item.sources.is_empty()
             });
         }
-        let dbv = rows::memory_view(read.root)?;
+        let dbv = row::memory_view(read.root)?;
         let file = files.profile_text()?;
         let profile = if dbv.open_journal {
             dbv.latest.as_ref().map(|r| ProfileView {
@@ -138,14 +138,14 @@ impl<'s, A: Access> Memory<'s, A> {
         if stem.parse::<Stem>().is_err() {
             return Ok(None);
         }
-        let rows = rows::history_of(self.read_context().root, stem, ARCHIVED_KINDS)?;
+        let rows = row::history_of(self.read_context().root, stem, ARCHIVED_KINDS)?;
         Ok(rows.into_iter().next_back())
     }
 
     /// Every removed `now` item and milestone whose text history keeps,
     /// oldest first, for `scribe search --kind memory`. Reads only.
     pub fn archive(&self) -> Result<Vec<HistoryRow>> {
-        rows::history_all(self.read_context().root, ARCHIVED_KINDS)
+        row::history_all(self.read_context().root, ARCHIVED_KINDS)
     }
 
     /// The file `id` names: `profile`, or a `now` or milestone stem
@@ -191,7 +191,7 @@ impl<'s, A: Access> Memory<'s, A> {
     ///
     /// `revision_not_found`, and store failures.
     pub fn profile_revision(&self, n: i64) -> Result<ProfileRevision> {
-        rows::revision_at(self.read_context().root, n)?
+        row::revision_at(self.read_context().root, n)?
             .map(|r| ProfileRevision {
                 n: r.n,
                 created: r.created,
@@ -221,7 +221,7 @@ impl<'s, A: Access> Memory<'s, A> {
         }
         let (now, _) = self.files().read_items(NOW_DIR, codec::decode_now)?;
         let forgotten = tombstone::read_forgotten(read.root)?.unwrap_or_default();
-        let pending = rows::pending_read(read.root, session)?;
+        let pending = row::pending_read(read.root, session)?;
         Ok((
             now.iter()
                 .filter(|item| {
@@ -256,7 +256,7 @@ impl<'s, A: Access> Memory<'s, A> {
         if !read.root_exists()? {
             return Ok(Vec::new());
         }
-        rows::pending_read(read.root, session)
+        row::pending_read(read.root, session)
     }
 
     /// Whether the upgrade has unverified items to retire or an open
@@ -268,7 +268,7 @@ impl<'s, A: Access> Memory<'s, A> {
         }
         let items = self.files().now_for_write()?;
         Ok(items.iter().any(|item| item.said.is_none())
-            || rows::memory_view(read.root)?.open_journal)
+            || row::memory_view(read.root)?.open_journal)
     }
 
     fn read_context(&self) -> ReadContext<'s> {

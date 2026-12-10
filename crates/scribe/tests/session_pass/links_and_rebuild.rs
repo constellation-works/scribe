@@ -763,7 +763,7 @@ fn rebuild_compresses_an_overlong_third_window_header_even_when_open_is_omitted(
 
 #[test]
 fn a_catalog_switch_stays_audited_when_post_commit_archive_cleanup_fails() {
-    use scribe_core::apps::session::{CatalogInput, Command, exec};
+    use scribe_core::app::session::{CatalogInput, Command, exec};
     use scribe_core::composition::Context;
     use scribe_core::testing::db::CRASH_BEFORE_REMOVAL;
 

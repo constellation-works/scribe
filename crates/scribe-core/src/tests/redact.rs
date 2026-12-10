@@ -1,7 +1,7 @@
 //! The redactor built from a `Config` (`Config::redactor`), whose
 //! config left the store with `config` (ORB-27921 PR 5-13).
 
-use scribe_store::fixtures::{T0, entry};
+use scribe_store::fixture::{T0, entry};
 use scribe_store::testing::redact::{
     SECRET, entry_fields, entry_records, outcome, proposal, proposal_fields, session_fields,
     session_with_term,

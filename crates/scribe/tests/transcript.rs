@@ -454,7 +454,7 @@ fn antigravity_group_join_and_backfill_save_only_the_callers_typed_turns() {
 
 #[test]
 fn antigravity_model_commands_and_legacy_install_surfaces_refuse() {
-    use scribe_core::apps::session::{CatalogBeginInput, Command, exec};
+    use scribe_core::app::session::{CatalogBeginInput, Command, exec};
     use scribe_core::composition::Context;
     use subject::antigravity_input;
 

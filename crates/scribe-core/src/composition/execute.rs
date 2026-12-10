@@ -4,7 +4,7 @@ use std::marker::PhantomData;
 
 use super::Context;
 use crate::runtime::audit::{Admission, Audit, Audited, Mode};
-use crate::runtime::errors::CommandError;
+use crate::runtime::error::CommandError;
 
 struct Invocation<F> {
     audit: Option<Audit>,

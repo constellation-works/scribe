@@ -46,7 +46,7 @@ Three things follow from that.
   themselves are 1,461 lines. A reader cannot find a method of `Store` by its unit.
 
 The layout was a decision, not an accident. [ORB-27707] and [ORB-27921] settled `db/`,
-`repository/` and `contracts/` before the template had a store layout to follow.
+`repository/` and `contract/` before the template had a store layout to follow.
 `repository/mod.rs` already says where it is headed: the verbs still on `Store` "move
 onto this surface in the steps that follow, and are then removed".
 
@@ -84,8 +84,8 @@ crates/scribe-store/src/
       scope.rs      the write scope and its nested transaction
       schema/
         mod.rs      MIGRATIONS, the one ordered list, and nothing else
-        meta.rs  memory.rs  sessions.rs  documents.rs  groups.rs  archive.rs
-  contracts/  error.rs (including Skipped)  digest.rs  redact.rs  fixtures.rs  testing.rs
+        meta.rs  memory.rs  session.rs  document.rs  group.rs  archive.rs
+  contract/  error.rs (including Skipped)  digest.rs  redact.rs  fixture.rs  testing.rs
 ```
 
 `schema/` sits beside the `mod.rs` that opens the database it migrates. Scribe has one
@@ -155,13 +155,13 @@ A private helper follows its one caller.
 | `db/mod.rs`: `is_forgotten` | `repository/tombstone.rs`, in the fold that takes its last `db/` caller ([decision](../4_decisions.md#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)) |
 | `db/mod.rs`: `read_export`, `DbExport` | `store/export.rs`, its one caller |
 | `db/scope.rs` | `driver/sqlite/scope.rs` |
-| `db/files.rs`; `lib.rs`: `prepare_dir`, `prepare_subdir`, `root_exists` | `driver/files.rs`, as functions of a root |
+| `db/files.rs`; `lib.rs`: `prepare_dir`, `prepare_subdir`, `root_exists` | `driver/file.rs`, as functions of a root |
 | `db/codec.rs`, `db/codec/entry.rs`, `db/log.rs` | `codec/mod.rs`, `codec/entry.rs`, `codec/log.rs` |
-| `db/messages.rs` and the `Store` methods in `repository/messages.rs` | `repository/messages.rs` |
-| `db/docs.rs` | `repository/documents.rs`; `V14` to `schema/documents.rs` |
-| The `Store` methods in `repository/entries.rs`, `proposals.rs`, `tags.rs`, `marks.rs`, `pickups.rs` | the handle in the same file |
-| `db/sessions.rs`, `db/locks.rs` and the `Store` methods in `repository/sessions.rs` | `repository/sessions/` |
-| `db/groups.rs`, `db/groups/claude.rs`, `db/groups/rows.rs` | `repository/groups/`; the step constants to `schema/groups.rs` |
+| `db/messages.rs` and the `Store` methods in `repository/message.rs` | `repository/message.rs` |
+| `db/docs.rs` | `repository/document.rs`; `V14` to `schema/document.rs` |
+| The `Store` methods in `repository/entry.rs`, `proposals.rs`, `tags.rs`, `marks.rs`, `pickups.rs` | the handle in the same file |
+| `db/sessions.rs`, `db/locks.rs` and the `Store` methods in `repository/session.rs` | `repository/session/` |
+| `db/groups.rs`, `db/groups/claude.rs`, `db/groups/rows.rs` | `repository/group/`; the step constants to `schema/group.rs` |
 | `db/memory.rs` and the `Store` methods in `repository/memory.rs` | `repository/memory/` |
 | `db/archive.rs` | `legacy/archive.rs`; `V20` to `schema/archive.rs` |
 | `db/import.rs` | `legacy/import.rs` |
@@ -169,14 +169,14 @@ A private helper follows its one caller.
 | `db/documents.rs`: `import_at_write` | `legacy/import.rs` |
 | `db/documents.rs`: `file_store_items`, `refuse_file_store`, `file_store_error`, `document_has_content`, `LEGACY_MEMORY_PREFIX` | `legacy/refuse.rs` |
 | `db/documents.rs`: `read_db`, `read_or_empty`, `documents_moved` | the read context in `repository/mod.rs`; the moved check is part of `legacy/refuse.rs` in slice 9 |
-| `db/documents.rs`: `stamp_format`, `write_stamps`; `Store::check_stamp` | `repository/stamps.rs` |
-| `db/documents.rs`: `export_documents`; `db/export.rs` (from `repository/sessions/export.rs` in slice 9) | `store/export.rs` |
+| `db/documents.rs`: `stamp_format`, `write_stamps`; `Store::check_stamp` | `repository/stamp.rs` |
+| `db/documents.rs`: `export_documents`; `db/export.rs` (from `repository/session/export.rs` in slice 9) | `store/export.rs` |
 | `db/write.rs`: the pending write, `transaction`, `step`, `begin`, `after_commit`, `After` | `store/tx.rs` |
 | `db/write.rs`: `Imported`, `Move`, `ImportCheck`, `ImportFacts` and `archives_pending` | `legacy/import.rs` in slice 9 ([below](#slice-2-and-the-import-types)) |
 | `db/write.rs`: `Store::migration_pending` and `Store::import_file_store` | store-wide methods in `db/write.rs` in slice 9, calling `legacy/import.rs`; move with `Store` in slice 10 |
 | `lib.rs`: `Store`, `open`, `preflight` | `store/mod.rs` |
-| `lib.rs`: the shared filenames, default lock wait, `Skipped` | `driver/files.rs`, `driver/sqlite/mod.rs`, `error.rs` respectively |
-| `lib.rs`: `resolve_id_index`, `resolve_prefix`, `ambiguous_id` | `repository/ids.rs` |
+| `lib.rs`: the shared filenames, default lock wait, `Skipped` | `driver/file.rs`, `driver/sqlite/mod.rs`, `error.rs` respectively |
+| `lib.rs`: `resolve_id_index`, `resolve_prefix`, `ambiguous_id` | `repository/id.rs` |
 | `repository/mod.rs`: `Snapshot`, `Tx`, `read`, `write`, `write_with_cleanup` | `store/snapshot.rs`, `store/tx.rs` |
 | `repository/mod.rs`: `Access`, `ReadOnly`, `ReadWrite`, the handle types | stay |
 | `seed.rs` | `store/seed.rs` |
@@ -196,9 +196,9 @@ at once, so the files are per family, not per table.
 |---|---|
 | `schema/meta.rs` | `V1` (it also creates `messages` and the first memory tables), `migrate_v1`, `store_id`, `now` |
 | `schema/memory.rs` | `V2` |
-| `schema/sessions.rs` | `V3`, `V4`, `V8`, `V10` |
-| `schema/documents.rs` | `V5`, `V7`, `V14`, `V17`, and step 21 (today an unnamed string) as `V21` |
-| `schema/groups.rs` | `V9`, `V11`, `V12`, `V13`, `V15`, `V18`, `V19`, `REMOVE_GROUP_CAPTURE_SCHEMA` |
+| `schema/session.rs` | `V3`, `V4`, `V8`, `V10` |
+| `schema/document.rs` | `V5`, `V7`, `V14`, `V17`, and step 21 (today an unnamed string) as `V21` |
+| `schema/group.rs` | `V9`, `V11`, `V12`, `V13`, `V15`, `V18`, `V19`, `REMOVE_GROUP_CAPTURE_SCHEMA` |
 | `schema/archive.rs` | `V6`, `V16`, `V20` |
 
 ## Slices
@@ -256,7 +256,7 @@ as first written closed the cycle `db -> legacy -> db` in two places [ORB-32791]
   `Store::migration_pending` and `Store::import_file_store`, which the mapping had not
   placed.
 - **Three bodies name a moved module by its path.** `archives_pending` calls
-  `db::archive::imported`, and `repository/entries.rs` and `repository/sessions.rs`
+  `db::archive::imported`, and `repository/entry.rs` and `repository/session.rs`
   call `crate::db::import::scrub_entry` and `scrub_session`. A re-export under the old
   `db::` name would be an import of `legacy/` by `db/`, so slice 2 retargets those
   three paths and nothing else in a body.
@@ -286,15 +286,15 @@ and the handles' methods. Slice 9 changes the three forget call sites to
 - **The export stays in the store.** STD-02 R40 puts a flow that spans records in the
   calling app. `store/export.rs` is one.
 
-Also left alone: `contracts/` (the template says `contract/`) and the layout of the
+Also left alone: the layout of the
 test-support modules other than the seed move. The group
-`migration_tests` module stays inline in `repository/groups/membership.rs`
+`migration_tests` module stays inline in `repository/group/membership.rs`
 (STD-02 R19).
 
 ## Decisions this supersedes
 
 - [Scribe is laid out by app, in four crates](../4_decisions.md#scribe-is-laid-out-by-app-in-four-crates-scribe-core-store-and-tools):
-  only its store layout (`db/`, `repository/`, `contracts/`). The four crates, one
+  only its store layout (`db/`, `repository/`, `contract/`). The four crates, one
   repository per record and shapes-only contracts stand.
 - [Legacy readers, migrations and the importer stay spread (STD-02 R44)](../4_decisions.md#legacy-readers-migrations-and-the-importer-stay-spread-std-02-r44),
   taken at the operator's direction on 2026-11-26 [ORB-28767]. Slices 2 and 9 gather the
@@ -326,8 +326,8 @@ Each is an assumption this spec makes and did not verify.
   the finished units already meet. Whether it reads `crate::Store` as an edge was not
   checked.
 - **Nothing was compiled.** The mapping comes from each file's item list, its import
-  lines and the bodies of `db/write.rs`, `repository/mod.rs`, `repository/messages.rs`
-  and `repository/pickups.rs`. The slice-2 amendment was not compiled either, and the
+  lines and the bodies of `db/write.rs`, `repository/mod.rs`, `repository/message.rs`
+  and `repository/pickup.rs`. The slice-2 amendment was not compiled either, and the
   gate was not run on its layout: its list of edges comes from a search of
   `crates/scribe-store/src` at `fc3aee21`. That `db/` imports nothing from
   `repository/` is taken from the decision entry.

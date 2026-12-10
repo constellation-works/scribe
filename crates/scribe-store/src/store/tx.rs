@@ -31,14 +31,14 @@ use std::rc::Rc;
 use time::OffsetDateTime;
 
 use super::Store;
-use crate::driver::files;
+use crate::driver::file;
 use crate::driver::sqlite::{self, DB_FILE, WriteConn, scope};
 use crate::error::{Error, Result};
 use crate::legacy::forget;
 use crate::legacy::import::{self, ImportCheck, ImportFacts, Imported, Move};
 use crate::repository::{
     Entries, Groups, Later, Marks, Memory, Messages, Pickups, Proposals, ReadWrite, Sessions, Tags,
-    WriteContext, stamps,
+    WriteContext, stamp,
 };
 use crate::{Entry, Proposal, SessionErasure, SessionId};
 
@@ -402,7 +402,7 @@ impl Store {
         if let Some(conn) = self.open_conn() {
             return Ok(conn);
         }
-        files::prepare_dir(&self.root)?;
+        file::prepare_dir(&self.root)?;
         let path = self.root.join(DB_FILE);
         let conn = Rc::new(sqlite::open_new_writer(&self.root, self.lock_wait)?);
         scope::begin_outer(&conn, &path)?;
@@ -453,7 +453,7 @@ impl Store {
             import::remove_archive(&self.root, path)?;
         }
         if after.stamp || !after.archive_removals.is_empty() {
-            stamps::stamp_format(&self.root, request_after_commit)?;
+            stamp::stamp_format(&self.root, request_after_commit)?;
         }
         if after.journals {
             crate::repository::memory::crash_after_commit(&self.root)?;

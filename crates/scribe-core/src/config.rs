@@ -6,7 +6,7 @@
 //! defaulted (STD-02 R28; docs/design/0-scribe/4_decisions.md, "Environment
 //! settings fall back rather than refuse"). This module parses text; the
 //! store reads the file (STD-02 R5) and [`load`] turns its text into a
-//! [`Config`]. The tag app merges the store tags in (`apps/tag`).
+//! [`Config`]. The tag app merges the store tags in (`app/tag`).
 //!
 //! ```toml
 //! [tags.preferences]
@@ -64,7 +64,7 @@
 //! paths = ["codebases/scribe"]
 //! ```
 
-mod tags;
+mod tag;
 pub mod voice;
 
 use cw_app::env::EnvVar;
@@ -74,7 +74,7 @@ use std::num::{NonZeroU32, NonZeroUsize};
 
 use crate::record::{Label, Project, is_kebab};
 use crate::tag::TagTable;
-use tags::RawTag;
+use tag::RawTag;
 
 pub use scribe_tools::window::{WINDOW_CHARS, WINDOW_MESSAGES, WindowLimits};
 
@@ -212,7 +212,7 @@ impl Config {
             line: None,
             message,
         };
-        let (tags, tag_warnings) = tags::resolve(raw.tags, text)?;
+        let (tags, tag_warnings) = tag::resolve(raw.tags, text)?;
         for name in &raw.redact.env {
             if !is_env_name(name) {
                 return Err(unlocated(format!(

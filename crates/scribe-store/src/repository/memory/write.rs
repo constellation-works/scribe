@@ -4,8 +4,8 @@ use std::path::Path;
 use std::time::Instant;
 use time::OffsetDateTime;
 
-use super::files::sha256;
-use super::rows::{self, Journal, Writer};
+use super::file::sha256;
+use super::row::{self, Journal, Writer};
 use super::{
     FileOp, HistoryRow, LEGACY_NOW_REASON, MILESTONES_DIR, Memory, MemoryCommit, MemoryFiles,
     MemoryStep, MemoryWritten, NOW_DIR, PROFILE_FILE, Revision,
@@ -73,7 +73,7 @@ impl Memory<'_, ReadWrite> {
         commit: &MemoryCommit,
         now: OffsetDateTime,
     ) -> Result<bool> {
-        let (journal, _) = rows::stage(conn, self.context.path, started, commit, now)?;
+        let (journal, _) = row::stage(conn, self.context.path, started, commit, now)?;
         Ok(journal.is_some())
     }
 

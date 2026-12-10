@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 
 use super::Store;
 use crate::codec;
-use crate::driver::{files, sqlite};
+use crate::driver::{file, sqlite};
 use crate::error::{Error, Result, refusal};
-use crate::repository::{documents as document_rows, sessions};
+use crate::repository::{document as document_rows, session};
 use crate::{
     CONTROL_FILE, ENTRIES_DIR, LEGACY_NOW_REASON, MARKS_FILE, PICKUPS_FILE, PROPOSALS_FILE,
     RECORD_EXT, SESSIONS_DIR, TAGS_FILE, WriteRefusal,
@@ -97,7 +97,7 @@ impl Store {
         let mut out = ExportCounts::default();
         let rows = match as_format {
             ExportFormat::Markdown => None,
-            ExportFormat::Jsonl if !files::inspect_root(&self.root)? => Some(Vec::new()),
+            ExportFormat::Jsonl if !file::inspect_root(&self.root)? => Some(Vec::new()),
             ExportFormat::Jsonl => {
                 let db = read_export(&self.root, SESSION_EXPORT_TABLES, DOC_EXPORT_TABLES)?;
                 if !db.sessions_moved || !db.docs_moved {
@@ -272,15 +272,15 @@ fn legacy_now_reason(record: &cw_app::Record) -> Option<&'static str> {
 /// filesystem. It is one of the store's documented exceptions to holding
 /// no rule (ARCHITECTURE.md).
 fn prepare_target(target: &Path) -> Result<()> {
-    match files::symlink_metadata(target)? {
+    match file::symlink_metadata(target)? {
         None => {
             if let Some(parent) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
-                files::create_dir_all(parent)?;
+                file::create_dir_all(parent)?;
             }
             Ok(cw_fs::create_private_dir(target)?)
         }
         Some(meta) if meta.is_dir() => {
-            if files::dir_is_non_empty(target)? {
+            if file::dir_is_non_empty(target)? {
                 return Err(refusal(
                     WriteRefusal::ExportTargetExists,
                     format!(
@@ -306,15 +306,15 @@ fn read_export(
 ) -> Result<DbExport> {
     let (found, _) = sqlite::read(root, |conn, version, path| {
         let sessions_moved =
-            sessions::moved(conn, version).map_err(|e| sqlite::db_error("read", path, e))?;
+            session::moved(conn, version).map_err(|e| sqlite::db_error("read", path, e))?;
         let docs_moved =
             document_rows::moved(conn, version).map_err(|e| sqlite::db_error("read", path, e))?;
         let mut rows = Vec::new();
         if sessions_moved {
-            rows.extend(sessions::export_rows(conn, version, path, session_tables)?);
+            rows.extend(session::export_rows(conn, version, path, session_tables)?);
         }
         if docs_moved {
-            rows.extend(sessions::export_rows(conn, version, path, doc_tables)?);
+            rows.extend(session::export_rows(conn, version, path, doc_tables)?);
         }
         if version >= 9 {
             let tables = [
@@ -322,7 +322,7 @@ fn read_export(
                 ("group_seats", "group_id, name"),
                 ("group_members", "position"),
             ];
-            rows.extend(sessions::export_rows(conn, version, path, &tables)?);
+            rows.extend(session::export_rows(conn, version, path, &tables)?);
         }
         Ok(DbExport {
             sessions_moved,

@@ -1,6 +1,6 @@
 //! Payloads and rendering for `scribe update`.
 
-use scribe_core::apps::update::UpdateReport;
+use scribe_core::app::update::UpdateReport;
 use std::io::Write;
 
 use super::common::console::Sink;

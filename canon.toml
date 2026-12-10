@@ -28,19 +28,19 @@ scope = "unrecognized SCRIBE_FORMAT falls back to auto and unparseable SCRIBE_LO
 rule = "STD-02@8 §R6"
 decision = "docs/design/0-scribe/4_decisions.md#store-file-lint-expectations-stay-statement-scoped"
 kind = "waiver"
-scope = "statement-scoped clippy::disallowed_methods expectations in crates/scribe-store/src/driver/files.rs"
+scope = "statement-scoped clippy::disallowed_methods expectations in crates/scribe-store/src/driver/file.rs"
 
 [[adopt.deviation]]
 rule = "STD-02@11 §R6"
 decision = "docs/design/0-scribe/4_decisions.md#scribe-update-runs-supervised-children"
 kind = "waiver"
-scope = "statement-scoped clippy::disallowed_methods expectation on cw-supervise Run::run in crates/scribe-core/src/apps/update/child.rs"
+scope = "statement-scoped clippy::disallowed_methods expectation on cw-supervise Run::run in crates/scribe-core/src/app/update/child.rs"
 
 [[adopt.deviation]]
 rule = "STD-02@8 §R45"
 decision = "docs/design/0-scribe/4_decisions.md#application-units-are-sliced-by-subject-std-02-r45"
 kind = "waiver"
-scope = "export shares apps/store/ with store migrate, and the plugin transport dispatches across subject apps"
+scope = "export shares app/store/ with store migrate, and the plugin transport dispatches across subject apps"
 
 [[adopt.deviation]]
 rule = "STD-03@2 §R11"
@@ -194,9 +194,8 @@ until = "ORB-34213"
 [[adopt.deviation]]
 rule = "STD-12@4 §R1"
 decision = "docs/design/0-scribe/4_decisions.md#std-124-gates-deferred-at-adoption-are-recorded-per-rule"
-kind = "debt"
-scope = "plural Rust module/directory names and 9 plural scripts/ filenames deferred pending cleanup"
-until = "ORB-34214"
+kind = "waiver"
+scope = "plural names kept as toolchain, gate or data names: crates/scribe-tools (the crate name), crates/scribe/tests/goldens.rs and goldens/ (the make goldens gate and its golden files), tests/fixtures/ data trees, and scripts/session-id-outcomes.json (a data file)"
 
 [[adopt.deviation]]
 rule = "STD-12@4 §R2"

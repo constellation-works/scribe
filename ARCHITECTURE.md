@@ -29,8 +29,8 @@ scribe  ->  scribe-core  ->  scribe-store
 | Crate | Owns | Internal dependencies | Banned |
 |-------|------|-----------------------|--------|
 | `scribe` (binary) | Argument declarations, the grouped root help, the mapping from arguments to an app's `Command`, rendering and exit codes. Rendered command payloads use the kit's `cw-cli` sink. Scribe writes startup help and version to locked stdout, usage errors to stderr, and logging to stderr; the kit's terminal probe supplies help width and the post-parse console decision. It reads no environment variable: composition reads selected host, configuration and log values and passes them alongside a `cw-app` process snapshot for the terminal decision. It declares no audit and decides nothing about a record. | `scribe-core` only | `rusqlite`, `cw-sqlite` |
-| `scribe-core` | The apps (`apps/<app>/`), the `runtime/` they run against, composition (`composition.rs`, which reads selected host, configuration and log variables and separately captures the full process environment as the terminal snapshot, and declares fixed variables in the environment usage table as `cw-app` `EnvVar`s) and the config (`config.rs`). Configured redaction variables are read live when composition builds the redactor. `apps/init/install.rs` uses `cw-fs` for scaffold writes and locking; `apps/update/flow.rs` uses its installation lock. Only `apps/update/child.rs` runs a child process, through the kit's `cw-supervise` (`scribe update`'s `curl`, `npm` and new-binary `init`). | `scribe-store`, `scribe-tools` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `rustix`, `tempfile` |
-| `scribe-store` | The data root and `scribe.db`, one repository per record, and the record shapes (`contracts/`). The only crate that touches the data root. Its file layer is the kit's `cw-fs` (durable writes, owner-only checks, capped reads, the advisory lock) and its SQLite open, configuration, migration and WAL-checkpoint layer is the kit's `cw-sqlite` (using `cw-sqlite`'s re-exported `rusqlite`); the store keeps no copy. | — | `clap`, `tracing-subscriber`, any terminal crate, direct `rusqlite` |
+| `scribe-core` | The apps (`app/<app>/`), the `runtime/` they run against, composition (`composition.rs`, which reads selected host, configuration and log variables and separately captures the full process environment as the terminal snapshot, and declares fixed variables in the environment usage table as `cw-app` `EnvVar`s) and the config (`config.rs`). Configured redaction variables are read live when composition builds the redactor. `app/init/install.rs` uses `cw-fs` for scaffold writes and locking; `app/update/flow.rs` uses its installation lock. Only `app/update/child.rs` runs a child process, through the kit's `cw-supervise` (`scribe update`'s `curl`, `npm` and new-binary `init`). | `scribe-store`, `scribe-tools` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `rustix`, `tempfile` |
+| `scribe-store` | The data root and `scribe.db`, one repository per record, and the record shapes (`contract/`). The only crate that touches the data root. Its file layer is the kit's `cw-fs` (durable writes, owner-only checks, capped reads, the advisory lock) and its SQLite open, configuration, migration and WAL-checkpoint layer is the kit's `cw-sqlite` (using `cw-sqlite`'s re-exported `rusqlite`); the store keeps no copy. | — | `clap`, `tracing-subscriber`, any terminal crate, direct `rusqlite` |
 | `scribe-tools` | The functions hooks and activities are built from, each subject whole in one place: transcripts found, read and parsed, the pass window, `#scribe` markers and control lines, hook payloads, project lookup, the origin guard, the answer inside an Orbit activity's step output and the text primitives. Its own `fs.rs` is its only file access. | `scribe-store` | `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `tempfile` |
 
 The banned crates are normal and build dependencies across all targets.
@@ -58,9 +58,9 @@ second dependency.
 main.rs              read selected host, configuration and log values and capture one full terminal environment snapshot (composition), probe help width before parsing, decide console output from the snapshot, console probe and parsed format, resolve Context, run, render, map the result to an exit code
 cli.rs               clap declarations
 help.rs              the grouped root help
-commands/<noun>.rs   a noun with three or fewer verbs: arguments -> apps::<app>::Command; Outcome -> payload
-commands/<noun>/     nouns with four or more verbs (entry, group, memory, proposal, session, tag): noun dispatch, per-verb arguments and shared rendering
-commands/hook/       maps the four hook event verbs to app events; sibling modules provide helpers
+command/<noun>.rs   a noun with three or fewer verbs: arguments -> app::<app>::Command; Outcome -> payload
+command/<noun>/     nouns with four or more verbs (entry, group, memory, proposal, session, tag): noun dispatch, per-verb arguments and shared rendering
+command/hook/       maps the four hook event verbs to app events; sibling modules provide helpers
 output/              CLI output layer (STD-02 R48); the sink itself is the kit's `cw-cli`
   mod.rs             module wiring, re-exports and dispatch enums (`Output`, `Record`, `Records`)
   <command>.rs       one file per top-level command holding its payloads and rendering
@@ -70,7 +70,7 @@ tests/               the binary's own tests (cfg(test))
 ```
 
 A command handler turns parsed arguments into the app's `Command`, calls
-`scribe_core::apps::<app>::exec`, and turns the `Outcome` into an output
+`scribe_core::app::<app>::exec`, and turns the `Outcome` into an output
 payload. Nothing else. No handler opens the store, reads a transcript or an
 environment variable, or branches on a record's state.
 
@@ -101,7 +101,7 @@ flow of their own. The handler resolves the envelope's root with `Context::at`
 and calls the app's `exec` (or command handler that owns the work). `plugin` is
 the Orbit backend's transport, not a subject, so it has no app of its own.
 
-The `commands/` layer (18 modules) imports only strictly earlier modules in
+The `command/` layer (18 modules) imports only strictly earlier modules in
 this order (STD-02 R39):
 
 ```
@@ -119,20 +119,20 @@ common < entry < export < group < hook < init < update < mark < memory < proposa
 
 ```
 lib.rs               pub mod apps, composition; the store's shapes and the moved modules re-exported
-apps/<app>/
+app/<app>/
   mod.rs             Command (audit and subject, see below), Outcome, Error, exec, run: dispatch only
   <flow>.rs          one file per command or hook event
-  rules.rs, rules/   the app's pure rules
-  verbs.rs           the app's private store verbs (*Verbs)
+  rule.rs, rule/   the app's pure rules
+  verb.rs           the app's private store verbs (*Verbs)
 runtime/
   mod.rs             Ctx, the port traits (Clock, Transcripts, Redaction, Locale, AuditNotes)
   resolve.rs         id and session resolution
-  errors.rs          CommandError, read and write error mapping
+  error.rs          CommandError, read and write error mapping
   audit.rs           command audit declarations, ordered effects and instruction notes
 composition.rs       Env, Context: selected configuration and log values, the separate process snapshot the terminal decision reads, and the resolved roots, store, provider and audit state
 composition/host/    the runtime port traits implemented on Context
 config.rs            config.toml shapes and parsing
-config/tags.rs       tag and capture config, including the shipped-tag merge
+config/tag.rs       tag and capture config, including the shipped-tag merge
 config/voice.rs      the prompt half of voice
 ```
 
@@ -201,7 +201,7 @@ one, to `runtime` if it is about the context (ids, errors, audit), or to
 `scribe-tools` if it is about transcripts, windows, markers or payloads.
 There is no common, shared or util app. A relative `super::`
 import is read as the `crate::` path it names, and a grouped import is read
-as the paths it names (`crate::{apps::entry::X}`, `crate::apps::{entry::X}`),
+as the paths it names (`crate::{app::entry::X}`, `crate::app::{entry::X}`),
 so the guard holds each to the same order.
 
 ### Runtime and composition
@@ -251,14 +251,14 @@ repository/          contexts and handles for entries, sessions, messages, propo
                      stamps, tombstones and the documents' shared SQL and row mapping
 codec/               record formats, bytes in and a record out, and the log check
 driver/              storage mechanisms
-  files.rs           the store's use of cw-fs: caps, root links, directory setup and shared filenames
+  file.rs           the store's use of cw-fs: caps, root links, directory setup and shared filenames
   sqlite/            connection setup, WAL truncation, error mapping and write scope
     schema/          MIGRATIONS and each step grouped by table family
 digest.rs            the content hashes records carry
 redact.rs            redaction of persisted free-text fields
 error.rs             Error, Result, WriteRefusal, refusal codes and Skipped records
-contracts/           record shapes
-fixtures.rs          shared test records
+contract/           record shapes
+fixture.rs          shared test records
 testing.rs           test support
 ```
 
@@ -284,17 +284,17 @@ session's advisory lock outside a database transaction.
   Digest and redaction share a level. The codec has no I/O and imports no
   driver. Within declared layers:
   - `store/`: `snapshot < tx < export < seed`.
-  - `contracts/`:
+  - `contract/`:
     `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal`
   - `repository/`:
-    `sealed < ids < tombstone < stamps < documents < messages < memory < entries < groups < marks < pickups < proposals < sessions < tags`
+    `sealed < id < tombstone < stamp < document < message < memory < entry < group < mark < pickup < proposal < session < tag`
 - **The app owns product rules.** The calling app evaluates a rule requiring
   atomicity inside the store's transaction. The store owns format and
   persistence checks such as these:
   - `forgotten_refusal` (defined in `error.rs`): a forgotten session is a
     tombstone, and every writer that touches a session refuses it under the
-    write lock. The store's session writers (`repository/sessions/`) and the core's session
-    verbs (`crates/scribe-core/src/apps/session/verbs.rs`) make that check and call the helper.
+    write lock. The store's session writers (`repository/session/`) and the core's session
+    verbs (`crates/scribe-core/src/app/session/verb.rs`) make that check and call the helper.
   - `refuse_file_store` (`legacy/refuse.rs`): a file store whose records never
     moved into `scribe.db` is refused as a format.
   - `check_log` (`codec/log.rs`): the codec runs it when it decodes and encodes a
@@ -304,7 +304,7 @@ session's advisory lock outside a database transaction.
   - `validate_entry` (`codec/entry.rs`): entry rows must agree with their
     ids and encode consistent provenance on read and write. The proposal app
     checks approval before materializing the entry in its transaction.
-  - `Writer::scrub_journal` (`repository/memory/rows.rs`): remove copies of superseded
+  - `Writer::scrub_journal` (`repository/memory/row.rs`): remove copies of superseded
     file operations and copies matching an erasure predicate supplied by
     the caller. See the
     [entry and journal decision](docs/design/0-scribe/4_decisions.md#entry-provenance-and-memory-journal-scrubbing-are-storage-mechanisms).
@@ -326,8 +326,8 @@ dependencies of `legacy/`; the R44 deviation still covers live archive erasure.
 
 - **Schema.** `MIGRATIONS` in `driver/sqlite/schema/mod.rs` lists the
   cw-sqlite steps in order. Each step sits in the file of the table family it
-  creates or alters (`meta.rs`, `memory.rs`, `sessions.rs`, `documents.rs`,
-  `groups.rs`, `archive.rs` under `driver/sqlite/schema/`), the only place a
+  creates or alters (`meta.rs`, `memory.rs`, `session.rs`, `document.rs`,
+  `group.rs`, `archive.rs` under `driver/sqlite/schema/`), the only place a
   statement that changes the schema appears. cw-sqlite applies them when a
   writer opens `scribe.db`, and every reader refuses a newer schema.
 - **Legacy detection.** `legacy/refuse.rs` decides whether the root holds a file
@@ -346,7 +346,7 @@ dependencies of `legacy/`; the R44 deviation still covers live archive erasure.
   the session if needed, scrubs archive rows, then erases live session rows,
   documents and memory in the same savepoint.
 - **Core adapter.** `scribe store migrate` is the `Migrate` command of the
-  `store` app. `crates/scribe-core/src/apps/store/migrate.rs` supplies the refusals (`check_migrate`)
+  `store` app. `crates/scribe-core/src/app/store/migrate.rs` supplies the refusals (`check_migrate`)
   and calls `Store::import_file_store`, which runs them inside its write, under
   the lock, before anything is imported. The same write stages unverified
   now items in memory history and commits their file removals through the
@@ -381,7 +381,7 @@ activity_output.rs               the model's answer inside an Orbit agent activi
 host.rs                          the host's name and the host-file reads the tools share
 transcript/                      discovery, provenance-checked reads, provider parsing and project attribution
 window.rs                        a pass's window over a transcript, and its limits
-markers.rs, markers/control.rs   `#scribe` markers, settling lines, `/scribe` control lines
+marker.rs, marker/control.rs   `#scribe` markers, settling lines, `/scribe` control lines
 origin.rs                        whether a prompt was typed by the user
 payload.rs                       hook payloads -> typed events
 project.rs                       a working directory's project, from git's own files
@@ -402,7 +402,7 @@ The top-level modules of `scribe-tools` (14 modules) import only strictly
 earlier modules in this order (STD-02 R39):
 
 ```
-activity_output < fs < host < origin < text < voice < markers < project < payload < transcript < window < group_close < memory_refresh < session_distill
+activity_output < fs < host < origin < text < voice < marker < project < payload < transcript < window < group_close < memory_refresh < session_distill
 ```
 
 ## Test support
@@ -417,8 +417,8 @@ only dev-dependencies turn on, so a shipped build never compiles it:
   own (`codec`, `db`, `memory`, `redact`).
 - `scribe-core`: turns on the store's, re-exports `testing`, and exposes the
   `*Verbs` traits and the unaudited entry points tests drive
-  (`apps::session::exec_unaudited`, `apps::hook::exec_unaudited`,
-  `apps::hook::group_add`).
+  (`app::session::exec_unaudited`, `app::hook::exec_unaudited`,
+  `app::hook::group_add`).
 - `scribe-tools`: declares no feature of its own. Its dev-dependency on
   `scribe-store` turns on the store's `test-support` feature.
 
@@ -468,7 +468,7 @@ express. "Module" includes any file added later.
   `#![expect]`, so paths outside the annotated items stay banned within their
   owner's module (a standard stream or unbounded channel outside the console
   helpers, or an environment read outside the composition helpers):
-  `scribe-store/src/driver/files.rs` (individual `std::fs` operations beside `cw-fs`),
+  `scribe-store/src/driver/file.rs` (individual `std::fs` operations beside `cw-fs`),
   `scribe-tools/src/fs.rs` (host `std::fs` adapter; item-scoped on its wrapped
   handle types and on each `std::fs` operation it forwards),
   `scribe-core/src/composition.rs` (item-scoped on the helpers that read an
@@ -476,7 +476,7 @@ express. "Module" includes any file added later.
   snapshot and read `PATH` metadata), and `scribe/src/output/common/console.rs` (item-scoped on the helpers that
   return the locked or raw `std::io::{stdout,stderr}` handles, STD-02 R15; `main`
   and the rest of the binary have no exemption and receive captured values).
-  `scripts/tests/check-gates.sh` compiles each adapter with its real
+  `scripts/tests/check-gate.sh` compiles each adapter with its real
   expectations and requires an appended standard-stream access, an unrelated
   disallowed method or a direct exit to fail.
   `std::process::exit` calls outside `main` are also denied by `clippy::exit`,
@@ -495,8 +495,8 @@ express. "Module" includes any file added later.
   every crate, and between the sibling modules of every layer and module
   directory (resolving `super::`, `self::`, grouped `use` trees and root
   re-exports while ignoring comments and string literals). Every layer with
-  more than about ten units (`apps/`, `store/`, `contracts/`, `repository/`,
-  `scribe-tools`, `commands/`, `output/`) obeys its declared order above; an unlisted
+  more than about ten units (`app/`, `store/`, `contract/`, `repository/`,
+  `scribe-tools`, `command/`, `output/`) obeys its declared order above; an unlisted
   module or upward import fails. Inline modules count as units; root modules
   containing only public re-exports are treated as compatibility facades
   outside declared orders. A facade is no node, but a path through it
@@ -507,7 +507,7 @@ express. "Module" includes any file added later.
   inherent methods are implemented in a sibling unit (such as `repository/mod.rs`
   handles) resolves to that sibling unit.
   Test-only and test-support modules are excluded.
-- **App order:** every directory under `apps/` is in the order above; an app
+- **App order:** every directory under `app/` is in the order above; an app
   imports only lower apps, through their `mod.rs`; no common, shared
   or util app.
 - **The host and sockets, in the core:** `composition.rs` imports no app,
@@ -520,9 +520,9 @@ express. "Module" includes any file added later.
   `driver/sqlite/` names `cw_sqlite` or `rusqlite`. SQLite setup, checkpointing
   and migration go through `cw-sqlite`, and schema-changing SQL lives in
   `driver/sqlite/schema/`. The codec imports no driver and names no `cw-fs`.
-  `driver/files.rs` imports only the store's error. File mechanisms use the
-  kit's `cw-fs`, which is also used by `apps/init/install.rs` and
-  `apps/update/flow.rs`. The repository and legacy units never name
+  `driver/file.rs` imports only the store's error. File mechanisms use the
+  kit's `cw-fs`, which is also used by `app/init/install.rs` and
+  `app/update/flow.rs`. The repository and legacy units never name
   `Store`. Contracts have no `check_*` function and read no clock.
 - **The tools:** nothing names `scribe_core`, calls `Store::write`, reads the
   clock or draws randomness; Clippy bans `std::net` socket types here as in

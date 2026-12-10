@@ -3,7 +3,7 @@
 //! writer processes (a harness of child processes of this test binary,
 //! never load on a real host).
 
-use scribe_store::fixtures::T0;
+use scribe_store::fixture::T0;
 use std::num::NonZeroI64;
 use std::path::Path;
 use std::time::Duration;
@@ -2127,8 +2127,8 @@ fn schema_seventeen_replaces_trial_registrations_and_preserves_trial_rows() {
     let store = Store::open(root);
     let author = crate::Author::agent("opus".parse().unwrap());
     let mut entries = [
-        scribe_store::fixtures::entry("decision-14", T0),
-        scribe_store::fixtures::entry("open-item-4", T0),
+        scribe_store::fixture::entry("decision-14", T0),
+        scribe_store::fixture::entry("open-item-4", T0),
     ];
     for entry in &mut entries {
         entry.author = author.clone();

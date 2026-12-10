@@ -2,7 +2,7 @@ use time::macros::datetime;
 
 use super::private_tempdir;
 use crate::ProposalVerbs;
-use crate::apps::session::{Finished, Mark};
+use crate::app::session::{Finished, Mark};
 use crate::consistency::Settle;
 use crate::entry::Cite;
 use crate::testing::ViewTestReads;
@@ -14,7 +14,7 @@ fn rebuild_checkpoints_are_hidden_and_replacement_compares_the_visible_revision(
     let dir = private_tempdir();
     let store = Store::open(dir.path());
     let redactor = Redactor::new([]);
-    let original = scribe_store::fixtures::session("s-1", datetime!(2026-11-01 10:00 UTC));
+    let original = scribe_store::fixture::session("s-1", datetime!(2026-11-01 10:00 UTC));
     let id = original.id.clone();
     store
         .settle_pass(&id, Some(original.clone()), false, None, &redactor)
@@ -86,7 +86,7 @@ fn a_forgotten_session_takes_no_checkpoint_and_no_finish() {
     let dir = private_tempdir();
     let store = Store::open(dir.path());
     let redactor = Redactor::new([]);
-    let original = scribe_store::fixtures::session("s-1", datetime!(2026-11-01 10:00 UTC));
+    let original = scribe_store::fixture::session("s-1", datetime!(2026-11-01 10:00 UTC));
     let id = original.id.clone();
     store
         .settle_pass(&id, Some(original.clone()), false, None, &redactor)

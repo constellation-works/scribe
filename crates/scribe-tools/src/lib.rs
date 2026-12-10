@@ -7,7 +7,7 @@
 //!   files;
 //! - [`host`]: this host's name;
 //! - [`markers`]: the `#scribe` markers and settling lines of a typed turn,
-//!   and the `/scribe` control line ([`markers::control`]);
+//!   and the `/scribe` control line ([`marker::control`]);
 //! - [`origin`]: the origin guard, whether a turn was plainly typed;
 //! - [`window`]: the messages a session pass reads and the window it sends;
 //! - [`activity_output`]: the model's answer inside an Orbit agent activity's
@@ -28,7 +28,7 @@ pub mod activity_output;
 pub mod fs;
 pub mod group_close;
 pub mod host;
-pub mod markers;
+pub mod marker;
 pub mod memory_refresh;
 pub mod origin;
 pub mod payload;
@@ -48,5 +48,5 @@ use scribe_store::session::{self, SessionId};
 // The domain's modules and names at the paths the transcript parser,
 // `codex`, `markers` and `control` name them by, and the control parser and
 // Codex rollout at the root paths they had in the domain.
-use markers::control;
+use marker::control;
 use transcript::codex;
