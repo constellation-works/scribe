@@ -55,7 +55,7 @@ pub const ARCHIVED_KINDS: &[&str] = &["now", "milestones"];
 pub const PROFILE_FILE: &str = "profile.md";
 
 /// The portrait's file under `MEMORY_DIR` (docs/design/portrait/2_design.md
-/// §4): written whole by the `scribe-portrait` job, outside the journal.
+/// §4): written whole after commit through the memory journal.
 pub const PORTRAIT_FILE: &str = "portrait.md";
 
 /// The descriptive memory. Its reads take any [`Access`]; only the handle
