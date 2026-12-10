@@ -157,7 +157,7 @@ These lines match what `scribe --help` and each subcommand's `--help` document. 
 
 `--author` names the agent on a write. Six names are reserved and refused: `user`, `daniel` (the retired name for the user, still refused), `scribe`, `consistency`, `session-pass`, and `tag-retired`.
 
-An agent's own notes have no typed-turn citation; `scribe search` labels them `agent note (<name>)`. Repeating an unchanged write prints the record with `nothing changed` on stderr and writes no [audit event](data.md#the-audit-log).
+An agent's own notes have no typed-turn citation. `scribe entry show` labels their `from` and `cite` as `agent note (<name>)`; `scribe search` titles them `<id> (<tag>)` and, in `--json`, gives the author as `{"kind": "agent", "name": "<name>"}`. Repeating an unchanged write prints the record with `nothing changed` on stderr and writes no [audit event](data.md#the-audit-log).
 
 ## Ids and prefixes
 
