@@ -115,8 +115,10 @@ Why not the alternatives:
 - **Tails reach the job's record.** They are in the prepared sample, the same job record
   that holds the sampled user messages. That is a new place for assistant words, and it
   lasts as long as that record does. Orbit 0.60.0 keeps a terminal run's pipeline state
-  until `orbit gc runs --confirm` drops it, which it does only for runs older than
-  `retention.runs_days` (default and minimum 30 days); nothing drops it on a schedule.
+  until `orbit gc runs --confirm` drops it, which selects runs older than
+  `retention.runs_days` (default 60 days, [as set in the Orbit config](https://github.com/constellation-works/orbit/blob/v0.60.0/crates/orbit-config/src/registry/settings/resolve.rs#L62-L63));
+  the GC option documents a 30-day minimum ([Orbit CLI source](https://github.com/constellation-works/orbit/blob/v0.60.0/crates/orbit-cli/src/command/gc/runs.rs#L28-L30)).
+  Nothing drops it on a schedule.
   That pass keeps the run and step rows, and whether a step row still holds the step's
   output after it was not checked, so the sample may outlast it.
 - **Forgetting.** A tail is not stored, so `scribe forget` has none to erase. Forgetting
