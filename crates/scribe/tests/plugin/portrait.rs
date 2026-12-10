@@ -190,7 +190,7 @@ fn the_portrait_tools_draw_a_sample_check_the_answer_and_write_the_file() {
         "lines": [{"text": "Keep the tests green when renaming.", "cites": [1, 2, 3]}],
     }));
     answer["model"] = json!("claude-opus-5-5");
-    let written = portrait_apply(&s, out, answer, true);
+    let written = portrait_apply(&s, out, answer.clone(), true);
     assert_eq!(written["ok"], true, "{written}");
     assert_eq!(written["output"]["status"], "written", "{written}");
     assert_eq!(written["output"]["count"], 210, "{written}");
@@ -220,6 +220,18 @@ fn the_portrait_tools_draw_a_sample_check_the_answer_and_write_the_file() {
     let audit = support::audit_text(&s.fx.root());
     assert!(audit.contains("memory:portrait"), "{audit}");
     assert!(!audit.contains("renames modules"), "{audit}");
+
+    // Refuse the audit start after a valid replacement was staged.
+    let audit_path = s.fx.root().join("audit.jsonl");
+    let saved_audit = s.fx.root().join("saved-audit.jsonl");
+    std::fs::rename(&audit_path, &saved_audit).unwrap();
+    s.fx.create_private_dir_all(&audit_path);
+    answer["portrait"] = json!("Different text [1].");
+    let rejected = portrait_apply(&s, out, answer, true);
+    assert_eq!(error_code(&rejected), "audit_start_failed", "{rejected}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), kept);
+    std::fs::remove_dir(&audit_path).unwrap();
+    std::fs::rename(&saved_audit, &audit_path).unwrap();
 
     // `memory show portrait` prints it, as text and as JSON.
     let shown =

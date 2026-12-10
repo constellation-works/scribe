@@ -15,6 +15,7 @@ use std::path::Path;
 use std::time::Instant;
 use time::OffsetDateTime;
 
+use super::PORTRAIT_FILE;
 use crate::Pending;
 use crate::driver::sqlite::{
     Conn, DB_FILE, OptionalExtension, SqlFailure, SqlResult, WriteConn, db_error, read, scope,
@@ -35,7 +36,7 @@ pub const LEGACY_NOW_REASON: &str = "legacy_unverified";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FileOp {
-    /// The path under `memory/`: `profile.md`, `now/<stem>.md` or
+    /// The path under `memory/`: `profile.md`, `portrait.md`, `now/<stem>.md` or
     /// `milestones/<stem>.md`.
     pub path: String,
     /// The file's whole content; `None` removes it.
@@ -397,9 +398,15 @@ impl<'a> Writer<'a> {
         let path = self.path.clone();
         let tx = scope::Tx::begin(self.conn, &path, "close the memory journal in")?;
         let fail = |e| tx.fail(e);
+        let retained: Vec<_> = journal
+            .ops
+            .iter()
+            .filter(|op| op.path != PORTRAIT_FILE)
+            .collect();
+        let ops = serde_json::to_string(&retained).map_err(|e| Error::corrupt(&path, e))?;
         tx.execute(
-            "UPDATE memory_journal SET done = 1 WHERE id = ?1",
-            [journal.id],
+            "UPDATE memory_journal SET done = 1, ops = ?2 WHERE id = ?1",
+            (journal.id, ops),
         )
         .map_err(fail)?;
         if let (Some(n), Some(sha)) = (journal.revision, file_sha256) {
