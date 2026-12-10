@@ -3,7 +3,7 @@ type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
 updated_date: 2026-12-09
-last_validated: 2026-12-05
+last_validated: 2026-12-09
 ---
 
 # Spec: Architecture
@@ -157,6 +157,7 @@ runtime/
   audit.rs           command audit declarations, ordered effects and instruction notes
 composition.rs       Env, Context: roots, store and host state; on-demand redactor construction
 composition/host/    the runtime port traits implemented on Context: the clock, transcripts, redactor construction
+composition/execute.rs  dispatch app operations through the kit and settle them after the surface renders
 config.rs            config.toml shapes and parsing
 config/tag.rs       tag and capture config, including the shipped-tag merge
 config/voice.rs      the prompt half of voice

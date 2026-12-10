@@ -84,10 +84,13 @@ crates/scribe-store/src/
     sqlite/
       mod.rs        DB_FILE, database(), the writers, WAL truncation, error mapping, meta, schema(), stamp
       scope.rs      the write scope and its nested transaction
+      column.rs     how a record field is stored as a column: the kinds, the JSON and SQLite conversion, column quoting
       schema/
         mod.rs      MIGRATIONS, the one ordered list, and nothing else
         meta.rs  memory.rs  session.rs  document.rs  group.rs  archive.rs
-  contract/  error.rs (including Skipped)  digest.rs  redact.rs  fixture.rs  testing.rs
+  error.rs (including Skipped)
+  digest.rs  redact.rs  fixture.rs  testing.rs
+  contract/  record shapes
 ```
 
 `schema/` sits beside the `mod.rs` that opens the database it migrates. Scribe has one
@@ -309,14 +312,16 @@ slice 1: moving it while its callers are in `db/` closes an import cycle (STD-02
 
 ## Checks before a slice is filed
 
-Each is an assumption this spec makes and did not verify.
+All ten slices are built, so these checks are kept as the record of what the spec assumed before the build. Each is an assumption this spec makes and did not verify.
 
 - **Steps are identified by position.** A search of `cw-sqlite` found no checksum of a
   step's text. If one exists, slice 1 must keep each step's bytes and nothing else.
-- **After-commit work.** Six places ask for it through `Store::after`, which writes to a
+- **After-commit work.** Six places asked for it through `Store::after`, which wrote to a
   thread-local in `db/write.rs`: the memory journal once, the stamps and the importer
-  five times. Slice 3 has to give the write context the same request without
-  `repository/` importing `store/`.
+  five times. `Store::after` and `db/` are gone: pending writes are a thread-local in
+  `store/tx.rs`, and a handle asks for after-commit work through the `AfterCommit` port
+  that `WriteContext` holds (`repository/mod.rs`). Slice 3 had to give the write context
+  the same request without `repository/` importing `store/`.
 - **The forget's order.** Slice 9 keeps the archive scrub between session
   registration and live erasure. `Tx::erase_session` runs all three on the same
   connection inside one savepoint.
