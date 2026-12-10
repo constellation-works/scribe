@@ -685,6 +685,7 @@ non-empty `CLICOLOR_FORCE` overrides `TERM=dumb` and never overrides
 Exit status is 0 on success, 1 when a command fails and 2 on a usage error.
 `--json` is the contract in the
 [output spec](design/0-scribe/specs/output-contract.md): a list is
-`{"<entries|sessions|proposals|tags|hits|transcripts>": [...], "total": N, "truncated": false, "warnings": [...]}`,
+`{"<entries|sessions|proposals|tags|hits|transcripts|marks|items>": [...], "total": N, "truncated": false, "warnings": [...]}`
+(`mark list` uses `marks` and `group list` uses `items`),
 one record is an object, and an error in JSON mode is one `{"error", "code"}`
 object on stderr.
