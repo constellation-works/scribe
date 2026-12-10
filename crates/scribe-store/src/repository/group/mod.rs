@@ -98,9 +98,9 @@ impl<A: Access> Groups<'_, A> {
             .ok_or_else(|| self.missing_group(input))
     }
 
-    /// Run `f` over the group rows in one read; `T::default()` before the
-    /// store has groups. `f` may run twice, the second time on a read-only
-    /// copy of the database.
+    /// Run `operation` over the group rows in one read; `T::default()` before
+    /// the store has groups. `operation` may run twice, the second time on
+    /// a read-only copy of the database.
     ///
     /// A snapshot's callback cannot mutate rows:
     ///
@@ -290,9 +290,9 @@ impl<A: Access> Groups<'_, A> {
 /// The writes, on the repository a [`Tx`](crate::Tx) gives: a
 /// [`Snapshot`](crate::Snapshot)'s cannot write.
 impl Groups<'_, ReadWrite> {
-    /// Run `f` over the group rows in one write step, `action` naming the
-    /// write in a database error (`"join group in"`), part of the
-    /// [`Tx`](crate::Tx)'s write.
+    /// Run `operation` over the group rows in one write step, `action`
+    /// naming the write in a database error (`"join group in"`), part of
+    /// the [`Tx`](crate::Tx)'s write.
     ///
     /// The mutators compile on a [`Tx`](crate::Tx):
     ///
@@ -316,7 +316,7 @@ impl Groups<'_, ReadWrite> {
     ///
     /// # Errors
     ///
-    /// `f`'s error, and the store's write errors.
+    /// `operation`'s error, and the store's write errors.
     pub fn rows<T>(
         &self,
         action: &'static str,

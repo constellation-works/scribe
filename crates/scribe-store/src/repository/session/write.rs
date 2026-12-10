@@ -50,12 +50,12 @@ impl Sessions<'_, ReadWrite> {
     }
 
     /// Change the switches and write a record in one session transaction:
-    /// `f` changes the state and returns the record to write, if any. The
-    /// switches are written only when they changed.
+    /// `operation` changes the state and returns the record to write, if
+    /// any. The switches are written only when they changed.
     ///
     /// # Errors
     ///
-    /// `f`'s error, and the store's write errors.
+    /// `operation`'s error, and the store's write errors.
     pub fn change<T>(
         &self,
         operation: impl FnOnce(&mut ControlState) -> Result<(T, Option<SessionRecord>)>,

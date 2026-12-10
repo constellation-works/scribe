@@ -43,13 +43,14 @@ impl Memory<'_, ReadWrite> {
         self.context.stamp()
     }
 
-    /// One memory write in the write under way: `f` reads the rows and the
-    /// files as the open journals leave them and returns what to commit,
-    /// which is journaled, and applied to the files once the write commits.
+    /// One memory write in the write under way: `operation` reads the rows
+    /// and the files as the open journals leave them and returns what to
+    /// commit, which is journaled, and applied to the files once the write
+    /// commits.
     ///
     /// # Errors
     ///
-    /// `f`'s error, and the store's write errors.
+    /// `operation`'s error, and the store's write errors.
     pub fn commit<T>(
         &self,
         now: OffsetDateTime,

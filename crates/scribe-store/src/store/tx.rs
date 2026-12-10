@@ -121,15 +121,16 @@ impl Store {
         })
     }
 
-    /// Run `f` as one store write with a [`Tx`] for its reads and writes: the
-    /// store's lock and `BEGIN IMMEDIATE` are taken before `f` runs, inside
-    /// the command's transaction when there is one ([`Store::transaction`]),
-    /// and `f`'s writes commit when it returns `Ok`; an `Err` rolls back
-    /// everything `f` wrote. No model call may run inside.
+    /// Run `operation` as one store write with a [`Tx`] for its reads and writes:
+    /// the store's lock and `BEGIN IMMEDIATE` are taken before `operation`
+    /// runs, inside the command's transaction when there is one
+    /// ([`Store::transaction`]), and `operation`'s writes commit when it
+    /// returns `Ok`; an `Err` rolls back everything `operation` wrote. No
+    /// model call may run inside.
     ///
     /// # Errors
     ///
-    /// `f`'s error, and [`Store::transaction`]'s.
+    /// `operation`'s error, and [`Store::transaction`]'s.
     pub fn write<T, E: From<Error>>(
         &self,
         operation: impl FnOnce(&Tx<'_>) -> std::result::Result<T, E>,
@@ -144,7 +145,7 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// `f`'s error, and [`Store::transaction`]'s.
+    /// `operation`'s error, and [`Store::transaction`]'s.
     pub fn write_with_cleanup<T>(
         &self,
         operation: impl FnOnce(&Tx<'_>) -> Result<T>,
@@ -195,17 +196,17 @@ impl Store {
         })
     }
 
-    /// Run `f` as one transaction on `scribe.db`: every store write inside
-    /// it joins one `BEGIN IMMEDIATE`, begun at the first of them, and
-    /// commits when `f` returns `Ok`; an `Err` rolls every write back.
-    /// A call inside another transaction joins it.
+    /// Run `operation` as one transaction on `scribe.db`: every store write
+    /// inside it joins one `BEGIN IMMEDIATE`, begun at the first of them,
+    /// and commits when `operation` returns `Ok`; an `Err` rolls every
+    /// write back. A call inside another transaction joins it.
     ///
     /// No model call may run inside: the transaction holds the database's
-    /// write lock until `f` returns.
+    /// write lock until `operation` returns.
     ///
     /// # Errors
     ///
-    /// `f`'s error; [`Error::Locked`] when the commit waited past the lock
+    /// `operation`'s error; [`Error::Locked`] when the commit waited past the lock
     /// wait; store failures from the commit or the work after it.
     pub fn transaction<T, E: From<Error>>(
         &self,
