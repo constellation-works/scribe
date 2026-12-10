@@ -93,6 +93,7 @@ structure:
 	./scripts/tests/check-release-promotion.sh
 	./scripts/tests/check-release-versions.sh
 	./scripts/tests/check-make-install.sh
+	./scripts/tests/check-cleanup-branches.sh
 
 # STD-09 R12, R17: every relative link, heading anchor and image path in README.md
 # and covered root and docs/ Markdown files resolves, in Markdown and in HTML
