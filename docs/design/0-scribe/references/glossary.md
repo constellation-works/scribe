@@ -3,7 +3,7 @@ type: design
 summary: Glossary of terms with a specific meaning in scribe.
 created_date: 2026-11-02
 updated_date: 2026-12-06
-last_validated: 2026-12-05
+last_validated: 2026-12-09
 ---
 
 # Glossary: scribe
