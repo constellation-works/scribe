@@ -12,7 +12,7 @@ The `scribe` binary is the CLI, hook, and Orbit-plugin frontend over `scribe-cor
 ## What it owns
 
 - Clap argument declarations (`cli.rs`) and grouped root help (`help.rs`).
-- Mapping parsed arguments to each `scribe-core` app's `Command` and translating returned `Outcome` values into output payloads (`commands/`).
+- Mapping parsed arguments to each `scribe-core` app's `Command` and translating returned `Outcome` values into output payloads (`command/`).
 - Output rendering and terminal decisions (`output/`) using the kit's `cw-cli` sink: startup help and version to locked stdout, usage errors and logging to stderr, and post-parse console selection from the captured `cw-app` process snapshot and terminal probe.
 - Mapping `CommandError` values into one-line error messages and exit codes (`error.rs`).
 - Settling pending kit audit outcomes after output (`main.rs` via `scribe_core::after_output`).
@@ -25,9 +25,9 @@ Command handlers declare no audit, read no environment variables directly, open 
 main.rs              read selected host, configuration and log values and capture one full terminal environment snapshot (composition), probe help width before parsing, decide console output from the snapshot, console probe and parsed format, resolve Context, run, render, map the result to an exit code
 cli.rs               clap declarations
 help.rs              the grouped root help
-commands/<noun>.rs   a noun with three or fewer verbs: arguments -> apps::<app>::Command; Outcome -> payload
-commands/<noun>/     nouns with four or more verbs (entry, group, memory, proposal, session, tag): noun dispatch, per-verb arguments and shared rendering
-commands/hook/       maps the four hook event verbs to app events; sibling modules provide helpers
+command/<noun>.rs   a noun with three or fewer verbs: arguments -> apps::<app>::Command; Outcome -> payload
+command/<noun>/     nouns with four or more verbs (entry, group, memory, proposal, session, tag): noun dispatch, per-verb arguments and shared rendering
+command/hook/       maps the four hook event verbs to app events; sibling modules provide helpers
 output/              CLI output layer (STD-02 R48); the sink itself is the kit's `cw-cli`
   mod.rs             module wiring, re-exports and dispatch enums (`Output`, `Record`, `Records`)
   <command>.rs       one file per top-level command holding its payloads and rendering
@@ -60,7 +60,7 @@ tests/               the binary's own tests (cfg(test))
 
 ### In-layer module orders
 
-The `commands/` layer (18 modules) imports only strictly earlier modules in this order (STD-02 R39):
+The `command/` layer (18 modules) imports only strictly earlier modules in this order (STD-02 R39):
 
 ```
 instruction < store < brief < consistency < entry < export < group < hook < init < update < mark < memory < proposal < search < session < tag < transcript < plugin

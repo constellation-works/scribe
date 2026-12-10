@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/check-dependency-direction.sh [root] — STD-02 R1–R6, R16, R17, R39 for this workspace.
 #
-# `root` defaults to the repository; scripts/tests/check-gates.sh points it at
+# `root` defaults to the repository; scripts/tests/check-gate.sh points it at
 # fixture trees.
 #
 # Three layers of checks, from manifests and Rust source files alone (no build,
@@ -155,19 +155,19 @@ CLI=crates/scribe/src
 TOOLS=crates/scribe-tools/src
 
 # scribe-core's apps (ORB-27921 step 2; ARCHITECTURE.md, the architecture
-# spec §Apps): every directory under apps/ is in the order below, and an app
+# spec §Apps): every directory under app/ is in the order below, and an app
 # imports only apps earlier in it, and only through what that app's mod.rs
-# exports (`crate::apps::entry::Item`), never a flow file
-# (`crate::apps::entry::flow::…`). A new app fails until it is given a place.
+# exports (`crate::app::entry::Item`), never a flow file
+# (`crate::app::entry::flow::…`). A new app fails until it is given a place.
 APP_ORDER='tag mark memory entry proposal session transcript group search brief consistency hook init update store'
 for shared in common shared util; do
-  [[ -e "$CORE/apps/$shared" ]] && err "apps/$shared: code two apps need goes to the lower one, to runtime or to the tools"
+  [[ -e "$CORE/app/$shared" ]] && err "app/$shared: code two apps need goes to the lower one, to runtime or to the tools"
 done
 
 # The core's root modules are its places (ARCHITECTURE.md). lib.rs declares a
 # file module (`mod x;`, any visibility, not test-only) only for one of them,
 # so a new root module fails until it is given a place here and in the docs.
-ROOT_PLACES="apps composition config runtime"
+ROOT_PLACES="app composition config runtime"
 
 # Retired paths stay retired (R17). List a path here when you delete a module.
 for retired in \
@@ -181,8 +181,8 @@ for retired in \
   crates/scribe-core/src/query.rs \
   crates/scribe-core/src/tests/note.rs \
   crates/scribe-core/src/tests/query.rs \
-  crates/scribe/src/commands/note.rs \
-  crates/scribe/src/commands/tests/note.rs \
+  crates/scribe/src/command/note.rs \
+  crates/scribe/src/command/tests/note.rs \
   crates/scribe/src/models.rs \
   crates/scribe/src/models \
   crates/scribe/src/tests/models.rs \
@@ -247,12 +247,12 @@ for module in action activity annotation ask brief capture checks claim consiste
   done
 done
 
-# Declared in-layer orders (STD-02 R39: layers with > ~10 units; apps/ is
+# Declared in-layer orders (STD-02 R39: layers with > ~10 units; app/ is
 # enforced with its mod.rs-only reach-in check in section 2).
 STORE_ORDER='snapshot tx export seed'
 CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message proposal'
-REPOSITORY_ORDER='sealed ids tombstone stamps documents messages memory entries groups marks pickups proposals sessions tags'
-TOOLS_ORDER='activity_output fs host origin text voice markers project payload transcript window group_close memory_refresh session_distill'
+REPOSITORY_ORDER='sealed id tombstone stamp document message memory entry group mark pickup proposal session tag'
+TOOLS_ORDER='activity_output fs host origin text voice marker project payload transcript window group_close memory_refresh session_distill'
 COMMANDS_ORDER='instruction store brief consistency entry export group hook init update mark memory proposal search session tag transcript plugin'
 OUTPUT_ORDER='common entry export group hook init update mark memory proposal search session store tag transcript brief consistency plugin'
 
@@ -445,12 +445,12 @@ def ban_crate(path, pattern, msg):
 app_order = os.environ["APP_ORDER"].split()
 app_rank = {name: idx for idx, name in enumerate(app_order)}
 app_hits = []
-apps_dir = os.path.join(CORE, "apps")
+apps_dir = os.path.join(CORE, "app")
 if os.path.isdir(apps_dir):
     for entry in sorted(os.listdir(apps_dir)):
         full = os.path.join(apps_dir, entry)
         if os.path.isdir(full) and entry not in app_rank:
-            app_hits.append(f"{CORE}/apps/{entry}: app {entry} has no place in the app order")
+            app_hits.append(f"{CORE}/app/{entry}: app {entry} has no place in the app order")
 
     for fp in iter_rs_files(apps_dir):
         rel = os.path.relpath(fp, apps_dir)
@@ -476,7 +476,7 @@ if os.path.isdir(apps_dir):
                 refs.append((res, ip.line))
         seen_app_refs = set()
         for res, line in refs:
-            if len(res) < 2 or res[0] != "apps":
+            if len(res) < 2 or res[0] != "app":
                 continue
             target = res[1]
             rest = res[2:]
@@ -509,8 +509,8 @@ if app_hits:
     err("scribe-core's app order: an app imports only lower apps, through their mod.rs (ARCHITECTURE.md)")
 
 # cases/ is retired.
-ban_crate(CORE, r"crate::cases(::|[^A-Za-z0-9_]|$)", "cases/ is retired: a use case lives in its app under apps/")
-ban(CLI, r"scribe_core::cases(::|[^A-Za-z0-9_]|$)", "cases/ is retired: call the app's exec through scribe_core::apps::<app>")
+ban_crate(CORE, r"crate::cases(::|[^A-Za-z0-9_]|$)", "cases/ is retired: a use case lives in its app under app/")
+ban(CLI, r"scribe_core::cases(::|[^A-Za-z0-9_]|$)", "cases/ is retired: call the app's exec through scribe_core::app::<app>")
 
 # scribe-tools: no scribe_core, no Store::write, no clock, no randomness; the
 # socket ban is clippy.toml's.
@@ -529,7 +529,7 @@ ban(codec_dir, r"(^|[^A-Za-z0-9_])cw_fs([^A-Za-z0-9_]|$)", codec_io_msg)
 # Composition builds the context the apps run against; it imports no app.
 ban_crate(
     os.path.join(CORE, "composition.rs"),
-    r"crate::apps(::|[^A-Za-z0-9_]|$)",
+    r"crate::app(::|[^A-Za-z0-9_]|$)",
     "composition.rs must not import the apps",
 )
 
@@ -575,10 +575,10 @@ ban(
     keep_strings=True,
 )
 
-# driver/files.rs imports nothing of the store but its error.
-files_rs = os.path.join(STORE, "driver", "files.rs")
+# driver/file.rs imports nothing of the store but its error.
+files_rs = os.path.join(STORE, "driver", "file.rs")
 if os.path.isfile(files_rs):
-    scanned = read_scanned(files_rs, ["driver", "files"])
+    scanned = read_scanned(files_rs, ["driver", "file"])
     raw_lines = read_raw(files_rs).splitlines()
     files_hits = []
     seen_lines = set()
@@ -606,11 +606,11 @@ if os.path.isfile(files_rs):
                     files_hits.append(f"{files_rs}:{ip.line}:{shown}")
     if files_hits:
         print("\n".join(files_hits), file=sys.stderr)
-        err("scribe-store/src/driver/files.rs: the cw-fs adapter imports nothing of the store but its error")
+        err("scribe-store/src/driver/file.rs: the cw-fs adapter imports nothing of the store but its error")
 
 # Only the store, project scaffold and updater use cw-fs.
-install_rs = os.path.join(CORE, "apps", "init", "install.rs")
-update_rs = os.path.join(CORE, "apps", "update", "flow.rs")
+install_rs = os.path.join(CORE, "app", "init", "install.rs")
+update_rs = os.path.join(CORE, "app", "update", "flow.rs")
 for root_dir in (CORE, CLI, TOOLS):
     for fp in iter_rs_files(root_dir):
         if fp in (install_rs, update_rs):
@@ -624,8 +624,8 @@ for root_dir in (CORE, CLI, TOOLS):
 for root_dir in (CORE, CLI, TOOLS):
     ban(root_dir, r"(^|[^A-Za-z0-9_])cw_sqlite([^A-Za-z0-9_]|$)", "only scribe-store's driver/sqlite/ uses cw-sqlite")
 
-# contracts/ holds record shapes only: no check_* and no clock.
-contracts_dir = os.path.join(STORE, "contracts")
+# contract/ holds record shapes only: no check_* and no clock.
+contracts_dir = os.path.join(STORE, "contract")
 ban(
     contracts_dir,
     r"(^|[^A-Za-z0-9_])fn\s+check_",
@@ -634,7 +634,7 @@ ban(
 ban(contracts_dir, CLOCK_RX, "scribe-store/src/contracts: a contract reads no clock")
 
 # Rendering never reaches back up; the binary reaches core only through public surface.
-ban(os.path.join(CLI, "output"), r"crate::(app|cli|commands)", "output must not import app, cli or commands")
+ban(os.path.join(CLI, "output"), r"crate::(app|cli|command)", "output must not import app, cli or command")
 ban(
     CLI,
     r"(^|[^A-Za-z0-9_])scribe_(domain|store|tools)::",
@@ -1191,17 +1191,17 @@ def handle_spellings(scanned, type_name):
 
 DECLARED_ORDERS = {
     ("scribe-store", ("store",)): os.environ["STORE_ORDER"].split(),
-    ("scribe-store", ("contracts",)): os.environ["CONTRACTS_ORDER"].split(),
+    ("scribe-store", ("contract",)): os.environ["CONTRACTS_ORDER"].split(),
     ("scribe-store", ("repository",)): os.environ["REPOSITORY_ORDER"].split(),
     ("scribe-tools", ()): os.environ["TOOLS_ORDER"].split(),
-    ("scribe", ("commands",)): os.environ["COMMANDS_ORDER"].split(),
+    ("scribe", ("command",)): os.environ["COMMANDS_ORDER"].split(),
     ("scribe", ("output",)): os.environ["OUTPUT_ORDER"].split(),
 }
 
 # Store layout spec (docs/design/0-scribe/specs/store-layout.md, Unit rules).
 # The crate-root re-exports resolve to their defining layer. Digest and
 # redaction share a level, so neither may depend on the other.
-STORE_LEVELS = ("contracts", "error", "digest redact", "driver", "codec", "repository", "legacy", "store")
+STORE_LEVELS = ("contract", "error", "digest redact", "driver", "codec", "repository", "legacy", "store")
 STORE_RANK = {
     unit: rank for rank, level in enumerate(STORE_LEVELS) for unit in level.split()
 }
@@ -1244,8 +1244,8 @@ for pkg in workspace_packages:
     top_units = list_units(src_dir, is_crate_root=True)
     aliases = collect_root_aliases(src_dir, top_units)
     facades = RootFacades(src_dir, aliases)
-    if crate_name == "scribe-store" and "contracts" in top_units and "session" not in aliases:
-        aliases["session"] = ["contracts", "session"]
+    if crate_name == "scribe-store" and "contract" in top_units and "session" not in aliases:
+        aliases["session"] = ["contract", "session"]
 
     file_refs = {}
     file_lines = {}

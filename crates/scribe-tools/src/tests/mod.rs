@@ -8,7 +8,7 @@
 mod activity_output;
 mod claim;
 mod control;
-mod markers;
+mod marker;
 mod project;
 mod transcript;
 mod trigger;

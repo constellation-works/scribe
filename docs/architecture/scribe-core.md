@@ -11,7 +11,7 @@ updated_date: 2026-12-09
 
 ## What it owns
 
-- Subject apps (`apps/<app>/`), each implementing `Command`, `Outcome`, `Error`, `exec`, and `run`.
+- Subject apps (`app/<app>/`), each implementing `Command`, `Outcome`, `Error`, `exec`, and `run`.
 - Shared runtime context and ports (`runtime/`): `Ctx`, port traits (`Clock`, `Transcripts`, `Redaction`, `Locale`, `AuditNotes`), id/session resolution, `CommandError`, and command audit declarations.
 - Host composition (`composition.rs` and `composition/`): `Env::from_process()`, `Context::resolve`, `Context::at`, `Context::redactor`, `cw_app::exec` dispatch (`composition/execute.rs`), and port implementations (`composition/host/`).
 - Configuration (`config.rs` and `config/`): store configuration shapes and parsing, tag/capture merge, and voice prompt configuration.
@@ -21,20 +21,20 @@ updated_date: 2026-12-09
 
 ```
 lib.rs               pub mod apps, composition; the store's shapes and the moved modules re-exported
-apps/<app>/
+app/<app>/
   mod.rs             Command (audit and subject, see below), Outcome, Error, exec, run: dispatch only
   <flow>.rs          one file per command or hook event
   rules.rs, rules/   the app's pure rules
-  verbs.rs           the app's private store verbs (*Verbs)
+  verb.rs            the app's private store verbs (*Verbs)
 runtime/
   mod.rs             Ctx, the port traits (Clock, Transcripts, Redaction, Locale, AuditNotes)
   resolve.rs         id and session resolution
-  errors.rs          CommandError, read and write error mapping
+  error.rs           CommandError, read and write error mapping
   audit.rs           command audit declarations, ordered effects and instruction notes
 composition.rs       Env, Context: selected configuration and log values, the separate process snapshot the terminal decision reads, and the resolved roots, store, provider and audit state
 composition/host/    the runtime port traits implemented on Context
 config.rs            config.toml shapes and parsing
-config/tags.rs       tag and capture config, including the shipped-tag merge
+config/tag.rs       tag and capture config, including the shipped-tag merge
 config/voice.rs      the prompt half of voice
 ```
 
@@ -69,18 +69,18 @@ Code shared by two apps goes to the lower app, to `runtime` (ids, errors, audit)
 - `runtime` is `pub(crate)` (the binary never names it). `composition/host/` implements `runtime`'s ports on `Context` (STD-02 R42) so `runtime` never imports `composition`.
 - `composition.rs` is the sole environment reader: `Env::from_process()` reads `SCRIBE_ROOT`, `HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `ANTIGRAVITY_APP_DATA_DIR`, `CLAUDE_CODE_ENTRYPOINT`, session IDs (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`), and `SCRIBE_LOG` individually, and separately captures the full process environment once as `cw_app::Env` for help width and `Console::detect`. `Context::redactor` reads default and configured `[redact] env` names live when constructing a redactor.
 - `Context::resolve` picks `--root` > `SCRIBE_ROOT` > `$HOME/.scribe` and opens `Store` (no config I/O during construction); `Context::at` wraps a plugin-supplied root and optional transcripts. Configuration is read on demand through store-backed config access.
-- `apps/init/install.rs` uses `cw-fs` for scaffold writes and locking; `apps/update/flow.rs` uses its installation lock; only `apps/update/child.rs` spawns child processes (`curl`, `npm`, new-binary `init`), through `cw-supervise`.
+- `app/init/install.rs` uses `cw-fs` for scaffold writes and locking; `app/update/flow.rs` uses its installation lock; only `app/update/child.rs` spawns child processes (`curl`, `npm`, new-binary `init`), through `cw-supervise`.
 - Session pass, catalog, rebuild, group close, and memory refresh use deterministic prepare/apply operations whose request/answer shapes live in `scribe-tools`, while Orbit runs model activities. Group close checks `--if-evidence` when supplied (always required by the plugin).
 
 ## Dependencies
 
 - **Internal:** `scribe-store`, `scribe-tools`.
 - **Banned:** `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `rustix`, `tempfile` (normal/build dependencies).
-- **Guards:** `composition.rs` imports no app; item-scoped `#[expect(clippy::disallowed_methods)]` covers env/cwd/`PATH` helpers in `composition.rs` and `cw_supervise::Run::run` in `apps/update/child.rs`; `std::net` sockets and subprocesses are banned by `clippy.toml` (`scripts/tests/check-gates.sh` verifies boundary leaks fail).
+- **Guards:** `composition.rs` imports no app; item-scoped `#[expect(clippy::disallowed_methods)]` covers env/cwd/`PATH` helpers in `composition.rs` and `cw_supervise::Run::run` in `app/update/child.rs`; `std::net` sockets and subprocesses are banned by `clippy.toml` (`scripts/tests/check-gate.sh` verifies boundary leaks fail).
 - **Test support:** The `test-support` feature enables `scribe-store`'s `test-support` feature, re-exports `testing`, and exposes `*Verbs` plus unaudited test entry points (`apps::session::exec_unaudited`, `apps::hook::exec_unaudited`, `apps::hook::group_add`). Store tests that call `*Verbs` live in `src/tests/store/`.
 
 ## Entry points
 
 - `crates/scribe-core/src/lib.rs`: crate root re-exports and `after_output`.
 - `scribe_core::composition::{Env, Context}`: host resolution and context construction.
-- `scribe_core::apps::<app>::exec`: public command execution entry point for each of the 15 subject apps.
+- `scribe_core::app::<app>::exec`: public command execution entry point for each of the 15 subject apps.

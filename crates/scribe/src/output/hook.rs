@@ -8,7 +8,7 @@ use std::io::Write;
 use super::common::console::Sink;
 use super::common::table::Result;
 
-pub(crate) use scribe_core::apps::hook::HookReply;
+pub(crate) use scribe_core::app::hook::HookReply;
 
 /// `hookSpecificOutput`.
 #[derive(Serialize)]

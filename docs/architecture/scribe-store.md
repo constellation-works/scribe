@@ -13,7 +13,7 @@ updated_date: 2026-12-09
 
 - Data root directory and `scribe.db` management (`store/`, `driver/`).
 - One repository module per record family (`repository/`), composing reads (`Snapshot`) and writes (`Tx`).
-- Pure record shapes (`contracts/`), serialization/validation (`codec/`), content digests (`digest.rs`), free-text redaction (`redact.rs`), and store errors/refusals (`error.rs`).
+- Pure record shapes (`contract/`), serialization/validation (`codec/`), content digests (`digest.rs`), free-text redaction (`redact.rs`), and store errors/refusals (`error.rs`).
 - Pre-SQLite file-store archive detection, import, refusal, and erasure (`legacy/`).
 
 ## Main modules
@@ -28,14 +28,14 @@ repository/          contexts and handles for entries, sessions, messages, propo
                      stamps, tombstones and the documents' shared SQL and row mapping
 codec/               record formats, bytes in and a record out, and the log check
 driver/              storage mechanisms
-  files.rs           the store's use of cw-fs: caps, root links, directory setup and shared filenames
+  file.rs            the store's use of cw-fs: caps, root links, directory setup and shared filenames
   sqlite/            connection setup, WAL truncation, error mapping and write scope
     schema/          MIGRATIONS and each step grouped by table family
 digest.rs            the content hashes records carry
 redact.rs            redaction of persisted free-text fields
 error.rs             Error, Result, WriteRefusal, refusal codes and Skipped records
-contracts/           record shapes
-fixtures.rs          shared test records
+contract/           record shapes
+fixture.rs          shared test records
 testing.rs           test support
 ```
 
@@ -43,20 +43,20 @@ testing.rs           test support
 
 - **One repository per record:** Apps compose repositories through a `Snapshot` (`ReadOnly` handles with a `NoDatabase` callback when `scribe.db` is absent) or `Tx` (`ReadWrite` handles carrying the active connection and database path). Each write step runs in a SQLite savepoint, with an `AfterCommit` callback queuing journal updates, format stamps, and archive file removals; `Store::transaction` admits kit audit starts before commit.
 - **Import order (STD-02 R39):** Each store unit imports only lower units:
-  `contracts < error < digest, redact < driver < codec < repository < legacy < store`.
+  `contract < error < digest, redact < driver < codec < repository < legacy < store`.
   `digest` and `redact` share a level; `codec` performs no I/O and imports no `driver`. Within declared layers:
   - `store/`: `snapshot < tx < export < seed`
-  - `contracts/`: `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal`
+  - `contract/`: `provider < record < session < entry < handoff < tag < action < group < mark < memory < message < proposal`
   - `repository/`: `sealed < ids < tombstone < stamps < documents < messages < memory < entries < groups < marks < pickups < proposals < sessions < tags`
-- **Format and persistence invariants:** While calling apps enforce atomic product rules, the store enforces persistence checks: `forgotten_refusal` (`error.rs`, `repository/sessions/`, and `crates/scribe-core/src/apps/session/verbs.rs`), `refuse_file_store` (`legacy/refuse.rs`), `check_log` (`codec/log.rs`), `validate_entry` (`codec/entry.rs`), `Writer::scrub_journal` (`repository/memory/rows.rs`), and `export_target_exists` (`store/export.rs::prepare_target`).
+- **Format and persistence invariants:** While calling apps enforce atomic product rules, the store enforces persistence checks: `forgotten_refusal` (`error.rs`, `repository/session/`, and `crates/scribe-core/src/app/session/verb.rs`), `refuse_file_store` (`legacy/refuse.rs`), `check_log` (`codec/log.rs`), `validate_entry` (`codec/entry.rs`), `Writer::scrub_journal` (`repository/memory/row.rs`), and `export_target_exists` (`store/export.rs::prepare_target`).
 
 ### Upgrade boundary
 
 Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `repository/`, `legacy/`, and `store/`, keeping a scoped STD-02 R44 deviation for live archive erasure in `legacy/forget.rs`.
 
-- **Schema:** `MIGRATIONS` in `driver/sqlite/schema/mod.rs` orders `cw-sqlite` steps grouped by table family (`meta.rs`, `memory.rs`, `sessions.rs`, `documents.rs`, `groups.rs`, `archive.rs` under `driver/sqlite/schema/`). Writers apply pending steps on open; readers refuse any newer schema version.
+- **Schema:** `MIGRATIONS` in `driver/sqlite/schema/mod.rs` orders `cw-sqlite` steps grouped by table family (`meta.rs`, `memory.rs`, `session.rs`, `document.rs`, `group.rs`, `archive.rs` under `driver/sqlite/schema/`). Writers apply pending steps on open; readers refuse any newer schema version.
 - **Legacy detection and archive import:** `legacy/refuse.rs` checks for unmigrated file stores (`file_store_items`, `refuse_file_store`) at write start (`import_at_write`) and via `Snapshot`'s `NoDatabase` port. `legacy/import.rs` imports `pre-sqlite-*` and `pre-issue-*` directories into `legacy/archive.rs` tables and removes the files via `after_commit`.
-- **Forget and core adapter:** `Tx` coordinates live repository erasure with `legacy/forget.rs` archive erasure. `crates/scribe-core/src/apps/store/migrate.rs` runs `check_migrate` and `Store::import_file_store` under lock; `scribe store export` calls `Store::export`.
+- **Forget and core adapter:** `Tx` coordinates live repository erasure with `legacy/forget.rs` archive erasure. `crates/scribe-core/src/app/store/migrate.rs` runs `check_migrate` and `Store::import_file_store` under lock; `scribe store export` calls `Store::export`.
 
 ### Public API
 
@@ -71,7 +71,7 @@ Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `rep
 
 - **Internal:** None.
 - **Banned:** `clap`, `tracing-subscriber`, any terminal crate, direct `rusqlite` (`driver/sqlite/` uses `cw-sqlite`'s re-exported `rusqlite` only).
-- **Guards:** Only `driver/sqlite/` names `cw_sqlite` or `rusqlite`; SQLite setup, checkpointing, and migrations go through `cw-sqlite` with schema-changing SQL restricted to `driver/sqlite/schema/`. `codec` never imports `driver` or `cw-fs`; `driver/files.rs` imports only `error` and holds item-scoped `#[expect(clippy::disallowed_methods)]` beside `cw-fs`. `repository/` and `legacy/` never name `Store`; `contracts/` have no `check_*` functions and read no clock.
+- **Guards:** Only `driver/sqlite/` names `cw_sqlite` or `rusqlite`; SQLite setup, checkpointing, and migrations go through `cw-sqlite` with schema-changing SQL restricted to `driver/sqlite/schema/`. `codec` never imports `driver` or `cw-fs`; `driver/file.rs` imports only `error` and holds item-scoped `#[expect(clippy::disallowed_methods)]` beside `cw-fs`. `repository/` and `legacy/` never name `Store`; `contract/` have no `check_*` functions and read no clock.
 - **Test support:** The `test-support` feature exposes `fixtures`, `Store::seed_records` (`seed.rs`), and `testing` (`StoreTestReads`, `StoreTestInternals`, and `codec`/`db`/`memory`/`redact` helpers).
 
 ## Entry points

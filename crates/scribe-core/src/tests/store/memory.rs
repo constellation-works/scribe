@@ -1,4 +1,4 @@
-use scribe_store::fixtures::{T0, session};
+use scribe_store::fixture::{T0, session};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,12 +8,12 @@ use time::{Date, Duration, OffsetDateTime};
 use super::{Seed, private_tempdir, seed};
 use crate::MemoryVerbs;
 use crate::ProposalVerbs;
-use crate::apps::memory::{
+use crate::app::memory::{
     ApplyRefreshOutcome, ApplyRefreshRequest, Command as MemoryCommand, Error as MemoryError,
     Outcome as MemoryOutcome, PreparedRefresh, RefreshWritten, WindowMemory as PassMemory,
     WindowMemoryTestWrites,
 };
-use crate::apps::store::{Command as StoreCommand, Outcome as StoreOutcome};
+use crate::app::store::{Command as StoreCommand, Outcome as StoreOutcome};
 use crate::composition::Context;
 use crate::error::Error;
 use crate::memory::{Checked, Draft, ElementKind, NowKind, profile};
@@ -221,7 +221,7 @@ fn now_migration_replays_a_committed_removal_without_archiving_twice() {
     fs::write(&file, legacy.join("\n")).unwrap();
 
     let ctx = Context::at(root.clone(), None);
-    let migrate = || crate::apps::store::exec(&ctx, StoreCommand::Migrate);
+    let migrate = || crate::app::store::exec(&ctx, StoreCommand::Migrate);
     CRASH_AFTER_COMMIT.with(|c| c.set(true));
     assert!(migrate().is_err());
     assert!(file.exists());
@@ -300,7 +300,7 @@ fn prepare_at(store: &Store, now: OffsetDateTime) -> PreparedRefresh {
     let clock = FixedClock(now);
     ctx.clock = &clock;
     let MemoryOutcome::Prepared(prepared) =
-        crate::apps::memory::run(&ctx, MemoryCommand::Prepare).unwrap()
+        crate::app::memory::run(&ctx, MemoryCommand::Prepare).unwrap()
     else {
         panic!("expected prepared");
     };
@@ -313,7 +313,7 @@ fn apply_at(
     answer: ProfileAnswer,
     allow_retry: bool,
     now: OffsetDateTime,
-) -> std::result::Result<ApplyRefreshOutcome, MemoryError<crate::runtime::errors::CommandError>> {
+) -> std::result::Result<ApplyRefreshOutcome, MemoryError<crate::runtime::error::CommandError>> {
     apply_request(store, request_for(prepared, answer, allow_retry), now)
 }
 
@@ -338,12 +338,12 @@ fn apply_request(
     store: &Store,
     request: ApplyRefreshRequest,
     now: OffsetDateTime,
-) -> std::result::Result<ApplyRefreshOutcome, MemoryError<crate::runtime::errors::CommandError>> {
+) -> std::result::Result<ApplyRefreshOutcome, MemoryError<crate::runtime::error::CommandError>> {
     let host = Context::at(store.root().to_path_buf(), None);
     let mut ctx = host.core();
     let clock = FixedClock(now);
     ctx.clock = &clock;
-    let MemoryOutcome::Applied(outcome) = crate::apps::memory::run(
+    let MemoryOutcome::Applied(outcome) = crate::app::memory::run(
         &ctx,
         MemoryCommand::Apply {
             request: Box::new(request),
@@ -630,7 +630,7 @@ fn a_passed_now_item_becomes_a_milestone_or_history_after_fourteen_days() {
 fn refused_code(
     result: std::result::Result<
         ApplyRefreshOutcome,
-        MemoryError<crate::runtime::errors::CommandError>,
+        MemoryError<crate::runtime::error::CommandError>,
     >,
 ) -> &'static str {
     match result {
@@ -814,7 +814,7 @@ fn a_refresh_that_needs_orbit_keeps_its_format_twenty_four_archive() {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     }
     let host = Context::at(store.root().to_path_buf(), None);
-    let err = crate::apps::memory::exec(&host, MemoryCommand::Refresh)
+    let err = crate::app::memory::exec(&host, MemoryCommand::Refresh)
         .err()
         .expect("a new session needs a model run");
     assert!(err.to_string().contains("scribe-memory-refresh"), "{err}");

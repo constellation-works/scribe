@@ -12,7 +12,7 @@ summary: Why superseded entries are hidden not removed, why one JSON file per ta
 tags: [scribe, decisions]
 paths: ["Cargo.toml", "crates/**", "plugin/**", "Makefile"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237, ORB-33239, ORB-33240, ORB-33326, ORB-33350, ORB-33396, ORB-34213, ORB-34214]
+related_artifacts: [ORB-21747, ORB-21753, ORB-21764, ORB-21778, ORB-21784, ORB-21787, ORB-21795, ORB-23829, ORB-13117, ORB-13134, ORB-23849, ORB-23892, ORB-24005, ORB-24006, ORB-25080, ORB-25112, ORB-25977, ORB-25980, ORB-26214, ORB-26219, ORB-26240, ORB-26256, ORB-26349, ORB-26360, ORB-26405, ORB-26265, ORB-26510, ORB-26529, ORB-26640, ORB-26650, ORB-26709, ORB-27567, ORB-27597, ORB-27633, ORB-27638, ORB-27684, ORB-26657, ORB-27707, ORB-27911, ORB-28127, ORB-28612, ORB-28613, ORB-28904, ORB-28921, ORB-28889, ORB-28142, ORB-29305, ORB-32340, ORB-32790, ORB-33237, ORB-33239, ORB-33240, ORB-33326, ORB-33350, ORB-33396, ORB-34213, ORB-34214, ORB-34410]
 ---
 
 # scribe — Decisions
@@ -31,7 +31,7 @@ were dropped with [ORB-21747]; they are in git history at `c9807fa`.
 ## Superseded and stale entries are hidden, not removed
 
 **Recorded:** 2026-11 · [ORB-21747] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-core/src/apps/search/rules.rs::search`; `crates/scribe-core/src/apps/hook/proposal_command.rs`.
+**Code anchors:** `crates/scribe-core/src/app/search/rule.rs::search`; `crates/scribe-core/src/app/hook/proposal_command.rs`.
 
 ### Context
 
@@ -149,7 +149,7 @@ The existing 15 are not moved.
 ## ask ranks in memory with no persisted index
 
 **Recorded:** 2026-11 · [ORB-21747] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-core/src/apps/search/rules.rs` (the retained in-memory ranking)
+**Code anchors:** `crates/scribe-core/src/app/search/rule.rs` (the retained in-memory ranking)
 
 **Superseded by:** [ask, the Orbit task search and the tmux popup are removed](#ask-the-orbit-task-search-and-the-tmux-popup-are-removed) (in part)
 
@@ -214,7 +214,7 @@ start empty; the first entries are Daniel's first `#scribe` lines.
 ## Only decisions and preferences ship by default
 
 **Recorded:** 2026-11 · [ORB-21747] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-store/src/contracts/tag.rs::TagTable`; later
+**Code anchors:** `crates/scribe-store/src/contract/tag.rs::TagTable`; later
 entries amend the original defaults.
 
 ### Context
@@ -248,7 +248,7 @@ unknown tag is refused with the list.
 ## Hooks call the scribe binary directly, not Orbit
 
 **Recorded:** 2026-11 · [ORB-21747]
-**Code anchors:** `plugin/claude-code/hooks/hooks.json`; `crates/scribe/src/commands/hook/` (from S2)
+**Code anchors:** `plugin/claude-code/hooks/hooks.json`; `crates/scribe/src/command/hook/` (from S2)
 
 ### Context
 
@@ -473,7 +473,7 @@ transcripts it was not switched on for.
 ## The #scribe grammar is model-free
 
 **Recorded:** 2026-11 · [ORB-21747]
-**Code anchors:** `crates/scribe-tools/src/markers.rs::parse`
+**Code anchors:** `crates/scribe-tools/src/marker.rs::parse`
 
 ### Context
 
@@ -501,7 +501,7 @@ exactly one entry.
 ## Proposals are settled only by #scribe in a typed turn
 
 **Recorded:** 2026-11 · [ORB-21747]
-**Code anchors:** `crates/scribe-core/src/apps/hook/proposal_command.rs`; the later settlement decision supersedes the original exclusive channel.
+**Code anchors:** `crates/scribe-core/src/app/hook/proposal_command.rs`; the later settlement decision supersedes the original exclusive channel.
 
 **Superseded by:** [Entries Daniel wrote are settled only by Daniel](#entries-daniel-wrote-are-settled-only-by-daniel)
 
@@ -807,8 +807,8 @@ the complaint the refactor started from.
 
 Four crates, specified in [specs/architecture.md](./specs/architecture.md):
 
-- `scribe`: parse, call one `scribe_core::apps::<app>::exec`, render.
-- `scribe-core`: `apps/<app>/` (each with `Command`, `Outcome`, `Error`,
+- `scribe`: parse, call one `scribe_core::app::<app>::exec`, render.
+- `scribe-core`: `app/<app>/` (each with `Command`, `Outcome`, `Error`,
   `run` and `exec`), `runtime/` (context, id resolution, errors, audit),
   `composition.rs`, and the interim `providers/` that holds the model calls
   until Orbit jobs replace them.
@@ -872,7 +872,7 @@ between a reader in the core and a parser elsewhere.
 ## Commands are one module per noun
 
 **Recorded:** 2026-09-26
-**Code anchors:** `crates/scribe/src/commands/mod.rs`
+**Code anchors:** `crates/scribe/src/command/mod.rs`
 
 ### Context
 
@@ -902,7 +902,7 @@ harder to read.
 ## Mutating commands are audited through one guard
 
 **Recorded:** 2026-09-26
-**Code anchors:** `crates/scribe-core/src/runtime/audit.rs::AuditGuard`; `crates/scribe-core/src/apps/entry/mod.rs::Command` (app audit declaration)
+**Code anchors:** `crates/scribe-core/src/runtime/audit.rs::AuditGuard`; `crates/scribe-core/src/app/entry/mod.rs::Command` (app audit declaration)
 
 ### Context
 
@@ -1148,7 +1148,7 @@ Change a shipped format in place. An older reader could then rewrite a document 
 ## Store state is owner-only and checked on every load
 
 **Recorded:** 2026-09 · [ORB-13134]
-**Code anchors:** `crates/scribe-store/src/driver/files.rs` (current file boundary); `crates/scribe-core/src/store/fsio.rs` at `312fb78d9444` (historical checks)
+**Code anchors:** `crates/scribe-store/src/driver/file.rs` (current file boundary); `crates/scribe-core/src/store/fsio.rs` at `312fb78d9444` (historical checks)
 
 **Superseded by:** [Store state refuses any group or other mode bit](#store-state-refuses-any-group-or-other-mode-bit) (in part)
 
@@ -1185,7 +1185,7 @@ hide the condition from the user.
 ## Store state refuses any group or other mode bit
 
 **Recorded:** 2026-11-10 · [ORB-24006]
-**Code anchors:** `crates/scribe-store/src/driver/files.rs` (current file boundary); `crates/scribe-core/src/store/fsio.rs` at `312fb78d9444` (historical mode checks)
+**Code anchors:** `crates/scribe-store/src/driver/file.rs` (current file boundary); `crates/scribe-core/src/store/fsio.rs` at `312fb78d9444` (historical mode checks)
 
 ### Context
 
@@ -1222,7 +1222,7 @@ readable by other local users.
 ## One malformed record makes its file corrupt
 
 **Recorded:** 2026-09 · [ORB-13134]
-**Code anchors:** `crates/scribe-store/src/codec/mod.rs::parse_frontmatter`; `crates/scribe-store/src/repository/entries.rs`
+**Code anchors:** `crates/scribe-store/src/codec/mod.rs::parse_frontmatter`; `crates/scribe-store/src/repository/entry.rs`
 
 ### Context
 
@@ -1472,7 +1472,7 @@ holding member's cursor passes turns already stored (`ON CONFLICT DO NOTHING`
 counts zero new rows). Claude capture also advances the transcript byte
 position through records that produce no eligible turn. That bookkeeping is unlogged, as
 [§17](./2_design.md#17-session-groups-and-seats) records.
-**Code anchors:** `crates/scribe-core/src/runtime/audit.rs::HookOutcome`; `crates/scribe-core/src/apps/hook/scribe_command.rs`; `crates/scribe-core/src/apps/hook/session_start.rs`; `crates/scribe-store/src/repository/groups/membership.rs`; `crates/scribe-store/src/repository/groups/claude.rs`
+**Code anchors:** `crates/scribe-core/src/runtime/audit.rs::HookOutcome`; `crates/scribe-core/src/app/hook/scribe_command.rs`; `crates/scribe-core/src/app/hook/session_start.rs`; `crates/scribe-store/src/repository/group/membership.rs`; `crates/scribe-store/src/repository/group/claude.rs`
 
 ### Context
 
@@ -1511,7 +1511,7 @@ failure line.
 
 ## The provenance check allows a missing transcript
 
-**Code anchors:** `crates/scribe/src/commands/hook/payload.rs`
+**Code anchors:** `crates/scribe/src/command/hook/payload.rs`
 
 ### Context
 
@@ -1589,7 +1589,7 @@ directly from the checkout without a publication dependency.
 
 ## A session pass counts its failures from the audit log
 
-**Code anchors:** `crates/scribe-core/src/store/mod.rs` at `312fb78d9444` (historical); `crates/scribe-core/src/apps/session/rules/control.rs` (later failure counter)
+**Code anchors:** `crates/scribe-core/src/store/mod.rs` at `312fb78d9444` (historical); `crates/scribe-core/src/app/session/rule/control.rs` (later failure counter)
 
 **Superseded by:** [A failed pass stays due, and Daniel runs the pass by hand](#a-failed-pass-stays-due-and-daniel-runs-the-pass-by-hand)
 
@@ -1621,9 +1621,9 @@ failure. No persisted shape changes.
 ## A failed pass stays due, and Daniel runs the pass by hand
 
 **Recorded:** 2026-11 · [ORB-23829] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe/src/commands/session/pass.rs` (`failed`,
-`PassArgs`); `crates/scribe-core/src/apps/session/rules/control.rs` (`chosen`);
-`crates/scribe/src/output/mod.rs` (`finish`); `crates/scribe/src/commands/plugin.rs`
+**Code anchors:** `crates/scribe/src/command/session/pass.rs` (`failed`,
+`PassArgs`); `crates/scribe-core/src/app/session/rule/control.rs` (`chosen`);
+`crates/scribe/src/output/mod.rs` (`finish`); `crates/scribe/src/command/plugin.rs`
 (`failed_passes`)
 
 **Superseded by:** [Session passes run as an Orbit job, not an in-process model call](#session-passes-run-as-an-orbit-job-not-an-in-process-model-call) (in part)
@@ -1696,7 +1696,7 @@ after a persistent missing-model error.
 ## Consecutive windows and bounded retries keep session passes cheap
 
 **Recorded:** 2026-11-10 · [ORB-23853] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-tools/src/window.rs::window_with_limits`; `crates/scribe-core/src/apps/session/rules/control.rs`; `crates/scribe-core/src/apps/session/pass/mod.rs`
+**Code anchors:** `crates/scribe-tools/src/window.rs::window_with_limits`; `crates/scribe-core/src/app/session/rule/control.rs`; `crates/scribe-core/src/app/session/pass/mod.rs`
 
 ### Context
 
@@ -1763,7 +1763,7 @@ Mac remains an operator check after installation.
 
 ## A pass finds its transcript by session id
 
-**Code anchors:** `crates/scribe/src/commands/session/pass.rs` (`find`)
+**Code anchors:** `crates/scribe/src/command/session/pass.rs` (`find`)
 
 ### Context
 
@@ -1792,7 +1792,7 @@ persisted-format change for information recoverable by session id.
 
 ## `/scribe off` clears a pending pass
 
-**Code anchors:** `crates/scribe-core/src/apps/session/rules/control.rs` (`switch`)
+**Code anchors:** `crates/scribe-core/src/app/session/rule/control.rs` (`switch`)
 
 ### Context
 
@@ -1819,7 +1819,7 @@ off.
 ## `/scribe` ships a command file that expands to itself
 
 **Code anchors:** `plugin/claude-code/commands/scribe.md`;
-`crates/scribe-tools/src/markers/control.rs` (`parse`)
+`crates/scribe-tools/src/marker/control.rs` (`parse`)
 
 ### Context
 
@@ -1962,7 +1962,7 @@ bound workspace, or the plugin's `task_workspaces`. A failure is logged and
 > and that is not a symbolic link, with `transcripts` and `codex_home` empty or absent.
 
 > **Updated (2026-11-29, [ORB-30525]):** The session-pass start deadline now lives in
-> the workflow cursor's `start_by` field (`crates/scribe-core/src/apps/session/pass/run/workflow.rs`);
+> the workflow cursor's `start_by` field (`crates/scribe-core/src/app/session/pass/run/workflow.rs`);
 > the unused `RunLimits` type was deleted.
 
 ### Context
@@ -1980,7 +1980,7 @@ has run.
 ### Decision
 
 - `timeout_ms` is 300000. The tools run the CLI's code under
-  `commands::RunLimits`: `scribe.session-pass` starts no session after the
+  `command::RunLimits`: `scribe.session-pass` starts no session after the
   first once 50 s have passed (one session is at most two 121 s asks), and
   `scribe.consistency-scan` no batch after the first once 170 s have (one
   batch is at most 121 s); what is left is `remaining` or `pairs_left` for
@@ -2021,7 +2021,7 @@ Start all configured units without a deadline, or audit before reading the plugi
 ## Approving needs the older entry active
 
 **Recorded:** 2026-11 · [ORB-21795]
-**Code anchors:** `crates/scribe-core/src/apps/proposal/rules.rs::settle`
+**Code anchors:** `crates/scribe-core/src/app/proposal/rule.rs::settle`
 
 ### Context
 
@@ -2045,7 +2045,7 @@ is `active`; the proposal stays open, and `#scribe reject` closes it.
 ## Forgetting an entry blanks the proposals' copies of it
 
 **Recorded:** 2026-11 · [ORB-21795]
-**Code anchors:** `crates/scribe-core/src/apps/entry/rules.rs::forget_proposals`
+**Code anchors:** `crates/scribe-core/src/app/entry/rule.rs::forget_proposals`
 
 ### Context
 
@@ -2080,8 +2080,8 @@ continue-handoff path and §17 group seat inheritance across a clear,
 child's `continues` link and inherited switch, and inheriting a group seat
 appends the child to the predecessor's open seat; both audit their writes.
 **Further refined by ORB-27153 and ORB-27176:** An eligible start whose transcript is not yet written records an audited deferred ancestry check; the first unblocked typed prompt once the transcript is readable (or once the session already has a continuation link or seat) consumes it and performs the same restoration and seat inheritance. Blocked `/scribe` prompts and prompts while the transcript is still missing keep the check pending.
-**Code anchors:** `crates/scribe-core/src/apps/hook/session_start.rs`,
-`crates/scribe-core/src/apps/hook/continuation.rs` (the restoration)
+**Code anchors:** `crates/scribe-core/src/app/hook/session_start.rs`,
+`crates/scribe-core/src/app/hook/continuation.rs` (the restoration)
 
 ### Context
 
@@ -2135,7 +2135,7 @@ are audited. A missing transcript also writes an audited deferred-check marker, 
 new transcript. A continue handoff authorizes the hook to record that link
 and carry the recording switch ([design §16.7](./2_design.md#167-continuing-after-a-clear)).
 
-**Code anchors:** `crates/scribe-store/src/contracts/session.rs`; `crates/scribe-core/src/apps/session/rules/control.rs`; `crates/scribe-core/src/apps/session/verbs.rs`
+**Code anchors:** `crates/scribe-store/src/contract/session.rs`; `crates/scribe-core/src/app/session/rule/control.rs`; `crates/scribe-core/src/app/session/verb.rs`
 
 ### Context
 
@@ -2191,7 +2191,7 @@ are structured.
 ## A session record is a rewritable header over an append-only log
 
 **Recorded:** 2026-11-10 · [ORB-23892] · **Daniel's choice**
-**Code anchors:** `crates/scribe-store/src/contracts/session.rs`; `crates/scribe-core/src/apps/session/rules/pass.rs`; `crates/scribe-store/src/codec/mod.rs`
+**Code anchors:** `crates/scribe-store/src/contract/session.rs`; `crates/scribe-core/src/app/session/rule/pass.rs`; `crates/scribe-store/src/codec/mod.rs`
 
 ### Context
 
@@ -2237,7 +2237,7 @@ One record per session, in two parts
 ## Outcome folds into the log
 
 **Recorded:** 2026-11-10 · [ORB-23892] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-store/src/contracts/session.rs::Segment`; `crates/scribe-core/src/apps/session/pass/mod.rs`.
+**Code anchors:** `crates/scribe-store/src/contract/session.rs::Segment`; `crates/scribe-core/src/app/session/pass/mod.rs`.
 
 ### Context
 
@@ -2264,7 +2264,7 @@ old record's outcome into segment 1, after its summary.
 ## A segment seals when it is full, when the thread changes, or after three windows
 
 **Recorded:** 2026-11-10 · [ORB-23892] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-core/src/apps/session/pass/run.rs`; `crates/scribe-core/src/config.rs::Config` (`segment_windows`).
+**Code anchors:** `crates/scribe-core/src/app/session/pass/run.rs`; `crates/scribe-core/src/config.rs::Config` (`segment_windows`).
 
 ### Context
 
@@ -2325,7 +2325,7 @@ transcript is gone keeps the converted segment.
 ## Sessions carry an active flag, separate from status
 
 **Recorded:** 2026-11-10 · [ORB-23892] · **Daniel's choice**
-**Code anchors:** `crates/scribe-core/src/apps/session/rules/activity.rs` (from S8)
+**Code anchors:** `crates/scribe-core/src/app/session/rule/activity.rs` (from S8)
 
 ### Context
 
@@ -2362,7 +2362,7 @@ properties, so one field cannot represent both.
 ## Removal of the feature is the main deactivation route; age is a generous backstop
 
 **Recorded:** 2026-11-10 · [ORB-23892] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-core/src/apps/session/rules/activity.rs`; `crates/scribe-core/src/consistency.rs` at `4e61ac72b7c9` (historical removal scan)
+**Code anchors:** `crates/scribe-core/src/app/session/rule/activity.rs`; `crates/scribe-core/src/consistency.rs` at `4e61ac72b7c9` (historical removal scan)
 
 **Superseded by:** [The consistency scan and Stop call no model](#the-consistency-scan-and-stop-call-no-model)
 
@@ -2456,7 +2456,7 @@ Either can be influenced without a verified user instruction.
 ## Agents read and write through the CLI, taught by one skill
 
 **Recorded:** 2026-11-10 · [ORB-23892] · **Daniel's choice**
-**Code anchors:** `plugin/claude-code/skills/scribe/SKILL.md`; `crates/scribe/src/commands/entry/mod.rs`
+**Code anchors:** `plugin/claude-code/skills/scribe/SKILL.md`; `crates/scribe/src/command/entry/mod.rs`
 
 ### Context
 
@@ -2502,7 +2502,7 @@ Expose separate MCP tools for each read and write. That would enlarge the agent 
 ## Every entry and proposal records its author
 
 **Recorded:** 2026-11-10 · [ORB-23892] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-store/src/contracts/record.rs::Author`
+**Code anchors:** `crates/scribe-store/src/contract/record.rs::Author`
 
 ### Context
 
@@ -2539,7 +2539,7 @@ and weighted as his words.
 ## Agent-created tags live in the store, and config tags win
 
 **Recorded:** 2026-11-10 · [ORB-23892] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-store/src/repository/documents.rs::tags` (read) and `crates/scribe-store/src/repository/documents.rs::put_tags` (write) over the `agent_tags` table; `crates/scribe-store/src/contracts/tag.rs::StoreTag` (the persisted record) and `crates/scribe-store/src/contracts/tag.rs::TagTable` (the merged table); `crates/scribe-core/src/store/tags.rs::add_agent_tag` at `f0a69e3dfe09` (historical; the `tags.json` file store, before the move into `scribe.db`)
+**Code anchors:** `crates/scribe-store/src/repository/document.rs::tags` (read) and `crates/scribe-store/src/repository/document.rs::put_tags` (write) over the `agent_tags` table; `crates/scribe-store/src/contract/tag.rs::StoreTag` (the persisted record) and `crates/scribe-store/src/contract/tag.rs::TagTable` (the merged table); `crates/scribe-core/src/store/tags.rs::add_agent_tag` at `f0a69e3dfe09` (historical; the `tags.json` file store, before the move into `scribe.db`)
 **Principles:** CP-1 over CP-6: `config.toml` stays Daniel's alone and agent writes stay under the store lock and audit, although one subject's tags now live in two places, which `tag list` shows with a `source` column.
 
 ### Context
@@ -2573,7 +2573,7 @@ and its comments outside the store’s lock and audit.
 ## Entries Daniel wrote are settled only by Daniel
 
 **Recorded:** 2026-11-10 · [ORB-23892] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-core/src/apps/proposal/rules.rs::settle`; `crates/scribe-core/src/apps/entry/rules.rs`
+**Code anchors:** `crates/scribe-core/src/app/proposal/rule.rs::settle`; `crates/scribe-core/src/app/entry/rule.rs`
 
 ### Context
 
@@ -2653,7 +2653,7 @@ TUI is built only if this proves too small.
 ## Backfill is by name: a session Daniel picks
 
 **Recorded:** 2026-11-10 · [ORB-23892] · **Daniel's choice**
-**Code anchors:** `crates/scribe/src/commands/session/catalog.rs`, `crates/scribe/src/commands/transcript.rs` (from S14)
+**Code anchors:** `crates/scribe/src/command/session/catalog.rs`, `crates/scribe/src/command/transcript.rs` (from S14)
 
 ### Context
 
@@ -2700,7 +2700,7 @@ Automatically backfill every old session. Daniel explicitly wanted a selected se
 
 **Recorded:** 2026-11-10 · **Implementation decision** (ORB-24003, against
 STD-05@1 §R2)
-**Code anchors:** the then-current SQLite audit format (retired by ORB-28629), `crates/scribe-store/src/contracts/session.rs` (`rebuilt_by`)
+**Code anchors:** the then-current SQLite audit format (retired by ORB-28629), `crates/scribe-store/src/contract/session.rs` (`rebuilt_by`)
 
 A `session rebuild` replaces a record's header and log, so its audit line,
 which named only `session:<id>`, could not say who replaced them. A refused
@@ -2780,7 +2780,7 @@ sketch's format numbering no longer matches the shipped steps.
 channel and the between-agents ownership rule (`not_author`, the
 self-settle guard) are gone. The reserved names, `entry_not_active`, the
 Daniel-entry rules and the settle `--reason` rule still hold.
-**Code anchors:** `crates/scribe-core/src/apps/tag/rules.rs::check_agent_author`; `crates/scribe-core/src/apps/entry/verbs.rs`
+**Code anchors:** `crates/scribe-core/src/app/tag/rule.rs::check_agent_author`; `crates/scribe-core/src/app/entry/verb.rs`
 
 ### Context
 
@@ -2842,7 +2842,7 @@ retire or settle against Daniel's entries" (STD-05@1 §R1, §R2, §R5).
 **Recorded:** 2026-11-15 · [ORB-24030] · **Daniel's decision**
 **Supersedes:** the `session catalog` Daniel channel and the between-agents
 rule of "Agent writes use their own name and edit only their own work"
-**Code anchors:** `crates/scribe-core/src/apps/hook/scribe_command.rs::run_catalog`; `crates/scribe-core/src/apps/entry/verbs.rs`; `crates/scribe/src/commands/session/catalog.rs`
+**Code anchors:** `crates/scribe-core/src/app/hook/scribe_command.rs::run_catalog`; `crates/scribe-core/src/app/entry/verb.rs`; `crates/scribe/src/command/session/catalog.rs`
 
 ### Context
 
@@ -2955,7 +2955,7 @@ identity (STD-05 §R5).
 
 ## Narrow provider startup writes use a generated Orbit variant
 
-**Code anchors:** `plugin/orbit-codex/.orbit-plugin/plugin.yaml` (generated), `scripts/sync-orbit-packages.py`
+**Code anchors:** `plugin/orbit-codex/.orbit-plugin/plugin.yaml` (generated), `scripts/sync-orbit-package.py`
 
 An actual sandboxed Luna pass exposed two startup writes outside Codex's
 ephemeral log/sqlite directories: its `tmp` subtree and existing
@@ -3043,7 +3043,7 @@ deactivation waits for the human's explicit yes.
 ## A typed line is global only when it opens with #scribe/global
 
 **Recorded:** 2026-11-15 · [ORB-25080]
-**Code anchors:** `crates/scribe-tools/src/markers.rs::GLOBAL_OPENER`; `crates/scribe-tools/src/markers.rs::parse`
+**Code anchors:** `crates/scribe-tools/src/marker.rs::GLOBAL_OPENER`; `crates/scribe-tools/src/marker.rs::parse`
 
 ### Context
 
@@ -3087,7 +3087,7 @@ is settled. The refusal's forms text includes `#scribe/global`.
 ## Action tags are marked in config, and three ship
 
 **Recorded:** 2026-11-15 · [ORB-25112] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-store/src/contracts/tag.rs` (`SHIPPED_ACTION_TAGS`, `ActionTag`), `crates/scribe-core/src/config/tags.rs` (`RawTag`)
+**Code anchors:** `crates/scribe-store/src/contract/tag.rs` (`SHIPPED_ACTION_TAGS`, `ActionTag`), `crates/scribe-core/src/config/tag.rs` (`RawTag`)
 
 **Superseded by:** [`task` and `friction` no longer ship as action tags](#task-and-friction-no-longer-ship-as-action-tags) (in part, the shipped set); [Config tags merge with the shipped set](#config-tags-merge-with-the-shipped-set) (in part, config tags that claim a shipped name)
 
@@ -3168,7 +3168,7 @@ start; the consumer can still read the session transcript through the
 ## Agent entries have a five-minute cancel window
 
 **Recorded:** 2026-11-15 · [ORB-25112] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-core/src/apps/entry/rules.rs` (`CANCEL_WINDOW`), `crates/scribe-store/src/repository/pickups.rs`
+**Code anchors:** `crates/scribe-core/src/app/entry/rule.rs` (`CANCEL_WINDOW`), `crates/scribe-store/src/repository/pickup.rs`
 
 Agents write action entries unasked and announce them in one line; the
 human cancels with `#scribe retire <id>`. That only works if no consumer
@@ -3187,7 +3187,7 @@ revisit.
 ## Pickups live in their own document
 
 **Recorded:** 2026-11-15 · [ORB-25112]
-**Code anchors:** `crates/scribe-store/src/repository/pickups.rs`; `crates/scribe-store/src/codec/mod.rs::PickupsDocument`
+**Code anchors:** `crates/scribe-store/src/repository/pickup.rs`; `crates/scribe-store/src/codec/mod.rs::PickupsDocument`
 
 A consumer must record that it took an entry, and later that the human
 rejected its result, without rewriting the entry (entries are the human's
@@ -3206,7 +3206,7 @@ later forgotten stays as a dangling note.
 ## An action entry is stuck after one hour without a pickup
 
 **Recorded:** 2026-11-15 · [ORB-25112] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-core/src/apps/entry/rules.rs` (`STUCK_AFTER`), `crates/scribe-core/src/apps/hook/session_start.rs`
+**Code anchors:** `crates/scribe-core/src/app/entry/rule.rs` (`STUCK_AFTER`), `crates/scribe-core/src/app/hook/session_start.rs`
 
 The `SessionStart` hook prints one line counting active action entries
 older than one hour with no pickup, per tag, and nothing otherwise. An
@@ -3223,7 +3223,7 @@ chance to pick it up.
 ## The quote check runs in the CLI against this host's transcript
 
 **Recorded:** 2026-11-15 · [ORB-25112]
-**Code anchors:** `crates/scribe-core/src/apps/entry/verify.rs` (quote verification), `crates/scribe-core/src/apps/entry/rules.rs` (`quote_found`)
+**Code anchors:** `crates/scribe-core/src/app/entry/verify.rs` (quote verification), `crates/scribe-core/src/app/entry/rule.rs` (`quote_found`)
 
 A `standard` entry changes rules for every agent, so an agent may write
 one only from the human's own correction: `--quote` must be a verbatim
@@ -3242,7 +3242,7 @@ Cost: an agent on another host than its session's transcript cannot write a
 ## The owner host reads action entries over SSH
 
 **Recorded:** 2026-11-15 · [ORB-25112] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe/src/commands/entry/list.rs` (`list --after --window`), `crates/scribe/src/commands/entry/pickup.rs` (`pickup`)
+**Code anchors:** `crates/scribe/src/command/entry/list.rs` (`list --after --window`), `crates/scribe/src/command/entry/pickup.rs` (`pickup`)
 
 ### Context
 
@@ -3281,7 +3281,7 @@ Replicate the store to the owner host and write there. Independent writers would
 ## Session passes propose unmarked statements; Daniel alone creates their entries
 
 **Recorded:** 2026-11-15 · ORB-25163 · background-agents candidate use 6
-**Code anchors:** `crates/scribe-core/src/apps/session/pass/mod.rs::open_pass_candidates`; `crates/scribe-store/src/contracts/proposal.rs::EntryCandidate`; `plugin/claude-code/skills/scribe/SKILL.md`
+**Code anchors:** `crates/scribe-core/src/app/session/pass/mod.rs::open_pass_candidates`; `crates/scribe-store/src/contract/proposal.rs::EntryCandidate`; `plugin/claude-code/skills/scribe/SKILL.md`
 
 Daniel approved the background-agent uses on 2026-11-15. The opted-in pass
 already reads these turns, so it returns up to three candidate preferences
@@ -3332,7 +3332,7 @@ approval keeps an exact quotation.
 ## Findings are scribe entries with no worker
 
 **Recorded:** 2026-11-16 · ORB-25177 · background-agents candidate use 9
-**Code anchors:** `crates/scribe-store/src/contracts/tag.rs`; `crates/scribe-store/src/contracts/entry.rs`; `crates/scribe-core/src/apps/entry/verbs.rs`; `plugin/claude-code/skills/scribe/SKILL.md`
+**Code anchors:** `crates/scribe-store/src/contract/tag.rs`; `crates/scribe-store/src/contract/entry.rs`; `crates/scribe-core/src/app/entry/verb.rs`; `plugin/claude-code/skills/scribe/SKILL.md`
 
 Daniel (2026-11-16) asked scribe to catalogue what agents state across
 sessions instead of letting it be forgotten or re-derived, and approved a
@@ -3380,7 +3380,7 @@ that measured more must choose.
 ## `task` and `friction` no longer ship as action tags
 
 **Recorded:** 2026-11-20 · [ORB-25977] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-store/src/contracts/tag.rs` (shipped tags)
+**Code anchors:** `crates/scribe-store/src/contract/tag.rs` (shipped tags)
 
 ### Context
 
@@ -3485,7 +3485,7 @@ settled by id.
 ## Claims carry a statement, tags carry capture rules, and issues are their own record
 
 **Recorded:** 2026-11-21 · [ORB-26214] · **Overridable by Daniel** · proposed, not built
-**Code anchors:** `crates/scribe-store/src/contracts/tag.rs::CaptureRules`; `crates/scribe-store/src/contracts/proposal.rs::EntryCandidate`; `crates/scribe-core/src/apps/proposal/rules.rs`
+**Code anchors:** `crates/scribe-store/src/contract/tag.rs::CaptureRules`; `crates/scribe-store/src/contract/proposal.rs::EntryCandidate`; `crates/scribe-core/src/app/proposal/rule.rs`
 
 ### Context
 
@@ -3605,7 +3605,7 @@ guards stay; ORB-25987's content becomes the statement and its point 4
 
 **Recorded:** 2026-11-21 · [ORB-26204] · **Overridable by Daniel** · proposed, not built
 **Refines:** "Daniel writes only through his typed prompt; agent names are attribution" (no CLI path records `{kind: daniel}`), "Entries Daniel wrote are settled only by Daniel", and §5.3's "Agents cannot settle or edit candidate proposals"
-**Code anchors:** `crates/scribe-core/src/apps/entry/verify.rs`; `crates/scribe-core/src/apps/proposal/verbs.rs::settle_candidate_on_instruction`; `crates/scribe/src/commands/entry/retire.rs`
+**Code anchors:** `crates/scribe-core/src/app/entry/verify.rs`; `crates/scribe-core/src/app/proposal/verb.rs::settle_candidate_on_instruction`; `crates/scribe/src/command/entry/retire.rs`
 
 ### Context
 
@@ -3698,7 +3698,7 @@ Alternatives considered:
 
 **Recorded:** 2026-11-21 · [ORB-26219] · **Overridable by Daniel** · steps (a) built (ORB-26258, store format 19), (b) built (ORB-26259, store format 20) and (c) built (ORB-26260, store format 21)
 **Reverses:** [3_vision.md §3](./3_vision.md#3-deliberately-out-of-scope)'s "no inference of preferences from behaviour", for descriptive memory only
-**Code anchors:** `crates/scribe-core/src/apps/session/rules/pass.rs`; `crates/scribe-core/src/apps/consistency/scan.rs`; `crates/scribe-core/src/apps/hook/session_start.rs`
+**Code anchors:** `crates/scribe-core/src/app/session/rule/pass.rs`; `crates/scribe-core/src/app/consistency/scan.rs`; `crates/scribe-core/src/app/hook/session_start.rs`
 
 **Superseded by:** [Memory has a personal base from every typed session and a work layer from on sessions](#memory-has-a-personal-base-from-every-typed-session-and-a-work-layer-from-on-sessions) (in part, points 2 and 9)
 
@@ -4208,7 +4208,7 @@ a line that may have been covered is the worse miss.
 ## Stop coverage ends when the entry left active, in whole seconds
 
 **Recorded:** 2026-11 · [ORB-26360]
-**Code anchors:** `crates/scribe-store/src/contracts/entry.rs` (`inactive_since`); `crates/scribe-core/src/pass/candidates.rs::covers_turn` at `3248515f36a7` (historical Stop recovery)
+**Code anchors:** `crates/scribe-store/src/contract/entry.rs` (`inactive_since`); `crates/scribe-core/src/pass/candidates.rs::covers_turn` at `3248515f36a7` (historical Stop recovery)
 
 ### Context
 
@@ -4254,7 +4254,7 @@ entries already inactive, since no better time exists in an older record.
 ## Config tags merge with the shipped set
 
 **Recorded:** 2026-11-21 · [ORB-26405] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-core/src/config.rs` (`Config::parse`), `crates/scribe-core/src/config/tags.rs` (`merge_with_shipped`), `crates/scribe-store/src/contracts/tag.rs` (`TagTable::shipped`, `TagTable::defaults`)
+**Code anchors:** `crates/scribe-core/src/config.rs` (`Config::parse`), `crates/scribe-core/src/config/tag.rs` (`merge_with_shipped`), `crates/scribe-store/src/contract/tag.rs` (`TagTable::shipped`, `TagTable::defaults`)
 
 ### Context
 
@@ -4319,7 +4319,7 @@ a file Daniel already uses into a store nothing can read.
 
 **Recorded:** 2026-11-21 · [ORB-26244] · **Overridable by Daniel** · built
 **Refines:** §5.3's covered approval ("there is no new closed reason and no format bump") and "An agent settles claims and deletes records on Daniel's checked instruction"
-**Code anchors:** `crates/scribe-core/src/apps/proposal/verbs.rs::reapply_candidates`; `crates/scribe-core/src/apps/proposal/verbs.rs::settle_candidate_on_instruction`
+**Code anchors:** `crates/scribe-core/src/app/proposal/verb.rs::reapply_candidates`; `crates/scribe-core/src/app/proposal/verb.rs::settle_candidate_on_instruction`
 
 ### Context
 
@@ -4367,7 +4367,7 @@ reserved id would point at nothing.
 ## The session pass writes Daniel's ideas itself, with their outcome
 
 **Recorded:** 2026-11-21 · [ORB-26265] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-core/src/apps/session/pass/mod.rs::open_pass_candidates`; `crates/scribe-core/src/apps/proposal/rules.rs::pass_entry`; `crates/scribe-core/src/apps/proposal/rules.rs::checked_outcome`; `crates/scribe-store/src/contracts/entry.rs::Outcome`
+**Code anchors:** `crates/scribe-core/src/app/session/pass/mod.rs::open_pass_candidates`; `crates/scribe-core/src/app/proposal/rule.rs::pass_entry`; `crates/scribe-core/src/app/proposal/rule.rs::checked_outcome`; `crates/scribe-store/src/contract/entry.rs::Outcome`
 
 ### Context
 
@@ -4421,7 +4421,7 @@ searched. nebula stays curated: nothing here writes to it.
 
 **Recorded:** 2026-11-21 · [ORB-26244], [ORB-26503] · **Overridable by Daniel** · built
 **Refines:** "Every mutating command is audited" (audit lines carry ids and codes, never values)
-**Code anchors:** `crates/scribe-core/src/runtime/audit.rs`; `crates/scribe-core/src/apps/entry/instruction.rs`; `crates/scribe-core/src/composition/execute.rs`
+**Code anchors:** `crates/scribe-core/src/runtime/audit.rs`; `crates/scribe-core/src/app/entry/instruction.rs`; `crates/scribe-core/src/composition/execute.rs`
 
 ### Context
 
@@ -4459,7 +4459,7 @@ his word needs.
 
 **Recorded:** 2026-11-21 · [ORB-26503] · **Overridable by Daniel** · built
 **Refines:** "An agent settles claims and deletes records on Daniel's checked instruction" (one `instruction` per entry)
-**Code anchors:** `crates/scribe-store/src/contracts/entry.rs` (`removal_instruction`); `crates/scribe-core/src/apps/entry/verbs.rs`; `crates/scribe-store/src/codec/entry.rs::validate_entry`
+**Code anchors:** `crates/scribe-store/src/contract/entry.rs` (`removal_instruction`); `crates/scribe-core/src/app/entry/verb.rs`; `crates/scribe-store/src/codec/entry.rs::validate_entry`
 
 ### Context
 
@@ -4511,7 +4511,7 @@ as the approval's evidence.
 
 **Recorded:** 2026-11-21 · [ORB-26510] · **Overridable by Daniel** · approved 2026-11-21 ("Approve as proposed"); step 1 built ([ORB-26529], store format 22), steps 2 and 3 not built
 **Refines:** [`#scribe` capture in 2_design.md §4](./2_design.md#4-scribe), [A claim carries a statement (§11.1)](./2_design.md#111-a-claim-carries-a-statement)
-**Code anchors:** `crates/scribe-tools/src/markers.rs`; `crates/scribe-core/src/apps/hook/annotation.rs` (current handoff, amended below)
+**Code anchors:** `crates/scribe-tools/src/marker.rs`; `crates/scribe-core/src/app/hook/annotation.rs` (current handoff, amended below)
 
 **Superseded by:** [The consistency scan and Stop call no model](#the-consistency-scan-and-stop-call-no-model) (in part)
 
@@ -4631,7 +4631,7 @@ rewritten.
 
 **Recorded:** 2026-11-22 · [ORB-26640] · **Daniel's choice** ("your proposal sounds good", 2026-11-22). He confirms it when he approves the design.
 **Would supersede, once approved:** [One Markdown file per record, metadata in YAML frontmatter](#one-markdown-file-per-record-metadata-in-yaml-frontmatter), [ask ranks in memory with no persisted index](#ask-ranks-in-memory-with-no-persisted-index) for messages, and the five sections and switches of [scribe keeps a descriptive memory the pass writes without approval](#scribe-keeps-a-descriptive-memory-the-pass-writes-without-approval). The task that lands each phase adds the `**Superseded by:**` line.
-**Code anchors:** `crates/scribe-store/src/contracts/tag.rs::CaptureRules`; `crates/scribe-store/src/driver/sqlite/mod.rs`; `crates/scribe-core/src/apps/memory/mod.rs`
+**Code anchors:** `crates/scribe-store/src/contract/tag.rs::CaptureRules`; `crates/scribe-store/src/driver/sqlite/mod.rs`; `crates/scribe-core/src/app/memory/mod.rs`
 
 ### Context
 
@@ -4718,7 +4718,7 @@ name`. The output contract stays fixed in code.
 ## Approved entries live in SQLite with a Markdown export (proposed)
 
 **Recorded:** 2026-11-22 · [ORB-26640] · **Daniel's choice** (decision 1 of the accepted proposal)
-**Code anchors:** `crates/scribe-store/src/repository/entries.rs`; `crates/scribe-store/src/store/export.rs`
+**Code anchors:** `crates/scribe-store/src/repository/entry.rs`; `crates/scribe-store/src/store/export.rs`
 
 ### Context
 
@@ -4751,7 +4751,7 @@ them in today's file shape. An entry is corrected through the CLI
 ## `issue` is a catcher tag, not a record kind (proposed)
 
 **Recorded:** 2026-11-22 · [ORB-26640] · **Daniel's choice**. It replaces decision 2 of the accepted proposal ("issue records and findings are agent-written kinds, not catchers: outside this redesign").
-**Code anchors:** `crates/scribe/src/commands/issue.rs` at `cd69111b56cc` (historical issue commands); `crates/scribe-store/src/contracts/tag.rs::CaptureRules`
+**Code anchors:** `crates/scribe/src/command/issue.rs` at `cd69111b56cc` (historical issue commands); `crates/scribe-store/src/contract/tag.rs::CaptureRules`
 **Would supersede, once approved:** [Claims carry a statement, tags carry capture rules, and issues are their own record](#claims-carry-a-statement-tags-carry-capture-rules-and-issues-are-their-own-record), for issues only
 
 ### Context
@@ -4821,7 +4821,7 @@ audit log holds one issue trigger fire.
 ## The store keeps only the assistant turns a claim cites (proposed)
 
 **Recorded:** 2026-11-22 · [ORB-26640] · **Daniel's choice** (decision 3 of the accepted proposal)
-**Code anchors:** `crates/scribe-store/src/contracts/proposal.rs::EntryCandidate`; `crates/scribe-core/src/apps/proposal/rules/candidates.rs`
+**Code anchors:** `crates/scribe-store/src/contract/proposal.rs::EntryCandidate`; `crates/scribe-core/src/app/proposal/rule/candidate.rs`
 
 ### Context
 
@@ -4853,7 +4853,7 @@ stored.
 ## Search is a top-level verb
 
 **Recorded:** 2026-11-22 · [ORB-26646] · **Daniel's choice** (2026-11-21)
-**Paths:** `crates/scribe/src/commands/search.rs`, `crates/scribe/src/help.rs`
+**Paths:** `crates/scribe/src/command/search.rs`, `crates/scribe/src/help.rs`
 
 ### Context
 
@@ -4898,7 +4898,7 @@ update`, `orbit search` etc. can you adjust the standard?"
 **Recorded:** 2026-11-22 · [ORB-26709] · **Daniel's choice** (design §15.8,
 part of the §15 proposal he accepted, [ORB-26640]; shipped in PR #133 under
 [ORB-26650])
-**Code anchors:** `crates/scribe/src/output/transcript.rs::TranscriptPayload`; `crates/scribe-store/src/error.rs::WriteRefusal`; `crates/scribe-store/src/contracts/record.rs::AuthorKind`
+**Code anchors:** `crates/scribe/src/output/transcript.rs::TranscriptPayload`; `crates/scribe-store/src/error.rs::WriteRefusal`; `crates/scribe-store/src/contract/record.rs::AuthorKind`
 
 ### Context
 
@@ -4944,8 +4944,8 @@ new ones, for three reasons:
 
 A second deviation, from **STD-01@2 §R35**, covers one accepted value.
 `--author-kind daniel` and the stored `daniel` author stay accepted, as a clap
-value alias (`crates/scribe/src/commands/entry/mod.rs`,
-`crates/scribe/src/commands/proposal.rs`) and a serde alias
+value alias (`crates/scribe/src/command/entry/mod.rs`,
+`crates/scribe/src/command/proposal.rs`) and a serde alias
 (`crates/scribe-core/src/record.rs`), and they print nothing. R35 requires a
 stderr warning on use of a renamed flag or config key; an accepted value is
 named in R35 only as a breaking change, so this silent alias is recorded here
@@ -4957,12 +4957,12 @@ for a 30-day window (`crates/scribe-core/src/config.rs`).
 
 > In part (2026-11-26, [ORB-28931]): Under STD-14@1 §§R1–R2 (no
 > release tag), the `--author-kind daniel` clap aliases
-> (`crates/scribe/src/commands/entry/mod.rs`, `crates/scribe/src/commands/proposal.rs`)
+> (`crates/scribe/src/command/entry/mod.rs`, `crates/scribe/src/command/proposal.rs`)
 > and `[tags.<tag>.capture] from = "daniel"`
-> (`crates/scribe-store/src/contracts/tag.rs`,
-> `crates/scribe-core/src/config/tags.rs`) are retired and refused as usage
+> (`crates/scribe-store/src/contract/tag.rs`,
+> `crates/scribe-core/src/config/tag.rs`) are retired and refused as usage
 > errors or `config_invalid`. Stored `daniel` author values (`AuthorKind` serde
-> alias and `StoredAuthor` in `crates/scribe-store/src/contracts/record.rs`) and
+> alias and `StoredAuthor` in `crates/scribe-store/src/contract/record.rs`) and
 > `AuthorName::current`/`is_reserved` remain intact for persisted provenance and
 > Daniel's actor identity.
 
@@ -4985,7 +4985,7 @@ for a 30-day window (`crates/scribe-core/src/config.rs`).
 
 ## Typed project-group consent
 
-**Code anchors:** `crates/scribe/src/commands/hook/group_add.rs`, `crates/scribe/src/commands/hook/group_turns.rs`
+**Code anchors:** `crates/scribe/src/command/hook/group_add.rs`, `crates/scribe/src/command/hook/group_turn.rs`
 
 Daniel asked to keep project sessions together: “I would like to keep different groups by projects. I have an on-going water-economy project, and I want all the sessions stored there.” On 2026-11-23, when offered a typed `/scribe group <slug>` that creates and enrols, terminal group commands, and retained membership after refresh, he answered “sounds good” (chief's chat, ORB-26869). The typed line itself consents to creation and membership; agent `group open` still requires a verbatim quote. Non-typed prompts do not consent. Daniel also answered “No, one group” to membership in two groups; a session already in a group must leave before joining another.
 
@@ -5002,7 +5002,7 @@ the whole line.
 
 ## Receipts are versioned before they are parsed
 
-**Code anchors:** `crates/scribe-core/src/apps/init/install.rs`
+**Code anchors:** `crates/scribe-core/src/app/init/install.rs`
 
 The init receipt gained `skill_files` in ORB-27143 and kept `format: 1`. A
 binary that reads the receipt with a struct denying unknown fields therefore
@@ -5049,7 +5049,7 @@ Daniel said in the chief's chat on [ORB-26869] (`ws_constellation`) at
 own session, then we should respect it.” At 03:03 UTC he chose the route,
 “A: typed lines only”.
 
-**Code anchors:** `crates/scribe-core/src/apps/proposal/verbs.rs::forget_session`; `crates/scribe-core/src/apps/entry/erase.rs::erase_session_documents`
+**Code anchors:** `crates/scribe-core/src/app/proposal/verb.rs::forget_session`; `crates/scribe-core/src/app/entry/erase.rs::erase_session_documents`
 
 ### Decision
 
@@ -5071,7 +5071,7 @@ deletion has no CLI route.
 ## The current holder of the opener's seat may close a group
 
 **Recorded:** 2026-11-23 · [ORB-27567] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-core/src/apps/group/rules.rs::GroupCloser`; `crates/scribe-core/src/apps/group/verbs/close.rs`.
+**Code anchors:** `crates/scribe-core/src/app/group/rule.rs::GroupCloser`; `crates/scribe-core/src/app/group/verb/close.rs`.
 
 ### Context
 
@@ -5142,7 +5142,7 @@ writable rollout too. Read bits are not refused.
 ## A quoted request may close a group from any session
 
 **Recorded:** 2026-11-23 · [ORB-27597] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-core/src/apps/group/rules.rs::GroupConsent`; `crates/scribe-core/src/apps/group/close.rs`.
+**Code anchors:** `crates/scribe-core/src/app/group/rule.rs::GroupConsent`; `crates/scribe-core/src/app/group/close.rs`.
 
 ### Context
 
@@ -5202,7 +5202,7 @@ adds a seat change solely to close a group whose opener has ended.
 ## A member is captured from the start of its own session
 
 **Recorded:** 2026-11-23 · [ORB-27633] · **Overridable by Daniel**
-**Code anchors:** `crates/scribe-core/src/apps/group/verbs/capture.rs::backfill_group_turns`.
+**Code anchors:** `crates/scribe-core/src/app/group/verb/capture.rs::backfill_group_turns`.
 
 ### Context
 
@@ -5333,7 +5333,7 @@ chat.
 
 ## Session aliases in piped output and the brief
 
-**Code anchors:** `crates/scribe-store/src/contracts/session.rs` (`set_aliases`); `docs/design/0-scribe/specs/output-contract.md` (group and session ids)
+**Code anchors:** `crates/scribe-store/src/contract/session.rs` (`set_aliases`); `docs/design/0-scribe/specs/output-contract.md` (group and session ids)
 
 Daniel chose “Yes, s-<n> alias for open-item-7” after asking “can we only show first n letters of the session_id column?”. Piped session ids, the session-start brief and group show use the stable `s-<n>` where a sessions row exists; otherwise they use the shortest unique prefix of at least eight characters. JSON and stored references retain the full provider id. This supersedes our earlier reading of STD-01@2 §R15 for piped session ids: the accepted alias is a complete, stable identifier, and keeps agent output concise.
 
@@ -5357,7 +5357,7 @@ session. Its args are the model id. `scribe group backfill g-3` stored
 `/model` and the app's line carry the same fields, so origin cannot tell them
 apart.
 
-**Code anchors:** `crates/scribe-tools/src/markers.rs::slash_command_args`, `crates/scribe-tools/src/markers.rs::SETTINGS_COMMANDS`
+**Code anchors:** `crates/scribe-tools/src/marker.rs::slash_command_args`, `crates/scribe-tools/src/marker.rs::SETTINGS_COMMANDS`
 
 ### Decision
 
@@ -5444,7 +5444,7 @@ removed. A store whose records never moved is refused, not read.
 ## ask, the Orbit task search and the tmux popup are removed
 
 **Recorded:** 2026-11-24 · [ORB-27911] · **Daniel's direction**
-**Code anchors:** `crates/scribe/src/commands/mod.rs` `Command`; `crates/scribe-core/src/apps/search/rules.rs` (the ranking `ask` shared); `plugin/.orbit-plugin/plugin.yaml` `spec.tools`
+**Code anchors:** `crates/scribe/src/command/mod.rs` `Command`; `crates/scribe-core/src/app/search/rule.rs` (the ranking `ask` shared); `plugin/.orbit-plugin/plugin.yaml` `spec.tools`
 
 Supersedes [ask is the only tool advertised to agents](#ask-is-the-only-tool-advertised-to-agents),
 [The plugin backend serves `ask` alone until S6](#the-plugin-backend-serves-ask-alone-until-s6)
@@ -5513,7 +5513,7 @@ Keep the model-backed `ask`, Orbit task adapter and tmux popup. That retains the
 **Superseded by:** [Scribe prepares and verifies model work that Orbit runs](#scribe-prepares-and-verifies-model-work-that-orbit-runs) (model config and routing)
 
 **Recorded:** 2026-11-24 · [ORB-27911] · **Daniel's direction**
-**Code anchors:** `crates/scribe-core/src/apps/hook/annotation.rs` (`run`, `hints`); `crates/scribe-core/src/apps/consistency/scan.rs` (`run`); `crates/scribe-core/src/apps/consistency/rules.rs` (`stale_candidates`)
+**Code anchors:** `crates/scribe-core/src/app/hook/annotation.rs` (`run`, `hints`); `crates/scribe-core/src/app/consistency/scan.rs` (`run`); `crates/scribe-core/src/app/consistency/rule.rs` (`stale_candidates`)
 
 Supersedes [Removal of the feature is the main deactivation route; age is a generous backstop](#removal-of-the-feature-is-the-main-deactivation-route-age-is-a-generous-backstop)
 and [Removal evidence is Daniel-authored entries only](#removal-evidence-is-daniel-authored-entries-only),
@@ -5588,7 +5588,7 @@ it as an unknown key, so a config that sets it there fails to load. Existing
 ## Session passes run as an Orbit job, not an in-process model call
 
 **Recorded:** 2026-11-24 · [ORB-28142] · **Daniel's direction** (from [ORB-27911]; designed in [2_design.md §19](./2_design.md#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved))
-**Code anchors:** `plugin/.orbit-plugin/jobs/session_pass.yaml`, `plugin/.orbit-plugin/activities/session_distill.yaml`, `plugin/.orbit-plugin/activities/session_pass_fail.yaml`, `crates/scribe/src/commands/plugin.rs`
+**Code anchors:** `plugin/.orbit-plugin/jobs/session_pass.yaml`, `plugin/.orbit-plugin/activities/session_distill.yaml`, `plugin/.orbit-plugin/activities/session_pass_fail.yaml`, `crates/scribe/src/command/plugin.rs`
 **Supersedes in part:** [Session passes run from an Orbit routine, not a detached hook child](#session-passes-run-from-an-orbit-routine-not-a-detached-hook-child), [A failed pass stays due, and Daniel runs the pass by hand](#a-failed-pass-stays-due-and-daniel-runs-the-pass-by-hand) and [The routine tools start no unit after a deadline and audit inside the call](#the-routine-tools-start-no-unit-after-a-deadline-and-audit-inside-the-call): their rules stand, but the `scribe.session-pass` tool they describe is gone.
 
 ### Context
@@ -5632,7 +5632,7 @@ start-by cutoff keep their rules, now carried by `prepare`.
 ## The file layer is the cw-kit's cw-fs
 
 **Recorded:** 2026-11-26 · ORB-28612
-**Code anchors:** `crates/scribe-store/src/driver/files.rs`, `crates/scribe-core/src/apps/init/install.rs`, `crates/scribe-tools/src/fs.rs::read_bounded_beneath`
+**Code anchors:** `crates/scribe-store/src/driver/file.rs`, `crates/scribe-core/src/app/init/install.rs`, `crates/scribe-tools/src/fs.rs::read_bounded_beneath`
 **Supersedes in part:** the code anchors of [Store state is owner-only and checked on every load](#store-state-is-owner-only-and-checked-on-every-load), [Store state refuses any group or other mode bit](#store-state-refuses-any-group-or-other-mode-bit) and the entries that name `fsio.rs`: the rules they record stand; the mechanism moved.
 
 ### Context
@@ -5695,7 +5695,7 @@ scribe's own, and why:
 
 **Recorded:** 2026-11-26 · ORB-28769
 **Standard:** [STD-02@8 §R18](../../standards/STD-02-architecture-and-errors/STD-02.md#logging-contracts-and-size)
-**Code anchors:** the files marked **Keep** in the table below, each over 800 lines by design (for example `crates/scribe-core/src/apps/session/rebuild.rs` and `crates/scribe-core/src/apps/session/pass/run/workflow.rs`)
+**Code anchors:** the files marked **Keep** in the table below, each over 800 lines by design (for example `crates/scribe-core/src/app/session/rebuild.rs` and `crates/scribe-core/src/app/session/pass/run/workflow.rs`)
 **Principles:** CP-5, CP-6: each split or keep follows the subject a file owns, judged on measured line and method counts. CP-1 over CP-4: a Keep stays over 800 lines where its steps share an invariant, at the cost of a larger read for each reader.
 
 ### Context
@@ -5713,8 +5713,8 @@ workflow. R18 uses size to prompt a responsibility check.
 | `crates/scribe/src/output/payload.rs` | 2,061 | **Split.** `output/payload/session.rs` owns session records, logs and handoffs. `output/payload/memory.rs` owns memory reads, rules and refresh results. The parent assembles these and the other payloads into the shared output enums. |
 | `crates/scribe-store/src/db/mod.rs` | 1,229 | **Split.** `repository/messages.rs` now owns message row writes, deletion and FTS queries (slice 4). Connection setup, read-only fallback, WAL checkpointing and the append-only migration registry stay together in the database module. |
 | Sessions (then `repository/sessions.rs`) | 1,223 | **Split.** `store/export.rs` owns export formats, table selection and target directory writes. The session repository keeps access to records, control, checkpoints and id resolution. |
-| `crates/scribe-core/src/apps/session/rebuild.rs` | 1,219 | **Keep.** Prepare, apply and finish share one checkpoint and transcript admission contract. The basis, digest and optimistic checks need to agree all the way through promotion. |
-| `crates/scribe-core/src/apps/session/pass/run/workflow.rs` | 1,203 | **Keep.** Selection, prepare, apply and fail implement one resumable pass protocol. Cursor validation, the prepared basis and cumulative tallies span the steps, which are reviewed together when resumption changes. |
+| `crates/scribe-core/src/app/session/rebuild.rs` | 1,219 | **Keep.** Prepare, apply and finish share one checkpoint and transcript admission contract. The basis, digest and optimistic checks need to agree all the way through promotion. |
+| `crates/scribe-core/src/app/session/pass/run/workflow.rs` | 1,203 | **Keep.** Selection, prepare, apply and fail implement one resumable pass protocol. Cursor validation, the prepared basis and cumulative tallies span the steps, which are reviewed together when resumption changes. |
 | Groups (then `db/groups.rs`) | 1,165 | **Split in slice 6** of the [store layout](specs/store-layout.md#slices). `repository/groups/` holds the handle, roster, membership, close evidence and Claude capture together, with the same transaction boundaries. |
 | `crates/scribe-core/src/config.rs` | 1,112 | **Split.** `config/tags.rs` owns `[tags]` deserialization, capture overrides and the collision rules for shipped names and aliases. The parent owns top-level config parsing and combines the resolved tables. |
 | Session SQL (then `db/sessions.rs`) | 1,067 | **Split in slice 7** of the [store layout](specs/store-layout.md#slices). Record and control mapping, checkpoints and erasure live in `repository/sessions/`. The same parent id and transaction tie together header, log, links, terms, control, checkpoint and tombstone writes. |
@@ -5722,13 +5722,13 @@ workflow. R18 uses size to prompt a responsibility check.
 | `crates/scribe-store/src/db/codec.rs` | 1,028 | **Split.** `db/codec/entry.rs` owns entry validation and its Markdown shape. The parent keeps the format probe and frontmatter handling shared by record codecs and stamps. |
 | `crates/scribe-tools/src/transcript/parse.rs` | 988 | **Split.** `transcript/attribution.rs` owns path mention counts and project selection, which operate on transcript bytes independently of message decoding. Parsing and survey keep the same borrowed line shapes, typed-turn checks and replay handling. |
 | Memory repository | 962 | **Split in slice 8** of the [store layout](specs/store-layout.md#slices). `repository/memory/files.rs` keeps path validation shared by reads and recovery. `repository/memory/write.rs` owns staging and journal replay, and `repository/memory/rows.rs` owns SQL and row mapping. |
-| `crates/scribe-core/src/apps/search/rules.rs` | 956 | **Keep.** The record ranking pipeline and the already-ranked FTS message path share the query scope, hit shape and snippet rules. Keeping visibility, filters and hit assembly together makes it possible to check that both paths apply the same scope. |
-| `crates/scribe-store/src/repository/documents.rs` | 913 | **Keep.** The tables use the same field-to-column mapping and object reconstruction. Schema and row operations are reviewed together for entries, claims, tags, marks, pickups and audit so compatibility checks cover the actual records read and written. |
-| `crates/scribe-core/src/apps/entry/rules.rs` | 880 | **Split.** `apps/entry/rules/records.rs` owns decision and open-item field validation and updates. It uses the base entry text checks that also serve ordinary entries. |
-| `crates/scribe-core/src/apps/session/pass/run.rs` | 866 | **Keep.** The pass and catalog workflows use one window job for transcript reads, window writes, limits and tallies. Those helpers act on the same per-session job state. The workflow protocol already has its own child module. |
+| `crates/scribe-core/src/app/search/rule.rs` | 956 | **Keep.** The record ranking pipeline and the already-ranked FTS message path share the query scope, hit shape and snippet rules. Keeping visibility, filters and hit assembly together makes it possible to check that both paths apply the same scope. |
+| `crates/scribe-store/src/repository/document.rs` | 913 | **Keep.** The tables use the same field-to-column mapping and object reconstruction. Schema and row operations are reviewed together for entries, claims, tags, marks, pickups and audit so compatibility checks cover the actual records read and written. |
+| `crates/scribe-core/src/app/entry/rule.rs` | 880 | **Split.** `apps/entry/rules/records.rs` owns decision and open-item field validation and updates. It uses the base entry text checks that also serve ordinary entries. |
+| `crates/scribe-core/src/app/session/pass/run.rs` | 866 | **Keep.** The pass and catalog workflows use one window job for transcript reads, window writes, limits and tallies. Those helpers act on the same per-session job state. The workflow protocol already has its own child module. |
 | `crates/scribe-tools/src/session_distill.rs` | 850 | **Keep.** Prompt assembly, request fields and answer types describe the same distillation exchange. Keeping them together makes it possible to review what a model sees against the fields its answer must supply. Answer validation already lives in `session_distill/check.rs`. |
-| `crates/scribe-store/src/contracts/entry.rs` | 835 | **Keep.** Entry ids, provenance, persisted fields and construction describe the same record contract. Decision and open-item shapes already have a child module. |
-| `crates/scribe-core/src/apps/entry/verbs.rs` | 815 | **Keep.** The 12 entry verbs apply write rules under the same transaction and use the same provenance, cross-record link and erasure checks. Per-command and pure-rule code already live outside the transaction verbs. |
+| `crates/scribe-store/src/contract/entry.rs` | 835 | **Keep.** Entry ids, provenance, persisted fields and construction describe the same record contract. Decision and open-item shapes already have a child module. |
+| `crates/scribe-core/src/app/entry/verb.rs` | 815 | **Keep.** The 12 entry verbs apply write rules under the same transaction and use the same provenance, cross-record link and erasure checks. Per-command and pure-rule code already live outside the transaction verbs. |
 
 ### Type and module measurements
 
@@ -5765,8 +5765,8 @@ owning apps.
 |---|---:|---|
 | `scribe_core` | 23 → 23 | Five file-backed architecture modules and 18 inline API modules. Keep the inline paths for callers while the implementation remains grouped by app, runtime and provider. |
 | `scribe::commands` | 18 → 18 | Each handler maps a CLI noun or entry point to an app. The larger entry and hook command families already have child modules. |
-| `scribe_core::apps::entry` | 16 → 16 | The command files share one entry lifecycle, and shared rules and store verbs have their own modules. The decision and open-item rules are grouped under `rules/`. |
-| `scribe_core::apps::hook` | 13 → 13 | Event handlers live next to dispatch and the modules for shared hook rules and replies. Provider-specific Codex and session-start code already have their own grouping. |
+| `scribe_core::app::entry` | 16 → 16 | The command files share one entry lifecycle, and shared rules and store verbs have their own modules. The decision and open-item rules are grouped under `rules/`. |
+| `scribe_core::app::hook` | 13 → 13 | Event handlers live next to dispatch and the modules for shared hook rules and replies. Provider-specific Codex and session-start code already have their own grouping. |
 | `scribe_store::db` | 13 → 14 | The parent handles SQLite lifecycle. Table access, connection helpers and document compatibility are already separate responsibilities. The message module now gives its table and index the same boundary as the other row modules. |
 | `scribe_tools` | 13 → 13 | Each sibling is a tool or a support module used across tools. Transcript, marker, text and distillation internals are grouped under their owning modules. |
 
@@ -5800,8 +5800,8 @@ files can be reassessed when their responsibilities change.
 **Recorded:** 2026-11-26 · ORB-28766
 **Standard:** [STD-02@8 §R40 and §R24](../../standards/STD-02-architecture-and-errors/STD-02.md)
 **Code anchors:** `crates/scribe-store/src/codec/entry.rs::validate_entry`,
-`crates/scribe-store/src/repository/documents.rs::entries` and `put_entry`, `crates/scribe-store/src/repository/memory/rows.rs::Writer::scrub_journal`
-in `scribe-store`, and `crates/scribe-core/src/apps/proposal/verbs.rs::write_candidate_entry` in
+`crates/scribe-store/src/repository/document.rs::entries` and `put_entry`, `crates/scribe-store/src/repository/memory/row.rs::Writer::scrub_journal`
+in `scribe-store`, and `crates/scribe-core/src/app/proposal/verb.rs::write_candidate_entry` in
 `scribe-core`.
 **Principles:** CP-1, CP-3: one check in the proposal app and one in the entry codec refuse a bad entry on every path, and the journal writer scrubs erased text from open and closed journals. CP-1 over CP-4: the checks run in the store rather than in each consumer, so a format change must still account for existing records.
 
@@ -5841,7 +5841,7 @@ account for existing records and check that they still read and replay.
 ## Opening, configuring and migrating scribe.db goes through cw-sqlite
 
 **Recorded:** 2026-11-26 · ORB-28614
-**Code anchors:** `crates/scribe-store/src/driver/sqlite/mod.rs`, `crates/scribe-store/src/driver/sqlite/scope.rs`, `crates/scribe-store/src/store/tx.rs`, `crates/scribe-store/src/repository/memory/rows.rs`
+**Code anchors:** `crates/scribe-store/src/driver/sqlite/mod.rs`, `crates/scribe-store/src/driver/sqlite/scope.rs`, `crates/scribe-store/src/store/tx.rs`, `crates/scribe-store/src/repository/memory/row.rs`
 **Principles:** CP-3, CP-7: one kit owns the open, pragma, checkpoint and migration-loop mechanisms, so scribe reaches them only through `cw-sqlite` and keeps no copy. CP-1 over CP-4: the kit's reads refuse where the old `immutable=1` fallback would silently omit committed WAL pages, at the cost of a pinned revision and four behaviour changes now in force.
 
 ### Context
@@ -5919,7 +5919,7 @@ What stays in scribe, per the cw-kit design:
 
 **Recorded:** 2026-11-26 · [ORB-28904]
 **Standard:** [STD-02@8 §R6 and §R35](../../standards/STD-02-architecture-and-errors/STD-02.md)
-**Code anchors:** `crates/scribe-store/src/driver/files.rs`, `clippy.toml`, `scripts/tests/check-gates.sh`
+**Code anchors:** `crates/scribe-store/src/driver/file.rs`, `clippy.toml`, `scripts/tests/check-gate.sh`
 
 ### Context
 
@@ -5939,7 +5939,7 @@ rule. A module-wide expectation would also cover a future raw SQLite open in
 the adapter, hiding the violation that the `clippy.toml` boundary is meant to
 reject.
 
-The `store file adapter` fixture in `check-gates.sh` keeps both sides of this
+The `store file adapter` fixture in `check-gate.sh` keeps both sides of this
 contract: the production adapter with its scoped expectations passes, while a
 raw `cw_sqlite::rusqlite::Connection::open` added to that module fails with
 `clippy::disallowed_methods` and the configured “open scribe.db through
@@ -5959,7 +5959,7 @@ cw-sqlite” diagnostic.
 
 **Recorded:** 2026-11-26 · [ORB-28889]
 **Standard:** [STD-02@8 §R6 and §R35](../../standards/STD-02-architecture-and-errors/STD-02.md), [STD-03@2 §R2](../../standards/STD-03-concurrency-and-process-safety/STD-03.md)
-**Code anchors:** `crates/scribe-core/src/providers/cli.rs#supervise`, `crates/scribe-core/src/providers/cli.rs#drain`, `clippy.toml`, `scripts/tests/check-gates.sh`
+**Code anchors:** `crates/scribe-core/src/providers/cli.rs#supervise`, `crates/scribe-core/src/providers/cli.rs#drain`, `clippy.toml`, `scripts/tests/check-gate.sh`
 
 ### Context
 
@@ -5977,7 +5977,7 @@ The `Command::spawn` expectation in `providers/cli.rs` is placed on the
 single `cmd.spawn()` statement in `supervise` rather than at module scope.
 This is a scoped deviation from STD-02@8 §R6's module-level placement,
 following §R35's narrowest-item rule and matching `driver/files.rs`. The
-`provider-cli-fixture` check in `check-gates.sh` compiles the production
+`provider-cli-fixture` check in `check-gate.sh` compiles the production
 adapter and verifies that `supervise` passes with `sync_channel(1)` in
 `drain`, while direct `exit`, an unbounded `mpsc::channel()` in `drain`, and
 an unbounded `mpsc::channel()` in `providers/cli/codex.rs` all fail.
@@ -5994,7 +5994,7 @@ an unbounded `mpsc::channel()` in `providers/cli/codex.rs` all fail.
 ## Application units are sliced by subject (STD-02 R45)
 
 **Recorded:** 2026-11-25 · ORB-28770 · **Daniel's decision** (option 1, dr-29c48f488ba9200f)
-**Code anchors:** `crates/scribe-core/src/apps/init/mod.rs`, `crates/scribe-core/src/apps/store/mod.rs`, `crates/scribe-core/src/apps/transcript/mod.rs`, `scripts/check-dependency-direction.sh`
+**Code anchors:** `crates/scribe-core/src/app/init/mod.rs`, `crates/scribe-core/src/app/store/mod.rs`, `crates/scribe-core/src/app/transcript/mod.rs`, `scripts/check-dependency-direction.sh`
 **Amends:** the `admin` app of [Scribe is laid out by app, in four crates: scribe, core, store and tools](#scribe-is-laid-out-by-app-in-four-crates-scribe-core-store-and-tools)
 
 ### Context
@@ -6176,7 +6176,7 @@ Adopt STD-02@10, STD-12@4 and STD-14@1, keeping the previous set (STD-01@4, STD-
 | §R51, at most seven parameters, no `allow` | not met; counted deviation below | 15 attribute lines naming `clippy::too_many_arguments` in 7 files; clippy at threshold 7 reports no unsuppressed site | ORB-28929 (backlog) |
 | §R52, no variant copied under a longer name (review-only) | candidates | `commands/hook/group_add.rs:37` `run` delegates to the test-only `run_with_transcript_reader` (`:60`); `apps/session/pass/mod.rs:209` `write_pass_window` calls `write_window` (`:236`) with `expected_switch` set to `None` | proposed, not filed: fold the variants into a context struct |
 
-Path reading: §R49 names `src/command/`. Scribe's CLI is `src/commands/`, which this entry reads as the same role. The rename waits (see the next entry, STD-12 §R1).
+Path reading: §R49 names `src/command/`. Scribe's CLI was `src/commands/`, which this entry read as the same role. ORB-34410 renamed it to `src/command/` (see the entry on STD-12@4 gates, §R1).
 
 ### Consequences
 
@@ -6205,16 +6205,16 @@ At adoption, §R20 and §R23 had cited adoption deviations pending ORB-28950. Th
 
 | Rule | Gate (checks.md) | Status | Evidence | Follow-up |
 |---|---|---|---|---|
-| STD-12@4 §R1, singular names | CI name check | deferred | about 30 plural `.rs` names (`repository/tags.rs`, `repository/sessions/rows.rs`, `runtime/errors.rs`) and plural directories `apps/`, `commands/`, `contracts/`, `entries/`, `providers/`, `rules/`, `sessions/`, `groups/` | proposed rename task, kept out of the first move |
+| STD-12@4 §R1, singular names | CI name check (none yet; names scanned by hand) | met except kept names | ORB-34410 renamed `apps/`, `commands/` and `contracts/` to `app/`, `command/` and `contract/` and every other plural module, directory and file under `crates/` and `scripts/` to the singular (about 340 files, with `mod`, `use`, `#[path]`, `include!`, doc and guard-script paths updated; no golden changed). Kept: `crates/scribe-tools` (the crate and package name), `crates/scribe/tests/goldens.rs` and `goldens/` (named by the `make goldens` gate), `tests/fixtures/` data trees (contract fixtures) and `scripts/session-id-outcomes.json` (a data file). `tests/` is toolchain-fixed. | closed by ORB-34410; the kept names are the `canon.toml` waiver |
 | STD-12@4 §R2 (gate §R14), one-letter bindings | `clippy::min_ident_chars` with `allowed-idents-below-min-chars = []` | deferred | 2976 sites | proposed task, sized by count: enable the lint and fix per crate |
-| STD-12@4 §R4 (gate §R12), blank line between items | `scripts/check-source-style.sh` | met | 175 missing blank lines (117 between top-level items, 58 between impl methods) across 58 files, each inserted with no behavior change; the gate separates header docs, the `mod` block, the `use` block, top-level items and impl methods, with accepting and rejecting fixtures in `scripts/tests/check-gates.sh`. | closed by ORB-32191 |
-| STD-12@4 §R5 (gate §R13), line width | `scripts/check-source-style.sh`, width check | met | 642 lines over 100 characters by text match at adoption, before the string and URL exemption. ORB-32344 and ORB-32345 fixed the sites under the other crates; the gate then counted 141 sites in 43 files under `crates/scribe/tests`, each fixed by breaking expressions, splitting strings with `concat!` or a `\` continuation, or wrapping comments with no behavior change, and 0 remain across `crates/`. The gate fails any line longer than `max_width` from `rustfmt.toml` apart from a line that is one string literal or one URL, with accepting and rejecting fixtures for both exemptions in `scripts/tests/check-gates.sh`. | closed by ORB-32344, ORB-32345 and ORB-32346 |
+| STD-12@4 §R4 (gate §R12), blank line between items | `scripts/check-source-style.sh` | met | 175 missing blank lines (117 between top-level items, 58 between impl methods) across 58 files, each inserted with no behavior change; the gate separates header docs, the `mod` block, the `use` block, top-level items and impl methods, with accepting and rejecting fixtures in `scripts/tests/check-gate.sh`. | closed by ORB-32191 |
+| STD-12@4 §R5 (gate §R13), line width | `scripts/check-source-style.sh`, width check | met | 642 lines over 100 characters by text match at adoption, before the string and URL exemption. ORB-32344 and ORB-32345 fixed the sites under the other crates; the gate then counted 141 sites in 43 files under `crates/scribe/tests`, each fixed by breaking expressions, splitting strings with `concat!` or a `\` continuation, or wrapping comments with no behavior change, and 0 remain across `crates/`. The gate fails any line longer than `max_width` from `rustfmt.toml` apart from a line that is one string literal or one URL, with accepting and rejecting fixtures for both exemptions in `scripts/tests/check-gate.sh`. | closed by ORB-32344, ORB-32345 and ORB-32346 |
 | STD-12@4 §R15, no glob imports | `clippy::wildcard_imports` and `clippy::enum_glob_use` | met | Enabled at warn; `make ci-lint` passes all workspace targets with `-D warnings` on Clippy 1.96.0 (0 non-exempt sites). | enabled in Cargo.toml `[workspace.lints.clippy]` |
 | STD-12@4 §R16, one module per `use` | `scripts/check-source-style.sh` | met | 55 `use` lines with a brace group holding `::` across 52 files split into one-module-per-use statements; `make ci-fast` checks the gate, including accepting and rejecting fixtures. | closed by ORB-32184 |
 | STD-12@4 §R19, `rustfmt::skip` comment | `scripts/check-source-style.sh` | met | 0 uses; `scripts/check-source-style.sh` rejects `#[rustfmt::skip]` without a preceding comment naming alignment or generation, with accepting and rejecting fixtures; no code change. | closed by ORB-32184 |
-| STD-12@4 §R20, top-level item order | `clippy::arbitrary_source_item_ordering` with the STD-12 groupings in `clippy.toml` | met | Enabled at warn; `make ci-lint` passes all workspace targets with `-D warnings` on Clippy 1.96.0. The missed `RefreshCommitState` ordering in `crates/scribe-core/src/apps/memory/verbs.rs` was corrected. | closed by ORB-28950 after ORB-28939 (config) and ORB-28941 to ORB-28949 (disjoint source batches) |
+| STD-12@4 §R20, top-level item order | `clippy::arbitrary_source_item_ordering` with the STD-12 groupings in `clippy.toml` | met | Enabled at warn; `make ci-lint` passes all workspace targets with `-D warnings` on Clippy 1.96.0. The missed `RefreshCommitState` ordering in `crates/scribe-core/src/app/memory/verb.rs` was corrected. | closed by ORB-28950 after ORB-28939 (config) and ORB-28941 to ORB-28949 (disjoint source batches) |
 | STD-12@4 §R21, type adjacent to its impls | `scripts/check-source-style.sh` | met | Types and their impls are adjacent and ordered; the source-style gate has accepting and rejecting fixtures. | closed by ORB-32185 |
-| STD-12@4 §R22, order inside an impl | `scripts/check-source-style.sh` | met | 52 members out of order in 37 of 298 inherent impls across 31 files, each fixed by reordering with no behavior change; the gate ranks consts and types, receiverless functions (constructors first), `with_*` methods, `&self`, `&mut self` and `self` methods, visible before private within each group, with accepting and rejecting fixtures in `scripts/tests/check-gates.sh`. Trait impls and macro-written members are not ranked. | closed by ORB-32343 |
+| STD-12@4 §R22, order inside an impl | `scripts/check-source-style.sh` | met | 52 members out of order in 37 of 298 inherent impls across 31 files, each fixed by reordering with no behavior change; the gate ranks consts and types, receiverless functions (constructors first), `with_*` methods, `&self`, `&mut self` and `self` methods, visible before private within each group, with accepting and rejecting fixtures in `scripts/tests/check-gate.sh`. Trait impls and macro-written members are not ranked. | closed by ORB-32343 |
 | STD-12@4 §R23, struct literal field order | `clippy::inconsistent_struct_constructor` with `check-inconsistent-struct-field-initializers = true` | met | Enabled at warn; `make ci-lint` passes all workspace targets with `-D warnings` on Clippy 1.96.0. | closed by ORB-28950 after ORB-28939 (config) and ORB-28941 to ORB-28949 (disjoint source batches) |
 | STD-12@4 §R26, no `super::super` | `scripts/check-source-style.sh` | met | The 11 audited matches (9 code paths and 2 comments) are removed; `make ci-fast` checks the text-match gate, including a rejecting and accepting fixture. | closed by ORB-28928 |
 
@@ -6232,7 +6232,7 @@ specific deviations and follow-up evidence.
 ## Pre-release migrations and file-store archives stay until Daniel exports them (STD-14@1 §R1)
 
 **Recorded:** 2026-11-26 · [ORB-28921] · **Daniel's direction** (export requirement from the store design)
-**Code anchors:** `AGENTS.md` persisted-shape rule; `crates/scribe-store/src/driver/sqlite/schema/mod.rs` `MIGRATIONS`; `crates/scribe/src/commands/store.rs` (`store migrate`); `crates/scribe-store/src/lib.rs:49` (the archives)
+**Code anchors:** `AGENTS.md` persisted-shape rule; `crates/scribe-store/src/driver/sqlite/schema/mod.rs` `MIGRATIONS`; `crates/scribe/src/command/store.rs` (`store migrate`); `crates/scribe-store/src/lib.rs:49` (the archives)
 
 ### Context
 
@@ -6265,7 +6265,7 @@ could become unopenable or archive text unreadable before export.
 ## STD-02@10 §R51: parameter-count deviation closed
 
 **Recorded:** 2026-11-26 · [ORB-28921] · **Daniel's direction**
-**Code anchors:** `crates/scribe-core/src/apps/proposal/verbs.rs`, `crates/scribe-core/src/apps/session/pass/mod.rs`, `crates/scribe-core/src/apps/entry/verbs.rs`, `crates/scribe-core/src/apps/memory/verbs.rs:628`, `crates/scribe-core/src/apps/session/rules/pass.rs`, `crates/scribe-core/src/apps/session/pass/run/workflow.rs`, `crates/scribe/tests/support/goldens.rs`
+**Code anchors:** `crates/scribe-core/src/app/proposal/verb.rs`, `crates/scribe-core/src/app/session/pass/mod.rs`, `crates/scribe-core/src/app/entry/verb.rs`, `crates/scribe-core/src/app/memory/verb.rs:628`, `crates/scribe-core/src/app/session/rule/pass.rs`, `crates/scribe-core/src/app/session/pass/run/workflow.rs`, `crates/scribe/tests/support/goldens.rs`
 
 ### Context
 
@@ -6301,7 +6301,7 @@ to zero.
 **Superseded by:** [Scribe-store is laid out by what each unit holds](#scribe-store-is-laid-out-by-what-each-unit-holds-driver-codec-repository-legacy-store)
 
 **Recorded:** 2026-11-26 · [ORB-28767] · **Daniel's direction** (option 2 of decision request dr-e28c0eede7f9afde)
-**Code anchors:** `crates/scribe-store/src/driver/sqlite/schema/mod.rs` (`MIGRATIONS`); `crates/scribe-store/src/driver/sqlite/mod.rs` (`database`); `crates/scribe-store/src/legacy/import.rs` (`import_at_write`), `crates/scribe-store/src/legacy/refuse.rs` (`file_store_items`, `refuse_file_store`), `crates/scribe-store/src/legacy/forget.rs`, `crates/scribe-store/src/legacy/archive.rs`; `crates/scribe-store/src/store/tx.rs` (`begin`, `after_commit`, `import_file_store`); `crates/scribe-core/src/apps/store/migrate.rs`
+**Code anchors:** `crates/scribe-store/src/driver/sqlite/schema/mod.rs` (`MIGRATIONS`); `crates/scribe-store/src/driver/sqlite/mod.rs` (`database`); `crates/scribe-store/src/legacy/import.rs` (`import_at_write`), `crates/scribe-store/src/legacy/refuse.rs` (`file_store_items`, `refuse_file_store`), `crates/scribe-store/src/legacy/forget.rs`, `crates/scribe-store/src/legacy/archive.rs`; `crates/scribe-store/src/store/tx.rs` (`begin`, `after_commit`, `import_file_store`); `crates/scribe-core/src/app/store/migrate.rs`
 **Principles:** CP-1 over CP-6: a forget erases archive rows in the same commit, so its helpers stay in the legacy unit that the live path imports; CP-6 keeps each table's migration steps with its row access. CP-1 over CP-4: refusing a file store rather than reading it as empty costs a stamp read on every write.
 
 ### Context
@@ -6329,7 +6329,7 @@ The store does not conform to R44. No `legacy` or `migrate` unit exists. Superse
 | Format-24 memory count | `repository/memory/files.rs` (`legacy_count`), and the journal branch that applies, without reading, a format-24 operation | `Memory::view`; the warning in `apps/memory/block.rs`. |
 | Serde and rule reads of superseded shapes | `contracts/record.rs` (`AuthorKind::User`, alias `daniel`); `contracts/proposal.rs` (`context`, `statement`); `contracts/entry/records.rs` (trial entries without `item`); `apps/entry/rules/records.rs`; `apps/brief/rules.rs` (`open_items`) | serde on every read of a persisted record; the core's entry and brief rules. |
 
-The core adapter is not a reader and conforms. `scribe store migrate` and `scribe store export` map to `apps::store::exec`. `Command::Migrate` runs `apps/store/migrate.rs::migrate`, which calls `Store::import_file_store(now, check_migrate)`. `check_migrate`, in the same file, calls the core's refusal rules in `apps/store/rules.rs`. The store runs them inside the write, under its lock, before anything is imported. The explicit migrate call is the upgrade entry point R44 allows.
+The core adapter is not a reader and conforms. `scribe store migrate` and `scribe store export` map to `app::store::exec`. `Command::Migrate` runs `apps/store/migrate.rs::migrate`, which calls `Store::import_file_store(now, check_migrate)`. `check_migrate`, in the same file, calls the core's refusal rules in `apps/store/rules.rs`. The store runs them inside the write, under its lock, before anything is imported. The explicit migrate call is the upgrade entry point R44 allows.
 
 ### Retained boundaries
 
@@ -6630,7 +6630,7 @@ remain subject to forget.
 ## `scribe update` runs supervised children
 
 **Recorded:** 2026-12-05 · ORB-32355 · formation request req-g-11-6440a92a (Daniel chose option A); the advisor's eight conditions on ORB-32355
-**Code anchors:** `crates/scribe-core/src/apps/update/flow.rs` (the `Children` port), `crates/scribe-core/src/apps/update/child.rs` (its adapter), `crates/scribe-tools/src/fs.rs` (`replace_file`, `read_no_follow`), `install.sh` (the receipt), `clippy.toml`
+**Code anchors:** `crates/scribe-core/src/app/update/flow.rs` (the `Children` port), `crates/scribe-core/src/app/update/child.rs` (its adapter), `crates/scribe-tools/src/fs.rs` (`replace_file`, `read_no_follow`), `install.sh` (the receipt), `clippy.toml`
 
 ### Context
 
@@ -6775,7 +6775,7 @@ exception; the socket ban and the `std::net` lints stay as they are.
 ## A `now` item is admitted by checks in code, not by the prompt
 
 **Recorded:** 2026-12-05 · approved by the owner 2026-12-05 · built by ORB-32699 (format and migration), ORB-32700 (owner, continuation and name checks), ORB-32701 (date resolver), ORB-32702 (close) and ORB-32703 (brief window, weekly settling, `profile_named`, `search --kind memory`)
-**Code anchors:** `crates/scribe-core/src/apps/memory/rules.rs` (`check_one`, `drafts`, `plan`, `block`, `shown_now`, `settles`, `names_in`), `crates/scribe-store/src/contracts/memory.rs` (`Stem::new`), `crates/scribe-core/src/apps/memory/verbs.rs` (`checked_passed`), `crates/scribe-core/src/apps/search/rules/memory.rs` (`memory`)
+**Code anchors:** `crates/scribe-core/src/app/memory/rule.rs` (`check_one`, `drafts`, `plan`, `block`, `shown_now`, `settles`, `names_in`), `crates/scribe-store/src/contract/memory.rs` (`Stem::new`), `crates/scribe-core/src/app/memory/verb.rs` (`checked_passed`), `crates/scribe-core/src/app/search/rule/memory.rs` (`memory`)
 
 ### Context
 
@@ -6989,7 +6989,7 @@ check whether evidence for the work is still present.
 ## An inferred preference is omitted only on positive evidence
 
 **Recorded:** 2026-12-06 · [ORB-33237] · **Daniel's direction** (he approved [specs/preference-claim-review.md](./specs/preference-claim-review.md) by merging Scribe PR #937 on 2026-12-06)
-**Code anchors:** `crates/scribe-store/src/contracts/tag.rs` (`SHIPPED_CAPTURE`); [specs/catchers.md](./specs/catchers.md#the-shipped-catchers)
+**Code anchors:** `crates/scribe-store/src/contract/tag.rs` (`SHIPPED_CAPTURE`); [specs/catchers.md](./specs/catchers.md#the-shipped-catchers)
 **Standing rule:** The shipped `preferences` catcher keeps a credible preference of uncertain scope for review and names the uncertainty in its context. It omits one only when the evidence shows equivalent guidance already recorded or an explicit limit to the present task or shift.
 
 Refines [Decisions are recorded on their Orbit task, not in a shipped tag](#decisions-are-recorded-on-their-orbit-task-not-in-a-shipped-tag) for inferred preferences: a choice the source confines to one task still opens no claim, but general wording whose reach is unclear is kept.
@@ -7050,7 +7050,7 @@ Specified in [specs/preference-claim-review.md](./specs/preference-claim-review.
 ## The shipped preference `not` names the exclusions the review found
 
 **Recorded:** 2026-12-06 · [ORB-33240] · **Daniel's direction** (he asked for this follow-up once [An inferred preference is omitted only on positive evidence](#an-inferred-preference-is-omitted-only-on-positive-evidence) and [The brief raises a claim only on a linked open question](#the-brief-raises-a-claim-only-on-a-linked-open-question) landed; both are on `agent-main`)
-**Code anchors:** `crates/scribe-store/src/contracts/tag.rs` (`SHIPPED_CAPTURE`); [specs/catchers.md](./specs/catchers.md#the-shipped-catchers); `crates/scribe/tests/fixtures/preference-admission.json`
+**Code anchors:** `crates/scribe-store/src/contract/tag.rs` (`SHIPPED_CAPTURE`); [specs/catchers.md](./specs/catchers.md#the-shipped-catchers); `crates/scribe/tests/fixtures/preference-admission.json`
 **Historical standing rule:** The shipped `preferences` `not` (300 characters, overridable alone in config) excludes acknowledgements, remarks that name no choice and guidance explicitly limited to one task, shift or component, omits guidance the supplied evidence itself shows, and counts a bare reference to a brief or spec as no showing. This records the wording and length in effect at ORB-33240. The current shipped rule is 297 characters as refined by [A concrete no-choice example improves preference admission](#a-concrete-no-choice-example-improves-preference-admission) ([ORB-33396]), carrying the concrete no-choice example and the shift-setting clarification alongside the evidence-linked scope exception in [§15.2](./2_design.md#152-tags-are-catchers) and the [catchers table](./specs/catchers.md#the-shipped-catchers); its text remains subject to the 300-character limit. The alternatives and replays below are evidence for the historical wording, not replays of the current rule.
 
 Refines [An inferred preference is omitted only on positive evidence](#an-inferred-preference-is-omitted-only-on-positive-evidence): the omission rule stays positive evidence only; this entry changes the examples the field carries.
@@ -7165,7 +7165,7 @@ Cost: the field now sits at 297 characters, so a later addition must still give 
 
 ## Preference admission separates same-kind recurrence from broader applicability
 
-**Recorded:** 2026-12-09 · [ORB-33326] · **Code anchors:** `crates/scribe-store/src/contracts/tag.rs::SHIPPED_CAPTURE`; `crates/scribe/tests/fixtures/preference-admission.json`; [preference-claim-review.md](./specs/preference-claim-review.md#follow-up-design-recurrence-uncertainty-vs-broader-applicability-orb-33326)
+**Recorded:** 2026-12-09 · [ORB-33326] · **Code anchors:** `crates/scribe-store/src/contract/tag.rs::SHIPPED_CAPTURE`; `crates/scribe/tests/fixtures/preference-admission.json`; [preference-claim-review.md](./specs/preference-claim-review.md#follow-up-design-recurrence-uncertainty-vs-broader-applicability-orb-33326)
 **Principles:** CP-5 over CP-4: evaluate the recorded `f02` and 22-fixture datasets and require a bounded five-run replay before altering `SHIPPED_CAPTURE`; CP-1: report the recorded recurrence split and `final-replay` duplicate regressions directly without masking instability.
 **Standing rule:** Revisions to the shipped `preferences` `criteria` or `not` keep scope uncertainty focused on whether a directive recurs on later similar tasks rather than whether it reaches other kinds of work, preserve omission of supplied duplicates and explicitly bounded instructions, and change `SHIPPED_CAPTURE` only after an owner-approved plan passes the 22-fixture five-run bounded protocol.
 
@@ -7196,7 +7196,7 @@ Specified in [specs/preference-claim-review.md](./specs/preference-claim-review.
 ## The brief raises a claim only on a linked open question
 
 **Recorded:** 2026-12-06 · [ORB-33239] · **Daniel's direction** (he approved [specs/preference-claim-review.md](./specs/preference-claim-review.md) by merging Scribe PR #937 on 2026-12-06)
-**Code anchors:** `crates/scribe-core/src/apps/brief/rules.rs` (`review_proposals`, `Brief::text_with_ids`); `crates/scribe-core/src/apps/brief/page.rs` (`at_start`); `crates/scribe/src/output/hook.rs` (`emit_antigravity`)
+**Code anchors:** `crates/scribe-core/src/app/brief/rule.rs` (`review_proposals`, `Brief::text_with_ids`); `crates/scribe-core/src/app/brief/page.rs` (`at_start`); `crates/scribe/src/output/hook.rs` (`emit_antigravity`)
 **Standing rule:** The session-start brief names a claim only as a review cue on an open question of the selected project that links it as `proposal:p-<n>`. An open claim alone gives the agent no context; the user's count of open proposals stays in the user channel.
 
 Refines [Tags are catchers, memory is a fixed synthesis, and the rest lives in one SQLite database](#tags-are-catchers-memory-is-a-fixed-synthesis-and-the-rest-lives-in-one-sqlite-database-proposed), whose brief listed every open claim.
@@ -7264,7 +7264,7 @@ Specified in [specs/preference-claim-review.md](./specs/preference-claim-review.
 ## Text Daniel pastes into his own turn is his
 
 **Recorded:** 2026-12-08 · [ORB-33922] · **Daniel's direction** (in the formation chief's session, 2026-12-08, relayed by the chief)
-**Code anchors:** `crates/scribe-tools/src/markers.rs` (`plain_lines`, `without_paste_tags`); `crates/scribe-tools/src/origin.rs` (`agent_originated`); `crates/scribe-tools/src/transcript/parse.rs` (`UserTurn::said`, `unwrap_pasted`); `crates/scribe-core/src/apps/entry/rules/instruction.rs` (`verified_turn`); `crates/scribe-core/src/apps/entry/verify.rs` (`typed_turns`)
+**Code anchors:** `crates/scribe-tools/src/marker.rs` (`plain_lines`, `without_paste_tags`); `crates/scribe-tools/src/origin.rs` (`agent_originated`); `crates/scribe-tools/src/transcript/parse.rs` (`UserTurn::said`, `unwrap_pasted`); `crates/scribe-core/src/app/entry/rule/instruction.rs` (`verified_turn`); `crates/scribe-core/src/app/entry/verify.rs` (`typed_turns`)
 **Standing rule:** Text Daniel pastes into a turn he typed is his. Wherever scribe asks whether words are his (a `#scribe` line or marker, `proposal settle --instruction`, a `--quote` check), a `<pasted_content>` block counts like typed text, only the harness's tags left out. The guards against other actors stay: agent and harness wrappers, scheduled and loop prompts, `isMeta` lines and non-human origins.
 **Principles:** CP-1, CP-3: one rule for his words on every check and every provider, and agents still cannot speak as him. CP-8: a skip that dropped his own settlement lines without a word is removed rather than patched with a notice.
 
@@ -7404,9 +7404,10 @@ existing decision anchor, `kind`, and `scope`.
      vendored-check warnings), and `STD-05@1 §R8`–`§R9` (non-Unix modes).
    - `STD-02@10 §R44` (`debt`, `until = "ORB-32799"`): remaining `db/` store
      modules and `forget` calls into `legacy/` until layout slice 10 finishes.
-   - `STD-12@4 §R1`, `§R2` and `STD-12@9 §R3`, `§R4`, `§R5` (`debt`,
-     `until = "ORB-34214"`): plural Rust and `scripts/` filenames, one-letter
-     bindings, missing Python/shell CI formatter, 3 missing Python blank lines,
+   - `STD-12@4 §R1` (`debt`, `until = "ORB-34214"`; ORB-34410 renamed the
+     plural names and turned the entry into a waiver for the kept names),
+     `§R2` and `STD-12@9 §R3`, `§R4`, `§R5` (`debt`, `until = "ORB-34214"`):
+     one-letter bindings, missing Python/shell CI formatter, 3 missing Python blank lines,
      and 408 lines over 100 columns in `scripts/` recorded at `STD-12@9` step 5b.
 
 ### Alternatives

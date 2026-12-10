@@ -240,7 +240,7 @@ match. Nothing else in a portrait is guaranteed. A third party's identifying det
 a health or financial detail outside the lists, are left to the model's judgment under the
 memory rule and are not guaranteed by any model-free check. No detector is added for them.
 A later detector is a deliberate change: the regression tests in
-`crates/scribe-core/src/apps/memory/tests/rules.rs` pin the current limit so that the
+`crates/scribe-core/src/app/memory/tests/rule.rs` pin the current limit so that the
 change shows.
 
 ### Alternatives

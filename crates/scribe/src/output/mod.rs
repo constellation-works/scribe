@@ -127,7 +127,7 @@ pub(crate) enum Record {
     /// `memory refresh` or `memory apply` (written).
     MemoryRefresh(Box<RefreshPayload>),
     /// `memory prepare`.
-    MemoryPrepare(Box<scribe_core::apps::memory::PreparedRefresh>),
+    MemoryPrepare(Box<scribe_core::app::memory::PreparedRefresh>),
     /// `memory apply` returning a conditional retry refusal.
     MemoryRefreshRetry(Box<RefreshRetryPayload>),
     /// `store migrate`: the archives imported into `scribe.db`.
@@ -144,9 +144,9 @@ pub(crate) enum Record {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Output {
     /// Provider integration scaffold result.
-    Init(scribe_core::apps::init::InitReport),
+    Init(scribe_core::app::init::InitReport),
     /// What `update` found and did.
-    Update(scribe_core::apps::update::UpdateReport),
+    Update(scribe_core::app::update::UpdateReport),
     /// A list result.
     List {
         /// The records returned, in order.

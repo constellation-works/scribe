@@ -23,6 +23,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Every input is pinned to an immutable id (STD-05 R23): actions by full commit
 # SHA and the toolchain by version. Pull request and manual runs only upload
 # artifacts; the draft job runs for a tag pushed to the upstream repository.

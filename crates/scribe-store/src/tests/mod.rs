@@ -10,6 +10,6 @@
 )]
 
 mod digest;
-mod files;
+mod file;
 mod migrated;
 mod redact;

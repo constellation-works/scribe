@@ -85,7 +85,7 @@ It looks only at the message before the turn, so a turn with no reply is never g
 earlier one. Two regression checks pin it. `transcript::tests::reply` covers a transcript
 with tool lines, a sidechain reply, a turn after a turn and a turn missing from the
 transcript. The existing `a_window_keeps_typed_user_turns_and_only_the_assistant_turns_a_claim_cites`
-test in `apps/session/tests/message.rs` holds that an uncited assistant message stays
+test in `app/session/tests/message.rs` holds that an uncited assistant message stays
 out of the store.
 
 Why not the alternatives:

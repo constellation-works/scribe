@@ -12,7 +12,7 @@
 # R26 is a text match, including comments and rustdoc links. The layout rules
 # (R12, R16, R19, R21, R22, R27) operate on module items using the same Rust
 # lexer as the direction gate.
-# `root` defaults to the repository; scripts/tests/check-gates.sh points it at
+# `root` defaults to the repository; scripts/tests/check-gate.sh points it at
 # fixture trees.
 set -euo pipefail
 script_dir="$(cd "$(dirname "$0")" && pwd)"

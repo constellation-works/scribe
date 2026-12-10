@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/check-terminal-guard.sh [root] — STD-01 R12/R17 and STD-02 R15, R3.
 #
-# `root` defaults to the repository; scripts/tests/check-gates.sh points it at
+# `root` defaults to the repository; scripts/tests/check-gate.sh points it at
 # fixture trees. Over the non-test Rust sources, three rules:
 #
 #   1. Terminal state (`cw_cli::Terminal` / `cw_cli::Probe`) belongs to the
@@ -84,7 +84,7 @@ scan() {
 
 # Parse Rust use trees with the shared lexer; the helper reports file and line.
 scan_stream_reexports() {
-  if ! python3 "$script_dir/check-terminal-reexports.py"; then
+  if ! python3 "$script_dir/check-terminal-reexport.py"; then
     echo "terminal-guard: cannot scan the Rust sources under crates/" >&2
     return 2
   fi

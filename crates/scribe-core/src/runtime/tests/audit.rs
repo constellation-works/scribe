@@ -1,7 +1,7 @@
 #[test]
 fn only_the_hook_commands_are_audited_because_every_other_command_reads() {
     // STD-01 R31: a read writes nothing, not even an audit line.
-    use crate::apps::{entry, proposal, session, tag, transcript};
+    use crate::app::{entry, proposal, session, tag, transcript};
     use crate::{DateRange, Provider, SessionId};
     let provider = Provider::ClaudeCode;
     let id = |id: &str| id.parse::<SessionId>().unwrap();
@@ -81,9 +81,9 @@ fn only_the_hook_commands_are_audited_because_every_other_command_reads() {
 
 #[test]
 fn both_hook_commands_are_audited_under_their_command_path() {
-    use crate::apps::consistency;
-    use crate::apps::hook::{Event, HookEvent};
-    use crate::apps::session;
+    use crate::app::consistency;
+    use crate::app::hook::{Event, HookEvent};
+    use crate::app::session;
     use crate::{AuthorName, Provider, SessionId};
     let mut read_past = |_: Provider, _: &SessionId, _: &std::path::Path| Ok(None);
     let (id, author): (SessionId, AuthorName) =
@@ -128,7 +128,7 @@ fn both_hook_commands_are_audited_under_their_command_path() {
 fn starts_are_visible_as_unknown_until_the_surface_settles_its_reply() {
     use crate::composition::{Context, after_output, execute};
     use crate::runtime::audit::{Audit, AuditMeta, AuditSubject, Audited, Line, Mode};
-    use crate::runtime::errors::CommandError;
+    use crate::runtime::error::CommandError;
 
     struct Written;
     impl Audited for Written {

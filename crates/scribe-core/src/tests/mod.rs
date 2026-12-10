@@ -2,7 +2,7 @@
 //! (`store/`), which `scribe-store` cannot see. The store's own tests are in
 //! `scribe-store`.
 
-pub(crate) mod catchers;
+pub(crate) mod catcher;
 mod composition;
 mod config;
 mod redact;

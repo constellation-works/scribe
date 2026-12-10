@@ -167,7 +167,7 @@ impl MemoryBlockPayload {
         root: &std::path::Path,
     ) -> Self {
         let now = scribe_core::memory::shown_now(&view.now, today);
-        let warnings = scribe_core::apps::memory::warnings(view, root);
+        let warnings = scribe_core::app::memory::warnings(view, root);
         Self {
             profile: view.profile.as_ref().map(|p| ProfileBlockPayload {
                 text: p.text.clone(),
@@ -189,7 +189,7 @@ impl MemoryBlockPayload {
                     title: m.title.clone(),
                 })
                 .collect(),
-            text: scribe_core::apps::memory::text(view, today),
+            text: scribe_core::app::memory::text(view, today),
             warnings,
         }
     }
@@ -419,7 +419,7 @@ pub(crate) fn show_refresh<O: Write, E: Write>(
 pub(crate) fn show_prepare<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     now: OffsetDateTime,
-    prepared: &scribe_core::apps::memory::PreparedRefresh,
+    prepared: &scribe_core::app::memory::PreparedRefresh,
 ) -> Result {
     emit_detail(sink, now, prepared, |out, mode| match mode {
         Mode::Json => Ok(()),

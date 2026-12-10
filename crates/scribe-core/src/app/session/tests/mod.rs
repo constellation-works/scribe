@@ -1,0 +1,12 @@
+#![expect(
+    clippy::disallowed_methods,
+    reason = "session unit tests stage temporary transcript fixtures on disk"
+)]
+
+mod activity;
+mod catalog;
+mod control;
+mod message;
+mod pass;
+mod session;
+mod voice;

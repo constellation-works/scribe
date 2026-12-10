@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-use crate::driver::files;
+use crate::driver::file;
 use crate::error::{Error, Result};
-use crate::repository::{documents, sessions};
+use crate::repository::{document, session};
 use crate::{
     CONTROL_FILE, ENTRIES_DIR, MARKS_FILE, PICKUPS_FILE, PROPOSALS_FILE, RECORD_EXT, SESSIONS_DIR,
     TAGS_FILE,
@@ -24,7 +24,7 @@ const LEGACY_MEMORY_PREFIX: &str = "m-";
 /// decoded as records.
 pub(crate) fn file_store_items(root: &Path) -> Result<Vec<String>> {
     let mut items = Vec::new();
-    if !files::inspect_root(root)? {
+    if !file::inspect_root(root)? {
         return Ok(items);
     }
     for dir in [SESSIONS_DIR, ENTRIES_DIR, ISSUES_DIR] {
@@ -44,7 +44,7 @@ pub(crate) fn file_store_items(root: &Path) -> Result<Vec<String>> {
         }
     }
     items.extend(
-        files::list_root(root)?
+        file::list_root(root)?
             .into_iter()
             .filter(|n| n.starts_with(".codex-") && n.ends_with(".lock")),
     );
@@ -67,9 +67,8 @@ pub(crate) fn refuse_file_store(root: &Path) -> Result<()> {
     if file_store_items(root)?.is_empty() {
         return Ok(());
     }
-    let sessions = sessions::read_moved(root)?;
-    if sessions && files::inspect_root(root)? && documents::read(root, |_, _, _| Ok(()))?.is_some()
-    {
+    let sessions = session::read_moved(root)?;
+    if sessions && file::inspect_root(root)? && document::read(root, |_, _, _| Ok(()))?.is_some() {
         // Files an interrupted move left beside the database; the next
         // write archives them.
         return Ok(());
@@ -90,7 +89,7 @@ fn document_has_content(root: &Path, name: &str) -> Result<bool> {
     if !cw_fs::inspect_file(&path)? {
         return Ok(false);
     }
-    let bytes = files::read(&path)?;
+    let bytes = file::read(&path)?;
     let value: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|e| Error::corrupt(&path, e))?;
     Ok(value

@@ -4,7 +4,7 @@
 
 #[cfg(test)]
 mod tests;
-pub(crate) mod transcripts;
+pub(crate) mod transcript;
 
 use scribe_tools::transcript::Message;
 use std::path::{Path, PathBuf};
@@ -15,12 +15,12 @@ use super::Context;
 use crate::ClaudeCapturePosition;
 #[cfg(unix)]
 use crate::runtime::ClaudeRead;
-use crate::runtime::errors::CommandError;
+use crate::runtime::error::CommandError;
 use crate::runtime::{
     AuditNotes, Clock, Ctx, Discovered, Locale, Redaction, TranscriptState, Transcripts, Unreadable,
 };
 use crate::{Config, Project, Provider, Redactor, SessionId};
-use transcripts as payload;
+use transcript as payload;
 
 impl Context {
     /// Known names for scrubbing legacy memory. The store calls this only
@@ -52,7 +52,7 @@ impl Context {
         }
     }
 
-    /// Display names for session ids, unique across the stored sessions,
+    /// Display names for session id, unique across the stored session,
     /// this provider's transcripts on disk and `extra` (the group members
     /// and openers the output names) ([`resolve::short_ids`](crate::runtime::resolve::short_ids)).
     #[must_use]

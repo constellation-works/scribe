@@ -28,7 +28,7 @@ scribe is a standalone Rust CLI and Orbit plugin that records explicitly marked 
 - Store writes go through `Store::write`, or `Store::transaction` for a whole command, so itemized commands can admit their kit audit starts before committing the effects (both in [store/tx.rs](crates/scribe-store/src/store/tx.rs)).
 - Never hold a `Store::transaction` across a model call ([store/tx.rs](crates/scribe-store/src/store/tx.rs)).
 - Reads never write or lock.
-- Each app's `Command::audit` in `scribe-core` (`crates/scribe-core/src/apps/<app>/mod.rs`) decides whether its commands are audited. `hook` declares on its `Event` ([apps/hook/stdin.rs](crates/scribe-core/src/apps/hook/stdin.rs)) instead, and the read-only `brief`, `mark` and `search` have no `Command::audit`: they pass no audit to `composition::execute`.
+- Each app's `Command::audit` in `scribe-core` (`crates/scribe-core/src/app/<app>/mod.rs`) decides whether its commands are audited. `hook` declares on its `Event` ([app/hook/stdin.rs](crates/scribe-core/src/app/hook/stdin.rs)) instead, and the read-only `brief`, `mark` and `search` have no `Command::audit`: they pass no audit to `composition::execute`.
 - Read commands return `None` from `Command::audit`.
 - The binary settles kit outcomes after output.
 - Audit lines carry ids and error codes, never argument values, content or model text ([decision](docs/design/0-scribe/4_decisions.md#mutating-commands-are-audited-through-one-guard)).

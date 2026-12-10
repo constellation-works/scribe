@@ -119,7 +119,7 @@ Any future prompt or code change addressing `f02` must keep all of the following
 
 ### Recorded evaluation and bounded pre-change protocol
 
-Before `SHIPPED_CAPTURE` in `crates/scribe-store/src/contracts/tag.rs` may change, any candidate must pass the three-gate bounded protocol below (with recorded baseline evaluation completed here, and live replay deferred until a plan is approved):
+Before `SHIPPED_CAPTURE` in `crates/scribe-store/src/contract/tag.rs` may change, any candidate must pass the three-gate bounded protocol below (with recorded baseline evaluation completed here, and live replay deferred until a plan is approved):
 
 1. **Gate 1 — Recorded evidence and deterministic matrix (completed on recorded artifacts):**
    - **Recorded `f02`:** `f02-landed-runs.json` (`0fab12c4` baseline 5/5 count, 0/5 recurrence uncertainty; PR #957 `clarified-replay` 5/5 count, 3/5 strict recurrence uncertainty, 2/5 other-holds framing), `ORB-33237` `final-replay` (5/5 count, 2/5 strict recurrence, `f01`/`f04` regressions), and `ORB-33396` `candidate17` (5/5 count, 4/5 task-reach uncertainty, 1/5 other-holds framing in run 3).
