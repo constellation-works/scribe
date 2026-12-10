@@ -1,8 +1,10 @@
 use scribe_store::fixtures::T0;
+use scribe_store::testing::redact::SECRET;
 use std::collections::BTreeSet;
 use time::Date;
 use time::macros::date;
 
+use crate::Redactor;
 use crate::entry::Speaker;
 use crate::memory::{
     self, Checked, Draft, ElementKind, Guard, Milestone, NowItem, NowKind, PassChange, Pending,
@@ -550,6 +552,102 @@ fn a_profile_keeps_its_headings_and_pinned_and_links_only_known_entries() {
 fn the_profile_diff_lists_removed_and_added_lines() {
     assert_eq!(profile::diff("a\nb\nc\n", "a\nc\nd\n"), "- b\n+ d\n");
     assert!(profile::diff("a\n", "a\n").is_empty());
+}
+
+/// The model-free guarantee, as the portrait decision narrows it: a listed
+/// finance or sensitive-event word and a value the redactor masks are refused
+/// model-free, on the element check and on the profile check.
+#[test]
+fn a_listed_word_or_a_masked_value_is_refused_model_free() {
+    let deploy = Redactor::new([(String::from("DEPLOY_KEY"), SECRET.to_owned())]);
+    let configured = |text: &str| deploy.mask(text) != text;
+    let shaped = |text: &str| Redactor::default().mask(text) != text;
+    let token = "ghp_0123456789abcdefghij";
+    let refused = |quote: &str, masks: &dyn Fn(&str) -> bool| {
+        let mut answer = element("now", "Release", quote);
+        answer.text = String::from("The user has a key for the release.");
+        memory::check(
+            &[answer],
+            &[user("u-1", quote)],
+            3,
+            masks,
+            &unsent,
+            &Guard::default(),
+        )
+        .refused
+    };
+    assert_eq!(
+        refused(
+            &format!("My deploy key is {SECRET} for the release"),
+            &configured
+        ),
+        [Refusal::Sensitive]
+    );
+    assert_eq!(
+        refused(&format!("My key is {token} for the release"), &shaped),
+        [Refusal::Sensitive]
+    );
+    assert_eq!(
+        refused("I need to pay the mortgage by december 3", &never_masks),
+        [Refusal::Sensitive]
+    );
+
+    let tags = vec![String::from("preferences")];
+    let profile_refusal = |body: &str, masks: &dyn Fn(&str) -> bool| {
+        profile::check(
+            &with_section("Projects", body),
+            "",
+            &tags,
+            &known(&[]),
+            masks,
+        )
+    };
+    assert_eq!(
+        profile_refusal(&format!("- Deploy key {SECRET}."), &configured),
+        Err(profile::ProfileRefusal::Sensitive)
+    );
+    assert_eq!(
+        profile_refusal(&format!("- Key {token}."), &shaped),
+        Err(profile::ProfileRefusal::Sensitive)
+    );
+    assert_eq!(
+        profile_refusal("- Recovering after surgery.", &never_masks),
+        Err(profile::ProfileRefusal::Sensitive)
+    );
+    assert_eq!(
+        profile_refusal("- Paying the mortgage.", &never_masks),
+        Err(profile::ProfileRefusal::Sensitive)
+    );
+}
+
+/// The limit the portrait decision records: no model-free check reads for a
+/// third party's identifying details, or for a health or money detail outside
+/// the word lists. A detector that does is a deliberate change, and this test
+/// changes with it.
+#[test]
+fn a_third_party_or_an_unlisted_health_detail_is_not_refused_model_free() {
+    let turn = "Priya has asthma, so she cannot take the stairs at the venue.";
+    let mut answer = element("now", "Priya's venue access", turn);
+    answer.text = String::from("The user's colleague Priya has asthma and needs step-free access.");
+    assert!(check_one(answer, turn).is_ok());
+
+    let turn = "I am meeting Priya for coffee.";
+    let mut named = element("now", "Coffee with Priya", "I am meeting Priya for coffee");
+    named.text = String::from("The user meets Priya for coffee.");
+    assert!(check_one(named, turn).is_ok());
+
+    let tags = vec![String::from("preferences")];
+    let profile_body = "- Priya has asthma, so she needs step-free access.";
+    assert_eq!(
+        profile::check(
+            &with_section("Projects", profile_body),
+            "",
+            &tags,
+            &known(&[]),
+            &never_masks,
+        ),
+        Ok(())
+    );
 }
 
 /// One element checked against `turn` sent at `at`, under `guard`.

@@ -2,17 +2,17 @@
 title: Portrait — Decisions
 owner: claude
 created_date: 2026-12-08
-updated_date: 2026-12-09
-last_validated: 2026-12-09
+updated_date: 2026-12-10
+last_validated: 2026-12-10
 status: Accepted
 feature: portrait
 doc_role: decisions
 type: design
-summary: The standing rules of the portrait — a cold read in place of labelled reactions, a reader given nothing but the sample, checked citations, lines in the brief and the full text out of it, and a turn's reply read from its transcript rather than the store.
+summary: The standing rules of the portrait — a cold read in place of labelled reactions, a reader given nothing but the sample, checked citations, lines in the brief and the full text out of it, a turn's reply read from its transcript rather than the store, and a model-free guarantee limited to the redactor and the word lists.
 tags: [portrait]
 paths: ["docs/design/portrait/**"]
 related_features: [0-scribe]
-related_artifacts: [ORB-34427, ORB-34327, ORB-34455]
+related_artifacts: [ORB-34427, ORB-34327, ORB-34455, ORB-34456, ORB-34628]
 ---
 
 # Portrait — Decisions
@@ -22,7 +22,8 @@ Record non-obvious decisions here by title. Task references carry provenance; su
 The first entry is the owner's decision of 2026-12-08. The owner approved the next
 four with the design the same day, and set the fifth after it. The sixth, on where a
 turn's reply comes from, was settled by [ORB-34455] on 2026-12-09 and is for the owner
-to confirm before the build.
+to confirm before the build. A later entry narrows the memory-rule entry on sensitive
+content; the owner answered decision request dr-9ecb50bc1b443916 ([ORB-34628]) on 2026-12-10.
 
 ## A cold read replaces labelled reactions
 
@@ -129,6 +130,7 @@ Only the lines enter the profile, and so the brief. The portrait stays in
 
 **Recorded:** 2026-12 · [ORB-34427]
 **Principles:** CP-3: one rule for what memory never keeps
+**Superseded by:** [The model-free guarantee covers only the redactor and the word lists](#the-model-free-guarantee-covers-only-the-redactor-and-the-word-lists), on decision request dr-9ecb50bc1b443916 ([ORB-34628]).
 
 ### Context
 
@@ -216,10 +218,52 @@ sensitive-event check. The store keeps nothing it did not keep before.
 - Cost: the rule is tested on fixture transcripts, not yet on the owner's. Each run
   parses every sampled session's transcript once, which the store read did not need.
 
+## The model-free guarantee covers only the redactor and the word lists
+
+**Recorded:** 2026-12 · [ORB-34456]
+**Principles:** CP-1 over CP-2: a promise the model-free checks cannot keep is withdrawn rather than left standing, and a detector is shaped by real use, not guessed now
+
+### Context
+
+The memory-rule entry above promised that the model-free redactor and word lists keep
+money, health and other people's identifying details out of a portrait. They keep out
+only what they match. The redactor masks configured secret values and credential shapes.
+The word lists match the listed finance words and the listed sensitive-event words.
+Neither reads for a named third party, and neither knows a health or money detail that
+is not on a list. Decision request dr-9ecb50bc1b443916 ([ORB-34628]) asked whether to add
+a detector or narrow the promise. The owner chose to narrow it.
+
+### Decision
+
+The model-free guarantee covers only what the redactor masks and what the word lists
+match. Nothing else in a portrait is guaranteed. A third party's identifying details, and
+a health or financial detail outside the lists, are left to the model's judgment under the
+memory rule and are not guaranteed by any model-free check. No detector is added for them.
+A later detector is a deliberate change: the regression tests in
+`crates/scribe-core/src/apps/memory/tests/rules.rs` pin the current limit so that the
+change shows.
+
+### Alternatives
+
+- **Add a detector for third-party names and health or money details.** It would be a
+  model-free guess at what is sensitive, tuned on no real history. CP-2 says to shape it
+  after the build has run on real sessions. Not taken.
+
+### Consequences
+
+- A refusal from the portrait's model-free checks means a configured secret, a credential
+  shape, or a listed word. A pass means only that none of those is present.
+- The portrait's silence on money or health is not a fact a reader can rely on.
+- Cost: a portrait can name a stranger, or describe an unlisted diagnosis or debt, and
+  no check refuses it; the only guard is the model's judgment. The word lists are a
+  finite guess and will miss some words.
+
 ## Task References
 
 - [ORB-34427] — wrote the design these decisions belong to.
 - [ORB-34327] — wrote the expectations design the first entry withdraws.
 - [ORB-34455] — settled where a turn's reply comes from, for the owner to confirm.
+- [ORB-34456] — narrowed the model-free guarantee, with the superseding decision above and the design edits.
+- [ORB-34628] — carries decision request dr-9ecb50bc1b443916, which chose the narrowing.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

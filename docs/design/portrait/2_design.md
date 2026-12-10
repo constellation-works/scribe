@@ -2,8 +2,8 @@
 title: Portrait — Design
 owner: claude
 created_date: 2026-12-08
-updated_date: 2026-12-09
-last_validated: 2026-12-09
+updated_date: 2026-12-10
+last_validated: 2026-12-10
 status: Accepted
 feature: portrait
 doc_role: design
@@ -151,7 +151,7 @@ and nothing changes.
 | `portrait_unknown_cite` | A citation that is not a sample number. |
 | `portrait_thin_line` | A line citing fewer than three messages. |
 | `portrait_shape` | More than seven lines, a line over 200 characters, or a portrait over 6,000. |
-| `portrait_sensitive` | Text the memory rule never keeps: credentials, money, health, other people's details. |
+| `portrait_sensitive` | Text the model-free checks catch: a value the redactor masks (a configured secret or a credential shape), or a listed finance or sensitive-event word. Third parties' details and health or money details outside those lists are not caught; see [the decision](4_decisions.md#the-model-free-guarantee-covers-only-the-redactor-and-the-word-lists). |
 
 Three messages is the whole evidence rule. It is there because one message is weak
 evidence of a standing habit, a warning the trial's own reader gave.
@@ -231,6 +231,10 @@ first portrait is made.
   and stored messages. `memory/portrait.md` cites its messages by session and id, and
   nothing here removes or rebuilds it. The build decides how a forgotten session's
   claims leave the portrait.
+- **Third parties and unlisted details are not caught.** The model-free checks match only
+  what the redactor masks and what the word lists hold. A third party's identifying
+  details, and a health or money detail outside the lists, pass them and rest on the
+  model's judgment ([decision](4_decisions.md#the-model-free-guarantee-covers-only-the-redactor-and-the-word-lists)).
 - **Cost.** The trial run used about 206,000 tokens, reading the file in parts with a
   tool. One prompt over a 300,000-character sample should be under half of that; this
   is an estimate.
