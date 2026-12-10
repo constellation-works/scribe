@@ -5433,11 +5433,11 @@ format_listing_failure() { # format_listing_failure <target> <language> <formatt
     FMT_LOG="$invocation_log" CI=true \
     PATH="$format_fixture/bin:$PATH" \
     make -f "$REPO_ROOT/Makefile" "$target" \
-      CARGO="$format_fixture/bin/cargo" \
-      RUFF="$format_fixture/bin/record-formatter ruff" \
-      SHFMT="$format_fixture/bin/record-formatter shfmt" \
-      SCRIPT_SOURCES="$format_fixture/list-sources" TEST_CASES= \
-      >"$work/out" 2>&1 || got=fail
+    CARGO="$format_fixture/bin/cargo" \
+    RUFF="$format_fixture/bin/record-formatter ruff" \
+    SHFMT="$format_fixture/bin/record-formatter shfmt" \
+    SCRIPT_SOURCES="$format_fixture/list-sources" TEST_CASES= \
+    >"$work/out" 2>&1 || got=fail
   if [[ "$got" != fail ]]; then
     echo "check-gate: FAIL: make $target passed when $language enumeration failed" >&2
     sed 's/^/  | /' "$work/out" >&2
