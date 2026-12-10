@@ -20,11 +20,11 @@ updated_date: 2026-12-09
 ## Main modules
 
 ```
-lib.rs               pub mod apps, composition; the store's shapes and the moved modules re-exported
+lib.rs               pub mod app, composition; the store's shapes and the moved modules re-exported
 app/<app>/
   mod.rs             Command (audit and subject, see below), Outcome, Error, exec, run: dispatch only
   <flow>.rs          one file per command or hook event
-  rules.rs, rules/   the app's pure rules
+  rule.rs, rule/     the app's pure rules
   verb.rs            the app's private store verbs (*Verbs)
 runtime/
   mod.rs             Ctx, the port traits (Clock, Transcripts, Redaction, Locale, AuditNotes)
@@ -38,7 +38,7 @@ config/tag.rs       tag and capture config, including the shipped-tag merge
 config/voice.rs      the prompt half of voice
 ```
 
-The core's root modules are its places: `apps`, `composition`, `config`, and `runtime`. `lib.rs` declares a file module only for one of them, and `scripts/check-dependency-direction.sh` fails any unlisted root module.
+The core's root modules are its places: `app`, `composition`, `config`, and `runtime`. `lib.rs` declares a file module only for one of them, and `scripts/check-dependency-direction.sh` fails any unlisted root module.
 
 ### Apps
 
@@ -77,7 +77,7 @@ Code shared by two apps goes to the lower app, to `runtime` (ids, errors, audit)
 - **Internal:** `scribe-store`, `scribe-tools`.
 - **Banned:** `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `rustix`, `tempfile` (normal/build dependencies).
 - **Guards:** `composition.rs` imports no app; item-scoped `#[expect(clippy::disallowed_methods)]` covers env/cwd/`PATH` helpers in `composition.rs` and `cw_supervise::Run::run` in `app/update/child.rs`; `std::net` sockets and subprocesses are banned by `clippy.toml` (`scripts/tests/check-gate.sh` verifies boundary leaks fail).
-- **Test support:** The `test-support` feature enables `scribe-store`'s `test-support` feature, re-exports `testing`, and exposes `*Verbs` plus unaudited test entry points (`apps::session::exec_unaudited`, `apps::hook::exec_unaudited`, `apps::hook::group_add`). Store tests that call `*Verbs` live in `src/tests/store/`.
+- **Test support:** The `test-support` feature enables `scribe-store`'s `test-support` feature, re-exports `testing`, and exposes `*Verbs` plus unaudited test entry points (`app::session::exec_unaudited`, `app::hook::exec_unaudited`, `app::hook::group_add`). Store tests that call `*Verbs` live in `src/tests/store/`.
 
 ## Entry points
 

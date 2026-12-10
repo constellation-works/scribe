@@ -4751,7 +4751,7 @@ them in today's file shape. An entry is corrected through the CLI
 ## `issue` is a catcher tag, not a record kind (proposed)
 
 **Recorded:** 2026-11-22 · [ORB-26640] · **Daniel's choice**. It replaces decision 2 of the accepted proposal ("issue records and findings are agent-written kinds, not catchers: outside this redesign").
-**Code anchors:** `crates/scribe/src/command/issue.rs` at `cd69111b56cc` (historical issue commands); `crates/scribe-store/src/contract/tag.rs::CaptureRules`
+**Code anchors:** `crates/scribe/src/commands/issue.rs` at `cd69111b56cc` (historical issue commands); `crates/scribe-store/src/contract/tag.rs::CaptureRules`
 **Would supersede, once approved:** [Claims carry a statement, tags carry capture rules, and issues are their own record](#claims-carry-a-statement-tags-carry-capture-rules-and-issues-are-their-own-record), for issues only
 
 ### Context

@@ -143,7 +143,7 @@ the app that owns the operation.
 ## `scribe-core`
 
 ```
-lib.rs               pub mod apps, composition; the store's shapes and the moved modules re-exported
+lib.rs               pub mod app, composition; the store's shapes and the moved modules re-exported
 app/
   <app>/
     mod.rs           Command (with audit and subject), Outcome, Error, exec, run: dispatch only
@@ -192,7 +192,7 @@ config/voice.rs      the prompt half of voice
 - A flow has three steps, in this order:
   1. **load** what it needs from one `store.read()` snapshot into a plain
      input value;
-  2. **plan** with the app's pure `rules` and with `scribe-tools`;
+  2. **plan** with the app's pure `rule` and with `scribe-tools`;
   3. **commit** in one `store.write(|tx| …)`, re-running inside the closure
      any check that must be atomic with the write.
 
@@ -203,7 +203,7 @@ config/voice.rs      the prompt half of voice
   are exported only under `test-support`, for tests. No production code
   outside `app/<app>/` calls them.
 - **An app may call another app only through that app's `run` or a function
-  its `mod.rs` re-exports.** It never imports another app's `rules` or a flow
+  its `mod.rs` re-exports.** It never imports another app's `rule` or a flow
   file. App imports form a directed acyclic order, held in the guard script.
   The order the imports confirmed, lowest first, as `ARCHITECTURE.md` and
   the guard record it:
@@ -443,7 +443,7 @@ request.
 | `record`, `provider` | all | — |
 | `origin` | — | amended: `tools/origin.rs` (it classifies a prompt's text) |
 | `entry`, `entry/record`, `action`, `handoff` | `Entry`, ids, statuses, patches, filters, `Mode` | `app/entry/rule` |
-| `session`, `activity`, `control` | `SessionRecord`, ids, `ControlState`, activity shapes | `app/session/rule`; `control::parse` to `tools/markers`; amended: `check_log` to `store/db/log.rs` |
+| `session`, `activity`, `control` | `SessionRecord`, ids, `ControlState`, activity shapes | `app/session/rule`; `control::parse` to `tools/marker`; amended: `check_log` to `store/db/log.rs` |
 | `proposal`, `pass/candidates` | `Proposal`, ids, states, `EntryCandidate` | `app/proposal/rule` |
 | `tag` | `TagName` and tag shapes | `app/tag/rule` |
 | `group` | group and seat shapes | `app/group/rule` |
@@ -451,7 +451,7 @@ request.
 | `message` | `Message` rows | `app/session/rule` |
 | `transcript`, `transcript/codex` | the parsed message shape | `tools/transcript/` |
 | `text`, `verbatim`, `claim`, `trigger` | — | `tools/text` (the hashes to the store's `digest`) |
-| `capture` | — | marker scanning to `tools/markers`; settling rules to `app/hook/rule` |
+| `capture` | — | marker scanning to `tools/marker`; settling rules to `app/hook/rule` |
 | `annotation` | mark shapes | `app/mark/rule` |
 | `pass`, `pass/repair`, `instruction` | — | `app/session/rule/` (window building to `tools/window`) |
 | `voice` | — | amended: the prompt half to `core/config/voice.rs`, the entry half to `app/entry/rule/voice.rs` |
@@ -592,15 +592,15 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
   or the file calls, one of the sibling's methods. Test-only code is excluded.
   Every layer with more than about ten units (`app/`, `store/`, `contract/`,
   `repository/`, `scribe-tools`, `command/`, `output/`) obeys its declared
-  order in `ARCHITECTURE.md`. In the `repository/` order there, `messages` sits
-  below `entries`, so a path from `messages` to an `entries` unit, direct or
+  order in `ARCHITECTURE.md`. In the `repository/` order there, `message` sits
+  below `entry`, so a path from `message` to an `entry` unit, direct or
   through the parent, is an order violation;
 - the store follows the unit order above, resolving crate-root re-exports
   to their owning units. The repository and legacy units never name `Store`;
 - the app order: an app imports only apps below it, and only through
   `app::<app>::` paths that `mod.rs` exports; a relative `super::` path
   counts as the `crate::` path it names;
-- the core's root modules are `apps`, `composition`, `config` and `runtime`: `lib.rs` declares a file module only for one of them;
+- the core's root modules are `app`, `composition`, `config` and `runtime`: `lib.rs` declares a file module only for one of them;
 - no `app/common`, `app/shared` or `app/util`;
 - `composition.rs` imports no app;
 - the binary names no `scribe_store`, `scribe_tools` or
