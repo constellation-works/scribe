@@ -1,33 +1,38 @@
 ---
 type: architecture
 summary: Component architecture for the scribe binary crate, covering CLI parsing, command-to-app mapping, rendering layers, and binary boundaries.
+reader: a contributor changing a CLI command, flag, help page, or output format
+question: what does the scribe binary own, where does each command or renderer live, and what may it depend on?
 created_date: 2026-12-09
-updated_date: 2026-12-09
+updated_date: 2026-12-10
+last_validated: 2026-12-10
 ---
 
 # `scribe` (binary)
 
-The `scribe` binary is the CLI, hook, and Orbit-plugin frontend over `scribe-core`. For design intent, see [the architecture spec](../design/0-scribe/specs/architecture.md), [the output contract](../design/0-scribe/specs/output-contract.md), and [the terminal tables spec](../design/0-scribe/specs/terminal-tables.md).
+The `scribe` binary is the CLI, hook, and Orbit-plugin frontend over `scribe-core`: it parses arguments in `cli.rs`, maps each noun in `command/` to one `scribe-core` app, renders outcomes in `output/`, and depends only on `scribe-core`.
 
 ## What it owns
 
-- Clap argument declarations (`cli.rs`) and grouped root help (`help.rs`).
-- Mapping parsed arguments to each `scribe-core` app's `Command` and translating returned `Outcome` values into output payloads (`command/`).
-- Output rendering and terminal decisions (`output/`) using the kit's `cw-cli` sink: startup help and version to locked stdout, usage errors and logging to stderr, and post-parse console selection from the captured `cw-app` process snapshot and terminal probe.
-- Mapping `CommandError` values into one-line error messages and exit codes (`error.rs`).
-- Settling pending kit audit outcomes after output (`main.rs` via `scribe_core::after_output`).
+An **app** is a subject folder under `scribe-core` that owns one user-facing noun's rules and store writes. The **kit** (`cw-cli`, `cw-app`) provides the shared terminal sink and process environment snapshot.
 
-Command handlers declare no audit, read no environment variables directly, open no store, read no transcript, and branch on no record state.
+- **CLI declarations and help:** `clap` argument types (`cli.rs`) and grouped root help (`help.rs`).
+- **Command-to-app mapping (`command/`):** Translates parsed arguments into each `scribe-core` app's `Command` and wraps returned `Outcome` values into output payloads.
+- **Rendering and terminal decisions (`output/`):** Drives the `cw-cli` sink—startup help and version to locked stdout, usage errors and logging to stderr, and post-parse console selection from the captured `cw-app` snapshot and terminal probe.
+- **Error mapping (`error.rs`):** Turns `CommandError` and `scribe_core::Error` values into one-line messages, hints, and exit codes.
+- **Post-output audit settlement (`main.rs`):** Runs `scribe_core::after_output` so pending kit audit outcomes settle after stdout flushes.
+
+Command handlers declare no audit, read no environment variables directly, open no store, read no transcript, and branch on no record state. Keeping handlers thin guarantees every surface enforces `scribe-core`'s single set of rules.
 
 ## Main modules
 
-```
-main.rs              read selected host, configuration and log values and capture one full terminal environment snapshot (composition), probe help width before parsing, decide console output from the snapshot, console probe and parsed format, resolve Context, run, render, map the result to an exit code
+```text
+main.rs              capture env and terminal snapshot (composition), probe help width, parse, detect console, resolve Context, run, render, map exit code, settle audit
 cli.rs               clap declarations
 help.rs              the grouped root help
-command/<noun>.rs   a noun with three or fewer verbs: arguments -> app::<app>::Command; Outcome -> payload
-command/<noun>/     nouns with four or more verbs (entry, group, memory, proposal, session, tag): noun dispatch, per-verb arguments and shared rendering
-command/hook/       maps the four hook event verbs to app events; sibling modules provide helpers
+command/<noun>.rs    a noun with three or fewer verbs: arguments -> app::<app>::Command; Outcome -> payload
+command/<noun>/      nouns with four or more verbs (entry, group, memory, proposal, session, tag): noun dispatch, per-verb arguments and shared rendering
+command/hook/        maps the four hook event verbs to app events; sibling modules provide helpers
 output/              CLI output layer (STD-02 R48); the sink itself is the kit's `cw-cli`
   mod.rs             module wiring, re-exports and dispatch enums (`Output`, `Record`, `Records`)
   <command>.rs       one file per top-level command holding its payloads and rendering
@@ -37,6 +42,8 @@ tests/               the binary's own tests (cfg(test))
 ```
 
 ### Command-to-app mapping
+
+Every user-facing CLI command maps to one `scribe-core` app (`store` and `export` both route to the `store` app).
 
 | Command | App |
 |---|---|
@@ -56,30 +63,54 @@ tests/               the binary's own tests (cfg(test))
 | `update` | `update` |
 | `store`, `export` | `store` |
 
-`plugin call` serves the Orbit plugin's tools. Its routine and workflow tools (`session-pass-prepare`, `session-pass-apply`, `session-pass-fail`, `session-catalog-begin`, `session-rebuild-prepare`, `session-rebuild-apply`, `session-rebuild-finish`, `consistency-scan`, `memory-refresh-prepare`, `memory-refresh-apply`, `group-close-prepare`, `group-close-apply`) have no flow of their own: the handler resolves the envelope's root with `Context::at` and calls the app's `exec` (or command handler that owns the work). `plugin` is the Orbit backend's transport, not a subject, so it has no app of its own.
+### Orbit plugin transport (`plugin call`)
+
+`plugin` is the Orbit backend's stdin/stdout transport, not a user subject, so it has no app of its own. `command/plugin.rs` resolves the envelope's root with `Context::at` and calls the owning app's `exec` (or command handler).
+
+| Routine family | Tools served by `scribe plugin call` |
+|---|---|
+| Session pass | `session-pass-prepare`, `session-pass-apply`, `session-pass-fail` |
+| Session catalog | `session-catalog-begin` |
+| Session rebuild | `session-rebuild-prepare`, `session-rebuild-apply`, `session-rebuild-finish` |
+| Consistency | `consistency-scan` |
+| Memory refresh | `memory-refresh-prepare`, `memory-refresh-apply` |
+| Group close | `group-close-prepare`, `group-close-apply` |
 
 ### In-layer module orders
 
-The `command/` layer (18 modules) imports only strictly earlier modules in this order (STD-02 R39):
+Both `command/` and `output/` declare a strict one-way import order so sibling modules cannot form cycles (STD-02 R39). Each module may import only modules earlier in its list.
 
-```
+`command/` (18 modules):
+
+```text
 instruction < store < brief < consistency < entry < export < group < hook < init < update < mark < memory < proposal < search < session < tag < transcript < plugin
 ```
 
-The `output/` layer (18 modules: `common/` plus one file per top-level command, STD-02 R48) imports only strictly earlier modules in this order (STD-02 R39):
+`output/` (18 modules: `common/` plus one file per top-level command, STD-02 R48):
 
-```
+```text
 common < entry < export < group < hook < init < update < mark < memory < proposal < search < session < store < tag < transcript < brief < consistency < plugin
 ```
 
 ## Dependencies
 
-- **Internal:** `scribe-core` only. `scribe-core` re-exports `scribe-store` record shapes at its root (`scribe_core::Entry`, `scribe_core::SessionId`, …) and moved modules (`scribe_core::handoff`, `scribe_core::capture`, `scribe_core::origin`, …) so rendering needs no direct dependency on `scribe-store` or `scribe-tools`.
+- **Internal:** `scribe-core` only. `scribe-core` re-exports `scribe-store` record shapes at its root (`scribe_core::Entry`, `scribe_core::SessionId`, …) and moved modules (`scribe_core::handoff`, `scribe_core::capture`, `scribe_core::origin`, …) so rendering needs no dependency on `scribe-store` or `scribe-tools`.
 - **Normal external:** `cw-app`, `cw-cli`, `clap`, `serde`, `serde_json`, `thiserror`, `time`, `tracing-subscriber`. `scribe` is the only crate that declares `clap` or `tracing-subscriber`.
-- **Banned:** `rusqlite`, `cw-sqlite` (in normal and build dependencies; dev-dependencies may stage test databases with `rusqlite`, use `tempfile`, and measure display widths with `unicode-width`).
-- **Guards:** The binary never names `scribe_store`, `scribe_tools`, or `scribe_core::runtime`, and `output/` never imports `app`, `cli`, or `command`. `clippy.toml` denies `std::io::{stdout,stderr}` and `IsTerminal::is_terminal` workspace-wide; only the three item-scoped `#[expect(clippy::disallowed_methods)]` helpers in `output/common/console.rs` (`stdout_lock`, `stderr_lock`, `stderr_handle`) access streams directly, while terminal detection uses `cw_cli::Probe::detect`. `main.rs` denies `clippy::print_stdout` and `clippy::print_stderr`, `Cargo.toml` denies `clippy::dbg_macro`, and `scripts/check-terminal-guard.sh` keeps stream re-exports and `Terminal::(decide|detect)` / `Probe::detect` inside `output/`.
+- **Banned:** `rusqlite`, `cw-sqlite`, `scribe-store`, and `scribe-tools` in normal and build dependencies. Dev-dependencies are exempt: integration tests stage database states with `rusqlite`, use `tempfile`, and measure display widths with `unicode-width`.
+
+### Guards
+
+| Guard | Rule | Why |
+|---|---|---|
+| Lower-crate ban | The binary never names `scribe_store`, `scribe_tools`, or `scribe_core::runtime`. | Keeps persistence, host utilities, and internal ports behind `scribe-core`. |
+| Output isolation | `output/` never imports `app`, `cli`, or `command`. | Stops rendering from pulling in CLI parsing or command logic. |
+| Stream boundary | `clippy.toml` denies `std::io::{stdout,stderr}` and `IsTerminal::is_terminal`; only `stdout_lock`, `stderr_lock`, and `stderr_handle` in `output/common/console.rs` carry item-scoped `#[expect(clippy::disallowed_methods)]`. | Guarantees closed pipes are handled cleanly and terminal detection goes through `cw_cli::Probe::detect`. |
+| Terminal guard | `scripts/check-terminal-guard.sh` confines public stream re-exports and `Terminal::(decide|detect)` / `Probe::detect` to `output/`. | Prevents a second, disagreeing terminal decision elsewhere. |
+| Macro lints | `main.rs` denies `clippy::print_stdout` and `clippy::print_stderr`; `Cargo.toml` denies `clippy::dbg_macro`. | Prevents panicking print macros or stray debug output on stdout/stderr. |
 
 ## Entry points
 
 - `crates/scribe/src/main.rs` (`main`, `run`): builds `Env` and `Context`, parses `Cli`, runs `command::run`, computes `command::short_ids`, emits output, and settles the audit outcome.
-- Integration test targets live in `crates/scribe/tests/` (`support/<subject>.rs` and `include!` case files).
+- Integration test targets live in `crates/scribe/tests/`, loading `support/<subject>.rs` fixtures and `include!` case files.
+
+For design intent, see [the architecture spec](../design/0-scribe/specs/architecture.md), [the output contract](../design/0-scribe/specs/output-contract.md), and [the terminal tables spec](../design/0-scribe/specs/terminal-tables.md).
