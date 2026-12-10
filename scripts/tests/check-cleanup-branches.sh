@@ -138,6 +138,112 @@ large_cleanup() {
   [[ "$rc" -ne 0 && -f "$case_dir/wt/big.local" ]]
 }
 ok "ignored-large: worktree and file kept, exit nonzero" large_cleanup
+# A tar wrapper that records every call that writes an archive file (-cf to
+# anything but stdout): the refusal has to come before any such call.
+real_tar=$(command -v tar)
+mkdir "$case_dir/bin"
+printf '%s\n' '#!/usr/bin/env bash' \
+  "[[ \"\$1\" == -cf && \"\$2\" != - ]] && echo \"\$2\" >>\"$case_dir/tar-writes\"" \
+  "exec \"$real_tar\" \"\$@\"" >"$case_dir/bin/tar"
+chmod +x "$case_dir/bin/tar"
+large_out=$(cd "$case_dir/repo" && PATH="$case_dir/bin:$PATH" TMPDIR="$case_dir/tmp" CLEANUP_BRANCHES_IGNORED_MAX_BYTES=1000 "$SCRIPT" --confirm 2>&1) || true
+ok "ignored-large: the size limit was what refused it" grep -q 'CLEANUP_BRANCHES_IGNORED_MAX_BYTES' <<<"$large_out"
+ok "ignored-large: no archive written before the refusal" test ! -e "$case_dir/tar-writes"
+
+# --- build output: a directory with a valid CACHEDIR.TAG is not saved -------
+# Cargo writes CACHEDIR.TAG into target/. Its contents can be rebuilt, so they
+# neither fill the archive nor keep the worktree.
+cachedir_tag='Signature: 8a477f597d28d172789f06886806bc55'
+# ignore_setup <ignore rules>: commit a .gitignore and bring the worktree up to it.
+ignore_setup() {
+  printf '%s\n' "$@" >"$case_dir/repo/.gitignore"
+  git -C "$case_dir/repo" add .gitignore
+  git -C "$case_dir/repo" commit -q -m ignore
+  git -C "$case_dir/wt" merge -q --ff-only agent-main
+}
+# limited_cleanup <max bytes>: (tar pads an archive to 10240 bytes) runs the script with a size limit; sets $out and $rc.
+limited_cleanup() {
+  rc=0
+  out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" CLEANUP_BRANCHES_IGNORED_MAX_BYTES=$1 "$SCRIPT" --confirm 2>&1) || rc=$?
+  patch_dir=$(printf '%s\n' "$out" | sed -n 's/^Dirty worktree patches saved in: //p')
+}
+# archive_members: the paths in the saved ignored archive.
+archive_members() { tar -tf "$(ls "$patch_dir"/*.ignored.tar)"; }
+removed_cleanly() { [[ "$rc" -eq 0 && ! -d "$case_dir/wt" ]]; }
+
+new_case build-output-only
+ignore_setup 'target/'
+mkdir -p "$case_dir/wt/target/debug"
+printf '%s\nrest ignored\n' "$cachedir_tag" >"$case_dir/wt/target/CACHEDIR.TAG"
+head -c 100000 /dev/zero >"$case_dir/wt/target/debug/big.o"
+ok "build-output-only: setup is a clean status" test -z "$(git -C "$case_dir/wt" status --porcelain)"
+ok "build-output-only: dry run does not mark IGNORED" test -z "$(cd "$case_dir/repo" && "$SCRIPT" | grep IGNORED || true)"
+limited_cleanup 20000
+ok "build-output-only: worktree removed over the size limit" removed_cleanly
+ok "build-output-only: no archive written" test -z "$(find "$case_dir/tmp" -name '*.tar')"
+ok "build-output-only: the skipped directory is reported" grep -q 'Not saving rebuildable build output (CACHEDIR.TAG): .*/wt/target$' <<<"$out"
+
+new_case build-output-beside-data
+ignore_setup 'target/' '*.local'
+mkdir -p "$case_dir/wt/target/debug" "$case_dir/wt/crate/target"
+printf '%s\n' "$cachedir_tag" >"$case_dir/wt/target/CACHEDIR.TAG"
+head -c 100000 /dev/zero >"$case_dir/wt/target/debug/big.o"
+printf '%s\n' "$cachedir_tag" >"$case_dir/wt/crate/target/CACHEDIR.TAG"
+head -c 100000 /dev/zero >"$case_dir/wt/crate/target/big.o"
+printf 'unique ignored content\n' >"$case_dir/wt/notes.local"
+limited_cleanup 20000
+ok "build-output-beside-data: worktree removed" removed_cleanly
+if [[ ! -d "$case_dir/wt" ]]; then
+  ok "build-output-beside-data: only the data file archived" test "$(archive_members)" = notes.local
+  ok "build-output-beside-data: restore" restore
+  ok "build-output-beside-data: extract" tar -xf "$(ls "$patch_dir"/*.ignored.tar)" -C "$case_dir/restored"
+  ok "build-output-beside-data: file recovered" test "$(cat "$case_dir/restored/notes.local")" = "unique ignored content"
+fi
+
+# Other ignored files over the limit still keep the worktree, whatever the build output.
+new_case build-output-large-data
+ignore_setup 'target/' '*.local'
+mkdir -p "$case_dir/wt/target"
+printf '%s\n' "$cachedir_tag" >"$case_dir/wt/target/CACHEDIR.TAG"
+head -c 20000 /dev/zero >"$case_dir/wt/big.local"
+limited_cleanup 1000
+ok "build-output-large-data: exit nonzero, worktree and file kept" test "$rc" -ne 0 -a -f "$case_dir/wt/big.local"
+ok "build-output-large-data: no archive written" test -z "$(find "$case_dir/tmp" -name '*.tar')"
+
+# A directory named target without a valid tag is user data, whatever it holds.
+new_case target-without-tag
+ignore_setup 'target/'
+mkdir -p "$case_dir/wt/target"
+printf 'user data\n' >"$case_dir/wt/target/notes"
+limited_cleanup 0
+ok "target-without-tag: worktree removed" removed_cleanly
+if [[ ! -d "$case_dir/wt" ]]; then
+  ok "target-without-tag: data archived" test "$(archive_members)" = target/notes
+fi
+
+new_case target-without-tag-large
+ignore_setup 'target/'
+mkdir -p "$case_dir/wt/target"
+head -c 20000 /dev/zero >"$case_dir/wt/target/notes"
+limited_cleanup 1000
+ok "target-without-tag-large: exit nonzero, worktree and data kept" test "$rc" -ne 0 -a -f "$case_dir/wt/target/notes"
+
+# A tag that is not valid does not make a directory build output.
+new_case invalid-tags
+ignore_setup 'target/' 'other/' 'linked/'
+mkdir -p "$case_dir/wt/target" "$case_dir/wt/other" "$case_dir/wt/linked"
+printf 'Signature: not-the-signature\n' >"$case_dir/wt/target/CACHEDIR.TAG"
+printf 'user data\n' >"$case_dir/wt/target/notes"
+printf 'short\n' >"$case_dir/wt/other/CACHEDIR.TAG"
+printf 'user data\n' >"$case_dir/wt/other/notes"
+printf '%s\n' "$cachedir_tag" >"$case_dir/valid-tag"
+ln -s "$case_dir/valid-tag" "$case_dir/wt/linked/CACHEDIR.TAG"
+printf 'user data\n' >"$case_dir/wt/linked/notes"
+limited_cleanup 0
+ok "invalid-tags: worktree removed" removed_cleanly
+if [[ ! -d "$case_dir/wt" ]]; then
+  ok "invalid-tags: every directory archived" test "$(archive_members | grep -c notes)" -eq 3
+fi
 
 # --- control: plain staged and unstaged edits stay one patch ----------------
 new_case plain

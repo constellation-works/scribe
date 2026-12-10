@@ -11,6 +11,8 @@
 # files (which may be user data, not output) as a .ignored.tar beside it, then
 # force-removes the selected worktrees and force-deletes the selected local
 # branches. A worktree whose changes or ignored files cannot be saved is kept.
+# A directory holding a valid CACHEDIR.TAG (Cargo's target/) is rebuildable
+# output and is not saved.
 # Never prompts or reads stdin; --confirm is the only confirmation flag.
 #
 # WARNING: Do not run with --confirm on a host where an Orbit drain is in
@@ -31,9 +33,11 @@ checkouts, main, agent-main and their checked-out branches.
   --confirm   Save each dirty worktree's uncommitted changes as a patch, and
               each worktree's ignored files as a .ignored.tar, in a reported
               directory, then force-remove selected worktrees and
-              force-delete selected local branches (DESTRUCTIVE). A worktree
-              whose ignored files exceed CLEANUP_BRANCHES_IGNORED_MAX_BYTES
-              (default 268435456; 0 means no limit) is kept, not removed.
+              force-delete selected local branches (DESTRUCTIVE). Directories
+              holding a valid CACHEDIR.TAG (build output such as Cargo's
+              target/) are not saved. A worktree whose other ignored files
+              exceed CLEANUP_BRANCHES_IGNORED_MAX_BYTES (default 268435456; 0
+              means no limit) is kept, not removed.
   -h, --help  Show this help and exit.
 
 Do not run with --confirm on a host where an Orbit drain is in progress.
@@ -172,31 +176,72 @@ save_worktree_patch() {
     [[ -s "$patch_file" ]]
 }
 
+# The cache directory tag signature (https://bford.info/cachedir/): a
+# CACHEDIR.TAG file whose first bytes are this text marks a directory of
+# rebuildable cache or build output. Cargo writes one into target/.
+cachedir_signature="Signature: 8a477f597d28d172789f06886806bc55"
+
+# Writes the NUL-delimited ignored paths of worktree $1 that are worth saving
+# to $2: every ignored file except those under a directory holding a valid
+# CACHEDIR.TAG (a regular file, not a symlink, that starts with the signature).
+# The tag itself must be ignored, and a tag in the worktree root does not count.
+# A directory named target without a tag is user data and is listed. Sets
+# build_dirs to the skipped directories (relative paths). Returns nonzero when
+# the list cannot be established.
+list_saveable_ignored() {
+    local wt_path=$1
+    local out=$2
+    local tags="$inventory_dir/ignored-tags"
+    build_dirs=()
+    git -C "$wt_path" ls-files --others --ignored --exclude-standard -z </dev/null >"$out" 2>/dev/null || return 1
+    [[ -s "$out" ]] || return 0
+    git -C "$wt_path" ls-files --others --ignored --exclude-standard -z </dev/null -- ':(glob)**/CACHEDIR.TAG' >"$tags" 2>/dev/null || return 1
+    local tag="" sig="" dir=""
+    local excludes=()
+    while IFS= read -r -d '' tag; do
+        [[ "$tag" == */CACHEDIR.TAG ]] || continue
+        [[ -f "$wt_path/$tag" && ! -L "$wt_path/$tag" ]] || continue
+        { sig=$(head -c ${#cachedir_signature} "$wt_path/$tag" </dev/null); } 2>/dev/null || continue
+        [[ "$sig" == "$cachedir_signature" ]] || continue
+        dir=${tag%/CACHEDIR.TAG}
+        build_dirs+=("$dir")
+        excludes+=(":(exclude,literal)$dir")
+    done <"$tags"
+    [[ "${#build_dirs[@]}" -gt 0 ]] || return 0
+    git -C "$wt_path" ls-files --others --ignored --exclude-standard -z </dev/null -- . "${excludes[@]}" >"$out" 2>/dev/null || return 1
+}
+
 # Ignored files are invisible to `status --porcelain` and to the patch above,
 # yet may be user data rather than reproducible output. Archives the
 # NUL-delimited paths in $2 from worktree $1 into $3 (extract with `tar -xf` in
-# a checkout). Returns 0 when the list is empty (no archive written), 10 when it
-# saved an archive, and any other status when recoverability cannot be
-# established.
+# a checkout). The size is measured by streaming the archive to `wc` before
+# anything is written, so a refused worktree writes nothing. Returns 0 when the
+# list is empty (no archive written), 10 when it saved an archive, and any other
+# status when recoverability cannot be established.
 save_worktree_ignored() {
     local wt_path=$1
     local list_file=$2
     local archive=$3
     [[ -s "$list_file" ]] || return 0
-    if ! tar -cf "$archive" -C "$wt_path" --null -T "$list_file" </dev/null; then
-        rm -f "$archive"
-        return 1
-    fi
     local max=${CLEANUP_BRANCHES_IGNORED_MAX_BYTES:-268435456}
     if [[ ! "$max" =~ ^[0-9]+$ ]]; then
         echo "cleanup-branches: CLEANUP_BRANCHES_IGNORED_MAX_BYTES must be a number of bytes: $max" >&2
-        rm -f "$archive"
         return 1
     fi
-    local size
-    size=$(wc -c <"$archive") || { rm -f "$archive"; return 1; }
-    if [[ "$max" -ne 0 && "$size" -gt "$max" ]]; then
-        echo "cleanup-branches: ignored files hold $((size)) bytes, over the $max byte limit (CLEANUP_BRANCHES_IGNORED_MAX_BYTES)" >&2
+    if [[ "$max" -ne 0 ]]; then
+        # head stops reading one byte past the limit, so tar is cut short by
+        # SIGPIPE on an oversized set and the count alone decides the refusal.
+        local size tar_status="$inventory_dir/tar-status"
+        rm -f "$tar_status"
+        size=$({ rc=0; tar -cf - -C "$wt_path" --null -T "$list_file" </dev/null 2>/dev/null || rc=$?; echo "$rc" >"$tar_status"; } | head -c $((max + 1)) | wc -c) || return 1
+        size=$((size))
+        if [[ "$size" -gt "$max" ]]; then
+            echo "cleanup-branches: ignored files hold over $max bytes (CLEANUP_BRANCHES_IGNORED_MAX_BYTES)" >&2
+            return 1
+        fi
+        [[ "$(cat "$tar_status")" == 0 ]] || return 1
+    fi
+    if ! tar -cf "$archive" -C "$wt_path" --null -T "$list_file" </dev/null; then
         rm -f "$archive"
         return 1
     fi
@@ -309,7 +354,7 @@ if [[ "$confirm" -eq 0 ]]; then
                 fi
                 if [[ "$status_rc" -eq 0 ]]; then
                     ignored_rc=0
-                    git -C "$wt_path" ls-files --others --ignored --exclude-standard -z </dev/null >"$inventory_dir/ignored" 2>/dev/null || ignored_rc=$?
+                    list_saveable_ignored "$wt_path" "$inventory_dir/ignored" || ignored_rc=$?
                     if [[ "$ignored_rc" -ne 0 ]]; then
                         marks+=("UNREADABLE")
                     elif [[ -s "$inventory_dir/ignored" ]]; then
@@ -433,13 +478,16 @@ for i in ${selected_wt_indices[@]+"${selected_wt_indices[@]}"}; do
 
     ignored_list="$inventory_dir/ignored"
     ignored_rc=0
-    git -C "$wt_path" ls-files --others --ignored --exclude-standard -z </dev/null >"$ignored_list" 2>/dev/null || ignored_rc=$?
+    list_saveable_ignored "$wt_path" "$ignored_list" || ignored_rc=$?
     if [[ "$ignored_rc" -ne 0 ]]; then
         echo "cleanup-branches: failed to list ignored files; keeping: $wt_path" >&2
         failed_items+=("worktree: $wt_path")
         failures=$((failures + 1))
         continue
     fi
+    for build_dir in ${build_dirs[@]+"${build_dirs[@]}"}; do
+        echo "Not saving rebuildable build output (CACHEDIR.TAG): $wt_path/$build_dir"
+    done
 
     if [[ -n "$status_out" || -s "$ignored_list" ]]; then
         if [[ -z "$patch_dir" ]]; then

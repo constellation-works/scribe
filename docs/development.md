@@ -75,9 +75,12 @@ holds the individual cases. The install-target checks in
 named `scribe`, not the Scribe crate. `scripts/tests/check-cleanup-branches.sh`
 builds scratch repositories and checks that `make cleanup-branches CONFIRM=1`
 saves staged and working-tree changes (a second `.index.patch` when they differ)
-and ignored files (a `.ignored.tar`) before removing a worktree. It keeps a
-worktree whose ignored files exceed `CLEANUP_BRANCHES_IGNORED_MAX_BYTES`
-(default 268435456; `0` means no limit) or cannot be saved.
+and ignored files (a `.ignored.tar`) before removing a worktree. Ignored files
+under a directory holding a valid `CACHEDIR.TAG` (Cargo's `target/`) are
+rebuildable output and are not saved; a directory named `target` without a valid
+tag is user data. The script keeps a worktree whose other ignored files exceed
+`CLEANUP_BRANCHES_IGNORED_MAX_BYTES` (default 268435456; `0` means no limit) or
+cannot be saved, and measures that size before it writes the archive.
 `make ci-lint` runs `clippy`. A missing component fails the gate rather than
 skipping it (STD-04 R10); add it with `rustup component add clippy`. The Clippy
 fixtures first fetch the locked kit dependencies, so a cold cargo cache needs
