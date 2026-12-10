@@ -1,4 +1,4 @@
-.PHONY: help build test goldens fmt fmt-check clippy deny structure readme-links docs-index-check docs-index feature-board-check feature-board standards-check ci-fast ci-lint ci install update-plugins clean
+.PHONY: help build test goldens fmt fmt-check clippy deny structure readme-links docs-index-check docs-index feature-board-check feature-board standards-check ci-fast ci-lint ci install update-plugins clean cleanup-branches
 
 CARGO ?= cargo
 # Every build uses the committed Cargo.lock as is; a stale lock fails instead
@@ -16,6 +16,9 @@ STANDARDS_STRICT ?=
 # locally it warns and skips or falls back (STD-04 R10, decision in
 # docs/design/0-scribe/4_decisions.md).
 CI ?=
+# `make cleanup-branches CONFIRM=1` passes `--confirm` to remove selected
+# worktrees and branches; default is a dry run.
+CONFIRM ?=
 
 # $(call missing_tool,<tool>,<what it provides>): fail under CI, else warn.
 define missing_tool
@@ -39,6 +42,7 @@ help:
 	@echo "  make feature-board    Regenerate docs/design/FEATURES.md"
 	@echo "  make ci               Everything above; what CI runs"
 	@echo "  make update-plugins   Refresh the installed Claude Code, Codex and Antigravity plugins from this checkout"
+	@echo "  make cleanup-branches  List every worktree and local branch except the primary and invoking checkouts, main, agent-main and their checked-out branches; CONFIRM=1 force-removes them; do not run on a host where an Orbit drain is in progress (DESTRUCTIVE)"
 	@echo "  make build | fmt | install | clean"
 
 build:
@@ -231,3 +235,11 @@ update-plugins:
 
 clean:
 	$(CARGO) clean
+
+# Destructive with CONFIRM=1: discards in-progress task branches and worktrees (uncommitted work is saved as patches first).
+cleanup-branches:
+ifeq ($(CONFIRM),1)
+	./scripts/cleanup-branches.sh --confirm
+else
+	./scripts/cleanup-branches.sh
+endif
