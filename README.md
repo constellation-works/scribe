@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/logo.svg" alt="scribe logo" width="96" height="96" /></p>
+<p align="center"><a href="https://scribe.constellation-works.com"><img src="assets/logo.svg" alt="scribe" width="96" height="96" /></a></p>
 
-<h1 align="center"><a href="https://github.com/constellation-works/scribe">scribe</a></h1>
+<h1 align="center"><a href="https://scribe.constellation-works.com">scribe</a></h1>
 
 <p align="center">A local record of what you asked to remember.</p>
 
@@ -10,7 +10,7 @@
   <a href="https://github.com/constellation-works/scribe/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/constellation-works/scribe/ci.yml?branch=agent-main" alt="CI" /></a>
 </p>
 
-Scribe keeps the preferences you mark and the chat sessions you choose to catalog on your own machine. Agents can search those records and cite where each one came from with the same command-line tool.
+Scribe keeps the preferences you mark and the chat sessions you choose to catalog on your own machine. Agents search those records and cite where each one came from with the same command-line tool.
 
 Scribe is pre-1.0. It runs on Linux and macOS; a Windows host is not supported.
 
@@ -33,11 +33,11 @@ Agent:   scribe search "stable"
 scribe:  Finds the entry, and quotes your sentence.
 ```
 
-The `#scribe` marker works in Claude Code, Codex and Antigravity. Type `/scribe on` in Claude Code or Antigravity, or the exact `$scribe on` in Codex, to catalog a session. Install each integration from the [documentation](docs/README.md); Antigravity uses a [native plugin](docs/guide/antigravity.md#antigravity-package). Orbit jobs run session distillation, profile refresh and group summaries.
+The `#scribe` marker works in Claude Code, Codex and Antigravity. Type `/scribe on` in Claude Code or Antigravity, or `$scribe on` in Codex, to catalog a session. Install each integration from the [documentation](docs/README.md); Antigravity uses a [native plugin](docs/guide/antigravity.md#antigravity-package). Orbit jobs run session distillation, profile refresh and group summaries.
 
 ## Quick start
 
-**You need:** macOS on arm64 or x86_64, or glibc-based Linux on arm64 or x86_64, and Node 18 or later for npm. The Linux release targets are `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu`.
+**You need:** macOS on arm64 or x86_64, or glibc-based Linux on arm64 or x86_64 (`aarch64-unknown-linux-gnu` or `x86_64-unknown-linux-gnu`), and Node 18 or later for npm.
 
 ```sh
 npm install -g @orbit-tools/scribe
@@ -47,10 +47,12 @@ scribe entry list --tag preferences --status active
 ```
 
 1. `npm install -g @orbit-tools/scribe` downloads the release binary for your platform, checks its SHA-256 and puts `scribe` on `PATH` ([npm package](npm/README.md)).
-2. `scribe init` scaffolds the skill and hooks into a project you already have; use `--provider codex` for Codex. It grants no hook trust: restart the provider and review its hooks, then type `/scribe on` (Claude Code) or `$scribe on` (Codex) to catalog a session. Antigravity uses a [native plugin](docs/guide/antigravity.md#antigravity-package) instead. To mark a sentence or catalog a session, install the Claude Code, Codex or Antigravity package using the [documentation](docs/README.md).
+2. `scribe init` writes the skill and hooks into an existing project (use `--provider codex` for Codex); restart the provider and review its hooks ([project init](docs/guide/project-init.md)).
 3. Read the page from `scribe brief`. An empty data directory still prints it.
 4. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
-5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.
+5. Look something up with `scribe search "<words>"`. It ranks entries, sessions and memory with BM25 and calls no model.
+
+To mark a sentence or catalog a session in chat, install the Claude Code, Codex or Antigravity package from the [documentation](docs/README.md). Antigravity uses a [native plugin](docs/guide/antigravity.md#antigravity-package) instead of `scribe init`.
 
 <details>
 <summary>Install without npm</summary>
@@ -78,51 +80,25 @@ The checksum installer requires `curl`, Perl, and either `sha256sum` or `shasum`
 )
 ```
 
-Replace `vX.Y.Z` with a tag from the [releases](https://github.com/constellation-works/scribe/releases) and run the block, then continue with `scribe init` above. Later releases install with `scribe update`. The block keeps the installer and its checksum in a private temporary directory and removes it on exit, so it never touches files in your current directory. The checksum comes from the same release as the installer: it detects corruption but does not independently authenticate a compromised release. The [installer](install.sh) checks the binary's SHA-256 before it replaces anything, then installs `scribe` to `~/.cargo/bin`. Set `SCRIBE_INSTALL_DIR` to choose another directory, and put it on `PATH`. The installer and `scribe update` keep a persistent `.scribe-install.lock` in that directory, beside the install receipt, so the directory must be writable by you; its parent need not be.
+Replace `vX.Y.Z` with a tag from [releases](https://github.com/constellation-works/scribe/releases) and run the block, then continue with `scribe init` above. Later releases install with `scribe update`. The block stages the installer and checksum in a private temporary directory and removes it on exit, leaving your current directory untouched.
 
-To build from a checkout instead, run `make install` with Rust at or above the `rust-version` in [Cargo.toml](Cargo.toml). It copies the `scribe` binary to `~/.cargo/bin`. `scribe update` does not replace a binary `make install` built: it prints the commands to install a release instead.
+The checksum comes from the same release as the installer: it detects corruption but does not independently authenticate a compromised release. The [installer](install.sh) checks the binary's SHA-256 before replacing anything, then installs `scribe` to `~/.cargo/bin` (or `SCRIBE_INSTALL_DIR`, put on `PATH`). Both keep a persistent `.scribe-install.lock` beside the install receipt, so that directory must be writable by you; its parent need not be ([update guide](docs/guide/update.md#checksum-installer-and-locks)).
+
+To build from a checkout instead, run `make install` with Rust at or above `rust-version` in [Cargo.toml](Cargo.toml). It copies `scribe` to `~/.cargo/bin`. `scribe update` does not replace a binary `make install` built: it prints the commands to install a release instead.
 
 </details>
 
-## Features
-
-### Session groups
-
-A group links sessions working on the same task and keeps eligible typed turns while it is open. Type `/scribe group <slug>` in Claude Code or Antigravity to open or join a project group; in Codex, type `$scribe group <slug>`. Scribe detects the caller from session environment variables, checking Claude Code, Codex, then Antigravity, so you do not need `--provider` just to identify the current session.
-
-```text
-/scribe group release-review
-```
-
-Agents can join with `scribe group join <slug> --author <name>`. See the [group controls, transcript checks and refusal rules](docs/guide/groups.md).
-
-### Terminal output
-
-Terminal lists fit the available width and omit optional columns when needed; the [terminal table spec](docs/design/0-scribe/specs/terminal-tables.md) names them. Detail views wrap long values, and times use a short UTC form: `HH:MM` today and `MM-DD HH:MM` on other days.
-
-### Tags and audit
-
-The shipped tags include `preferences` (alias `preference`), `standard`, and `rule` (alias `rules`). `rule` records operating rules for agents; rules for code or documentation belong under `standard`.
-
-Audited mutating commands that reach admission leave audit lines in `audit.jsonl` beside `scribe.db`, including refusals after admission. Compatibility preflight refusals such as `store_too_new` happen before admission and leave the audit log unchanged. Audit lines record command outcomes, IDs and error codes, not instruction or record text.
-
 ## Learn more
 
-- [Documentation index](docs/INDEX.md) — every repository document and its summary.
-- [Documentation](docs/README.md) — the start page: install each integration, then marks, sessions, groups, commands, your data and settings.
-- [Development](docs/development.md) — where the repository came from, its layout, and the local gates.
-- [Overview](docs/design/0-scribe/1_overview.md) — what scribe is for.
-- [Design](docs/design/0-scribe/2_design.md) — how the pieces work.
-- [Store and configuration](docs/design/0-scribe/specs/store.md) — directory layout and every config key.
-- [Catchers](docs/design/0-scribe/specs/catchers.md) — what a session pass keeps.
-- [Output contract](docs/design/0-scribe/specs/output-contract.md) — JSON shapes, streams and exit status.
+- **[Documentation](docs/README.md)** — the place to begin reading: installs, marks, sessions, groups, commands, your data and settings (also at [scribe.constellation-works.com](https://scribe.constellation-works.com)).
+
+### Reference and design
+
+- [Store and configuration](docs/design/0-scribe/specs/store.md) — directory layout and every `config.toml` key.
+- [Overview](docs/design/0-scribe/1_overview.md) and [design](docs/design/0-scribe/2_design.md) — what scribe is for and how the pieces work.
 - [Architecture](ARCHITECTURE.md) — crate layers, dependency rules and component pages.
-- [Architecture spec](docs/design/0-scribe/specs/architecture.md) — the approved layout by app, amended to match the tree as built.
-- [Changelog](CHANGELOG.md) — notable changes.
-- [Releasing](RELEASING.md) — how a release is prepared, tagged and promoted.
-- [Agent skill](skills/scribe/SKILL.md) — how an agent reads and writes the records.
-- [Orbit plugin](plugin/.orbit-plugin/README.md) — the routine tools and their install.
-- [Codex Orbit package](plugin/orbit-codex/README.md) — the generated variant with additional Codex path settings.
+- [Changelog](CHANGELOG.md) — notable changes across releases.
+- [Documentation index](docs/INDEX.md) — every repository document and its summary.
 
 ## Contributing
 

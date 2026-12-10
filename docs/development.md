@@ -1,93 +1,106 @@
 ---
 type: guide
-summary: For contributors, this covers where the repository came from, its layout, the gate targets with their optional local tools, and the checks for the npm package.
+summary: Repository layout, local and CI gate targets, npm package checks, and background for scribe contributors.
 created_date: 2026-12-09
-updated_date: 2026-12-09
+updated_date: 2026-12-10
+reader: a contributor making a change to scribe
+question: where are the files, what checks do I run, and what tools do those checks need?
 ---
 
 # Developing scribe
 
-For contributors. The [documentation](README.md) is for people who use scribe; the
-[agent guide](../AGENTS.md) holds the rules every change follows.
+Run `make ci-fast`, `make ci-lint`, and `make goldens` from the repository root after editing crates under `crates/`, plugins under `plugin/`, or gates under `scripts/`.
+
+This page is for contributors. The [documentation](README.md) is for people who use scribe, [CONTRIBUTING.md](../CONTRIBUTING.md) lists prerequisites, and [AGENTS.md](../AGENTS.md) holds the rules every change follows.
+
+## Run the checks
+
+Run the local gates from the repository root:
+
+```sh
+make ci-fast
+make ci-lint
+make goldens
+```
+
+Each Makefile target covers one slice of CI:
+
+| Target | What it runs |
+| --- | --- |
+| `make ci-fast` | `fmt-check`, `structure`, `readme-links`, `docs-index-check`, `feature-board-check`, and `standards-check`. Builds no scribe crate, but compiles the Clippy and rustc gate fixtures. |
+| `make ci-lint` | `clippy -D warnings` across the workspace, plus `cargo-deny` supply-chain checks. |
+| `make test` | `cargo nextest` when installed, else `cargo test`, followed by doctests. |
+| `make goldens` | Compares `--help` and CLI output goldens (saved expected outputs) against the built binary. |
+| `make goldens UPDATE=1` | Regenerates the golden files after an intended surface change. |
+| `make docs-index` | Regenerates [docs/INDEX.md](INDEX.md) from document frontmatter. |
+| `make feature-board` | Regenerates [docs/design/FEATURES.md](design/FEATURES.md) from feature overview frontmatter. |
+| `make standards-check` | Runs `docs/standards/check.sh` against the vendored standards. |
+| `make ci` | Runs `ci-fast`, `ci-lint`, `test`, and `goldens`, matching CI. |
+
+`clippy` is required, not optional. A missing component fails `make ci-fast` and `make ci-lint` rather than skipping (STD-04 R10); install it with `rustup component add clippy`.
+
+`cargo-deny` and `cargo-nextest` are optional locally: the Makefile warns and skips or falls back. CI installs both at pinned versions, and a missing tool fails there.
+
+## Repository layout
+
+[ARCHITECTURE.md](../ARCHITECTURE.md) gives the crate layers and dependency rules. The top of the tree holds:
+
+| Path | What it holds |
+| --- | --- |
+| `crates/scribe/` | The `scribe` binary crate. |
+| `crates/scribe-core/` | Subject apps, runtime ports, and host composition. |
+| `crates/scribe-store/` | `scribe.db`, repositories, and record contracts. |
+| `crates/scribe-tools/` | Transcript, marker, payload, and window functions for hooks and activities. |
+| `plugin/claude-code/` | Claude Code hooks and the `/scribe` command. |
+| `plugin/codex/` | Codex plugin. |
+| `plugin/antigravity/` | Native Antigravity plugin and hook wrapper. |
+| `plugin/.orbit-plugin/` | Canonical Orbit plugin. |
+| `plugin/orbit-codex/` | Generated Orbit plugin with additional Codex path settings. |
+| `npm/` | npm proxy that downloads and verifies a release binary. |
+| `skills/scribe/` | Canonical agent skill, embedded by `scribe init`. |
+| `docs/design/0-scribe/` | Product design, decisions, and specifications. |
+| `scripts/` | Gates run by `make ci-fast` (structure, links, docs index, feature board) plus install, sync, and cleanup scripts. |
+
+## Checks for the npm package
+
+The [npm package](../npm/README.md) has its own checks that need Node and npm and are not part of `make ci`:
+
+| Command | What it checks |
+| --- | --- |
+| `npm test --prefix npm` | Runs the npm package fixture tests. |
+| `scripts/smoke-npm-install.sh --local-package-check` | Packs the package and drives it offline with a fixture binary. |
+| `scripts/smoke-npm-install.sh --local-binary-check target/release/scribe` | Packs and drives the package offline with a built release binary. |
+
+The `smoke npm install` workflow runs the first two checks on pull requests that change the package, and verifies a published version on request. See [Releasing](../RELEASING.md#publish-to-npm) for publication.
+
+## Documented command checks
+
+Every line starting with `scribe ` in the root [README](../README.md), [guide](guide.md), and [guide pages](guide/README.md) is parsed by `every_documented_command_line_parses` (`crates/scribe/src/tests/cli.rs`), alongside `--help` examples. Keep every documented command line a real, parseable command.
+
+## How the structure fixtures work
+
+`make ci-fast` runs `make structure`, which executes fixture test scripts without building the Scribe crates.
+
+### Gate fixtures (`scripts/tests/check-gate.sh`)
+
+Clippy boundary fixtures run `cargo clippy` and require the `clippy` component. They first fetch the locked kit dependencies, so a cold Cargo cache needs network for that step; CI installs `clippy` with its pinned toolchain.
+
+Terminal-guard alias-scoping fixtures compile with `rustc --edition=2024 --emit=metadata` and need only `rustc`. Neither group builds the Scribe crate; `scripts/tests/check-gate.sh` holds the individual cases.
+
+### Install-target fixtures (`scripts/tests/check-make-install.sh`)
+
+The `make install` checks compile a one-file fixture crate named `scribe`, not the Scribe crate itself.
+
+### Branch-cleanup fixtures (`scripts/tests/check-cleanup-branches.sh`)
+
+This script builds scratch repositories and verifies that `make cleanup-branches CONFIRM=1` saves staged and working-tree changes (writing a second `.index.patch` when they differ) and ignored files (as `.ignored.tar`) before removing a worktree.
+
+Ignored files under a directory holding a valid `CACHEDIR.TAG` (a cache-directory marker that Cargo writes in `target/`) are rebuildable output and are not saved; a `target` directory without a valid tag counts as user data.
+
+Cleanup keeps a worktree whose other ignored files cannot be saved or exceed `CLEANUP_BRANCHES_IGNORED_MAX_BYTES` (default `268435456`; `0` means no limit), measuring that size before writing the archive.
 
 ## Where this repository came from
 
-This repository was created from the constellation Rust CLI template, either
-with GitHub's "Use this template" on `constellation-works/rust-cli-template`
-followed by `scripts/rename-template.sh <name>`, or inside the constellation
-umbrella by `operations/scripts/new-rust-cli.sh`. The template's note example
-has been replaced by scribe's domain. The structure, gates and tests remain
-the pattern (STD-01 CLI surface, STD-02 Rust architecture, STD-03 concurrency
-and process safety, STD-04 testing and verification, STD-05 security
-boundaries), vendored under [docs/standards/](standards/README.md).
+This repository was created from the constellation Rust CLI template, either via GitHub's "Use this template" on `constellation-works/rust-cli-template` followed by `scripts/rename-template.sh <name>`, or inside the constellation umbrella via `operations/scripts/new-rust-cli.sh`.
 
-## Layout
-
-[ARCHITECTURE.md](../ARCHITECTURE.md) is the layer list and the dependency
-rules. The top of the tree:
-
-```text
-crates/scribe/         the scribe binary
-crates/scribe-core/    apps, runtime and composition
-crates/scribe-store/   scribe.db, repositories and record contracts
-crates/scribe-tools/   transcript, marker, payload and window functions for hooks and activities
-plugin/claude-code/    Claude Code hooks and the /scribe command
-plugin/codex/          Codex plugin
-plugin/.orbit-plugin/  Orbit plugin
-plugin/orbit-codex/    generated Orbit plugin with additional Codex path settings
-npm/                   npm proxy that downloads and verifies a release binary
-skills/scribe/         canonical skill, embedded by scribe init
-docs/design/0-scribe/    design, decisions and specs
-scripts/               gates run by make ci-fast (structure, README links, feature board)
-```
-
-## Development
-
-```sh
-make ci-fast          # fmt, structure checks, README links, feature-board check, standards-check; builds no scribe crate, but compiles the Clippy and rustc fixtures
-make ci-lint          # clippy -D warnings, plus cargo-deny
-make test             # nextest when installed, else cargo test; then doctests
-make goldens          # compare help and output with the built binary
-make goldens UPDATE=1 # regenerate after an intended surface change
-make feature-board    # regenerate docs/design/FEATURES.md
-make ci               # all of the above; what CI runs
-```
-
-`cargo-deny` and `cargo-nextest` are optional locally (the Makefile warns and
-skips or falls back). CI installs both at pinned versions, and there a missing
-tool fails. `make standards-check` runs `docs/standards/check.sh`.
-
-The [npm package](../npm/README.md) has its own checks, which need Node and npm
-and are not part of `make ci`: `npm test --prefix npm` runs the fixture tests,
-and `scripts/smoke-npm-install.sh --local-package-check` packs the package and
-drives it offline. `--local-binary-check target/release/scribe` does the same
-with a built binary. The `smoke npm install` workflow runs the first two on pull
-requests that change the package, and checks a published version on request.
-[Releasing](../RELEASING.md#publish-to-npm) covers publication.
-
-`clippy` is required, not optional. `make ci-fast` compiles the fixtures that
-`structure` runs (`scripts/tests/check-gate.sh`): Clippy boundary fixtures use
-`cargo clippy` and need the `clippy` component, while terminal-guard
-alias-scoping fixtures compile with `rustc --edition=2024 --emit=metadata` and
-need only `rustc`. Neither fixture group builds the Scribe crate; the script
-holds the individual cases. The install-target checks in
-`scripts/tests/check-make-install.sh` also compile a one-file fixture crate
-named `scribe`, not the Scribe crate. `scripts/tests/check-cleanup-branches.sh`
-builds scratch repositories and checks that `make cleanup-branches CONFIRM=1`
-saves staged and working-tree changes (a second `.index.patch` when they differ)
-and ignored files (a `.ignored.tar`) before removing a worktree. Ignored files
-under a directory holding a valid `CACHEDIR.TAG` (Cargo's `target/`) are
-rebuildable output and are not saved; a directory named `target` without a valid
-tag is user data. The script keeps a worktree whose other ignored files exceed
-`CLEANUP_BRANCHES_IGNORED_MAX_BYTES` (default 268435456; `0` means no limit) or
-cannot be saved, and measures that size before it writes the archive.
-`make ci-lint` runs `clippy`. A missing component fails the gate rather than
-skipping it (STD-04 R10); add it with `rustup component add clippy`. The Clippy
-fixtures first fetch the locked kit dependencies, so a cold cargo cache needs
-network for that step. CI installs `clippy` with its pinned toolchain.
-
-Every line in the root [README](../README.md) and every command example in the
-[guide](guide.md) and the [guide pages](guide/README.md) that starts with `scribe ` is parsed by
-`every_documented_command_line_parses` (`crates/scribe/src/tests/cli.rs`), so
-those lines have to stay real commands. The same test parses the examples in
-`--help`.
+The template's note example was replaced by scribe's domain. The structure, gates, and tests follow the adopted standards (STD-01 CLI surface, STD-02 Rust architecture, STD-03 concurrency and process safety, STD-04 testing and verification, STD-05 security boundaries), vendored under [docs/standards/](standards/README.md).

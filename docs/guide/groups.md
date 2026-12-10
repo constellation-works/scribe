@@ -13,13 +13,14 @@ Type `/scribe group <slug>` in a session to join the open project group titled `
 
 ## Join a group
 
-Type `/scribe group <slug>` in a session to create an open `project` group titled `<slug>` in the working directory's project if absent and join the calling session on an automatic **seat** (the named slot a session holds in a group, with role `member`).
+A group links sessions working on the same task and keeps eligible typed turns while it is open. Type `/scribe group <slug>` in Claude Code or Antigravity (or `$scribe group <slug>` in Codex; see [Codex forms](#codex-forms)) to create an open `project` group titled `<slug>` in the working directory's project if absent and join the calling session on an automatic **seat** (the named slot a session holds in a group, with role `member`).
 
 Typing `/scribe group <slug>` from another session joins the same existing open group. A session stays in one group at a time until it leaves with `scribe group leave`; non-typed prompts are refused.
 
-An agent joining from the CLI can pick a seat name directly:
+An agent joining from the CLI can use an automatic seat or pick a seat name directly with `--as`:
 
 ```sh
+scribe group join <slug> --author <name>
 scribe group join <group> --as reviewer --author aide
 ```
 
@@ -73,4 +74,4 @@ Group CLI commands infer the calling session from environment variables in this 
 | 2 | `CODEX_THREAD_ID` | Codex |
 | 3 | `ANTIGRAVITY_CONVERSATION_ID` | Antigravity |
 
-Inside Antigravity, `ANTIGRAVITY_CONVERSATION_ID` identifies the calling session for group commands. Passing an explicit `--provider` selects only that provider's session variable and does not fall back to the others.
+Inside Antigravity, `ANTIGRAVITY_CONVERSATION_ID` identifies the calling session for group commands. Because scribe checks these variables in order, you do not need `--provider` just to identify the current session. Passing an explicit `--provider` selects only that provider's session variable and does not fall back to the others.

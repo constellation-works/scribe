@@ -41,6 +41,16 @@ A **proposal** is a candidate record scribe suggests from a session or review, w
 
 An agent may retire or forget your entry, or approve or reject a claim a [session pass](sessions.md) proposed, only on your checked instruction: `--session` and `--instruction` naming one of your last three typed turns from the last 30 minutes. The [scribe skill](../../skills/scribe/SKILL.md) holds the procedure.
 
+## Shipped tags
+
+These built-in tags ship with [catchers](#catchers) already configured:
+
+| Tag | Aliases | What it holds |
+| --- | --- | --- |
+| `preferences` | `preference`, `pref` | Standing preferences you want agents to follow. |
+| `rule` | `rules` | Operating rules for agents across sessions and hosts. |
+| `standard` | — | Rules for how code or documentation is written. |
+
 ## Catchers
 
 A **catcher** is a tag configuration that decides what a [session pass](sessions.md) (the background job that reads opted-in sessions) catches from transcripts. Each tag's `[tags.<tag>.capture]` table in `config.toml` (the configuration file in your [data directory](data.md)) sets four things:

@@ -65,3 +65,5 @@ Each representation carries these fields:
 | Exported record (`scribe export`) | Omits `phase` and the pairing `id`; adds `format` and the `author` compatibility alias. |
 
 The audit log contains identifiers and audit metadata only: instruction text and record text are never logged.
+
+Audited mutating commands that reach admission leave audit lines in `audit.jsonl`, including refusals after admission. Compatibility preflight refusals such as `store_too_new` happen before admission and leave the audit log unchanged.
