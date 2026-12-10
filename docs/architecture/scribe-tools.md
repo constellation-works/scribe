@@ -1,34 +1,37 @@
 ---
 type: architecture
 summary: Component architecture for scribe-tools, covering host transcript discovery and parsing, markers, payloads, activity contracts, and module ordering.
+reader: a contributor adding or changing a transcript, marker, payload, activity, or text utility
+question: what does scribe-tools own, how are its modules ordered, and what rules keep it stateless?
 created_date: 2026-12-09
-updated_date: 2026-12-09
+updated_date: 2026-12-10
+last_validated: 2026-12-10
 ---
 
 # `scribe-tools`
 
-`scribe-tools` holds the stateless host, transcript, marker, window, payload, project, activity-shape, and text primitives shared by hooks and Orbit routines. For design intent, see [the architecture spec](../design/0-scribe/specs/architecture.md) and [the catchers spec](../design/0-scribe/specs/catchers.md).
+`scribe-tools` holds the stateless host-file, transcript, marker, window, payload, project, Orbit activity-shape, and text utilities shared by hooks and routines, ordered strictly across 14 modules and depending only on `scribe-store`.
 
 ## What it owns
 
-- Host filesystem adapter (`fs.rs`, the crate's sole `std::fs` user) and host naming (`host.rs`).
-- Provider transcript discovery, provenance-checked reading, parsing, and project attribution (`transcript/`).
-- Pass window slicing (`window.rs`), `#scribe` markers and `/scribe` control lines (`marker.rs`, `marker/control.rs`), user-origin verification (`origin.rs`), hook payload decoding (`payload.rs`), and git-based project lookup (`project.rs`).
-- Pure request/answer shapes and validation for Orbit activities: `group_close.rs`, `memory_refresh.rs`, `session_distill.rs` (`session_distill/check.rs`), `activity_output.rs`, and `voice.rs`.
-- Text primitives (`text/`): tokens, normalization, verbatim matching, claims, and triggers.
+A **tool** here is a pure or read-only host helper that decides no product policy and never writes the store. Callers pass every resolved root, timestamp, and capture position as explicit arguments, keeping every tool deterministic.
 
-Tools decide no product policy and never call `Store::write`; callers pass every resolved root, timestamp, and `Tx` as explicit arguments.
+- **Host filesystem and naming (`fs.rs`, `host.rs`):** `fs.rs` is the crate's sole `std::fs` user (opening host files beneath a root without following links); `host.rs` reads host names and shared host files.
+- **Provider transcripts (`transcript/`):** Discovery, provenance-checked reading, provider parsing, and project attribution.
+- **Turn and hook parsing (`window.rs`, `marker.rs`, `marker/control.rs`, `origin.rs`, `payload.rs`, `project.rs`):** Pass window slicing, `#scribe` markers and `/scribe` control lines, user-origin checks, hook payload decoding, and git-based project lookup.
+- **Orbit activity shapes (`group_close.rs`, `memory_refresh.rs`, `session_distill.rs`, `session_distill/check.rs`, `activity_output.rs`, `voice.rs`):** Pure request/answer contracts and validation for Orbit agent activities.
+- **Text primitives (`text/`):** Tokens, normalization, verbatim matching, claims, and triggers.
 
 ## Main modules
 
-```
+```text
 lib.rs                           crate root declarations and compatibility imports
 fs.rs                            the crate's only file access
 activity_output.rs               the model's answer inside an Orbit agent activity's step output
 host.rs                          the host's name and the host-file reads the tools share
 transcript/                      discovery, provenance-checked reads, provider parsing and project attribution
 window.rs                        a pass's window over a transcript, and its limits
-marker.rs, marker/control.rs   `#scribe` markers, settling lines, `/scribe` control lines
+marker.rs, marker/control.rs     `#scribe` markers, settling lines, `/scribe` control lines
 origin.rs                        whether a prompt was typed by the user
 payload.rs                       hook payloads -> typed events
 project.rs                       a working directory's project, from git's own files
@@ -42,19 +45,34 @@ text/                            tokens, normalization, verbatim comparison, cla
 
 ### In-layer module order
 
-The top-level modules of `scribe-tools` (14 modules) import only strictly earlier modules in this order (STD-02 R39):
+The 14 top-level modules import only strictly earlier modules in this declared order so utilities stay acyclic (STD-02 R39):
 
-```
+```text
 activity_output < fs < host < origin < text < voice < marker < project < payload < transcript < window < group_close < memory_refresh < session_distill
 ```
 
 ## Dependencies
 
-- **Internal:** `scribe-store` (for record contracts and capture position / repository reads).
-- **Banned:** `clap`, `tracing-subscriber`, any terminal crate, `rusqlite`, `cw-sqlite`, `tempfile` (normal/build dependencies).
-- **Guards:** `scribe-tools` never names `scribe_core`, never calls `Store::write`, never reads environment variables, never spawns subprocesses, never reads the clock or draws randomness, and is barred from `std::net` socket types via `clippy.toml`. `fs.rs` holds item-scoped `#[expect(clippy::disallowed_methods)]` attributes on its wrapped handle types and forwarded `std::fs` operations.
-- **Test support:** Declares no feature of its own; its dev-dependency on `scribe-store` turns on `scribe-store`'s `test-support` feature.
+- **Internal:** `scribe-store` (for record contracts, `ClaudeCapturePosition`, and `digest` helpers).
+- **Banned:** `clap`, `tracing-subscriber`, terminal crates, `rusqlite`, `cw-sqlite`, and `tempfile` in normal and build dependencies.
+
+### Guards
+
+| Rule | How it is enforced | Why |
+|---|---|---|
+| No `scribe_core` import | `scripts/check-dependency-direction.sh` | The core calls tools; tools never call back up. |
+| No `Store::write` calls | `scripts/check-dependency-direction.sh` | Tools never mutate persisted state. |
+| No clock or randomness | `scripts/check-dependency-direction.sh` | Callers pass timestamps explicitly so tools stay deterministic. |
+| No env reads, subprocesses, or sockets | `clippy.toml` (`std::env`, `std::process`, `std::net`) | Keeps host configuration and process lifecycles in `scribe-core`. |
+| Single file-access adapter | `fs.rs` holds item-scoped `#[expect(clippy::disallowed_types)]` on wrapped handles and `#[expect(clippy::disallowed_methods)]` on forwarded `std::fs` calls. | Routes every host-file open through provenance and symlink checks. |
+| No stdout/stderr prints | `lib.rs` denies `clippy::print_stdout` and `clippy::print_stderr`. | Keeps output in `scribe`. |
+
+### Test support
+
+`scribe-tools` declares no feature of its own; its dev-dependency on `scribe-store` enables `scribe-store`'s `test-support` feature.
 
 ## Entry points
 
 - `crates/scribe-tools/src/lib.rs`: exports all 14 tool modules (`activity_output`, `fs`, `group_close`, `host`, `marker`, `memory_refresh`, `origin`, `payload`, `project`, `session_distill`, `text`, `transcript`, `voice`, `window`).
+
+For design intent, see [the architecture spec](../design/0-scribe/specs/architecture.md) and [the catchers spec](../design/0-scribe/specs/catchers.md).
