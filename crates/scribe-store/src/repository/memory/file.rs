@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{FileOp, MILESTONES_DIR, MemoryFiles, NOW_DIR, PROFILE_FILE};
+use super::{FileOp, MILESTONES_DIR, MemoryFiles, NOW_DIR, PORTRAIT_FILE, PROFILE_FILE};
 use crate::codec;
 use crate::driver::file;
 use crate::driver::sqlite::DB_FILE;
@@ -134,13 +134,18 @@ impl<'r> Files<'r> {
     }
 
     pub(super) fn profile_text(&self) -> Result<Option<String>> {
-        let path = self.dir().join(PROFILE_FILE);
-        if !cw_fs::inspect_dir(&self.dir())? || !cw_fs::inspect_file(&path)? {
-            return Ok(None);
-        }
-        String::from_utf8(file::read(&path)?)
-            .map(Some)
-            .map_err(|e| Error::corrupt(&path, e))
+        self.text(PROFILE_FILE)
+    }
+
+    pub(super) fn portrait_text(&self) -> Result<Option<String>> {
+        self.text(PORTRAIT_FILE)
+    }
+
+    /// Replace `memory/portrait.md` with `text`, atomically.
+    pub(super) fn write_portrait(&self, text: &str) -> Result<()> {
+        self.prepare()?;
+        cw_fs::write_atomic(&self.dir().join(PORTRAIT_FILE), text.as_bytes())?;
+        Ok(())
     }
 
     /// Every memory file a write needs, refusing one that does not parse:
@@ -190,6 +195,17 @@ impl<'r> Files<'r> {
         // A format-24 `m-<n>.md` operation a journal from before phase 8
         // left is applied but not read: the next store write archives the file.
         Ok(())
+    }
+
+    /// The text of `memory/<name>`, when it is a file.
+    fn text(&self, name: &str) -> Result<Option<String>> {
+        let path = self.dir().join(name);
+        if !cw_fs::inspect_dir(&self.dir())? || !cw_fs::inspect_file(&path)? {
+            return Ok(None);
+        }
+        String::from_utf8(file::read(&path)?)
+            .map(Some)
+            .map_err(|e| Error::corrupt(&path, e))
     }
 }
 

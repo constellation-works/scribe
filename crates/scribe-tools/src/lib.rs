@@ -10,6 +10,7 @@
 //!   and the `/scribe` control line ([`marker::control`]);
 //! - [`origin`]: the origin guard, whether a turn was plainly typed;
 //! - [`window`]: the messages a session pass reads and the window it sends;
+//! - [`portrait`]: the portrait's sample, checks and file, pure;
 //! - [`activity_output`]: the model's answer inside an Orbit agent activity's
 //!   step output;
 //! - [`fs`]: the crate's file-system access, the only module naming
@@ -32,6 +33,7 @@ pub mod marker;
 pub mod memory_refresh;
 pub mod origin;
 pub mod payload;
+pub mod portrait;
 pub mod project;
 pub mod session_distill;
 #[cfg(test)]

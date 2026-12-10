@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-09
+updated_date: 2026-12-10
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
@@ -104,6 +104,8 @@ upgrade step ([output contract](./specs/output-contract.md)).
 | `scribe.session-rebuild-finish` | `mutating` | `false` | `none` | record replacement or rebase status |
 | `scribe.consistency-scan` | `mutating` | `false` | `none` | consistency scan report |
 | `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply` | `mutating` | `false` | `none` | refresh inputs and result |
+| `scribe.portrait-prepare` | `read_only` | `false` | `none` | the portrait's sample and numbering, or `too_little` ([portrait design](../portrait/2_design.md)) |
+| `scribe.portrait-apply` | `mutating` | `false` | `none` | `memory/portrait.md` written, or a retry with its `portrait_*` code |
 | `scribe.group-close-prepare` | `read_only` | `false` | `none` | open group: `{id, closed: false, evidence: {title, handoffs, turns}, related, evidence_sha256, instructions, crew}`; closed group: `{id, closed: true, crew}` |
 | `scribe.group-close-apply` | `mutating` | `false` | `none` | `{group: <closed group record>, changed: <boolean>}`; input requires `summary` and `evidence_sha256` |
 
@@ -2118,7 +2120,8 @@ model step is an Orbit `agent_loop` activity, and the crew that runs it is a
 plugin config key (`plugin/.orbit-plugin/plugin.yaml` `spec.config.defaults`,
 `schemas/config.json`). The job's prepare tool reads the key and returns the
 crew in its output; the job passes that crew to the activity as `crew`. A key
-that is unset or blank falls back to `haiku` in the prepare tool.
+that is unset or blank falls back to its default in the table below in the
+prepare tool.
 
 | Use | Plugin config key | Default | Job and activity | Activity limit |
 |---|---|---|---|---|
@@ -2126,8 +2129,9 @@ that is unset or blank falls back to `haiku` in the prepare tool.
 | Session header compression (the same three jobs) | `session_header_crew` | `haiku` | `scribe_session_header_compress` | 120 s wall clock; step 300 s |
 | Memory profile refresh (`memory refresh`) | `profile_refresh_crew` | `haiku` | `scribe-memory-refresh`: `scribe_profile_refresh` (and `refresh_retry`) | 120 s wall clock; step 300 s |
 | Group close summary | `group_summary_crew` | `haiku` | `scribe-group-close`: `scribe_group_summarize` | 120 s wall clock; step 300 s |
+| Portrait read ([portrait design](../portrait/2_design.md)) | `portrait_crew` | `sonnet` | `scribe-portrait`: `scribe_portrait_read` (and `read_retry`) | 600 s wall clock; step 600 s |
 
-Orbit crews choose the provider, model and effort. Configure the four crew
+Orbit crews choose the provider, model and effort. Configure the five crew
 settings in the Orbit plugin. Scribe carries `[user] name` and the active
 `[instructions]` overrides to the activities. Its `config.toml` contains
 redaction settings and rejects the retired model tables. See the
@@ -8041,10 +8045,11 @@ Current surfaces:
     - `scribe.session-catalog-begin`
     - `scribe.session-rebuild-prepare`, `scribe.session-rebuild-apply`, `scribe.session-rebuild-finish`
     - `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply`
+    - `scribe.portrait-prepare`, `scribe.portrait-apply` (added later; [portrait design](../portrait/2_design.md))
     - `scribe.group-close-prepare`, `scribe.group-close-apply`
   - `agent_loop` activities (`fsProfile: reviewer`, `require_response_envelope: true`, `tools: []`):
-    - `scribe_session_distill`, `scribe_session_header_compress`, `scribe_profile_refresh`, `scribe_group_summarize`
-  - Jobs: `scribe-consistency` (unchanged), `scribe-session-pass`, `scribe-session-catalog`, `scribe-session-rebuild`, `scribe-memory-refresh`, `scribe-group-close`.
+    - `scribe_session_distill`, `scribe_session_header_compress`, `scribe_profile_refresh`, `scribe_group_summarize`, `scribe_portrait_read`
+  - Jobs: `scribe-consistency` (unchanged), `scribe-session-pass`, `scribe-session-catalog`, `scribe-session-rebuild`, `scribe-memory-refresh`, `scribe-group-close`, `scribe-portrait`.
   - Routines (seeded `enabled: false`): `consistency`, `session-pass`, `memory-refresh`.
 - **CLI (`scribe`)**:
   - `group evidence <id> [--quote '<span>'] [--json]` and `group close <id> [--quote '<span>'] (--summary <text> | --summary - | --no-summary) [--if-evidence <sha256>]`

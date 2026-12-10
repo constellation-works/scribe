@@ -36,8 +36,10 @@ pub(super) const MEMORY_EXAMPLES: &str = "\
 Memory is one fixed shape: memory/profile.md, rebuilt weekly by the
 scribe-memory-refresh Orbit job; memory/now/, dated things the user plans,
 attends or must meet, written by the session pass of a session switched on
-with /scribe on; and memory/milestones/. It describes, it never binds: rules
-are their preferences entries.
+with /scribe on; and memory/milestones/. memory/portrait.md, a model's cold
+read of a sample of the user's typed messages, is written by the
+scribe-portrait Orbit job. Memory describes, it never binds: rules are their
+preferences entries.
 
 Examples:
   scribe memory show

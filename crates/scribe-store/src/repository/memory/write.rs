@@ -23,6 +23,19 @@ thread_local! {
 }
 
 impl Memory<'_, ReadWrite> {
+    /// Replace `memory/portrait.md` with `text` in the write under way
+    /// (docs/design/portrait/2_design.md §4). The file is written whole, at
+    /// once; no row or journal records it, and no revision of the earlier
+    /// portrait is kept.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn replace_portrait(&self, text: &str) -> Result<()> {
+        self.files().write_portrait(text)?;
+        self.context.stamp()
+    }
+
     /// One memory write in the write under way: `f` reads the rows and the
     /// files as the open journals leave them and returns what to commit,
     /// which is journaled, and applied to the files once the write commits.

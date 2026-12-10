@@ -14,7 +14,7 @@ use crate::driver::sqlite::{
 };
 use crate::entry::Speaker;
 use crate::error::{Error, Result};
-use crate::message::{MessageMatch, MessageSearch, NewMessage};
+use crate::message::{MessageMatch, MessageSearch, NewMessage, StoredTurn};
 use crate::repository::tombstone::is_forgotten;
 use crate::session::SessionId;
 
@@ -30,6 +30,30 @@ impl<A: Access> Messages<'_, A> {
             return Ok(MessageSearch::default());
         }
         search_messages(read.root, tokens, None)
+    }
+
+    /// The user's typed turns written at or after `since`, oldest first:
+    /// the turns a session pass kept, never one held only on group consent
+    /// or one of a forgotten session. Read-only: no lock, no write; a
+    /// missing database holds none.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn user_turns_since(&self, since: OffsetDateTime) -> Result<Vec<StoredTurn>> {
+        let read = A::read_context(&self.context);
+        if !read.root_exists()? {
+            return Ok(Vec::new());
+        }
+        let (mut turns, _) = ReadContext::read_database(read.root, read_user_turns)?;
+        let forgotten = crate::repository::tombstone::read_forgotten(read.root)?;
+        turns.retain(|turn: &StoredTurn| {
+            turn.at >= since
+                && forgotten
+                    .as_ref()
+                    .is_none_or(|gone| !gone.contains_key(&turn.session))
+        });
+        Ok(turns)
     }
 }
 
@@ -342,6 +366,47 @@ fn read_matches(
         });
     }
     Ok(matches)
+}
+
+fn read_user_turns(conn: &Connection, version: u32, path: &Path) -> Result<Vec<StoredTurn>> {
+    if version == 0 {
+        return Ok(Vec::new());
+    }
+    // `group_only` arrived with schema 11; before it every row was a pass's.
+    let group_only = if version >= 11 {
+        "AND group_only = 0"
+    } else {
+        ""
+    };
+    let mut select = conn
+        .prepare(&format!(
+            "SELECT session, message, at, text FROM messages
+             WHERE role = 'user' {group_only}
+             ORDER BY at, id"
+        ))
+        .map_err(|e| db_error("read", path, e))?;
+    let rows = select
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(|e| db_error("read", path, e))?;
+    let mut turns = Vec::new();
+    for row in rows {
+        let (session, message, at, text) = row.map_err(|e| db_error("read", path, e))?;
+        let corrupt = |what: &str| Error::corrupt(path, format!("a message row has {what}"));
+        turns.push(StoredTurn {
+            session: session.parse().map_err(|_| corrupt("a bad session id"))?,
+            message,
+            at: OffsetDateTime::parse(&at, &Rfc3339).map_err(|_| corrupt("a bad time"))?,
+            text,
+        });
+    }
+    Ok(turns)
 }
 
 /// An FTS5 query: each token as a quoted prefix, any of them.

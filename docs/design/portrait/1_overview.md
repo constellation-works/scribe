@@ -5,8 +5,8 @@ created_date: 2026-12-08
 updated_date: 2026-12-10
 last_validated: 2026-12-10
 status: Accepted
-stage: designing
-next: Build stage 1, the job and the file [ORB-34440]
+stage: building
+next: Stage 2, the weekly profile job reads the portrait's lines (no task yet)
 feature: portrait
 doc_role: overview
 type: design
@@ -14,7 +14,7 @@ summary: A portrait is a model's cold read of a sample of the user's own typed m
 tags: [portrait]
 paths: ["docs/design/portrait/**"]
 related_features: [0-scribe]
-related_artifacts: [ORB-34427, ORB-34327]
+related_artifacts: [ORB-34427, ORB-34327, ORB-34440]
 ---
 
 # Portrait — Overview
@@ -104,7 +104,7 @@ messages scribe holds                 scribe-portrait job              every ses
 ## Task References
 
 - [ORB-34427] — wrote this design.
-- [ORB-34440] — builds stage 1.
+- [ORB-34440] — built stage 1: the job, the file and `scribe memory show portrait`.
 - [ORB-34327] — wrote the expectations design this one replaces.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

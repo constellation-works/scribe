@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-08
+updated_date: 2026-12-10
 last_validated: 2026-11-29
 ---
 
@@ -100,7 +100,7 @@ proposal's quote line).
 | `tag list` | `name entries stale_after_days aliases description`, (S12) `source` (`config` or `store`), then `action` (`free` or `ask-first`, with `,quote` when the tag requires a quote), `retired` and `rejected` (counts of agent entries); the last three are `-` for a tag that is not an action tag; (format 11) then `route` (the tag's capture route, `propose` or `write`, or `-` when it has no capture rules) |
 | `tag show <tag>` (format 11) | one `<field>\t<value>\t<origin>` line each for `tag`, `source`, `aliases`, `description`, `stale_after_days`, `action` (`free`/`ask-first`, with `,quote`, or `-`), then the capture rules `from`, `route`, `triggers` (quoted, comma separated), `criteria`, `not` and (phase 2) `max_open`; `origin` is `shipped`, `config <file>:<line>` or `none` (an unset rule's value is `-`), and `-` for the first six. The table prints `<field> <value>  (<origin>)` |
 | `scribe search` (S11) | `cite kind score updated title snippet` (`score` to three decimals; the table cites a session by its display id, `session:s-<n>` or `session:s-<n>#<n>` as the plain line does, which `session show` accepts, and `title` and `snippet` share the width on a terminal; (ORB-26246) an entry an agent approved on Daniel's instruction ends its snippet, in every mode, with ` \| approved by <agent> on your instruction "<quote>" (<session>, <date>)`) |
-| `memory show <id>` (format 25) | `<id>\t<kind>\t<date or ->\t<title or ->` (`kind` `profile`, `now` or `milestone`), then one `text\t<line>` line per line of its text; the table prints the item's fields one per line (`id kind date now_kind title text sources updated raised`, `-` when empty). `memory show` with no id prints the memory block (below), not rows |
+| `memory show <id>` (format 25) | `<id>\t<kind>\t<date or ->\t<title or ->` (`kind` `profile`, `portrait`, `now` or `milestone`), then one `text\t<line>` line per line of its text; the table prints the item's fields one per line (`id kind date now_kind title text sources updated raised`, `-` when empty), and for the profile and the portrait the file itself after `id` and `kind` (and the profile's `as_of`). `memory show` with no id prints the memory block (below), not rows |
 | `transcript list` *(S14)* | `session project user_turns bytes started ended first_prompt` (table headers `USER TURNS` and `FIRST PROMPT`) |
 
 Decision hit titles identify the decider (`decision, by the user` or `decision, by <agent>`); legacy decisions without a decider say `decision, decider unknown`. Open-item titles include their state (`open-item, <state>`). Hidden records retain the existing visibility rules.
@@ -709,7 +709,9 @@ the message lists up to ten candidates, sorted, and how many more), `user_only`,
 `session_cataloged`, `transcript_not_found`, (format 19) `memory_not_found`,
 `memory_not_now`, (format 25) `memory_changed`, `revision_not_found`,
 `profile_shape`, `profile_pinned`, `profile_too_long`,
-`profile_unknown_link`, `profile_sensitive`, `profile_named`, `profile_milestone`, (phase 6)
+`profile_unknown_link`, `profile_sensitive`, `profile_named`, `profile_milestone`,
+(portrait, from `scribe.portrait-apply`) `portrait_unknown_cite`,
+`portrait_thin_line`, `portrait_shape`, `portrait_sensitive`, (phase 6)
 `migrate_blocked`, `export_target_exists` (phases 6–7 also had
 `export_needs_migrate`, removed in phase 8), `session_forgotten` (a record write to a forgotten session, or switching it
 on), `handoff_shape` and `handoff_too_long` (a `handoff` entry whose body
@@ -1172,12 +1174,17 @@ shown is its latest committed revision until the next memory write), a
 skipped file that does not parse, a `read-only copy`, and `N format-24
 memory item(s) not read; the next store write archives them` (phase 8).
 
-`memory show <id>` prints one file: `profile`, or a `now` or milestone
-stem. JSON is `{"id", "kind", "date", "now_kind", "title", "text",
-"sources", "updated", "raised", "as_of"}` (`kind` `profile`, `now` or
-`milestone`; `now_kind` `deadline`, `event` or `plan` for a `now` item;
+`memory show <id>` prints one file: `profile`, `portrait`, or a `now` or
+milestone stem. JSON is `{"id", "kind", "date", "now_kind", "title", "text",
+"sources", "updated", "raised", "as_of"}` (`kind` `profile`, `portrait`,
+`now` or `milestone`; `now_kind` `deadline`, `event` or `plan` for a `now` item;
 `raised` `null` or `{"at", "session"}`; `as_of` the profile's revision
-date; fields that do not apply are `null`). `memory show --revision <n>`
+date; fields that do not apply are `null`). `portrait` is
+`memory/portrait.md` whole in `text`, its header naming its date, window,
+messages read, messages left out for no reply and model
+([portrait design §4](../../portrait/2_design.md#4-what-is-kept)); with no
+file it is `memory_not_found`, whose message names
+`orbit job run scribe-portrait`. `memory show --revision <n>`
 prints a stored profile revision: plain and table its text, JSON
 `{"revision", "created", "text"}`; an unknown one is `revision_not_found`.
 
@@ -1393,8 +1400,8 @@ Removed with `scribe question ask` and the Orbit tool `scribe.ask`
 
 `scribe plugin call` reads Orbit's exec envelope (`{"schema_version": 1,
 "tool": "scribe.<verb>", "input", "context": {"config": {"root",
-"transcripts", "codex_home", "antigravity_home", "group_summary_crew", "profile_refresh_crew",
-"session_distill_crew", "session_header_crew"}, …}}`) on stdin and prints exactly one
+"transcripts", "codex_home", "antigravity_home", "group_summary_crew", "portrait_crew",
+"profile_refresh_crew", "session_distill_crew", "session_header_crew"}, …}}`) on stdin and prints exactly one
 compact line, in every mode, then exits 0. The envelope is read up to 1 MiB
 (1,048,576 bytes), for every plugin tool. A larger stdin is refused before it
 is parsed or dispatched with the reply `{"ok": false, "error": {"code":
@@ -1406,6 +1413,7 @@ false}}` and exit 0; unlike `memory apply`, this is not a usage error. Exactly
 `scribe.session-rebuild-prepare`, `scribe.session-rebuild-apply`,
 `scribe.session-rebuild-finish`, `scribe.consistency-scan`,
 `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply`,
+`scribe.portrait-prepare`, `scribe.portrait-apply`,
 `scribe.group-close-prepare` and `scribe.group-close-apply`,
 the tools of `plugin/.orbit-plugin/plugin.yaml` ([2_design.md §1](../2_design.md#1-boundary-and-surfaces), [§19](../2_design.md#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved)).
 A success is `{"ok": true, "output": <output>}`, where `<output>` is the
@@ -1413,7 +1421,16 @@ prepare, apply or failure payload for the respective session-pass tool,
 the consistency scan report for `scribe.consistency-scan`, the prepared refresh payload plus `crew` for
 `scribe.memory-refresh-prepare`, and `{"status": "written"|"retry", "result",
 "revision", "sessions", "backlog", "milestones", "removed", "code",
-"correction"}` for `scribe.memory-refresh-apply`. A failure is `{"ok": false, "error": {"code",
+"correction"}` for `scribe.memory-refresh-apply`. `scribe.portrait-prepare`
+returns `{"too_little", "summary", "window": {"from", "to"}, "eligible",
+"too_short", "no_reply", "count", "sample", "refs": [{"n", "session",
+"message"}], "crew"}` (`sample` `null` and `refs` empty when `too_little`;
+`crew` is `portrait_crew`, default `sonnet`). `scribe.portrait-apply` takes
+`{"window", "count", "no_reply", "refs", "crew", "answer", "allow_retry"}`,
+where `answer` is the read step's output, and returns `{"status":
+"written"|"retry", "count", "lines", "code", "correction"}`; with
+`allow_retry` false a refusal is the failure reply with its `portrait_*`
+code ([portrait design §3](../../portrait/2_design.md#3-the-checks)). A failure is `{"ok": false, "error": {"code",
 "message", "retryable"}}`.
 
 `scribe.group-close-prepare` takes `group`, `session` and `provider`, with an
@@ -1447,9 +1464,11 @@ one app-data directory. When both homes are set and `transcripts` is empty,
 the default provider is Codex; an explicit `provider` of `antigravity` still
 reads the Antigravity root. A relative `transcripts` is
 `not_configured` even with either home set.
-`scribe.consistency-scan`, `scribe.memory-refresh-prepare` and
-`scribe.memory-refresh-apply` read no transcripts and
-do not check `transcripts`. They still reject a non-empty `codex_home` or
+`scribe.portrait-prepare` reads the transcripts as the session-pass tools
+do, and checks `transcripts` the same way.
+`scribe.consistency-scan`, `scribe.memory-refresh-prepare`,
+`scribe.memory-refresh-apply` and `scribe.portrait-apply` read no
+transcripts and do not check `transcripts`. They still reject a non-empty `codex_home` or
 `antigravity_home` that fails the checks above. The Codex-enabled package
 (`plugin/orbit-codex/.orbit-plugin/`)
 also describes `codex_home` as required in its own schema; `antigravity_home`

@@ -3,8 +3,13 @@
 
 use time::Date;
 
+use crate::WriteRefusal;
 use crate::runtime::Ctx;
+use crate::store::refusal;
 use crate::{MemoryShown, MemoryView, ProfileRevision, Result};
+
+/// The id `memory show` takes for `memory/portrait.md`.
+pub const PORTRAIT: &str = "portrait";
 
 /// What `memory show` reads.
 pub enum Shown {
@@ -14,14 +19,17 @@ pub enum Shown {
     Item(MemoryShown),
     /// The memory block, and the day it is read on.
     Block(MemoryView, Date),
+    /// `memory/portrait.md`'s text (docs/design/portrait/2_design.md §4).
+    Portrait(String),
 }
 
-/// Profile revision `revision` when given, else the item `id` when given,
-/// else the memory block.
+/// Profile revision `revision` when given, else the item `id` when given
+/// (`portrait` is `memory/portrait.md`), else the memory block.
 ///
 /// # Errors
 ///
-/// A missing revision or item, or a store error.
+/// A missing revision or item (`memory_not_found` when no portrait has been
+/// written yet), or a store error.
 pub fn show<E>(ctx: &Ctx<'_, E>, revision: Option<i64>, id: Option<&str>) -> Result<Shown> {
     if let Some(n) = revision {
         return Ok(Shown::Revision(
@@ -29,6 +37,15 @@ pub fn show<E>(ctx: &Ctx<'_, E>, revision: Option<i64>, id: Option<&str>) -> Res
         ));
     }
     if let Some(id) = id {
+        if id.trim() == PORTRAIT {
+            return match ctx.store.read().memory().portrait()? {
+                Some(text) => Ok(Shown::Portrait(text)),
+                None => Err(refusal(
+                    WriteRefusal::MemoryNotFound,
+                    "there is no portrait yet: memory/portrait.md is written by `orbit job run scribe-portrait`",
+                )),
+            };
+        }
         return Ok(Shown::Item(ctx.store.read().memory().file(id)?));
     }
     Ok(Shown::Block(

@@ -1,12 +1,14 @@
 //! The `memory` app: what scribe remembers about the user — the profile,
 //! `now` items and milestones (`scribe memory`, 2_design.md §15.4–§15.6, §19.3.5).
 //!
-//! `show` reads only; `ack`, `forget`, `restore`, `prepare`, `apply` and
-//! `refresh` are audited writes (none invokes a model).
+//! `show` and the portrait's `prepare` read only; `ack`, `forget`,
+//! `restore`, `prepare`, `apply`, `refresh` and the portrait's `apply` are
+//! audited writes (none invokes a model).
 
 mod ack;
 mod block;
 mod forget;
+pub mod portrait;
 mod refresh;
 mod restore;
 pub mod rule;
@@ -24,6 +26,7 @@ use crate::runtime::{Ctx, PortError};
 use crate::{AuthorName, MemoryShown, Provider, SessionId};
 
 pub use block::{is_empty, text, warnings};
+pub use portrait::{PortraitApplied, PortraitApplyRequest, PreparedPortrait};
 pub use refresh::{
     ApplyRefreshOutcome, ApplyRefreshRequest, Basis, PreparedProfileInputs, PreparedRefresh,
     ProfileInputs, REFRESH_SESSIONS, REFRESH_SUMMARY_CHARS, REFRESH_VERBATIM_CHARS,
@@ -41,7 +44,8 @@ pub use window::WindowMemoryTestWrites;
 /// A `memory` command.
 pub enum Command {
     /// `memory show`: profile revision `revision` when given, else the
-    /// item `id` when given, else the block.
+    /// item `id` when given (`portrait` names `memory/portrait.md`), else
+    /// the block.
     Show {
         /// The profile revision.
         revision: Option<i64>,
@@ -90,6 +94,15 @@ pub enum Command {
         /// name no subject, as the routine's always have.
         routine: bool,
     },
+    /// `scribe.portrait-prepare`: draw the portrait's sample
+    /// (docs/design/portrait/2_design.md §1). Reads only.
+    PortraitPrepare,
+    /// `scribe.portrait-apply`: check the reader's answer and replace
+    /// `memory/portrait.md` (§3, §4).
+    PortraitApply {
+        /// The prepared numbering and header facts, and the unchecked answer.
+        request: Box<PortraitApplyRequest>,
+    },
 }
 
 impl Command {
@@ -100,11 +113,12 @@ impl Command {
     #[must_use]
     pub fn audit(&self) -> Option<AuditMeta> {
         let command = match self {
-            Self::Show { .. } => return None,
+            Self::Show { .. } | Self::PortraitPrepare => return None,
             Self::Ack { .. } => "memory ack",
             Self::Forget { .. } => "memory forget",
             Self::Restore { .. } => "memory restore",
             Self::Refresh | Self::Prepare | Self::Apply { .. } => "memory refresh",
+            Self::PortraitApply { .. } => "memory portrait",
         };
         // `refresh` is stepwise: its prepare commits the journal replay and
         // format-24 archive in their own write, so the `NeedsOrbit` hand-off
@@ -117,7 +131,9 @@ impl Command {
                 Self::Ack { .. }
                 | Self::Restore { .. }
                 | Self::Apply { .. }
-                | Self::Show { .. } => crate::runtime::audit::Mode::Items,
+                | Self::PortraitApply { .. }
+                | Self::Show { .. }
+                | Self::PortraitPrepare => crate::runtime::audit::Mode::Items,
             },
         })
     }
@@ -137,9 +153,14 @@ impl Command {
             author: Some(author.as_str().to_owned()),
         };
         match self {
-            Self::Show { .. } | Self::Prepare | Self::Apply { routine: true, .. } => {
-                AuditSubject::default()
-            }
+            Self::Show { .. }
+            | Self::Prepare
+            | Self::Apply { routine: true, .. }
+            | Self::PortraitPrepare => AuditSubject::default(),
+            Self::PortraitApply { .. } => AuditSubject {
+                target: Some(String::from("memory:portrait")),
+                author: None,
+            },
             Self::Ack { id, author, .. } | Self::Forget { id, author, .. } => of(id, author),
             Self::Restore { .. } | Self::Refresh | Self::Apply { routine: false, .. } => {
                 AuditSubject {
@@ -167,6 +188,10 @@ pub enum Outcome {
     Prepared(Box<PreparedRefresh>),
     /// Result of `memory apply`.
     Applied(Box<ApplyRefreshOutcome>),
+    /// The portrait's sample, or why there is too little to read.
+    PortraitPrepared(Box<PreparedPortrait>),
+    /// What the portrait's apply did.
+    PortraitApplied(PortraitApplied),
 }
 
 /// A write names its item (`memory:<id>`) or the profile when it changed
@@ -177,14 +202,22 @@ impl Audited for Outcome {
         match self {
             Self::Show(shown) => match &**shown {
                 Shown::Item(shown) => vec![Line::success(item(shown))],
-                Shown::Revision(_) | Shown::Block(..) => vec![Line::success(None)],
+                Shown::Revision(_) | Shown::Block(..) | Shown::Portrait(_) => {
+                    vec![Line::success(None)]
+                }
             },
             Self::Acked(now, changed) => {
                 Line::written(Some(format!("memory:{}", now.stem)), *changed)
             }
             Self::Forgotten(shown) => vec![Line::success(item(shown))],
             Self::Restored(shown, written) => Line::written(item(shown), *written),
-            Self::RefreshedNothingNew | Self::Prepared(_) => Vec::new(),
+            Self::RefreshedNothingNew | Self::Prepared(_) | Self::PortraitPrepared(_) => Vec::new(),
+            Self::PortraitApplied(applied) => match applied {
+                PortraitApplied::Written { .. } => {
+                    Line::written(Some(String::from("memory:portrait")), true)
+                }
+                PortraitApplied::Retry { .. } => Vec::new(),
+            },
             Self::Applied(outcome) => match &**outcome {
                 ApplyRefreshOutcome::Written(_) => {
                     Line::written(Some(String::from("memory:profile")), true)
@@ -322,6 +355,10 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
         Command::Prepare => Outcome::Prepared(Box::new(refresh::prepare(ctx)?)),
         Command::Apply { request, .. } => {
             Outcome::Applied(Box::new(refresh::apply(ctx, &request)?))
+        }
+        Command::PortraitPrepare => Outcome::PortraitPrepared(Box::new(portrait::prepare(ctx)?)),
+        Command::PortraitApply { request } => {
+            Outcome::PortraitApplied(portrait::apply(ctx, &request)?)
         }
     })
 }

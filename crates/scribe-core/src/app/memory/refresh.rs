@@ -263,7 +263,11 @@ fn retry_correction(err: &crate::Error) -> Option<(&'static str, String)> {
         | WriteRefusal::NotOpenItem
         | WriteRefusal::ItemSettled
         | WriteRefusal::NotAnswered
-        | WriteRefusal::InvalidDecision => return None,
+        | WriteRefusal::InvalidDecision
+        | WriteRefusal::PortraitUnknownCite
+        | WriteRefusal::PortraitThinLine
+        | WriteRefusal::PortraitShape
+        | WriteRefusal::PortraitSensitive => return None,
     };
     Some((kind.code(), correction))
 }
