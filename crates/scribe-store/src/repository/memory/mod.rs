@@ -54,6 +54,10 @@ pub const ARCHIVED_KINDS: &[&str] = &["now", "milestones"];
 /// The profile's file under `MEMORY_DIR`.
 pub const PROFILE_FILE: &str = "profile.md";
 
+/// The portrait's file under `MEMORY_DIR` (docs/design/portrait/2_design.md
+/// §4): written whole by the `scribe-portrait` job, outside the journal.
+pub const PORTRAIT_FILE: &str = "portrait.md";
+
 /// The descriptive memory. Its reads take any [`Access`]; only the handle
 /// from a [`Tx`](crate::Tx) can write.
 #[derive(Clone, Copy, Debug)]
@@ -183,6 +187,19 @@ impl<'s, A: Access> Memory<'s, A> {
             return Err(bad.error);
         }
         Err(not_found(id, root))
+    }
+
+    /// `memory/portrait.md`'s text, or `None` when there is none. Reads
+    /// only.
+    ///
+    /// # Errors
+    ///
+    /// A link, loose modes, text that is not UTF-8, and I/O failures.
+    pub fn portrait(&self) -> Result<Option<String>> {
+        if !self.read_context().root_exists()? {
+            return Ok(None);
+        }
+        self.files().portrait_text()
     }
 
     /// Profile revision `n`. Reads only.

@@ -349,3 +349,5 @@ fn an_envelope_over_one_mib_is_refused_not_truncated() {
     );
     assert_eq!(over["error"]["retryable"], false, "{over}");
 }
+
+include!("plugin/portrait.rs");

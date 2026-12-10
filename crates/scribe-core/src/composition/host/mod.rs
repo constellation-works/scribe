@@ -69,6 +69,14 @@ impl Clock for Context {
     fn now_precise(&self) -> OffsetDateTime {
         OffsetDateTime::now_utc()
     }
+
+    /// The standard library's per-process random hash keys, mixed with the
+    /// time: no generator crate is needed for one draw a month.
+    fn seed(&self) -> u64 {
+        use std::hash::BuildHasher;
+        std::collections::hash_map::RandomState::new()
+            .hash_one(OffsetDateTime::now_utc().unix_timestamp_nanos())
+    }
 }
 
 impl Locale for Context {

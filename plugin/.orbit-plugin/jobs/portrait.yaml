@@ -1,0 +1,85 @@
+# The scribe-portrait job (docs/design/portrait/2_design.md §6): prepare
+# draws the sample -> scribe_portrait_read -> apply, with one conditional
+# retry when the checks refuse. No routine runs it yet: `orbit job run
+# scribe-portrait` runs it by hand.
+#
+# A tool step's templated input is its `default_input.input`; Orbit renders
+# nothing under `config`. A `when:` may read only the output of a step that
+# always runs, so the steps that follow the read sit in one guarded block:
+# `apply` has no `when:` of its own, and `read_retry` and `apply_retry` read
+# its status. With too little to read, prepare's summary says so and nothing
+# else runs.
+schemaVersion: 2
+kind: Job
+metadata:
+  name: scribe-portrait
+spec:
+  state: enabled
+  kind: workflow
+  max_active_runs: 1
+  steps:
+    - id: prepare
+      timeout_seconds: 120
+      spec:
+        type: deterministic
+        action: plugin.tool_call
+        config:
+          tool: scribe.portrait-prepare
+          input: {}
+    - id: portrait
+      when: "{{ steps.prepare.output.too_little }} == false"
+      loop:
+        max_iterations: 1
+        timeout_seconds: "1500"
+        steps:
+          - id: read
+            timeout_seconds: 600
+            target: activity:scribe_portrait_read
+            default_input:
+              sample: "{{ steps.prepare.output.sample }}"
+              crew: "{{ steps.prepare.output.crew }}"
+              correction: null
+          # The activity's step output is the answer beside Orbit's record of
+          # the invocation; the tool keeps the keys `response_result_fields`
+          # names.
+          - id: apply
+            timeout_seconds: 60
+            spec:
+              type: deterministic
+              action: plugin.tool_call
+              config:
+                tool: scribe.portrait-apply
+            default_input:
+              input:
+                window: "{{ steps.prepare.output.window }}"
+                count: "{{ steps.prepare.output.count }}"
+                no_reply: "{{ steps.prepare.output.no_reply }}"
+                refs: "{{ steps.prepare.output.refs }}"
+                crew: "{{ steps.prepare.output.crew }}"
+                answer: "{{ steps.read.output }}"
+                allow_retry: true
+          - id: read_retry
+            when: "{{ steps.apply.output.status }} == retry"
+            timeout_seconds: 600
+            target: activity:scribe_portrait_read
+            default_input:
+              sample: "{{ steps.prepare.output.sample }}"
+              crew: "{{ steps.prepare.output.crew }}"
+              correction: "{{ steps.apply.output.correction }}"
+          - id: apply_retry
+            when: "{{ steps.apply.output.status }} == retry"
+            timeout_seconds: 60
+            spec:
+              type: deterministic
+              action: plugin.tool_call
+              config:
+                tool: scribe.portrait-apply
+            default_input:
+              input:
+                window: "{{ steps.prepare.output.window }}"
+                count: "{{ steps.prepare.output.count }}"
+                no_reply: "{{ steps.prepare.output.no_reply }}"
+                refs: "{{ steps.prepare.output.refs }}"
+                crew: "{{ steps.prepare.output.crew }}"
+                answer: "{{ steps.read_retry.output }}"
+                allow_retry: false

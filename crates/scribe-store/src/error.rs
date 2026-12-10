@@ -469,6 +469,17 @@ pub enum WriteRefusal {
     /// `profile_milestone`: a promoted milestone names no passed `now` item,
     /// or has no real date, title or text within bounds.
     ProfileMilestone,
+    /// `portrait_unknown_cite`: a portrait cites a number that is not in its
+    /// sample (docs/design/portrait/2_design.md §3).
+    PortraitUnknownCite,
+    /// `portrait_thin_line`: a portrait line cites fewer than three messages.
+    PortraitThinLine,
+    /// `portrait_shape`: more than seven lines, a line over 200 characters,
+    /// or a portrait over 6,000.
+    PortraitShape,
+    /// `portrait_sensitive`: a portrait or a line holds a value the redactor
+    /// masks, or a listed finance or sensitive-event word.
+    PortraitSensitive,
     /// `migrate_blocked`: `store migrate` was refused: a session is switched
     /// on, a rebuild checkpoint waits, or no archive is left to import.
     MigrateBlocked,
@@ -586,6 +597,10 @@ impl WriteRefusal {
             Self::ProfileSensitive => "profile_sensitive",
             Self::ProfileNamed => "profile_named",
             Self::ProfileMilestone => "profile_milestone",
+            Self::PortraitUnknownCite => "portrait_unknown_cite",
+            Self::PortraitThinLine => "portrait_thin_line",
+            Self::PortraitShape => "portrait_shape",
+            Self::PortraitSensitive => "portrait_sensitive",
             Self::MigrateBlocked => "migrate_blocked",
             Self::ExportTargetExists => "export_target_exists",
             Self::SessionForgotten => "session_forgotten",

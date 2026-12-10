@@ -3,12 +3,16 @@ use scribe_core::composition::Context;
 
 use crate::output::{
     MemoryBlockPayload, MemoryPayload, Output, Record, RefreshPayload, RefreshRetryPayload,
-    RevisionPayload,
+    RevisionPayload, portrait_applied, portrait_prepared,
 };
 
-/// The output of `outcome`.
+/// The output of `outcome`. The portrait's steps are served only through
+/// `plugin call`; were a caller to run one, it gets the plugin's step output
+/// less the crew, which is the plugin's setting.
 pub(super) fn output(outcome: Outcome, ctx: &Context) -> Output {
     match outcome {
+        Outcome::PortraitPrepared(prepared) => Output::PassStep(portrait_prepared(&prepared)),
+        Outcome::PortraitApplied(applied) => Output::PassStep(portrait_applied(&applied)),
         Outcome::Show(shown) => match *shown {
             Shown::Revision(revision) => Output::Show {
                 record: Record::MemoryRevision(Box::new(RevisionPayload {
@@ -19,6 +23,9 @@ pub(super) fn output(outcome: Outcome, ctx: &Context) -> Output {
             },
             Shown::Item(shown) => Output::Show {
                 record: Record::Memory(Box::new(MemoryPayload::from_shown(&shown))),
+            },
+            Shown::Portrait(text) => Output::Show {
+                record: Record::Memory(Box::new(MemoryPayload::portrait(text))),
             },
             Shown::Block(view, today) => Output::Show {
                 record: Record::MemoryBlock(Box::new(MemoryBlockPayload::from_view(

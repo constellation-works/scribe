@@ -16,21 +16,22 @@ use super::common::table::{Cell, Result, cut, left, one_line, plain_line, table,
 /// contract.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct MemoryPayload {
-    /// `profile`, or the file stem of a `now` item or milestone.
+    /// `profile`, `portrait`, or the file stem of a `now` item or milestone.
     pub(crate) id: String,
-    /// `profile`, `now` or `milestone`.
+    /// `profile`, `portrait`, `now` or `milestone`.
     pub(crate) kind: &'static str,
-    /// The event date or deadline, `YYYY-MM-DD`; `null` for the profile.
+    /// The event date or deadline, `YYYY-MM-DD`; `null` for the profile and
+    /// the portrait.
     pub(crate) date: Option<String>,
     /// `now` only: `deadline`, `event` or `plan`; `null` otherwise.
     pub(crate) now_kind: Option<&'static str>,
-    /// The title; `null` for the profile.
+    /// The title; `null` for the profile and the portrait.
     pub(crate) title: Option<String>,
-    /// The prose, or the whole profile.
+    /// The prose, or the whole profile or portrait file.
     pub(crate) text: String,
-    /// The sessions it came from; empty for the profile.
+    /// The sessions it came from; empty for the profile and the portrait.
     pub(crate) sources: Vec<String>,
-    /// When it last changed; `null` for the profile.
+    /// When it last changed; `null` for the profile and the portrait.
     #[serde(with = "time::serde::rfc3339::option")]
     pub(crate) updated: Option<Timestamp>,
     /// `now` only: when an agent last raised it; `null` when never.
@@ -62,6 +63,23 @@ impl MemoryPayload {
             updated: None,
             raised: None,
             as_of: p.as_of.map(day),
+        }
+    }
+
+    /// `memory/portrait.md` (docs/design/portrait/2_design.md §4): its
+    /// header carries its date, so no field repeats it.
+    pub(crate) fn portrait(text: String) -> Self {
+        Self {
+            id: String::from("portrait"),
+            kind: "portrait",
+            date: None,
+            now_kind: None,
+            title: None,
+            text,
+            sources: Vec::new(),
+            updated: None,
+            raised: None,
+            as_of: None,
         }
     }
 
@@ -499,6 +517,10 @@ fn memory_detail(out: &mut Detail, m: &MemoryPayload) -> fmt::Result {
         field(out, "as_of", &or_dash(m.as_of.as_deref()))?;
         return writeln!(out, "\n{}", m.text.trim_end());
     }
+    // The portrait's header carries its date, window and model.
+    if m.kind == "portrait" {
+        return writeln!(out, "\n{}", m.text.trim_end());
+    }
     field(out, "date", &or_dash(m.date.as_deref()))?;
     if let Some(kind) = m.now_kind {
         field(out, "now_kind", kind)?;
@@ -570,4 +592,47 @@ fn memory_rules(mode: Mode, rules: &MemoryRulesPayload) -> Table {
 fn day(date: time::Date) -> String {
     date.format(time::macros::format_description!("[year]-[month]-[day]"))
         .unwrap_or_default()
+}
+
+/// The step output of `scribe.portrait-prepare`
+/// (`schemas/portrait-prepare.output.json`) without its `crew`, which is the
+/// plugin's setting.
+pub(crate) fn portrait_prepared(
+    prepared: &scribe_core::app::memory::PreparedPortrait,
+) -> serde_json::Value {
+    let refs: Vec<serde_json::Value> = prepared
+        .refs
+        .iter()
+        .map(|r| serde_json::json!({"n": r.n, "session": r.session, "message": r.message}))
+        .collect();
+    serde_json::json!({
+        "too_little": prepared.too_little,
+        "summary": prepared.summary,
+        "window": {"from": prepared.window.from, "to": prepared.window.to},
+        "eligible": prepared.eligible,
+        "too_short": prepared.too_short,
+        "no_reply": prepared.no_reply,
+        "count": prepared.count,
+        "sample": prepared.sample,
+        "refs": refs,
+    })
+}
+
+/// The step output of `scribe.portrait-apply`
+/// (`schemas/portrait-apply.output.json`): `written`, or `retry` with the
+/// refusal's code and correction.
+pub(crate) fn portrait_applied(
+    applied: &scribe_core::app::memory::PortraitApplied,
+) -> serde_json::Value {
+    use scribe_core::app::memory::PortraitApplied;
+    match applied {
+        PortraitApplied::Written { count, lines } => serde_json::json!({
+            "status": "written", "count": count, "lines": lines,
+            "code": null, "correction": null,
+        }),
+        PortraitApplied::Retry { code, correction } => serde_json::json!({
+            "status": "retry", "count": 0, "lines": 0,
+            "code": code, "correction": correction,
+        }),
+    }
 }

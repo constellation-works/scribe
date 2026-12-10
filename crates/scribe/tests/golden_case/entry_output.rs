@@ -325,7 +325,7 @@ fn captured_ideas_match_goldens() {
 
 /// The memory block, each file shown, the fixed rules, and the writes on
 /// them, against the memory fixture (`tests/fixtures/memory`): a profile,
-/// two `now` items and two milestones. The `now` items are dated 2099, so the
+/// a portrait, two `now` items and two milestones. The `now` items are dated 2099, so the
 /// two-day `## Now` window always shows them and the output is the same every
 /// day.
 #[test]
@@ -362,6 +362,7 @@ fn memory_matches_goldens() {
     };
     capture("memory-show", &["memory", "show"]);
     capture("memory-show-profile", &["memory", "show", "profile"]);
+    capture("memory-show-portrait", &["memory", "show", "portrait"]);
     capture(
         "memory-show-item",
         &["memory", "show", "2099-12-01-hackathon-deadline"],

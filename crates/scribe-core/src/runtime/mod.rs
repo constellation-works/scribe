@@ -58,6 +58,10 @@ pub trait Clock {
     /// check's 30-minute window reads it, as it always has; every other site
     /// reads [`Clock::now`].
     fn now_precise(&self) -> OffsetDateTime;
+
+    /// A seed for a random draw, fresh each run: the portrait's sample
+    /// (docs/design/portrait/2_design.md §1) is the one draw.
+    fn seed(&self) -> u64;
 }
 
 /// What the session pass's memory checks read from the host (2_design.md

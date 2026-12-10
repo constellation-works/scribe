@@ -74,6 +74,7 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 | Session rebuild | `session-rebuild-prepare`, `session-rebuild-apply`, `session-rebuild-finish` |
 | Consistency | `consistency-scan` |
 | Memory refresh | `memory-refresh-prepare`, `memory-refresh-apply` |
+| Portrait job | `portrait-prepare`, `portrait-apply` |
 | Group close | `group-close-prepare`, `group-close-apply` |
 
 ### In-layer module orders

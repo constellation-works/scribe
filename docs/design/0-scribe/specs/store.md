@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: store — layout, scribe.db (phase 4: messages with FTS5, WAL, read-only copies; phase 5: the memory journal and pass signals; phase 6: sessions, switches, Codex cursors and rebuild checkpoints as rows, s-<n> ids, store migrate and export; phase 8: the file store's archives imported into archive tables, no file decoder), memory files (profile, now items, milestones), record files with YAML frontmatter (format 31: decisions and open items; format 30: withdrawn claims and deleted source markers; format 25: memory files migrated from memory items; format 24: a claim's context paragraph; format 23: the user author channel; format 22: marks.json and the annotation entry; format 21: a working item's preference_proposal; format 20: memory consolidation and promotion; format 19: memory items; format 18: entry removal_instruction apart from the approval instruction; format 17: issue records; format 16: entry outcome on a pass-written idea; format 15: instructed approval said and closed_reason covered; format 14: candidate statement and subject, entry stated_by; format 13: entry approved_by and instruction, proposal instruction, closed_reason instructed; format 12: entry inactive_since; format 11: proposal admitted and closed_reason; format 10: entry evidence and as_of, candidate role; format 9: proposal candidate; format 8: action entries' quote and transcript window, pickups.json; format 7: agent provenance, write metadata and the rebuilding author; session header and append-only log, active flag, authors), JSON documents, the tags store, config, private modes, links, format versioning, corrupt records, redaction, locking and the audit log"
 created_date: 2026-11-02
-updated_date: 2026-12-09
+updated_date: 2026-12-10
 last_validated: 2026-11-26
 ---
 
@@ -129,6 +129,7 @@ user's file could pass for one of Daniel's records.
 ├── tags.json                            0600, optional (introduced at format 5, S12); after the move an empty format stamp
 ├── pickups.json                         0600, optional (introduced at format 8); after the move an empty format stamp
 ├── memory/profile.md                     0600, the profile, rebuilt by `memory refresh` (format 25)
+├── memory/portrait.md                   0600, the portrait, replaced by the `scribe-portrait` job (no format change)
 ├── memory/now/<date>-<slug>.md          0600, one file per now item (format 25)
 ├── memory/milestones/<date>-<slug>.md   0600, one file per milestone (format 25)
 ├── memory/m-<n>.md                      0600, a memory item (formats 19–24); since phase 8 not read, and archived (kind `other`) and removed by the next store write
@@ -1035,6 +1036,16 @@ new revision; an unchanged one writes none. A passed item is a `now` item
 more than 14 days past its date or closed by a session. Each passed `now` item becomes
 the milestone the answer names for it, or else a `memory_history` row, and
 its file is removed.
+
+**The portrait** (the `scribe-portrait` Orbit job,
+[portrait design](../../portrait/2_design.md)). `scribe.portrait-prepare`
+reads without the lock and writes nothing: the stored user turns of the last
+180 days of sessions not forgotten (group-only turns are left out), each
+with its reply read from its session's transcript. `scribe.portrait-apply`
+checks the answer and replaces `memory/portrait.md` in one `Store::write`,
+audited as `memory portrait` with target `memory:portrait`; a refusal writes
+nothing. The file is not a revision, not exported and not read by the brief
+or the refresh; no store format or schema changes.
 
 **Migration** (§15.11; phases 5–7, history). The first memory write on a store holding
 `m-<n>.md` items migrated them through one journal: an active `now` item

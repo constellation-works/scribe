@@ -52,3 +52,17 @@ pub struct MessageSearch {
     /// root without its `-wal` and `-shm` files.
     pub read_only_copy: bool,
 }
+
+/// One of the user's own typed turns as the store holds it (redacted), for
+/// the portrait's sample (docs/design/portrait/2_design.md §1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoredTurn {
+    /// The session it belongs to.
+    pub session: SessionId,
+    /// The provider's message id (the transcript line's `uuid`).
+    pub message: String,
+    /// When the provider wrote it.
+    pub at: OffsetDateTime,
+    /// Its stored text.
+    pub text: String,
+}

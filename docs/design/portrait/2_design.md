@@ -12,7 +12,7 @@ summary: How scribe draws a sample of the user's typed messages, has one model r
 tags: [portrait]
 paths: ["docs/design/portrait/**"]
 related_features: [0-scribe]
-related_artifacts: [ORB-34427, ORB-34455]
+related_artifacts: [ORB-34427, ORB-34455, ORB-34440]
 ---
 
 # Portrait — Design
@@ -114,10 +114,14 @@ Why not the alternatives:
   reply that fails is left out with its message, and counted.
 - **Tails reach the job's record.** They are in the prepared sample, the same job record
   that holds the sampled user messages. That is a new place for assistant words, and it
-  lasts as long as that record does. The build settles how long Orbit keeps a step's
-  output and records the answer here.
+  lasts as long as that record does. Orbit 0.60.0 keeps a terminal run's pipeline state
+  until `orbit gc runs --confirm` drops it, which it does only for runs older than
+  `retention.runs_days` (default and minimum 30 days); nothing drops it on a schedule.
+  That pass keeps the run and step rows, and whether a step row still holds the step's
+  output after it was not checked, so the sample may outlast it.
 - **Forgetting.** A tail is not stored, so `scribe forget` has none to erase. Forgetting
-  does not reach the portrait's references (§8).
+  does not reach the portrait's references (§8). `prepare` draws nothing from a
+  forgotten session.
 
 ## 2. The read
 
@@ -199,6 +203,49 @@ A seeded routine runs it monthly, disabled until the user enables it, as scribe'
 other routines are. `orbit job run scribe-portrait` runs it by hand, which is how the
 first portrait is made.
 
+### As built (stage 1)
+
+- **Tools.** `scribe.portrait-prepare` (`read_only`) and `scribe.portrait-apply`
+  (`mutating`), served by `scribe plugin call`; the read is the `scribe_portrait_read`
+  activity, with `tools: []`. The job's steps are `prepare`, then, unless
+  `too_little`, `read`, `apply` and, when apply returns `retry`, `read_retry` and
+  `apply_retry` with retry off, as in the weekly profile job. The output schemas are in
+  [the output contract](../0-scribe/specs/output-contract.md#plugin-envelope). Adding
+  the tools moved the plugin to 0.4.1.
+- **Which turns.** The `messages` table's user rows of the window, leaving out
+  group-only rows (a group member's session that was not switched on) and forgotten
+  sessions. Lengths count characters after trimming surrounding whitespace. A session
+  with no switch has its transcript looked for under each provider. A turn under 20
+  characters counts toward the share left out as too short only when it has a reply,
+  since that is what "otherwise qualify" means; "left out for no reply" counts turns of
+  20 to 500 characters whose reply is missing or fails the checks.
+- **The draw.** A seeded Fisher–Yates shuffle (`scribe-tools/src/portrait.rs`), taken
+  in shuffled order until 1,000 messages or until the next message would pass 300,000
+  characters (its text plus its reply's tail). Stopping at the first message that does
+  not fit, rather than skipping it, keeps long messages as likely to be drawn as short
+  ones. The seed is the clock port's `seed`, fresh each run; tests fix it.
+- **The sample's text.** The opening line is `Left out as too short (under 20
+  characters): P% of the N messages that otherwise qualify.`, then for each message
+  `[n] YYYY-MM-DD`, `agent: …<reply tail>` and `user: <text>`. A reply's tail is
+  redacted, then its whitespace runs are folded to one space and its last 150
+  characters kept.
+- **Citations.** In the portrait text a citation is `[n]` or `[n, m]` (`#n` is also
+  read); a bracket holding anything else is text. Each line also lists its `cites`; a
+  line's distinct numbers, from both, must be at least three. Checks run in the order
+  shape, unknown citation, thin line, sensitive text. An answer that does not parse
+  is `portrait_shape`.
+- **The file.** `# Portrait`, then a list giving `date`, `window`, `messages read`,
+  `left out for no reply` and `model`, then the portrait, then `## Lines` with one
+  `- <line> [<references>]` each. A reference is `session:<id> message:<id>`, the
+  session cite and message id a message hit carries; several are joined with `; `. The
+  model is the `model` field of Orbit's record of the read when it has one, else the
+  crew name.
+- **The write.** `apply` replaces `memory/portrait.md` in one `Store::write`, audited
+  as `memory portrait` with target `memory:portrait`. A refusal writes nothing and is
+  not audited as a write. Store formats and the schema do not change.
+- **Showing it.** `scribe memory show portrait` prints the file, as `kind` `portrait`
+  in `--json`; with no file it fails with `memory_not_found` and names the job.
+
 ## 7. Stages
 
 1. **The job and the file.** `scribe-portrait` run by hand, `memory/portrait.md`,
@@ -229,8 +276,10 @@ first portrait is made.
   the middle of a reply rather than its end, and the sample does not tell the two apart.
 - **Forgetting does not reach the portrait.** `scribe forget` erases a session's record
   and stored messages. `memory/portrait.md` cites its messages by session and id, and
-  nothing here removes or rebuilds it. The build decides how a forgotten session's
-  claims leave the portrait.
+  nothing here removes or rebuilds it. Stage 1 did not settle how a forgotten
+  session's claims leave the portrait: they stay until the next accepted run, which
+  draws nothing from that session, or until the user deletes the file. This is open
+  for the owner to decide.
 - **Third parties and unlisted details are not caught.** The model-free checks match only
   what the redactor masks and what the word lists hold. A third party's identifying
   details, and a health or money detail outside the lists, pass them and rest on the
@@ -246,5 +295,6 @@ first portrait is made.
 - [ORB-34427] — wrote this design.
 - [ORB-34455] — set where a turn's reply comes from, after the store was found not to
   hold it.
+- [ORB-34440] — built stage 1: the job, the file and `scribe memory show portrait`.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

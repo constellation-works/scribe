@@ -7,11 +7,11 @@ schemaVersion: 2
 kind: Plugin
 metadata:
   name: scribe
-  version: 0.4.0
+  version: 0.4.1
   description: >-
     The routine jobs that keep the user's scribe store current: session
     passes, the consistency scan and the memory refresh; and the session
-    catalog, session rebuild and group close jobs.
+    catalog, session rebuild, group close and portrait jobs.
   homepage: https://github.com/constellation-works/scribe
 spec:
   requires:
@@ -30,7 +30,8 @@ spec:
   permissions:
     fs:
       # The store, which the routine tools write; and
-      # Claude Code's transcripts, which session-pass reads.
+      # Claude Code's transcripts, which session-pass and portrait-prepare
+      # read.
       read: ["{{config.root}}", "{{config.transcripts}}", "{{config.codex_home}}", "{{config.antigravity_home}}"]
       write: ["{{config.root}}", "{{plugin_state}}", "{{config.codex_runtime_tmp}}"]
       write_files: ["{{config.codex_installation_id}}"]
@@ -49,6 +50,8 @@ spec:
       session_distill_crew: haiku
       session_header_crew: haiku
       group_summary_crew: haiku
+      # The portrait's reader (docs/design/portrait/2_design.md §6).
+      portrait_crew: sonnet
       profile_refresh_crew: haiku
       root: /var/tmp
       # Claude Code's projects directory, an absolute path; session-pass
@@ -164,6 +167,32 @@ spec:
       input_schema: { $ref: schemas/memory-refresh-apply.input.json }
       output_schema: { $ref: schemas/memory-refresh-apply.output.json }
 
+    - name: portrait-prepare
+      description: >-
+        Draw the portrait's sample: the user's stored typed messages of 20 to
+        500 characters from the last 180 days, each with the tail of the
+        reply its transcript puts before it, at most 1,000 messages and
+        300,000 characters. Returns too_little: true, and writes nothing,
+        with fewer than 200. Reads only. Needs [plugins.scribe] root and a
+        transcripts setting.
+      execution_kind: read_only
+      agent_callable: false
+      mcp_scope: none
+      input_schema: { $ref: schemas/empty.input.json }
+      output_schema: { $ref: schemas/portrait-prepare.output.json }
+
+    - name: portrait-apply
+      description: >-
+        Check the portrait's citations, lines, shape and sensitive text, and
+        replace memory/portrait.md. Returns status retry with a correction
+        when allow_retry is true and a check refuses; a second refusal fails
+        and changes nothing. Needs [plugins.scribe] root.
+      execution_kind: mutating
+      agent_callable: false
+      mcp_scope: none
+      input_schema: { $ref: schemas/portrait-apply.input.json }
+      output_schema: { $ref: schemas/portrait-apply.output.json }
+
     - name: group-close-prepare
       description: Prepare bounded authorized group evidence for a summary.
       execution_kind: read_only
@@ -187,9 +216,11 @@ spec:
       - jobs/session_rebuild.yaml
       - jobs/consistency.yaml
       - jobs/memory_refresh.yaml
+      - jobs/portrait.yaml
       - jobs/group_close.yaml
     activities:
       - activities/group_summarize.yaml
+      - activities/portrait_read.yaml
       - activities/profile_refresh.yaml
       - activities/session_distill.yaml
       - activities/session_header_compress.yaml
