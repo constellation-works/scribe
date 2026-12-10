@@ -495,25 +495,25 @@ fn transcript_list_and_show_match_goldens() {
 fn environment_table_matches_guide() {
     const START: &str = "<!-- env-table:start -->";
     const END: &str = "<!-- env-table:end -->";
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide.md");
-    let guide = std::fs::read_to_string(&path).expect("read docs/guide.md");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/settings.md");
+    let guide = std::fs::read_to_string(&path).expect("read docs/guide/settings.md");
     let start = guide
         .find(START)
-        .expect("docs/guide.md has no env-table start marker");
+        .expect("docs/guide/settings.md has no env-table start marker");
     let end = guide
         .find(END)
-        .expect("docs/guide.md has no env-table end marker");
+        .expect("docs/guide/settings.md has no env-table end marker");
     let table = scribe_core::composition::env_table();
     if updating() {
         let rewritten = format!("{}{START}\n{table}\n{}", &guide[..start], &guide[end..]);
-        std::fs::write(&path, rewritten).expect("write docs/guide.md");
+        std::fs::write(&path, rewritten).expect("write docs/guide/settings.md");
         return;
     }
     let current = guide[start + START.len()..end].trim();
     assert_eq!(
         current,
         table.trim(),
-        "docs/guide.md's environment table differs from scribe_core::composition::ENV_VARS.\n\nIf the change is intended: make goldens UPDATE=1, then review the diff."
+        "docs/guide/settings.md's environment table differs from scribe_core::composition::ENV_VARS.\n\nIf the change is intended: make goldens UPDATE=1, then review the diff."
     );
 }
 

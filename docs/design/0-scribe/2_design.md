@@ -8209,7 +8209,7 @@ transcripts, and `antigravity_home` to read one Antigravity app-data
 directory. The generated `plugin/orbit-codex/.orbit-plugin` variant stays
 available with its existing narrowly scoped provider paths. Both packages
 have the same identity, tools, jobs and disabled routine defaults.
-See the [Codex plugin section in the guide](../../guide.md#codex-plugin) for
+See the [Codex plugin page in the guide](../../guide/codex.md) for
 current installation/trust prerequisites and the explicit same-OS-user
 accident-guard limitation.
 

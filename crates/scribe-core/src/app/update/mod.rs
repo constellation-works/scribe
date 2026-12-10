@@ -1,7 +1,7 @@
 //! The `update` app: `scribe update`, which installs a published release of
 //! scribe over the running executable and then converges the projects
 //! `scribe init` scaffolded, through the new binary's own `init`
-//! (docs/guide.md, "Update"; docs/design/0-scribe/4_decisions.md, "`scribe
+//! (docs/guide/update.md; docs/design/0-scribe/4_decisions.md, "`scribe
 //! update` runs supervised children"). Like `init`, it writes host files, not
 //! the store.
 //!

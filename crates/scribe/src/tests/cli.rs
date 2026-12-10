@@ -220,17 +220,25 @@ fn every_documented_command_line_parses() {
                 .map(|l| (format!("`{path} --help`"), l.to_owned())),
         );
     }
-    for (source, path) in [
-        (
-            "README.md",
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md"),
-        ),
-        (
-            "docs/guide.md",
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/guide.md"),
-        ),
-    ] {
-        let content = std::fs::read_to_string(path)
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut sources: Vec<(String, std::path::PathBuf)> = vec![
+        ("README.md".to_owned(), root.join("README.md")),
+        ("docs/guide.md".to_owned(), root.join("docs/guide.md")),
+    ];
+    // Every page under docs/guide/ holds examples the old guide held.
+    let mut pages: Vec<_> = std::fs::read_dir(root.join("docs/guide"))
+        .expect("read docs/guide")
+        .map(|entry| entry.expect("read docs/guide entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+        .collect();
+    pages.sort();
+    assert!(pages.len() >= 11, "only {} guide pages found", pages.len());
+    for page in pages {
+        let name = page.file_name().expect("page name").to_string_lossy();
+        sources.push((format!("docs/guide/{name}"), page.clone()));
+    }
+    for (source, path) in sources {
+        let content = std::fs::read_to_string(&path)
             .unwrap_or_else(|err| panic!("failed to read {source}: {err}"));
         documented.extend(
             content

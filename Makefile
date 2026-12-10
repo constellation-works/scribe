@@ -211,7 +211,7 @@ install:
 	install -m 755 "$$exe" $(INSTALL_BIN_DIR)/$(BINARY)
 
 # Refresh the plugin each harness installed from this checkout's `scribe-local`
-# marketplace (docs/guide.md). A harness that is not on PATH is skipped; a
+# marketplace (docs/guide/claude-code.md). A harness that is not on PATH is skipped; a
 # failing command stops the target. Restart the harness afterwards.
 update-plugins:
 	@if command -v claude >/dev/null 2>&1; then \

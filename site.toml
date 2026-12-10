@@ -3,4 +3,43 @@ logo = "assets/logo.svg"
 accent = { dark = "#4FD1C5", light = "#0B6E66" }
 
 [[page]]
+source = "docs/README.md"
+
+[[page]]
 source = "docs/guide.md"
+
+[[page]]
+source = "docs/guide/README.md"
+
+[[page]]
+source = "docs/guide/claude-code.md"
+
+[[page]]
+source = "docs/guide/codex.md"
+
+[[page]]
+source = "docs/guide/antigravity.md"
+
+[[page]]
+source = "docs/guide/project-init.md"
+
+[[page]]
+source = "docs/guide/update.md"
+
+[[page]]
+source = "docs/guide/marks.md"
+
+[[page]]
+source = "docs/guide/sessions.md"
+
+[[page]]
+source = "docs/guide/groups.md"
+
+[[page]]
+source = "docs/guide/commands.md"
+
+[[page]]
+source = "docs/guide/data.md"
+
+[[page]]
+source = "docs/guide/settings.md"

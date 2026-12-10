@@ -474,14 +474,14 @@ fn shipped_antigravity_examples_name_the_provider_for_transcript_checks() {
 
 #[test]
 fn public_entry_points_name_the_shipped_antigravity_routes() {
-    // The README, the guide and the design's entry table send an Antigravity
+    // The README, the Antigravity guide page and the design's entry table send an Antigravity
     // user to the package this checkout ships: the install commands name its
     // folder, the events the guide names run the hook verbs its hooks.json
     // calls, and the typed controls the guide lists are the ones answered above.
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let doc = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
     let readme = doc("README.md");
-    let guide = doc("docs/guide.md");
+    let guide = doc("docs/guide/antigravity.md");
     let design = doc("docs/design/0-scribe/2_design.md");
     let makefile = doc("Makefile");
 
