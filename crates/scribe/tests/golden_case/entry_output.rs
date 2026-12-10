@@ -806,7 +806,7 @@ fn review_cues_match_goldens() {
         content: content.to_owned(),
         project: Project::sanitized("scribe"),
         topics: Topics::default(),
-        related: related.iter().map(|r| r.parse().unwrap()).collect(),
+        related: related.iter().map(|reply| reply.parse().unwrap()).collect(),
         host: Label::sanitized("host", "host"),
         quote: None,
         decision: None,
@@ -877,7 +877,7 @@ fn entry_list_reads_claims_only_for_linked_open_questions() {
         content: content.to_owned(),
         project: Project::sanitized("scribe"),
         topics: Topics::default(),
-        related: related.iter().map(|r| r.parse().unwrap()).collect(),
+        related: related.iter().map(|reply| reply.parse().unwrap()).collect(),
         host: Label::sanitized("host", "host"),
         quote: None,
         decision: None,
@@ -913,7 +913,7 @@ fn entry_list_reads_claims_only_for_linked_open_questions() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|e| e["review_proposals"].clone())
+            .map(|entry| entry["review_proposals"].clone())
             .collect()
     };
     support::sql(

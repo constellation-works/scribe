@@ -45,8 +45,8 @@ impl<A: Access> Groups<'_, A> {
     ///
     /// The store's read errors.
     pub fn get(&self, id: &str) -> Result<Group> {
-        let n = self.number(id)?;
-        self.read_groups(|conn, version, path| roster::read(conn, version, path, Some(n)))?
+        let count = self.number(id)?;
+        self.read_groups(|conn, version, path| roster::read(conn, version, path, Some(count)))?
             .pop()
             .ok_or_else(|| self.missing_group(id))
     }
@@ -67,24 +67,24 @@ impl<A: Access> Groups<'_, A> {
             conn.query_row(
                 "SELECT id FROM groups WHERE slug = ?1 ORDER BY closed IS NULL DESC, id DESC LIMIT 1",
                 [input],
-                |r| r.get::<_, i64>(0),
+                |row| row.get::<_, i64>(0),
             )
             .optional()
-            .map_err(|e| db_error("read group slug from", path, e))
+            .map_err(|error| db_error("read group slug from", path, error))
         })?;
-        if let Some(n) = slug {
-            return Ok(n);
+        if let Some(count) = slug {
+            return Ok(count);
         }
         // An exact id wins, including when a longer id starts with it.
         let ids = self.read_groups(|conn, _version, path| {
-            let fail = |e| db_error("read group ids from", path, e);
+            let fail = |error| db_error("read group ids from", path, error);
             let mut query = conn
                 .prepare(
                     "SELECT 'g-' || id FROM groups WHERE instr('g-' || id, ?1) = 1 ORDER BY id",
                 )
                 .map_err(fail)?;
             query
-                .query_map([input], |r| r.get::<_, String>(0))
+                .query_map([input], |row| row.get::<_, String>(0))
                 .map_err(fail)?
                 .collect::<SqlResult<Vec<_>>>()
                 .map_err(fail)
@@ -142,9 +142,9 @@ impl<A: Access> Groups<'_, A> {
     /// The store's read errors.
     pub fn read_rows<T: Default>(
         &self,
-        f: impl Fn(&ReadGroupRows<'_>) -> std::result::Result<T, RowError>,
+        operation: impl Fn(&ReadGroupRows<'_>) -> std::result::Result<T, RowError>,
     ) -> Result<T> {
-        self.read_rows_in_tx("read groups from", f)
+        self.read_rows_in_tx("read groups from", operation)
     }
 
     /// [`Groups::read_rows`] inside one read transaction, so its reads see
@@ -194,10 +194,10 @@ impl<A: Access> Groups<'_, A> {
     pub fn read_rows_in_tx<T: Default>(
         &self,
         action: &'static str,
-        f: impl Fn(&ReadGroupRows<'_>) -> std::result::Result<T, RowError>,
+        operation: impl Fn(&ReadGroupRows<'_>) -> std::result::Result<T, RowError>,
     ) -> Result<T> {
         self.read_groups(|conn, version, path| {
-            f(&ReadGroupRows {
+            operation(&ReadGroupRows {
                 conn,
                 version,
                 path,
@@ -222,7 +222,7 @@ impl<A: Access> Groups<'_, A> {
                 [session.as_str()],
                 |row| row.get::<_, bool>(0),
             )
-            .map_err(|e| db_error("read deferred ancestry from", path, e))
+            .map_err(|error| db_error("read deferred ancestry from", path, error))
         })
     }
 
@@ -246,18 +246,21 @@ impl<A: Access> Groups<'_, A> {
                 },
             )
             .optional()
-            .map_err(|e| db_error("read last group from", path, e))
+            .map_err(|error| db_error("read last group from", path, error))
         })
     }
 
     /// The stored messages of `group`'s member sessions matching `tokens`.
     /// Reads only.
     pub fn search_messages(&self, group: &str, tokens: &[String]) -> Result<MessageSearch> {
-        let n = self.number(group)?;
-        message::search_messages(A::read_context(&self.context).root, tokens, Some(n))
+        let count = self.number(group)?;
+        message::search_messages(A::read_context(&self.context).root, tokens, Some(count))
     }
 
-    fn read_groups<T: Default>(&self, f: impl FnOnce(&Conn, u32, &Path) -> Result<T>) -> Result<T> {
+    fn read_groups<T: Default>(
+        &self,
+        operation: impl FnOnce(&Conn, u32, &Path) -> Result<T>,
+    ) -> Result<T> {
         let read = A::read_context(&self.context);
         if !read.root_exists()? {
             return Ok(T::default());
@@ -267,7 +270,7 @@ impl<A: Access> Groups<'_, A> {
             if version < 9 {
                 Ok(T::default())
             } else {
-                f(conn, version, path)
+                operation(conn, version, path)
             }
         })?;
         Ok(result)
@@ -317,11 +320,11 @@ impl Groups<'_, ReadWrite> {
     pub fn rows<T>(
         &self,
         action: &'static str,
-        f: impl FnOnce(&GroupRows<'_>) -> Result<T>,
+        operation: impl FnOnce(&GroupRows<'_>) -> Result<T>,
     ) -> Result<T> {
         let writer = self.context.conn;
         self.context.step("write to", |conn, path| {
-            f(&GroupRows {
+            operation(&GroupRows {
                 rows: ReadGroupRows {
                     conn,
                     version: writer.version(),

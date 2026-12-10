@@ -186,14 +186,14 @@ fn row(
 ) -> Result<Vec<Sql>> {
     if let Some(extra) = obj
         .keys()
-        .find(|k| !spec.iter().any(|(n, _)| n == k) && !elsewhere.contains(&k.as_str()))
+        .find(|key| !spec.iter().any(|(name, _)| name == key) && !elsewhere.contains(&key.as_str()))
     {
         return Err(Error::corrupt(
             db,
             format!("{what} has a field scribe.db has no column for: {extra}"),
         ));
     }
-    columns(obj, spec).map_err(|e| Error::corrupt(db, format!("{what}: {e}")))
+    columns(obj, spec).map_err(|entry| Error::corrupt(db, format!("{what}: {entry}")))
 }
 
 /// `value` as `what`'s JSON object for its row in `db`.
@@ -202,7 +202,7 @@ pub fn serialized<T: serde::Serialize>(
     what: &str,
     value: &T,
 ) -> Result<Map<String, Value>> {
-    object(value).map_err(|e| Error::corrupt(db, format!("{what}: {e}")))
+    object(value).map_err(|entry| Error::corrupt(db, format!("{what}: {entry}")))
 }
 
 /// Read the `spec` columns of `table` (with `extra` columns first), one
@@ -227,9 +227,9 @@ fn objects_where(
     order: &str,
     condition: &str,
 ) -> Result<Vec<Map<String, Value>>> {
-    let err = |e| db_error("read", db, e);
+    let err = |error| db_error("read", db, error);
     let all: Vec<&(&str, Col)> = extra.iter().chain(spec).collect();
-    let names: Vec<String> = all.iter().map(|(n, _)| quoted(n)).collect();
+    let names: Vec<String> = all.iter().map(|(name, _)| quoted(name)).collect();
     let mut select = conn
         .prepare(&format!(
             "SELECT {} FROM {table} {condition} ORDER BY {order}",
@@ -238,11 +238,11 @@ fn objects_where(
         .map_err(err)?;
     let mut rows = select.query([]).map_err(err)?;
     let mut out = Vec::new();
-    while let Some(r) = rows.next().map_err(err)? {
+    while let Some(row) = rows.next().map_err(err)? {
         let mut obj = Map::new();
-        for (i, (name, col)) in all.iter().enumerate() {
-            let value = from_sql(name, r.get::<_, Sql>(i).map_err(err)?, *col)
-                .map_err(|e| Error::corrupt(row_path(db, table, &i.to_string()), e))?;
+        for (index, (name, col)) in all.iter().enumerate() {
+            let value = from_sql(name, row.get::<_, Sql>(index).map_err(err)?, *col)
+                .map_err(|entry| Error::corrupt(row_path(db, table, &index.to_string()), entry))?;
             obj.insert((*name).to_owned(), value);
         }
         out.push(obj);
@@ -251,8 +251,8 @@ fn objects_where(
 }
 
 fn insert(conn: &Connection, table: &str, spec: &[&str], values: Vec<Sql>) -> SqlResult<()> {
-    let names: Vec<String> = spec.iter().map(|n| quoted(n)).collect();
-    let marks: Vec<String> = (1..=spec.len()).map(|i| format!("?{i}")).collect();
+    let names: Vec<String> = spec.iter().map(|name| quoted(name)).collect();
+    let marks: Vec<String> = (1..=spec.len()).map(|index| format!("?{index}")).collect();
     conn.execute(
         &format!(
             "INSERT INTO {table} ({}) VALUES ({})",
@@ -265,7 +265,7 @@ fn insert(conn: &Connection, table: &str, spec: &[&str], values: Vec<Sql>) -> Sq
 }
 
 fn names<'a>(spec: &'a [(&'a str, Col)]) -> impl Iterator<Item = &'a str> {
-    spec.iter().map(|(n, _)| *n)
+    spec.iter().map(|(name, _)| *name)
 }
 
 /// Whether the documents live in the database: schema 5 or newer and a
@@ -274,13 +274,13 @@ pub(crate) fn moved(conn: &Connection, version: u32) -> SqlResult<bool> {
     if version < 5 {
         return Ok(false);
     }
-    let n: i64 = conn.query_row(
+    let other_count: i64 = conn.query_row(
         "SELECT count(*) FROM record_kinds WHERE kind IN
              ('entries', 'claims', 'agent_tags', 'marks', 'pickups')",
         [],
         |row| row.get(0),
     )?;
-    Ok(usize::try_from(n).is_ok_and(|n| n == KINDS.len()))
+    Ok(usize::try_from(other_count).is_ok_and(|count| count == KINDS.len()))
 }
 
 /// Record that the documents moved in: a row for every kind, with the
@@ -306,13 +306,13 @@ pub(crate) fn mark_moved(
 /// still files (or there is no database).
 pub(crate) fn read<T>(
     root: &Path,
-    f: impl FnOnce(&Connection, u32, &Path) -> Result<T>,
+    operation: impl FnOnce(&Connection, u32, &Path) -> Result<T>,
 ) -> Result<Option<T>> {
     let (found, _) = ReadContext::read_database(root, |conn, version, path| {
-        if !moved(conn, version).map_err(|e| db_error("read", path, e))? {
+        if !moved(conn, version).map_err(|error| db_error("read", path, error))? {
             return Ok(None);
         }
-        f(conn, version, path).map(Some)
+        operation(conn, version, path).map(Some)
     })?;
     Ok(found)
 }
@@ -344,11 +344,11 @@ pub(crate) fn entries(
             .to_owned();
         let path = row_path(db, "entries", &id);
         let content = match obj.remove("content") {
-            Some(Value::String(c)) => c,
+            Some(Value::String(code)) => code,
             _ => String::new(),
         };
         let decoded = serde_json::from_value::<Entry>(Value::Object(obj))
-            .map_err(|e| Error::corrupt(&path, e))
+            .map_err(|error| Error::corrupt(&path, error))
             .and_then(|entry| codec::checked_entry(&path, entry, &content, &id, &tag));
         // A row that does not read is skipped and reported, as a file was;
         // any other failure fails the read.
@@ -385,8 +385,8 @@ pub fn put_entry(
     let obj = serialized(db, "an entry", entry)?;
     let mut values = row(db, "an entry", &obj, ENTRY, &[])?;
     values.push(Sql::Text(entry.content.clone()));
-    let n = i64::try_from(entry.id.number()).unwrap_or(i64::MAX);
-    values.push(Sql::Integer(n));
+    let count = i64::try_from(entry.id.number()).unwrap_or(i64::MAX);
+    values.push(Sql::Integer(count));
     let mut cols: Vec<&str> = names(ENTRY).collect();
     cols.extend(["content", "n"]);
     let updated = if new {
@@ -396,7 +396,7 @@ pub fn put_entry(
             .iter()
             .enumerate()
             .skip(1)
-            .map(|(i, c)| format!("{} = ?{}", quoted(c), i + 1))
+            .map(|(index, col)| format!("{} = ?{}", quoted(col), index + 1))
             .collect();
         conn.execute(
             &format!("UPDATE entries SET {} WHERE id = ?1", set.join(", ")),
@@ -408,9 +408,9 @@ pub fn put_entry(
         leave_no_old_page(db);
     }
     if updated == 0 {
-        insert(conn, "entries", &cols, values).map_err(|e| {
+        insert(conn, "entries", &cols, values).map_err(|error| {
             if matches!(
-                e.sqlite_error_code(),
+                error.sqlite_error_code(),
                 Some(SqlErrorCode::ConstraintViolation)
             ) && new
             {
@@ -420,7 +420,7 @@ pub fn put_entry(
                     std::io::Error::from(std::io::ErrorKind::AlreadyExists),
                 )
             } else {
-                fail(e)
+                fail(error)
             }
         })?;
     }
@@ -430,7 +430,7 @@ pub fn put_entry(
 /// Delete a handoff, retaining only its id so old references cannot name
 /// a future handoff. Drop its pickups with it.
 pub(crate) fn delete_handoff(conn: &Connection, db: &Path, id: &EntryId) -> Result<()> {
-    let fail = |e| db_error("delete a handoff in", db, e);
+    let fail = |error| db_error("delete a handoff in", db, error);
     let id = id.to_string();
     conn.execute("INSERT INTO deleted_handoffs (id) VALUES (?1)", [&id])
         .map_err(fail)?;
@@ -443,7 +443,7 @@ pub(crate) fn delete_handoff(conn: &Connection, db: &Path, id: &EntryId) -> Resu
 
 /// Handoff ids that must not be allocated again.
 pub(crate) fn deleted_handoffs(conn: &Connection, version: u32, db: &Path) -> Result<Vec<EntryId>> {
-    let fail = |e| db_error("read deleted handoff ids from", db, e);
+    let fail = |source| db_error("read deleted handoff ids from", db, source);
     if version < 14 {
         return Ok(Vec::new());
     }
@@ -456,7 +456,7 @@ pub(crate) fn deleted_handoffs(conn: &Connection, version: u32, db: &Path) -> Re
     rows.map(|row| {
         row.map_err(fail)?
             .parse()
-            .map_err(|e| Error::corrupt(db, e))
+            .map_err(|error| Error::corrupt(db, error))
     })
     .collect()
 }
@@ -475,19 +475,25 @@ fn claims_matching(conn: &Connection, db: &Path, condition: &str) -> Result<Vec<
     let mut extra: Vec<(&str, Col)> = vec![("n", Col::Int), ("has_candidate", Col::Bool)];
     let cand: Vec<(String, Col)> = CANDIDATE
         .iter()
-        .map(|(n, c)| (format!("c_{n}"), *c))
+        .map(|(name, col)| (format!("c_{name}"), *col))
         .collect();
-    extra.extend(cand.iter().map(|(n, c)| (n.as_str(), *c)));
+    extra.extend(cand.iter().map(|(name, col)| (name.as_str(), *col)));
     let mut out = Vec::new();
     for mut obj in objects_where(conn, db, "claims", &extra, CLAIM, "n", condition)? {
-        let n = obj.remove("n").and_then(|v| v.as_i64()).unwrap_or(0);
-        let path = row_path(db, "claims", &format!("p-{n}"));
-        obj.insert("id".into(), Value::String(format!("p-{n}")));
-        let has = obj.remove("has_candidate").and_then(|v| v.as_bool()) == Some(true);
+        let count = obj
+            .remove("n")
+            .and_then(|value| value.as_i64())
+            .unwrap_or(0);
+        let path = row_path(db, "claims", &format!("p-{count}"));
+        obj.insert("id".into(), Value::String(format!("p-{count}")));
+        let has = obj
+            .remove("has_candidate")
+            .and_then(|value| value.as_bool())
+            == Some(true);
         let mut candidate = Map::new();
         for (name, _) in CANDIDATE {
-            if let Some(v) = obj.remove(&format!("c_{name}")) {
-                candidate.insert((*name).to_owned(), v);
+            if let Some(value) = obj.remove(&format!("c_{name}")) {
+                candidate.insert((*name).to_owned(), value);
             }
         }
         obj.insert(
@@ -498,8 +504,8 @@ fn claims_matching(conn: &Connection, db: &Path, condition: &str) -> Result<Vec<
                 Value::Null
             },
         );
-        let proposal: Proposal =
-            serde_json::from_value(Value::Object(obj)).map_err(|e| Error::corrupt(&path, e))?;
+        let proposal: Proposal = serde_json::from_value(Value::Object(obj))
+            .map_err(|error| Error::corrupt(&path, error))?;
         codec::check_proposals(&path, std::slice::from_ref(&proposal))?;
         out.push(proposal);
     }
@@ -517,12 +523,12 @@ pub(crate) fn put_claims(
 ) -> Result<()> {
     let n_of = |id: ProposalId| i64::try_from(id.number()).unwrap_or(i64::MAX);
     for claim in after {
-        if before.iter().any(|b| b == claim) {
+        if before.iter().any(|proposal| proposal == claim) {
             continue;
         }
         let mut obj = serialized(db, "a claim", claim)?;
         let candidate = match obj.remove("candidate") {
-            Some(Value::Object(c)) => Some(c),
+            Some(Value::Object(object)) => Some(object),
             _ => None,
         };
         let mut values = row(db, "a claim", &obj, CLAIM, &["id"])?;
@@ -530,16 +536,16 @@ pub(crate) fn put_claims(
         values.push(Sql::Integer(i64::from(candidate.is_some())));
         cols.push("has_candidate".into());
         let empty = Map::new();
-        let c = candidate.as_ref().unwrap_or(&empty);
-        values.extend(row(db, "a claim's candidate", c, CANDIDATE, &[])?);
-        cols.extend(names(CANDIDATE).map(|n| format!("c_{n}")));
+        let object = candidate.as_ref().unwrap_or(&empty);
+        values.extend(row(db, "a claim's candidate", object, CANDIDATE, &[])?);
+        cols.extend(names(CANDIDATE).map(|name| format!("c_{name}")));
         values.push(Sql::Integer(n_of(claim.id)));
         cols.push("n".into());
         let set: Vec<String> = cols
             .iter()
             .enumerate()
             .take(cols.len() - 1)
-            .map(|(i, c)| format!("{} = ?{}", quoted(c), i + 1))
+            .map(|(index, col)| format!("{} = ?{}", quoted(col), index + 1))
             .collect();
         let updated = conn
             .execute(
@@ -560,7 +566,7 @@ pub(crate) fn put_claims(
     }
     for gone in before
         .iter()
-        .filter(|b| !after.iter().any(|a| a.id == b.id))
+        .filter(|right| !after.iter().any(|left| left.id == right.id))
     {
         conn.execute("DELETE FROM claims WHERE n = ?1", [n_of(gone.id)])
             .map_err(&fail)?;
@@ -591,7 +597,7 @@ pub(crate) fn tags(conn: &Connection, db: &Path) -> Result<Vec<StoreTag>> {
             .to_owned();
         out.push(
             serde_json::from_value(Value::Object(obj))
-                .map_err(|e| Error::corrupt(row_path(db, "agent_tags", &name), e))?,
+                .map_err(|error| Error::corrupt(row_path(db, "agent_tags", &name), error))?,
         );
     }
     codec::check_tags(&row_path(db, "agent_tags", "*"), &out)?;
@@ -628,13 +634,13 @@ fn list<T: serde::de::DeserializeOwned>(
     spec: &[(&str, Col)],
 ) -> Result<Vec<T>> {
     let mut out = Vec::new();
-    for (i, obj) in objects(conn, db, table, &[], spec, "position")?
+    for (index, obj) in objects(conn, db, table, &[], spec, "position")?
         .into_iter()
         .enumerate()
     {
         out.push(
             serde_json::from_value(Value::Object(obj))
-                .map_err(|e| Error::corrupt(row_path(db, table, &i.to_string()), e))?,
+                .map_err(|error| Error::corrupt(row_path(db, table, &index.to_string()), error))?,
         );
     }
     Ok(out)
@@ -653,10 +659,10 @@ fn put_list<T: serde::Serialize>(
         .map_err(&fail)?;
     let mut cols: Vec<&str> = names(spec).collect();
     cols.push("position");
-    for (i, item) in items.iter().enumerate() {
+    for (index, item) in items.iter().enumerate() {
         let obj = serialized(db, table, item)?;
         let mut values = row(db, table, &obj, spec, &[])?;
-        values.push(Sql::Integer(i64::try_from(i).unwrap_or(i64::MAX)));
+        values.push(Sql::Integer(i64::try_from(index).unwrap_or(i64::MAX)));
         insert(conn, table, &cols, values).map_err(&fail)?;
     }
     Ok(())
@@ -696,8 +702,11 @@ pub(crate) fn put_pickups(
     put_list(conn, db, "pickups", PICKUP, pickups, fail)
 }
 
-fn is_hex64(s: &str) -> bool {
-    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+fn is_hex64(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Every pending archive-erasure obligation, oldest first.
@@ -705,7 +714,7 @@ pub(crate) fn pending_archive_forgets(
     conn: &Connection,
     db: &Path,
 ) -> Result<Vec<PendingArchiveForget>> {
-    let err = |e| db_error("read", db, e);
+    let err = |source| db_error("read", db, source);
     let mut select = conn
         .prepare("SELECT id, entry, salt, digests FROM pending_archive_forgets ORDER BY id")
         .map_err(err)?;
@@ -723,12 +732,14 @@ pub(crate) fn pending_archive_forgets(
     for row in rows {
         let (id, entry_str, salt, digests_json) = row.map_err(err)?;
         let path = row_path(db, "pending_archive_forgets", &id.to_string());
-        let entry: EntryId = entry_str.parse().map_err(|e| Error::corrupt(&path, e))?;
+        let entry: EntryId = entry_str
+            .parse()
+            .map_err(|error| Error::corrupt(&path, error))?;
         if !is_hex64(&salt) {
             return Err(Error::corrupt(&path, "salt must be 64 lowercase hex chars"));
         }
         let digests: Vec<TextDigest> =
-            serde_json::from_str(&digests_json).map_err(|e| Error::corrupt(&path, e))?;
+            serde_json::from_str(&digests_json).map_err(|error| Error::corrupt(&path, error))?;
         for digest in &digests {
             if digest.len == 0 || !is_hex64(&digest.sha256) {
                 return Err(Error::corrupt(

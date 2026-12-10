@@ -24,7 +24,7 @@ fn check_options(options: &[String], recommended: Option<usize>) -> Result<()> {
             "supply either zero or two to six nonblank --option values",
         ));
     }
-    if recommended.is_some_and(|n| !(1..=options.len()).contains(&n)) {
+    if recommended.is_some_and(|count| !(1..=options.len()).contains(&count)) {
         return Err(refusal(
             WriteRefusal::InvalidRecommendation,
             "--recommended must be the 1-based index of a supplied option",
@@ -34,9 +34,9 @@ fn check_options(options: &[String], recommended: Option<usize>) -> Result<()> {
 }
 
 fn check_record_reference(related: &[Related]) -> Result<()> {
-    if !related.iter().any(|r| {
+    if !related.iter().any(|related| {
         matches!(
-            r.kind(),
+            related.kind(),
             RelatedKind::Task | RelatedKind::Pr | RelatedKind::Repo
         )
     }) {
@@ -85,11 +85,9 @@ pub fn check_decision(decision: &Decision, draft: &AgentEntry) -> Result<()> {
                 "--reason-quote must contain the user's words",
             ));
         }
-        if !draft
-            .related
-            .iter()
-            .any(|r| r.kind() == RelatedKind::Session && r.target().parse::<SessionId>().is_ok())
-        {
+        if !draft.related.iter().any(|related| {
+            related.kind() == RelatedKind::Session && related.target().parse::<SessionId>().is_ok()
+        }) {
             return Err(refusal(
                 WriteRefusal::QuoteRequired,
                 "pass --related session:<id> for the user's decision",

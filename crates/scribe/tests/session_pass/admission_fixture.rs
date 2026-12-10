@@ -12,12 +12,12 @@ fn admission_fixtures() -> Vec<Value> {
 /// Run one fixture's window through the pass with a model that answers no
 /// candidates, and return the prompt the model received.
 fn admission_prompt(fixture: &Value, config: Option<&str>) -> String {
-    let s = Setup::new();
+    let setup = Setup::new();
     if let Some(config) = config {
-        s.config(config);
+        setup.config(config);
     }
     for seed in fixture["seed"].as_array().unwrap() {
-        let _: Value = s.fx.check(
+        let _: Value = setup.fx.check(
             Cli(&[
                 "entry",
                 "add",
@@ -35,22 +35,22 @@ fn admission_prompt(fixture: &Value, config: Option<&str>) -> String {
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| {
+        .map(|turn| {
             line(
-                t[0].as_str().unwrap(),
-                t[1].as_str().unwrap(),
-                t[2].as_str().unwrap(),
+                turn[0].as_str().unwrap(),
+                turn[1].as_str().unwrap(),
+                turn[2].as_str().unwrap(),
             )
         })
         .collect();
-    s.write(ON, &turns);
+    setup.write(ON, &turns);
     let mut body = answer();
     body["candidates"] = json!([]);
-    s.answer(&body);
-    s.scribe("/scribe on");
-    s.pass_session(ON);
-    assert_eq!(proposals(&s)["total"], 0, "{}", fixture["id"]);
-    let prompts = s.prompts();
+    setup.answer(&body);
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
+    assert_eq!(proposals(&setup)["total"], 0, "{}", fixture["id"]);
+    let prompts = setup.prompts();
     assert_eq!(prompts.len(), 1, "{}", fixture["id"]);
     prompts.into_iter().next().unwrap()
 }
@@ -58,7 +58,7 @@ fn admission_prompt(fixture: &Value, config: Option<&str>) -> String {
 fn admission_fixture(id: &str) -> Value {
     admission_fixtures()
         .into_iter()
-        .find(|f| f["id"] == id)
+        .find(|field| field["id"] == id)
         .unwrap_or_else(|| panic!("no fixture {id}"))
 }
 
@@ -78,7 +78,7 @@ fn every_admission_fixture_is_offered_under_the_shipped_text_only_when_a_trigger
             .unwrap()
             .iter()
             .rev()
-            .find(|t| t[0] == "user")
+            .find(|tool| tool[0] == "user")
             .unwrap()[1]
             .as_str()
             .unwrap();
@@ -140,10 +140,10 @@ fn the_paired_fixtures_differ_only_in_the_evidence_they_hold() {
             1,
         ),
     ];
-    for (first, second, a, b) in pairs {
+    for (first, second, left, right) in pairs {
         let (one, two) = (admission_fixture(first), admission_fixture(second));
-        assert_eq!(one["expect"], a, "{first}");
-        assert_eq!(two["expect"], b, "{second}");
+        assert_eq!(one["expect"], left, "{first}");
+        assert_eq!(two["expect"], right, "{second}");
         assert_eq!(one["turns"][0], two["turns"][0], "{first}/{second}");
         assert_ne!(one["turns"], two["turns"], "{first}/{second}: same window");
         if first == "f11-linked-shift-bound" {

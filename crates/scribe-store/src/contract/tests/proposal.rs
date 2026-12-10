@@ -14,7 +14,7 @@ fn proposal_ids_are_p_dash_number() {
 fn proposals_sort_by_number_not_by_text() {
     let mut ids: Vec<ProposalId> = ["p-10", "p-2", "p-1"]
         .iter()
-        .map(|s| s.parse().unwrap())
+        .map(|text| text.parse().unwrap())
         .collect();
     ids.sort();
     let text: Vec<String> = ids.iter().map(ToString::to_string).collect();

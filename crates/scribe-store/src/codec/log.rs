@@ -45,26 +45,26 @@ pub enum LogError {
 /// The first rule broken.
 pub fn check_log(record: &SessionRecord) -> Result<(), LogError> {
     let last = record.log.len();
-    for (i, segment) in record.log.iter().enumerate() {
-        let n = segment.n.get();
-        if usize::try_from(n).ok() != Some(i + 1) {
+    for (other_index, segment) in record.log.iter().enumerate() {
+        let count = segment.number.get();
+        if usize::try_from(count).ok() != Some(other_index + 1) {
             return Err(LogError::Numbering {
-                index: i + 1,
-                found: n,
+                index: other_index + 1,
+                found: count,
             });
         }
-        let open_allowed = i + 1 == last && record.status == SessionStatus::Open;
+        let open_allowed = other_index + 1 == last && record.status == SessionStatus::Open;
         if segment.state == SegmentState::Open && !open_allowed {
-            return Err(LogError::Open(n));
+            return Err(LogError::Open(count));
         }
         let chars = segment.heading.chars().count();
         if chars == 0 || chars > SEGMENT_HEADING_CHARS || segment.heading.contains('\n') {
-            return Err(LogError::Heading(n));
+            return Err(LogError::Heading(count));
         }
         if segment.origin != SegmentOrigin::Upgrade
             && (segment.first_message.is_none() || segment.last_message.is_none())
         {
-            return Err(LogError::Messages(n));
+            return Err(LogError::Messages(count));
         }
     }
     if let Some(change) = &record.active_change {

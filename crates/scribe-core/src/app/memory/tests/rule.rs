@@ -67,7 +67,7 @@ fn plan(
 ) -> (Vec<PassChange>, Vec<Refusal>) {
     let turns: Vec<(String, String)> = pending
         .iter()
-        .map(|p| (p.message.clone(), TURN.to_owned()))
+        .map(|pending| (pending.message.clone(), TURN.to_owned()))
         .collect();
     memory::plan(
         drafts,
@@ -90,8 +90,8 @@ fn check_one(answer: MemoryAnswer, turn: &str) -> Result<Checked, Refusal> {
     }
 }
 
-fn session(n: u8) -> SessionId {
-    format!("0b8ef4a6-0c6a-4d77-9c41-6a4f7b2c1d1{n}")
+fn session(count: u8) -> SessionId {
+    format!("0b8ef4a6-0c6a-4d77-9c41-6a4f7b2c1d1{count}")
         .parse()
         .unwrap()
 }
@@ -178,7 +178,7 @@ fn draft(kind: ElementKind, title: &str, date: Option<Date>, turn: &str) -> Draf
 
 #[test]
 fn a_dated_now_element_writes_a_file_by_stem_and_an_undated_one_is_kept_pending() {
-    let s = session(1);
+    let session_id = session(1);
     let dated = draft(
         ElementKind::Now,
         "Sister's wedding",
@@ -186,26 +186,26 @@ fn a_dated_now_element_writes_a_file_by_stem_and_an_undated_one_is_kept_pending(
         TURN,
     );
     let undated = draft(ElementKind::Now, "Book the venue", None, TURN);
-    let (changes, refused) = plan(&[dated, undated.clone()], &[], &[], &[], &s);
+    let (changes, refused) = plan(&[dated, undated.clone()], &[], &[], &[], &session_id);
     assert!(refused.is_empty());
     let PassChange::Now(item, cites) = &changes[0] else {
         panic!("a now file first, got {changes:?}")
     };
-    assert_eq!(cites, &[(s.clone(), String::from("u-1"))]);
+    assert_eq!(cites, &[(session_id.clone(), String::from("u-1"))]);
     assert_eq!(item.stem.as_str(), "2026-12-12-sister-s-wedding");
-    assert_eq!(item.sources, std::slice::from_ref(&s));
+    assert_eq!(item.sources, std::slice::from_ref(&session_id));
     assert!(
         matches!(&changes[1], PassChange::AddPending { subject, .. } if subject == "Book the venue")
     );
     // The same subject again adds nothing.
     let pending = vec![Pending {
         id: 4,
-        session: s.clone(),
+        session: session_id.clone(),
         message: String::from("u-1"),
         subject: String::from("Book the venue"),
         text: String::from("The user has to book the venue."),
     }];
-    let (changes, _) = plan(&[undated], &[], &[], &pending, &s);
+    let (changes, _) = plan(&[undated], &[], &[], &pending, &session_id);
     assert!(changes.is_empty());
 }
 
@@ -233,10 +233,10 @@ fn a_dated_completion_drops_its_candidate_and_names_its_session() {
     let (changes, refused) = plan(&[done], &[], &[], &pending, &first);
     assert!(refused.is_empty());
     assert_eq!(changes[0], PassChange::DropPending(4));
-    let PassChange::Now(n, cites) = &changes[1] else {
+    let PassChange::Now(item, cites) = &changes[1] else {
         panic!("a now file, got {changes:?}")
     };
-    assert_eq!(n.sources, std::slice::from_ref(&first));
+    assert_eq!(item.sources, std::slice::from_ref(&first));
     // It cites the dating turn and the candidate's own turn.
     assert_eq!(cites.len(), 2);
     let mut undated = draft(ElementKind::Now, "Book the venue", None, TURN);
@@ -249,11 +249,11 @@ fn a_dated_completion_drops_its_candidate_and_names_its_session() {
 
 #[test]
 fn pending_holds_at_most_five_per_session() {
-    let s = session(1);
+    let session_id = session(1);
     let pending: Vec<Pending> = (1..=5)
         .map(|id| Pending {
             id,
-            session: s.clone(),
+            session: session_id.clone(),
             message: String::from("u-1"),
             subject: format!("subject {id}"),
             text: String::from("the user"),
@@ -261,14 +261,14 @@ fn pending_holds_at_most_five_per_session() {
         .collect();
     let sixth = draft(ElementKind::Now, "subject 6", None, TURN);
     assert_eq!(
-        plan(&[sixth], &[], &[], &pending, &s).1,
+        plan(&[sixth], &[], &[], &pending, &session_id).1,
         [Refusal::PendingFull]
     );
 }
 
 #[test]
 fn a_milestone_needs_a_date_and_a_turn_that_calls_it_one() {
-    let s = session(1);
+    let id = session(1);
     let plain = "We shipped the release on november 20 at last.";
     let said = "We shipped the release on november 20, a big day for me.";
     let day = Some(date!(2026 - 11 - 20));
@@ -278,7 +278,7 @@ fn a_milestone_needs_a_date_and_a_turn_that_calls_it_one() {
             &[],
             &[],
             &[],
-            &s
+            &id
         )
         .1,
         [Refusal::NotStated]
@@ -289,7 +289,7 @@ fn a_milestone_needs_a_date_and_a_turn_that_calls_it_one() {
             &[],
             &[],
             &[],
-            &s
+            &id
         )
         .1,
         [Refusal::Undated]
@@ -299,18 +299,19 @@ fn a_milestone_needs_a_date_and_a_turn_that_calls_it_one() {
         &[],
         &[],
         &[],
-        &s,
+        &id,
     );
     assert!(refused.is_empty());
     assert!(matches!(
         &changes[0],
-        PassChange::Milestone(m, _) if m.stem.as_str() == "2026-11-20-release-shipped"
+        PassChange::Milestone(milestone, _)
+            if milestone.stem.as_str() == "2026-11-20-release-shipped"
     ));
 }
 
 #[test]
 fn an_update_rewrites_the_listed_item_in_place_and_an_unlisted_one_is_unknown() {
-    let s = session(2);
+    let id = session(2);
     let listed = now_item(
         "2026-12-01-hackathon-deadline",
         date!(2026 - 12 - 01),
@@ -328,7 +329,7 @@ fn an_update_rewrites_the_listed_item_in_place_and_an_unlisted_one_is_unknown() 
         std::slice::from_ref(&listed),
         &[],
         &[],
-        &s,
+        &id,
     );
     assert!(refused.is_empty());
     let PassChange::Now(item, _) = &changes[0] else {
@@ -336,8 +337,8 @@ fn an_update_rewrites_the_listed_item_in_place_and_an_unlisted_one_is_unknown() 
     };
     assert_eq!(item.stem, listed.stem);
     assert_eq!(item.date, date!(2026 - 12 - 12));
-    assert_eq!(item.sources, [session(1), s.clone()]);
-    assert_eq!(plan(&[moved], &[], &[], &[], &s).1, [Refusal::Unknown]);
+    assert_eq!(item.sources, [session(1), id.clone()]);
+    assert_eq!(plan(&[moved], &[], &[], &[], &id).1, [Refusal::Unknown]);
 }
 
 #[test]
@@ -392,9 +393,13 @@ fn the_block_prints_profile_now_oldest_first_and_the_last_five_milestones_newest
         ),
     ];
     let milestones: Vec<Milestone> = (1..=7)
-        .map(|d| {
-            let day = Date::from_calendar_date(2026, time::Month::October, d).unwrap();
-            milestone(&format!("2026-10-0{d}-m"), day, &format!("Milestone {d}"))
+        .map(|other_day| {
+            let day = Date::from_calendar_date(2026, time::Month::October, other_day).unwrap();
+            milestone(
+                &format!("2026-10-0{other_day}-m"),
+                day,
+                &format!("Milestone {other_day}"),
+            )
         })
         .collect();
     let today = date!(2026 - 12 - 02);
@@ -441,7 +446,7 @@ fn the_now_window_opens_two_days_before_today_and_never_shows_a_closed_item() {
     ];
     let stems: Vec<&str> = memory::shown_now(&now, today)
         .iter()
-        .map(|n| n.stem.as_str())
+        .map(|item| item.stem.as_str())
         .collect();
     assert_eq!(
         stems,
@@ -482,7 +487,7 @@ fn the_weekly_job_settles_a_closed_item_at_once_and_an_open_one_after_fourteen_d
 }
 
 fn known(ids: &[&str]) -> BTreeSet<String> {
-    ids.iter().map(|s| (*s).to_owned()).collect()
+    ids.iter().map(|text| (*text).to_owned()).collect()
 }
 
 fn with_section(heading: &str, body: &str) -> String {
@@ -808,10 +813,10 @@ fn a_plan_for_the_turns_local_day_or_the_next_is_a_continuation() {
     let run = |date: Date, kind: &str, at, guard: &Guard| {
         let date = format(date);
         let turn = format!("My event is on {date}.");
-        let mut e = element("now", "Event", &turn);
-        e.date = Some(date);
-        e.now_kind = Some(kind.to_owned());
-        check_at(e, &turn, at, guard).0
+        let mut answer = element("now", "Event", &turn);
+        answer.date = Some(date);
+        answer.now_kind = Some(kind.to_owned());
+        check_at(answer, &turn, at, guard).0
     };
     for date in [day, day.next_day().unwrap()] {
         assert_eq!(run(date, "plan", T0, &utc), Err(Refusal::Continuation));
@@ -932,7 +937,7 @@ fn message(uuid: &str, text: &str, at: time::OffsetDateTime) -> crate::transcrip
 
 #[test]
 fn drafts_and_plan_repeat_the_checks_against_the_turn() {
-    let s = session(1);
+    let session_id = session(1);
     let turn = "I start the new group for the release work tomorrow.";
     let mut plan_tomorrow = draft(
         ElementKind::Now,
@@ -952,19 +957,19 @@ fn drafts_and_plan_repeat_the_checks_against_the_turn() {
     assert_eq!(drafted.routed, ["New group"]);
     // memory::plan, under the lock.
     assert_eq!(
-        plan(&[plan_tomorrow], &[], &[], &[], &s).1,
+        plan(&[plan_tomorrow], &[], &[], &[], &session_id).1,
         [Refusal::Continuation]
     );
     let guard = Guard::new(["Dana"], time::UtcOffset::UTC);
     let named = draft(ElementKind::Now, "Dana's venue", None, TURN);
     assert_eq!(
-        memory::plan(&[named], &[], &[], &[], &s, &guard, &[]).1,
+        memory::plan(&[named], &[], &[], &[], &session_id, &guard, &[]).1,
         [Refusal::Named]
     );
     // A pending candidate a completion names is checked too.
     let pending = vec![Pending {
         id: 4,
-        session: s.clone(),
+        session: session_id.clone(),
         message: String::from("u-1"),
         subject: String::from("Ship ORB-12"),
         text: String::from("The user ships ORB-12."),
@@ -977,18 +982,18 @@ fn drafts_and_plan_repeat_the_checks_against_the_turn() {
     );
     done.checked.completes = Some(4);
     assert_eq!(
-        plan(&[done], &[], &[], &pending, &s).1,
+        plan(&[done], &[], &[], &pending, &session_id).1,
         [Refusal::AgentTask]
     );
 }
 
 #[test]
 fn a_candidates_original_turn_is_screened_when_a_completion_names_it() {
-    let s = session(1);
+    let session_id = session(1);
     // A row kept before the quote checks: only the model's paraphrase.
     let pending = vec![Pending {
         id: 4,
-        session: s.clone(),
+        session: session_id.clone(),
         message: String::from("u-1"),
         subject: String::from("Workshop"),
         text: String::from("The user will work on the workshop."),
@@ -1007,7 +1012,7 @@ fn a_candidates_original_turn_is_screened_when_a_completion_names_it() {
             &[],
             &[],
             &pending,
-            &s,
+            &session_id,
             &guard,
             turns,
         )
@@ -1033,7 +1038,12 @@ fn a_candidates_original_turn_is_screened_when_a_completion_names_it() {
 
 #[test]
 fn a_routed_title_joins_next_unless_listed_or_over_budget() {
-    let titles = |t: &[&str]| t.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    let titles = |title: &[&str]| {
+        title
+            .iter()
+            .map(|text| (*text).to_owned())
+            .collect::<Vec<_>>()
+    };
     let mut next = String::from("- Wrap up the docs review\n- Ship it");
     let routed = memory::route_next(
         &mut next,
@@ -1314,7 +1324,7 @@ fn close_checks_outcomes_and_cites_the_turn() {
 fn dated_completions_cannot_change_closed_targets_or_consume_candidates() {
     use crate::store::{CloseOutcome, NowClosed};
 
-    let s = session(2);
+    let session_id = session(2);
     let mut closed = now_item(
         "2026-12-12-sister-s-wedding",
         date!(2026 - 12 - 12),
@@ -1327,7 +1337,7 @@ fn dated_completions_cannot_change_closed_targets_or_consume_candidates() {
     });
     let pending = [Pending {
         id: 4,
-        session: s.clone(),
+        session: session_id.clone(),
         message: "u-0".into(),
         subject: "Book the venue".into(),
         text: "The user has to book the venue.".into(),
@@ -1346,7 +1356,7 @@ fn dated_completions_cannot_change_closed_targets_or_consume_candidates() {
             std::slice::from_ref(&closed),
             &[],
             &pending,
-            &s,
+            &session_id,
         );
         assert_eq!(refusals, [Refusal::Unknown]);
         assert!(changes.is_empty(), "no write, citation or pending drop");
@@ -1360,7 +1370,7 @@ fn dated_completions_cannot_change_closed_targets_or_consume_candidates() {
             std::slice::from_ref(&closed),
             &[],
             &pending,
-            &s,
+            &session_id,
         );
         assert_eq!(refusals, [Refusal::Unknown]);
         assert_eq!(changes[0], PassChange::DropPending(4));
@@ -1372,11 +1382,11 @@ fn dated_completions_cannot_change_closed_targets_or_consume_candidates() {
 fn a_close_earlier_in_the_plan_refuses_a_later_completion() {
     use crate::store::CloseOutcome;
 
-    let s = session(2);
+    let session_id = session(2);
     let item = now_item("2026-12-12-wedding", date!(2026 - 12 - 12), "Wedding");
     let pending = [Pending {
         id: 4,
-        session: s.clone(),
+        session: session_id.clone(),
         message: "u-0".into(),
         subject: "Book the venue".into(),
         text: "The user has to book the venue.".into(),
@@ -1393,7 +1403,7 @@ fn a_close_earlier_in_the_plan_refuses_a_later_completion() {
         std::slice::from_ref(&item),
         &[],
         &pending,
-        &s,
+        &session_id,
     );
     assert_eq!(refusals, [Refusal::Unknown]);
     assert_eq!(changes.len(), 1);
@@ -1407,5 +1417,5 @@ fn a_close_earlier_in_the_plan_refuses_a_later_completion() {
         result.closed.as_ref().unwrap().outcome,
         CloseOutcome::Happened
     );
-    assert_eq!(cites, &[(s, "u-1".to_owned())]);
+    assert_eq!(cites, &[(session_id, "u-1".to_owned())]);
 }

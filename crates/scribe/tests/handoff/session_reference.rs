@@ -168,9 +168,12 @@ fn marker_capture_cannot_create_or_attribute_a_handoff_to_the_user() {
     let marks = marks_doc["marks"].as_array().unwrap();
     assert_eq!(marks.len(), 4, "{marks:?}");
     for uuid in ["u-1", "u-2", "u-3", "u-4"] {
-        let m = marks.iter().find(|m| m["message"] == uuid).unwrap();
-        assert_eq!(m["outcome"], "refused", "{m}");
-        assert_eq!(m["code"], "agent_handoff", "{m}");
+        let mark = marks
+            .iter()
+            .find(|candidate| candidate["message"] == uuid)
+            .unwrap();
+        assert_eq!(mark["outcome"], "refused", "{mark}");
+        assert_eq!(mark["code"], "agent_handoff", "{mark}");
     }
 
     // Agent handoff path still works normally on the same session.
@@ -553,13 +556,13 @@ fn session_show_reports_actual_switch_state_for_switched_on_handoff_only_session
     assert!(
         table
             .lines()
-            .any(|l| l.starts_with("on ") && l.contains("yes")),
+            .any(|line| line.starts_with("on ") && line.contains("yes")),
         "table must report on=yes:\n{table}"
     );
     assert!(
         table
             .lines()
-            .any(|l| l.starts_with("due ") && l.contains("yes")),
+            .any(|line| line.starts_with("due ") && line.contains("yes")),
         "table must report due=yes:\n{table}"
     );
 

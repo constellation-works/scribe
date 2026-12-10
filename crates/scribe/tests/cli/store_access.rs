@@ -56,10 +56,10 @@ fn every_listed_id_is_accepted_back_by_show() {
             if noun == "session" {
                 // A list carries no log or handoffs; show adds them, and only them.
                 let log = shown.as_object_mut().unwrap().remove("log");
-                assert!(log.is_some_and(|l| l.is_array()), "{id}");
+                assert!(log.is_some_and(|log| log.is_array()), "{id}");
                 assert!(record.get("log").is_none(), "{id}");
                 let handoffs = shown.as_object_mut().unwrap().remove("handoffs");
-                assert!(handoffs.is_some_and(|h| h.is_array()), "{id}");
+                assert!(handoffs.is_some_and(|handoff| handoff.is_array()), "{id}");
                 assert!(record.get("handoffs").is_none(), "{id}");
             }
             assert_eq!(&shown, record);
@@ -282,7 +282,7 @@ fn an_inactive_session_is_listed_only_on_request_and_shown_by_id() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|s| s["id"].as_str().unwrap().to_owned())
+            .map(|session| session["id"].as_str().unwrap().to_owned())
             .collect()
     };
     let out = fx.check(&["session", "list", "--json"], Success);

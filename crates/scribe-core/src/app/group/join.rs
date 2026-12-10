@@ -67,23 +67,32 @@ pub fn run<E: PortError>(
         None if group.slug.is_some() => {
             // A retry keeps the seat this session already holds, even
             // when the short name it first missed has since been freed.
-            match group.seats.iter().find(|s| s.transcripts.contains(&caller)) {
+            match group
+                .seats
+                .iter()
+                .find(|seat| seat.transcripts.contains(&caller))
+            {
                 Some(held) => Label::sanitized(&held.name, "member"),
                 None => automatic_seat(&caller, |name| {
-                    Ok::<_, std::convert::Infallible>(group.seats.iter().any(|s| s.name == name))
+                    Ok::<_, std::convert::Infallible>(
+                        group.seats.iter().any(|seat| seat.name == name),
+                    )
                 })
-                .unwrap_or_else(|e| match e {}),
+                .unwrap_or_else(|infallible| match infallible {}),
             }
         }
         None => return Err(GroupError::Usage("pass --as for a named seat".into())),
     };
-    let seat_exists = group.seats.iter().any(|s| s.name == seat.as_str());
+    let seat_exists = group
+        .seats
+        .iter()
+        .any(|other_seat| other_seat.name == seat.as_str());
     let role = role.or_else(|| (group.slug.is_some() && !seat_exists).then(|| "member".to_owned()));
     let latest = group
         .seats
         .iter()
-        .find(|s| s.name == seat.as_str())
-        .and_then(|s| s.transcripts.last());
+        .find(|other_seat| other_seat.name == seat.as_str())
+        .and_then(|seat| seat.transcripts.last());
     let (ended, predecessor) = match latest {
         Some(previous) if !replace && previous != &caller => {
             let predecessor = if provider == Provider::ClaudeCode {

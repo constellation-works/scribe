@@ -244,7 +244,7 @@ fn daniel_guards_preserve_records_but_allow_metadata_and_open_proposals() {
             before
         );
     }
-    let p = json(
+    let payload = json(
         &fx.check(
             Cli(&[
                 "proposal",
@@ -263,7 +263,7 @@ fn daniel_guards_preserve_records_but_allow_metadata_and_open_proposals() {
         )
         .stdout,
     );
-    let id = p["id"].as_str().unwrap();
+    let id = payload["id"].as_str().unwrap();
     for action in ["--approve", "--reject"] {
         let before = support::exported(&fx.root(), "proposals.json").unwrap();
         let out = fx.check(
@@ -312,7 +312,7 @@ fn proposals_update_settle_and_replay_with_agent_authorship() {
             Success,
         );
     }
-    let p = json(
+    let payload = json(
         &fx.check(
             Cli(&[
                 "proposal",
@@ -333,7 +333,7 @@ fn proposals_update_settle_and_replay_with_agent_authorship() {
         )
         .stdout,
     );
-    assert_eq!(p["author"]["kind"], "agent");
+    assert_eq!(payload["author"]["kind"], "agent");
     let updated = json(
         &fx.check(
             Cli(&[
@@ -379,14 +379,14 @@ fn proposals_update_settle_and_replay_with_agent_authorship() {
     assert_eq!(entry["superseded_by"], "preferences-2");
     let before = support::snapshot(&fx.root())
         .into_iter()
-        .filter(|(p, _, _)| !p.ends_with(".lock"))
+        .filter(|(path, _, _)| !path.ends_with(".lock"))
         .collect::<Vec<_>>();
     let replay = fx.check(Cli(&args), Success);
     assert_eq!(json(&replay.stdout), settled);
     assert_eq!(
         support::snapshot(&fx.root())
             .into_iter()
-            .filter(|(p, _, _)| !p.ends_with(".lock"))
+            .filter(|(path, _, _)| !path.ends_with(".lock"))
             .collect::<Vec<_>>(),
         before
     );
@@ -493,8 +493,8 @@ fn store_tags_merge_and_config_wins_without_writing_on_reads() {
             .as_array()
             .unwrap()
             .iter()
-            .find(|t| t["name"] == name)
-            .map(|t| t["source"].clone())
+            .find(|tag| tag["name"] == name)
+            .map(|tag| tag["source"].clone())
             .unwrap()
     };
     assert_eq!(source("notes"), "store");

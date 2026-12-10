@@ -216,7 +216,7 @@ fn a_transcript_writable_by_another_user_is_refused_by_the_open_handle_and_every
         );
         let unchecked = payload::read_for(ctx, &path);
         assert!(
-            matches!(&unchecked, Err(e) if e.to_string().contains(WRITE_REFUSAL)),
+            matches!(&unchecked, Err(error) if error.to_string().contains(WRITE_REFUSAL)),
             "read_for, mode {mode:o}: {unchecked:?}"
         );
     }

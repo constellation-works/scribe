@@ -238,8 +238,8 @@ fn the_brief_overflow_list_reaches_an_answered_item_beyond_ten_open_ones() {
     support::seed_records(&fx.root(), &[&legacy]);
 
     let session = decision_transcript(&fx, &[("user", "1")]);
-    for n in 1..=11 {
-        let question = format!("Restart the dashboard {n}");
+    for count in 1..=11 {
+        let question = format!("Restart the dashboard {count}");
         assert!(
             add_record(
                 &fx,
@@ -268,12 +268,15 @@ fn the_brief_overflow_list_reaches_an_answered_item_beyond_ten_open_ones() {
 
     let open = states(&fx, &["open"]);
     assert_eq!(open.len(), 11, "{open:?}");
-    assert!(!open.iter().any(|s| s.ends_with(" answered")), "{open:?}");
+    assert!(
+        !open.iter().any(|text| text.ends_with(" answered")),
+        "{open:?}"
+    );
 
     let both = states(&fx, &["open", "answered"]);
     assert_eq!(both.len(), 12, "{both:?}");
     assert!(
-        both.iter().any(|s| s == "open-item-12 answered"),
+        both.iter().any(|text| text == "open-item-12 answered"),
         "{both:?}"
     );
 

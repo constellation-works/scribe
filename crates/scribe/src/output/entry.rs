@@ -89,12 +89,12 @@ impl From<&scribe_core::Window> for WindowPayload {
             turns: window
                 .turns
                 .iter()
-                .map(|t| WindowTurnPayload {
-                    role: t.role.as_str(),
-                    message: t.message.clone(),
-                    at: t.at,
-                    text: t.text.clone(),
-                    cut: t.cut,
+                .map(|turn| WindowTurnPayload {
+                    role: turn.role.as_str(),
+                    message: turn.message.clone(),
+                    at: turn.at,
+                    text: turn.text.clone(),
+                    cut: turn.cut,
                 })
                 .collect(),
             truncated: window.truncated,
@@ -117,13 +117,13 @@ pub(crate) struct PickupPayload {
 }
 
 impl From<&scribe_core::action::Pickup> for PickupPayload {
-    fn from(p: &scribe_core::action::Pickup) -> Self {
+    fn from(pickup: &scribe_core::action::Pickup) -> Self {
         Self {
-            entry: p.entry.to_string(),
-            author: AuthorPayload::from(&p.author),
-            at: p.at,
-            result: p.result.as_ref().map(ToString::to_string),
-            rejected: p.rejected,
+            entry: pickup.entry.to_string(),
+            author: AuthorPayload::from(&pickup.author),
+            at: pickup.at,
+            result: pickup.result.as_ref().map(ToString::to_string),
+            rejected: pickup.rejected,
         }
     }
 }
@@ -307,7 +307,7 @@ impl From<&Entry> for EntryPayload {
             quote: entry.quote.clone(),
             evidence: entry.evidence.clone(),
             as_of: entry.as_of.map(date),
-            window_turns: entry.window.as_ref().map(|w| w.turns.len()),
+            window_turns: entry.window.as_ref().map(|window| window.turns.len()),
             window: None,
             action: None,
             admitted: None,
@@ -342,7 +342,7 @@ pub(crate) fn list<O: Write, E: Write>(
         // A STATE column, last so the other columns keep their places, only
         // when the list holds an open item (2_design.md §18.5).
         let (mut columns, mut rows): (Vec<Column>, Vec<Vec<Cell>>) =
-            if items.iter().any(|e| e.state.is_some()) {
+            if items.iter().any(|payload| payload.state.is_some()) {
                 (
                     entry_columns().into_iter().chain([left("STATE")]).collect(),
                     items
@@ -364,8 +364,9 @@ pub(crate) fn list<O: Write, E: Write>(
                 )
             };
         // Then a REVIEW column, only when an open question cues a proposal.
-        if items.iter().any(|e| {
-            e.review_proposals
+        if items.iter().any(|payload| {
+            payload
+                .review_proposals
                 .as_ref()
                 .is_some_and(|ids| !ids.is_empty())
         }) {
@@ -412,22 +413,23 @@ fn entry_columns() -> Vec<Column> {
     ]
 }
 
-fn entry_row(e: &EntryPayload, mode: Mode, now: OffsetDateTime) -> Vec<Cell> {
+fn entry_row(payload: &EntryPayload, mode: Mode, now: OffsetDateTime) -> Vec<Cell> {
     vec![
-        Cell::plain(e.id.clone()),
+        Cell::plain(payload.id.clone()),
         Cell {
-            text: e.status.to_owned(),
-            role: role_for_status(e.status),
+            text: payload.status.to_owned(),
+            role: role_for_status(payload.status),
         },
-        Cell::plain(e.project.clone()),
-        Cell::plain(joined(&e.topics)),
-        Cell::plain(list_timestamp(e.created, mode, now)),
-        Cell::plain(one_line(&e.content)),
-        Cell::plain(author(&e.author)),
+        Cell::plain(payload.project.clone()),
+        Cell::plain(joined(&payload.topics)),
+        Cell::plain(list_timestamp(payload.created, mode, now)),
+        Cell::plain(one_line(&payload.content)),
+        Cell::plain(author(&payload.author)),
         Cell::plain(
-            e.action
+            payload
+                .action
                 .as_ref()
-                .map_or_else(|| String::from("-"), |a| age(a.age_seconds)),
+                .map_or_else(|| String::from("-"), |action| age(action.age_seconds)),
         ),
     ]
 }
@@ -472,84 +474,103 @@ fn entry_plain(
     for (label, value) in entry_record_fields(entry, timestamp) {
         writeln!(out, "{label}\t{}", one_line(&value))?;
     }
-    if let Some(a) = &entry.admitted {
+    if let Some(admitted) = &entry.admitted {
         writeln!(
             out,
             "admitted\t{}\t{}\t{}",
-            one_line(&a.trigger),
-            one_line(&a.matched),
-            one_line(a.criteria.as_deref().unwrap_or("-"))
+            one_line(&admitted.trigger),
+            one_line(&admitted.matched),
+            one_line(admitted.criteria.as_deref().unwrap_or("-"))
         )?;
     }
     Ok(())
 }
 
-fn entry_detail(out: &mut Detail, e: &EntryPayload) -> fmt::Result {
-    entry_metadata(out, e)?;
-    field(out, "content", or_dash(&e.content))
+fn entry_detail(out: &mut Detail, payload: &EntryPayload) -> fmt::Result {
+    entry_metadata(out, payload)?;
+    field(out, "content", or_dash(&payload.content))
 }
 
-fn entry_metadata(out: &mut Detail, e: &EntryPayload) -> fmt::Result {
+fn entry_metadata(out: &mut Detail, payload: &EntryPayload) -> fmt::Result {
     let clock = out.clock();
     let from = match (
-        e.content_from.role,
-        &e.content_from.message,
-        e.content_from.at,
+        payload.content_from.role,
+        &payload.content_from.message,
+        payload.content_from.at,
     ) {
         (Some(role), Some(message), Some(at)) => {
             format!("{role} message {message} at {}", clock.time(at))
         }
-        _ if e.content_from.kind == "agent" => format!("agent note ({})", e.author.name),
+        _ if payload.content_from.kind == "agent" => {
+            format!("agent note ({})", payload.author.name)
+        }
         _ => String::from("the #scribe line"),
     };
-    let cite = e
+    let cite = payload
         .cite
         .as_ref()
-        .map(|c| {
-            if c.session == "deleted" && c.line == 0 {
+        .map(|cite| {
+            if cite.session == "deleted" && cite.line == 0 {
                 return String::from("session:deleted");
             }
             format!(
                 "session {}, line {}, message {}, at {}",
-                c.session,
-                c.line,
-                c.message.as_deref().unwrap_or("-"),
-                clock.time(c.at)
+                cite.session,
+                cite.line,
+                cite.message.as_deref().unwrap_or("-"),
+                clock.time(cite.at)
             )
         })
-        .unwrap_or_else(|| format!("agent note ({})", e.author.name));
-    field(out, "id", &e.id)?;
-    field(out, "tag", &e.tag)?;
-    field_role(out, "status", e.status, role_for_status(e.status))?;
-    field(out, "project", &e.project)?;
-    field(out, "topics", &joined(&e.topics))?;
-    field(out, "related", &joined(&e.related))?;
-    field(out, "provider", &e.provider)?;
-    field(out, "host", &e.host)?;
-    field(out, "created", &clock.time(e.created))?;
-    field(out, "updated", &clock.time(e.updated))?;
-    field(out, "review", e.review_after.as_deref().unwrap_or("-"))?;
-    field(out, "superseded", e.superseded_by.as_deref().unwrap_or("-"))?;
+        .unwrap_or_else(|| format!("agent note ({})", payload.author.name));
+    field(out, "id", &payload.id)?;
+    field(out, "tag", &payload.tag)?;
+    field_role(
+        out,
+        "status",
+        payload.status,
+        role_for_status(payload.status),
+    )?;
+    field(out, "project", &payload.project)?;
+    field(out, "topics", &joined(&payload.topics))?;
+    field(out, "related", &joined(&payload.related))?;
+    field(out, "provider", &payload.provider)?;
+    field(out, "host", &payload.host)?;
+    field(out, "created", &clock.time(payload.created))?;
+    field(out, "updated", &clock.time(payload.updated))?;
+    field(
+        out,
+        "review",
+        payload.review_after.as_deref().unwrap_or("-"),
+    )?;
+    field(
+        out,
+        "superseded",
+        payload.superseded_by.as_deref().unwrap_or("-"),
+    )?;
     field(out, "from", &from)?;
     field(out, "cite", &cite)?;
-    if let Some(line) = approved_line(e, None, Some(clock)) {
+    if let Some(line) = approved_line(payload, None, Some(clock)) {
         field(out, "approved", &line)?;
     }
-    field(out, "cwd", e.cite.as_ref().map_or("-", |c| c.cwd.as_str()))?;
-    field(out, "said", or_dash(&e.said))?;
-    if let Some(reason) = &e.retirement_reason {
+    field(
+        out,
+        "cwd",
+        payload.cite.as_ref().map_or("-", |cite| cite.cwd.as_str()),
+    )?;
+    field(out, "said", or_dash(&payload.said))?;
+    if let Some(reason) = &payload.retirement_reason {
         field(out, "retirement_reason", reason)?;
     }
-    field(out, "author", &author(&e.author))?;
-    if let Some(by) = &e.stated_by {
+    field(out, "author", &author(&payload.author))?;
+    if let Some(by) = &payload.stated_by {
         // Output carries no config, so it names the user generically.
         let user = scribe_core::voice::UserName::default();
-        let speaker = if e.content_from.role == Some("assistant") {
+        let speaker = if payload.content_from.role == Some("assistant") {
             scribe_core::Speaker::Assistant
         } else {
             scribe_core::Speaker::User
         };
-        let whose = if e.outcome.is_some() {
+        let whose = if payload.outcome.is_some() {
             scribe_core::voice::captured_whose(&user, speaker)
         } else if by.kind == "agent" {
             scribe_core::voice::agent_stated_whose(&user, &by.name)
@@ -562,25 +583,25 @@ fn entry_metadata(out: &mut Detail, e: &EntryPayload) -> fmt::Result {
             &format!("{} (content is {whose})", author(by)),
         )?;
     }
-    if let Some(quote) = &e.quote {
+    if let Some(quote) = &payload.quote {
         field(out, "quote", quote)?;
     }
-    for (label, value) in entry_record_fields(e, |at| clock.time(at)) {
+    for (label, value) in entry_record_fields(payload, |at| clock.time(at)) {
         field(out, label, &value)?;
     }
-    if let Some(outcome) = &e.outcome {
+    if let Some(outcome) = &payload.outcome {
         field(
             out,
             "outcome",
             &scribe_core::voice::outcome_text(outcome, &scribe_core::voice::UserName::default()),
         )?;
     }
-    if let Some(a) = &e.admitted {
-        field(out, "admitted", &admitted(a))?;
+    if let Some(other_admitted) = &payload.admitted {
+        field(out, "admitted", &admitted(other_admitted))?;
     }
-    if let Some(action) = &e.action {
+    if let Some(action) = &payload.action {
         let cancel = match (action.cancel_window_ends, action.past_cancel_window) {
-            (None, _) if e.author.kind == "scribe" => {
+            (None, _) if payload.author.kind == "scribe" => {
                 String::from("none (written by scribe, not an agent)")
             }
             (None, _) => String::from("none (the user's own line)"),
@@ -592,22 +613,23 @@ fn entry_metadata(out: &mut Detail, e: &EntryPayload) -> fmt::Result {
         let pickups: Vec<String> = action
             .pickups
             .iter()
-            .map(|p| {
+            .map(|pickup| {
                 format!(
                     "{} by {}:{}{}{}",
-                    clock.time(p.at),
-                    p.author.kind,
-                    p.author.name,
-                    p.result
+                    clock.time(pickup.at),
+                    pickup.author.kind,
+                    pickup.author.name,
+                    pickup
+                        .result
                         .as_ref()
-                        .map_or_else(String::new, |r| format!(", result {r}")),
-                    if p.rejected { ", rejected" } else { "" }
+                        .map_or_else(String::new, |reply| format!(", result {reply}")),
+                    if pickup.rejected { ", rejected" } else { "" }
                 )
             })
             .collect();
         field(out, "pickups", &joined_lines(&pickups))?;
     }
-    match (&e.window, e.window_turns) {
+    match (&payload.window, payload.window_turns) {
         (Some(window), _) => {
             let mut lines = Vec::new();
             if window.truncated {
@@ -682,10 +704,10 @@ fn entry_record_fields(
         options
             .iter()
             .enumerate()
-            .map(|(i, option)| ("option", format!("{}. {option}", i + 1))),
+            .map(|(index, option)| ("option", format!("{}. {option}", index + 1))),
     );
-    if let Some(n) = recommended {
-        fields.push(("recommended", n.to_string()));
+    if let Some(count) = recommended {
+        fields.push(("recommended", count.to_string()));
     }
     if let Some(item) = &entry.item {
         if let Some(answer) = &item.answer {
@@ -716,12 +738,12 @@ fn entry_record_fields(
 /// UTC day, else `MM-DD HH:MM`); plain output uses the instruction's calendar
 /// date. `None` when the agent typed the approval (2_design.md §12.3).
 fn approved_line(
-    e: &EntryPayload,
+    payload: &EntryPayload,
     shorts: Option<&ShortIds>,
     clock: Option<Clock>,
 ) -> Option<String> {
-    let by = e.approved_by.as_ref()?;
-    let inst = e.instruction.as_ref()?;
+    let by = payload.approved_by.as_ref()?;
+    let inst = payload.instruction.as_ref()?;
     Some(scribe_core::voice::instructed_line_with_time(
         "approved",
         &by.name,
@@ -737,14 +759,14 @@ fn approved_line(
 
 /// An age in its largest whole unit: `45s`, `12m`, `3h`, `9d`.
 fn age(seconds: i64) -> String {
-    let s = seconds.max(0);
-    if s < 60 {
-        format!("{s}s")
-    } else if s < 3_600 {
-        format!("{}m", s / 60)
-    } else if s < 86_400 {
-        format!("{}h", s / 3_600)
+    let other_seconds = seconds.max(0);
+    if other_seconds < 60 {
+        format!("{other_seconds}s")
+    } else if other_seconds < 3_600 {
+        format!("{}m", other_seconds / 60)
+    } else if other_seconds < 86_400 {
+        format!("{}h", other_seconds / 3_600)
     } else {
-        format!("{}d", s / 86_400)
+        format!("{}d", other_seconds / 86_400)
     }
 }

@@ -18,16 +18,20 @@ pub const STALE_QUOTE_CHARS: usize = 200;
 pub fn stale_candidates(entries: &[Entry], proposals: &[Proposal], today: Date) -> Vec<Entry> {
     let mut stale: Vec<Entry> = entries
         .iter()
-        .filter(|e| e.status == EntryStatus::Active)
-        .filter(|e| e.review_after.is_some_and(|d| d <= today))
-        .filter(|e| {
+        .filter(|entry| entry.status == EntryStatus::Active)
+        .filter(|entry| entry.review_after.is_some_and(|date| date <= today))
+        .filter(|entry| {
             !proposals
                 .iter()
-                .any(|p| p.kind == ProposalKind::Stale && p.older == e.id)
+                .any(|proposal| proposal.kind == ProposalKind::Stale && proposal.older == entry.id)
         })
         .cloned()
         .collect();
-    stale.sort_by(|a, b| a.created.cmp(&b.created).then_with(|| a.id.cmp(&b.id)));
+    stale.sort_by(|left, right| {
+        left.created
+            .cmp(&right.created)
+            .then_with(|| left.id.cmp(&right.id))
+    });
     stale
 }
 
@@ -38,7 +42,7 @@ pub fn stale_candidates(entries: &[Entry], proposals: &[Proposal], today: Date) 
 pub fn stale(entry: &Entry) -> Draft {
     let due = entry
         .review_after
-        .map_or_else(String::new, |d| format!(" on {d}"));
+        .map_or_else(String::new, |date| format!(" on {date}"));
     let start = cut(entry.content.trim(), STALE_QUOTE_CHARS);
     let quotes = if verbatim::contains(&entry.content, &start) {
         vec![Quote {

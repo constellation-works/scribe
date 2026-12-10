@@ -77,7 +77,10 @@ fn a_window_keeps_typed_user_turns_and_only_the_assistant_turns_a_claim_cites() 
             claim(Speaker::User, "u-1"),
         ],
     );
-    let ids: Vec<(&str, Speaker)> = kept.iter().map(|m| (m.message.as_str(), m.role)).collect();
+    let ids: Vec<(&str, Speaker)> = kept
+        .iter()
+        .map(|message| (message.message.as_str(), message.role))
+        .collect();
     assert_eq!(ids, [("u-1", Speaker::User), ("a-1", Speaker::Assistant)]);
     assert_eq!(kept[1].text, "TODO: drop the release train.");
     assert_eq!(kept[0].at, T0 + Duration::minutes(1));

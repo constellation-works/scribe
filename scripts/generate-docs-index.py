@@ -65,13 +65,9 @@ def validate_frontmatter(path, rel_path):
     if MULTI_SENTENCE_RE.search(summary):
         raise ValueError(f"{rel_path}: 'summary' must be one sentence (STD-09 R15)")
     if not DATE_RE.fullmatch(created):
-        raise ValueError(
-            f"{rel_path}: missing or invalid 'created_date' YYYY-MM-DD (STD-09 R29)"
-        )
+        raise ValueError(f"{rel_path}: missing or invalid 'created_date' YYYY-MM-DD (STD-09 R29)")
     if not DATE_RE.fullmatch(updated):
-        raise ValueError(
-            f"{rel_path}: missing or invalid 'updated_date' YYYY-MM-DD (STD-09 R29)"
-        )
+        raise ValueError(f"{rel_path}: missing or invalid 'updated_date' YYYY-MM-DD (STD-09 R29)")
     return doc_type, summary
 
 
@@ -105,7 +101,7 @@ def collect_documents(root):
             if len(parts) >= 4 and parts[1] == "design":
                 continue
             docs.append(rel)
-    return sorted(docs, key=lambda p: p.as_posix())
+    return sorted(docs, key=lambda path: path.as_posix())
 
 
 def render_index(root):
@@ -163,7 +159,7 @@ def existing_index(index_path):
     )
     if not match:
         return None
-    return text[match.end():], match.group(1), match.group(2)
+    return text[match.end() :], match.group(1), match.group(2)
 
 
 def main():

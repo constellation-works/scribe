@@ -6,11 +6,11 @@ use crate::app::update::release::*;
 
 #[test]
 fn versions_parse_with_or_without_v_and_order_numerically() {
-    let a: Version = "0.9.0".parse().unwrap_or_else(|e| panic!("{e}"));
-    let b: Version = "v0.10.0".parse().unwrap_or_else(|e| panic!("{e}"));
-    assert!(a < b);
-    assert_eq!(b.to_string(), "0.10.0");
-    assert_eq!(b.tag(), "v0.10.0");
+    let other_version: Version = "0.9.0".parse().unwrap_or_else(|entry| panic!("{entry}"));
+    let version: Version = "v0.10.0".parse().unwrap_or_else(|entry| panic!("{entry}"));
+    assert!(other_version < version);
+    assert_eq!(version.to_string(), "0.10.0");
+    assert_eq!(version.tag(), "v0.10.0");
     for bad in [
         "",
         "1.2",
@@ -88,7 +88,7 @@ fn a_cargo_test_harness_is_recognised() {
 
 #[test]
 fn asset_urls_name_the_tag_and_target() {
-    let version: Version = "0.3.0".parse().unwrap_or_else(|e| panic!("{e}"));
+    let version: Version = "0.3.0".parse().unwrap_or_else(|entry| panic!("{entry}"));
     let (binary, sidecar) = asset_urls(version, "x86_64-apple-darwin");
     assert_eq!(
         binary,

@@ -110,6 +110,6 @@ pub struct ClaudeSeen {
 /// The number of a group id `g-<n>`, when it is one exactly.
 #[must_use]
 pub fn number(id: &str) -> Option<i64> {
-    let n = id.strip_prefix("g-")?.parse::<i64>().ok()?;
-    (n > 0 && format!("g-{n}") == id).then_some(n)
+    let count = id.strip_prefix("g-")?.parse::<i64>().ok()?;
+    (count > 0 && format!("g-{count}") == id).then_some(count)
 }

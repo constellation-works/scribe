@@ -93,15 +93,15 @@ pub(crate) enum Records {
 impl Records {
     pub(crate) fn len(&self) -> usize {
         match self {
-            Self::Groups(v) => v.len(),
-            Self::Entries(v) => v.len(),
+            Self::Groups(groups) => groups.len(),
+            Self::Entries(entry_payload_list) => entry_payload_list.len(),
             Self::Sessions { items, .. } => items.len(),
             Self::SessionTree { rows, .. } => rows.len(),
-            Self::Proposals(v) => v.len(),
-            Self::Tags(v) => v.len(),
-            Self::Hits(v) => v.len(),
-            Self::Transcripts(v) => v.len(),
-            Self::Marks(v) => v.len(),
+            Self::Proposals(proposal_payload_list) => proposal_payload_list.len(),
+            Self::Tags(tag_payload_list) => tag_payload_list.len(),
+            Self::Hits(hit_payload_list) => hit_payload_list.len(),
+            Self::Transcripts(payloads) => payloads.len(),
+            Self::Marks(records) => records.len(),
         }
     }
 }

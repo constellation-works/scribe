@@ -94,10 +94,10 @@ def expand(segments, module, aliases, crate_root=False):
     if not rest:
         return scope
     # A path may pass through child modules before the alias it names.
-    for i in range(len(rest)):
-        key = (scope + rest[:i], rest[i])
+    for pos in range(len(rest)):
+        key = (scope + rest[:pos], rest[pos])
         if key in aliases:
-            return aliases[key] + rest[i + 1 :]
+            return aliases[key] + rest[pos + 1 :]
     return segments
 
 
@@ -108,7 +108,7 @@ def walk_error(error):
 def main():
     try:
         for directory, dirs, files in os.walk("crates", onerror=walk_error):
-            dirs[:] = sorted(d for d in dirs if d != "tests")
+            dirs[:] = sorted(subdir for subdir in dirs if subdir != "tests")
             for name in sorted(files):
                 if name.endswith(".rs"):
                     scan(Path(directory) / name)

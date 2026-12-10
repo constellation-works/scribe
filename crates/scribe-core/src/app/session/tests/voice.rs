@@ -128,7 +128,7 @@ fn memory_part(prompt: &str) -> (String, &str) {
     let start = prompt.find("\nReturn signal:").unwrap_or(prompt.len());
     let end = prompt[start..]
         .find("\nThere is no record yet")
-        .map_or(prompt.len(), |n| start + n);
+        .map_or(prompt.len(), |count| start + count);
     (
         format!("{}{}", &prompt[..start], &prompt[end..]),
         &prompt[start..end],
@@ -233,8 +233,8 @@ fn session_with_shipped_rules(voice: Voice) -> String {
             .unwrap();
         TagCriteria {
             tag: tag.to_owned(),
-            criteria: def.capture.criteria.as_ref().map(|r| r.value.clone()),
-            not: def.capture.not.as_ref().map(|r| r.value.clone()),
+            criteria: def.capture.criteria.as_ref().map(|rule| rule.value.clone()),
+            not: def.capture.not.as_ref().map(|rule| rule.value.clone()),
             writes: tag == "idea",
         }
     });

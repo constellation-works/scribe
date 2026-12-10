@@ -295,14 +295,22 @@ impl Context {
                 .codex_home
                 .clone()
                 .map(PathBuf::from)
-                .or_else(|| env.home.clone().map(|h| PathBuf::from(h).join(".codex")))
-                .map(|d| d.join("sessions")),
+                .or_else(|| {
+                    env.home
+                        .clone()
+                        .map(|home| PathBuf::from(home).join(".codex"))
+                })
+                .map(|dir| dir.join("sessions")),
             codex_archived: env
                 .codex_home
                 .clone()
                 .map(PathBuf::from)
-                .or_else(|| env.home.clone().map(|h| PathBuf::from(h).join(".codex")))
-                .map(|d| d.join("archived_sessions")),
+                .or_else(|| {
+                    env.home
+                        .clone()
+                        .map(|home| PathBuf::from(home).join(".codex"))
+                })
+                .map(|dir| dir.join("archived_sessions")),
             antigravity_roots: antigravity_roots(env),
             provider: Provider::ClaudeCode,
             caller_sessions,
@@ -311,8 +319,8 @@ impl Context {
             interactive: env
                 .claude_entrypoint
                 .as_deref()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| crate::config::INTERACTIVE_ENTRYPOINTS.contains(&e)),
+                .and_then(|env| env.to_str())
+                .is_some_and(|env| crate::config::INTERACTIVE_ENTRYPOINTS.contains(&env)),
         })
     }
 
@@ -364,8 +372,8 @@ impl Context {
     /// Explicit Codex state root for sandboxed plugin callers; no env fallback.
     #[must_use]
     pub fn with_codex_home(mut self, root: Option<PathBuf>) -> Self {
-        self.codex_transcripts = root.as_ref().map(|r| r.join("sessions"));
-        self.codex_archived = root.map(|r| r.join("archived_sessions"));
+        self.codex_transcripts = root.as_ref().map(|path| path.join("sessions"));
+        self.codex_archived = root.map(|path| path.join("archived_sessions"));
         self
     }
 
@@ -723,15 +731,15 @@ fn find_on_path(program: &str) -> Option<PathBuf> {
     std::env::split_paths(&path)
         .map(|dir| dir.join(program))
         .find(|candidate| {
-            path_metadata(candidate).is_ok_and(|m| {
+            path_metadata(candidate).is_ok_and(|metadata| {
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
-                    m.is_file() && m.permissions().mode() & 0o111 != 0
+                    metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
                 }
                 #[cfg(not(unix))]
                 {
-                    m.is_file()
+                    metadata.is_file()
                 }
             })
         })
@@ -749,7 +757,7 @@ fn path_metadata(path: &Path) -> std::io::Result<std::fs::Metadata> {
 /// The transcripts directory precedence, separated so tests can check it.
 #[must_use]
 pub fn transcripts_dir(env: &Env) -> Option<PathBuf> {
-    let non_empty = |v: &Option<OsString>| v.clone().filter(|s| !s.is_empty());
+    let non_empty = |value: &Option<OsString>| value.clone().filter(|text| !text.is_empty());
     non_empty(&env.claude_config_dir)
         .map(PathBuf::from)
         .or_else(|| non_empty(&env.home).map(|home| PathBuf::from(home).join(".claude")))
@@ -784,7 +792,7 @@ fn host_name() -> Option<String> {
 
 #[cfg(not(unix))]
 fn host_name() -> Option<String> {
-    env_var(COMPUTERNAME.name_for(APP)).filter(|n| !n.is_empty())
+    env_var(COMPUTERNAME.name_for(APP)).filter(|name| !name.is_empty())
 }
 
 /// The data-directory precedence, separated so tests can check it directly.
@@ -793,7 +801,7 @@ fn host_name() -> Option<String> {
 ///
 /// [`CommandError::NoDataDir`] when nothing names one.
 pub fn resolve_root(root_flag: Option<&Path>, env: &Env) -> Result<PathBuf, CommandError> {
-    let non_empty = |v: &Option<OsString>| v.clone().filter(|s| !s.is_empty());
+    let non_empty = |value: &Option<OsString>| value.clone().filter(|text| !text.is_empty());
     if let Some(flag) = root_flag {
         return Ok(flag.to_path_buf());
     }

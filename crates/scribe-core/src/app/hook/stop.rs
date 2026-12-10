@@ -128,7 +128,7 @@ pub fn run<E: PortError>(
     if hand_off
         && !outcomes
             .iter()
-            .any(|o| o.error_code == Some(PROVENANCE_FAILED))
+            .any(|outcome| outcome.error_code == Some(PROVENANCE_FAILED))
     {
         let cataloged = annotation::run(
             ctx,
@@ -152,7 +152,7 @@ pub fn run<E: PortError>(
     }
     if !outcomes
         .iter()
-        .any(|o| o.error_code == Some(PROVENANCE_FAILED))
+        .any(|outcome| outcome.error_code == Some(PROVENANCE_FAILED))
     {
         outcomes.extend(mark_due(ctx, provider, transcript_path, &session)?);
     }
@@ -190,7 +190,7 @@ fn mark_due<E: PortError>(
     };
     let last_pass = record
         .as_ref()
-        .map(|r| r.updated)
+        .map(|record| record.updated)
         .or(switch.since)
         .unwrap_or(now);
     let mut since = Since {
@@ -215,7 +215,9 @@ fn mark_due<E: PortError>(
         let conversation = pass::conversation(&transcript::parse(&bytes));
         since.turns = pass::user_turns_after(
             &conversation,
-            record.as_ref().and_then(|r| r.scribed_through.as_deref()),
+            record
+                .as_ref()
+                .and_then(|record| record.scribed_through.as_deref()),
         );
         if !cadence.pass_due(switch, last_pass, now, since.turns) {
             return Ok(Vec::new());
@@ -274,7 +276,7 @@ fn fill_cites<E: PortError>(
     let bytes = read_transcript(ctx, provider, transcript_path)?;
     let prompts: Vec<Hashed> = transcript::parse(&bytes)
         .into_iter()
-        .filter(|m| m.role == Speaker::User)
+        .filter(|message| message.role == Speaker::User)
         .map(Hashed::new)
         .collect();
     let filled = entry::fill_cite_messages(ctx.store, &session, ctx.clock.now(), |cite| {
@@ -293,7 +295,7 @@ fn fill_cites<E: PortError>(
 fn best_match(prompts: &[Hashed], cite: &Cite) -> Option<String> {
     prompts
         .iter()
-        .filter(|p| p.hashes.contains(&cite.prompt_sha256))
-        .min_by_key(|p| (p.message.at - cite.at).abs())
-        .map(|p| p.message.uuid.clone())
+        .filter(|hashed| hashed.hashes.contains(&cite.prompt_sha256))
+        .min_by_key(|hashed| (hashed.message.at - cite.at).abs())
+        .map(|hashed| hashed.message.uuid.clone())
 }

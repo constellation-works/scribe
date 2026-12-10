@@ -1,6 +1,6 @@
 ---
 type: guide
-summary: Repository layout, local and CI gate targets, npm package checks, and background for scribe contributors.
+summary: Repository layout, local and CI gate targets, formatter tools, npm package checks, and background for scribe contributors.
 created_date: 2026-12-09
 updated_date: 2026-12-10
 reader: a contributor making a change to scribe
@@ -27,7 +27,7 @@ Each Makefile target covers one slice of CI:
 
 | Target | What it runs |
 | --- | --- |
-| `make ci-fast` | `fmt-check`, `structure`, `readme-links`, `docs-index-check`, `feature-board-check`, and `standards-check`. Builds no scribe crate, but compiles the Clippy and rustc gate fixtures. |
+| `make ci-fast` | `fmt-check`, `structure`, `readme-links`, `docs-index-check`, `feature-board-check`, and `standards-check`. Checks Rust, Python, and shell formatting, but builds no scribe crate; compiles the Clippy and rustc gate fixtures. |
 | `make ci-lint` | `clippy -D warnings` across the workspace, plus `cargo-deny` supply-chain checks. |
 | `make test` | `cargo nextest` when installed, else `cargo test`, followed by doctests. |
 | `make goldens` | Compares `--help` and CLI output goldens (saved expected outputs) against the built binary. |
@@ -39,7 +39,9 @@ Each Makefile target covers one slice of CI:
 
 `clippy` is required, not optional. A missing component fails `make ci-fast` and `make ci-lint` rather than skipping (STD-04 R10); install it with `rustup component add clippy`.
 
-`cargo-deny` and `cargo-nextest` are optional locally: the Makefile warns and skips or falls back. CI installs both at pinned versions, and a missing tool fails there.
+`cargo-deny`, `cargo-nextest`, `ruff`, and `shfmt` are optional locally: the Makefile warns and skips or falls back. CI installs them at pinned versions; it runs Ruff through `uvx` and installs `shfmt`. A missing tool fails in CI.
+
+`make fmt-check` also checks Python and shell scripts (STD-12 R3): `ruff format --check` with [ruff.toml](../ruff.toml) and `shfmt -d` with [.editorconfig](../.editorconfig). CI uses `uvx ruff@0.17.6` and `shfmt` 3.15.0. `make fmt` rewrites the files. Set `RUFF` or `SHFMT` to use another command.
 
 ## Repository layout
 
@@ -79,7 +81,7 @@ Every line starting with `scribe ` in the root [README](../README.md), [guide](g
 
 ## How the structure fixtures work
 
-`make ci-fast` runs `make structure`, which executes fixture test scripts without building the Scribe crates.
+`make ci-fast` runs `make structure`, which executes fixture test scripts without building the Scribe crates. The `scripts/check-script-style.py` gate checks script style not covered by the formatters: one-letter names (STD-12 R2), blank lines around Python functions and classes and before shell functions (R4), and the 100-character width rule (R5). For R5, a line consisting of one string literal or a comment holding one URL is exempt. Python in a shell script's heredoc is checked as Python for these rules when a Python command on the same line reads a quoted delimiter, such as `<<'PY'`.
 
 ### Gate fixtures (`scripts/tests/check-gate.sh`)
 

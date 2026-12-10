@@ -20,14 +20,17 @@ pub(super) fn changed(
     after: &[(std::path::PathBuf, Vec<u8>, u32)],
 ) -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
-    for (p, b, m) in before {
-        if !after.iter().any(|(q, c, n)| q == p && c == b && n == m) {
-            out.push(p.clone());
+    for (inner_path, buf, month) in before {
+        if !after
+            .iter()
+            .any(|(path, bytes, count)| path == inner_path && bytes == buf && count == month)
+        {
+            out.push(inner_path.clone());
         }
     }
-    for (p, _, _) in after {
-        if !before.iter().any(|(q, _, _)| q == p) {
-            out.push(p.clone());
+    for (other_path, _, _) in after {
+        if !before.iter().any(|(path, _, _)| path == other_path) {
+            out.push(other_path.clone());
         }
     }
     out

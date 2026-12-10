@@ -7,20 +7,20 @@ use crate::testing::redact::{SECRET, entry_records, outcome, proposal, session_w
 fn the_redacted_field_inventory_is_exactly_the_fields_masked() {
     // A new free-text field must join both REDACTED_FIELDS and its record's
     // field list, or this fails.
-    let mut e = entry("preferences-1", T0);
-    e.retirement_reason = Some(String::new());
-    e.quote = Some(String::new());
-    e.evidence = Some(String::new());
-    e.instruction = Some(crate::Instruction {
+    let mut other_entry = entry("preferences-1", T0);
+    other_entry.retirement_reason = Some(String::new());
+    other_entry.quote = Some(String::new());
+    other_entry.evidence = Some(String::new());
+    other_entry.instruction = Some(crate::Instruction {
         session: "s-1".parse().unwrap(),
         message: String::from("m-1"),
         at: T0,
         quote: Some(String::new()),
     });
-    e.outcome = Some(outcome());
-    entry_records(&mut e);
-    e.removal_instruction = e.instruction.clone();
-    e.window = Some(crate::Window {
+    other_entry.outcome = Some(outcome());
+    entry_records(&mut other_entry);
+    other_entry.removal_instruction = other_entry.instruction.clone();
+    other_entry.window = Some(crate::Window {
         turns: vec![crate::WindowTurn {
             role: crate::Speaker::User,
             message: None,
@@ -31,20 +31,31 @@ fn the_redacted_field_inventory_is_exactly_the_fields_masked() {
         truncated: false,
         omitted: 0,
     });
-    let mut s = session_with_term();
-    let mut p = proposal();
-    let mut names: Vec<&str> = entry_fields(&mut e).into_iter().map(|(n, _)| n).collect();
-    names.extend(session_fields(&mut s).into_iter().map(|(n, _)| n));
-    names.extend(proposal_fields(&mut p).into_iter().map(|(n, _)| n));
+    let mut record = session_with_term();
+    let mut other_proposal = proposal();
+    let mut names: Vec<&str> = entry_fields(&mut other_entry)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    names.extend(
+        session_fields(&mut record)
+            .into_iter()
+            .map(|(name, _)| name),
+    );
+    names.extend(
+        proposal_fields(&mut other_proposal)
+            .into_iter()
+            .map(|(name, _)| name),
+    );
     let mut tag = store_tag();
-    names.extend(tag_fields(&mut tag).into_iter().map(|(n, _)| n));
+    names.extend(tag_fields(&mut tag).into_iter().map(|(name, _)| name));
     let mut draft = crate::group::NewGroup {
         title: SECRET.into(),
         kind: SECRET.into(),
         project: crate::Project::sanitized("test"),
         related: vec![],
     };
-    names.extend(group_fields(&mut draft).into_iter().map(|(n, _)| n));
+    names.extend(group_fields(&mut draft).into_iter().map(|(name, _)| name));
     names.push("seat.role");
     let redactor = Redactor::new([("SECRET".into(), SECRET.into())]);
     redactor.group(&mut draft);
@@ -64,11 +75,11 @@ fn the_redacted_field_inventory_is_exactly_the_fields_masked() {
 #[test]
 fn identifiers_and_paths_are_not_masked() {
     let redactor = Redactor::new([(String::from("TOKEN"), String::from("/work/abc"))]);
-    let mut e = entry("preferences-1", T0);
-    e.retirement_reason = Some(String::new());
-    e.cite.as_mut().unwrap().cwd = String::from("/work/abc");
-    redactor.entry(&mut e);
-    assert_eq!(e.cite.as_ref().unwrap().cwd, "/work/abc");
+    let mut other_entry = entry("preferences-1", T0);
+    other_entry.retirement_reason = Some(String::new());
+    other_entry.cite.as_mut().unwrap().cwd = String::from("/work/abc");
+    redactor.entry(&mut other_entry);
+    assert_eq!(other_entry.cite.as_ref().unwrap().cwd, "/work/abc");
 }
 
 fn assert_shape_masked(text: &str, secret: &str, marker: &str) {
@@ -161,12 +172,16 @@ fn a_pem_private_key_block_is_masked_whole() {
 #[test]
 fn a_credential_shape_is_masked_in_a_stored_entry_field() {
     let token = format!("ghp_{}", "0123456789abcdefghij0123456789abcdef");
-    let mut e = entry("preferences-1", T0);
-    e.retirement_reason = Some(String::new());
-    e.content = format!("echoed {token}");
-    Redactor::default().entry(&mut e);
-    assert!(!e.content.contains(&token), "{}", e.content);
-    assert!(e.content.contains("[redacted:github-token]"));
+    let mut other_entry = entry("preferences-1", T0);
+    other_entry.retirement_reason = Some(String::new());
+    other_entry.content = format!("echoed {token}");
+    Redactor::default().entry(&mut other_entry);
+    assert!(
+        !other_entry.content.contains(&token),
+        "{}",
+        other_entry.content
+    );
+    assert!(other_entry.content.contains("[redacted:github-token]"));
 }
 
 #[test]
@@ -186,16 +201,16 @@ fn ordinary_words_and_short_lookalikes_survive_shape_masking() {
 #[test]
 fn a_masked_segment_heading_stays_within_its_limit() {
     let redactor = Redactor::new([(String::from("TOKEN_WITH_A_LONG_NAME"), SECRET.to_owned())]);
-    let mut s = session("s-1", T0);
-    s.log[0].heading = format!("{} {SECRET}", "h".repeat(60));
-    redactor.session(&mut s);
-    let heading = &s.log[0].heading;
+    let mut record = session("s-1", T0);
+    record.log[0].heading = format!("{} {SECRET}", "h".repeat(60));
+    redactor.session(&mut record);
+    let heading = &record.log[0].heading;
     assert!(!heading.contains(SECRET), "{heading}");
     assert_eq!(
         heading.chars().count(),
         crate::session::SEGMENT_HEADING_CHARS
     );
-    assert!(crate::session::check_log(&s).is_ok());
+    assert!(crate::session::check_log(&record).is_ok());
 }
 
 fn store_tag() -> crate::StoreTag {

@@ -45,7 +45,7 @@ const REDACT_TO_ENV: &str = "SCRIBE_REDACT_TO";
 
 #[test]
 fn every_checked_in_recording_rebuilds_from_its_replayed_model_answers() {
-    let update = std::env::var_os(REPLAY_UPDATE_ENV).is_some_and(|v| v == "1");
+    let update = std::env::var_os(REPLAY_UPDATE_ENV).is_some_and(|value| value == "1");
     let all = recordings();
     assert!(all.contains(&synthetic()), "{all:?}");
     for recording in all {
@@ -76,20 +76,21 @@ fn the_synthetic_recording_reproduces_each_historical_rebuild_failure() {
             "window 4: repaired new segment 1 starts_at: continued the open segment, cut at sentence boundary (budget 900 characters)"
         ])
     );
-    let out = |n: usize| -> Value {
-        let raw = std::fs::read(recording.join(format!("{}.out", replay::call_name(n)))).unwrap();
+    let out = |count: usize| -> Value {
+        let raw =
+            std::fs::read(recording.join(format!("{}.out", replay::call_name(count)))).unwrap();
         serde_json::from_slice::<Value>(&raw).unwrap()["structured_output"].clone()
     };
     let rendered_next = |answer: &Value| {
         let items = answer["next"].as_array().unwrap();
         items
             .iter()
-            .map(|i| i.as_str().unwrap().chars().count() + 2)
+            .map(|item| item.as_str().unwrap().chars().count() + 2)
             .sum::<usize>()
             + items.len()
             - 1
     };
-    let chars = |v: &Value| v.as_str().unwrap().chars().count();
+    let chars = |value: &Value| value.as_str().unwrap().chars().count();
     // Window 1: an unexpected open segment, and `next` over budget before
     // (1003) and after (1167) the header-only compression.
     assert!(out(1)["open"].is_object());
@@ -106,9 +107,9 @@ fn the_synthetic_recording_reproduces_each_historical_rebuild_failure() {
     let transcript = std::fs::read_to_string(recording.join("transcript.jsonl")).unwrap();
     let ids: Vec<String> = transcript
         .lines()
-        .map(|l| serde_json::from_str::<Value>(l).unwrap())
-        .filter(|l| l["message"]["role"].is_string())
-        .map(|l| l["uuid"].as_str().unwrap().to_owned())
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|line| line["message"]["role"].is_string())
+        .map(|line| line["uuid"].as_str().unwrap().to_owned())
         .collect();
     let record = run.record(&meta.session);
     let log = record["log"].as_array().unwrap();
@@ -117,7 +118,11 @@ fn the_synthetic_recording_reproduces_each_historical_rebuild_failure() {
         chars(&out(5)["open"]["text"]) + 2 + chars(&out(5)["new"][0]["text"]) > 900,
         "window 3 continuation overflows"
     );
-    let at = |id: &Value| ids.iter().position(|i| i == id.as_str().unwrap()).unwrap();
+    let at = |id: &Value| {
+        ids.iter()
+            .position(|other_id| other_id == id.as_str().unwrap())
+            .unwrap()
+    };
     assert!(at(&out(7)["new"][0]["starts_at"]) < at(&log[4]["last_message"]));
     // The record: the unexpected open became the first segment; every
     // segment and the header are within budget; all are rebuilt and sealed.
@@ -206,7 +211,7 @@ fn redact_a_recording() {
         let key = redaction_key_from_stdin();
         assert!(!key.is_empty(), "the redaction key on stdin is empty");
         redact_recording(&from, Path::new(&to), &Key::new(&key))
-            .unwrap_or_else(|e| panic!("redaction refused: {e}"));
+            .unwrap_or_else(|entry| panic!("redaction refused: {entry}"));
         return;
     }
     let from = synthetic();
@@ -248,11 +253,11 @@ fn redact_a_recording() {
     assert_eq!(
         original
             .iter()
-            .map(|(p, b)| (p, b.len()))
+            .map(|(path, bytes)| (path, bytes.len()))
             .collect::<Vec<_>>(),
         redacted
             .iter()
-            .map(|(p, b)| (p, b.len()))
+            .map(|(path, bytes)| (path, bytes.len()))
             .collect::<Vec<_>>()
     );
     for (path, bytes) in &redacted {
@@ -276,14 +281,21 @@ fn redact_a_recording() {
         std::fs::read_to_string(dir.join("transcript.jsonl"))
             .unwrap()
             .lines()
-            .map(|l| serde_json::from_str(l).unwrap())
+            .map(|line| serde_json::from_str(line).unwrap())
             .collect()
     };
     let (before, after) = (lines(&from), lines(&to));
     assert_eq!(before.len(), after.len());
-    for (b, a) in before.iter().zip(&after) {
-        let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
-        assert_eq!(keys(b), keys(a));
+    for (right, left) in before.iter().zip(&after) {
+        let keys = |value: &Value| {
+            value
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(keys(right), keys(left));
         for field in [
             "uuid",
             "parentUuid",
@@ -292,14 +304,17 @@ fn redact_a_recording() {
             "type",
             "leafUuid",
         ] {
-            assert_eq!(b[field], a[field], "{field}");
+            assert_eq!(right[field], left[field], "{field}");
         }
-        assert_eq!(b["message"]["role"], a["message"]["role"]);
+        assert_eq!(right["message"]["role"], left["message"]["role"]);
     }
 
     // Verbatim spans survive: each term's `said` is still in its message.
     let message_text = |dir: &Path, id: &str| -> String {
-        let line = lines(dir).into_iter().find(|l| l["uuid"] == id).unwrap();
+        let line = lines(dir)
+            .into_iter()
+            .find(|line| line["uuid"] == id)
+            .unwrap();
         line["message"]["content"].as_str().unwrap().to_owned()
     };
     let last = replay::call_name(replay::recorded_calls(&to));

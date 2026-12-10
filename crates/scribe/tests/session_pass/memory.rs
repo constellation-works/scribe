@@ -1,9 +1,9 @@
 #[test]
 fn memory_apply_refuses_more_than_one_mib_on_stdin() {
-    let s = memory_setup();
+    let setup = memory_setup();
     let mut raw = b"{}".to_vec();
     raw.resize(1024 * 1024 + 1, b' ');
-    let out = s.run_any(&["memory", "apply", "--json"], &raw);
+    let out = setup.run_any(&["memory", "apply", "--json"], &raw);
     assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
     let stderr = text(&out.stderr);
     assert!(stderr.contains("usage_error"), "{stderr}");
@@ -15,22 +15,25 @@ fn memory_apply_refuses_more_than_one_mib_on_stdin() {
 
 #[test]
 fn a_pass_writes_a_dated_now_item_as_its_file_and_keeps_an_undated_one_pending() {
-    let s = memory_setup();
-    s.scribe("/scribe on");
-    let report = pass_on(&s);
+    let setup = memory_setup();
+    setup.scribe("/scribe on");
+    let report = pass_on(&setup);
     let pass = &report["passes"][0];
     assert_eq!(pass["result"], "written", "{report}");
     assert_eq!(pass["memory_written"], 1, "{report}");
     assert_eq!(pass["memory_pending"], 1, "{report}");
     assert_eq!(pass["memory_refused"], json!({}), "{report}");
-    let prompt = &s.prompts()[0];
+    let prompt = &setup.prompts()[0];
     assert!(
         prompt.contains("Return memory: at most 3 elements"),
         "{prompt}"
     );
     assert!(prompt.contains("Return signal: 0 to 3"), "{prompt}");
 
-    let file = s.fx.root().join(format!("memory/now/{WEDDING_STEM}.md"));
+    let file = setup
+        .fx
+        .root()
+        .join(format!("memory/now/{WEDDING_STEM}.md"));
     let written = std::fs::read_to_string(&file).unwrap();
     assert!(
         written.starts_with("---\ndate: 2026-12-12\nkind: event\n"),
@@ -44,41 +47,41 @@ fn a_pass_writes_a_dated_now_item_as_its_file_and_keeps_an_undated_one_pending()
         written.ends_with("---\n# Sister's wedding\n\nSister's wedding, as the user said.\n"),
         "{written}"
     );
-    let shown = memory_json(&s, &["show", WEDDING_STEM]);
+    let shown = memory_json(&setup, &["show", WEDDING_STEM]);
     assert_eq!(shown["kind"], "now", "{shown}");
     assert_eq!(shown["date"], "2026-12-12");
     assert_eq!(shown["sources"], json!([ON]));
     // The memory write stamps control.json at the memory format.
-    let control: Value = support::control(&s.fx.root());
+    let control: Value = support::control(&setup.fx.root());
     assert_eq!(control["format"], 33);
 
     // The same window again writes nothing new.
     let before = std::fs::read(&file).unwrap();
-    s.append(
+    setup.append(
         ON,
         &[line("user", "u-9", "One more thing about the crews.")],
     );
-    let again = pass_on(&s);
+    let again = pass_on(&setup);
     assert_eq!(again["passes"][0]["memory_written"], 0, "{again}");
     assert_eq!(std::fs::read(&file).unwrap(), before);
 }
 
 #[test]
 fn a_pass_over_a_session_never_switched_on_writes_no_memory() {
-    let s = memory_setup();
-    let out = s.run_pass(&["session", "pass", "--session", NEVER, "--json"], &[]);
+    let setup = memory_setup();
+    let out = setup.run_pass(&["session", "pass", "--session", NEVER, "--json"], &[]);
     assert_eq!(out.status.code(), Some(1), "{}", text(&out.stdout));
-    s.run(&["session", "pass", "--json"], b"");
-    assert!(s.prompts().is_empty(), "the model was never called");
-    assert!(!s.fx.root().join("memory").exists());
+    setup.run(&["session", "pass", "--json"], b"");
+    assert!(setup.prompts().is_empty(), "the model was never called");
+    assert!(!setup.fx.root().join("memory").exists());
 }
 
 #[test]
 fn the_sensitive_gate_keeps_credentials_and_finance_words_out() {
-    let s = Setup::new();
+    let setup = Setup::new();
     let token = "deploy with ghp_abcdefghijklmnopqrstuvwxyz0123456789 by 2026-12-01";
     let salary = "my salary review is on 2026-12-03 with the manager";
-    s.append(
+    setup.append(
         ON,
         &[line("user", "u-t", token), line("user", "u-f", salary)],
     );
@@ -88,16 +91,16 @@ fn the_sensitive_gate_keeps_credentials_and_finance_words_out() {
     let mut second = memory_element("now", "Salary review", salary, "u-f");
     second["date"] = json!("2026-12-03");
     body["memory"] = json!([first, second]);
-    s.answer(&body);
-    s.scribe("/scribe on");
-    let report = pass_on(&s);
+    setup.answer(&body);
+    setup.scribe("/scribe on");
+    let report = pass_on(&setup);
     assert_eq!(report["passes"][0]["memory_written"], 0, "{report}");
     assert_eq!(
         report["passes"][0]["memory_refused"],
         json!({"memory_sensitive": 2}),
         "{report}"
     );
-    let stored = memory_text(&s);
+    let stored = memory_text(&setup);
     for kept_out in ["ghp_", "alary"] {
         assert!(!stored.contains(kept_out), "{kept_out} reached memory");
     }
@@ -105,26 +108,26 @@ fn the_sensitive_gate_keeps_credentials_and_finance_words_out() {
 
 #[test]
 fn a_milestone_is_written_only_when_the_user_calls_it_one() {
-    let s = Setup::new();
+    let setup = Setup::new();
     let big = "We shipped scribe 1.0 on 2026-11-02, a big day for me.";
     let plain = "We moved the office on 2026-11-01 without trouble.";
-    s.append(ON, &[line("user", "u-b", big), line("user", "u-p", plain)]);
+    setup.append(ON, &[line("user", "u-b", big), line("user", "u-p", plain)]);
     let mut body = answer();
     let mut shipped = memory_element("milestone", "Shipped scribe 1.0", big, "u-b");
     shipped["date"] = json!("2026-11-02");
     let mut moved = memory_element("milestone", "Moved the office", plain, "u-p");
     moved["date"] = json!("2026-11-01");
     body["memory"] = json!([shipped, moved]);
-    s.answer(&body);
-    s.scribe("/scribe on");
-    let report = pass_on(&s);
+    setup.answer(&body);
+    setup.scribe("/scribe on");
+    let report = pass_on(&setup);
     assert_eq!(report["passes"][0]["memory_written"], 1, "{report}");
     assert_eq!(
         report["passes"][0]["memory_refused"],
         json!({"memory_not_stated": 1}),
         "{report}"
     );
-    let block = memory_json(&s, &["show"]);
+    let block = memory_json(&setup, &["show"]);
     assert_eq!(
         block["milestones"][0]["id"], "2026-11-02-shipped-scribe-1-0",
         "{block}"
@@ -134,17 +137,20 @@ fn a_milestone_is_written_only_when_the_user_calls_it_one() {
 
 #[test]
 fn ack_marks_a_now_item_raised_once_per_session_and_forget_removes_it() {
-    let s = memory_setup();
-    s.scribe("/scribe on");
-    pass_on(&s);
+    let setup = memory_setup();
+    setup.scribe("/scribe on");
+    pass_on(&setup);
     let ack = |args: &[&str]| -> Value {
         let mut all = vec!["ack", WEDDING_STEM, "--session", ON, "--author", "opus"];
         all.extend_from_slice(args);
-        memory_json(&s, &all)
+        memory_json(&setup, &all)
     };
     let acked = ack(&[]);
     assert_eq!(acked["raised"]["session"], ON, "{acked}");
-    let file = s.fx.root().join(format!("memory/now/{WEDDING_STEM}.md"));
+    let file = setup
+        .fx
+        .root()
+        .join(format!("memory/now/{WEDDING_STEM}.md"));
     let raised = std::fs::read(&file).unwrap();
     ack(&[]);
     assert_eq!(
@@ -153,15 +159,15 @@ fn ack_marks_a_now_item_raised_once_per_session_and_forget_removes_it() {
         "the same session changes nothing"
     );
 
-    let before: Value = s.fx.check(
+    let before: Value = setup.fx.check(
         Cli(&["search", "wedding", "--kind", "message", "--json"]),
         Json,
     );
     assert_eq!(before["total"], 1, "{before}");
-    let unconfirmed = s.run_any(&["memory", "forget", WEDDING_STEM, "--author", "opus"], b"");
+    let unconfirmed = setup.run_any(&["memory", "forget", WEDDING_STEM, "--author", "opus"], b"");
     assert_ne!(unconfirmed.status.code(), Some(0));
     assert!(file.exists());
-    let profile = s.run_any(
+    let profile = setup.run_any(
         &[
             "memory",
             "forget",
@@ -178,7 +184,7 @@ fn ack_marks_a_now_item_raised_once_per_session_and_forget_removes_it() {
         "{}",
         text(&profile.stderr)
     );
-    s.run(
+    setup.run(
         &[
             "memory",
             "forget",
@@ -191,23 +197,25 @@ fn ack_marks_a_now_item_raised_once_per_session_and_forget_removes_it() {
         b"",
     );
     assert!(!file.exists());
-    assert!(!memory_text(&s).contains("Sister's wedding"));
+    assert!(!memory_text(&setup).contains("Sister's wedding"));
     // The quoted turn is gone from the messages too (§15.7), and the other
     // turn stays.
     let search = |terms: &str| -> Value {
-        s.fx.check(Cli(&["search", terms, "--kind", "message", "--json"]), Json)
+        setup
+            .fx
+            .check(Cli(&["search", terms, "--kind", "message", "--json"]), Json)
     };
     assert_eq!(search("wedding")["total"], 0, "{}", search("wedding"));
     assert_eq!(search("venue")["total"], 1, "{}", search("venue"));
-    let db = std::fs::read(s.fx.root().join("scribe.db")).unwrap();
-    let wal = std::fs::read(s.fx.root().join("scribe.db-wal")).unwrap_or_default();
+    let db = std::fs::read(setup.fx.root().join("scribe.db")).unwrap();
+    let wal = std::fs::read(setup.fx.root().join("scribe.db-wal")).unwrap_or_default();
     for bytes in [&db, &wal] {
         assert!(
             !String::from_utf8_lossy(bytes).contains("still on the seating"),
             "the forgotten turn's words are left in the database"
         );
     }
-    let missing = s.run_any(&["memory", "show", WEDDING_STEM, "--json"], b"");
+    let missing = setup.run_any(&["memory", "show", WEDDING_STEM, "--json"], b"");
     assert!(
         text(&missing.stderr).contains("memory_not_found"),
         "{}",
@@ -217,14 +225,14 @@ fn ack_marks_a_now_item_raised_once_per_session_and_forget_removes_it() {
 
 #[test]
 fn the_session_start_page_carries_the_memory_block_in_interactive_sessions_only() {
-    let s = memory_setup();
-    s.scribe("/scribe on");
-    pass_on(&s);
+    let setup = memory_setup();
+    setup.scribe("/scribe on");
+    pass_on(&setup);
 
     let start = |entrypoint: &str| -> Value {
-        let payload = json!({"session_id": NEVER, "transcript_path": s.transcript(NEVER),
-            "cwd": s.cwd, "hook_event_name": "SessionStart", "source": "startup"});
-        let out = s.hook_with_env(
+        let payload = json!({"session_id": NEVER, "transcript_path": setup.transcript(NEVER),
+            "cwd": setup.cwd, "hook_event_name": "SessionStart", "source": "startup"});
+        let out = setup.hook_with_env(
             "session-start",
             &payload,
             "CLAUDE_CODE_ENTRYPOINT",
@@ -251,10 +259,10 @@ fn the_session_start_page_carries_the_memory_block_in_interactive_sessions_only(
 
 #[test]
 fn memory_show_and_brief_write_nothing() {
-    let s = memory_setup();
-    s.scribe("/scribe on");
-    pass_on(&s);
-    let before = store_snapshot(&s);
+    let setup = memory_setup();
+    setup.scribe("/scribe on");
+    pass_on(&setup);
+    let before = store_snapshot(&setup);
     for args in [
         &["memory", "show"][..],
         &["memory", "show", "--json"],
@@ -263,23 +271,23 @@ fn memory_show_and_brief_write_nothing() {
         &["brief"],
         &["brief", "--json"],
     ] {
-        s.run(args, b"");
+        setup.run(args, b"");
     }
-    assert_eq!(store_snapshot(&s), before);
+    assert_eq!(store_snapshot(&setup), before);
 }
 
 #[test]
 fn a_newer_store_and_obsolete_memory_inputs_are_refused() {
-    let s = memory_setup();
-    s.scribe("/scribe on");
-    pass_on(&s);
-    let control = s.fx.root().join("control.json");
+    let setup = memory_setup();
+    setup.scribe("/scribe on");
+    pass_on(&setup);
+    let control = setup.fx.root().join("control.json");
     let text_now = std::fs::read_to_string(&control).unwrap();
     let mut newer_stamp: Value = serde_json::from_str(&text_now).unwrap();
     assert_eq!(newer_stamp["format"], 33, "{text_now}");
     newer_stamp["format"] = json!(999);
     std::fs::write(&control, newer_stamp.to_string()).unwrap();
-    let newer = s.run_any(&["memory", "refresh", "--json"], b"");
+    let newer = setup.run_any(&["memory", "refresh", "--json"], b"");
     assert_ne!(newer.status.code(), Some(0));
     assert!(
         text(&newer.stderr).contains("store_too_new"),
@@ -289,7 +297,7 @@ fn a_newer_store_and_obsolete_memory_inputs_are_refused() {
     std::fs::write(&control, text_now).unwrap();
 
     // Obsolete `--page` flag is rejected through the normal CLI error path.
-    let page_flag = s.run_any(&["memory", "show", "--page"], b"");
+    let page_flag = setup.run_any(&["memory", "show", "--page"], b"");
     assert_eq!(page_flag.status.code(), Some(2));
     assert!(
         text(&page_flag.stderr).contains("--page"),
@@ -302,8 +310,8 @@ fn a_newer_store_and_obsolete_memory_inputs_are_refused() {
         ("[memory]\ndecay_days = 60\n", "memory"),
         ("[instructions]\nmemory_pairs = \"x\"\n", "memory_pairs"),
     ] {
-        s.config(toml);
-        let out = s.run_any(&["tag", "list", "--json"], b"");
+        setup.config(toml);
+        let out = setup.run_any(&["tag", "list", "--json"], b"");
         assert_eq!(out.status.code(), Some(1), "{toml}");
         let err = text(&out.stderr);
         assert!(err.contains("config_invalid"), "{toml}: {err}");
@@ -311,21 +319,21 @@ fn a_newer_store_and_obsolete_memory_inputs_are_refused() {
     }
 
     // Supported `[instructions]` settings continue to load cleanly.
-    s.config(
+    setup.config(
         "[instructions]\nsession = \"Keep {user}'s record.\"\nsession_header = \"Shorten for {user}.\"\nprofile = \"Emphasize {user}'s work.\"\ngroup_summary = \"Emphasize outcomes.\"\n",
     );
-    s.run(&["tag", "list", "--json"], b"");
+    setup.run(&["tag", "list", "--json"], b"");
 }
 
 #[test]
 fn memory_rules_prints_the_fixed_rules() {
-    let s = Setup::new();
-    let out = memory_json(&s, &["rules"]);
+    let setup = Setup::new();
+    let out = memory_json(&setup, &["rules"]);
     let names: Vec<&str> = out["rules"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|r| r["rule"].as_str().unwrap())
+        .map(|record| record["rule"].as_str().unwrap())
         .collect();
     assert_eq!(
         names,
@@ -344,7 +352,7 @@ fn memory_rules_prints_the_fixed_rules() {
             .as_array()
             .unwrap()
             .iter()
-            .all(|r| r["origin"]["source"] == "shipped")
+            .all(|record| record["origin"]["source"] == "shipped")
     );
 }
 
@@ -352,19 +360,19 @@ fn memory_rules_prints_the_fixed_rules() {
 fn prepare_and_refresh_admit_pending_journal_recovery() {
     for verb in ["prepare", "refresh"] {
         for refused in [false, true] {
-            let s = Setup::new();
-            memory_json(&s, &["prepare"]);
-            assert!(support::audit_lines(&s.fx.root()).is_empty());
+            let setup = Setup::new();
+            memory_json(&setup, &["prepare"]);
+            assert!(support::audit_lines(&setup.fx.root()).is_empty());
             support::sql(
-                &s.fx.root(),
+                &setup.fx.root(),
                 "INSERT INTO memory_journal (created, ops, done) VALUES ('2026-11-29T00:00:00Z', '[{\"path\":\"profile.md\",\"content\":\"recovered\\n\"}]', 0)",
             );
-            let audit = s.fx.root().join("audit.jsonl");
+            let audit = setup.fx.root().join("audit.jsonl");
             if refused {
-                s.fx.create_private_dir_all(&audit);
+                setup.fx.create_private_dir_all(&audit);
             }
-            let out = s.run_any(&["memory", verb, "--json"], b"");
-            let profile = s.fx.root().join("memory/profile.md");
+            let out = setup.run_any(&["memory", verb, "--json"], b"");
+            let profile = setup.fx.root().join("memory/profile.md");
             if refused {
                 assert!(
                     text(&out.stderr).contains("audit_start_failed"),
@@ -373,11 +381,11 @@ fn prepare_and_refresh_admit_pending_journal_recovery() {
                 );
                 assert!(!profile.exists());
                 std::fs::remove_dir(&audit).unwrap();
-                let retry = s.run_any(&["memory", verb, "--json"], b"");
+                let retry = setup.run_any(&["memory", verb, "--json"], b"");
                 assert!(!text(&retry.stderr).contains("audit_start_failed"));
             }
             assert_eq!(std::fs::read_to_string(profile).unwrap(), "recovered\n");
-            let lines = support::audit_lines(&s.fx.root());
+            let lines = support::audit_lines(&setup.fx.root());
             assert_eq!(lines.len(), 1, "{lines:?}");
             assert_eq!(lines[0]["status"], "success");
         }
@@ -386,55 +394,55 @@ fn prepare_and_refresh_admit_pending_journal_recovery() {
 
 #[test]
 fn refresh_keeps_recovery_audit_when_a_model_is_needed() {
-    let s = memory_setup();
-    s.scribe("/scribe on");
-    pass_on(&s);
-    let before = support::audit_lines(&s.fx.root()).len();
+    let setup = memory_setup();
+    setup.scribe("/scribe on");
+    pass_on(&setup);
+    let before = support::audit_lines(&setup.fx.root()).len();
     support::sql(
-        &s.fx.root(),
+        &setup.fx.root(),
         "INSERT INTO memory_journal (created, ops, done) VALUES ('2026-11-29T00:00:00Z', '[{\"path\":\"profile.md\",\"content\":\"recovered\\n\"}]', 0)",
     );
-    let out = s.run_any(&["memory", "refresh", "--json"], b"");
+    let out = setup.run_any(&["memory", "refresh", "--json"], b"");
     assert_eq!(out.status.code(), Some(2));
     assert!(text(&out.stderr).contains("needs a model run"));
-    let lines = support::audit_lines(&s.fx.root());
+    let lines = support::audit_lines(&setup.fx.root());
     assert_eq!(lines.len(), before + 1, "{lines:?}");
     assert_eq!(lines[before]["status"], "success");
     assert_eq!(
-        std::fs::read_to_string(s.fx.root().join("memory/profile.md")).unwrap(),
+        std::fs::read_to_string(setup.fx.root().join("memory/profile.md")).unwrap(),
         "recovered\n"
     );
 }
 
 #[test]
 fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
-    let s = memory_setup();
-    s.config(
+    let setup = memory_setup();
+    setup.config(
         "[user]\nname = \"Sam\"\n\n[instructions]\nprofile = \"Emphasize {user}'s systems work.\"\n",
     );
-    s.scribe("/scribe on");
-    pass_on(&s);
-    let calls = s.prompts().len();
+    setup.scribe("/scribe on");
+    pass_on(&setup);
+    let calls = setup.prompts().len();
 
     // Deterministic `memory refresh` refuses without calling a model and points to Orbit.
-    let needs_orbit = s.run_any(&["memory", "refresh", "--json"], b"");
+    let needs_orbit = setup.run_any(&["memory", "refresh", "--json"], b"");
     assert_eq!(needs_orbit.status.code(), Some(2));
     assert!(
         text(&needs_orbit.stderr).contains("orbit job run scribe-memory-refresh"),
         "{}",
         text(&needs_orbit.stderr)
     );
-    assert_eq!(s.prompts().len(), calls, "no model call");
+    assert_eq!(setup.prompts().len(), calls, "no model call");
 
     // `memory prepare` returns bounded inputs carrying [instructions] and [user] name.
-    let prepared = memory_json(&s, &["prepare"]);
+    let prepared = memory_json(&setup, &["prepare"]);
     assert_eq!(prepared["nothing_new"], false, "{prepared}");
     assert_eq!(prepared["inputs"]["user_noun"], "Sam", "{prepared}");
     assert_eq!(
         prepared["inputs"]["instructions"], "Emphasize Sam's systems work.",
         "{prepared}"
     );
-    assert_eq!(s.prompts().len(), calls, "prepare calls no model");
+    assert_eq!(setup.prompts().len(), calls, "prepare calls no model");
 
     // `memory apply` commits the fixed answer and writes revision 1.
     let apply_req = |prep: &Value, answer: Value, allow_retry: bool| {
@@ -448,7 +456,7 @@ fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
             "allow_retry": allow_retry,
         })
     };
-    let applied = s.run(
+    let applied = setup.run(
         &["memory", "apply", "--json"],
         apply_req(&prepared, profile_answer("scribe, a memory store."), false)
             .to_string()
@@ -458,30 +466,30 @@ fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
     assert_eq!(refreshed["result"], "written", "{refreshed}");
     assert_eq!(refreshed["revision"], 1);
     assert_eq!(refreshed["sessions"], 1);
-    assert_eq!(s.prompts().len(), calls, "apply calls no model");
-    let profile = std::fs::read_to_string(s.fx.root().join("memory/profile.md")).unwrap();
+    assert_eq!(setup.prompts().len(), calls, "apply calls no model");
+    let profile = std::fs::read_to_string(setup.fx.root().join("memory/profile.md")).unwrap();
     assert!(profile.contains("- scribe, a memory store."), "{profile}");
-    let block = memory_json(&s, &["show"]);
+    let block = memory_json(&setup, &["show"]);
     assert!(block["profile"]["as_of"].is_string(), "{block}");
-    let revision = memory_json(&s, &["show", "--revision", "1"]);
+    let revision = memory_json(&setup, &["show", "--revision", "1"]);
     assert_eq!(revision["text"], profile);
 
     // Nothing new on a second run: both `memory refresh` and `memory prepare` short-circuit.
-    let again = memory_json(&s, &["refresh"]);
+    let again = memory_json(&setup, &["refresh"]);
     assert_eq!(again["result"], "nothing_new", "{again}");
-    let prepared_again = memory_json(&s, &["prepare"]);
+    let prepared_again = memory_json(&setup, &["prepare"]);
     assert_eq!(prepared_again["nothing_new"], true, "{prepared_again}");
-    assert_eq!(s.prompts().len(), calls, "no model call");
+    assert_eq!(setup.prompts().len(), calls, "no model call");
 
     // A refused profile writes nothing: allow_retry returns retry+correction; final fails.
     std::fs::write(
-        s.fx.root().join("memory/profile.md"),
+        setup.fx.root().join("memory/profile.md"),
         profile.replacen("## Pinned\n", "## Pinned\n- Call me Daniel.\n", 1),
     )
     .unwrap();
-    let edited = memory_json(&s, &["prepare"]);
+    let edited = memory_json(&setup, &["prepare"]);
     assert_eq!(edited["nothing_new"], false, "{edited}");
-    let retry_out = s.run(
+    let retry_out = setup.run(
         &["memory", "apply", "--json"],
         apply_req(&edited, profile_answer("orbit."), true)
             .to_string()
@@ -493,10 +501,10 @@ fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
     assert!(
         retry["correction"]
             .as_str()
-            .is_some_and(|c| c.contains("Pinned")),
+            .is_some_and(|code| code.contains("Pinned")),
         "{retry}"
     );
-    let refused = s.run_any(
+    let refused = setup.run_any(
         &["memory", "apply", "--json"],
         apply_req(&edited, profile_answer("orbit."), false)
             .to_string()
@@ -508,7 +516,7 @@ fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
             || text(&refused.stderr).contains("profile_pinned")
     );
     assert!(
-        std::fs::read_to_string(s.fx.root().join("memory/profile.md"))
+        std::fs::read_to_string(setup.fx.root().join("memory/profile.md"))
             .unwrap()
             .contains("- Call me Daniel.")
     );
@@ -516,11 +524,11 @@ fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
 
 #[test]
 fn a_format_24_memory_item_is_not_migrated_and_the_first_memory_write_archives_it() {
-    let s = Setup::new();
+    let setup = Setup::new();
     // Without a scribe.db the leftover would make the root a refused file store.
-    support::seed_records(&s.fx.root(), &[]);
-    let dir = s.fx.root().join("memory");
-    s.fx.create_private_dir_all(&dir);
+    support::seed_records(&setup.fx.root(), &[]);
+    let dir = setup.fx.root().join("memory");
+    setup.fx.create_private_dir_all(&dir);
     let path = dir.join("m-1.md");
     std::fs::write(
         &path,
@@ -542,7 +550,7 @@ fn a_format_24_memory_item_is_not_migrated_and_the_first_memory_write_archives_i
     .unwrap();
     make_private(&path);
     // A read leaves it and says so.
-    let shown = s.run(&["memory", "show"], b"");
+    let shown = setup.run(&["memory", "show"], b"");
     assert!(path.exists());
     assert!(
         text(&shown.stderr).contains("1 format-24 memory item(s) not read"),
@@ -553,15 +561,15 @@ fn a_format_24_memory_item_is_not_migrated_and_the_first_memory_write_archives_i
         vec!["search", "wedding", "--kind", "memory"],
         vec!["search", "wedding", "--kind", "memory", "--json"],
     ] {
-        let found = s.run(&args, b"");
+        let found = setup.run(&args, b"");
         assert!(text(&found.stderr).contains("1 format-24 memory item(s) not read"));
     }
     // The first deterministic refresh archives it with no model call.
-    s.run(&["memory", "refresh", "--json"], b"");
+    setup.run(&["memory", "refresh", "--json"], b"");
     assert!(!path.exists());
-    let block = memory_json(&s, &["show"]);
+    let block = memory_json(&setup, &["show"]);
     assert_eq!(block["now"], json!([]), "{block}");
-    let archived = rusqlite::Connection::open(s.fx.root().join("scribe.db"))
+    let archived = rusqlite::Connection::open(setup.fx.root().join("scribe.db"))
         .unwrap()
         .query_row("SELECT count(*) FROM archive_records", [], |row| {
             row.get::<_, i64>(0)
@@ -572,11 +580,11 @@ fn a_format_24_memory_item_is_not_migrated_and_the_first_memory_write_archives_i
 
 #[test]
 fn an_agent_task_or_continuation_goes_to_next_and_never_to_memory() {
-    let s = Setup::new();
+    let setup = Setup::new();
     let ask = "Can you prepare the release notes by 2026-12-01?";
     let resume = "I'll pick it up tomorrow and write it into the routing doc.";
     let named = "My dentist appointment is on 2026-12-04.";
-    s.append(
+    setup.append(
         ON,
         &[
             line("user", "u-a", ask),
@@ -593,9 +601,9 @@ fn an_agent_task_or_continuation_goes_to_next_and_never_to_memory() {
     dentist["date"] = json!("2026-12-04");
     dentist["text"] = json!("Their dentist appointment is on 2026-12-04.");
     body["memory"] = json!([task, resumed, dentist]);
-    s.answer(&body);
-    s.scribe("/scribe on");
-    let report = pass_on(&s);
+    setup.answer(&body);
+    setup.scribe("/scribe on");
+    let report = pass_on(&setup);
     let pass = &report["passes"][0];
     assert_eq!(pass["result"], "written", "{report}");
     assert_eq!(pass["memory_written"], 0, "{report}");
@@ -606,20 +614,22 @@ fn an_agent_task_or_continuation_goes_to_next_and_never_to_memory() {
         "{report}"
     );
     assert_eq!(pass["memory_routed"], 1, "{report}");
-    let record = s.record(ON).unwrap();
+    let record = setup.record(ON).unwrap();
     assert_eq!(
         record["next"], "- write it into the routing doc\n- Prepare the release notes",
         "{record}"
     );
-    assert!(!s.fx.root().join("memory/now").exists() || memory_text(&s).is_empty());
+    assert!(!setup.fx.root().join("memory/now").exists() || memory_text(&setup).is_empty());
     // Never a handoff: the pass wrote no entry.
-    let entries = entries_json(&s, &[]);
+    let entries = entries_json(&setup, &[]);
     assert_eq!(entries["entries"], json!([]), "{entries}");
     // The audit carries the routed count: one `session:<id>/next` line.
-    let audit = audit_log(&s);
+    let audit = audit_log(&setup);
     let routed = audit
         .iter()
-        .filter(|l| l["command"] == "session pass" && l["target"] == format!("session:{ON}/next"))
+        .filter(|line| {
+            line["command"] == "session pass" && line["target"] == format!("session:{ON}/next")
+        })
         .count();
     assert_eq!(routed, 1, "{audit:?}");
 }
@@ -632,22 +642,22 @@ fn model_next_fits_after_redaction_without_routed_notes() {
         vec![format!("{SECRET}{}", "x".repeat(970)), "second step".into()],
         vec![format!("ordinary {SECRET}"), "second step".into()],
     ] {
-        let s = Setup::new();
-        s.append(ON, &[line("user", "u-a", "Continue the work.")]);
+        let setup = Setup::new();
+        setup.append(ON, &[line("user", "u-a", "Continue the work.")]);
         let mut body = answer();
         body["next"] = json!(items);
         body["memory"] = json!([]);
-        s.answer(&body);
-        s.config("[redact]\nenv = [\"TEST_SECRET\"]\n");
-        s.scribe("/scribe on");
-        let out = s.run_pass(
+        setup.answer(&body);
+        setup.config("[redact]\nenv = [\"TEST_SECRET\"]\n");
+        setup.scribe("/scribe on");
+        let out = setup.run_pass(
             &["session", "pass", "--session", ON, "--json"],
             &[("TEST_SECRET", SECRET)],
         );
         assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
         let report: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(report["passes"][0]["memory_routed"], 0, "{report}");
-        let record = s.record(ON).unwrap();
+        let record = setup.record(ON).unwrap();
         let next = record["next"].as_str().unwrap();
         assert!(next.chars().count() <= 1000, "{next}");
         assert!(next.contains("[redacted:TEST_SECRET]"), "{next}");
@@ -664,17 +674,17 @@ fn routed_titles_fit_the_persisted_next_after_redaction() {
     const SECRET: &str = "sv123456";
     let ask = "Can you prepare the release notes for me?";
     for (length, expected_routed) in [(987, 0_usize), (950, 1)] {
-        let s = Setup::new();
-        s.append(ON, &[line("user", "u-a", ask)]);
+        let setup = Setup::new();
+        setup.append(ON, &[line("user", "u-a", ask)]);
         let mut body = answer();
         body["next"] = json!(["x".repeat(length)]);
         let mut task = memory_element("now", SECRET, ask, "u-a");
         task["owner"] = json!("agent");
         body["memory"] = json!([task]);
-        s.answer(&body);
-        s.config("[redact]\nenv = [\"TEST_SECRET\"]\n");
-        s.scribe("/scribe on");
-        let out = s.run_pass(
+        setup.answer(&body);
+        setup.config("[redact]\nenv = [\"TEST_SECRET\"]\n");
+        setup.scribe("/scribe on");
+        let out = setup.run_pass(
             &["session", "pass", "--session", ON, "--json"],
             &[("TEST_SECRET", SECRET)],
         );
@@ -688,14 +698,14 @@ fn routed_titles_fit_the_persisted_next_after_redaction() {
             report["passes"][0]["memory_refused"]["memory_agent_task"],
             1
         );
-        let record = s.record(ON).unwrap();
+        let record = setup.record(ON).unwrap();
         let next = record["next"].as_str().unwrap();
         assert!(next.chars().count() <= 1000, "{next}");
         assert_eq!(
             next.contains("[redacted:TEST_SECRET]"),
             expected_routed == 1
         );
-        let audit = audit_log(&s);
+        let audit = audit_log(&setup);
         assert_eq!(
             audit
                 .iter()
@@ -712,8 +722,8 @@ fn routed_titles_fit_the_persisted_next_after_redaction() {
 /// `original` (`u-o`) and an unrelated turn, and a pending candidate seeded
 /// as a row kept before the quote checks: the model's paraphrase only.
 fn legacy_candidate_setup(original: &str) -> Setup {
-    let s = Setup::new();
-    s.append(
+    let setup = Setup::new();
+    setup.append(
         ON,
         &[
             line("user", "u-o", original),
@@ -722,38 +732,38 @@ fn legacy_candidate_setup(original: &str) -> Setup {
     );
     let mut body = answer();
     body["memory"] = json!([]);
-    s.answer(&body);
-    s.scribe("/scribe on");
-    let first = pass_on(&s);
+    setup.answer(&body);
+    setup.scribe("/scribe on");
+    let first = pass_on(&setup);
     assert_eq!(first["passes"][0]["result"], "written", "{first}");
     support::sql(
-        &s.fx.root(),
+        &setup.fx.root(),
         &format!(
             "INSERT INTO now_pending (session, message, subject, text, created)
              VALUES ('{ON}', 'u-o', 'Workshop', 'The user will work on the workshop.',
                      '2026-11-03T06:00:00Z');"
         ),
     );
-    s
+    setup
 }
 
 /// A later turn that dates the workshop, and the model's answer completing
 /// the seeded candidate with it.
-fn complete_workshop(s: &Setup) -> Value {
+fn complete_workshop(setup: &Setup) -> Value {
     let dating = "The workshop is on 2026-12-18";
-    s.append(ON, &[line("user", "u-d", dating)]);
+    setup.append(ON, &[line("user", "u-d", dating)]);
     let mut done = memory_element("now", "Workshop", dating, "u-d");
     done["date"] = json!("2026-12-18");
     done["now_kind"] = json!("event");
     done["completes"] = json!("pending-1");
     let mut body = answer();
     body["memory"] = json!([done]);
-    s.answer(&body);
-    pass_on(s)
+    setup.answer(&body);
+    pass_on(setup)
 }
 
-fn pending_rows(s: &Setup) -> i64 {
-    rusqlite::Connection::open(s.fx.root().join("scribe.db"))
+fn pending_rows(setup: &Setup) -> i64 {
+    rusqlite::Connection::open(setup.fx.root().join("scribe.db"))
         .unwrap()
         .query_row("SELECT count(*) FROM now_pending", [], |row| row.get(0))
         .unwrap()
@@ -761,8 +771,8 @@ fn pending_rows(s: &Setup) -> i64 {
 
 #[test]
 fn a_legacy_candidate_whose_original_turn_continues_the_work_is_not_completed() {
-    let s = legacy_candidate_setup("We will pick it up when we are back.");
-    let report = complete_workshop(&s);
+    let setup = legacy_candidate_setup("We will pick it up when we are back.");
+    let report = complete_workshop(&setup);
     let pass = &report["passes"][0];
     assert_eq!(pass["result"], "written", "{report}");
     assert_eq!(pass["memory_written"], 0, "{report}");
@@ -771,14 +781,14 @@ fn a_legacy_candidate_whose_original_turn_continues_the_work_is_not_completed() 
         json!({"memory_continuation": 1}),
         "{report}"
     );
-    assert!(!s.fx.root().join("memory/now").exists() || memory_text(&s).is_empty());
-    assert_eq!(pending_rows(&s), 1, "the candidate is not consumed");
+    assert!(!setup.fx.root().join("memory/now").exists() || memory_text(&setup).is_empty());
+    assert_eq!(pending_rows(&setup), 1, "the candidate is not consumed");
 }
 
 #[test]
 fn a_legacy_candidate_whose_original_turn_asks_an_agent_is_not_completed() {
-    let s = legacy_candidate_setup("Can you set up the workshop for us?");
-    let report = complete_workshop(&s);
+    let setup = legacy_candidate_setup("Can you set up the workshop for us?");
+    let report = complete_workshop(&setup);
     let pass = &report["passes"][0];
     assert_eq!(pass["memory_written"], 0, "{report}");
     assert_eq!(
@@ -786,27 +796,31 @@ fn a_legacy_candidate_whose_original_turn_asks_an_agent_is_not_completed() {
         json!({"memory_agent_task": 1}),
         "{report}"
     );
-    assert!(!s.fx.root().join("memory/now").exists() || memory_text(&s).is_empty());
-    assert_eq!(pending_rows(&s), 1);
+    assert!(!setup.fx.root().join("memory/now").exists() || memory_text(&setup).is_empty());
+    assert_eq!(pending_rows(&setup), 1);
 }
 
 #[test]
 fn a_legacy_candidate_backed_by_an_admissible_turn_is_still_completed() {
-    let s = legacy_candidate_setup("I am running a workshop sometime.");
-    let report = complete_workshop(&s);
+    let setup = legacy_candidate_setup("I am running a workshop sometime.");
+    let report = complete_workshop(&setup);
     let pass = &report["passes"][0];
     assert_eq!(pass["memory_written"], 1, "{report}");
     assert_eq!(pass["memory_refused"], json!({}), "{report}");
-    let shown = memory_json(&s, &["show", "2026-12-18-workshop"]);
+    let shown = memory_json(&setup, &["show", "2026-12-18-workshop"]);
     assert_eq!(shown["kind"], "now", "{shown}");
-    assert_eq!(pending_rows(&s), 0, "the completed candidate is dropped");
+    assert_eq!(
+        pending_rows(&setup),
+        0,
+        "the completed candidate is dropped"
+    );
 }
 
 /// A session whose pass may close the wedding item: `ON` has said it is
 /// called off.
 fn close_setup() -> Setup {
-    let s = memory_setup();
-    s.append(
+    let setup = memory_setup();
+    setup.append(
         ON,
         &[line(
             "user",
@@ -814,18 +828,18 @@ fn close_setup() -> Setup {
             "The wedding is called off, she cancelled it.",
         )],
     );
-    s.scribe("/scribe on");
-    s
+    setup.scribe("/scribe on");
+    setup
 }
 
-fn plugin_call(s: &Setup, tool: &str, input: Value) -> Value {
-    let config = pass::claude_config(&s.fx);
-    pass::plugin_tool(&s.fx, &[], tool, input, &config).unwrap()
+fn plugin_call(setup: &Setup, tool: &str, input: Value) -> Value {
+    let config = pass::claude_config(&setup.fx);
+    pass::plugin_tool(&setup.fx, &[], tool, input, &config).unwrap()
 }
 
 /// Another session writes the wedding `now` item.
-fn another_session_writes_the_item(s: &Setup) {
-    s.write(
+fn another_session_writes_the_item(setup: &Setup) {
+    setup.write(
         CHILD,
         &[line(
             "user",
@@ -833,19 +847,21 @@ fn another_session_writes_the_item(s: &Setup) {
             &format!("{WEDDING_QUOTE} and I'm still on the seating."),
         )],
     );
-    s.scribe_in(CHILD, "/scribe on");
-    let report: Value = serde_json::from_slice(&s.pass_session(CHILD).stdout).unwrap();
+    setup.scribe_in(CHILD, "/scribe on");
+    let report: Value = serde_json::from_slice(&setup.pass_session(CHILD).stdout).unwrap();
     assert_eq!(report["passes"][0]["memory_written"], 1, "{report}");
     assert!(
-        s.fx.root()
+        setup
+            .fx
+            .root()
             .join(format!("memory/now/{WEDDING_STEM}.md"))
             .exists()
     );
 }
 
 /// Apply a close of the wedding item to the prepared window.
-fn apply_close(s: &Setup, prepared: &Value) -> Value {
-    let mut answer = s
+fn apply_close(setup: &Setup, prepared: &Value) -> Value {
+    let mut answer = setup
         .fixed_response(&prepared["window_request"], false)
         .unwrap();
     let mut close = memory_element(
@@ -858,7 +874,7 @@ fn apply_close(s: &Setup, prepared: &Value) -> Value {
     close["outcome"] = json!("cancelled");
     answer["memory"] = json!([close]);
     plugin_call(
-        s,
+        setup,
         "session-pass-apply",
         json!({
             "basis": prepared["basis"], "cursor": prepared["cursor"],
@@ -899,22 +915,31 @@ fn a_prepared_refresh_with_a_settled_item_satisfies_both_shipped_output_schemas(
         for (case, change) in [
             (
                 "an unexpected field",
-                &(|i: &mut Value| i["extra"] = json!(1)) as &dyn Fn(&mut Value),
+                &(|item: &mut Value| item["extra"] = json!(1)) as &dyn Fn(&mut Value),
             ),
-            ("an unknown outcome", &|i| i["outcome"] = json!("postponed")),
-            ("a non-string outcome", &|i| i["outcome"] = json!(true)),
+            ("an unknown outcome", &|other_item| {
+                other_item["outcome"] = json!("postponed")
+            }),
+            ("a non-string outcome", &|item| {
+                item["outcome"] = json!(true)
+            }),
         ] {
             let found = schema::violations(schema, &with_passed(change));
             assert!(
-                found.iter().any(|v| v.starts_with("$.inputs.passed[0]")),
+                found
+                    .iter()
+                    .any(|value| value.starts_with("$.inputs.passed[0]")),
                 "{case}: {found:?}"
             );
         }
     }
 }
 
-fn item_is_closed(s: &Setup) -> bool {
-    let file = s.fx.root().join(format!("memory/now/{WEDDING_STEM}.md"));
+fn item_is_closed(setup: &Setup) -> bool {
+    let file = setup
+        .fx
+        .root()
+        .join(format!("memory/now/{WEDDING_STEM}.md"));
     std::fs::read_to_string(file).is_ok_and(|text| text.contains("\nclosed:\n"))
 }
 
@@ -987,17 +1012,17 @@ fn a_close_of_a_listed_item_that_disappeared_since_prepare_is_refused() {
     );
 }
 
-fn search_ids(s: &Setup, terms: &str) -> Vec<(String, String)> {
-    let out = s.run(&["search", terms, "--kind", "memory", "--json"], b"");
+fn search_ids(setup: &Setup, terms: &str) -> Vec<(String, String)> {
+    let out = setup.run(&["search", terms, "--kind", "memory", "--json"], b"");
     let found: Value = serde_json::from_slice(&out.stdout).unwrap();
     found["hits"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|h| {
+        .map(|hook| {
             (
-                h["id"].as_str().unwrap().to_owned(),
-                h["status"].as_str().unwrap().to_owned(),
+                hook["id"].as_str().unwrap().to_owned(),
+                hook["status"].as_str().unwrap().to_owned(),
             )
         })
         .collect()
@@ -1005,15 +1030,15 @@ fn search_ids(s: &Setup, terms: &str) -> Vec<(String, String)> {
 
 #[test]
 fn memory_search_reports_skipped_files_and_incomplete_views() {
-    let s = close_setup();
-    another_session_writes_the_item(&s);
-    let dir = s.fx.root().join("memory/milestones");
-    s.fx.create_private_dir_all(&dir);
+    let setup = close_setup();
+    another_session_writes_the_item(&setup);
+    let dir = setup.fx.root().join("memory/milestones");
+    setup.fx.create_private_dir_all(&dir);
     let bad = dir.join("2026-12-01-broken.md");
     std::fs::write(&bad, "not a memory document\n").unwrap();
     make_private(&bad);
     support::sql(
-        &s.fx.root(),
+        &setup.fx.root(),
         "INSERT INTO memory_journal (created, ops, done) VALUES ('2026-11-29T00:00:00Z', '[]', 0)",
     );
     for terms in ["wedding", "unmatchedword"] {
@@ -1022,18 +1047,18 @@ fn memory_search_reports_skipped_files_and_incomplete_views() {
             if json_mode {
                 args.push("--json");
             }
-            let out = s.run(&args, b"");
+            let out = setup.run(&args, b"");
             let stderr = text(&out.stderr);
             assert!(stderr.contains("memory_pending"), "{stderr}");
             if json_mode {
                 let result: Value = serde_json::from_slice(&out.stdout).unwrap();
                 assert!(
-                    result["warnings"].as_array().unwrap().iter().any(|w| {
-                        w["path"]
+                    result["warnings"].as_array().unwrap().iter().any(|window| {
+                        window["path"]
                             .as_str()
                             .unwrap()
                             .ends_with("2026-12-01-broken.md")
-                            && w["code"] == "store_corrupt"
+                            && window["code"] == "store_corrupt"
                     }),
                     "{result}"
                 );
@@ -1049,10 +1074,10 @@ fn memory_search_reports_skipped_files_and_incomplete_views() {
 #[test]
 fn memory_search_reports_a_read_only_copy() {
     use std::os::unix::fs::PermissionsExt;
-    let s = close_setup();
-    another_session_writes_the_item(&s);
-    let copy = s.fx.elsewhere("memory-copy");
-    copy_store_preserving_modes(&s.fx, &copy);
+    let setup = close_setup();
+    another_session_writes_the_item(&setup);
+    let copy = setup.fx.elsewhere("memory-copy");
+    copy_store_preserving_modes(&setup.fx, &copy);
     std::fs::remove_file(copy.join("scribe.db-wal")).unwrap();
     std::fs::remove_file(copy.join("scribe.db-shm")).unwrap();
     std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o500)).unwrap();
@@ -1062,7 +1087,7 @@ fn memory_search_reports_a_read_only_copy() {
         if json_mode {
             args.push("--json");
         }
-        let out = s.fx.check(Cli(&args), Success);
+        let out = setup.fx.check(Cli(&args), Success);
         let stderr = text(&out.stderr);
         assert!(stderr.contains("read-only copy"), "{stderr}");
         assert!(stderr.contains("memory history"), "{stderr}");
@@ -1149,7 +1174,7 @@ fn a_closed_item_leaves_the_brief_at_once_is_settled_by_the_next_refresh_and_sta
 
 #[test]
 fn memory_search_refuses_the_filters_memory_does_not_carry() {
-    let s = memory_setup();
+    let setup = memory_setup();
     for flag in [
         ["--tag", "preferences"],
         ["--project", "scribe"],
@@ -1158,7 +1183,7 @@ fn memory_search_refuses_the_filters_memory_does_not_carry() {
     ] {
         let mut args = vec!["search", "wedding", "--kind", "memory"];
         args.extend(flag);
-        let out = s.run_any(&args, b"");
+        let out = setup.run_any(&args, b"");
         assert_eq!(
             out.status.code(),
             Some(2),

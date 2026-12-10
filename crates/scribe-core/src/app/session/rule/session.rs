@@ -69,7 +69,7 @@ pub fn check_link(
         return Ok(false);
     }
     if link.kind == LinkType::SpawnedFrom
-        && let Some(parent) = own.iter().find(|l| l.kind == LinkType::SpawnedFrom)
+        && let Some(parent) = own.iter().find(|link| link.kind == LinkType::SpawnedFrom)
     {
         return Err(LinkError::Conflict(parent.session.clone()));
     }
@@ -81,7 +81,13 @@ pub fn check_link(
             return Err(LinkError::Cycle(link.session.clone()));
         }
         if seen.insert(at) {
-            stack.extend(graph.get(at).into_iter().flatten().map(|l| &l.session));
+            stack.extend(
+                graph
+                    .get(at)
+                    .into_iter()
+                    .flatten()
+                    .map(|link| &link.session),
+            );
         }
     }
     Ok(true)
@@ -93,7 +99,11 @@ pub fn check_link(
 #[must_use]
 pub fn children(records: &[SessionRecord]) -> BTreeMap<SessionId, Vec<Child>> {
     let mut sorted: Vec<&SessionRecord> = records.iter().collect();
-    sorted.sort_by(|a, b| a.started.cmp(&b.started).then_with(|| a.id.cmp(&b.id)));
+    sorted.sort_by(|left, right| {
+        left.started
+            .cmp(&right.started)
+            .then_with(|| left.id.cmp(&right.id))
+    });
     let mut out: BTreeMap<SessionId, Vec<Child>> = BTreeMap::new();
     for record in sorted {
         for link in &record.links {
@@ -114,9 +124,9 @@ pub fn tree_parent(record: &SessionRecord) -> Option<&SessionId> {
     record
         .links
         .iter()
-        .find(|l| l.kind == LinkType::SpawnedFrom)
+        .find(|link| link.kind == LinkType::SpawnedFrom)
         .or_else(|| record.links.first())
-        .map(|l| &l.session)
+        .map(|link| &link.session)
 }
 
 /// `records` in tree order with each one's depth: every root (a record
@@ -129,33 +139,35 @@ pub fn tree_order(records: &[SessionRecord]) -> Vec<(usize, usize)> {
     let index: BTreeMap<&SessionId, usize> = records
         .iter()
         .enumerate()
-        .map(|(i, r)| (&r.id, i))
+        .map(|(index, record)| (&record.id, index))
         .collect();
     let mut nested: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     let mut roots = Vec::new();
-    for (i, record) in records.iter().enumerate() {
-        match tree_parent(record).and_then(|p| index.get(p)) {
-            Some(&parent) if parent != i => nested.entry(parent).or_default().push(i),
-            Some(_) | None => roots.push(i),
+    for (inner_index, record) in records.iter().enumerate() {
+        match tree_parent(record).and_then(|id| index.get(id)) {
+            Some(&parent) if parent != inner_index => {
+                nested.entry(parent).or_default().push(inner_index)
+            }
+            Some(_) | None => roots.push(inner_index),
         }
     }
     let mut out = Vec::with_capacity(records.len());
     let mut placed = vec![false; records.len()];
-    let mut stack: Vec<(usize, usize)> = roots.into_iter().rev().map(|i| (0, i)).collect();
+    let mut stack: Vec<(usize, usize)> = roots.into_iter().rev().map(|index| (0, index)).collect();
     loop {
-        while let Some((depth, i)) = stack.pop() {
-            if std::mem::replace(&mut placed[i], true) {
+        while let Some((depth, other_index)) = stack.pop() {
+            if std::mem::replace(&mut placed[other_index], true) {
                 continue;
             }
-            out.push((depth, i));
-            if let Some(kids) = nested.get(&i) {
-                stack.extend(kids.iter().rev().map(|&k| (depth + 1, k)));
+            out.push((depth, other_index));
+            if let Some(kids) = nested.get(&other_index) {
+                stack.extend(kids.iter().rev().map(|&kid| (depth + 1, kid)));
             }
         }
         // A loop with no root (only hand-edited files can make one) still
         // lists each of its records once, as roots.
-        match placed.iter().position(|p| !p) {
-            Some(i) => stack.push((0, i)),
+        match placed.iter().position(|is_placed| !is_placed) {
+            Some(index) => stack.push((0, index)),
             None => break,
         }
     }

@@ -628,7 +628,10 @@ fn a_slash_scribe_on_that_lands_while_the_catalog_waits_for_the_lock_is_not_over
         (store.control().unwrap().get(&setup.id()).cloned(), begun)
     });
 
-    assert_eq!(begun.err().map(|e| e.code()), Some("session_cataloged"));
+    assert_eq!(
+        begun.err().map(|error| error.code()),
+        Some("session_cataloged")
+    );
     let switch = switched.unwrap();
     assert!(
         switch.cataloged_by.is_none(),

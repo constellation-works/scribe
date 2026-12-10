@@ -39,8 +39,8 @@ fn no_tool_has_an_mcp_scope_other_than_none() {
     let advertised: Vec<&str> = tools(&manifest)
         .into_iter()
         // Orbit defaults an absent mcp_scope to `workspace`.
-        .filter(|t| field(t, "mcp_scope").unwrap_or("workspace") != "none")
-        .map(|t| field(t, "name").expect("a tool has a name"))
+        .filter(|tool| field(tool, "mcp_scope").unwrap_or("workspace") != "none")
+        .map(|tool| field(tool, "name").expect("a tool has a name"))
         .collect();
     assert_eq!(advertised, Vec::<&str>::new());
 }
@@ -297,13 +297,13 @@ fn assert_contract_fields(schema: &serde_json::Value, example: &serde_json::Valu
         };
         assert!(matches, "example {example} does not match schema {schema}");
     }
-    if let Some(choices) = schema.get("anyOf").and_then(|v| v.as_array()) {
+    if let Some(choices) = schema.get("anyOf").and_then(|value| value.as_array()) {
         let selected = choices
             .iter()
-            .find(|s| s["type"] == if example.is_null() { "null" } else { "object" })
+            .find(|choice| choice["type"] == if example.is_null() { "null" } else { "object" })
             .unwrap();
         assert_contract_fields(selected, example);
-    } else if let Some(properties) = schema.get("properties").and_then(|v| v.as_object()) {
+    } else if let Some(properties) = schema.get("properties").and_then(|value| value.as_object()) {
         let object = example.as_object().unwrap();
         assert_eq!(
             properties.keys().collect::<Vec<_>>(),
@@ -324,7 +324,7 @@ fn listed<'a>(manifest: &'a Value, kind: &str) -> Vec<&'a str> {
         .as_sequence()
         .expect("spec.definitions lists it")
         .iter()
-        .map(|v| v.as_str().expect("a path"))
+        .map(|path| path.as_str().expect("a path"))
         .collect()
 }
 
@@ -341,7 +341,7 @@ fn the_routines_ship_disabled_and_target_their_jobs() {
         let job_name = target.strip_prefix("job:").expect("a job target");
         let job = jobs
             .iter()
-            .find(|j| j["metadata"]["name"].as_str() == Some(job_name))
+            .find(|job| job["metadata"]["name"].as_str() == Some(job_name))
             .unwrap_or_else(|| panic!("{name}: no job {job_name}"));
         let steps = job["spec"]["steps"].as_sequence().expect("steps");
         if job_name == "scribe-memory-refresh" {
@@ -402,7 +402,9 @@ fn the_routines_ship_disabled_and_target_their_jobs() {
                 } else {
                     let id = step["id"].as_str().unwrap();
                     assert!(
-                        step["timeout_seconds"].as_u64().is_some_and(|t| t > 0),
+                        step["timeout_seconds"]
+                            .as_u64()
+                            .is_some_and(|seconds| seconds > 0),
                         "{id} has no timeout_seconds"
                     );
                     assert!(
@@ -456,7 +458,7 @@ fn no_tool_settles_a_proposal_or_changes_an_entry_by_id() {
     let manifest = manifest();
     let names: Vec<&str> = tools(&manifest)
         .into_iter()
-        .map(|t| field(t, "name").expect("a tool has a name"))
+        .map(|tool| field(tool, "name").expect("a tool has a name"))
         .collect();
     assert_eq!(
         names,
@@ -497,7 +499,7 @@ fn codex_package_keeps_the_tool_boundary_and_only_adds_narrow_runtime_writes() {
         .as_sequence()
         .unwrap()
         .iter()
-        .map(|v| v.as_str().unwrap())
+        .map(|path| path.as_str().unwrap())
         .collect();
     assert_eq!(
         writes,
@@ -511,7 +513,7 @@ fn codex_package_keeps_the_tool_boundary_and_only_adds_narrow_runtime_writes() {
         .as_sequence()
         .unwrap()
         .iter()
-        .map(|v| v.as_str().unwrap())
+        .map(|path| path.as_str().unwrap())
         .collect();
     assert_eq!(files, ["{{config.codex_installation_id}}"]);
     assert!(
@@ -604,14 +606,14 @@ fn the_codex_package_leaves_only_its_three_provider_paths_without_a_default() {
         .as_sequence()
         .unwrap()
         .iter()
-        .map(|v| v.as_str().unwrap())
+        .map(|path| path.as_str().unwrap())
         .collect();
     assert!(reads.contains(&"{{config.antigravity_home}}"));
     let writes: Vec<_> = codex["spec"]["permissions"]["fs"]["write"]
         .as_sequence()
         .unwrap()
         .iter()
-        .map(|v| v.as_str().unwrap())
+        .map(|path| path.as_str().unwrap())
         .collect();
     assert!(
         !writes
@@ -693,7 +695,7 @@ pub fn manifest_tool_names() -> Vec<String> {
     let manifest = manifest();
     tools(&manifest)
         .into_iter()
-        .map(|t| field(t, "name").expect("a tool has a name").to_owned())
+        .map(|tool| field(tool, "name").expect("a tool has a name").to_owned())
         .collect()
 }
 
@@ -709,7 +711,7 @@ fn tool_set(
 ) -> Value {
     let mut names: Vec<String> = tools(manifest)
         .into_iter()
-        .map(|t| field(t, "name").expect("a tool has a name").to_owned())
+        .map(|tool| field(tool, "name").expect("a tool has a name").to_owned())
         .collect();
     names.sort();
     let mut declarations = yaml_serde::Mapping::new();
@@ -766,7 +768,7 @@ fn tool_declaration(tool: &Value, schema: &dyn Fn(&str) -> serde_json::Value) ->
 /// The mapping with its keys in order, so a record compares and prints the same.
 fn sorted(map: yaml_serde::Mapping) -> Value {
     let mut entries: Vec<_> = map.into_iter().collect();
-    entries.sort_by(|a, b| a.0.as_str().cmp(&b.0.as_str()));
+    entries.sort_by(|left, right| left.0.as_str().cmp(&right.0.as_str()));
     Value::Mapping(entries.into_iter().collect())
 }
 
@@ -783,7 +785,12 @@ fn current_tool_set() -> Value {
 }
 
 fn serde_names(names: &[String]) -> Value {
-    Value::Sequence(names.iter().map(|n| Value::String(n.clone())).collect())
+    Value::Sequence(
+        names
+            .iter()
+            .map(|name| Value::String(name.clone()))
+            .collect(),
+    )
 }
 
 /// The recorded tool set for `version`, from `plugin/orbit-tool-sets.yaml`.
@@ -845,7 +852,7 @@ fn declared_tool<'a>(manifest: &'a mut Value, name: &str) -> &'a mut Value {
         .as_sequence_mut()
         .expect("spec.tools is a list")
         .iter_mut()
-        .find(|t| field(t, "name") == Some(name))
+        .find(|tool| field(tool, "name") == Some(name))
         .expect("the tool is declared")
 }
 
@@ -864,13 +871,13 @@ fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
         changed_tool_set(change) != recorded
     };
     // The same tool name, another schema document.
-    assert!(drifted(&mut |m, _| {
-        declared_tool(m, "session-pass-prepare")["input_schema"]["$ref"] =
+    assert!(drifted(&mut |manifest, _| {
+        declared_tool(manifest, "session-pass-prepare")["input_schema"]["$ref"] =
             "schemas/empty.input.json".into();
         None
     }));
-    assert!(drifted(&mut |m, _| {
-        declared_tool(m, "session-pass-prepare")["output_schema"]["$ref"] =
+    assert!(drifted(&mut |manifest, _| {
+        declared_tool(manifest, "session-pass-prepare")["output_schema"]["$ref"] =
             "schemas/routine.output.json".into();
         None
     }));
@@ -880,34 +887,37 @@ fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
         serde_json::json!({"type": "object"}),
     ))));
     // An inline schema in place of the reference.
-    assert!(drifted(&mut |m, _| {
-        declared_tool(m, "consistency-scan")["input_schema"] =
+    assert!(drifted(&mut |manifest, _| {
+        declared_tool(manifest, "consistency-scan")["input_schema"] =
             yaml_serde::from_str("{ type: object }").unwrap();
         None
     }));
     // Any other field of a declaration, one the manifest does not use today too.
-    assert!(drifted(&mut |m, _| {
-        declared_tool(m, "session-pass-prepare")["execution_kind"] = "read_only".into();
+    assert!(drifted(&mut |manifest, _| {
+        declared_tool(manifest, "session-pass-prepare")["execution_kind"] = "read_only".into();
         None
     }));
-    assert!(drifted(&mut |m, _| {
-        declared_tool(m, "session-pass-prepare")["timeout_ms"] = 1000.into();
+    assert!(drifted(&mut |manifest, _| {
+        declared_tool(manifest, "session-pass-prepare")["timeout_ms"] = 1000.into();
         None
     }));
     // The tool set and the names the definitions call.
-    assert!(drifted(&mut |m, _| {
-        declared_tool(m, "consistency-scan")["name"] = "consistency-scan-v2".into();
+    assert!(drifted(&mut |manifest, _| {
+        declared_tool(manifest, "consistency-scan")["name"] = "consistency-scan-v2".into();
         None
     }));
-    assert!(drifted(&mut |m, _| {
-        m["spec"]["tools"].as_sequence_mut().unwrap().pop();
+    assert!(drifted(&mut |manifest, _| {
+        manifest["spec"]["tools"].as_sequence_mut().unwrap().pop();
         None
     }));
-    assert!(drifted(&mut |m, _| {
-        let added = declared_tool(m, "consistency-scan").clone();
+    assert!(drifted(&mut |manifest, _| {
+        let added = declared_tool(manifest, "consistency-scan").clone();
         let mut added = added;
         added["name"] = "consistency-extra".into();
-        m["spec"]["tools"].as_sequence_mut().unwrap().push(added);
+        manifest["spec"]["tools"]
+            .as_sequence_mut()
+            .unwrap()
+            .push(added);
         None
     }));
     assert!(drifted(&mut |_, calls| {
@@ -922,8 +932,8 @@ fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
         None
     }));
     // What the record leaves out does not move it: the description is prose.
-    assert!(!drifted(&mut |m, _| {
-        declared_tool(m, "session-pass-prepare")["description"] = "Reworded.".into();
+    assert!(!drifted(&mut |manifest, _| {
+        declared_tool(manifest, "session-pass-prepare")["description"] = "Reworded.".into();
         None
     }));
 }

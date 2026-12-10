@@ -67,7 +67,7 @@ impl Instructions {
     pub fn get(&self, model_use: ModelUse) -> Option<&str> {
         self.texts
             .iter()
-            .find(|(u, _)| *u == model_use)
+            .find(|(usage, _)| *usage == model_use)
             .map(|(_, text)| text.as_str())
     }
 
@@ -80,7 +80,7 @@ impl Instructions {
     /// Why the text was refused.
     pub fn set(&mut self, model_use: ModelUse, text: &str) -> Result<(), String> {
         let text = check_instruction(model_use.key(), text)?;
-        self.texts.retain(|(u, _)| *u != model_use);
+        self.texts.retain(|(usage, _)| *usage != model_use);
         self.texts.push((model_use, text.to_owned()));
         Ok(())
     }
@@ -107,7 +107,7 @@ pub fn check_instruction<'a>(key: &str, text: &'a str) -> Result<&'a str, String
     }
     if text
         .chars()
-        .any(|c| c.is_control() && c != '\n' && c != '\t')
+        .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
     {
         return Err(format!(
             "instructions.{key} must contain no control characters other than newlines and tabs"

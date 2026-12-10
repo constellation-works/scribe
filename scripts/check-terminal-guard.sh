@@ -114,12 +114,16 @@ if [[ ! -d crates ]]; then
   echo "terminal-guard: cannot scan: crates/ is missing or not a directory" >&2
   exit 1
 fi
-if ! eligible_rs=$(find crates -type d -name tests -prune -o -type f -name '*.rs' -print -quit); then
+if ! eligible_rs=$(
+  find crates -type d -name tests -prune -o -type f -name '*.rs' -print -quit
+); then
   echo "terminal-guard: cannot scan: failed to enumerate Rust sources under crates/" >&2
   exit 1
 fi
 if [[ -z "$eligible_rs" ]]; then
-  echo "terminal-guard: cannot scan: no non-test Rust sources under crates/ (tests/ directories are excluded)" >&2
+  echo \
+    "terminal-guard: cannot scan: no non-test Rust sources under crates/ (tests/ directories are excluded)" \
+    >&2
   exit 1
 fi
 
@@ -149,9 +153,14 @@ check_rule() {
   fi
 }
 
-check_rule "$OUTPUT_DIR/" "terminal-guard: terminal state and probes belong to $OUTPUT_DIR only" scan "$TERMINAL"
-check_rule "$OUTPUT_DIR/" "terminal-guard: public standard stream reexports belong to $OUTPUT_DIR only" scan_stream_reexports
-check_rule "$COMPOSITION:" "terminal-guard: terminal and log environment names are captured by $COMPOSITION only" scan "$ENV_NAMES"
+check_rule "$OUTPUT_DIR/" "terminal-guard: terminal state and probes belong to $OUTPUT_DIR only" \
+  scan "$TERMINAL"
+check_rule "$OUTPUT_DIR/" \
+  "terminal-guard: public standard stream reexports belong to $OUTPUT_DIR only" \
+  scan_stream_reexports
+check_rule "$COMPOSITION:" \
+  "terminal-guard: terminal and log environment names are captured by $COMPOSITION only" scan \
+  "$ENV_NAMES"
 
 if [[ "$status" -ne 0 ]]; then
   exit 1

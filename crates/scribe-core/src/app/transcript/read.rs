@@ -159,7 +159,7 @@ pub fn list<E: PortError>(
             && !input
                 .projects
                 .iter()
-                .any(|p| p.as_str() == row.project.as_str())
+                .any(|project| project.as_str() == row.project.as_str())
         {
             continue;
         }
@@ -171,11 +171,12 @@ pub fn list<E: PortError>(
         }
         rows.push(row);
     }
-    rows.sort_by(|a, b| {
-        b.survey
+    rows.sort_by(|left, right| {
+        right
+            .survey
             .started
-            .cmp(&a.survey.started)
-            .then_with(|| a.session.as_str().cmp(b.session.as_str()))
+            .cmp(&left.survey.started)
+            .then_with(|| left.session.as_str().cmp(right.session.as_str()))
     });
     let total = rows.len();
     if let Some(limit) = input.limit {

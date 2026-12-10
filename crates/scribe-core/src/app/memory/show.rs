@@ -31,9 +31,9 @@ pub enum Shown {
 /// A missing revision or item (`memory_not_found` when no portrait has been
 /// written yet), or a store error.
 pub fn show<E>(ctx: &Ctx<'_, E>, revision: Option<i64>, id: Option<&str>) -> Result<Shown> {
-    if let Some(n) = revision {
+    if let Some(count) = revision {
         return Ok(Shown::Revision(
-            ctx.store.read().memory().profile_revision(n)?,
+            ctx.store.read().memory().profile_revision(count)?,
         ));
     }
     if let Some(id) = id {

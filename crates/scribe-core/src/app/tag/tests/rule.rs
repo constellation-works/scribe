@@ -8,10 +8,10 @@ use crate::entry::{Entry, EntryStatus};
 use crate::record::{Author, AuthorName};
 
 fn agent(id: &str) -> Entry {
-    let mut e = entry(id, T0);
-    e.author = Author::agent(AuthorName::try_from(String::from("opus")).unwrap());
-    e.cite = None;
-    e
+    let mut other_entry = entry(id, T0);
+    other_entry.author = Author::agent(AuthorName::try_from(String::from("opus")).unwrap());
+    other_entry.cite = None;
+    other_entry
 }
 
 fn pickup(entry: &Entry, rejected: bool, at_minutes: i64) -> Pickup {
@@ -38,6 +38,9 @@ fn tag_counts_count_retired_and_rejected_agent_entries_per_action_tag() {
     memory.status = EntryStatus::Retired;
     let entries = [retired, forgotten, rejected.clone(), daniels, memory];
     let counts = action::tag_counts(&entries, &tags, &[pickup(&rejected, true, 10)]);
-    let view: Vec<(&str, (usize, usize))> = counts.iter().map(|(t, n)| (t.as_str(), *n)).collect();
+    let view: Vec<(&str, (usize, usize))> = counts
+        .iter()
+        .map(|(name, item)| (name.as_str(), *item))
+        .collect();
     assert_eq!(view, [("idea", (0, 1)), ("standard", (2, 0))]);
 }

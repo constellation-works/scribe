@@ -28,12 +28,12 @@ fn only_daniels_own_lines_that_fire_a_trigger_are_named() {
     let (turns, rules) = pass::capture_request(&tags, &messages);
     let named: Vec<(&str, &str, &str, &str)> = turns
         .iter()
-        .map(|t| {
+        .map(|turn| {
             (
-                t.message.as_str(),
-                t.tag.as_str(),
-                t.trigger.as_str(),
-                t.matched.as_str(),
+                turn.message.as_str(),
+                turn.tag.as_str(),
+                turn.trigger.as_str(),
+                turn.matched.as_str(),
             )
         })
         .collect();
@@ -48,7 +48,7 @@ fn only_daniels_own_lines_that_fire_a_trigger_are_named() {
     assert!(
         rules
             .iter()
-            .all(|r| r.criteria.is_some() && r.not.is_some())
+            .all(|criteria| criteria.criteria.is_some() && criteria.not.is_some())
     );
 
     let (none, no_rules) = pass::capture_request(&tags, &messages[..3]);
@@ -73,7 +73,7 @@ fn admission_recomputes_the_trigger_for_the_claimed_tag_and_speaker() {
             .criteria
             .as_ref()
             // Stored and shown, so `{user}` reads "the user".
-            .map(|c| crate::voice::UserName::default().fill(&c.value))
+            .map(|rule| crate::voice::UserName::default().fill(&rule.value))
     );
     // `preferences` reads the user's turns only (`from = "user"`).
     assert!(

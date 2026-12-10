@@ -62,7 +62,7 @@ impl GroupRows<'_> {
                 (position, &at.file_id, at.offset, &at.modified, &at.boundary),
             )
             .map(drop)
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// Keep the hashed ids membership row `position` has now seen.
@@ -74,10 +74,10 @@ impl GroupRows<'_> {
                  VALUES (?1, ?2, ?3, ?4) ON CONFLICT(position, id_hash) DO UPDATE SET
                  permitted = excluded.permitted, message = excluded.message",
             )
-            .map_err(|e| self.fail(e))?;
+            .map_err(|error| self.fail(error))?;
         for (id, seen) in seen {
             save.execute((position, id, seen.permitted, seen.message))
-                .map_err(|e| self.fail(e))?;
+                .map_err(|error| self.fail(error))?;
         }
         Ok(())
     }
@@ -90,7 +90,7 @@ impl GroupRows<'_> {
                 [position],
             )
             .map(drop)
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 }
 
@@ -104,7 +104,7 @@ impl<'c> ReadGroupRows<'c> {
                 "SELECT permitted, message FROM group_claude_seen
                  WHERE position = ?1 AND id_hash = ?2",
             )
-            .map_err(|e| self.fail(e))?;
+            .map_err(|error| self.fail(error))?;
         Ok(ClaudeSeenIds {
             rows: self,
             position,
@@ -134,7 +134,7 @@ impl ClaudeSeenIds<'_, '_> {
             })
             .optional()
             .map(|seen| seen.unwrap_or_default())
-            .map_err(|e| self.rows.fail(e))
+            .map_err(|error| self.rows.fail(error))
     }
 }
 
@@ -157,7 +157,7 @@ fn snapshot(
                 modified: row.get(2)?,
                 boundary: row.get(3)?,
             }),
-        ).optional().map_err(|e| db_error("read Claude group progress from", path, e))?
+        ).optional().map_err(|error| db_error("read Claude group progress from", path, error))?
     } else {
         None
     };

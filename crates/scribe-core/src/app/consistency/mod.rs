@@ -60,18 +60,18 @@ impl Audited for Outcome {
             .reapplied
             .applied
             .iter()
-            .map(|r| Line::success(Some(r.entry.to_string())))
+            .map(|reapplied| Line::success(Some(reapplied.entry.to_string())))
             .chain(
                 outcome
                     .opened
                     .iter()
-                    .map(|p| Line::success(Some(p.id.to_string()))),
+                    .map(|proposal| Line::success(Some(proposal.id.to_string()))),
             )
             .chain(
                 outcome
                     .closed
                     .iter()
-                    .map(|p| Line::success(Some(p.id.to_string()))),
+                    .map(|proposal| Line::success(Some(proposal.id.to_string()))),
             )
             .chain(
                 outcome
@@ -81,17 +81,16 @@ impl Audited for Outcome {
                     .map(|item| Line::success(Some(item.proposal.to_string()))),
             )
             .chain(
-                outcome
-                    .deactivated
-                    .iter()
-                    .map(|d| Line::success(Some(format!("session:{}", d.session)))),
+                outcome.deactivated.iter().map(|deactivated| {
+                    Line::success(Some(format!("session:{}", deactivated.session)))
+                }),
             )
-            .chain(
-                outcome
-                    .failed_deactivations
-                    .iter()
-                    .map(|f| Line::failure(Some(format!("session:{}", f.session)), f.error_code)),
-            )
+            .chain(outcome.failed_deactivations.iter().map(|failed| {
+                Line::failure(
+                    Some(format!("session:{}", failed.session)),
+                    failed.error_code,
+                )
+            }))
             .collect()
     }
 }

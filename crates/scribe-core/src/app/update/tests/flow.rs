@@ -84,7 +84,7 @@ impl Children for Fake {
             && !name.ends_with(".sha256")
             && name.starts_with("scribe-")
         {
-            std::fs::write(path, b"swapped binary").unwrap_or_else(|e| panic!("{e}"));
+            std::fs::write(path, b"swapped binary").unwrap_or_else(|error| panic!("{error}"));
         }
         self.files
             .get(name)
@@ -102,31 +102,33 @@ impl Children for Fake {
                 package.join("package.json"),
                 format!(r#"{{"name":"@orbit-tools/scribe","version":"{NEWEST}"}}"#),
             )
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|error| panic!("{error}"));
             std::fs::write(package.join("binaries/scribe"), b"new binary")
-                .unwrap_or_else(|e| panic!("{e}"));
+                .unwrap_or_else(|error| panic!("{error}"));
         }
         if let Some(package) = &self.npm_blocks_scripts {
             std::fs::write(
                 package.join("package.json"),
                 format!(r#"{{"name":"@orbit-tools/scribe","version":"{NEWEST}"}}"#),
             )
-            .unwrap_or_else(|e| panic!("{e}"));
-            std::fs::remove_file(package.join("binaries/scribe")).unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|error| panic!("{error}"));
+            std::fs::remove_file(package.join("binaries/scribe"))
+                .unwrap_or_else(|error| panic!("{error}"));
         }
         if let Some((package, symlink)) = &self.npm_unusable {
             std::fs::write(
                 package.join("package.json"),
                 format!(r#"{{"name":"@orbit-tools/scribe","version":"{NEWEST}"}}"#),
             )
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|error| panic!("{error}"));
             let binary = package.join("binaries/scribe");
-            std::fs::remove_file(&binary).unwrap_or_else(|e| panic!("{e}"));
+            std::fs::remove_file(&binary).unwrap_or_else(|error| panic!("{error}"));
             if *symlink {
                 #[cfg(unix)]
-                std::os::unix::fs::symlink("absent", &binary).unwrap_or_else(|e| panic!("{e}"));
+                std::os::unix::fs::symlink("absent", &binary)
+                    .unwrap_or_else(|error| panic!("{error}"));
             } else {
-                std::fs::create_dir(&binary).unwrap_or_else(|e| panic!("{e}"));
+                std::fs::create_dir(&binary).unwrap_or_else(|error| panic!("{error}"));
             }
         }
         Ok(())
@@ -162,7 +164,7 @@ struct Host {
 impl Host {
     fn new() -> Self {
         Self {
-            dir: tempfile::tempdir().unwrap_or_else(|e| panic!("{e}")),
+            dir: tempfile::tempdir().unwrap_or_else(|error| panic!("{error}")),
         }
     }
 
@@ -173,12 +175,12 @@ impl Host {
             dir: tempfile::Builder::new()
                 .prefix(prefix)
                 .tempdir()
-                .unwrap_or_else(|e| panic!("{e}")),
+                .unwrap_or_else(|error| panic!("{error}")),
         }
     }
 
     fn executable(path: PathBuf) -> Executable {
-        let resolved = std::fs::canonicalize(&path).unwrap_or_else(|e| panic!("{e}"));
+        let resolved = std::fs::canonicalize(&path).unwrap_or_else(|error| panic!("{error}"));
         Executable {
             invoked: path,
             resolved,
@@ -192,9 +194,9 @@ impl Host {
     fn write(&self, rel: &str, bytes: &[u8]) -> PathBuf {
         let path = self.path(rel);
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).unwrap_or_else(|e| panic!("{e}"));
+            std::fs::create_dir_all(parent).unwrap_or_else(|error| panic!("{error}"));
         }
-        std::fs::write(&path, bytes).unwrap_or_else(|e| panic!("{e}"));
+        std::fs::write(&path, bytes).unwrap_or_else(|error| panic!("{error}"));
         path
     }
 
@@ -206,7 +208,7 @@ impl Host {
             &receipt,
             format!("{}\n", crate::text::bytes_sha256(b"old binary")),
         )
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
         Self::executable(path)
     }
 
@@ -223,7 +225,7 @@ impl Host {
     /// A project with a Claude Code `init` receipt.
     fn project(&self) -> PathBuf {
         self.write("project/.claude/scribe-init.json", b"{}");
-        std::fs::canonicalize(self.path("project")).unwrap_or_else(|e| panic!("{e}"))
+        std::fs::canonicalize(self.path("project")).unwrap_or_else(|error| panic!("{error}"))
     }
 
     fn ctx(&self) -> Context {
@@ -237,7 +239,7 @@ fn shell_word(path: &Path) -> String {
     let plain = !text.is_empty()
         && text
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+            .all(|ch| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch));
     if plain {
         text.into_owned()
     } else {
@@ -253,7 +255,11 @@ fn run(
     check: bool,
     target: &Path,
 ) -> Result<crate::app::update::UpdateReport, CommandError> {
-    let version = version.map(|v| v.parse::<Version>().unwrap_or_else(|e| panic!("{e}")));
+    let version = version.map(|version| {
+        version
+            .parse::<Version>()
+            .unwrap_or_else(|entry| panic!("{entry}"))
+    });
     update(
         &host.ctx(),
         fake,
@@ -279,7 +285,8 @@ fn check_looks_up_the_newest_release_once_and_changes_nothing() {
     let project = host.project();
     let fake = Fake::default().publish(b"new binary", None);
 
-    let report = run(&host, &fake, &exe, None, true, &project).unwrap_or_else(|e| panic!("{e}"));
+    let report =
+        run(&host, &fake, &exe, None, true, &project).unwrap_or_else(|error| panic!("{error}"));
 
     assert_eq!(report.release, NEWEST);
     assert_eq!(report.channel, Channel::Installer);
@@ -304,7 +311,8 @@ fn newest_resolves_once_and_every_step_uses_that_tag() {
     }
     .publish(b"new binary", None);
 
-    let report = run(&host, &fake, &exe, None, false, &project).unwrap_or_else(|e| panic!("{e}"));
+    let report =
+        run(&host, &fake, &exe, None, false, &project).unwrap_or_else(|error| panic!("{error}"));
 
     assert_eq!(report.binary, BinaryStatus::Replaced);
     assert_eq!(report.projects[0].status, ProjectStatus::Updated);
@@ -312,11 +320,14 @@ fn newest_resolves_once_and_every_step_uses_that_tag() {
     assert_eq!(
         calls
             .iter()
-            .filter(|c| c.ends_with("/releases/latest"))
+            .filter(|call| call.ends_with("/releases/latest"))
             .count(),
         1
     );
-    for download in calls.iter().filter(|c| c.contains("/releases/download/")) {
+    for download in calls
+        .iter()
+        .filter(|call| call.contains("/releases/download/"))
+    {
         assert!(download.contains(&format!("/v{NEWEST}/")), "{download}");
     }
     assert_eq!(
@@ -358,7 +369,7 @@ fn a_checksum_mismatch_replaces_nothing_and_converges_nothing() {
         std::fs::read(&exe.resolved).ok(),
         Some(b"old binary".to_vec())
     );
-    assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
+    assert!(!fake.calls().iter().any(|code| code.starts_with("init")));
 }
 
 #[test]
@@ -373,8 +384,8 @@ fn a_binary_without_matching_provenance_is_reported_never_replaced() {
         let project = host.project();
         let fake = Fake::default().publish(b"new binary", None);
 
-        let check =
-            run(&host, &fake, &exe, Some(NEWEST), true, &project).unwrap_or_else(|e| panic!("{e}"));
+        let check = run(&host, &fake, &exe, Some(NEWEST), true, &project)
+            .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(check.channel, Channel::Unowned);
         assert!(
             check.next[0].contains(&format!("sh install.sh v{NEWEST}")),
@@ -410,8 +421,8 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_written() {
         ..Fake::default()
     };
 
-    let report =
-        run(&host, &fake, &exe, Some(NEWEST), false, &project).unwrap_or_else(|e| panic!("{e}"));
+    let report = run(&host, &fake, &exe, Some(NEWEST), false, &project)
+        .unwrap_or_else(|error| panic!("{error}"));
 
     assert_eq!(report.channel, Channel::Npm);
     assert_eq!(report.binary, BinaryStatus::Upgraded);
@@ -437,7 +448,7 @@ fn an_npm_that_upgrades_another_prefix_is_reported_and_nothing_converges() {
         text.contains(&format!("`npm install -g @orbit-tools/scribe@{NEWEST}`")),
         "{text}"
     );
-    assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
+    assert!(!fake.calls().iter().any(|code| code.starts_with("init")));
 }
 
 #[test]
@@ -476,7 +487,7 @@ fn assert_npm_block_reports_the_shim_recovery(host: &Host) {
         )),
         "the recovery runs this package's shim, not a `scribe` on PATH, with the wrapper's download overrides cleared, and quotes both paths as shell words: {text}"
     );
-    assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
+    assert!(!fake.calls().iter().any(|code| code.starts_with("init")));
 }
 
 #[test]
@@ -515,7 +526,7 @@ fn the_recovery_command_passes_an_awkward_target_as_one_argument() {
         let plain = !text.is_empty()
             && text
                 .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+                .all(|ch| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch));
         if plain {
             text.into_owned()
         } else {
@@ -676,7 +687,7 @@ fn an_unusable_npm_binary_is_not_reported_as_missing_or_used() {
             !text.contains("missing") && !text.contains("postinstall"),
             "{text}"
         );
-        assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
+        assert!(!fake.calls().iter().any(|code| code.starts_with("init")));
     }
 }
 
@@ -701,7 +712,7 @@ fn an_installer_binary_that_changed_during_the_download_is_not_replaced() {
         std::fs::read(&exe.resolved).ok(),
         Some(b"swapped binary".to_vec())
     );
-    assert!(!fake.calls().iter().any(|c| c.starts_with("init")));
+    assert!(!fake.calls().iter().any(|code| code.starts_with("init")));
 }
 
 fn receive_before_deadline<T, R>(
@@ -1048,7 +1059,7 @@ fn a_node_modules_path_without_the_manifest_is_not_npm_owned() {
     ));
     let project = host.project();
     let report = run(&host, &Fake::default(), &exe, Some(NEWEST), true, &project)
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(report.channel, Channel::Unowned);
 }
 
@@ -1062,13 +1073,13 @@ fn at_the_running_version_update_only_converges_and_is_idempotent() {
 
     for _ in 0..2 {
         let report = run(&host, &fake, &exe, Some(running), false, &project)
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(report.binary, BinaryStatus::Current);
         assert_eq!(report.projects[0].status, ProjectStatus::Unchanged);
         assert!(!report.changed);
     }
     assert!(
-        fake.calls().iter().all(|c| c.starts_with("init")),
+        fake.calls().iter().all(|code| code.starts_with("init")),
         "{:?}",
         fake.calls()
     );
@@ -1114,7 +1125,7 @@ fn an_init_refusal_ends_update_with_the_command_to_rerun() {
 #[test]
 fn the_real_adapter_refuses_to_run_a_test_harness_as_the_new_binary() {
     let host = Host::new();
-    let harness = std::env::current_exe().unwrap_or_else(|e| panic!("{e}"));
+    let harness = std::env::current_exe().unwrap_or_else(|error| panic!("{error}"));
     let ctx = host.ctx();
     let refused = Supervised::new(&ctx).init(&harness, Provider::ClaudeCode, &host.path("project"));
     match refused {

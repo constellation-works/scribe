@@ -5,15 +5,15 @@
 # conversation continues unrecorded; never bypass trust.
 set -eu
 if [ -n "${SCRIBE_BIN:-}" ]; then
-    case "$SCRIBE_BIN" in /*) bin=$SCRIBE_BIN ;; *) bin= ;; esac
+  case "$SCRIBE_BIN" in /*) bin=$SCRIBE_BIN ;; *) bin= ;; esac
 elif command -v scribe >/dev/null 2>&1; then
-    bin=$(command -v scribe)
+  bin=$(command -v scribe)
 else
-    bin=${HOME:-}/.cargo/bin/scribe
+  bin=${HOME:-}/.cargo/bin/scribe
 fi
 if [ -z "$bin" ] || [ ! -x "$bin" ]; then
-    cat >/dev/null
-    printf '%s\n' '{}'
-    exit 0
+  cat >/dev/null
+  printf '%s\n' '{}'
+  exit 0
 fi
 exec "$bin" --provider antigravity hook "$1"

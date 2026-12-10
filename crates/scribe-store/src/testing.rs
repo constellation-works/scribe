@@ -88,20 +88,20 @@ pub mod redact {
 
     /// A session record with one term, so the term's fields are listed.
     pub fn session_with_term() -> SessionRecord {
-        let mut s = session("s-1", T0);
-        s.active_change = Some(crate::session::ActiveChange {
+        let mut record = session("s-1", T0);
+        record.active_change = Some(crate::session::ActiveChange {
             at: T0,
             by: crate::record::Author::user(),
             route: crate::session::ActiveRoute::Manual,
             reason: String::new(),
             cite: None,
         });
-        s.terms.push(Term {
+        record.terms.push(Term {
             term: String::new(),
             said: String::new(),
             message: String::from("m-1"),
         });
-        s
+        record
     }
 
     /// An outcome with both free-text fields set, so both are listed. No
@@ -396,7 +396,7 @@ pub trait StoreTestInternals {
     /// One memory file by name.
     fn memory_file(&self, input: &str) -> Result<crate::MemoryShown>;
     /// Profile revision `n`.
-    fn profile_revision(&self, n: i64) -> Result<crate::ProfileRevision>;
+    fn profile_revision(&self, count: i64) -> Result<crate::ProfileRevision>;
     /// The memory context a pass of `session` reads.
     fn memory_context(
         &self,
@@ -418,7 +418,7 @@ pub trait StoreTestInternals {
     /// A store write's connection (`Store::with_conn`).
     fn with_conn<T>(
         &self,
-        f: impl FnOnce(&crate::driver::sqlite::Conn, &std::path::Path) -> Result<T>,
+        operation: impl FnOnce(&crate::driver::sqlite::Conn, &std::path::Path) -> Result<T>,
     ) -> Result<T>;
 }
 
@@ -568,8 +568,8 @@ impl StoreTestInternals for Store {
         self.read().memory().file(input)
     }
 
-    fn profile_revision(&self, n: i64) -> Result<crate::ProfileRevision> {
-        self.read().memory().profile_revision(n)
+    fn profile_revision(&self, revision: i64) -> Result<crate::ProfileRevision> {
+        self.read().memory().profile_revision(revision)
     }
 
     fn memory_context(
@@ -614,9 +614,9 @@ impl StoreTestInternals for Store {
 
     fn with_conn<T>(
         &self,
-        f: impl FnOnce(&crate::driver::sqlite::Conn, &std::path::Path) -> Result<T>,
+        operation: impl FnOnce(&crate::driver::sqlite::Conn, &std::path::Path) -> Result<T>,
     ) -> Result<T> {
-        Store::with_conn(self, f)
+        Store::with_conn(self, operation)
     }
 }
 
@@ -644,7 +644,7 @@ pub fn on_disk(root: &std::path::Path, needle: &str) -> bool {
             } else if std::fs::read(&path)
                 .unwrap()
                 .windows(needle.len())
-                .any(|w| w == needle.as_bytes())
+                .any(|bytes| bytes == needle.as_bytes())
             {
                 return true;
             }
@@ -670,7 +670,7 @@ pub fn seed(root: &std::path::Path, seed: &Seed) -> super::Store {
     let store = super::Store::open(root);
     store
         .with_conn(|conn, path| {
-            let fail = |e| sqlite::db_error("seed", path, e);
+            let fail = |error| sqlite::db_error("seed", path, error);
             for record in &seed.sessions {
                 crate::repository::session::put_record(conn, path, record)?;
             }

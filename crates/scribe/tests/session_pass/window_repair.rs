@@ -1,18 +1,18 @@
 #[test]
 fn pass_continuation_keeps_the_first_windows_memory_names() {
-    let s = Setup::new();
+    let setup = Setup::new();
     let quote = "My dentist appointment is on 2026-12-04.";
-    s.config("[user]\nname = \"Zelda\"\n[catalog]\nwindow_messages = 1\n");
-    s.write(
+    setup.config("[user]\nname = \"Zelda\"\n[catalog]\nwindow_messages = 1\n");
+    setup.write(
         ON,
         &[line("user", "u-1", quote), line("user", "u-2", quote)],
     );
-    s.scribe("/scribe on");
-    let config = pass::claude_config(&s.fx);
-    let call = |tool: &str, input| pass::plugin_tool(&s.fx, &[], tool, input, &config).unwrap();
+    setup.scribe("/scribe on");
+    let config = pass::claude_config(&setup.fx);
+    let call = |tool: &str, input| pass::plugin_tool(&setup.fx, &[], tool, input, &config).unwrap();
     let first = call("session-pass-prepare", json!({"sessions": [ON]}));
     let apply = |prepared: &Value, id: &str| {
-        let mut answer = s
+        let mut answer = setup
             .fixed_response(&prepared["window_request"], false)
             .unwrap();
         let mut element = memory_element("now", "Zelda dentist appointment", quote, id);
@@ -28,14 +28,14 @@ fn pass_continuation_keeps_the_first_windows_memory_names() {
     };
     let written = apply(&first, "u-1");
     assert_eq!(written["pass"]["memory_refused"]["memory_named"], 1);
-    s.config("[user]\nname = \"Yvonne\"\n[catalog]\nwindow_messages = 1\n");
+    setup.config("[user]\nname = \"Yvonne\"\n[catalog]\nwindow_messages = 1\n");
     let second = call(
         "session-pass-prepare",
         json!({"progress": [{"cursor": written["cursor"]}]}),
     );
     let written = apply(&second, "u-2");
     assert_eq!(written["pass"]["memory_refused"]["memory_named"], 1);
-    s.append(ON, &[line("user", "u-3", quote)]);
+    setup.append(ON, &[line("user", "u-3", quote)]);
     let fresh = call("session-pass-prepare", json!({"sessions": [ON]}));
     let written = apply(&fresh, "u-3");
     assert_eq!(
@@ -169,7 +169,7 @@ fn next_and_segment_text_get_a_target_and_their_current_length() {
     let setup = Setup::new();
     let mut first = answer();
     let items: Vec<String> = (0..9)
-        .map(|n| format!("item {n} {}", "x".repeat(100)))
+        .map(|count| format!("item {count} {}", "x".repeat(100)))
         .collect();
     first["next"] = json!(items);
     first["new"][0]["text"] = json!("é".repeat(650));
@@ -631,13 +631,19 @@ fn impossible_unexpected_open_conversions_are_refused_with_a_reason() {
 fn large_deltas_use_consecutive_windows_and_carry_the_record_without_xml_framing() {
     let setup = Setup::new();
     let messages: Vec<Value> = (0..81)
-        .map(|n| line("user", &format!("m-{n}"), &format!("unique-turn-{n:03}")))
+        .map(|count| {
+            line(
+                "user",
+                &format!("m-{count}"),
+                &format!("unique-turn-{count:03}"),
+            )
+        })
         .collect();
     setup.write(ON, &messages);
     let answers: Vec<Option<Value>> = (0..3)
-        .map(|n| {
+        .map(|count| {
             let mut body = answer();
-            body["summary"] = json!(format!("record-stage-{n}"));
+            body["summary"] = json!(format!("record-stage-{count}"));
             Some(body)
         })
         .collect();
@@ -650,18 +656,24 @@ fn large_deltas_use_consecutive_windows_and_carry_the_record_without_xml_framing
         3,
         "81 messages require three 40-message windows"
     );
-    for (n, prompt) in prompts.iter().enumerate() {
+    for (count, prompt) in prompts.iter().enumerate() {
         assert!(!prompt.contains("<message"), "no XML message framing");
         assert!(!prompt.contains("<record>"), "no XML record framing");
-        for m in 0..81 {
-            let in_window = m / 40 == n;
-            assert_eq!(prompt.contains(&format!("unique-turn-{m:03}")), in_window);
+        for month in 0..81 {
+            let in_window = month / 40 == count;
+            assert_eq!(
+                prompt.contains(&format!("unique-turn-{month:03}")),
+                in_window
+            );
             if in_window {
-                assert!(prompt.contains(&format!("m-{m}")), "citation id retained");
+                assert!(
+                    prompt.contains(&format!("m-{month}")),
+                    "citation id retained"
+                );
             }
         }
-        if n > 0 {
-            assert!(prompt.contains(&format!("record-stage-{}", n - 1)));
+        if count > 0 {
+            assert!(prompt.contains(&format!("record-stage-{}", count - 1)));
             assert!(prompt.contains("Existing topics: crew-routing"));
         } else {
             assert!(prompt.contains("There is no record yet"));
@@ -737,7 +749,7 @@ fn character_windows_and_each_windows_field_limits_are_enforced() {
     setup.write(
         ON,
         &(0..3)
-            .map(|n| line("user", &format!("u-{n}"), &"é".repeat(60)))
+            .map(|count| line("user", &format!("u-{count}"), &"é".repeat(60)))
             .collect::<Vec<_>>(),
     );
     let mut over = answer();

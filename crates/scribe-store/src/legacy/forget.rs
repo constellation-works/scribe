@@ -61,11 +61,13 @@ impl TextMatcher {
     }
 
     fn matches(&self, haystack: &str) -> bool {
-        self.texts.iter().any(|t| haystack.contains(t.as_str()))
+        self.texts
+            .iter()
+            .any(|text| haystack.contains(text.as_str()))
             || self
                 .digests
                 .as_ref()
-                .is_some_and(|d| d.matches_str(haystack))
+                .is_some_and(|digest| digest.matches_str(haystack))
     }
 }
 
@@ -80,11 +82,11 @@ struct DigestMatcher {
 impl DigestMatcher {
     fn new(salt: &str, digests: &[TextDigest], db_path: &Path) -> Result<Self> {
         let mut digests_by_len: BTreeMap<usize, Vec<[u8; 32]>> = BTreeMap::new();
-        for d in digests {
-            let bytes = decode_hex_32(&d.sha256).ok_or_else(|| {
+        for digest in digests {
+            let bytes = decode_hex_32(&digest.sha256).ok_or_else(|| {
                 Error::corrupt(db_path, "pending archive forget digest is not 64 hex chars")
             })?;
-            digests_by_len.entry(d.len).or_default().push(bytes);
+            digests_by_len.entry(digest.len).or_default().push(bytes);
         }
         for group in digests_by_len.values_mut() {
             group.sort();
@@ -134,16 +136,16 @@ pub(super) fn scrub_pending_entry(
 }
 
 /// Whether a value is the string `s`.
-fn is_str(value: Option<&Value>, s: impl Fn(&str) -> bool) -> bool {
-    value.and_then(Value::as_str).is_some_and(s)
+fn is_str(value: Option<&Value>, predicate: impl Fn(&str) -> bool) -> bool {
+    value.and_then(Value::as_str).is_some_and(predicate)
 }
 
 /// Whether any string anywhere in `value` satisfies `f`.
-fn any_string(value: &Value, f: &dyn Fn(&str) -> bool) -> bool {
+fn any_string(value: &Value, operation: &dyn Fn(&str) -> bool) -> bool {
     match value {
-        Value::String(s) => f(s),
-        Value::Array(items) => items.iter().any(|v| any_string(v, f)),
-        Value::Object(map) => map.values().any(|v| any_string(v, f)),
+        Value::String(text) => operation(text),
+        Value::Array(items) => items.iter().any(|value| any_string(value, operation)),
+        Value::Object(map) => map.values().any(|value| any_string(value, operation)),
         Value::Null | Value::Bool(_) | Value::Number(_) => false,
     }
 }
@@ -167,7 +169,7 @@ pub(crate) fn scrub_session(
     id: &SessionId,
     number: Option<std::num::NonZeroU64>,
 ) -> Result<(usize, bool)> {
-    let number = number.map(|n| format!("s-{n}"));
+    let number = number.map(|number| format!("s-{number}"));
     let matches = |value: &str| value == id.as_str() || number.as_deref() == Some(value);
     let named = |value: &str| matches(value.strip_prefix("session:").unwrap_or(value));
     let mut own = 0;
@@ -179,7 +181,7 @@ pub(crate) fn scrub_session(
         let mut record = row.record.clone();
         let remove = match record.get_mut("front").and_then(Value::as_object_mut) {
             Some(front) => detach_entry(front, &matches),
-            None => any_string(&record, &|s| s.contains(id.as_str())),
+            None => any_string(&record, &|text| text.contains(id.as_str())),
         };
         if remove {
             if let Some(entry) = record.pointer("/front/id").and_then(Value::as_str) {
@@ -210,7 +212,7 @@ pub(crate) fn scrub_session(
                 let of_session = match record.pointer("/front/id") {
                     Some(value) => is_str(Some(value), matches),
                     None => {
-                        any_string(&record, &|s| s.contains(id.as_str()))
+                        any_string(&record, &|text| text.contains(id.as_str()))
                             || row.path.contains(id.as_str())
                     }
                 };
@@ -221,11 +223,11 @@ pub(crate) fn scrub_session(
             }
             "other" => {
                 delete = row.path.contains(id.as_str())
-                    || any_string(&record, &|s| s.contains(id.as_str()));
+                    || any_string(&record, &|text| text.contains(id.as_str()));
             }
             "claims" => match record.get_mut("proposals").and_then(Value::as_array_mut) {
                 Some(claims) => detach_claims(claims, &matches, &removed),
-                None => delete = any_string(&record, &|s| s.contains(id.as_str())),
+                None => delete = any_string(&record, &|text| text.contains(id.as_str())),
             },
             "control" => {
                 for key in ["sessions", "codex_cursors"] {
@@ -240,7 +242,7 @@ pub(crate) fn scrub_session(
                             .and_then(Value::as_array_mut)
                         {
                             links.retain(|link| {
-                                !(is_str(link.get("kind"), |k| k == "continues")
+                                !(is_str(link.get("kind"), |key| key == "continues")
                                     && is_str(link.get("session"), matches))
                             });
                         }
@@ -254,7 +256,11 @@ pub(crate) fn scrub_session(
             }
             "pickups" => {
                 if let Some(pickups) = record.get_mut("pickups").and_then(Value::as_array_mut) {
-                    pickups.retain(|p| !is_str(p.get("entry"), |e| removed.iter().any(|r| r == e)));
+                    pickups.retain(|pickup| {
+                        !is_str(pickup.get("entry"), |entry| {
+                            removed.iter().any(|reply| reply == entry)
+                        })
+                    });
                 }
             }
             "audit" => match record.as_object_mut() {
@@ -269,7 +275,7 @@ pub(crate) fn scrub_session(
                         line.retain(|key, _| AUDIT_STANDARD_KEYS.contains(&key.as_str()));
                     }
                 }
-                None => delete = any_string(&record, &|s| s.contains(id.as_str())),
+                None => delete = any_string(&record, &|text| text.contains(id.as_str())),
             },
             _ => {}
         }
@@ -288,34 +294,39 @@ pub(crate) fn scrub_session(
 /// live store detaches an entry. `true` when the entry goes: a handoff
 /// naming the session, or scribe's own record of it.
 fn detach_entry(front: &mut Map<String, Value>, matches: &dyn Fn(&str) -> bool) -> bool {
-    let names_session = |r: &Value| {
-        r.as_str()
-            .and_then(|r| r.strip_prefix("session:"))
+    let names_session = |value: &Value| {
+        value
+            .as_str()
+            .and_then(|reply| reply.strip_prefix("session:"))
             .is_some_and(matches)
     };
     let related_names = front
         .get("related")
         .and_then(Value::as_array)
         .is_some_and(|related| related.iter().any(names_session));
-    if is_str(front.get("tag"), |t| t == crate::handoff::HANDOFF_TAG) && related_names {
+    if is_str(front.get("tag"), |token| {
+        token == crate::handoff::HANDOFF_TAG
+    }) && related_names
+    {
         return true;
     }
     let cited = front
         .get("cite")
-        .and_then(|c| c.get("session"))
+        .and_then(|cited| cited.get("session"))
         .and_then(Value::as_str)
-        .is_some_and(|s| s != "deleted" && matches(s));
+        .is_some_and(|text| text != "deleted" && matches(text));
     if cited {
-        if is_str(front.get("author").and_then(|a| a.get("kind")), |k| {
-            k == "scribe"
-        }) {
+        if is_str(
+            front.get("author").and_then(|answer| answer.get("kind")),
+            |key| key == "scribe",
+        ) {
             return true;
         }
         if let Some(cite) = front.get_mut("cite").and_then(Value::as_object_mut) {
             deleted_cite(cite);
         }
         if let Some(from) = front.get_mut("content_from").and_then(Value::as_object_mut)
-            && is_str(from.get("kind"), |k| k == "message")
+            && is_str(from.get("kind"), |key| key == "message")
         {
             from.insert("message".into(), json!("deleted"));
             from.insert("at".into(), json!("1970-01-01T00:00:00Z"));
@@ -324,19 +335,22 @@ fn detach_entry(front: &mut Map<String, Value>, matches: &dyn Fn(&str) -> bool) 
             front.insert("window".into(), Value::Null);
         }
     }
-    if is_str(front.get("evidence"), |e| {
-        e.strip_prefix("session:").is_some_and(matches)
+    if is_str(front.get("evidence"), |entry| {
+        entry.strip_prefix("session:").is_some_and(matches)
     }) {
         front.insert("evidence".into(), json!("session:deleted"));
     }
     if related_names {
         if let Some(related) = front.get_mut("related").and_then(Value::as_array_mut) {
-            related.retain(|r| !names_session(r));
-            if !related.iter().any(|r| r == "session:deleted") {
+            related.retain(|related| !names_session(related));
+            if !related.iter().any(|record| record == "session:deleted") {
                 related.push(json!("session:deleted"));
             }
         }
-        if front.get("decision").is_some_and(|d| !d.is_null()) {
+        if front
+            .get("decision")
+            .is_some_and(|document| !document.is_null())
+        {
             front.insert("quote".into(), Value::Null);
             if let Some(decision) = front.get_mut("decision").and_then(Value::as_object_mut) {
                 decision.insert("reason_quote".into(), Value::Null);
@@ -344,7 +358,10 @@ fn detach_entry(front: &mut Map<String, Value>, matches: &dyn Fn(&str) -> bool) 
         }
     }
     if let Some(item) = front.get_mut("item").and_then(Value::as_object_mut)
-        && is_str(item.get("answer").and_then(|a| a.get("session")), matches)
+        && is_str(
+            item.get("answer").and_then(|object| object.get("session")),
+            matches,
+        )
     {
         item.insert("answer".into(), Value::Null);
     }
@@ -362,10 +379,11 @@ fn detach_entry(front: &mut Map<String, Value>, matches: &dyn Fn(&str) -> bool) 
 /// or about an entry the forget removed, goes; a settlement or instruction
 /// from it loses its quote and cite.
 fn detach_claims(claims: &mut Vec<Value>, matches: &dyn Fn(&str) -> bool, removed: &[String]) {
-    let removed_entry = |v: Option<&Value>| is_str(v, |e| removed.iter().any(|r| r == e));
+    let removed_entry =
+        |value: Option<&Value>| is_str(value, |entry| removed.iter().any(|reply| reply == entry));
     claims.retain(|claim| {
-        let source = is_str(claim.pointer("/candidate/cite/session"), |s| {
-            s != "deleted" && matches(s)
+        let source = is_str(claim.pointer("/candidate/cite/session"), |source| {
+            source != "deleted" && matches(source)
         });
         !(source || removed_entry(claim.get("older")) || removed_entry(claim.get("newer")))
     });
@@ -374,11 +392,15 @@ fn detach_claims(claims: &mut Vec<Value>, matches: &dyn Fn(&str) -> bool, remove
             continue;
         };
         let settled = is_str(
-            claim.get("settled_by").and_then(|c| c.get("session")),
-            |s| s != "deleted" && matches(s),
+            claim
+                .get("settled_by")
+                .and_then(|claim| claim.get("session")),
+            |settled| settled != "deleted" && matches(settled),
         );
         let instructed = is_str(
-            claim.get("instruction").and_then(|i| i.get("session")),
+            claim
+                .get("instruction")
+                .and_then(|instructed| instructed.get("session")),
             matches,
         );
         if settled || instructed {
@@ -424,7 +446,7 @@ fn scrub_entry_with(
     let mut doomed = Vec::new();
     for row in rows::records(conn, db, &["entry", "issue", "claims"])? {
         match row.kind.as_str() {
-            "entry" if is_str(row.record.pointer("/front/id"), |s| s == id_str) => {
+            "entry" if is_str(row.record.pointer("/front/id"), |text| text == id_str) => {
                 archived_entry_texts(&row.record, &mut matcher.texts);
                 doomed.push(row.id);
             }
@@ -443,19 +465,20 @@ fn scrub_entry_with(
             _ => {}
         }
     }
-    matcher.texts.retain(|t| !t.trim().is_empty());
+    matcher.texts.retain(|text| !text.trim().is_empty());
     matcher.texts.sort();
     matcher.texts.dedup();
     for row in rows::records(conn, db, &["audit"])? {
         let carries = match &row.record {
-            Value::Object(map) => map.iter().any(|(k, v)| {
-                !AUDIT_STANDARD_KEYS.contains(&k.as_str()) && any_string(v, &|s| matcher.matches(s))
+            Value::Object(map) => map.iter().any(|(key, value)| {
+                !AUDIT_STANDARD_KEYS.contains(&key.as_str())
+                    && any_string(value, &|text| matcher.matches(text))
             }),
             other @ (Value::Null
             | Value::Bool(_)
             | Value::Number(_)
             | Value::String(_)
-            | Value::Array(_)) => any_string(other, &|s| matcher.matches(s)),
+            | Value::Array(_)) => any_string(other, &|text| matcher.matches(text)),
         };
         if carries {
             rows::delete(conn, db, row.id)?;
@@ -476,7 +499,7 @@ fn scrub_entry_with(
         let mut record = row.record.clone();
         for key in ["pickups", "marks"] {
             if let Some(list) = record.get_mut(key).and_then(Value::as_array_mut) {
-                list.retain(|item| !is_str(item.get("entry"), |e| e == id_str));
+                list.retain(|item| !is_str(item.get("entry"), |entry| entry == id_str));
             }
         }
         if record != row.record {
@@ -494,7 +517,12 @@ fn scrub_entry_with(
 /// Whether an archived issue record is the source of the converted entry
 /// `id`: its body holds the entry's verified quote, or (for a replayed
 /// forget) its text matches the erased digests.
-fn is_issue_source(row: &ArchiveRow, id: &EntryId, entry: Option<&Entry>, m: &TextMatcher) -> bool {
+fn is_issue_source(
+    row: &ArchiveRow,
+    id: &EntryId,
+    entry: Option<&Entry>,
+    matcher: &TextMatcher,
+) -> bool {
     if id.tag().as_str() != ISSUE_TAG {
         return false;
     }
@@ -508,8 +536,8 @@ fn is_issue_source(row: &ArchiveRow, id: &EntryId, entry: Option<&Entry>, m: &Te
         Some(entry) => entry
             .quote
             .as_deref()
-            .is_some_and(|q| !q.trim().is_empty() && body.contains(q)),
-        None => m.matches(body),
+            .is_some_and(|quote| !quote.trim().is_empty() && body.contains(quote)),
+        None => matcher.matches(body),
     }
 }
 
@@ -566,15 +594,16 @@ fn archived_entry_texts(record: &Value, out: &mut Vec<String>) {
 fn strings(value: &Value, out: &mut Vec<String>) {
     match value {
         Value::String(_) => push_text(out, Some(value)),
-        Value::Array(items) => items.iter().for_each(|v| strings(v, out)),
-        Value::Object(map) => map.values().for_each(|v| strings(v, out)),
+        Value::Array(items) => items.iter().for_each(|value| strings(value, out)),
+        Value::Object(map) => map.values().for_each(|value| strings(value, out)),
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
 }
 
 /// The texts of an archived claim about entry `id`.
 fn claim_texts(claim: &Value, id: &str, out: &mut Vec<String>) {
-    let about = is_str(claim.get("older"), |s| s == id) || is_str(claim.get("newer"), |s| s == id);
+    let about = is_str(claim.get("older"), |text| text == id)
+        || is_str(claim.get("newer"), |text| text == id);
     if about {
         push_text(out, claim.get("reason"));
         if let Some(candidate) = claim.get("candidate") {
@@ -587,7 +616,7 @@ fn claim_texts(claim: &Value, id: &str, out: &mut Vec<String>) {
     }
     if let Some(quotes) = claim.get("quotes").and_then(Value::as_array) {
         for quote in quotes {
-            if is_str(quote.get("entry"), |s| s == id) {
+            if is_str(quote.get("entry"), |text| text == id) {
                 push_text(out, quote.get("text"));
             }
         }
@@ -598,12 +627,13 @@ fn claim_texts(claim: &Value, id: &str, out: &mut Vec<String>) {
 /// a quote of it in any other claim loses its text.
 fn forget_claims(claims: &mut Vec<Value>, id: &str) {
     claims.retain(|claim| {
-        !(is_str(claim.get("older"), |s| s == id) || is_str(claim.get("newer"), |s| s == id))
+        !(is_str(claim.get("older"), |text| text == id)
+            || is_str(claim.get("newer"), |text| text == id))
     });
     for claim in claims {
         if let Some(quotes) = claim.get_mut("quotes").and_then(Value::as_array_mut) {
             for quote in quotes {
-                if is_str(quote.get("entry"), |s| s == id)
+                if is_str(quote.get("entry"), |text| text == id)
                     && let Some(quote) = quote.as_object_mut()
                 {
                     quote.insert("text".into(), json!(""));
@@ -625,9 +655,9 @@ fn decode_hex_32(hex: &str) -> Option<[u8; 32]> {
     if hex.len() != 64 {
         return None;
     }
-    let nibble = |b: u8| match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
+    let nibble = |byte: u8| match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
         _ => None,
     };
     let mut out = [0u8; 32];
@@ -646,17 +676,20 @@ fn push_non_empty(out: &mut Vec<String>, text: &str) {
 }
 
 fn collect_proposal_texts(id: &EntryId, proposals: &[Proposal], out: &mut Vec<String>) {
-    for p in proposals {
-        if p.older == *id || p.newer.as_ref() == Some(id) {
-            push_non_empty(out, &p.reason);
-            if let Some(c) = &p.candidate {
-                push_non_empty(out, &c.quote);
+    for proposal in proposals {
+        if proposal.older == *id || proposal.newer.as_ref() == Some(id) {
+            push_non_empty(out, &proposal.reason);
+            if let Some(candidate) = &proposal.candidate {
+                push_non_empty(out, &candidate.quote);
                 for opt in [
-                    c.context.as_deref(),
-                    c.statement.as_deref(),
-                    c.subject.as_deref(),
-                    c.evidence.as_deref(),
-                    c.admitted.as_ref().map(|a| a.matched.as_str()),
+                    candidate.context.as_deref(),
+                    candidate.statement.as_deref(),
+                    candidate.subject.as_deref(),
+                    candidate.evidence.as_deref(),
+                    candidate
+                        .admitted
+                        .as_ref()
+                        .map(|admitted| admitted.matched.as_str()),
                 ]
                 .into_iter()
                 .flatten()
@@ -664,12 +697,16 @@ fn collect_proposal_texts(id: &EntryId, proposals: &[Proposal], out: &mut Vec<St
                     push_non_empty(out, opt);
                 }
             }
-            if let Some(quote) = p.instruction.as_ref().and_then(|i| i.quote.as_deref()) {
+            if let Some(quote) = proposal
+                .instruction
+                .as_ref()
+                .and_then(|instruction| instruction.quote.as_deref())
+            {
                 push_non_empty(out, quote);
             }
         }
-        for q in p.quotes.iter().filter(|q| q.entry == *id) {
-            push_non_empty(out, &q.text);
+        for other_quote in proposal.quotes.iter().filter(|quote| quote.entry == *id) {
+            push_non_empty(out, &other_quote.text);
         }
     }
 }

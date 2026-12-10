@@ -96,12 +96,12 @@ pub fn session(id: &str, started: OffsetDateTime) -> SessionRecord {
 }
 
 /// Segment `n` of a pass, from `at` to an hour later, holding `text`.
-pub fn segment(n: u32, state: SegmentState, at: OffsetDateTime, text: &str) -> Segment {
+pub fn segment(count: u32, state: SegmentState, at: OffsetDateTime, text: &str) -> Segment {
     Segment {
-        n: std::num::NonZeroU32::new(n).unwrap(),
-        heading: format!("part {n}"),
-        first_message: Some(format!("m-{n}-first")),
-        last_message: Some(format!("m-{n}-last")),
+        number: std::num::NonZeroU32::new(count).unwrap(),
+        heading: format!("part {count}"),
+        first_message: Some(format!("m-{count}-first")),
+        last_message: Some(format!("m-{count}-last")),
         from: at,
         to: at + time::Duration::hours(1),
         state,

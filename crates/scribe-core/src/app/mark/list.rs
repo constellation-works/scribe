@@ -23,11 +23,13 @@ pub fn list<E: PortError>(
         .map(|id| resolve::session_or_typed(ctx, provider, id))
         .transpose()?;
     let mut marks = ctx.store.read().marks().uncataloged(session.as_ref())?;
-    marks.sort_by(|a, b| {
-        b.at.cmp(&a.at)
-            .then_with(|| a.session.cmp(&b.session))
-            .then_with(|| a.message.cmp(&b.message))
-            .then_with(|| a.marker.cmp(&b.marker))
+    marks.sort_by(|left, right| {
+        right
+            .at
+            .cmp(&left.at)
+            .then_with(|| left.session.cmp(&right.session))
+            .then_with(|| left.message.cmp(&right.message))
+            .then_with(|| left.marker.cmp(&right.marker))
     });
     Ok((session, marks))
 }

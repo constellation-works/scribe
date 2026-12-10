@@ -31,15 +31,15 @@ pub(super) struct Codex {
 }
 
 impl Codex {
-    pub(super) fn new(f: &Fixture) -> Self {
-        let dir = f.home().join(".codex/sessions/2026/11/12");
-        f.create_private_dir_all(&dir);
+    pub(super) fn new(fixture: &Fixture) -> Self {
+        let dir = fixture.home().join(".codex/sessions/2026/11/12");
+        fixture.create_private_dir_all(&dir);
         let path = dir.join(format!("rollout-2026-11-12T00-00-00-{ID}.jsonl"));
         Self {
             path,
             rows: vec![json!({
                 "type":"session_meta",
-                "payload":{"id":ID,"source":"vscode","thread_source":"user","cwd":f.home()},
+                "payload":{"id":ID,"source":"vscode","thread_source":"user","cwd":fixture.home()},
             })],
         }
     }
@@ -49,7 +49,7 @@ impl Codex {
             &self.path,
             self.rows
                 .iter()
-                .map(|r| format!("{r}\n"))
+                .map(|row| format!("{row}\n"))
                 .collect::<String>(),
         )
         .unwrap();
@@ -67,14 +67,14 @@ impl Codex {
         })
     }
 
-    pub(super) fn hook(&self, f: &Fixture, event: &str, turn: &str, prompt: &str) -> Output {
+    pub(super) fn hook(&self, fixture: &Fixture, event: &str, turn: &str, prompt: &str) -> Output {
         let verb = match event {
             "UserPromptSubmit" => "user-prompt-submit",
             "Stop" => "stop",
             "SessionEnd" => "session-end",
             _ => panic!("fixture event"),
         };
-        f.check(
+        fixture.check(
             with_env(
                 &["--provider", "codex", "hook", verb],
                 "GITHUB_TOKEN",
@@ -108,7 +108,7 @@ impl Codex {
     /// logs any model call.
     pub(super) fn hook_with(
         &self,
-        f: &Fixture,
+        fixture: &Fixture,
         event: &str,
         turn: &str,
         prompt: &str,
@@ -119,8 +119,9 @@ impl Codex {
             "Stop" => "stop",
             _ => panic!("fixture event"),
         };
-        f.check(
-            f.cmd(&["--provider", "codex", "hook", verb])
+        fixture.check(
+            fixture
+                .cmd(&["--provider", "codex", "hook", verb])
                 .env("GITHUB_TOKEN", "synthetic-fixture-token-value")
                 .env("PATH", path),
             Success.stdin(self.payload(event, turn, prompt).to_string().as_bytes()),
@@ -142,15 +143,15 @@ impl Codex {
     }
 }
 
-pub(super) fn entries(f: &Fixture) -> Vec<Value> {
-    f.check(Cli(&["entry", "list", "--json"]), Json)["entries"]
+pub(super) fn entries(fixture: &Fixture) -> Vec<Value> {
+    fixture.check(Cli(&["entry", "list", "--json"]), Json)["entries"]
         .as_array()
         .unwrap()
         .clone()
 }
 
-pub(super) fn fake_model(f: &Fixture) -> std::ffi::OsString {
-    f.fake_program(
+pub(super) fn fake_model(fixture: &Fixture) -> std::ffi::OsString {
+    fixture.fake_program(
         "codex",
         r##"#!/usr/bin/python3
 import json,sys,pathlib,os
@@ -188,20 +189,23 @@ pub(super) fn widget_answer(_: &Value, _: bool) -> Result<Value, support::pass::
     }))
 }
 
-pub(super) fn cli_pass(f: &Fixture) -> Value {
+pub(super) fn cli_pass(fixture: &Fixture) -> Value {
     support::pass::run(
-        |step, input| support::pass::cli_step(f, &[], step, input),
+        |step, input| support::pass::cli_step(fixture, &[], step, input),
         json!({"sessions": [ID]}),
         widget_answer,
     )
     .unwrap()
 }
 
-pub(super) fn plugin_pass(f: &Fixture) -> Value {
-    let config =
-        json!({"root": f.root(), "codex_home": f.home().join(".codex"), "transcripts": ""});
+pub(super) fn plugin_pass(fixture: &Fixture) -> Value {
+    let config = json!({
+        "root": fixture.root(),
+        "codex_home": fixture.home().join(".codex"),
+        "transcripts": "",
+    });
     support::pass::run(
-        |step, input| support::pass::plugin_step(f, &[], step, input, &config),
+        |step, input| support::pass::plugin_step(fixture, &[], step, input, &config),
         json!({}),
         widget_answer,
     )
@@ -209,21 +213,21 @@ pub(super) fn plugin_pass(f: &Fixture) -> Value {
 }
 
 /// A fake `codex` whose every call fails, logging each call.
-pub(super) fn failing_codex(f: &Fixture) -> std::ffi::OsString {
-    f.fake_program(
+pub(super) fn failing_codex(fixture: &Fixture) -> std::ffi::OsString {
+    fixture.fake_program(
         "codex",
         "#!/bin/sh\necho '{}' >> \"$HOME/model-calls.jsonl\"\ncat >/dev/null\nexit 1\n",
     )
 }
 
-pub(super) fn model_calls(f: &Fixture) -> usize {
-    std::fs::read_to_string(f.home().join("model-calls.jsonl"))
-        .map(|s| s.lines().count())
+pub(super) fn model_calls(fixture: &Fixture) -> usize {
+    std::fs::read_to_string(fixture.home().join("model-calls.jsonl"))
+        .map(|text| text.lines().count())
         .unwrap_or(0)
 }
 
-pub(super) fn marks_json(f: &Fixture) -> Vec<Value> {
-    match support::exported(&f.root(), "marks.json") {
+pub(super) fn marks_json(fixture: &Fixture) -> Vec<Value> {
+    match support::exported(&fixture.root(), "marks.json") {
         Some(doc) => serde_json::from_str::<Value>(&doc).unwrap()["marks"]
             .as_array()
             .unwrap()
@@ -236,20 +240,20 @@ pub(super) fn hook_reply(out: &Output) -> Value {
     serde_json::from_slice(&out.stdout).unwrap_or(Value::Null)
 }
 
-pub(super) fn packaged_stop(f: &Fixture, payload: &Value) -> Output {
-    let bin = f.home().join(".cargo/bin");
+pub(super) fn packaged_stop(fixture: &Fixture, payload: &Value) -> Output {
+    let bin = fixture.home().join(".cargo/bin");
     std::fs::create_dir_all(&bin).unwrap();
     std::os::unix::fs::symlink(support::BIN, bin.join("scribe")).unwrap();
     let script =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugin/codex/bin/scribe-hook");
-    f.check(
+    fixture.check(
         std::process::Command::new("/bin/sh")
             .arg(script)
             .arg("stop")
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
-            .env("HOME", f.home())
-            .env("SCRIBE_ROOT", f.root()),
+            .env("HOME", fixture.home())
+            .env("SCRIBE_ROOT", fixture.root()),
         Capture.stdin(payload.to_string().as_bytes()),
     )
 }

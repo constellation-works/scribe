@@ -20,16 +20,16 @@ pub(super) fn backfill_group_turns(
     for (session, turns) in members {
         check_own_user_turns(session, turns)?;
     }
-    let n = store.read().groups().number(id)?;
+    let count = store.read().groups().number(id)?;
     store.write(|tx| {
         tx.groups().rows("backfill group turns in", |rows| {
-            if !rows.is_open(n)? {
+            if !rows.is_open(count)? {
                 return Err(refusal(
                     WriteRefusal::GroupMembership,
                     "the group is already closed",
                 ));
             }
-            let holders = rows.holder_count(n)?;
+            let holders = rows.holder_count(count)?;
             if usize::try_from(holders).ok() != Some(members.len()) {
                 return Err(refusal(
                     WriteRefusal::GroupMembership,
@@ -42,7 +42,7 @@ pub(super) fn backfill_group_turns(
                 // its new join time: turns typed before it, during the
                 // displacement, were never authorized, so backfill keeps the
                 // same cutoff as capture.
-                let Some(since) = rows.holder_restart(n, session)? else {
+                let Some(since) = rows.holder_restart(count, session)? else {
                     return Err(refusal(
                         WriteRefusal::GroupMembership,
                         "group membership changed during backfill; retry",
@@ -50,7 +50,7 @@ pub(super) fn backfill_group_turns(
                 };
                 let eligible = turns
                     .iter()
-                    .filter(|m| since.is_none_or(|s| m.at >= s))
+                    .filter(|message| since.is_none_or(|time| message.at >= time))
                     .collect();
                 counts.push(rows.store_selected(session, eligible, redactor)?);
             }
@@ -210,8 +210,8 @@ fn after_cursor<'a>(state: &CaptureState, messages: &'a [NewMessage]) -> Option<
     match &state.cursor {
         Some(cursor) => messages
             .iter()
-            .position(|m| &m.message == cursor)
-            .map(|i| &messages[i + 1..]),
+            .position(|message| &message.message == cursor)
+            .map(|index| &messages[index + 1..]),
         None => Some(messages),
     }
 }
@@ -228,5 +228,8 @@ fn turns_since<'a>(state: &CaptureState, messages: &'a [NewMessage]) -> Vec<&'a 
     if state.cursor.is_some() {
         return messages.iter().collect();
     }
-    messages.iter().filter(|m| m.at >= state.since).collect()
+    messages
+        .iter()
+        .filter(|message| message.at >= state.since)
+        .collect()
 }

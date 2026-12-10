@@ -18,7 +18,11 @@ pub fn erase_session_documents(tx: &Tx<'_>, id: &SessionId, now: OffsetDateTime)
     if let Some(bad) = skipped.into_iter().next() {
         return Err(bad.error);
     }
-    let number = tx.sessions().numbers()?.get(id).map(|n| format!("s-{n}"));
+    let number = tx
+        .sessions()
+        .numbers()?
+        .get(id)
+        .map(|number| format!("s-{number}"));
     let matches = |value: &str| value == id.as_str() || number.as_deref() == Some(value);
     let mut changed = false;
     let mut removed = Vec::new();
@@ -50,10 +54,9 @@ pub fn erase_session_documents(tx: &Tx<'_>, id: &SessionId, now: OffsetDateTime)
 
 fn handoff_names(entry: &Entry, matches: impl Fn(&str) -> bool) -> bool {
     entry.tag.as_str() == crate::handoff::HANDOFF_TAG
-        && entry
-            .related
-            .iter()
-            .any(|r| r.kind() == crate::RelatedKind::Session && matches(r.target()))
+        && entry.related.iter().any(|related| {
+            related.kind() == crate::RelatedKind::Session && matches(related.target())
+        })
 }
 
 /// Preserve independently recorded entries and mark the removed provenance.
@@ -61,7 +64,7 @@ fn detach_entry(entry: &mut Entry, matches: impl Fn(&str) -> bool, now: OffsetDa
     if entry
         .cite
         .as_ref()
-        .is_some_and(|c| !c.is_deleted() && matches(c.session.as_str()))
+        .is_some_and(|cite| !cite.is_deleted() && matches(cite.session.as_str()))
     {
         if entry.author.kind == crate::AuthorKind::Scribe {
             let id = entry.id.clone();
@@ -80,10 +83,11 @@ fn detach_entry(entry: &mut Entry, matches: impl Fn(&str) -> bool, now: OffsetDa
     if entry.evidence.as_deref().is_some_and(named) {
         entry.evidence = Some(String::from("session:deleted"));
     }
-    let source_reference =
-        |r: &crate::Related| r.kind() == crate::RelatedKind::Session && matches(r.target());
+    let source_reference = |other_related: &crate::Related| {
+        other_related.kind() == crate::RelatedKind::Session && matches(other_related.target())
+    };
     if entry.related.iter().any(source_reference) {
-        entry.related.retain(|r| !source_reference(r));
+        entry.related.retain(|related| !source_reference(related));
         if let Some(decision) = &mut entry.decision {
             entry.quote = None;
             decision.reason_quote = None;
@@ -97,7 +101,7 @@ fn detach_entry(entry: &mut Entry, matches: impl Fn(&str) -> bool, now: OffsetDa
         && item
             .answer
             .as_ref()
-            .is_some_and(|a| matches(a.session.as_str()))
+            .is_some_and(|answer| matches(answer.session.as_str()))
     {
         // The answer is the user's verbatim words from the session; erase
         // them with the id. An unsettled item is open again.
@@ -120,10 +124,9 @@ fn detach_claims(
     now: OffsetDateTime,
 ) {
     for claim in claims {
-        let source = claim
-            .candidate
-            .as_ref()
-            .is_some_and(|c| !c.cite.is_deleted() && matches(c.cite.session.as_str()));
+        let source = claim.candidate.as_ref().is_some_and(|candidate| {
+            !candidate.cite.is_deleted() && matches(candidate.cite.session.as_str())
+        });
         let about = removed.contains(&claim.older)
             || claim.newer.as_ref().is_some_and(|id| removed.contains(id));
         if source || about {
@@ -153,7 +156,7 @@ fn detach_claims(
         let settlement_deleted = claim
             .settled_by
             .as_ref()
-            .is_some_and(|c| !c.is_deleted() && matches(c.session.as_str()));
+            .is_some_and(|cite| !cite.is_deleted() && matches(cite.session.as_str()));
         if let Some(instruction) = &mut claim.instruction {
             if settlement_deleted || source {
                 instruction.quote = None;

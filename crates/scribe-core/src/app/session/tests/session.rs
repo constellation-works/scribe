@@ -6,8 +6,8 @@ mod links {
         LinkError, LinkType, SessionId, SessionLink, check_link, children, tree_order,
     };
 
-    fn id(s: &str) -> SessionId {
-        s.parse().unwrap()
+    fn id(text: &str) -> SessionId {
+        text.parse().unwrap()
     }
 
     fn link(kind: LinkType, to: &str) -> SessionLink {
@@ -27,7 +27,9 @@ mod links {
         ]
         .into_iter()
         .collect();
-        let check = |child: &str, l: SessionLink| check_link(&id(child), &l, &known, &graph);
+        let check = |child: &str, session_link: SessionLink| {
+            check_link(&id(child), &session_link, &known, &graph)
+        };
         assert_eq!(
             check("a", link(LinkType::SpawnedFrom, "zz")),
             Err(LinkError::UnknownSession(id("zz")))
@@ -83,7 +85,7 @@ mod links {
         let derived = children(&records);
         let of_p: Vec<(&str, LinkType)> = derived[&id("p")]
             .iter()
-            .map(|c| (c.session.as_str(), c.kind))
+            .map(|child| (child.session.as_str(), child.kind))
             .collect();
         assert_eq!(
             of_p,
@@ -97,7 +99,7 @@ mod links {
 
         let order: Vec<(usize, &str)> = tree_order(&records)
             .into_iter()
-            .map(|(depth, i)| (depth, records[i].id.as_str()))
+            .map(|(depth, index)| (depth, records[index].id.as_str()))
             .collect();
         assert_eq!(
             order,
@@ -139,18 +141,21 @@ fn cadence() -> Cadence {
 
 #[test]
 fn a_pass_is_due_after_the_minutes_or_the_turns_and_never_when_off() {
-    let c = cadence();
+    let other_cadence = cadence();
     let last = T0;
-    assert!(!c.pass_due(&on(false), last, last + Duration::minutes(19), 9));
-    assert!(c.pass_due(&on(false), last, last + Duration::minutes(20), 0));
-    assert!(c.pass_due(&on(false), last, last + Duration::minutes(1), 10));
-    assert!(c.pass_due(&on(true), last, last, 0), "a due pass stays due");
+    assert!(!other_cadence.pass_due(&on(false), last, last + Duration::minutes(19), 9));
+    assert!(other_cadence.pass_due(&on(false), last, last + Duration::minutes(20), 0));
+    assert!(other_cadence.pass_due(&on(false), last, last + Duration::minutes(1), 10));
+    assert!(
+        other_cadence.pass_due(&on(true), last, last, 0),
+        "a due pass stays due"
+    );
     let off = SessionControl {
         provider: crate::Provider::ClaudeCode,
         on: false,
         ..on(true)
     };
-    assert!(!c.pass_due(&off, last, last + Duration::hours(5), 99));
+    assert!(!other_cadence.pass_due(&off, last, last + Duration::hours(5), 99));
 }
 
 #[test]

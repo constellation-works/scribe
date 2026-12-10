@@ -284,14 +284,14 @@ fn listed(listed: app::Listed, args: Option<&ListArgs>, ctx: &Context) -> Output
         criteria,
         empty: &empty,
     };
-    let payload = |r: &SessionRecord| {
+    let payload = |session_record: &SessionRecord| {
         SessionPayload::new(
-            r,
-            found.control.get(&r.id),
-            Kin::of(&r.id, &found.children, &found.titles),
+            session_record,
+            found.control.get(&session_record.id),
+            Kin::of(&session_record.id, &found.children, &found.titles),
         )
-        .with_number(found.numbers.get(&r.id).copied())
-        .with_forgotten(found.forgotten.get(&r.id).copied())
+        .with_number(found.numbers.get(&session_record.id).copied())
+        .with_forgotten(found.forgotten.get(&session_record.id).copied())
     };
     let items = &found.listing.items;
     let active_column = filter.include_inactive;
@@ -299,8 +299,8 @@ fn listed(listed: app::Listed, args: Option<&ListArgs>, ctx: &Context) -> Output
         Records::SessionTree {
             rows: scribe_core::tree_order(items)
                 .into_iter()
-                .map(|(depth, i)| {
-                    let record = &items[i];
+                .map(|(depth, item)| {
+                    let record = &items[item];
                     TreeRow {
                         depth,
                         parent: scribe_core::tree_parent(record).map(ToString::to_string),
@@ -391,7 +391,7 @@ fn shown(shown: Shown, log: bool, segment: Option<NonZeroU32>) -> Output {
     .with_handoffs(&handoffs);
     let mut payload = match segment {
         // The case refused a segment the log does not have.
-        Some(n) => payload.with_log(record.segment(n.get())),
+        Some(count) => payload.with_log(record.segment(count.get())),
         None => payload.with_log(&record.log),
     };
     payload.log_text = log || segment.is_some();

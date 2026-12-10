@@ -129,7 +129,10 @@ impl Command<'_> {
                 mode: crate::runtime::audit::Mode::Items,
             }),
             Self::PassApply(input, _)
-                if input.basis.as_ref().is_some_and(|b| b.catalog().is_some()) =>
+                if input
+                    .basis
+                    .as_ref()
+                    .is_some_and(|basis| basis.catalog().is_some()) =>
             {
                 Some(AuditMeta {
                     command: CATALOG_COMMAND,
@@ -137,7 +140,10 @@ impl Command<'_> {
                 })
             }
             Self::PassFail(input, _)
-                if input.basis.as_ref().is_some_and(|b| b.catalog().is_some()) =>
+                if input
+                    .basis
+                    .as_ref()
+                    .is_some_and(|basis| basis.catalog().is_some()) =>
             {
                 Some(AuditMeta {
                     command: CATALOG_COMMAND,
@@ -185,12 +191,12 @@ impl Command<'_> {
             Self::PassApply(input, _) => input
                 .basis
                 .as_ref()
-                .map(|b| catalog_subject(None, b.catalog()))
+                .map(|basis| catalog_subject(None, basis.catalog()))
                 .unwrap_or_default(),
             Self::PassFail(input, _) => input
                 .basis
                 .as_ref()
-                .map(|b| catalog_subject(None, b.catalog()))
+                .map(|basis| catalog_subject(None, basis.catalog()))
                 .unwrap_or_default(),
             Self::List(_) | Self::Show { .. } | Self::Pass(..) | Self::PassPrepare(..) => {
                 AuditSubject::default()
@@ -357,11 +363,11 @@ impl<E> From<RebuildError<E>> for Error<E> {
 impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error::CommandError {
     fn from(err: Error<crate::runtime::error::CommandError>) -> Self {
         match err {
-            Error::Read(e) => e.into(),
-            Error::Write(e) => e.into(),
-            Error::Pass(e) => e.into(),
-            Error::Catalog(e) => e.into(),
-            Error::Rebuild(e) => e.into(),
+            Error::Read(inner_error) => inner_error.into(),
+            Error::Write(other_error) => other_error.into(),
+            Error::Pass(cause) => cause.into(),
+            Error::Catalog(source) => source.into(),
+            Error::Rebuild(error) => error.into(),
         }
     }
 }
@@ -607,7 +613,7 @@ fn pass_lines(report: &PassReport) -> Vec<Line> {
         let target = report
             .passes
             .first()
-            .map(|p| format!("session:{}", p.session));
+            .map(|pass| format!("session:{}", pass.session));
         lines.insert(0, Line::success(target));
     }
     for id in report

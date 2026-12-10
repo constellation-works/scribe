@@ -103,7 +103,7 @@ fn the_fixture_reads_whole_and_reading_writes_nothing() {
         .listing
         .items
         .iter()
-        .map(|e| e.id.to_string())
+        .map(|entry| entry.id.to_string())
         .collect();
     assert_eq!(
         ids,
@@ -116,7 +116,7 @@ fn the_fixture_reads_whole_and_reading_writes_nothing() {
     let rows: Vec<(String, usize, bool)> = tags
         .tags
         .iter()
-        .map(|t| (t.name.to_string(), t.entries, t.def.is_some()))
+        .map(|tag| (tag.name.to_string(), tag.entries, tag.def.is_some()))
         .collect();
     assert_eq!(
         rows,

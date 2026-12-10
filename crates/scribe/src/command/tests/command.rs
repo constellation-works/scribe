@@ -5,7 +5,7 @@ use crate::command::ListNotice;
 fn notice(criteria: &[&str]) -> ListNotice<'static> {
     ListNotice {
         noun: "entries",
-        criteria: criteria.iter().map(|c| (*c).to_owned()).collect(),
+        criteria: criteria.iter().map(|code| (*code).to_owned()).collect(),
         empty: "no entries in the store",
     }
 }

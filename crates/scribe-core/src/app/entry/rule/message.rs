@@ -62,19 +62,24 @@ pub fn typed_text(text: &str) -> String {
     let mut fence: Option<(char, usize)> = None;
     for line in text.lines() {
         let trimmed = line.trim_start();
-        let opener = trimmed.chars().next().filter(|c| *c == '`' || *c == '~');
-        let run = opener.map_or(0, |c| trimmed.chars().take_while(|x| *x == c).count());
+        let opener = trimmed.chars().next().filter(|ch| *ch == '`' || *ch == '~');
+        let run = opener.map_or(0, |other_ch| {
+            trimmed.chars().take_while(|ch| *ch == other_ch).count()
+        });
         match fence {
-            Some((c, n)) => {
-                if opener == Some(c) && run >= n && trimmed.trim_start_matches(c).trim().is_empty()
+            Some((other_ch, count)) => {
+                if opener == Some(other_ch)
+                    && run >= count
+                    && trimmed.trim_start_matches(other_ch).trim().is_empty()
                 {
                     fence = None;
                 }
             }
             None => match opener {
-                Some(c) if run >= 3 => fence = Some((c, run)),
+                Some(ch) if run >= 3 => fence = Some((ch, run)),
                 Some(_) | None => {
-                    if !(line.trim().is_empty() && out.last().is_some_and(|l| l.trim().is_empty()))
+                    if !(line.trim().is_empty()
+                        && out.last().is_some_and(|line| line.trim().is_empty()))
                     {
                         out.push(line);
                     }

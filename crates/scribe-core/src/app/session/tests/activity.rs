@@ -24,8 +24,8 @@ fn manual_off(reason: &str) -> SetActive {
     }
 }
 
-fn days(n: u32) -> NonZeroU32 {
-    NonZeroU32::new(n).unwrap()
+fn days(count: u32) -> NonZeroU32 {
+    NonZeroU32::new(count).unwrap()
 }
 
 #[test]

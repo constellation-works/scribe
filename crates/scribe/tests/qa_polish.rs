@@ -247,7 +247,7 @@ fn the_table_detail_view_separates_a_long_label_from_its_value() {
     let shown = text(&out.stdout);
     let line = shown
         .lines()
-        .find(|l| l.starts_with("retirement_reason"))
+        .find(|line| line.starts_with("retirement_reason"))
         .unwrap_or_else(|| panic!("no retirement_reason line:\n{shown}"));
     assert_eq!(
         line.split_whitespace().collect::<Vec<_>>(),

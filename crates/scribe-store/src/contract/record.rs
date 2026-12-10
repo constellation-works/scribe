@@ -188,8 +188,10 @@ impl TryFrom<String> for AuthorName {
     fn try_from(value: String) -> Result<Self, Self::Error> {
         let valid = !value.is_empty()
             && value.len() <= Self::MAX_CHARS
-            && value.bytes().all(|b| {
-                b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')
+            && value.bytes().all(|byte| {
+                byte.is_ascii_lowercase()
+                    || byte.is_ascii_digit()
+                    || matches!(byte, b'.' | b'_' | b'-')
             });
         if valid {
             Ok(Self(value))
@@ -348,13 +350,14 @@ impl Label {
     /// name) that must become a label rather than be refused.
     #[must_use]
     pub fn sanitized(text: &str, fallback: &str) -> Self {
-        let clean = |t: &str| -> String {
-            t.chars()
-                .map(|c| {
-                    if c.is_whitespace() || c.is_control() {
+        let clean = |token: &str| -> String {
+            token
+                .chars()
+                .map(|ch| {
+                    if ch.is_whitespace() || ch.is_control() {
                         '-'
                     } else {
-                        c
+                        ch
                     }
                 })
                 .take(Self::MAX_CHARS)
@@ -376,7 +379,9 @@ impl Label {
     fn parse_as(what: &'static str, value: String) -> Result<Self, RecordError> {
         let chars = value.chars().count();
         let valid = (1..=Self::MAX_CHARS).contains(&chars)
-            && !value.chars().any(|c| c.is_whitespace() || c.is_control());
+            && !value
+                .chars()
+                .any(|ch| ch.is_whitespace() || ch.is_control());
         if valid {
             Ok(Self(value))
         } else {
@@ -542,7 +547,7 @@ impl TryFrom<Vec<Topic>> for Topics {
         let repeated = topics
             .iter()
             .enumerate()
-            .any(|(i, t)| topics[..i].contains(t));
+            .any(|(index, topic)| topics[..index].contains(topic));
         if topics.len() > Self::MAX || repeated {
             let listed: Vec<&str> = topics.iter().map(Topic::as_str).collect();
             return Err(RecordError::InvalidTopics(listed.join(", ")));
@@ -641,7 +646,9 @@ impl TryFrom<String> for Related {
             let kind = RelatedKind::from_prefix(prefix)?;
             let ok = !target.is_empty()
                 && target.chars().count() <= Label::MAX_CHARS
-                && !target.chars().any(|c| c.is_whitespace() || c.is_control())
+                && !target
+                    .chars()
+                    .any(|ch| ch.is_whitespace() || ch.is_control())
                 && (kind != RelatedKind::Doc || doc_target(target))
                 && (kind != RelatedKind::Proposal || proposal_number(target).is_some());
             ok.then(|| Self {
@@ -766,7 +773,7 @@ pub fn is_kebab(value: &str, max: usize) -> bool {
             !word.is_empty()
                 && word
                     .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
         })
 }
 
@@ -806,6 +813,6 @@ where
 pub(crate) fn proposal_number(value: &str) -> Option<std::num::NonZeroU64> {
     value
         .strip_prefix("p-")
-        .filter(|n| n.bytes().all(|b| b.is_ascii_digit()) && !n.starts_with('0'))
-        .and_then(|n| n.parse().ok())
+        .filter(|name| name.bytes().all(|byte| byte.is_ascii_digit()) && !name.starts_with('0'))
+        .and_then(|name| name.parse().ok())
 }

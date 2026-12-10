@@ -8,23 +8,23 @@ use crate::entry::{Cite, Entry, EntryStatus, Speaker};
 use crate::proposal::{EntryCandidate, Proposal, ProposalKind, ProposalState, Quote};
 use crate::record::{Author, Label, Project};
 
-fn candidate(n: u64, tag: &str, state: ProposalState, statement: Option<&str>) -> Proposal {
+fn candidate(count: u64, tag: &str, state: ProposalState, statement: Option<&str>) -> Proposal {
     Proposal {
-        id: format!("p-{n}").parse().unwrap(),
+        id: format!("p-{count}").parse().unwrap(),
         kind: ProposalKind::Candidate,
-        older: format!("{tag}-{n}").parse().unwrap(),
+        older: format!("{tag}-{count}").parse().unwrap(),
         newer: None,
         candidate: Some(EntryCandidate {
             tag: tag.parse().unwrap(),
             role: Speaker::User,
-            quote: format!("quote {n}"),
+            quote: format!("quote {count}"),
             context: None,
             statement: statement.map(str::to_owned),
-            subject: statement.map(|_| format!("subject {n}")),
+            subject: statement.map(|_| format!("subject {count}")),
             evidence: None,
             cite: Cite {
                 session: "s-1".parse().unwrap(),
-                message: Some(format!("m-{n}")),
+                message: Some(format!("m-{count}")),
                 at: T0,
                 prompt_sha256: "0".repeat(64),
                 line: 1,
@@ -35,7 +35,7 @@ fn candidate(n: u64, tag: &str, state: ProposalState, statement: Option<&str>) -
             host: Label::sanitized("host", "host"),
             admitted: None,
         }),
-        reason: format!("candidate {n}"),
+        reason: format!("candidate {count}"),
         quotes: Vec::new(),
         state,
         opened_at: T0,
@@ -49,9 +49,9 @@ fn candidate(n: u64, tag: &str, state: ProposalState, statement: Option<&str>) -
     }
 }
 
-fn supersedes(n: u64, older: &str, newer: &str) -> Proposal {
+fn supersedes(count: u64, older: &str, newer: &str) -> Proposal {
     Proposal {
-        id: format!("p-{n}").parse().unwrap(),
+        id: format!("p-{count}").parse().unwrap(),
         kind: ProposalKind::Supersedes,
         older: older.parse().unwrap(),
         newer: Some(newer.parse().unwrap()),
@@ -95,7 +95,13 @@ fn sessions_put_the_projects_first_newest_first_without_the_excluded_one() {
     let current = session("s-now", T0 + Duration::days(5));
     let records = [old, newest, middle, inactive, other, current];
     let project = Project::sanitized("scribe");
-    let ids = |b: &Brief| -> Vec<String> { b.sessions.iter().map(|s| s.id.to_string()).collect() };
+    let ids = |brief: &Brief| -> Vec<String> {
+        brief
+            .sessions
+            .iter()
+            .map(|session| session.id.to_string())
+            .collect()
+    };
     let now: crate::session::SessionId = "s-now".parse().unwrap();
 
     let all = brief::build(&records, &[], &[], Some(&project), Some(&now), 5);
@@ -126,10 +132,14 @@ fn claims_are_the_open_proposals_grouped_by_tag_with_their_ids() {
     let groups: Vec<(String, Vec<String>)> = brief
         .claims
         .iter()
-        .map(|g| {
+        .map(|group| {
             (
-                g.tag.to_string(),
-                g.claims.iter().map(|c| c.id.to_string()).collect(),
+                group.tag.to_string(),
+                group
+                    .claims
+                    .iter()
+                    .map(|claim| claim.id.to_string())
+                    .collect(),
             )
         })
         .collect();
@@ -148,8 +158,8 @@ fn claims_are_the_open_proposals_grouped_by_tag_with_their_ids() {
     assert_eq!(brief.claims[1].claims[0].statement, "quote 1");
     assert_eq!(brief.claims[0].claims[0].quote, "squash-merge agent PRs");
     let mut long = candidate(6, "idea", ProposalState::Open, None);
-    if let Some(c) = long.candidate.as_mut() {
-        c.quote = "word ".repeat(60);
+    if let Some(candidate) = long.candidate.as_mut() {
+        candidate.quote = "word ".repeat(60);
     }
     let brief = brief::build(&[], &[], &[long], None, None, 5);
     let quote = &brief.claims[0].claims[0].quote;
@@ -201,11 +211,11 @@ fn the_text_puts_the_memory_block_first_then_dated_sessions_without_the_claims()
 }
 
 fn handoff(id: &str, session_id: &str, created: time::OffsetDateTime) -> Entry {
-    let mut e = entry(id, created);
-    e.author = Author::agent("opus".parse().unwrap());
-    e.related = vec![format!("session:{session_id}").parse().unwrap()];
-    e.cite = None;
-    e
+    let mut other_entry = entry(id, created);
+    other_entry.author = Author::agent("opus".parse().unwrap());
+    other_entry.related = vec![format!("session:{session_id}").parse().unwrap()];
+    other_entry.cite = None;
+    other_entry
 }
 
 #[test]
@@ -230,7 +240,11 @@ fn brief_marks_recorded_sessions_with_newest_handoff_and_lists_unrecorded_ones()
         None,
         5,
     );
-    let ids: Vec<&str> = brief.sessions.iter().map(|s| s.id.as_str()).collect();
+    let ids: Vec<&str> = brief
+        .sessions
+        .iter()
+        .map(|session| session.id.as_str())
+        .collect();
     assert_eq!(ids, ["s-off", "s-rec"]);
     assert!(!brief.sessions[0].has_record);
     assert_eq!(
@@ -322,7 +336,7 @@ fn open_items_are_ordered_capped_and_include_legacy_records() {
         closed: None,
     });
     let mut records: Vec<_> = (2..=12)
-        .map(|n| entry(&format!("open-item-{n}"), T0 + Duration::days(n)))
+        .map(|count| entry(&format!("open-item-{count}"), T0 + Duration::days(count)))
         .collect();
     records.push(answered);
     let mut retired = entry("open-item-13", T0);
@@ -341,12 +355,12 @@ fn open_items_are_ordered_capped_and_include_legacy_records() {
 
 fn question(id: &str, project: &str, related: &[&str]) -> Entry {
     use crate::entry::{AnswerIn, OpenItem};
-    let mut e = entry(id, T0);
-    e.tag = crate::entry::OPEN_ITEM_TAG.parse().unwrap();
-    e.project = Project::sanitized(project);
-    e.related = related.iter().map(|r| r.parse().unwrap()).collect();
-    e.content = String::from("Which date format should future exports use?");
-    e.item = Some(OpenItem {
+    let mut other_entry = entry(id, T0);
+    other_entry.tag = crate::entry::OPEN_ITEM_TAG.parse().unwrap();
+    other_entry.project = Project::sanitized(project);
+    other_entry.related = related.iter().map(|reply| reply.parse().unwrap()).collect();
+    other_entry.content = String::from("Which date format should future exports use?");
+    other_entry.item = Some(OpenItem {
         asked_by: "captain".parse().unwrap(),
         options: vec![],
         recommended: None,
@@ -356,7 +370,7 @@ fn question(id: &str, project: &str, related: &[&str]) -> Entry {
         answer: None,
         closed: None,
     });
-    e
+    other_entry
 }
 
 #[test]
@@ -369,8 +383,8 @@ fn a_review_cue_needs_an_open_question_here_linking_an_open_proposal() {
     ];
     let open = brief::open_proposals(&proposals);
     let here = Project::sanitized("scribe");
-    let ids = |e: &Entry, p: Option<&Project>| -> Vec<String> {
-        brief::review_proposals(e, p, &open)
+    let ids = |entry: &Entry, other_project: Option<&Project>| -> Vec<String> {
+        brief::review_proposals(entry, other_project, &open)
             .iter()
             .map(ToString::to_string)
             .collect()
@@ -456,7 +470,7 @@ fn a_review_cue_needs_an_open_question_here_linking_an_open_proposal() {
 
     // An overflow line carries the selected project so expansion keeps its cues.
     let mut overflow_items: Vec<Entry> = (1..=10)
-        .map(|n| question(&format!("open-item-{n}"), "orbit", &["proposal:p-7"]))
+        .map(|count| question(&format!("open-item-{count}"), "orbit", &["proposal:p-7"]))
         .collect();
     overflow_items.push(question("open-item-11", "scribe", &["proposal:p-7"]));
     let mut overflow = brief::build(&[], &[], &proposals, Some(&here), None, 5);

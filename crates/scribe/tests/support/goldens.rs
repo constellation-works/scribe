@@ -249,7 +249,7 @@ fn golden_dir() -> PathBuf {
 
 /// Whether the goldens are being rewritten rather than compared.
 pub(super) fn updating() -> bool {
-    std::env::var_os(UPDATE_ENV).is_some_and(|v| v == "1")
+    std::env::var_os(UPDATE_ENV).is_some_and(|value| value == "1")
 }
 
 pub(super) fn report(failures: &[String]) {
@@ -458,10 +458,10 @@ outcome: null
         let settled_by = json!({"session":INSTRUCTED_SESSION, "message":"user-instruct",
             "at":"2026-11-15T00:04:30Z", "prompt_sha256":sha, "line":1,
             "cwd":"/home/user/workspace/scribe"});
-        for p in [&mut approved, &mut open] {
-            p["settled_author"] = author.clone();
-            p["settled_by"] = settled_by.clone();
-            p["instruction"] = inst.clone();
+        for payload in [&mut approved, &mut open] {
+            payload["settled_author"] = author.clone();
+            payload["settled_by"] = settled_by.clone();
+            payload["instruction"] = inst.clone();
         }
         open["instruction"]["message"] = json!("user-reject");
         open["instruction"]["at"] = json!("2026-11-15T00:06:30Z");
@@ -633,8 +633,8 @@ pub(super) fn every_session_shown(fx: &Fixture) -> Value {
         .as_array()
         .unwrap()
         .iter()
-        .map(|s| {
-            let id = s["id"].as_str().unwrap();
+        .map(|session| {
+            let id = session["id"].as_str().unwrap();
             fx.check(&["session", "show", id, "--json"], Json)
         })
         .collect();

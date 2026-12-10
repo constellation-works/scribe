@@ -91,7 +91,7 @@ pub fn run<E: PortError>(
         (if_evidence.as_deref(), |group_id| {
             let item = cw_app::Item::wrote(Some(group_id.to_owned())).on_instruction(
                 Some(session.to_string()),
-                consent.as_ref().map(|c| c.message().to_owned()),
+                consent.as_ref().map(|consent| consent.message().to_owned()),
             );
             batch = Some(handle.admit([item])?);
             Ok(())

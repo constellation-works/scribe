@@ -35,10 +35,10 @@ impl MarkVerbs for Store {
             let mut changed = false;
             for (key, change) in updates {
                 refuse_forgotten(self, &key.session)?;
-                let at = marks
-                    .iter()
-                    .position(|m| m.session == key.session && m.is(&key.message, key.marker));
-                if let Some(found) = at.map(|i| &marks[i])
+                let at = marks.iter().position(|mark| {
+                    mark.session == key.session && mark.is(&key.message, key.marker)
+                });
+                if let Some(found) = at.map(|index| &marks[index])
                     && found.outcome.is_final()
                 {
                     out.push(MarkResult::Already(found.clone()));
@@ -53,11 +53,11 @@ impl MarkVerbs for Store {
                     outcome: MarkState::Refused,
                     entry: None,
                     code: Some(code.to_owned()),
-                    attempts: at.map_or(0, |i| marks[i].attempts),
+                    attempts: at.map_or(0, |index| marks[index].attempts),
                     at: now,
                 };
                 match at {
-                    Some(i) => marks[i] = next,
+                    Some(index) => marks[index] = next,
                     None => marks.push(next),
                 }
                 changed = true;

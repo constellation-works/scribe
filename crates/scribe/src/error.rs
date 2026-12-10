@@ -45,9 +45,9 @@ impl CliError {
     /// Stable `snake_case` code for the JSON error object (STD-01 R19).
     pub(crate) fn code(&self) -> &'static str {
         match self {
-            Self::Core(e) => e.code(),
+            Self::Core(source) => source.code(),
             Self::Usage(_) => "usage_error",
-            Self::Command(e) => e.code(),
+            Self::Command(error) => error.code(),
             Self::Read { .. } => "io_error",
             Self::PassFailed(_) => "session_pass_failed",
             Self::Output(_) => "output_error",
@@ -112,7 +112,7 @@ impl CliError {
 impl From<CommandError> for CliError {
     fn from(err: CommandError) -> Self {
         match err {
-            CommandError::Core(e) => Self::Core(e),
+            CommandError::Core(error) => Self::Core(error),
             CommandError::Usage(message) => Self::Usage(message),
             CommandError::Read { what, source } => Self::Read { what, source },
             other @ (CommandError::Kit(_)

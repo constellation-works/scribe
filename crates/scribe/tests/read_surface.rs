@@ -105,12 +105,18 @@ fn brief_reads_only_and_calls_no_model() {
     let brief = json(&out.stdout);
     let sessions = brief["sessions"].as_array().unwrap();
     // The fixture's inactive session is left out.
-    let ids: Vec<&str> = sessions.iter().map(|s| s["id"].as_str().unwrap()).collect();
+    let ids: Vec<&str> = sessions
+        .iter()
+        .map(|session| session["id"].as_str().unwrap())
+        .collect();
     assert_eq!(ids, [SESSION, LEGACY]);
     assert!(!ids.contains(&INACTIVE));
-    let at: Vec<&str> = sessions.iter().map(|s| s["at"].as_str().unwrap()).collect();
+    let at: Vec<&str> = sessions
+        .iter()
+        .map(|session| session["at"].as_str().unwrap())
+        .collect();
     assert!(
-        at.windows(2).all(|w| w[0] >= w[1]),
+        at.windows(2).all(|items| items[0] >= items[1]),
         "not newest first: {at:?}"
     );
     // Only the open proposal is a claim; the rejected one is not.
@@ -141,9 +147,12 @@ fn search_ranks_the_store_reads_only_and_calls_nothing() {
     assert!(support::audit_lines(&fx.root()).is_empty());
     let hits = found["hits"].as_array().unwrap();
     assert!(!hits.is_empty());
-    let scores: Vec<f64> = hits.iter().map(|h| h["score"].as_f64().unwrap()).collect();
+    let scores: Vec<f64> = hits
+        .iter()
+        .map(|hit| hit["score"].as_f64().unwrap())
+        .collect();
     assert!(
-        scores.windows(2).all(|w| w[0] >= w[1]),
+        scores.windows(2).all(|pair| pair[0] >= pair[1]),
         "not best first: {scores:?}"
     );
     // Daniel's active entry outranks the session units saying the same.
@@ -159,7 +168,7 @@ fn search_ranks_the_store_reads_only_and_calls_nothing() {
     }
     let segment = hits
         .iter()
-        .find(|h| h["segment"].is_number())
+        .find(|hit| hit["segment"].is_number())
         .expect("a segment hit");
     assert_eq!(
         segment["cite"],
@@ -180,20 +189,26 @@ fn hidden_entries_and_inactive_sessions_appear_only_on_request() {
     let out = fx.check(&["search", "merge commit", "--json"], Success);
     let cites = ids(&json(&out.stdout), "hits", "cite");
     assert!(!cites.contains(&String::from("decisions-1")), "{cites:?}");
-    assert!(!cites.iter().any(|c| c.contains(INACTIVE)), "{cites:?}");
+    assert!(
+        !cites.iter().any(|cite| cite.contains(INACTIVE)),
+        "{cites:?}"
+    );
     assert!(text(&out.stderr).contains("--include-hidden"));
     let all = ok_json(&fx, &["search", "merge commit", "--include-hidden"]);
     let hidden: Vec<&Value> = all["hits"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|h| h["cite"] == "decisions-1" || h["id"] == INACTIVE)
+        .filter(|hook| hook["cite"] == "decisions-1" || hook["id"] == INACTIVE)
         .collect();
     assert!(hidden.len() >= 2, "{all}");
-    let entry = hidden.iter().find(|h| h["kind"] == "entry").unwrap();
+    let entry = hidden.iter().find(|hook| hook["kind"] == "entry").unwrap();
     assert_eq!(entry["status"], "superseded");
     assert_eq!(entry["active"], Value::Null);
-    let session = hidden.iter().find(|h| h["kind"] == "session").unwrap();
+    let session = hidden
+        .iter()
+        .find(|hook| hook["kind"] == "session")
+        .unwrap();
     assert_eq!(session["active"], false);
 }
 
@@ -202,9 +217,9 @@ fn search_filters_narrow_and_the_limit_cuts() {
     let fx = Fixture::seeded();
     let kinds = |args: &[&str]| -> Vec<String> { ids(&ok_json(&fx, args), "hits", "kind") };
     let entries = kinds(&["search", "merge", "--kind", "entry"]);
-    assert!(!entries.is_empty() && entries.iter().all(|k| k == "entry"));
+    assert!(!entries.is_empty() && entries.iter().all(|key| key == "entry"));
     let sessions = kinds(&["search", "merge", "--kind", "session"]);
-    assert!(!sessions.is_empty() && sessions.iter().all(|k| k == "session"));
+    assert!(!sessions.is_empty() && sessions.iter().all(|key| key == "session"));
     // The store-layout session ran in October.
     let october = ok_json(&fx, &["search", "store layout"]);
     assert!(ids(&october, "hits", "id").contains(&String::from(LEGACY)));

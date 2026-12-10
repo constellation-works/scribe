@@ -76,8 +76,8 @@ pub(crate) fn resolve_root(root: &Path) -> Result<Option<PathBuf>> {
     let resolved = std::fs::canonicalize(root);
     match resolved {
         Ok(real) => Ok(Some(real)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(Error::io("inspect", root, e)),
+        Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(Error::io("inspect", root, error)),
     }
 }
 
@@ -109,7 +109,7 @@ pub(crate) fn prepare_subdir(dir: &Path) -> Result<()> {
 /// as a dot-file beside the target, and an editor leaves swap files the
 /// same way; neither is a record.
 pub(crate) fn visible(names: Vec<String>) -> impl Iterator<Item = String> {
-    names.into_iter().filter(|n| !n.starts_with('.'))
+    names.into_iter().filter(|name| !name.starts_with('.'))
 }
 
 /// The names in the data directory, sorted; none when it does not exist.
@@ -129,11 +129,11 @@ pub(crate) fn list_all(dir: &Path) -> Result<Vec<OsString>> {
     )]
     let entries = std::fs::read_dir(dir);
     let mut names = entries
-        .map_err(|e| Error::io("list", dir, e))?
+        .map_err(|error| Error::io("list", dir, error))?
         .map(|entry| {
             entry
                 .map(|entry| entry.file_name())
-                .map_err(|e| Error::io("list", dir, e))
+                .map_err(|error| Error::io("list", dir, error))
         })
         .collect::<Result<Vec<_>>>()?;
     names.sort();
@@ -175,8 +175,8 @@ pub(crate) fn remove(root: &Path, path: &Path) -> Result<()> {
                 return Err(Error::Symlink { path: target });
             }
             Ok(_) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => return Err(Error::io("inspect", &target, e)),
+            Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(Error::io("inspect", &target, error)),
         }
     }
     cw_fs::remove(&target).map_err(Error::from)
@@ -188,8 +188,8 @@ pub(crate) fn symlink_metadata(path: &Path) -> Result<Option<std::fs::Metadata>>
     let metadata = std::fs::symlink_metadata(path);
     match metadata {
         Ok(meta) => Ok(Some(meta)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(Error::io("inspect", path, e)),
+        Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(Error::io("inspect", path, error)),
     }
 }
 
@@ -197,14 +197,14 @@ pub(crate) fn symlink_metadata(path: &Path) -> Result<Option<std::fs::Metadata>>
 pub(crate) fn remove_empty_dir(path: &Path) -> Result<()> {
     #[expect(clippy::disallowed_methods, reason = "remove an empty store directory")]
     let result = std::fs::remove_dir(path);
-    result.map_err(|e| Error::io("remove", path, e))
+    result.map_err(|error| Error::io("remove", path, error))
 }
 
 /// Create `path` and any missing parent directories.
 pub(crate) fn create_dir_all(path: &Path) -> Result<()> {
     #[expect(clippy::disallowed_methods, reason = "create store directory parents")]
     let result = std::fs::create_dir_all(path);
-    result.map_err(|e| Error::io("create", path, e))
+    result.map_err(|error| Error::io("create", path, error))
 }
 
 /// Whether `dir` contains at least one entry.
@@ -215,7 +215,7 @@ pub(crate) fn dir_is_non_empty(dir: &Path) -> Result<bool> {
     )]
     let entries = std::fs::read_dir(dir);
     Ok(entries
-        .map_err(|e| Error::io("list", dir, e))?
+        .map_err(|error| Error::io("list", dir, error))?
         .next()
         .is_some())
 }

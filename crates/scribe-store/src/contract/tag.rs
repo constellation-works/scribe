@@ -146,7 +146,7 @@ impl TagDef {
     /// verbatim against one of the user's typed turns in the session it names.
     #[must_use]
     pub fn requires_quote(&self) -> bool {
-        self.require_quote || self.action.is_some_and(|a| a.require_quote)
+        self.require_quote || self.action.is_some_and(|action| action.require_quote)
     }
 }
 
@@ -300,7 +300,10 @@ impl CaptureRules {
                 from: Some(Rule::shipped(CaptureFrom::User)),
                 route: Some(Rule::shipped(*route)),
                 triggers: Some(Rule::shipped(
-                    triggers.iter().map(|t| (*t).to_owned()).collect(),
+                    triggers
+                        .iter()
+                        .map(|trigger| (*trigger).to_owned())
+                        .collect(),
                 )),
                 criteria: Some(Rule::shipped((*criteria).to_owned())),
                 not: Some(Rule::shipped((*not).to_owned())),
@@ -315,13 +318,13 @@ impl CaptureRules {
     pub fn pass_triggers(&self) -> Option<&[String]> {
         self.from.as_ref()?;
         self.route.as_ref()?;
-        self.triggers.as_ref().map(|t| t.value.as_slice())
+        self.triggers.as_ref().map(|rule| rule.value.as_slice())
     }
 
     /// Whose turns the catcher reads, if it is one.
     #[must_use]
     pub fn from(&self) -> Option<CaptureFrom> {
-        self.from.as_ref().map(|r| r.value)
+        self.from.as_ref().map(|rule| rule.value)
     }
 
     /// The most open claims the tag may hold.
@@ -329,7 +332,7 @@ impl CaptureRules {
     pub fn max_open(&self) -> u32 {
         self.max_open
             .as_ref()
-            .map_or(DEFAULT_MAX_OPEN, |r| r.value.get())
+            .map_or(DEFAULT_MAX_OPEN, |rule| rule.value.get())
     }
 
     /// Whether the pass writes a checked claim under the tag as an entry
@@ -343,7 +346,7 @@ impl CaptureRules {
     /// The route in force, if any.
     #[must_use]
     pub fn route(&self) -> Option<CaptureRoute> {
-        self.route.as_ref().map(|r| r.value)
+        self.route.as_ref().map(|rule| rule.value)
     }
 }
 
@@ -376,7 +379,7 @@ pub struct TagTable {
 impl TagTable {
     /// A table of `tags`, refused when a name or alias is claimed twice.
     pub fn new(mut tags: Vec<TagDef>) -> Result<Self, TagError> {
-        tags.sort_by(|a, b| a.name.cmp(&b.name));
+        tags.sort_by(|left, right| left.name.cmp(&right.name));
         let mut claimed: BTreeMap<&str, &str> = BTreeMap::new();
         for tag in &tags {
             for word in std::iter::once(&tag.name).chain(&tag.aliases) {
@@ -481,16 +484,17 @@ impl TagTable {
     /// The shipped action tag named `name`, as scribe defines it.
     #[must_use]
     pub fn shipped_action(name: &str) -> Option<TagDef> {
-        let &(n, description, require_quote) =
-            SHIPPED_ACTION_TAGS.iter().find(|(n, _, _)| *n == name)?;
-        let base = Self::shipped_base(n, &[], description)?;
+        let &(inner_name, description, require_quote) = SHIPPED_ACTION_TAGS
+            .iter()
+            .find(|(other_name, _, _)| *other_name == name)?;
+        let base = Self::shipped_base(inner_name, &[], description)?;
         Some(TagDef {
             action: Some(ActionTag {
                 require_quote,
                 ask_first: false,
             }),
             require_quote,
-            capture: CaptureRules::shipped(n),
+            capture: CaptureRules::shipped(inner_name),
             ..base
         })
     }
@@ -540,7 +544,7 @@ impl TagTable {
     /// The tag with this exact name.
     #[must_use]
     pub fn get(&self, name: &TagName) -> Option<&TagDef> {
-        self.tags.iter().find(|t| &t.name == name)
+        self.tags.iter().find(|tag| &tag.name == name)
     }
 
     /// The tag a word in a `#scribe` line names: its name or an alias,
@@ -548,9 +552,9 @@ impl TagTable {
     #[must_use]
     pub fn resolve(&self, word: &str) -> Option<&TagDef> {
         let word = word.trim().to_lowercase();
-        self.tags
-            .iter()
-            .find(|t| t.name.as_str() == word || t.aliases.iter().any(|a| a.as_str() == word))
+        self.tags.iter().find(|tag| {
+            tag.name.as_str() == word || tag.aliases.iter().any(|name| name.as_str() == word)
+        })
     }
 }
 

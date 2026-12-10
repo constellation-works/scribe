@@ -245,7 +245,8 @@ assert_same_as_binary() {
   assert_equal "$label: exit status" "$binary_status" "$command_status"
   cmp "$SCRATCH/binary.out" "$SCRATCH/command.out" || fail "$label: standard output differs"
   cmp "$SCRATCH/binary.err" "$SCRATCH/command.err" || fail "$label: standard error differs"
-  echo "ok: $label: streams match the binary ($(wc -c <"$SCRATCH/command.out" | tr -d ' ') bytes out)"
+  echo \
+    "ok: $label: streams match the binary ($(wc -c <"$SCRATCH/command.out" | tr -d ' ') bytes out)"
 }
 
 local_binary_check() {

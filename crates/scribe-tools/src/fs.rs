@@ -155,15 +155,18 @@ pub fn read_dir(path: impl AsRef<Path>) -> io::Result<ReadDir> {
 
 /// Whether `e` is the refusal to open a link where a file or directory was
 /// expected (`O_NOFOLLOW` on a link, or a directory component that is one).
-pub fn is_link_refusal(e: &io::Error) -> bool {
+pub fn is_link_refusal(error: &io::Error) -> bool {
     #[cfg(unix)]
     {
         use rustix::io::Errno;
-        matches!(Errno::from_io_error(e), Some(Errno::LOOP | Errno::NOTDIR))
+        matches!(
+            Errno::from_io_error(error),
+            Some(Errno::LOOP | Errno::NOTDIR)
+        )
     }
     #[cfg(not(unix))]
     {
-        let _ = e;
+        let _ = error;
         false
     }
 }
@@ -194,9 +197,9 @@ pub(crate) fn open_beneath_no_follow(root: &Path, parts: &[Component<'_>]) -> io
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     )?;
-    for (n, part) in parts.iter().enumerate() {
+    for (count, part) in parts.iter().enumerate() {
         let mut flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        if n + 1 != parts.len() {
+        if count + 1 != parts.len() {
             flags |= OFlags::DIRECTORY;
         } else {
             // A pipe swapped in for the file must not block the open; the
@@ -343,9 +346,9 @@ pub fn open_no_follow(path: &Path) -> io::Result<File> {
 /// When the path cannot be inspected for a reason other than its absence.
 pub fn inspect_owned(path: &Path, directory: bool) -> io::Result<Owned> {
     let meta = match symlink_metadata(path) {
-        Ok(m) => m,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Owned::Missing),
-        Err(e) => return Err(e),
+        Ok(metadata) => metadata,
+        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(Owned::Missing),
+        Err(error) => return Err(error),
     };
     if meta.file_type().is_symlink()
         || (directory && !meta.is_dir())
@@ -389,8 +392,8 @@ pub fn read_bounded_beneath(root: &Path, path: &Path, limit: u64) -> io::Result<
     }
     let file = match open_beneath(root, &parts) {
         Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
+        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
     };
     let meta = file.metadata()?;
     if !meta.is_file()
@@ -488,8 +491,8 @@ pub fn replace_file(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
                 .open(&staged)
             {
                 Ok(file) => Some(Ok((staged, file))),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => None,
-                Err(e) => Some(Err(e)),
+                Err(source) if source.kind() == io::ErrorKind::AlreadyExists => None,
+                Err(error) => Some(Err(error)),
             }
         })
         .unwrap_or_else(|| Err(io::Error::other("no free name to stage the file beside it")))?;

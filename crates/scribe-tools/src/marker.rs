@@ -156,8 +156,8 @@ impl Parsed {
     #[must_use]
     pub fn line(&self) -> u32 {
         match self {
-            Self::Settle(s) => s.line,
-            Self::Refused(r) => r.line,
+            Self::Settle(settling) => settling.line,
+            Self::Refused(refused) => refused.line,
         }
     }
 }
@@ -325,7 +325,7 @@ pub fn plain_lines(prompt: &str) -> Vec<(u32, Cow<'_, str>)> {
         };
         let trimmed = line.trim_start();
         if let Some((mark, len)) = fence {
-            if fence_marker(trimmed).is_some_and(|(m, l)| m == mark && l >= len)
+            if fence_marker(trimmed).is_some_and(|(ch, other_len)| ch == mark && other_len >= len)
                 && trimmed.trim_start_matches(mark).trim().is_empty()
             {
                 fence = None;
@@ -367,7 +367,7 @@ pub fn paste_tag_only_lines(prompt: &str) -> Vec<u32> {
         };
         let trimmed = line.trim_start();
         if let Some((mark, len)) = fence {
-            if fence_marker(trimmed).is_some_and(|(m, l)| m == mark && l >= len)
+            if fence_marker(trimmed).is_some_and(|(ch, other_len)| ch == mark && other_len >= len)
                 && trimmed.trim_start_matches(mark).trim().is_empty()
             {
                 fence = None;
@@ -398,7 +398,7 @@ pub(crate) fn next_paste_tag(
     const OPEN: &str = "<pasted_content";
     const CLOSE: &str = "</pasted_content";
     let mut from = 0;
-    while let Some(lt) = text[from..].find('<').map(|i| from + i) {
+    while let Some(lt) = text[from..].find('<').map(|index| from + index) {
         from = lt + 1;
         let tail = &text[lt..];
         let (kind, name) = if tail.starts_with(OPEN) {
@@ -409,7 +409,7 @@ pub(crate) fn next_paste_tag(
             continue;
         };
         let after = &tail[name.len()..];
-        if !after.starts_with(|c: char| c == '>' || c.is_whitespace()) {
+        if !after.starts_with(|ch: char| ch == '>' || ch.is_whitespace()) {
             continue;
         }
         if let Some(end) = after.find('>') {
@@ -441,8 +441,11 @@ fn without_paste_tags<'a>(line: &'a str, inside: &mut bool) -> Option<std::borro
 
 /// A fence opener or closer: three or more backticks or tildes.
 fn fence_marker(trimmed: &str) -> Option<(char, usize)> {
-    let mark = trimmed.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-    let len = trimmed.chars().take_while(|&c| c == mark).count();
+    let mark = trimmed
+        .chars()
+        .next()
+        .filter(|ch| matches!(ch, '`' | '~'))?;
+    let len = trimmed.chars().take_while(|&ch| ch == mark).count();
     (len >= 3).then_some((mark, len))
 }
 
@@ -481,7 +484,7 @@ fn parse(line: u32, said: &str) -> Option<Parsed> {
         return None;
     }
     // Trailing hashtags are not part of the command.
-    while body.len() > 1 && body.last().is_some_and(|w| w.starts_with('#')) {
+    while body.len() > 1 && body.last().is_some_and(|word| word.starts_with('#')) {
         body.pop();
     }
     let refuse = |reason| {
@@ -500,19 +503,19 @@ fn parse(line: u32, said: &str) -> Option<Parsed> {
         _ => "",
     };
     let action = match verb.as_str() {
-        "approve" | "reject" => id.parse::<ProposalId>().ok().map(|p| {
+        "approve" | "reject" => id.parse::<ProposalId>().ok().map(|id| {
             if verb == "approve" {
-                Settle::Approve(p)
+                Settle::Approve(id)
             } else {
-                Settle::Reject(p)
+                Settle::Reject(id)
             }
         }),
         "forget" if session_id(id).is_some() => session_id(id).map(Settle::ForgetSession),
-        _ => id.parse::<EntryId>().ok().map(|e| {
+        _ => id.parse::<EntryId>().ok().map(|id| {
             if verb == "retire" {
-                Settle::Retire(e)
+                Settle::Retire(id)
             } else {
-                Settle::Forget(e)
+                Settle::Forget(id)
             }
         }),
     };
@@ -543,8 +546,10 @@ fn parse(line: u32, said: &str) -> Option<Parsed> {
 /// prefix, refusing an ambiguous one. Anything else is an entry id or
 /// nothing.
 fn session_id(id: &str) -> Option<SessionId> {
-    let numbered = id.strip_prefix("s-").is_some_and(|n| {
-        !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit())
+    let numbered = id.strip_prefix("s-").is_some_and(|numbered| {
+        !numbered.is_empty()
+            && !numbered.starts_with('0')
+            && numbered.bytes().all(|byte| byte.is_ascii_digit())
     });
     (numbered || is_uuid_prefix(id))
         .then(|| id.parse().ok())
@@ -559,13 +564,13 @@ fn is_uuid_prefix(id: &str) -> bool {
     let Some((last, whole)) = groups.split_last() else {
         return false;
     };
-    let hex = |g: &str| g.bytes().all(|b| b.is_ascii_hexdigit());
+    let hex = |other_group: &str| other_group.bytes().all(|byte| byte.is_ascii_hexdigit());
     id.len() >= crate::session::MIN_ID_PREFIX
         && groups.len() <= UUID_GROUPS.len()
         && whole
             .iter()
             .zip(UUID_GROUPS)
-            .all(|(g, len)| g.len() == len && hex(g))
+            .all(|(group, len)| group.len() == len && hex(group))
         && !last.is_empty()
         && last.len() <= UUID_GROUPS[whole.len()]
         && hex(last)
@@ -575,19 +580,19 @@ fn is_uuid_prefix(id: &str) -> bool {
 /// [my|the] <tag>`, before any trailing hashtags.
 fn tail(rest: &str) -> Option<String> {
     let mut words: Vec<&str> = rest.split_whitespace().collect();
-    while words.last().is_some_and(|w| w.starts_with('#')) {
+    while words.last().is_some_and(|word| word.starts_with('#')) {
         words.pop();
     }
     let tag = words.pop()?.trim_end_matches(PUNCTUATION).to_lowercase();
     if words
         .last()
-        .is_some_and(|w| DETERMINERS.contains(&w.to_lowercase().as_str()))
+        .is_some_and(|word| DETERMINERS.contains(&word.to_lowercase().as_str()))
     {
         words.pop();
     }
     words
         .last()
-        .is_some_and(|w| PREPOSITIONS.contains(&w.to_lowercase().as_str()))
+        .is_some_and(|word| PREPOSITIONS.contains(&word.to_lowercase().as_str()))
         .then_some(tag)
         .filter(|tag| !tag.is_empty())
 }
@@ -685,15 +690,16 @@ fn mark_starts(line: &str) -> Vec<usize> {
     let mut out = Vec::new();
     let (mut code, mut quoted, mut curly) = (false, false, false);
     let mut prev: Option<char> = None;
-    for (at, c) in line.char_indices() {
-        match c {
+    for (at, other_ch) in line.char_indices() {
+        match other_ch {
             _ if lone.contains(&at) => {}
             '`' => code = !code,
             '"' if !code => quoted = !quoted,
             '“' if !code => curly = true,
             '”' if !code => curly = false,
             '#' if !code && !quoted && !curly => {
-                let opens = prev.is_none_or(|p| p.is_whitespace() || matches!(p, '(' | '[' | '{'));
+                let opens =
+                    prev.is_none_or(|ch| ch.is_whitespace() || matches!(ch, '(' | '[' | '{'));
                 let rest = &line[at..];
                 let ends = rest.strip_prefix(MARKER).is_some_and(|after| {
                     after.is_empty()
@@ -706,7 +712,7 @@ fn mark_starts(line: &str) -> Vec<usize> {
             }
             _ => {}
         }
-        prev = Some(c);
+        prev = Some(other_ch);
     }
     out
 }
@@ -724,8 +730,8 @@ fn unpaired(line: &str) -> Vec<usize> {
     let mut code = false;
     let mut quotes = Vec::new();
     let mut open_curly = None;
-    for (at, c) in line.char_indices() {
-        match c {
+    for (at, ch) in line.char_indices() {
+        match ch {
             '`' if !lone.contains(&at) => code = !code,
             '"' if !code => quotes.push(at),
             '“' if !code && open_curly.is_none() => open_curly = Some(at),
@@ -746,7 +752,7 @@ fn parse_mark(number: u32, line: u32, said: &str, start: usize) -> Mark {
     let mut words = rest.split_whitespace();
     let opener_tail = if rest.starts_with('/') {
         // Sentence punctuation may follow the opener: `… #scribe/global.`
-        words.next().map(|w| w.trim_end_matches(PUNCTUATION))
+        words.next().map(|word| word.trim_end_matches(PUNCTUATION))
     } else {
         None
     };
@@ -755,15 +761,18 @@ fn parse_mark(number: u32, line: u32, said: &str, start: usize) -> Mark {
         Some(tail) => (tail == "/global", tail != "/global"),
     };
     // `#scribe: idea` and `#scribe idea:` both read `idea` as the word.
-    let mut next = words.next().map(|w| w.trim_start_matches(':'));
+    let mut next = words.next().map(|word| word.trim_start_matches(':'));
     if next.is_some_and(str::is_empty) {
         next = words.next();
     }
     let word = next
-        .map(|w| w.trim_end_matches(PUNCTUATION).to_lowercase())
-        .filter(|w| !w.is_empty() && !w.starts_with('#'));
+        .map(|word| word.trim_end_matches(PUNCTUATION).to_lowercase())
+        .filter(|word| !word.is_empty() && !word.starts_with('#'));
     let mut topics: Vec<Topic> = Vec::new();
-    for hashtag in rest.split_whitespace().filter_map(|w| w.strip_prefix('#')) {
+    for hashtag in rest
+        .split_whitespace()
+        .filter_map(|word| word.strip_prefix('#'))
+    {
         let tag = hashtag.trim_end_matches(PUNCTUATION).to_lowercase();
         if let Ok(topic) = Topic::try_from(tag)
             && !topics.contains(&topic)
@@ -775,7 +784,7 @@ fn parse_mark(number: u32, line: u32, said: &str, start: usize) -> Mark {
     }
     let problem = if bad {
         Some(MarkProblem::BadOpener)
-    } else if word.as_deref().is_some_and(|w| SETTLING.contains(&w)) {
+    } else if word.as_deref().is_some_and(|word| SETTLING.contains(&word)) {
         Some(MarkProblem::Settling)
     } else {
         None

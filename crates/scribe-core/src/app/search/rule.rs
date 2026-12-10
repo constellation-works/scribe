@@ -251,8 +251,8 @@ pub fn search(query: &SearchQuery, corpus: Corpus<'_>) -> Result<Found, SearchEr
     let docs = store_docs(
         &words,
         corpus,
-        |e| keeps_entry(query, e),
-        |r, s| keeps_unit(query, r, s),
+        |entry| keeps_entry(query, entry),
+        |record, segment| keeps_unit(query, record, segment),
     );
     let mut ranked = rank(&words, corpus, docs, &wanted);
     let hidden_matches = if query.include_hidden {
@@ -260,7 +260,7 @@ pub fn search(query: &SearchQuery, corpus: Corpus<'_>) -> Result<Found, SearchEr
     } else {
         hidden_records(&ranked)
     };
-    ranked.retain(|(_, d)| query.include_hidden || !d.hidden);
+    ranked.retain(|(_, doc)| query.include_hidden || !doc.hidden);
     let total = ranked.len();
     let hits = ranked
         .iter()
@@ -294,50 +294,58 @@ pub fn messages(
     }
     let mut kept = Vec::new();
     let mut hidden_matches = 0;
-    for m in &found.matches {
-        let record = sessions.iter().find(|r| r.id == m.session);
-        let Some(project) = record.map(|r| &r.project).or(m.group_project.as_ref()) else {
+    for message_match in &found.matches {
+        let record = sessions
+            .iter()
+            .find(|record| record.id == message_match.session);
+        let Some(project) = record
+            .map(|record| &record.project)
+            .or(message_match.group_project.as_ref())
+        else {
             continue;
         };
         let keeps = query.tag.is_none()
-            && query.project.as_ref().is_none_or(|p| project == p)
+            && query
+                .project
+                .as_ref()
+                .is_none_or(|other_project| project == other_project)
             && query
                 .topics
                 .iter()
-                .all(|t| record.is_some_and(|r| r.topics.contains(t)))
-            && query.dates.contains(m.at);
+                .all(|topic| record.is_some_and(|record| record.topics.contains(topic)))
+            && query.dates.contains(message_match.at);
         if !keeps {
             continue;
         }
-        if record.is_some_and(|r| !r.active) && !query.include_hidden {
+        if record.is_some_and(|record| !record.active) && !query.include_hidden {
             hidden_matches += 1;
             continue;
         }
-        kept.push((m, record, project));
+        kept.push((message_match, record, project));
     }
     let total = kept.len();
     let hits = kept
         .into_iter()
         .take(query.limit.get())
-        .map(|(m, record, project)| Hit {
+        .map(|(matched, record, project)| Hit {
             kind: RecordKind::Message,
-            cite: format!("session:{}", m.session),
-            id: m.session.to_string(),
+            cite: format!("session:{}", matched.session),
+            id: matched.session.to_string(),
             segment: None,
-            message: Some(m.message.clone()),
-            score: (m.score * 1000.0).round() / 1000.0,
+            message: Some(matched.message.clone()),
+            score: (matched.score * 1000.0).round() / 1000.0,
             title: format!(
                 "{} ({})",
-                record.map_or(m.session.as_str(), |r| r.title.as_str()),
-                m.role.as_str()
+                record.map_or(matched.session.as_str(), |record| record.title.as_str()),
+                matched.role.as_str()
             ),
-            snippet: snippet(&m.text, &wanted),
+            snippet: snippet(&matched.text, &wanted),
             project: project.clone(),
-            topics: record.map_or_else(Vec::new, |r| r.topics.as_slice().to_vec()),
+            topics: record.map_or_else(Vec::new, |record| record.topics.as_slice().to_vec()),
             author: None,
-            active: record.map(|r| r.active),
-            status: record.map_or("stored", |r| r.status.as_str()),
-            updated: m.at,
+            active: record.map(|record| record.active),
+            status: record.map_or("stored", |record| record.status.as_str()),
+            updated: matched.at,
             evidence: None,
             as_of: None,
         })
@@ -350,30 +358,42 @@ pub fn messages(
 }
 
 fn keeps_entry(query: &SearchQuery, entry: &Entry) -> bool {
-    query.kind.is_none_or(|k| k == RecordKind::Entry)
-        && query.tag.as_ref().is_none_or(|t| &entry.tag == t)
-        && query.project.as_ref().is_none_or(|p| &entry.project == p)
-        && query.topics.iter().all(|t| entry.topics.contains(t))
+    query.kind.is_none_or(|kind| kind == RecordKind::Entry)
+        && query.tag.as_ref().is_none_or(|tag| &entry.tag == tag)
+        && query
+            .project
+            .as_ref()
+            .is_none_or(|project| &entry.project == project)
+        && query
+            .topics
+            .iter()
+            .all(|topic| entry.topics.contains(topic))
         && query.dates.contains(entry.created)
 }
 
 fn keeps_unit(query: &SearchQuery, record: &SessionRecord, segment: Option<&Segment>) -> bool {
     // A session carries no tag, so a set tag keeps no session or segment.
     let kind_and_project = query.tag.is_none()
-        && query.kind.is_none_or(|k| k == RecordKind::Session)
-        && query.project.as_ref().is_none_or(|p| &record.project == p);
+        && query.kind.is_none_or(|kind| kind == RecordKind::Session)
+        && query
+            .project
+            .as_ref()
+            .is_none_or(|project| &record.project == project);
     kind_and_project
         && match segment {
             None => {
-                query.topics.iter().all(|t| record.topics.contains(t))
-                    && query.dates.overlaps(record.started, record.updated)
-            }
-            Some(s) => {
                 query
                     .topics
                     .iter()
-                    .all(|t| record.topics.contains(t) || s.topics.contains(t))
-                    && query.dates.overlaps(s.from, s.to)
+                    .all(|topic| record.topics.contains(topic))
+                    && query.dates.overlaps(record.started, record.updated)
+            }
+            Some(segment) => {
+                query
+                    .topics
+                    .iter()
+                    .all(|topic| record.topics.contains(topic) || segment.topics.contains(topic))
+                    && query.dates.overlaps(segment.from, segment.to)
             }
         }
 }
@@ -382,45 +402,45 @@ fn hit(score: f64, doc: &Doc, corpus: Corpus<'_>, wanted: &BTreeSet<String>) -> 
     let score = (score * 1000.0).round() / 1000.0;
     let cite = doc.item.cite.clone();
     match doc.origin {
-        Origin::Entry(i) => {
-            let e = corpus.entries.get(i)?;
-            let text = if e.content.trim().is_empty() {
-                &e.said
+        Origin::Entry(each_index) => {
+            let entry = corpus.entries.get(each_index)?;
+            let text = if entry.content.trim().is_empty() {
+                &entry.said
             } else {
-                &e.content
+                &entry.content
             };
             // A finding reads as that agent's claim as of its date, with
             // its evidence pointer, in every output mode.
-            let snippet = if e.author.kind == crate::AuthorKind::Agent && e.is_finding() {
+            let snippet = if entry.author.kind == crate::AuthorKind::Agent && entry.is_finding() {
                 format!(
                     "{} [agent claim ({}) as of {}; evidence: {}]",
                     snippet(text, wanted),
-                    e.author.name,
-                    e.as_of.map_or_else(
-                        || crate::record::DateRange::day(e.created.date()),
+                    entry.author.name,
+                    entry.as_of.map_or_else(
+                        || crate::record::DateRange::day(entry.created.date()),
                         crate::record::DateRange::day
                     ),
-                    e.evidence.as_deref().unwrap_or_default()
+                    entry.evidence.as_deref().unwrap_or_default()
                 )
-            } else if let (Some(quote), Some(outcome)) = (stated_quote(e), &e.outcome) {
+            } else if let (Some(quote), Some(outcome)) = (stated_quote(entry), &entry.outcome) {
                 // An entry the pass captured: scribe's statement, the
                 // turn's own words and where it stands (2_design.md §11.6).
                 format!(
                     "{}: {} | {} \"{}\" | outcome: {}",
-                    captured_whose(corpus.user, speaker_of(e)),
+                    captured_whose(corpus.user, speaker_of(entry)),
                     snippet(text, wanted),
-                    words_label(corpus.user, speaker_of(e)),
+                    words_label(corpus.user, speaker_of(entry)),
                     snippet(quote, wanted),
                     outcome_text(outcome, corpus.user)
                 )
-            } else if let Some(quote) = stated_quote(e) {
+            } else if let Some(quote) = stated_quote(entry) {
                 // Scribe's or an agent's statement of the turn, then the
                 // speaker's own words, labelled as theirs
                 // (2_design.md §11.1, §15.3, §16.6).
-                let speaker = speaker_of(e);
+                let speaker = speaker_of(entry);
                 format!(
                     "{}: {} | {} \"{}\"",
-                    stated_whose_of(corpus.user, e),
+                    stated_whose_of(corpus.user, entry),
                     snippet(text, wanted),
                     words_label(corpus.user, speaker),
                     snippet(quote, wanted)
@@ -428,96 +448,96 @@ fn hit(score: f64, doc: &Doc, corpus: Corpus<'_>, wanted: &BTreeSet<String>) -> 
             } else {
                 snippet(text, wanted)
             };
-            let snippet = e.handoff_mode.map_or(snippet.clone(), |m| {
-                format!("{snippet} | handoff mode: {}", m.as_str())
+            let snippet = entry.handoff_mode.map_or(snippet.clone(), |mode| {
+                format!("{snippet} | handoff mode: {}", mode.as_str())
             });
             // An approval an agent made on his instruction says so after
             // the snippet, in every output mode (2_design.md §12.3).
-            let snippet = match approved_line(e, INSTRUCTION_YOURS) {
+            let snippet = match approved_line(entry, INSTRUCTION_YOURS) {
                 Some(line) => format!("{snippet} | {line}"),
                 None => snippet,
             };
             Some(Hit {
                 kind: RecordKind::Entry,
                 cite,
-                id: e.id.to_string(),
+                id: entry.id.to_string(),
                 segment: None,
                 message: None,
                 score,
-                title: if let Some(decision) = &e.decision {
+                title: if let Some(decision) = &entry.decision {
                     format!(
                         "{} (decision, by {})",
-                        e.id,
+                        entry.id,
                         if decision.by_user() {
                             "the user"
                         } else {
                             decision.decided_by.as_str()
                         }
                     )
-                } else if e.tag.as_str() == crate::entry::DECISION_TAG {
-                    format!("{} (decision, decider unknown)", e.id)
-                } else if let Some(state) = crate::entry::ItemState::of(e) {
-                    format!("{} (open-item, {})", e.id, state.as_str())
+                } else if entry.tag.as_str() == crate::entry::DECISION_TAG {
+                    format!("{} (decision, decider unknown)", entry.id)
+                } else if let Some(state) = crate::entry::ItemState::of(entry) {
+                    format!("{} (open-item, {})", entry.id, state.as_str())
                 } else {
-                    format!("{} ({})", e.id, e.tag)
+                    format!("{} ({})", entry.id, entry.tag)
                 },
                 snippet,
-                project: e.project.clone(),
-                topics: e.topics.as_slice().to_vec(),
-                author: Some(e.author.clone()),
+                project: entry.project.clone(),
+                topics: entry.topics.as_slice().to_vec(),
+                author: Some(entry.author.clone()),
                 active: None,
-                status: e.status.as_str(),
-                updated: e.updated,
-                evidence: e.evidence.clone(),
-                as_of: e.as_of,
+                status: entry.status.as_str(),
+                updated: entry.updated,
+                evidence: entry.evidence.clone(),
+                as_of: entry.as_of,
             })
         }
-        Origin::Header(i) => {
-            let r = corpus.sessions.get(i)?;
-            let text = format!("{}\n{}\n{}", r.summary, r.goals, r.next);
+        Origin::Header(other_index) => {
+            let record = corpus.sessions.get(other_index)?;
+            let text = format!("{}\n{}\n{}", record.summary, record.goals, record.next);
             Some(Hit {
                 kind: RecordKind::Session,
                 cite,
-                id: r.id.to_string(),
+                id: record.id.to_string(),
                 segment: None,
                 message: None,
                 score,
-                title: r.title.clone(),
+                title: record.title.clone(),
                 snippet: snippet(&text, wanted),
-                project: r.project.clone(),
-                topics: r.topics.as_slice().to_vec(),
+                project: record.project.clone(),
+                topics: record.topics.as_slice().to_vec(),
                 author: None,
-                active: Some(r.active),
-                status: r.status.as_str(),
-                updated: r.updated,
+                active: Some(record.active),
+                status: record.status.as_str(),
+                updated: record.updated,
                 evidence: None,
                 as_of: None,
             })
         }
-        Origin::Segment(i, j) => {
-            let r = corpus.sessions.get(i)?;
-            let s = r.log.get(j)?;
-            let mut topics = r.topics.as_slice().to_vec();
-            for t in s.topics.as_slice() {
-                if !topics.contains(t) {
-                    topics.push(t.clone());
+        Origin::Segment(index, inner_index) => {
+            let record = corpus.sessions.get(index)?;
+            let other_segment = record.log.get(inner_index)?;
+            let mut topics = record.topics.as_slice().to_vec();
+            for topic in other_segment.topics.as_slice() {
+                if !topics.contains(topic) {
+                    topics.push(topic.clone());
                 }
             }
             Some(Hit {
                 kind: RecordKind::Session,
                 cite,
-                id: r.id.to_string(),
-                segment: Some(s.n.get()),
+                id: record.id.to_string(),
+                segment: Some(other_segment.number.get()),
                 message: None,
                 score,
-                title: s.heading.clone(),
-                snippet: snippet(&s.text, wanted),
-                project: r.project.clone(),
+                title: other_segment.heading.clone(),
+                snippet: snippet(&other_segment.text, wanted),
+                project: record.project.clone(),
                 topics,
                 author: None,
-                active: Some(r.active),
-                status: r.status.as_str(),
-                updated: s.to,
+                active: Some(record.active),
+                status: record.status.as_str(),
+                updated: other_segment.to,
                 evidence: None,
                 as_of: None,
             })
@@ -539,7 +559,7 @@ pub fn snippet(text: &str, wanted: &BTreeSet<String>) -> String {
     let mut offset = 0usize;
     let mut first = None;
     for word in &words {
-        if tokens(word).iter().any(|t| wanted.contains(t)) {
+        if tokens(word).iter().any(|token| wanted.contains(token)) {
             first = Some(offset);
             break;
         }
@@ -554,7 +574,7 @@ pub fn snippet(text: &str, wanted: &BTreeSet<String>) -> String {
     // start, which keeps the end of the text in the window.
     start = start.min(total.saturating_sub(SNIPPET_CHARS - 1));
     let chars: Vec<char> = flat.chars().collect();
-    while start > 0 && start < total && chars.get(start - 1).is_some_and(|c| *c != ' ') {
+    while start > 0 && start < total && chars.get(start - 1).is_some_and(|ch| *ch != ' ') {
         start += 1;
     }
     let lead = usize::from(start > 0);
@@ -581,8 +601,8 @@ pub fn snippet(text: &str, wanted: &BTreeSet<String>) -> String {
 /// anything but letters, digits and `-`.
 pub(crate) fn words(text: &str) -> Vec<String> {
     text.to_lowercase()
-        .split(|c: char| !(c.is_alphanumeric() || c == '-'))
-        .filter(|w| !w.is_empty())
+        .split(|ch: char| !(ch.is_alphanumeric() || ch == '-'))
+        .filter(|word| !word.is_empty())
         .map(str::to_owned)
         .collect()
 }
@@ -609,10 +629,10 @@ pub(crate) fn store_docs(
 ) -> Vec<Doc> {
     let named_tags: Vec<&TagName> = words
         .iter()
-        .filter_map(|w| corpus.tags.resolve(w).map(|t| &t.name))
+        .filter_map(|word| corpus.tags.resolve(word).map(|tag| &tag.name))
         .collect();
     let mut docs: Vec<Doc> = Vec::new();
-    for (i, entry) in corpus.entries.iter().enumerate() {
+    for (other_index, entry) in corpus.entries.iter().enumerate() {
         if entry.status == EntryStatus::Forgotten || !keep_entry(entry) {
             continue;
         }
@@ -639,10 +659,10 @@ pub(crate) fn store_docs(
             order: 0,
             at: entry.updated,
             hidden: entry.status.is_hidden(),
-            origin: Origin::Entry(i),
+            origin: Origin::Entry(other_index),
         });
     }
-    for (i, record) in corpus.sessions.iter().enumerate() {
+    for (index, record) in corpus.sessions.iter().enumerate() {
         let key = format!("session:{}", record.id);
         if keep_unit(record, None) {
             docs.push(Doc {
@@ -656,10 +676,10 @@ pub(crate) fn store_docs(
                 order: 1,
                 at: record.updated,
                 hidden: !record.active,
-                origin: Origin::Header(i),
+                origin: Origin::Header(index),
             });
         }
-        for (j, segment) in record.log.iter().enumerate() {
+        for (inner_index, segment) in record.log.iter().enumerate() {
             if !keep_unit(record, Some(segment)) {
                 continue;
             }
@@ -671,7 +691,7 @@ pub(crate) fn store_docs(
                 order: 1,
                 at: segment.to,
                 hidden: !record.active,
-                origin: Origin::Segment(i, j),
+                origin: Origin::Segment(index, inner_index),
             });
         }
     }
@@ -695,10 +715,10 @@ pub(crate) fn rank(
         .zip(docs)
         .filter(|(score, _)| *score > 0.0)
         .collect();
-    ranked.sort_by(|(sa, a), (sb, b)| {
+    ranked.sort_by(|(sa, left), (sb, right)| {
         sb.total_cmp(sa)
-            .then_with(|| a.order.cmp(&b.order))
-            .then_with(|| b.at.cmp(&a.at))
+            .then_with(|| left.order.cmp(&right.order))
+            .then_with(|| right.at.cmp(&left.at))
     });
     ranked
 }
@@ -707,8 +727,8 @@ pub(crate) fn rank(
 pub(crate) fn hidden_records(ranked: &[(f64, Doc)]) -> usize {
     ranked
         .iter()
-        .filter(|(_, d)| d.hidden)
-        .map(|(_, d)| d.record.as_str())
+        .filter(|(_, doc)| doc.hidden)
+        .map(|(_, doc)| doc.record.as_str())
         .collect::<BTreeSet<_>>()
         .len()
 }
@@ -727,19 +747,19 @@ fn narrow_docs(
     let known = corpus
         .entries
         .iter()
-        .map(|e| (&e.project, e.topics.as_slice()))
+        .map(|entry| (&entry.project, entry.topics.as_slice()))
         .chain(
             corpus
                 .sessions
                 .iter()
-                .map(|r| (&r.project, r.topics.as_slice())),
+                .map(|record| (&record.project, record.topics.as_slice())),
         )
-        .chain(
-            corpus
-                .sessions
+        .chain(corpus.sessions.iter().flat_map(|record| {
+            record
+                .log
                 .iter()
-                .flat_map(|r| r.log.iter().map(move |s| (&r.project, s.topics.as_slice()))),
-        )
+                .map(move |segment| (&record.project, segment.topics.as_slice()))
+        }))
         // A group-only message has no session record, so `record_meta`
         // resolves it to its group's project; a message with a record is
         // already covered by that record.
@@ -747,17 +767,22 @@ fn narrow_docs(
             corpus
                 .messages
                 .iter()
-                .filter(|m| corpus.sessions.iter().all(|r| r.id != m.session))
-                .filter_map(|m| m.group_project.as_ref())
+                .filter(|message| {
+                    corpus
+                        .sessions
+                        .iter()
+                        .all(|record| record.id != message.session)
+                })
+                .filter_map(|message| message.group_project.as_ref())
                 .map(|project| (project, no_topics)),
         );
     for (project, topics) in known {
-        for w in words {
-            if project_named(project, w) {
+        for word in words {
+            if project_named(project, word) {
                 named_projects.insert(project.as_str().to_owned());
             }
-            if topics.iter().any(|t| t.as_str() == w) {
-                named_topics.insert(w.clone());
+            if topics.iter().any(|topic| topic.as_str() == word) {
+                named_topics.insert(word.clone());
             }
         }
     }
@@ -769,14 +794,15 @@ fn narrow_docs(
             return true;
         }
         let (project, topics) = record_meta(corpus, &doc.item.cite);
-        project.is_some_and(|p| named_projects.contains(p))
-            || topics.iter().any(|t| named_topics.contains(t.as_str()))
+        project.is_some_and(|project| named_projects.contains(project))
+            || topics
+                .iter()
+                .any(|topic| named_topics.contains(topic.as_str()))
     };
     let narrowed: Vec<bool> = docs.iter().map(keep).collect();
-    let any_match = docs
-        .iter()
-        .zip(&narrowed)
-        .any(|(d, k)| *k && d.order != 2 && d.tokens.iter().any(|t| query.contains(t)));
+    let any_match = docs.iter().zip(&narrowed).any(|(doc, kept)| {
+        *kept && doc.order != 2 && doc.tokens.iter().any(|token| query.contains(token))
+    });
     if any_match {
         let mut keep_iter = narrowed.into_iter();
         docs.retain(|_| keep_iter.next().unwrap_or(true));
@@ -788,30 +814,38 @@ fn narrow_docs(
 fn record_meta<'a>(corpus: Corpus<'a>, cite: &str) -> (Option<&'a str>, Vec<&'a Topic>) {
     if let Some(rest) = cite.strip_prefix("session:") {
         let (id, segment) = match rest.split_once('#') {
-            Some((id, n)) => (id, n.parse::<u32>().ok()),
+            Some((id, name)) => (id, name.parse::<u32>().ok()),
             None => (rest, None),
         };
-        if let Some(r) = corpus.sessions.iter().find(|r| r.id.as_str() == id) {
-            let mut topics: Vec<&Topic> = r.topics.as_slice().iter().collect();
-            if let Some(s) = segment.and_then(|n| r.segment(n)) {
-                topics.extend(s.topics.as_slice());
+        if let Some(session_record) = corpus
+            .sessions
+            .iter()
+            .find(|record| record.id.as_str() == id)
+        {
+            let mut topics: Vec<&Topic> = session_record.topics.as_slice().iter().collect();
+            if let Some(other_segment) = segment.and_then(|count| session_record.segment(count)) {
+                topics.extend(other_segment.topics.as_slice());
             }
-            return (Some(r.project.as_str()), topics);
+            return (Some(session_record.project.as_str()), topics);
         }
         // A group-only message has no catalog record: its group's project
         // is all it carries (the same one `retrieve` scopes it by).
         if let Some(project) = corpus
             .messages
             .iter()
-            .find(|m| m.session.as_str() == id)
-            .and_then(|m| m.group_project.as_ref())
+            .find(|message| message.session.as_str() == id)
+            .and_then(|message| message.group_project.as_ref())
         {
             return (Some(project.as_str()), Vec::new());
         }
-    } else if let Some(e) = corpus.entries.iter().find(|e| e.id.to_string() == cite) {
+    } else if let Some(other_entry) = corpus
+        .entries
+        .iter()
+        .find(|entry| entry.id.to_string() == cite)
+    {
         return (
-            Some(e.project.as_str()),
-            e.topics.as_slice().iter().collect(),
+            Some(other_entry.project.as_str()),
+            other_entry.topics.as_slice().iter().collect(),
         );
     }
     (None, Vec::new())
@@ -819,19 +853,25 @@ fn record_meta<'a>(corpus: Corpus<'a>, cite: &str) -> (Option<&'a str>, Vec<&'a 
 
 /// BM25 scores of `docs` for the `query` tokens, each times its weight.
 fn bm25(docs: &[Doc], query: &BTreeSet<String>) -> Vec<f64> {
-    let units: Vec<(&[String], f64)> = docs.iter().map(|d| (&d.tokens[..], d.weight)).collect();
+    let units: Vec<(&[String], f64)> = docs
+        .iter()
+        .map(|doc| (&doc.tokens[..], doc.weight))
+        .collect();
     bm25_units(&units, query)
 }
 
 /// BM25 scores of units, each its tokens and weight, for the `query` tokens,
 /// each times its weight.
 fn bm25_units(units: &[(&[String], f64)], query: &BTreeSet<String>) -> Vec<f64> {
-    let n = units.len();
-    if n == 0 {
+    let count = units.len();
+    if count == 0 {
         return Vec::new();
     }
-    let lengths: Vec<f64> = units.iter().map(|(t, _)| count_f64(t.len())).collect();
-    let average = lengths.iter().sum::<f64>() / count_f64(n);
+    let lengths: Vec<f64> = units
+        .iter()
+        .map(|(items, _)| count_f64(items.len()))
+        .collect();
+    let average = lengths.iter().sum::<f64>() / count_f64(count);
     let mut containing: BTreeMap<&str, usize> = BTreeMap::new();
     for (tokens, _) in units {
         let unique: BTreeSet<&str> = tokens.iter().map(String::as_str).collect();
@@ -847,12 +887,17 @@ fn bm25_units(units: &[(&[String], f64)], query: &BTreeSet<String>) -> Vec<f64> 
         .map(|((tokens, weight), &len)| {
             let mut score = 0.0;
             for token in query {
-                let tf = count_f64(tokens.iter().filter(|t| *t == token).count());
+                let tf = count_f64(
+                    tokens
+                        .iter()
+                        .filter(|other_token| *other_token == token)
+                        .count(),
+                );
                 if tf == 0.0 {
                     continue;
                 }
                 let df = count_f64(containing.get(token.as_str()).copied().unwrap_or(0));
-                let idf = ((count_f64(n) - df + 0.5) / (df + 0.5)).ln_1p();
+                let idf = ((count_f64(count) - df + 0.5) / (df + 0.5)).ln_1p();
                 let norm = if average > 0.0 { len / average } else { 1.0 };
                 score +=
                     idf * tf * (BM25_K1 + 1.0) / (tf + BM25_K1 * (1.0 - BM25_B + BM25_B * norm));
@@ -867,8 +912,8 @@ fn bm25_units(units: &[(&[String], f64)], query: &BTreeSet<String>) -> Vec<f64> 
     clippy::cast_precision_loss,
     reason = "BM25 document counts stay well below 2^52"
 )]
-fn count_f64(n: usize) -> f64 {
-    n as f64
+fn count_f64(count: usize) -> f64 {
+    count as f64
 }
 
 fn entry_item(entry: &Entry, user: &UserName) -> EvidenceItem {
@@ -930,9 +975,9 @@ fn entry_item(entry: &Entry, user: &UserName) -> EvidenceItem {
             format!(
                 "agent note ({}){}",
                 entry.author.name,
-                entry.handoff_mode.map_or(String::new(), |m| format!(
+                entry.handoff_mode.map_or(String::new(), |mode| format!(
                     " [handoff mode: {}]",
-                    m.as_str()
+                    mode.as_str()
                 ))
             ),
             entry.content.clone(),
@@ -982,7 +1027,7 @@ fn session_item(record: &SessionRecord, user: &UserName) -> EvidenceItem {
 /// a claim citing it is checked against its heading and text alone.
 fn segment_item(record: &SessionRecord, segment: &Segment) -> EvidenceItem {
     EvidenceItem {
-        cite: format!("session:{}#{}", record.id, segment.n),
+        cite: format!("session:{}#{}", record.id, segment.number),
         kind: "session",
         whose: "session summary".to_owned(),
         status: record.status.as_str().to_owned(),

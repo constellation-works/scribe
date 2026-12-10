@@ -75,7 +75,7 @@ fn deactivate_hides_the_session_records_why_and_audits_once() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|s| s["id"] == SESSION),
+            .any(|session| session["id"] == SESSION),
         "hidden from the list"
     );
 
@@ -156,7 +156,7 @@ fn activate_pins_and_a_pinned_session_deactivated_by_hand_is_unpinned() {
     assert_eq!(doc["active_change"]["reason"], "activated by hand");
     let commands: Vec<String> = audit(&fx)
         .iter()
-        .map(|l| l["command"].as_str().unwrap().to_owned())
+        .map(|line| line["command"].as_str().unwrap().to_owned())
         .collect();
     assert_eq!(
         commands,

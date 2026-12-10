@@ -181,7 +181,9 @@ pub(crate) fn execute<O: Audited>(
         scribe_store::Store::open(&root).preflight()?;
     }
     let runtime = cw_app::Runtime::new(root, ctx);
-    let actor = audit.as_ref().and_then(|a| a.subject.author.clone());
+    let actor = audit
+        .as_ref()
+        .and_then(|audit| audit.subject.author.clone());
     let origin = cw_app::Origin::new(ctx.surface(), actor);
     let finished = cw_app::exec::<Scribe<'_, _, O>>(&runtime, &origin, Invocation { audit, run });
     let (result, pending) = finished.into_parts();

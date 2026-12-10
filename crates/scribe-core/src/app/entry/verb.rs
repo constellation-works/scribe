@@ -211,7 +211,7 @@ impl EntryVerbs for Store {
         patch(&mut topics, &patching.add_topics, &patching.remove_topics);
         Topics::try_from(topics)
             .map(|_| ())
-            .map_err(|e| refusal(WriteRefusal::InvalidTopics, e.to_string()))
+            .map_err(|error| refusal(WriteRefusal::InvalidTopics, error.to_string()))
     }
 
     fn check_new_entry_records(&self, tag: &TagName, draft: &AgentEntry) -> Result<()> {
@@ -222,8 +222,8 @@ impl EntryVerbs for Store {
                     for session in draft
                         .related
                         .iter()
-                        .filter(|r| r.kind() == RelatedKind::Session)
-                        .filter_map(|r| r.target().parse::<SessionId>().ok())
+                        .filter(|related| related.kind() == RelatedKind::Session)
+                        .filter_map(|related| related.target().parse::<SessionId>().ok())
                     {
                         refuse_forgotten(self, &session)?;
                     }
@@ -263,7 +263,7 @@ impl EntryVerbs for Store {
             .resolve(draft.tag.as_str())
             .ok_or_else(unknown_tag)?;
         self.check_new_entry_records(&tag.name, &draft)?;
-        check_decision_redaction(&draft, &|s| redactor.mask(s))?;
+        check_decision_redaction(&draft, &|text| redactor.mask(text))?;
         if draft.spoken {
             check_spoken_tag(tag)?;
             check_spoken_quote(draft.quote.as_deref())?;
@@ -321,7 +321,9 @@ impl EntryVerbs for Store {
             let session = draft_session(&draft.related);
             let held = entries
                 .iter()
-                .filter(|e| counts_toward_cap(e, &tag.name, session.as_deref(), &author, now))
+                .filter(|entry| {
+                    counts_toward_cap(entry, &tag.name, session.as_deref(), &author, now)
+                })
                 .count();
             if held >= crate::MAX_FINDINGS_PER_SESSION {
                 return Err(refusal(
@@ -334,11 +336,11 @@ impl EntryVerbs for Store {
                 ));
             }
         }
-        let mut ids: Vec<EntryId> = entries.iter().map(|e| e.id.clone()).collect();
+        let mut ids: Vec<EntryId> = entries.iter().map(|entry| entry.id.clone()).collect();
         ids.extend(
             skipped
                 .iter()
-                .filter_map(|s| s.path.file_stem()?.to_str()?.parse().ok()),
+                .filter_map(|skipped| skipped.path.file_stem()?.to_str()?.parse().ok()),
         );
         ids.extend(tx.proposals().reserved_entry_ids()?);
         let mut entry = Entry {
@@ -401,10 +403,13 @@ impl EntryVerbs for Store {
                 if !ancestors.insert(id.clone()) {
                     continue;
                 }
-                let record_links =
-                    loaded.records.iter().filter(|r| r.id == id).flat_map(|r| &r.links);
+                let record_links = loaded
+                    .records
+                    .iter()
+                    .filter(|record| record.id == id)
+                    .flat_map(|record| &record.links);
                 let pending_links =
-                    loaded.control.get(&id).into_iter().flat_map(|c| &c.pending_links);
+                    loaded.control.get(&id).into_iter().flat_map(|control| &control.pending_links);
                 pending.extend(record_links.chain(pending_links)
                     .filter(|link| link.kind == crate::LinkType::Continues)
                     .map(|link| link.session.clone()));
@@ -460,7 +465,7 @@ impl EntryVerbs for Store {
                     "only an active entry can be updated",
                 ));
             }
-            patch_decision(&mut entry, &patching, &|s| redactor.mask(s))?;
+            patch_decision(&mut entry, &patching, &|text| redactor.mask(text))?;
             if let Some(content) = patching.content {
                 if entry.author.kind != AuthorKind::Agent {
                     return Err(refusal(
@@ -491,7 +496,7 @@ impl EntryVerbs for Store {
             let mut topics = entry.topics.as_slice().to_vec();
             patch(&mut topics, &patching.add_topics, &patching.remove_topics);
             entry.topics = Topics::try_from(topics)
-                .map_err(|e| refusal(WriteRefusal::InvalidTopics, e.to_string()))?;
+                .map_err(|error| refusal(WriteRefusal::InvalidTopics, error.to_string()))?;
             check_handoff_related_update(&entry, &patching.add_related, &patching.remove_related)?;
             patch(
                 &mut entry.related,
@@ -577,7 +582,7 @@ impl EntryVerbs for Store {
             let before = proposals.clone();
             let forgotten =
                 crate::consistency::forget(&target.id, &mut proposals, &mut entries, now);
-            let entry = entries.into_iter().find(|e| e.id == target.id);
+            let entry = entries.into_iter().find(|entry| entry.id == target.id);
             let (crate::consistency::Settled::Forgotten(_), Some(mut entry)) = (forgotten, entry)
             else {
                 // Resolved above and not forgotten, but not in the listing: a
@@ -674,7 +679,7 @@ impl EntryVerbs for Store {
         self.write(|tx| {
             let mut entry = tx.entries().resolve(id)?;
             let state = check_unsettled_item(&entry)?;
-            let choice = entry.item.as_ref().is_some_and(|i| !i.options.is_empty());
+            let choice = entry.item.as_ref().is_some_and(|item| !item.options.is_empty());
             if choice && state != ItemState::Answered {
                 return Err(refusal(
                     WriteRefusal::NotAnswered,
@@ -711,7 +716,7 @@ impl EntryVerbs for Store {
             .all()?
             .0
             .iter()
-            .any(|e| unfilled(e, session)))
+            .any(|entry| unfilled(entry, session)))
     }
 
     fn fill_cite_messages(
@@ -725,9 +730,13 @@ impl EntryVerbs for Store {
         }
         self.write(|tx| {
             let (mut entries, _) = tx.entries().all()?;
-            entries.sort_by(|a, b| a.created.cmp(&b.created).then_with(|| a.id.cmp(&b.id)));
+            entries.sort_by(|left, right| {
+                left.created
+                    .cmp(&right.created)
+                    .then_with(|| left.id.cmp(&right.id))
+            });
             let mut filled = Vec::new();
-            for mut entry in entries.into_iter().filter(|e| unfilled(e, session)) {
+            for mut entry in entries.into_iter().filter(|entry| unfilled(entry, session)) {
                 let Some(cite) = entry.cite.as_mut() else {
                     continue;
                 };
@@ -797,7 +806,10 @@ fn check_settling_decision(tx: &Tx<'_>, decision: &EntryId, item: &EntryId) -> R
         Err(crate::Error::EntryNotFound { .. }) => return Err(invalid()),
         result => result?,
     };
-    let settles = entry.decision.as_ref().and_then(|d| d.settles.as_ref());
+    let settles = entry
+        .decision
+        .as_ref()
+        .and_then(|decision| decision.settles.as_ref());
     if entry.status != EntryStatus::Active || settles != Some(item) {
         return Err(invalid());
     }
@@ -809,5 +821,5 @@ fn unfilled(entry: &Entry, session: &SessionId) -> bool {
     entry
         .cite
         .as_ref()
-        .is_some_and(|c| &c.session == session && c.message.is_none())
+        .is_some_and(|cite| &cite.session == session && cite.message.is_none())
 }

@@ -33,14 +33,14 @@ pub(super) struct Agy {
 }
 
 impl Agy {
-    pub(super) fn new(f: &Fixture) -> Self {
-        let dir = f
+    pub(super) fn new(fixture: &Fixture) -> Self {
+        let dir = fixture
             .home()
             .join(".gemini/antigravity/brain")
             .join(ID)
             .join(".system_generated/logs");
-        f.create_private_dir_all(&dir);
-        let cwd = f.elsewhere("work/scribe");
+        fixture.create_private_dir_all(&dir);
+        let cwd = fixture.elsewhere("work/scribe");
         std::fs::create_dir_all(&cwd).unwrap();
         Self {
             path: dir.join("transcript.jsonl"),
@@ -50,18 +50,18 @@ impl Agy {
     }
 
     /// Run `hook <verb>` on `payload`; its stdout is always one JSON object.
-    pub(super) fn hook(f: &Fixture, verb: &str, payload: &Value) -> Value {
-        let out = f.check(
+    pub(super) fn hook(fixture: &Fixture, verb: &str, payload: &Value) -> Value {
+        let out = fixture.check(
             &["hook", verb],
             Success.stdin(payload.to_string().as_bytes()),
         );
         let text = support::text(&out.stdout);
         assert_eq!(text.lines().count(), 1, "{text}");
-        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"))
+        serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}: {text}"))
     }
 
     pub(super) fn write(&self) {
-        let body: String = self.rows.iter().map(|r| format!("{r}\n")).collect();
+        let body: String = self.rows.iter().map(|row| format!("{row}\n")).collect();
         std::fs::write(&self.path, body).unwrap();
         support::make_private(&self.path);
     }
@@ -81,9 +81,9 @@ impl Agy {
     }
 
     /// A `PreInvocation` payload for invocation `n` of the turn.
-    pub(super) fn invocation(&self, last: &str, n: u64) -> Value {
+    pub(super) fn invocation(&self, last: &str, count: u64) -> Value {
         let mut payload = self.payload("PreInvocation", last);
-        payload["invocationNum"] = json!(n);
+        payload["invocationNum"] = json!(count);
         payload["initialNumSteps"] = json!(self.rows.len());
         payload
     }
@@ -144,8 +144,8 @@ pub(super) fn user_markdown(reply: &Value) -> &str {
         .unwrap_or_else(|| panic!("{reply}"))
 }
 
-pub(super) fn marks_json(f: &Fixture) -> Vec<Value> {
-    match support::exported(&f.root(), "marks.json") {
+pub(super) fn marks_json(fixture: &Fixture) -> Vec<Value> {
+    match support::exported(&fixture.root(), "marks.json") {
         Some(doc) => serde_json::from_str::<Value>(&doc).unwrap()["marks"]
             .as_array()
             .unwrap()
@@ -154,9 +154,9 @@ pub(super) fn marks_json(f: &Fixture) -> Vec<Value> {
     }
 }
 
-pub(super) fn open_proposal(f: &Fixture) {
+pub(super) fn open_proposal(fixture: &Fixture) {
     support::seed_records(
-        &f.root(),
+        &fixture.root(),
         &[r#"{
   "format": 33,
   "proposals": [

@@ -19,14 +19,14 @@ pub fn normalize(text: &str) -> String {
     let composed: String = text.replace("\r\n", "\n").nfc().collect();
     let mut out = String::with_capacity(composed.len());
     let mut in_space = false;
-    for c in composed.chars() {
-        if c.is_whitespace() {
+    for ch in composed.chars() {
+        if ch.is_whitespace() {
             if !in_space {
                 out.push(' ');
             }
             in_space = true;
         } else {
-            out.push(c);
+            out.push(ch);
             in_space = false;
         }
     }

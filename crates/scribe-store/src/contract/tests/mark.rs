@@ -12,7 +12,7 @@ fn a_mark_record_is_consistent_only_with_the_fields_its_outcome_has() {
         prompt_sha256: "0".repeat(64),
         marker: 1,
         outcome,
-        entry: entry.map(|e| e.parse().unwrap()),
+        entry: entry.map(|entry| entry.parse().unwrap()),
         code: code.map(str::to_owned),
         attempts: 1,
         at: datetime!(2026-11-21 10:00 UTC),

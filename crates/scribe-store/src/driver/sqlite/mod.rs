@@ -72,7 +72,7 @@ pub(crate) fn database_exists(root: &Path, wait: Duration) -> Result<bool> {
     match database(root, wait).read() {
         Ok(_) => Ok(true),
         Err(cw_sqlite::Error::Missing { .. }) => Ok(false),
-        Err(e) => Err(from_sqlite_error(e, started)),
+        Err(error) => Err(from_sqlite_error(error, started)),
     }
 }
 
@@ -80,7 +80,7 @@ pub(crate) fn database_exists(root: &Path, wait: Duration) -> Result<bool> {
 /// stable code, sentence, and elapsed lock wait.
 pub(crate) fn from_sqlite_error(error: cw_sqlite::Error, started: Instant) -> Error {
     match error {
-        cw_sqlite::Error::File(e) => Error::from(e),
+        cw_sqlite::Error::File(error) => Error::from(error),
         cw_sqlite::Error::Missing { path } => Error::io(
             "open",
             path,
@@ -131,7 +131,10 @@ pub(crate) fn from_sqlite_error(error: cw_sqlite::Error, started: Instant) -> Er
             source: match source {
                 Some(source) => Box::new(source),
                 None => {
-                    let files: Vec<_> = missing.iter().map(|f| f.display().to_string()).collect();
+                    let files: Vec<_> = missing
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect();
                     format!("write-ahead log files missing: {}", files.join(", ")).into()
                 }
             },
@@ -157,20 +160,23 @@ pub(crate) fn from_sqlite_error(error: cw_sqlite::Error, started: Instant) -> Er
 /// A missing or empty database reads as `T::default()`.
 pub(crate) fn read<T: Default>(
     root: &Path,
-    f: impl FnOnce(&Connection, u32, &Path) -> Result<T>,
+    operation: impl FnOnce(&Connection, u32, &Path) -> Result<T>,
 ) -> Result<(T, bool)> {
     let path = root.join(DB_FILE);
     // Inside a store write on this thread, read what it has written so far.
     if let Some(writer) = scope::active(root) {
-        return Ok((f(&writer, writer.version(), &path)?, false));
+        return Ok((operation(&writer, writer.version(), &path)?, false));
     }
     let started = Instant::now();
     let reader = match database(root, DEFAULT_LOCK_WAIT).read() {
         Ok(reader) => reader,
         Err(cw_sqlite::Error::Missing { .. }) => return Ok((T::default(), false)),
-        Err(e) => return Err(from_sqlite_error(e, started)),
+        Err(error) => return Err(from_sqlite_error(error, started)),
     };
-    Ok((f(&reader, reader.version(), &path)?, reader.immutable()))
+    Ok((
+        operation(&reader, reader.version(), &path)?,
+        reader.immutable(),
+    ))
 }
 
 /// A read-write connection opened and migrated through `cw-sqlite`. Inside a
@@ -188,7 +194,7 @@ pub fn open_new_writer(root: &Path, wait: Duration) -> Result<SqliteWriter> {
     let started = Instant::now();
     database(root, wait)
         .open_writer()
-        .map_err(|e| from_sqlite_error(e, started))
+        .map_err(|error| from_sqlite_error(error, started))
 }
 
 /// Empty the WAL after a forget committed (`TRUNCATE`), so the deleted
@@ -210,7 +216,7 @@ pub(crate) fn truncate_wal(writer: &SqliteWriter, path: &Path) -> Result<()> {
             );
             Ok(())
         }
-        Err(e) => Err(from_sqlite_error(e, started)),
+        Err(error) => Err(from_sqlite_error(error, started)),
     }
 }
 
@@ -231,7 +237,7 @@ pub(crate) fn truncate_wal_of(root: &Path, wait: Duration) -> Result<()> {
             );
             Ok(())
         }
-        Err(e) => Err(from_sqlite_error(e, started)),
+        Err(error) => Err(from_sqlite_error(error, started)),
     }
 }
 
@@ -247,16 +253,19 @@ pub(crate) fn write_error(
     action: &'static str,
     path: &Path,
     started: Instant,
-    e: rusqlite::Error,
+    error: rusqlite::Error,
 ) -> Error {
-    from_sqlite_error(cw_sqlite::Error::sqlite(action, path, e), started)
+    from_sqlite_error(cw_sqlite::Error::sqlite(action, path, error), started)
 }
 
 /// A database failure `action` on `path`, as the store reports it: busy or
 /// locked is [`Error::Locked`], not-a-database or damaged is
 /// [`Error::Corrupt`], anything else a database error.
-pub fn db_error(action: &'static str, path: &Path, e: rusqlite::Error) -> Error {
-    from_sqlite_error(cw_sqlite::Error::sqlite(action, path, e), Instant::now())
+pub fn db_error(action: &'static str, path: &Path, error: rusqlite::Error) -> Error {
+    from_sqlite_error(
+        cw_sqlite::Error::sqlite(action, path, error),
+        Instant::now(),
+    )
 }
 
 /// The schema version and store id of the database under `root`, for
@@ -268,7 +277,7 @@ pub fn meta(root: &Path) -> Result<Option<(u32, String)>> {
     let reader = match database(root, DEFAULT_LOCK_WAIT).read() {
         Ok(reader) => reader,
         Err(cw_sqlite::Error::Missing { .. }) => return Ok(None),
-        Err(e) => return Err(from_sqlite_error(e, started)),
+        Err(error) => return Err(from_sqlite_error(error, started)),
     };
     let version = reader.version();
     let id: Option<String> = reader
@@ -276,14 +285,14 @@ pub fn meta(root: &Path) -> Result<Option<(u32, String)>> {
             row.get(0)
         })
         .map(Some)
-        .or_else(|e| {
-            if matches!(e, rusqlite::Error::QueryReturnedNoRows) {
+        .or_else(|error| {
+            if matches!(error, rusqlite::Error::QueryReturnedNoRows) {
                 Ok(None)
             } else {
-                Err(e)
+                Err(error)
             }
         })
-        .map_err(|e| db_error("read", &path, e))?;
+        .map_err(|error| db_error("read", &path, error))?;
     Ok(Some((version, id.unwrap_or_default())))
 }
 
@@ -293,5 +302,5 @@ pub fn meta(root: &Path) -> Result<Option<(u32, String)>> {
 pub fn execute(root: &Path, sql: &str) -> Result<()> {
     let conn = open_writer(root, Duration::from_secs(5))?;
     conn.execute_batch(sql)
-        .map_err(|e| db_error("run", &root.join(DB_FILE), e))
+        .map_err(|error| db_error("run", &root.join(DB_FILE), error))
 }

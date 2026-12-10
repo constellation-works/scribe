@@ -401,10 +401,10 @@ fn refresh_rejects_invalid_clear_ancestry_and_reports_failed_link() {
 fn refresh_clear_ancestry_is_limited_to_sixteen_hops() {
     let fx = Fixture::new();
     let ids: Vec<String> = (0..18)
-        .map(|n| format!("00000000-0000-4000-8000-{n:012x}"))
+        .map(|count| format!("00000000-0000-4000-8000-{count:012x}"))
         .collect();
-    for n in 0..17 {
-        clear_transcript(&fx, &ids[n], &[&ids[n + 1]]);
+    for count in 0..17 {
+        clear_transcript(&fx, &ids[count], &[&ids[count + 1]]);
     }
     Transcript::new(&fx, &ids[17]).write(&[("u", "user", "A typed turn")]);
     let accepted = try_refresh(&fx, &ids[2]);
@@ -526,10 +526,10 @@ fn refresh_follows_a_refreshed_ranks_clear_edge_before_its_launch_edge() {
 fn refresh_launch_branches_share_the_transcript_budget() {
     let fx = Fixture::new();
     let ids: Vec<String> = (0..16)
-        .map(|n| format!("10000000-0000-4000-8000-{n:012x}"))
+        .map(|count| format!("10000000-0000-4000-8000-{count:012x}"))
         .collect();
-    for n in 0..14 {
-        clear_transcript(&fx, &ids[n], &[&ids[n + 1]]);
+    for count in 0..14 {
+        clear_transcript(&fx, &ids[count], &[&ids[count + 1]]);
     }
     clear_transcript(&fx, &ids[14], &[]);
     Transcript::new(&fx, &ids[15]).write(&[("u", "user", "A typed turn")]);
@@ -549,11 +549,11 @@ fn refresh_launch_branches_share_the_transcript_budget() {
 fn refresh_clear_and_launch_edges_share_the_sixteen_hop_limit() {
     let fx = Fixture::new();
     let ids: Vec<String> = (0..18)
-        .map(|n| format!("00000000-0000-4000-8000-{n:012x}"))
+        .map(|count| format!("00000000-0000-4000-8000-{count:012x}"))
         .collect();
-    for n in 0..17 {
-        let via = if n % 2 == 0 { "launch" } else { "clear" };
-        ancestry_transcript(&fx, &ids[n], &[(via, ids[n + 1].as_str())]);
+    for count in 0..17 {
+        let via = if count % 2 == 0 { "launch" } else { "clear" };
+        ancestry_transcript(&fx, &ids[count], &[(via, ids[count + 1].as_str())]);
     }
     Transcript::new(&fx, &ids[17]).write(&[("u", "user", "A typed turn")]);
     let accepted = try_refresh(&fx, &ids[2]);

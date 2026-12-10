@@ -12,9 +12,9 @@ use crate::marker::{self as capture, Parsed, Refusal};
 fn parse(prompt: &str) -> Vec<(u32, &'static str)> {
     capture::scan(prompt)
         .into_iter()
-        .map(|p| match p {
-            Parsed::Settle(s) => (s.line, "settle"),
-            Parsed::Refused(r) => (r.line, r.reason.code()),
+        .map(|parsed| match parsed {
+            Parsed::Settle(settling) => (settling.line, "settle"),
+            Parsed::Refused(refused) => (refused.line, refused.reason.code()),
         })
         .collect()
 }
@@ -96,8 +96,8 @@ fn bare_hashtags_and_lookalikes_are_not_instructions() {
 fn settles(prompt: &str) -> Vec<Settle> {
     capture::scan(prompt)
         .into_iter()
-        .filter_map(|p| match p {
-            Parsed::Settle(s) => Some(s.action),
+        .filter_map(|parsed| match parsed {
+            Parsed::Settle(settling) => Some(settling.action),
             Parsed::Refused(_) => None,
         })
         .collect()
@@ -338,7 +338,7 @@ fn a_settling_verb_a_bad_opener_and_a_fourth_marker_are_refused_before_any_call(
     assert_eq!(opener[0].problem, Some(MarkProblem::BadOpener));
     let four = annotation::marks("a #scribe b #scribe c #scribe d #scribe");
     assert_eq!(four.len(), 4);
-    assert!(four[..3].iter().all(|m| m.problem.is_none()));
+    assert!(four[..3].iter().all(|mark| mark.problem.is_none()));
     assert_eq!(four[3].problem, Some(MarkProblem::TooMany));
     assert_eq!(MarkProblem::TooMany.code(), "too_many_marks");
 }

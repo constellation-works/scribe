@@ -56,8 +56,12 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
         date: crate::record::nullable_date::format(date),
         title: title.to_owned(),
     };
-    let session_ids = inputs.sessions.iter().map(|s| s.id.clone()).collect();
-    let passed_stems = inputs.passed.iter().map(|n| n.stem.clone()).collect();
+    let session_ids = inputs
+        .sessions
+        .iter()
+        .map(|session| session.id.clone())
+        .collect();
+    let passed_stems = inputs.passed.iter().map(|item| item.stem.clone()).collect();
     let cursor_to = inputs.cursor_to.map(|(at, session)| RefreshCursor {
         at,
         session: session.to_string(),
@@ -75,22 +79,22 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
         now: inputs
             .now
             .iter()
-            .map(|n| item_ctx(&n.stem, n.date, &n.title))
+            .map(|item| item_ctx(&item.stem, item.date, &item.title))
             .collect(),
         passed: inputs
             .passed
             .iter()
-            .map(|n| PassedItem {
-                stem: n.stem.to_string(),
-                date: crate::record::nullable_date::format(n.date),
-                title: n.title.clone(),
-                outcome: n.closed.as_ref().map(|closed| closed.outcome),
+            .map(|item| PassedItem {
+                stem: item.stem.to_string(),
+                date: crate::record::nullable_date::format(item.date),
+                title: item.title.clone(),
+                outcome: item.closed.as_ref().map(|closed| closed.outcome),
             })
             .collect(),
         milestones: inputs
             .milestones
             .iter()
-            .map(|m| item_ctx(&m.stem, m.date, &m.title))
+            .map(|milestone| item_ctx(&milestone.stem, milestone.date, &milestone.title))
             .collect(),
         preferences: inputs.preferences,
         user_noun: config.user.noun().to_owned(),
@@ -167,7 +171,7 @@ pub(super) fn check_deterministic<E>(prepared: PreparedRefresh) -> Result<(), Er
         corrections: prepared
             .inputs
             .as_ref()
-            .is_some_and(|i| i.corrections.is_some()),
+            .is_some_and(|inputs| inputs.corrections.is_some()),
         passed: prepared.passed_stems.len(),
     })
 }

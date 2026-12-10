@@ -209,7 +209,11 @@ fn search_ranks_by_bm25_and_matches_a_stem_as_a_word_prefix() {
         )
         .unwrap();
     let found = store.search_messages(&tokens("merges")).unwrap();
-    let ids: Vec<&str> = found.matches.iter().map(|m| m.message.as_str()).collect();
+    let ids: Vec<&str> = found
+        .matches
+        .iter()
+        .map(|matched| matched.message.as_str())
+        .collect();
     assert_eq!(ids, ["m-2", "m-1"]);
     assert!(found.matches[0].score > found.matches[1].score);
     assert!(store.search_messages(&[]).unwrap().matches.is_empty());
@@ -239,7 +243,9 @@ fn messages_are_redacted_before_they_are_written() {
     for name in [DB_FILE, "scribe.db-wal"] {
         let bytes = std::fs::read(dir.path().join(name)).unwrap();
         assert!(
-            !bytes.windows(SECRET.len()).any(|w| w == SECRET.as_bytes()),
+            !bytes
+                .windows(SECRET.len())
+                .any(|bytes| bytes == SECRET.as_bytes()),
             "{name} holds the secret"
         );
     }
@@ -398,12 +404,12 @@ fn the_memory_tables_hold_their_constraints() {
     store
         .write_messages(&[message("s-1", "m-1", "hackathon")], &Redactor::default())
         .unwrap();
-    for n in 1..=5 {
+    for count in 1..=5 {
         db::execute(
             dir.path(),
             &format!(
                 "INSERT INTO now_pending (session, message, subject, text, created)
-                 VALUES ('s-1', 'm-{n}', 'subject {n}', 'joining', '2026-11-01T10:00:00Z')"
+                 VALUES ('s-1', 'm-{count}', 'subject {count}', 'joining', '2026-11-01T10:00:00Z')"
             ),
         )
         .unwrap();
@@ -468,7 +474,7 @@ fn a_read_only_root_reads_through_its_wal_files_or_else_as_a_read_only_copy() {
     let found = Store::open(copy.path()).search_messages(&tokens("merge"));
     let left: Vec<_> = std::fs::read_dir(copy.path())
         .unwrap()
-        .map(|e| e.unwrap().file_name())
+        .map(|result| result.unwrap().file_name())
         .collect();
     chmod(copy.path(), 0o700);
     let found = found.unwrap();
@@ -521,12 +527,12 @@ fn child_writes_windows() {
         return;
     };
     let store = Store::open(Path::new(&root)).with_lock_wait(Duration::from_secs(20));
-    for w in 0..WINDOWS {
+    for other_window in 0..WINDOWS {
         let window: Vec<NewMessage> = (0..3)
-            .map(|n| {
+            .map(|count| {
                 message(
                     &format!("s-{id}"),
-                    &format!("m-{w}-{n}"),
+                    &format!("m-{other_window}-{count}"),
                     "merge queue turn",
                 )
             })
@@ -607,7 +613,7 @@ fn a_forget_deletes_its_messages_and_leaves_no_trace_in_the_database_or_its_wal(
     for name in [DB_FILE, "scribe.db-wal"] {
         let bytes = std::fs::read(dir.path().join(name)).unwrap();
         assert!(
-            !bytes.windows(8).any(|w| w == b"zanzibar"),
+            !bytes.windows(8).any(|bytes| bytes == b"zanzibar"),
             "{name} still holds the forgotten text"
         );
     }
@@ -657,7 +663,7 @@ fn project_group_slug_joins_and_inherits() {
     assert_eq!(group.id, id);
     assert_eq!(group.kind, "project");
     assert_eq!(group.seats.len(), 2);
-    assert!(group.seats.iter().all(|s| s.role == "member"));
+    assert!(group.seats.iter().all(|seat| seat.role == "member"));
     assert!(group.closed.is_none());
     store
         .capture_group_turns(
@@ -821,7 +827,7 @@ fn project_group_automatic_seat_avoids_every_taken_name() {
         .unwrap()
         .seats
         .into_iter()
-        .map(|s| (s.name, s.transcripts.len()))
+        .map(|seat| (seat.name, seat.transcripts.len()))
         .collect();
     names.sort();
     assert_eq!(
@@ -918,7 +924,9 @@ fn claude_capture_rejects_a_stale_snapshot_before_advancing_progress() {
     let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
     for table in ["group_claude_progress", "group_claude_seen"] {
         let count: i64 = conn
-            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(count, 0, "{table}");
     }
@@ -1070,19 +1078,19 @@ fn a_restored_seat_with_a_cursor_excludes_turns_typed_during_displacement() {
     let during = row("during", now - hour / 2, "orchid claude during");
     let after = row("after", now + hour, "orchid claude restored");
     let codex_first = {
-        let mut m = message("restored-codex", "c-1", "orchid codex first");
-        m.at = T0;
-        m
+        let mut new_message = message("restored-codex", "c-1", "orchid codex first");
+        new_message.at = T0;
+        new_message
     };
     let codex_during = {
-        let mut m = message("restored-codex", "c-2", "orchid codex during");
-        m.at = now - hour / 2;
-        m
+        let mut new_message = message("restored-codex", "c-2", "orchid codex during");
+        new_message.at = now - hour / 2;
+        new_message
     };
     let codex_after = {
-        let mut m = message("restored-codex", "c-3", "orchid codex restored");
-        m.at = now + hour;
-        m
+        let mut new_message = message("restored-codex", "c-3", "orchid codex restored");
+        new_message.at = now + hour;
+        new_message
     };
     // Backfilled members keep a cursor; each holds its own seat.
     store
@@ -1110,7 +1118,7 @@ fn a_restored_seat_with_a_cursor_excludes_turns_typed_during_displacement() {
             .query_row(
                 "SELECT seat FROM group_members WHERE session = ?1",
                 [session.as_str()],
-                |r| r.get(0),
+                |row| row.get(0),
             )
             .unwrap();
         crate::Label::sanitized(&seat, "member")
@@ -1319,7 +1327,7 @@ fn forgetting_the_seat_holder_restarts_the_restored_holders_capture_window() {
             .query_row(
                 "SELECT seat FROM group_members WHERE session = ?1",
                 [session.as_str()],
-                |r| r.get(0),
+                |row| row.get(0),
             )
             .unwrap();
         crate::Label::sanitized(&seat, "member")
@@ -1531,7 +1539,7 @@ fn forgetting_a_non_holder_preserves_the_active_holders_capture_state() {
             .query_row(
                 "SELECT seat FROM group_members WHERE session = ?1",
                 [session.as_str()],
-                |r| r.get(0),
+                |row| row.get(0),
             )
             .unwrap();
         crate::Label::sanitized(&seat, "member")
@@ -1577,14 +1585,14 @@ fn forgetting_a_non_holder_preserves_the_active_holders_capture_state() {
     let a_first = claude_row("a-1", active_joined_at, "orchid active claude first");
     let a_late = claude_row("a-2", late_turn_at, "orchid active claude late");
     let c_first = {
-        let mut m = message("active-codex", "ac-1", "orchid active codex first");
-        m.at = active_joined_at;
-        m
+        let mut new_message = message("active-codex", "ac-1", "orchid active codex first");
+        new_message.at = active_joined_at;
+        new_message
     };
     let c_late = {
-        let mut m = message("active-codex", "ac-2", "orchid active codex late");
-        m.at = late_turn_at;
-        m
+        let mut new_message = message("active-codex", "ac-2", "orchid active codex late");
+        new_message.at = late_turn_at;
+        new_message
     };
 
     // Establish cursors and progress on both active holders before forgetting
@@ -1833,14 +1841,14 @@ fn project_group_join_returns_error_promptly_when_seat_lookup_fails() {
 
     let conn = rusqlite::Connection::open(dir.path().join(DB_FILE)).unwrap();
     let member_count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM group_members", [], |r| r.get(0))
+        .query_row("SELECT COUNT(*) FROM group_members", [], |row| row.get(0))
         .unwrap();
     assert_eq!(member_count, 1);
     let second_rows: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM group_members WHERE session = ?1",
             [second.as_str()],
-            |r| r.get(0),
+            |row| row.get(0),
         )
         .unwrap();
     assert_eq!(second_rows, 0);
@@ -1848,7 +1856,7 @@ fn project_group_join_returns_error_promptly_when_seat_lookup_fails() {
         .query_row(
             "SELECT COUNT(*) FROM groups WHERE slug = 'new-group'",
             [],
-            |r| r.get(0),
+            |row| row.get(0),
         )
         .unwrap();
     assert_eq!(new_groups, 0);
@@ -1918,7 +1926,7 @@ fn an_empty_join_snapshot_keeps_the_first_turn_appended_before_the_join_commits(
     let stored: Vec<String> = conn
         .prepare("SELECT message FROM messages WHERE session = ?1 ORDER BY message")
         .unwrap()
-        .query_map([session.as_str()], |r| r.get(0))
+        .query_map([session.as_str()], |row| row.get(0))
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
@@ -1971,7 +1979,7 @@ fn a_join_backfill_takes_only_the_joining_sessions_own_user_turns() {
             "SELECT (SELECT COUNT(*) FROM group_members WHERE session = ?1)
                   + (SELECT COUNT(*) FROM messages)",
             [session.as_str()],
-            |r| r.get(0),
+            |row| row.get(0),
         )
         .unwrap();
     assert_eq!(rows, 0);
@@ -2298,42 +2306,42 @@ fn group_rows_read_pending_write_and_commit() {
         project: crate::Project::sanitized("checkout"),
         related: Vec::new(),
     };
-    let n = store
+    let other_count = store
         .write(|tx| {
             tx.groups().rows("write group in", |rows| {
-                let n = rows.insert_group(&draft, &opener, T0)?;
-                assert!(rows.header(n)?.unwrap().open);
+                let count = rows.insert_group(&draft, &opener, T0)?;
+                assert!(rows.header(count)?.unwrap().open);
                 assert!(
                     store
                         .read()
                         .groups()
-                        .read_rows(|read| Ok(read.header(n)?.unwrap().open))?
+                        .read_rows(|read| Ok(read.header(count)?.unwrap().open))?
                 );
                 assert!(
                     store
                         .read()
                         .groups()
                         .read_rows_in_tx("read pending group from", |read| {
-                            Ok(read.header(n)?.unwrap().open)
+                            Ok(read.header(count)?.unwrap().open)
                         })?
                 );
-                rows.set_closed(n, T0, Some("done"))?;
-                assert!(!rows.header(n)?.unwrap().open);
+                rows.set_closed(count, T0, Some("done"))?;
+                assert!(!rows.header(count)?.unwrap().open);
                 assert!(
                     !store
                         .read()
                         .groups()
-                        .read_rows(|read| Ok(read.header(n)?.unwrap().open))?
+                        .read_rows(|read| Ok(read.header(count)?.unwrap().open))?
                 );
                 assert!(
                     !store
                         .read()
                         .groups()
                         .read_rows_in_tx("read closing group from", |read| {
-                            Ok(read.header(n)?.unwrap().open)
+                            Ok(read.header(count)?.unwrap().open)
                         })?
                 );
-                Ok(n)
+                Ok(count)
             })
         })
         .unwrap();
@@ -2341,7 +2349,7 @@ fn group_rows_read_pending_write_and_commit() {
         !store
             .read()
             .groups()
-            .read_rows(|rows| Ok(rows.header(n)?.unwrap().open))
+            .read_rows(|rows| Ok(rows.header(other_count)?.unwrap().open))
             .unwrap()
     );
     assert!(
@@ -2349,7 +2357,7 @@ fn group_rows_read_pending_write_and_commit() {
             .read()
             .groups()
             .read_rows_in_tx("read committed group from", |rows| {
-                Ok(rows.header(n)?.unwrap().open)
+                Ok(rows.header(other_count)?.unwrap().open)
             })
             .unwrap()
     );

@@ -208,7 +208,7 @@ pub fn forget(
     entries: &mut [Entry],
     now: OffsetDateTime,
 ) -> Settled {
-    let Some(entry) = entries.iter_mut().find(|e| e.id == *id) else {
+    let Some(entry) = entries.iter_mut().find(|entry| entry.id == *id) else {
         return Settled::Refused(SettleRefusal::NoEntry(id.clone()));
     };
     if entry.status == EntryStatus::Forgotten {
@@ -265,7 +265,11 @@ pub(crate) fn forget_proposals(id: &EntryId, proposals: &mut [Proposal]) -> bool
                 instruction.quote = None;
             }
         }
-        for quote in proposal.quotes.iter_mut().filter(|q| q.entry == *id) {
+        for quote in proposal
+            .quotes
+            .iter_mut()
+            .filter(|quote| quote.entry == *id)
+        {
             quote.text.clear();
         }
         if *proposal != before {
@@ -285,16 +289,16 @@ pub fn state(entry: &Entry, pickups: &[Pickup], now: OffsetDateTime) -> ActionSt
     let past_cancel_window = cancel_window_ends.is_none_or(|ends| now >= ends);
     let mut mine: Vec<Pickup> = pickups
         .iter()
-        .filter(|p| p.entry == entry.id)
+        .filter(|pickup| pickup.entry == entry.id)
         .cloned()
         .collect();
-    mine.sort_by_key(|p| p.at);
+    mine.sort_by_key(|pickup| pickup.at);
     ActionState {
         age: now - entry.created,
         cancel_window_ends,
         past_cancel_window,
         picked_up: !mine.is_empty(),
-        rejected: mine.iter().any(|p| p.rejected),
+        rejected: mine.iter().any(|pickup| pickup.rejected),
         pickups: mine,
     }
 }
@@ -316,7 +320,7 @@ pub fn stuck(
             && tags.action(&entry.tag).is_some()
             && !crate::voice::is_pass_captured(entry)
             && now - entry.created >= STUCK_AFTER
-            && !pickups.iter().any(|p| p.entry == entry.id)
+            && !pickups.iter().any(|pickup| pickup.entry == entry.id)
         {
             *counts.entry(entry.tag.clone()).or_default() += 1;
         }
@@ -482,7 +486,7 @@ pub fn check_spoken_quote(quote: Option<&str>) -> Result<()> {
             WriteRefusal::QuoteRequired,
             "--spoken requires the user's words: pass --quote '<their words>' and --related session:<id>",
         )),
-        Some(q) if q.trim().is_empty() => Err(refusal(
+        Some(query) if query.trim().is_empty() => Err(refusal(
             WriteRefusal::QuoteRequired,
             "--quote must not be empty",
         )),
@@ -587,8 +591,8 @@ pub fn check_evidence(def: &crate::TagDef, evidence: Option<&str>) -> Result<()>
 pub fn draft_session(related: &[crate::Related]) -> Option<String> {
     related
         .iter()
-        .find(|r| r.kind() == crate::RelatedKind::Session)
-        .map(|r| r.target().to_owned())
+        .find(|related| related.kind() == crate::RelatedKind::Session)
+        .map(|related| related.target().to_owned())
 }
 
 /// Whether `entry` counts against this write's per-session finding cap:

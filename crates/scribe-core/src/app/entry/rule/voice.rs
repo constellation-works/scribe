@@ -198,10 +198,10 @@ pub fn instructed_line_with_time(
     time: &str,
 ) -> String {
     let quoted = quote
-        .map(|q| {
+        .map(|quote| {
             format!(
                 " \"{}\"",
-                q.split_whitespace().collect::<Vec<_>>().join(" ")
+                quote.split_whitespace().collect::<Vec<_>>().join(" ")
             )
         })
         .unwrap_or_default();

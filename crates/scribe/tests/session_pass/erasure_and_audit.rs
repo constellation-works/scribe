@@ -1,11 +1,11 @@
 #[test]
 fn forget_clears_quote_window_retirement_reason_and_admitted_matched_through_cli() {
-    let s = Setup::new();
+    let setup = Setup::new();
     // Configure a wildcard trigger so `admitted.matched` carries words from
     // Daniel's turn that must be erased on `#scribe forget`.
-    s.config("[tags.preferences.capture]\ntriggers = [\"always * checked\"]\n");
+    setup.config("[tags.preferences.capture]\ntriggers = [\"always * checked\"]\n");
     let candidate_quote = "I always keep secret-matched-word checked before merging.";
-    s.write(
+    setup.write(
         ON,
         &[
             line("user", "u-1", candidate_quote),
@@ -17,13 +17,13 @@ fn forget_clears_quote_window_retirement_reason_and_admitted_matched_through_cli
             ),
         ],
     );
-    s.answer(&candidate_answer(candidate_quote, "u-1", "preferences"));
-    s.scribe("/scribe on");
-    s.pass_session(ON);
-    type_settlement(&s, "#scribe approve p-1");
+    setup.answer(&candidate_answer(candidate_quote, "u-1", "preferences"));
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
+    type_settlement(&setup, "#scribe approve p-1");
 
     // 1) Candidate-backed entry with `admitted.matched`.
-    let before_prop = proposals(&s)["proposals"][0].clone();
+    let before_prop = proposals(&setup)["proposals"][0].clone();
     assert_eq!(
         before_prop["candidate"]["admitted"]["trigger"],
         "always * checked"
@@ -33,22 +33,23 @@ fn forget_clears_quote_window_retirement_reason_and_admitted_matched_through_cli
         "always keep secret-matched-word checked"
     );
 
-    type_settlement(&s, "#scribe forget preferences-1");
+    type_settlement(&setup, "#scribe forget preferences-1");
 
-    let forgot_pref: Value = s.entry_json("preferences-1");
+    let forgot_pref: Value = setup.entry_json("preferences-1");
     assert_eq!(forgot_pref["status"], "forgotten");
     assert_eq!(forgot_pref["said"], "");
     assert_eq!(forgot_pref["content"], "");
-    let after_prop = proposals(&s)["proposals"][0].clone();
+    let after_prop = proposals(&setup)["proposals"][0].clone();
     assert_eq!(after_prop["candidate"]["quote"], "");
     assert_eq!(after_prop["candidate"]["admitted"]["matched"], "");
     assert_eq!(
         after_prop["candidate"]["admitted"]["trigger"],
         "always * checked"
     );
-    let prop_list_plain = s.fx.check(Cli(&["proposal", "list"]), Text);
-    let prop_list_table =
-        s.fx.check(Cli(&["proposal", "list", "--format", "table"]), Text);
+    let prop_list_plain = setup.fx.check(Cli(&["proposal", "list"]), Text);
+    let prop_list_table = setup
+        .fx
+        .check(Cli(&["proposal", "list", "--format", "table"]), Text);
     for rendered in [&prop_list_plain, &prop_list_table] {
         assert!(!rendered.contains("secret-matched-word"), "{rendered}");
     }
@@ -63,8 +64,8 @@ fn forget_clears_quote_window_retirement_reason_and_admitted_matched_through_cli
             "\nwindow: null\n",
             "\nwindow: {turns: [{role: user, message: u-2, at: 2026-01-02T03:04:05Z, text: \"secret-window-context from earlier turn\", cut: false}, {role: user, message: null, at: 2026-01-02T03:04:05Z, text: \"#scribe standard: secret-window-rule for CI\", cut: false}], truncated: false, omitted: 0}\n",
         );
-    support::seed_records(&s.fx.root(), &[&standard]);
-    let before_win: Value = s.fx.check(
+    support::seed_records(&setup.fx.root(), &[&standard]);
+    let before_win: Value = setup.fx.check(
         Cli(&["entry", "show", "standard-1", "--window", "--json"]),
         Json,
     );
@@ -73,8 +74,8 @@ fn forget_clears_quote_window_retirement_reason_and_admitted_matched_through_cli
         "action capture keeps its window: {before_win}"
     );
     assert!(before_win["window_turns"].as_u64().unwrap_or(0) > 0);
-    type_settlement(&s, "#scribe forget standard-1");
-    let after_win: Value = s.fx.check(
+    type_settlement(&setup, "#scribe forget standard-1");
+    let after_win: Value = setup.fx.check(
         Cli(&["entry", "show", "standard-1", "--window", "--json"]),
         Json,
     );
@@ -86,7 +87,7 @@ fn forget_clears_quote_window_retirement_reason_and_admitted_matched_through_cli
 
     // 3) Agent action entry with `quote` and `retirement_reason`.
     let session_rel = format!("session:{ON}");
-    let added: Value = s.fx.check(
+    let added: Value = setup.fx.check(
         Cli(&[
             "entry",
             "add",
@@ -104,7 +105,7 @@ fn forget_clears_quote_window_retirement_reason_and_admitted_matched_through_cli
         Json,
     );
     assert_eq!(added["id"], "standard-2");
-    s.fx.check(
+    setup.fx.check(
         Cli(&[
             "entry",
             "retire",
@@ -117,7 +118,7 @@ fn forget_clears_quote_window_retirement_reason_and_admitted_matched_through_cli
         ]),
         Success,
     );
-    let before_retired: Value = s.entry_json("standard-2");
+    let before_retired: Value = setup.entry_json("standard-2");
     assert_eq!(
         before_retired["quote"],
         "secret-quoted-correction from Daniel's typed turn"
@@ -126,8 +127,8 @@ fn forget_clears_quote_window_retirement_reason_and_admitted_matched_through_cli
         before_retired["retirement_reason"],
         "secret-retire-reason explaining why"
     );
-    type_settlement(&s, "#scribe forget standard-2");
-    let after_retired: Value = s.entry_json("standard-2");
+    type_settlement(&setup, "#scribe forget standard-2");
+    let after_retired: Value = setup.entry_json("standard-2");
     assert_eq!(after_retired["status"], "forgotten");
     assert_eq!(after_retired["said"], "");
     assert_eq!(after_retired["content"], "");
@@ -139,13 +140,14 @@ fn forget_clears_quote_window_retirement_reason_and_admitted_matched_through_cli
 
     // Every entry reads back cleanly with zero warnings, renders in plain/table
     // without error, and none of the forgotten words remain on disk.
-    let listed: Value = s.fx.check(Cli(&["entry", "list", "--json"]), Json);
+    let listed: Value = setup.fx.check(Cli(&["entry", "list", "--json"]), Json);
     assert_eq!(listed["warnings"], json!([]));
     assert_eq!(listed["total"], 3);
     for id in ["preferences-1", "standard-1", "standard-2"] {
-        let plain = s.fx.check(Cli(&["entry", "show", id]), Text);
-        let table =
-            s.fx.check(Cli(&["entry", "show", id, "--format", "table"]), Text);
+        let plain = setup.fx.check(Cli(&["entry", "show", id]), Text);
+        let table = setup
+            .fx
+            .check(Cli(&["entry", "show", id, "--format", "table"]), Text);
         for rendered in [&plain, &table] {
             for secret in [
                 "secret-matched-word",
@@ -161,7 +163,7 @@ fn forget_clears_quote_window_retirement_reason_and_admitted_matched_through_cli
     }
     // The export, the old files' shapes: the move into `pre-sqlite-*` keeps
     // the user's originals by design, so the store's own content is checked.
-    let root = s.fx.root();
+    let root = setup.fx.root();
     let disk = support::exported(&root, "proposals.json").unwrap()
         + &support::exported(&root, "entries/preferences/preferences-1.md").unwrap()
         + &support::exported(&root, "entries/standard/standard-1.md").unwrap()
@@ -183,7 +185,7 @@ fn forget_clears_quote_window_retirement_reason_and_admitted_matched_through_cli
 
 #[test]
 fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
-    let seed_retired_candidate = |s: &Setup, session: &str| {
+    let seed_retired_candidate = |other_setup: &Setup, session: &str| {
         let proposal = json!({
             "id": "p-1",
             "kind": "candidate",
@@ -218,38 +220,39 @@ fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
             "settled_author": null,
             "closed_reason": null
         });
-        seed_claims(&s.fx.root(), &[proposal]);
+        seed_claims(&other_setup.fx.root(), &[proposal]);
     };
 
     // (a) `session pass`: window 1 persists the retired-tag closure of `p-1`;
     // window 2 stages a symlink before the separate fail step is admitted.
     {
-        let s = Setup::new();
-        s.config("[catalog]\nwindow_messages = 1\n");
-        s.write(
+        let setup = Setup::new();
+        setup.config("[catalog]\nwindow_messages = 1\n");
+        setup.write(
             ON,
             &[
                 line("user", "u-1", "First window message."),
                 line("user", "u-2", "Second window message."),
             ],
         );
-        s.scribe("/scribe on");
-        seed_retired_candidate(&s, ON);
-        let control_path = s.fx.root().join("control.json");
-        s.answers(&[Some(answer()), None]);
+        setup.scribe("/scribe on");
+        seed_retired_candidate(&setup, ON);
+        let control_path = setup.fx.root().join("control.json");
+        setup.answers(&[Some(answer()), None]);
         let staged = control_path.clone();
-        let preserved = s.fx.elsewhere("previous-control.json");
+        let preserved = setup.fx.elsewhere("previous-control.json");
         let save = preserved.clone();
-        let audit_path = s.fx.root().join("audit.jsonl");
-        let audit_saved = s.fx.elsewhere("audit-before-rejection");
+        let audit_path = setup.fx.root().join("audit.jsonl");
+        let audit_saved = setup.fx.elsewhere("audit-before-rejection");
         let audit_copy = audit_saved.clone();
         // Finish exactly one window before introducing the refusal.
-        let prepared = pass::cli_step(&s.fx, &[], "prepare", json!({"sessions": [ON]})).unwrap();
-        let fixed = s
+        let prepared =
+            pass::cli_step(&setup.fx, &[], "prepare", json!({"sessions": [ON]})).unwrap();
+        let fixed = setup
             .fixed_response(&prepared["window_request"], false)
             .unwrap();
         let applied = pass::cli_step(
-            &s.fx,
+            &setup.fx,
             &[],
             "apply",
             json!({
@@ -258,7 +261,7 @@ fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
         )
         .unwrap();
         assert_eq!(applied["status"], "written");
-        s.before_answer.replace(Some(Box::new(move || {
+        setup.before_answer.replace(Some(Box::new(move || {
             std::fs::copy(audit_path, audit_copy).unwrap();
             if staged.exists() {
                 std::fs::rename(&staged, save).unwrap();
@@ -266,7 +269,7 @@ fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
             std::os::unix::fs::symlink("/dev/null", staged).unwrap();
         })));
 
-        let out = s.run_pass(&["session", "pass", "--session", ON, "--json"], &[]);
+        let out = setup.run_pass(&["session", "pass", "--session", ON, "--json"], &[]);
         let stderr = text(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{stderr}");
         let err: Value = serde_json::from_str(stderr.lines().last().unwrap()).expect(&stderr);
@@ -277,25 +280,25 @@ fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
         if preserved.exists() {
             std::fs::rename(preserved, &control_path).unwrap();
         }
-        let stored = support::proposals_doc(&s.fx.root());
+        let stored = support::proposals_doc(&setup.fx.root());
         assert_eq!(stored["proposals"][0]["state"], "rejected");
         assert_eq!(stored["proposals"][0]["closed_reason"], "tag_retired");
 
-        let new_audit: Vec<Value> = support::audit_lines(&s.fx.root()).into_iter().collect();
+        let new_audit: Vec<Value> = support::audit_lines(&setup.fx.root()).into_iter().collect();
         assert_eq!(
             new_audit
                 .iter()
-                .filter(|e| {
-                    e["command"] == "session pass"
-                        && e["status"] == "success"
-                        && e["target"] == "p-1"
+                .filter(|entry| {
+                    entry["command"] == "session pass"
+                        && entry["status"] == "success"
+                        && entry["target"] == "p-1"
                 })
                 .count(),
             1,
             "persisted closure p-1 must be audited on early ? abort: {new_audit:?}"
         );
         assert_eq!(
-            std::fs::read(s.fx.root().join("audit.jsonl")).unwrap(),
+            std::fs::read(setup.fx.root().join("audit.jsonl")).unwrap(),
             std::fs::read(audit_saved).unwrap(),
             "preflight rejection must not alter the audit log"
         );
@@ -303,25 +306,25 @@ fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
 
     // (b) `session catalog`: the separate fail step is also rejected before admission.
     {
-        let s = Setup::new();
-        s.config("[catalog]\nwindow_messages = 1\n");
-        s.write(
+        let setup = Setup::new();
+        setup.config("[catalog]\nwindow_messages = 1\n");
+        setup.write(
             NEVER,
             &[
                 line("user", "u-1", "First catalog window."),
                 line("user", "u-2", "Second catalog window."),
             ],
         );
-        seed_retired_candidate(&s, NEVER);
-        let control_path = s.fx.root().join("control.json");
-        s.answers(&[Some(answer()), None]);
+        seed_retired_candidate(&setup, NEVER);
+        let control_path = setup.fx.root().join("control.json");
+        setup.answers(&[Some(answer()), None]);
         let staged = control_path.clone();
-        let audit_path = s.fx.root().join("audit.jsonl");
-        let audit_saved = s.fx.elsewhere("catalog-audit-before-rejection");
+        let audit_path = setup.fx.root().join("audit.jsonl");
+        let audit_saved = setup.fx.elsewhere("catalog-audit-before-rejection");
         let audit_copy = audit_saved.clone();
         // The second window's activity fails after staging the symlink.
-        s.before_answer_after.set(1);
-        s.before_answer.replace(Some(Box::new(move || {
+        setup.before_answer_after.set(1);
+        setup.before_answer.replace(Some(Box::new(move || {
             std::fs::copy(audit_path, audit_copy).unwrap();
             // As `ln -sf` did: replace the exported control file.
             if staged.exists() {
@@ -330,8 +333,8 @@ fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
             std::os::unix::fs::symlink("/dev/null", staged).unwrap();
         })));
 
-        let audit_before = s.audit_lines();
-        let out = s.run_catalog(&["session", "catalog", NEVER, "--author", "opus", "--json"]);
+        let audit_before = setup.audit_lines();
+        let out = setup.run_catalog(&["session", "catalog", NEVER, "--author", "opus", "--json"]);
         let stderr = text(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{stderr}");
         let err: Value = serde_json::from_str(stderr.lines().last().unwrap()).expect(&stderr);
@@ -339,29 +342,29 @@ fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
 
         // The export refuses the staged symlink; the symlink did its job.
         std::fs::remove_file(&control_path).unwrap();
-        let stored = support::proposals_doc(&s.fx.root());
+        let stored = support::proposals_doc(&setup.fx.root());
         assert_eq!(stored["proposals"][0]["state"], "rejected");
         assert_eq!(stored["proposals"][0]["closed_reason"], "tag_retired");
 
-        let new_audit: Vec<Value> = support::audit_lines(&s.fx.root())
+        let new_audit: Vec<Value> = support::audit_lines(&setup.fx.root())
             .into_iter()
             .skip(audit_before)
             .collect();
         assert_eq!(
             new_audit
                 .iter()
-                .filter(|e| {
-                    e["command"] == "session catalog"
-                        && e["status"] == "success"
-                        && e["target"] == "p-1"
-                        && e["author"] == "opus"
+                .filter(|entry| {
+                    entry["command"] == "session catalog"
+                        && entry["status"] == "success"
+                        && entry["target"] == "p-1"
+                        && entry["author"] == "opus"
                 })
                 .count(),
             1,
             "persisted closure p-1 must be audited on catalog early ? abort: {new_audit:?}"
         );
         assert_eq!(
-            std::fs::read(s.fx.root().join("audit.jsonl")).unwrap(),
+            std::fs::read(setup.fx.root().join("audit.jsonl")).unwrap(),
             std::fs::read(audit_saved).unwrap(),
             "preflight rejection must not alter the audit log"
         );
@@ -372,16 +375,16 @@ fn pass_and_catalog_audit_persisted_closures_when_marking_failure_aborts() {
 
 #[test]
 fn pass_failure_after_admission_is_audited() {
-    let s = Setup::new();
-    s.scribe("/scribe on");
-    let prepared = pass::cli_step(&s.fx, &[], "prepare", json!({"sessions": [ON]})).unwrap();
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    let prepared = pass::cli_step(&setup.fx, &[], "prepare", json!({"sessions": [ON]})).unwrap();
     let mut basis = prepared["basis"].clone();
     basis["seal"] = json!("tampered");
-    let before = s.audit_lines();
-    let out = pass::cli_step(&s.fx, &[], "fail", json!({"basis": basis})).unwrap_err();
+    let before = setup.audit_lines();
+    let out = pass::cli_step(&setup.fx, &[], "fail", json!({"basis": basis})).unwrap_err();
     let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(reply["ok"], false, "{reply}");
-    let lines = support::audit_lines(&s.fx.root());
+    let lines = support::audit_lines(&setup.fx.root());
     assert_eq!(lines.len(), before + 1);
     let failure = lines.last().unwrap();
     assert_eq!(failure["command"], "session pass");

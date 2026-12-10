@@ -94,11 +94,14 @@ fn a_line_start_form_gives_the_agent_its_tag_as_the_hint() {
     assert!(
         lines
             .iter()
-            .all(|l| l.contains(&format!("--related session:{SESSION}"))),
+            .all(|line| line.contains(&format!("--related session:{SESSION}"))),
         "{context}"
     );
     assert!(entries(&fx).is_empty());
-    let codes: Vec<Value> = audit(&fx).iter().map(|l| l["error_code"].clone()).collect();
+    let codes: Vec<Value> = audit(&fx)
+        .iter()
+        .map(|line| line["error_code"].clone())
+        .collect();
     assert_eq!(codes, vec![json!("agent_handoff"); 2]);
 
     // The next Stop neither hands over nor echoes.

@@ -254,14 +254,14 @@ pub struct LoadedSessions {
 impl LoadedSessions {
     /// The record of `id`, or the error it failed to read with.
     pub fn take(&mut self, id: &SessionId) -> Option<Result<SessionRecord>> {
-        if let Some(i) = self.records.iter().position(|r| &r.id == id) {
-            return Some(Ok(self.records.swap_remove(i)));
+        if let Some(other_index) = self.records.iter().position(|record| &record.id == id) {
+            return Some(Ok(self.records.swap_remove(other_index)));
         }
-        let i = self
+        let index = self
             .skipped
             .iter()
             .position(|(sid, _)| sid.as_ref() == Some(id))?;
-        Some(Err(self.skipped.swap_remove(i).1.error))
+        Some(Err(self.skipped.swap_remove(index).1.error))
     }
 }
 

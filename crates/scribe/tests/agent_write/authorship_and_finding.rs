@@ -220,14 +220,14 @@ fn a_finding_records_its_pointer_as_of_date_and_agent_author() {
 fn the_fourth_finding_of_a_session_is_refused_and_names_the_cap() {
     let fx = Fixture::new();
     write_finding_config(&fx);
-    let add = |session: &str, n: usize| {
+    let add = |session: &str, other_count: usize| {
         // The other session must not repeat a statement: coverage is the
         // tag and project, not the session, so an exact repeat would be
         // `already_covered` rather than a fresh cap.
         let statement = if session == "s-other" {
-            format!("Measured result number {n} for the other session cache")
+            format!("Measured result number {other_count} for the other session cache")
         } else {
-            format!("Measured result number {n} for the widget cache")
+            format!("Measured result number {other_count} for the widget cache")
         };
         fx.check(
             &[
@@ -246,8 +246,8 @@ fn the_fourth_finding_of_a_session_is_refused_and_names_the_cap() {
             Capture,
         )
     };
-    for n in 1..=3 {
-        let out = add("s-cap", n);
+    for count in 1..=3 {
+        let out = add("s-cap", count);
         assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     }
     let out = add("s-cap", 4);
@@ -278,7 +278,7 @@ fn stored_remind_and_finding_entries_stay_readable_searchable_and_asked_without_
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| t["name"].as_str().unwrap())
+        .map(|tag_name| tag_name["name"].as_str().unwrap())
         .collect();
     assert_eq!(
         tag_names,
@@ -335,7 +335,7 @@ fn stored_remind_and_finding_entries_stay_readable_searchable_and_asked_without_
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|e| e["id"] == id),
+                .any(|entry| entry["id"] == id),
             "{id} missing from entry list"
         );
         let shown = json(&fx.check(&["show", id, "--json"], Success).stdout);

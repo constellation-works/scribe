@@ -34,7 +34,7 @@ impl Sessions<'_, ReadWrite> {
              ON CONFLICT(provider_session) DO NOTHING",
             [id.as_str()],
         )
-        .map_err(|e| db_error("register a session in", db, e))?;
+        .map_err(|error| db_error("register a session in", db, error))?;
         Ok(())
     }
 
@@ -48,7 +48,7 @@ impl Sessions<'_, ReadWrite> {
         now: OffsetDateTime,
     ) -> Result<SessionErasure> {
         let db = self.context.path;
-        let err = |e| db_error("forget a session in", db, e);
+        let err = |error| db_error("forget a session in", db, error);
         let row: Option<(i64, bool, bool)> = conn
             .query_row(
                 "SELECT id, forgotten IS NOT NULL, coalesce(sw_on, 0) FROM sessions
@@ -58,7 +58,7 @@ impl Sessions<'_, ReadWrite> {
             )
             .optional()
             .map_err(err)?;
-        let Some((n, already, was_on)) = row else {
+        let Some((count, already, was_on)) = row else {
             return Err(Error::SessionNotFound {
                 id: id.clone(),
                 path: db.to_path_buf(),
@@ -68,12 +68,12 @@ impl Sessions<'_, ReadWrite> {
             .execute("DELETE FROM messages WHERE session = ?1", [id.as_str()])
             .map_err(err)?;
         let segments = conn
-            .execute("DELETE FROM segments WHERE session = ?1", [n])
+            .execute("DELETE FROM segments WHERE session = ?1", [count])
             .map_err(err)?;
         let mut changed = messages + segments;
         for table in ["session_terms", "rebuild_checkpoints", "session_links"] {
             changed += conn
-                .execute(&format!("DELETE FROM {table} WHERE session = ?1"), [n])
+                .execute(&format!("DELETE FROM {table} WHERE session = ?1"), [count])
                 .map_err(err)?;
         }
         for (table, key) in [
@@ -123,7 +123,7 @@ impl Sessions<'_, ReadWrite> {
                  has_record = 0, has_switch = 0, summary = NULL, goals = NULL, next = NULL, {clear}
                  WHERE id = ?1 AND (forgotten IS NULL OR has_record = 1 OR has_switch = 1)"
                 ),
-                (n, stamp(now)),
+                (count, stamp(now)),
             )
             .map_err(err)?;
         if messages > 0 {

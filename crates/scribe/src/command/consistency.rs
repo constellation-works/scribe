@@ -93,10 +93,10 @@ pub(in crate::command) fn scan(ctx: &Context) -> Result<Output, CliError> {
             .reapplied
             .applied
             .iter()
-            .map(|r| ReappliedPayload {
-                proposal: r.proposal.to_string(),
-                entry: r.entry.to_string(),
-                status: r.status.as_str(),
+            .map(|reapplied| ReappliedPayload {
+                proposal: reapplied.proposal.to_string(),
+                entry: reapplied.entry.to_string(),
+                status: reapplied.status.as_str(),
             })
             .collect(),
         opened: outcome.opened.iter().map(ProposalPayload::from).collect(),
@@ -121,10 +121,10 @@ pub(in crate::command) fn scan(ctx: &Context) -> Result<Output, CliError> {
         deactivated: outcome
             .deactivated
             .into_iter()
-            .map(|d| DeactivatedPayload {
-                session: d.session,
-                route: d.route,
-                reason: d.reason,
+            .map(|deactivated| DeactivatedPayload {
+                session: deactivated.session,
+                route: deactivated.route,
+                reason: deactivated.reason,
                 cite: None,
                 quote: None,
             })
@@ -132,10 +132,10 @@ pub(in crate::command) fn scan(ctx: &Context) -> Result<Output, CliError> {
         failed_deactivations: outcome
             .failed_deactivations
             .into_iter()
-            .map(|f| DeactivationFailure {
-                session: f.session,
-                route: f.route,
-                error_code: f.error_code,
+            .map(|failed| DeactivationFailure {
+                session: failed.session,
+                route: failed.route,
+                error_code: failed.error_code,
             })
             .collect(),
         removal_pairs_judged: 0,

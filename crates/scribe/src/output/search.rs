@@ -92,7 +92,7 @@ pub(crate) fn list<O: Write, E: Write>(
     sink.emit(&json, |_| {
         let rows = items
             .iter()
-            .map(|h| hit_row(h, mode, now, shorts))
+            .map(|payload| hit_row(payload, mode, now, shorts))
             .collect();
         table(mode, hit_columns(), rows)
     })
@@ -112,17 +112,18 @@ fn hit_columns() -> Vec<Column> {
 /// A hit's row, the same in the table and the plain line. A session cite
 /// shows the session's display id (`session:s-46#9`), which `session show`
 /// accepts. A hidden record's cite is muted in the table.
-fn hit_row(h: &HitPayload, mode: Mode, now: OffsetDateTime, shorts: &ShortIds) -> Vec<Cell> {
-    let hidden = h.active == Some(false) || !matches!(h.status, "active" | "open" | "final");
+fn hit_row(payload: &HitPayload, mode: Mode, now: OffsetDateTime, shorts: &ShortIds) -> Vec<Cell> {
+    let hidden =
+        payload.active == Some(false) || !matches!(payload.status, "active" | "open" | "final");
     vec![
         Cell {
-            text: shown_cite(&h.cite, shorts),
+            text: shown_cite(&payload.cite, shorts),
             role: if hidden { Role::Muted } else { Role::Neutral },
         },
-        Cell::plain(h.kind),
-        Cell::plain(format!("{:.3}", h.score.as_f64().unwrap_or_default())),
-        Cell::plain(list_timestamp(h.updated, mode, now)),
-        Cell::plain(one_line(&h.title)),
-        Cell::plain(one_line(&h.snippet)),
+        Cell::plain(payload.kind),
+        Cell::plain(format!("{:.3}", payload.score.as_f64().unwrap_or_default())),
+        Cell::plain(list_timestamp(payload.updated, mode, now)),
+        Cell::plain(one_line(&payload.title)),
+        Cell::plain(one_line(&payload.snippet)),
     ]
 }

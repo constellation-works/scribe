@@ -1,0 +1,11 @@
+# ruff.toml: the Python formatter (STD-12 R3). `make fmt-check` runs
+# `ruff format --check`; R5's 100-character width is checked as written by
+# scripts/check-script-style.py, since the formatter leaves long strings and
+# comments as they are.
+line-length = 100
+# The vendored canon copies are not project source.
+extend-exclude = ["docs/standards"]
+
+[format]
+# Keep each file's existing quote choice instead of rewriting every string.
+quote-style = "preserve"

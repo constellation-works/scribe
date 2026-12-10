@@ -28,17 +28,17 @@ pub fn show<E>(ctx: &crate::runtime::Ctx<'_, E>, id: &str) -> crate::Result<Show
     let proposals = ctx.store.read().proposals().all()?;
     let open_proposals = proposals
         .iter()
-        .filter(|p| p.state == crate::ProposalState::Open)
-        .map(|p| p.id)
+        .filter(|proposal| proposal.state == crate::ProposalState::Open)
+        .map(|proposal| proposal.id)
         .collect();
     let admitted = proposals
         .into_iter()
-        .find(|p| {
-            p.kind == crate::ProposalKind::Candidate
-                && p.state == crate::ProposalState::Approved
-                && p.older == entry.id
+        .find(|proposal| {
+            proposal.kind == crate::ProposalKind::Candidate
+                && proposal.state == crate::ProposalState::Approved
+                && proposal.older == entry.id
         })
-        .and_then(|p| p.candidate.and_then(|c| c.admitted));
+        .and_then(|proposal| proposal.candidate.and_then(|candidate| candidate.admitted));
     Ok(Shown {
         entry,
         actions,

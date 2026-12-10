@@ -43,9 +43,7 @@ ATTRIBUTE = re.compile(
     r"""\s([A-Za-z_:][-A-Za-z0-9_:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?"""
 )
 LINKED_ATTRIBUTES = ("href", "src", "srcset")
-NAMED_ANCHOR = re.compile(
-    r"""<[A-Za-z][^>]*?\s(?:id|name)\s*=\s*["']([^"']+)["']""", re.IGNORECASE
-)
+NAMED_ANCHOR = re.compile(r"""<[A-Za-z][^>]*?\s(?:id|name)\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
 ATX_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
 SETEXT_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
 
@@ -82,9 +80,7 @@ def slug_of(heading):
     text = re.sub(r"<[^>]*>", "", text)
     text = re.sub(r"(?<!\w)(_+)(.+?)\1(?!\w)", r"\2", text)
     text = unescape(text.replace("*", "").replace("~", "")).strip().lower()
-    kept = "".join(
-        char for char in text if char in " -_" or unicodedata.category(char)[0] in "LNM"
-    )
+    kept = "".join(char for char in text if char in " -_" or unicodedata.category(char)[0] in "LNM")
     return kept.replace(" ", "-")
 
 

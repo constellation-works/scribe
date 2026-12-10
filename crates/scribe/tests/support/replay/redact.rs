@@ -90,17 +90,17 @@ impl Key {
         let mut state = seed;
         let mut next = move || {
             state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-            let mut z = state;
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-            z ^ (z >> 31)
+            let mut other_state = state;
+            other_state = (other_state ^ (other_state >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            other_state = (other_state ^ (other_state >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            other_state ^ (other_state >> 31)
         };
         let mut lower = *b"abcdefghijklmnopqrstuvwxyz";
         let mut digits = *b"0123456789";
         for set in [&mut lower[..], &mut digits[..]] {
-            for i in (1..set.len()).rev() {
-                let j = usize::try_from(next() % (i as u64 + 1)).unwrap_or(0);
-                set.swap(i, j);
+            for index in (1..set.len()).rev() {
+                let inner_index = usize::try_from(next() % (index as u64 + 1)).unwrap_or(0);
+                set.swap(index, inner_index);
             }
         }
         Self {
@@ -110,42 +110,43 @@ impl Key {
         }
     }
 
-    pub fn char(&self, c: char) -> char {
-        if c.is_ascii_lowercase() {
-            char::from(self.lower[usize::from(c as u8 - b'a')])
-        } else if c.is_ascii_uppercase() {
-            char::from(self.lower[usize::from(c as u8 - b'A')].to_ascii_uppercase())
-        } else if c.is_ascii_digit() {
-            char::from(self.digits[usize::from(c as u8 - b'0')])
-        } else if !c.is_ascii() && c.is_alphabetic() {
-            let h = (u64::from(u32::from(c)) ^ self.seed).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32;
+    pub fn char(&self, ch: char) -> char {
+        if ch.is_ascii_lowercase() {
+            char::from(self.lower[usize::from(ch as u8 - b'a')])
+        } else if ch.is_ascii_uppercase() {
+            char::from(self.lower[usize::from(ch as u8 - b'A')].to_ascii_uppercase())
+        } else if ch.is_ascii_digit() {
+            char::from(self.digits[usize::from(ch as u8 - b'0')])
+        } else if !ch.is_ascii() && ch.is_alphabetic() {
+            let hour =
+                (u64::from(u32::from(ch)) ^ self.seed).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32;
             let pick = |base: u32, span: u64| {
-                char::from_u32(base + u32::try_from(h % span).unwrap_or(0)).unwrap_or(c)
+                char::from_u32(base + u32::try_from(hour % span).unwrap_or(0)).unwrap_or(ch)
             };
             let pick_from = |chars: &[u32]| {
                 let span = u64::try_from(chars.len()).unwrap_or(1);
-                let index = usize::try_from(h % span).unwrap_or(0);
-                char::from_u32(chars[index]).unwrap_or(c)
+                let index = usize::try_from(hour % span).unwrap_or(0);
+                char::from_u32(chars[index]).unwrap_or(ch)
             };
-            let is_titlecase = !c.is_uppercase()
-                && !c.is_lowercase()
-                && c.to_uppercase().next() != c.to_lowercase().next();
-            match c.len_utf8() {
+            let is_titlecase = !ch.is_uppercase()
+                && !ch.is_lowercase()
+                && ch.to_uppercase().next() != ch.to_lowercase().next();
+            match ch.len_utf8() {
                 2 if is_titlecase => pick_from(TITLECASE_2_BYTE),
-                2 if c.is_uppercase() => pick(0x0410, 32),
-                2 if c.is_lowercase() => pick(0x0430, 32),
+                2 if ch.is_uppercase() => pick(0x0410, 32),
+                2 if ch.is_lowercase() => pick(0x0430, 32),
                 2 => pick(0x05D0, 27), // Hebrew letters have no case.
                 3 if is_titlecase => pick_from(TITLECASE_3_BYTE),
-                3 if c.is_uppercase() => pick(0x1C90, 43), // Georgian Mtavruli.
-                3 if c.is_lowercase() => pick(0x10D0, 43), // Georgian Mkhedruli.
-                3 => pick(0x4E00, 0x5000),                 // CJK ideographs have no case.
-                4 if c.is_uppercase() => pick(0x10400, 40), // Deseret capitals.
-                4 if c.is_lowercase() => pick(0x10428, 40), // Deseret small letters.
-                4 => pick(0x20000, 0x5000),                // CJK Extension B has no case.
-                _ => c,
+                3 if ch.is_uppercase() => pick(0x1C90, 43), // Georgian Mtavruli.
+                3 if ch.is_lowercase() => pick(0x10D0, 43), // Georgian Mkhedruli.
+                3 => pick(0x4E00, 0x5000),                  // CJK ideographs have no case.
+                4 if ch.is_uppercase() => pick(0x10400, 40), // Deseret capitals.
+                4 if ch.is_lowercase() => pick(0x10428, 40), // Deseret small letters.
+                4 => pick(0x20000, 0x5000),                 // CJK Extension B has no case.
+                _ => ch,
             }
         } else {
-            c
+            ch
         }
     }
 
@@ -154,41 +155,41 @@ impl Key {
     /// after `#` or `/` when it is `scribe`, and a first line that is a
     /// `/scribe` command. `escaped` text is a JSON string body: each escape
     /// sequence is copied as it is.
-    pub fn text(&self, s: &str, escaped: bool) -> String {
-        let mut out = String::with_capacity(s.len());
-        let trimmed = s.trim_start();
-        let mut rest = s;
+    pub fn text(&self, text: &str, escaped: bool) -> String {
+        let mut out = String::with_capacity(text.len());
+        let trimmed = text.trim_start();
+        let mut rest = text;
         if trimmed.starts_with("/scribe") {
-            let lead = s.len() - trimmed.len();
+            let lead = text.len() - trimmed.len();
             let end = if escaped {
                 trimmed.find("\\n")
             } else {
                 trimmed.find('\n')
             }
-            .map_or(s.len(), |i| lead + i);
-            out.push_str(&s[..end]);
-            rest = &s[end..];
+            .map_or(text.len(), |index| lead + index);
+            out.push_str(&text[..end]);
+            rest = &text[end..];
         }
         let mut chars = rest.char_indices().peekable();
-        while let Some((i, c)) = chars.next() {
-            if escaped && c == '\\' {
-                out.push(c);
-                if let Some((_, e)) = chars.next() {
-                    out.push(e);
-                    if e == 'u' {
+        while let Some((index, inner_ch)) = chars.next() {
+            if escaped && inner_ch == '\\' {
+                out.push(inner_ch);
+                if let Some((_, other_ch)) = chars.next() {
+                    out.push(other_ch);
+                    if other_ch == 'u' {
                         for _ in 0..4 {
-                            if let Some((_, h)) = chars.next() {
-                                out.push(h);
+                            if let Some((_, ch)) = chars.next() {
+                                out.push(ch);
                             }
                         }
                     }
                 }
                 continue;
             }
-            if c == '<' || c == '#' || c == '/' {
-                out.push(c);
-                let after = &rest[i + 1..];
-                let kept = if c == '<' {
+            if inner_ch == '<' || inner_ch == '#' || inner_ch == '/' {
+                out.push(inner_ch);
+                let after = &rest[index + 1..];
+                let kept = if inner_ch == '<' {
                     let name = after.strip_prefix('/').unwrap_or(after);
                     let len = name
                         .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'))
@@ -206,32 +207,32 @@ impl Key {
                     0
                 };
                 for _ in 0..after[..kept].chars().count() {
-                    if let Some((_, k)) = chars.next() {
-                        out.push(k);
+                    if let Some((_, ch)) = chars.next() {
+                        out.push(ch);
                     }
                 }
                 continue;
             }
-            out.push(self.char(c));
+            out.push(self.char(inner_ch));
         }
         out
     }
 }
 
 /// A string value that is an id or a timestamp whatever its key.
-fn looks_like_id(s: &str) -> bool {
-    let uuid = s.len() == 36
-        && s.char_indices().all(|(i, c)| {
-            if matches!(i, 8 | 13 | 18 | 23) {
-                c == '-'
+fn looks_like_id(text: &str) -> bool {
+    let uuid = text.len() == 36
+        && text.char_indices().all(|(index, ch)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                ch == '-'
             } else {
-                c.is_ascii_hexdigit()
+                ch.is_ascii_hexdigit()
             }
         });
-    let timestamp = s.len() >= 20
-        && s.as_bytes()[4] == b'-'
-        && s.as_bytes()[10] == b'T'
-        && s[..4].bytes().all(|b| b.is_ascii_digit());
+    let timestamp = text.len() >= 20
+        && text.as_bytes()[4] == b'-'
+        && text.as_bytes()[10] == b'T'
+        && text[..4].bytes().all(|byte| byte.is_ascii_digit());
     uuid || timestamp
 }
 
@@ -250,17 +251,17 @@ pub fn redact_json(key: &Key, src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut stack: Vec<Ctx> = Vec::new();
     let bytes = src.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        match b {
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        match byte {
             b'{' => {
                 stack.push(Ctx::Object {
                     key: String::new(),
                     want_key: true,
                 });
                 out.push('{');
-                i += 1;
+                index += 1;
             }
             b'[' => {
                 let parent = match stack.last() {
@@ -269,26 +270,26 @@ pub fn redact_json(key: &Key, src: &str) -> String {
                 };
                 stack.push(Ctx::Array { key: parent });
                 out.push('[');
-                i += 1;
+                index += 1;
             }
             b'}' | b']' => {
                 stack.pop();
-                out.push(char::from(b));
-                i += 1;
+                out.push(char::from(byte));
+                index += 1;
             }
             b',' => {
                 if let Some(Ctx::Object { want_key, .. }) = stack.last_mut() {
                     *want_key = true;
                 }
                 out.push(',');
-                i += 1;
+                index += 1;
             }
             b'"' => {
-                let mut end = i + 1;
+                let mut end = index + 1;
                 while end < bytes.len() && bytes[end] != b'"' {
                     end += if bytes[end] == b'\\' { 2 } else { 1 };
                 }
-                let body = &src[i + 1..end];
+                let body = &src[index + 1..end];
                 let is_key = matches!(stack.last(), Some(Ctx::Object { want_key: true, .. }));
                 out.push('"');
                 if is_key {
@@ -311,12 +312,12 @@ pub fn redact_json(key: &Key, src: &str) -> String {
                     }
                 }
                 out.push('"');
-                i = end + 1;
+                index = end + 1;
             }
             _ => {
-                let len = src[i..].chars().next().map_or(1, char::len_utf8);
-                out.push_str(&src[i..i + len]);
-                i += len;
+                let len = src[index..].chars().next().map_or(1, char::len_utf8);
+                out.push_str(&src[index..index + len]);
+                index += len;
             }
         }
     }
@@ -333,7 +334,7 @@ fn redact_embedded(key: &Key, body: &str) -> Option<String> {
     let inner = trimmed
         .strip_prefix("```json")
         .or_else(|| trimmed.strip_prefix("```"))
-        .and_then(|b| b.strip_suffix("```"))
+        .and_then(|body| body.strip_suffix("```"))
         .unwrap_or(trimmed)
         .trim();
     if !inner.starts_with('{') || serde_json::from_str::<Value>(inner).is_err() {
@@ -387,11 +388,14 @@ pub fn redact_markdown(key: &Key, src: &str) -> String {
             let pair = entry.split_once(": ").or_else(|| {
                 entry
                     .strip_suffix(':')
-                    .map(|k| (k, ""))
-                    .filter(|(k, _)| !k.contains(' '))
+                    .map(|key| (key, ""))
+                    .filter(|(key, _)| !key.contains(' '))
             });
-            let simple_key = pair.filter(|(k, _)| {
-                !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            let simple_key = pair.filter(|(key, _)| {
+                !key.is_empty()
+                    && key
+                        .chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
             });
             match simple_key {
                 Some((name, value)) => {
@@ -412,7 +416,7 @@ pub fn redact_markdown(key: &Key, src: &str) -> String {
                 }
                 None if item.is_some() => {
                     keys.retain(|(at, _)| *at <= indent);
-                    let owner = keys.last().map(|(_, k)| k.as_str()).unwrap_or_default();
+                    let owner = keys.last().map(|(_, key)| key.as_str()).unwrap_or_default();
                     let value = item.unwrap_or_default();
                     out.push_str(&body[..body.len() - value.len()]);
                     if FREE_YAML_LISTS.contains(&owner) {
@@ -435,7 +439,7 @@ pub fn redact_markdown(key: &Key, src: &str) -> String {
         } else if let Some(rest) = body.strip_prefix("### ") {
             let number = rest
                 .find(". ")
-                .filter(|at| rest[..*at].bytes().all(|b| b.is_ascii_digit()))
+                .filter(|at| rest[..*at].bytes().all(|byte| byte.is_ascii_digit()))
                 .map_or(0, |at| at + 2);
             out.push_str("### ");
             out.push_str(&rest[..number]);
@@ -488,14 +492,14 @@ pub fn redact_recording(from: &Path, to: &Path, key: &Key) -> Result<(), String>
     }
     let source = from
         .canonicalize()
-        .map_err(|e| format!("{}: {e}", from.display()))?;
+        .map_err(|error| format!("{}: {error}", from.display()))?;
     let parent = to
         .parent()
-        .filter(|p| !p.as_os_str().is_empty())
+        .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let parent = parent
         .canonicalize()
-        .map_err(|e| format!("{}: {e}", parent.display()))?;
+        .map_err(|error| format!("{}: {error}", parent.display()))?;
     let name = to
         .file_name()
         .ok_or_else(|| format!("{} has no final path component", to.display()))?;
@@ -512,15 +516,15 @@ pub fn redact_recording(from: &Path, to: &Path, key: &Key) -> Result<(), String>
     copy_mapped(from, to, key, true)?;
     let fixture_file = to.join("fixture.json");
     let mut fixture: Value = serde_json::from_slice(
-        &std::fs::read(from.join("fixture.json")).map_err(|e| e.to_string())?,
+        &std::fs::read(from.join("fixture.json")).map_err(|error| error.to_string())?,
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|error| error.to_string())?;
     fixture["project"] = Value::String(key.text(&meta.project, false));
     std::fs::write(
         &fixture_file,
-        serde_json::to_string_pretty(&fixture).map_err(|e| e.to_string())? + "\n",
+        serde_json::to_string_pretty(&fixture).map_err(|error| error.to_string())? + "\n",
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|error| error.to_string())?;
 
     let run = rebuild(to, Mode::Record);
     if let Some(failure) = &run.replay_failure {
@@ -533,19 +537,19 @@ pub fn redact_recording(from: &Path, to: &Path, key: &Key) -> Result<(), String>
             text(&run.output.stderr)
         ));
     }
-    for n in 1..=calls {
-        let name = call_name(n);
-        let (args, prompt) = run.request(n);
+    for count in 1..=calls {
+        let name = call_name(count);
+        let (args, prompt) = run.request(count);
         let original_args =
-            std::fs::read(from.join(format!("{name}.args"))).map_err(|e| e.to_string())?;
+            std::fs::read(from.join(format!("{name}.args"))).map_err(|error| error.to_string())?;
         if args != original_args {
             return Err(format!("{name}: the arguments changed"));
         }
         let original = std::fs::read_to_string(from.join(format!("{name}.in")))
-            .map_err(|e| format!("{name}.in: {e}"))?;
-        let prompt = String::from_utf8(prompt).map_err(|e| e.to_string())?;
-        check_mapped(key, &original, &prompt).map_err(|e| format!("{name}.in: {e}"))?;
-        std::fs::write(to.join(format!("{name}.in")), prompt).map_err(|e| e.to_string())?;
+            .map_err(|error| format!("{name}.in: {error}"))?;
+        let prompt = String::from_utf8(prompt).map_err(|error| error.to_string())?;
+        check_mapped(key, &original, &prompt).map_err(|entry| format!("{name}.in: {entry}"))?;
+        std::fs::write(to.join(format!("{name}.in")), prompt).map_err(|error| error.to_string())?;
     }
     let strict = rebuild(to, Mode::Strict);
     if let Some(failure) = &strict.replay_failure {
@@ -569,26 +573,26 @@ pub fn redact_recording(from: &Path, to: &Path, key: &Key) -> Result<(), String>
 /// line, each character is the recorded one or its mapped one, except that
 /// a [`SORTED_LINES`] line holds the mapped items in any order.
 pub fn check_mapped(key: &Key, original: &str, prompt: &str) -> Result<(), String> {
-    let a: Vec<&str> = original.split('\n').collect();
-    let b: Vec<&str> = prompt.split('\n').collect();
-    if a.len() != b.len() {
+    let other_items: Vec<&str> = original.split('\n').collect();
+    let items: Vec<&str> = prompt.split('\n').collect();
+    if other_items.len() != items.len() {
         return Err(format!(
             "the recorded prompt has {} lines, the redacted run sent {}",
-            a.len(),
-            b.len()
+            other_items.len(),
+            items.len()
         ));
     }
-    for (n, (o, p)) in a.iter().zip(&b).enumerate() {
-        let line = n + 1;
+    for (count, (other, part)) in other_items.iter().zip(&items).enumerate() {
+        let line = count + 1;
         if let Some((prefix, sep)) = SORTED_LINES
             .iter()
-            .find(|(prefix, _)| o.starts_with(prefix))
+            .find(|(prefix, _)| other.starts_with(prefix))
         {
-            let mut want: Vec<String> = o[prefix.len()..]
+            let mut want: Vec<String> = other[prefix.len()..]
                 .split(sep)
                 .map(|item| key.text(item, false))
                 .collect();
-            let mut got: Vec<String> = p
+            let mut got: Vec<String> = part
                 .strip_prefix(prefix)
                 .ok_or_else(|| format!("line {line}: expected {prefix:?}"))?
                 .split(sep)
@@ -601,16 +605,16 @@ pub fn check_mapped(key: &Key, original: &str, prompt: &str) -> Result<(), Strin
             }
             continue;
         }
-        let mut oc = o.chars();
-        let mut pc = p.chars();
+        let mut oc = other.chars();
+        let mut pc = part.chars();
         let mut at = 0usize;
         loop {
             match (oc.next(), pc.next()) {
                 (None, None) => break,
-                (Some(x), Some(y)) if y == x || y == key.char(x) => at += 1,
-                (x, y) => {
+                (Some(other_ch), Some(ch)) if ch == other_ch || ch == key.char(other_ch) => at += 1,
+                (left, right) => {
                     return Err(format!(
-                        "line {line}, character {at}: recorded {x:?}, redacted run sent {y:?}"
+                        "line {line}, character {at}: recorded {left:?}, redacted run sent {right:?}"
                     ));
                 }
             }
@@ -622,17 +626,21 @@ pub fn check_mapped(key: &Key, original: &str, prompt: &str) -> Result<(), Strin
 /// Copy the tree at `from` to `to` with every file redacted, skipping the
 /// `.in` prompts at the top level (they are rewritten from a replay).
 fn copy_mapped(from: &Path, to: &Path, key: &Key, top: bool) -> Result<(), String> {
-    std::fs::create_dir(to).map_err(|e| format!("{}: {e}", to.display()))?;
+    std::fs::create_dir(to).map_err(|error| format!("{}: {error}", to.display()))?;
     make_private(to);
     let mut items: Vec<_> = std::fs::read_dir(from)
-        .map_err(|e| e.to_string())?
+        .map_err(|error| error.to_string())?
         .filter_map(Result::ok)
         .collect();
     items.sort_by_key(std::fs::DirEntry::file_name);
     for item in items {
         let name = item.file_name().to_string_lossy().into_owned();
         let target = to.join(&name);
-        if item.file_type().map_err(|e| e.to_string())?.is_dir() {
+        if item
+            .file_type()
+            .map_err(|error| error.to_string())?
+            .is_dir()
+        {
             copy_mapped(&item.path(), &target, key, false)?;
             continue;
         }
@@ -640,8 +648,9 @@ fn copy_mapped(from: &Path, to: &Path, key: &Key, top: bool) -> Result<(), Strin
             continue;
         }
         let src = std::fs::read_to_string(item.path())
-            .map_err(|e| format!("{}: {e}", item.path().display()))?;
-        std::fs::write(&target, redact_file(key, &name, &src)).map_err(|e| e.to_string())?;
+            .map_err(|error| format!("{}: {error}", item.path().display()))?;
+        std::fs::write(&target, redact_file(key, &name, &src))
+            .map_err(|error| error.to_string())?;
         make_private(&target);
     }
     Ok(())

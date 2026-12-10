@@ -69,7 +69,7 @@ fn with_no_capture_config_tag_show_prints_the_shipped_defaults() {
     // Plain: one `<field>\t<value>\t<origin>` line each.
     let plain = fx.check(&["show", "preferences"], Text);
     assert!(
-        plain.lines().any(|l| l == "route\tpropose\tshipped"),
+        plain.lines().any(|line| line == "route\tpropose\tshipped"),
         "{plain}"
     );
 }
@@ -98,7 +98,7 @@ fn overriding_one_field_changes_only_that_field_with_its_file_and_line() {
     assert_eq!(after, expected);
     let plain = fx.check(&["show", "preferences"], Text);
     assert!(
-        plain.lines().any(|l| l
+        plain.lines().any(|line| line
             == format!(
                 "criteria\tA rule Daniel states for every project.\tconfig {}:7",
                 file.display()
@@ -215,7 +215,12 @@ fn a_new_tag_takes_capture_rules_from_config_and_no_issue_tag_ships() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| (t["name"].as_str().unwrap().to_owned(), t["route"].clone()))
+        .map(|tool| {
+            (
+                tool["name"].as_str().unwrap().to_owned(),
+                tool["route"].clone(),
+            )
+        })
         .collect();
     assert!(routes.contains(&(String::from("rituals"), json!("propose"))));
     assert!(routes.contains(&(String::from("standard"), json!("propose"))));
@@ -234,7 +239,10 @@ fn declaring_a_new_tag_keeps_all_shipped_tags_and_their_defaults() {
 
     let listed = listed(&fx);
     let tags = listed["tags"].as_array().unwrap();
-    let names: Vec<&str> = tags.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    let names: Vec<&str> = tags
+        .iter()
+        .map(|tag| tag["name"].as_str().unwrap())
+        .collect();
     assert_eq!(
         names,
         [
@@ -248,7 +256,10 @@ fn declaring_a_new_tag_keeps_all_shipped_tags_and_their_defaults() {
         ]
     );
 
-    let prefs = tags.iter().find(|t| t["name"] == "preferences").unwrap();
+    let prefs = tags
+        .iter()
+        .find(|tag| tag["name"] == "preferences")
+        .unwrap();
     assert_eq!(prefs["stale_after_days"], 180);
     assert_eq!(prefs["aliases"], json!(["preference", "pref"]));
     assert_eq!(
@@ -260,7 +271,7 @@ fn declaring_a_new_tag_keeps_all_shipped_tags_and_their_defaults() {
     assert_eq!(prefs["route"], "propose");
     assert_eq!(prefs["action"], Value::Null);
 
-    let remind = tags.iter().find(|t| t["name"] == "remind").unwrap();
+    let remind = tags.iter().find(|tag| tag["name"] == "remind").unwrap();
     assert_eq!(
         remind["action"],
         json!({"mode": "free", "require_quote": false, "retired": 0, "rejected": 0})
@@ -337,7 +348,7 @@ fn a_config_claim_of_a_shipped_word_stays_readable_and_warns() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["name"] == "preferences")
+        .find(|tag| tag["name"] == "preferences")
         .unwrap();
     assert_eq!(prefs["aliases"], json!(["preference"]));
     assert_eq!(show(&fx, "pref")["tag"], "rituals");
@@ -379,7 +390,7 @@ fn the_mac_preferences_and_remind_config_reads_as_the_shipped_preferences_tag() 
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| t["name"].as_str().unwrap())
+        .map(|tag| tag["name"].as_str().unwrap())
         .collect();
     assert_eq!(
         names,
@@ -397,7 +408,7 @@ fn the_mac_preferences_and_remind_config_reads_as_the_shipped_preferences_tag() 
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["name"] == "preferences")
+        .find(|tag| tag["name"] == "preferences")
         .unwrap();
     assert_eq!(prefs["aliases"], json!(["preference", "pref"]));
     assert_eq!(prefs["stale_after_days"], 180);

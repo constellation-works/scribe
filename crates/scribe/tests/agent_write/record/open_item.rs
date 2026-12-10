@@ -122,7 +122,7 @@ fn open_items_check_the_question_and_recommendation_fields() {
     ] {
         assert_record_refusal(add_record(&fx, "open-item", args), code);
     }
-    for (i, answer_in) in [None, Some("hand"), Some("session:8dc9df2b")]
+    for (index, answer_in) in [None, Some("hand"), Some("session:8dc9df2b")]
         .into_iter()
         .enumerate()
     {
@@ -139,7 +139,7 @@ fn open_items_check_the_question_and_recommendation_fields() {
         let out = add_record(&fx, "item", &args);
         assert!(out.status.success(), "{out:?}");
         let item = &json(&out.stdout)["item"];
-        assert_eq!(item["answer_in"], ["any", "hand", &session][i]);
+        assert_eq!(item["answer_in"], ["any", "hand", &session][index]);
         assert_eq!(item["options"], serde_json::json!([]));
         assert!(item["answer"].is_null());
         assert!(item["closed"].is_null());
@@ -359,11 +359,11 @@ fn states(fx: &Fixture, states: &[&str]) -> Vec<String> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|e| {
+        .map(|entry| {
             format!(
                 "{} {}",
-                e["id"].as_str().unwrap(),
-                e["state"].as_str().unwrap()
+                entry["id"].as_str().unwrap(),
+                entry["state"].as_str().unwrap()
             )
         })
         .collect()
@@ -607,9 +607,9 @@ fn open_items_are_answered_with_checked_words_then_closed_by_their_decision() {
     // Audited by id and code, never by the words.
     let lines: Vec<serde_json::Value> = support::audit_lines(&fx.root())
         .into_iter()
-        .filter(|l| l["command"] == "entry answer" || l["command"] == "entry close")
-        .filter(|l| l["target"] == "open-item-1")
-        .map(|l| serde_json::json!([l["command"], l["status"], l["error_code"]]))
+        .filter(|line| line["command"] == "entry answer" || line["command"] == "entry close")
+        .filter(|line| line["target"] == "open-item-1")
+        .map(|line| serde_json::json!([line["command"], line["status"], line["error_code"]]))
         .collect();
     assert!(
         lines.contains(&serde_json::json!(["entry answer", "success", null]))

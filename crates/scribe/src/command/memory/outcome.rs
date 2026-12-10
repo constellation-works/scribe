@@ -16,7 +16,7 @@ pub(super) fn output(outcome: Outcome, ctx: &Context) -> Output {
         Outcome::Show(shown) => match *shown {
             Shown::Revision(revision) => Output::Show {
                 record: Record::MemoryRevision(Box::new(RevisionPayload {
-                    revision: revision.n,
+                    revision: revision.number,
                     created: revision.created,
                     text: revision.content,
                 })),

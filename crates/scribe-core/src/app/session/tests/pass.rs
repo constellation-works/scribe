@@ -48,7 +48,10 @@ fn message(uuid: &str, role: Speaker, text: &str) -> Message {
 #[test]
 fn the_conversation_drops_synthetic_turns_and_sets_pasted_blocks_apart() {
     let conversation = pass::conversation(&transcript());
-    let ids: Vec<&str> = conversation.iter().map(|m| m.uuid.as_str()).collect();
+    let ids: Vec<&str> = conversation
+        .iter()
+        .map(|message| message.uuid.as_str())
+        .collect();
     assert_eq!(ids, ["u-1", "a-1", "u-5", "a-2"]);
     let pasted = &conversation[2];
     assert_eq!(pasted.text, "Look at this:\n\nwhy?");
@@ -83,7 +86,11 @@ fn the_window_starts_after_scribed_through_and_keeps_the_oldest_first() {
     assert_eq!(all.dropped, 0);
 
     let after = pass::window(&conversation, Some("m-1"), 1_000);
-    let ids: Vec<&str> = after.messages.iter().map(|m| m.uuid.as_str()).collect();
+    let ids: Vec<&str> = after
+        .messages
+        .iter()
+        .map(|message| message.uuid.as_str())
+        .collect();
     assert_eq!(ids, ["m-2", "m-3"]);
     assert!(
         pass::window(&conversation, Some("m-3"), 1_000)
@@ -92,7 +99,11 @@ fn the_window_starts_after_scribed_through_and_keeps_the_oldest_first() {
     );
 
     let tight = pass::window(&conversation, None, 100);
-    let ids: Vec<&str> = tight.messages.iter().map(|m| m.uuid.as_str()).collect();
+    let ids: Vec<&str> = tight
+        .messages
+        .iter()
+        .map(|message| message.uuid.as_str())
+        .collect();
     assert_eq!(ids, ["m-1", "m-2"]);
     assert_eq!(tight.dropped, 0);
 
@@ -167,8 +178,8 @@ fn term(term: &str, said: &str, message: &str) -> TermAnswer {
 #[test]
 fn a_term_is_kept_only_when_said_is_verbatim_from_daniels_own_turn() {
     let conversation = pass::conversation(&transcript());
-    let mut a = answer();
-    a.terms = vec![
+    let mut session_answer = answer();
+    session_answer.terms = vec![
         // Daniel's words in the named turn.
         term("resident orchestrator", DEFINED, "u-1"),
         // The assistant's words: never Daniel's.
@@ -184,7 +195,7 @@ fn a_term_is_kept_only_when_said_is_verbatim_from_daniels_own_turn() {
         // The same term again, differently cased.
         term("Resident  Orchestrator", DEFINED, "u-1"),
     ];
-    let distilled = check(a, &conversation).unwrap();
+    let distilled = check(session_answer, &conversation).unwrap();
     assert_eq!(distilled.terms.len(), 1);
     let kept = &distilled.terms[0];
     assert_eq!(kept.term, "resident orchestrator");
@@ -234,7 +245,7 @@ fn an_answer_over_budget_or_out_of_shape_is_refused_whole() {
         Err(Invalid::Topics(_))
     ));
     let mut many = answer();
-    many.topics = (0..6).map(|n| format!("t{n}")).collect();
+    many.topics = (0..6).map(|count| format!("t{count}")).collect();
     assert!(matches!(
         check(many, &conversation),
         Err(Invalid::Topics(_))
@@ -268,12 +279,12 @@ fn meta(now: time::OffsetDateTime, through: &str, final_pass: bool) -> PassMeta 
 #[test]
 fn a_record_advances_scribed_through_and_keeps_where_it_lives() {
     let conversation = pass::conversation(&transcript());
-    let mut a = answer();
-    a.terms = vec![term("resident orchestrator", DEFINED, "u-1")];
+    let mut other_answer = answer();
+    other_answer.terms = vec![term("resident orchestrator", DEFINED, "u-1")];
     let now = T0 + Duration::minutes(30);
     let first = pass::record(
         None,
-        check(a, &conversation).unwrap(),
+        check(other_answer, &conversation).unwrap(),
         meta(now, "a-1", false),
     );
     assert_eq!(first.passes, 1);
@@ -287,11 +298,11 @@ fn a_record_advances_scribed_through_and_keeps_where_it_lives() {
     previous.passes = 4;
     previous.terms = first.terms.clone();
     let later = now + Duration::minutes(20);
-    let mut b = answer();
-    b.terms = vec![term("RESIDENT orchestrator", DEFINED, "u-1")];
+    let mut session_answer = answer();
+    session_answer.terms = vec![term("RESIDENT orchestrator", DEFINED, "u-1")];
     let second = pass::record(
         Some(&previous),
-        check(b, &conversation).unwrap(),
+        check(session_answer, &conversation).unwrap(),
         meta(later, "a-2", true),
     );
     assert_eq!(second.passes, 5);
@@ -320,7 +331,7 @@ fn passes_grow_the_open_segment_and_the_last_one_seals_it() {
     );
     assert_eq!(first.log.len(), 1);
     let one = &first.log[0];
-    assert_eq!((one.n.get(), one.state), (1, SegmentState::Open));
+    assert_eq!((one.number.get(), one.state), (1, SegmentState::Open));
     assert_eq!(one.origin, SegmentOrigin::Pass);
     assert_eq!(one.heading, "Planning the orchestrator");
     assert_eq!(one.text, "A definition.");
@@ -330,17 +341,17 @@ fn passes_grow_the_open_segment_and_the_last_one_seals_it() {
     assert!(crate::session::check_log(&first).is_ok());
 
     let later = now + Duration::minutes(20);
-    let mut b = answer();
-    b.open = Some(SegmentAnswer {
-        heading: b.new[0].heading.clone(),
+    let mut session_answer = answer();
+    session_answer.open = Some(SegmentAnswer {
+        heading: session_answer.new[0].heading.clone(),
         text: String::from("A definition, and a plan."),
         topics: Vec::new(),
         related: Vec::new(),
     });
-    b.new.clear();
+    session_answer.new.clear();
     let second = pass::record(
         Some(&first),
-        check(b, &conversation).unwrap(),
+        check(session_answer, &conversation).unwrap(),
         meta(later, "a-2", false),
     );
     assert_eq!(second.log.len(), 1, "the open segment grows");
@@ -367,7 +378,7 @@ fn passes_grow_the_open_segment_and_the_last_one_seals_it() {
         "a sealed segment is not touched"
     );
     assert_eq!(
-        (next.log[1].n.get(), next.log[1].state),
+        (next.log[1].number.get(), next.log[1].state),
         (2, SegmentState::Sealed)
     );
     assert!(crate::session::check_log(&next).is_ok());
@@ -500,7 +511,12 @@ fn repair_seals_the_open_segment_when_no_window_message_can_start_the_content() 
     let open = repaired.open.unwrap();
     assert!(open.text.chars().count() <= pass::SEGMENT_CHARS);
     assert!(open.text.starts_with(&"o".repeat(800)));
-    assert!(repaired.repairs.iter().any(|r| r.contains("cut at")));
+    assert!(
+        repaired
+            .repairs
+            .iter()
+            .any(|repair| repair.contains("cut at"))
+    );
 }
 
 #[test]
@@ -569,11 +585,11 @@ fn candidate_verification_rechecks_the_complete_turn_including_paste() {
 fn a_claim_needs_a_subject_and_a_context_within_their_bounds() {
     use crate::models::{EntryCandidateAnswer, FiringTurn};
     let turns: Vec<Message> = (1..=5)
-        .map(|n| {
+        .map(|count| {
             message(
-                &format!("u-{n}"),
+                &format!("u-{count}"),
                 Speaker::User,
-                &format!("I prefer option number {n} for every build we run."),
+                &format!("I prefer option number {count} for every build we run."),
             )
         })
         .collect();
@@ -589,16 +605,16 @@ fn a_claim_needs_a_subject_and_a_context_within_their_bounds() {
     });
     request.candidate_limit = 3;
     request.candidate_turns = (1..=5)
-        .map(|n| FiringTurn {
-            message: format!("u-{n}"),
+        .map(|count| FiringTurn {
+            message: format!("u-{count}"),
             tag: String::from("preferences"),
             trigger: String::from("I prefer"),
             matched: String::from("I prefer"),
         })
         .collect();
-    let claim = |n: usize, context: String, subject: String| EntryCandidateAnswer {
-        quote: format!("I prefer option number {n} for every build we run."),
-        message: format!("u-{n}"),
+    let claim = |count: usize, context: String, subject: String| EntryCandidateAnswer {
+        quote: format!("I prefer option number {count} for every build we run."),
+        message: format!("u-{count}"),
         tag: String::from("preferences"),
         context,
         subject,
@@ -608,8 +624,8 @@ fn a_claim_needs_a_subject_and_a_context_within_their_bounds() {
     // Two sentences of exactly 600 characters.
     let longest = format!("{}. {}.", "s".repeat(299), "s".repeat(298));
     assert_eq!(longest.chars().count(), crate::CONTEXT_CHARS);
-    let mut a = answer();
-    a.candidates = vec![
+    let mut session_answer = answer();
+    session_answer.candidates = vec![
         // At the bounds, padded: kept, trimmed.
         claim(1, format!(" {longest} "), format!(" {} ", "t".repeat(80))),
         // A context past 600 characters.
@@ -625,7 +641,7 @@ fn a_claim_needs_a_subject_and_a_context_within_their_bounds() {
             String::from("the build"),
         ),
     ];
-    let distilled = pass::check(a, &conversation, &request).unwrap();
+    let distilled = pass::check(session_answer, &conversation, &request).unwrap();
     assert_eq!(distilled.candidates.len(), 1, "{:?}", distilled.candidates);
     assert_eq!(distilled.candidates[0].message, "u-1");
     assert_eq!(distilled.candidates[0].context, longest);
@@ -714,8 +730,8 @@ fn the_session_pass_and_rebuild_read_only_his_typed_forms_of_a_claude_transcript
     let conversation = pass::conversation(&crate::transcript::parse(bytes.as_bytes()));
     let user_texts: Vec<&str> = conversation
         .iter()
-        .filter(|m| m.role == Speaker::User)
-        .map(|m| m.text.as_str())
+        .filter(|message| message.role == Speaker::User)
+        .map(|message| message.text.as_str())
         .collect();
     assert_eq!(
         user_texts,

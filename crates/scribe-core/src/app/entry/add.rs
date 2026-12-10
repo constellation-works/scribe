@@ -162,8 +162,8 @@ pub struct AddInput {
 /// error.
 pub fn add<E: PortError>(ctx: &Ctx<'_, E>, input: AddInput) -> Result<EntryWritten, WriteError<E>> {
     crate::check_agent_author(&input.author)?;
-    let topics =
-        crate::Topics::try_from(input.topics).map_err(|e| WriteError::Usage(e.to_string()))?;
+    let topics = crate::Topics::try_from(input.topics)
+        .map_err(|error| WriteError::Usage(error.to_string()))?;
     let provider = input.provider;
     // A session given as a unique prefix is stored as the full id.
     let related = resolve::relateds(ctx, provider, &input.related)?;

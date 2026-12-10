@@ -28,7 +28,7 @@ impl Fixture {
 }
 
 pub(super) fn json(bytes: &[u8]) -> Value {
-    serde_json::from_slice(bytes).unwrap_or_else(|e| panic!("{e}: {}", text(bytes)))
+    serde_json::from_slice(bytes).unwrap_or_else(|error| panic!("{error}: {}", text(bytes)))
 }
 
 pub(super) fn ok_json(fx: &Fixture, args: &[&str]) -> Value {

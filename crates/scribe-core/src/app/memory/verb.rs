@@ -140,7 +140,7 @@ pub trait MemoryVerbs {
     /// # Errors
     ///
     /// `revision_not_found`, and store failures.
-    fn restore_profile(&self, n: i64, now: OffsetDateTime) -> Result<Option<i64>>;
+    fn restore_profile(&self, count: i64, now: OffsetDateTime) -> Result<Option<i64>>;
 
     /// What `memory refresh` sends the model (§15.6), read under the lock
     /// after any replay and migration, which it may write.
@@ -180,9 +180,17 @@ impl MemoryVerbs for Store {
         self.write(|tx| {
             let stem = bare(id).to_owned();
             let ((item, changed), _) = tx.memory().commit(now, |rows, files| {
-                let Some(mut item) = files.now.iter().find(|n| n.stem.as_str() == stem).cloned()
+                let Some(mut item) = files
+                    .now
+                    .iter()
+                    .find(|item| item.stem.as_str() == stem)
+                    .cloned()
                 else {
-                    if files.milestones.iter().any(|m| m.stem.as_str() == stem) {
+                    if files
+                        .milestones
+                        .iter()
+                        .any(|milestone| milestone.stem.as_str() == stem)
+                    {
                         return Err(refusal(
                             WriteRefusal::MemoryNotNow,
                             format!("{stem} is a milestone; only now items are acknowledged"),
@@ -190,7 +198,11 @@ impl MemoryVerbs for Store {
                     }
                     return Err(not_found(id, self.root()));
                 };
-                if item.raised.as_ref().is_some_and(|r| r.session == session) {
+                if item
+                    .raised
+                    .as_ref()
+                    .is_some_and(|raised| raised.session == session)
+                {
                     return Ok((MemoryCommit::default(), (item, false)));
                 }
                 item.raised = Some(memory::Raised {
@@ -223,38 +235,40 @@ impl MemoryVerbs for Store {
         self.write(|tx| {
             let stem = bare(id).to_owned();
             let (shown, journal) = tx.memory().commit(now, |rows, files| {
-                let (shown, op) = if let Some(item) =
-                    files.now.iter().find(|n| n.stem.as_str() == stem)
-                {
-                    (MemoryShown::Now(item.clone()), rows.remove_now(&item.stem))
-                } else if let Some(item) = files.milestones.iter().find(|m| m.stem.as_str() == stem)
-                {
-                    (
-                        MemoryShown::Milestone(item.clone()),
-                        rows.remove_milestone(&item.stem),
-                    )
-                } else {
-                    // A file the store upgrade retired survives only as a
-                    // history row; forgetting it erases that row, the turns
-                    // it cites and every journal copy of the file.
-                    let row = rows
-                        .history(ARCHIVED_KINDS)?
-                        .into_iter()
-                        .rfind(|row| row.item == stem)
-                        .ok_or_else(|| not_found(id, self.root()))?;
-                    let op = match (row.kind.as_str(), stem.parse::<Stem>()) {
-                        ("milestones", Ok(stem)) => rows.remove_milestone(&stem),
-                        (_, Ok(stem)) => rows.remove_now(&stem),
-                        (_, Err(_)) => return Err(not_found(id, self.root())),
+                let (shown, op) =
+                    if let Some(item) = files.now.iter().find(|item| item.stem.as_str() == stem) {
+                        (MemoryShown::Now(item.clone()), rows.remove_now(&item.stem))
+                    } else if let Some(item) = files
+                        .milestones
+                        .iter()
+                        .find(|milestone| milestone.stem.as_str() == stem)
+                    {
+                        (
+                            MemoryShown::Milestone(item.clone()),
+                            rows.remove_milestone(&item.stem),
+                        )
+                    } else {
+                        // A file the store upgrade retired survives only as a
+                        // history row; forgetting it erases that row, the turns
+                        // it cites and every journal copy of the file.
+                        let row = rows
+                            .history(ARCHIVED_KINDS)?
+                            .into_iter()
+                            .rfind(|row| row.item == stem)
+                            .ok_or_else(|| not_found(id, self.root()))?;
+                        let op = match (row.kind.as_str(), stem.parse::<Stem>()) {
+                            ("milestones", Ok(stem)) => rows.remove_milestone(&stem),
+                            (_, Ok(stem)) => rows.remove_now(&stem),
+                            (_, Err(_)) => return Err(not_found(id, self.root())),
+                        };
+                        let commit = MemoryCommit {
+                            ops: vec![op],
+                            forget_history: vec![stem.clone()],
+                            forget_messages: vec![stem.clone()],
+                            ..MemoryCommit::default()
+                        };
+                        return Ok((commit, MemoryShown::Archived(row)));
                     };
-                    let commit = MemoryCommit {
-                        ops: vec![op],
-                        forget_history: vec![stem.clone()],
-                        forget_messages: vec![stem.clone()],
-                        ..MemoryCommit::default()
-                    };
-                    return Ok((commit, MemoryShown::Archived(row)));
-                };
                 let commit = MemoryCommit {
                     ops: vec![op],
                     forget_history: vec![stem.clone()],
@@ -270,17 +284,17 @@ impl MemoryVerbs for Store {
         })
     }
 
-    fn restore_profile(&self, n: i64, now: OffsetDateTime) -> Result<Option<i64>> {
+    fn restore_profile(&self, revision: i64, now: OffsetDateTime) -> Result<Option<i64>> {
         self.write(|tx| {
             let (_, journal) = tx.memory().commit(now, |rows, files| {
-                let revision = rows.revision(n)?.ok_or_else(|| {
+                let revision = rows.revision(revision)?.ok_or_else(|| {
                     refusal(
                         WriteRefusal::RevisionNotFound,
-                        format!("no profile revision {n}; the first is 1"),
+                        format!("no profile revision {revision}; the first is 1"),
                     )
                 })?;
                 let (latest, _) = rows.revisions()?;
-                let same = latest.is_some_and(|l| l.content == revision.content)
+                let same = latest.is_some_and(|latest| latest.content == revision.content)
                     && files.profile.as_deref() == Some(revision.content.as_str());
                 if same {
                     return Ok((MemoryCommit::default(), ()));
@@ -316,27 +330,31 @@ impl MemoryVerbs for Store {
                 let current = files
                     .profile
                     .clone()
-                    .or_else(|| latest.as_ref().map(|r| r.content.clone()))
+                    .or_else(|| latest.as_ref().map(|revision| revision.content.clone()))
                     .unwrap_or_else(profile::template);
                 let corrections = match (&files.profile, &closed) {
                     (Some(file), Some(closed))
                         if closed.file_sha256.as_deref() != file_sha.as_deref() =>
                     {
-                        let d = profile::diff(&closed.content, file);
-                        (!d.is_empty()).then_some(d)
+                        let day = profile::diff(&closed.content, file);
+                        (!day.is_empty()).then_some(day)
                     }
                     _ => None,
                 };
                 let pinned = profile::pinned(&current)
-                    .or_else(|| closed.as_ref().and_then(|c| profile::pinned(&c.content)))
+                    .or_else(|| {
+                        closed
+                            .as_ref()
+                            .and_then(|revision| profile::pinned(&revision.content))
+                    })
                     .unwrap_or_default()
                     .to_owned();
                 let hints = if latest.is_none() {
                     rows.history(&["profile", "projects"])?
                         .into_iter()
-                        .map(|h| {
-                            let first = h.text.lines().next().unwrap_or_default().to_owned();
-                            format!("{} ({}): {first}", h.kind, h.item)
+                        .map(|row| {
+                            let first = row.text.lines().next().unwrap_or_default().to_owned();
+                            format!("{} ({}): {first}", row.kind, row.item)
                         })
                         .collect()
                 } else {
@@ -344,55 +362,63 @@ impl MemoryVerbs for Store {
                 };
                 let mut due: Vec<&crate::SessionRecord> = records
                     .iter()
-                    .filter(|r| r.active && after_cursor(r, cursor.as_ref()))
+                    .filter(|record| record.active && after_cursor(record, cursor.as_ref()))
                     .collect();
-                due.sort_by(|a, b| (a.updated, a.id.as_str()).cmp(&(b.updated, b.id.as_str())));
+                due.sort_by(|left, right| {
+                    (left.updated, left.id.as_str()).cmp(&(right.updated, right.id.as_str()))
+                });
                 let backlog = due.len().saturating_sub(REFRESH_SESSIONS);
                 due.truncate(REFRESH_SESSIONS);
                 let signals = rows.signals()?;
                 let mut texts = Vec::new();
-                for r in &due {
-                    texts.push(rows.user_text(r.id.as_str())?);
+                for session_record in &due {
+                    texts.push(rows.user_text(session_record.id.as_str())?);
                 }
                 let mut ranked: Vec<usize> = (0..due.len()).collect();
-                ranked.sort_by(|&a, &b| {
-                    let sa = signals.get(due[a].id.as_str()).copied().unwrap_or(0);
-                    let sb = signals.get(due[b].id.as_str()).copied().unwrap_or(0);
-                    sb.cmp(&sa)
-                        .then_with(|| texts[b].chars().count().cmp(&texts[a].chars().count()))
+                ranked.sort_by(|&left, &right| {
+                    let sa = signals.get(due[left].id.as_str()).copied().unwrap_or(0);
+                    let sb = signals.get(due[right].id.as_str()).copied().unwrap_or(0);
+                    sb.cmp(&sa).then_with(|| {
+                        texts[right]
+                            .chars()
+                            .count()
+                            .cmp(&texts[left].chars().count())
+                    })
                 });
                 let verbatim: BTreeSet<usize> = ranked
                     .into_iter()
-                    .filter(|&i| !texts[i].is_empty())
+                    .filter(|&index| !texts[index].is_empty())
                     .take(REFRESH_VERBATIM_SESSIONS)
                     .collect();
                 let sessions = due
                     .iter()
                     .enumerate()
-                    .map(|(i, r)| ProfileSession {
-                        id: r.id.to_string(),
-                        project: r.project.to_string(),
-                        date: crate::record::nullable_date::format(r.updated.date()),
-                        title: r.title.clone(),
+                    .map(|(index, record)| ProfileSession {
+                        id: record.id.to_string(),
+                        project: record.project.to_string(),
+                        date: crate::record::nullable_date::format(record.updated.date()),
+                        title: record.title.clone(),
                         summary: cut(
-                            &format!("{}\nGoals: {}", r.summary.trim(), r.goals.trim()),
+                            &format!("{}\nGoals: {}", record.summary.trim(), record.goals.trim()),
                             REFRESH_SUMMARY_CHARS,
                         ),
                         verbatim: verbatim
-                            .contains(&i)
-                            .then(|| cut(&texts[i], REFRESH_VERBATIM_CHARS)),
+                            .contains(&index)
+                            .then(|| cut(&texts[index], REFRESH_VERBATIM_CHARS)),
                     })
                     .collect();
-                let cursor_to = due.last().map(|r| (r.updated, r.id.clone()));
+                let cursor_to = due.last().map(|record| (record.updated, record.id.clone()));
                 let (passed, ahead): (Vec<NowItem>, Vec<NowItem>) = files
                     .now
                     .iter()
                     .cloned()
-                    .partition(|n| memory::settles(n, today));
+                    .partition(|item| memory::settles(item, today));
                 let preferences = entries
                     .iter()
-                    .filter(|e| e.status == EntryStatus::Active && e.tag.as_str() == "preferences")
-                    .map(|e| (e.id.to_string(), cut(&one_line(&e.said), 160)))
+                    .filter(|entry| {
+                        entry.status == EntryStatus::Active && entry.tag.as_str() == "preferences"
+                    })
+                    .map(|entry| (entry.id.to_string(), cut(&one_line(&entry.said), 160)))
                     .collect();
                 let inputs = ProfileInputs {
                     profile: current,
@@ -409,15 +435,15 @@ impl MemoryVerbs for Store {
                         .tags
                         .tags()
                         .iter()
-                        .map(|t| t.name.to_string())
+                        .map(|tag| tag.name.to_string())
                         .collect(),
-                    known: entries.iter().map(|e| e.id.to_string()).collect(),
+                    known: entries.iter().map(|entry| entry.id.to_string()).collect(),
                     cursor_to,
                     basis: Basis {
-                        latest: latest.map(|r| r.n),
+                        latest: latest.map(|revision| revision.number),
                         file: file_sha,
                         cursor,
-                        now: files.now.iter().map(|n| n.stem.clone()).collect(),
+                        now: files.now.iter().map(|item| item.stem.clone()).collect(),
                     },
                 };
                 Ok((MemoryCommit::default(), inputs))
@@ -466,9 +492,10 @@ impl MemoryVerbs for Store {
                 .tags
                 .tags()
                 .iter()
-                .map(|t| t.name.to_string())
+                .map(|tag| tag.name.to_string())
                 .collect();
-            let known: BTreeSet<String> = entries.iter().map(|e| e.id.to_string()).collect();
+            let known: BTreeSet<String> =
+                entries.iter().map(|entry| entry.id.to_string()).collect();
             let mut loaded = tx.sessions().loaded()?;
             if let Some((_, bad)) = loaded.skipped.pop() {
                 return Err(bad.error);
@@ -478,10 +505,10 @@ impl MemoryVerbs for Store {
             let (written, journal) = tx.memory().commit(now, |rows, files| {
                 let (latest, closed) = rows.revisions()?;
                 let basis = Basis {
-                    latest: latest.as_ref().map(|r| r.n),
+                    latest: latest.as_ref().map(|revision| revision.number),
                     file: files.profile.as_deref().map(|text| rows.digest(text)),
                     cursor: rows.cursor()?,
-                    now: files.now.iter().map(|n| n.stem.clone()).collect(),
+                    now: files.now.iter().map(|item| item.stem.clone()).collect(),
                 };
                 if basis != request.basis {
                     return Err(refusal(
@@ -492,10 +519,12 @@ impl MemoryVerbs for Store {
                 let current = files
                     .profile
                     .clone()
-                    .or_else(|| latest.as_ref().map(|r| r.content.clone()))
+                    .or_else(|| latest.as_ref().map(|revision| revision.content.clone()))
                     .unwrap_or_else(profile::template);
                 let pinned = profile::pinned(&current)
-                    .or_else(|| closed.as_ref().and_then(|c| profile::pinned(&c.content)))
+                    .or_else(|| {
+                        closed.as_ref().and_then(|revision| profile::pinned(&revision.content))
+                    })
                     .unwrap_or_default()
                     .to_owned();
                 let passed = checked_passed(&request.passed_stems, &files.now, now)?;
@@ -544,8 +573,8 @@ fn not_prepared(what: &str) -> crate::Error {
 }
 
 /// Whether session `r` sorts after `cursor`, the order a refresh reads in.
-fn after_cursor(r: &crate::SessionRecord, cursor: Option<&(OffsetDateTime, String)>) -> bool {
-    cursor.is_none_or(|(at, id)| (r.updated, r.id.as_str()) > (*at, id.as_str()))
+fn after_cursor(record: &crate::SessionRecord, cursor: Option<&(OffsetDateTime, String)>) -> bool {
+    cursor.is_none_or(|(at, id)| (record.updated, record.id.as_str()) > (*at, id.as_str()))
 }
 
 /// The request's `passed_stems`, recomputed under the write lock: each must
@@ -560,7 +589,7 @@ fn checked_passed(
     let today = now.date();
     let mut passed: Vec<NowItem> = Vec::with_capacity(stems.len());
     for stem in stems {
-        let Some(item) = now_items.iter().find(|n| &n.stem == stem) else {
+        let Some(item) = now_items.iter().find(|item| &item.stem == stem) else {
             return Err(refusal(
                 WriteRefusal::MemoryChanged,
                 "memory changed while the profile was rebuilt; nothing was written, run 'orbit job run scribe-memory-refresh' again",
@@ -593,7 +622,7 @@ fn check_refresh_sessions(
 ) -> Result<usize> {
     let due: Vec<&crate::SessionRecord> = records
         .iter()
-        .filter(|r| r.active && after_cursor(r, cursor))
+        .filter(|record| record.active && after_cursor(record, cursor))
         .collect();
     let ids: BTreeSet<&str> = request.session_ids.iter().map(String::as_str).collect();
     if ids.len() != request.session_ids.len() || ids.len() > REFRESH_SESSIONS {
@@ -601,7 +630,7 @@ fn check_refresh_sessions(
     }
     if !ids
         .iter()
-        .all(|id| due.iter().any(|r| r.id.as_str() == *id))
+        .all(|id| due.iter().any(|record| record.id.as_str() == *id))
     {
         return Err(not_prepared("session_ids"));
     }
@@ -618,19 +647,18 @@ fn check_refresh_sessions(
         || !ids.contains(session.as_str())
         || !due
             .iter()
-            .any(|r| r.id.as_str() == session.as_str() && r.updated == *at)
+            .any(|record| record.id.as_str() == session.as_str() && record.updated == *at)
     {
         return Err(not_prepared("cursor_to"));
     }
-    if due
-        .iter()
-        .any(|r| (r.updated, r.id.as_str()) <= to && !ids.contains(r.id.as_str()))
-    {
+    if due.iter().any(|record| {
+        (record.updated, record.id.as_str()) <= to && !ids.contains(record.id.as_str())
+    }) {
         return Err(not_prepared("cursor_to"));
     }
     Ok(due
         .iter()
-        .filter(|r| (r.updated, r.id.as_str()) > to)
+        .filter(|record| (record.updated, record.id.as_str()) > to)
         .count())
 }
 
@@ -660,8 +688,8 @@ fn plan_refresh_commit(
     } else {
         format!("{}\n", answer.profile)
     };
-    profile::check(&text, pinned, tags, known, masks).map_err(|r| {
-        let kind = match r {
+    profile::check(&text, pinned, tags, known, masks).map_err(|profile_refusal| {
+        let kind = match profile_refusal {
             profile::ProfileRefusal::Shape => WriteRefusal::ProfileShape,
             profile::ProfileRefusal::Pinned => WriteRefusal::ProfilePinned,
             profile::ProfileRefusal::TooLong => WriteRefusal::ProfileTooLong,
@@ -672,7 +700,7 @@ fn plan_refresh_commit(
             kind,
             format!(
                 "the rebuilt profile was refused ({}); nothing was written",
-                r.code()
+                profile_refusal.code()
             ),
         )
     })?;
@@ -682,7 +710,10 @@ fn plan_refresh_commit(
             "the rebuilt profile was refused (profile_named): a section outside Pinned holds a known user name; nothing was written",
         ));
     }
-    let sources: Vec<SessionId> = session_ids.iter().filter_map(|s| s.parse().ok()).collect();
+    let sources: Vec<SessionId> = session_ids
+        .iter()
+        .filter_map(|session_id| session_id.parse().ok())
+        .collect();
     let mut commit = MemoryCommit::default();
     let mut out = RefreshWritten {
         sessions: session_ids.len(),
@@ -691,16 +722,17 @@ fn plan_refresh_commit(
     };
     let mut promoted: Vec<&Stem> = Vec::new();
     let mut stones: Vec<Milestone> = Vec::new();
-    for m in &answer.milestones {
+    for profile_milestone_answer in &answer.milestones {
         let bad = || {
             refusal(
                 WriteRefusal::ProfileMilestone,
                 "a promoted milestone names no passed now item (a cancelled one is never promoted), or has no real date, title or text within bounds; nothing was written",
             )
         };
-        let title = one_line(&m.title);
-        let body = one_line(&m.text);
-        let date = crate::record::parse_day(m.date.trim()).map_err(|_| bad())?;
+        let title = one_line(&profile_milestone_answer.title);
+        let body = one_line(&profile_milestone_answer.text);
+        let date =
+            crate::record::parse_day(profile_milestone_answer.date.trim()).map_err(|_| bad())?;
         if title.is_empty()
             || title.chars().count() > memory::TITLE_CHARS
             || body.is_empty()
@@ -725,15 +757,20 @@ fn plan_refresh_commit(
                 "a promoted milestone holds a known user name or does not say 'the user'; nothing was written",
             ));
         }
-        let from = match m.now.as_deref().map(bare).filter(|s| !s.is_empty()) {
+        let from = match profile_milestone_answer
+            .now
+            .as_deref()
+            .map(bare)
+            .filter(|text| !text.is_empty())
+        {
             Some(stem) => Some(
                 passed
                     .iter()
-                    .find(|n| n.stem.as_str() == stem)
-                    .filter(|n| {
-                        n.closed
+                    .find(|item| item.stem.as_str() == stem)
+                    .filter(|item| {
+                        item.closed
                             .as_ref()
-                            .is_none_or(|c| c.outcome != CloseOutcome::Cancelled)
+                            .is_none_or(|closed| closed.outcome != CloseOutcome::Cancelled)
                     })
                     .ok_or_else(bad)?,
             ),
@@ -748,20 +785,24 @@ fn plan_refresh_commit(
         stones.push(Milestone {
             stem: Stem::new(date, &title),
             date,
-            sources: from.map_or_else(|| sources.clone(), |n| n.sources.clone()),
+            sources: from.map_or_else(|| sources.clone(), |item| item.sources.clone()),
             updated: now,
             title,
             text: body,
         });
     }
     for stone in stones {
-        if !files.milestones.iter().any(|m| m.stem == stone.stem) {
+        if !files
+            .milestones
+            .iter()
+            .any(|milestone| milestone.stem == stone.stem)
+        {
             out.milestones.push(stone.stem.to_string());
             commit.ops.push(rows.milestone_op(&stone)?);
         }
     }
     for item in passed {
-        if !files.now.iter().any(|n| n.stem == item.stem) {
+        if !files.now.iter().any(|now_item| now_item.stem == item.stem) {
             continue;
         }
         if !promoted.contains(&&item.stem) {
@@ -777,9 +818,11 @@ fn plan_refresh_commit(
         out.removed.push(item.stem.to_string());
         commit.ops.push(rows.remove_now(&item.stem));
     }
-    let changed = latest.is_none_or(|l| l.content != text)
+    let changed = latest.is_none_or(|revision| revision.content != text)
         || files.profile.as_deref() != Some(text.as_str())
-        || closed.is_none_or(|c| c.file_sha256.as_deref() != Some(rows.digest(&text).as_str()));
+        || closed.is_none_or(|revision| {
+            revision.file_sha256.as_deref() != Some(rows.digest(&text).as_str())
+        });
     if changed {
         commit.ops.insert(0, rows.profile_op(&text));
         commit.revision = Some(text);

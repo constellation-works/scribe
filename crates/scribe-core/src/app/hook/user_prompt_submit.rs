@@ -118,7 +118,7 @@ impl Echo {
     /// The echo of a settling command's reply: recorded unless its
     /// outcome carries a code (a refusal or failure).
     fn settled(echo: String, outcome: Option<&HookOutcome>) -> Self {
-        if outcome.is_some_and(|o| o.error_code.is_some()) {
+        if outcome.is_some_and(|outcome| outcome.error_code.is_some()) {
             Self::not_recorded(echo)
         } else {
             Self::recorded(echo)
@@ -192,14 +192,18 @@ fn apply_deferred_ancestry<E: HookPortError>(
         },
         None,
     )?;
-    let linked =
-        listed.control.get(session).is_some_and(|c| {
-            c.pending_links
+    let linked = listed.control.get(session).is_some_and(|control| {
+        control
+            .pending_links
+            .iter()
+            .any(|link| link.kind == crate::LinkType::Continues)
+    }) || listed.listing.items.iter().any(|record| {
+        &record.id == session
+            && record
+                .links
                 .iter()
-                .any(|l| l.kind == crate::LinkType::Continues)
-        }) || listed.listing.items.iter().any(|r| {
-            &r.id == session && r.links.iter().any(|l| l.kind == crate::LinkType::Continues)
-        });
+                .any(|link| link.kind == crate::LinkType::Continues)
+    });
     let held = matches!(
         group::inherit_seat(ctx.store, session, None)?,
         crate::group::SeatStart::AlreadySeated(_) | crate::group::SeatStart::Replaced
@@ -307,7 +311,7 @@ fn capture_prompt<E: HookPortError>(
         .sessions()
         .control()?
         .get(&session)
-        .is_some_and(|c| c.provider != provider)
+        .is_some_and(|control| control.provider != provider)
     {
         return Err(HookError::Usage(String::from(
             "session belongs to another transcript provider",
@@ -373,7 +377,7 @@ fn capture_prompt<E: HookPortError>(
                     .groups()
                     .all()?
                     .iter()
-                    .flat_map(|g| g.members().into_iter().map(|id| id.to_string()))
+                    .flat_map(|group| group.members().into_iter().map(|id| id.to_string()))
                     .collect();
                 let redactor = redactor(ctx)?;
                 let result = ctx
@@ -402,7 +406,7 @@ fn capture_prompt<E: HookPortError>(
                     .groups()
                     .all()?
                     .iter()
-                    .flat_map(|g| g.members().into_iter().map(|id| id.to_string()))
+                    .flat_map(|group| group.members().into_iter().map(|id| id.to_string()))
                     .collect();
                 let result = ctx
                     .store
@@ -436,9 +440,9 @@ fn capture_prompt<E: HookPortError>(
             read_past,
         );
     }
-    if let Some(switch) = crate::control::parse(prompt).filter(|s| {
+    if let Some(switch) = crate::control::parse(prompt).filter(|switch| {
         !matches!(
-            s,
+            switch,
             crate::control::Switch::GroupMove { .. }
                 | crate::control::Switch::GroupRemove(_)
                 | crate::control::Switch::SessionUpdate { .. }
@@ -599,13 +603,13 @@ pub fn mark_echoes(prompt: &str) -> Vec<(String, String)> {
 fn marked(prompt: &str) -> Vec<Echo> {
     let marks = annotation::marks(prompt);
     let mut echoes = Vec::new();
-    match marks.iter().filter(|m| m.problem.is_none()).count() {
+    match marks.iter().filter(|mark| mark.problem.is_none()).count() {
         0 => {}
         1 => echoes.push(Echo::marked(String::from(
             "scribe: marked — cataloged after the reply",
         ))),
-        n => echoes.push(Echo::marked(format!(
-            "scribe: marked {n} times — cataloged after the reply"
+        count => echoes.push(Echo::marked(format!(
+            "scribe: marked {count} times — cataloged after the reply"
         ))),
     }
     for mark in &marks {

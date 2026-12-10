@@ -22,25 +22,25 @@ use support::{Fixture, text};
 
 #[test]
 fn verified_skill_opt_in_capture_pass_citations_off_and_provider_isolation() {
-    let f = Fixture::new();
-    let mut c = Codex::new(&f);
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
     // A settling command typed before this turn is history: it is not
     // replayed when scribe turns on.
-    c.typed("old", "previous", "#scribe reject p-9");
+    codex.typed("old", "previous", "#scribe reject p-9");
     let on = "[$scribe:scribe](/installed/skills/scribe/SKILL.md) on";
-    c.typed("on", "current", on);
-    c.typed("choice", "current", "We choose compact widgets.");
-    c.typed(
+    codex.typed("on", "current", on);
+    codex.typed("choice", "current", "We choose compact widgets.");
+    codex.typed(
         "capture",
         "current",
         "#scribe preferences: We prefer compact widgets.",
     );
-    c.typed(
+    codex.typed(
         "quoted",
         "current",
         "> #scribe preferences: quoted text\n```\n#scribe preferences: fenced text\n```\n<pasted_content>\n#scribe preferences: pasted text\n</pasted_content>",
     );
-    let mut injected = c.rows.last().unwrap().clone();
+    let mut injected = codex.rows.last().unwrap().clone();
     injected["payload"]["id"] = json!("skill");
     injected["payload"]["content"] =
         json!([{"type":"input_text","text":"#scribe preferences: injected skill text"}]);
@@ -48,14 +48,14 @@ fn verified_skill_opt_in_capture_pass_citations_off_and_provider_isolation() {
         json!(["skills.selected_skill_instructions"]);
     injected["payload"]["internal_chat_message_metadata_passthrough"]["content_item_metadata"] =
         json!([{"provenance":{"type":"skills"}}]);
-    c.rows.push(injected);
-    c.write();
+    codex.rows.push(injected);
+    codex.write();
     // The typed `#scribe preferences:` line folds into the annotation marker
     // (2_design.md §14.6) and Codex's Stop hands it to the agent, with its
     // tag as the hint, and so is the pasted one: text he pastes is his. The
     // quoted, fenced and injected ones are not markers, and one mark is
     // written for each marker.
-    let reply = c.hook(&f, "Stop", "current", "");
+    let reply = codex.hook(&fixture, "Stop", "current", "");
     let out = text(&reply.stdout);
     assert!(out.contains("scribe: on"), "{out}");
     assert!(
@@ -72,49 +72,49 @@ fn verified_skill_opt_in_capture_pass_citations_off_and_provider_isolation() {
             "{excluded} reached the agent: {out}"
         );
     }
-    assert!(entries(&f).is_empty());
-    let marks = marks_json(&f);
+    assert!(entries(&fixture).is_empty());
+    let marks = marks_json(&fixture);
     // One mark for the typed turn, one for the pasted line of the "quoted" turn.
     let turns: Vec<&str> = marks
         .iter()
-        .map(|m| m["message"].as_str().unwrap())
+        .map(|mark| mark["message"].as_str().unwrap())
         .collect();
     assert_eq!(turns, ["capture", "quoted"], "{marks:?}");
     assert!(
-        marks.iter().all(|m| m["code"] == "agent_handoff"),
+        marks.iter().all(|mark| mark["code"] == "agent_handoff"),
         "{marks:?}"
     );
-    let control: Value = support::control(&f.root());
+    let control: Value = support::control(&fixture.root());
     assert_eq!(control["sessions"][ID]["provider"], "codex");
-    let before = support::snapshot(&f.root());
-    c.hook(&f, "Stop", "current", "");
+    let before = support::snapshot(&fixture.root());
+    codex.hook(&fixture, "Stop", "current", "");
     assert_eq!(
-        support::snapshot(&f.root()),
+        support::snapshot(&fixture.root()),
         before,
         "duplicate delivery is a no-op"
     );
-    let passed = cli_pass(&f);
+    let passed = cli_pass(&fixture);
     assert_eq!(passed["passes"][0]["result"], "written");
-    let record: Value = f.check(Cli(&["session", "show", ID, "--json"]), Json);
+    let record: Value = fixture.check(Cli(&["session", "show", ID, "--json"]), Json);
     assert_eq!(record["provider"], "codex");
-    assert_eq!(model_calls(&f), 0);
-    let hits: Value = f.check(Cli(&["search", "compact widgets", "--json"]), Json);
+    assert_eq!(model_calls(&fixture), 0);
+    let hits: Value = fixture.check(Cli(&["search", "compact widgets", "--json"]), Json);
     assert!(!hits["hits"].as_array().unwrap().is_empty());
-    c.typed("off", "next", "$scribe off");
-    c.write();
-    c.hook(&f, "UserPromptSubmit", "next", "$scribe off");
-    let no_pass = f.check(Cli(&["session", "pass", "--json"]), Success);
+    codex.typed("off", "next", "$scribe off");
+    codex.write();
+    codex.hook(&fixture, "UserPromptSubmit", "next", "$scribe off");
+    let no_pass = fixture.check(Cli(&["session", "pass", "--json"]), Success);
     assert_eq!(
         serde_json::from_slice::<Value>(&no_pass.stdout).unwrap()["passes"],
         json!([])
     );
-    assert_eq!(model_calls(&f), 0);
+    assert_eq!(model_calls(&fixture), 0);
     // The default Claude session remains independent even in the same store.
-    let claude = f
+    let claude = fixture
         .home()
         .join(".claude/projects/synthetic/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.jsonl");
-    f.create_private_dir_all(claude.parent().unwrap());
-    f.check(
+    fixture.create_private_dir_all(claude.parent().unwrap());
+    fixture.check(
         Cli(&["hook", "user-prompt-submit"]),
         Success.stdin(
             json!({
@@ -127,7 +127,7 @@ fn verified_skill_opt_in_capture_pass_citations_off_and_provider_isolation() {
             .as_bytes(),
         ),
     );
-    let state: Value = support::control(&f.root());
+    let state: Value = support::control(&fixture.root());
     assert_eq!(state["sessions"][ID]["on"], false);
     assert_eq!(
         state["sessions"]["aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"]["on"],
@@ -137,30 +137,33 @@ fn verified_skill_opt_in_capture_pass_citations_off_and_provider_isolation() {
 
 #[test]
 fn deferred_prompt_requires_host_metadata_and_only_processes_current_turn() {
-    let f = Fixture::new();
-    let mut c = Codex::new(&f);
-    c.write();
-    let out = c.hook(&f, "UserPromptSubmit", "active", "/scribe on");
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.write();
+    let out = codex.hook(&fixture, "UserPromptSubmit", "active", "/scribe on");
     assert!(text(&out.stdout).contains("not yet verified"));
-    assert!(!support::has_control(&f.root()));
-    c.typed("old", "previous", "/scribe on");
-    c.typed("unrelated", "active", "ordinary typed input");
-    c.write();
-    c.hook(&f, "Stop", "active", "");
-    assert!(!support::has_control(&f.root()), "never replay old opt-in");
-    c.typed("new-on", "active", "/scribe on");
-    c.write();
-    c.hook(&f, "Stop", "active", "");
-    let state: Value = support::control(&f.root());
+    assert!(!support::has_control(&fixture.root()));
+    codex.typed("old", "previous", "/scribe on");
+    codex.typed("unrelated", "active", "ordinary typed input");
+    codex.write();
+    codex.hook(&fixture, "Stop", "active", "");
+    assert!(
+        !support::has_control(&fixture.root()),
+        "never replay old opt-in"
+    );
+    codex.typed("new-on", "active", "/scribe on");
+    codex.write();
+    codex.hook(&fixture, "Stop", "active", "");
+    let state: Value = support::control(&fixture.root());
     assert_eq!(state["sessions"][ID]["on"], true);
-    c.typed("agent", "later", "#scribe preferences: agent text");
-    c.rows.last_mut().unwrap()["payload"]
+    codex.typed("agent", "later", "#scribe preferences: agent text");
+    codex.rows.last_mut().unwrap()["payload"]
         .as_object_mut()
         .unwrap()
         .remove("internal_chat_message_metadata_passthrough");
-    c.write();
-    c.hook(&f, "Stop", "later", "");
-    assert!(entries(&f).is_empty());
+    codex.write();
+    codex.hook(&fixture, "Stop", "later", "");
+    assert!(entries(&fixture).is_empty());
 }
 
 #[test]
@@ -170,23 +173,23 @@ fn excluded_codex_threads_are_silent_and_unaudited() {
         json!("exec"),
         json!("codex_exec"),
     ] {
-        let f = Fixture::new();
-        let mut c = Codex::new(&f);
-        c.rows[0]["payload"]["source"] = source;
-        c.typed("input", "t", "/scribe on");
-        c.typed("marked", "t-2", MARKED);
-        c.write();
+        let fixture = Fixture::new();
+        let mut codex = Codex::new(&fixture);
+        codex.rows[0]["payload"]["source"] = source;
+        codex.typed("input", "t", "/scribe on");
+        codex.typed("marked", "t-2", MARKED);
+        codex.write();
         for event in ["UserPromptSubmit", "Stop", "SessionEnd"] {
-            let out = c.hook(&f, event, "t", "/scribe on");
+            let out = codex.hook(&fixture, event, "t", "/scribe on");
             assert!(out.stdout.is_empty(), "{event}: {}", text(&out.stdout));
         }
         // A verified `#scribe` marker prompt is ignored too: no echo.
         for event in ["UserPromptSubmit", "Stop"] {
-            let out = c.hook(&f, event, "t-2", MARKED);
+            let out = codex.hook(&fixture, event, "t-2", MARKED);
             assert!(out.stdout.is_empty(), "{event}: {}", text(&out.stdout));
         }
-        assert!(support::audit_lines(&f.root()).is_empty());
-        assert!(!support::has_control(&f.root()));
+        assert!(support::audit_lines(&fixture.root()).is_empty());
+        assert!(!support::has_control(&fixture.root()));
     }
 }
 
@@ -200,9 +203,9 @@ fn excluded_codex_threads_with_invalid_identity_are_refused_and_audited() {
             "contradictory",
             "invalid alias",
         ] {
-            let f = Fixture::new();
-            let mut c = Codex::new(&f);
-            let meta = &mut c.rows[0]["payload"];
+            let fixture = Fixture::new();
+            let mut codex = Codex::new(&fixture);
+            let meta = &mut codex.rows[0]["payload"];
             meta["source"] = source.clone();
             match case {
                 "missing" => {
@@ -216,14 +219,14 @@ fn excluded_codex_threads_with_invalid_identity_are_refused_and_audited() {
                 "invalid alias" => meta["session_id"] = json!(null),
                 _ => unreachable!(),
             }
-            c.write();
-            let out = c.hook(&f, "Stop", "t", "");
+            codex.write();
+            let out = codex.hook(&fixture, "Stop", "t", "");
             assert!(out.status.success(), "{source}: {case}");
             assert!(
                 text(&out.stdout).contains("not recorded"),
                 "{source}: {case}"
             );
-            let audit = support::audit_lines(&f.root());
+            let audit = support::audit_lines(&fixture.root());
             assert!(
                 audit
                     .iter()
@@ -231,20 +234,20 @@ fn excluded_codex_threads_with_invalid_identity_are_refused_and_audited() {
                         && line["error_code"] == "provenance_failed"),
                 "{source}: {case}: {audit:?}"
             );
-            assert!(!support::has_control(&f.root()));
+            assert!(!support::has_control(&fixture.root()));
         }
     }
 }
 
 #[test]
 fn main_thread_provenance_failure_is_refused_and_audited() {
-    let f = Fixture::new();
-    let mut c = Codex::new(&f);
-    c.rows[0]["payload"]["session_id"] = json!("22222222-2222-4222-8222-222222222222");
-    c.write();
-    let out = c.hook(&f, "Stop", "t", "");
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.rows[0]["payload"]["session_id"] = json!("22222222-2222-4222-8222-222222222222");
+    codex.write();
+    let out = codex.hook(&fixture, "Stop", "t", "");
     assert!(text(&out.stdout).contains("not recorded"));
-    let audit = support::audit_lines(&f.root());
+    let audit = support::audit_lines(&fixture.root());
     assert!(
         audit
             .iter()
@@ -255,31 +258,31 @@ fn main_thread_provenance_failure_is_refused_and_audited() {
 
 #[test]
 fn unsafe_paths_never_record() {
-    let f = Fixture::new();
-    let mut c = Codex::new(&f);
-    c.typed("input", "t", "/scribe on");
-    c.write();
-    let original = c.path.clone();
-    let outside = f.elsewhere("outside.jsonl");
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("input", "t", "/scribe on");
+    codex.write();
+    let original = codex.path.clone();
+    let outside = fixture.elsewhere("outside.jsonl");
     std::fs::rename(&original, &outside).unwrap();
     std::os::unix::fs::symlink(&outside, &original).unwrap();
-    let out = c.hook(&f, "Stop", "t", "");
+    let out = codex.hook(&fixture, "Stop", "t", "");
     assert!(text(&out.stdout).contains("not recorded"));
-    assert!(!support::has_control(&f.root()));
+    assert!(!support::has_control(&fixture.root()));
 }
 
 #[test]
 fn a_transcript_outside_the_roots_is_refused_with_its_real_reason() {
-    let f = Fixture::new();
-    let mut c = Codex::new(&f);
-    c.typed("input", "t", "/scribe on");
-    c.write();
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("input", "t", "/scribe on");
+    codex.write();
     // Rightly named, but under no Codex root in HOME: the reason is the
     // root, not a missing HOME.
-    let outside = f.elsewhere(&format!("rollout-2026-11-12T00-00-00-{ID}.jsonl"));
-    std::fs::copy(&c.path, &outside).unwrap();
-    c.path = outside;
-    let out = c.hook(&f, "UserPromptSubmit", "t", "$scribe status");
+    let outside = fixture.elsewhere(&format!("rollout-2026-11-12T00-00-00-{ID}.jsonl"));
+    std::fs::copy(&codex.path, &outside).unwrap();
+    codex.path = outside;
+    let out = codex.hook(&fixture, "UserPromptSubmit", "t", "$scribe status");
     let reply = text(&out.stdout);
     assert!(reply.contains("not recorded"), "{reply}");
     assert!(
@@ -289,10 +292,10 @@ fn a_transcript_outside_the_roots_is_refused_with_its_real_reason() {
     assert!(!reply.contains("HOME is not set"), "{reply}");
 
     // With no HOME, no root is configured at all: that is the reason given.
-    let mut cmd = f.cmd(&["--provider", "codex", "hook", "user-prompt-submit"]);
+    let mut cmd = fixture.cmd(&["--provider", "codex", "hook", "user-prompt-submit"]);
     cmd.env_remove("HOME");
-    let payload = c.payload("UserPromptSubmit", "t", "$scribe status");
-    let out = f.check(&mut cmd, Success.stdin(payload.to_string().as_bytes()));
+    let payload = codex.payload("UserPromptSubmit", "t", "$scribe status");
+    let out = fixture.check(&mut cmd, Success.stdin(payload.to_string().as_bytes()));
     let reply = text(&out.stdout);
     assert!(reply.contains("no transcripts directory"), "{reply}");
     assert!(!reply.contains("outside the configured"), "{reply}");
@@ -300,11 +303,11 @@ fn a_transcript_outside_the_roots_is_refused_with_its_real_reason() {
 
 #[test]
 fn discovery_is_read_only_and_archive_final_pass_uses_optional_plugin_codex_root() {
-    let f = Fixture::new();
-    let mut c = Codex::new(&f);
-    c.typed("words", "t", "Choose compact widgets.");
-    c.write();
-    let out = f.check(
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("words", "t", "Choose compact widgets.");
+    codex.write();
+    let out = fixture.check(
         &[
             "transcript",
             "list",
@@ -318,97 +321,108 @@ fn discovery_is_read_only_and_archive_final_pass_uses_optional_plugin_codex_root
     );
     let listed: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(listed["total"], 1);
-    assert!(!f.root().exists(), "discovery must not opt in or write");
-    let preview = f.check(&["transcript", "show", ID, "--json"], Success);
+    assert!(
+        !fixture.root().exists(),
+        "discovery must not opt in or write"
+    );
+    let preview = fixture.check(&["transcript", "show", ID, "--json"], Success);
     assert_eq!(
         serde_json::from_slice::<Value>(&preview.stdout).unwrap()["user_turns"],
         1
     );
-    assert!(!f.root().exists());
-    assert_eq!(plugin_pass(&f)["passes"], json!([]));
-    assert_eq!(model_calls(&f), 0);
-    c.typed("on", "live", "/scribe on");
-    c.typed("choice", "live", "We choose compact widgets.");
-    c.write();
-    c.hook(&f, "Stop", "live", "");
-    let archive = f.home().join(".codex/archived_sessions");
-    f.create_private_dir_all(&archive);
-    let moved = archive.join(c.path.file_name().unwrap());
-    std::fs::rename(&c.path, &moved).unwrap();
-    c.path = moved;
-    c.hook(&f, "SessionEnd", "live", "");
-    assert_eq!(plugin_pass(&f)["passes"][0]["result"], "written");
-    let record: Value = f.check(Cli(&["session", "show", ID, "--json"]), Json);
+    assert!(!fixture.root().exists());
+    assert_eq!(plugin_pass(&fixture)["passes"], json!([]));
+    assert_eq!(model_calls(&fixture), 0);
+    codex.typed("on", "live", "/scribe on");
+    codex.typed("choice", "live", "We choose compact widgets.");
+    codex.write();
+    codex.hook(&fixture, "Stop", "live", "");
+    let archive = fixture.home().join(".codex/archived_sessions");
+    fixture.create_private_dir_all(&archive);
+    let moved = archive.join(codex.path.file_name().unwrap());
+    std::fs::rename(&codex.path, &moved).unwrap();
+    codex.path = moved;
+    codex.hook(&fixture, "SessionEnd", "live", "");
+    assert_eq!(plugin_pass(&fixture)["passes"][0]["result"], "written");
+    let record: Value = fixture.check(Cli(&["session", "show", ID, "--json"]), Json);
     assert_eq!(record["provider"], "codex");
     assert_eq!(record["status"], "final");
-    assert_eq!(model_calls(&f), 0);
+    assert_eq!(model_calls(&fixture), 0);
 }
 
 #[test]
 fn controls_links_settlements_and_invalid_instructions_do_not_block_later_off() {
-    let f = Fixture::seeded();
-    let mut c = Codex::new(&f);
-    c.typed("old-settle", "old", "#scribe forget decisions-2");
-    c.typed(
+    let fixture = Fixture::seeded();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("old-settle", "old", "#scribe forget decisions-2");
+    codex.typed(
         "on",
         "active",
         "/scribe on --from 0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01",
     );
-    c.write();
-    c.hook(&f, "Stop", "active", "");
-    let old: Value = f.check(Cli(&["entry", "show", "decisions-2", "--json"]), Json);
+    codex.write();
+    codex.hook(&fixture, "Stop", "active", "");
+    let old: Value = fixture.check(Cli(&["entry", "show", "decisions-2", "--json"]), Json);
     assert!(old["content"].as_str().unwrap().contains("squash"));
-    c.typed("status", "status-turn", "$scribe status");
-    c.write();
-    let status = c.hook(&f, "UserPromptSubmit", "status-turn", "$scribe status");
+    codex.typed("status", "status-turn", "$scribe status");
+    codex.write();
+    let status = codex.hook(
+        &fixture,
+        "UserPromptSubmit",
+        "status-turn",
+        "$scribe status",
+    );
     assert!(text(&status.stdout).contains("linked:"));
-    c.typed("retire", "settle", "#scribe retire decisions-2");
-    c.write();
-    c.hook(&f, "Stop", "settle", "");
-    let entry: Value = f.check(Cli(&["entry", "show", "decisions-2", "--json"]), Json);
+    codex.typed("retire", "settle", "#scribe retire decisions-2");
+    codex.write();
+    codex.hook(&fixture, "Stop", "settle", "");
+    let entry: Value = fixture.check(Cli(&["entry", "show", "decisions-2", "--json"]), Json);
     assert_eq!(entry["status"], "retired");
-    c.typed("forget", "forget-turn", "#scribe forget decisions-2");
-    c.write();
-    c.hook(&f, "Stop", "forget-turn", "");
-    let entry: Value = f.check(Cli(&["entry", "show", "decisions-2", "--json"]), Json);
+    codex.typed("forget", "forget-turn", "#scribe forget decisions-2");
+    codex.write();
+    codex.hook(&fixture, "Stop", "forget-turn", "");
+    let entry: Value = fixture.check(Cli(&["entry", "show", "decisions-2", "--json"]), Json);
     assert_eq!(entry["content"], "");
-    c.typed("bad", "last", "#scribe unknown-tag: refused instruction");
-    c.typed("off", "last", "/scribe off");
-    c.write();
-    c.hook(&f, "Stop", "last", "");
-    let state: Value = support::control(&f.root());
+    codex.typed("bad", "last", "#scribe unknown-tag: refused instruction");
+    codex.typed("off", "last", "/scribe off");
+    codex.write();
+    codex.hook(&fixture, "Stop", "last", "");
+    let state: Value = support::control(&fixture.root());
     assert_eq!(state["sessions"][ID]["on"], false);
 }
 
 #[test]
 fn codex_windows_seal_resume_and_rebuild() {
-    let f = Fixture::new();
-    let mut c = Codex::new(&f);
-    c.typed("on", "t", "/scribe on");
-    for n in 0..6 {
-        c.typed(&format!("u-{n}"), "t", "We choose compact widgets.");
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("on", "t", "/scribe on");
+    for count in 0..6 {
+        codex.typed(&format!("u-{count}"), "t", "We choose compact widgets.");
     }
-    c.write();
-    c.hook(&f, "Stop", "t", "");
-    let config = f.root().join("config.toml");
+    codex.write();
+    codex.hook(&fixture, "Stop", "t", "");
+    let config = fixture.root().join("config.toml");
     std::fs::write(&config, "[catalog]\nwindow_messages=2\nsegment_windows=1\n").unwrap();
     support::make_private(&config);
-    let first = cli_pass(&f);
+    let first = cli_pass(&fixture);
     assert_eq!(first["passes"][0]["result"], "written");
     assert_eq!(first["passes"][0]["windows"], 3);
-    let record: Value = f.check(Cli(&["session", "show", ID, "--log", "--json"]), Json);
+    let record: Value = fixture.check(Cli(&["session", "show", ID, "--log", "--json"]), Json);
     assert_eq!(record["log"].as_array().unwrap().len(), 3);
     assert_eq!(record["log"][0]["state"], "sealed");
-    let again = cli_pass(&f);
+    let again = cli_pass(&fixture);
     assert_eq!(again["passes"][0]["result"], "unchanged");
-    assert_eq!(model_calls(&f), 0);
+    assert_eq!(model_calls(&fixture), 0);
     // The rebuild runs as the scribe-session-rebuild job: its plugin steps
     // read the Codex rollout, and fixed answers stand in for the activity.
-    let config =
-        json!({"root": f.root(), "codex_home": f.home().join(".codex"), "transcripts": ""});
+    let config = json!({
+        "root": fixture.root(),
+        "codex_home": fixture.home().join(".codex"),
+        "transcripts": "",
+    });
     let rebuilt = support::pass::rebuild(
         |step, input| {
-            support::pass::plugin_tool(&f, &[], &format!("session-{step}"), input, &config)
+            support::pass::plugin_tool(&fixture, &[], &format!("session-{step}"), input, &config)
         },
         &json!({"session": ID, "author": "sol", "confirm": true}),
         widget_answer,
@@ -421,67 +435,72 @@ fn codex_windows_seal_resume_and_rebuild() {
     );
     let report: Value = serde_json::from_slice(&rebuilt.stdout).unwrap();
     assert_eq!(report["passes"][0]["windows"], 3, "{report}");
-    let record: Value = f.check(Cli(&["session", "show", ID, "--json"]), Json);
+    let record: Value = fixture.check(Cli(&["session", "show", ID, "--json"]), Json);
     assert_eq!(record["provider"], "codex");
     assert_eq!(record["rebuilt_by"]["name"], "sol");
-    assert_eq!(model_calls(&f), 0, "no flow spawns codex");
+    assert_eq!(model_calls(&fixture), 0, "no flow spawns codex");
 }
 
 #[test]
 fn unsupported_transcripts_return_nonblocking_refusal_for_ordinary_prompts() {
-    let f = Fixture::new();
-    let mut c = Codex::new(&f);
-    c.typed("text", "t", "Help me with ordinary work");
-    c.rows[0]["payload"]
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("text", "t", "Help me with ordinary work");
+    codex.rows[0]["payload"]
         .as_object_mut()
         .unwrap()
         .remove("thread_source");
-    c.write();
-    let reply = c.hook(&f, "UserPromptSubmit", "t", "Help me with ordinary work");
+    codex.write();
+    let reply = codex.hook(
+        &fixture,
+        "UserPromptSubmit",
+        "t",
+        "Help me with ordinary work",
+    );
     assert_eq!(reply.status.code(), Some(0));
     let value: Value = serde_json::from_slice(&reply.stdout).unwrap();
     assert!(value.get("decision").is_none());
-    assert!(!support::has_control(&f.root()));
+    assert!(!support::has_control(&fixture.root()));
 }
 
 #[test]
 fn whitespace_preserves_original_prompt_hash_lines_and_message_citation() {
-    let f = Fixture::seeded();
-    let before = entries(&f);
-    let mut c = Codex::new(&f);
+    let fixture = Fixture::seeded();
+    let before = entries(&fixture);
+    let mut codex = Codex::new(&fixture);
     // A line-start capture form folds into the annotation marker
     // (2_design.md §14.6): Codex's Stop hands it to the agent like any
     // marker, and writes no entry.
     let capture = "\n#scribe preferences: Preserve my exact citation.\n";
-    c.typed("capture", "t", capture);
-    c.write();
-    let out = c.hook(&f, "Stop", "t", "");
+    codex.typed("capture", "t", capture);
+    codex.write();
+    let out = codex.hook(&fixture, "Stop", "t", "");
     assert!(
         text(&out.stdout).contains("is the agent's to record"),
         "{}",
         text(&out.stdout)
     );
-    assert_eq!(entries(&f), before);
-    let marks = marks_json(&f);
+    assert_eq!(entries(&fixture), before);
+    let marks = marks_json(&fixture);
     assert_eq!(marks.len(), 1);
     assert_eq!(marks[0]["code"], "agent_handoff");
     // A settling line keeps the citation: the hash of the prompt as typed,
     // leading newline included, and the line's number within it.
     let prompt = "\n#scribe reject p-1\n";
-    c.typed("whitespace", "t2", prompt);
-    c.write();
-    let out = c.hook(&f, "Stop", "t2", "");
+    codex.typed("whitespace", "t2", prompt);
+    codex.write();
+    let out = codex.hook(&fixture, "Stop", "t2", "");
     assert!(
         text(&out.stdout).contains("scribe: rejected p-1"),
         "{}",
         text(&out.stdout)
     );
-    let listed: Value = f.check(Cli(&["proposal", "list", "--json"]), Json);
+    let listed: Value = fixture.check(Cli(&["proposal", "list", "--json"]), Json);
     let p1 = listed["proposals"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|p| p["id"] == "p-1")
+        .find(|payload| payload["id"] == "p-1")
         .unwrap();
     assert_eq!(p1["state"], "rejected");
     let cite = &p1["settled_by"];
@@ -499,23 +518,23 @@ fn whitespace_preserves_original_prompt_hash_lines_and_message_citation() {
 
 #[test]
 fn packaged_launcher_finds_user_binary_without_cargo_on_gui_path() {
-    let f = Fixture::new();
-    let mut c = Codex::new(&f);
-    c.typed("on", "t", "$scribe on");
-    c.write();
-    let out = packaged_stop(&f, &c.payload("Stop", "t", ""));
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("on", "t", "$scribe on");
+    codex.write();
+    let out = packaged_stop(&fixture, &codex.payload("Stop", "t", ""));
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert!(text(&out.stdout).contains("scribe: on"));
 }
 
 #[test]
 fn explicit_codex_catalog_stamps_provider_with_agent_authorship() {
-    let f = Fixture::new();
-    let mut c = Codex::new(&f);
-    c.typed("choice", "t", "We choose compact widgets.");
-    c.write();
-    let path = fake_model(&f);
-    let out = f.check(
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("choice", "t", "We choose compact widgets.");
+    codex.write();
+    let path = fake_model(&fixture);
+    let out = fixture.check(
         with_env(
             &[
                 "--provider",
@@ -538,7 +557,7 @@ fn explicit_codex_catalog_stamps_provider_with_agent_authorship() {
         text(&out.stdout),
         text(&out.stderr)
     );
-    let state: Value = support::control(&f.root());
+    let state: Value = support::control(&fixture.root());
     assert_eq!(state["sessions"][ID]["provider"], "codex");
     assert_eq!(state["sessions"][ID]["cataloged_by"]["by"]["kind"], "agent");
 }
@@ -546,9 +565,9 @@ fn explicit_codex_catalog_stamps_provider_with_agent_authorship() {
 #[test]
 fn codex_catalog_job_input_resumes_on_a_host_that_also_has_claude_projects() {
     const CLAUDE_ONLY: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
-    let f = Fixture::new();
-    let projects = f.home().join(".claude/projects/-work");
-    f.create_private_dir_all(&projects);
+    let fixture = Fixture::new();
+    let projects = fixture.home().join(".claude/projects/-work");
+    fixture.create_private_dir_all(&projects);
     let claude_transcript = projects.join(format!("{CLAUDE_ONLY}.jsonl"));
     std::fs::write(
         &claude_transcript,
@@ -567,11 +586,11 @@ fn codex_catalog_job_input_resumes_on_a_host_that_also_has_claude_projects() {
     .unwrap();
     support::make_private(&claude_transcript);
 
-    let mut rollout = Codex::new(&f);
+    let mut rollout = Codex::new(&fixture);
     rollout.typed("choice", "t", "We choose compact widgets.");
     rollout.write();
 
-    let out = f.check(
+    let out = fixture.check(
         &[
             "session",
             "catalog",
@@ -618,14 +637,15 @@ fn codex_catalog_job_input_resumes_on_a_host_that_also_has_claude_projects() {
         json!({"session": ID, "author": "sol", "project": "scribe", "provider": "codex"})
     );
 
-    let before = support::control(&f.root());
+    let before = support::control(&fixture.root());
     let config = json!({
-        "root": f.root(),
-        "codex_home": f.home().join(".codex"),
-        "transcripts": f.home().join(".claude/projects"),
+        "root": fixture.root(),
+        "codex_home": fixture.home().join(".codex"),
+        "transcripts": fixture.home().join(".claude/projects"),
     });
     let begun =
-        support::pass::plugin_tool(&f, &[], "session-catalog-begin", job_input, &config).unwrap();
+        support::pass::plugin_tool(&fixture, &[], "session-catalog-begin", job_input, &config)
+            .unwrap();
     assert_eq!(begun["session"], ID, "{begun}");
     assert_eq!(begun["wrote_switch"], false, "{begun}");
     assert_eq!(
@@ -634,7 +654,7 @@ fn codex_catalog_job_input_resumes_on_a_host_that_also_has_claude_projects() {
         "{begun}"
     );
     assert_eq!(
-        support::control(&f.root()),
+        support::control(&fixture.root()),
         before,
         "begin resumed the switch"
     );
@@ -645,7 +665,7 @@ fn codex_catalog_job_input_resumes_on_a_host_that_also_has_claude_projects() {
     );
     assert_eq!(before["sessions"][ID]["cataloged_by"]["by"]["name"], "sol");
 
-    let missing = f.check(
+    let missing = fixture.check(
         &[
             "session",
             "catalog",
@@ -660,7 +680,7 @@ fn codex_catalog_job_input_resumes_on_a_host_that_also_has_claude_projects() {
     let missing_err: Value = serde_json::from_slice(&missing.stderr).unwrap();
     assert_eq!(missing_err["code"], "transcript_not_found");
     let refused = support::pass::plugin_tool(
-        &f,
+        &fixture,
         &[],
         "session-catalog-begin",
         json!({"session": CLAUDE_ONLY, "author": "sol", "provider": "codex"}),
@@ -674,13 +694,13 @@ fn codex_catalog_job_input_resumes_on_a_host_that_also_has_claude_projects() {
 #[test]
 fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
     const PAST: &str = "22222222-3333-4444-8555-666666666666";
-    let f = Fixture::new();
-    let mut current = Codex::new(&f);
+    let fixture = Fixture::new();
+    let mut current = Codex::new(&fixture);
     let prompt = format!("/scribe catalog {PAST}");
     current.typed("c-1", "t-1", &prompt);
     current.write();
 
-    let past = f
+    let past = fixture
         .home()
         .join(".codex/sessions/2026/11/12")
         .join(format!("rollout-2026-11-12T00-00-00-{PAST}.jsonl"));
@@ -690,7 +710,7 @@ fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
             "{}\n{}\n",
             json!({
                 "type":"session_meta",
-                "payload":{"id":PAST,"source":"vscode","thread_source":"user","cwd":f.home()},
+                "payload":{"id":PAST,"source":"vscode","thread_source":"user","cwd":fixture.home()},
             }),
             json!({
                 "type":"response_item",
@@ -713,7 +733,7 @@ fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
     support::make_private(&past);
 
     let job = format!(r#"{{"session":"{PAST}","author":"<name>","provider":"codex"}}"#);
-    let started = hook_reply(&current.hook(&f, "UserPromptSubmit", "t-1", &prompt));
+    let started = hook_reply(&current.hook(&fixture, "UserPromptSubmit", "t-1", &prompt));
     assert_eq!(
         started["systemMessage"],
         format!(
@@ -721,13 +741,13 @@ fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
         ),
         "{started}"
     );
-    let switch = support::control(&f.root())["sessions"][PAST].clone();
+    let switch = support::control(&fixture.root())["sessions"][PAST].clone();
     assert_eq!(switch["provider"], "codex");
     assert_eq!(switch["on"], true);
     assert_eq!(switch["cataloged_by"]["by"]["kind"], "user");
     assert_eq!(switch["cataloged_by"]["by"]["name"], "user");
     let past_audits = || {
-        support::audit_lines(&f.root())
+        support::audit_lines(&fixture.root())
             .into_iter()
             .filter(|line| line["target"] == format!("session:{PAST}"))
             .count()
@@ -737,7 +757,7 @@ fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
 
     current.typed("c-2", "t-2", &prompt);
     current.write();
-    let again = hook_reply(&current.hook(&f, "UserPromptSubmit", "t-2", &prompt));
+    let again = hook_reply(&current.hook(&fixture, "UserPromptSubmit", "t-2", &prompt));
     assert_eq!(
         again["systemMessage"],
         format!(
@@ -745,7 +765,7 @@ fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
         ),
         "{again}"
     );
-    assert_eq!(support::control(&f.root())["sessions"][PAST], switch);
+    assert_eq!(support::control(&fixture.root())["sessions"][PAST], switch);
     assert_eq!(past_audits(), audits, "the resume wrote no catalog switch");
 }
 
@@ -753,20 +773,21 @@ fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
 
 #[test]
 fn a_codex_marker_is_echoed_once_verified_and_handed_to_the_agent_at_stop() {
-    let f = Fixture::new();
-    let mut c = Codex::new(&f);
-    c.write();
-    let path = failing_codex(&f);
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.write();
+    let path = failing_codex(&fixture);
     // Before the rollout holds the turn: not verified, Stop retries.
-    let early = c.hook_with(&f, "UserPromptSubmit", "t-1", MARKED, &path);
+    let early = codex.hook_with(&fixture, "UserPromptSubmit", "t-1", MARKED, &path);
     assert!(
         text(&early.stdout).contains("not yet verified"),
         "{}",
         text(&early.stdout)
     );
-    c.typed("m-1", "t-1", MARKED);
-    c.write();
-    let submitted = hook_reply(&c.hook_with(&f, "UserPromptSubmit", "t-1", MARKED, &path));
+    codex.typed("m-1", "t-1", MARKED);
+    codex.write();
+    let submitted =
+        hook_reply(&codex.hook_with(&fixture, "UserPromptSubmit", "t-1", MARKED, &path));
     assert_eq!(
         submitted["systemMessage"], "scribe: marked — cataloged after the reply",
         "{submitted}"
@@ -780,12 +801,12 @@ fn a_codex_marker_is_echoed_once_verified_and_handed_to_the_agent_at_stop() {
         ),
         "{context}"
     );
-    assert_eq!(model_calls(&f), 0, "no model call at submit");
-    assert!(marks_json(&f).is_empty(), "nothing written at submit");
+    assert_eq!(model_calls(&fixture), 0, "no model call at submit");
+    assert!(marks_json(&fixture).is_empty(), "nothing written at submit");
 
-    c.reply("a-1", "Noted.");
-    c.write();
-    let stopped = hook_reply(&c.hook_with(&f, "Stop", "t-1", "", &path));
+    codex.reply("a-1", "Noted.");
+    codex.write();
+    let stopped = hook_reply(&codex.hook_with(&fixture, "Stop", "t-1", "", &path));
     assert_eq!(
         stopped["systemMessage"],
         format!("scribe: #scribe in your message is the agent's to record — \"{MARKED}\""),
@@ -800,50 +821,51 @@ fn a_codex_marker_is_echoed_once_verified_and_handed_to_the_agent_at_stop() {
         )),
         "{context}"
     );
-    assert_eq!(model_calls(&f), 0, "no model call at Stop");
-    assert!(entries(&f).is_empty());
-    let marks = marks_json(&f);
+    assert_eq!(model_calls(&fixture), 0, "no model call at Stop");
+    assert!(entries(&fixture).is_empty());
+    let marks = marks_json(&fixture);
     assert_eq!(marks.len(), 1);
     assert_eq!(marks[0]["outcome"], "refused");
     assert_eq!(marks[0]["code"], "agent_handoff");
 
     // The next Stop neither hands over nor writes.
-    let before = support::snapshot(&f.root());
-    let again = c.hook_with(&f, "Stop", "t-1", "", &path);
+    let before = support::snapshot(&fixture.root());
+    let again = codex.hook_with(&fixture, "Stop", "t-1", "", &path);
     assert!(again.stdout.is_empty(), "{}", text(&again.stdout));
-    assert_eq!(support::snapshot(&f.root()), before);
+    assert_eq!(support::snapshot(&fixture.root()), before);
 }
 
 #[test]
 fn a_codex_mention_in_quotes_or_code_is_neither_echoed_nor_cataloged() {
-    let f = Fixture::new();
-    let mut c = Codex::new(&f);
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
     let mention = "the `#scribe` marker and \"#scribe\" in quotes";
-    c.typed("m-1", "t-1", mention);
-    c.write();
-    let path = failing_codex(&f);
-    let submitted = c.hook_with(&f, "UserPromptSubmit", "t-1", mention, &path);
+    codex.typed("m-1", "t-1", mention);
+    codex.write();
+    let path = failing_codex(&fixture);
+    let submitted = codex.hook_with(&fixture, "UserPromptSubmit", "t-1", mention, &path);
     assert!(
         !text(&submitted.stdout).contains("marked"),
         "{}",
         text(&submitted.stdout)
     );
-    c.hook_with(&f, "Stop", "t-1", "", &path);
-    assert_eq!(model_calls(&f), 0);
-    assert!(marks_json(&f).is_empty());
-    assert!(entries(&f).is_empty());
+    codex.hook_with(&fixture, "Stop", "t-1", "", &path);
+    assert_eq!(model_calls(&fixture), 0);
+    assert!(marks_json(&fixture).is_empty());
+    assert!(entries(&fixture).is_empty());
 }
 
 #[test]
 fn codex_markers_keep_the_bounds_and_a_fourth_is_refused() {
-    let f = Fixture::new();
-    let mut c = Codex::new(&f);
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
     let four = "a #scribe b #scribe c #scribe d #scribe";
-    c.typed("m-1", "t-1", four);
-    c.write();
-    let path = failing_codex(&f);
+    codex.typed("m-1", "t-1", four);
+    codex.write();
+    let path = failing_codex(&fixture);
     let submitted = text(
-        &c.hook_with(&f, "UserPromptSubmit", "t-1", four, &path)
+        &codex
+            .hook_with(&fixture, "UserPromptSubmit", "t-1", four, &path)
             .stdout,
     );
     assert!(submitted.contains("marked 3 times"), "{submitted}");
@@ -852,31 +874,31 @@ fn codex_markers_keep_the_bounds_and_a_fourth_is_refused() {
         "{submitted}"
     );
 
-    c.hook_with(&f, "Stop", "t-1", "", &path);
-    assert_eq!(model_calls(&f), 0, "no model call");
-    let marks = marks_json(&f);
+    codex.hook_with(&fixture, "Stop", "t-1", "", &path);
+    assert_eq!(model_calls(&fixture), 0, "no model call");
+    let marks = marks_json(&fixture);
     assert_eq!(marks.len(), 4);
-    let fourth = marks.iter().find(|m| m["marker"] == 4).unwrap();
+    let fourth = marks.iter().find(|mark| mark["marker"] == 4).unwrap();
     assert_eq!(fourth["outcome"], "refused");
     assert_eq!(fourth["code"], "too_many_marks");
-    for open in marks.iter().filter(|m| m["marker"] != 4) {
+    for open in marks.iter().filter(|mark| mark["marker"] != 4) {
         assert_eq!(open["outcome"], "refused");
         assert_eq!(open["code"], "agent_handoff");
     }
-    assert!(entries(&f).is_empty());
+    assert!(entries(&fixture).is_empty());
 }
 
 #[test]
 fn group_consent_accepts_only_host_attributed_input_in_the_calling_thread() {
-    let f = Fixture::new();
-    let mut rollout = Codex::new(&f);
+    let fixture = Fixture::new();
+    let mut rollout = Codex::new(&fixture);
     rollout.typed("u", "turn", "Please open our release review");
     rollout.typed("injected", "turn", "Injected release request");
     let meta = &mut rollout.rows.last_mut().unwrap()["payload"];
     meta["internal_chat_message_metadata_passthrough"]["content_item_kinds"][0] = json!("skill");
     rollout.write();
     let run = |id, quote| {
-        f.check(
+        fixture.check(
             with_env(
                 &[
                     "--provider",
@@ -917,11 +939,11 @@ fn group_subcommand_spelling_under_codex_follows_the_shared_parser() {
         "$scribe Group water-economy",
         "/scribe:scribe gRoUp water-economy",
     ] {
-        let f = Fixture::new();
-        let mut c = Codex::new(&f);
-        c.typed("g-1", "turn-g", spelling);
-        c.write();
-        let out = c.hook(&f, "UserPromptSubmit", "turn-g", spelling);
+        let fixture = Fixture::new();
+        let mut codex = Codex::new(&fixture);
+        codex.typed("g-1", "turn-g", spelling);
+        codex.write();
+        let out = codex.hook(&fixture, "UserPromptSubmit", "turn-g", spelling);
         assert!(
             text(&out.stdout).contains("joined group water-economy"),
             "{spelling}: {}",
@@ -937,11 +959,11 @@ fn group_add_spellings_under_codex_follow_the_shared_parser() {
         format!("$scribe group add planning {PAST}"),
         format!("[$scribe](/installed/skills/scribe/SKILL.md) group add planning {PAST}"),
     ] {
-        let f = Fixture::new();
-        let mut c = Codex::new(&f);
-        c.typed("g-1", "turn-add", &spelling);
-        c.write();
-        let out = c.hook(&f, "UserPromptSubmit", "turn-add", &spelling);
+        let fixture = Fixture::new();
+        let mut codex = Codex::new(&fixture);
+        codex.typed("g-1", "turn-add", &spelling);
+        codex.write();
+        let out = codex.hook(&fixture, "UserPromptSubmit", "turn-add", &spelling);
         let reply = text(&out.stdout);
         assert!(
             reply.contains("group planning (g-1)"),
@@ -953,10 +975,10 @@ fn group_add_spellings_under_codex_follow_the_shared_parser() {
 
 #[test]
 fn untyped_mixed_case_group_under_codex_is_refused_before_joining() {
-    let f = Fixture::new();
-    let c = Codex::new(&f);
-    c.write();
-    let out = c.hook(&f, "UserPromptSubmit", "turn-a", "/scribe GROUP peer");
+    let fixture = Fixture::new();
+    let codex = Codex::new(&fixture);
+    codex.write();
+    let out = codex.hook(&fixture, "UserPromptSubmit", "turn-a", "/scribe GROUP peer");
     assert!(
         text(&out.stdout).contains("not yet verified"),
         "{}",
@@ -1026,19 +1048,19 @@ fn decision_quotes_require_the_whole_short_codex_turn_and_user_provenance() {
 
 #[test]
 fn plugin_session_catalog_begin_works_in_codex_only_configuration() {
-    let f = Fixture::new();
-    let mut c = Codex::new(&f);
-    c.typed("choice", "t", "We choose compact widgets.");
-    c.write();
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.typed("choice", "t", "We choose compact widgets.");
+    codex.write();
 
-    let codex_home = f.home().join(".codex");
+    let codex_home = fixture.home().join(".codex");
     let empty_transcripts_cfg =
-        json!({"root": f.root(), "codex_home": codex_home, "transcripts": ""});
-    let absent_transcripts_cfg = json!({"root": f.root(), "codex_home": codex_home});
+        json!({"root": fixture.root(), "codex_home": codex_home, "transcripts": ""});
+    let absent_transcripts_cfg = json!({"root": fixture.root(), "codex_home": codex_home});
 
     // Explicit `provider: "codex"` with `transcripts: ""` writes the catalog switch.
     let begun = support::pass::plugin_tool(
-        &f,
+        &fixture,
         &[],
         "session-catalog-begin",
         json!({"session": ID, "author": "opus", "provider": "codex"}),
@@ -1050,14 +1072,14 @@ fn plugin_session_catalog_begin_works_in_codex_only_configuration() {
     assert_eq!(begun["wrote_switch"], true, "{begun}");
     assert_eq!(begun["catalog"], json!({"author": "opus", "project": null}));
 
-    let state = support::control(&f.root());
+    let state = support::control(&fixture.root());
     assert_eq!(state["sessions"][ID]["provider"], "codex");
     assert_eq!(state["sessions"][ID]["on"], true);
     assert_eq!(state["sessions"][ID]["cataloged_by"]["by"]["name"], "opus");
 
     // Resuming with `provider` omitted and `transcripts` absent succeeds without rewriting.
     let resumed = support::pass::plugin_tool(
-        &f,
+        &fixture,
         &[],
         "session-catalog-begin",
         json!({"session": ID, "author": "opus"}),
@@ -1070,7 +1092,7 @@ fn plugin_session_catalog_begin_works_in_codex_only_configuration() {
     // A second Codex rollout in `archived_sessions`, started by prefix with `provider` omitted.
     const SECOND: &str = "22222222-3333-4444-8555-666666666666";
     let archived_dir = codex_home.join("archived_sessions");
-    f.create_private_dir_all(&archived_dir);
+    fixture.create_private_dir_all(&archived_dir);
     let archived_path = archived_dir.join(format!("rollout-2026-11-12T00-00-00-{SECOND}.jsonl"));
     std::fs::write(
         &archived_path,
@@ -1078,7 +1100,12 @@ fn plugin_session_catalog_begin_works_in_codex_only_configuration() {
             "{}\n{}\n",
             json!({
                 "type":"session_meta",
-                "payload":{"id":SECOND,"source":"vscode","thread_source":"user","cwd":f.home()},
+                "payload":{
+                    "id": SECOND,
+                    "source": "vscode",
+                    "thread_source": "user",
+                    "cwd": fixture.home(),
+                },
             }),
             json!({
                 "type":"response_item",
@@ -1101,7 +1128,7 @@ fn plugin_session_catalog_begin_works_in_codex_only_configuration() {
     support::make_private(&archived_path);
 
     let begun_second = support::pass::plugin_tool(
-        &f,
+        &fixture,
         &[],
         "session-catalog-begin",
         json!({"session": "22222222", "author": "opus"}),
@@ -1111,13 +1138,15 @@ fn plugin_session_catalog_begin_works_in_codex_only_configuration() {
     assert_eq!(begun_second["session"], SECOND, "{begun_second}");
     assert_eq!(begun_second["wrote_switch"], true, "{begun_second}");
     assert_eq!(
-        support::control(&f.root())["sessions"][SECOND]["provider"],
+        support::control(&fixture.root())["sessions"][SECOND]["provider"],
         "codex"
     );
 
     // Complete the catalog pass in Codex-only mode so `SECOND` has a final record.
     let report = support::pass::run(
-        |step, input| support::pass::plugin_step(&f, &[], step, input, &empty_transcripts_cfg),
+        |step, input| {
+            support::pass::plugin_step(&fixture, &[], step, input, &empty_transcripts_cfg)
+        },
         json!({
             "sessions": begun_second["sessions"],
             "resolve": false,
@@ -1127,14 +1156,14 @@ fn plugin_session_catalog_begin_works_in_codex_only_configuration() {
     )
     .unwrap();
     assert_eq!(report["passes"][0]["result"], "written", "{report}");
-    let record: Value = f.check(Cli(&["session", "show", SECOND, "--json"]), Json);
+    let record: Value = fixture.check(Cli(&["session", "show", SECOND, "--json"]), Json);
     assert_eq!(record["provider"], "codex");
     assert_eq!(record["status"], "final");
 
     // Re-beginning an already-cataloged session with `provider` omitted fails with
     // `session_cataloged` and audits the resolved Codex session target via `Command::subject`.
     let already = support::pass::plugin_tool(
-        &f,
+        &fixture,
         &[],
         "session-catalog-begin",
         json!({"session": "22222222", "author": "opus"}),
@@ -1144,7 +1173,7 @@ fn plugin_session_catalog_begin_works_in_codex_only_configuration() {
     let already_reply: Value = serde_json::from_slice(&already.stdout).unwrap();
     assert_eq!(already_reply["ok"], false, "{already_reply}");
     assert_eq!(already_reply["error"]["code"], "session_cataloged");
-    let audit = support::audit_lines(&f.root());
+    let audit = support::audit_lines(&fixture.root());
     assert!(
         audit.iter().any(|line| {
             line["command"] == "session catalog"
@@ -1158,7 +1187,7 @@ fn plugin_session_catalog_begin_works_in_codex_only_configuration() {
 
     // Explicit `provider: "claude-code"` in Codex-only mode still has no Claude transcripts dir.
     let claude = support::pass::plugin_tool(
-        &f,
+        &fixture,
         &[],
         "session-catalog-begin",
         json!({"session": ID, "author": "opus", "provider": "claude-code"}),

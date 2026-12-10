@@ -51,8 +51,8 @@ impl Scope {
     /// Make `conn` the connection every step of this write under `root`
     /// uses.
     pub(crate) fn enter(root: &Path, conn: Rc<SqliteWriter>) -> Self {
-        ACTIVE.with(|a| {
-            let mut stack = a.borrow_mut();
+        ACTIVE.with(|active| {
+            let mut stack = active.borrow_mut();
             stack.push(Active {
                 root: root.to_path_buf(),
                 conn: Rc::clone(&conn),
@@ -65,11 +65,11 @@ impl Scope {
     /// Ask the outermost commit under `root` to empty the WAL; `false` when
     /// no write is in progress there, so the caller checkpoints itself.
     pub(crate) fn truncate_later(root: &Path) -> bool {
-        ACTIVE.with(|a| {
-            let mut stack = a.borrow_mut();
-            match stack.iter_mut().rev().find(|a| a.root == root) {
-                Some(a) => {
-                    a.truncate = true;
+        ACTIVE.with(|actives| {
+            let mut stack = actives.borrow_mut();
+            match stack.iter_mut().rev().find(|active| active.root == root) {
+                Some(active) => {
+                    active.truncate = true;
                     true
                 }
                 None => false,
@@ -79,8 +79,8 @@ impl Scope {
 
     /// Remove only this scope, even when another scope opened after it.
     fn remove(conn: &Rc<SqliteWriter>) -> Option<Active> {
-        ACTIVE.with(|a| {
-            let mut stack = a.borrow_mut();
+        ACTIVE.with(|active| {
+            let mut stack = active.borrow_mut();
             let at = stack
                 .iter()
                 .position(|entry| Rc::ptr_eq(&entry.conn, conn))?;
@@ -93,7 +93,7 @@ impl Scope {
         self.conn
             .take()
             .and_then(|conn| Self::remove(&conn))
-            .is_some_and(|a| a.truncate)
+            .is_some_and(|active| active.truncate)
     }
 }
 
@@ -129,7 +129,7 @@ impl<'c> Tx<'c> {
             "BEGIN IMMEDIATE"
         };
         conn.execute_batch(sql)
-            .map_err(|e| write_error(action, path, started, e))?;
+            .map_err(|error| write_error(action, path, started, error))?;
         Ok(Self {
             conn,
             nested,
@@ -146,8 +146,8 @@ impl<'c> Tx<'c> {
     }
 
     /// A rusqlite error of this transaction as the store's error.
-    pub(crate) fn fail(&self, e: rusqlite::Error) -> crate::Error {
-        write_error(self.action, &self.path, self.started, e)
+    pub(crate) fn fail(&self, error: rusqlite::Error) -> crate::Error {
+        write_error(self.action, &self.path, self.started, error)
     }
 
     /// Commit, or release the savepoint into the outer transaction.
@@ -158,13 +158,13 @@ impl<'c> Tx<'c> {
             "COMMIT"
         };
         self.done = true;
-        self.conn.execute_batch(sql).map_err(|e| {
+        self.conn.execute_batch(sql).map_err(|error| {
             // A failed COMMIT leaves the transaction open: roll it back so
             // the connection can be used again.
             if !self.nested {
                 let _ = self.conn.execute_batch("ROLLBACK");
             }
-            write_error(self.action, &self.path, self.started, e)
+            write_error(self.action, &self.path, self.started, error)
         })
     }
 }
@@ -187,8 +187,8 @@ impl Drop for Tx<'_> {
         } else {
             "ROLLBACK"
         };
-        if let Err(e) = self.conn.execute_batch(sql) {
-            let error = db_error("roll back", &self.path, e);
+        if let Err(source) = self.conn.execute_batch(sql) {
+            let error = db_error("roll back", &self.path, source);
             tracing::warn!(%error, "a scribe.db rollback failed");
         }
     }
@@ -196,12 +196,13 @@ impl Drop for Tx<'_> {
 
 /// The connection of the write in progress under `root` on this thread.
 pub(crate) fn active(root: &Path) -> Option<Rc<SqliteWriter>> {
-    ACTIVE.with(|a| {
-        a.borrow()
+    ACTIVE.with(|actives| {
+        actives
+            .borrow()
             .iter()
             .rev()
-            .find(|a| a.root == root)
-            .map(|a| Rc::clone(&a.conn))
+            .find(|active| active.root == root)
+            .map(|active| Rc::clone(&active.conn))
     })
 }
 
@@ -210,15 +211,15 @@ pub(crate) fn active(root: &Path) -> Option<Rc<SqliteWriter>> {
 pub(crate) fn begin_outer(conn: &Connection, path: &Path) -> Result<()> {
     let started = Instant::now();
     conn.execute_batch("BEGIN IMMEDIATE")
-        .map_err(|e| write_error("write to", path, started, e))
+        .map_err(|error| write_error("write to", path, started, error))
 }
 
 /// Commit the outermost transaction; a failed commit is rolled back, so the
 /// connection is never left inside one.
 pub(crate) fn commit_outer(conn: &Connection, path: &Path) -> Result<()> {
-    conn.execute_batch("COMMIT").map_err(|e| {
+    conn.execute_batch("COMMIT").map_err(|error| {
         rollback_outer(conn);
-        write_error("commit to", path, Instant::now(), e)
+        write_error("commit to", path, Instant::now(), error)
     })
 }
 

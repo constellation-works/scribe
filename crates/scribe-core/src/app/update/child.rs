@@ -185,8 +185,9 @@ fn supervise(
             cw-supervise owns the group, deadline and sweep"
     )]
     let outcome = run.run();
-    let outcome = outcome
-        .map_err(|e| ChildError::Failed(format!("{} could not run: {e}", program.display())))?;
+    let outcome = outcome.map_err(|error| {
+        ChildError::Failed(format!("{} could not run: {error}", program.display()))
+    })?;
     match &outcome.end {
         End::Exited(status) if status.success() => Ok(outcome),
         End::Exited(status) => Err(ChildError::Failed(format!(

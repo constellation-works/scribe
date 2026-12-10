@@ -164,8 +164,8 @@ impl<E> From<crate::Error> for Error<E> {
 impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error::CommandError {
     fn from(err: Error<crate::runtime::error::CommandError>) -> Self {
         match err {
-            Error::Read(e) => e.into(),
-            Error::Write(e) => e.into(),
+            Error::Read(source) => source.into(),
+            Error::Write(error) => error.into(),
         }
     }
 }

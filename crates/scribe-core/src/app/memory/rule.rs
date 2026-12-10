@@ -200,9 +200,9 @@ impl Guard {
     pub fn new(names: impl IntoIterator<Item = impl AsRef<str>>, offset: UtcOffset) -> Self {
         let mut words: Vec<String> = Vec::new();
         for name in names {
-            for word in name.as_ref().split(|c: char| !c.is_alphanumeric()) {
+            for word in name.as_ref().split(|ch: char| !ch.is_alphanumeric()) {
                 let word = word.to_lowercase();
-                if word.chars().filter(|c| c.is_alphabetic()).count() >= NAME_MIN_LETTERS
+                if word.chars().filter(|ch| ch.is_alphabetic()).count() >= NAME_MIN_LETTERS
                     && word != "user"
                     && !words.contains(&word)
                 {
@@ -341,10 +341,10 @@ pub fn check_sensitive_drafts(drafts: &[Draft], redactor: &Redactor) -> (Vec<Dra
     let mut kept = Vec::new();
     let mut refused = Vec::new();
     for draft in drafts {
-        let e = &draft.checked;
-        if redactor.mask(&e.title) != e.title
-            || redactor.mask(&e.text) != e.text
-            || redactor.mask(&e.quote) != e.quote
+        let checked = &draft.checked;
+        if redactor.mask(&checked.title) != checked.title
+            || redactor.mask(&checked.text) != checked.text
+            || redactor.mask(&checked.quote) != checked.quote
         {
             refused.push(Refusal::Sensitive);
         } else {
@@ -410,50 +410,53 @@ pub fn work_reference(text: &str) -> bool {
     let digits = |from: usize| {
         chars[from.min(chars.len())..]
             .iter()
-            .take_while(|c| c.is_ascii_digit())
+            .take_while(|ch| ch.is_ascii_digit())
             .count()
     };
-    (0..chars.len()).any(|i| {
-        let c = chars[i];
-        if c == '#' && digits(i + 1) > 0 {
+    (0..chars.len()).any(|index| {
+        let other_ch = chars[index];
+        if other_ch == '#' && digits(index + 1) > 0 {
             return true;
         }
         // The other patterns start a word.
-        if i > 0 && chars[i - 1].is_alphanumeric() {
+        if index > 0 && chars[index - 1].is_alphanumeric() {
             return false;
         }
         // A task id: an uppercase letter, uppercase letters or digits, `-`,
         // digits.
-        if c.is_ascii_uppercase() {
-            let body = chars[i + 1..]
+        if other_ch.is_ascii_uppercase() {
+            let body = chars[index + 1..]
                 .iter()
-                .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+                .take_while(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit())
                 .count();
-            let dash = i + 1 + body;
+            let dash = index + 1 + body;
             if body > 0 && chars.get(dash) == Some(&'-') && digits(dash + 1) > 0 {
                 return true;
             }
         }
-        if c.eq_ignore_ascii_case(&'p')
+        if other_ch.eq_ignore_ascii_case(&'p')
             && chars
-                .get(i + 1)
-                .is_some_and(|c| c.eq_ignore_ascii_case(&'r'))
-            && chars.get(i + 2) == Some(&':')
+                .get(index + 1)
+                .is_some_and(|ch| ch.eq_ignore_ascii_case(&'r'))
+            && chars.get(index + 2) == Some(&':')
         {
             return true;
         }
-        if matches!(c, 's' | 'g' | 'p') && chars.get(i + 1) == Some(&'-') && digits(i + 2) > 0 {
+        if matches!(other_ch, 's' | 'g' | 'p')
+            && chars.get(index + 1) == Some(&'-')
+            && digits(index + 2) > 0
+        {
             return true;
         }
         // A version: `v` or a digit starts it, then three dotted numbers.
-        let start = if c == 'v' { i + 1 } else { i };
+        let start = if other_ch == 'v' { index + 1 } else { index };
         let mut at = start;
         for part in 0..3 {
-            let n = digits(at);
-            if n == 0 {
+            let count = digits(at);
+            if count == 0 {
                 return false;
             }
-            at += n;
+            at += count;
             if part < 2 {
                 if chars.get(at) != Some(&'.') {
                     return false;
@@ -625,7 +628,7 @@ fn check_one(
         .update
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|text| !text.is_empty())
     {
         Some(stem) => Some(stem.parse::<Stem>().map_err(|_| Refusal::Unknown)?),
         None => None,
@@ -634,7 +637,7 @@ fn check_one(
         .completes
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|text| !text.is_empty())
     {
         Some(id) => Some(
             id.strip_prefix("pending-")
@@ -659,10 +662,10 @@ fn check_one(
     if kind == ElementKind::Milestone && (update.is_some() || completes.is_some()) {
         return Err(Refusal::Invalid);
     }
-    let own = messages.iter().any(|m| {
-        m.uuid == answer.message
-            && m.role == Speaker::User
-            && crate::claim::own_span(&m.text, &quote)
+    let own = messages.iter().any(|message| {
+        message.uuid == answer.message
+            && message.role == Speaker::User
+            && crate::claim::own_span(&message.text, &quote)
     });
     if !own {
         return Err(Refusal::Unverified);
@@ -688,7 +691,7 @@ fn check_one(
         .date
         .as_deref()
         .map(str::trim)
-        .filter(|d| !d.is_empty())
+        .filter(|date| !date.is_empty())
         .map(str::to_owned);
     let day = date
         .as_deref()
@@ -733,11 +736,11 @@ pub fn drafts(checked: Vec<Checked>, messages: &[transcript::Message], guard: &G
     for element in checked {
         let found = messages
             .iter()
-            .find(|m| m.uuid == element.message && m.role == Speaker::User)
-            .and_then(|m| Some((m, transcript::user_turn(m)?)))
-            .filter(|(m, turn)| {
+            .find(|message| message.uuid == element.message && message.role == Speaker::User)
+            .and_then(|message| Some((message, transcript::user_turn(message)?)))
+            .filter(|(message, turn)| {
                 crate::claim::own_span(&turn.own, &element.quote)
-                    && m.text().contains(&element.quote)
+                    && message.text().contains(&element.quote)
             });
         let Some((message, turn)) = found else {
             out.refused.push(Refusal::Unverified);
@@ -769,8 +772,8 @@ pub fn drafts(checked: Vec<Checked>, messages: &[transcript::Message], guard: &G
 /// punctuation dropped.
 fn folded_words(text: &str) -> Vec<String> {
     text.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
         .map(str::to_owned)
         .collect()
 }
@@ -874,12 +877,12 @@ pub fn plan(
     let mut miles: Vec<Milestone> = milestones.to_vec();
     let mut pending: Vec<Pending> = pending
         .iter()
-        .filter(|p| &p.session == session)
+        .filter(|pending| &pending.session == session)
         .cloned()
         .collect();
-    let add_source = |sources: &mut Vec<SessionId>, s: &SessionId| {
-        if !sources.contains(s) {
-            sources.push(s.clone());
+    let add_source = |sources: &mut Vec<SessionId>, session_id: &SessionId| {
+        if !sources.contains(session_id) {
+            sources.push(session_id.clone());
         }
     };
     for draft in drafts {
@@ -894,10 +897,9 @@ pub fn plan(
         }
         match (element.kind, draft.date) {
             (ElementKind::Close, _) => {
-                let Some(item) = now
-                    .iter_mut()
-                    .find(|n| Some(&n.stem) == element.update.as_ref() && n.closed.is_none())
-                else {
+                let Some(item) = now.iter_mut().find(|item| {
+                    Some(&item.stem) == element.update.as_ref() && item.closed.is_none()
+                }) else {
                     refused.push(Refusal::Unknown);
                     continue;
                 };
@@ -934,16 +936,16 @@ pub fn plan(
                     continue;
                 }
                 let stem = Stem::new(date, &element.title);
-                let item = match miles.iter_mut().find(|m| m.stem == stem) {
-                    Some(m) => {
-                        add_source(&mut m.sources, session);
-                        m.title.clone_from(&element.title);
-                        m.text.clone_from(&element.text);
-                        m.updated = draft.at;
-                        m.clone()
+                let item = match miles.iter_mut().find(|milestone| milestone.stem == stem) {
+                    Some(other_milestone) => {
+                        add_source(&mut other_milestone.sources, session);
+                        other_milestone.title.clone_from(&element.title);
+                        other_milestone.text.clone_from(&element.text);
+                        other_milestone.updated = draft.at;
+                        other_milestone.clone()
                     }
                     None => {
-                        let m = Milestone {
+                        let milestone = Milestone {
                             stem,
                             date,
                             sources: vec![session.clone()],
@@ -951,8 +953,8 @@ pub fn plan(
                             title: element.title.clone(),
                             text: element.text.clone(),
                         };
-                        miles.push(m.clone());
-                        m
+                        miles.push(milestone.clone());
+                        milestone
                     }
                 };
                 changes.push(PassChange::Milestone(
@@ -965,7 +967,10 @@ pub fn plan(
                     refused.push(Refusal::Undated);
                     continue;
                 }
-                if pending.iter().any(|p| p.subject == element.title) {
+                if pending
+                    .iter()
+                    .any(|pending| pending.subject == element.title)
+                {
                     continue;
                 }
                 if pending.len() >= MAX_PENDING {
@@ -989,8 +994,8 @@ pub fn plan(
                 // Resolve the target before consuming a pending candidate. A closed
                 // item cannot be updated, including through its generated stem.
                 let target = match &element.update {
-                    Some(stem) => match now.iter().position(|n| &n.stem == stem) {
-                        Some(i) if now[i].closed.is_none() => Some(i),
+                    Some(stem) => match now.iter().position(|item| &item.stem == stem) {
+                        Some(index) if now[index].closed.is_none() => Some(index),
                         _ => {
                             refused.push(Refusal::Unknown);
                             continue;
@@ -998,8 +1003,8 @@ pub fn plan(
                     },
                     None => {
                         let stem = Stem::new(date, &element.title);
-                        match now.iter().position(|n| n.stem == stem) {
-                            Some(i) if now[i].closed.is_some() => {
+                        match now.iter().position(|item| item.stem == stem) {
+                            Some(index) if now[index].closed.is_some() => {
                                 refused.push(Refusal::Unknown);
                                 continue;
                             }
@@ -1010,12 +1015,16 @@ pub fn plan(
                 let mut sources = Vec::new();
                 let mut cites = vec![(session.clone(), element.message.clone())];
                 if let Some(id) = element.completes {
-                    let Some(at) = pending.iter().position(|p| p.id == id && p.id != 0) else {
+                    let Some(at) = pending
+                        .iter()
+                        .position(|pending| pending.id == id && pending.id != 0)
+                    else {
                         refused.push(Refusal::Unknown);
                         continue;
                     };
                     let candidate = &pending[at];
-                    let Some((_, original)) = turns.iter().find(|(m, _)| *m == candidate.message)
+                    let Some((_, original)) =
+                        turns.iter().find(|(item, _)| *item == candidate.message)
                     else {
                         refused.push(Refusal::Unverified);
                         continue;
@@ -1039,21 +1048,21 @@ pub fn plan(
                 }
                 add_source(&mut sources, session);
                 let item = match target {
-                    Some(i) => {
-                        let n = &mut now[i];
-                        for s in &sources {
-                            add_source(&mut n.sources, s);
+                    Some(index) => {
+                        let item = &mut now[index];
+                        for id in &sources {
+                            add_source(&mut item.sources, id);
                         }
-                        n.date = date;
-                        n.kind = element.now_kind;
-                        n.title.clone_from(&element.title);
-                        n.text.clone_from(&element.text);
-                        n.updated = draft.at;
-                        n.said = Some(element.quote.clone());
-                        n.clone()
+                        item.date = date;
+                        item.kind = element.now_kind;
+                        item.title.clone_from(&element.title);
+                        item.text.clone_from(&element.text);
+                        item.updated = draft.at;
+                        item.said = Some(element.quote.clone());
+                        item.clone()
                     }
                     None => {
-                        let n = NowItem {
+                        let item = NowItem {
                             stem: Stem::new(date, &element.title),
                             date,
                             kind: element.now_kind,
@@ -1065,8 +1074,8 @@ pub fn plan(
                             title: element.title.clone(),
                             text: element.text.clone(),
                         };
-                        now.push(n.clone());
-                        n
+                        now.push(item.clone());
+                        item
                     }
                 };
                 changes.push(PassChange::Now(item, cites));
@@ -1100,7 +1109,11 @@ pub fn shown_now(now: &[NowItem], today: Date) -> Vec<&NowItem> {
         .iter()
         .filter(|item| item.closed.is_none() && item.date + Duration::days(NOW_SHOWN_DAYS) >= today)
         .collect();
-    shown.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.stem.cmp(&b.stem)));
+    shown.sort_by(|left, right| {
+        left.date
+            .cmp(&right.date)
+            .then_with(|| left.stem.cmp(&right.stem))
+    });
     shown
 }
 
@@ -1130,15 +1143,15 @@ pub fn block(
 ) -> String {
     let mut out = String::new();
     match profile {
-        Some(p) => {
-            match p.as_of {
+        Some(view) => {
+            match view.as_of {
                 Some(date) => out.push_str(&format!(
                     "## Profile (as of {})\n",
                     crate::record::nullable_date::format(date)
                 )),
                 None => out.push_str("## Profile\n"),
             }
-            out.push_str(p.text.trim_end());
+            out.push_str(view.text.trim_end());
             out.push('\n');
         }
         None => out.push_str("## Profile\n(none)\n"),
@@ -1148,8 +1161,8 @@ pub fn block(
     if now.is_empty() {
         out.push_str("(none)\n");
     }
-    for n in now {
-        out.push_str(&now_line(n, today));
+    for item in now {
+        out.push_str(&now_line(item, today));
         out.push('\n');
     }
     out.push_str("## Milestones\n");
@@ -1157,12 +1170,12 @@ pub fn block(
     if shown.is_empty() {
         out.push_str("(none)\n");
     }
-    for m in shown {
+    for milestone in shown {
         out.push_str(&format!(
             "- {} · {} · {}\n",
-            m.stem,
-            crate::record::nullable_date::format(m.date),
-            m.title
+            milestone.stem,
+            crate::record::nullable_date::format(milestone.date),
+            milestone.title
         ));
     }
     out
@@ -1173,7 +1186,12 @@ pub fn block(
 #[must_use]
 pub fn newest_milestones(milestones: &[Milestone]) -> Vec<&Milestone> {
     let mut shown: Vec<&Milestone> = milestones.iter().collect();
-    shown.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.stem.cmp(&a.stem)));
+    shown.sort_by(|left, right| {
+        right
+            .date
+            .cmp(&left.date)
+            .then_with(|| right.stem.cmp(&left.stem))
+    });
     shown.truncate(MILESTONE_LINES);
     shown
 }

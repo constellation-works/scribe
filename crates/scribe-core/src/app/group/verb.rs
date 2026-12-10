@@ -176,7 +176,7 @@ impl GroupVerbs for Store {
         self.write(|tx| {
             tx.groups().rows("open group in", |rows| {
                 let still_open = rows.open_in_project(&draft.project)?;
-                let n = rows.insert_group(&draft, consent.session(), now)?;
+                let count = rows.insert_group(&draft, consent.session(), now)?;
                 let opener = consent.session();
                 if !earlier_turns.is_empty()
                     && !rows.has_membership(opener)?
@@ -185,7 +185,7 @@ impl GroupVerbs for Store {
                     rows.store_turns(opener, earlier_turns, redactor)?;
                 }
                 Ok(OpenedGroup {
-                    id: format!("g-{n}"),
+                    id: format!("g-{count}"),
                     still_open,
                 })
             })
@@ -215,12 +215,12 @@ impl GroupVerbs for Store {
                     ));
                 }
                 let existing = rows.open_project(slug)?;
-                let n = match existing {
-                    Some(n) => n,
+                let other_count = match existing {
+                    Some(count) => count,
                     None => rows.insert_project(slug, project, now, session)?,
                 };
-                seat_member(rows, n, session, now)?;
-                Ok(format!("g-{n}"))
+                seat_member(rows, other_count, session, now)?;
+                Ok(format!("g-{other_count}"))
             })
         })
     }
@@ -264,8 +264,8 @@ impl GroupVerbs for Store {
                         format!("{}; nothing changed", elsewhere.join("; ")),
                     ));
                 }
-                let (n, created) = match existing {
-                    Some(n) => (n, false),
+                let (other_count, created) = match existing {
+                    Some(count) => (count, false),
                     None => (rows.insert_project(slug, project, now, opener)?, true),
                 };
                 let mut sessions = Vec::new();
@@ -274,7 +274,7 @@ impl GroupVerbs for Store {
                         sessions.push((addition.session.clone(), Added::AlreadyMember));
                         continue;
                     }
-                    seat_member(rows, n, &addition.session, now)?;
+                    seat_member(rows, other_count, &addition.session, now)?;
                     let stored = match &addition.turns {
                         None => None,
                         Some(turns) => {
@@ -288,7 +288,7 @@ impl GroupVerbs for Store {
                     sessions.push((addition.session.clone(), Added::Joined { stored }));
                 }
                 Ok(GroupAdded {
-                    id: format!("g-{n}"),
+                    id: format!("g-{other_count}"),
                     created,
                     sessions,
                 })
@@ -300,13 +300,13 @@ impl GroupVerbs for Store {
         check_join(&join)?;
         self.write(|tx| {
             refuse_forgotten(self, join.session)?;
-            let n = tx.groups().number(join.group)?;
+            let count = tx.groups().number(join.group)?;
             tx.groups().rows("join group in", |rows| {
                 let seat = join.seat.as_str();
-                let closed = rows.is_closed(n)?;
+                let closed = rows.is_closed(count)?;
                 let held = rows.membership(join.session)?;
                 if let Some((group, name)) = &held
-                    && (*group != n || name != seat)
+                    && (*group != count || name != seat)
                 {
                     return Err(refusal(
                         WriteRefusal::GroupMembership,
@@ -324,7 +324,7 @@ impl GroupVerbs for Store {
                 }
 
                 let role = join.role.map(|role| redactor.mask(role));
-                let current = rows.seat_holder(n, seat)?;
+                let current = rows.seat_holder(count, seat)?;
                 if let Some((stored_role, latest)) = current {
                     let is_current_holder = latest == join.session.as_str();
                     if held.is_some() && !is_current_holder {
@@ -341,7 +341,7 @@ impl GroupVerbs for Store {
                             ),
                         ));
                     }
-                    if role.as_ref().is_some_and(|r| r != &stored_role) {
+                    if role.as_ref().is_some_and(|role| role != &stored_role) {
                         return Err(refusal(
                             WriteRefusal::GroupMembership,
                             "the seat already has a different role; omit --role to keep it",
@@ -364,10 +364,10 @@ impl GroupVerbs for Store {
                     }
                 } else {
                     let role = role.unwrap_or_else(|| redactor.mask(seat));
-                    rows.insert_seat(n, seat, &role)?;
+                    rows.insert_seat(count, seat, &role)?;
                 }
                 rows.insert_member(
-                    n,
+                    count,
                     seat,
                     join.session,
                     join.author.as_str(),
@@ -419,8 +419,8 @@ impl GroupVerbs for Store {
                 } else {
                     rows.restart_window(session, now)?;
                 }
-                if let Some(n) = target {
-                    rows.clear_summary(n)?;
+                if let Some(count) = target {
+                    rows.clear_summary(count)?;
                 }
                 Ok(id)
             })
@@ -586,7 +586,7 @@ impl GroupVerbs for Store {
 fn leave(store: &Store, session: &SessionId, keep_turns: bool) -> Result<String> {
     store.write(|tx| {
         tx.groups().rows("leave group in", |rows| {
-            let n = rows
+            let count = rows
                 .remove_member(session, OffsetDateTime::now_utc())?
                 .ok_or_else(|| {
                     refusal(
@@ -599,14 +599,14 @@ fn leave(store: &Store, session: &SessionId, keep_turns: bool) -> Result<String>
             } else {
                 rows.erase_group_turns(session)?
             };
-            let cleared = rows.clear_set_summary(n)?;
+            let cleared = rows.clear_set_summary(count)?;
             if erased > 0 {
                 rows.optimize_search()?;
             }
             if erased > 0 || cleared > 0 {
                 rows.truncate_wal()?;
             }
-            Ok(format!("g-{n}"))
+            Ok(format!("g-{count}"))
         })
     })
 }
@@ -615,10 +615,10 @@ fn leave(store: &Store, session: &SessionId, keep_turns: bool) -> Result<String>
 /// group holds, so a join never displaces anyone.
 fn seat_member(
     rows: &GroupRows<'_>,
-    n: i64,
+    count: i64,
     session: &SessionId,
     now: OffsetDateTime,
 ) -> Result<(), RowError> {
-    let seat = automatic_seat(session, |name| rows.seat_exists(n, name))?;
-    rows.seat_member(n, session, &seat, now)
+    let seat = automatic_seat(session, |name| rows.seat_exists(count, name))?;
+    rows.seat_member(count, session, &seat, now)
 }

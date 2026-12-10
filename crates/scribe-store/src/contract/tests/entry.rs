@@ -56,7 +56,7 @@ fn the_next_id_is_one_past_the_highest_in_the_same_tag() {
     let tag: TagName = "preferences".parse().unwrap();
     let ids: Vec<EntryId> = ["preferences-3", "preferences-11", "finding-40"]
         .iter()
-        .map(|s| s.parse().unwrap())
+        .map(|text| text.parse().unwrap())
         .collect();
     assert_eq!(EntryId::next_in(&tag, &ids).to_string(), "preferences-12");
     assert_eq!(EntryId::next_in(&tag, &[]).to_string(), "preferences-1");
@@ -76,10 +76,10 @@ fn statuses_parse_from_their_names_and_only_active_is_visible() {
 
 #[test]
 fn a_filter_matches_every_field_it_sets() {
-    let mut e = entry("preferences-1", T0);
-    e.topics = vec!["ci".parse().unwrap()].try_into().unwrap();
+    let mut other_entry = entry("preferences-1", T0);
+    other_entry.topics = vec!["ci".parse().unwrap()].try_into().unwrap();
     let all = EntryFilter::default();
-    assert!(all.matches(&e));
+    assert!(all.matches(&other_entry));
     let hit = EntryFilter {
         tag: Some("preferences".parse().unwrap()),
         status: Some(EntryStatus::Active),
@@ -87,7 +87,7 @@ fn a_filter_matches_every_field_it_sets() {
         topics: vec!["ci".parse().unwrap()],
         ..EntryFilter::default()
     };
-    assert!(hit.matches(&e));
+    assert!(hit.matches(&other_entry));
     for miss in [
         EntryFilter {
             tag: Some("rituals".parse().unwrap()),
@@ -106,40 +106,40 @@ fn a_filter_matches_every_field_it_sets() {
             ..EntryFilter::default()
         },
     ] {
-        assert!(!miss.matches(&e), "{miss:?}");
+        assert!(!miss.matches(&other_entry), "{miss:?}");
     }
 }
 
 #[test]
 fn topics_must_all_match_related_any_and_dates_bound_created() {
-    let mut e = entry("preferences-1", T0);
-    e.topics = vec!["ci".parse().unwrap(), "api".parse().unwrap()]
+    let mut other_entry = entry("preferences-1", T0);
+    other_entry.topics = vec!["ci".parse().unwrap(), "api".parse().unwrap()]
         .try_into()
         .unwrap();
-    e.related = vec![String::from("task:t-1").try_into().unwrap()];
+    other_entry.related = vec![String::from("task:t-1").try_into().unwrap()];
     let topics = |names: &[&str]| EntryFilter {
-        topics: names.iter().map(|t| t.parse().unwrap()).collect(),
+        topics: names.iter().map(|topic| topic.parse().unwrap()).collect(),
         ..EntryFilter::default()
     };
-    assert!(topics(&["ci", "api"]).matches(&e));
-    assert!(!topics(&["ci", "release"]).matches(&e));
+    assert!(topics(&["ci", "api"]).matches(&other_entry));
+    assert!(!topics(&["ci", "release"]).matches(&other_entry));
     let related = |refs: &[&str]| EntryFilter {
         related: refs
             .iter()
-            .map(|r| String::from(*r).try_into().unwrap())
+            .map(|reference| String::from(*reference).try_into().unwrap())
             .collect(),
         ..EntryFilter::default()
     };
-    assert!(related(&["task:t-9", "task:t-1"]).matches(&e));
-    assert!(!related(&["task:t-9"]).matches(&e));
+    assert!(related(&["task:t-9", "task:t-1"]).matches(&other_entry));
+    assert!(!related(&["task:t-9"]).matches(&other_entry));
     let day = T0.date();
     let dates = |since, until| EntryFilter {
         dates: crate::record::DateRange { since, until },
         ..EntryFilter::default()
     };
-    assert!(dates(Some(day), Some(day)).matches(&e));
-    assert!(!dates(day.next_day(), None).matches(&e));
-    assert!(!dates(None, day.previous_day()).matches(&e));
+    assert!(dates(Some(day), Some(day)).matches(&other_entry));
+    assert!(!dates(day.next_day(), None).matches(&other_entry));
+    assert!(!dates(None, day.previous_day()).matches(&other_entry));
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn selection_is_oldest_first_and_the_limit_applies_after_the_filter() {
         .select(entries)
         .items
         .iter()
-        .map(|e| e.id.to_string())
+        .map(|entry| entry.id.to_string())
         .collect();
     assert_eq!(ids, ["preferences-1", "rituals-1", "preferences-2"]);
 }

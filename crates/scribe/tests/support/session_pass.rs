@@ -57,13 +57,13 @@ impl Fixture {
 
 /// Marks claim `n` approved by Daniel without writing its entry: the
 /// journal an approval leaves durable before the entry is written.
-pub(super) fn approve_claim_in_db(root: &std::path::Path, n: i64) {
+pub(super) fn approve_claim_in_db(root: &std::path::Path, count: i64) {
     support::sql(
         root,
         &format!(
             "UPDATE claims SET state = 'approved', settled_at = '2026-11-15T23:00:00Z',
                  settled_author = '{{\"kind\":\"daniel\",\"name\":\"daniel\"}}',
-                 settled_by = c_cite WHERE n = {n};"
+                 settled_by = c_cite WHERE n = {count};"
         ),
     );
 }
@@ -76,17 +76,19 @@ pub(super) fn seed_claims(root: &std::path::Path, proposals: &[Value]) {
         support::seed_records(root, &[]);
     }
     let conn = rusqlite::Connection::open(root.join("scribe.db")).expect("open scribe.db");
-    let json_text = |v: &Value| -> Option<String> { (!v.is_null()).then(|| v.to_string()) };
-    let plain = |v: &Value| -> Option<String> { v.as_str().map(str::to_owned) };
-    for p in proposals {
-        let n: i64 = p["id"]
+    let json_text = |other_value: &Value| -> Option<String> {
+        (!other_value.is_null()).then(|| other_value.to_string())
+    };
+    let plain = |value: &Value| -> Option<String> { value.as_str().map(str::to_owned) };
+    for payload in proposals {
+        let count: i64 = payload["id"]
             .as_str()
             .unwrap()
             .trim_start_matches("p-")
             .parse()
             .unwrap();
-        let c = &p["candidate"];
-        let has = i64::from(c.is_object());
+        let claim = &payload["candidate"];
+        let has = i64::from(claim.is_object());
         conn.execute(
             "INSERT INTO claims (n, kind, older, newer, reason, quotes, state, opened_at,
                  settled_at, settled_by, author, updated_by, settled_author, closed_reason,
@@ -95,35 +97,36 @@ pub(super) fn seed_claims(root: &std::path::Path, proposals: &[Value]) {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
                  ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
             rusqlite::params![
-                n,
-                plain(&p["kind"]),
-                plain(&p["older"]),
-                plain(&p["newer"]),
-                plain(&p["reason"]),
-                p.get("quotes")
+                count,
+                plain(&payload["kind"]),
+                plain(&payload["older"]),
+                plain(&payload["newer"]),
+                plain(&payload["reason"]),
+                payload
+                    .get("quotes")
                     .map_or_else(|| "[]".to_owned(), Value::to_string),
-                plain(&p["state"]),
-                plain(&p["opened_at"]),
-                plain(&p["settled_at"]),
-                json_text(&p["settled_by"]),
-                p["author"].to_string(),
-                json_text(&p["updated_by"]),
-                json_text(&p["settled_author"]),
-                plain(&p["closed_reason"]),
-                json_text(&p["instruction"]),
+                plain(&payload["state"]),
+                plain(&payload["opened_at"]),
+                plain(&payload["settled_at"]),
+                json_text(&payload["settled_by"]),
+                payload["author"].to_string(),
+                json_text(&payload["updated_by"]),
+                json_text(&payload["settled_author"]),
+                plain(&payload["closed_reason"]),
+                json_text(&payload["instruction"]),
                 has,
-                plain(&c["tag"]),
-                plain(&c["role"]),
-                plain(&c["quote"]),
-                plain(&c["context"]),
-                plain(&c["statement"]),
-                plain(&c["subject"]),
-                plain(&c["evidence"]),
-                json_text(&c["cite"]),
-                plain(&c["project"]),
-                plain(&c["provider"]),
-                plain(&c["host"]),
-                json_text(&c["admitted"]),
+                plain(&claim["tag"]),
+                plain(&claim["role"]),
+                plain(&claim["quote"]),
+                plain(&claim["context"]),
+                plain(&claim["statement"]),
+                plain(&claim["subject"]),
+                plain(&claim["evidence"]),
+                json_text(&claim["cite"]),
+                plain(&claim["project"]),
+                plain(&claim["provider"]),
+                plain(&claim["host"]),
+                json_text(&claim["admitted"]),
             ],
         )
         .expect("insert claim");
@@ -138,20 +141,20 @@ pub(super) fn setup_stored_assistant_finding_candidate(quote: &str) -> Setup {
 /// `proposals.json` seeded now would be ignored, the documents having moved
 /// into `scribe.db`).
 pub(super) fn setup_stored_assistant_finding_candidate_with(quote: &str, evidence: &str) -> Setup {
-    let s = Setup::new();
-    s.write(
+    let setup = Setup::new();
+    setup.write(
         ON,
         &[
             line("user", "u-1", "Please measure the reviewer mix effect."),
             line("assistant", "a-find", quote),
         ],
     );
-    s.answer(&answer());
-    s.scribe("/scribe on");
-    s.pass_session(ON);
+    setup.answer(&answer());
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
     let cite = json!({"session": ON, "message": "a-find", "at": "2026-11-03T06:00:00Z",
         "prompt_sha256": "0".repeat(64), "line": 1, "cwd": "/nonexistent/work/scribe"});
-    let conn = rusqlite::Connection::open(s.fx.root().join("scribe.db")).unwrap();
+    let conn = rusqlite::Connection::open(setup.fx.root().join("scribe.db")).unwrap();
     conn.execute(
         "INSERT INTO claims (n, kind, older, newer, reason, quotes, state, opened_at, author,
              has_candidate, c_tag, c_role, c_quote, c_evidence, c_cite, c_project, c_provider,
@@ -167,7 +170,7 @@ pub(super) fn setup_stored_assistant_finding_candidate_with(quote: &str, evidenc
         ],
     )
     .unwrap();
-    s
+    setup
 }
 
 /// `command` with `--json` before the `--` that `terms` follows. The root is
@@ -255,14 +258,14 @@ pub(super) fn candidate_answer(quote: &str, message: &str, tag: &str) -> Value {
     body
 }
 
-pub(super) fn proposals(s: &Setup) -> Value {
-    s.fx.check(Cli(&["proposal", "list", "--json"]), Json)
+pub(super) fn proposals(setup: &Setup) -> Value {
+    setup.fx.check(Cli(&["proposal", "list", "--json"]), Json)
 }
 
-pub(super) fn type_settlement(s: &Setup, prompt: &str) -> Output {
-    let mut payload = s.payload("UserPromptSubmit");
+pub(super) fn type_settlement(setup: &Setup, prompt: &str) -> Output {
+    let mut payload = setup.payload("UserPromptSubmit");
     payload["prompt"] = json!(prompt);
-    s.hook("user-prompt-submit", &payload)
+    setup.hook("user-prompt-submit", &payload)
 }
 
 /// Daniel types `prompt`, holding one `#scribe` marker, as turn `uuid` of
@@ -271,27 +274,27 @@ pub(super) fn type_settlement(s: &Setup, prompt: &str) -> Output {
 /// handed says: an entry under `tag` stating `said`, with `quote` as his
 /// words. Returns the new entry's id.
 pub(super) fn mark(
-    s: &Setup,
+    setup: &Setup,
     uuid: &str,
     prompt: &str,
     tag: &str,
     said: &str,
     quote: &str,
 ) -> String {
-    let submitted = type_settlement(s, prompt);
+    let submitted = type_settlement(setup, prompt);
     let echo: Value = serde_json::from_slice(&submitted.stdout).unwrap();
     assert_eq!(
         echo["systemMessage"], "scribe: marked — cataloged after the reply",
         "{echo}"
     );
-    s.append(
+    setup.append(
         ON,
         &[
             line("user", uuid, prompt),
             line("assistant", &format!("a-{uuid}"), "Noted."),
         ],
     );
-    let stopped = s.hook("stop", &s.payload("Stop"));
+    let stopped = setup.hook("stop", &setup.payload("Stop"));
     let reply: Value = serde_json::from_slice(&stopped.stdout).unwrap();
     let context = reply["hookSpecificOutput"]["additionalContext"]
         .as_str()
@@ -301,7 +304,7 @@ pub(super) fn mark(
         "{reply}"
     );
     let related = format!("session:{ON}");
-    let added: Value = s.fx.check(
+    let added: Value = setup.fx.check(
         Cli(&[
             "entry",
             "add",
@@ -328,10 +331,10 @@ pub(super) fn idea_claim(quote: &str, message: &str, statement: &str) -> Value {
            "statement": statement, "subject": "the routing table", "outcome": "open"})
 }
 
-pub(super) fn entries_json(s: &Setup, args: &[&str]) -> Value {
+pub(super) fn entries_json(setup: &Setup, args: &[&str]) -> Value {
     let mut all = vec!["entry", "list", "--json"];
     all.extend_from_slice(args);
-    s.fx.check(Cli(&all), Json)
+    setup.fx.check(Cli(&all), Json)
 }
 
 pub(super) fn memory_element(kind: &str, title: &str, quote: &str, message: &str) -> Value {
@@ -343,8 +346,8 @@ pub(super) fn memory_element(kind: &str, title: &str, quote: &str, message: &str
 /// An `ON` session with two memory-bearing turns and a model answer naming
 /// both: a dated `now` item and an undated candidate.
 pub(super) fn memory_setup() -> Setup {
-    let s = Setup::new();
-    s.append(
+    let setup = Setup::new();
+    setup.append(
         ON,
         &[line("user", "u-w", WEDDING), line("user", "u-v", VENUE)],
     );
@@ -357,19 +360,19 @@ pub(super) fn memory_setup() -> Setup {
         memory_element("now", "Book the party venue", VENUE_QUOTE, "u-v"),
     ]);
     body["signal"] = json!(2);
-    s.answer(&body);
-    s
+    setup.answer(&body);
+    setup
 }
 
-pub(super) fn memory_json(s: &Setup, args: &[&str]) -> Value {
+pub(super) fn memory_json(setup: &Setup, args: &[&str]) -> Value {
     let mut all = vec!["memory"];
     all.extend_from_slice(args);
     all.push("--json");
-    serde_json::from_slice(&s.run(&all, b"").stdout).unwrap()
+    serde_json::from_slice(&setup.run(&all, b"").stdout).unwrap()
 }
 
 /// Every file under the store's `memory/`, as text.
-pub(super) fn memory_text(s: &Setup) -> String {
+pub(super) fn memory_text(setup: &Setup) -> String {
     fn walk(dir: &std::path::Path, out: &mut String) {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
@@ -384,21 +387,21 @@ pub(super) fn memory_text(s: &Setup) -> String {
         }
     }
     let mut out = String::new();
-    walk(&s.fx.root().join("memory"), &mut out);
+    walk(&setup.fx.root().join("memory"), &mut out);
     out
 }
 
 /// The store as bytes and modes, without SQLite's shared-memory index
 /// (its read marks change on any read).
-pub(super) fn store_snapshot(s: &Setup) -> Vec<(PathBuf, Vec<u8>, u32)> {
-    support::snapshot(&s.fx.root())
+pub(super) fn store_snapshot(setup: &Setup) -> Vec<(PathBuf, Vec<u8>, u32)> {
+    support::snapshot(&setup.fx.root())
         .into_iter()
         .filter(|(path, _, _)| !path.ends_with("scribe.db-shm"))
         .collect()
 }
 
-pub(super) fn pass_on(s: &Setup) -> Value {
-    serde_json::from_slice(&s.pass_session(ON).stdout).unwrap()
+pub(super) fn pass_on(setup: &Setup) -> Value {
+    serde_json::from_slice(&setup.pass_session(ON).stdout).unwrap()
 }
 
 /// A profile answer: the template with `projects` under Projects.

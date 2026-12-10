@@ -330,7 +330,7 @@ fn exports_skip_a_torn_audit_line_after_a_successful_append() {
     fx.check(&["migrate", "--json"], Code(1));
     let log = fx.root().join("audit.jsonl");
     let before = std::fs::read(&log).unwrap();
-    let damaged_line = before.iter().filter(|&&b| b == b'\n').count() + 1;
+    let damaged_line = before.iter().filter(|&&byte| byte == b'\n').count() + 1;
     std::fs::OpenOptions::new()
         .append(true)
         .open(&log)
@@ -345,7 +345,7 @@ fn exports_skip_a_torn_audit_line_after_a_successful_append() {
     let live = std::fs::read(&log).unwrap();
     assert!(
         live.windows(b"{\"format\":\n".len())
-            .any(|w| w == b"{\"format\":\n")
+            .any(|bytes| bytes == b"{\"format\":\n")
     );
 
     for format in ["markdown", "jsonl"] {
@@ -416,7 +416,7 @@ fn an_unterminated_audit_tail_is_unreported_until_an_append_terminates_it() {
         .write_all(b"{\"format\":")
         .unwrap();
     let torn = std::fs::read(&log).unwrap();
-    let fragment_line = torn.iter().filter(|&&b| b == b'\n').count() + 1;
+    let fragment_line = torn.iter().filter(|&&byte| byte == b'\n').count() + 1;
     // The export names the log by its resolved path (see the torn-line test).
     let resolved_log = log.canonicalize().unwrap();
     let skipped = serde_json::json!([format!("{}:{fragment_line}", resolved_log.display())]);
@@ -600,7 +600,7 @@ fn jsonl_export_pairs_a_failure_while_the_database_is_locked() {
     let rows: Vec<Value> = std::fs::read_to_string(jsonl_pending.join("audit.jsonl"))
         .unwrap()
         .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
+        .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert_eq!(rows[0]["command"], "store migrate");

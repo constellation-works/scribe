@@ -16,7 +16,7 @@ fn query(project: Option<&str>) -> SearchQuery {
         terms: String::from("quartzlark"),
         kind: None,
         tag: None,
-        project: project.map(|p| Project::try_from(p.to_owned()).unwrap()),
+        project: project.map(|project| Project::try_from(project.to_owned()).unwrap()),
         topics: Vec::new(),
         dates: scribe_core::DateRange::default(),
         include_hidden: false,
@@ -108,6 +108,6 @@ fn a_hint_passes_each_project_as_one_literal_word() {
 
         // The same words parse as the search the hint names.
         Cli::try_parse_from(words.iter().map(String::as_str))
-            .unwrap_or_else(|e| panic!("{command}: {e}"));
+            .unwrap_or_else(|error| panic!("{command}: {error}"));
     }
 }

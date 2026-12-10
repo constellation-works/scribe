@@ -144,7 +144,7 @@ pub(crate) struct Journal {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Revision {
     /// Its number, from 1.
-    pub n: i64,
+    pub number: i64,
     /// When it was committed.
     pub created: OffsetDateTime,
     /// The profile's text.
@@ -190,7 +190,7 @@ impl<'a> Writer<'a> {
         let mut select = self
             .conn
             .prepare("SELECT id, ops, revision FROM memory_journal WHERE done = 0 ORDER BY id")
-            .map_err(|e| self.err(e))?;
+            .map_err(|error| self.err(error))?;
         let rows = select
             .query_map([], |row| {
                 Ok((
@@ -199,12 +199,12 @@ impl<'a> Writer<'a> {
                     row.get::<_, Option<i64>>(2)?,
                 ))
             })
-            .map_err(|e| self.err(e))?;
+            .map_err(|error| self.err(error))?;
         let mut out = Vec::new();
         for row in rows {
-            let (id, ops, revision) = row.map_err(|e| self.err(e))?;
+            let (id, ops, revision) = row.map_err(|error| self.err(error))?;
             let ops: Vec<FileOp> =
-                serde_json::from_str(&ops).map_err(|e| Error::corrupt(&self.path, e))?;
+                serde_json::from_str(&ops).map_err(|error| Error::corrupt(&self.path, error))?;
             out.push(Journal { id, ops, revision });
         }
         Ok(out)
@@ -213,7 +213,7 @@ impl<'a> Writer<'a> {
     /// Remove the session's memory links and history sources. History with
     /// no source left must not supply text or a migration hint.
     pub(crate) fn forget_session(&self, session: &SessionId) -> Result<bool> {
-        let fail = |e| self.err(e);
+        let fail = |error| self.err(error);
         let id = session.as_str();
         let mut changed = self
             .conn
@@ -250,7 +250,7 @@ impl<'a> Writer<'a> {
         replace: Option<&Journal>,
         contains_source: impl Fn(&FileOp) -> Result<bool>,
     ) -> Result<bool> {
-        let fail = |e| self.err(e);
+        let fail = |source| self.err(source);
         let mut select = self
             .conn
             .prepare("SELECT id, ops FROM memory_journal WHERE ops <> '[]'")
@@ -264,22 +264,22 @@ impl<'a> Writer<'a> {
             .map_err(fail)?;
         let mut changed = false;
         for (id, raw) in rows {
-            if replace.is_some_and(|j| j.id == id) {
+            if replace.is_some_and(|journal| journal.id == id) {
                 continue;
             }
             let ops: Vec<FileOp> =
-                serde_json::from_str(&raw).map_err(|e| Error::corrupt(&self.path, e))?;
+                serde_json::from_str(&raw).map_err(|error| Error::corrupt(&self.path, error))?;
             let mut keep = Vec::with_capacity(ops.len());
             for op in &ops {
-                let superseded =
-                    replace.is_some_and(|j| j.ops.iter().any(|new| new.path == op.path));
+                let superseded = replace
+                    .is_some_and(|journal| journal.ops.iter().any(|new| new.path == op.path));
                 if !(superseded || contains_source(op)?) {
                     keep.push(op);
                 }
             }
             if keep.len() != ops.len() {
-                let raw =
-                    serde_json::to_string(&keep).map_err(|e| Error::corrupt(&self.path, e))?;
+                let raw = serde_json::to_string(&keep)
+                    .map_err(|error| Error::corrupt(&self.path, error))?;
                 self.conn
                     .execute(
                         "UPDATE memory_journal SET ops = ?2 WHERE id = ?1",
@@ -294,7 +294,7 @@ impl<'a> Writer<'a> {
 
     /// The pending candidates of `session`, oldest first.
     pub(crate) fn pending(&self, session: &SessionId) -> Result<Vec<Pending>> {
-        pending_rows(self.conn, session).map_err(|e| self.err(e))
+        pending_rows(self.conn, session).map_err(|error| self.err(error))
     }
 
     /// The newest revision and the newest closed one.
@@ -304,13 +304,13 @@ impl<'a> Writer<'a> {
     }
 
     /// Revision `n`.
-    pub(crate) fn revision(&self, n: i64) -> Result<Option<Revision>> {
+    pub(crate) fn revision(&self, count: i64) -> Result<Option<Revision>> {
         self.conn
-            .query_row(&format!("{SELECT_REVISION} WHERE n = ?1"), [n], |row| {
+            .query_row(&format!("{SELECT_REVISION} WHERE n = ?1"), [count], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
             })
             .optional()
-            .map_err(|e| self.err(e))?
+            .map_err(|error| self.err(error))?
             .map(|row| revision_row(&self.path, row))
             .transpose()
     }
@@ -325,7 +325,7 @@ impl<'a> Writer<'a> {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()
-            .map_err(|e| self.err(e))?;
+            .map_err(|error| self.err(error))?;
         row.map(|(at, session)| Ok((parse_time(&self.path, &at)?, session)))
             .transpose()
     }
@@ -335,14 +335,14 @@ impl<'a> Writer<'a> {
         let mut select = self
             .conn
             .prepare("SELECT session, sum(signal) FROM pass_signals GROUP BY session")
-            .map_err(|e| self.err(e))?;
+            .map_err(|error| self.err(error))?;
         let rows = select
             .query_map([], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
             })
-            .map_err(|e| self.err(e))?;
+            .map_err(|error| self.err(error))?;
         rows.collect::<SqlResult<BTreeMap<_, _>>>()
-            .map_err(|e| self.err(e))
+            .map_err(|error| self.err(error))
     }
 
     /// `session`'s stored user turns, oldest first, joined by blank lines.
@@ -355,13 +355,13 @@ impl<'a> Writer<'a> {
                 "SELECT text FROM messages
                  WHERE session = ?1 AND role = 'user' AND group_only = 0 ORDER BY at, id",
             )
-            .map_err(|e| self.err(e))?;
+            .map_err(|error| self.err(error))?;
         let rows = select
             .query_map([session], |row| row.get::<_, String>(0))
-            .map_err(|e| self.err(e))?;
+            .map_err(|error| self.err(error))?;
         let texts = rows
             .collect::<SqlResult<Vec<_>>>()
-            .map_err(|e| self.err(e))?;
+            .map_err(|error| self.err(error))?;
         Ok(texts.join("\n\n"))
     }
 
@@ -370,8 +370,8 @@ impl<'a> Writer<'a> {
         history_rows(self.conn, &self.path, kinds, None, true)
     }
 
-    fn err(&self, e: SqlFailure) -> Error {
-        db_error("write memory to", &self.path, e)
+    fn err(&self, error: SqlFailure) -> Error {
+        db_error("write memory to", &self.path, error)
     }
 
     /// Commit `commit` in one immediate transaction: its rows, and a journal
@@ -397,22 +397,22 @@ impl<'a> Writer<'a> {
     pub(crate) fn close(&mut self, journal: &Journal, file_sha256: Option<&str>) -> Result<()> {
         let path = self.path.clone();
         let tx = scope::Tx::begin(self.conn, &path, "close the memory journal in")?;
-        let fail = |e| tx.fail(e);
+        let fail = |source| tx.fail(source);
         let retained: Vec<_> = journal
             .ops
             .iter()
             .filter(|op| op.path != PORTRAIT_FILE)
             .collect();
-        let ops = serde_json::to_string(&retained).map_err(|e| Error::corrupt(&path, e))?;
+        let ops = serde_json::to_string(&retained).map_err(|error| Error::corrupt(&path, error))?;
         tx.execute(
             "UPDATE memory_journal SET done = 1, ops = ?2 WHERE id = ?1",
             (journal.id, ops),
         )
         .map_err(fail)?;
-        if let (Some(n), Some(sha)) = (journal.revision, file_sha256) {
+        if let (Some(count), Some(sha)) = (journal.revision, file_sha256) {
             tx.execute(
                 "UPDATE profile_revisions SET file_sha256 = ?2 WHERE n = ?1",
-                (n, sha),
+                (count, sha),
             )
             .map_err(fail)?;
         }
@@ -422,12 +422,12 @@ impl<'a> Writer<'a> {
 
 fn parse_time(path: &Path, text: &str) -> Result<OffsetDateTime> {
     OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
-        .map_err(|e| Error::corrupt(path, e))
+        .map_err(|error| Error::corrupt(path, error))
 }
 
 fn revision_row(path: &Path, row: (i64, String, String, Option<String>)) -> Result<Revision> {
     Ok(Revision {
-        n: row.0,
+        number: row.0,
         created: parse_time(path, &row.1)?,
         content: row.2,
         file_sha256: row.3,
@@ -435,7 +435,7 @@ fn revision_row(path: &Path, row: (i64, String, String, Option<String>)) -> Resu
 }
 
 fn read_view(conn: &Conn, version: u32, path: &Path) -> Result<MemoryDb> {
-    let fail = |e| db_error("read", path, e);
+    let fail = |error| db_error("read", path, error);
     if version == 0 {
         return Ok(MemoryDb::default());
     }
@@ -484,7 +484,7 @@ fn history_rows(
     item: Option<&str>,
     has_reason: bool,
 ) -> Result<Vec<HistoryRow>> {
-    let err = |e| db_error("read", path, e);
+    let err = |source| db_error("read", path, source);
     let reason = if has_reason { "reason" } else { "NULL" };
     let mut select = conn
         .prepare(&format!(
@@ -514,7 +514,7 @@ fn history_rows(
             item,
             kind,
             text,
-            sources: serde_json::from_str(&sources).map_err(|e| Error::corrupt(path, e))?,
+            sources: serde_json::from_str(&sources).map_err(|error| Error::corrupt(path, error))?,
             removed_at: parse_time(path, &removed_at)?,
             reason,
         });
@@ -547,16 +547,16 @@ pub(crate) fn history_all(root: &Path, kinds: &[&str]) -> Result<Vec<HistoryRow>
 }
 
 /// Revision `n`, read-only.
-pub(crate) fn revision_at(root: &Path, n: i64) -> Result<Option<Revision>> {
+pub(crate) fn revision_at(root: &Path, count: i64) -> Result<Option<Revision>> {
     let (found, _) = read(root, |conn, version, path| {
         if version == 0 {
             return Ok(None);
         }
-        conn.query_row(&format!("{SELECT_REVISION} WHERE n = ?1"), [n], |row| {
+        conn.query_row(&format!("{SELECT_REVISION} WHERE n = ?1"), [count], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         })
         .optional()
-        .map_err(|e| db_error("read", path, e))?
+        .map_err(|error| db_error("read", path, error))?
         .map(|row| revision_row(path, row))
         .transpose()
     })?;
@@ -570,7 +570,7 @@ pub fn pending_read(root: &Path, session: &SessionId) -> Result<Vec<Pending>> {
         if version == 0 {
             return Ok(Vec::new());
         }
-        pending_rows(conn, session).map_err(|e| db_error("read", path, e))
+        pending_rows(conn, session).map_err(|error| db_error("read", path, error))
     })?;
     Ok(found)
 }
@@ -602,7 +602,7 @@ pub(crate) fn stage(
     commit: &MemoryCommit,
     now: OffsetDateTime,
 ) -> Result<(Option<Journal>, usize)> {
-    let fail = |e| write_error("write memory to", path, started, e);
+    let fail = |source| write_error("write memory to", path, started, source);
     let revision = match &commit.revision {
         Some(content) => {
             conn.execute(
@@ -661,7 +661,8 @@ pub(crate) fn stage(
         optimize_fts(conn).map_err(fail)?;
     }
     for row in &commit.history {
-        let sources = serde_json::to_string(&row.sources).map_err(|e| Error::corrupt(path, e))?;
+        let sources =
+            serde_json::to_string(&row.sources).map_err(|error| Error::corrupt(path, error))?;
         conn.execute(
             "INSERT INTO memory_history (item, kind, text, sources, removed_at, reason)
                  SELECT ?1, ?2, ?3, ?4, ?5, ?6
@@ -714,7 +715,8 @@ pub(crate) fn stage(
     let journal = if commit.ops.is_empty() {
         None
     } else {
-        let ops = serde_json::to_string(&commit.ops).map_err(|e| Error::corrupt(path, e))?;
+        let ops =
+            serde_json::to_string(&commit.ops).map_err(|error| Error::corrupt(path, error))?;
         conn.execute(
             "INSERT INTO memory_journal (created, ops, done, revision) VALUES (?1, ?2, 0, ?3)",
             (stamp(now), &ops, revision),

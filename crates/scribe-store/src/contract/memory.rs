@@ -76,8 +76,8 @@ impl Stem {
         let mut slug = String::new();
         for word in title
             .to_lowercase()
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .filter(|w| !w.is_empty())
+            .split(|ch: char| !ch.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty())
         {
             let extra = usize::from(!slug.is_empty()) + word.len();
             if slug.len() + extra > SLUG_CHARS {
@@ -108,7 +108,7 @@ impl Stem {
     pub fn date(&self) -> Option<Date> {
         self.0
             .get(..10)
-            .and_then(|d| crate::record::parse_day(d).ok())
+            .and_then(|day| crate::record::parse_day(day).ok())
     }
 }
 
@@ -119,7 +119,7 @@ impl TryFrom<String> for Stem {
         let slug = value.get(11..).unwrap_or_default();
         let valid = value
             .get(..10)
-            .is_some_and(|d| crate::record::parse_day(d).is_ok())
+            .is_some_and(|day| crate::record::parse_day(day).is_ok())
             && value.as_bytes().get(10) == Some(&b'-')
             && crate::record::is_kebab(slug, SLUG_CHARS);
         if valid {

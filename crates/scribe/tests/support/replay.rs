@@ -51,9 +51,9 @@ pub struct Meta {
 impl Meta {
     pub fn read(recording: &Path) -> Result<Self, String> {
         let file = recording.join("fixture.json");
-        let raw = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let raw = std::fs::read(&file).map_err(|error| format!("{}: {error}", file.display()))?;
         let value: Value =
-            serde_json::from_slice(&raw).map_err(|e| format!("{}: {e}", file.display()))?;
+            serde_json::from_slice(&raw).map_err(|error| format!("{}: {error}", file.display()))?;
         let field = |name: &str| {
             value[name]
                 .as_str()
@@ -97,9 +97,10 @@ impl Run {
     }
 
     /// The request (`.args` and `.in` bytes) the rebuild made as call `n`.
-    pub fn request(&self, n: usize) -> (Vec<u8>, Vec<u8>) {
+    pub fn request(&self, count: usize) -> (Vec<u8>, Vec<u8>) {
         let read = |ext: &str| {
-            std::fs::read(self.state.join(format!("{}.{ext}", call_name(n)))).unwrap_or_default()
+            std::fs::read(self.state.join(format!("{}.{ext}", call_name(count))))
+                .unwrap_or_default()
         };
         (read("args"), read("in"))
     }
@@ -144,12 +145,16 @@ pub fn recordings_dir() -> PathBuf {
 /// The recorded calls, `call-001` onwards, stopping at the first gap.
 pub fn recorded_calls(recording: &Path) -> usize {
     (1..)
-        .take_while(|n| recording.join(format!("{}.out", call_name(*n))).is_file())
+        .take_while(|count| {
+            recording
+                .join(format!("{}.out", call_name(*count)))
+                .is_file()
+        })
         .count()
 }
 
-pub fn call_name(n: usize) -> String {
-    format!("call-{n:03}")
+pub fn call_name(count: usize) -> String {
+    format!("call-{count:03}")
 }
 
 /// Run the `scribe-session-rebuild` job for the recording's session and
@@ -157,7 +162,7 @@ pub fn call_name(n: usize) -> String {
 /// from `recording`, with its transcript under `HOME/.claude/projects/` and
 /// each activity answered from the recording ([`replay_activity`]).
 pub fn rebuild(recording: &Path, mode: Mode) -> Run {
-    let meta = Meta::read(recording).unwrap_or_else(|e| panic!("{e}"));
+    let meta = Meta::read(recording).unwrap_or_else(|entry| panic!("{entry}"));
     let fx = Fixture::new();
     let store = recording.join("store");
     if store.is_dir() {
@@ -194,7 +199,7 @@ pub fn rebuild(recording: &Path, mode: Mode) -> Run {
         |request, header| replay_activity(recording, &state, mode, request, header),
     );
     let calls = (1..)
-        .take_while(|n| state.join(format!("{}.in", call_name(*n))).exists())
+        .take_while(|count| state.join(format!("{}.in", call_name(*count))).exists())
         .count();
     let replay_failure = std::fs::read_to_string(state.join("failure")).ok();
     Run {
@@ -228,11 +233,11 @@ fn replay_activity(
     request: &Value,
     header: bool,
 ) -> Result<Value, super::pass::ActivityFailure> {
-    let n = 1
+    let other_count = 1
         + (1..)
-            .take_while(|n| state.join(format!("{}.in", call_name(*n))).exists())
+            .take_while(|count| state.join(format!("{}.in", call_name(*count))).exists())
             .count();
-    let id = call_name(n);
+    let id = call_name(other_count);
     let prompt = if header {
         serde_json::from_value::<scribe_core::models::SessionHeaderRequest>(request.clone())
             .expect("a header request")
@@ -286,7 +291,7 @@ fn recorded_answer(out: &Value) -> Value {
     let body = body
         .strip_prefix("```json")
         .or_else(|| body.strip_prefix("```"))
-        .and_then(|b| b.strip_suffix("```"))
+        .and_then(|body| body.strip_suffix("```"))
         .unwrap_or(body);
     serde_json::from_str(body.trim()).expect("a recorded JSON answer")
 }
@@ -294,7 +299,7 @@ fn recorded_answer(out: &Value) -> Value {
 /// Check a strict replay's outcome against `fixture.json`'s `expect`: the
 /// report's `windows`, `segments` and `warnings`, and the record's log.
 pub fn assert_expected(recording: &Path, run: &Run) {
-    let meta = Meta::read(recording).unwrap_or_else(|e| panic!("{e}"));
+    let meta = Meta::read(recording).unwrap_or_else(|entry| panic!("{entry}"));
     run.assert_replayed(recorded_calls(recording));
     let report = run.report();
     let pass = &report["passes"][0];
@@ -312,7 +317,7 @@ pub fn assert_expected(recording: &Path, run: &Run) {
         record["log"].as_array().map(Vec::len),
         meta.expect["segments"]
             .as_u64()
-            .and_then(|n| usize::try_from(n).ok()),
+            .and_then(|count| usize::try_from(count).ok()),
         "written log"
     );
 }
@@ -322,9 +327,9 @@ pub fn assert_expected(recording: &Path, run: &Run) {
 pub fn bless(recording: &Path) {
     let run = rebuild(recording, Mode::Record);
     run.assert_replayed(recorded_calls(recording));
-    for n in 1..=run.calls {
-        let (args, input) = run.request(n);
-        let name = call_name(n);
+    for count in 1..=run.calls {
+        let (args, input) = run.request(count);
+        let name = call_name(count);
         std::fs::write(recording.join(format!("{name}.args")), args).expect("write args");
         std::fs::write(recording.join(format!("{name}.in")), input).expect("write prompt");
     }

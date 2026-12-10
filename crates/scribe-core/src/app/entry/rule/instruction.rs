@@ -231,7 +231,7 @@ impl ClaudeGroupTurns {
                     let interactive = claim
                         .entrypoint
                         .as_deref()
-                        .is_none_or(|e| INTERACTIVE_ENTRYPOINTS.contains(&e));
+                        .is_none_or(|entrypoint| INTERACTIVE_ENTRYPOINTS.contains(&entrypoint));
                     (uuid, interactive && !claim.origin_blocked)
                 })
                 .collect(),
@@ -241,7 +241,9 @@ impl ClaudeGroupTurns {
     /// Whether there are messages for which the caller may need its redactor.
     #[must_use]
     pub fn has_user_messages(&self) -> bool {
-        self.messages.iter().any(|m| m.role == Speaker::User)
+        self.messages
+            .iter()
+            .any(|message| message.role == Speaker::User)
     }
 
     /// The session the batch belongs to.
@@ -330,7 +332,7 @@ fn quote_line(text: &str, quote: &str) -> u32 {
 fn locate(spoken: &[Spoken], quote: &str) -> Option<usize> {
     spoken
         .iter()
-        .filter_map(|s| s.typed.as_deref())
+        .filter_map(|spoken| spoken.typed.as_deref())
         .collect::<Vec<_>>()
         .iter()
         .rposition(|text| quoted_in(text, quote))
@@ -343,7 +345,10 @@ fn locate(spoken: &[Spoken], quote: &str) -> Option<usize> {
 /// only when no typed turn holds the quote.
 #[must_use]
 pub fn located_message<'a>(spoken: &'a [Spoken], quote: &str) -> Option<&'a str> {
-    let typed: Vec<&Spoken> = spoken.iter().filter(|s| s.typed.is_some()).collect();
+    let typed: Vec<&Spoken> = spoken
+        .iter()
+        .filter(|spoken| spoken.typed.is_some())
+        .collect();
     let rank = locate(spoken, quote)?;
     let uuid = typed.get(rank)?.message.uuid.as_str();
     (!uuid.trim().is_empty()).then_some(uuid)
@@ -368,7 +373,7 @@ pub fn check(spoken: &[Spoken], request: &Request<'_>) -> Result<Instructed, Err
     let typed: Vec<(usize, &str)> = spoken
         .iter()
         .enumerate()
-        .filter_map(|(i, s)| s.typed.as_deref().map(|t| (i, t)))
+        .filter_map(|(index, spoken)| spoken.typed.as_deref().map(|typed| (index, typed)))
         .collect();
     let Some(rank) = locate(spoken, request.quote) else {
         return Err(refuse(
@@ -416,12 +421,12 @@ pub fn check(spoken: &[Spoken], request: &Request<'_>) -> Result<Instructed, Err
     }
     let reply = index
         .checked_sub(1)
-        .and_then(|i| spoken.get(i))
-        .filter(|s| s.message.role == Speaker::Assistant)
-        .map(|s| s.message.text());
+        .and_then(|index| spoken.get(index))
+        .filter(|spoken| spoken.message.role == Speaker::Assistant)
+        .map(|spoken| spoken.message.text());
     let reply = reply.as_deref();
     let named = names_target(words, request.target)
-        || reply.is_some_and(|r| names_target(r, request.target));
+        || reply.is_some_and(|reply| names_target(reply, request.target));
     if !named {
         return Err(refuse(
             WriteRefusal::InstructionMismatch,
@@ -431,7 +436,7 @@ pub fn check(spoken: &[Spoken], request: &Request<'_>) -> Result<Instructed, Err
             ),
         ));
     }
-    if has_exception(words) || reply.is_some_and(|r| has_exception(&without_codes(r))) {
+    if has_exception(words) || reply.is_some_and(|reply| has_exception(&without_codes(reply))) {
         return Err(refuse(
             WriteRefusal::InstructionMismatch,
             String::from(
@@ -484,7 +489,7 @@ pub fn names_target(text: &str, target: &Target) -> bool {
 }
 
 fn mentions(text: &str, id: &str) -> bool {
-    let id_char = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
+    let id_char = |ch: char| ch.is_alphanumeric() || matches!(ch, '-' | '_');
     !id.is_empty()
         && text.match_indices(id).any(|(at, _)| {
             let before = text[..at].chars().next_back();
@@ -499,17 +504,17 @@ fn mentions(text: &str, id: &str) -> bool {
 #[must_use]
 pub fn names_act(words: &str, reply: Option<&str>, act: Act, target: &Target) -> bool {
     let tokens = tokens_of(words);
-    if act.words().iter().any(|w| has_phrase(&tokens, w)) {
+    if act.words().iter().any(|word| has_phrase(&tokens, word)) {
         return true;
     }
-    if act != Act::Approve || !AFFIRMATIVES.iter().any(|w| has_phrase(&tokens, w)) {
+    if act != Act::Approve || !AFFIRMATIVES.iter().any(|word| has_phrase(&tokens, word)) {
         return false;
     }
     reply.is_some_and(|reply| {
         reply.lines().any(|line| {
             names_target(line, target) && {
                 let line = tokens_of(line);
-                APPROVE_IN_REPLY.iter().any(|w| has_phrase(&line, w))
+                APPROVE_IN_REPLY.iter().any(|word| has_phrase(&line, word))
             }
         })
     })
@@ -538,8 +543,8 @@ fn without_codes(reply: &str) -> String {
 
 /// Lowercased runs of letters and digits.
 fn tokens_of(text: &str) -> Vec<String> {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|t| !t.is_empty())
+    text.split(|ch: char| !ch.is_alphanumeric())
+        .filter(|token| !token.is_empty())
         .map(str::to_lowercase)
         .collect()
 }
@@ -550,7 +555,7 @@ fn has_phrase(tokens: &[String], phrase: &str) -> bool {
     !words.is_empty()
         && tokens
             .windows(words.len())
-            .any(|w| w.iter().zip(&words).all(|(t, p)| t == p))
+            .any(|word| word.iter().zip(&words).all(|(token, part)| token == part))
 }
 
 /// His own words in a typed turn: code fences and blockquotes left out,
@@ -629,7 +634,7 @@ pub fn claude_group_turns(bytes: &[u8], session: &SessionId) -> Vec<crate::messa
 
 fn claude_session_lines(bytes: &[u8], session: &SessionId) -> Vec<u8> {
     let mut local = Vec::new();
-    for line in bytes.split(|b| *b == b'\n') {
+    for line in bytes.split(|byte| *byte == b'\n') {
         let Ok(row) = serde_json::from_slice::<serde_json::Value>(line) else {
             continue;
         };
@@ -679,13 +684,13 @@ fn read_claude_turns(
         .into_iter()
         .map(|message| {
             let claim = claims.get(&message.uuid);
-            let entrypoint = claim.and_then(|c| c.entrypoint.clone());
-            let typed = verified_turn(&message, claim.is_some_and(|c| !c.origin_blocked))
+            let entrypoint = claim.and_then(|claims| claims.entrypoint.clone());
+            let typed = verified_turn(&message, claim.is_some_and(|claims| !claims.origin_blocked))
                 .map(|turn| own(&words(turn)))
                 .filter(|own| !own.trim().is_empty());
             let interactive = entrypoint
                 .as_deref()
-                .is_some_and(|e| INTERACTIVE_ENTRYPOINTS.contains(&e));
+                .is_some_and(|entrypoint| INTERACTIVE_ENTRYPOINTS.contains(&entrypoint));
             Spoken {
                 message,
                 typed,
@@ -706,7 +711,7 @@ fn verified_turn(message: &Message, permitted: bool) -> Option<transcript::UserT
 
 fn claude_claims(bytes: &[u8]) -> BTreeMap<String, Claims> {
     let mut claims: BTreeMap<String, Claims> = BTreeMap::new();
-    for line in bytes.split(|&b| b == b'\n') {
+    for line in bytes.split(|&byte| byte == b'\n') {
         let Ok(meta) = serde_json::from_slice::<crate::origin::LineMeta>(line) else {
             continue;
         };
@@ -747,7 +752,7 @@ pub fn codex_conversation(bytes: &[u8], session: &SessionId) -> Result<Vec<Spoke
     let entrypoint = format!("codex {}", source.as_deref().unwrap_or("none recorded"));
     if !source
         .as_deref()
-        .is_some_and(|s| CODEX_INTERACTIVE_SOURCES.contains(&s))
+        .is_some_and(|source| CODEX_INTERACTIVE_SOURCES.contains(&source))
     {
         return Err(refuse(
             WriteRefusal::NotInteractive,
@@ -826,8 +831,8 @@ fn codex_source(bytes: &[u8]) -> Option<String> {
         source: Option<serde_json::Value>,
     }
     bytes
-        .split(|&b| b == b'\n')
+        .split(|&byte| byte == b'\n')
         .filter_map(|line| serde_json::from_slice::<Row>(line).ok())
         .find(|row| row.kind.as_ref().and_then(serde_json::Value::as_str) == Some("session_meta"))
-        .and_then(|row| string(row.payload.and_then(|p| p.source).as_ref()))
+        .and_then(|row| string(row.payload.and_then(|payload| payload.source).as_ref()))
 }

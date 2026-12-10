@@ -61,9 +61,9 @@ pub(in crate::app::group) fn evidence(
 ) -> Result<Option<Snapshot>> {
     let groups = store.read().groups();
     let group = groups.get(id)?;
-    let n = groups.number(&group.id)?;
+    let count = groups.number(&group.id)?;
     groups.read_rows_in_tx("read group evidence from", |rows| {
-        Ok(snapshot(rows, n, closer)?)
+        Ok(snapshot(rows, count, closer)?)
     })
 }
 
@@ -77,8 +77,8 @@ pub(in crate::app::group) fn authorized_open(
     closer: GroupCloser<'_>,
 ) -> Result<bool> {
     let groups = store.read().groups();
-    let n = groups.number(id)?;
-    groups.read_rows(|rows| Ok(open_for(rows, n, closer)?))
+    let count = groups.number(id)?;
+    groups.read_rows(|rows| Ok(open_for(rows, count, closer)?))
 }
 
 pub(in crate::app::group) fn apply(
@@ -93,10 +93,10 @@ pub(in crate::app::group) fn apply(
     let (expected, audit) = expected_and_audit;
     let groups = store.read().groups();
     let group = groups.get(id)?;
-    let n = groups.number(&group.id)?;
+    let count = groups.number(&group.id)?;
     let (changed, cleanup) = store.write_with_cleanup(|tx| {
         tx.groups().rows("close group in", |rows| {
-            let Some(current) = snapshot(rows, n, closer)? else {
+            let Some(current) = snapshot(rows, count, closer)? else {
                 return Ok(false);
             };
             if expected.is_some_and(|digest| digest != current.digest()) {
@@ -139,7 +139,7 @@ pub(in crate::app::group) fn apply(
                     None => summary = Some(note),
                 }
             }
-            rows.set_closed(n, now, summary.as_deref())?;
+            rows.set_closed(count, now, summary.as_deref())?;
             audit(&group.id)?;
             Ok(true)
         })
@@ -164,19 +164,19 @@ pub(in crate::app::group) fn apply(
 /// never authorizes a close.
 fn check_closer(
     rows: &ReadGroupRows<'_>,
-    n: i64,
+    count: i64,
     opener: &str,
     closer: GroupCloser<'_>,
 ) -> Result<()> {
     let caller = match closer {
         GroupCloser::Session(caller) => caller,
         GroupCloser::Quoted(consent) => {
-            return if consent.authorizes_close(&format!("g-{n}")) {
+            return if consent.authorizes_close(&format!("g-{count}")) {
                 Ok(())
             } else {
                 Err(refusal(
                     WriteRefusal::GroupMembership,
-                    format!("the quoted consent was not given to close g-{n}"),
+                    format!("the quoted consent was not given to close g-{count}"),
                 ))
             };
         }
@@ -184,42 +184,47 @@ fn check_closer(
     if opener == caller.as_str() {
         return Ok(());
     }
-    if rows.holds_opener_seat(n, caller.as_str(), opener)? {
+    if rows.holds_opener_seat(count, caller.as_str(), opener)? {
         Ok(())
     } else {
         Err(refusal(
             WriteRefusal::GroupMembership,
             format!(
-                "only the opening session or the current holder of its seat can close g-{n}; \
+                "only the opening session or the current holder of its seat can close g-{count}; \
                  any other session can close it with --quote '<span>', where <span> is a \
                  verbatim span of a user turn typed in that session that contains the whole \
-                 canonical group id g-{n} and is at least eight characters long after normalization"
+                 canonical group id g-{count} and is at least eight characters long after \
+                 normalization"
             ),
         ))
     }
 }
 
-fn open_for(rows: &ReadGroupRows<'_>, n: i64, closer: GroupCloser<'_>) -> Result<bool> {
+fn open_for(rows: &ReadGroupRows<'_>, count: i64, closer: GroupCloser<'_>) -> Result<bool> {
     let header = rows
-        .header(n)?
-        .ok_or_else(|| refusal(WriteRefusal::GroupNotFound, format!("no group g-{n}")))?;
-    check_closer(rows, n, &header.opener, closer)?;
+        .header(count)?
+        .ok_or_else(|| refusal(WriteRefusal::GroupNotFound, format!("no group g-{count}")))?;
+    check_closer(rows, count, &header.opener, closer)?;
     Ok(header.open)
 }
 
-fn snapshot(rows: &ReadGroupRows<'_>, n: i64, closer: GroupCloser<'_>) -> Result<Option<Snapshot>> {
+fn snapshot(
+    rows: &ReadGroupRows<'_>,
+    count: i64,
+    closer: GroupCloser<'_>,
+) -> Result<Option<Snapshot>> {
     let header = rows
-        .header(n)?
-        .ok_or_else(|| refusal(WriteRefusal::GroupNotFound, format!("no group g-{n}")))?;
-    check_closer(rows, n, &header.opener, closer)?;
+        .header(count)?
+        .ok_or_else(|| refusal(WriteRefusal::GroupNotFound, format!("no group g-{count}")))?;
+    check_closer(rows, count, &header.opener, closer)?;
     if !header.open {
         return Ok(None);
     }
     let related = rows.related(&header.related)?;
-    let handoffs = rows.member_handoffs(n)?;
-    let turns = rows.member_turns(n)?;
+    let handoffs = rows.member_handoffs(count)?;
+    let turns = rows.member_turns(count)?;
     Ok(Some(Snapshot {
-        id: format!("g-{n}"),
+        id: format!("g-{count}"),
         evidence: CloseEvidence {
             title: header.title,
             handoffs,

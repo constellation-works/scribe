@@ -73,9 +73,13 @@ def main() -> int:
             well_formed += 1
             kind, claimed = marker.group(1), marker.group(2)
             if kind not in KINDS:
-                errors.append(f"{SPEC}:{number}: unknown marker `current-{kind}` (use current-format or current-stamp)")
+                errors.append(
+                    f"{SPEC}:{number}: unknown marker `current-{kind}` (use current-format or current-stamp)"
+                )
             elif claimed is None:
-                errors.append(f"{SPEC}:{number}: `current-{kind}` marker is not directly followed by a number")
+                errors.append(
+                    f"{SPEC}:{number}: `current-{kind}` marker is not directly followed by a number"
+                )
             elif not claimed.isdecimal():
                 errors.append(
                     f"{SPEC}:{number}: current {kind} claim says {claimed}, which is not a whole number; FORMAT is {current} in {FORMAT_RS}"
@@ -91,11 +95,16 @@ def main() -> int:
 
     for kind in KINDS:
         if seen[kind] == 0 and not errors:
-            errors.append(f"{SPEC}: no `<!-- current-{kind} -->` claim marked; the guard would check nothing")
+            errors.append(
+                f"{SPEC}: no `<!-- current-{kind} -->` claim marked; the guard would check nothing"
+            )
 
     if errors:
         print("\n".join(errors), file=sys.stderr)
-        print(f"store-format-claims: {len(errors)} stale or malformed claim(s); FORMAT is {current}", file=sys.stderr)
+        print(
+            f"store-format-claims: {len(errors)} stale or malformed claim(s); FORMAT is {current}",
+            file=sys.stderr,
+        )
         return 1
     print(f"store-format-claims: ok ({sum(seen.values())} claims, FORMAT = {current})")
     return 0

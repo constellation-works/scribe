@@ -131,7 +131,7 @@ fn uncataloged_transcript_prefix_from_transcript_list_works_for_instruction_writ
             .as_array()
             .unwrap()
             .iter()
-            .any(|s| s["id"] == SESSION),
+            .any(|session| session["id"] == SESSION),
         "test requires SESSION to have no store record"
     );
 
@@ -260,7 +260,9 @@ fn uncataloged_transcript_prefix_from_transcript_list_works_for_instruction_writ
     let expected = support::session_id_outcome("instruction_ambiguous");
     assert_eq!(
         exit_code,
-        expected["exit"].as_i64().map(|n| i32::try_from(n).unwrap())
+        expected["exit"]
+            .as_i64()
+            .map(|count| i32::try_from(count).unwrap())
     );
     assert_eq!(err_code.as_deref(), expected["code"].as_str());
     assert_eq!(state(&fx), before, "ambiguous --session changes nothing");

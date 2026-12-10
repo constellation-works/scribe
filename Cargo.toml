@@ -99,6 +99,9 @@ wildcard_imports = "warn"
 enum_glob_use = "warn"
 arbitrary_source_item_ordering = "warn"
 inconsistent_struct_constructor = "warn"
+# STD-12 R2/R14: bindings are named for what they hold, never one letter
+# (allowed-idents-below-min-chars = [] in clippy.toml).
+min_ident_chars = "warn"
 # STD-02 R27: no wildcard arm on an enum match; a foreign enum that needs one
 # gets a scoped #[allow] with its reason.
 wildcard_enum_match_arm = "warn"

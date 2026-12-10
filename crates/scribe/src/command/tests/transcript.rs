@@ -296,12 +296,12 @@ fn list_skips_cataloged_transcripts_and_provenance_failures() {
 fn show_prints_the_first_five_turns_and_resolves_a_unique_prefix() {
     let setup = Setup::new();
     let mut lines = Vec::new();
-    for n in 1..=6 {
+    for count in 1..=6 {
         lines.push(line(
-            &format!("u-{n}"),
+            &format!("u-{count}"),
             "2026-10-15T10:00:00Z",
             "/work/scribe",
-            &format!("turn {n} {}", "x".repeat(350)),
+            &format!("turn {count} {}", "x".repeat(350)),
         ));
     }
     setup.write(LONG, &lines);

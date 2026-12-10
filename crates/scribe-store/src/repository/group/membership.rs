@@ -58,8 +58,8 @@ impl GroupRows<'_> {
         opener: &SessionId,
         now: OffsetDateTime,
     ) -> Rows<i64> {
-        let related =
-            serde_json::to_string(&draft.related).map_err(|e| Error::corrupt(self.path, e))?;
+        let related = serde_json::to_string(&draft.related)
+            .map_err(|error| Error::corrupt(self.path, error))?;
         self.conn
             .query_row(
                 "INSERT INTO groups(title,kind,project,opened,opener,related)
@@ -72,9 +72,9 @@ impl GroupRows<'_> {
                     opener.as_str(),
                     related
                 ],
-                |r| r.get(0),
+                |row| row.get(0),
             )
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// Save `turns` as `session`'s group turns, masked by `redactor`;
@@ -102,18 +102,19 @@ impl GroupRows<'_> {
         now: OffsetDateTime,
         opener: &SessionId,
     ) -> Rows<i64> {
-        insert_project_group(self.conn, slug, project, now, opener).map_err(|e| self.fail(e))
+        insert_project_group(self.conn, slug, project, now, opener)
+            .map_err(|error| self.fail(error))
     }
 
     /// Seat `session` in group `n` under the new member seat `seat`.
     pub fn seat_member(
         &self,
-        n: i64,
+        count: i64,
         session: &SessionId,
         seat: &Label,
         now: OffsetDateTime,
     ) -> Rows<()> {
-        seat_member(self.conn, n, session, seat.as_str(), now).map_err(|e| self.fail(e))
+        seat_member(self.conn, count, session, seat.as_str(), now).map_err(|error| self.fail(error))
     }
 
     /// Set `session`'s capture cursor to `message`.
@@ -124,24 +125,24 @@ impl GroupRows<'_> {
                 params![session.as_str(), message],
             )
             .map(drop)
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// Insert seat `seat` of group `n` with `role`.
-    pub fn insert_seat(&self, n: i64, seat: &str, role: &str) -> Rows<()> {
+    pub fn insert_seat(&self, count: i64, seat: &str, role: &str) -> Rows<()> {
         self.conn
             .execute(
                 "INSERT INTO group_seats(group_id, name, role) VALUES (?1, ?2, ?3)",
-                params![n, seat, role],
+                params![count, seat, role],
             )
             .map(drop)
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// Insert `session` as the newest member of seat `seat` in group `n`.
     pub fn insert_member(
         &self,
-        n: i64,
+        count: i64,
         seat: &str,
         session: &SessionId,
         author: &str,
@@ -150,10 +151,10 @@ impl GroupRows<'_> {
         self.conn
             .execute(
                 "INSERT INTO group_members(group_id, seat, session, author, joined) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![n, seat, session.as_str(), author, stamp(joined)],
+                params![count, seat, session.as_str(), author, stamp(joined)],
             )
             .map(drop)
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// Delete `session`'s membership row and a seat it leaves empty, and
@@ -173,31 +174,31 @@ impl GroupRows<'_> {
                 "DELETE FROM messages WHERE session = ?1 AND group_only = 1",
                 [session.as_str()],
             )
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// Clear group `n`'s summary when it has one; returns how many rows
     /// changed.
-    pub fn clear_set_summary(&self, n: i64) -> Rows<usize> {
+    pub fn clear_set_summary(&self, count: i64) -> Rows<usize> {
         self.conn
             .execute(
                 "UPDATE groups SET summary = NULL WHERE id = ?1 AND summary IS NOT NULL",
-                [n],
+                [count],
             )
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// Clear group `n`'s summary.
-    pub fn clear_summary(&self, n: i64) -> Rows<()> {
+    pub fn clear_summary(&self, count: i64) -> Rows<()> {
         self.conn
-            .execute("UPDATE groups SET summary=NULL WHERE id=?1", [n])
+            .execute("UPDATE groups SET summary=NULL WHERE id=?1", [count])
             .map(drop)
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// Optimize the message search index after rows were deleted.
     pub fn optimize_search(&self) -> Rows<()> {
-        message::optimize_fts(self.conn).map_err(|e| self.fail(e))
+        message::optimize_fts(self.conn).map_err(|error| self.fail(error))
     }
 
     /// Truncate the write-ahead log.
@@ -213,7 +214,7 @@ impl GroupRows<'_> {
                 params![session.as_str(), joined, cursor],
             )
             .map(drop)
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// Restart `session`'s capture window at `now`, with no cursor.
@@ -229,8 +230,8 @@ impl GroupRows<'_> {
                 "INSERT OR IGNORE INTO deferred_ancestry (session) VALUES (?1)",
                 [session.as_str()],
             )
-            .map(|n| n > 0)
-            .map_err(|e| self.fail(e))
+            .map(|count| count > 0)
+            .map_err(|error| self.fail(error))
     }
 
     /// Delete `session`'s deferred ancestry check; returns whether there was
@@ -241,8 +242,8 @@ impl GroupRows<'_> {
                 "DELETE FROM deferred_ancestry WHERE session = ?1",
                 [session.as_str()],
             )
-            .map(|n| n > 0)
-            .map_err(|e| self.fail(e))
+            .map(|count| count > 0)
+            .map_err(|error| self.fail(error))
     }
 
     /// Save the selected `turns` as `session`'s group turns, masked by
@@ -266,7 +267,7 @@ impl GroupRows<'_> {
                 params![position, message],
             )
             .map(drop)
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 }
 
@@ -295,54 +296,54 @@ impl ReadGroupRows<'_> {
                 "SELECT 'g-' || id FROM groups WHERE project = ?1 AND closed IS NULL \
                   ORDER BY id DESC",
             )
-            .map_err(|e| self.fail(e))?;
+            .map_err(|error| self.fail(error))?;
         query
             .query_map([project.as_str()], |row| row.get(0))
-            .map_err(|e| self.fail(e))?
+            .map_err(|error| self.fail(error))?
             .collect::<SqlResult<Vec<_>>>()
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// Whether `session` has a membership row, current or historical.
     pub fn has_membership(&self, session: &SessionId) -> Rows<bool> {
-        has_membership(self.conn, session).map_err(|e| self.fail(e))
+        has_membership(self.conn, session).map_err(|error| self.fail(error))
     }
 
     /// Whether `session`'s catalog row is forgotten.
     pub fn session_forgotten(&self, session: &SessionId) -> Rows<bool> {
-        is_forgotten(self.conn, session).map_err(|e| self.fail(e))
+        is_forgotten(self.conn, session).map_err(|error| self.fail(error))
     }
 
     /// The group `session` is a member of, with its slug or else its id.
     pub fn project_membership(&self, session: &SessionId) -> Rows<Option<(i64, String)>> {
-        project_group_membership(self.conn, session).map_err(|e| self.fail(e))
+        project_group_membership(self.conn, session).map_err(|error| self.fail(error))
     }
 
     /// The open project group with `slug`.
     pub fn open_project(&self, slug: &str) -> Rows<Option<i64>> {
-        open_project_group(self.conn, slug).map_err(|e| self.fail(e))
+        open_project_group(self.conn, slug).map_err(|error| self.fail(error))
     }
 
     /// Whether group `n` has a seat named `name`.
-    pub fn seat_exists(&self, n: i64, name: &str) -> Rows<bool> {
+    pub fn seat_exists(&self, count: i64, name: &str) -> Rows<bool> {
         self.conn
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM group_seats WHERE group_id=?1 AND name=?2)",
-                params![n, name],
-                |r| r.get(0),
+                params![count, name],
+                |row| row.get(0),
             )
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// Whether group `n` is closed.
-    pub fn is_closed(&self, n: i64) -> Rows<bool> {
+    pub fn is_closed(&self, count: i64) -> Rows<bool> {
         self.conn
             .query_row(
                 "SELECT closed IS NOT NULL FROM groups WHERE id = ?1",
-                [n],
-                |r| r.get(0),
+                [count],
+                |row| row.get(0),
             )
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// The group and seat of `session`'s membership row.
@@ -351,24 +352,24 @@ impl ReadGroupRows<'_> {
             .query_row(
                 "SELECT group_id, seat FROM group_members WHERE session = ?1",
                 [session.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// Seat `seat` of group `n`: its role and its newest member.
-    pub fn seat_holder(&self, n: i64, seat: &str) -> Rows<Option<(String, String)>> {
+    pub fn seat_holder(&self, count: i64, seat: &str) -> Rows<Option<(String, String)>> {
         self.conn
             .query_row(
                 "SELECT s.role, m.session FROM group_seats s
                      JOIN group_members m ON m.group_id = s.group_id AND m.seat = s.name
                      WHERE s.group_id = ?1 AND s.name = ?2 ORDER BY m.position DESC LIMIT 1",
-                params![n, seat],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                params![count, seat],
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// `session`'s membership row and whether it holds its seat.
@@ -380,41 +381,41 @@ impl ReadGroupRows<'_> {
                     FROM group_members m WHERE m.session=?1"
                 ),
                 [session.as_str()],
-                |r| {
+                |row| {
                     Ok(MemberWindow {
-                        group: r.get(0)?,
-                        joined: r.get(1)?,
-                        cursor: r.get(2)?,
-                        holds_seat: r.get(3)?,
+                        group: row.get(0)?,
+                        joined: row.get(1)?,
+                        cursor: row.get(2)?,
+                        holds_seat: row.get(3)?,
                     })
                 },
             )
             .optional()
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// Whether group `n` is open.
-    pub fn is_open(&self, n: i64) -> Rows<bool> {
+    pub fn is_open(&self, count: i64) -> Rows<bool> {
         self.conn
             .query_row(
                 "SELECT closed IS NULL FROM groups WHERE id = ?1",
-                [n],
-                |r| r.get(0),
+                [count],
+                |row| row.get(0),
             )
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// How many members of group `n` hold their seats.
-    pub fn holder_count(&self, n: i64) -> Rows<i64> {
+    pub fn holder_count(&self, count: i64) -> Rows<i64> {
         self.conn
             .query_row(
                 &format!(
                     "SELECT count(*) FROM group_members m WHERE m.group_id = ?1 AND {HOLDS_SEAT}"
                 ),
-                [n],
-                |r| r.get(0),
+                [count],
+                |row| row.get(0),
             )
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 
     /// Whether `session` holds a seat in group `n`, and if so the start of
@@ -422,7 +423,7 @@ impl ReadGroupRows<'_> {
     /// was never restarted.
     pub fn holder_restart(
         &self,
-        n: i64,
+        count: i64,
         session: &SessionId,
     ) -> Rows<Option<Option<OffsetDateTime>>> {
         let window: Option<(String, bool)> = self
@@ -432,19 +433,19 @@ impl ReadGroupRows<'_> {
                     "SELECT m.joined, m.restarted FROM group_members m \
                     WHERE m.group_id = ?1 AND m.session = ?2 AND {HOLDS_SEAT}"
                 ),
-                params![n, session.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                params![count, session.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()
-            .map_err(|e| self.fail(e))?;
+            .map_err(|error| self.fail(error))?;
         let Some((joined, restarted)) = window else {
             return Ok(None);
         };
         if !restarted {
             return Ok(Some(None));
         }
-        let at =
-            OffsetDateTime::parse(&joined, &Rfc3339).map_err(|e| Error::corrupt(self.path, e))?;
+        let at = OffsetDateTime::parse(&joined, &Rfc3339)
+            .map_err(|error| Error::corrupt(self.path, error))?;
         Ok(Some(Some(at)))
     }
 
@@ -455,12 +456,12 @@ impl ReadGroupRows<'_> {
 
     /// The seat `session` holds now.
     pub fn held_seat(&self, session: &SessionId) -> Rows<Option<SeatHold>> {
-        held_seat(self.conn, session).map_err(|e| self.fail(e))
+        held_seat(self.conn, session).map_err(|error| self.fail(error))
     }
 
     /// Whether any group is open.
     pub fn has_open_groups(&self) -> Rows<bool> {
-        has_open_groups(self.conn).map_err(|e| self.fail(e))
+        has_open_groups(self.conn).map_err(|error| self.fail(error))
     }
 
     /// The open seat `session` holds now: group, seat, role and author.
@@ -468,11 +469,11 @@ impl ReadGroupRows<'_> {
         &self,
         session: &SessionId,
     ) -> Rows<Option<(i64, String, String, String)>> {
-        newest_open_seat(self.conn, session).map_err(|e| self.fail(e))
+        newest_open_seat(self.conn, session).map_err(|error| self.fail(error))
     }
 
-    pub(super) fn fail(&self, e: SqlFailure) -> RowError {
-        RowError(db_error(self.action, self.path, e))
+    pub(super) fn fail(&self, error: SqlFailure) -> RowError {
+        RowError(db_error(self.action, self.path, error))
     }
 }
 
@@ -499,14 +500,14 @@ impl std::fmt::Debug for RowError {
 }
 
 impl From<Error> for RowError {
-    fn from(e: Error) -> Self {
-        Self(e)
+    fn from(error: Error) -> Self {
+        Self(error)
     }
 }
 
 impl From<RowError> for Error {
-    fn from(e: RowError) -> Self {
-        e.0
+    fn from(error: RowError) -> Self {
+        error.0
     }
 }
 
@@ -528,7 +529,7 @@ pub(crate) fn erase_session_rows(
         "UPDATE groups SET summary = NULL WHERE id = ?1",
         [removed.group],
     )
-    .map_err(|e| db_error("forget a group member in", path, e))?;
+    .map_err(|error| db_error("forget a group member in", path, error))?;
     Ok(removed.removed)
 }
 
@@ -541,7 +542,7 @@ fn remove_seat_member(
     session: &SessionId,
     now: OffsetDateTime,
 ) -> Result<Option<RemovedMember>> {
-    let fail = |e| db_error(action, path, e);
+    let fail = |error| db_error(action, path, error);
     let member: Option<(i64, String, bool)> = conn
         .query_row(
             &format!(
@@ -591,18 +592,18 @@ fn remove_seat_member(
 /// chose so that a join never displaces anyone.
 fn seat_member(
     conn: &Conn,
-    n: i64,
+    count: i64,
     session: &SessionId,
     seat: &str,
     now: OffsetDateTime,
 ) -> SqlResult<()> {
     conn.execute(
         "INSERT INTO group_seats(group_id,name,role) VALUES (?1,?2,'member')",
-        params![n, seat],
+        params![count, seat],
     )?;
     conn.execute(
         "INSERT INTO group_members(group_id,seat,session,author,joined) VALUES (?1,?2,?3,'user',?4)",
-        params![n, seat, session.as_str(), stamp(now)],
+        params![count, seat, session.as_str(), stamp(now)],
     )?;
     Ok(())
 }
@@ -629,7 +630,7 @@ fn write_captured_turns(
          VALUES (?1, 0, 0) ON CONFLICT(provider_session) DO NOTHING",
         [session.as_str()],
     )
-    .map_err(|e| db_error("store group turns in", path, e))?;
+    .map_err(|error| db_error("store group turns in", path, error))?;
     Ok(inserted)
 }
 
@@ -639,7 +640,7 @@ pub(super) fn capture_state(
     path: &Path,
     session: &SessionId,
 ) -> Result<Option<CaptureState>> {
-    let fail = |e| db_error("read group capture state from", path, e);
+    let fail = |source| db_error("read group capture state from", path, source);
     let joined = if version >= 11 {
         ("m.joined", "m.turn_cursor")
     } else {
@@ -664,8 +665,8 @@ pub(super) fn capture_state(
         .optional()
         .map_err(fail)?;
     row.map(|(position, joined, cursor, holds)| {
-        let since =
-            OffsetDateTime::parse(&joined, &Rfc3339).map_err(|e| Error::corrupt(path, e))?;
+        let since = OffsetDateTime::parse(&joined, &Rfc3339)
+            .map_err(|error| Error::corrupt(path, error))?;
         Ok(CaptureState {
             position,
             holds,
@@ -686,11 +687,11 @@ fn held_seat(conn: &Conn, session: &SessionId) -> SqlResult<Option<SeatHold>> {
          WHERE m.session = ?1 AND {HOLDS_SEAT}"
         ),
         [session.as_str()],
-        |r| {
+        |row| {
             Ok(SeatHold {
-                group: format!("g-{}", r.get::<_, i64>(0)?),
-                seat: r.get(1)?,
-                role: r.get(2)?,
+                group: format!("g-{}", row.get::<_, i64>(0)?),
+                seat: row.get(1)?,
+                role: row.get(2)?,
             })
         },
     )
@@ -703,7 +704,7 @@ fn has_membership(conn: &Conn, session: &SessionId) -> SqlResult<bool> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM group_members WHERE session = ?1)",
         [session.as_str()],
-        |r| r.get(0),
+        |row| row.get(0),
     )
 }
 
@@ -711,7 +712,7 @@ fn open_project_group(conn: &Conn, slug: &str) -> SqlResult<Option<i64>> {
     conn.query_row(
         "SELECT id FROM groups WHERE slug=?1 AND closed IS NULL",
         [slug],
-        |r| r.get(0),
+        |row| row.get(0),
     )
     .optional()
 }
@@ -720,7 +721,7 @@ fn project_group_membership(conn: &Conn, session: &SessionId) -> SqlResult<Optio
     conn.query_row(
         "SELECT m.group_id, COALESCE(g.slug, 'g-' || g.id) FROM group_members m JOIN groups g ON g.id=m.group_id WHERE m.session=?1",
         [session.as_str()],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )
     .optional()
 }
@@ -735,7 +736,7 @@ fn insert_project_group(
     conn.query_row(
         "INSERT INTO groups(title,kind,project,opened,opener,related,slug) VALUES (?1,'project',?2,?3,?4,'[]',?1) RETURNING id",
         params![slug, project.as_str(), stamp(now), opener.as_str()],
-        |r| r.get(0),
+        |row| row.get(0),
     )
 }
 
@@ -743,7 +744,7 @@ fn has_open_groups(conn: &Conn) -> SqlResult<bool> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM groups WHERE closed IS NULL)",
         [],
-        |r| r.get(0),
+        |row| row.get(0),
     )
 }
 
@@ -762,7 +763,7 @@ fn newest_open_seat(
            AND {HOLDS_SEAT}"
         ),
         [session.as_str()],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     )
     .optional()
 }

@@ -79,13 +79,13 @@ for pkg in meta["packages"]:
     if members and pkg["id"] not in members:
         continue
     crate_dir = os.path.dirname(pkg["manifest_path"])
-    roots = [t["src_path"] for t in pkg["targets"]
-             if any(k in ("lib", "rlib", "cdylib", "staticlib", "dylib", "proc-macro", "bin")
-                    for k in t["kind"])]
+    roots = [target["src_path"] for target in pkg["targets"]
+             if any(kind in ("lib", "rlib", "cdylib", "staticlib", "dylib", "proc-macro", "bin")
+                    for kind in target["kind"])]
     src = os.path.join(crate_dir, "src")
     crates.append({"name": pkg["name"], "dir": crate_dir, "src": src,
-                   "roots": sorted(set(os.path.realpath(r) for r in roots))})
-by_name = {c["name"]: c for c in crates}
+                   "roots": sorted(set(os.path.realpath(src_root) for src_root in roots))})
+by_name = {crate["name"]: crate for crate in crates}
 
 if not os.path.isfile(DOC):
     print(f"architecture-map: {DOC} is missing; it maps every crate (STD-02 R43)", file=sys.stderr)
@@ -106,7 +106,7 @@ def walk_paths(base):
     """Every file and directory under base, relative to it."""
     out = set()
     for dirpath, dirnames, filenames in os.walk(base):
-        dirnames[:] = [d for d in dirnames if d not in (".git", "target")]
+        dirnames[:] = [dirname for dirname in dirnames if dirname not in (".git", "target")]
         for name in dirnames + filenames:
             out.add(os.path.relpath(os.path.join(dirpath, name), base))
     return out
@@ -129,14 +129,14 @@ def exists_span(text, crate):
         if repo_paths is None:
             repo_paths = walk_paths(root)
         scope = repo_paths
-    return any(p == path or p.endswith("/" + path) for p in scope)
+    return any(known == path or known.endswith("/" + path) for known in scope)
 
 def scan_section(doc_label, lines, start, end, crate, documented):
     in_fence = False
     stack = []  # (indent, directory path relative to src)
-    for i in range(start, end):
-        line = lines[i]
-        lineno = i + 1
+    for index in range(start, end):
+        line = lines[index]
+        lineno = index + 1
         if line.lstrip().startswith("```"):
             in_fence = not in_fence
             stack = []
@@ -173,7 +173,7 @@ def scan_section(doc_label, lines, start, end, crate, documented):
                 where = f"`{crate['"'"'name'"'"']}` section" if crate is not None else "the doc"
                 fail(f"{doc_label}:{lineno}: {where} names `{text}`, which does not exist")
 
-documented = {c["name"]: set() for c in crates}
+documented = {crate["name"]: set() for crate in crates}
 seen_sections = set()
 split_mode = os.path.isdir(ARCH_DIR) or len(crates) > 1
 
@@ -183,7 +183,9 @@ if split_mode:
     readme_text = ""
     if len(crates) > 1:
         if not os.path.isfile(ARCH_README):
-            fail(f"{ARCH_README} is missing (required for multi-component repositories; STD-09 R23)")
+            fail(
+                f"{ARCH_README} is missing (required for multi-component repositories; STD-09 R23)"
+            )
         else:
             readme_text = open(ARCH_README, encoding="utf-8").read()
             readme_lines = readme_text.split("\n")
@@ -260,14 +262,20 @@ for crate in crates:
     for module, path in sorted(modules.items()):
         shown = rel(path) if path else rel(os.path.join(crate["src"], module)) + "/"
         if name in seen_sections and module not in documented[name]:
-            fail(f"{target_doc}: the `{name}` section/page does not name module `{module}` ({shown})")
+            fail(
+                f"{target_doc}: the `{name}` section/page does not name module `{module}` ({shown})"
+            )
         if path:
             needs_doc(path, f"{name}::{module}")
 
 for message in fails:
     print(f"architecture-map: {message}", file=sys.stderr)
 if fails:
-    print(f"architecture-map: {len(fails)} problem(s); map each unit in {DOC} / {ARCH_DIR}/ (STD-02 R43, STD-09 R21/R23)", file=sys.stderr)
+    print(
+        f"architecture-map: {len(fails)} problem(s); map each unit in {DOC} / {ARCH_DIR}/ "
+        "(STD-02 R43, STD-09 R21/R23)",
+        file=sys.stderr,
+    )
     sys.exit(1)
 print(f"architecture-map: ok ({len(crates)} crate(s))")
 ' "$metadata"

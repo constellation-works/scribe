@@ -46,8 +46,10 @@ impl<'r> Files<'r> {
             || rel
                 .strip_suffix(RECORD_EXT)
                 .and_then(|stem| stem.strip_prefix("m-"))
-                .is_some_and(|n| {
-                    !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit())
+                .is_some_and(|name| {
+                    !name.is_empty()
+                        && !name.starts_with('0')
+                        && name.bytes().all(|byte| byte.is_ascii_digit())
                 });
         if valid {
             Ok(self.dir().join(rel))
@@ -166,24 +168,26 @@ impl<'r> Files<'r> {
         }
         let stem = op.path.strip_suffix(RECORD_EXT).unwrap_or(&op.path);
         if let Some(stem) = stem.strip_prefix("now/") {
-            files.now.retain(|n| n.stem.as_str() != stem);
+            files.now.retain(|now| now.stem.as_str() != stem);
             if let Some(content) = &op.content {
                 files
                     .now
                     .push(codec::decode_now(&path, content.as_bytes(), stem)?);
                 files
                     .now
-                    .sort_by(|a, b| a.stem.as_str().cmp(b.stem.as_str()));
+                    .sort_by(|left, right| left.stem.as_str().cmp(right.stem.as_str()));
             }
         } else if let Some(stem) = stem.strip_prefix("milestones/") {
-            files.milestones.retain(|m| m.stem.as_str() != stem);
+            files
+                .milestones
+                .retain(|milestone| milestone.stem.as_str() != stem);
             if let Some(content) = &op.content {
                 files
                     .milestones
                     .push(codec::decode_milestone(&path, content.as_bytes(), stem)?);
                 files
                     .milestones
-                    .sort_by(|a, b| a.stem.as_str().cmp(b.stem.as_str()));
+                    .sort_by(|left, right| left.stem.as_str().cmp(right.stem.as_str()));
             }
         }
         // A format-24 `m-<n>.md` operation a journal from before phase 8
@@ -199,7 +203,7 @@ impl<'r> Files<'r> {
         }
         String::from_utf8(file::read(&path)?)
             .map(Some)
-            .map_err(|e| Error::corrupt(&path, e))
+            .map_err(|error| Error::corrupt(&path, error))
     }
 }
 

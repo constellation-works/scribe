@@ -83,7 +83,8 @@ impl MarkRecord {
             && match self.outcome {
                 MarkState::Entry => self.entry.is_some() && self.code.is_none(),
                 MarkState::Refused => {
-                    self.entry.is_none() && self.code.as_deref().is_some_and(|c| !c.is_empty())
+                    self.entry.is_none()
+                        && self.code.as_deref().is_some_and(|code| !code.is_empty())
                 }
                 MarkState::None => self.entry.is_none() && self.code.is_none(),
                 MarkState::Pending => {

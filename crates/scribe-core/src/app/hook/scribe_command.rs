@@ -404,10 +404,11 @@ fn status(change: &Change, record: Option<&SessionRecord>) -> String {
                 (false, _) => "",
             };
             let mut links: Vec<String> = record
-                .map(|r| {
-                    r.links
+                .map(|record| {
+                    record
+                        .links
                         .iter()
-                        .map(|l| format!("{} {}", l.kind, l.session))
+                        .map(|link| format!("{} {}", link.kind, link.session))
                         .collect()
                 })
                 .unwrap_or_default();
@@ -415,7 +416,7 @@ fn status(change: &Change, record: Option<&SessionRecord>) -> String {
                 control
                     .pending_links
                     .iter()
-                    .map(|l| format!("{} {}", l.kind, l.session)),
+                    .map(|link| format!("{} {}", link.kind, link.session)),
             );
             let links = if links.is_empty() {
                 String::new()
@@ -424,13 +425,13 @@ fn status(change: &Change, record: Option<&SessionRecord>) -> String {
             };
             let record = record.map_or_else(
                 || String::from("no record yet"),
-                |r| {
+                |record| {
                     format!(
                         "record {} with {} {}, last written {}",
-                        r.status.as_str(),
-                        r.passes,
-                        if r.passes == 1 { "pass" } else { "passes" },
-                        timestamp(r.updated)
+                        record.status.as_str(),
+                        record.passes,
+                        if record.passes == 1 { "pass" } else { "passes" },
+                        timestamp(record.updated)
                     )
                 },
             );

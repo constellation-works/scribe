@@ -17,41 +17,41 @@ fn a_configured_secret_is_masked_in_every_covered_field() {
     let leak = format!("the token is {SECRET}, keep it");
     let masked = "the token is [redacted:GITHUB_TOKEN], keep it";
 
-    let mut e = entry("preferences-1", T0);
-    e.retirement_reason = Some(String::new());
-    e.quote = Some(String::new());
-    e.evidence = Some(String::new());
-    e.instruction = Some(crate::Instruction {
+    let mut other_entry = entry("preferences-1", T0);
+    other_entry.retirement_reason = Some(String::new());
+    other_entry.quote = Some(String::new());
+    other_entry.evidence = Some(String::new());
+    other_entry.instruction = Some(crate::Instruction {
         session: "s-1".parse().unwrap(),
         message: String::from("m-1"),
         at: T0,
         quote: Some(String::new()),
     });
-    e.outcome = Some(outcome());
-    entry_records(&mut e);
-    for (_, text) in entry_fields(&mut e) {
+    other_entry.outcome = Some(outcome());
+    entry_records(&mut other_entry);
+    for (_, text) in entry_fields(&mut other_entry) {
         *text = leak.clone();
     }
-    redactor.entry(&mut e);
-    for (name, text) in entry_fields(&mut e) {
+    redactor.entry(&mut other_entry);
+    for (name, text) in entry_fields(&mut other_entry) {
         assert_eq!(text, masked, "{name}");
     }
 
-    let mut s = session_with_term();
-    for (_, text) in session_fields(&mut s) {
+    let mut record = session_with_term();
+    for (_, text) in session_fields(&mut record) {
         *text = leak.clone();
     }
-    redactor.session(&mut s);
-    for (name, text) in session_fields(&mut s) {
+    redactor.session(&mut record);
+    for (name, text) in session_fields(&mut record) {
         assert_eq!(text, masked, "{name}");
     }
 
-    let mut p = proposal();
-    for (_, text) in proposal_fields(&mut p) {
+    let mut other_proposal = proposal();
+    for (_, text) in proposal_fields(&mut other_proposal) {
         *text = leak.clone();
     }
-    redactor.proposal(&mut p);
-    for (name, text) in proposal_fields(&mut p) {
+    redactor.proposal(&mut other_proposal);
+    for (name, text) in proposal_fields(&mut other_proposal) {
         assert_eq!(text, masked, "{name}");
     }
 }

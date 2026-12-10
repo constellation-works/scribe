@@ -139,7 +139,7 @@ pub(crate) fn mark_moved(
 /// they are still files (or there is no database).
 pub(crate) fn read_sessions(root: &Path) -> Result<Option<Sessions>> {
     let (found, _) = ReadContext::read_database(root, |conn, version, path| {
-        if !moved(conn, version).map_err(|e| db_error("read", path, e))? {
+        if !moved(conn, version).map_err(|error| db_error("read", path, error))? {
             return Ok(None);
         }
         load(conn, version, path).map(Some)
@@ -151,7 +151,7 @@ pub(crate) fn read_sessions(root: &Path) -> Result<Option<Sessions>> {
 /// database; `None` when they are still files.
 pub(crate) fn read_control(root: &Path) -> Result<Option<ControlState>> {
     let (found, _) = ReadContext::read_database(root, |conn, version, path| {
-        if !moved(conn, version).map_err(|e| db_error("read", path, e))? {
+        if !moved(conn, version).map_err(|error| db_error("read", path, error))? {
             return Ok(None);
         }
         control(conn, path).map(Some)
@@ -176,14 +176,14 @@ pub(crate) fn read_pass_scan(root: &Path) -> Result<Option<NonZeroI64>> {
 /// Whether the sessions live in the database, read-only.
 pub(crate) fn read_moved(root: &Path) -> Result<bool> {
     let (found, _) = ReadContext::read_database(root, |conn, version, path| {
-        moved(conn, version).map_err(|e| db_error("read", path, e))
+        moved(conn, version).map_err(|error| db_error("read", path, error))
     })?;
     Ok(found)
 }
 
 /// Every session, switch and cursor.
 pub(crate) fn load(conn: &Conn, version: u32, db: &Path) -> Result<Sessions> {
-    let err = |e| db_error("read sessions from", db, e);
+    let err = |source| db_error("read sessions from", db, source);
     let mut out = Sessions::default();
     {
         let mut select = conn
@@ -195,11 +195,15 @@ pub(crate) fn load(conn: &Conn, version: u32, db: &Path) -> Result<Sessions> {
             })
             .map_err(err)?;
         for row in rows {
-            let (n, id) = row.map_err(err)?;
-            let id: SessionId = id.parse().map_err(|e| Error::corrupt(row_path(db, n), e))?;
-            let n = NonZeroU64::new(u64::try_from(n).unwrap_or(0))
-                .ok_or_else(|| Error::corrupt(row_path(db, n), "row id is not positive"))?;
-            out.numbers.insert(id, n);
+            let (other_count, id) = row.map_err(err)?;
+            let id: SessionId = id
+                .parse()
+                .map_err(|error| Error::corrupt(row_path(db, other_count), error))?;
+            let count =
+                NonZeroU64::new(u64::try_from(other_count).unwrap_or(0)).ok_or_else(|| {
+                    Error::corrupt(row_path(db, other_count), "row id is not positive")
+                })?;
+            out.numbers.insert(id, count);
         }
     }
     let mut logs = segments(conn, db)?;
@@ -226,7 +230,7 @@ pub(crate) fn load(conn: &Conn, version: u32, db: &Path) -> Result<Sessions> {
             Ok(Value::Object(term))
         },
     )?;
-    let names: Vec<String> = RECORD.iter().map(|(n, _)| quoted(n)).collect();
+    let names: Vec<String> = RECORD.iter().map(|(name, _)| quoted(name)).collect();
     let sql = format!(
         "SELECT id, provider_session, {}, summary, goals, next FROM sessions
          WHERE has_record = 1 ORDER BY id",
@@ -235,49 +239,49 @@ pub(crate) fn load(conn: &Conn, version: u32, db: &Path) -> Result<Sessions> {
     let mut select = conn.prepare(&sql).map_err(err)?;
     let mut rows = select.query([]).map_err(err)?;
     while let Some(row) = rows.next().map_err(err)? {
-        let n: i64 = row.get(0).map_err(err)?;
+        let count: i64 = row.get(0).map_err(err)?;
         let decoded = (|| -> std::result::Result<_, String> {
             let mut obj = Map::new();
             obj.insert(
                 "id".into(),
-                Value::String(row.get(1).map_err(|e| e.to_string())?),
+                Value::String(row.get(1).map_err(|error| error.to_string())?),
             );
-            for (i, (name, col)) in RECORD.iter().enumerate() {
-                let value: Sql = row.get(i + 2).map_err(|e| e.to_string())?;
+            for (index, (name, col)) in RECORD.iter().enumerate() {
+                let value: Sql = row.get(index + 2).map_err(|error| error.to_string())?;
                 obj.insert((*name).into(), from_sql(name, value, *col)?);
             }
             let (log, texts): (Vec<Value>, Vec<String>) =
-                logs.remove(&n).unwrap_or_default().into_iter().unzip();
+                logs.remove(&count).unwrap_or_default().into_iter().unzip();
             obj.insert("log".into(), Value::Array(log));
             obj.insert(
                 "links".into(),
-                Value::Array(links.remove(&n).unwrap_or_default()),
+                Value::Array(links.remove(&count).unwrap_or_default()),
             );
             obj.insert(
                 "terms".into(),
-                Value::Array(terms.remove(&n).unwrap_or_default()),
+                Value::Array(terms.remove(&count).unwrap_or_default()),
             );
             let mut record: SessionRecord =
-                serde_json::from_value(Value::Object(obj)).map_err(|e| e.to_string())?;
+                serde_json::from_value(Value::Object(obj)).map_err(|error| error.to_string())?;
             for (segment, text) in record.log.iter_mut().zip(texts) {
                 segment.text = text;
             }
             let body = RECORD.len() + 2;
-            record.summary = row.get(body).map_err(|e| e.to_string())?;
-            record.goals = row.get(body + 1).map_err(|e| e.to_string())?;
-            record.next = row.get(body + 2).map_err(|e| e.to_string())?;
-            check_log(&record).map_err(|e| e.to_string())?;
+            record.summary = row.get(body).map_err(|error| error.to_string())?;
+            record.goals = row.get(body + 1).map_err(|error| error.to_string())?;
+            record.next = row.get(body + 2).map_err(|error| error.to_string())?;
+            check_log(&record).map_err(|error| error.to_string())?;
             Ok(record)
         })();
-        let number = NonZeroU64::new(u64::try_from(n).unwrap_or(0));
-        let bad = |e: String| BadRow {
+        let number = NonZeroU64::new(u64::try_from(count).unwrap_or(0));
+        let bad = |other_entry: String| BadRow {
             id: row.get::<_, String>(1).ok().and_then(|id| id.parse().ok()),
-            path: row_path(db, n),
-            error: Error::corrupt(row_path(db, n), e),
+            path: row_path(db, count),
+            error: Error::corrupt(row_path(db, count), other_entry),
         };
         out.records.push(match (decoded, number) {
             (Ok(record), Some(number)) => Ok((number, record)),
-            (Err(e), _) => Err(bad(e)),
+            (Err(entry), _) => Err(bad(entry)),
             (Ok(_), None) => Err(bad(String::from("row id is not positive"))),
         });
     }
@@ -296,13 +300,13 @@ pub(crate) fn has_group_membership(conn: &Conn, path: &Path, id: &SessionId) -> 
         [id.as_str()],
         |row| row.get(0),
     )
-    .map_err(|e| db_error("read group membership in", path, e))
+    .map_err(|error| db_error("read group membership in", path, error))
 }
 
 /// Every segment, by row: its metadata object and its text, in order.
 fn segments(conn: &Conn, db: &Path) -> Result<BTreeMap<i64, Vec<(Value, String)>>> {
-    let err = |e| db_error("read sessions from", db, e);
-    let names: Vec<String> = SEGMENT.iter().map(|(n, _)| quoted(n)).collect();
+    let err = |error| db_error("read sessions from", db, error);
+    let names: Vec<String> = SEGMENT.iter().map(|(name, _)| quoted(name)).collect();
     let sql = format!(
         "SELECT session, {}, text FROM segments ORDER BY session, n",
         names.join(", ")
@@ -313,10 +317,10 @@ fn segments(conn: &Conn, db: &Path) -> Result<BTreeMap<i64, Vec<(Value, String)>
     while let Some(row) = rows.next().map_err(err)? {
         let session: i64 = row.get(0).map_err(err)?;
         let mut obj = Map::new();
-        for (i, (name, col)) in SEGMENT.iter().enumerate() {
-            let value: Sql = row.get(i + 1).map_err(err)?;
+        for (index, (name, col)) in SEGMENT.iter().enumerate() {
+            let value: Sql = row.get(index + 1).map_err(err)?;
             let value = from_sql(name, value, *col)
-                .map_err(|e| Error::corrupt(row_path(db, session), e))?;
+                .map_err(|entry| Error::corrupt(row_path(db, session), entry))?;
             obj.insert((*name).into(), value);
         }
         let text: String = row.get(SEGMENT.len() + 1).map_err(err)?;
@@ -334,7 +338,7 @@ fn lists(
     sql: &str,
     item: impl Fn(&SqlRow<'_>) -> SqlResult<Value>,
 ) -> Result<BTreeMap<i64, Vec<Value>>> {
-    let err = |e| db_error("read sessions from", db, e);
+    let err = |error| db_error("read sessions from", db, error);
     let mut select = conn.prepare(sql).map_err(err)?;
     let mut rows = select.query([]).map_err(err)?;
     let mut out: BTreeMap<i64, Vec<Value>> = BTreeMap::new();
@@ -349,8 +353,11 @@ fn lists(
 
 /// Every switch and Codex cursor.
 pub(crate) fn control(conn: &Conn, db: &Path) -> Result<ControlState> {
-    let err = |e| db_error("read sessions from", db, e);
-    let names: Vec<String> = SWITCH.iter().map(|(n, _)| format!("sw_{n}")).collect();
+    let err = |source| db_error("read sessions from", db, source);
+    let names: Vec<String> = SWITCH
+        .iter()
+        .map(|(name, _)| format!("sw_{name}"))
+        .collect();
     let sql = format!(
         "SELECT id, provider_session, {} FROM sessions WHERE has_switch = 1 ORDER BY id",
         names.join(", ")
@@ -359,20 +366,22 @@ pub(crate) fn control(conn: &Conn, db: &Path) -> Result<ControlState> {
     let mut select = conn.prepare(&sql).map_err(err)?;
     let mut rows = select.query([]).map_err(err)?;
     while let Some(row) = rows.next().map_err(err)? {
-        let n: i64 = row.get(0).map_err(err)?;
+        let count: i64 = row.get(0).map_err(err)?;
         let id: String = row.get(1).map_err(err)?;
         let decoded = (|| -> std::result::Result<_, String> {
             let mut obj = Map::new();
-            for (i, (name, col)) in SWITCH.iter().enumerate() {
-                let value: Sql = row.get(i + 2).map_err(|e| e.to_string())?;
+            for (index, (name, col)) in SWITCH.iter().enumerate() {
+                let value: Sql = row.get(index + 2).map_err(|error| error.to_string())?;
                 obj.insert((*name).into(), from_sql(name, value, *col)?);
             }
-            let id: SessionId = id.parse().map_err(|e: crate::SessionError| e.to_string())?;
+            let id: SessionId = id
+                .parse()
+                .map_err(|error: crate::SessionError| error.to_string())?;
             let switch: SessionControl =
-                serde_json::from_value(Value::Object(obj)).map_err(|e| e.to_string())?;
+                serde_json::from_value(Value::Object(obj)).map_err(|error| error.to_string())?;
             Ok((id, switch))
         })()
-        .map_err(|e| Error::corrupt(row_path(db, n), e))?;
+        .map_err(|entry| Error::corrupt(row_path(db, count), entry))?;
         state.sessions.insert(decoded.0, decoded.1);
     }
     let mut select = conn
@@ -387,7 +396,7 @@ pub(crate) fn control(conn: &Conn, db: &Path) -> Result<ControlState> {
         let (session, message) = row.map_err(err)?;
         let session: SessionId = session
             .parse()
-            .map_err(|e| Error::corrupt(db, format!("codex_cursors: {e}")))?;
+            .map_err(|error| Error::corrupt(db, format!("codex_cursors: {error}")))?;
         state.codex_cursors.insert(session, message);
     }
     Ok(state)
@@ -397,8 +406,8 @@ pub(crate) fn control(conn: &Conn, db: &Path) -> Result<ControlState> {
 /// missing, its switch kept), then its segments, links and terms replaced.
 /// Returns its row number.
 pub(crate) fn put_record(conn: &Conn, db: &Path, record: &SessionRecord) -> Result<i64> {
-    let corrupt = |e: String| Error::corrupt(db, format!("session {}: {e}", record.id));
-    let err = |e| db_error("write a session to", db, e);
+    let corrupt = |entry: String| Error::corrupt(db, format!("session {}: {entry}", record.id));
+    let err = |error| db_error("write a session to", db, error);
     if is_forgotten(conn, &record.id).map_err(err)? {
         return Err(forgotten_refusal(&record.id, "nothing is written to it"));
     }
@@ -412,16 +421,18 @@ pub(crate) fn put_record(conn: &Conn, db: &Path, record: &SessionRecord) -> Resu
     ]);
     let names: Vec<String> = RECORD
         .iter()
-        .map(|(n, _)| quoted(n))
-        .chain(BODY.iter().map(|n| quoted(n)))
+        .map(|(name, _)| quoted(name))
+        .chain(BODY.iter().map(|name| quoted(name)))
         .collect();
-    let n = upsert_session(conn, "has_record", &names, values).map_err(err)?;
+    let count = upsert_session(conn, "has_record", &names, values).map_err(err)?;
     for table in ["segments", "session_links", "session_terms"] {
-        conn.execute(&format!("DELETE FROM {table} WHERE session = ?1"), [n])
+        conn.execute(&format!("DELETE FROM {table} WHERE session = ?1"), [count])
             .map_err(err)?;
     }
-    let seg_names: Vec<String> = SEGMENT.iter().map(|(n, _)| quoted(n)).collect();
-    let seg_marks: Vec<String> = (2..=SEGMENT.len() + 2).map(|i| format!("?{i}")).collect();
+    let seg_names: Vec<String> = SEGMENT.iter().map(|(name, _)| quoted(name)).collect();
+    let seg_marks: Vec<String> = (2..=SEGMENT.len() + 2)
+        .map(|index| format!("?{index}"))
+        .collect();
     let seg_sql = format!(
         "INSERT INTO segments (session, {}, text) VALUES (?1, {})",
         seg_names.join(", "),
@@ -429,13 +440,13 @@ pub(crate) fn put_record(conn: &Conn, db: &Path, record: &SessionRecord) -> Resu
     );
     for segment in &record.log {
         let obj = object(segment).map_err(corrupt)?;
-        let mut values = vec![Sql::Integer(n)];
+        let mut values = vec![Sql::Integer(count)];
         values.extend(columns(&obj, SEGMENT).map_err(corrupt)?);
         values.push(Sql::Text(segment.text.clone()));
         conn.execute(&seg_sql, params_from_iter(values))
             .map_err(err)?;
     }
-    for (i, link) in record.links.iter().enumerate() {
+    for (other_index, link) in record.links.iter().enumerate() {
         if link.kind == crate::LinkType::Continues
             && is_forgotten(conn, &link.session).map_err(err)?
         {
@@ -444,21 +455,21 @@ pub(crate) fn put_record(conn: &Conn, db: &Path, record: &SessionRecord) -> Resu
         conn.execute(
             "INSERT INTO session_links (session, position, type, target) VALUES (?1, ?2, ?3, ?4)",
             (
-                n,
-                i64::try_from(i).unwrap_or(i64::MAX),
+                count,
+                i64::try_from(other_index).unwrap_or(i64::MAX),
                 link.kind.as_str(),
                 link.session.as_str(),
             ),
         )
         .map_err(err)?;
     }
-    for (i, term) in record.terms.iter().enumerate() {
+    for (index, term) in record.terms.iter().enumerate() {
         conn.execute(
             "INSERT INTO session_terms (session, position, term, said, message)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             (
-                n,
-                i64::try_from(i).unwrap_or(i64::MAX),
+                count,
+                i64::try_from(index).unwrap_or(i64::MAX),
                 &term.term,
                 &term.said,
                 &term.message,
@@ -466,7 +477,7 @@ pub(crate) fn put_record(conn: &Conn, db: &Path, record: &SessionRecord) -> Resu
         )
         .map_err(err)?;
     }
-    Ok(n)
+    Ok(count)
 }
 
 /// Write `names` (quoted columns) of the session `values[0]` names, with
@@ -474,21 +485,23 @@ pub(crate) fn put_record(conn: &Conn, db: &Path, record: &SessionRecord) -> Resu
 /// UPDATE first, then an INSERT for a new session: an UPSERT would spend an
 /// AUTOINCREMENT id on every update, leaving gaps in the `s-<n>` numbers.
 fn upsert_session(conn: &Conn, flag: &str, names: &[String], values: Vec<Sql>) -> SqlResult<i64> {
-    let marks: Vec<String> = (2..=names.len() + 1).map(|i| format!("?{i}")).collect();
+    let marks: Vec<String> = (2..=names.len() + 1)
+        .map(|index| format!("?{index}"))
+        .collect();
     let sets: Vec<String> = names
         .iter()
         .zip(&marks)
-        .map(|(n, m)| format!("{n} = {m}"))
+        .map(|(name, mark)| format!("{name} = {mark}"))
         .collect();
     let update = format!(
         "UPDATE sessions SET {flag} = 1, {} WHERE provider_session = ?1 RETURNING id",
         sets.join(", ")
     );
-    if let Some(n) = conn
+    if let Some(count) = conn
         .query_row(&update, params_from_iter(values.iter()), |row| row.get(0))
         .optional()?
     {
-        return Ok(n);
+        return Ok(count);
     }
     let (has_record, has_switch) = if flag == "has_record" { (1, 0) } else { (0, 1) };
     let insert = format!(
@@ -509,13 +522,16 @@ pub(crate) fn put_control(
     before: &ControlState,
     after: &ControlState,
 ) -> Result<()> {
-    let err = |e| db_error("write a switch to", db, e);
-    let names: Vec<String> = SWITCH.iter().map(|(n, _)| format!("sw_{n}")).collect();
+    let err = |error| db_error("write a switch to", db, error);
+    let names: Vec<String> = SWITCH
+        .iter()
+        .map(|(name, _)| format!("sw_{name}"))
+        .collect();
     for (id, switch) in &after.sessions {
         if before.sessions.get(id) == Some(switch) {
             continue;
         }
-        let corrupt = |e: String| Error::corrupt(db, format!("switch {id}: {e}"));
+        let corrupt = |entry: String| Error::corrupt(db, format!("switch {id}: {entry}"));
         if is_forgotten(conn, id).map_err(err)? {
             return Err(forgotten_refusal(id, "it cannot be switched on again"));
         }
@@ -524,7 +540,7 @@ pub(crate) fn put_control(
         values.extend(columns(&obj, SWITCH).map_err(corrupt)?);
         upsert_session(conn, "has_switch", &names, values).map_err(err)?;
     }
-    let clear: Vec<String> = names.iter().map(|n| format!("{n} = NULL")).collect();
+    let clear: Vec<String> = names.iter().map(|name| format!("{name} = NULL")).collect();
     for id in before.sessions.keys() {
         if !after.sessions.contains_key(id) {
             conn.execute(
@@ -565,7 +581,7 @@ pub(crate) fn read_is_forgotten(root: &Path, id: &SessionId) -> Result<bool> {
         if version < 4 {
             return Ok(false);
         }
-        is_forgotten(conn, id).map_err(|e| db_error("read", path, e))
+        is_forgotten(conn, id).map_err(|error| db_error("read", path, error))
     })?;
     Ok(found)
 }

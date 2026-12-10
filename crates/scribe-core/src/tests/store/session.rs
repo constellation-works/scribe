@@ -53,12 +53,12 @@ fn put(root: &Path, rel: &str, text: &str) {
         missing.push(dir.clone());
         dir = dir.parent().unwrap().to_path_buf();
     }
-    for d in missing.iter().rev() {
-        fs::create_dir(d).unwrap();
+    for dir in missing.iter().rev() {
+        fs::create_dir(dir).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(d, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
         }
     }
     fs::write(&path, text).unwrap();
@@ -115,7 +115,7 @@ fn a_file_store_that_never_moved_is_refused() {
         "{read:?}"
     );
     let write = store
-        .update_control(|s| control::switch(s, &s1(), &Switch::On, T0))
+        .update_control(|state| control::switch(state, &s1(), &Switch::On, T0))
         .unwrap_err();
     assert_eq!(code(&write), "store_corrupt", "{write}");
     let migrate = store.migrate_store(T0).unwrap_err();
@@ -128,7 +128,7 @@ fn migrate_is_refused_while_a_session_is_on() {
     let (_dir, store) = file_store();
     let root = store.root().to_path_buf();
     store
-        .update_control(|s| control::switch(s, &s1(), &Switch::On, T0))
+        .update_control(|state| control::switch(state, &s1(), &Switch::On, T0))
         .unwrap();
     put(&root, "pre-sqlite-2026-11-01/control.json", "{}\n");
     let err = store.migrate_store(T0).unwrap_err();
@@ -166,11 +166,11 @@ fn a_write_archives_files_an_interrupted_move_left() {
     let before = store.session(&s1()).unwrap().record;
     let other: SessionId = "s-2".parse().unwrap();
     store
-        .update_control(|s| control::switch(s, &other, &Switch::On, T0))
+        .update_control(|state| control::switch(state, &other, &Switch::On, T0))
         .unwrap();
     assert!(!root.join("sessions").exists());
     assert!(
-        !fs::read_dir(&root).unwrap().any(|e| e
+        !fs::read_dir(&root).unwrap().any(|result| result
             .unwrap()
             .file_name()
             .to_string_lossy()
@@ -196,12 +196,12 @@ fn records_number_by_creation_and_a_new_session_numbers_after_them() {
     assert_eq!(before[&s1()].get(), 1);
     let new: SessionId = "0b8ef4a6-0c6a-4d77-9c41-000000000001".parse().unwrap();
     store
-        .update_control(|s| control::switch(s, &new, &Switch::On, T0))
+        .update_control(|state| control::switch(state, &new, &Switch::On, T0))
         .unwrap();
     // Updates spend no number: the record and switch rewritten, then a
     // third session.
     store
-        .update_control(|s| control::switch(s, &new, &Switch::Off, T0))
+        .update_control(|state| control::switch(state, &new, &Switch::Off, T0))
         .unwrap();
     let mut record = store.session(&s1()).unwrap().record;
     record.title = String::from("renamed");
@@ -216,7 +216,7 @@ fn records_number_by_creation_and_a_new_session_numbers_after_them() {
         .unwrap();
     let third: SessionId = "0b8ef4a6-0c6a-4d77-9c41-000000000002".parse().unwrap();
     store
-        .update_control(|s| control::switch(s, &third, &Switch::On, T0))
+        .update_control(|state| control::switch(state, &third, &Switch::On, T0))
         .unwrap();
     let numbers = store.session_numbers().unwrap();
     assert_eq!(numbers[&new].get(), 2);
@@ -358,7 +358,7 @@ fn a_pass_window_commits_its_record_and_memory_together_then_applies_the_journal
     let redactor = Redactor::default();
     let id: SessionId = "0b8ef4a6-0c6a-4d77-9c41-000000000001".parse().unwrap();
     let record = session(id.as_str(), T0);
-    CRASH_AFTER_COMMIT.with(|c| c.set(true));
+    CRASH_AFTER_COMMIT.with(|crash_after_commit| crash_after_commit.set(true));
     let err = store
         .write_pass_window(
             record.clone(),
@@ -407,7 +407,7 @@ fn a_pass_window_that_fails_inside_its_transaction_writes_nothing() {
     let redactor = Redactor::default();
     let id: SessionId = "0b8ef4a6-0c6a-4d77-9c41-000000000001".parse().unwrap();
     store
-        .update_control(|s| control::switch(s, &id, &Switch::On, T0))
+        .update_control(|state| control::switch(state, &id, &Switch::On, T0))
         .unwrap();
     // The record's row is refused after the memory rows were staged.
     db::execute(
@@ -478,7 +478,7 @@ fn session_forget_retires_single_source_memory_and_keeps_other_occurrences() {
     assert_eq!(
         items
             .iter()
-            .find(|i| i.title == "Shared event")
+            .find(|item| item.title == "Shared event")
             .unwrap()
             .sources
             .len(),
@@ -519,7 +519,7 @@ fn session_forget_retires_single_source_memory_and_keeps_other_occurrences() {
         .query_row(
             "SELECT count(*) FROM memory_messages WHERE session = ?1",
             [first.id.as_str()],
-            |r| r.get(0),
+            |row| row.get(0),
         )
         .unwrap();
     assert_eq!(count, 0);
@@ -747,7 +747,9 @@ fn schema_eight_cleanup_retries_after_a_reader_releases_the_wal() {
     let reader = rusqlite::Connection::open(root.join(db::DB_FILE)).unwrap();
     reader.execute_batch("BEGIN").unwrap();
     let _: i64 = reader
-        .query_row("SELECT count(*) FROM rebuild_checkpoints", [], |r| r.get(0))
+        .query_row("SELECT count(*) FROM rebuild_checkpoints", [], |row| {
+            row.get(0)
+        })
         .unwrap();
     let store = Store::open(&root).with_lock_wait(std::time::Duration::from_millis(50));
     let write = || {
@@ -792,7 +794,9 @@ fn schema_nine_retries_cleanup_left_by_an_older_writer() {
     let reader = rusqlite::Connection::open(root.join(db::DB_FILE)).unwrap();
     reader.execute_batch("BEGIN").unwrap();
     let _: i64 = reader
-        .query_row("SELECT count(*) FROM rebuild_checkpoints", [], |r| r.get(0))
+        .query_row("SELECT count(*) FROM rebuild_checkpoints", [], |row| {
+            row.get(0)
+        })
         .unwrap();
     let old_writer = rusqlite::Connection::open(root.join(db::DB_FILE)).unwrap();
     old_writer.busy_timeout(std::time::Duration::ZERO).unwrap();
@@ -803,7 +807,7 @@ fn schema_nine_retries_cleanup_left_by_an_older_writer() {
         )
         .unwrap();
     let busy: i64 = old_writer
-        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))
         .unwrap();
     assert_ne!(busy, 0);
     drop(old_writer);
@@ -856,7 +860,7 @@ fn unrelated_write_without_forgets_does_not_read_session_payloads() {
     store
         .with_conn(|conn, path| {
             conn.execute("UPDATE meta SET created = created", [])
-                .map_err(|e| db::db_error("update", path, e))?;
+                .map_err(|error| db::db_error("update", path, error))?;
             Ok(())
         })
         .unwrap();
@@ -867,7 +871,7 @@ fn resolve_with_extra_ids_expands_unique_prefixes_and_refuses_ambiguity() {
     let (_dir, store) = file_store();
     let stored: SessionId = "0b8ef4a6-0c6a-4d77-9c41-000000000002".parse().unwrap();
     store
-        .update_control(|s| control::switch(s, &stored, &Switch::On, T0))
+        .update_control(|state| control::switch(state, &stored, &Switch::On, T0))
         .unwrap();
     let extra_only = String::from("9999aaaa-1111-4222-8333-444455556666");
     let colliding_extra = String::from("0b8ef4a6-ffff-4000-8000-000000000099");

@@ -40,7 +40,12 @@ impl PassMessage {
     /// How many characters the message weighs in the pass window.
     #[must_use]
     pub fn chars(&self) -> usize {
-        self.text.chars().count() + self.pasted.iter().map(|p| p.chars().count()).sum::<usize>()
+        self.text.chars().count()
+            + self
+                .pasted
+                .iter()
+                .map(|part| part.chars().count())
+                .sum::<usize>()
     }
 }
 
@@ -78,20 +83,20 @@ pub struct Window {
 pub fn conversation(messages: &[Message]) -> Vec<PassMessage> {
     messages
         .iter()
-        .filter_map(|m| match m.role {
+        .filter_map(|message| match message.role {
             Speaker::Assistant => {
-                let text = m.text().trim().to_owned();
+                let text = message.text().trim().to_owned();
                 (!text.is_empty()).then(|| PassMessage {
-                    uuid: m.uuid.clone(),
+                    uuid: message.uuid.clone(),
                     role: Speaker::Assistant,
                     text,
                     pasted: Vec::new(),
                 })
             }
             Speaker::User => {
-                let turn = user_turn(m)?;
+                let turn = user_turn(message)?;
                 Some(PassMessage {
-                    uuid: m.uuid.clone(),
+                    uuid: message.uuid.clone(),
                     role: Speaker::User,
                     text: turn.own,
                     pasted: turn.pasted,
@@ -106,15 +111,20 @@ pub fn conversation(messages: &[Message]) -> Vec<PassMessage> {
 #[must_use]
 pub fn user_turns_after(conversation: &[PassMessage], through: Option<&str>) -> u32 {
     let new = &conversation[start_after(conversation, through)..];
-    u32::try_from(new.iter().filter(|m| m.role == Speaker::User).count()).unwrap_or(u32::MAX)
+    u32::try_from(
+        new.iter()
+            .filter(|message| message.role == Speaker::User)
+            .count(),
+    )
+    .unwrap_or(u32::MAX)
 }
 
 /// Index after the persisted cursor, or the start when that cursor is absent.
 #[must_use]
 pub fn start_after(conversation: &[PassMessage], through: Option<&str>) -> usize {
     through
-        .and_then(|uuid| conversation.iter().position(|m| m.uuid == uuid))
-        .map_or(0, |i| i + 1)
+        .and_then(|uuid| conversation.iter().position(|message| message.uuid == uuid))
+        .map_or(0, |index| index + 1)
 }
 
 /// The messages after `through` (the record's `scribed_through`; all of
@@ -167,11 +177,11 @@ fn next_window(
             message.pasted = message
                 .pasted
                 .iter()
-                .filter_map(|p| {
+                .filter_map(|part| {
                     if left == 0 {
                         return None;
                     }
-                    let text: String = p.chars().take(left).collect();
+                    let text: String = part.chars().take(left).collect();
                     left = left.saturating_sub(text.chars().count());
                     Some(text)
                 })

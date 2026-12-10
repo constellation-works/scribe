@@ -27,15 +27,15 @@ impl<'s, A: Access> Entries<'s, A> {
             match self.get(id) {
                 Ok(entry) => return Ok(entry),
                 Err(Error::EntryNotFound { .. }) => {}
-                Err(e) => return Err(e),
+                Err(error) => return Err(error),
             }
         } else if input.len() < 4
             || !input
                 .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
             || input
                 .rsplit_once('-')
-                .is_some_and(|(_, n)| n.starts_with('0'))
+                .is_some_and(|(_, name)| name.starts_with('0'))
         {
             return Err(refusal(
                 WriteRefusal::InvalidId,
@@ -43,9 +43,10 @@ impl<'s, A: Access> Entries<'s, A> {
             ));
         }
         let (entries, skipped) = self.all()?;
-        let mut ids: Vec<String> = entries.iter().map(|e| e.id.to_string()).collect();
-        ids.extend(skipped.iter().filter_map(|s| {
-            s.path
+        let mut ids: Vec<String> = entries.iter().map(|entry| entry.id.to_string()).collect();
+        ids.extend(skipped.iter().filter_map(|skipped| {
+            skipped
+                .path
                 .file_stem()?
                 .to_str()?
                 .parse::<EntryId>()
@@ -54,7 +55,7 @@ impl<'s, A: Access> Entries<'s, A> {
         }));
         ids.sort();
         ids.dedup();
-        let Some(i) = resolve(input, &ids)? else {
+        let Some(index) = resolve(input, &ids)? else {
             return Err(match exact {
                 Some(id) => Error::EntryNotFound { id, path },
                 None => refusal(
@@ -66,9 +67,9 @@ impl<'s, A: Access> Entries<'s, A> {
                 ),
             });
         };
-        let id = ids[i]
+        let id = ids[index]
             .parse::<EntryId>()
-            .map_err(|e| refusal(WriteRefusal::InvalidId, e.to_string()))?;
+            .map_err(|error| refusal(WriteRefusal::InvalidId, error.to_string()))?;
         self.get(&id)
     }
 
@@ -172,10 +173,10 @@ impl<'s, A: Access> Entries<'s, A> {
             .all()?
             .0
             .into_iter()
-            .filter(|e| {
-                e.cite
-                    .as_ref()
-                    .is_some_and(|c| &c.session == session && c.prompt_sha256 == prompt_sha256)
+            .filter(|entry| {
+                entry.cite.as_ref().is_some_and(|cite| {
+                    &cite.session == session && cite.prompt_sha256 == prompt_sha256
+                })
             })
             .collect())
     }
@@ -198,8 +199,8 @@ impl Entries<'_, ReadWrite> {
     /// The store's write errors.
     pub fn put(&self, entry: &Entry, new: bool) -> Result<()> {
         self.context.step("write to", |conn, path| {
-            document::put_entry(conn, path, entry, new, |e| {
-                db_error("write entries to", path, e)
+            document::put_entry(conn, path, entry, new, |error| {
+                db_error("write entries to", path, error)
             })
         })
     }

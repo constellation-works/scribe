@@ -8,12 +8,12 @@ use std::ffi::OsString;
 /// else the environment variable.
 pub(crate) fn raw_args_request_json(args: &[OsString], env_format: Option<&str>) -> bool {
     let mut explicit = None;
-    let mut iter = args.iter().skip(1).map(|a| a.to_string_lossy());
+    let mut iter = args.iter().skip(1).map(|arg| arg.to_string_lossy());
     while let Some(arg) = iter.next() {
         match arg.as_ref() {
             "--" => break,
             "--json" => explicit = Some(true),
-            "--format" => explicit = iter.next().map(|v| v == "json"),
+            "--format" => explicit = iter.next().map(|value| value == "json"),
             other => {
                 if let Some(value) = other.strip_prefix("--format=") {
                     explicit = Some(value == "json");
@@ -21,5 +21,7 @@ pub(crate) fn raw_args_request_json(args: &[OsString], env_format: Option<&str>)
             }
         }
     }
-    explicit.unwrap_or_else(|| env_format.is_some_and(|v| v.trim().eq_ignore_ascii_case("json")))
+    explicit.unwrap_or_else(|| {
+        env_format.is_some_and(|value| value.trim().eq_ignore_ascii_case("json"))
+    })
 }

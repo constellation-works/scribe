@@ -53,12 +53,12 @@ impl Memory<'_, ReadWrite> {
     pub fn commit<T>(
         &self,
         now: OffsetDateTime,
-        f: impl FnOnce(&MemoryRows<'_>, &MemoryFiles) -> Result<(MemoryCommit, T)>,
+        operation: impl FnOnce(&MemoryRows<'_>, &MemoryFiles) -> Result<(MemoryCommit, T)>,
     ) -> Result<(T, MemoryJournal)> {
         let mut writer = Writer::new(self.context.conn, self.context.read.root);
         let files = self.prepare_memory(&mut writer)?;
         let dir = self.files().dir();
-        let (commit, out) = f(
+        let (commit, out) = operation(
             &MemoryRows {
                 writer: &writer,
                 dir: &dir,
@@ -106,8 +106,14 @@ impl Memory<'_, ReadWrite> {
         let dir = self.files().dir();
         for item in &mut files.now {
             let had_source = item.sources.contains(session);
-            let was_raised = item.raised.as_ref().is_some_and(|r| &r.session == session);
-            let was_closed = item.closed.as_ref().is_some_and(|c| &c.session == session);
+            let was_raised = item
+                .raised
+                .as_ref()
+                .is_some_and(|raised| &raised.session == session);
+            let was_closed = item
+                .closed
+                .as_ref()
+                .is_some_and(|closed| &closed.session == session);
             if had_source || was_raised || was_closed {
                 item.sources.retain(|id| id != session);
                 if was_raised {
@@ -146,8 +152,14 @@ impl Memory<'_, ReadWrite> {
             if let Some(stem) = stem.strip_prefix("now/") {
                 let item = codec::decode_now(&path, content.as_bytes(), stem)?;
                 return Ok(item.sources.contains(session)
-                    || item.raised.as_ref().is_some_and(|r| &r.session == session)
-                    || item.closed.as_ref().is_some_and(|c| &c.session == session));
+                    || item
+                        .raised
+                        .as_ref()
+                        .is_some_and(|raised| &raised.session == session)
+                    || item
+                        .closed
+                        .as_ref()
+                        .is_some_and(|closed| &closed.session == session));
             }
             if let Some(stem) = stem.strip_prefix("milestones/") {
                 return Ok(codec::decode_milestone(&path, content.as_bytes(), stem)?
@@ -345,7 +357,7 @@ impl Memory<'_, ReadWrite> {
             return self.files().files_for_write();
         }
         let mut files = self.files().files_for_write()?;
-        for op in open.iter().flat_map(|j| &j.ops) {
+        for op in open.iter().flat_map(|journal| &journal.ops) {
             self.files().overlay(&mut files, op)?;
         }
         Ok(files)
@@ -360,7 +372,7 @@ impl MemoryJournal {
     /// The profile revision the write committed, if any.
     #[must_use]
     pub fn revision(&self) -> Option<i64> {
-        self.0.as_ref().and_then(|j| j.revision)
+        self.0.as_ref().and_then(|journal| journal.revision)
     }
 }
 
@@ -386,8 +398,8 @@ impl MemoryRows<'_> {
     /// # Errors
     ///
     /// The store's read errors.
-    pub fn revision(&self, n: i64) -> Result<Option<Revision>> {
-        self.writer.revision(n)
+    pub fn revision(&self, count: i64) -> Result<Option<Revision>> {
+        self.writer.revision(count)
     }
 
     /// The profile job's cursor: the last session read, by time and id.
@@ -489,7 +501,7 @@ impl MemoryRows<'_> {
 )]
 pub(crate) fn crash_after_commit(root: &Path) -> Result<()> {
     #[cfg(any(test, feature = "test-support"))]
-    if CRASH_AFTER_COMMIT.with(|c| c.replace(false)) {
+    if CRASH_AFTER_COMMIT.with(|crash_after_commit| crash_after_commit.replace(false)) {
         return Err(crate::Error::io(
             "apply the memory journal in",
             root.join(crate::MEMORY_DIR),

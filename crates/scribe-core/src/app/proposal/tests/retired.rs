@@ -11,22 +11,22 @@ use crate::record::{Author, AuthorKind, Label, Project};
 fn close_retired_tag_candidates_closes_only_open_candidates_outside_the_tag_table() {
     let t0 = datetime!(2026-11-15 00:00 UTC);
     let t1 = datetime!(2026-11-21 06:00 UTC);
-    let candidate = |n: u64, tag: &str, state: ProposalState| Proposal {
-        id: format!("p-{n}").parse().unwrap(),
+    let candidate = |count: u64, tag: &str, state: ProposalState| Proposal {
+        id: format!("p-{count}").parse().unwrap(),
         kind: ProposalKind::Candidate,
-        older: format!("{tag}-{n}").parse().unwrap(),
+        older: format!("{tag}-{count}").parse().unwrap(),
         newer: None,
         candidate: Some(EntryCandidate {
             tag: tag.parse().unwrap(),
             role: Speaker::User,
-            quote: format!("quote {n}"),
+            quote: format!("quote {count}"),
             context: None,
             statement: None,
             subject: None,
             evidence: None,
             cite: Cite {
                 session: "s-1".parse().unwrap(),
-                message: Some(format!("m-{n}")),
+                message: Some(format!("m-{count}")),
                 at: t0,
                 prompt_sha256: "0".repeat(64),
                 line: 1,
@@ -37,7 +37,7 @@ fn close_retired_tag_candidates_closes_only_open_candidates_outside_the_tag_tabl
             host: Label::sanitized("host", "host"),
             admitted: None,
         }),
-        reason: format!("candidate {n}"),
+        reason: format!("candidate {count}"),
         quotes: Vec::new(),
         state,
         opened_at: t0,

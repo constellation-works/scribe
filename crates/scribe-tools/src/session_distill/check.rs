@@ -206,7 +206,10 @@ fn check_with_rules(
         return Err(Invalid::EmptySummary);
     }
     let goals = section("Goals", &answer.goals, budgets.goals)?;
-    let expected = request.previous.as_ref().and_then(|p| p.open.as_ref());
+    let expected = request
+        .previous
+        .as_ref()
+        .and_then(|previous| previous.open.as_ref());
     let open = match (expected, answer.open) {
         (Some(previous), None) => Some(CheckedSegment {
             heading: previous.heading.clone(),
@@ -247,7 +250,7 @@ fn check_with_rules(
         let start = request
             .messages
             .iter()
-            .position(|m| m.uuid == segment.starts_at);
+            .position(|message| message.uuid == segment.starts_at);
         if start.is_none() && !repairable {
             return Err(Invalid::Segment(format!(
                 "starts_at '{}' is outside the window",
@@ -263,12 +266,12 @@ fn check_with_rules(
         }
         if !repairable
             && let Some(last) = expected
-                .and_then(|s| s.last_message.as_ref())
-                .and_then(|id| conversation.iter().position(|m| &m.uuid == id))
+                .and_then(|segment| segment.last_message.as_ref())
+                .and_then(|id| conversation.iter().position(|message| &message.uuid == id))
             && conversation
                 .iter()
-                .position(|m| m.uuid == segment.starts_at)
-                .is_none_or(|i| i <= last)
+                .position(|message| message.uuid == segment.starts_at)
+                .is_none_or(|index| index <= last)
         {
             return Err(Invalid::Segment(String::from(
                 "starts_at must follow the open segment's last message",
@@ -308,30 +311,41 @@ fn check_with_rules(
 
     let mut topics: Vec<Topic> = Vec::new();
     for raw in &answer.topics {
-        let topic: Topic = raw
-            .trim()
-            .parse()
-            .map_err(|e: scribe_store::record::RecordError| Invalid::Topics(e.to_string()))?;
+        let topic: Topic =
+            raw.trim()
+                .parse()
+                .map_err(|error: scribe_store::record::RecordError| {
+                    Invalid::Topics(error.to_string())
+                })?;
         if !topics.contains(&topic) {
             topics.push(topic);
         }
     }
-    let topics = Topics::try_from(topics).map_err(|e| Invalid::Topics(e.to_string()))?;
+    let topics = Topics::try_from(topics).map_err(|error| Invalid::Topics(error.to_string()))?;
 
     let mut related: Vec<Related> = Vec::new();
     for raw in answer.related {
-        if let Ok(r) = Related::try_from(raw.trim().to_owned())
-            && !related.contains(&r)
+        if let Ok(other_related) = Related::try_from(raw.trim().to_owned())
+            && !related.contains(&other_related)
         {
-            related.push(r);
+            related.push(other_related);
         }
     }
 
     let mut terms: Vec<Term> = Vec::new();
     let mut dropped_terms = 0;
-    for t in answer.terms {
-        match verified_term(&t.term, &t.said, &t.message, conversation) {
-            Some(term) if !terms.iter().any(|k| same_term(&k.term, &term.term)) => {
+    for term_answer in answer.terms {
+        match verified_term(
+            &term_answer.term,
+            &term_answer.said,
+            &term_answer.message,
+            conversation,
+        ) {
+            Some(term)
+                if !terms
+                    .iter()
+                    .any(|other_term| same_term(&other_term.term, &term.term)) =>
+            {
                 terms.push(term);
             }
             Some(_) => {}
@@ -346,7 +360,10 @@ fn check_with_rules(
         .take(request.memory_limit)
         .collect();
     // The signal only when asked, clamped to 0-3 (2_design.md §15.6).
-    let signal = answer.signal.filter(|_| request.memory).map(|s| s.min(3));
+    let signal = answer
+        .signal
+        .filter(|_| request.memory)
+        .map(|signal| signal.min(3));
     Ok(Distilled {
         candidates: answer.candidates,
         memory,
@@ -382,7 +399,7 @@ fn check_segment(answer: SegmentAnswer, repairable: bool) -> Result<CheckedSegme
             text.chars().count()
         )));
     }
-    if text.is_empty() || text.lines().any(|l| l.trim_start().starts_with('#')) {
+    if text.is_empty() || text.lines().any(|line| line.trim_start().starts_with('#')) {
         return Err(Invalid::Segment(String::from(
             "segment text must have 1-900 characters and no # heading line",
         )));
@@ -391,18 +408,20 @@ fn check_segment(answer: SegmentAnswer, repairable: bool) -> Result<CheckedSegme
     for raw in answer.topics {
         let topic: Topic = raw
             .parse()
-            .map_err(|e: scribe_store::record::RecordError| Invalid::Topics(e.to_string()))?;
+            .map_err(|error: scribe_store::record::RecordError| {
+                Invalid::Topics(error.to_string())
+            })?;
         if !topics.contains(&topic) {
             topics.push(topic);
         }
     }
-    let topics = Topics::try_from(topics).map_err(|e| Invalid::Topics(e.to_string()))?;
+    let topics = Topics::try_from(topics).map_err(|error| Invalid::Topics(error.to_string()))?;
     let mut related = Vec::new();
     for raw in answer.related {
-        if let Ok(r) = Related::try_from(raw.trim().to_owned())
-            && !related.contains(&r)
+        if let Ok(other_related) = Related::try_from(raw.trim().to_owned())
+            && !related.contains(&other_related)
         {
-            related.push(r);
+            related.push(other_related);
         }
     }
     Ok(CheckedSegment {
@@ -455,11 +474,13 @@ fn verified_term(
     if term.is_empty() || term.chars().count() > TERM_CHARS || said.chars().count() > SAID_CHARS {
         return None;
     }
-    let holds = |m: &&PassMessage| m.role == Speaker::User && verbatim::contains(&m.text, said);
+    let holds = |pass_message: &&PassMessage| {
+        pass_message.role == Speaker::User && verbatim::contains(&pass_message.text, said)
+    };
     let turn = conversation
         .iter()
         .filter(holds)
-        .find(|m| m.uuid == named)?;
+        .find(|message| message.uuid == named)?;
     Some(Term {
         term,
         said: said.to_owned(),
@@ -468,14 +489,14 @@ fn verified_term(
 }
 
 /// Whether two terms name the same phrase: case and whitespace aside.
-fn same_term(a: &str, b: &str) -> bool {
-    let norm = |s: &str| {
-        s.split_whitespace()
+fn same_term(left: &str, right: &str) -> bool {
+    let norm = |text: &str| {
+        text.split_whitespace()
             .collect::<Vec<_>>()
             .join(" ")
             .to_lowercase()
     };
-    norm(a) == norm(b)
+    norm(left) == norm(right)
 }
 
 /// The record's terms after a pass: the previous ones, then each new term
@@ -484,7 +505,10 @@ fn same_term(a: &str, b: &str) -> bool {
 pub fn merge_terms(previous: &[Term], new: Vec<Term>) -> Vec<Term> {
     let mut out = previous.to_vec();
     for term in new {
-        if !out.iter().any(|t| same_term(&t.term, &term.term)) {
+        if !out
+            .iter()
+            .any(|other_term| same_term(&other_term.term, &term.term))
+        {
             out.push(term);
         }
     }

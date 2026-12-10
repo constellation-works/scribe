@@ -525,14 +525,14 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
     let sessions = brief_json["sessions"].as_array().unwrap();
     let rec = sessions
         .iter()
-        .find(|s| s["id"] == ON_SESSION)
+        .find(|session| session["id"] == ON_SESSION)
         .expect("recorded session in brief");
     assert_eq!(rec["has_record"], true);
     assert_eq!(rec["handoff"], "handoff-3");
     assert_eq!(rec["handoffs"], 1);
     let off = sessions
         .iter()
-        .find(|s| s["id"] == OFF_SESSION)
+        .find(|session| session["id"] == OFF_SESSION)
         .expect("off session in brief");
     assert_eq!(off["has_record"], false);
     assert_eq!(off["handoff"], "handoff-2");
@@ -573,7 +573,7 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
             .as_array()
             .unwrap()
             .iter()
-            .any(|s| s["id"] == OFF_SESSION)
+            .any(|session| session["id"] == OFF_SESSION)
     );
 }
 

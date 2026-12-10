@@ -89,7 +89,7 @@ fn merge_tags<A: Access>(
 ) -> Result<(TagTable, Vec<String>)> {
     configured
         .merge_store(&tags.all()?)
-        .map_err(|e| refusal(WriteRefusal::TagConflict, e.to_string()))
+        .map_err(|error| refusal(WriteRefusal::TagConflict, error.to_string()))
 }
 
 /// The redactor for the stored config, as the record writes build it.

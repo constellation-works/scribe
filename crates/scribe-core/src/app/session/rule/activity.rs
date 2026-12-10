@@ -81,7 +81,7 @@ pub fn last_message(record: &SessionRecord) -> OffsetDateTime {
     record
         .log
         .last()
-        .map_or_else(|| record.started.max(record.on_since), |s| s.to)
+        .map_or_else(|| record.started.max(record.on_since), |segment| segment.to)
 }
 
 /// Whether `record` is due for the `age` route at `now`: active, not
@@ -163,7 +163,7 @@ pub fn set_active(
                 route: ActiveRoute::Manual,
                 reason: reason.as_deref().map_or_else(
                     || format!("{} by hand", did.join(" and ")),
-                    |r| cut(r.trim()),
+                    |reason| cut(reason.trim()),
                 ),
                 cite: None,
             });

@@ -181,10 +181,10 @@ fn failure(code: &'static str, message: impl Into<String>, retryable: bool) -> P
 fn call(raw: &[u8]) -> PluginReply {
     let envelope: Envelope = match serde_json::from_slice(raw) {
         Ok(envelope) => envelope,
-        Err(e) => {
+        Err(error) => {
             return failure(
                 "invalid_envelope",
-                format!("stdin is not an Orbit exec envelope: {e}"),
+                format!("stdin is not an Orbit exec envelope: {error}"),
                 false,
             );
         }
@@ -291,7 +291,7 @@ fn routine_input(tool: &str, input: &Value) -> Result<(), PluginReply> {
     }
     serde_json::from_value::<RoutineInput>(input.clone())
         .map(|RoutineInput {}| ())
-        .map_err(|e| failure("invalid_input", format!("{tool} input: {e}"), false))
+        .map_err(|error| failure("invalid_input", format!("{tool} input: {error}"), false))
 }
 
 /// The transcripts directory the plugin's `transcripts` setting names.
@@ -375,7 +375,7 @@ fn crew_or<'a>(config: &'a Value, key: &str, default: &'a str) -> &'a str {
     config
         .get(key)
         .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty())
+        .filter(|text| !text.trim().is_empty())
         .unwrap_or(default)
 }
 
@@ -480,7 +480,7 @@ fn optional_root(
     match config
         .get(key)
         .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
+        .filter(|text| !text.is_empty())
     {
         Some(_) => {
             let path = setting_path(config, key, "", help)?;
@@ -565,14 +565,14 @@ fn memory_refresh_apply(input: &Value, config: &Value) -> PluginReply {
     };
     match memory::exec(&routine, command) {
         Ok(Outcome::Applied(outcome)) => match *outcome {
-            ApplyRefreshOutcome::Written(w) => PluginReply::Data(serde_json::json!({
+            ApplyRefreshOutcome::Written(written) => PluginReply::Data(serde_json::json!({
                 "status": "written",
                 "result": "written",
-                "revision": w.revision,
-                "sessions": w.sessions,
-                "backlog": w.backlog,
-                "milestones": w.milestones,
-                "removed": w.removed,
+                "revision": written.revision,
+                "sessions": written.sessions,
+                "backlog": written.backlog,
+                "milestones": written.milestones,
+                "removed": written.removed,
                 "code": null,
                 "correction": null,
             })),

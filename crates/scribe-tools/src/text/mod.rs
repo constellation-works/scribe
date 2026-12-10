@@ -117,8 +117,8 @@ impl fmt::Display for SensitiveKind {
 #[must_use]
 pub fn tokens(text: &str) -> Vec<String> {
     text.to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| w.chars().count() >= 3 && !STOPWORDS.contains(w))
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| word.chars().count() >= 3 && !STOPWORDS.contains(word))
         .map(stem)
         .collect()
 }
@@ -147,15 +147,15 @@ fn stem(word: &str) -> String {
 pub fn has_phrase(text: &str, phrase: &str) -> bool {
     let words: Vec<String> = text
         .to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
         .map(str::to_owned)
         .collect();
     let wanted: Vec<&str> = phrase.split(' ').collect();
     !wanted.is_empty()
         && words
             .windows(wanted.len())
-            .any(|w| w.iter().zip(&wanted).all(|(a, b)| a == b))
+            .any(|items| items.iter().zip(&wanted).all(|(left, right)| left == right))
 }
 
 /// The kind of the first sensitive word in `text`, if any.

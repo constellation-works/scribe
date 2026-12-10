@@ -259,8 +259,8 @@ impl<E> From<crate::Error> for Error<E> {
 impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error::CommandError {
     fn from(err: Error<crate::runtime::error::CommandError>) -> Self {
         match err {
-            Error::Core(e) => Self::Core(e),
-            Error::Port(e) => e,
+            Error::Core(source) => Self::Core(source),
+            Error::Port(error) => error,
             Error::ConfirmRequired(shown) => Self::ForgetConfirmRequired(shown_id(&shown)),
             Error::NeedsOrbit {
                 sessions,
@@ -368,8 +368,8 @@ pub(crate) fn run<E: PortError>(ctx: &Ctx<'_, E>, command: Command) -> Result<Ou
 fn shown_id(shown: &MemoryShown) -> String {
     match shown {
         MemoryShown::Profile(_) => String::from("profile"),
-        MemoryShown::Now(n) => n.stem.to_string(),
-        MemoryShown::Milestone(m) => m.stem.to_string(),
+        MemoryShown::Now(item) => item.stem.to_string(),
+        MemoryShown::Milestone(milestone) => milestone.stem.to_string(),
         MemoryShown::Archived(row) => row.item.clone(),
     }
 }

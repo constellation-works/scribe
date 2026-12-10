@@ -307,7 +307,7 @@ fn project_dir(ctx: &Context, target: Option<&Path>) -> Result<PathBuf, CommandE
         what: format!("project directory {}", dir.display()),
         source,
     })?;
-    if !scribe_tools::fs::metadata(&resolved).is_ok_and(|m| m.is_dir()) {
+    if !scribe_tools::fs::metadata(&resolved).is_ok_and(|metadata| metadata.is_dir()) {
         return Err(CommandError::Usage(format!(
             "{} is not a directory; pass --target <dir>",
             dir.display()
@@ -322,7 +322,7 @@ fn receipts(dir: &Path) -> Vec<Project> {
         .iter()
         .filter(|(_, receipt)| {
             scribe_tools::fs::symlink_metadata(dir.join(receipt))
-                .is_ok_and(|m| m.file_type().is_file())
+                .is_ok_and(|metadata| metadata.file_type().is_file())
         })
         .map(|&(provider, _)| Project {
             provider,
@@ -501,7 +501,7 @@ fn shell_word(path: &Path) -> String {
     let plain = !text.is_empty()
         && text
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+            .all(|ch| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch));
     if plain {
         text.into_owned()
     } else {

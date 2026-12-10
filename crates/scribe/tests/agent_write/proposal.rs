@@ -94,7 +94,7 @@ fn mismatched_provenance_and_newer_tag_documents_fail_closed_without_writes() {
     assert!(
         moved
             .iter()
-            .all(|p| p.to_string_lossy().contains("scribe.db")),
+            .all(|path| path.to_string_lossy().contains("scribe.db")),
         "{moved:?}"
     );
     assert_eq!(records(&fx.root()), kept);
@@ -124,7 +124,7 @@ fn mismatched_provenance_and_newer_tag_documents_fail_closed_without_writes() {
     assert!(
         moved
             .iter()
-            .all(|p| p.to_string_lossy().contains("scribe.db")),
+            .all(|path| path.to_string_lossy().contains("scribe.db")),
         "{moved:?}"
     );
     let before = support::snapshot(&fx.root());
@@ -171,8 +171,8 @@ fn invalid_or_settled_proposals_never_silently_drop_changed_inputs() {
     assert_eq!(json(&out.stderr)["code"], "proposal_invalid");
     // A refused proposal leaves no claim behind.
     assert!(
-        support::exported(&fx.root(), "proposals.json").is_none_or(|p| {
-            json(p.as_bytes())["proposals"]
+        support::exported(&fx.root(), "proposals.json").is_none_or(|part| {
+            json(part.as_bytes())["proposals"]
                 .as_array()
                 .is_none_or(Vec::is_empty)
         })
@@ -342,7 +342,7 @@ fn refused_writes_audit_the_target_and_author_but_never_the_arguments() {
     let audit = support::audit_text(&fx.root());
     let lines: Vec<serde_json::Value> = audit
         .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
+        .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     let refused = &lines[lines.len() - refusals.len()..];
     for (line, (_, command, target)) in refused.iter().zip(&refusals) {

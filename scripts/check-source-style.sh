@@ -309,12 +309,14 @@ def check_rustfmt_skip(source, lexed):
 
 
 # Prelude traits plus standard traits commonly imported by their bare name.
-STD_TRAITS = set("""AsRef AsMut Borrow BorrowMut Clone Copy Debug Default Display Drop
+STD_TRAITS = set(
+    """AsRef AsMut Borrow BorrowMut Clone Copy Debug Default Display Drop
 Eq PartialEq Ord PartialOrd Hash From Into TryFrom TryInto FromStr Iterator
 IntoIterator ExactSizeIterator DoubleEndedIterator FusedIterator Error Deref DerefMut
 Index IndexMut Add AddAssign Sub SubAssign Mul MulAssign Div DivAssign Not Neg
 BitAnd BitOr BitXor Shl Shr Read Write Seek Send Sync Unpin Sized ToOwned
-ToString AsRawFd FromRawFd IntoRawFd Serialize Deserialize""".split()) - {"Serialize", "Deserialize"}
+ToString AsRawFd FromRawFd IntoRawFd Serialize Deserialize""".split()
+) - {"Serialize", "Deserialize"}
 
 
 def impl_header(tokens, item):
@@ -380,7 +382,9 @@ def impl_target(tokens, item, std_names):
     trait_names = [word for word in trait if word not in ("::", "!")]
     if not trait:
         category = 0
-    elif trait_names and (trait_names[0] in ("std", "core", "alloc") or trait_names[0] in std_names):
+    elif trait_names and (
+        trait_names[0] in ("std", "core", "alloc") or trait_names[0] in std_names
+    ):
         category = 1
     else:
         category = 2
@@ -395,7 +399,9 @@ def check_type_impl_order(tokens, items):
     std_names = set(STD_TRAITS)
     for item in items:
         if item.kind == "use":
-            for path, alias in flatten_use_tokens(tokens[item.head + 1:item.end - 1], keep_absolute=True):
+            for path, alias in flatten_use_tokens(
+                tokens[item.head + 1 : item.end - 1], keep_absolute=True
+            ):
                 name = bound_use_name(path, alias)
                 if name is not None:
                     if path[0] in ("std", "core", "alloc"):

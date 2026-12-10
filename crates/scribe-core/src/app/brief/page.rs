@@ -124,7 +124,7 @@ fn short_ids<E: PortError>(ctx: &Ctx<'_, E>, provider: Provider, brief: &Brief) 
             .into_iter()
             .map(|(id, _)| id.to_string()),
     );
-    ids.extend(brief.sessions.iter().map(|s| s.id.to_string()));
+    ids.extend(brief.sessions.iter().map(|session| session.id.to_string()));
     ids.extend(
         brief
             .open_items
@@ -136,7 +136,7 @@ fn short_ids<E: PortError>(ctx: &Ctx<'_, E>, provider: Provider, brief: &Brief) 
         shorts.set_aliases(
             numbers
                 .into_iter()
-                .map(|(id, n)| (id.to_string(), format!("s-{n}"))),
+                .map(|(id, number)| (id.to_string(), format!("s-{number}"))),
         );
     }
     shorts

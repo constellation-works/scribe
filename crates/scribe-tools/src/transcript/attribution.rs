@@ -41,7 +41,7 @@ pub fn attribute(counts: &BTreeMap<Project, u32>, cwd: &Project) -> Project {
             continue;
         }
         match best {
-            Some((_, n)) if *count > n => best = Some((project, *count)),
+            Some((_, other_count)) if *count > other_count => best = Some((project, *count)),
             None => best = Some((project, *count)),
             Some(_) => {}
         }

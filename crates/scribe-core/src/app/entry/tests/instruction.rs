@@ -106,11 +106,11 @@ fn a_bare_affirmative_approves_only_after_a_reply_saying_approve_or_accept_next_
 
 #[test]
 fn reject_retire_and_forget_need_their_word_in_his_turn() {
-    let e = Target::new("preferences-3", "preferences-3");
+    let target = Target::new("preferences-3", "preferences-3");
     let reply = Some("Reject, retire or forget preferences-3?");
     for act in [Act::Reject, Act::Retire, Act::Forget] {
         assert!(
-            !names_act("yes", reply, act, &e),
+            !names_act("yes", reply, act, &target),
             "{act}: an affirmative alone"
         );
     }
@@ -122,12 +122,12 @@ fn reject_retire_and_forget_need_their_word_in_his_turn() {
         "delete",
         "remove",
     ] {
-        assert!(names_act(words, None, Act::Reject, &e), "{words}");
+        assert!(names_act(words, None, Act::Reject, &target), "{words}");
     }
     for words in ["retire it", "delete", "remove", "hide it", "drop"] {
-        assert!(names_act(words, None, Act::Retire, &e), "{words}");
+        assert!(names_act(words, None, Act::Retire, &target), "{words}");
     }
-    assert!(!names_act("decline", None, Act::Retire, &e));
+    assert!(!names_act("decline", None, Act::Retire, &target));
     for words in [
         "forget it",
         "erase",
@@ -135,13 +135,13 @@ fn reject_retire_and_forget_need_their_word_in_his_turn() {
         "permanently",
         "gone for good",
     ] {
-        assert!(names_act(words, None, Act::Forget, &e), "{words}");
+        assert!(names_act(words, None, Act::Forget, &target), "{words}");
     }
     assert!(
-        !names_act("delete it", None, Act::Forget, &e),
+        !names_act("delete it", None, Act::Forget, &target),
         "delete retires; it does not forget"
     );
-    assert!(!names_act("good for you", None, Act::Forget, &e));
+    assert!(!names_act("good for you", None, Act::Forget, &target));
 }
 
 #[test]
@@ -407,7 +407,7 @@ fn a_queued_message_he_pasted_whole_is_his_typed_turn_and_settles() {
         )
         .as_bytes(),
     );
-    assert!(spoken.iter().all(|s| s.typed.is_none()));
+    assert!(spoken.iter().all(|spoken| spoken.typed.is_none()));
 }
 
 #[test]
@@ -609,7 +609,13 @@ fn a_claude_transcript_marks_his_typed_words_and_its_entry_points() {
     let spoken = claude_conversation(bytes.as_bytes());
     let view: Vec<(&str, Option<&str>, bool)> = spoken
         .iter()
-        .map(|s| (s.message.uuid.as_str(), s.typed.as_deref(), s.interactive))
+        .map(|spoken| {
+            (
+                spoken.message.uuid.as_str(),
+                spoken.typed.as_deref(),
+                spoken.interactive,
+            )
+        })
         .collect();
     assert_eq!(
         view,
@@ -657,7 +663,7 @@ fn a_codex_rollout_is_interactive_only_from_its_cli_or_vscode_source() {
     ] {
         let refused = codex_conversation(codex_rollout(source.clone()).as_bytes(), &session());
         assert_eq!(
-            refused.map(|_| ()).map_err(|e| e.code()),
+            refused.map(|_| ()).map_err(|error| error.code()),
             Err("not_interactive"),
             "{source}"
         );
@@ -666,7 +672,7 @@ fn a_codex_rollout_is_interactive_only_from_its_cli_or_vscode_source() {
     assert_eq!(
         codex_conversation(codex_rollout(json!("cli")).as_bytes(), &other)
             .map(|_| ())
-            .map_err(|e| e.code()),
+            .map_err(|error| error.code()),
         Err("instruction_not_found")
     );
 }
@@ -1073,17 +1079,17 @@ fn prompt_source_sdk_requires_plain_turn_origin_or_origin_kind() {
 #[test]
 fn codex_control_lines_do_not_age_out_the_instruction() {
     let mut rollout = codex_rollout(json!("cli"));
-    for i in 0..3 {
+    for index in 0..3 {
         let row = json!({
             "type": "response_item",
             "timestamp": "2026-11-01T09:59:00Z",
             "payload": {
                 "type": "message",
-                "id": format!("control-{i}"),
+                "id": format!("control-{index}"),
                 "role": "user",
                 "content": [{"type": "input_text", "text": "/scribe status"}],
                 "internal_chat_message_metadata_passthrough": {
-                    "turn_id": format!("t-{i}"),
+                    "turn_id": format!("t-{index}"),
                     "content_item_kinds": ["user.text"],
                     "content_item_metadata": [{"provenance": {"type": "user"}}],
                 },

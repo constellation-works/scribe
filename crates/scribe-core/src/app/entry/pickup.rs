@@ -68,7 +68,7 @@ impl PickupVerbs for Store {
                         entry.id,
                         state
                             .cancel_window_ends
-                            .and_then(|t| t
+                            .and_then(|time| time
                                 .format(&time::format_description::well_known::Rfc3339)
                                 .ok())
                             .unwrap_or_default()
@@ -85,11 +85,11 @@ impl PickupVerbs for Store {
                 ));
             }
             let author = Author::agent(author);
-            if let Some(found) = pickups.iter().find(|p| {
-                p.entry == entry.id
-                    && p.author == author
-                    && p.rejected == rejected
-                    && p.result == result
+            if let Some(found) = pickups.iter().find(|pickup| {
+                pickup.entry == entry.id
+                    && pickup.author == author
+                    && pickup.rejected == rejected
+                    && pickup.result == result
             }) {
                 return Ok((found.clone(), false));
             }
@@ -133,7 +133,7 @@ pub fn pickup<E: PortError>(
     crate::check_agent_author(&input.author)?;
     let result = input
         .result
-        .map(|r| resolve::related(ctx, input.provider, r))
+        .map(|related| resolve::related(ctx, input.provider, related))
         .transpose()?;
     let (pickup, changed) = ctx.store.record_pickup(
         input.id,

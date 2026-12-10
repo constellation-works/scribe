@@ -232,7 +232,7 @@ fn a_session_reference_given_as_a_prefix_is_stored_in_full() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|r| r.as_str().unwrap())
+        .map(|record| record.as_str().unwrap())
         .collect();
     assert_eq!(related, [format!("session:{SESSION}")]);
     // The same prefix filters a list.
@@ -375,9 +375,12 @@ fn session_id_matrix_rows_have_boundary_cases() {
 #[test]
 fn session_universe_respects_handoffs_groups_and_external_ids() {
     let fx = Fixture::new();
-    let entry = |n, status, session: &str| {
-        support::entry_text(n, "A handoff")
-            .replace(&format!("id: preferences-{n}"), &format!("id: handoff-{n}"))
+    let entry = |count, status, session: &str| {
+        support::entry_text(count, "A handoff")
+            .replace(
+                &format!("id: preferences-{count}"),
+                &format!("id: handoff-{count}"),
+            )
             .replace("tag: preferences", "tag: handoff")
             .replace("status: active", &format!("status: {status}"))
             .replace("related: []", &format!("related: [\"session:{session}\"]"))

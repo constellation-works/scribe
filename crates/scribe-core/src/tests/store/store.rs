@@ -187,7 +187,7 @@ mod cites {
             .entries_from_prompt(&session, &"a".repeat(64))
             .unwrap()
             .iter()
-            .map(|e| e.id.to_string())
+            .map(|entry| entry.id.to_string())
             .collect();
         found.sort();
         assert_eq!(found, ["preferences-1", "rituals-1"]);
@@ -247,7 +247,7 @@ None.
             content: valid_body.to_owned(),
             project: "scribe".parse().unwrap(),
             topics: crate::Topics::default(),
-            related: related.iter().map(|s| s.parse().unwrap()).collect(),
+            related: related.iter().map(|text| text.parse().unwrap()).collect(),
             host: crate::Label::sanitized("test", "test"),
             quote: Some(String::from("Please write a handoff for this session.")),
             evidence: None,
@@ -359,12 +359,12 @@ fn put(root: &Path, rel: &str, text: &str) {
         made.push(dir.clone());
         dir = dir.parent().unwrap().to_path_buf();
     }
-    for d in made.iter().rev() {
-        fs::create_dir(d).unwrap();
+    for dir in made.iter().rev() {
+        fs::create_dir(dir).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(d, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
         }
     }
     fs::write(&path, text).unwrap();
@@ -508,23 +508,23 @@ fn update_control_writes_only_a_change() {
     let dir = private_tempdir();
     let root = dir.path().join("root");
     let store = Store::open(&root);
-    let s: crate::session::SessionId = "s-1".parse().unwrap();
+    let id: crate::session::SessionId = "s-1".parse().unwrap();
     let t0 = time::macros::datetime!(2026-11-01 10:00 UTC);
 
     // Nothing changed: no switch is written.
     let off = store
-        .update_control(|state| control::switch(state, &s, &Switch::Off, t0))
+        .update_control(|state| control::switch(state, &id, &Switch::Off, t0))
         .unwrap();
     assert!(!off.changed());
-    assert!(store.control().unwrap().get(&s).is_none());
+    assert!(store.control().unwrap().get(&id).is_none());
 
     store
-        .update_control(|state| control::switch(state, &s, &Switch::On, t0))
+        .update_control(|state| control::switch(state, &id, &Switch::On, t0))
         .unwrap();
     let path = root.join("control.json");
     let written = fs::read(&path).unwrap();
     let on = store.control().unwrap();
-    assert!(on.get(&s).is_some_and(|c| c.on && c.due));
+    assert!(on.get(&id).is_some_and(|control| control.on && control.due));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -533,7 +533,7 @@ fn update_control_writes_only_a_change() {
     }
 
     store
-        .update_control(|state| control::switch(state, &s, &Switch::On, t0))
+        .update_control(|state| control::switch(state, &id, &Switch::On, t0))
         .unwrap();
     assert_eq!(
         fs::read(&path).unwrap(),
@@ -548,10 +548,10 @@ fn settle_pass_writes_the_record_and_clears_due_in_one_call() {
     let dir = private_tempdir();
     let root = dir.path().join("root");
     let store = Store::open(&root);
-    let s: crate::session::SessionId = "s-1".parse().unwrap();
+    let id: crate::session::SessionId = "s-1".parse().unwrap();
     let t0 = time::macros::datetime!(2026-11-01 10:00 UTC);
     store
-        .update_control(|state| control::switch(state, &s, &Switch::On, t0))
+        .update_control(|state| control::switch(state, &id, &Switch::On, t0))
         .unwrap();
 
     let mut record = scribe_store::fixture::session("s-1", t0);
@@ -559,7 +559,7 @@ fn settle_pass_writes_the_record_and_clears_due_in_one_call() {
     let redactor =
         crate::store::Redactor::new([(String::from("TOKEN"), String::from("s3cr3t-value-123"))]);
     let written = store
-        .settle_pass(&s, Some(record.clone()), false, None, &redactor)
+        .settle_pass(&id, Some(record.clone()), false, None, &redactor)
         .unwrap()
         .unwrap();
     assert_eq!(written.summary, "the token is [redacted:TOKEN] here");
@@ -568,7 +568,7 @@ fn settle_pass_writes_the_record_and_clears_due_in_one_call() {
         !root.join("sessions").exists(),
         "a record is a row, not a file"
     );
-    let view = store.session(&s).unwrap();
+    let view = store.session(&id).unwrap();
     assert_eq!(view.record, written);
     assert!(!view.control.unwrap().due);
     assert!(!root.join("entries").exists(), "a pass writes no entries");
@@ -743,19 +743,19 @@ fn set_active_writes_only_the_activity_fields_and_only_on_a_change() {
     let dir = private_tempdir();
     let root = dir.path().join("root");
     let store = Store::open(&root);
-    let s: crate::session::SessionId = "s-1".parse().unwrap();
+    let id: crate::session::SessionId = "s-1".parse().unwrap();
     let t0 = time::macros::datetime!(2026-11-01 10:00 UTC);
     let none = crate::store::Redactor::new([]);
     store
         .settle_pass(
-            &s,
+            &id,
             Some(scribe_store::fixture::session("s-1", t0)),
             false,
             None,
             &none,
         )
         .unwrap();
-    let before = store.session(&s).unwrap().record;
+    let before = store.session(&id).unwrap().record;
 
     let redactor =
         crate::store::Redactor::new([(String::from("TOKEN"), String::from("s3cr3t-value-123"))]);
@@ -766,24 +766,24 @@ fn set_active_writes_only_the_activity_fields_and_only_on_a_change() {
         cite: None,
     };
     let later = t0 + time::Duration::days(2);
-    let (record, outcome) = store.set_active(&s, &off, later, &redactor).unwrap();
+    let (record, outcome) = store.set_active(&id, &off, later, &redactor).unwrap();
     assert_eq!(outcome, ActiveOutcome::Changed { unpinned: false });
     assert!(!record.active);
     assert_eq!(
         record.active_change.as_ref().unwrap().reason,
         "removed; token [redacted:TOKEN]"
     );
-    let on_disk = store.session(&s).unwrap().record;
+    let on_disk = store.session(&id).unwrap().record;
     assert_eq!(on_disk, record);
     let mut expected = before.clone();
     expected.active = false;
     expected.active_change.clone_from(&record.active_change);
     assert_eq!(on_disk, expected, "nothing else changes, updated included");
 
-    let bytes = stored(&store, &s);
-    let (_, again) = store.set_active(&s, &off, later, &redactor).unwrap();
+    let bytes = stored(&store, &id);
+    let (_, again) = store.set_active(&id, &off, later, &redactor).unwrap();
     assert_eq!(again, ActiveOutcome::Unchanged);
-    assert_eq!(stored(&store, &s), bytes, "a repeat writes nothing");
+    assert_eq!(stored(&store, &id), bytes, "a repeat writes nothing");
 
     let err = store
         .set_active(&"s-2".parse().unwrap(), &off, later, &redactor)
@@ -976,22 +976,22 @@ fn close_retired_candidates_respects_config_shipped_and_store_tags() {
         )
         .unwrap();
 
-    let mk = |n: u64, tag: &str| Proposal {
-        id: format!("p-{n}").parse().unwrap(),
+    let mk = |count: u64, tag: &str| Proposal {
+        id: format!("p-{count}").parse().unwrap(),
         kind: ProposalKind::Candidate,
-        older: format!("{tag}-{n}").parse().unwrap(),
+        older: format!("{tag}-{count}").parse().unwrap(),
         newer: None,
         candidate: Some(EntryCandidate {
             tag: tag.parse().unwrap(),
             role: Speaker::User,
-            quote: format!("I always want item {n}."),
+            quote: format!("I always want item {count}."),
             context: None,
             statement: None,
             subject: None,
             evidence: None,
             cite: Cite {
                 session: "s-1".parse().unwrap(),
-                message: Some(format!("m-{n}")),
+                message: Some(format!("m-{count}")),
                 at: t0,
                 prompt_sha256: "0".repeat(64),
                 line: 1,
@@ -1002,7 +1002,7 @@ fn close_retired_candidates_respects_config_shipped_and_store_tags() {
             host: Label::sanitized("host", "host"),
             admitted: None,
         }),
-        reason: format!("candidate {n}"),
+        reason: format!("candidate {count}"),
         quotes: Vec::new(),
         state: ProposalState::Open,
         opened_at: t0,
@@ -1029,7 +1029,10 @@ fn close_retired_candidates_respects_config_shipped_and_store_tags() {
     assert_eq!(closed[0].state, ProposalState::Rejected);
     assert_eq!(closed[0].closed_reason, Some(ClosedReason::TagRetired));
     assert_eq!(
-        closed[0].settled_author.as_ref().map(|a| a.to_string()),
+        closed[0]
+            .settled_author
+            .as_ref()
+            .map(|author| author.to_string()),
         Some(String::from("scribe:tag-retired"))
     );
 
@@ -1318,7 +1321,7 @@ fn trial_open_items_derive_their_state_and_take_answers_and_closes() {
             .listing
             .items
             .iter()
-            .map(|e| e.id.to_string())
+            .map(|entry| entry.id.to_string())
             .collect()
     };
     assert_eq!(by_state(vec![ItemState::Closed]), ["open-item-2"]);

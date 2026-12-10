@@ -75,10 +75,10 @@ pub(crate) struct CatalogedByPayload {
 }
 
 impl From<&CatalogedBy> for CatalogedByPayload {
-    fn from(c: &CatalogedBy) -> Self {
+    fn from(cataloged_by: &CatalogedBy) -> Self {
         Self {
-            at: c.at,
-            by: AuthorPayload::from(&c.by),
+            at: cataloged_by.at,
+            by: AuthorPayload::from(&cataloged_by.by),
         }
     }
 }
@@ -86,7 +86,8 @@ impl From<&CatalogedBy> for CatalogedByPayload {
 /// One segment of a session's log, with its text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct SegmentPayload {
-    pub(crate) n: u32,
+    #[serde(rename = "n")]
+    pub(crate) number: u32,
     pub(crate) heading: String,
     pub(crate) first_message: Option<String>,
     pub(crate) last_message: Option<String>,
@@ -106,20 +107,20 @@ pub(crate) struct SegmentPayload {
 }
 
 impl From<&Segment> for SegmentPayload {
-    fn from(s: &Segment) -> Self {
+    fn from(segment: &Segment) -> Self {
         Self {
-            n: s.n.get(),
-            heading: s.heading.clone(),
-            first_message: s.first_message.clone(),
-            last_message: s.last_message.clone(),
-            from: s.from,
-            to: s.to,
-            state: s.state.as_str(),
-            windows: s.windows.get(),
-            origin: s.origin.as_str(),
-            topics: strings(s.topics.as_slice()),
-            related: strings(&s.related),
-            text: s.text.clone(),
+            number: segment.number.get(),
+            heading: segment.heading.clone(),
+            first_message: segment.first_message.clone(),
+            last_message: segment.last_message.clone(),
+            from: segment.from,
+            to: segment.to,
+            state: segment.state.as_str(),
+            windows: segment.windows.get(),
+            origin: segment.origin.as_str(),
+            topics: strings(segment.topics.as_slice()),
+            related: strings(&segment.related),
+            text: segment.text.clone(),
         }
     }
 }
@@ -135,11 +136,11 @@ pub(crate) struct TermPayload {
 }
 
 impl From<&Term> for TermPayload {
-    fn from(t: &Term) -> Self {
+    fn from(other_term: &Term) -> Self {
         Self {
-            term: t.term.clone(),
-            said: t.said.clone(),
-            message: t.message.clone(),
+            term: other_term.term.clone(),
+            said: other_term.said.clone(),
+            message: other_term.message.clone(),
         }
     }
 }
@@ -252,13 +253,13 @@ impl SessionHandoffsPayload {
     ) -> Self {
         let project = handoffs
             .first()
-            .map_or_else(|| String::from("global"), |e| e.project.to_string());
+            .map_or_else(|| String::from("global"), |entry| entry.project.to_string());
         Self {
             id: id.to_string(),
             has_record: false,
             project,
-            on: control.is_some_and(|c| c.on),
-            due: control.is_some_and(|c| c.due),
+            on: control.is_some_and(|control| control.on),
+            due: control.is_some_and(|control| control.due),
             summary: String::new(),
             goals: String::new(),
             next: String::new(),
@@ -355,10 +356,10 @@ impl SessionPayload {
             links: record
                 .links
                 .iter()
-                .map(|l| LinkPayload {
-                    kind: l.kind.as_str(),
-                    session: l.session.to_string(),
-                    title: kin.titles.get(&l.session).cloned(),
+                .map(|link| LinkPayload {
+                    kind: link.kind.as_str(),
+                    session: link.session.to_string(),
+                    title: kin.titles.get(&link.session).cloned(),
                 })
                 .collect(),
             children: kin.children.iter().map(ChildPayload::from).collect(),
@@ -378,8 +379,8 @@ impl SessionPayload {
             goals: record.goals.clone(),
             outcome: String::new(),
             next: record.next.clone(),
-            on: control.is_some_and(|c| c.on),
-            due: control.is_some_and(|c| c.due),
+            on: control.is_some_and(|control| control.on),
+            due: control.is_some_and(|control| control.due),
             active: record.active,
             keep_active: record.keep_active,
             active_change: record.active_change.as_ref().map(ActiveChangePayload::from),
@@ -408,7 +409,7 @@ impl SessionPayload {
 
     /// With its `s-<n>`.
     pub(crate) fn with_number(mut self, number: Option<std::num::NonZeroU64>) -> Self {
-        self.short_id = number.map(|n| format!("s-{n}"));
+        self.short_id = number.map(|number| format!("s-{number}"));
         self
     }
 
@@ -446,10 +447,10 @@ impl PassFailure for PassReport {
         let failed: Vec<String> = self
             .passes
             .iter()
-            .filter_map(|p| {
-                let code = p.error_code?;
-                let reason = p.error.as_deref().unwrap_or("reason unavailable");
-                Some(format!("{} {code}: {reason}", p.session))
+            .filter_map(|pass| {
+                let code = pass.error_code?;
+                let reason = pass.error.as_deref().unwrap_or("reason unavailable");
+                Some(format!("{} {code}: {reason}", pass.session))
             })
             .collect();
         (!failed.is_empty()).then(|| {
@@ -460,7 +461,7 @@ impl PassFailure for PassReport {
                     failed.join(", ")
                 ));
             }
-            if self.passes.iter().any(|p| p.author.is_some()) {
+            if self.passes.iter().any(|pass| pass.author.is_some()) {
                 return crate::error::CliError::PassFailed(format!(
                     "{} session rebuild(s) failed: {}; checkpoint kept; run 'orbit job run scribe-session-rebuild' for the session again to resume",
                     failed.len(),
@@ -494,7 +495,7 @@ pub(crate) fn list<O: Write, E: Write>(
         let columns = with_active(session_columns(), active, 2);
         let rows = items
             .iter()
-            .map(|s| session_row(s, active, list_ids.as_deref(), mode, now))
+            .map(|payload| session_row(payload, active, list_ids.as_deref(), mode, now))
             .collect();
         table(mode, columns, rows)
     })
@@ -574,7 +575,7 @@ pub(crate) fn emit_pass<O: Write, E: Write>(
         let rows = report
             .passes
             .iter()
-            .map(|p| pass_row(p, list_ids.as_deref()))
+            .map(|pass| pass_row(pass, list_ids.as_deref()))
             .collect();
         table(mode, pass_columns(), rows)
     })
@@ -663,54 +664,59 @@ fn tree_row(
 /// keep the full instant; the `updated` cell is the short UTC time
 /// in table mode (see [`list_timestamp`]).
 fn session_row(
-    s: &SessionPayload,
+    payload: &SessionPayload,
     active: bool,
     shorts: Option<&ShortIds>,
     mode: Mode,
     now: OffsetDateTime,
 ) -> Vec<Cell> {
-    let updated = list_timestamp(s.updated, mode, now);
+    let updated = list_timestamp(payload.updated, mode, now);
     let mut cells = vec![
-        Cell::plain(shown_id(&s.id, shorts)),
-        Cell::plain(s.status),
+        Cell::plain(shown_id(&payload.id, shorts)),
+        Cell::plain(payload.status),
         Cell {
-            text: yes_no(s.due).to_owned(),
-            role: due_role(s.due),
+            text: yes_no(payload.due).to_owned(),
+            role: due_role(payload.due),
         },
-        Cell::plain(s.project.clone()),
-        Cell::plain(joined(&s.topics)),
+        Cell::plain(payload.project.clone()),
+        Cell::plain(joined(&payload.topics)),
         Cell::plain(updated),
-        Cell::plain(one_line(&s.title)),
+        Cell::plain(one_line(&payload.title)),
     ];
     if active {
         cells.insert(
             2,
             Cell {
-                text: yes_no(s.active).to_owned(),
-                role: if s.active { Role::Neutral } else { Role::Muted },
+                text: yes_no(payload.active).to_owned(),
+                role: if payload.active {
+                    Role::Neutral
+                } else {
+                    Role::Muted
+                },
             },
         );
     }
     cells
 }
 
-fn pass_row(p: &PassPayload, shorts: Option<&ShortIds>) -> Vec<Cell> {
+fn pass_row(payload: &PassPayload, shorts: Option<&ShortIds>) -> Vec<Cell> {
     vec![
-        Cell::plain(shown_id(&p.session, shorts)),
+        Cell::plain(shown_id(&payload.session, shorts)),
         Cell {
-            text: p.result.to_owned(),
-            role: if p.result == "failed" {
+            text: payload.result.to_owned(),
+            role: if payload.result == "failed" {
                 Role::Warn
             } else {
                 Role::Neutral
             },
         },
-        Cell::plain(p.error_code.unwrap_or("-")),
+        Cell::plain(payload.error_code.unwrap_or("-")),
         Cell::plain(
-            p.passes
-                .map_or_else(|| String::from("-"), |n| n.to_string()),
+            payload
+                .passes
+                .map_or_else(|| String::from("-"), |count| count.to_string()),
         ),
-        Cell::plain(p.dropped_terms.to_string()),
+        Cell::plain(payload.dropped_terms.to_string()),
     ]
 }
 
@@ -739,7 +745,7 @@ fn session_plain(
                 "{}{}",
                 handoff
                     .handoff_mode
-                    .map_or(String::new(), |m| format!("mode: {} ", m.as_str())),
+                    .map_or(String::new(), |mode| format!("mode: {} ", mode.as_str())),
                 one_line(&handoff.content)
             )
         )?;
@@ -748,7 +754,7 @@ fn session_plain(
         writeln!(
             out,
             "segment\t{}\t{}\t{}\t{}\t{}",
-            segment.n,
+            segment.number,
             segment.state,
             timestamp(segment.from),
             timestamp(segment.to),
@@ -766,7 +772,7 @@ fn session_handoffs_plain(
     let latest = session
         .handoffs
         .first()
-        .map_or_else(|| String::from("-"), |h| timestamp(h.created));
+        .map_or_else(|| String::from("-"), |handoff| timestamp(handoff.created));
     writeln!(
         out,
         "{}\thandoff-only\t{}\t{}\t-\t{}\tno session record",
@@ -786,7 +792,7 @@ fn session_handoffs_plain(
                 "{}{}",
                 handoff
                     .handoff_mode
-                    .map_or(String::new(), |m| format!("mode: {} ", m.as_str())),
+                    .map_or(String::new(), |mode| format!("mode: {} ", mode.as_str())),
                 one_line(&handoff.content)
             )
         )?;
@@ -794,132 +800,165 @@ fn session_handoffs_plain(
     Ok(())
 }
 
-fn session_detail(out: &mut Detail, s: &SessionPayload) -> fmt::Result {
+fn session_detail(out: &mut Detail, session_payload: &SessionPayload) -> fmt::Result {
     let clock = out.clock();
-    field(out, "id", &s.id)?;
-    if let Some(short) = &s.short_id {
+    field(out, "id", &session_payload.id)?;
+    if let Some(short) = &session_payload.short_id {
         field(out, "short id", short)?;
     }
-    field(out, "title", or_dash(&s.title))?;
-    field(out, "status", s.status)?;
-    if let Some(at) = s.forgotten {
+    field(out, "title", or_dash(&session_payload.title))?;
+    field(out, "status", session_payload.status)?;
+    if let Some(at) = session_payload.forgotten {
         field(out, "forgotten", &clock.time(at))?;
     }
-    field(out, "active", yes_no(s.active))?;
-    field(out, "keep active", yes_no(s.keep_active))?;
-    let change = s.active_change.as_ref().map_or_else(
+    field(out, "active", yes_no(session_payload.active))?;
+    field(out, "keep active", yes_no(session_payload.keep_active))?;
+    let change = session_payload.active_change.as_ref().map_or_else(
         || String::from("-"),
-        |c| {
+        |change| {
             format!(
                 "{} {} by {}:{} ({}){}",
-                clock.time(c.at),
-                c.route,
-                c.by.kind,
-                c.by.name,
-                one_line(&c.reason),
-                c.cite
+                clock.time(change.at),
+                change.route,
+                change.by.kind,
+                change.by.name,
+                one_line(&change.reason),
+                change
+                    .cite
                     .as_ref()
                     .map_or_else(String::new, |cite| format!(", cite {cite}"))
             )
         },
     );
     field(out, "change", &change)?;
-    let cataloged = s.cataloged_by.as_ref().map_or_else(
+    let cataloged = session_payload.cataloged_by.as_ref().map_or_else(
         || String::from("-"),
-        |c| format!("{} by {}:{}", clock.time(c.at), c.by.kind, c.by.name),
+        |payload| {
+            format!(
+                "{} by {}:{}",
+                clock.time(payload.at),
+                payload.by.kind,
+                payload.by.name
+            )
+        },
     );
     field(out, "cataloged", &cataloged)?;
-    field(out, "on", yes_no(s.on))?;
-    field_role(out, "due", yes_no(s.due), due_role(s.due))?;
-    field(out, "project", &s.project)?;
-    field(out, "topics", &joined(&s.topics))?;
-    field(out, "related", &joined(&s.related))?;
-    let links: Vec<String> = s
+    field(out, "on", yes_no(session_payload.on))?;
+    field_role(
+        out,
+        "due",
+        yes_no(session_payload.due),
+        due_role(session_payload.due),
+    )?;
+    field(out, "project", &session_payload.project)?;
+    field(out, "topics", &joined(&session_payload.topics))?;
+    field(out, "related", &joined(&session_payload.related))?;
+    let links: Vec<String> = session_payload
         .links
         .iter()
-        .map(|l| match &l.title {
-            Some(title) => format!("{} {} ({})", l.kind, l.session, one_line(title)),
-            None => format!("{} {}", l.kind, l.session),
+        .map(|link| match &link.title {
+            Some(title) => format!("{} {} ({})", link.kind, link.session, one_line(title)),
+            None => format!("{} {}", link.kind, link.session),
         })
         .collect();
     field(out, "links", &joined_lines(&links))?;
-    let children: Vec<String> = s
+    let children: Vec<String> = session_payload
         .children
         .iter()
-        .map(|c| format!("{} {} ({})", c.session, c.kind, one_line(&c.title)))
+        .map(|payload| {
+            format!(
+                "{} {} ({})",
+                payload.session,
+                payload.kind,
+                one_line(&payload.title)
+            )
+        })
         .collect();
     field(out, "children", &joined_lines(&children))?;
-    field(out, "provider", &s.provider)?;
-    field(out, "host", &s.host)?;
-    field(out, "cwd", &s.cwd)?;
-    field(out, "started", &clock.time(s.started))?;
-    field(out, "on since", &clock.time(s.on_since))?;
-    field(out, "updated", &clock.time(s.updated))?;
-    field(out, "passes", &s.passes.to_string())?;
-    field(out, "next open", &s.next_open.to_string())?;
-    field(out, "through", s.scribed_through.as_deref().unwrap_or("-"))?;
+    field(out, "provider", &session_payload.provider)?;
+    field(out, "host", &session_payload.host)?;
+    field(out, "cwd", &session_payload.cwd)?;
+    field(out, "started", &clock.time(session_payload.started))?;
+    field(out, "on since", &clock.time(session_payload.on_since))?;
+    field(out, "updated", &clock.time(session_payload.updated))?;
+    field(out, "passes", &session_payload.passes.to_string())?;
+    field(out, "next open", &session_payload.next_open.to_string())?;
+    field(
+        out,
+        "through",
+        session_payload.scribed_through.as_deref().unwrap_or("-"),
+    )?;
     // One line per term: the phrase, then Daniel's defining words.
-    let terms: Vec<String> = s
+    let terms: Vec<String> = session_payload
         .terms
         .iter()
-        .map(|t| format!("{}: \"{}\" (message {})", t.term, t.said, t.message))
+        .map(|term| {
+            format!(
+                "{}: \"{}\" (message {})",
+                term.term, term.said, term.message
+            )
+        })
         .collect();
     field(out, "terms", &joined_lines(&terms))?;
-    if let Some(handoffs) = s.handoffs.as_deref().filter(|h| !h.is_empty()) {
+    if let Some(handoffs) = session_payload
+        .handoffs
+        .as_deref()
+        .filter(|handoff| !handoff.is_empty())
+    {
         session_handoffs(out, handoffs)?;
     }
     for (name, text) in [
-        ("Summary", &s.summary),
-        ("Goals", &s.goals),
-        ("Next", &s.next),
+        ("Summary", &session_payload.summary),
+        ("Goals", &session_payload.goals),
+        ("Next", &session_payload.next),
     ] {
         writeln!(out)?;
         writeln!(out, "## {name}")?;
         out.body(or_dash(text))?;
     }
-    session_log(out, s)
+    session_log(out, session_payload)
 }
 
-fn session_handoffs_detail(out: &mut Detail, s: &SessionHandoffsPayload) -> fmt::Result {
-    field(out, "id", &s.id)?;
+fn session_handoffs_detail(out: &mut Detail, payload: &SessionHandoffsPayload) -> fmt::Result {
+    field(out, "id", &payload.id)?;
     field(
         out,
         "record",
-        if s.on || s.due {
+        if payload.on || payload.due {
             "none (handoff only; no catalog record yet)"
         } else {
             "none (handoff only; session was not switched on)"
         },
     )?;
-    field(out, "on", yes_no(s.on))?;
-    field_role(out, "due", yes_no(s.due), due_role(s.due))?;
-    field(out, "project", &s.project)?;
-    session_handoffs(out, &s.handoffs)
+    field(out, "on", yes_no(payload.on))?;
+    field_role(out, "due", yes_no(payload.due), due_role(payload.due))?;
+    field(out, "project", &payload.project)?;
+    session_handoffs(out, &payload.handoffs)
 }
 
 fn session_handoffs(out: &mut Detail, handoffs: &[HandoffPayload]) -> fmt::Result {
     let clock = out.clock();
     writeln!(out)?;
     writeln!(out, "## Handoffs")?;
-    for h in handoffs {
+    for payload in handoffs {
         writeln!(out)?;
         out.body(&format!(
             "### {} · {} · {}",
-            h.id,
-            author(&h.author),
-            clock.time(h.created)
+            payload.id,
+            author(&payload.author),
+            clock.time(payload.created)
         ))?;
-        if let Some(mode) = h.handoff_mode {
+        if let Some(mode) = payload.handoff_mode {
             writeln!(out, "mode: {}", mode.as_str())?;
         }
-        out.body(h.content.trim_end())?;
+        out.body(payload.content.trim_end())?;
     }
     Ok(())
 }
 
-fn session_log(out: &mut Detail, s: &SessionPayload) -> fmt::Result {
+fn session_log(out: &mut Detail, payload: &SessionPayload) -> fmt::Result {
     let clock = out.clock();
-    let log = s.log.as_deref().unwrap_or_default();
+    let log = payload.log.as_deref().unwrap_or_default();
     writeln!(out)?;
     writeln!(out, "## Log")?;
     if log.is_empty() {
@@ -930,17 +969,17 @@ fn session_log(out: &mut Detail, s: &SessionPayload) -> fmt::Result {
     for segment in log {
         out.body(&format!(
             "{:>3}  {:<6}  {}  {}  {}",
-            segment.n,
+            segment.number,
             segment.state,
             clock.time(segment.from),
             clock.time(segment.to),
             one_line(&segment.heading)
         ))?;
     }
-    if s.log_text {
+    if payload.log_text {
         for segment in log {
             writeln!(out)?;
-            out.body(&format!("### {}. {}", segment.n, segment.heading))?;
+            out.body(&format!("### {}. {}", segment.number, segment.heading))?;
             out.body(or_dash(&segment.text))?;
         }
     }

@@ -15,10 +15,11 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 fail=0
-n=0
+case_count=0
+
 # expect <pass|fail> <gate> <tree> <what>
 expect() {
-  n=$((n + 1))
+  case_count=$((case_count + 1))
   local got=pass
   "$GATES/$2" "$3" >"$work/out" 2>&1 || got=fail
   if [[ "$got" != "$1" ]]; then
@@ -46,7 +47,7 @@ TOML
   printf '//! Fixture crate.\n' >"$1/crates/fixture/src/lib.rs"
 }
 architecture_map_expect() { # architecture_map_expect <pass|fail> <shell> <root> <what>
-  n=$((n + 1))
+  case_count=$((case_count + 1))
   local got=pass
   "$2" "$3/scripts/check-architecture-map.sh" >"$work/out" 2>&1 || got=fail
   if [[ "$got" != "$1" ]]; then
@@ -65,7 +66,8 @@ if ! grep -Fq 'crate `fixture`' "$work/out"; then
   fail=1
 fi
 architecture_map_expect fail sh "$architecture_map_bad" "a broken map under sh"
-if grep -Fq 'architecture-map: no crates' "$work/out" || grep -Fq 'architecture-map: ok' "$work/out"; then
+if grep -Fq 'architecture-map: no crates' "$work/out" ||
+  grep -Fq 'architecture-map: ok' "$work/out"; then
   echo "check-gate: FAIL: architecture-map via sh reported success without checking the fixture" >&2
   fail=1
 fi
@@ -80,12 +82,13 @@ if [[ -z "$architecture_map_non_bash_shell" ]]; then
   echo "check-gate: FAIL: no non-Bash shell available to verify architecture-map bash guard" >&2
   fail=1
 else
-  n=$((n + 1))
+  case_count=$((case_count + 1))
   architecture_map_no_bash=pass
   /usr/bin/env -u BASH_VERSION PATH="$work/no-bash" "$architecture_map_non_bash_shell" \
-    "$architecture_map_bad/scripts/check-architecture-map.sh" >"$work/out" 2>&1 || architecture_map_no_bash=fail
-  if [[ "$architecture_map_no_bash" != fail ]] || \
-      ! grep -Fq 'architecture-map: cannot run: bash not found' "$work/out"; then
+    "$architecture_map_bad/scripts/check-architecture-map.sh" >"$work/out" 2>&1 ||
+    architecture_map_no_bash=fail
+  if [[ "$architecture_map_no_bash" != fail ]] ||
+    ! grep -Fq 'architecture-map: cannot run: bash not found' "$work/out"; then
     echo "check-gate: FAIL: architecture-map reported success when bash re-exec was unavailable" >&2
     sed 's/^/  | /' "$work/out" >&2
     fail=1
@@ -110,8 +113,10 @@ arch_split_tree() { # arch_split_tree <name>
 members = ["crates/alpha", "crates/beta"]
 resolver = "2"
 TOML
-  printf '[package]\nname = "alpha"\nversion = "0.1.0"\nedition = "2024"\n' >"$root/crates/alpha/Cargo.toml"
-  printf '[package]\nname = "beta"\nversion = "0.1.0"\nedition = "2024"\n' >"$root/crates/beta/Cargo.toml"
+  printf '[package]\nname = "alpha"\nversion = "0.1.0"\nedition = "2024"\n' \
+    >"$root/crates/alpha/Cargo.toml"
+  printf '[package]\nname = "beta"\nversion = "0.1.0"\nedition = "2024"\n' \
+    >"$root/crates/beta/Cargo.toml"
   printf '//! Alpha crate.\npub mod core;\n' >"$root/crates/alpha/src/lib.rs"
   printf '//! Alpha core module.\n' >"$root/crates/alpha/src/core.rs"
   printf '//! Beta crate.\n' >"$root/crates/beta/src/lib.rs"
@@ -152,27 +157,34 @@ MD
 }
 
 arch_split_tree arch-split-clean
-architecture_map_expect pass bash "$work/arch-split-clean" "a clean split multi-crate architecture map"
+architecture_map_expect pass bash "$work/arch-split-clean" \
+  "a clean split multi-crate architecture map"
 
 arch_split_tree arch-split-no-page
 rm "$work/arch-split-no-page/docs/architecture/beta.md"
 architecture_map_expect fail bash "$work/arch-split-no-page" "a split map missing a component page"
 
 arch_split_tree arch-split-no-link
-printf '# Architecture\n- [alpha](docs/architecture/alpha.md)\n' >"$work/arch-split-no-link/ARCHITECTURE.md"
-architecture_map_expect fail bash "$work/arch-split-no-link" "a split map whose ARCHITECTURE.md omits a component link"
+printf '# Architecture\n- [alpha](docs/architecture/alpha.md)\n' \
+  >"$work/arch-split-no-link/ARCHITECTURE.md"
+architecture_map_expect fail bash "$work/arch-split-no-link" \
+  "a split map whose ARCHITECTURE.md omits a component link"
 
 arch_split_tree arch-split-no-readme
 rm "$work/arch-split-no-readme/docs/architecture/README.md"
-architecture_map_expect fail bash "$work/arch-split-no-readme" "a multi-crate split map missing docs/architecture/README.md"
+architecture_map_expect fail bash "$work/arch-split-no-readme" \
+  "a multi-crate split map missing docs/architecture/README.md"
 
 arch_split_tree arch-split-missing-section
-printf '# alpha\n## What it owns\nAlpha.\n## Main modules\n`core.rs`\n' >"$work/arch-split-missing-section/docs/architecture/alpha.md"
-architecture_map_expect fail bash "$work/arch-split-missing-section" "a component page missing required STD-09 R23 sections"
+printf '# alpha\n## What it owns\nAlpha.\n## Main modules\n`core.rs`\n' \
+  >"$work/arch-split-missing-section/docs/architecture/alpha.md"
+architecture_map_expect fail bash "$work/arch-split-missing-section" \
+  "a component page missing required STD-09 R23 sections"
 
 arch_split_tree arch-split-missing-mod
 sed -i.bak 's/core\.rs/other/' "$work/arch-split-missing-mod/docs/architecture/alpha.md"
-architecture_map_expect fail bash "$work/arch-split-missing-mod" "a component page omitting a top-level module"
+architecture_map_expect fail bash "$work/arch-split-missing-mod" \
+  "a component page omitting a top-level module"
 
 # --- check-source-style.sh: STD-12 R26 ----------------------------------
 style_one_level="$work/style-one-level"
@@ -199,7 +211,8 @@ fi
 style_empty="$work/style-empty"
 mkdir -p "$style_empty/crates"
 expect fail check-source-style.sh "$style_empty" "a crates tree with no Rust sources"
-if ! grep -Fq "source-style: cannot scan" "$work/out" || grep -Fq "source-style: ok" "$work/out"; then
+if ! grep -Fq "source-style: cannot scan" "$work/out" ||
+  grep -Fq "source-style: ok" "$work/out"; then
   echo "check-gate: FAIL: empty crates/ did not report cannot-scan without ok" >&2
   fail=1
 fi
@@ -209,7 +222,8 @@ mkdir -p "$style_unreadable_file/crates/scribe/src"
 printf 'use super::super::foo;\n' >"$style_unreadable_file/crates/scribe/src/lib.rs"
 chmod 000 "$style_unreadable_file/crates/scribe/src/lib.rs"
 expect fail check-source-style.sh "$style_unreadable_file" "an unreadable Rust source"
-if ! grep -Fq "source-style: cannot scan" "$work/out" || grep -Fq "source-style: ok" "$work/out"; then
+if ! grep -Fq "source-style: cannot scan" "$work/out" ||
+  grep -Fq "source-style: ok" "$work/out"; then
   echo "check-gate: FAIL: unreadable file did not report cannot-scan without ok" >&2
   fail=1
 fi
@@ -220,7 +234,8 @@ mkdir -p "$style_unreadable_dir/crates/scribe/src"
 printf 'use super::super::foo;\n' >"$style_unreadable_dir/crates/scribe/src/lib.rs"
 chmod 000 "$style_unreadable_dir/crates/scribe/src"
 expect fail check-source-style.sh "$style_unreadable_dir" "an unreadable source directory"
-if ! grep -Fq "source-style: cannot scan" "$work/out" || grep -Fq "source-style: ok" "$work/out"; then
+if ! grep -Fq "source-style: cannot scan" "$work/out" ||
+  grep -Fq "source-style: ok" "$work/out"; then
   echo "check-gate: FAIL: unreadable directory did not report cannot-scan without ok" >&2
   fail=1
 fi
@@ -247,7 +262,8 @@ style_plugin_clean="$work/style-plugin-clean"
 mkdir -p "$style_plugin_clean/crates/scribe/src" "$style_plugin_clean/plugin/.orbit-plugin/tests"
 printf 'fn main() {}\n' >"$style_plugin_clean/crates/scribe/src/main.rs"
 printf 'use crate::x;\n' >"$style_plugin_clean/plugin/.orbit-plugin/tests/conformance.rs"
-expect pass check-source-style.sh "$style_plugin_clean" "a clean plugin conformance.rs beside a clean crates/"
+expect pass check-source-style.sh "$style_plugin_clean" \
+  "a clean plugin conformance.rs beside a clean crates/"
 
 # --- check-source-style.sh: STD-12 R12 and R27 ---------------------------
 style_layout="$work/style-layout"
@@ -343,7 +359,8 @@ mod inline {
 
 fn last() {}
 RS
-expect pass check-source-style.sh "$style_layout" "blank lines between header docs, mod and use blocks, items and impl methods"
+expect pass check-source-style.sh "$style_layout" \
+  "blank lines between header docs, mod and use blocks, items and impl methods"
 
 # Assert the diagnosis as well as the exit code so each case exercises its rule.
 reject_layout() {
@@ -482,9 +499,11 @@ fn separate() {}
 use self::child::Item;
 RS
 
-printf 'use std::fmt;\nuse crate::Item;\n' >"$style_plugin_clean/plugin/.orbit-plugin/tests/conformance.rs"
+printf 'use std::fmt;\nuse crate::Item;\n' \
+  >"$style_plugin_clean/plugin/.orbit-plugin/tests/conformance.rs"
 expect fail check-source-style.sh "$style_plugin_clean" "merged use groups in plugin conformance.rs"
-if ! grep -Fq "plugin/.orbit-plugin/tests/conformance.rs:2: source-style: STD-12 R27" "$work/out"; then
+if ! grep -Fq "plugin/.orbit-plugin/tests/conformance.rs:2: source-style: STD-12 R27" \
+  "$work/out"; then
   echo "check-gate: FAIL: plugin conformance fixture lacks its R27 diagnostic" >&2
   fail=1
 fi
@@ -628,7 +647,8 @@ mod inline {
     }
 }
 RS
-expect pass check-source-style.sh "$style_r22" "ordered inherent impl, unordered trait impl and skipped macro"
+expect pass check-source-style.sh "$style_r22" \
+  "ordered inherent impl, unordered trait impl and skipped macro"
 
 style_r22_with_constructor="$work/style-r22-with-constructor"
 mkdir -p "$style_r22_with_constructor/crates/example/src"
@@ -649,7 +669,8 @@ impl Record {
     }
 }
 RS
-expect pass check-source-style.sh "$style_r22_with_constructor" "receiverless with_ constructor before a plain associated function"
+expect pass check-source-style.sh "$style_r22_with_constructor" \
+  "receiverless with_ constructor before a plain associated function"
 
 style_r22_explicit_receiver="$work/style-r22-explicit-receiver"
 mkdir -p "$style_r22_explicit_receiver/crates/example/src"
@@ -664,7 +685,8 @@ impl Record {
     pub fn into_inner(self) {}
 }
 RS
-expect pass check-source-style.sh "$style_r22_explicit_receiver" "&mut self, then an explicit &'a mut Self receiver, then a self method"
+expect pass check-source-style.sh "$style_r22_explicit_receiver" \
+  "&mut self, then an explicit &'a mut Self receiver, then a self method"
 
 reject_r22() {
   local what="$1"
@@ -818,7 +840,8 @@ fn table() {}
 #[rustfmt::skip]
 fn generated() {}
 RS
-expect pass check-source-style.sh "$style_r19_accept" "rustfmt::skip with alignment and generation comments"
+expect pass check-source-style.sh "$style_r19_accept" \
+  "rustfmt::skip with alignment and generation comments"
 
 reject_layout R19 "rustfmt::skip without its comment" <<'RS'
 #[rustfmt::skip]
@@ -839,7 +862,8 @@ use std::fmt;
 
 use crate::Item;
 RS
-expect pass check-source-style.sh "$style_r16_accept" "one module per use with a nested single-module group"
+expect pass check-source-style.sh "$style_r16_accept" \
+  "one module per use with a nested single-module group"
 
 reject_layout R16 "a use brace group holding a second module" <<'RS'
 use crate::{error::CliError, output::Output};
@@ -898,7 +922,8 @@ reject_r13 "a string literal bound in a statement"
 printf 'const MANY: [&str; 2] = ["%s", "%s"];\n' "$(r13_fill 60)" "$(r13_fill 60)" >"$r13_file"
 reject_r13 "two string literals on one line"
 
-printf '// see the docs at https://example.com/%s\nfn documented() {}\n' "$(r13_fill 120)" >"$r13_file"
+printf '// see the docs at https://example.com/%s\nfn documented() {}\n' "$(r13_fill 120)" \
+  >"$r13_file"
 reject_r13 "a URL after prose in a comment"
 
 printf '// %s\nfn documented() {}\n' "$(r13_fill 120)" >"$r13_file"
@@ -909,10 +934,12 @@ reject_r13 "a long comment that is not a URL"
 r13_unicode_separator=$'\u2028'
 printf '// %s%s%s\n\nfn wide() { let _ = "%s"; }\n\nfn following() {}\n' \
   "$(r13_fill 58)" "$r13_unicode_separator" "$(r13_fill 58)" "$(r13_fill 76)" >"$r13_file"
-expect fail check-source-style.sh "$r13_root" "a 120-character comment containing U+2028 and a later wide token line"
+expect fail check-source-style.sh "$r13_root" \
+  "a 120-character comment containing U+2028 and a later wide token line"
 for line in 1 3; do
   if ! grep -Fq "lib.rs:$line: source-style: STD-12 R13" "$work/out"; then
-    echo "check-gate: FAIL: U+2028 width fixture lacks the R13 diagnostic on physical line $line" >&2
+    echo "check-gate: FAIL: U+2028 width fixture lacks the R13 diagnostic on physical line $line" \
+      >&2
     fail=1
   fi
 done
@@ -934,7 +961,7 @@ reject_r13 "a 61-character line under max_width 60"
 # The gate changes into the root, so the lookup has to use the resolved root;
 # the 61-character line above fails under max_width 60 for either spelling.
 gate_abs="$(cd "$GATES" && pwd)/check-source-style.sh"
-n=$((n + 1))
+case_count=$((case_count + 1))
 got=pass
 (cd "$work" && "$gate_abs" "$(basename "$r13_root")") >"$work/out" 2>&1 || got=fail
 if [[ "$got" != fail ]] || ! grep -Fq "STD-12 R13" "$work/out"; then
@@ -948,8 +975,10 @@ tree() {
   local root="$work/$1"
   mkdir -p "$root/crates/scribe-core/src" "$root/crates/scribe/src"
   printf '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\n' >"$root/Cargo.toml"
-  printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n' >"$root/crates/scribe-core/Cargo.toml"
-  printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\n' \
+  printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n' \
+    >"$root/crates/scribe-core/Cargo.toml"
+  printf \
+    '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\n' \
     >"$root/crates/scribe/Cargo.toml"
   printf '//! core\npub mod app;\n' >"$root/crates/scribe-core/src/lib.rs"
   printf '//! config\nuse std::fmt;\n' >"$root/crates/scribe-core/src/config.rs"
@@ -986,9 +1015,11 @@ wiring=$(tree modules-wiring)
 mkdir -p "$wiring/crates/scribe-core/src/tests"
 printf '#[cfg(test)]\nmod tests;\n' >>"$wiring/crates/scribe-core/src/lib.rs"
 printf '#[test]\nfn t() {}\n' >"$wiring/crates/scribe-core/src/tests/entry.rs"
-printf '//! Unit tests.\n\n#![expect(\n    clippy::disallowed_methods,\n    reason = "stages files"\n)]\n\n// wiring\nmod entry;\n' \
+printf \
+  '//! Unit tests.\n\n#![expect(\n    clippy::disallowed_methods,\n    reason = "stages files"\n)]\n\n// wiring\nmod entry;\n' \
   >"$wiring/crates/scribe-core/src/tests/mod.rs"
-expect pass check-test-module.sh "$wiring" "a tests/mod.rs of comments, an expectation and mod lines"
+expect pass check-test-module.sh "$wiring" \
+  "a tests/mod.rs of comments, an expectation and mod lines"
 printf '#![expect(clippy::disallowed_methods, reason = "stages files")] // wiring\nmod entry;\n' \
   >"$wiring/crates/scribe-core/src/tests/mod.rs"
 expect pass check-test-module.sh "$wiring" "a single-line expectation with a trailing comment"
@@ -1005,12 +1036,13 @@ for body in \
   $'#![allow(clippy::disallowed_methods)]\nmod entry;' \
   $'#![expect(clippy::disallowed_methods)] fn helper() {}\nmod entry;' \
   $'#![expect(\n    clippy::disallowed_methods\n)] fn helper() {}\nmod entry;'; do
-  bad=$(tree "modules-items-$n")
+  bad=$(tree "modules-items-$case_count")
   mkdir -p "$bad/crates/scribe-core/src/tests"
   printf '#[cfg(test)]\nmod tests;\n' >>"$bad/crates/scribe-core/src/lib.rs"
   printf '#[test]\nfn t() {}\n' >"$bad/crates/scribe-core/src/tests/entry.rs"
   printf '%s\n' "$body" >"$bad/crates/scribe-core/src/tests/mod.rs"
-  expect fail check-test-module.sh "$bad" "a tests/mod.rs holding $(echo "$body" | tail -n +2 | tr -s '\n ' ' ')"
+  expect fail check-test-module.sh "$bad" \
+    "a tests/mod.rs holding $(echo "$body" | tail -n +2 | tr -s '\n ' ' ')"
   if ! grep -Fq "holds more than \`mod\` declarations" "$work/out" ||
     ! grep -Fq "tests/mod.rs" "$work/out"; then
     echo "check-gate: FAIL: test-modules fixture $bad lacks its wiring-only diagnostic" >&2
@@ -1039,9 +1071,11 @@ mkdir -p "$rel/crates/scribe-core/src/app/entry/rule" "$rel/crates/scribe-core/s
 printf 'use super::entry::Entry;\n' >"$rel/crates/scribe-core/src/app/session/mod.rs"
 printf 'use super::rule::Rule;\n' >"$rel/crates/scribe-core/src/app/entry/flow.rs"
 printf 'use super::super::Command;\n' >"$rel/crates/scribe-core/src/app/entry/rule/check.rs"
-printf '//! core\npub mod app;\npub mod composition;\npub(crate) mod config;\npub(crate) mod runtime;\n#[cfg(test)]\nmod extra;\n' \
+printf \
+  '//! core\npub mod app;\npub mod composition;\npub(crate) mod config;\npub(crate) mod runtime;\n#[cfg(test)]\nmod extra;\n' \
   >"$rel/crates/scribe-core/src/lib.rs"
-expect pass check-dependency-direction.sh "$rel" "legal relative imports within an app, and the root places"
+expect pass check-dependency-direction.sh "$rel" \
+  "legal relative imports within an app, and the root places"
 
 for spec in \
   'app/entry/mod.rs|use super::session::Entry;' \
@@ -1070,10 +1104,11 @@ for spec in \
   'app/entry/mod.rs|use super::tag::{rule::*};' \
   $'app/entry/mod.rs|use super::tag::{\n    helper, // ok\n    rule::helper,\n};' \
   'app/tag/mod.rs|use crate::{app::nosuch::Command};'; do
-  bad=$(tree "rel-up-$n")
+  bad=$(tree "rel-up-$case_count")
   mkdir -p "$bad/crates/scribe-core/src/$(dirname "${spec%%|*}")"
   printf '%s\n' "${spec#*|}" >"$bad/crates/scribe-core/src/${spec%%|*}"
-  expect fail check-dependency-direction.sh "$bad" "an upward or reaching import in ${spec%%|*}: $(echo "${spec#*|}" | tr -s '\n ' ' ')"
+  expect fail check-dependency-direction.sh "$bad" \
+    "an upward or reaching import in ${spec%%|*}: $(echo "${spec#*|}" | tr -s '\n ' ' ')"
 done
 
 # The downward twins of the grouped and relative spellings above are legal.
@@ -1092,14 +1127,15 @@ for spec in \
   $'app/entry/mod.rs|use crate::{\n    config,\n    app::tag::Command,\n};' \
   'app/entry/mod.rs|use super::tag::*;' \
   'app/entry/mod.rs|use crate::{config, runtime::Ctx};'; do
-  ok=$(tree "rel-down-$n")
+  ok=$(tree "rel-down-$case_count")
   mkdir -p "$ok/crates/scribe-core/src/$(dirname "${spec%%|*}")"
   printf '%s\n' "${spec#*|}" >"$ok/crates/scribe-core/src/${spec%%|*}"
-  expect pass check-dependency-direction.sh "$ok" "a downward import in ${spec%%|*}: $(echo "${spec#*|}" | tr -s '\n ' ' ')"
+  expect pass check-dependency-direction.sh "$ok" \
+    "a downward import in ${spec%%|*}: $(echo "${spec#*|}" | tr -s '\n ' ' ')"
 done
 
 for decl in 'mod extra;' 'pub mod extra;' 'mod r#extra;' 'pub mod r#extra;'; do
-  bad=$(tree "root-$n")
+  bad=$(tree "root-$case_count")
   printf '//! core\npub mod app;\n%s\n' "$decl" >"$bad/crates/scribe-core/src/lib.rs"
   printf 'fn extra() {}\n' >"$bad/crates/scribe-core/src/extra.rs"
   expect fail check-dependency-direction.sh "$bad" "a root module declared \`$decl\` with no place"
@@ -1111,14 +1147,17 @@ done
 raw_root=$(tree root-raw-diagnostic)
 printf '//! core\npub mod app;\npub mod r#extra;\n' >"$raw_root/crates/scribe-core/src/lib.rs"
 printf 'fn extra() {}\n' >"$raw_root/crates/scribe-core/src/extra.rs"
-expect fail check-dependency-direction.sh "$raw_root" "a root module declared \`pub mod r#extra;\` with no place"
-if ! grep -Fq "lib.rs declares the root module extra, which is not one of the places" "$work/out"; then
+expect fail check-dependency-direction.sh "$raw_root" \
+  "a root module declared \`pub mod r#extra;\` with no place"
+if ! grep -Fq "lib.rs declares the root module extra, which is not one of the places" \
+  "$work/out"; then
   echo "check-gate: FAIL: raw root module lacks the canonical diagnostic" >&2
   fail=1
 fi
 raw_place=$(tree root-raw-place)
 printf '//! core\npub mod app;\npub mod r#config;\n' >"$raw_place/crates/scribe-core/src/lib.rs"
-expect pass check-dependency-direction.sh "$raw_place" "a raw spelling of a listed root place \`pub mod r#config;\`"
+expect pass check-dependency-direction.sh "$raw_place" \
+  "a raw spelling of a listed root place \`pub mod r#config;\`"
 
 # Inside scribe-store, codec/ converts bytes and does no I/O, and driver/ sets a
 # storage mechanism up: codec/ imports neither the driver nor higher
@@ -1129,29 +1168,35 @@ store_tree() {
   root=$(tree "$1")
   mkdir -p "$root/crates/scribe-store/src/store" "$root/crates/scribe-store/src/repository" \
     "$root/crates/scribe-store/src/codec" "$root/crates/scribe-store/src/driver/sqlite/schema"
-  printf '[package]\nname = "scribe-store"\nversion = "0.1.0"\n' >"$root/crates/scribe-store/Cargo.toml"
+  printf '[package]\nname = "scribe-store"\nversion = "0.1.0"\n' \
+    >"$root/crates/scribe-store/Cargo.toml"
   printf '//! store\n' >"$root/crates/scribe-store/src/lib.rs"
   printf '//! codec\n' >"$root/crates/scribe-store/src/codec/mod.rs"
-  printf '//! driver\npub(crate) mod file;\npub(crate) mod sqlite;\n' >"$root/crates/scribe-store/src/driver/mod.rs"
+  printf '//! driver\npub(crate) mod file;\npub(crate) mod sqlite;\n' \
+    >"$root/crates/scribe-store/src/driver/mod.rs"
   printf '//! files\nuse crate::error::Result;\n' >"$root/crates/scribe-store/src/driver/file.rs"
-  printf '//! sqlite\npub(crate) mod schema;\nuse cw_sqlite::Db;\n' >"$root/crates/scribe-store/src/driver/sqlite/mod.rs"
+  printf '//! sqlite\npub(crate) mod schema;\nuse cw_sqlite::Db;\n' \
+    >"$root/crates/scribe-store/src/driver/sqlite/mod.rs"
   printf '//! schema\nconst V1: &str = "CREATE TABLE t (a TEXT) STRICT;";\n' \
     >"$root/crates/scribe-store/src/driver/sqlite/schema/mod.rs"
   echo "$root"
 }
 store=$(store_tree store-clean)
-expect pass check-dependency-direction.sh "$store" "a store whose codec does no I/O and whose driver imports nothing above it"
+expect pass check-dependency-direction.sh "$store" \
+  "a store whose codec does no I/O and whose driver imports nothing above it"
 missing=$(store_tree store-codec-missing)
 mv "$missing/crates/scribe-store/src/codec/mod.rs" "$missing/crates/scribe-store/src/codec/other.rs"
 expect fail check-dependency-direction.sh "$missing" "a store without codec/mod.rs"
 
 # Lower units cannot import the file-store legacy unit.
 for file in driver/mod.rs codec/mod.rs contract/entry.rs; do
-  for import in 'use crate::legacy::import;' 'use crate::{legacy::archive, error::Error};' 'fn f() { crate::legacy::forget::scrub(); }'; do
-    bad=$(store_tree "store-legacy-$n")
+  for import in 'use crate::legacy::import;' 'use crate::{legacy::archive, error::Error};' \
+    'fn f() { crate::legacy::forget::scrub(); }'; do
+    bad=$(store_tree "store-legacy-$case_count")
     mkdir -p "$bad/crates/scribe-store/src/contract"
     printf '%s\n' "$import" >"$bad/crates/scribe-store/src/$file"
-    expect fail check-dependency-direction.sh "$bad" "lower store unit $file importing legacy: $import"
+    expect fail check-dependency-direction.sh "$bad" \
+      "lower store unit $file importing legacy: $import"
   done
 done
 
@@ -1160,10 +1205,10 @@ for edge in contract:error error:digest error:redact digest:redact redact:digest
   digest:driver redact:driver repository:legacy legacy:store; do
   lower=${edge%:*}
   higher=${edge#*:}
-  bad=$(store_tree "store-order-$n")
+  bad=$(store_tree "store-order-$case_count")
   mkdir -p "$bad/crates/scribe-store/src/contract" "$bad/crates/scribe-store/src/legacy"
   case "$lower" in
-    contract|repository|legacy) file="$lower/mod.rs" ;;
+    contract | repository | legacy) file="$lower/mod.rs" ;;
     *) file="$lower.rs" ;;
   esac
   printf 'use crate::%s;\n' "$higher" >"$bad/crates/scribe-store/src/$file"
@@ -1185,20 +1230,25 @@ expect pass check-dependency-direction.sh "$ok" "downward imports in the store o
 # grouped, inline and root-alias paths.
 for file in codec/mod.rs codec/entry.rs; do
   for import in 'use crate::driver::files;' 'use cw_fs::Cap;' \
-    'use cw_sqlite::Db;' 'use crate::store::export;' 'use crate::repository::ids;' 'use crate::Store;' \
-    'use crate::{error::Error, driver::{files, sqlite}};' 'fn f() { crate::driver::file::read(); }' \
-    $'use crate::{\n    error::Error,\n    store::export,\n};' 'pub (crate) use crate::driver::{files};' \
+    'use cw_sqlite::Db;' 'use crate::store::export;' 'use crate::repository::ids;' \
+    'use crate::Store;' \
+    'use crate::{error::Error, driver::{files, sqlite}};' \
+    'fn f() { crate::driver::file::read(); }' \
+    $'use crate::{\n    error::Error,\n    store::export,\n};' \
+    'pub (crate) use crate::driver::{files};' \
     'fn f(s: &crate::Store) {}'; do
-    bad=$(store_tree "store-codec-$n")
+    bad=$(store_tree "store-codec-$case_count")
     printf '%s\n' "$import" >"$bad/crates/scribe-store/src/$file"
-    expect fail check-dependency-direction.sh "$bad" "a store $file with: $(echo "$import" | tr -s '\n ' ' ')"
+    expect fail check-dependency-direction.sh "$bad" \
+      "a store $file with: $(echo "$import" | tr -s '\n ' ' ')"
   done
 done
-for clean_import in 'use crate::error::{Error, Result};' 'use crate::{error::Error, session::SessionRecord};' \
+for clean_import in 'use crate::error::{Error, Result};' \
+  'use crate::{error::Error, session::SessionRecord};' \
   'use super::log::check_log;' 'use crate::StoreTag;' $'/*\nuse crate::driver::files;\n*/' \
   '// use crate::store::export;' 'const TEXT: &str = "use crate::Store;";' \
   'struct Example { files: Vec<String> }' 'fn f(files: usize) { let files = files + 1; }'; do
-  ok=$(store_tree "store-codec-near-$n")
+  ok=$(store_tree "store-codec-near-$case_count")
   printf '%s\n' "$clean_import" >"$ok/crates/scribe-store/src/codec/mod.rs"
   expect pass check-dependency-direction.sh "$ok" "a store codec with: $clean_import"
 done
@@ -1207,7 +1257,7 @@ done
 # Check the diagnostic as well as the exit status: blanking must keep lines.
 for prefix in '// glob dir/*' 'const P: &str = "/*";' \
   'const P: &str = r#"/*"#;' 'const P: &str = "escaped \" /*";'; do
-  bad=$(store_tree "store-lex-$n")
+  bad=$(store_tree "store-lex-$case_count")
   printf '%s\nuse crate::{error::Error, driver::files};\n/* trailing note */\n' "$prefix" \
     >"$bad/crates/scribe-store/src/codec/mod.rs"
   expect fail check-dependency-direction.sh "$bad" "a live import after $prefix"
@@ -1216,7 +1266,7 @@ for prefix in '// glob dir/*' 'const P: &str = "/*";' \
     fail=1
   fi
 done
-ok=$(store_tree "store-nested-lex-$n")
+ok=$(store_tree "store-nested-lex-$case_count")
 printf '%s\n' '/* outer /* inner */' 'use crate::{error::Error, driver::files};' '*/' \
   >"$ok/crates/scribe-store/src/codec/mod.rs"
 expect pass check-dependency-direction.sh "$ok" "a grouped import inside nested block comments"
@@ -1225,9 +1275,10 @@ printf '%s\n' 'const TEXT: &str = r#"' 'use crate::{error::Error, driver::files}
 expect pass check-dependency-direction.sh "$ok" "a grouped import inside a raw string"
 
 # A relative path resolves from the file it is in.
-for spec in 'codec/mod.rs|use super::driver::files;' 'codec/entry.rs|use super::super::driver::files;' \
+for spec in 'codec/mod.rs|use super::driver::files;' \
+  'codec/entry.rs|use super::super::driver::files;' \
   'codec/entry.rs|use super::super::Store;'; do
-  bad=$(store_tree "store-codec-rel-$n")
+  bad=$(store_tree "store-codec-rel-$case_count")
   printf '%s\n' "${spec#*|}" >"$bad/crates/scribe-store/src/${spec%%|*}"
   expect fail check-dependency-direction.sh "$bad" "a store ${spec%%|*} with: ${spec#*|}"
   if ! grep -Fq "codec/ converts bytes and does no I/O" "$work/out"; then
@@ -1239,10 +1290,12 @@ done
 # A root re-export resolves to the unit it names: codec/ reaching store/ or Store
 # through one fails.
 alias_bad=$(store_tree store-codec-alias)
-printf '//! store\nmod store;\npub use crate::store::tx::FixtureRow;\n' >"$alias_bad/crates/scribe-store/src/lib.rs"
+printf '//! store\nmod store;\npub use crate::store::tx::FixtureRow;\n' \
+  >"$alias_bad/crates/scribe-store/src/lib.rs"
 printf '//! transaction\npub struct FixtureRow;\n' >"$alias_bad/crates/scribe-store/src/store/tx.rs"
 printf 'use crate::FixtureRow;\n' >"$alias_bad/crates/scribe-store/src/codec/mod.rs"
-expect fail check-dependency-direction.sh "$alias_bad" "a store codec importing store/ through a root re-export"
+expect fail check-dependency-direction.sh "$alias_bad" \
+  "a store codec importing store/ through a root re-export"
 if ! grep -Fq "codec/ converts bytes and does no I/O" "$work/out"; then
   echo "check-gate: FAIL: missing codec/ diagnostic through a root re-export" >&2
   fail=1
@@ -1250,10 +1303,11 @@ fi
 
 # driver/: each import fails in any file of the unit.
 for file in driver/mod.rs driver/sqlite/mod.rs driver/sqlite/schema/mod.rs; do
-  for import in 'use crate::store::export;' 'use crate::repository::ids;' 'use crate::codec::FORMAT;' \
+  for import in 'use crate::store::export;' 'use crate::repository::ids;' \
+    'use crate::codec::FORMAT;' \
     'use crate::Store;' 'use crate::{error::Result, codec::encode_entry};' \
     'fn f() { crate::store::export::put(); }' 'fn f(s: &crate::Store) {}'; do
-    bad=$(store_tree "store-driver-$n")
+    bad=$(store_tree "store-driver-$case_count")
     printf '%s\n' "$import" >>"$bad/crates/scribe-store/src/$file"
     expect fail check-dependency-direction.sh "$bad" "a store $file with: $import"
     if ! grep -Fq "driver/ sets a storage mechanism up" "$work/out"; then
@@ -1262,71 +1316,78 @@ for file in driver/mod.rs driver/sqlite/mod.rs driver/sqlite/schema/mod.rs; do
     fi
   done
 done
-for clean_import in 'use crate::error::{Error, Result};' 'use crate::driver::sqlite::DEFAULT_LOCK_WAIT;' \
+for clean_import in 'use crate::error::{Error, Result};' \
+  'use crate::driver::sqlite::DEFAULT_LOCK_WAIT;' \
   'use super::files;' '// use crate::store::export;' 'struct StoreRoot;'; do
-  ok=$(store_tree "store-driver-near-$n")
+  ok=$(store_tree "store-driver-near-$case_count")
   printf '%s\n' "$clean_import" >>"$ok/crates/scribe-store/src/driver/sqlite/mod.rs"
   expect pass check-dependency-direction.sh "$ok" "a store driver/sqlite with: $clean_import"
 done
 
 # A repository handle cannot depend on store/, legacy/ or Store.
-for file in mod.rs message.rs document.rs stamp.rs tombstone.rs entry.rs proposal.rs tag.rs mark.rs pickup.rs \
+for file in mod.rs message.rs document.rs stamp.rs tombstone.rs entry.rs proposal.rs tag.rs \
+  mark.rs pickup.rs \
   group/mod.rs group/membership.rs group/nested/row.rs \
   session/mod.rs session/row.rs session/nested/row.rs \
   memory/mod.rs memory/row.rs memory/nested/row.rs; do
-  for import in 'use crate::store::export;' 'use crate::{store, error::Error};' 'use crate::Store;' 'fn f(s: &Store) {}'; do
-    bad=$(store_tree "store-folded-$n")
+  for import in 'use crate::store::export;' 'use crate::{store, error::Error};' \
+    'use crate::Store;' 'fn f(s: &Store) {}'; do
+    bad=$(store_tree "store-folded-$case_count")
     path="$bad/crates/scribe-store/src/repository/$file"
     mkdir -p "$(dirname "$path")"
     printf '%s\n' "$import" >"$path"
     expect fail check-dependency-direction.sh "$bad" "repository/$file with: $import"
   done
-  ok=$(store_tree "store-folded-clean-$n")
+  ok=$(store_tree "store-folded-clean-$case_count")
   path="$ok/crates/scribe-store/src/repository/$file"
   mkdir -p "$(dirname "$path")"
-  printf '%s\n' 'use crate::driver::sqlite::Conn;' '// Store and crate::store are mentions in a comment' >"$path"
+  printf '%s\n' 'use crate::driver::sqlite::Conn;' \
+    '// Store and crate::store are mentions in a comment' >"$path"
   expect pass check-dependency-direction.sh "$ok" "repository/$file using the driver"
 done
 for import in 'use crate::legacy::forget;' 'use crate::{legacy as old, error::Error};' \
   'use super::super::legacy::forget;' 'fn f() { crate::legacy::forget::scrub_entry(); }'; do
-  bad=$(store_tree "store-repository-legacy-$n")
+  bad=$(store_tree "store-repository-legacy-$case_count")
   printf '%s\n' "$import" >"$bad/crates/scribe-store/src/repository/entry.rs"
   expect fail check-dependency-direction.sh "$bad" "a repository handle with: $import"
 done
 for import in 'impl Store {}' 'use crate::Store as Root;' 'use crate::store::tx::ImportFacts;'; do
-  bad=$(store_tree "store-legacy-dependency-$n")
+  bad=$(store_tree "store-legacy-dependency-$case_count")
   mkdir -p "$bad/crates/scribe-store/src/legacy"
   printf '%s\n' "$import" >"$bad/crates/scribe-store/src/legacy/import.rs"
   expect fail check-dependency-direction.sh "$bad" "legacy import with: $import"
 done
-ok=$(store_tree "store-legacy-repository-$n")
+ok=$(store_tree "store-legacy-repository-$case_count")
 mkdir -p "$ok/crates/scribe-store/src/legacy"
 printf '%s\n' 'use crate::repository::documents;' >"$ok/crates/scribe-store/src/legacy/import.rs"
 printf '%s\n' 'use crate::legacy::import;' >"$ok/crates/scribe-store/src/store/tx.rs"
-expect pass check-dependency-direction.sh "$ok" "write composition using legacy and legacy using a repository"
+expect pass check-dependency-direction.sh "$ok" \
+  "write composition using legacy and legacy using a repository"
 
 for path in repository/sessions.rs repository/sessions/export.rs repository/memory.rs; do
-  bad=$(store_tree "store-retired-store-path-$n")
+  bad=$(store_tree "store-retired-store-path-$case_count")
   mkdir -p "$(dirname "$bad/crates/scribe-store/src/$path")"
   touch "$bad/crates/scribe-store/src/$path"
   expect fail check-dependency-direction.sh "$bad" "a retired repository path $path"
 done
 
 # Store-wide code may use folded repositories.
-ok=$(store_tree "store-export-leaf-$n")
+ok=$(store_tree "store-export-leaf-$case_count")
 printf 'use crate::driver::sqlite::Conn;\n' >"$ok/crates/scribe-store/src/repository/document.rs"
-printf 'pub(crate) use crate::repository::document::moved;\n' >"$ok/crates/scribe-store/src/store/mod.rs"
+printf 'pub(crate) use crate::repository::document::moved;\n' \
+  >"$ok/crates/scribe-store/src/store/mod.rs"
 expect pass check-dependency-direction.sh "$ok" "store/ re-exporting a repository leaf"
 
 # Only driver/sqlite/ names cw-sqlite and rusqlite.
-for file in driver/file.rs driver/mod.rs codec/mod.rs repository/id.rs legacy/import.rs store/tx.rs; do
-  bad=$(store_tree "store-sqlite-$n")
+for file in driver/file.rs driver/mod.rs codec/mod.rs repository/id.rs legacy/import.rs \
+  store/tx.rs; do
+  bad=$(store_tree "store-sqlite-$case_count")
   mkdir -p "$(dirname "$bad/crates/scribe-store/src/$file")"
   printf 'use cw_sqlite::rusqlite::Connection;\n' >>"$bad/crates/scribe-store/src/$file"
   expect fail check-dependency-direction.sh "$bad" "rusqlite named in $file"
 done
 for file in driver/sqlite/scope.rs driver/sqlite/mod.rs; do
-  ok=$(store_tree "store-sqlite-ok-$n")
+  ok=$(store_tree "store-sqlite-ok-$case_count")
   printf 'use cw_sqlite::rusqlite::Connection;\n' >"$ok/crates/scribe-store/src/$file"
   expect pass check-dependency-direction.sh "$ok" "rusqlite named in $file"
 done
@@ -1357,7 +1418,7 @@ for stmt in 'CREATE TABLE t (a TEXT) STRICT;' 'ALTER TABLE t ADD COLUMN b TEXT;'
   $'CREATE\n    TABLE t (a TEXT);' 'CREATE\nTABLE t (a TEXT);' 'ALTER\tTABLE t ADD COLUMN b TEXT;' \
   $'DROP \\\n    INDEX t_a;' 'create\x0atable t (a TEXT);' \
   'select 1;\nCREATE TABLE t (a TEXT);' 'select 1;\tdrop table t;'; do
-  bad=$(store_tree "store-schema-$n")
+  bad=$(store_tree "store-schema-$case_count")
   printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/store/tx.rs"
   expect fail check-dependency-direction.sh "$bad" "store/tx.rs holding: $stmt"
   if ! grep -Fq "belongs in a step under scribe-store's driver/sqlite/schema/" "$work/out"; then
@@ -1368,36 +1429,42 @@ for stmt in 'CREATE TABLE t (a TEXT) STRICT;' 'ALTER TABLE t ADD COLUMN b TEXT;'
     echo "check-gate: FAIL: missing offending source line for $stmt" >&2
     fail=1
   fi
-  ok=$(store_tree "store-schema-ok-$n")
-  printf 'pub(super) const S: &str = "%s";\n' "$stmt" >"$ok/crates/scribe-store/src/driver/sqlite/schema/docs.rs"
+  ok=$(store_tree "store-schema-ok-$case_count")
+  printf 'pub(super) const S: &str = "%s";\n' "$stmt" \
+    >"$ok/crates/scribe-store/src/driver/sqlite/schema/docs.rs"
   expect pass check-dependency-direction.sh "$ok" "driver/sqlite/schema/docs.rs holding: $stmt"
 done
 # A single-quoted value is data, but DDL around one is still DDL.
 for stmt in "SELECT 'x'; create table t (a text);" "SELECT 'it''s'; DROP TABLE t;" \
   "SELECT '''' ; Create Table t (a text);" "-- it's\nCREATE TABLE t (a TEXT);" \
   "SELECT 'create table'; ALTER TABLE t ADD COLUMN b TEXT;"; do
-  bad=$(store_tree "store-schema-quoted-$n")
+  bad=$(store_tree "store-schema-quoted-$case_count")
   printf 'const S: &str = "%s";\n' "$stmt" >"$bad/crates/scribe-store/src/store/tx.rs"
-  expect fail check-dependency-direction.sh "$bad" "store/tx.rs holding DDL beside a quoted value: $stmt"
+  expect fail check-dependency-direction.sh "$bad" \
+    "store/tx.rs holding DDL beside a quoted value: $stmt"
 done
 # An apostrophe inside a double-quoted identifier must not start a single-
 # quoted value that hides later DDL. Keep the same SQL allowed in migrations.
 identifier_stmt=$'SELECT 1 AS \\"it\'s\\"; CREATE TABLE t (value TEXT DEFAULT \'hello\');'
-bad=$(store_tree "store-schema-quoted-identifier-$n")
+bad=$(store_tree "store-schema-quoted-identifier-$case_count")
 printf 'const S: &str = "%s";\n' "$identifier_stmt" >"$bad/crates/scribe-store/src/store/tx.rs"
 expect fail check-dependency-direction.sh "$bad" "DDL after an apostrophe-bearing quoted identifier"
 if ! grep -Fq "belongs in a step under scribe-store's driver/sqlite/schema/" "$work/out"; then
   echo "check-gate: FAIL: quoted-identifier fixture lacks the schema-statement diagnostic" >&2
   fail=1
 fi
-ok=$(store_tree "store-schema-quoted-identifier-ok-$n")
-printf 'const S: &str = "SELECT '\''create table'\'';";\n' >"$ok/crates/scribe-store/src/store/tx.rs"
+ok=$(store_tree "store-schema-quoted-identifier-ok-$case_count")
+printf 'const S: &str = "SELECT '\''create table'\'';";\n' \
+  >"$ok/crates/scribe-store/src/store/tx.rs"
 expect pass check-dependency-direction.sh "$ok" "a schema keyword inside a single-quoted value"
-ok=$(store_tree "store-schema-quoted-identifier-migration-$n")
-printf 'pub(super) const S: &str = "%s";\n' "$identifier_stmt" >"$ok/crates/scribe-store/src/driver/sqlite/schema/docs.rs"
-expect pass check-dependency-direction.sh "$ok" "DDL after an apostrophe-bearing quoted identifier in a migration"
+ok=$(store_tree "store-schema-quoted-identifier-migration-$case_count")
+printf 'pub(super) const S: &str = "%s";\n' "$identifier_stmt" \
+  >"$ok/crates/scribe-store/src/driver/sqlite/schema/docs.rs"
+expect pass check-dependency-direction.sh "$ok" \
+  "DDL after an apostrophe-bearing quoted identifier in a migration"
 bad=$(store_tree "store-schema-source-line")
-printf 'const S: &str = "select 1;\nCREATE TABLE t (a TEXT);";\n' >"$bad/crates/scribe-store/src/store/tx.rs"
+printf 'const S: &str = "select 1;\nCREATE TABLE t (a TEXT);";\n' \
+  >"$bad/crates/scribe-store/src/store/tx.rs"
 expect fail check-dependency-direction.sh "$bad" "DDL on the second line of a literal"
 if ! grep -Fq 'store/tx.rs:2:CREATE TABLE t (a TEXT);";' "$work/out"; then
   echo "check-gate: FAIL: schema diagnostic did not retain the offending source line" >&2
@@ -1419,22 +1486,25 @@ for text in '// CREATE TABLE t (a TEXT);' '// create table t (a text);' \
   "const S: &str = r#\"SELECT 'alter table x' FROM t;\"#;" \
   $'const S: &str = "SELECT \'create\\ntable\' FROM t;";' \
   "const S: &str = \"SELECT 'x' FROM t WHERE a = 'create table';\";"; do
-  ok=$(store_tree "store-schema-near-$n")
+  ok=$(store_tree "store-schema-near-$case_count")
   printf '%s\n' "$text" >"$ok/crates/scribe-store/src/store/tx.rs"
   expect pass check-dependency-direction.sh "$ok" "store/tx.rs holding: $text"
 done
 
 # scribe-store opens, configures and migrates scribe.db only through cw-sqlite.
-for pragma in 'PRAGMA journal_mode = WAL' 'PRAGMA synchronous = FULL' 'PRAGMA user_version = 1' 'conn.busy_timeout(wait)'; do
-  bad=$(store_tree "store-pragma-$n")
+for pragma in 'PRAGMA journal_mode = WAL' 'PRAGMA synchronous = FULL' 'PRAGMA user_version = 1' \
+  'conn.busy_timeout(wait)'; do
+  bad=$(store_tree "store-pragma-$case_count")
   printf '//! store\nlet _ = "%s";\n' "$pragma" >"$bad/crates/scribe-store/src/store/mod.rs"
-  expect fail check-dependency-direction.sh "$bad" "scribe-store store/mod.rs setting $pragma directly"
+  expect fail check-dependency-direction.sh "$bad" \
+    "scribe-store store/mod.rs setting $pragma directly"
 done
 
 # --- check-dependency-direction.sh: unit import cycles & in-layer order (STD-02 R6, R39) ---
 # The directory itself is retired, along with the flat db and seed files.
-for retired in crates/scribe-store/src/db crates/scribe-store/src/db.rs crates/scribe-store/src/seed.rs; do
-  bad=$(store_tree "store-retired-$n")
+for retired in crates/scribe-store/src/db crates/scribe-store/src/db.rs \
+  crates/scribe-store/src/seed.rs; do
+  bad=$(store_tree "store-retired-$case_count")
   if [[ "$retired" == */db ]]; then
     mkdir "$bad/$retired"
   else
@@ -1451,7 +1521,8 @@ done
 cyc_crate=$(tree cycle-crate-bad)
 printf '[package]\nname = "scribe-core"\n\n[dependencies]\nscribe = { path = "../scribe" }\n' \
   >"$cyc_crate/crates/scribe-core/Cargo.toml"
-expect fail check-dependency-direction.sh "$cyc_crate" "a crate-level import cycle (scribe <-> scribe-core)"
+expect fail check-dependency-direction.sh "$cyc_crate" \
+  "a crate-level import cycle (scribe <-> scribe-core)"
 if ! grep -Fq "crate import cycle:" "$work/out"; then
   echo "check-gate: FAIL: missing crate import cycle diagnostic" >&2
   fail=1
@@ -1474,10 +1545,15 @@ for scribe_dep in \
     $'[build-dependencies]\nscribe = { path = "../scribe" }\n'; do
     n_scribe=$((n_scribe + 1))
     mixed=$(tree "cycle-crate-mixed-$n_scribe")
-    printf '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\n\n[workspace.dependencies]\nrenamed-core = { path = "crates/scribe-core", package = "scribe-core" }\n' >"$mixed/Cargo.toml"
-    printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n%s' "$scribe_dep" >"$mixed/crates/scribe/Cargo.toml"
-    printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n%s' "$core_dep" >"$mixed/crates/scribe-core/Cargo.toml"
-    expect fail check-dependency-direction.sh "$mixed" "a crate cycle through mixed dependency forms ($n_scribe)"
+    printf \
+      '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\n\n[workspace.dependencies]\nrenamed-core = { path = "crates/scribe-core", package = "scribe-core" }\n' \
+      >"$mixed/Cargo.toml"
+    printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n%s' "$scribe_dep" \
+      >"$mixed/crates/scribe/Cargo.toml"
+    printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n%s' "$core_dep" \
+      >"$mixed/crates/scribe-core/Cargo.toml"
+    expect fail check-dependency-direction.sh "$mixed" \
+      "a crate cycle through mixed dependency forms ($n_scribe)"
     if ! grep -Fq "crate import cycle:" "$work/out"; then
       echo "check-gate: FAIL: missing crate import cycle diagnostic for mixed forms ($n_scribe)" >&2
       cat "$work/out" >&2
@@ -1488,7 +1564,8 @@ done
 
 # Quoted structural keys, whitespace in target headers and root workspace
 # dotted declarations resolve to the same package as their conventional forms.
-for form in quoted-inline quoted-dotted quoted-top-dotted quoted-subtable quoted-attr-subkey spaced-target workspace-dotted workspace-top-dotted workspace-table; do
+for form in quoted-inline quoted-dotted quoted-top-dotted quoted-subtable quoted-attr-subkey \
+  spaced-target workspace-dotted workspace-top-dotted workspace-table; do
   for package in rusqlite serde; do
     fixture=$(tree "dependency-spelling-$form-$package")
     case "$form" in
@@ -1506,22 +1583,32 @@ $package.\"version\" = '1'" ;;
       spaced-target) decl="[target . 'cfg(unix)' . \"dependencies\"]
 $package = '1'" ;;
       workspace-top-dotted)
-        printf 'workspace.members = ["crates/scribe", "crates/scribe-core"]\nworkspace.dependencies.sql = { version = "1", package = "%s" }\n' "$package" >"$fixture/Cargo.toml"
+        printf \
+          'workspace.members = ["crates/scribe", "crates/scribe-core"]\nworkspace.dependencies.sql = { version = "1", package = "%s" }\n' \
+          "$package" >"$fixture/Cargo.toml"
         decl="[dependencies]
-sql.'workspace' = true" ;;
-      workspace-dotted|workspace-table)
+sql.'workspace' = true"
+        ;;
+      workspace-dotted | workspace-table)
         if [[ "$form" == workspace-dotted ]]; then
-          printf '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\ndependencies.sql = { version = "1", package = "%s" }\n' "$package" >"$fixture/Cargo.toml"
+          printf \
+            '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\ndependencies.sql = { version = "1", package = "%s" }\n' \
+            "$package" >"$fixture/Cargo.toml"
         else
-          printf '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\n[workspace.dependencies]\nsql = { version = "1", package = "%s" }\n' "$package" >"$fixture/Cargo.toml"
+          printf \
+            '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\n[workspace.dependencies]\nsql = { version = "1", package = "%s" }\n' \
+            "$package" >"$fixture/Cargo.toml"
         fi
         decl="[dependencies]
-sql.'workspace' = true" ;;
+sql.'workspace' = true"
+        ;;
     esac
     if [[ "$form" == quoted-top-dotted ]]; then
-      printf '%s\n\n[package]\nname = "scribe"\nversion = "0.1.0"\n' "$decl" >"$fixture/crates/scribe/Cargo.toml"
+      printf '%s\n\n[package]\nname = "scribe"\nversion = "0.1.0"\n' "$decl" \
+        >"$fixture/crates/scribe/Cargo.toml"
     else
-      printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n%s\n' "$decl" >"$fixture/crates/scribe/Cargo.toml"
+      printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n%s\n' "$decl" \
+        >"$fixture/crates/scribe/Cargo.toml"
     fi
     if [[ "$package" == rusqlite ]]; then
       expect fail check-dependency-direction.sh "$fixture" "$form resolves banned rusqlite"
@@ -1540,24 +1627,30 @@ done
 # A root `workspace.dependencies.<alias>` written as top-level dotted keys
 # (no [workspace] header) names the package a member inherits (ORB-29129).
 cyc_quoted=$(tree cycle-crate-quoted-subkey)
-printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nscribe."path" = "../scribe"\n' \
+printf \
+  '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nscribe."path" = "../scribe"\n' \
   >"$cyc_quoted/crates/scribe-core/Cargo.toml"
-expect fail check-dependency-direction.sh "$cyc_quoted" "a crate cycle closed by a quoted dotted subkey"
+expect fail check-dependency-direction.sh "$cyc_quoted" \
+  "a crate cycle closed by a quoted dotted subkey"
 if ! grep -Fq "crate import cycle:" "$work/out"; then
   echo "check-gate: FAIL: missing crate import cycle diagnostic for a quoted dotted subkey" >&2
   fail=1
 fi
 cyc_quoted_ok=$(tree cycle-crate-quoted-subkey-clean)
-printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nserde."version" = "1"\n' \
+printf \
+  '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nserde."version" = "1"\n' \
   >"$cyc_quoted_ok/crates/scribe-core/Cargo.toml"
 expect pass check-dependency-direction.sh "$cyc_quoted_ok" "an acyclic quoted dotted subkey"
 
 cyc_ws_top=$(tree cycle-workspace-top-dotted)
-printf 'workspace.members = ["crates/scribe", "crates/scribe-core"]\nworkspace.dependencies.back = { path = "crates/scribe", package = "scribe" }\n' \
+printf \
+  'workspace.members = ["crates/scribe", "crates/scribe-core"]\nworkspace.dependencies.back = { path = "crates/scribe", package = "scribe" }\n' \
   >"$cyc_ws_top/Cargo.toml"
-printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nback.workspace = true\n' \
+printf \
+  '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nback.workspace = true\n' \
   >"$cyc_ws_top/crates/scribe-core/Cargo.toml"
-expect fail check-dependency-direction.sh "$cyc_ws_top" "a crate cycle through a top-level workspace.dependencies alias"
+expect fail check-dependency-direction.sh "$cyc_ws_top" \
+  "a crate cycle through a top-level workspace.dependencies alias"
 if ! grep -Fq "crate import cycle:" "$work/out"; then
   echo "check-gate: FAIL: missing crate import cycle diagnostic for a top-level workspace alias" >&2
   sed 's/^/  | /' "$work/out" >&2
@@ -1568,11 +1661,14 @@ fi
 # [package.metadata] is metadata, not a workspace dependency (ORB-29133): it
 # must neither mask a banned crate / cycle edge nor taint a clean alias.
 meta_masked=$(tree cycle-workspace-metadata-masked)
-printf '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\n\n[workspace.dependencies]\nback = { path = "crates/scribe", package = "scribe" }\n\n[workspace.metadata]\nworkspace.dependencies.back = { package = "serde" }\n' \
+printf \
+  '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\n\n[workspace.dependencies]\nback = { path = "crates/scribe", package = "scribe" }\n\n[workspace.metadata]\nworkspace.dependencies.back = { package = "serde" }\n' \
   >"$meta_masked/Cargo.toml"
-printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nback.workspace = true\n' \
+printf \
+  '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nback.workspace = true\n' \
   >"$meta_masked/crates/scribe-core/Cargo.toml"
-expect fail check-dependency-direction.sh "$meta_masked" "a crate cycle masked by [workspace.metadata] still fails"
+expect fail check-dependency-direction.sh "$meta_masked" \
+  "a crate cycle masked by [workspace.metadata] still fails"
 if ! grep -Fq "crate import cycle:" "$work/out"; then
   echo "check-gate: FAIL: missing crate import cycle diagnostic for a [workspace.metadata] mask" >&2
   sed 's/^/  | /' "$work/out" >&2
@@ -1580,21 +1676,26 @@ if ! grep -Fq "crate import cycle:" "$work/out"; then
 fi
 
 meta_clean=$(tree workspace-metadata-clean)
-printf '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\n\n[workspace.dependencies]\nmydep = { path = "crates/scribe-core", package = "scribe-core" }\n\n[workspace.metadata]\nworkspace.dependencies.mydep = { package = "rusqlite" }\n' \
+printf \
+  '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\n\n[workspace.dependencies]\nmydep = { path = "crates/scribe-core", package = "scribe-core" }\n\n[workspace.metadata]\nworkspace.dependencies.mydep = { package = "rusqlite" }\n' \
   >"$meta_clean/Cargo.toml"
 printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nmydep.workspace = true\n' \
   >"$meta_clean/crates/scribe/Cargo.toml"
-expect pass check-dependency-direction.sh "$meta_clean" "a clean alias with a [workspace.metadata] rusqlite mask"
+expect pass check-dependency-direction.sh "$meta_clean" \
+  "a clean alias with a [workspace.metadata] rusqlite mask"
 
 pkgmeta_masked=$(tree cycle-package-metadata-masked)
 rm -rf "$pkgmeta_masked/crates/scribe"
 mkdir -p "$pkgmeta_masked/src"
 printf 'fn main() {}\n' >"$pkgmeta_masked/src/main.rs"
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "crates/scribe-core" }\n\n[workspace]\nmembers = ["crates/scribe-core"]\n\n[workspace.dependencies]\nback = { path = ".", package = "scribe" }\n\n[package.metadata]\nworkspace.dependencies.back = { package = "serde" }\n' \
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "crates/scribe-core" }\n\n[workspace]\nmembers = ["crates/scribe-core"]\n\n[workspace.dependencies]\nback = { path = ".", package = "scribe" }\n\n[package.metadata]\nworkspace.dependencies.back = { package = "serde" }\n' \
   >"$pkgmeta_masked/Cargo.toml"
-printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nback.workspace = true\n' \
+printf \
+  '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nback.workspace = true\n' \
   >"$pkgmeta_masked/crates/scribe-core/Cargo.toml"
-expect fail check-dependency-direction.sh "$pkgmeta_masked" "a crate cycle masked by [package.metadata] still fails"
+expect fail check-dependency-direction.sh "$pkgmeta_masked" \
+  "a crate cycle masked by [package.metadata] still fails"
 if ! grep -Fq "crate import cycle:" "$work/out"; then
   echo "check-gate: FAIL: missing crate import cycle diagnostic for a [package.metadata] mask" >&2
   sed 's/^/  | /' "$work/out" >&2
@@ -1605,9 +1706,11 @@ pkgmeta_clean=$(tree package-metadata-clean)
 rm -rf "$pkgmeta_clean/crates/scribe"
 mkdir -p "$pkgmeta_clean/src"
 printf 'fn main() {}\n' >"$pkgmeta_clean/src/main.rs"
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nmydep.workspace = true\n\n[workspace]\nmembers = ["crates/scribe-core"]\n\n[workspace.dependencies]\nmydep = { path = "crates/scribe-core", package = "scribe-core" }\n\n[package.metadata]\nworkspace.dependencies.mydep = { package = "rusqlite" }\n' \
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nmydep.workspace = true\n\n[workspace]\nmembers = ["crates/scribe-core"]\n\n[workspace.dependencies]\nmydep = { path = "crates/scribe-core", package = "scribe-core" }\n\n[package.metadata]\nworkspace.dependencies.mydep = { package = "rusqlite" }\n' \
   >"$pkgmeta_clean/Cargo.toml"
-expect pass check-dependency-direction.sh "$pkgmeta_clean" "a clean alias with a [package.metadata] rusqlite mask"
+expect pass check-dependency-direction.sh "$pkgmeta_clean" \
+  "a clean alias with a [package.metadata] rusqlite mask"
 
 # Top-level multiline arrays and multiline strings whose continuation lines
 # begin with `[` must not clear top-level state (`top`) before subsequent
@@ -1615,19 +1718,27 @@ expect pass check-dependency-direction.sh "$pkgmeta_clean" "a clean alias with a
 for ml_kind in array basic-str literal-str; do
   case "$ml_kind" in
     array)
-      ml_val=$'workspace.metadata.grid = [\n  ["a"],\n]' ;;
+      ml_val=$'workspace.metadata.grid = [\n  ["a"],\n]'
+      ;;
     basic-str)
-      ml_val=$'workspace.metadata.note = """\n[note]\nworkspace.dependencies.clean = { package = "rusqlite" }\n"""' ;;
+      ml_val=$'workspace.metadata.note = """\n[note]\n'
+      ml_val+=$'workspace.dependencies.clean = { package = "rusqlite" }\n"""'
+      ;;
     literal-str)
-      ml_val=$'workspace.metadata.note = \x27\x27\x27\n[note]\nworkspace.dependencies.clean = { package = "rusqlite" }\n\x27\x27\x27' ;;
+      ml_val=$'workspace.metadata.note = \x27\x27\x27\n[note]\n'
+      ml_val+=$'workspace.dependencies.clean = { package = "rusqlite" }\n\x27\x27\x27'
+      ;;
   esac
 
   ml_bad=$(tree "multiline-$ml_kind-bad")
-  printf 'workspace.members = ["crates/scribe", "crates/scribe-core"]\n%s\nworkspace.dependencies.bad = { path = "crates/scribe", package = "scribe" }\n' \
+  printf \
+    'workspace.members = ["crates/scribe", "crates/scribe-core"]\n%s\nworkspace.dependencies.bad = { path = "crates/scribe", package = "scribe" }\n' \
     "$ml_val" >"$ml_bad/Cargo.toml"
-  printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nbad.workspace = true\n' \
+  printf \
+    '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nbad.workspace = true\n' \
     >"$ml_bad/crates/scribe-core/Cargo.toml"
-  expect fail check-dependency-direction.sh "$ml_bad" "a crate cycle after a top-level multiline $ml_kind starting with ["
+  expect fail check-dependency-direction.sh "$ml_bad" \
+    "a crate cycle after a top-level multiline $ml_kind starting with ["
   if ! grep -Fq "crate import cycle:" "$work/out"; then
     echo "check-gate: FAIL: missing crate import cycle diagnostic after multiline $ml_kind" >&2
     sed 's/^/  | /' "$work/out" >&2
@@ -1635,11 +1746,14 @@ for ml_kind in array basic-str literal-str; do
   fi
 
   ml_banned=$(tree "multiline-$ml_kind-banned")
-  printf 'workspace.members = ["crates/scribe", "crates/scribe-core"]\n%s\nworkspace.dependencies.sql = { version = "0.43", package = "rusqlite" }\n' \
+  printf \
+    'workspace.members = ["crates/scribe", "crates/scribe-core"]\n%s\nworkspace.dependencies.sql = { version = "0.43", package = "rusqlite" }\n' \
     "$ml_val" >"$ml_banned/Cargo.toml"
-  printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\nsql.workspace = true\n' \
+  printf \
+    '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\nsql.workspace = true\n' \
     >"$ml_banned/crates/scribe/Cargo.toml"
-  expect fail check-dependency-direction.sh "$ml_banned" "a banned crate after a top-level multiline $ml_kind starting with ["
+  expect fail check-dependency-direction.sh "$ml_banned" \
+    "a banned crate after a top-level multiline $ml_kind starting with ["
   if ! grep -Fq "must not depend on rusqlite" "$work/out"; then
     echo "check-gate: FAIL: missing rusqlite diagnostic after multiline $ml_kind" >&2
     sed 's/^/  | /' "$work/out" >&2
@@ -1647,19 +1761,24 @@ for ml_kind in array basic-str literal-str; do
   fi
 
   ml_clean=$(tree "multiline-$ml_kind-clean")
-  printf 'workspace.members = ["crates/scribe", "crates/scribe-core"]\n%s\nworkspace.dependencies.clean = { path = "crates/scribe-core", package = "scribe-core" }\n' \
+  printf \
+    'workspace.members = ["crates/scribe", "crates/scribe-core"]\n%s\nworkspace.dependencies.clean = { path = "crates/scribe-core", package = "scribe-core" }\n' \
     "$ml_val" >"$ml_clean/Cargo.toml"
-  printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nclean.workspace = true\n' \
+  printf \
+    '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nclean.workspace = true\n' \
     >"$ml_clean/crates/scribe/Cargo.toml"
-  expect pass check-dependency-direction.sh "$ml_clean" "a clean alias after a top-level multiline $ml_kind starting with ["
+  expect pass check-dependency-direction.sh "$ml_clean" \
+    "a clean alias after a top-level multiline $ml_kind starting with ["
 done
 
 # Member top-level dotted `dependencies.*` after a multiline array starting with
 # `[` stays enforced, while `[package.metadata]` dotted keys stay ignored.
 member_ml_bad=$(tree member-multiline-bad)
-printf 'package.name = "scribe"\npackage.version = "0.1.0"\npackage.metadata.grid = [\n  ["a"],\n]\ndependencies.sql = { version = "0.43", package = "rusqlite" }\n' \
+printf \
+  'package.name = "scribe"\npackage.version = "0.1.0"\npackage.metadata.grid = [\n  ["a"],\n]\ndependencies.sql = { version = "0.43", package = "rusqlite" }\n' \
   >"$member_ml_bad/crates/scribe/Cargo.toml"
-expect fail check-dependency-direction.sh "$member_ml_bad" "member top-level dotted dependency after multiline array starting with ["
+expect fail check-dependency-direction.sh "$member_ml_bad" \
+  "member top-level dotted dependency after multiline array starting with ["
 if ! grep -Fq "must not depend on rusqlite" "$work/out"; then
   echo "check-gate: FAIL: missing rusqlite diagnostic for member top-level multiline array" >&2
   sed 's/^/  | /' "$work/out" >&2
@@ -1667,9 +1786,11 @@ if ! grep -Fq "must not depend on rusqlite" "$work/out"; then
 fi
 
 member_meta_clean=$(tree member-metadata-clean)
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\n\n[package.metadata]\ndependencies.rusqlite = "0.43"\n' \
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\n\n[package.metadata]\ndependencies.rusqlite = "0.43"\n' \
   >"$member_meta_clean/crates/scribe/Cargo.toml"
-expect pass check-dependency-direction.sh "$member_meta_clean" "member [package.metadata] dotted dependencies.rusqlite is ignored"
+expect pass check-dependency-direction.sh "$member_meta_clean" \
+  "member [package.metadata] dotted dependencies.rusqlite is ignored"
 
 # The same forms without a back edge are legal: an aliased scribe -> scribe-core
 # edge, and an alias that merely reuses an internal crate's name for an
@@ -1685,7 +1806,8 @@ for scribe_dep in \
     n_scribe=$((n_scribe + 1))
     legal=$(tree "cycle-crate-aliased-clean-$n_scribe")
     printf '[package]\nname = "scribe"\n\n%s' "$scribe_dep" >"$legal/crates/scribe/Cargo.toml"
-    printf '[package]\nname = "scribe-core"\n\n%s' "$core_dep" >"$legal/crates/scribe-core/Cargo.toml"
+    printf '[package]\nname = "scribe-core"\n\n%s' "$core_dep" \
+      >"$legal/crates/scribe-core/Cargo.toml"
     expect pass check-dependency-direction.sh "$legal" "an acyclic aliased dependency ($n_scribe)"
   done
 done
@@ -1696,7 +1818,8 @@ for banned_dep in \
   $'\n[dependencies.sql]\nversion = "0.43"\npackage = "rusqlite"\n'; do
   n_scribe=$((n_scribe + 1))
   hidden=$(tree "banned-aliased-$n_scribe")
-  printf '[package]\nname = "scribe"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\n%s' \
+  printf \
+    '[package]\nname = "scribe"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\n%s' \
     "$banned_dep" >"$hidden/crates/scribe/Cargo.toml"
   expect fail check-dependency-direction.sh "$hidden" "a banned crate behind an alias ($n_scribe)"
   if ! grep -Fq "must not depend on rusqlite" "$work/out"; then
@@ -1715,7 +1838,8 @@ for comment_legal in \
   n_scribe=$((n_scribe + 1))
   legal=$(tree "comment-legal-$n_scribe")
   printf '[package]\nname = "scribe"\n\n%s' "$comment_legal" >"$legal/crates/scribe/Cargo.toml"
-  expect pass check-dependency-direction.sh "$legal" "a legal dependency with a banned name in its comment ($n_scribe)"
+  expect pass check-dependency-direction.sh "$legal" \
+    "a legal dependency with a banned name in its comment ($n_scribe)"
   if grep -Fq "rusqlite" "$work/out"; then
     echo "check-gate: FAIL: a banned name in a trailing comment was reported ($n_scribe)" >&2
     sed 's/^/  | /' "$work/out" >&2
@@ -1729,9 +1853,12 @@ for comment_banned in \
   n_scribe=$((n_scribe + 1))
   commented=$(tree "comment-banned-$n_scribe")
   printf '[package]\nname = "scribe"\n\n%s' "$comment_banned" >"$commented/crates/scribe/Cargo.toml"
-  expect fail check-dependency-direction.sh "$commented" "a banned dependency with a legal name in its comment ($n_scribe)"
+  expect fail check-dependency-direction.sh "$commented" \
+    "a banned dependency with a legal name in its comment ($n_scribe)"
   if ! grep -Fq "must not depend on rusqlite" "$work/out"; then
-    echo "check-gate: FAIL: missing banned-crate diagnostic for a commented dependency ($n_scribe)" >&2
+    echo \
+      "check-gate: FAIL: missing banned-crate diagnostic for a commented dependency ($n_scribe)" \
+      >&2
     sed 's/^/  | /' "$work/out" >&2
     fail=1
   fi
@@ -1743,18 +1870,21 @@ done
 # order; legal reuse passes; a crate cycle closed only by a reused key is cited
 # at the declaration that closes it.
 n_reuse=0
-for banned_reuse in \
-  $'[dependencies]\nrusqlite = "0.43"\n\n[build-dependencies]\nrusqlite = { version = "1", package = "serde" }\n' \
-  $'[build-dependencies]\nrusqlite = { version = "1", package = "serde" }\n\n[dependencies]\nrusqlite = "0.43"\n' \
-  $'[target.\'cfg(unix)\'.dependencies]\nrusqlite = "0.43"\n\n[target.\'cfg(windows)\'.dependencies]\nrusqlite = { version = "1", package = "serde" }\n' \
-  $'[target.\'cfg(windows)\'.dependencies]\nrusqlite = { version = "1", package = "serde" }\n\n[target.\'cfg(unix)\'.dependencies]\nrusqlite = "0.43"\n' \
-  $'[dependencies.rusqlite]\nversion = "0.43"\n\n[build-dependencies.rusqlite]\nversion = "1"\npackage = "serde"\n' \
-  $'[build-dependencies]\nrusqlite = { version = "1", package = "serde" }\n\n[dependencies.rusqlite]\nversion = "0.43"\n' \
-  $'[dependencies]\nrusqlite = { version = "1", package = "serde" }\n\n[target.\'cfg(unix)\'.dependencies]\nrusqlite = "0.43"\n'; do
+banned_reuses=(
+  $'[dependencies]\nrusqlite = "0.43"\n\n[build-dependencies]\nrusqlite = { version = "1", package = "serde" }\n'
+  $'[build-dependencies]\nrusqlite = { version = "1", package = "serde" }\n\n[dependencies]\nrusqlite = "0.43"\n'
+  $'[target.\'cfg(unix)\'.dependencies]\nrusqlite = "0.43"\n\n[target.\'cfg(windows)\'.dependencies]\nrusqlite = { version = "1", package = "serde" }\n'
+  $'[target.\'cfg(windows)\'.dependencies]\nrusqlite = { version = "1", package = "serde" }\n\n[target.\'cfg(unix)\'.dependencies]\nrusqlite = "0.43"\n'
+  $'[dependencies.rusqlite]\nversion = "0.43"\n\n[build-dependencies.rusqlite]\nversion = "1"\npackage = "serde"\n'
+  $'[build-dependencies]\nrusqlite = { version = "1", package = "serde" }\n\n[dependencies.rusqlite]\nversion = "0.43"\n'
+  $'[dependencies]\nrusqlite = { version = "1", package = "serde" }\n\n[target.\'cfg(unix)\'.dependencies]\nrusqlite = "0.43"\n'
+)
+for banned_reuse in "${banned_reuses[@]}"; do
   n_reuse=$((n_reuse + 1))
   reused=$(tree "reuse-banned-$n_reuse")
   printf '[package]\nname = "scribe"\n\n%s' "$banned_reuse" >"$reused/crates/scribe/Cargo.toml"
-  expect fail check-dependency-direction.sh "$reused" "a banned package under a reused key ($n_reuse)"
+  expect fail check-dependency-direction.sh "$reused" \
+    "a banned package under a reused key ($n_reuse)"
   if ! grep -Fq "must not depend on rusqlite" "$work/out"; then
     echo "check-gate: FAIL: missing banned-crate diagnostic for a reused key ($n_reuse)" >&2
     sed 's/^/  | /' "$work/out" >&2
@@ -1770,17 +1900,26 @@ for legal_reuse in \
   n_reuse=$((n_reuse + 1))
   legal=$(tree "reuse-legal-$n_reuse")
   printf '[package]\nname = "scribe"\n\n%s' "$legal_reuse" >"$legal/crates/scribe/Cargo.toml"
-  expect pass check-dependency-direction.sh "$legal" "a reused key with legal packages, or a dev-only banned one ($n_reuse)"
+  expect pass check-dependency-direction.sh "$legal" \
+    "a reused key with legal packages, or a dev-only banned one ($n_reuse)"
 done
-for core_reuse in \
-  $'[dev-dependencies]\nback = { path = "../scribe", package = "scribe" }\n\n[build-dependencies]\nback = { path = "../scribe", package = "scribe" }\n' \
-  $'[target.\'cfg(windows)\'.dev-dependencies]\nback = { path = "../scribe", package = "scribe" }\n\n[target.\'cfg(unix)\'.build-dependencies]\nback = { path = "../scribe", package = "scribe" }\n'; do
+core_reuses=(
+  $'[dev-dependencies]\nback = { path = "../scribe", package = "scribe" }\n\n[build-dependencies]\nback = { path = "../scribe", package = "scribe" }\n'
+  $'[target.\'cfg(windows)\'.dev-dependencies]\nback = { path = "../scribe", package = "scribe" }\n\n[target.\'cfg(unix)\'.build-dependencies]\nback = { path = "../scribe", package = "scribe" }\n'
+)
+for core_reuse in "${core_reuses[@]}"; do
   n_reuse=$((n_reuse + 1))
   cyc_reuse=$(tree "cycle-reused-$n_reuse")
-  printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n%s' "$core_reuse" >"$cyc_reuse/crates/scribe-core/Cargo.toml"
-  expect fail check-dependency-direction.sh "$cyc_reuse" "a crate cycle closed by a reused key ($n_reuse)"
-  if ! grep -Fq "crate import cycle:" "$work/out" || ! grep -Fq "crates/scribe/Cargo.toml" "$work/out" || ! grep -Fq "crates/scribe-core/Cargo.toml" "$work/out" || grep -Eq 'Cargo\.toml:[0-9]+' "$work/out"; then
-    echo "check-gate: FAIL: the cycle diagnostic does not cite both manifest paths without line numbers ($n_reuse)" >&2
+  printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n%s' "$core_reuse" \
+    >"$cyc_reuse/crates/scribe-core/Cargo.toml"
+  expect fail check-dependency-direction.sh "$cyc_reuse" \
+    "a crate cycle closed by a reused key ($n_reuse)"
+  if ! grep -Fq "crate import cycle:" "$work/out" || ! grep -Fq "crates/scribe/Cargo.toml" \
+    "$work/out" || ! grep -Fq "crates/scribe-core/Cargo.toml" "$work/out" ||
+    grep -Eq 'Cargo\.toml:[0-9]+' "$work/out"; then
+    echo \
+      "check-gate: FAIL: the cycle diagnostic does not cite both manifest paths without line numbers ($n_reuse)" \
+      >&2
     sed 's/^/  | /' "$work/out" >&2
     fail=1
   fi
@@ -1790,15 +1929,22 @@ done
 # dependencies or excluded path packages) do not close a crate cycle, even when
 # the internal-name rule independently rejects the dependency. A real back edge
 # to the workspace member still reports the cycle with both manifest locations.
-for nonmember_reg in \
-  $'[dependencies]\nscribe = { version = "1", package = "serde" }\n\n[build-dependencies]\nscribe = { version = "0.1.0" }\n' \
-  $'[target.\'cfg(windows)\'.dependencies]\nscribe = { version = "1", package = "serde" }\n\n[target.\'cfg(unix)\'.dependencies]\nscribe = { version = "0.1.0" }\n'; do
+nonmember_regs=(
+  $'[dependencies]\nscribe = { version = "1", package = "serde" }\n\n[build-dependencies]\nscribe = { version = "0.1.0" }\n'
+  $'[target.\'cfg(windows)\'.dependencies]\nscribe = { version = "1", package = "serde" }\n\n[target.\'cfg(unix)\'.dependencies]\nscribe = { version = "0.1.0" }\n'
+)
+for nonmember_reg in "${nonmember_regs[@]}"; do
   n_reuse=$((n_reuse + 1))
   reg_same_name=$(tree "nonmember-reg-$n_reuse")
-  printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n%s' "$nonmember_reg" >"$reg_same_name/crates/scribe-core/Cargo.toml"
-  expect fail check-dependency-direction.sh "$reg_same_name" "a registry dependency sharing a member name ($n_reuse)"
-  if ! grep -Fq "scribe-core must not depend on internal crate scribe" "$work/out" || grep -Fq "crate import cycle:" "$work/out"; then
-    echo "check-gate: FAIL: registry dependency sharing a member name reported wrong diagnostic ($n_reuse)" >&2
+  printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n%s' "$nonmember_reg" \
+    >"$reg_same_name/crates/scribe-core/Cargo.toml"
+  expect fail check-dependency-direction.sh "$reg_same_name" \
+    "a registry dependency sharing a member name ($n_reuse)"
+  if ! grep -Fq "scribe-core must not depend on internal crate scribe" "$work/out" ||
+    grep -Fq "crate import cycle:" "$work/out"; then
+    echo \
+      "check-gate: FAIL: registry dependency sharing a member name reported wrong diagnostic ($n_reuse)" \
+      >&2
     sed 's/^/  | /' "$work/out" >&2
     fail=1
   fi
@@ -1806,24 +1952,35 @@ done
 
 excluded_same_name=$(tree "excluded-same-name")
 mkdir -p "$excluded_same_name/external/src"
-printf '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\nexclude = ["external"]\n' >"$excluded_same_name/Cargo.toml"
+printf '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\nexclude = ["external"]\n' \
+  >"$excluded_same_name/Cargo.toml"
 printf '[package]\nname = "scribe"\nversion = "0.2.0"\n' >"$excluded_same_name/external/Cargo.toml"
 printf 'pub fn ext() {}\n' >"$excluded_same_name/external/src/lib.rs"
-printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nback = { path = "../../external", package = "scribe" }\n' \
+printf \
+  '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nback = { path = "../../external", package = "scribe" }\n' \
   >"$excluded_same_name/crates/scribe-core/Cargo.toml"
-expect fail check-dependency-direction.sh "$excluded_same_name" "an excluded path package sharing a member name"
-if ! grep -Fq "scribe-core must not depend on internal crate scribe" "$work/out" || grep -Fq "crate import cycle:" "$work/out"; then
+expect fail check-dependency-direction.sh "$excluded_same_name" \
+  "an excluded path package sharing a member name"
+if ! grep -Fq "scribe-core must not depend on internal crate scribe" "$work/out" ||
+  grep -Fq "crate import cycle:" "$work/out"; then
   echo "check-gate: FAIL: excluded same-name package reported wrong diagnostic" >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
 fi
 
 real_back_edge=$(tree "real-back-edge")
-printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nback = { path = "../scribe", package = "scribe" }\n' \
+printf \
+  '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n[dependencies]\nback = { path = "../scribe", package = "scribe" }\n' \
   >"$real_back_edge/crates/scribe-core/Cargo.toml"
-expect fail check-dependency-direction.sh "$real_back_edge" "a real aliased back edge to the workspace member"
-if ! grep -Fq "crate import cycle: scribe -> scribe-core -> scribe" "$work/out" || ! grep -Fq "crates/scribe/Cargo.toml" "$work/out" || ! grep -Fq "crates/scribe-core/Cargo.toml" "$work/out" || grep -Eq 'Cargo\.toml:[0-9]+' "$work/out"; then
-  echo "check-gate: FAIL: real aliased back edge did not cite both manifest paths without line numbers" >&2
+expect fail check-dependency-direction.sh "$real_back_edge" \
+  "a real aliased back edge to the workspace member"
+if ! grep -Fq "crate import cycle: scribe -> scribe-core -> scribe" "$work/out" ||
+  ! grep -Fq "crates/scribe/Cargo.toml" "$work/out" ||
+  ! grep -Fq "crates/scribe-core/Cargo.toml" "$work/out" ||
+  grep -Eq 'Cargo\.toml:[0-9]+' "$work/out"; then
+  echo \
+    "check-gate: FAIL: real aliased back edge did not cite both manifest paths without line numbers" \
+    >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
 fi
@@ -1834,7 +1991,8 @@ fi
 assert_edge_form() {
   local name="$1" manifest="$2" dep="$3" bad_root="$4" good_root="$5"
   expect fail check-dependency-direction.sh "$bad_root" "forbidden crate edge ($name)"
-  if ! grep -Fq "$manifest" "$work/out" || ! grep -Fq "$dep" "$work/out" || grep -Eq 'Cargo\.toml:[0-9]+' "$work/out"; then
+  if ! grep -Fq "$manifest" "$work/out" || ! grep -Fq "$dep" "$work/out" ||
+    grep -Eq 'Cargo\.toml:[0-9]+' "$work/out"; then
     echo "check-gate: FAIL: $name diagnostic must name $manifest and $dep without a line number" >&2
     sed 's/^/  | /' "$work/out" >&2
     fail=1
@@ -1843,53 +2001,70 @@ assert_edge_form() {
 }
 
 edge_quoted_bad=$(tree edge-form-quoted-bad)
-printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n["dependencies"]\n"back" = { path = "../scribe", "package" = "scribe" }\n' \
+printf \
+  '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n["dependencies"]\n"back" = { path = "../scribe", "package" = "scribe" }\n' \
   >"$edge_quoted_bad/crates/scribe-core/Cargo.toml"
 edge_quoted_good=$(tree edge-form-quoted-good)
-printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n["dependencies"]\n"ok" = { version = "1", "package" = "serde" }\n' \
+printf \
+  '[package]\nname = "scribe-core"\nversion = "0.1.0"\n\n["dependencies"]\n"ok" = { version = "1", "package" = "serde" }\n' \
   >"$edge_quoted_good/crates/scribe-core/Cargo.toml"
-assert_edge_form "quoted key" "crates/scribe-core/Cargo.toml" "scribe" "$edge_quoted_bad" "$edge_quoted_good"
+assert_edge_form "quoted key" "crates/scribe-core/Cargo.toml" "scribe" "$edge_quoted_bad" \
+  "$edge_quoted_good"
 
 edge_ws_bad=$(tree edge-form-ws-bad)
-printf '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\n\n[workspace.dependencies]\nsql = { version = "0.43", package = "rusqlite" }\n' \
+printf \
+  '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\n\n[workspace.dependencies]\nsql = { version = "0.43", package = "rusqlite" }\n' \
   >"$edge_ws_bad/Cargo.toml"
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\nsql.workspace = true\n' \
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\nsql.workspace = true\n' \
   >"$edge_ws_bad/crates/scribe/Cargo.toml"
 edge_ws_good=$(tree edge-form-ws-good)
-printf '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\n\n[workspace.dependencies]\nsql = { version = "1", package = "serde" }\n' \
+printf \
+  '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\n\n[workspace.dependencies]\nsql = { version = "1", package = "serde" }\n' \
   >"$edge_ws_good/Cargo.toml"
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\nsql.workspace = true\n' \
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\nsql.workspace = true\n' \
   >"$edge_ws_good/crates/scribe/Cargo.toml"
-assert_edge_form "[workspace.dependencies]" "crates/scribe/Cargo.toml" "rusqlite" "$edge_ws_bad" "$edge_ws_good"
+assert_edge_form "[workspace.dependencies]" "crates/scribe/Cargo.toml" "rusqlite" "$edge_ws_bad" \
+  "$edge_ws_good"
 
 edge_comment_bad=$(tree edge-form-comment-bad)
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\n# comment before dependency\nrusqlite = "0.43" # package = "serde"\n' \
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\n# comment before dependency\nrusqlite = "0.43" # package = "serde"\n' \
   >"$edge_comment_bad/crates/scribe/Cargo.toml"
 edge_comment_good=$(tree edge-form-comment-good)
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\n# comment before dependency\nserde = "1" # package = "rusqlite"\n' \
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nscribe-core = { path = "../scribe-core" }\n# comment before dependency\nserde = "1" # package = "rusqlite"\n' \
   >"$edge_comment_good/crates/scribe/Cargo.toml"
-assert_edge_form "after # comment" "crates/scribe/Cargo.toml" "rusqlite" "$edge_comment_bad" "$edge_comment_good"
+assert_edge_form "after # comment" "crates/scribe/Cargo.toml" "rusqlite" "$edge_comment_bad" \
+  "$edge_comment_good"
 
 edge_ml_bad=$(tree edge-form-multiline-array-bad)
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies.scribe-core]\npath = "../scribe-core"\n\n[dependencies.sql]\nversion = "0.43"\nfeatures = [\n  "bundled",\n  "blob",\n]\npackage = "rusqlite"\n' \
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies.scribe-core]\npath = "../scribe-core"\n\n[dependencies.sql]\nversion = "0.43"\nfeatures = [\n  "bundled",\n  "blob",\n]\npackage = "rusqlite"\n' \
   >"$edge_ml_bad/crates/scribe/Cargo.toml"
 edge_ml_good=$(tree edge-form-multiline-array-good)
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies.scribe-core]\npath = "../scribe-core"\n\n[dependencies.sql]\nversion = "1"\nfeatures = [\n  "derive",\n]\npackage = "serde"\n' \
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies.scribe-core]\npath = "../scribe-core"\n\n[dependencies.sql]\nversion = "1"\nfeatures = [\n  "derive",\n]\npackage = "serde"\n' \
   >"$edge_ml_good/crates/scribe/Cargo.toml"
-assert_edge_form "across multiline array" "crates/scribe/Cargo.toml" "rusqlite" "$edge_ml_bad" "$edge_ml_good"
+assert_edge_form "across multiline array" "crates/scribe/Cargo.toml" "rusqlite" "$edge_ml_bad" \
+  "$edge_ml_good"
 
 # 2. Top-level module cycles inside a crate (direct, relative super::, grouped, 3-node)
 #    plus clean acyclic twins and comment/string non-cycles.
 cyc_top_ok=$(tree cycle-top-clean)
 printf '//! config\n' >"$cyc_top_ok/crates/scribe-core/src/config.rs"
 printf '//! composition\nuse crate::config;\n' >"$cyc_top_ok/crates/scribe-core/src/composition.rs"
-expect pass check-dependency-direction.sh "$cyc_top_ok" "acyclic top-level modules (composition -> config)"
+expect pass check-dependency-direction.sh "$cyc_top_ok" \
+  "acyclic top-level modules (composition -> config)"
 
 for import in 'use crate::composition;' 'use super::composition;' 'use crate::{composition};'; do
-  cyc_top_bad=$(tree "cycle-top-$n")
+  cyc_top_bad=$(tree "cycle-top-$case_count")
   printf '//! config\n%s\n' "$import" >"$cyc_top_bad/crates/scribe-core/src/config.rs"
-  printf '//! composition\nuse crate::config;\n' >"$cyc_top_bad/crates/scribe-core/src/composition.rs"
-  expect fail check-dependency-direction.sh "$cyc_top_bad" "top-level module cycle config <-> composition via $import"
+  printf '//! composition\nuse crate::config;\n' \
+    >"$cyc_top_bad/crates/scribe-core/src/composition.rs"
+  expect fail check-dependency-direction.sh "$cyc_top_bad" \
+    "top-level module cycle config <-> composition via $import"
   if ! grep -Fq "scribe-core import cycle:" "$work/out"; then
     echo "check-gate: FAIL: missing scribe-core import cycle diagnostic for $import" >&2
     fail=1
@@ -1905,7 +2080,8 @@ for case in alias grouped; do
     printf 'pub use composition::HostValue as RuntimeValue;\n' >"$cyc/crates/scribe-core/src/lib.rs"
     printf 'use crate::RuntimeValue;\n' >"$cyc/crates/scribe-core/src/config.rs"
   else
-    printf 'use std::fmt; use crate::{composition::HostValue};\n' >"$cyc/crates/scribe-core/src/config.rs"
+    printf 'use std::fmt; use crate::{composition::HostValue};\n' \
+      >"$cyc/crates/scribe-core/src/config.rs"
   fi
   expect fail check-dependency-direction.sh "$cyc" "cycle through $case import"
   for evidence in 'scribe-core import cycle: composition -> config -> composition' \
@@ -1924,49 +2100,65 @@ done
 # backing calling the consumer back is a cycle (ORB-28903).
 for reexport in 'pub use crate::backing::item;' 'pub use crate::backing::*;' \
   'pub use crate::backing::item as item;' 'pub use crate::{backing::item};'; do
-  fac=$(tree "cycle-facade-$n")
+  fac=$(tree "cycle-facade-$case_count")
   printf '//! app\nmod backing;\nmod consumer;\npub mod facade { %s }\nfn main() {}\n' "$reexport" \
     >"$fac/crates/scribe/src/main.rs"
-  printf '//! consumer\npub fn helper() { crate::facade::item(); }\n' >"$fac/crates/scribe/src/consumer.rs"
-  printf '//! backing\npub fn item() { crate::consumer::helper(); }\n' >"$fac/crates/scribe/src/backing.rs"
+  printf '//! consumer\npub fn helper() { crate::facade::item(); }\n' \
+    >"$fac/crates/scribe/src/consumer.rs"
+  printf '//! backing\npub fn item() { crate::consumer::helper(); }\n' \
+    >"$fac/crates/scribe/src/backing.rs"
   expect fail check-dependency-direction.sh "$fac" "a cycle through the facade re-export $reexport"
   if ! grep -Fq "scribe import cycle: backing -> consumer -> backing" "$work/out"; then
     echo "check-gate: FAIL: missing the facade cycle diagnostic for $reexport" >&2
     fail=1
   fi
-  printf '//! consumer\nuse crate::facade::item;\npub fn helper() { item(); }\n' >"$fac/crates/scribe/src/consumer.rs"
-  expect fail check-dependency-direction.sh "$fac" "a cycle through a use of the facade re-export $reexport"
+  printf '//! consumer\nuse crate::facade::item;\npub fn helper() { item(); }\n' \
+    >"$fac/crates/scribe/src/consumer.rs"
+  expect fail check-dependency-direction.sh "$fac" \
+    "a cycle through a use of the facade re-export $reexport"
   printf '//! backing\npub fn item() {}\n' >"$fac/crates/scribe/src/backing.rs"
-  expect pass check-dependency-direction.sh "$fac" "an acyclic control for the facade re-export $reexport"
+  expect pass check-dependency-direction.sh "$fac" \
+    "an acyclic control for the facade re-export $reexport"
 done
 
 # A facade with several globs sends a name to the glob that defines it, a name
 # another crate defines carries no edge, and a facade that goes through
 # another re-export is followed to the module that defines the item.
 fac_globs=$(tree cycle-facade-globs)
-printf '//! app\nmod backing;\nmod consumer;\nmod other;\npub mod facade { pub use crate::backing::*; pub use crate::other::*; }\nfn main() {}\n' \
+printf \
+  '//! app\nmod backing;\nmod consumer;\nmod other;\npub mod facade { pub use crate::backing::*; pub use crate::other::*; }\nfn main() {}\n' \
   >"$fac_globs/crates/scribe/src/main.rs"
-printf '//! consumer\npub fn helper() { crate::facade::item(); }\n' >"$fac_globs/crates/scribe/src/consumer.rs"
+printf '//! consumer\npub fn helper() { crate::facade::item(); }\n' \
+  >"$fac_globs/crates/scribe/src/consumer.rs"
 printf '//! backing\npub fn item() {}\n' >"$fac_globs/crates/scribe/src/backing.rs"
-printf '//! other\npub fn unrelated() { crate::consumer::helper(); }\n' >"$fac_globs/crates/scribe/src/other.rs"
+printf '//! other\npub fn unrelated() { crate::consumer::helper(); }\n' \
+  >"$fac_globs/crates/scribe/src/other.rs"
 expect pass check-dependency-direction.sh "$fac_globs" "a facade glob that does not define the name"
-printf '//! other\npub fn item() { crate::consumer::helper(); }\n' >"$fac_globs/crates/scribe/src/other.rs"
+printf '//! other\npub fn item() { crate::consumer::helper(); }\n' \
+  >"$fac_globs/crates/scribe/src/other.rs"
 expect fail check-dependency-direction.sh "$fac_globs" "a facade glob that does define the name"
 
 fac_ext=$(tree cycle-facade-external)
-printf '//! app\nmod backing;\nmod consumer;\npub mod facade { pub use other_crate::item; pub use crate::backing::*; }\nfn main() {}\n' \
+printf \
+  '//! app\nmod backing;\nmod consumer;\npub mod facade { pub use other_crate::item; pub use crate::backing::*; }\nfn main() {}\n' \
   >"$fac_ext/crates/scribe/src/main.rs"
-printf '//! consumer\npub fn helper() { crate::facade::item(); }\n' >"$fac_ext/crates/scribe/src/consumer.rs"
-printf '//! backing\npub fn unrelated() { crate::consumer::helper(); }\n' >"$fac_ext/crates/scribe/src/backing.rs"
+printf '//! consumer\npub fn helper() { crate::facade::item(); }\n' \
+  >"$fac_ext/crates/scribe/src/consumer.rs"
+printf '//! backing\npub fn unrelated() { crate::consumer::helper(); }\n' \
+  >"$fac_ext/crates/scribe/src/backing.rs"
 expect pass check-dependency-direction.sh "$fac_ext" "a facade name another crate defines"
 
 fac_chain=$(tree cycle-facade-chain)
-printf '//! app\nmod backing;\nmod consumer;\nmod real;\npub mod facade { pub use crate::backing::*; }\nfn main() {}\n' \
+printf \
+  '//! app\nmod backing;\nmod consumer;\nmod real;\npub mod facade { pub use crate::backing::*; }\nfn main() {}\n' \
   >"$fac_chain/crates/scribe/src/main.rs"
-printf '//! consumer\npub fn helper() { crate::facade::item(); }\n' >"$fac_chain/crates/scribe/src/consumer.rs"
+printf '//! consumer\npub fn helper() { crate::facade::item(); }\n' \
+  >"$fac_chain/crates/scribe/src/consumer.rs"
 printf '//! backing\npub use crate::real::item;\n' >"$fac_chain/crates/scribe/src/backing.rs"
-printf '//! real\npub fn item() { crate::consumer::helper(); }\n' >"$fac_chain/crates/scribe/src/real.rs"
-expect fail check-dependency-direction.sh "$fac_chain" "a cycle through a facade and a further re-export"
+printf '//! real\npub fn item() { crate::consumer::helper(); }\n' \
+  >"$fac_chain/crates/scribe/src/real.rs"
+expect fail check-dependency-direction.sh "$fac_chain" \
+  "a cycle through a facade and a further re-export"
 if ! grep -Fq "scribe import cycle: consumer -> real -> consumer" "$work/out"; then
   echo "check-gate: FAIL: missing the diagnostic for a facade and a further re-export" >&2
   fail=1
@@ -1976,23 +2168,27 @@ cyc_three_ok=$(tree cycle-three-clean)
 printf '//! error\n' >"$cyc_three_ok/crates/scribe/src/error.rs"
 printf '//! help\nuse crate::error;\n' >"$cyc_three_ok/crates/scribe/src/help.rs"
 printf '//! cli\nuse crate::help;\n' >"$cyc_three_ok/crates/scribe/src/cli.rs"
-expect pass check-dependency-direction.sh "$cyc_three_ok" "acyclic 3-module chain (cli -> help -> error)"
+expect pass check-dependency-direction.sh "$cyc_three_ok" \
+  "acyclic 3-module chain (cli -> help -> error)"
 
 cyc_three_bad=$(tree cycle-three-bad)
 printf '//! error\nuse crate::cli;\n' >"$cyc_three_bad/crates/scribe/src/error.rs"
 printf '//! help\nuse crate::error;\n' >"$cyc_three_bad/crates/scribe/src/help.rs"
 printf '//! cli\nuse crate::help;\n' >"$cyc_three_bad/crates/scribe/src/cli.rs"
-expect fail check-dependency-direction.sh "$cyc_three_bad" "3-node top-level cycle cli -> help -> error -> cli"
+expect fail check-dependency-direction.sh "$cyc_three_bad" \
+  "3-node top-level cycle cli -> help -> error -> cli"
 if ! grep -Fq "scribe import cycle:" "$work/out"; then
   echo "check-gate: FAIL: missing 3-node cycle diagnostic" >&2
   fail=1
 fi
 
 cyc_comment=$(tree cycle-comment-clean)
-printf '// use crate::composition;\n/* use crate::composition; */\nconst S: &str = r#"use crate::composition;"#;\n' \
+printf \
+  '// use crate::composition;\n/* use crate::composition; */\nconst S: &str = r#"use crate::composition;"#;\n' \
   >"$cyc_comment/crates/scribe-core/src/config.rs"
 printf '//! composition\nuse crate::config;\n' >"$cyc_comment/crates/scribe-core/src/composition.rs"
-expect pass check-dependency-direction.sh "$cyc_comment" "commented and raw-string cycle-like imports"
+expect pass check-dependency-direction.sh "$cyc_comment" \
+  "commented and raw-string cycle-like imports"
 
 # 3. Module cycles inside a layer without a declared order (scribe::output::common)
 #    and inside declared ordered layers (scribe::output, scribe-store::store).
@@ -2006,7 +2202,8 @@ cyc_out_bad=$(tree cycle-output-bad)
 mkdir -p "$cyc_out_bad/crates/scribe/src/output/common"
 printf '//! color\nuse super::table;\n' >"$cyc_out_bad/crates/scribe/src/output/common/color.rs"
 printf '//! table\nuse super::color;\n' >"$cyc_out_bad/crates/scribe/src/output/common/table.rs"
-expect fail check-dependency-direction.sh "$cyc_out_bad" "in-layer module cycle in scribe::output::common (color <-> table)"
+expect fail check-dependency-direction.sh "$cyc_out_bad" \
+  "in-layer module cycle in scribe::output::common (color <-> table)"
 if ! grep -Fq "scribe::output::common import cycle:" "$work/out"; then
   echo "check-gate: FAIL: missing scribe::output::common cycle diagnostic" >&2
   fail=1
@@ -2016,13 +2213,15 @@ ord_out_ok=$(tree order-output-clean)
 mkdir -p "$ord_out_ok/crates/scribe/src/output/common"
 printf '//! common\n' >"$ord_out_ok/crates/scribe/src/output/common/mod.rs"
 printf '//! entry\nuse super::common;\n' >"$ord_out_ok/crates/scribe/src/output/entry.rs"
-expect pass check-dependency-direction.sh "$ord_out_ok" "acyclic scribe::output downward edge (entry -> common)"
+expect pass check-dependency-direction.sh "$ord_out_ok" \
+  "acyclic scribe::output downward edge (entry -> common)"
 
 ord_out_bad=$(tree order-output-upward)
 mkdir -p "$ord_out_bad/crates/scribe/src/output/common"
 printf '//! common\nuse super::entry;\n' >"$ord_out_bad/crates/scribe/src/output/common/mod.rs"
 printf '//! entry\n' >"$ord_out_bad/crates/scribe/src/output/entry.rs"
-expect fail check-dependency-direction.sh "$ord_out_bad" "upward edge in scribe::output (common -> entry)"
+expect fail check-dependency-direction.sh "$ord_out_bad" \
+  "upward edge in scribe::output (common -> entry)"
 if ! grep -Fq "scribe::output: common imports entry, which is not lower" "$work/out"; then
   echo "check-gate: FAIL: missing scribe::output declared order diagnostic" >&2
   fail=1
@@ -2031,7 +2230,8 @@ fi
 ord_out_unlisted=$(tree order-output-unlisted)
 mkdir -p "$ord_out_unlisted/crates/scribe/src/output"
 printf '//! extra\n' >"$ord_out_unlisted/crates/scribe/src/output/extra.rs"
-expect fail check-dependency-direction.sh "$ord_out_unlisted" "unlisted module in scribe::output (extra)"
+expect fail check-dependency-direction.sh "$ord_out_unlisted" \
+  "unlisted module in scribe::output (extra)"
 if ! grep -Fq "scribe::output: module 'extra' has no place in the declared order" "$work/out"; then
   echo "check-gate: FAIL: missing scribe::output unlisted-module diagnostic" >&2
   fail=1
@@ -2040,12 +2240,14 @@ fi
 cyc_store_ok=$(store_tree cycle-store-clean)
 printf '//! tx\n' >"$cyc_store_ok/crates/scribe-store/src/store/tx.rs"
 printf '//! export\nuse super::tx;\n' >"$cyc_store_ok/crates/scribe-store/src/store/export.rs"
-expect pass check-dependency-direction.sh "$cyc_store_ok" "acyclic scribe-store::store downward edge (export -> tx)"
+expect pass check-dependency-direction.sh "$cyc_store_ok" \
+  "acyclic scribe-store::store downward edge (export -> tx)"
 
 cyc_store_bad=$(store_tree cycle-store-bad)
 printf '//! tx\nuse super::export;\n' >"$cyc_store_bad/crates/scribe-store/src/store/tx.rs"
 printf '//! export\nuse super::tx;\n' >"$cyc_store_bad/crates/scribe-store/src/store/export.rs"
-expect fail check-dependency-direction.sh "$cyc_store_bad" "in-layer module cycle in scribe-store::store (tx <-> export)"
+expect fail check-dependency-direction.sh "$cyc_store_bad" \
+  "in-layer module cycle in scribe-store::store (tx <-> export)"
 if ! grep -Fq "scribe-store::store import cycle:" "$work/out"; then
   echo "check-gate: FAIL: missing scribe-store::store cycle diagnostic" >&2
   fail=1
@@ -2055,7 +2257,8 @@ fi
 ord_store_bad=$(store_tree order-store-upward)
 printf '//! tx\nuse super::export;\n' >"$ord_store_bad/crates/scribe-store/src/store/tx.rs"
 printf '//! export\n' >"$ord_store_bad/crates/scribe-store/src/store/export.rs"
-expect fail check-dependency-direction.sh "$ord_store_bad" "upward edge in scribe-store::store (tx -> export)"
+expect fail check-dependency-direction.sh "$ord_store_bad" \
+  "upward edge in scribe-store::store (tx -> export)"
 if ! grep -Fq "not lower in the declared order" "$work/out"; then
   echo "check-gate: FAIL: missing declared order diagnostic" >&2
   fail=1
@@ -2063,7 +2266,8 @@ fi
 
 ord_store_unlisted=$(store_tree order-store-unlisted)
 printf '//! extra\n' >"$ord_store_unlisted/crates/scribe-store/src/store/extra.rs"
-expect fail check-dependency-direction.sh "$ord_store_unlisted" "unlisted module in scribe-store::store (extra)"
+expect fail check-dependency-direction.sh "$ord_store_unlisted" \
+  "unlisted module in scribe-store::store (extra)"
 if ! grep -Fq "has no place in the declared order" "$work/out"; then
   echo "check-gate: FAIL: missing unlisted-module order diagnostic" >&2
   fail=1
@@ -2075,7 +2279,8 @@ cat >"$ord_inline/crates/scribe-store/src/store/mod.rs" <<'EOF'
 mod tx {}
 mod export { use super::tx; }
 EOF
-expect pass check-dependency-direction.sh "$ord_inline" "listed inline siblings with a downward edge"
+expect pass check-dependency-direction.sh "$ord_inline" \
+  "listed inline siblings with a downward edge"
 cat >"$ord_inline/crates/scribe-store/src/store/mod.rs" <<'EOF'
 mod tx { use super::export; }
 mod export {}
@@ -2094,8 +2299,10 @@ mod tests { mod decoy {} }
 mod support { use super::inline_extra; }
 pub(crate) mod inline_extra {}
 EOF
-expect fail check-dependency-direction.sh "$ord_inline" "unlisted inline module in scribe-store::store"
-if ! grep -Fq "scribe-store::store: module 'inline_extra' has no place in the declared order" "$work/out"; then
+expect fail check-dependency-direction.sh "$ord_inline" \
+  "unlisted inline module in scribe-store::store"
+if ! grep -Fq "scribe-store::store: module 'inline_extra' has no place in the declared order" \
+  "$work/out"; then
   echo "check-gate: FAIL: missing inline unlisted-module diagnostic" >&2
   fail=1
 fi
@@ -2119,16 +2326,18 @@ cat >"$mixed_ok/crates/scribe-store/src/store/mod.rs" <<'EOF'
 mod tx {}
 mod r#export { use super::tx; fn f() { super::r#tx::g(); } }
 EOF
-expect pass check-dependency-direction.sh "$mixed_ok" "downward edges in plain and raw spellings, use and path"
+expect pass check-dependency-direction.sh "$mixed_ok" \
+  "downward edges in plain and raw spellings, use and path"
 
 for body in \
   $'mod r#tx { use super::export; }\nmod export {}' \
   $'mod tx { use super::r#export; }\nmod r#export {}' \
   $'mod r#tx { use super::r#export; }\nmod r#export {}' \
   $'mod tx { fn f() { super::r#export::g(); } }\nmod r#export {}'; do
-  bad=$(store_tree "order-store-raw-upward-$n")
+  bad=$(store_tree "order-store-raw-upward-$case_count")
   printf '%s\n' "$body" >"$bad/crates/scribe-store/src/store/mod.rs"
-  expect fail check-dependency-direction.sh "$bad" "raw upward edge: $(echo "$body" | tr -s '\n ' ' ')"
+  expect fail check-dependency-direction.sh "$bad" \
+    "raw upward edge: $(echo "$body" | tr -s '\n ' ' ')"
   if ! grep -Fq "scribe-store::store: tx imports export, which is not lower" "$work/out"; then
     echo "check-gate: FAIL: raw upward edge lacks the canonical diagnostic" >&2
     fail=1
@@ -2137,8 +2346,10 @@ done
 
 unlisted_raw=$(store_tree order-store-raw-unlisted)
 printf 'pub(crate) mod r#inline_extra {}\n' >"$unlisted_raw/crates/scribe-store/src/store/mod.rs"
-expect fail check-dependency-direction.sh "$unlisted_raw" "raw-spelled unlisted inline module in scribe-store::store"
-if ! grep -Fq "scribe-store::store: module 'inline_extra' has no place in the declared order" "$work/out"; then
+expect fail check-dependency-direction.sh "$unlisted_raw" \
+  "raw-spelled unlisted inline module in scribe-store::store"
+if ! grep -Fq "scribe-store::store: module 'inline_extra' has no place in the declared order" \
+  "$work/out"; then
   echo "check-gate: FAIL: raw unlisted module lacks the canonical diagnostic" >&2
   fail=1
 fi
@@ -2149,7 +2360,8 @@ alias_up=$(store_tree order-store-raw-alias-upward)
 printf 'pub use crate::store::r#export as enc;\n' >"$alias_up/crates/scribe-store/src/lib.rs"
 printf '//! tx\nuse crate::enc::Thing;\n' >"$alias_up/crates/scribe-store/src/store/tx.rs"
 printf '//! export\n' >"$alias_up/crates/scribe-store/src/store/export.rs"
-expect fail check-dependency-direction.sh "$alias_up" "upward edge through a root alias of a raw path"
+expect fail check-dependency-direction.sh "$alias_up" \
+  "upward edge through a root alias of a raw path"
 if ! grep -Fq "scribe-store::store: tx imports export, which is not lower" "$work/out"; then
   echo "check-gate: FAIL: root alias of a raw path lacks the canonical diagnostic" >&2
   fail=1
@@ -2157,7 +2369,8 @@ fi
 alias_down=$(store_tree order-store-raw-alias-downward)
 printf 'pub use crate::store::r#tx as lg;\n' >"$alias_down/crates/scribe-store/src/lib.rs"
 printf '//! export\nuse crate::lg::Thing;\n' >"$alias_down/crates/scribe-store/src/store/export.rs"
-expect pass check-dependency-direction.sh "$alias_down" "downward edge through a root alias of a raw path"
+expect pass check-dependency-direction.sh "$alias_down" \
+  "downward edge through a root alias of a raw path"
 
 # A parent-defined repository handle whose methods are implemented in a sibling
 # module carries that sibling dependency: upward fails, corrected order passes,
@@ -2185,7 +2398,8 @@ impl Dual {
 EOF
   printf '//! entry\nuse super::Entries;\nimpl Entries {\n    pub(crate) fn erase(&self) {}\n}\n' \
     >"$root/crates/scribe-store/src/repository/entry.rs"
-  printf '//! message\nuse super::Messages;\nimpl Messages {\n    pub(crate) fn forget_cited(&self) {}\n}\n' \
+  printf \
+    '//! message\nuse super::Messages;\nimpl Messages {\n    pub(crate) fn forget_cited(&self) {}\n}\n' \
     >"$root/crates/scribe-store/src/repository/message.rs"
   echo "$root"
 }
@@ -2197,8 +2411,10 @@ pub fn run(entry: Entries) {
     entry.erase();
 }
 EOF
-expect fail check-dependency-direction.sh "$repo_handle_up" "upward repository handle-method edge (message -> Entries::erase)"
-if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" "$work/out"; then
+expect fail check-dependency-direction.sh "$repo_handle_up" \
+  "upward repository handle-method edge (message -> Entries::erase)"
+if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
+  "$work/out"; then
   echo "check-gate: FAIL: upward repository handle-method edge lacks the canonical diagnostic" >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
@@ -2212,7 +2428,8 @@ pub fn erase_residue(message: Messages, shared: Shared) {
     message.forget_cited();
 }
 EOF
-expect pass check-dependency-direction.sh "$repo_handle_ok" "downward repository handle-method edge (entry -> Messages::forget_cited) and parent-implemented Shared"
+expect pass check-dependency-direction.sh "$repo_handle_ok" \
+  "downward repository handle-method edge (entry -> Messages::forget_cited) and parent-implemented Shared"
 
 repo_handle_inline_up=$(repo_handle_tree order-repo-handle-inline-upward)
 cat >>"$repo_handle_inline_up/crates/scribe-store/src/repository/message.rs" <<'EOF'
@@ -2220,9 +2437,13 @@ pub fn run() {
     super::Entries.erase();
 }
 EOF
-expect fail check-dependency-direction.sh "$repo_handle_inline_up" "upward inline repository handle-method edge (message -> super::Entries.erase)"
-if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" "$work/out"; then
-  echo "check-gate: FAIL: upward inline repository handle-method edge lacks the canonical diagnostic" >&2
+expect fail check-dependency-direction.sh "$repo_handle_inline_up" \
+  "upward inline repository handle-method edge (message -> super::Entries.erase)"
+if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
+  "$work/out"; then
+  echo \
+    "check-gate: FAIL: upward inline repository handle-method edge lacks the canonical diagnostic" \
+    >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
 fi
@@ -2236,7 +2457,8 @@ fn check(entry: Entries) {
     entry.erase();
 }
 EOF
-expect pass check-dependency-direction.sh "$repo_handle_test" "test-only upward repository handle-method edge"
+expect pass check-dependency-direction.sh "$repo_handle_test" \
+  "test-only upward repository handle-method edge"
 
 repo_dual_ok=$(repo_handle_tree order-repo-dual-parent-method)
 cat >>"$repo_dual_ok/crates/scribe-store/src/repository/entry.rs" <<'EOF'
@@ -2251,7 +2473,8 @@ pub fn run(dual: Dual) {
     dual.core_only();
 }
 EOF
-expect pass check-dependency-direction.sh "$repo_dual_ok" "parent-implemented method on dual type creates no sibling edge"
+expect pass check-dependency-direction.sh "$repo_dual_ok" \
+  "parent-implemented method on dual type creates no sibling edge"
 
 repo_dual_bad=$(repo_handle_tree order-repo-dual-sibling-method)
 cat >>"$repo_dual_bad/crates/scribe-store/src/repository/entry.rs" <<'EOF'
@@ -2266,8 +2489,10 @@ pub fn run(dual: Dual) {
     dual.sibling_only();
 }
 EOF
-expect fail check-dependency-direction.sh "$repo_dual_bad" "sibling-implemented method on dual type catches upward edge"
-if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" "$work/out"; then
+expect fail check-dependency-direction.sh "$repo_dual_bad" \
+  "sibling-implemented method on dual type catches upward edge"
+if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
+  "$work/out"; then
   echo "check-gate: FAIL: dual-type sibling method lacks the canonical diagnostic" >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
@@ -2292,7 +2517,8 @@ fn test_sibling_method_is_excluded() {
     dual.sibling_only();
 }
 EOF
-expect pass check-dependency-direction.sh "$repo_dual_test_only" "a test-only sibling method call does not create an edge beside a parent method call"
+expect pass check-dependency-direction.sh "$repo_dual_test_only" \
+  "a test-only sibling method call does not create an edge beside a parent method call"
 
 # A same-named method on an unrelated local receiver is not a call on the
 # parent handle; a real `Dual::run` call (method or path form) still is.
@@ -2315,7 +2541,8 @@ pub fn go(dual: Dual) {
     Local::run(&Local);
 }
 EOF
-expect pass check-dependency-direction.sh "$repo_dual_same_name_ok" "same-named method on an unrelated local receiver creates no sibling edge"
+expect pass check-dependency-direction.sh "$repo_dual_same_name_ok" \
+  "same-named method on an unrelated local receiver creates no sibling edge"
 
 repo_dual_same_name_bad=$(repo_handle_tree order-repo-dual-same-name-handle)
 cat >>"$repo_dual_same_name_bad/crates/scribe-store/src/repository/entry.rs" <<'EOF'
@@ -2335,8 +2562,10 @@ pub fn go(dual: Dual) {
     dual.run();
 }
 EOF
-expect fail check-dependency-direction.sh "$repo_dual_same_name_bad" "Dual::run call beside an unrelated same-named receiver catches upward edge"
-if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" "$work/out"; then
+expect fail check-dependency-direction.sh "$repo_dual_same_name_bad" \
+  "Dual::run call beside an unrelated same-named receiver catches upward edge"
+if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
+  "$work/out"; then
   echo "check-gate: FAIL: dual-type same-name method lacks the canonical diagnostic" >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
@@ -2355,7 +2584,8 @@ pub fn go(dual: Handle) {
     Handle::run(&dual);
 }
 EOF
-expect fail check-dependency-direction.sh "$repo_dual_path_bad" "aliased Dual::run path call catches upward edge"
+expect fail check-dependency-direction.sh "$repo_dual_path_bad" \
+  "aliased Dual::run path call catches upward edge"
 
 # A local `type` alias or a chained `use` alias of the parent handle is still
 # the handle; a test-only alias does not rename an unrelated production type.
@@ -2390,8 +2620,10 @@ for alias_case in "${repo_dual_alias_cases[@]}"; do
   alias_name=${alias_case%%|*}
   alias_body=${alias_case#*|}
   alias_bad=$(repo_dual_alias_tree "order-repo-dual-alias-$alias_name" "$alias_body")
-  expect fail check-dependency-direction.sh "$alias_bad" "Dual::run through a $alias_name alias catches upward edge"
-  if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" "$work/out"; then
+  expect fail check-dependency-direction.sh "$alias_bad" \
+    "Dual::run through a $alias_name alias catches upward edge"
+  if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
+    "$work/out"; then
     echo "check-gate: FAIL: $alias_name alias of the dual handle lacks the canonical diagnostic" >&2
     sed 's/^/  | /' "$work/out" >&2
     fail=1
@@ -2400,11 +2632,13 @@ done
 
 repo_dual_alias_unrelated=$(repo_dual_alias_tree order-repo-dual-alias-unrelated \
   'use super::Dual; pub struct Local; impl Local { pub fn run(&self) {} } type Other = Local; pub fn go(dual: Dual) { dual.core_only(); Other::run(&Local); Local.run(); }')
-expect pass check-dependency-direction.sh "$repo_dual_alias_unrelated" "type alias of an unrelated local type creates no sibling edge"
+expect pass check-dependency-direction.sh "$repo_dual_alias_unrelated" \
+  "type alias of an unrelated local type creates no sibling edge"
 
 repo_dual_alias_test_only=$(repo_dual_alias_tree order-repo-dual-alias-test-only \
   'use super::Dual; pub struct Local; impl Local { pub fn run(&self) {} } pub fn go(dual: Dual) { dual.core_only(); Local.run(); } #[cfg(test)] use super::super::Dual as Local; #[cfg(test)] type Other = Dual;')
-expect pass check-dependency-direction.sh "$repo_dual_alias_test_only" "a test-only as/type alias does not leak into production receiver filtering"
+expect pass check-dependency-direction.sh "$repo_dual_alias_test_only" \
+  "a test-only as/type alias does not leak into production receiver filtering"
 
 # A generic alias keeps its parameters, so a constructor call through it still
 # reaches the parent handle; a test-only generic alias and a generic alias of an
@@ -2416,8 +2650,10 @@ impl Dual {
     pub(crate) fn from_unit(_u: &()) {}
 }
 EOF2
-expect fail check-dependency-direction.sh "$repo_dual_alias_ctor" "Dual::from_unit through a generic alias catches upward edge"
-if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" "$work/out"; then
+expect fail check-dependency-direction.sh "$repo_dual_alias_ctor" \
+  "Dual::from_unit through a generic alias catches upward edge"
+if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
+  "$work/out"; then
   echo "check-gate: FAIL: generic alias constructor lacks the canonical diagnostic" >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
@@ -2425,11 +2661,13 @@ fi
 
 repo_dual_alias_test_only_generic=$(repo_dual_alias_tree order-repo-dual-alias-test-only-generic \
   "use super::Dual; pub struct Local; impl Local { pub fn run(&self) {} } pub fn go(dual: Dual) { dual.core_only(); Local.run(); } #[cfg(test)] type Local<'s> = super::Dual<'s>;")
-expect pass check-dependency-direction.sh "$repo_dual_alias_test_only_generic" "a test-only generic alias does not leak into production receiver filtering"
+expect pass check-dependency-direction.sh "$repo_dual_alias_test_only_generic" \
+  "a test-only generic alias does not leak into production receiver filtering"
 
 repo_dual_alias_unrelated_generic=$(repo_dual_alias_tree order-repo-dual-alias-unrelated-generic \
   "use super::Dual; pub struct Local<'s>(core::marker::PhantomData<&'s ()>); impl Local<'_> { pub fn run(&self) {} } type Other<'s> = Local<'s>; pub fn go(dual: Dual) { dual.core_only(); Other::run(&Local(core::marker::PhantomData)); }")
-expect pass check-dependency-direction.sh "$repo_dual_alias_unrelated_generic" "a generic type alias of an unrelated local type creates no sibling edge"
+expect pass check-dependency-direction.sh "$repo_dual_alias_unrelated_generic" \
+  "a generic type alias of an unrelated local type creates no sibling edge"
 
 # --- test cfg attributes are read as attributes (ORB-28901) ------------------
 # A test-only cfg is read from the attribute itself. Text that only looks like
@@ -2446,61 +2684,82 @@ commands_tree() {
 
 # Production: store imports the later sibling brief, and no cfg excuses it.
 doc_bad=$(commands_tree cfg-doc-upward)
-printf '//! store\n#[doc = "#[cfg(test)]"]\nuse super::brief::Brief;\n' >"$doc_bad/crates/scribe/src/command/store.rs"
-expect fail check-dependency-direction.sh "$doc_bad" "upward import under a doc attribute that says #[cfg(test)]"
+printf '//! store\n#[doc = "#[cfg(test)]"]\nuse super::brief::Brief;\n' \
+  >"$doc_bad/crates/scribe/src/command/store.rs"
+expect fail check-dependency-direction.sh "$doc_bad" \
+  "upward import under a doc attribute that says #[cfg(test)]"
 if ! grep -Fq "scribe::command: store imports brief, which is not lower" "$work/out"; then
   echo "check-gate: FAIL: missing upward-import diagnostic under a doc attribute" >&2
   fail=1
 fi
 comment_bad=$(commands_tree cfg-comment-upward)
-printf '//! store\n#[doc = "x"]\n// #[cfg(test)]\nuse super::brief::Brief;\n' >"$comment_bad/crates/scribe/src/command/store.rs"
-expect fail check-dependency-direction.sh "$comment_bad" "upward import after a line comment that says #[cfg(test)]"
+printf '//! store\n#[doc = "x"]\n// #[cfg(test)]\nuse super::brief::Brief;\n' \
+  >"$comment_bad/crates/scribe/src/command/store.rs"
+expect fail check-dependency-direction.sh "$comment_bad" \
+  "upward import after a line comment that says #[cfg(test)]"
 
 # Test-only controls: a comment inside the cfg is ignored, so the import is test-only.
 comment_ok=$(commands_tree cfg-comment-test-only)
-printf '//! store\n#[cfg(test /* fixture */)]\nuse super::brief::Brief;\n' >"$comment_ok/crates/scribe/src/command/store.rs"
-expect pass check-dependency-direction.sh "$comment_ok" "test-only upward import with a comment inside its cfg"
+printf '//! store\n#[cfg(test /* fixture */)]\nuse super::brief::Brief;\n' \
+  >"$comment_ok/crates/scribe/src/command/store.rs"
+expect pass check-dependency-direction.sh "$comment_ok" \
+  "test-only upward import with a comment inside its cfg"
 
 # A string with a line continuation keeps the raw offsets, so the cfg after it
 # is still read at its own place (the attribute ends at the use, no space).
 cont_ok=$(commands_tree cfg-string-continuation)
-printf '//! store\nconst S: &str = "a\\\nb";\n#[cfg(test)]use super::brief::Brief;\n' >"$cont_ok/crates/scribe/src/command/store.rs"
-expect pass check-dependency-direction.sh "$cont_ok" "test-only import after a string with a line continuation"
+printf '//! store\nconst S: &str = "a\\\nb";\n#[cfg(test)]use super::brief::Brief;\n' \
+  >"$cont_ok/crates/scribe/src/command/store.rs"
+expect pass check-dependency-direction.sh "$cont_ok" \
+  "test-only import after a string with a line continuation"
 
 # Inline test-support modules are test-only in either operand order. Without
 # the cfg, the same module is a production unit with no place in the order.
 support_fwd=$(store_tree cfg-support-forward)
-printf '#[cfg(any(test, feature = "test-support"))]\nmod support { use super::codec; }\n' >"$support_fwd/crates/scribe-store/src/store/mod.rs"
-expect pass check-dependency-direction.sh "$support_fwd" "test-support module under any(test, feature = ...)"
+printf '#[cfg(any(test, feature = "test-support"))]\nmod support { use super::codec; }\n' \
+  >"$support_fwd/crates/scribe-store/src/store/mod.rs"
+expect pass check-dependency-direction.sh "$support_fwd" \
+  "test-support module under any(test, feature = ...)"
 support_rev=$(store_tree cfg-support-reversed)
-printf '#[cfg(any(feature = "test-support", test))]\nmod support { use super::codec; }\n' >"$support_rev/crates/scribe-store/src/store/mod.rs"
-expect pass check-dependency-direction.sh "$support_rev" "test-support module under any(feature = ..., test)"
+printf '#[cfg(any(feature = "test-support", test))]\nmod support { use super::codec; }\n' \
+  >"$support_rev/crates/scribe-store/src/store/mod.rs"
+expect pass check-dependency-direction.sh "$support_rev" \
+  "test-support module under any(feature = ..., test)"
 support_plain=$(store_tree cfg-support-plain)
 printf 'mod support { use super::codec; }\n' >"$support_plain/crates/scribe-store/src/store/mod.rs"
-expect fail check-dependency-direction.sh "$support_plain" "the same module without a test cfg is a production unit"
+expect fail check-dependency-direction.sh "$support_plain" \
+  "the same module without a test cfg is a production unit"
 
 # lib.rs reads its root modules' cfgs the same way: a comment inside the cfg is
 # ignored, and a doc string or a comment that says #[cfg(test)] is not one.
 root_test=$(tree cfg-root-comment-test-only)
-printf '//! core\npub mod app;\n#[cfg(test /* fixture */)]\nmod extra;\n' >"$root_test/crates/scribe-core/src/lib.rs"
+printf '//! core\npub mod app;\n#[cfg(test /* fixture */)]\nmod extra;\n' \
+  >"$root_test/crates/scribe-core/src/lib.rs"
 printf 'fn extra() {}\n' >"$root_test/crates/scribe-core/src/extra.rs"
-expect pass check-dependency-direction.sh "$root_test" "root test module with a comment inside its cfg"
+expect pass check-dependency-direction.sh "$root_test" \
+  "root test module with a comment inside its cfg"
 root_any=$(tree cfg-root-any)
-printf '//! core\npub mod app;\n#[cfg(any(feature = "test-support", test))]\nmod extra;\n' >"$root_any/crates/scribe-core/src/lib.rs"
+printf '//! core\npub mod app;\n#[cfg(any(feature = "test-support", test))]\nmod extra;\n' \
+  >"$root_any/crates/scribe-core/src/lib.rs"
 printf 'fn extra() {}\n' >"$root_any/crates/scribe-core/src/extra.rs"
-expect pass check-dependency-direction.sh "$root_any" "root test-support module under any(feature = ..., test)"
+expect pass check-dependency-direction.sh "$root_any" \
+  "root test-support module under any(feature = ..., test)"
 root_doc=$(tree cfg-root-doc)
-printf '//! core\npub mod app;\n#[doc = "#[cfg(test)]"]\nmod extra;\n' >"$root_doc/crates/scribe-core/src/lib.rs"
+printf '//! core\npub mod app;\n#[doc = "#[cfg(test)]"]\nmod extra;\n' \
+  >"$root_doc/crates/scribe-core/src/lib.rs"
 printf 'fn extra() {}\n' >"$root_doc/crates/scribe-core/src/extra.rs"
-expect fail check-dependency-direction.sh "$root_doc" "root module under a doc attribute that says #[cfg(test)]"
+expect fail check-dependency-direction.sh "$root_doc" \
+  "root module under a doc attribute that says #[cfg(test)]"
 if ! grep -Fq "lib.rs declares the root module extra" "$work/out"; then
   echo "check-gate: FAIL: missing root-module diagnostic under a doc attribute" >&2
   fail=1
 fi
 root_comment=$(tree cfg-root-comment)
-printf '//! core\npub mod app;\n// #[cfg(test)]\nmod extra;\n' >"$root_comment/crates/scribe-core/src/lib.rs"
+printf '//! core\npub mod app;\n// #[cfg(test)]\nmod extra;\n' \
+  >"$root_comment/crates/scribe-core/src/lib.rs"
 printf 'fn extra() {}\n' >"$root_comment/crates/scribe-core/src/extra.rs"
-expect fail check-dependency-direction.sh "$root_comment" "root module after a line comment that says #[cfg(test)]"
+expect fail check-dependency-direction.sh "$root_comment" \
+  "root module after a line comment that says #[cfg(test)]"
 
 # --- ORB-29106: cargo metadata oracle agreement & shared direction_lex.py ----
 # Verify the gate agrees directly with `cargo metadata --offline --no-deps
@@ -2512,8 +2771,8 @@ assert_agrees_with_metadata() {
   local root="$1" what="$2" want_banned="$3"
   local meta_has_rusqlite
   meta_has_rusqlite=$(
-    cd "$root" && cargo metadata --offline --no-deps --format-version 1 \
-      | python3 -I -c '
+    cd "$root" && cargo metadata --offline --no-deps --format-version 1 |
+      python3 -I -c '
 import json, sys
 meta = json.load(sys.stdin)
 found = any(
@@ -2525,7 +2784,9 @@ print("yes" if found else "no")
 '
   )
   if [[ "$meta_has_rusqlite" != "$want_banned" ]]; then
-    echo "check-gate: FAIL: cargo metadata oracle disagreed with fixture $what (expected $want_banned, got $meta_has_rusqlite)" >&2
+    echo \
+      "check-gate: FAIL: cargo metadata oracle disagreed with fixture $what (expected $want_banned, got $meta_has_rusqlite)" \
+      >&2
     fail=1
   fi
   if [[ "$want_banned" == "yes" ]]; then
@@ -2548,16 +2809,28 @@ for form in ws-subtable-dotted-use ws-subtable-subtable-use ws-dotted-subtable-u
     f=$(tree "meta-$form-$pkg")
     case "$form" in
       ws-subtable-dotted-use)
-        printf '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\n\n[workspace.dependencies.sql]\nversion = "0.43"\npackage = "%s"\n' "$pkg" >"$f/Cargo.toml"
-        printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nsql.workspace = true\n' >"$f/crates/scribe/Cargo.toml"
+        printf \
+          '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\n\n[workspace.dependencies.sql]\nversion = "0.43"\npackage = "%s"\n' \
+          "$pkg" >"$f/Cargo.toml"
+        printf \
+          '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nsql.workspace = true\n' \
+          >"$f/crates/scribe/Cargo.toml"
         ;;
       ws-subtable-subtable-use)
-        printf '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\n\n[workspace.dependencies.sql]\nversion = "0.43"\n'\''package'\'' = "%s"\n' "$pkg" >"$f/Cargo.toml"
-        printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies.sql]\nworkspace = true\n' >"$f/crates/scribe/Cargo.toml"
+        printf \
+          '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\n\n[workspace.dependencies.sql]\nversion = "0.43"\n'\''package'\'' = "%s"\n' \
+          "$pkg" >"$f/Cargo.toml"
+        printf \
+          '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies.sql]\nworkspace = true\n' \
+          >"$f/crates/scribe/Cargo.toml"
         ;;
       ws-dotted-subtable-use)
-        printf '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\ndependencies.sql.version = "0.43"\ndependencies.sql."package" = "%s"\n' "$pkg" >"$f/Cargo.toml"
-        printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies.sql]\nworkspace = true\n' >"$f/crates/scribe/Cargo.toml"
+        printf \
+          '[workspace]\nmembers = ["crates/scribe", "crates/scribe-core"]\ndependencies.sql.version = "0.43"\ndependencies.sql."package" = "%s"\n' \
+          "$pkg" >"$f/Cargo.toml"
+        printf \
+          '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies.sql]\nworkspace = true\n' \
+          >"$f/crates/scribe/Cargo.toml"
         ;;
     esac
     if [[ "$pkg" == rusqlite ]]; then
@@ -2571,27 +2844,40 @@ done
 # Oracle agreement for TOML comments, key reuse across normal/build and two cfg
 # tables, quoted/single-quoted 'package', and target dev vs build dependencies.
 meta_comment_ok=$(tree meta-comment-ok)
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1" # package = "rusqlite"\n' >"$meta_comment_ok/crates/scribe/Cargo.toml"
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nserde = "1" # package = "rusqlite"\n' \
+  >"$meta_comment_ok/crates/scribe/Cargo.toml"
 assert_agrees_with_metadata "$meta_comment_ok" "TOML comment no false refusal" no
 
 meta_comment_bad=$(tree meta-comment-bad)
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nrusqlite = "0.43" # package = "serde"\n' >"$meta_comment_bad/crates/scribe/Cargo.toml"
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nrusqlite = "0.43" # package = "serde"\n' \
+  >"$meta_comment_bad/crates/scribe/Cargo.toml"
 assert_agrees_with_metadata "$meta_comment_bad" "TOML comment no missed dependency" yes
 
 meta_reuse_build=$(tree meta-reuse-build)
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nsql = { version = "1", package = "serde" }\n\n[build-dependencies]\nsql = { version = "0.43", '\''package'\'' = '\''rusqlite'\'' }\n' >"$meta_reuse_build/crates/scribe/Cargo.toml"
-assert_agrees_with_metadata "$meta_reuse_build" "same key in dependencies and build-dependencies" yes
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[dependencies]\nsql = { version = "1", package = "serde" }\n\n[build-dependencies]\nsql = { version = "0.43", '\''package'\'' = '\''rusqlite'\'' }\n' \
+  >"$meta_reuse_build/crates/scribe/Cargo.toml"
+assert_agrees_with_metadata "$meta_reuse_build" "same key in dependencies and build-dependencies" \
+  yes
 
 meta_reuse_cfg=$(tree meta-reuse-cfg)
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[target.'\''cfg(unix)'\''.dependencies]\nsql = { version = "1", "package" = "serde" }\n\n[target.'\''cfg(windows)'\''.dependencies]\nsql = { version = "0.43", '\''package'\'' = '\''rusqlite'\'' }\n' >"$meta_reuse_cfg/crates/scribe/Cargo.toml"
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[target.'\''cfg(unix)'\''.dependencies]\nsql = { version = "1", "package" = "serde" }\n\n[target.'\''cfg(windows)'\''.dependencies]\nsql = { version = "0.43", '\''package'\'' = '\''rusqlite'\'' }\n' \
+  >"$meta_reuse_cfg/crates/scribe/Cargo.toml"
 assert_agrees_with_metadata "$meta_reuse_cfg" "same key in two cfg target tables" yes
 
 meta_target_dev=$(tree meta-target-dev-exempt)
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[target.'\''cfg(unix)'\''.dev-dependencies]\nrusqlite = "0.43"\n' >"$meta_target_dev/crates/scribe/Cargo.toml"
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[target.'\''cfg(unix)'\''.dev-dependencies]\nrusqlite = "0.43"\n' \
+  >"$meta_target_dev/crates/scribe/Cargo.toml"
 assert_agrees_with_metadata "$meta_target_dev" "target dev-dependency stays exempt" no
 
 meta_target_build=$(tree meta-target-build-banned)
-printf '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[target.'\''cfg(unix)'\''.build-dependencies]\nrusqlite = "0.43"\n' >"$meta_target_build/crates/scribe/Cargo.toml"
+printf \
+  '[package]\nname = "scribe"\nversion = "0.1.0"\n\n[target.'\''cfg(unix)'\''.build-dependencies]\nrusqlite = "0.43"\n' \
+  >"$meta_target_build/crates/scribe/Cargo.toml"
 assert_agrees_with_metadata "$meta_target_build" "target build-dependency is enforced" yes
 
 # --- ORB-29295: a warning from a successful cargo metadata stays out of the JSON
@@ -2602,26 +2888,34 @@ assert_agrees_with_metadata "$meta_target_build" "target build-dependency is enf
 advisory_tree() { # advisory_tree <name>: two-member virtual workspace, no resolver
   local root="$work/$1"
   mkdir -p "$root/crates/scribe-core/src" "$root/crates/scribe-tools/src"
-  printf '[workspace]\nmembers = ["crates/scribe-core", "crates/scribe-tools"]\n' >"$root/Cargo.toml"
-  printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\nedition = "2024"\n' >"$root/crates/scribe-core/Cargo.toml"
-  printf '[package]\nname = "scribe-tools"\nversion = "0.1.0"\nedition = "2024"\n' >"$root/crates/scribe-tools/Cargo.toml"
+  printf '[workspace]\nmembers = ["crates/scribe-core", "crates/scribe-tools"]\n' \
+    >"$root/Cargo.toml"
+  printf '[package]\nname = "scribe-core"\nversion = "0.1.0"\nedition = "2024"\n' \
+    >"$root/crates/scribe-core/Cargo.toml"
+  printf '[package]\nname = "scribe-tools"\nversion = "0.1.0"\nedition = "2024"\n' \
+    >"$root/crates/scribe-tools/Cargo.toml"
   : >"$root/crates/scribe-core/src/lib.rs"
   : >"$root/crates/scribe-tools/src/lib.rs"
   echo "$root"
 }
 
 advisory_clean=$(advisory_tree advisory-clean)
-if ! (cd "$advisory_clean" && cargo metadata --offline --no-deps --format-version 1 >/dev/null 2>"$work/advisory.err") \
-  || ! grep -Fq "virtual workspace defaulting to" "$work/advisory.err"; then
-  echo "check-gate: FAIL: the advisory fixture no longer makes cargo metadata print its advisory" >&2
+if ! (cd "$advisory_clean" &&
+  cargo metadata --offline --no-deps --format-version 1 >/dev/null 2>"$work/advisory.err") ||
+  ! grep -Fq "virtual workspace defaulting to" "$work/advisory.err"; then
+  echo "check-gate: FAIL: the advisory fixture no longer makes cargo metadata print its advisory" \
+    >&2
   fail=1
 fi
-expect pass check-dependency-direction.sh "$advisory_clean" "a clean virtual workspace whose cargo metadata prints a resolver advisory"
+expect pass check-dependency-direction.sh "$advisory_clean" \
+  "a clean virtual workspace whose cargo metadata prints a resolver advisory"
 
 advisory_banned=$(advisory_tree advisory-banned)
-printf '[package]\nname = "scribe-tools"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\nrusqlite = "0.43"\n' \
+printf \
+  '[package]\nname = "scribe-tools"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\nrusqlite = "0.43"\n' \
   >"$advisory_banned/crates/scribe-tools/Cargo.toml"
-expect fail check-dependency-direction.sh "$advisory_banned" "a banned dependency beside a resolver advisory"
+expect fail check-dependency-direction.sh "$advisory_banned" \
+  "a banned dependency beside a resolver advisory"
 if ! grep -Fq "scribe-tools must not depend on rusqlite" "$work/out"; then
   echo "check-gate: FAIL: banned dependency beside a resolver advisory lacks its diagnostic" >&2
   sed 's/^/  | /' "$work/out" >&2
@@ -2629,9 +2923,11 @@ if ! grep -Fq "scribe-tools must not depend on rusqlite" "$work/out"; then
 fi
 
 advisory_broken=$(advisory_tree advisory-broken)
-printf '[workspace]\nmembers = ["crates/scribe-core", "crates/scribe-tools", "crates/missing"]\n' >"$advisory_broken/Cargo.toml"
+printf '[workspace]\nmembers = ["crates/scribe-core", "crates/scribe-tools", "crates/missing"]\n' \
+  >"$advisory_broken/Cargo.toml"
 expect fail check-dependency-direction.sh "$advisory_broken" "a workspace member cargo cannot load"
-if ! grep -Fq "cannot run: cargo metadata failed" "$work/out" || ! grep -Fq "failed to load manifest for workspace member" "$work/out"; then
+if ! grep -Fq "cannot run: cargo metadata failed" "$work/out" ||
+  ! grep -Fq "failed to load manifest for workspace member" "$work/out"; then
   echo "check-gate: FAIL: unloadable workspace member lacks the cargo diagnostic" >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
@@ -2647,7 +2943,8 @@ mod r#store {
     use super::brief::Brief;
 }
 EOF
-expect fail check-dependency-direction.sh "$mod_rstore_bad" "mod r#store { under #[doc = \"#[cfg(test)]\"] with upward import"
+expect fail check-dependency-direction.sh "$mod_rstore_bad" \
+  "mod r#store { under #[doc = \"#[cfg(test)]\"] with upward import"
 if ! grep -Fq "scribe::command: store imports brief, which is not lower" "$work/out"; then
   echo "check-gate: FAIL: mod r#store { lacks canonical upward-order diagnostic" >&2
   sed 's/^/  | /' "$work/out" >&2
@@ -2669,27 +2966,35 @@ mod r#support_helper {
     use super::brief::Brief;
 }
 EOF
-expect pass check-dependency-direction.sh "$mod_rstore_ok" "mod r#store { downward edge and test-cfg raw inline modules"
+expect pass check-dependency-direction.sh "$mod_rstore_ok" \
+  "mod r#store { downward edge and test-cfg raw inline modules"
 
 mod_rname_doc=$(tree lex-mod-rname-doc)
-printf '//! core\npub mod app;\n#[doc = "#[cfg(test)]"]\nmod r#name;\n' >"$mod_rname_doc/crates/scribe-core/src/lib.rs"
+printf '//! core\npub mod app;\n#[doc = "#[cfg(test)]"]\nmod r#name;\n' \
+  >"$mod_rname_doc/crates/scribe-core/src/lib.rs"
 printf 'fn name() {}\n' >"$mod_rname_doc/crates/scribe-core/src/name.rs"
-expect fail check-dependency-direction.sh "$mod_rname_doc" "mod r#name; under #[doc = \"#[cfg(test)]\"]"
-if ! grep -Fq "lib.rs declares the root module name, which is not one of the places" "$work/out"; then
+expect fail check-dependency-direction.sh "$mod_rname_doc" \
+  "mod r#name; under #[doc = \"#[cfg(test)]\"]"
+if ! grep -Fq "lib.rs declares the root module name, which is not one of the places" \
+  "$work/out"; then
   echo "check-gate: FAIL: mod r#name; lacks canonical root-module diagnostic" >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
 fi
 
 mod_rname_cfg_comment=$(tree lex-mod-rname-cfg-comment)
-printf '//! core\npub mod app;\n#[cfg(test /* fixture */)]\nmod r#name;\n' >"$mod_rname_cfg_comment/crates/scribe-core/src/lib.rs"
+printf '//! core\npub mod app;\n#[cfg(test /* fixture */)]\nmod r#name;\n' \
+  >"$mod_rname_cfg_comment/crates/scribe-core/src/lib.rs"
 printf 'fn name() {}\n' >"$mod_rname_cfg_comment/crates/scribe-core/src/name.rs"
-expect pass check-dependency-direction.sh "$mod_rname_cfg_comment" "mod r#name; under #[cfg(test /* fixture */)]"
+expect pass check-dependency-direction.sh "$mod_rname_cfg_comment" \
+  "mod r#name; under #[cfg(test /* fixture */)]"
 
 mod_rname_cfg_any=$(tree lex-mod-rname-cfg-any)
-printf '//! core\npub mod app;\n#[cfg(any(feature = "test-support", test))]\nmod r#name;\n' >"$mod_rname_cfg_any/crates/scribe-core/src/lib.rs"
+printf '//! core\npub mod app;\n#[cfg(any(feature = "test-support", test))]\nmod r#name;\n' \
+  >"$mod_rname_cfg_any/crates/scribe-core/src/lib.rs"
 printf 'fn name() {}\n' >"$mod_rname_cfg_any/crates/scribe-core/src/name.rs"
-expect pass check-dependency-direction.sh "$mod_rname_cfg_any" "mod r#name; under #[cfg(any(feature = \"test-support\", test))]"
+expect pass check-dependency-direction.sh "$mod_rname_cfg_any" \
+  "mod r#name; under #[cfg(any(feature = \"test-support\", test))]"
 
 # Section 2 guards also scan through direction_lex.py: block comments, raw
 # strings, test-only cfgs, and raw identifiers are handled uniformly.
@@ -2713,21 +3018,28 @@ cat >"$lex_sec2_clean/crates/scribe-store/src/driver/file.rs" <<'EOF'
 use crate::error::Error;
 /* use crate::store::export; */
 EOF
-expect pass check-dependency-direction.sh "$lex_sec2_clean" "section 2 guards ignore comments, strings and test-only cfgs via shared lexer"
+expect pass check-dependency-direction.sh "$lex_sec2_clean" \
+  "section 2 guards ignore comments, strings and test-only cfgs via shared lexer"
 
 lex_sec2_app=$(tree lex-sec2-app-raw)
 mkdir -p "$lex_sec2_app/crates/scribe-core/src/app/entry"
-printf '#[doc = "#[cfg(test)]"]\nuse super::r#session::Entry;\n' >"$lex_sec2_app/crates/scribe-core/src/app/entry/mod.rs"
-expect fail check-dependency-direction.sh "$lex_sec2_app" "app order catches raw-ident upward import under doc attr"
+printf '#[doc = "#[cfg(test)]"]\nuse super::r#session::Entry;\n' \
+  >"$lex_sec2_app/crates/scribe-core/src/app/entry/mod.rs"
+expect fail check-dependency-direction.sh "$lex_sec2_app" \
+  "app order catches raw-ident upward import under doc attr"
 
 lex_sec2_contracts=$(store_tree lex-sec2-contracts)
 mkdir -p "$lex_sec2_contracts/crates/scribe-store/src/contract"
-printf 'use crate::{ /* note */ store };\n' >"$lex_sec2_contracts/crates/scribe-store/src/contract/entry.rs"
-expect fail check-dependency-direction.sh "$lex_sec2_contracts" "contracts grouped import catches store after inner comment"
+printf 'use crate::{ /* note */ store };\n' \
+  >"$lex_sec2_contracts/crates/scribe-store/src/contract/entry.rs"
+expect fail check-dependency-direction.sh "$lex_sec2_contracts" \
+  "contracts grouped import catches store after inner comment"
 
 lex_sec2_files=$(store_tree lex-sec2-files)
-printf 'use crate::{error::Error, store::export};\n' >"$lex_sec2_files/crates/scribe-store/src/driver/file.rs"
-expect fail check-dependency-direction.sh "$lex_sec2_files" "driver/file.rs catches non-error import in same grouped use"
+printf 'use crate::{error::Error, store::export};\n' \
+  >"$lex_sec2_files/crates/scribe-store/src/driver/file.rs"
+expect fail check-dependency-direction.sh "$lex_sec2_files" \
+  "driver/file.rs catches non-error import in same grouped use"
 if ! grep -Fq "the cw-fs adapter imports nothing of the store but its error" "$work/out"; then
   echo "check-gate: FAIL: missing driver/file.rs diagnostic" >&2
   fail=1
@@ -2773,6 +3085,7 @@ Set up with [setup](#setup) and ![logo](img/logo.png).
 ```
 EOF
 )
+
 # readme_with <name> <text>: the clean README with <text> appended.
 readme_with() {
   local root
@@ -2783,53 +3096,69 @@ readme_with() {
 printf 'outside\n' >"$work/outside-target.md"
 
 clean=$(readme readme-clean <<<"$readme_clean")
-expect pass check-readme-link.py "$clean" "a README whose links, anchors, images and HTML attributes resolve"
+expect pass check-readme-link.py "$clean" \
+  "a README whose links, anchors, images and HTML attributes resolve"
 
 expect fail check-readme-link.py "$(readme_with readme-link-missing '[x](docs/missing.md)')" \
   "a Markdown link to a missing file"
 expect fail check-readme-link.py "$(readme_with readme-anchor-own '[x](#no-such-heading)')" \
   "a heading anchor that is not in the README"
-expect fail check-readme-link.py "$(readme_with readme-anchor-other '[x](docs/guide.md#no-such-heading)')" \
+expect fail check-readme-link.py \
+  "$(readme_with readme-anchor-other '[x](docs/guide.md#no-such-heading)')" \
   "a heading anchor that is not in the file it names"
 expect fail check-readme-link.py "$(readme_with readme-image-missing '![x](img/missing.png)')" \
   "a Markdown image path that does not resolve"
-expect fail check-readme-link.py "$(readme_with readme-html-src '<img src="img/missing.png" alt="x">')" \
-  "an HTML img src that does not resolve"
 expect fail check-readme-link.py \
-  "$(readme_with readme-html-srcset '<img src="img/logo.png" srcset="img/logo.png 1x, img/missing.png 2x" alt="x">')" \
+  "$(readme_with readme-html-src '<img src="img/missing.png" alt="x">')" \
+  "an HTML img src that does not resolve"
+srcset_img='<img src="img/logo.png" srcset="img/logo.png 1x, img/missing.png 2x" alt="x">'
+expect fail check-readme-link.py "$(readme_with readme-html-srcset "$srcset_img")" \
   "an HTML srcset candidate that does not resolve"
-expect fail check-readme-link.py "$(readme_with readme-html-href '<a href="docs/missing.md">x</a>')" \
+expect fail check-readme-link.py \
+  "$(readme_with readme-html-href '<a href="docs/missing.md">x</a>')" \
   "an HTML href that does not resolve"
-expect fail check-readme-link.py "$(readme_with readme-html-quoted-gt '<a title="a > b" href="docs/missing.md">x</a>')" \
+expect fail check-readme-link.py \
+  "$(readme_with readme-html-quoted-gt '<a title="a > b" href="docs/missing.md">x</a>')" \
   "an HTML href after a > inside a quoted attribute value"
-expect fail check-readme-link.py "$(readme_with readme-reference-missing $'[x][bad]\n\n[bad]: docs/missing.md')" \
+expect fail check-readme-link.py \
+  "$(readme_with readme-reference-missing $'[x][bad]\n\n[bad]: docs/missing.md')" \
   "a reference definition whose target does not resolve"
 expect fail check-readme-link.py "$(readme_with readme-case-differs '[x](docs/Guide.md)')" \
   "a link whose case differs from the file on disk"
 expect fail check-readme-link.py "$(readme_with readme-escapes-root '[x](../outside-target.md)')" \
   "a link that leaves the repository, even to a file that exists beside it"
-expect fail check-readme-link.py "$(readme_with readme-live-after-code-span '```x``` [y](docs/missing.md)')" \
+expect fail check-readme-link.py \
+  "$(readme_with readme-live-after-code-span '```x``` [y](docs/missing.md)')" \
   "a live link after a triple-backtick code span on the same line"
 expect fail check-readme-link.py "$(tree readme-absent)" "a repository with no README.md"
 
 # STD-09 R17: extend link and anchor checks to covered root and docs/ Markdown.
 docs_clean=$(readme docs-links-clean <<<"$readme_clean")
-mkdir -p "$docs_clean/docs/design/0-scribe" "$docs_clean/docs/standards/STD-09" "$docs_clean/docs/design/_templates"
-printf -- '---\ntype: policy\nsummary: Contributing.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\nSee [guide](docs/guide.md#install) and [README](README.md#scribe).\n' >"$docs_clean/CONTRIBUTING.md"
-printf '## Install\n\nBack to [README](../README.md#scribe) and [design](design/0-scribe/1_overview.md#overview).\n' >"$docs_clean/docs/guide.md"
-printf '# Overview\n\nUp to [guide](../../guide.md#install).\n' >"$docs_clean/docs/design/0-scribe/1_overview.md"
-# Excluded files (CHANGELOG without frontmatter, docs/standards/, docs/design/_templates/) do not fail.
+mkdir -p "$docs_clean/docs/design/0-scribe" "$docs_clean/docs/standards/STD-09" \
+  "$docs_clean/docs/design/_templates"
+printf -- \
+  '---\ntype: policy\nsummary: Contributing.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\nSee [guide](docs/guide.md#install) and [README](README.md#scribe).\n' \
+  >"$docs_clean/CONTRIBUTING.md"
+printf \
+  '## Install\n\nBack to [README](../README.md#scribe) and [design](design/0-scribe/1_overview.md#overview).\n' \
+  >"$docs_clean/docs/guide.md"
+printf '# Overview\n\nUp to [guide](../../guide.md#install).\n' \
+  >"$docs_clean/docs/design/0-scribe/1_overview.md"
+# Excluded files (CHANGELOG without frontmatter, docs/standards/, docs/design/_templates/) do
+# not fail.
 printf '# Changelog\n\n[frozen](docs/missing.md)\n' >"$docs_clean/CHANGELOG.md"
 printf '[waived](missing.md)\n' >"$docs_clean/docs/standards/STD-09/STD-09.md"
 printf '[template](../../../crates/missing)\n' >"$docs_clean/docs/design/_templates/1_overview.md"
-expect pass check-readme-link.py "$docs_clean" "covered root and docs files whose relative links and anchors resolve"
+expect pass check-readme-link.py "$docs_clean" \
+  "covered root and docs files whose relative links and anchors resolve"
 
 docs_bad_link=$(readme docs-bad-link <<<"$readme_clean")
 printf '## Install\n\nBroken [link](missing.md).\n' >"$docs_bad_link/docs/guide.md"
 expect fail check-readme-link.py "$docs_bad_link" "a broken relative link inside docs/"
 
 docs_bad_anchor=$(readme docs-bad-anchor <<<"$readme_clean")
-printf '## Install\n\nBroken [anchor](../README.md#no-such-anchor).\n' >"$docs_bad_anchor/docs/guide.md"
+printf '## Install\n\nBroken [anchor](../README.md#no-such-anchor).\n' \
+  >"$docs_bad_anchor/docs/guide.md"
 expect fail check-readme-link.py "$docs_bad_anchor" "a broken heading anchor inside docs/"
 
 docs_escapes=$(readme docs-escapes <<<"$readme_clean")
@@ -2847,15 +3176,23 @@ docs_index_tree() { # docs_index_tree <name>
   printf '# README\n' >"$root/README.md"
   printf '# AGENTS\n' >"$root/AGENTS.md"
   printf '# Changelog\n' >"$root/CHANGELOG.md"
-  printf -- '---\ntype: policy\nsummary: Contributing rules.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Contributing\n' >"$root/CONTRIBUTING.md"
-  printf -- '---\ntype: design\nsummary: Feature board.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Feature board\n' >"$root/docs/design/FEATURES.md"
-  printf -- '---\ntype: guide\nsummary: Using the tool.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Guide\n' >"$root/docs/guide.md"
-  printf -- '---\ntype: design\nsummary: Feature doc omitted from index.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Feature\n' >"$root/docs/design/0-scribe/1_overview.md"
+  printf -- \
+    '---\ntype: policy\nsummary: Contributing rules.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Contributing\n' \
+    >"$root/CONTRIBUTING.md"
+  printf -- \
+    '---\ntype: design\nsummary: Feature board.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Feature board\n' \
+    >"$root/docs/design/FEATURES.md"
+  printf -- \
+    '---\ntype: guide\nsummary: Using the tool.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Guide\n' \
+    >"$root/docs/guide.md"
+  printf -- \
+    '---\ntype: design\nsummary: Feature doc omitted from index.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Feature\n' \
+    >"$root/docs/design/0-scribe/1_overview.md"
   printf '# Standard\n' >"$root/docs/standards/STD-09/STD-09.md"
   python3 "$GATES/generate-docs-index.py" "$root"
 }
 expect_docs_index() { # expect_docs_index <pass|fail> <tree> <what>
-  n=$((n + 1))
+  case_count=$((case_count + 1))
   local got=pass
   python3 "$GATES/generate-docs-index.py" --check "$2" >"$work/out" 2>&1 || got=fail
   if [[ "$got" != "$1" ]]; then
@@ -2885,11 +3222,15 @@ printf '# No frontmatter\n' >"$work/docs-index-missing-fm/docs/guide.md"
 expect_docs_index fail "$work/docs-index-missing-fm" "a covered doc missing frontmatter"
 
 docs_index_tree docs-index-legacy-key
-printf -- '---\ntype: guide\nsummary: Guide.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\nlast_updated: 2026-12-09\n---\n\n# Guide\n' >"$work/docs-index-legacy-key/docs/guide.md"
+printf -- \
+  '---\ntype: guide\nsummary: Guide.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\nlast_updated: 2026-12-09\n---\n\n# Guide\n' \
+  >"$work/docs-index-legacy-key/docs/guide.md"
 expect_docs_index fail "$work/docs-index-legacy-key" "a covered doc carrying legacy last_updated"
 
 docs_index_tree docs-index-two-sentences
-printf -- '---\ntype: guide\nsummary: First sentence. Second sentence.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Guide\n' >"$work/docs-index-two-sentences/docs/guide.md"
+printf -- \
+  '---\ntype: guide\nsummary: First sentence. Second sentence.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Guide\n' \
+  >"$work/docs-index-two-sentences/docs/guide.md"
 expect_docs_index fail "$work/docs-index-two-sentences" "a covered doc with a two-sentence summary"
 
 # --- check-store-format-claim.py: marked current-format claims in the store spec ---
@@ -2903,37 +3244,46 @@ format_tree() {
   cat >"$root/docs/design/0-scribe/specs/store.md"
   echo "$root"
 }
-claims_clean='The code writes format <!-- current-format -->30 and reads formats 1–<!-- current-format -->30.
-Format 29 adds groups. The format-28 release stamped `control.json` at 28.
-The current format-<!-- current-format -->30 build stamps `control.json` at <!-- current-stamp -->30.'
+claims_clean=$(printf '%s\n' \
+  'The code writes format <!-- current-format -->30 and reads formats 1–<!-- current-format -->30.' \
+  'Format 29 adds groups. The format-28 release stamped `control.json` at 28.' \
+  'The current format-<!-- current-format -->30 build stamps `control.json` at <!-- current-stamp -->30.')
+# The markers each case below rewrites in claims_clean.
+format_claim='writes format <!-- current-format -->'
+stamp_claim='at <!-- current-stamp -->'
 expect pass check-store-format-claim.py "$(format_tree claims-clean 30 <<<"$claims_clean")" \
   "marked claims that match FORMAT beside historical format statements"
 expect fail check-store-format-claim.py "$(format_tree claims-bumped 31 <<<"$claims_clean")" \
   "marked claims left at 30 after FORMAT moved to 31"
 expect fail check-store-format-claim.py \
-  "$(format_tree claims-stale-format 30 <<<"${claims_clean/writes format <!-- current-format -->30/writes format <!-- current-format -->29}")" \
+  "$(format_tree claims-stale-format 30 <<<"${claims_clean/${format_claim}30/${format_claim}29}")" \
   "a marked current-format claim that differs from FORMAT"
 expect fail check-store-format-claim.py \
-  "$(format_tree claims-stale-stamp 30 <<<"${claims_clean/at <!-- current-stamp -->30/at <!-- current-stamp -->28}")" \
+  "$(format_tree claims-stale-stamp 30 <<<"${claims_clean/${stamp_claim}30/${stamp_claim}28}")" \
   "a marked current control-stamp claim that differs from FORMAT"
-expect fail check-store-format-claim.py \
-  "$(format_tree claims-no-number 30 <<<"${claims_clean/at <!-- current-stamp -->30/at <!-- current-stamp -->thirty}")" \
+claims=${claims_clean/${stamp_claim}30/${stamp_claim}thirty}
+expect fail check-store-format-claim.py "$(format_tree claims-no-number 30 <<<"$claims")" \
   "a marker not followed by a number"
-expect fail check-store-format-claim.py \
-  "$(format_tree claims-bad-kind 30 <<<"${claims_clean/at <!-- current-stamp -->30/at <!-- current-stmap -->30}")" \
+claims=${claims_clean/${stamp_claim}30/at <!-- current-stmap -->30}
+expect fail check-store-format-claim.py "$(format_tree claims-bad-kind 30 <<<"$claims")" \
   "a marker of an unknown kind"
-expect fail check-store-format-claim.py \
-  "$(format_tree claims-fraction-format 30 <<<"${claims_clean/writes format <!-- current-format -->30/writes format <!-- current-format -->30.1}")" \
+claims=${claims_clean/${format_claim}30/${format_claim}30.1}
+expect fail check-store-format-claim.py "$(format_tree claims-fraction-format 30 <<<"$claims")" \
   "a marked current-format claim that is a fraction (30.1) of FORMAT"
-expect fail check-store-format-claim.py \
-  "$(format_tree claims-fraction-stamp 30 <<<"${claims_clean/at <!-- current-stamp -->30/at <!-- current-stamp -->30.1}")" \
+claims=${claims_clean/${stamp_claim}30/${stamp_claim}30.1}
+expect fail check-store-format-claim.py "$(format_tree claims-fraction-stamp 30 <<<"$claims")" \
   "a marked current-stamp claim that is a fraction (30.1) of FORMAT"
-expect pass check-store-format-claim.py "$(format_tree claims-punctuated 30 <<<'The code writes format <!-- current-format -->30. Reads formats 1–<!-- current-format -->30.
-Stamps `control.json` at <!-- current-stamp -->30-build.')" \
+claims_punctuated=$(printf '%s\n' \
+  'The code writes format <!-- current-format -->30. Reads formats 1–<!-- current-format -->30.' \
+  'Stamps `control.json` at <!-- current-stamp -->30-build.')
+expect pass check-store-format-claim.py \
+  "$(format_tree claims-punctuated 30 <<<"$claims_punctuated")" \
   "marked claims followed by sentence punctuation or a build hyphen"
-expect fail check-store-format-claim.py "$(format_tree claims-unmarked 30 <<<'The code writes format 30.')" \
+expect fail check-store-format-claim.py \
+  "$(format_tree claims-unmarked 30 <<<'The code writes format 30.')" \
   "a spec with no marked claim"
-expect fail check-store-format-claim.py "$(tree claims-absent)" "a tree with no codec.rs or store spec"
+expect fail check-store-format-claim.py "$(tree claims-absent)" \
+  "a tree with no codec.rs or store spec"
 
 # The published session-ID tables must match the same matrix as CLI tests.
 outcomes=$(tree outcomes)
@@ -2958,7 +3308,8 @@ guard_tree() {
     "$root/crates/scribe/src/command"
   printf '//! composition\npub const LOG_ENV: &str = "SCRIBE_LOG";\n' \
     >"$root/crates/scribe-core/src/composition.rs"
-  printf '//! output\npub(crate) fn decide() -> bool {\n    cw_cli::Probe::detect().is_some() && cw_cli::Terminal::detect(&env, "scribe", None).is_some()\n}\n' \
+  printf \
+    '//! output\npub(crate) fn decide() -> bool {\n    cw_cli::Probe::detect().is_some() && cw_cli::Terminal::detect(&env, "scribe", None).is_some()\n}\n' \
     >"$root/crates/scribe/src/output/mod.rs"
   printf '#[test]\nfn no_color() {\n    let _ = Env::from_vars([("NO_COLOR", "1")]);\n}\n' \
     >"$root/crates/scribe/src/output/tests/render.rs"
@@ -3028,8 +3379,11 @@ EOF
     "order-repo-named-reexport-upward-$reexport_tag"
   expect fail check-dependency-direction.sh "$repo_reexport_up" \
     "upward repository dependency through a named parent re-export via $reexport_form (message -> entry)"
-  if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" "$work/out"; then
-    echo "check-gate: FAIL: named parent re-export via $reexport_form lacks the canonical upward diagnostic" >&2
+  if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
+    "$work/out"; then
+    echo \
+      "check-gate: FAIL: named parent re-export via $reexport_form lacks the canonical upward diagnostic" \
+      >&2
     sed 's/^/  | /' "$work/out" >&2
     fail=1
   fi
@@ -3054,7 +3408,8 @@ done
 # independently defined parent item of the same spelling belongs to the parent,
 # not the later sibling. Direct anonymous imports in an earlier sibling and
 # named parent re-exports still create the sibling edge (STD-02 R39).
-for anon_form in "entry::Record as _" "self::entry::Record as _" "crate::repository::entry::Record as _" "entry::{Record as _}"; do
+for anon_form in "entry::Record as _" "self::entry::Record as _" \
+  "crate::repository::entry::Record as _" "entry::{Record as _}"; do
   anon_tag=$(printf '%s' "$anon_form" | tr -c 'A-Za-z0-9' '_')
   repo_anon=$(repo_reexport_tree "order-repo-anon-parent-$anon_tag")
   cat >>"$repo_anon/crates/scribe-store/src/repository/mod.rs" <<EOF
@@ -3091,8 +3446,11 @@ rustc_fixture "$repo_anon_named_up/crates/scribe-store/src/lib.rs" \
   "order-repo-anon-plus-named-upward"
 expect fail check-dependency-direction.sh "$repo_anon_named_up" \
   "named sibling re-export beside anonymous trait import still catches upward edge (message -> entry)"
-if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" "$work/out"; then
-  echo "check-gate: FAIL: named re-export beside anonymous import lacks canonical upward diagnostic" >&2
+if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
+  "$work/out"; then
+  echo \
+    "check-gate: FAIL: named re-export beside anonymous import lacks canonical upward diagnostic" \
+    >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
 fi
@@ -3113,7 +3471,8 @@ rustc_fixture "$repo_anon_direct_up/crates/scribe-store/src/lib.rs" \
   "order-repo-anon-direct-upward"
 expect fail check-dependency-direction.sh "$repo_anon_direct_up" \
   "direct anonymous trait import from later sibling still rejects upward edge (message -> entry)"
-if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" "$work/out"; then
+if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
+  "$work/out"; then
   echo "check-gate: FAIL: direct anonymous sibling import lacks canonical upward diagnostic" >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
@@ -3219,8 +3578,11 @@ rustc_fixture "$repo_test_other_up/crates/scribe-store/src/lib.rs" \
   "order-repo-test-other-upward"
 expect fail check-dependency-direction.sh "$repo_test_other_up" \
   "upward re-export of a production entry sibling beside a cfg(test)-only sibling"
-if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" "$work/out"; then
-  echo "check-gate: FAIL: production sibling re-export beside a test-only child lacks the canonical upward diagnostic" >&2
+if ! grep -Fq "scribe-store::repository: message imports entry, which is not lower" \
+  "$work/out"; then
+  echo \
+    "check-gate: FAIL: production sibling re-export beside a test-only child lacks the canonical upward diagnostic" \
+    >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
 fi
@@ -3400,7 +3762,7 @@ if ! grep -Fq 'terminal-guard: public standard stream reexports belong' "$work/o
   echo "check-gate: FAIL: local child alias reexport lacks its diagnostic" >&2
   fail=1
 fi
-if ! grep -Fq 'crates/scribe/src/main.rs:' "$work/out" || \
+if ! grep -Fq 'crates/scribe/src/main.rs:' "$work/out" ||
   ! grep -Fq 'public standard stream reexport' "$work/out"; then
   echo "check-gate: FAIL: local child alias diagnostic is not on main.rs outside output" >&2
   fail=1
@@ -3459,15 +3821,15 @@ if ! grep -Fq 'terminal-guard: public standard stream reexports belong' "$work/o
   fail=1
 fi
 
-i=0
+variant=0
 for reexport in \
   'pub use std::io::stdout as handle;' \
   'pub use ::std::io::stdout as handle;' \
   'pub use std::io::stderr as handle;' \
   'pub use std::io::{stdout as handle};' \
   'pub use std::io::{Write, stderr as handle};'; do
-  i=$((i + 1))
-  stream_reexport=$(guard_tree "guard-stream-reexport-$i")
+  variant=$((variant + 1))
+  stream_reexport=$(guard_tree "guard-stream-reexport-$variant")
   printf '%s\n' "$reexport" \
     >>"$stream_reexport/crates/scribe/src/command/entry.rs"
   expect fail check-terminal-guard.sh "$stream_reexport" \
@@ -3481,7 +3843,7 @@ done
 
 # Exercise the Rust lexer and alias resolution, including independent statements
 # on one line and whitespace or comments between visibility and use.
-i=0
+variant=0
 for reexport in \
   'pub use std::{io::stdout as handle};' \
   'pub use ::std::{io::stdout as handle};' \
@@ -3495,8 +3857,8 @@ for reexport in \
   'pub /* ok */ use std::io::stdout as handle;' \
   'use std::io as host_io; pub use host_io::stdout as handle;' \
   'use std as host; use host::io as host_io; pub use host_io::*;'; do
-  i=$((i + 1))
-  fixture=$(guard_tree "guard-stream-tree-$i")
+  variant=$((variant + 1))
+  fixture=$(guard_tree "guard-stream-tree-$variant")
   printf '%s\n' "$reexport" >>"$fixture/crates/scribe/src/command/entry.rs"
   expect fail check-terminal-guard.sh "$fixture" "parsed public stream reexport: $reexport"
   if ! grep -Fq 'terminal-guard: public standard stream reexports belong' "$work/out"; then
@@ -3528,7 +3890,8 @@ if ! grep -Fq "terminal-guard: public standard stream reexports belong" "$work/o
 fi
 
 decision=$(guard_tree guard-second-decision)
-printf 'pub(crate) fn f() -> bool {\n    cw_cli::Terminal::detect(&env, "scribe", None).is_some()\n}\n' \
+printf \
+  'pub(crate) fn f() -> bool {\n    cw_cli::Terminal::detect(&env, "scribe", None).is_some()\n}\n' \
   >>"$decision/crates/scribe/src/command/entry.rs"
 expect fail check-terminal-guard.sh "$decision" "a second terminal decision in a command module"
 
@@ -3590,13 +3953,15 @@ fi
 # directory is the only cause of the failure.
 absent_tmp="$work/absent-tmpdir"
 guard_violation=$(guard_tree guard-violation-tmp)
-printf 'pub(crate) fn h() {\n    let _ = cw_cli::Probe::detect();\n}\n' >>"$guard_violation/crates/scribe/src/command/entry.rs"
+printf 'pub(crate) fn h() {\n    let _ = cw_cli::Probe::detect();\n}\n' \
+  >>"$guard_violation/crates/scribe/src/command/entry.rs"
 guard_clean=$(guard_tree guard-clean-tmp)
 
 for tree in "$guard_violation" "$guard_clean"; do
   TMPDIR="$absent_tmp" expect fail check-terminal-guard.sh "$tree" \
     "a tree with TMPDIR absent, so no scan file can be created"
-  if ! grep -Fq "terminal-guard: cannot scan" "$work/out" || grep -Fq "terminal-guard: ok" "$work/out"; then
+  if ! grep -Fq "terminal-guard: cannot scan" "$work/out" ||
+    grep -Fq "terminal-guard: ok" "$work/out"; then
     echo "check-gate: FAIL: $tree with TMPDIR absent did not report cannot-scan without ok" >&2
     fail=1
   fi
@@ -3616,10 +3981,12 @@ printf '#[test]\nfn example() { let _ = cw_cli::Probe::detect(); }\n' \
   >"$tests_only/crates/scribe/tests/example.rs"
 expect fail check-terminal-guard.sh "$tests_only" \
   "a root containing only crates/scribe/tests/*.rs (excluded from scan)"
-if ! grep -Fq "terminal-guard: cannot scan" "$work/out" || \
-  ! grep -Fq "tests" "$work/out" || \
+if ! grep -Fq "terminal-guard: cannot scan" "$work/out" ||
+  ! grep -Fq "tests" "$work/out" ||
   grep -Fq "terminal-guard: ok" "$work/out"; then
-  echo "check-gate: FAIL: $tests_only did not report an actionable cannot-scan diagnostic mentioning tests/" >&2
+  echo \
+    "check-gate: FAIL: $tests_only did not report an actionable cannot-scan diagnostic mentioning tests/" \
+    >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
 fi
@@ -3630,7 +3997,8 @@ printf '#[test]\nfn render() { let _ = cw_cli::Probe::detect(); }\n' \
   >"$nested_tests_only/crates/scribe/src/output/tests/render.rs"
 expect fail check-terminal-guard.sh "$nested_tests_only" \
   "a root containing only nested src/.../tests/*.rs (excluded from scan)"
-if ! grep -Fq "terminal-guard: cannot scan" "$work/out" || grep -Fq "terminal-guard: ok" "$work/out"; then
+if ! grep -Fq "terminal-guard: cannot scan" "$work/out" ||
+  grep -Fq "terminal-guard: ok" "$work/out"; then
   echo "check-gate: FAIL: $nested_tests_only did not report cannot-scan without ok" >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
@@ -3709,7 +4077,7 @@ for kind in comment terminal-allow stream-allow env-allow; do
   # guard_clean has an empty stream_raw, so the stream filter never runs on it;
   # stream-allow uses the two trees that reach stream_hits instead.
   case "$kind" in
-    comment|terminal-allow) targets=("$guard_violation" "$guard_clean") ;;
+    comment | terminal-allow) targets=("$guard_violation" "$guard_clean") ;;
     stream-allow) targets=("$guard_stream_violation" "$guard_stream_allowed") ;;
     env-allow) targets=("$guard_env_violation" "$guard_clean") ;;
   esac
@@ -3728,8 +4096,11 @@ for kind in comment terminal-allow stream-allow env-allow; do
       sed 's/^/  | /' "$work/out" >&2
       fail=1
     fi
-    if [[ "$kind" == stream-allow ]] && ! grep -Fq "simulated stream allowlist filter failure" "$work/out"; then
-      echo "check-gate: FAIL: stream-allow failure on $target_tree did not come from the stream filter" >&2
+    if [[ "$kind" == stream-allow ]] &&
+      ! grep -Fq "simulated stream allowlist filter failure" "$work/out"; then
+      echo \
+        "check-gate: FAIL: stream-allow failure on $target_tree did not come from the stream filter" \
+        >&2
       sed 's/^/  | /' "$work/out" >&2
       fail=1
     fi
@@ -3792,7 +4163,7 @@ EOF
 
 expect_clippy() {
   local want="$1" root="$2" lint="$3" what="$4" got=pass
-  n=$((n + 1))
+  case_count=$((case_count + 1))
   (
     cd "$root" &&
       CARGO_TARGET_DIR="$root/target" CLIPPY_CONF_DIR="$root" \
@@ -3811,7 +4182,7 @@ expect_clippy() {
 
 expect_lib_clippy() {
   local want="$1" root="$2" lint="$3" what="$4" got=pass
-  n=$((n + 1))
+  case_count=$((case_count + 1))
   (
     cd "$root" &&
       CARGO_TARGET_DIR="$root/target" CLIPPY_CONF_DIR="$root" \
@@ -4089,6 +4460,7 @@ if ! cargo fetch --locked --manifest-path "$REPO_ROOT/Cargo.toml" >"$work/fetch.
   sed 's/^/  | /' "$work/fetch.out" >&2
   exit 1
 fi
+
 # The host adapters' expectations are scoped to their approved operations, so
 # the same disallowed paths stay banned in the rest of each adapter module.
 # Each fixture compiles the production code under the real lint configuration:
@@ -4104,10 +4476,13 @@ adapter_clippy() {
   cp "$REPO_ROOT/clippy.toml" "$root/clippy.toml"
   cp "$REPO_ROOT/Cargo.lock" "$root/Cargo.lock"
   {
-    printf '[workspace]\nresolver = "3"\n\n[package]\nname = "adapter-%s-fixture"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n' "$name"
+    printf \
+      '[workspace]\nresolver = "3"\n\n[package]\nname = "adapter-%s-fixture"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n' \
+      "$name"
     grep -E '^cw-app = ' "$REPO_ROOT/Cargo.toml"
     printf "\n[target.'cfg(unix)'.dependencies]\n"
-    printf 'rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }\n'
+    printf \
+      'rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }\n'
     printf '\n[lints]\nworkspace = true\n\n%s\n' "$clippy_lints"
   } >"$root/Cargo.toml"
   echo "$root"
@@ -4124,12 +4499,15 @@ expect_items() {
 # their crate root, so these must be emitted before any item for the weakening
 # they express to reach the fixture.
 expect_inner() {
-  awk '/^#![[]expect\(/ || /^#![[]allow\(/ || /^#![[]cfg_attr\(/ { on = 1 } on { print } on && /\)\]/ { on = 0 }' "$1"
+  awk \
+    '/^#![[]expect\(/ || /^#![[]allow\(/ || /^#![[]cfg_attr\(/ { on = 1 } on { print } on && /\)\]/ { on = 0 }' \
+    "$1"
 }
 
 fs_clippy=$(adapter_clippy fs)
 cp "$REPO_ROOT/crates/scribe-tools/src/fs.rs" "$fs_clippy/src/lib.rs"
-expect_clippy pass "$fs_clippy" "" "the production file-system adapter with item-scoped expectations"
+expect_clippy pass "$fs_clippy" "" \
+  "the production file-system adapter with item-scoped expectations"
 fs_good=$(cat "$fs_clippy/src/lib.rs")
 printf '%s\n' "$fs_good" >"$fs_clippy/src/lib.rs"
 cat >>"$fs_clippy/src/lib.rs" <<'EOF'
@@ -4137,14 +4515,16 @@ cat >>"$fs_clippy/src/lib.rs" <<'EOF'
 /// A stream handle the adapter has no business taking.
 pub fn leak() -> std::io::Stderr { std::io::stderr() }
 EOF
-expect_clippy fail "$fs_clippy" "clippy::disallowed-methods" "std::io::stderr in the file-system adapter"
+expect_clippy fail "$fs_clippy" "clippy::disallowed-methods" \
+  "std::io::stderr in the file-system adapter"
 printf '%s\n' "$fs_good" >"$fs_clippy/src/lib.rs"
 cat >>"$fs_clippy/src/lib.rs" <<'EOF'
 
 /// A file read outside the approved operations.
 pub fn raw(path: &str) -> std::io::Result<Vec<u8>> { std::fs::read(path) }
 EOF
-expect_clippy fail "$fs_clippy" "clippy::disallowed-methods" "an unapproved std::fs::read in the file-system adapter"
+expect_clippy fail "$fs_clippy" "clippy::disallowed-methods" \
+  "an unapproved std::fs::read in the file-system adapter"
 printf '%s\n' "$fs_good" >"$fs_clippy/src/lib.rs"
 cat >>"$fs_clippy/src/lib.rs" <<'EOF'
 
@@ -4164,7 +4544,8 @@ if ! grep -Fq 'std::env::var(' "$composition_clippy/src/lib.rs"; then
   echo "check-gate: FAIL: the composition adapter fixture holds no environment read" >&2
   fail=1
 fi
-expect_clippy pass "$composition_clippy" "" "the production composition adapter's scoped expectations"
+expect_clippy pass "$composition_clippy" "" \
+  "the production composition adapter's scoped expectations"
 
 # The non-Unix host_name branch is not compiled on Unix CI. Extract its actual
 # body, omit only the target cfg, and compile it under the repository lint
@@ -4222,14 +4603,16 @@ cat >>"$composition_clippy/src/lib.rs" <<'EOF'
 /// A stream handle composition has no business taking.
 pub fn leak() -> std::io::Stdout { std::io::stdout() }
 EOF
-expect_clippy fail "$composition_clippy" "clippy::disallowed-methods" "std::io::stdout in the composition adapter"
+expect_clippy fail "$composition_clippy" "clippy::disallowed-methods" \
+  "std::io::stdout in the composition adapter"
 printf '%s\n' "$composition_good" >"$composition_clippy/src/lib.rs"
 cat >>"$composition_clippy/src/lib.rs" <<'EOF'
 
 /// An unbounded channel.
 pub fn queue() { let _ = std::sync::mpsc::channel::<u8>(); }
 EOF
-expect_clippy fail "$composition_clippy" "clippy::disallowed-methods" "an unbounded channel in the composition adapter"
+expect_clippy fail "$composition_clippy" "clippy::disallowed-methods" \
+  "an unbounded channel in the composition adapter"
 printf '%s\n' "$composition_good" >"$composition_clippy/src/lib.rs"
 cat >>"$composition_clippy/src/lib.rs" <<'EOF'
 
@@ -4254,7 +4637,8 @@ weakened_clippy=$(adapter_clippy composition-weakened)
   printf 'use std::ffi::OsString;\nuse std::path::{Path, PathBuf};\n\n'
   expect_items "$weakened_src"
 } >"$weakened_clippy/src/lib.rs"
-expect_clippy fail "$weakened_clippy" "unfulfilled" "a module-wide expectation in the composition adapter"
+expect_clippy fail "$weakened_clippy" "unfulfilled" \
+  "a module-wide expectation in the composition adapter"
 
 # Conditional module-level weakening via `#![cfg_attr(...)]` must also reach
 # the fixture (single- or multi-line, `allow` or `expect`): a future weakening
@@ -4266,7 +4650,8 @@ cfgattr_expect_src="$work/composition-weakened-cfg-expect.rs"
   printf '#![cfg_attr(not(test), expect(clippy::disallowed_methods, reason = "test"))]\n'
   cat "$REPO_ROOT/crates/scribe-core/src/composition.rs"
 } >"$cfgattr_expect_src"
-if ! expect_inner "$cfgattr_expect_src" | grep -Fq 'cfg_attr(not(test), expect(clippy::disallowed_methods'; then
+if ! expect_inner "$cfgattr_expect_src" | grep -Fq \
+  'cfg_attr(not(test), expect(clippy::disallowed_methods'; then
   echo "check-gate: FAIL: the composition fixture drops conditional module-level expect" >&2
   fail=1
 fi
@@ -4277,14 +4662,16 @@ cfgattr_expect_clippy=$(adapter_clippy composition-weakened-cfg-expect)
   printf 'use std::ffi::OsString;\nuse std::path::{Path, PathBuf};\n\n'
   expect_items "$cfgattr_expect_src"
 } >"$cfgattr_expect_clippy/src/lib.rs"
-expect_clippy fail "$cfgattr_expect_clippy" "unfulfilled" "a conditional module-wide expectation in the composition adapter"
+expect_clippy fail "$cfgattr_expect_clippy" "unfulfilled" \
+  "a conditional module-wide expectation in the composition adapter"
 
 cfgattr_allow_src="$work/composition-weakened-cfg-allow.rs"
 {
   printf '#![cfg_attr(not(test), allow(clippy::disallowed_methods))]\n'
   cat "$REPO_ROOT/crates/scribe-core/src/composition.rs"
 } >"$cfgattr_allow_src"
-if ! expect_inner "$cfgattr_allow_src" | grep -Fq 'cfg_attr(not(test), allow(clippy::disallowed_methods))'; then
+if ! expect_inner "$cfgattr_allow_src" | grep -Fq \
+  'cfg_attr(not(test), allow(clippy::disallowed_methods))'; then
   echo "check-gate: FAIL: the composition fixture drops conditional module-level allow" >&2
   fail=1
 fi
@@ -4295,7 +4682,8 @@ cfgattr_allow_multi_src="$work/composition-weakened-cfg-allow-multi.rs"
   cat "$REPO_ROOT/crates/scribe-core/src/composition.rs"
 } >"$cfgattr_allow_multi_src"
 if ! expect_inner "$cfgattr_allow_multi_src" | grep -Fq 'allow(clippy::disallowed_methods)'; then
-  echo "check-gate: FAIL: the composition fixture drops multi-line conditional module-level allow" >&2
+  echo "check-gate: FAIL: the composition fixture drops multi-line conditional module-level allow" \
+    >&2
   fail=1
 fi
 # A conditional allow weakens library builds: a leak appended to the
@@ -4309,13 +4697,18 @@ cfgattr_allow_clippy=$(adapter_clippy composition-weakened-cfg-allow)
   expect_inner "$cfgattr_allow_src"
   printf 'use std::ffi::OsString;\nuse std::path::{Path, PathBuf};\n\n'
   expect_items "$cfgattr_allow_src"
-  printf '\n/// A stream handle composition has no business taking.\npub fn leak() -> std::io::Stdout { std::io::stdout() }\n'
+  printf \
+    '\n/// A stream handle composition has no business taking.\npub fn leak() -> std::io::Stdout { std::io::stdout() }\n'
 } >"$cfgattr_allow_clippy/src/lib.rs"
-n=$((n + 1))
-if (cd "$cfgattr_allow_clippy" && CARGO_TARGET_DIR="$cfgattr_allow_clippy/target" CLIPPY_CONF_DIR="$cfgattr_allow_clippy" cargo clippy --lib --offline -- -D warnings) >"$work/out" 2>&1; then
+case_count=$((case_count + 1))
+if (cd "$cfgattr_allow_clippy" && CARGO_TARGET_DIR="$cfgattr_allow_clippy/target" \
+  CLIPPY_CONF_DIR="$cfgattr_allow_clippy" cargo clippy --lib --offline -- -D warnings) \
+  >"$work/out" 2>&1; then
   : # weakened lib passes: the conditional allow reached the fixture, as required
 else
-  echo "check-gate: FAIL: conditional module-level allow did not weaken the composition lib fixture" >&2
+  echo \
+    "check-gate: FAIL: conditional module-level allow did not weaken the composition lib fixture" \
+    >&2
   sed 's/^/  | /' "$work/out" >&2
   fail=1
 fi
@@ -4325,7 +4718,8 @@ cfgattr_allow_clean_clippy=$(adapter_clippy composition-weakened-cfg-allow-clean
   expect_inner "$REPO_ROOT/crates/scribe-core/src/composition.rs"
   printf 'use std::ffi::OsString;\nuse std::path::{Path, PathBuf};\n\n'
   expect_items "$REPO_ROOT/crates/scribe-core/src/composition.rs"
-  printf '\n/// A stream handle composition has no business taking.\npub fn leak() -> std::io::Stdout { std::io::stdout() }\n'
+  printf \
+    '\n/// A stream handle composition has no business taking.\npub fn leak() -> std::io::Stdout { std::io::stdout() }\n'
 } >"$cfgattr_allow_clean_clippy/src/lib.rs"
 expect_lib_clippy fail "$cfgattr_allow_clean_clippy" "clippy::disallowed-methods" \
   "a stream handle in the composition adapter at the lib boundary"
@@ -4353,7 +4747,8 @@ console_cfgattr_allow_src="$work/console-weakened-cfg-allow.rs"
   printf '#![cfg_attr(not(test), allow(clippy::disallowed_methods))]\n'
   cat "$REPO_ROOT/crates/scribe/src/output/common/console.rs"
 } >"$console_cfgattr_allow_src"
-if ! expect_inner "$console_cfgattr_allow_src" | grep -Fq 'cfg_attr(not(test), allow(clippy::disallowed_methods))'; then
+if ! expect_inner "$console_cfgattr_allow_src" | grep -Fq \
+  'cfg_attr(not(test), allow(clippy::disallowed_methods))'; then
   echo "check-gate: FAIL: the console fixture drops conditional module-level allow" >&2
   fail=1
 fi
@@ -4363,7 +4758,8 @@ console_weakened_lib=$(adapter_clippy console-weakened-cfg-allow)
   expect_inner "$console_cfgattr_allow_src"
   printf 'use std::io;\n\n'
   expect_items "$console_cfgattr_allow_src"
-  printf '\n/// An unbounded channel.\npub fn queue() { let _ = std::sync::mpsc::channel::<u8>(); }\n'
+  printf \
+    '\n/// An unbounded channel.\npub fn queue() { let _ = std::sync::mpsc::channel::<u8>(); }\n'
 } >"$console_weakened_lib/src/lib.rs"
 expect_lib_clippy pass "$console_weakened_lib" "" \
   "an unbounded channel under the console adapter's conditional lib allow"
@@ -4374,7 +4770,8 @@ cat >>"$console_clippy/src/lib.rs" <<'EOF'
 /// An unbounded channel, unrelated to the stream boundary.
 pub fn queue() { let _ = std::sync::mpsc::channel::<u8>(); }
 EOF
-expect_clippy fail "$console_clippy" "clippy::disallowed-methods" "an unbounded channel in the console module"
+expect_clippy fail "$console_clippy" "clippy::disallowed-methods" \
+  "an unbounded channel in the console module"
 expect_lib_clippy fail "$console_clippy" "clippy::disallowed-methods" \
   "an unbounded channel at the console adapter lib boundary"
 printf '%s\n' "$console_good" >"$console_clippy/src/lib.rs"
@@ -4383,7 +4780,8 @@ cat >>"$console_clippy/src/lib.rs" <<'EOF'
 /// An environment read, unrelated to the stream boundary.
 pub fn home() -> Option<String> { std::env::var("HOME").ok() }
 EOF
-expect_clippy fail "$console_clippy" "clippy::disallowed-methods" "an environment read in the console module"
+expect_clippy fail "$console_clippy" "clippy::disallowed-methods" \
+  "an environment read in the console module"
 printf '%s\n' "$console_good" >"$console_clippy/src/lib.rs"
 cat >>"$console_clippy/src/lib.rs" <<'EOF'
 
@@ -4397,7 +4795,8 @@ mkdir -p "$store_clippy/src/driver"
 cp "$REPO_ROOT/clippy.toml" "$store_clippy/clippy.toml"
 cp "$REPO_ROOT/crates/scribe-store/src/driver/file.rs" "$store_clippy/src/driver/file.rs"
 {
-  printf '[workspace]\nresolver = "3"\n\n[package]\nname = "store-files-fixture"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n'
+  printf \
+    '[workspace]\nresolver = "3"\n\n[package]\nname = "store-files-fixture"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n'
   grep -E '^cw-(fs|sqlite) = ' "$REPO_ROOT/Cargo.toml"
   printf '\n[lints]\nworkspace = true\n\n%s\n' "$clippy_lints"
 } >"$store_clippy/Cargo.toml"
@@ -4418,7 +4817,8 @@ mod error {
 }
 mod driver { mod file; }
 EOF
-expect_clippy pass "$store_clippy" "" "the production file adapter with scoped filesystem expectations"
+expect_clippy pass "$store_clippy" "" \
+  "the production file adapter with scoped filesystem expectations"
 cat >>"$store_clippy/src/driver/file.rs" <<'EOF'
 
 fn forbidden_exit() -> ! { std::process::exit(1) }
@@ -4428,7 +4828,9 @@ expect_clippy fail "$store_clippy" "clippy::exit" "direct exit in the production
 cp "$REPO_ROOT/crates/scribe-store/src/driver/file.rs" "$store_clippy/src/driver/file.rs"
 cat >>"$store_clippy/src/driver/file.rs" <<'EOF'
 
-fn forbidden_open(path: &std::path::Path) -> cw_sqlite::rusqlite::Result<cw_sqlite::rusqlite::Connection> {
+fn forbidden_open(
+    path: &std::path::Path,
+) -> cw_sqlite::rusqlite::Result<cw_sqlite::rusqlite::Connection> {
     cw_sqlite::rusqlite::Connection::open(path)
 }
 EOF
@@ -4442,7 +4844,8 @@ fi
 # --- check-footprint-companion.sh: the companions map matches the tree ---
 fp_clean="$work/fp-clean"
 mkdir -p "$fp_clean/docs"
-printf -- '- path: `ARCHITECTURE.md`\n- make-target: `goldens`\n' >"$fp_clean/docs/footprint-companions.md"
+printf -- '- path: `ARCHITECTURE.md`\n- make-target: `goldens`\n' \
+  >"$fp_clean/docs/footprint-companions.md"
 printf 'map\n' >"$fp_clean/ARCHITECTURE.md"
 printf 'goldens:\n\ttrue\n' >"$fp_clean/Makefile"
 expect pass check-footprint-companion.sh "$fp_clean" "a companions map whose entry all exist"
@@ -4456,9 +4859,11 @@ expect pass check-footprint-companion.sh "$fp_double_colon" \
 
 fp_missing="$work/fp-missing"
 mkdir -p "$fp_missing/docs"
-printf -- '- path: `ARCHITECTURE.md`\n- make-target: `goldens`\n' >"$fp_missing/docs/footprint-companions.md"
+printf -- '- path: `ARCHITECTURE.md`\n- make-target: `goldens`\n' \
+  >"$fp_missing/docs/footprint-companions.md"
 printf 'goldens:\n\ttrue\n' >"$fp_missing/Makefile"
-expect fail check-footprint-companion.sh "$fp_missing" "a companions map naming a path that does not exist"
+expect fail check-footprint-companion.sh "$fp_missing" \
+  "a companions map naming a path that does not exist"
 if ! grep -Fq 'names `ARCHITECTURE.md`, which does not exist' "$work/out"; then
   echo "check-gate: FAIL: footprint fixture lacks its missing-path diagnostic" >&2
   fail=1
@@ -4466,10 +4871,12 @@ fi
 
 fp_target="$work/fp-target"
 mkdir -p "$fp_target/docs"
-printf -- '- path: `ARCHITECTURE.md`\n- make-target: `nosuch`\n' >"$fp_target/docs/footprint-companions.md"
+printf -- '- path: `ARCHITECTURE.md`\n- make-target: `nosuch`\n' \
+  >"$fp_target/docs/footprint-companions.md"
 printf 'map\n' >"$fp_target/ARCHITECTURE.md"
 printf 'goldens:\n\ttrue\n' >"$fp_target/Makefile"
-expect fail check-footprint-companion.sh "$fp_target" "a companions map naming a target the Makefile does not define"
+expect fail check-footprint-companion.sh "$fp_target" \
+  "a companions map naming a target the Makefile does not define"
 if ! grep -Fq 'names make target `nosuch`, which is not a Makefile target' "$work/out"; then
   echo "check-gate: FAIL: footprint fixture lacks its unknown-target diagnostic" >&2
   fail=1
@@ -4515,7 +4922,8 @@ printf 'LOCKED: VALUE = --locked\n' >"$fp_target_specific_assign/Makefile"
 expect fail check-footprint-companion.sh "$fp_target_specific_assign" \
   "a companions map naming a target that appears only in a target-specific assignment"
 if ! grep -Fq 'names make target `LOCKED`, which is not a Makefile target' "$work/out"; then
-  echo "check-gate: FAIL: target-specific assignment fixture lacks its unknown-target diagnostic" >&2
+  echo "check-gate: FAIL: target-specific assignment fixture lacks its unknown-target diagnostic" \
+    >&2
   fail=1
 fi
 
@@ -4589,7 +4997,8 @@ expect pass check-footprint-companion.sh "$fp_target_indented_rule" \
 fp_target_after_define="${work}/fp-target-after-define"
 mkdir -p "$fp_target_after_define/docs"
 printf -- '- make-target: `ghost`\n' >"$fp_target_after_define/docs/footprint-companions.md"
-printf 'define VARIABLE\n  other :\nendef # done\n  ghost :\n\t@true\n' >"$fp_target_after_define/Makefile"
+printf 'define VARIABLE\n  other :\nendef # done\n  ghost :\n\t@true\n' \
+  >"$fp_target_after_define/Makefile"
 expect pass check-footprint-companion.sh "$fp_target_after_define" \
   "a companions map whose target is a real rule after a define closed with a comment"
 
@@ -4632,7 +5041,8 @@ fi
 fp_crlf_define_after="$work/fp-crlf-define-after"
 mkdir -p "$fp_crlf_define_after/docs"
 printf -- '- make-target: `ghost`\n' >"$fp_crlf_define_after/docs/footprint-companions.md"
-printf 'define VARIABLE\r\n  other :\r\nendef\r\n  ghost :\r\n\t@true\r\n' >"$fp_crlf_define_after/Makefile"
+printf 'define VARIABLE\r\n  other :\r\nendef\r\n  ghost :\r\n\t@true\r\n' \
+  >"$fp_crlf_define_after/Makefile"
 expect pass check-footprint-companion.sh "$fp_crlf_define_after" \
   "a companions map whose target is a real CRLF rule after a CRLF define"
 
@@ -4655,7 +5065,7 @@ fp_relative="$fp_relative_parent/review=tree"
 mkdir -p "$fp_relative/docs"
 printf -- '- make-target: `goldens`\n' >"$fp_relative/docs/footprint-companions.md"
 printf 'goldens:\n\ttrue\n' >"$fp_relative/Makefile"
-if ! (cd "$fp_relative_parent" && \
+if ! (cd "$fp_relative_parent" &&
   "$GATES/check-footprint-companion.sh" review=tree </dev/null) \
   >"$work/out" 2>&1; then
   echo "check-gate: FAIL: check-footprint-companion.sh rejected a relative root containing '='" >&2
@@ -4669,15 +5079,17 @@ fi
 # with the stage set, and render the board: the generator raises on any key it
 # requires that the template lacks, before it writes anything.
 board_template="$REPO_ROOT/docs/design/_templates/1_overview.md"
+
 # board_scaffold <tree> <template>: the generator plus one feature folder built from <template>
 board_scaffold() {
   mkdir -p "$1/scripts" "$1/docs/design/feature-x"
   cp "$GATES/generate-feature-board.py" "$1/scripts/"
   sed 's/^stage: .*/stage: idea/' "$2" >"$1/docs/design/feature-x/1_overview.md"
 }
+
 # expect_board <pass|fail> <tree> <what>: render the board in <tree>
 expect_board() {
-  n=$((n + 1))
+  case_count=$((case_count + 1))
   local got=pass
   python3 "$2/scripts/generate-feature-board.py" >"$work/out" 2>&1 || got=fail
   if [[ "$got" != "$1" ]]; then
@@ -4703,13 +5115,15 @@ fi
 # STD-06 R2, R5: 1_overview.md is the entry, and a retired 1_scope.md is refused, never rendered.
 board_four="$work/board-four"
 board_scaffold "$board_four" "$board_template"
-touch "$board_four/docs/design/feature-x/2_design.md" "$board_four/docs/design/feature-x/3_vision.md" \
+touch "$board_four/docs/design/feature-x/2_design.md" \
+  "$board_four/docs/design/feature-x/3_vision.md" \
   "$board_four/docs/design/feature-x/4_decisions.md"
 expect_board pass "$board_four" "a feature with all four permitted numbered docs"
 
 board_scope_only="$work/board-scope-only"
 board_scaffold "$board_scope_only" "$board_template"
-mv "$board_scope_only/docs/design/feature-x/1_overview.md" "$board_scope_only/docs/design/feature-x/1_scope.md"
+mv "$board_scope_only/docs/design/feature-x/1_overview.md" \
+  "$board_scope_only/docs/design/feature-x/1_scope.md"
 expect_board fail "$board_scope_only" "a feature whose only entry is a retired 1_scope.md"
 if ! grep -Fq "feature-x/1_scope.md" "$work/out"; then
   echo "check-gate: FAIL: board fixture lacks its 1_scope.md diagnostic" >&2
@@ -4718,7 +5132,8 @@ fi
 
 board_scope_beside="$work/board-scope-beside"
 board_scaffold "$board_scope_beside" "$board_template"
-cp "$board_scope_beside/docs/design/feature-x/1_overview.md" "$board_scope_beside/docs/design/feature-x/1_scope.md"
+cp "$board_scope_beside/docs/design/feature-x/1_overview.md" \
+  "$board_scope_beside/docs/design/feature-x/1_scope.md"
 expect_board fail "$board_scope_beside" "a stray 1_scope.md beside a 1_overview.md"
 if ! grep -Fq "feature-x/1_scope.md" "$work/out"; then
   echo "check-gate: FAIL: board fixture lacks its stray 1_scope.md diagnostic" >&2
@@ -4727,7 +5142,8 @@ fi
 
 board_no_overview="$work/board-no-overview"
 board_scaffold "$board_no_overview" "$board_template"
-mv "$board_no_overview/docs/design/feature-x/1_overview.md" "$board_no_overview/docs/design/feature-x/2_design.md"
+mv "$board_no_overview/docs/design/feature-x/1_overview.md" \
+  "$board_no_overview/docs/design/feature-x/2_design.md"
 expect_board fail "$board_no_overview" "a feature with no 1_overview.md"
 if ! grep -Fq "missing 1_overview.md" "$work/out"; then
   echo "check-gate: FAIL: board fixture lacks its missing-overview diagnostic" >&2
@@ -4737,23 +5153,25 @@ fi
 # --- sync-skill.py --check: provider-enumerating documents -------------
 # The provider list is read from PROVIDERS in sync-skill.py, so a fixture that
 # adds a fourth provider there is held to the same documents.
-provider_docs="README.md docs/README.md docs/guide/README.md crates/scribe/src/command/AGENTS.md docs/design/0-scribe/references/glossary.md docs/design/0-scribe/2_design.md"
+# Split on whitespace, newline included.
+provider_docs="README.md docs/README.md docs/guide/README.md crates/scribe/src/command/AGENTS.md
+docs/design/0-scribe/references/glossary.md docs/design/0-scribe/2_design.md"
 provider_tree() { # provider_tree <name>: mirrors and documents naming all three providers
-  local t="$work/$1" d
-  mkdir -p "$t/scripts" "$t/skills/scribe"
-  cp "$GATES/sync-skill.py" "$t/scripts/sync-skill.py"
-  printf 'skill\n' >"$t/skills/scribe/SKILL.md"
-  for d in claude-code codex antigravity; do
-    mkdir -p "$t/plugin/$d/skills/scribe"
-    cp "$t/skills/scribe/SKILL.md" "$t/plugin/$d/skills/scribe/SKILL.md"
+  local tree_dir="$work/$1" mirror doc
+  mkdir -p "$tree_dir/scripts" "$tree_dir/skills/scribe"
+  cp "$GATES/sync-skill.py" "$tree_dir/scripts/sync-skill.py"
+  printf 'skill\n' >"$tree_dir/skills/scribe/SKILL.md"
+  for mirror in claude-code codex antigravity; do
+    mkdir -p "$tree_dir/plugin/$mirror/skills/scribe"
+    cp "$tree_dir/skills/scribe/SKILL.md" "$tree_dir/plugin/$mirror/skills/scribe/SKILL.md"
   done
-  for d in $provider_docs; do
-    mkdir -p "$t/$(dirname "$d")"
-    printf 'Claude Code, Codex and Antigravity\n' >"$t/$d"
+  for doc in $provider_docs; do
+    mkdir -p "$tree_dir/$(dirname "$doc")"
+    printf 'Claude Code, Codex and Antigravity\n' >"$tree_dir/$doc"
   done
 }
 sync_skills_check() { # sync_skills_check <pass|fail> <tree> <what>
-  n=$((n + 1))
+  case_count=$((case_count + 1))
   local got=pass
   python3 "$2/scripts/sync-skill.py" --check >"$work/out" 2>&1 || got=fail
   if [[ "$got" != "$1" ]]; then
@@ -4773,11 +5191,11 @@ if ! grep -Fq "README.md: Antigravity" "$work/out"; then
   fail=1
 fi
 
-for d in $provider_docs; do
-  tree_name="provider-missing-$(printf '%s' "$d" | tr '/.' '--')"
+for doc in $provider_docs; do
+  tree_name="provider-missing-$(printf '%s' "$doc" | tr '/.' '--')"
   provider_tree "$tree_name"
-  printf 'Claude Code and Codex\n' >"$work/$tree_name/$d"
-  sync_skills_check fail "$work/$tree_name" "$d without Antigravity"
+  printf 'Claude Code and Codex\n' >"$work/$tree_name/$doc"
+  sync_skills_check fail "$work/$tree_name" "$doc without Antigravity"
 done
 
 provider_four="provider-four"
@@ -4785,18 +5203,147 @@ provider_tree "$provider_four"
 sed -i.bak 's/^PROVIDERS = .*/PROVIDERS = ("claude-code", "codex", "antigravity", "gemini-cli")/' \
   "$work/$provider_four/scripts/sync-skill.py"
 mkdir -p "$work/$provider_four/plugin/gemini-cli/skills/scribe"
-cp "$work/$provider_four/skills/scribe/SKILL.md" "$work/$provider_four/plugin/gemini-cli/skills/scribe/SKILL.md"
+cp "$work/$provider_four/skills/scribe/SKILL.md" \
+  "$work/$provider_four/plugin/gemini-cli/skills/scribe/SKILL.md"
 sync_skills_check fail "$work/$provider_four" "a fourth provider tuple entry no document names"
 if ! grep -Fq "Gemini Cli" "$work/out"; then
   echo "check-gate: FAIL: sync-skill.py did not name the fourth provider" >&2
   fail=1
 fi
-for d in $provider_docs; do
-  printf 'Claude Code, Codex, Antigravity and Gemini Cli\n' >"$work/$provider_four/$d"
+for doc in $provider_docs; do
+  printf 'Claude Code, Codex, Antigravity and Gemini Cli\n' >"$work/$provider_four/$doc"
 done
 sync_skills_check pass "$work/$provider_four" "a fourth provider every document names"
 
+# --- check-script-style.py: STD-12 R2, R4, R5 on Python and shell --------
+# script_tree <name>: a fixture root holding a clean Python and shell script, a
+# shebang-only launcher, and lines the width check exempts: a string literal,
+# a shell word of quoted parts, a URL comment and the vendored docs/standards/.
+script_tree() {
+  local root="$work/$1"
+  mkdir -p "$root/scripts" "$root/bin" "$root/docs/standards"
+  cat >"$root/scripts/clean.py" <<'EOF'
+"""A clean fixture."""
+
+import os
+
+MESSAGE = (
+EOF
+  printf '    "%s"\n)\n' "$(r13_fill 110)" >>"$root/scripts/clean.py"
+  cat >>"$root/scripts/clean.py" <<'EOF'
+
+
+def walk(path):
+    for _ in os.listdir(path):
+        pass
+    return [name for name in os.listdir(path)]
+
+
+class Holder:
+    def first(self):
+        return 1
+
+    def second(self):
+        return 2
+EOF
+  cat >"$root/scripts/clean.sh" <<'EOF'
+#!/usr/bin/env bash
+count=0
+for name in a b; do
+  count=$((count + 1))
+done
+
+helper() {
+  local value=$1
+  echo "$value"
+}
+
+# Quoted text and a heredoc's body are not bindings: x=1
+echo 'for f in a b; do :; done'
+cat <<'TEXT'
+x=1
+TEXT
+EOF
+  printf "echo \\\\\n  '%s'\\\\''%s'\n" "$(r13_fill 60)" "$(r13_fill 60)" >>"$root/scripts/clean.sh"
+  printf '# see https://example.com/%s\n' "$(r13_fill 110)" >>"$root/scripts/clean.sh"
+  printf '#!/bin/sh\nexec "$@"\n' >"$root/bin/launcher"
+  printf 'x = "%s" + y\n' "$(r13_fill 110)" >"$root/docs/standards/vendored.py"
+  echo "$root"
+}
+
+# script_style <pass|fail> <root> <what> [diagnostic]: the gate's verdict and,
+# when given, the diagnostic it must print.
+script_style() {
+  expect "$1" check-script-style.py "$2" "$3"
+  if [[ -n "${4:-}" ]] && ! grep -Fq -- "$4" "$work/out"; then
+    echo "check-gate: FAIL: check-script-style.py on $3 lacks: $4" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+}
+script_style pass "$(script_tree script-clean)" "clean scripts with exempt long lines"
+
+root=$(script_tree script-py-letter)
+printf '\n\nfor i in range(3):\n    pass\n' >>"$root/scripts/clean.py"
+script_style fail "$root" "a one-letter Python loop variable" \
+  "scripts/clean.py:24: script-style: STD-12 R2 names a binding for what it holds, not one letter"
+root=$(script_tree script-py-lambda)
+printf '\n\nKEY = sorted([], key=lambda p: p)\n' >>"$root/scripts/clean.py"
+script_style fail "$root" "a one-letter lambda parameter" "not one letter: \`p\`"
+for binding in 'for f in a b; do :; done' 'local n=1' 'x=1' 'read -r l <"$0"' 'export d=1'; do
+  root=$(script_tree "script-sh-letter-$case_count")
+  printf '%s\n' "$binding" >>"$root/scripts/clean.sh"
+  script_style fail "$root" "a one-letter shell binding: $binding" \
+    "scripts/clean.sh:20: script-style: STD-12 R2"
+done
+root=$(script_tree script-embedded-py)
+printf "python3 - <<'PY'\nfor k in []:\n    pass\nPY\n" >>"$root/scripts/clean.sh"
+script_style fail "$root" "a one-letter binding in an embedded <<'PY' heredoc" \
+  "scripts/clean.sh:21: script-style: STD-12 R2"
+
+root=$(script_tree script-py-blank)
+printf 'def third():\n    return 3\n' >>"$root/scripts/clean.py"
+printf 'def fourth():\n    return 4\n' >>"$root/scripts/clean.py"
+script_style fail "$root" "Python functions without blank lines between them" "STD-12 R4"
+root=$(script_tree script-py-import)
+printf 'import os\nVALUE = 1\n' >"$root/scripts/imports.py"
+script_style fail "$root" "no blank line after the import block" \
+  "scripts/imports.py:2: script-style: STD-12 R4"
+root=$(script_tree script-sh-blank)
+printf 'done_now=1\nlater() {\n  :\n}\n' >>"$root/scripts/clean.sh"
+script_style fail "$root" "a shell function without a blank line before it" \
+  "scripts/clean.sh:21: script-style: STD-12 R4 needs a blank line before this function"
+root=$(script_tree script-sh-blank-comment)
+printf '\n# later: a comment block above the function is part of it.\nlater() {\n  :\n}\n' \
+  >>"$root/scripts/clean.sh"
+script_style pass "$root" "a blank line before a shell function's comment block"
+
+root=$(script_tree script-py-width)
+printf '\n\nVALUE = "%s" + "tail"\n' "$(r13_fill 100)" >>"$root/scripts/clean.py"
+script_style fail "$root" "a long Python expression line" \
+  "scripts/clean.py:24: script-style: STD-12 R5"
+root=$(script_tree script-sh-width)
+printf 'echo %s\n' "$(r13_fill 100)" >>"$root/scripts/clean.sh"
+script_style fail "$root" "a long shell command line" \
+  "scripts/clean.sh:20: script-style: STD-12 R5"
+root=$(script_tree script-launcher-width)
+printf 'echo %s\n' "$(r13_fill 100)" >>"$root/bin/launcher"
+script_style fail "$root" "a long line in an extensionless shebang script" \
+  "bin/launcher:3: script-style: STD-12 R5"
+
+script_style fail "$work/script-missing-root" "a missing root" "script-style: cannot scan"
+mkdir -p "$work/script-empty"
+script_style fail "$work/script-empty" "a root with no Python or shell source" \
+  "script-style: cannot scan"
+root=$(script_tree script-list)
+case_count=$((case_count + 1))
+listed=$("$GATES/check-script-style.py" --list shell "$root" | tr '\0' ' ')
+if [[ "$listed" != "bin/launcher scripts/clean.sh " ]]; then
+  echo "check-gate: FAIL: check-script-style.py --list shell printed '$listed'" >&2
+  fail=1
+fi
+
 if [[ "$fail" -eq 0 ]]; then
-  echo "check-gate: ok ($n cases)"
+  echo "check-gate: ok ($case_count cases)"
 fi
 exit "$fail"

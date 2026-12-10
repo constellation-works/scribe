@@ -69,7 +69,7 @@ impl Brief {
     /// How many open claims it lists.
     #[must_use]
     pub fn claim_count(&self) -> usize {
-        self.claims.iter().map(|g| g.claims.len()).sum()
+        self.claims.iter().map(|group| group.claims.len()).sum()
     }
 
     /// The text the command prints and the hook injects.
@@ -86,7 +86,7 @@ impl Brief {
             .memory
             .as_deref()
             .map(str::trim)
-            .filter(|m| !m.is_empty())
+            .filter(|memory| !memory.is_empty())
         {
             out.push_str(memory);
             out.push_str("\n\n");
@@ -141,7 +141,7 @@ impl Brief {
                 let value = project.as_str();
                 let word = if value
                     .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "-_./:=,@%+".contains(c))
+                    .all(|ch| ch.is_ascii_alphanumeric() || "-_./:=,@%+".contains(ch))
                 {
                     value.to_owned()
                 } else {
@@ -158,39 +158,41 @@ impl Brief {
         if self.sessions.is_empty() {
             out.push_str("(none)\n");
         }
-        for s in &self.sessions {
-            match (s.has_record, &s.handoff) {
+        for session in &self.sessions {
+            match (session.has_record, &session.handoff) {
                 (true, None) => out.push_str(&format!(
                     "- {} · {} · {} · {}\n",
-                    ids.display(s.id.as_str()),
-                    stamp(s.at),
-                    s.project,
-                    one_line(&s.title)
+                    ids.display(session.id.as_str()),
+                    stamp(session.at),
+                    session.project,
+                    one_line(&session.title)
                 )),
                 (true, Some(handoff)) => out.push_str(&format!(
                     "- {} · {} · {} · {} [handoff: {}{}]\n",
-                    ids.display(s.id.as_str()),
-                    stamp(s.at),
-                    s.project,
-                    one_line(&s.title),
+                    ids.display(session.id.as_str()),
+                    stamp(session.at),
+                    session.project,
+                    one_line(&session.title),
                     handoff,
-                    s.handoff_mode
-                        .map_or(String::new(), |m| format!(", mode: {}", m.as_str()))
+                    session
+                        .handoff_mode
+                        .map_or(String::new(), |mode| format!(", mode: {}", mode.as_str()))
                 )),
                 (false, Some(handoff)) => out.push_str(&format!(
                     "- {} · {} · {} · no session record [handoff: {}{}]\n",
-                    ids.display(s.id.as_str()),
-                    stamp(s.at),
-                    s.project,
+                    ids.display(session.id.as_str()),
+                    stamp(session.at),
+                    session.project,
                     handoff,
-                    s.handoff_mode
-                        .map_or(String::new(), |m| format!(", mode: {}", m.as_str()))
+                    session
+                        .handoff_mode
+                        .map_or(String::new(), |mode| format!(", mode: {}", mode.as_str()))
                 )),
                 (false, None) => out.push_str(&format!(
                     "- {} · {} · {} · no session record\n",
-                    ids.display(s.id.as_str()),
-                    stamp(s.at),
-                    s.project
+                    ids.display(session.id.as_str()),
+                    stamp(session.at),
+                    session.project
                 )),
             }
         }
@@ -293,8 +295,8 @@ pub fn review_cue(ids: &[String]) -> String {
 pub fn open_proposals(proposals: &[Proposal]) -> BTreeSet<ProposalId> {
     proposals
         .iter()
-        .filter(|p| p.state == ProposalState::Open)
-        .map(|p| p.id)
+        .filter(|proposal| proposal.state == ProposalState::Open)
+        .map(|proposal| proposal.id)
         .collect()
 }
 
@@ -341,35 +343,35 @@ pub fn open_items(
     use crate::entry::ItemState;
     let mut items: Vec<_> = entries
         .iter()
-        .filter_map(|e| {
-            let state = ItemState::of(e)?;
+        .filter_map(|entry| {
+            let state = ItemState::of(entry)?;
             if state.is_settled() {
                 return None;
             }
-            Some((state, e.created, &e.id, e))
+            Some((state, entry.created, &entry.id, entry))
         })
         .collect();
-    items.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
+    items.sort_by(|left, right| (left.0, left.1, left.2).cmp(&(right.0, right.1, right.2)));
     items
         .into_iter()
-        .map(|(state, _, _, e)| OpenItem {
-            id: e.id.to_string(),
+        .map(|(state, _, _, entry)| OpenItem {
+            id: entry.id.to_string(),
             state: state.as_str(),
-            asked_by: e
-                .item
-                .as_ref()
-                .map_or_else(|| e.author.name.to_string(), |i| i.asked_by.to_string()),
-            task: e
+            asked_by: entry.item.as_ref().map_or_else(
+                || entry.author.name.to_string(),
+                |item| item.asked_by.to_string(),
+            ),
+            task: entry
                 .related
                 .iter()
-                .find(|r| r.kind() == crate::record::RelatedKind::Task)
-                .map(|r| r.target().to_owned()),
-            answer_in: e
+                .find(|related| related.kind() == crate::record::RelatedKind::Task)
+                .map(|related| related.target().to_owned()),
+            answer_in: entry
                 .item
                 .as_ref()
-                .map_or_else(|| "any".to_owned(), |i| i.answer_in.to_string()),
-            question: e.content.clone(),
-            review_proposals: review_proposals(e, project, open)
+                .map_or_else(|| "any".to_owned(), |item| item.answer_in.to_string()),
+            question: entry.content.clone(),
+            review_proposals: review_proposals(entry, project, open)
                 .into_iter()
                 .map(|id| id.to_string())
                 .collect(),
@@ -395,41 +397,48 @@ pub fn build(
     sessions: usize,
 ) -> Brief {
     let mut by_session: BTreeMap<SessionId, Vec<&Entry>> = BTreeMap::new();
-    for entry in entries
-        .iter()
-        .filter(|e| e.status == EntryStatus::Active && e.tag.as_str() == handoff::HANDOFF_TAG)
-    {
+    for entry in entries.iter().filter(|entry| {
+        entry.status == EntryStatus::Active && entry.tag.as_str() == handoff::HANDOFF_TAG
+    }) {
         for sid in entry.session_ids() {
             by_session.entry(sid).or_default().push(entry);
         }
     }
     for list in by_session.values_mut() {
-        list.sort_by(|a, b| b.created.cmp(&a.created).then_with(|| b.id.cmp(&a.id)));
+        list.sort_by(|left, right| {
+            right
+                .created
+                .cmp(&left.created)
+                .then_with(|| right.id.cmp(&left.id))
+        });
     }
-    let recorded_ids: BTreeSet<&SessionId> = records.iter().map(|r| &r.id).collect();
+    let recorded_ids: BTreeSet<&SessionId> = records.iter().map(|record| &record.id).collect();
 
     let mut recent: Vec<BriefSession> = records
         .iter()
-        .filter(|r| r.active)
-        .filter(|r| exclude.is_none_or(|s| &r.id != s))
-        .map(|r| {
-            let handoffs = by_session.get(&r.id);
-            let newest = handoffs.and_then(|v| v.first().copied());
-            let record_at = r.log.last().map_or(r.updated, |s| s.to);
+        .filter(|record| record.active)
+        .filter(|record| exclude.is_none_or(|id| &record.id != id))
+        .map(|record| {
+            let handoffs = by_session.get(&record.id);
+            let newest = handoffs.and_then(|entries| entries.first().copied());
+            let record_at = record
+                .log
+                .last()
+                .map_or(record.updated, |segment| segment.to);
             BriefSession {
-                id: r.id.clone(),
-                project: r.project.clone(),
-                title: r.title.clone(),
-                at: newest.map_or(record_at, |h| record_at.max(h.created)),
+                id: record.id.clone(),
+                project: record.project.clone(),
+                title: record.title.clone(),
+                at: newest.map_or(record_at, |entry| record_at.max(entry.created)),
                 has_record: true,
-                handoff: newest.map(|h| h.id.clone()),
+                handoff: newest.map(|entry| entry.id.clone()),
                 handoffs: handoffs.map_or(0, Vec::len),
-                handoff_mode: newest.and_then(|h| h.handoff_mode),
+                handoff_mode: newest.and_then(|entry| entry.handoff_mode),
             }
         })
         .collect();
     for (sid, list) in &by_session {
-        if recorded_ids.contains(sid) || exclude.is_some_and(|e| e == sid) {
+        if recorded_ids.contains(sid) || exclude.is_some_and(|id| id == sid) {
             continue;
         }
         let Some(newest) = list.first() else {
@@ -446,24 +455,28 @@ pub fn build(
             handoff_mode: newest.handoff_mode,
         });
     }
-    let elsewhere = |s: &BriefSession| project.is_some_and(|p| &s.project != p);
-    recent.sort_by(|a, b| {
-        elsewhere(a)
-            .cmp(&elsewhere(b))
-            .then_with(|| b.at.cmp(&a.at))
-            .then_with(|| a.id.cmp(&b.id))
+    let elsewhere =
+        |session: &BriefSession| project.is_some_and(|project| &session.project != project);
+    recent.sort_by(|left, right| {
+        elsewhere(left)
+            .cmp(&elsewhere(right))
+            .then_with(|| right.at.cmp(&left.at))
+            .then_with(|| left.id.cmp(&right.id))
     });
     recent.truncate(sessions);
 
     let mut groups: BTreeMap<TagName, Vec<Claim>> = BTreeMap::new();
-    for p in proposals.iter().filter(|p| p.state == ProposalState::Open) {
-        let (tag, claim) = claim(p);
+    for other_proposal in proposals
+        .iter()
+        .filter(|proposal| proposal.state == ProposalState::Open)
+    {
+        let (tag, claim) = claim(other_proposal);
         groups.entry(tag).or_default().push(claim);
     }
     let claims = groups
         .into_iter()
         .map(|(tag, mut claims)| {
-            claims.sort_by_key(|c| c.id);
+            claims.sort_by_key(|claim| claim.id);
             ClaimGroup { tag, claims }
         })
         .collect();
@@ -477,35 +490,38 @@ pub fn build(
     }
 }
 
-fn claim(p: &Proposal) -> (TagName, Claim) {
-    match &p.candidate {
-        Some(c) => (
-            c.tag.clone(),
+fn claim(proposal: &Proposal) -> (TagName, Claim) {
+    match &proposal.candidate {
+        Some(candidate) => (
+            candidate.tag.clone(),
             Claim {
-                id: p.id,
-                kind: p.kind,
-                quote: cut(&c.quote),
-                statement: c.stated().unwrap_or(&c.quote).to_owned(),
-                subject: c.subject.clone().filter(|s| !s.trim().is_empty()),
+                id: proposal.id,
+                kind: proposal.kind,
+                quote: cut(&candidate.quote),
+                statement: candidate.stated().unwrap_or(&candidate.quote).to_owned(),
+                subject: candidate
+                    .subject
+                    .clone()
+                    .filter(|subject| !subject.trim().is_empty()),
                 older: None,
                 newer: None,
-                opened_at: p.opened_at,
+                opened_at: proposal.opened_at,
             },
         ),
         None => (
-            p.older.tag().clone(),
+            proposal.older.tag().clone(),
             Claim {
-                id: p.id,
-                kind: p.kind,
-                quote: cut(p
+                id: proposal.id,
+                kind: proposal.kind,
+                quote: cut(proposal
                     .quotes
                     .first()
-                    .map_or(p.reason.as_str(), |q| q.text.as_str())),
-                statement: p.reason.clone(),
+                    .map_or(proposal.reason.as_str(), |quote| quote.text.as_str())),
+                statement: proposal.reason.clone(),
                 subject: None,
-                older: Some(p.older.clone()),
-                newer: p.newer.clone(),
-                opened_at: p.opened_at,
+                older: Some(proposal.older.clone()),
+                newer: proposal.newer.clone(),
+                opened_at: proposal.opened_at,
             },
         ),
     }

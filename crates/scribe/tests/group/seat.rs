@@ -1,15 +1,15 @@
 fn invoke_with_session_env(
-    f: &Fixture,
+    fixture: &Fixture,
     args: &[&str],
     env: &[(&str, &str)],
     exit_code: i32,
 ) -> Value {
-    let mut command = f.cmd(args);
+    let mut command = fixture.cmd(args);
     for (name, value) in env {
         command.env(name, value);
     }
     command.arg("--json");
-    let output = f.check(&mut command, Code(exit_code));
+    let output = fixture.check(&mut command, Code(exit_code));
     serde_json::from_slice(if exit_code == 0 {
         &output.stdout
     } else {
@@ -18,14 +18,14 @@ fn invoke_with_session_env(
     .unwrap()
 }
 
-fn write_codex_transcript(f: &Fixture, session: &str, quote: &str) {
-    let dir = f.home().join(".codex/sessions/2026/11/28");
-    f.create_private_dir_all(&dir);
+fn write_codex_transcript(fixture: &Fixture, session: &str, quote: &str) {
+    let dir = fixture.home().join(".codex/sessions/2026/11/28");
+    fixture.create_private_dir_all(&dir);
     let path = dir.join(format!("rollout-2026-11-28T00-00-00-{session}.jsonl"));
     let rows = [
         json!({
             "type":"session_meta",
-            "payload":{"id":session,"source":"vscode","thread_source":"user","cwd":f.home()},
+            "payload":{"id":session,"source":"vscode","thread_source":"user","cwd":fixture.home()},
         }),
         json!({
             "type":"response_item",
@@ -53,13 +53,13 @@ fn write_codex_transcript(f: &Fixture, session: &str, quote: &str) {
     support::make_private(&path);
 }
 
-fn write_antigravity_transcript(f: &Fixture, session: &str, quote: &str) {
-    let dir = f
+fn write_antigravity_transcript(fixture: &Fixture, session: &str, quote: &str) {
+    let dir = fixture
         .home()
         .join(".gemini/antigravity/brain")
         .join(session)
         .join(".system_generated/logs");
-    f.create_private_dir_all(&dir);
+    fixture.create_private_dir_all(&dir);
     let path = dir.join("transcript.jsonl");
     let row = json!({
         "step_index":1,
@@ -77,14 +77,14 @@ fn write_antigravity_transcript(f: &Fixture, session: &str, quote: &str) {
 
 #[test]
 fn repeated_handoff_keeps_group_seat_newest() {
-    let f = Fixture::new();
-    transcript(&f, A, &[row(A, "u", "user", QUOTE)]);
-    open(&f);
-    join(&f, A, "g-1", &[], 0);
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    open(&fixture);
+    join(&fixture, SESSION_A, "g-1", &[], 0);
     for text in ["First version.", "Second version."] {
         invoke(
-            &f,
-            A,
+            &fixture,
+            SESSION_A,
             &[
                 "entry",
                 "add",
@@ -94,39 +94,42 @@ fn repeated_handoff_keeps_group_seat_newest() {
                 "--author",
                 "aide",
                 "--related",
-                &format!("session:{A}"),
+                &format!("session:{SESSION_A}"),
                 "--quote",
                 QUOTE,
             ],
             0,
         );
     }
-    let group = show_group(&f, A, "g-1");
+    let group = show_group(&fixture, SESSION_A, "g-1");
     assert_eq!(group["seats"][0]["newest_handoff"], "handoff-2");
     assert_eq!(
-        invoke(&f, A, &["entry", "show", "handoff-1"], 0)["superseded_by"],
+        invoke(&fixture, SESSION_A, &["entry", "show", "handoff-1"], 0)["superseded_by"],
         "handoff-2"
     );
 }
 
 #[test]
 fn seat_chains_replacement_handoffs_and_mistaken_joins() {
-    let f = Fixture::new();
-    for id in [A, B] {
-        transcript(&f, id, &[row(id, "u", "user", QUOTE)]);
+    let fixture = Fixture::new();
+    for id in [SESSION_A, SESSION_B] {
+        transcript(&fixture, id, &[row(id, "u", "user", QUOTE)]);
     }
-    open(&f);
-    open(&f);
-    join(&f, A, "g-1", &["--role", "copy editor"], 0);
-    join(&f, A, "g-1", &[], 0);
+    open(&fixture);
+    open(&fixture);
+    join(&fixture, SESSION_A, "g-1", &["--role", "copy editor"], 0);
+    join(&fixture, SESSION_A, "g-1", &[], 0);
     assert_eq!(
-        join(&f, A, "g-2", &["--replace"], 1)["code"],
+        join(&fixture, SESSION_A, "g-2", &["--replace"], 1)["code"],
         "group_membership"
     );
-    assert_eq!(join(&f, B, "g-1", &[], 1)["code"], "seat_occupied");
+    assert_eq!(
+        join(&fixture, SESSION_B, "g-1", &[], 1)["code"],
+        "seat_occupied"
+    );
     let handoff = |session| {
         invoke(
-            &f,
+            &fixture,
             session,
             &[
                 "entry",
@@ -145,23 +148,28 @@ fn seat_chains_replacement_handoffs_and_mistaken_joins() {
         )["id"]
             .clone()
     };
-    let first = handoff(A);
-    let group = join(&f, B, "g-1", &["--replace"], 0);
+    let first = handoff(SESSION_A);
+    let group = join(&fixture, SESSION_B, "g-1", &["--replace"], 0);
     assert_eq!(
         group["seats"],
-        json!([{"name":"editor","role":"copy editor","transcripts":[A,B],"newest_handoff":first}])
+        json!([{
+            "name": "editor",
+            "role": "copy editor",
+            "transcripts": [SESSION_A, SESSION_B],
+            "newest_handoff": first,
+        }])
     );
-    let replaced_join = join(&f, A, "g-1", &[], 1);
+    let replaced_join = join(&fixture, SESSION_A, "g-1", &[], 1);
     assert_eq!(replaced_join["code"], "seat_occupied");
     let hint = replaced_join["error"].as_str().unwrap();
-    assert!(hint.contains(B), "{hint}");
+    assert!(hint.contains(SESSION_B), "{hint}");
     assert!(hint.contains("scribe group leave"), "{hint}");
     assert!(!hint.contains("--replace"), "{hint}");
     assert_eq!(
-        show_group(&f, A, "g-1")["seats"][0]["transcripts"],
-        json!([A, B])
+        show_group(&fixture, SESSION_A, "g-1")["seats"][0]["transcripts"],
+        json!([SESSION_A, SESSION_B])
     );
-    let replaced_takeover = join(&f, A, "g-1", &["--replace"], 1);
+    let replaced_takeover = join(&fixture, SESSION_A, "g-1", &["--replace"], 1);
     assert_eq!(replaced_takeover["code"], "group_membership");
     assert!(
         replaced_takeover["error"]
@@ -176,38 +184,41 @@ fn seat_chains_replacement_handoffs_and_mistaken_joins() {
             .contains("session already holds this seat")
     );
     assert_eq!(
-        show_group(&f, A, "g-1")["seats"][0]["transcripts"],
-        json!([A, B])
+        show_group(&fixture, SESSION_A, "g-1")["seats"][0]["transcripts"],
+        json!([SESSION_A, SESSION_B])
     );
-    let second = handoff(B);
-    let before = support::audit_lines(&f.root());
-    assert!(before.iter().any(|r| r["command"] == "group join"
-        && r["author"] == "aide"
-        && r["error_code"] == "seat_occupied"));
-    let shown = show_group(&f, A, "g-1");
-    let list = invoke(&f, A, &["group", "list"], 0);
+    let second = handoff(SESSION_B);
+    let before = support::audit_lines(&fixture.root());
+    assert!(before.iter().any(|record| record["command"] == "group join"
+        && record["author"] == "aide"
+        && record["error_code"] == "seat_occupied"));
+    let shown = show_group(&fixture, SESSION_A, "g-1");
+    let list = invoke(&fixture, SESSION_A, &["group", "list"], 0);
     assert_eq!(list["items"][1], shown);
     assert_eq!(shown["seats"][0]["newest_handoff"], second);
-    assert_eq!(support::audit_lines(&f.root()), before);
+    assert_eq!(support::audit_lines(&fixture.root()), before);
     // Historical entries may have subsecond timestamps. Pick by the same
     // instant and numeric id ordering as session show, including across seats' holders.
     support::sql(
-        &f.root(),
+        &fixture.root(),
         "UPDATE entries SET created = CASE n
             WHEN 1 THEN '2026-11-22T19:00:00.000002Z' ELSE '2026-11-22T19:00:00.000001Z' END
             WHERE tag='handoff';",
     );
     assert_eq!(
-        show_group(&f, A, "g-1")["seats"][0]["newest_handoff"],
+        show_group(&fixture, SESSION_A, "g-1")["seats"][0]["newest_handoff"],
         first
     );
-    let after = invoke(&f, B, &["group", "leave"], 0);
-    assert_eq!(after["seats"][0]["transcripts"], json!([A]));
+    let after = invoke(&fixture, SESSION_B, &["group", "leave"], 0);
+    assert_eq!(after["seats"][0]["transcripts"], json!([SESSION_A]));
     assert_eq!(after["seats"][0]["newest_handoff"], first);
-    join(&f, B, "g-2", &[], 0);
-    assert_eq!(invoke(&f, A, &["group", "leave"], 0)["seats"], json!([]));
+    join(&fixture, SESSION_B, "g-2", &[], 0);
     assert_eq!(
-        invoke(&f, C, &["group", "leave"], 1)["code"],
+        invoke(&fixture, SESSION_A, &["group", "leave"], 0)["seats"],
+        json!([])
+    );
+    assert_eq!(
+        invoke(&fixture, SESSION_C, &["group", "leave"], 1)["code"],
         "group_membership"
     );
 }
@@ -217,13 +228,13 @@ fn group_show_renders_cataloged_session_aliases() {
     // Seat sessions with no catalog entry still print as their shortest unique
     // A neighboring handoff and both seat members exercise cataloged aliases.
     const CATALOGED: &str = "11111111-9999-4999-8999-999999999999";
-    let f = Fixture::new();
-    transcript(&f, A, &[row(A, "u", "user", QUOTE)]);
-    transcript(&f, B, &[row(B, "u", "user", QUOTE)]);
-    transcript(&f, CATALOGED, &[row(CATALOGED, "u", "user", QUOTE)]);
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    transcript(&fixture, SESSION_B, &[row(SESSION_B, "u", "user", QUOTE)]);
+    transcript(&fixture, CATALOGED, &[row(CATALOGED, "u", "user", QUOTE)]);
     // A handoff naming the sibling makes the store know it without a seat.
     invoke(
-        &f,
+        &fixture,
         CATALOGED,
         &[
             "entry",
@@ -240,56 +251,83 @@ fn group_show_renders_cataloged_session_aliases() {
         ],
         0,
     );
-    open(&f);
-    join(&f, A, "g-1", &["--role", "reviewer"], 0);
-    join_as(&f, B, "g-1", "tester", &["--role", "tester"], 0);
+    open(&fixture);
+    join(&fixture, SESSION_A, "g-1", &["--role", "reviewer"], 0);
+    join_as(
+        &fixture,
+        SESSION_B,
+        "g-1",
+        "tester",
+        &["--role", "tester"],
+        0,
+    );
 
-    let table = f.check(
+    let table = fixture.check(
         with_env(
             &["group", "show", "g-1", "--format", "table"],
             "CLAUDE_CODE_SESSION_ID",
-            A,
+            SESSION_A,
         ),
         Success,
     );
     let shown = text(&table.stdout);
-    let seats = shown.lines().find(|l| l.starts_with("seats")).unwrap();
+    let seats = shown
+        .lines()
+        .find(|line| line.starts_with("seats"))
+        .unwrap();
     assert!(seats.contains("s-1 [handoff"), "{shown}");
     assert!(seats.contains("s-3 [handoff"), "{shown}");
-    assert!(!seats.contains(A) && !seats.contains(B), "{shown}");
+    assert!(
+        !seats.contains(SESSION_A) && !seats.contains(SESSION_B),
+        "{shown}"
+    );
 
-    let plain = f.check(&["show", "g-1"], Text);
+    let plain = fixture.check(&["show", "g-1"], Text);
     assert!(plain.contains("s-1") && plain.contains("s-3"), "{plain}");
     assert_eq!(
-        show_group(&f, A, "g-1")["seats"],
+        show_group(&fixture, SESSION_A, "g-1")["seats"],
         json!([
-            {"name":"editor","role":"reviewer","transcripts":[A],"newest_handoff":null},
-            {"name":"tester","role":"tester","transcripts":[B],"newest_handoff":null}
+            {"name":"editor","role":"reviewer","transcripts":[SESSION_A],"newest_handoff":null},
+            {"name":"tester","role":"tester","transcripts":[SESSION_B],"newest_handoff":null}
         ])
     );
 }
 
 #[test]
 fn close_evidence_is_bound_to_the_prepared_group_when_a_slug_is_reused() {
-    let f = Fixture::new();
+    let fixture = Fixture::new();
     let prompt = "/scribe group close-reuse";
-    let path = transcript(&f, A, &[row(A, "typed", "user", prompt)]);
+    let path = transcript(
+        &fixture,
+        SESSION_A,
+        &[row(SESSION_A, "typed", "user", prompt)],
+    );
     let open_project = || {
         hook(
-            &f,
+            &fixture,
             &["hook", "user-prompt-submit"],
-            json!({"session_id": A, "transcript_path": path, "cwd": f.home(), "prompt": prompt}),
+            json!({
+                "session_id": SESSION_A,
+                "transcript_path": path,
+                "cwd": fixture.home(),
+                "prompt": prompt,
+            }),
             &[],
         );
-        invoke(&f, A, &["group", "leave"], 0);
+        invoke(&fixture, SESSION_A, &["group", "leave"], 0);
     };
     open_project();
-    let input = json!({"group":"close-reuse", "session":A, "provider":"claude-code"});
-    let prepared = close_plugin(&f, "group-close-prepare", input.clone());
+    let input = json!({"group":"close-reuse", "session":SESSION_A, "provider":"claude-code"});
+    let prepared = close_plugin(&fixture, "group-close-prepare", input.clone());
     assert_eq!(prepared["output"]["id"], "g-1", "{prepared}");
-    invoke(&f, A, &["group", "close", "g-1", "--no-summary"], 0);
+    invoke(
+        &fixture,
+        SESSION_A,
+        &["group", "close", "g-1", "--no-summary"],
+        0,
+    );
     open_project();
-    let replacement = close_plugin(&f, "group-close-prepare", input.clone());
+    let replacement = close_plugin(&fixture, "group-close-prepare", input.clone());
     assert_eq!(replacement["output"]["id"], "g-2", "{replacement}");
     assert_eq!(
         prepared["output"]["evidence"],
@@ -307,16 +345,16 @@ fn close_evidence_is_bound_to_the_prepared_group_when_a_slug_is_reused() {
     let mut apply = input;
     apply["summary"] = json!("Summary for the original group");
     apply["evidence_sha256"] = prepared["output"]["evidence_sha256"].clone();
-    let rejected = close_plugin(&f, "group-close-apply", apply.clone());
+    let rejected = close_plugin(&fixture, "group-close-apply", apply.clone());
     assert_eq!(
         rejected["error"]["code"], "group_evidence_changed",
         "{rejected}"
     );
     apply["group"] = prepared["output"]["id"].clone();
-    let original = close_plugin(&f, "group-close-apply", apply);
+    let original = close_plugin(&fixture, "group-close-apply", apply);
     assert_eq!(original["output"]["group"]["id"], "g-1", "{original}");
     assert_eq!(original["output"]["changed"], false, "{original}");
-    assert!(show_group(&f, A, "g-2")["closed"].is_null());
+    assert!(show_group(&fixture, SESSION_A, "g-2")["closed"].is_null());
 
     // Both shipped jobs must pass the prepared id to apply after drafting.
     for job in [
@@ -330,26 +368,30 @@ fn close_evidence_is_bound_to_the_prepared_group_when_a_slug_is_reused() {
 
 #[test]
 fn project_group_join_preserves_existing_role_when_role_is_omitted() {
-    let f = Fixture::new();
+    let fixture = Fixture::new();
     let prompt = "/scribe group role-preservation";
-    let transcript = transcript(&f, A, &[row(A, "typed", "user", prompt)]);
+    let transcript = transcript(
+        &fixture,
+        SESSION_A,
+        &[row(SESSION_A, "typed", "user", prompt)],
+    );
     hook(
-        &f,
+        &fixture,
         &["hook", "user-prompt-submit"],
         json!({
-            "session_id": A,
+            "session_id": SESSION_A,
             "transcript_path": transcript,
-            "cwd": f.home(),
+            "cwd": fixture.home(),
             "prompt": prompt
         }),
         &[],
     );
-    let opened = show_group(&f, A, "role-preservation");
+    let opened = show_group(&fixture, SESSION_A, "role-preservation");
     assert_eq!(opened["seats"][0]["role"], "member");
 
     let custom = join_as(
-        &f,
-        B,
+        &fixture,
+        SESSION_B,
         "role-preservation",
         "editor",
         &["--role", "copy editor"],
@@ -364,7 +406,7 @@ fn project_group_join_preserves_existing_role_when_role_is_omitted() {
     assert_eq!(custom_editor["role"], "copy editor");
 
     // Retrying the same session with no --role keeps the custom role.
-    let retry = join(&f, B, "role-preservation", &[], 0);
+    let retry = join(&fixture, SESSION_B, "role-preservation", &[], 0);
     let editor = retry["seats"]
         .as_array()
         .unwrap()
@@ -372,10 +414,10 @@ fn project_group_join_preserves_existing_role_when_role_is_omitted() {
         .find(|seat| seat["name"] == "editor")
         .unwrap();
     assert_eq!(editor["role"], "copy editor");
-    assert_eq!(editor["transcripts"], json!([B]));
+    assert_eq!(editor["transcripts"], json!([SESSION_B]));
 
     // A new project-group seat without --role still defaults to member.
-    let new_seat = join_as(&f, D, "role-preservation", "observer", &[], 0);
+    let new_seat = join_as(&fixture, SESSION_D, "role-preservation", "observer", &[], 0);
     let observer = new_seat["seats"]
         .as_array()
         .unwrap()
@@ -388,15 +430,15 @@ fn project_group_join_preserves_existing_role_when_role_is_omitted() {
     // replacement that omits --role inherits the existing role.
     assert_eq!(
         join(
-            &f,
-            C,
+            &fixture,
+            SESSION_C,
             "role-preservation",
             &["--replace", "--role", "member"],
             1
         )["code"],
         "group_membership"
     );
-    let replacement = join(&f, C, "role-preservation", &["--replace"], 0);
+    let replacement = join(&fixture, SESSION_C, "role-preservation", &["--replace"], 0);
     let editor = replacement["seats"]
         .as_array()
         .unwrap()
@@ -404,22 +446,28 @@ fn project_group_join_preserves_existing_role_when_role_is_omitted() {
         .find(|seat| seat["name"] == "editor")
         .unwrap();
     assert_eq!(editor["role"], "copy editor");
-    assert_eq!(editor["transcripts"], json!([B, C]));
+    assert_eq!(editor["transcripts"], json!([SESSION_B, SESSION_C]));
 }
 
 #[test]
 fn joins_after_an_ended_transcript_and_keeps_unverifiable_seats_occupied() {
-    let f = Fixture::new();
-    let mut message = row(A, "u", "user", QUOTE);
+    let fixture = Fixture::new();
+    let mut message = row(SESSION_A, "u", "user", QUOTE);
     message["timestamp"] = json!("2000-01-01T00:00:00Z");
-    transcript(&f, A, &[message]);
-    open(&f);
-    join(&f, A, "g-1", &[], 0);
-    let group = join(&f, B, "g-1", &[], 0);
-    assert_eq!(group["seats"][0]["transcripts"], json!([A, B]));
-    assert_eq!(join(&f, C, "g-1", &[], 1)["code"], "seat_occupied");
-    let export = f.elsewhere("dump");
-    f.check(
+    transcript(&fixture, SESSION_A, &[message]);
+    open(&fixture);
+    join(&fixture, SESSION_A, "g-1", &[], 0);
+    let group = join(&fixture, SESSION_B, "g-1", &[], 0);
+    assert_eq!(
+        group["seats"][0]["transcripts"],
+        json!([SESSION_A, SESSION_B])
+    );
+    assert_eq!(
+        join(&fixture, SESSION_C, "g-1", &[], 1)["code"],
+        "seat_occupied"
+    );
+    let export = fixture.elsewhere("dump");
+    fixture.check(
         Cli(&["export", export.to_str().unwrap(), "--as", "jsonl"]),
         Success,
     );
@@ -430,52 +478,58 @@ fn joins_after_an_ended_transcript_and_keeps_unverifiable_seats_occupied() {
 
 #[test]
 fn old_schema_reads_empty_without_migration_then_upgrades_on_open() {
-    let f = Fixture::new();
-    transcript(&f, A, &[row(A, "u", "user", QUOTE)]);
-    open(&f); // creates scribe.db
-    support::remove_group_capture_schema(&f.root());
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    open(&fixture); // creates scribe.db
+    support::remove_group_capture_schema(&fixture.root());
     support::sql(
-        &f.root(),
+        &fixture.root(),
         "DROP TABLE group_members; DROP TABLE group_seats; DROP TABLE groups; PRAGMA user_version=8;",
     );
-    assert_eq!(invoke(&f, A, &["group", "list"], 0)["total"], 0);
-    let conn = rusqlite::Connection::open(f.root().join("scribe.db")).unwrap();
+    assert_eq!(
+        invoke(&fixture, SESSION_A, &["group", "list"], 0)["total"],
+        0
+    );
+    let conn = rusqlite::Connection::open(fixture.root().join("scribe.db")).unwrap();
     let version = || {
-        conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+        conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
             .unwrap()
     };
     assert_eq!(version(), 8);
-    open(&f);
+    open(&fixture);
     assert_eq!(version(), 23);
 }
 
 #[test]
 fn existing_members_start_group_capture_at_the_schema_upgrade() {
-    let f = Fixture::new();
-    transcript(&f, A, &[row(A, "u", "user", QUOTE)]);
-    open(&f);
-    join(&f, B, "g-1", &[], 0);
-    support::remove_group_capture_schema(&f.root());
-    support::sql(&f.root(), "PRAGMA user_version = 10");
-    let old = show_group(&f, A, "g-1");
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    open(&fixture);
+    join(&fixture, SESSION_B, "g-1", &[], 0);
+    support::remove_group_capture_schema(&fixture.root());
+    support::sql(&fixture.root(), "PRAGMA user_version = 10");
+    let old = show_group(&fixture, SESSION_A, "g-1");
     assert!(old["summary"].is_null());
-    assert_eq!(old["seats"][0]["transcripts"], json!([B]));
-    let report = invoke(&f, A, &["brief", "--project", "scribe"], 0);
+    assert_eq!(old["seats"][0]["transcripts"], json!([SESSION_B]));
+    let report = invoke(&fixture, SESSION_A, &["brief", "--project", "scribe"], 0);
     assert_eq!(report["last_group"]["id"], "g-1");
 
-    open(&f);
-    let mut old_turn = row(B, "old", "user", "beforeupgradejuniper");
+    open(&fixture);
+    let mut old_turn = row(SESSION_B, "old", "user", "beforeupgradejuniper");
     old_turn["timestamp"] = json!("2000-01-01T00:00:00Z");
     let path = transcript(
-        &f,
-        B,
-        &[old_turn, row(B, "new", "user", "afterupgradejuniper")],
+        &fixture,
+        SESSION_B,
+        &[
+            old_turn,
+            row(SESSION_B, "new", "user", "afterupgradejuniper"),
+        ],
     );
-    stop(&f, B, &path, &[]);
+    stop(&fixture, SESSION_B, &path, &[]);
     let messages = |word| {
         invoke(
-            &f,
-            A,
+            &fixture,
+            SESSION_A,
             &["search", word, "--kind", "message", "--group", "g-1"],
             0,
         )
@@ -486,31 +540,43 @@ fn existing_members_start_group_capture_at_the_schema_upgrade() {
 
 #[test]
 fn desktop_clear_inherits_group_and_seat_without_typing_or_rerunning() {
-    let f = Fixture::new();
-    transcript(&f, A, &[row(A, "u", "user", QUOTE)]);
-    open(&f);
-    join(&f, A, "g-1", &["--role", "reviewer"], 0);
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    open(&fixture);
+    join(&fixture, SESSION_A, "g-1", &["--role", "reviewer"], 0);
 
     // Non-interactive, resume, compact, and mismatched transcripts do not inherit.
-    let child_b = cleared_transcript(&f, B, C, &[A]);
+    let child_b = cleared_transcript(&fixture, SESSION_B, SESSION_C, &[SESSION_A]);
     for (source, entrypoint) in [
         ("startup", "sdk-cli"),
         ("resume", "claude-desktop"),
         ("compact", "claude-desktop"),
     ] {
-        session_start(&f, B, Some(&child_b), source, entrypoint);
+        session_start(&fixture, SESSION_B, Some(&child_b), source, entrypoint);
     }
-    let mismatched = transcript_path(&f, C);
+    let mismatched = transcript_path(&fixture, SESSION_C);
     std::fs::copy(&child_b, &mismatched).unwrap();
-    session_start(&f, B, Some(&mismatched), "startup", "claude-desktop");
+    session_start(
+        &fixture,
+        SESSION_B,
+        Some(&mismatched),
+        "startup",
+        "claude-desktop",
+    );
     assert_eq!(
-        show_group(&f, A, "g-1")["seats"][0]["transcripts"],
-        json!([A])
+        show_group(&fixture, SESSION_A, "g-1")["seats"][0]["transcripts"],
+        json!([SESSION_A])
     );
 
     // Desktop clear (`source: startup`) appends B to A's seat with nothing typed.
-    let before = support::audit_lines(&f.root()).len();
-    let reply = session_start(&f, B, Some(&child_b), "startup", "claude-desktop");
+    let before = support::audit_lines(&fixture.root()).len();
+    let reply = session_start(
+        &fixture,
+        SESSION_B,
+        Some(&child_b),
+        "startup",
+        "claude-desktop",
+    );
     assert!(reply.get("systemMessage").is_none(), "{reply}");
     let context = reply["hookSpecificOutput"]["additionalContext"]
         .as_str()
@@ -521,19 +587,28 @@ fn desktop_clear_inherits_group_and_seat_without_typing_or_rerunning() {
     );
     assert!(!context.contains("scribe group join"), "{context}");
     assert_eq!(
-        show_group(&f, B, "g-1")["seats"][0]["transcripts"],
-        json!([A, B])
+        show_group(&fixture, SESSION_B, "g-1")["seats"][0]["transcripts"],
+        json!([SESSION_A, SESSION_B])
     );
-    let audit = support::audit_lines(&f.root());
+    let audit = support::audit_lines(&fixture.root());
     assert_eq!(audit.len(), before + 1);
     assert_eq!(audit[before]["command"], "hook session-start");
     assert_eq!(audit[before]["target"], "g-1");
     assert!(audit[before]["error_code"].is_null());
-    assert_eq!(invoke(&f, B, &["session", "list"], 0)["total"], 0);
+    assert_eq!(
+        invoke(&fixture, SESSION_B, &["session", "list"], 0)["total"],
+        0
+    );
 
     // Repeating SessionStart for B is idempotent and writes no second audit line.
-    let repeat = session_start(&f, B, Some(&child_b), "startup", "claude-desktop");
-    assert_eq!(support::audit_lines(&f.root()).len(), before + 1);
+    let repeat = session_start(
+        &fixture,
+        SESSION_B,
+        Some(&child_b),
+        "startup",
+        "claude-desktop",
+    );
+    assert_eq!(support::audit_lines(&fixture.root()).len(), before + 1);
     assert!(
         !repeat["hookSpecificOutput"]["additionalContext"]
             .as_str()
@@ -542,23 +617,29 @@ fn desktop_clear_inherits_group_and_seat_without_typing_or_rerunning() {
     );
 
     // A second clear (C cleared from B, still carrying A as launch ancestor) appends C too.
-    let child_c = cleared_transcript(&f, C, A, &[B]);
-    session_start(&f, C, Some(&child_c), "startup", "claude-desktop");
+    let child_c = cleared_transcript(&fixture, SESSION_C, SESSION_A, &[SESSION_B]);
+    session_start(
+        &fixture,
+        SESSION_C,
+        Some(&child_c),
+        "startup",
+        "claude-desktop",
+    );
     assert_eq!(
-        show_group(&f, C, "g-1")["seats"][0]["transcripts"],
-        json!([A, B, C])
+        show_group(&fixture, SESSION_C, "g-1")["seats"][0]["transcripts"],
+        json!([SESSION_A, SESSION_B, SESSION_C])
     );
 }
 
 #[test]
 fn desktop_clear_with_continue_handoff_prepends_handoff_and_inherits_seat() {
-    let f = Fixture::new();
-    transcript(&f, A, &[row(A, "u", "user", QUOTE)]);
-    open(&f);
-    join(&f, A, "g-1", &["--role", "reviewer"], 0);
+    let fixture = Fixture::new();
+    transcript(&fixture, SESSION_A, &[row(SESSION_A, "u", "user", QUOTE)]);
+    open(&fixture);
+    join(&fixture, SESSION_A, "g-1", &["--role", "reviewer"], 0);
     invoke(
-        &f,
-        A,
+        &fixture,
+        SESSION_A,
         &[
             "entry",
             "add",
@@ -567,7 +648,7 @@ fn desktop_clear_with_continue_handoff_prepends_handoff_and_inherits_seat() {
             "--author",
             "aide",
             "--related",
-            &format!("session:{A}"),
+            &format!("session:{SESSION_A}"),
             "--mode",
             "continue",
             "--quote",
@@ -576,8 +657,14 @@ fn desktop_clear_with_continue_handoff_prepends_handoff_and_inherits_seat() {
         ],
         0,
     );
-    let child_b = cleared_transcript(&f, B, C, &[A]);
-    let reply = session_start(&f, B, Some(&child_b), "startup", "claude-desktop");
+    let child_b = cleared_transcript(&fixture, SESSION_B, SESSION_C, &[SESSION_A]);
+    let reply = session_start(
+        &fixture,
+        SESSION_B,
+        Some(&child_b),
+        "startup",
+        "claude-desktop",
+    );
     let context = reply["hookSpecificOutput"]["additionalContext"]
         .as_str()
         .unwrap();
@@ -587,13 +674,13 @@ fn desktop_clear_with_continue_handoff_prepends_handoff_and_inherits_seat() {
         "{context}"
     );
     assert_eq!(
-        show_group(&f, B, "g-1")["seats"][0]["transcripts"],
-        json!([A, B])
+        show_group(&fixture, SESSION_B, "g-1")["seats"][0]["transcripts"],
+        json!([SESSION_A, SESSION_B])
     );
 
-    let store = scribe_core::Store::open(f.root());
-    let parent = A.parse().unwrap();
-    let successor = B.parse().unwrap();
+    let store = scribe_core::Store::open(fixture.root());
+    let parent = SESSION_A.parse().unwrap();
+    let successor = SESSION_B.parse().unwrap();
     store
         .update_control(|state| {
             scribe_core::control::switch(
@@ -616,28 +703,28 @@ fn desktop_clear_with_continue_handoff_prepends_handoff_and_inherits_seat() {
             now,
         )
         .unwrap();
-    let archive = f.root().join("pre-sqlite-session-forget-test");
-    f.check(Cli(&["export", archive.to_str().unwrap()]), Success);
+    let archive = fixture.root().join("pre-sqlite-session-forget-test");
+    fixture.check(Cli(&["export", archive.to_str().unwrap()]), Success);
     let archived_handoff = archive.join("entries/handoff/handoff-1.md");
     assert!(archived_handoff.is_file());
     let before = std::fs::read(&child_b).unwrap();
     let reply = hook(
-        &f,
+        &fixture,
         &["hook", "user-prompt-submit"],
-        json!({"session_id": B, "transcript_path": child_b, "cwd": f.home(),
-            "prompt": format!("#scribe forget {A}")}),
+        json!({"session_id": SESSION_B, "transcript_path": child_b, "cwd": fixture.home(),
+            "prompt": format!("#scribe forget {SESSION_A}")}),
         &[],
     );
     assert!(text(&reply.stdout).contains("provider transcript was left untouched"));
     assert_eq!(std::fs::read(&child_b).unwrap(), before);
     assert!(!archived_handoff.exists());
     assert_eq!(
-        invoke(&f, B, &["entry", "show", "handoff-1"], 1)["code"],
+        invoke(&fixture, SESSION_B, &["entry", "show", "handoff-1"], 1)["code"],
         "entry_not_found"
     );
-    let group = show_group(&f, B, "g-1");
+    let group = show_group(&fixture, SESSION_B, "g-1");
     let seat = &group["seats"][0];
-    assert_eq!(seat["transcripts"], json!([B]), "{group}");
+    assert_eq!(seat["transcripts"], json!([SESSION_B]), "{group}");
     assert_eq!(seat["role"], "reviewer");
     assert!(seat["handoff"].is_null(), "{group}");
     assert!(
@@ -649,7 +736,7 @@ fn desktop_clear_with_continue_handoff_prepends_handoff_and_inherits_seat() {
             .pending_links
             .is_empty()
     );
-    let brief = invoke(&f, B, &["brief", "--project", "scribe"], 0);
+    let brief = invoke(&fixture, SESSION_B, &["brief", "--project", "scribe"], 0);
     assert!(!brief.to_string().contains("Carry on."), "{brief}");
 }
 
@@ -667,16 +754,16 @@ fn group_commands_infer_codex_and_antigravity_callers_without_provider_flag() {
             "ANTIGRAVITY_CONVERSATION_ID",
         ),
     ] {
-        let f = Fixture::new();
+        let fixture = Fixture::new();
         let quote = format!("Open the {provider} review group.");
         if provider == "codex" {
-            write_codex_transcript(&f, session, &quote);
+            write_codex_transcript(&fixture, session, &quote);
         } else {
-            write_antigravity_transcript(&f, session, &quote);
+            write_antigravity_transcript(&fixture, session, &quote);
         }
         let env = [(env_name, session)];
         let opened = invoke_with_session_env(
-            &f,
+            &fixture,
             &[
                 "group",
                 "open",
@@ -693,7 +780,7 @@ fn group_commands_infer_codex_and_antigravity_callers_without_provider_flag() {
         assert_eq!(opened["id"], "g-1", "{provider}: {opened}");
 
         let joined = invoke_with_session_env(
-            &f,
+            &fixture,
             &[
                 "group", "join", "g-1", "--as", "reviewer", "--author", "aide",
             ],
@@ -702,15 +789,15 @@ fn group_commands_infer_codex_and_antigravity_callers_without_provider_flag() {
         );
         assert_eq!(joined["seats"][0]["transcripts"], json!([session]));
 
-        let evidence = invoke_with_session_env(&f, &["group", "evidence", "g-1"], &env, 0);
+        let evidence = invoke_with_session_env(&fixture, &["group", "evidence", "g-1"], &env, 0);
         assert_eq!(evidence["id"], "g-1", "{provider}: {evidence}");
         assert_eq!(evidence["closed"], false, "{provider}: {evidence}");
 
-        let left = invoke_with_session_env(&f, &["group", "leave"], &env, 0);
+        let left = invoke_with_session_env(&fixture, &["group", "leave"], &env, 0);
         assert_eq!(left["seats"], json!([]), "{provider}: {left}");
 
         let closed = invoke_with_session_env(
-            &f,
+            &fixture,
             &["group", "close", "g-1", "--summary", "Review complete."],
             &env,
             0,
@@ -722,9 +809,9 @@ fn group_commands_infer_codex_and_antigravity_callers_without_provider_flag() {
 
 #[test]
 fn explicit_group_provider_does_not_fall_back_to_another_session_variable() {
-    let f = Fixture::new();
+    let fixture = Fixture::new();
     let error = invoke_with_session_env(
-        &f,
+        &fixture,
         &[
             "--provider",
             "claude-code",
@@ -751,14 +838,14 @@ fn explicit_group_provider_does_not_fall_back_to_another_session_variable() {
 
 #[test]
 fn codex_session_precedes_antigravity_when_both_are_set() {
-    let f = Fixture::new();
+    let fixture = Fixture::new();
     let session = "33333333-4444-4555-8666-777777777777";
     let codex_quote = "Open the Codex priority review.";
-    write_codex_transcript(&f, session, codex_quote);
-    write_antigravity_transcript(&f, session, "Open the Antigravity priority review.");
+    write_codex_transcript(&fixture, session, codex_quote);
+    write_antigravity_transcript(&fixture, session, "Open the Antigravity priority review.");
 
     let opened = invoke_with_session_env(
-        &f,
+        &fixture,
         &[
             "group",
             "open",
@@ -780,15 +867,19 @@ fn codex_session_precedes_antigravity_when_both_are_set() {
 
 #[test]
 fn claude_session_precedes_codex_and_antigravity_when_all_are_set() {
-    let f = Fixture::new();
+    let fixture = Fixture::new();
     let session = "44444444-5555-4666-8777-888888888888";
     let claude_quote = "Open the Claude priority review.";
-    transcript(&f, session, &[row(session, "typed", "user", claude_quote)]);
-    write_codex_transcript(&f, session, "Open the Codex priority review.");
-    write_antigravity_transcript(&f, session, "Open the Antigravity priority review.");
+    transcript(
+        &fixture,
+        session,
+        &[row(session, "typed", "user", claude_quote)],
+    );
+    write_codex_transcript(&fixture, session, "Open the Codex priority review.");
+    write_antigravity_transcript(&fixture, session, "Open the Antigravity priority review.");
 
     let opened = invoke_with_session_env(
-        &f,
+        &fixture,
         &[
             "group",
             "open",

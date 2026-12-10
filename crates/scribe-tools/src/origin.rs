@@ -64,16 +64,25 @@ impl OriginClaims {
         if self.invalid {
             return true;
         }
-        let desktop_plain = self.origin_kinds.iter().any(|k| is_explicitly_plain(k))
-            || self.turn_origins.iter().any(|s| is_explicitly_plain(s));
-        if self.other.iter().any(|s| !is_plain_or_empty(s))
-            || self.turn_origins.iter().any(|s| !is_plain_or_empty(s))
-            || self.origin_kinds.iter().any(|k| !is_explicitly_plain(k))
+        let desktop_plain = self.origin_kinds.iter().any(|key| is_explicitly_plain(key))
+            || self
+                .turn_origins
+                .iter()
+                .any(|text| is_explicitly_plain(text));
+        if self.other.iter().any(|text| !is_plain_or_empty(text))
+            || self
+                .turn_origins
+                .iter()
+                .any(|text| !is_plain_or_empty(text))
+            || self
+                .origin_kinds
+                .iter()
+                .any(|key| !is_explicitly_plain(key))
         {
             return true;
         }
-        self.prompt_sources.iter().any(|s| {
-            let norm = normalize_origin(s);
+        self.prompt_sources.iter().any(|text| {
+            let norm = normalize_origin(text);
             if norm == "sdk" {
                 !desktop_plain
             } else {
@@ -93,7 +102,7 @@ impl OriginClaims {
     pub fn push_claim(&mut self, value: Option<&serde_json::Value>) {
         let Some(value) = value else { return };
         match value.as_str() {
-            Some(s) => self.other.push(s.to_owned()),
+            Some(text) => self.other.push(text.to_owned()),
             None => self.invalid = true,
         }
     }
@@ -104,7 +113,7 @@ impl OriginClaims {
     pub fn push_prompt_source(&mut self, value: Option<&serde_json::Value>) {
         let Some(value) = value else { return };
         match value.as_str() {
-            Some(s) => self.prompt_sources.push(s.to_owned()),
+            Some(text) => self.prompt_sources.push(text.to_owned()),
             None => self.invalid = true,
         }
     }
@@ -114,7 +123,7 @@ impl OriginClaims {
     pub fn push_origin(&mut self, value: Option<&serde_json::Value>) {
         let Some(value) = value else { return };
         match value {
-            serde_json::Value::String(s) => self.other.push(s.clone()),
+            serde_json::Value::String(text) => self.other.push(text.clone()),
             serde_json::Value::Object(map) => {
                 match map.get("kind").and_then(serde_json::Value::as_str) {
                     Some(kind) if !kind.trim().is_empty() => {
@@ -134,7 +143,7 @@ impl OriginClaims {
     pub fn push_turn_origin(&mut self, value: Option<&serde_json::Value>) {
         let Some(value) = value else { return };
         match value.as_str() {
-            Some(s) => self.turn_origins.push(s.to_owned()),
+            Some(text) => self.turn_origins.push(text.to_owned()),
             None => self.invalid = true,
         }
     }
@@ -216,7 +225,11 @@ impl LineMeta {
         origin.push_prompt_source(self.prompt_source.as_ref());
         origin.push_origin(self.origin.as_ref());
         if self.kind.as_deref() == Some("attachment") {
-            origin.push_origin(self.attachment.as_ref().and_then(|a| a.origin.as_ref()));
+            origin.push_origin(
+                self.attachment
+                    .as_ref()
+                    .and_then(|attachment| attachment.origin.as_ref()),
+            );
         }
         origin.push_claim(self.prompt_origin_camel.as_ref());
         origin.push_claim(self.prompt_origin.as_ref());
@@ -312,7 +325,9 @@ pub fn agent_originated(origins: &[&str], prompt: &str) -> bool {
     if trimmed.starts_with(PASTED_OPEN) {
         return false;
     }
-    trimmed
-        .strip_prefix('<')
-        .is_some_and(|rest| rest.chars().next().is_some_and(|c| c.is_ascii_alphabetic()))
+    trimmed.strip_prefix('<').is_some_and(|rest| {
+        rest.chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic())
+    })
 }

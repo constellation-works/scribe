@@ -101,7 +101,7 @@ fn memory_search_reads_now_milestones_and_history() {
     };
     let found = search::memory(&query("harbor"), corpus).unwrap();
     assert_eq!(found.total, 4);
-    let mut ids: Vec<&str> = found.hits.iter().map(|h| h.id.as_str()).collect();
+    let mut ids: Vec<&str> = found.hits.iter().map(|hit| hit.id.as_str()).collect();
     ids.sort_unstable();
     assert_eq!(
         ids,
@@ -112,9 +112,9 @@ fn memory_search_reads_now_milestones_and_history() {
             "2026-12-12-harbor-festival"
         ]
     );
-    assert!(found.hits.iter().all(|h| h.kind == RecordKind::Memory));
-    assert!(found.hits.iter().all(|h| h.kind.as_str() == "memory"));
-    let status = |id: &str| found.hits.iter().find(|h| h.id == id).unwrap().status;
+    assert!(found.hits.iter().all(|hit| hit.kind == RecordKind::Memory));
+    assert!(found.hits.iter().all(|hit| hit.kind.as_str() == "memory"));
+    let status = |id: &str| found.hits.iter().find(|hit| hit.id == id).unwrap().status;
     assert_eq!(status("2026-12-12-harbor-festival"), "open");
     assert_eq!(status("2026-12-01-harbor-cleanup"), "happened");
     assert_eq!(status("2026-10-02-harbor-boat"), "milestone");
