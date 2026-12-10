@@ -26,6 +26,6 @@ This policy covers:
 ## Known limits
 
 - **Same-user OS trust boundary:** Scribe enforces owner-only permissions (`0700` directories, `0600` files) and rejects symlinks or foreign-owned state on Unix, but another process running under the same OS user account can read or modify `~/.scribe`, hook cursors, and local transcripts.
-- **Redaction scope:** Default redaction masks known credential environment variables (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) and keys listed in `[redact] env`; arbitrary secrets outside configured variable names are not detected automatically.
+- **Redaction scope:** Default redaction masks live values of the default credential environment variables (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) and variables listed in `[redact] env`, plus high-confidence credential shapes regardless of variable name: `Authorization: Bearer …`, `ghp_`/`github_pat_`, `sk-ant-`/`sk-`, `AKIA…`, `xox[bp]-`, and PEM private-key blocks. Other arbitrary secrets are not detected automatically.
 - **Release checksum verification:** `install.sh` and `@orbit-tools/scribe` verify downloaded binaries against `.sha256` sidecars published on the same GitHub Release, which detects download corruption rather than independently signing against a compromised release host.
 - **Unsupported platforms:** Windows hosts are not supported, and Unix owner-only permission checks are a no-op on non-Unix platforms.
