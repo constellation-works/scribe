@@ -50,7 +50,7 @@ scribe entry list --tag preferences --status active
 2. `scribe init` writes the skill and hooks into an existing project (use `--provider codex` for Codex); restart the provider and review its hooks ([project init](docs/guide/project-init.md)).
 3. Read the page from `scribe brief`. An empty data directory still prints it.
 4. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
-5. Look something up with `scribe search "<words>"`. It ranks entries, sessions and memory with BM25 and calls no model.
+5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.
 
 To mark a sentence or catalog a session in chat, install the Claude Code, Codex or Antigravity package from the [documentation](docs/README.md). Antigravity uses a [native plugin](docs/guide/antigravity.md#antigravity-package) instead of `scribe init`.
 
