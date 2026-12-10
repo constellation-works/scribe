@@ -69,10 +69,16 @@ fmt:
 	$(CARGO) fmt --all
 	rustfmt $(TEST_CASES)
 	@if command -v $(firstword $(RUFF)) >/dev/null 2>&1; then \
-		$(SCRIPT_SOURCES) python | xargs -0 $(RUFF) format; \
+		sources=$$(mktemp) || exit $$?; \
+		trap 'rm -f "$$sources"' EXIT; \
+		$(SCRIPT_SOURCES) python >"$$sources" || exit $$?; \
+		xargs -0 $(RUFF) format <"$$sources"; \
 	else $(call missing_tool,ruff,the Python formatter,uv tool install ruff@0.17.6); fi
 	@if command -v $(firstword $(SHFMT)) >/dev/null 2>&1; then \
-		$(SCRIPT_SOURCES) shell | xargs -0 $(SHFMT) -w; \
+		sources=$$(mktemp) || exit $$?; \
+		trap 'rm -f "$$sources"' EXIT; \
+		$(SCRIPT_SOURCES) shell >"$$sources" || exit $$?; \
+		xargs -0 $(SHFMT) -w <"$$sources"; \
 	else $(call missing_tool,shfmt,the shell formatter,go install mvdan.cc/sh/v3/cmd/shfmt@v3.15.0); fi
 
 # Rust, Python (ruff.toml) and shell (.editorconfig) formatting (STD-12 R3).
@@ -80,10 +86,16 @@ fmt-check:
 	$(CARGO) fmt --all -- --check
 	rustfmt --check $(TEST_CASES)
 	@if command -v $(firstword $(RUFF)) >/dev/null 2>&1; then \
-		$(SCRIPT_SOURCES) python | xargs -0 $(RUFF) format --check; \
+		sources=$$(mktemp) || exit $$?; \
+		trap 'rm -f "$$sources"' EXIT; \
+		$(SCRIPT_SOURCES) python >"$$sources" || exit $$?; \
+		xargs -0 $(RUFF) format --check <"$$sources"; \
 	else $(call missing_tool,ruff,the Python format check,uv tool install ruff@0.17.6); fi
 	@if command -v $(firstword $(SHFMT)) >/dev/null 2>&1; then \
-		$(SCRIPT_SOURCES) shell | xargs -0 $(SHFMT) -d; \
+		sources=$$(mktemp) || exit $$?; \
+		trap 'rm -f "$$sources"' EXIT; \
+		$(SCRIPT_SOURCES) shell >"$$sources" || exit $$?; \
+		xargs -0 $(SHFMT) -d <"$$sources"; \
 	else $(call missing_tool,shfmt,the shell format check,go install mvdan.cc/sh/v3/cmd/shfmt@v3.15.0); fi
 
 # Structure checks: the architecture map (STD-02 R43), the footprint
