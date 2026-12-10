@@ -379,7 +379,7 @@ include!("session_pass/message_search.rs");
 
 include!("session_pass/forget.rs");
 
-include!("session_pass/triggers.rs");
+include!("session_pass/trigger.rs");
 
 include!("session_pass/window_repair.rs");
 
@@ -393,10 +393,10 @@ include!("session_pass/erasure_and_audit.rs");
 
 include!("session_pass/claim_context.rs");
 
-include!("session_pass/ideas.rs");
+include!("session_pass/idea.rs");
 
 include!("session_pass/memory.rs");
 
-include!("session_pass/catchers.rs");
+include!("session_pass/catcher.rs");
 
-include!("session_pass/admission_fixtures.rs");
+include!("session_pass/admission_fixture.rs");

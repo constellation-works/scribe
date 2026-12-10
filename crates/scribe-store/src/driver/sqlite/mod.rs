@@ -14,7 +14,7 @@
 //! steps ([`schema`]). `specs/store.md` gives every table's types and
 //! constraints.
 
-pub(crate) mod columns;
+pub(crate) mod column;
 pub(crate) mod schema;
 pub(crate) mod scope;
 
@@ -29,7 +29,7 @@ use time::format_description::well_known::Rfc3339;
 use crate::error::{Error, Result};
 use schema::MIGRATIONS;
 
-pub(crate) use columns::{Col, columns, from_sql, object, quoted};
+pub(crate) use column::{Col, columns, from_sql, object, quoted};
 pub(crate) use cw_sqlite::Error as SqliteError;
 #[cfg(test)]
 pub(crate) use cw_sqlite::rusqlite::StatementStatus;

@@ -51,11 +51,11 @@ impl Store {
                         .find_map(|line| line.strip_prefix("id: "))
                         .ok_or_else(|| Error::corrupt(path, "a session record without an id"))?;
                     let record = codec::decode_session(path, text.as_bytes(), id.trim())?;
-                    crate::repository::sessions::put_record(conn, path, &record)?;
+                    crate::repository::session::put_record(conn, path, &record)?;
                 } else {
                     let entry = codec::decode_entry(path, text.as_bytes())?;
                     let fail = |e| sqlite::db_error("seed", path, e);
-                    crate::repository::documents::put_entry(conn, path, &entry, false, fail)?;
+                    crate::repository::document::put_entry(conn, path, &entry, false, fail)?;
                 }
             }
             Ok(())
@@ -76,21 +76,21 @@ fn seed_document(conn: &sqlite::Conn, path: &Path, text: &str) -> Result<()> {
         ));
     }
     if let Some(proposals) = doc.proposals {
-        let before = crate::repository::documents::claims(conn, path)?;
+        let before = crate::repository::document::claims(conn, path)?;
         let mut after = before.clone();
         after.extend(proposals);
         codec::check_proposals(path, &after)?;
         let fail = |e| sqlite::db_error("seed", path, e);
-        crate::repository::documents::put_claims(conn, path, &before, &after, fail)?;
+        crate::repository::document::put_claims(conn, path, &before, &after, fail)?;
     }
     if doc.sessions.is_some() || doc.codex_cursors.is_some() {
-        let before = crate::repository::sessions::control(conn, path)?;
+        let before = crate::repository::session::control(conn, path)?;
         let mut after = before.clone();
         after.sessions.extend(doc.sessions.unwrap_or_default());
         after
             .codex_cursors
             .extend(doc.codex_cursors.unwrap_or_default());
-        crate::repository::sessions::put_control(conn, path, &before, &after)?;
+        crate::repository::session::put_control(conn, path, &before, &after)?;
     }
     Ok(())
 }

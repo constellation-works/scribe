@@ -5,4 +5,4 @@
     reason = "host port unit tests stage temporary transcript directories and permissions on disk"
 )]
 
-mod transcripts;
+mod transcript;

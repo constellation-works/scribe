@@ -139,8 +139,8 @@ fn shipped_session_distill_surfaces_explain_now_milestone_and_close() {
 // and the Rust answer types used at the apply boundary.
 #[test]
 fn model_answer_contracts_match_the_apply_types() {
-    use scribe_core::apps::memory::ApplyRefreshRequest;
-    use scribe_core::apps::session::{ActivityAnswer, ApplyInput};
+    use scribe_core::app::memory::ApplyRefreshRequest;
+    use scribe_core::app::session::{ActivityAnswer, ApplyInput};
     use scribe_core::models::{ProfileAnswer, SessionAnswer, SessionHeader};
 
     for name in [

@@ -66,7 +66,7 @@ requests that change the package, and checks a published version on request.
 [Releasing](../RELEASING.md#publish-to-npm) covers publication.
 
 `clippy` is required, not optional. `make ci-fast` compiles the fixtures that
-`structure` runs (`scripts/tests/check-gates.sh`): Clippy boundary fixtures use
+`structure` runs (`scripts/tests/check-gate.sh`): Clippy boundary fixtures use
 `cargo clippy` and need the `clippy` component, while terminal-guard
 alias-scoping fixtures compile with `rustc --edition=2024 --emit=metadata` and
 need only `rustc`. Neither fixture group builds the Scribe crate; the script

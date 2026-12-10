@@ -9,7 +9,7 @@
 //! step 3).
 
 pub mod audit;
-pub mod errors;
+pub mod error;
 pub mod resolve;
 #[cfg(test)]
 mod tests;

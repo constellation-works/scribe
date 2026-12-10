@@ -4,20 +4,20 @@
 //! changes the schema appears only here (scripts/check-dependency-direction.sh).
 
 mod archive;
-mod documents;
-pub(crate) mod groups;
+mod document;
+pub(crate) mod group;
 mod memory;
 mod meta;
-mod sessions;
+mod session;
 
 use cw_sqlite::Step;
 
 use archive::{V6, V16};
-use documents::{V5, V7, V17};
-use groups::V13;
+use document::{V5, V7, V17};
+use group::V13;
 use memory::V2;
 use meta::migrate_v1;
-use sessions::{V3, V4, V8, V10};
+use session::{V3, V4, V8, V10};
 
 /// The schema, one step per `user_version`: step `n` (1-based) moves the
 /// database from version `n - 1` to `n`. Append only; never edit a shipped
@@ -34,19 +34,19 @@ pub(super) const MIGRATIONS: &[Step] = &[
     // Versions 8 and 9 may have committed the deletion in V8 without
     // finishing its physical WAL cleanup. Checkpoint outside the transaction
     // before advancing past either version; V10 is the durable completion marker.
-    Step::sql(groups::V9).checkpoint_truncate_before(),
+    Step::sql(group::V9).checkpoint_truncate_before(),
     Step::sql(V10).checkpoint_truncate_before(),
-    Step::sql(groups::V11),
-    Step::sql(groups::V12),
+    Step::sql(group::V11),
+    Step::sql(group::V12),
     Step::sql(V13),
-    Step::sql(documents::V14),
-    Step::sql(groups::V15),
+    Step::sql(document::V14),
+    Step::sql(group::V15),
     Step::sql(V16),
     Step::sql(V17),
-    Step::sql(groups::V18),
-    Step::sql(groups::V19),
+    Step::sql(group::V18),
+    Step::sql(group::V19),
     Step::sql(archive::V20),
-    Step::sql(documents::V21),
+    Step::sql(document::V21),
     Step::function(memory::migrate_v22),
     Step::function(meta::migrate_v23),
 ];

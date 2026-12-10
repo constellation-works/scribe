@@ -219,20 +219,20 @@ Feature folders:
 
 | Concern | Where it lives | Slice |
 |---------|--------------------|-------|
-| Entries, proposals, memory and the store | `crates/scribe-core/src/apps/{entry,proposal,memory}/`, `crates/scribe-store/` | S1, later slices |
-| `#scribe` markers and capture | `crates/scribe-core/src/apps/hook/`, `crates/scribe/src/commands/hook/` | S2, S3, §14 |
-| `/scribe on`, catalog and session passes | `crates/scribe-core/src/apps/{session,hook}/`, `crates/scribe-tools/src/transcript/`, `crates/scribe/src/commands/session/` | S4, S14 |
-| Session links (`spawned_from`, `continues`) | `crates/scribe-core/src/apps/session/rules/control.rs`, `apps/hook/scribe_command.rs`, `crates/scribe-store/`, `commands/session/` | ORB-23849 |
-| Consistency scan | `crates/scribe-core/src/apps/consistency/`, `crates/scribe/src/commands/consistency.rs` | S6 |
+| Entries, proposals, memory and the store | `crates/scribe-core/src/app/{entry,proposal,memory}/`, `crates/scribe-store/` | S1, later slices |
+| `#scribe` markers and capture | `crates/scribe-core/src/app/hook/`, `crates/scribe/src/command/hook/` | S2, S3, §14 |
+| `/scribe on`, catalog and session passes | `crates/scribe-core/src/app/{session,hook}/`, `crates/scribe-tools/src/transcript/`, `crates/scribe/src/command/session/` | S4, S14 |
+| Session links (`spawned_from`, `continues`) | `crates/scribe-core/src/app/session/rule/control.rs`, `app/hook/scribe_command.rs`, `crates/scribe-store/`, `command/session/` | ORB-23849 |
+| Consistency scan | `crates/scribe-core/src/app/consistency/`, `crates/scribe/src/command/consistency.rs` | S6 |
 | Orbit plugin tree | `plugin/.orbit-plugin/` | S5 |
 | Claude Code hooks package | `plugin/claude-code/` | S2 |
-| Store format 4: session header and log, `active`, authors (the tags store is S12) | `crates/scribe-store/src/contracts/{session,record}.rs`, `apps/session/rules/activity.rs`, `crates/scribe-store/` | S8 |
-| Segment-writing passes, `session rebuild` | `crates/scribe-core/src/apps/session/rules/pass.rs`, `commands/session/rebuild.rs` | S9 |
-| Deactivation routes | `crates/scribe-core/src/apps/session/activity.rs`, `apps/consistency/`, `commands/session/activity.rs` | S10 |
-| `scribe search`, filters and id prefixes | `crates/scribe-core/src/apps/search/`, `crates/scribe-store/src/repository/ids.rs`, `crates/scribe/src/commands/search.rs` | S11 |
-| Agent write verbs, groups and authorship | `crates/scribe-core/src/apps/{entry,tag,proposal,group}/`, `crates/scribe/src/commands/` | S12, later slices |
+| Store format 4: session header and log, `active`, authors (the tags store is S12) | `crates/scribe-store/src/contract/{session,record}.rs`, `app/session/rule/activity.rs`, `crates/scribe-store/` | S8 |
+| Segment-writing passes, `session rebuild` | `crates/scribe-core/src/app/session/rule/pass.rs`, `command/session/rebuild.rs` | S9 |
+| Deactivation routes | `crates/scribe-core/src/app/session/activity.rs`, `app/consistency/`, `command/session/activity.rs` | S10 |
+| `scribe search`, filters and id prefixes | `crates/scribe-core/src/app/search/`, `crates/scribe-store/src/repository/id.rs`, `crates/scribe/src/command/search.rs` | S11 |
+| Agent write verbs, groups and authorship | `crates/scribe-core/src/app/{entry,tag,proposal,group}/`, `crates/scribe/src/command/` | S12, later slices |
 | The `scribe` skill | `skills/scribe/`, synced to `plugin/claude-code/skills/scribe/` | S13 |
-| `session catalog`, `transcript list/show` | `commands/session/catalog.rs`, `commands/transcript.rs` | S14 |
+| `session catalog`, `transcript list/show` | `command/session/catalog.rs`, `command/transcript.rs` | S14 |
 
 ## Task References
 

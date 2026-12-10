@@ -65,15 +65,15 @@ Task work never edits `CHANGELOG.md` ([AGENTS.md](AGENTS.md)). A release-prepara
 | `plugin/codex/plugin.json` | `version` |
 | `plugin/.claude-plugin/marketplace.json` | the plugin entry's `version` |
 | `plugin/.orbit-plugin/plugin.yaml` | `version` |
-| `plugin/orbit-codex/.orbit-plugin/plugin.yaml` | `version` (generated; see `scripts/sync-orbit-packages.py`) |
+| `plugin/orbit-codex/.orbit-plugin/plugin.yaml` | `version` (generated; see `scripts/sync-orbit-package.py`) |
 
 Check for drift before committing:
 
 ```sh
-python3 scripts/check-release-versions.py
+python3 scripts/check-release-version.py
 ```
 
-The gate compares each version in the Cargo.lock and manifest rows above with `[workspace.package].version` for exact equality. It prints `release-versions: ok` only when every one matches. A missing key, an unreadable file, a different value or a prefix match such as `0.3.01` fails, and the diagnostic names the file or lockfile package. Its regression cases are in `scripts/tests/check-release-versions.sh`. `make ci-fast` runs both.
+The gate compares each version in the Cargo.lock and manifest rows above with `[workspace.package].version` for exact equality. It prints `release-versions: ok` only when every one matches. A missing key, an unreadable file, a different value or a prefix match such as `0.3.01` fails, and the diagnostic names the file or lockfile package. Its regression cases are in `scripts/tests/check-release-version.sh`. `make ci-fast` runs both.
 
 `plugin/orbit-tool-sets.yaml` records the Orbit plugin's tool contract for each version: the tool names, each tool's declaration (every field but `name` and `description`; for `input_schema` and `output_schema`, the `$ref` and the SHA-256 of the parsed JSON schema it names) and the tool names its jobs and activities call. A task that changes that contract, including a tool's schema document, bumps the version in every file above and adds an entry for the new version; the plugin tests (`make test`) fail when the manifest's tool contract differs from the entry for its version. Before release, fetch all tags and run `cargo test --locked -p scribe --test plugin released_tool_sets_match_tagged_packages -- --ignored` (the test is ignored in a plain run, which reports it skipped); CI and the release build run this check against both packages in each release tag. Never edit the entry of a released version. Without the bump, an installed plugin of that version looks current while its routines call tools the updated binary no longer serves, or serves with another schema.
 
@@ -220,7 +220,7 @@ Use a clean checkout of the reviewed commit that carries `npm/`, with a workspac
 
 ```sh
 git status --short                        # prints nothing
-python3 scripts/check-release-versions.py # includes npm/package.json
+python3 scripts/check-release-version.py # includes npm/package.json
 ```
 
 ### 2. Verify the published release and its checksums

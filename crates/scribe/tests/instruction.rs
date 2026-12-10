@@ -656,6 +656,6 @@ fn an_instruction_does_not_let_entry_update_change_daniels_content() {
     assert_eq!(lines[0]["error_code"], "user_only");
 }
 
-include!("instruction/approvals.rs");
+include!("instruction/approval.rs");
 
 include!("instruction/session_resolution.rs");

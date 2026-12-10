@@ -562,4 +562,4 @@ fn update_check_matches_golden() {
     );
 }
 
-include!("golden_cases/entry_output.rs");
+include!("golden_case/entry_output.rs");

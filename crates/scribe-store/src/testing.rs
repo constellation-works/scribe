@@ -24,7 +24,7 @@ pub mod redact {
     //! store's (`tests/redact.rs`) and scribe-core's, which build the redactor
     //! from a `Config`.
 
-    use crate::fixtures::{T0, entry, session};
+    use crate::fixture::{T0, entry, session};
     use crate::proposal::{Proposal, ProposalKind, ProposalState, Quote};
     use crate::session::{SessionRecord, Term};
 
@@ -189,10 +189,10 @@ pub mod codec {
 pub mod db {
     /// Store internals of `repository::documents` that scribe-core's store tests reach.
     pub mod docs {
-        pub use crate::repository::documents::{put_entry, serialized};
+        pub use crate::repository::document::{put_entry, serialized};
     }
 
-    pub use crate::driver::sqlite::schema::groups::REMOVE_GROUP_CAPTURE_SCHEMA;
+    pub use crate::driver::sqlite::schema::group::REMOVE_GROUP_CAPTURE_SCHEMA;
     pub use crate::driver::sqlite::{
         DB_FILE, db_error, execute, meta, open_new_writer, open_writer,
     };
@@ -385,7 +385,7 @@ pub trait StoreTestInternals {
     ) -> Result<Vec<crate::Entry>>;
     /// Erase the stored messages `keys` name. (`Messages::forget_messages`).
     fn forget_messages(&self, keys: &[(crate::SessionId, String)]) -> Result<usize>;
-    /// Create `dir` owner-only, or check it is. (`driver::files::prepare_dir`).
+    /// Create `dir` owner-only, or check it is. (`driver::file::prepare_dir`).
     fn prepare_dir(&self, dir: &std::path::Path) -> Result<()>;
     /// The marks of `session`. (`Store::marks`).
     fn marks(&self, session: &crate::SessionId) -> Result<Vec<crate::MarkRecord>>;
@@ -549,7 +549,7 @@ impl StoreTestInternals for Store {
     }
 
     fn prepare_dir(&self, dir: &std::path::Path) -> Result<()> {
-        crate::driver::files::prepare_dir(dir)
+        crate::driver::file::prepare_dir(dir)
     }
 
     fn marks(&self, session: &crate::SessionId) -> Result<Vec<crate::MarkRecord>> {
@@ -594,21 +594,21 @@ impl StoreTestInternals for Store {
             &crate::repository::MemoryFiles,
         ) -> Result<(crate::repository::MemoryCommit, crate::MemoryWritten)>,
     {
-        use crate::driver::files;
+        use crate::driver::file;
         use crate::driver::sqlite::{DB_FILE, open_writer};
-        use crate::repository::stamps;
+        use crate::repository::stamp;
         use crate::store::tx::request_after_commit;
 
         let root = self.root();
-        files::prepare_dir(root)?;
-        files::prepare_subdir(&root.join(crate::MEMORY_DIR))?;
+        file::prepare_dir(root)?;
+        file::prepare_subdir(&root.join(crate::MEMORY_DIR))?;
         let written = {
             let conn = open_writer(root, self.lock_wait())?;
             let path = root.join(DB_FILE);
             let handle = self.write_context(&conn, &path).memory();
             handle.write_window_for_test(step, now)?
         };
-        stamps::stamp_format(root, request_after_commit)?;
+        stamp::stamp_format(root, request_after_commit)?;
         Ok(written)
     }
 
@@ -672,17 +672,17 @@ pub fn seed(root: &std::path::Path, seed: &Seed) -> super::Store {
         .with_conn(|conn, path| {
             let fail = |e| sqlite::db_error("seed", path, e);
             for record in &seed.sessions {
-                crate::repository::sessions::put_record(conn, path, record)?;
+                crate::repository::session::put_record(conn, path, record)?;
             }
             let before = crate::session::ControlState::default();
-            crate::repository::sessions::put_control(conn, path, &before, &seed.control)?;
+            crate::repository::session::put_control(conn, path, &before, &seed.control)?;
             for entry in &seed.entries {
-                crate::repository::documents::put_entry(conn, path, entry, true, fail)?;
+                crate::repository::document::put_entry(conn, path, entry, true, fail)?;
             }
-            crate::repository::documents::put_claims(conn, path, &[], &seed.claims, fail)?;
-            crate::repository::documents::put_tags(conn, path, &seed.tags, fail)?;
-            crate::repository::documents::put_marks(conn, path, &seed.marks, fail)?;
-            crate::repository::documents::put_pickups(conn, path, &seed.pickups, fail)?;
+            crate::repository::document::put_claims(conn, path, &[], &seed.claims, fail)?;
+            crate::repository::document::put_tags(conn, path, &seed.tags, fail)?;
+            crate::repository::document::put_marks(conn, path, &seed.marks, fail)?;
+            crate::repository::document::put_pickups(conn, path, &seed.pickups, fail)?;
             Ok(())
         })
         .unwrap();

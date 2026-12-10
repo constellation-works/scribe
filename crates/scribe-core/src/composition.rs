@@ -7,7 +7,7 @@
 //! core reads an environment variable or uses `std::fs` (`clippy.toml`).
 //!
 //! [`Context`]'s ports and its own failures report a
-//! [`CommandError`](crate::runtime::errors::CommandError).
+//! [`CommandError`](crate::runtime::error::CommandError).
 
 mod execute;
 mod host;
@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
 use crate::config::{ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY};
-use crate::runtime::errors::CommandError;
+use crate::runtime::error::CommandError;
 use crate::{Config, Label, Provider, Redactor, SessionId, Store, unresolved_redact_env};
 
 pub use execute::after_output;

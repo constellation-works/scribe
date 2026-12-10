@@ -125,7 +125,7 @@ policy against its reversal, a known duplicate against unknown coverage
 of unclear reach, the earlier omission, reversal and shift-expiry cases, a
 pair that links a separate instruction to a shift boundary against the same
 independent instruction, and a terse instruction with no shipped trigger. The deterministic test
-(`session_pass/admission_fixtures.rs`) checks that each window reaches the
+(`session_pass/admission_fixture.rs`) checks that each window reaches the
 model under the shipped `criteria` and `not` only when a trigger fires,
 with its evidence, and that a local `not` replaces the shipped one alone.
 It does not judge the model's reading; a canned answer tests storage and

@@ -13,7 +13,7 @@ updated_date: 2026-12-09
 
 - Host filesystem adapter (`fs.rs`, the crate's sole `std::fs` user) and host naming (`host.rs`).
 - Provider transcript discovery, provenance-checked reading, parsing, and project attribution (`transcript/`).
-- Pass window slicing (`window.rs`), `#scribe` markers and `/scribe` control lines (`markers.rs`, `markers/control.rs`), user-origin verification (`origin.rs`), hook payload decoding (`payload.rs`), and git-based project lookup (`project.rs`).
+- Pass window slicing (`window.rs`), `#scribe` markers and `/scribe` control lines (`marker.rs`, `marker/control.rs`), user-origin verification (`origin.rs`), hook payload decoding (`payload.rs`), and git-based project lookup (`project.rs`).
 - Pure request/answer shapes and validation for Orbit activities: `group_close.rs`, `memory_refresh.rs`, `session_distill.rs` (`session_distill/check.rs`), `activity_output.rs`, and `voice.rs`.
 - Text primitives (`text/`): tokens, normalization, verbatim matching, claims, and triggers.
 
@@ -28,7 +28,7 @@ activity_output.rs               the model's answer inside an Orbit agent activi
 host.rs                          the host's name and the host-file reads the tools share
 transcript/                      discovery, provenance-checked reads, provider parsing and project attribution
 window.rs                        a pass's window over a transcript, and its limits
-markers.rs, markers/control.rs   `#scribe` markers, settling lines, `/scribe` control lines
+marker.rs, marker/control.rs   `#scribe` markers, settling lines, `/scribe` control lines
 origin.rs                        whether a prompt was typed by the user
 payload.rs                       hook payloads -> typed events
 project.rs                       a working directory's project, from git's own files

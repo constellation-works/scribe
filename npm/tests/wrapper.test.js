@@ -208,7 +208,7 @@ fs.writeFileSync(path.join(dir, 'scribe'), '#!/bin/sh\\ncat\\n', { mode: 0o755 }
 });
 
 // The command `scribe update` prints when npm upgraded the package but ran no postinstall
-// (crates/scribe-core/src/apps/update/flow.rs, `NPM_RECOVERY_ENV`). `env -u` clears the wrapper's
+// (crates/scribe-core/src/app/update/flow.rs, `NPM_RECOVERY_ENV`). `env -u` clears the wrapper's
 // two download overrides for that one command.
 const RECOVERY_ENV = ['env', '-u', 'SCRIBE_BINARY', '-u', 'SCRIBE_SKIP_DOWNLOAD'];
 

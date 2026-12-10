@@ -29,7 +29,7 @@ disallowed-methods = [
     # std::fs — store files go through cw-fs (scribe-store's driver/files.rs); host files go through scribe_tools::fs
     { path = "std::fs::read", reason = "read store files through cw-fs / scribe-store's driver/files.rs, or host files through scribe_tools::fs" },
     { path = "std::fs::read_to_string", reason = "read store files through cw-fs / scribe-store's driver/files.rs, or host files through scribe_tools::fs" },
-    { path = "std::fs::write", reason = "write durable files through cw-fs::write_atomic in scribe-store or apps/init/install.rs" },
+    { path = "std::fs::write", reason = "write durable files through cw-fs::write_atomic in scribe-store or app/init/install.rs" },
     { path = "std::fs::remove_file", reason = "remove files through cw-fs / scribe-store's driver/files.rs" },
     { path = "std::fs::remove_dir", reason = "remove directories through scribe-store's driver/files.rs" },
     { path = "std::fs::remove_dir_all", reason = "remove directories through scribe-store's driver/files.rs" },
@@ -62,8 +62,8 @@ disallowed-methods = [
     { path = "std::process::Command::output", reason = "Scribe runs no child process; agents run through Orbit" },
     { path = "std::process::Command::status", reason = "Scribe runs no child process; agents run through Orbit" },
     { path = "std::process::Command::spawn", reason = "Scribe runs no child process; agents run through Orbit" },
-    # cw-supervise runs a child; scribe update's apps/update/child.rs is the one caller (docs/design/0-scribe/4_decisions.md)
-    { path = "cw_supervise::run::Run::run", reason = "Scribe runs a child only for scribe update, through apps/update/child.rs" },
+    # cw-supervise runs a child; scribe update's app/update/child.rs is the one caller (docs/design/0-scribe/4_decisions.md)
+    { path = "cw_supervise::run::Run::run", reason = "Scribe runs a child only for scribe update, through app/update/child.rs" },
     { path = "std::process::exit", reason = "return an error or ExitCode and let main exit through normal command error handling" },
 
     # std::sync::mpsc — unbounded channels lack backpressure (STD-03)

@@ -416,8 +416,8 @@ The note domain is deleted in S1 and replaced by:
 | `models` | the `Models` port (a trait) and the typed requests/responses for each use | none |
 | `store` | the `Store` facade over `format`, `audit`, the kit's `cw-fs`, `redact`; the only disk access | disk |
 
-The CLI crate adds `commands/{entry,session,proposal,tag,consistency,plugin}.rs`
-and `commands/hook/` (one file per event), plus two
+The CLI crate adds `command/{entry,session,proposal,tag,consistency,plugin}.rs`
+and `command/hook/` (one file per event), plus two
 adapters composed in `app.rs`: `ClaudeCliModels` (the `Models` port,
 [§8](#8-models)); `OrbitTasks`, the task evidence for `ask`, is removed
 (ORB-27911). Adapters that
@@ -428,7 +428,7 @@ them to `ARCHITECTURE.md` and the script. S1 built `entry`, `tag`,
 `session`, `proposal`, `record`, `config`, `verbatim` and `store` and the
 `entry`, `session`, `proposal` and `tag` commands. S2 built `capture`,
 `transcript`, the store's first writes (`Store::capture`,
-`Store::fill_cite_messages`) and `commands/hook/` (`user_prompt_submit.rs`,
+`Store::fill_cite_messages`) and `command/hook/` (`user_prompt_submit.rs`,
 `stop.rs`, plus `payload.rs` for the stdin shapes and the provenance check
 and `project.rs` for the project lookup). S3 built `models` (the `Models`
 port, its referent request and answer, and `ModelError`), form 3 in
@@ -446,9 +446,9 @@ removed-feature candidate pairing; `ask` exposes its tokenizer and BM25
 ranking to `search` (new, no I/O), which ranks without a model; `tag`
 merges config tags with the store's `tags.json`; `transcript` gains the
 model-free statistics `transcript list` reports (Daniel's turns, size,
-path-mention counts). The CLI gains `commands/search.rs` (`scribe search`),
-`commands/transcript.rs`, the write verbs in `commands/{entry,tag,proposal}.rs`
-and `commands/session/{rebuild,activate,catalog}.rs`, and an id-prefix
+path-mention counts). The CLI gains `command/search.rs` (`scribe search`),
+`command/transcript.rs`, the write verbs in `command/{entry,tag,proposal}.rs`
+and `command/session/{rebuild,activate,catalog}.rs`, and an id-prefix
 resolver shared by every command that takes an id. The tmux script and the
 skill are files in `plugin/`, not code.
 
@@ -1376,7 +1376,7 @@ a session: Daniel names a past session with `scribe session catalog <id>`
 switched-on sessions. `transcript list` reads transcripts to help Daniel
 choose and writes nothing.
 
-As built (S4), in `scribe-core::pass` and `commands/session/pass.rs`:
+As built (S4), in `scribe-core::pass` and `command/session/pass.rs`:
 
 - S4 selected up to five on-and-due sessions by id after backoff. See
   [§19.3.2](#1932-session-pass-scribe-session-pass-job-and-routine) for
@@ -1940,7 +1940,7 @@ around the best-matching terms (below), `author` an entry's author else `null`.
 The `--json` envelope is the list envelope with the key `hits`, best first. It
 reads only and writes no audit line.
 
-As built (S11): `scribe_core::search` (`apps/search/rules.rs`) builds the units with
+As built (S11): `scribe_core::search` (`app/search/rule.rs`) builds the units with
 `store_docs` and ranks them with `rank` (the named-tag boost and the §6.2
 step 0 narrowing included); until ORB-27911 `ask` shared both. `--kind` takes
 `entry`, `session` and `message`; there is no `discussion` kind, since
@@ -2618,7 +2618,7 @@ As built (S10):
   characters; an exact id wins; an ambiguous prefix exits 2 with
   `id_ambiguous` listing the candidates.
 
-**As built (S11).** `scribe search` is `commands/search.rs` over
+**As built (S11).** `scribe search` is `command/search.rs` over
 `scribe_core::search` ([§6.8](#68-scribe-search)). `EntryFilter`,
 `SessionFilter` and the new `ProposalFilter` hold the filters, with the
 dates as `record::DateRange` (both days included): an entry's day is its
@@ -2987,7 +2987,7 @@ column.
 upgrade).
 
 **Built (step a1).** The trigger matcher is `scribe-core/src/trigger.rs`;
-the rules are `tag::CaptureRules`, read from config by `config/tags.rs` with each
+the rules are `tag::CaptureRules`, read from config by `config/tag.rs` with each
 field's line. The pass sends the model only the Daniel turns that fire a
 trigger (with tag, trigger and matched words) and those tags' `criteria`
 and `not`; when none fires it requests no claims. The store checks each
@@ -3422,7 +3422,7 @@ the earlier text describes what is built today and carries a pointer here.
 
 **Built (task 1 of 6, ORB-26242).** The check of §12.2 and §12.5 and its
 refusal codes: `scribe-core/src/instruction.rs` (word lists, freshness,
-entry points; no I/O) and `scribe/src/commands/instruction.rs` (finding and
+entry points; no I/O) and `scribe/src/command/instruction.rs` (finding and
 reading the transcript). `proposal settle` and `entry retire` take
 `--session` and `--instruction` and run the check before the lock. In this
 task a passing check did not yet widen what they accept; tasks 4 and 3
@@ -3543,7 +3543,7 @@ runs these checks; any failure refuses the command and changes nothing.
    transcripts root, owned by this uid and writable by no group or other user,
    named `<id>.jsonl`, one no-follow handle for check and read), as
    quote verification does today
-   (`crates/scribe-core/src/apps/entry/verify.rs`). No transcript on this host:
+   (`crates/scribe-core/src/app/entry/verify.rs`). No transcript on this host:
    `instruction_not_found`.
 2. **His typed turn.** `--instruction` is a verbatim span (§6.4's check) of
    one user turn that §4.1's origin guard accepts as plainly typed:
@@ -3715,7 +3715,7 @@ forget, erase or for good.
 **Built (task 6 of 6, ORB-26247).** The aide's side is the
 [settlement reference](../../../skills/scribe/references/settlement.md),
 copied to the two plugin skills by
-`scripts/sync-skills.py`. It sets the §12.1 command shapes, the order (list;
+`scripts/sync-skill.py`. It sets the §12.1 command shapes, the order (list;
 name each id and its reversal in the reply; act only on an explicit
 instruction; one command per target), the one-line echoes and the reversals
 above. Where the skill is narrower than the CLI, the skill wins for the aide:
@@ -5390,7 +5390,7 @@ correct? not sure why it shows up as command. it should be a tag".
 
 A tag is a **catcher**: a rule in `config.toml` that says what to catch from
 a session and what a catch becomes. Today's `[tags.<name>]` and
-`[tags.<name>.capture]` (§11.2, `config/tags.rs::RawCapture`,
+`[tags.<name>.capture]` (§11.2, `config/tag.rs::RawCapture`,
 `tag::CaptureRules`) are already most of one. Triggers, criteria, `not` and
 a route exist and are checked twice: before the model call and again under
 the lock. The redesign generalises what is there instead of adding a
@@ -5540,7 +5540,7 @@ name any tag in the table, catcher or not.
 - `CaptureRoute::Agent`, `TagTable::issue_capture`, `issue_trigger.rs` and
   the prompt hook's issue line go.
 - The issue record kind goes: `issue.rs`, `store/issues.rs`,
-  `store/issue_file.rs` and `commands/issue.rs`.
+  `store/issue_file.rs` and `command/issue.rs`.
   - Its CLI goes too: the `scribe issue` noun (`add`, `occur`, `update`,
     `move`, `search`, `show`, `list`, `stats`), `#scribe forget
     <issue-id>[#<n>]` (`hook/issue_command.rs`) and `scribe search --kind
@@ -6074,7 +6074,7 @@ close it. After the 14 days, or at the first weekly run after it is closed,
 the weekly job (§15.6) promotes it to a milestone if it qualifies, or moves
 it to the `memory_history` table, where `scribe search --kind memory` still
 finds it. `scribe search --kind memory` (`RecordKind::Memory`,
-`crates/scribe-core/src/apps/search/rules/memory.rs`) ranks the items of
+`crates/scribe-core/src/app/search/rule/memory.rs`) ranks the items of
 `now/` (open and closed), `milestones/` and the `now` and milestone rows of
 `memory_history` with the same BM25 as the other kinds. A hit's cite is the
 item's id, which `scribe memory show` prints; its status is `open`,
@@ -6731,15 +6731,15 @@ here. Phase 2 and Phase 5 incorporate the STD-14@1 removals (ORB-28930,
 ORB-28931) that landed after `20d36fc`.
 
 - **Phase 1: built.** The memory check refuses a `working` item
-  (`crates/scribe-core/src/apps/memory/tests/rules.rs`,
+  (`crates/scribe-core/src/app/memory/tests/rule.rs`,
   `shape_finance_and_mood_refuse_before_the_write`), and §13 records the
   removal. The brief shipped beside it in [ORB-26642] (`6ba16a7`) as
-  `scribe brief` (`crates/scribe/src/commands/brief.rs`).
+  `scribe brief` (`crates/scribe/src/command/brief.rs`).
 - **Phase 2: partly built.** Built: `[user]` and `[instructions]`
   (`crates/scribe-core/src/config/voice.rs`); `from` takes `user`, `assistant`
   or `both`, and `daniel` is refused as `config_invalid` (STD-14@1)
-  (`crates/scribe-core/src/config/tags.rs`); `max_open`; `AuthorKind::User`
-  with `daniel` as an alias (`crates/scribe-store/src/contracts/record.rs`);
+  (`crates/scribe-core/src/config/tag.rs`); `max_open`; `AuthorKind::User`
+  with `daniel` as an alias (`crates/scribe-store/src/contract/record.rs`);
   no `issue` noun in the CLI. Open: the personal name remains in the plugin
   manifests (`plugin/.claude-plugin/marketplace.json:4`,
   `plugin/claude-code/.claude-plugin/plugin.json:6`), and 158 non-test Rust
@@ -6748,16 +6748,16 @@ ORB-28931) that landed after `20d36fc`.
   proof "a grep of shipped text finds no name" does not yet hold.
 - **Phase 3: partly built.** Claims carry `context`, at most 600 characters and
   at least two sentences, prompted as two to four sentences
-  (`crates/scribe-store/src/contracts/proposal.rs:228–259`,
-  `crates/scribe-core/src/apps/proposal/rules/proposals.rs:29–39`). Collected
+  (`crates/scribe-store/src/contract/proposal.rs:228–259`,
+  `crates/scribe-core/src/app/proposal/rule/proposal.rs:29–39`). Collected
   entries under a `write` route write `draft.context` as `Entry.content` via
-  `pass_entry` (`crates/scribe-core/src/apps/proposal/rules.rs:396–444`); the
+  `pass_entry` (`crates/scribe-core/src/app/proposal/rule.rs:396–444`); the
   annotation model call was removed in [ORB-27911], so `#scribe` markers go to
-  the agent (`crates/scribe-core/src/apps/hook/annotation.rs:1–3`).
+  the agent (`crates/scribe-core/src/app/hook/annotation.rs:1–3`).
 - **Phase 4: built.** `scribe.db` holds `messages` with `messages_fts` and the
   memory support tables (`crates/scribe-store/src/driver/sqlite/schema/meta.rs`, migration 1), and
   `scribe search --kind message` exists
-  (`crates/scribe-core/src/apps/search/rules.rs`).
+  (`crates/scribe-core/src/app/search/rule.rs`).
 - **Phase 5: built.** `memory/profile.md`, `now/` and `milestones/`
   (`crates/scribe-store/src/repository/memory/`), `scribe memory refresh`,
   and the weekly job (`plugin/.orbit-plugin/jobs/memory_refresh.yaml`). Any
@@ -6767,13 +6767,13 @@ ORB-28931) that landed after `20d36fc`.
   under STD-14@1 (ORB-28930), so no warning remains. The `m-<n>` migration
   was not checked.
 - **Phase 6: built.** Sessions, segments, links, terms, codex cursors and
-  rebuild checkpoints are rows of `scribe.db` (`crates/scribe-store/src/driver/sqlite/schema/sessions.rs`,
+  rebuild checkpoints are rows of `scribe.db` (`crates/scribe-store/src/driver/sqlite/schema/session.rs`,
   migration 3); `s-<n>` ids; `scribe export` and `scribe store migrate`
-  (`crates/scribe/src/commands/export.rs`, `commands/store.rs`).
+  (`crates/scribe/src/command/export.rs`, `command/store.rs`).
 - **Phase 7: built.** Entries, claims, agent tags, marks, pickups and audit are
   rows of `scribe.db` (migration 5), landed in [ORB-26656] (`14c0b18`). The
   per-session locks remain lock files in `locks/`
-  (`crates/scribe-store/src/repository/sessions/checkpoint.rs`), as §15.11 says.
+  (`crates/scribe-store/src/repository/session/checkpoint.rs`), as §15.11 says.
 - **Phase 8: built.** [ORB-26657] (`8c4d4e1`) removed the file store:
   `store/format.rs` and `UPGRADES` are gone, and the archive import is
   migration 20 (`crates/scribe-store/src/driver/sqlite/schema/archive.rs`).
@@ -6788,7 +6788,7 @@ ORB-28931) that landed after `20d36fc`.
 |---|---|---|
 | 1 | scribe: stop writing working and projects memory | `memory_prompt`, `Section` writes, `memory/promote.rs` working path, skill; no format change |
 | 2 | scribe: generic prompts, `[user]` and `[instructions]` | every shipped prompt, label and skill line; config tables; `AuthorKind::User`; format 23 |
-| 3 | scribe: catchers — `from`, `max_open`, the shipped set; `issue` becomes a tag | `config.rs`, `tag.rs`, `trigger.rs`, `pass/candidates.rs`; removes `issue.rs`, `issue_trigger.rs`, `store/issues.rs`, `store/issue_file.rs`, `commands/issue.rs`, `hook/issue_command.rs`, the `ask` and search issue paths; issue-to-entry conversion; `specs/catchers.md`; breaking CLI change |
+| 3 | scribe: catchers — `from`, `max_open`, the shipped set; `issue` becomes a tag | `config.rs`, `tag.rs`, `trigger.rs`, `pass/candidates.rs`; removes `issue.rs`, `issue_trigger.rs`, `store/issues.rs`, `store/issue_file.rs`, `command/issue.rs`, `hook/issue_command.rs`, the `ask` and search issue paths; issue-to-entry conversion; `specs/catchers.md`; breaking CLI change |
 | 4 | scribe: claims carry a context paragraph | `SESSION_SCHEMA`, annotation schema, `proposal.rs`, `store/candidates.rs`, outputs, popup |
 | 5 | scribe: `scribe brief` as the session-start page ([ORB-26642], filed before this design's approval on Daniel's "Yes, three lieutenants") | new read-only command with Recent sessions and Open claims, today's page as the memory block, hook, skill, goldens |
 | 6 | scribe: SQLite foundation and the messages table | dependency, `ARCHITECTURE.md`, dependency script, `scribe.db`, `meta`, `messages` + FTS5, memory support tables, `scribe search --kind message` |
@@ -7878,11 +7878,11 @@ Following [ORB-27911] (`ask`, the tmux popup, and the model steps in `Stop` and 
 
 | Caller | App flow | Current trigger | What the model produces |
 |---|---|---|---|
-| `session pass` | `apps/session/pass/run.rs` | `scribe-session-pass` routine (`*/5 * * * *`), `scribe session pass` | `SessionAnswer` (and `SessionHeader` on length retry) per window |
-| `session catalog` | `apps/session/catalog.rs` -> `run_catalog` | `scribe session catalog <id> --author opus` (note: `/scribe catalog <id>` only writes the switch) | `SessionAnswer` (and `SessionHeader`) for each window of the named session |
-| `session rebuild` | `apps/session/rebuild.rs` | `scribe session rebuild <id> --author opus --confirm` | `SessionAnswer` (and `SessionHeader`) with `memory: false`, `candidate_limit: 0`, `write_limit: 0` |
-| `memory refresh` | `apps/memory/refresh.rs`, `apps/memory/verbs.rs` | `scribe-memory-refresh` routine (`0 5 * * 0`), `scribe memory refresh` | `ProfileAnswer` (`profile.md` + promoted `milestones`) |
-| `group close` summary | `apps/group/close.rs`, `apps/group/verbs/close.rs` | `scribe group close <id> [--quote '<span>']` | 1–4,000-character closing summary from `CloseEvidence` |
+| `session pass` | `app/session/pass/run.rs` | `scribe-session-pass` routine (`*/5 * * * *`), `scribe session pass` | `SessionAnswer` (and `SessionHeader` on length retry) per window |
+| `session catalog` | `app/session/catalog.rs` -> `run_catalog` | `scribe session catalog <id> --author opus` (note: `/scribe catalog <id>` only writes the switch) | `SessionAnswer` (and `SessionHeader`) for each window of the named session |
+| `session rebuild` | `app/session/rebuild.rs` | `scribe session rebuild <id> --author opus --confirm` | `SessionAnswer` (and `SessionHeader`) with `memory: false`, `candidate_limit: 0`, `write_limit: 0` |
+| `memory refresh` | `app/memory/refresh.rs`, `app/memory/verb.rs` | `scribe-memory-refresh` routine (`0 5 * * 0`), `scribe memory refresh` | `ProfileAnswer` (`profile.md` + promoted `milestones`) |
+| `group close` summary | `app/group/close.rs`, `app/group/verb/close.rs` | `scribe group close <id> [--quote '<span>']` | 1–4,000-character closing summary from `CloseEvidence` |
 
 All other paths (`UserPromptSubmit`, `Stop`, `SessionStart`, `SessionEnd`, `consistency scan`, `search`, `brief`, `entry`, `mark`, `proposal`, `tag`) already call no model.
 
@@ -7924,7 +7924,7 @@ This boundary preserves every security and correctness guarantee of the former i
 1. **No raw store or transcript writes by the agent.** The `agent_loop` activities run with `fsProfile: reviewer`, `require_response_envelope: true`, `on_denial: terminate`, `output_schema_json` matching the existing contract schema, and no tool grants (`tools: []` plus a `tool_disallow_list` covering all mutating Orbit tools). They never read `scribe.db` directly, never read raw transcripts outside the bounded prepared window, and never bypass provenance checks.
 2. **Offline plugin backend (`network: none`).** Once `scribe` stops spawning `claude` and `codex`, `plugin/.orbit-plugin/plugin.yaml` removes `claude` from `requires.programs` (keeping `[scribe]`), narrows `permissions.network` from `any` to `none`, and empties `permissions.env_pass` (no `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` enters `scribe plugin call`). `permissions.fs` retains `read: ["{{config.root}}", "{{config.transcripts}}", "{{config.codex_home}}", "{{config.antigravity_home}}"]` and `write: ["{{config.root}}", "{{plugin_state}}"]` so the deterministic `plugin.tool_call` steps continue to read transcripts and commit to `scribe.db` on any host.
 3. **All verification remains deterministic code.** Verbatim term and candidate quotes, `own_span` and trigger-admission rechecks, `Pinned` body equality apart from trailing whitespace (newline, carriage return, space, tab), `profile::check` entry-link and sensitive gates on the generated sections only, sealed-segment immutability, redaction, memory journals, and admission of audit starts all execute inside `apply` under the `scribe.db` write transaction.
-4. **Pure preparation and validation in `scribe-tools`.** Per [specs/architecture.md](./specs/architecture.md#scribe-tools), the pure request-serialization shapes (`SessionRequest` / `SessionHeaderRequest` / `ProfileRequest` / `CloseEvidence` payloads) and pure answer-shape / repair helpers live in `scribe-tools`, while store-coupled load/commit flows live in `apps/{session,memory,group}/`.
+4. **Pure preparation and validation in `scribe-tools`.** Per [specs/architecture.md](./specs/architecture.md#scribe-tools), the pure request-serialization shapes (`SessionRequest` / `SessionHeaderRequest` / `ProfileRequest` / `CloseEvidence` payloads) and pure answer-shape / repair helpers live in `scribe-tools`, while store-coupled load/commit flows live in `app/{session,memory,group}/`.
 
 ### 19.3 Replacing each of the five callers
 
@@ -8083,7 +8083,7 @@ Daniel answered the four questions on 2026-11-25 in the chief's chat, each as a 
 
 1. **Crew / model routing for `agent_loop` activities.** Asked: Haiku-tier for `scribe_session_distill` and `scribe_session_header_compress`, Sonnet-tier for `scribe_profile_refresh` and `scribe_group_summarize`, or dedicated scribe crews. Daniel: "configurable. let's go with haiku for both for now. if we see issue, we can revise later". The crew of each `agent_loop` activity is a setting, and all four default to a Haiku-tier crew.
 2. **Disposition of `[instructions]` in `config.toml`.** Asked: retire `[instructions]` (`session`, `session_header`, `profile`) once prompts live in `plugin/.orbit-plugin/activities/*.yaml`, or have `prepare` emit them so user overrides in `~/.scribe/config.toml` still customize the `agent_loop` prompt. Daniel: "keep". `[instructions]` stays, and `prepare` carries the overrides to the activity.
-3. **Retiring `plugin/orbit-codex/.orbit-plugin/`.** Asked: retire it and `scripts/sync-orbit-packages.py` when `providers/` is deleted, since `codex_runtime_tmp` and `codex_installation_id` write grants are then unnecessary. Daniel: "keep for now". Both stay; [§19.5](#195-deletions-and-configuration-migration-after-approval) records the shipped change.
+3. **Retiring `plugin/orbit-codex/.orbit-plugin/`.** Asked: retire it and `scripts/sync-orbit-package.py` when `providers/` is deleted, since `codex_runtime_tmp` and `codex_installation_id` write grants are then unnecessary. Daniel: "keep for now". Both stay; [§19.5](#195-deletions-and-configuration-migration-after-approval) records the shipped change.
 4. **Omitted `--summary` on `scribe group close <id>`.** Asked: fail closed (`exit 2`, pointing to `scribe group evidence <id>` + `--summary` and `orbit job run scribe-group-close`), with `--no-summary` for an explicit close without one. Daniel: "yes". As in [§19.3](#193-replacing-each-of-the-five-callers).
 
 Daniel approved §19 on 2026-11-25 with these four answers ("Approve"); its `agent_loop` condition is answered in [§19.2](#192-core-split-deterministic-scribe-boundary-vs-orbit-agent_loop-jobs).
@@ -8184,7 +8184,7 @@ unrelated hook groups and refuses edits/symlinks. It never trusts hooks or enabl
 cataloging. The native Codex marketplace installs `plugin/codex/` independently
 of project scaffolding; its launcher handles GUI PATH omissions.
 
-Codex has separate lifecycle/schema handling in `commands/hook/codex.rs` and
+Codex has separate lifecycle/schema handling in `command/hook/codex.rs` and
 pure transcript parsing in `scribe-core::codex`. A supported main user rollout
 must carry per-content host user provenance and turn ids. Hooks alone are not
 identity. Exact typed skill controls normalize only after that evidence is read;
@@ -8258,7 +8258,7 @@ with Antigravity's camelCase payload (`conversationId`, `transcriptPath`,
 `cwd` or the first of `workspacePaths`, `lastUserInput`, `hookEventName`,
 and on `Stop` `continuationActive`). A payload whose `hookEventName` does
 not match the verb is refused; `hook session-end` refuses Antigravity, which
-has no such event. The adapter is `apps/hook/antigravity.rs`; the CLI
+has no such event. The adapter is `app/hook/antigravity.rs`; the CLI
 renders its reply in Antigravity's hook protocol.
 
 `SessionStart` runs as an interactive start and prints one `injectSteps`

@@ -44,34 +44,34 @@ extern crate self as scribe_core;
 
 /// Action entries at the path they had in the domain: the pickup shape
 /// (the store's contracts), the cancel window, state, stuck count and
-/// quote check (`apps/entry`), and the per-tag counts (`apps/tag`).
+/// quote check (`app/entry`), and the per-tag counts (`app/tag`).
 pub mod action {
-    pub use crate::apps::entry::rules::{
+    pub use crate::app::entry::rule::{
         ActionState, CANCEL_WINDOW, STUCK_AFTER, quote_found, state, stuck,
     };
-    pub use crate::apps::tag::rules::tag_counts;
+    pub use crate::app::tag::rule::tag_counts;
     pub use crate::store::Pickup;
 }
 
 /// `annotation` at its old path: the marker scanning (the domain's
 /// `capture`, now `scribe_tools::markers`), the mark shapes (the store's
-/// contracts) and the refusal of a marker (`apps/mark`).
+/// contracts) and the refusal of a marker (`app/mark`).
 pub mod annotation {
-    pub use crate::apps::mark::rules::{CheckRefusal, record_tag_refusal};
+    pub use crate::app::mark::rule::{CheckRefusal, record_tag_refusal};
     pub use scribe_store::{AGENT_HANDOFF, MAX_ATTEMPTS, MODEL_FAILED, MarkRecord, MarkState};
-    pub use scribe_tools::markers::{MAX_MARKS, Mark, MarkProblem, marks, turn_marks};
+    pub use scribe_tools::marker::{MAX_MARKS, Mark, MarkProblem, marks, turn_marks};
 }
 
-pub mod apps;
+pub mod app;
 pub mod composition;
 
 /// `capture` at its old path: the marker scanning and the settling-line
 /// parser (`scribe_tools::markers`), a typed turn and its prompt hashes
-/// (`apps/hook`), and the origin guard and hashes it re-exported.
+/// (`app/hook`), and the origin guard and hashes it re-exported.
 pub mod capture {
-    pub use crate::apps::hook::rules::{Turn, prompt_hashes};
+    pub use crate::app::hook::rule::{Turn, prompt_hashes};
     pub use scribe_store::digest::{bytes_sha256, prompt_sha256};
-    pub use scribe_tools::markers::*;
+    pub use scribe_tools::marker::*;
     pub use scribe_tools::origin::{
         OriginClaims, PromptClaims, agent_originated, present_value, prompt_agent_originated,
     };
@@ -80,29 +80,29 @@ pub mod capture {
 pub(crate) mod config;
 
 /// The consistency rules and the settling verbs, at the path they had in
-/// the domain: the stale step (`apps/consistency`), settling and approval
-/// (`apps/proposal`) and `forget` with the outcome every verb reports
-/// (`apps/entry`).
+/// the domain: the stale step (`app/consistency`), settling and approval
+/// (`app/proposal`) and `forget` with the outcome every verb reports
+/// (`app/entry`).
 pub mod consistency {
-    pub use crate::apps::consistency::rules::*;
-    pub use crate::apps::entry::rules::{SettleRefusal, Settled, forget};
-    pub use crate::apps::proposal::rules::*;
+    pub use crate::app::consistency::rule::*;
+    pub use crate::app::entry::rule::{SettleRefusal, Settled, forget};
+    pub use crate::app::proposal::rule::*;
 }
 
 /// `control` at its old path: the `/scribe` line's parser
-/// (`scribe_tools::markers::control`) and the switch transitions
-/// (`apps/session`).
+/// (`scribe_tools::marker::control`) and the switch transitions
+/// (`app/session`).
 pub mod control {
-    pub use crate::apps::session::rules::control::*;
-    pub use scribe_tools::markers::control::*;
+    pub use crate::app::session::rule::control::*;
+    pub use scribe_tools::marker::control::*;
 }
 
 /// `group` at its old path: the group shapes (the store's contracts), the
-/// group app's requests, outcomes and consent (`apps/group`), and the
-/// membership of an entry (`apps/entry`).
+/// group app's requests, outcomes and consent (`app/group`), and the
+/// membership of an entry (`app/entry`).
 pub mod group {
-    pub use crate::apps::entry::rules::entry_belongs;
-    pub use crate::apps::group::rules::{
+    pub use crate::app::entry::rule::entry_belongs;
+    pub use crate::app::group::rule::{
         Added, GroupAdded, GroupAddition, GroupCloser, GroupConsent, JoinGroup, OpenedGroup,
         SeatStart, automatic_seat,
     };
@@ -111,23 +111,23 @@ pub mod group {
 }
 
 /// `handoff` at its old path: the handoff record's shape (the store's
-/// contracts) and the checks a handoff write must pass (`apps/entry`).
+/// contracts) and the checks a handoff write must pass (`app/entry`).
 pub mod handoff {
-    pub use crate::apps::entry::rules::handoff::*;
+    pub use crate::app::entry::rule::handoff::*;
     pub use scribe_store::handoff::*;
 }
 
-/// `instruction` at its old path: the instruction check (`apps/entry`) and
+/// `instruction` at its old path: the instruction check (`app/entry`) and
 /// what a member's Claude capture has seen (the store's contracts).
 pub mod instruction {
-    pub use crate::apps::entry::rules::instruction::*;
+    pub use crate::app::entry::rule::instruction::*;
     pub use scribe_store::ClaudeSeen;
 }
 
 /// `memory` at its old path: the memory shapes (the store's contracts) and
-/// the memory app's checks, planning, block and profile (`apps/memory`).
+/// the memory app's checks, planning, block and profile (`app/memory`).
 pub mod memory {
-    pub use crate::apps::memory::rules::*;
+    pub use crate::app::memory::rule::*;
     pub use scribe_store::{
         CloseOutcome, Milestone, MilestoneFront, NowClosed, NowFront, NowItem, NowKind, Pending,
         ProfileView, Raised, Refusal, SLUG_CHARS, Stem, TEXT_CHARS, TITLE_CHARS,
@@ -135,11 +135,11 @@ pub mod memory {
 }
 
 /// `message` at its old path: the message shapes (the store's contracts),
-/// which typed turns are kept (`apps/entry`) and a pass window's messages
-/// (`apps/session`).
+/// which typed turns are kept (`app/entry`) and a pass window's messages
+/// (`app/session`).
 pub mod message {
-    pub use crate::apps::entry::rules::message::{keeps, typed_text, typed_turn};
-    pub use crate::apps::session::rules::message::window;
+    pub use crate::app::entry::rule::message::{keeps, typed_text, typed_turn};
+    pub use crate::app::session::rule::message::window;
     pub use scribe_store::{MessageMatch, MessageSearch, NewMessage};
 }
 
@@ -152,18 +152,18 @@ pub mod models {
     pub use scribe_tools::session_distill::*;
 }
 
-/// `pass` at its old path: the session pass (`apps/session`), its claim
-/// checks (`apps/proposal`, re-exported by the pass) and its window
+/// `pass` at its old path: the session pass (`app/session`), its claim
+/// checks (`app/proposal`, re-exported by the pass) and its window
 /// (`scribe_tools::window`).
 pub mod pass {
-    pub use crate::apps::session::rules::pass::*;
+    pub use crate::app::session::rule::pass::*;
     pub use scribe_tools::window::*;
 }
 
 /// `proposal` at its old path: the proposal shapes (the store's contracts)
-/// and the proposal app's rules over them (`apps/proposal`).
+/// and the proposal app's rules over them (`app/proposal`).
 pub(crate) mod proposal {
-    pub use crate::apps::proposal::rules::proposals::*;
+    pub use crate::app::proposal::rule::proposal::*;
     pub use scribe_store::{
         Admitted, CONTEXT_CHARS, CONTEXT_SENTENCES, ClosedReason, EntryCandidate, Proposal,
         ProposalError, ProposalId, ProposalKind, ProposalState, Quote, SUBJECT_CHARS,
@@ -171,9 +171,9 @@ pub(crate) mod proposal {
 }
 
 /// `record` at its old path: the shared record metadata (the store's
-/// contracts) and the list patch (`apps/tag`).
+/// contracts) and the list patch (`app/tag`).
 pub(crate) mod record {
-    pub use crate::apps::tag::rules::patch;
+    pub use crate::app::tag::rule::patch;
     pub use scribe_store::record::*;
 }
 
@@ -181,16 +181,16 @@ pub(crate) mod runtime;
 
 /// `session` at its old path: the session shapes and the store's log check
 /// (`scribe_store::session`), the cadence (`config`), and the session
-/// records' rules (`apps/session`).
+/// records' rules (`app/session`).
 pub(crate) mod session {
-    pub use crate::apps::session::rules::sessions::*;
+    pub use crate::app::session::rule::session::*;
     pub use crate::config::Cadence;
     pub use scribe_store::session::*;
 }
 
 pub(crate) mod tag {
-    pub use crate::apps::entry::rules::MAX_FINDINGS_PER_SESSION;
-    pub use crate::apps::tag::rules::tags::*;
+    pub use crate::app::entry::rule::MAX_FINDINGS_PER_SESSION;
+    pub use crate::app::tag::rule::tag::*;
     pub use scribe_store::{
         ActionTag, CAPTURE_TEXT_CHARS, CaptureFrom, CaptureRoute, CaptureRules, FINDING_TAG, Rule,
         RuleOrigin, StoreTag, TagDef, TagError, TagTable,
@@ -206,9 +206,9 @@ pub mod text {
 
 pub mod voice {
     //! Compat path: the prompt half is `config::voice`, the entry half
-    //! `apps::entry::rules::voice`.
+    //! `app::entry::rule::voice`.
 
-    pub use crate::apps::entry::rules::voice::*;
+    pub use crate::app::entry::rule::voice::*;
     pub use crate::config::voice::*;
 }
 
@@ -219,7 +219,7 @@ pub mod voice {
 /// only.
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing {
-    use crate::apps::tag::ConfigReads;
+    use crate::app::tag::ConfigReads;
     use crate::{
         Config, Result, SessionFilter, SessionId, SessionList, SessionView, Store, TagDef, TagList,
     };
@@ -229,11 +229,11 @@ pub mod testing {
     /// The reads the tests call by their store names whose view an app now
     /// derives. Each is one call to that app's read.
     pub trait ViewTestReads {
-        /// [`crate::apps::session::session_view`].
+        /// [`crate::app::session::session_view`].
         fn session(&self, id: &SessionId) -> Result<SessionView>;
-        /// [`crate::apps::session::list_sessions`], unscoped.
+        /// [`crate::app::session::list_sessions`], unscoped.
         fn list_sessions(&self, filter: &SessionFilter) -> Result<SessionList>;
-        /// [`crate::apps::tag::list_tags`].
+        /// [`crate::app::tag::list_tags`].
         fn list_tags(&self) -> Result<TagList>;
         /// [`ConfigReads::config`].
         fn config(&self) -> Result<Config>;
@@ -243,15 +243,15 @@ pub mod testing {
 
     impl ViewTestReads for Store {
         fn session(&self, id: &SessionId) -> Result<SessionView> {
-            crate::apps::session::session_view(&self.read(), id)
+            crate::app::session::session_view(&self.read(), id)
         }
 
         fn list_sessions(&self, filter: &SessionFilter) -> Result<SessionList> {
-            crate::apps::session::list_sessions(&self.read(), filter, None)
+            crate::app::session::list_sessions(&self.read(), filter, None)
         }
 
         fn list_tags(&self) -> Result<TagList> {
-            crate::apps::tag::list_tags(&self.read())
+            crate::app::tag::list_tags(&self.read())
         }
 
         fn config(&self) -> Result<Config> {
@@ -264,15 +264,15 @@ pub mod testing {
     }
 }
 
-pub use apps::brief::rules as brief;
-pub use apps::entry::rules::{
+pub use app::brief::rule as brief;
+pub use app::entry::rule::{
     check_content, check_handoff_related, check_reason, check_unsettled_item,
 };
-pub use apps::search::rules as search;
-pub use apps::session::rules::activity;
-pub use apps::session::{SessionList, SessionView};
-pub use apps::tag::TagList;
-pub use apps::tag::rules::{check_agent_author, check_description};
+pub use app::search::rule as search;
+pub use app::session::rule::activity;
+pub use app::session::{SessionList, SessionView};
+pub use app::tag::TagList;
+pub use app::tag::rule::{check_agent_author, check_description};
 pub use composition::after_output;
 pub use config::{Config, ConfigError, SessionsConfig, unresolved_redact_env};
 pub use entry::{
@@ -294,7 +294,7 @@ pub use record::{
     RelatedKind, Topic, Topics, parse_day,
 };
 pub use runtime::audit::{Audit, AuditMeta, AuditSubject};
-pub use runtime::errors::CommandError;
+pub use runtime::error::CommandError;
 #[cfg(not(test))]
 pub(crate) use scribe_store as store;
 pub(crate) use scribe_store::entry;
@@ -326,25 +326,25 @@ pub use tag::{
 pub use transcript::codex;
 
 #[cfg(any(test, feature = "test-support"))]
-pub use apps::entry::EntryVerbs;
+pub use app::entry::EntryVerbs;
 #[cfg(any(test, feature = "test-support"))]
-pub use apps::entry::PickupVerbs;
+pub use app::entry::PickupVerbs;
 #[cfg(any(test, feature = "test-support"))]
-pub use apps::group::GroupVerbs;
+pub use app::group::GroupVerbs;
 #[cfg(any(test, feature = "test-support"))]
-pub use apps::mark::MarkVerbs;
+pub use app::mark::MarkVerbs;
 #[cfg(any(test, feature = "test-support"))]
-pub use apps::memory::MemoryVerbs;
+pub use app::memory::MemoryVerbs;
 #[cfg(any(test, feature = "test-support"))]
-pub use apps::proposal::ProposalVerbs;
+pub use app::proposal::ProposalVerbs;
 #[cfg(any(test, feature = "test-support"))]
-pub use apps::session::RebuildVerbs;
+pub use app::session::RebuildVerbs;
 #[cfg(any(test, feature = "test-support"))]
-pub use apps::session::SessionVerbs;
+pub use app::session::SessionVerbs;
 #[cfg(any(test, feature = "test-support"))]
-pub use apps::session::{ClaimsWritten, PassVerbs};
+pub use app::session::{ClaimsWritten, PassVerbs};
 #[cfg(any(test, feature = "test-support"))]
-pub use apps::tag::TagVerbs;
+pub use app::tag::TagVerbs;
 
 // The store tests that call the use cases live here (`tests/store/`), and
 // name the store internals they reach by the paths they had inside it; the
@@ -356,8 +356,8 @@ mod store {
     pub use scribe_store::*;
     // Use-case types that left the store (ORB-27921 step 4), at the paths
     // the store tests name them by.
-    pub(crate) use crate::apps::mark::{MarkChange, MarkKey};
-    pub(crate) use crate::apps::session::PassWrite;
+    pub(crate) use crate::app::mark::{MarkChange, MarkKey};
+    pub(crate) use crate::app::session::PassWrite;
 }
 
 #[cfg(test)]

@@ -37,8 +37,8 @@ Regenerate derived artifacts in the same change when touching their sources (see
 - `make goldens UPDATE=1` after an intentional `--help` or output contract change;
 - `make feature-board` after changing `docs/design/*/1_overview.md` frontmatter;
 - `make docs-index` after adding or updating §R15 documentation frontmatter;
-- `python3 scripts/sync-skills.py` after editing `skills/scribe/`;
-- `python3 scripts/sync-orbit-packages.py` after editing `plugin/.orbit-plugin/`.
+- `python3 scripts/sync-skill.py` after editing `skills/scribe/`;
+- `python3 scripts/sync-orbit-package.py` after editing `plugin/.orbit-plugin/`.
 
 Never edit `CHANGELOG.md` during task work ([RELEASING.md](RELEASING.md)), and never edit vendored files under `docs/standards/` (`sh docs/standards/check.sh`).
 

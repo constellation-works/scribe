@@ -20,7 +20,7 @@ use super::common::table::{
     plain_line, right, shown_id, table, timestamp, yes_no,
 };
 
-pub(crate) use scribe_core::apps::session::{PassPayload, PassReport};
+pub(crate) use scribe_core::app::session::{PassPayload, PassReport};
 
 /// Whether `session list` includes an `ACTIVE` column (`--include-inactive`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

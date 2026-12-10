@@ -211,7 +211,7 @@ mod cites {
     }
 }
 
-mod marks {
+mod mark {
     use crate::EntryVerbs;
     use crate::store::Store;
     use crate::store::tests::private_tempdir;
@@ -416,8 +416,8 @@ fn a_corrupt_entry_is_skipped_in_a_list_and_refused_by_show() {
         dir.path(),
         &Seed {
             entries: vec![
-                scribe_store::fixtures::entry("preferences-1", at),
-                scribe_store::fixtures::entry("preferences-2", at),
+                scribe_store::fixture::entry("preferences-1", at),
+                scribe_store::fixture::entry("preferences-2", at),
             ],
             ..Seed::default()
         },
@@ -466,7 +466,7 @@ fn a_session_is_shown_with_its_switch() {
     seed(
         dir.path(),
         &Seed {
-            sessions: vec![scribe_store::fixtures::session("s-1", at)],
+            sessions: vec![scribe_store::fixture::session("s-1", at)],
             control,
             ..Seed::default()
         },
@@ -554,7 +554,7 @@ fn settle_pass_writes_the_record_and_clears_due_in_one_call() {
         .update_control(|state| control::switch(state, &s, &Switch::On, t0))
         .unwrap();
 
-    let mut record = scribe_store::fixtures::session("s-1", t0);
+    let mut record = scribe_store::fixture::session("s-1", t0);
     record.summary = String::from("the token is s3cr3t-value-123 here");
     let redactor =
         crate::store::Redactor::new([(String::from("TOKEN"), String::from("s3cr3t-value-123"))]);
@@ -591,7 +591,7 @@ fn a_link_is_kept_on_the_switch_until_the_first_record_then_on_the_record() {
     store
         .settle_pass(
             &parent,
-            Some(scribe_store::fixtures::session("p-1", t0)),
+            Some(scribe_store::fixture::session("p-1", t0)),
             false,
             None,
             &redactor,
@@ -613,7 +613,7 @@ fn a_link_is_kept_on_the_switch_until_the_first_record_then_on_the_record() {
     let written = store
         .settle_pass(
             &child,
-            Some(scribe_store::fixtures::session("c-1", t0)),
+            Some(scribe_store::fixture::session("c-1", t0)),
             false,
             None,
             &redactor,
@@ -682,7 +682,7 @@ fn ordinary_writes_refuse_any_change_to_a_sealed_segment() {
     let dir = private_tempdir();
     let store = Store::open(dir.path());
     let t0 = time::macros::datetime!(2026-11-01 10:00 UTC);
-    let mut record = scribe_store::fixtures::session("s-1", t0);
+    let mut record = scribe_store::fixture::session("s-1", t0);
     record.log[0].state = SegmentState::Sealed;
     let id = record.id.clone();
     let redactor = Redactor::new([]);
@@ -749,7 +749,7 @@ fn set_active_writes_only_the_activity_fields_and_only_on_a_change() {
     store
         .settle_pass(
             &s,
-            Some(scribe_store::fixtures::session("s-1", t0)),
+            Some(scribe_store::fixture::session("s-1", t0)),
             false,
             None,
             &none,
@@ -807,7 +807,7 @@ fn set_active_many_isolates_a_corrupt_record_and_continues() {
         store
             .settle_pass(
                 &id,
-                Some(scribe_store::fixtures::session(id.as_str(), now)),
+                Some(scribe_store::fixture::session(id.as_str(), now)),
                 false,
                 None,
                 &redactor,
@@ -868,7 +868,7 @@ fn a_pass_write_refuses_when_the_record_changed_since_it_was_loaded() {
     let store = Store::open(dir.path());
     let t0 = time::macros::datetime!(2026-11-01 10:00 UTC);
     let redactor = Redactor::new([]);
-    let record = scribe_store::fixtures::session("s-1", t0);
+    let record = scribe_store::fixture::session("s-1", t0);
     let id = record.id.clone();
     store
         .update_control(|state| control::switch(state, &id, &Switch::On, t0))
@@ -889,10 +889,10 @@ fn a_pass_write_refuses_when_the_record_changed_since_it_was_loaded() {
     store
         .checkpoint_rebuild(checkpoint.clone(), None, &redactor)
         .unwrap();
-    let crate::apps::session::Finished::Written(rebuilt) = store
+    let crate::app::session::Finished::Written(rebuilt) = store
         .finish_rebuild(
             rebuilt,
-            &crate::apps::session::Mark::of(&checkpoint),
+            &crate::app::session::Mark::of(&checkpoint),
             &redactor,
         )
         .unwrap()
@@ -1107,7 +1107,7 @@ fn corrupt_or_unreadable_config_and_tags_close_no_candidate() {
         let err = store.close_retired_candidates(t0).unwrap_err();
         assert_eq!(err.code(), *code, "{rel}: {err}");
         assert_eq!(store.proposals().unwrap()[0].state, ProposalState::Open);
-        let record = scribe_store::fixtures::session("s-1", t0);
+        let record = scribe_store::fixture::session("s-1", t0);
         let err = store
             .open_pass_candidates(&record, &[], &Redactor::new([]))
             .unwrap_err();
@@ -1138,7 +1138,7 @@ fn corrupt_or_unreadable_config_and_tags_close_no_candidate() {
             let path = dir.path().join(rel);
             fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
             let scan_err = store.close_retired_candidates(t0).unwrap_err();
-            let record = scribe_store::fixtures::session("s-1", t0);
+            let record = scribe_store::fixture::session("s-1", t0);
             let pass_err = store
                 .open_pass_candidates(&record, &[], &Redactor::new([]))
                 .unwrap_err();
@@ -1172,7 +1172,7 @@ fn typed_forget_clears_instruction_quotes_on_disk_and_keeps_metadata() {
         quote: Some(String::from(secret_quote)),
     };
     // Daniel's typed approval of a pass claim, settled on an instruction.
-    let mut entry = scribe_store::fixtures::entry("preferences-1", t0);
+    let mut entry = scribe_store::fixture::entry("preferences-1", t0);
     entry.said = String::from("#scribe approve p-1");
     entry.content = String::from("I prefer secret phrase XYZ123");
     entry.content_from = crate::ContentFrom::Message {
@@ -1277,7 +1277,7 @@ fn typed_forget_clears_instruction_quotes_on_disk_and_keeps_metadata() {
 /// A trial `open-item` entry (no `item` object) as the 2026-11-23 trial
 /// wrote it, by an agent.
 fn trial_item(id: &str, retired: bool) -> crate::Entry {
-    let mut trial = scribe_store::fixtures::entry(id, scribe_store::fixtures::T0);
+    let mut trial = scribe_store::fixture::entry(id, scribe_store::fixture::T0);
     trial.content = String::from("Restart the dashboard");
     trial.author = crate::Author::agent("0-chief".parse().unwrap());
     trial.content_from = crate::ContentFrom::Agent;
@@ -1323,7 +1323,7 @@ fn trial_open_items_derive_their_state_and_take_answers_and_closes() {
     };
     assert_eq!(by_state(vec![ItemState::Closed]), ["open-item-2"]);
 
-    let now = scribe_store::fixtures::T0 + time::Duration::hours(1);
+    let now = scribe_store::fixture::T0 + time::Duration::hours(1);
     let redactor = Redactor::default();
     let answer = ItemAnswer {
         words: String::from("done"),

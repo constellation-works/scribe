@@ -1,6 +1,6 @@
 //! The root of the command tree: the program, its global flags and the
 //! parse entry point. Each noun's subcommands, flags and help live beside its
-//! handlers in `commands/` (STD-01 R25: declared once). `--help` is rendered
+//! handlers in `command/` (STD-01 R25: declared once). `--help` is rendered
 //! from these doc comments, so they are user-facing text: placeholders like
 //! `<id>`, never real ids or tracker numbers (STD-01 R23). The root page
 //! lists those nouns under headings (`help`).
@@ -11,7 +11,7 @@ use cw_cli::Format;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use crate::commands::Command;
+use crate::command::Command;
 
 /// Help heading for the flags every command accepts.
 const GLOBAL: &str = "Global options";

@@ -28,10 +28,10 @@ use time::format_description::well_known::Rfc3339;
 
 use crate::control;
 use crate::entry::Speaker;
-use crate::markers::{PasteTag, next_paste_tag};
+use crate::marker::{PasteTag, next_paste_tag};
 use crate::origin;
 
-pub use crate::markers::slash_command_args;
+pub use crate::marker::slash_command_args;
 
 /// How far `first_prompt` and each preview turn are cut, in characters.
 pub const PROMPT_CHARS: usize = 300;
@@ -910,7 +910,7 @@ fn split_pasted(text: &str) -> (String, Vec<String>, Vec<String>) {
 /// Outer blank lines removed, keeping the indentation of the first and
 /// last content lines. A global `trim()` would promote a leading indented
 /// `#scribe` example in a paste to column 0 and mark the whole turn, while
-/// [`crate::markers::marks`] excludes indented code.
+/// [`crate::marker::marks`] excludes indented code.
 fn trim_outer_blank_lines(text: &str) -> &str {
     let mut start = 0;
     for line in text.split_inclusive('\n') {

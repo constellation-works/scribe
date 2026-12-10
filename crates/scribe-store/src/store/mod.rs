@@ -9,10 +9,10 @@ pub(crate) mod tx;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::contracts::session::SessionId;
-use crate::driver::{files, sqlite};
+use crate::contract::session::SessionId;
+use crate::driver::{file, sqlite};
 use crate::error::Result;
-use crate::repository::sessions::{self, SessionLock};
+use crate::repository::session::{self, SessionLock};
 
 pub use export::{ExportCounts, ExportFormat};
 pub use snapshot::Snapshot;
@@ -49,7 +49,7 @@ impl Store {
     ///
     /// Returns the I/O error if the root cannot be resolved.
     pub fn audit_root(&self) -> Result<PathBuf> {
-        Ok(files::resolve_root(&self.root)?.unwrap_or_else(|| self.root.clone()))
+        Ok(file::resolve_root(&self.root)?.unwrap_or_else(|| self.root.clone()))
     }
 
     /// Check compatibility without writing or taking a lock before audit admission.
@@ -58,7 +58,7 @@ impl Store {
     ///
     /// Returns a store error if compatibility cannot be established.
     pub fn preflight(&self) -> Result<()> {
-        if !files::inspect_root(&self.root)? {
+        if !file::inspect_root(&self.root)? {
             return Ok(());
         }
         let started = std::time::Instant::now();
@@ -82,6 +82,6 @@ impl Store {
 
     /// Serialize Codex prompt ingestion for one session across lifecycle hooks.
     pub fn lock_codex_ingestion(&self, id: &SessionId) -> Result<SessionLock> {
-        sessions::lock_codex_ingestion(self.root(), self.lock_wait, id)
+        session::lock_codex_ingestion(self.root(), self.lock_wait, id)
     }
 }
