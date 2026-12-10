@@ -40,15 +40,13 @@ new_case() {
 }
 
 # confirm_cleanup: runs the script; sets $patch_dir. Fails unless the script
-# either kept the worktree (refused) or reported a patch directory.
+# removed the worktree and reported a patch directory. Every case here is work
+# the script can save, so a refusal is a failure.
 confirm_cleanup() {
   local out rc=0
   out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
   patch_dir=$(printf '%s\n' "$out" | sed -n 's/^Dirty worktree patches saved in: //p')
-  if [[ -d "$case_dir/wt" ]]; then
-    return 0 # refused removal: the work is still there
-  fi
-  [[ "$rc" -eq 0 && -n "$patch_dir" ]] || { printf '%s\n' "$out" >&2; return 1; }
+  [[ "$rc" -eq 0 && -n "$patch_dir" && ! -d "$case_dir/wt" ]] || { printf '%s\n' "$out" >&2; return 1; }
 }
 
 # restore: rebuild the removed worktree from the saved patches into $case_dir/restored.
@@ -71,7 +69,7 @@ git -C "$case_dir/wt" add a
 printf 'a0\n' >"$case_dir/wt/a"
 printf 'b1\n' >"$case_dir/wt/b"
 ok "staged-reversed: setup is MM a, M b" test "$(git -C "$case_dir/wt" status --porcelain)" = "$(printf 'MM a\n M b')"
-ok "staged-reversed: cleanup saves or refuses" confirm_cleanup
+ok "staged-reversed: cleanup saves and removes" confirm_cleanup
 if [[ ! -d "$case_dir/wt" ]]; then
   ok "staged-reversed: restore" restore
   ok "staged-reversed: staged content recovered" test "$(git -C "$case_dir/restored" show :a)" = staged
@@ -84,7 +82,7 @@ new_case staged-only
 printf 'staged\n' >"$case_dir/wt/a"
 git -C "$case_dir/wt" add a
 printf 'a0\n' >"$case_dir/wt/a"
-ok "staged-only: cleanup saves or refuses" confirm_cleanup
+ok "staged-only: cleanup saves and removes" confirm_cleanup
 if [[ ! -d "$case_dir/wt" ]]; then
   ok "staged-only: restore" restore
   ok "staged-only: staged content recovered" test "$(cat "$case_dir/restored/a")" = staged
@@ -147,12 +145,25 @@ printf 'a1\n' >"$case_dir/wt/a"
 git -C "$case_dir/wt" add a
 printf 'b1\n' >"$case_dir/wt/b"
 printf 'new\n' >"$case_dir/wt/c"
-ok "plain: cleanup saves or refuses" confirm_cleanup
+ok "plain: cleanup saves and removes" confirm_cleanup
 if [[ ! -d "$case_dir/wt" ]]; then
   ok "plain: single patch" test "$(ls "$patch_dir" | wc -l)" -eq 1
   ok "plain: restore" restore
   ok "plain: edits recovered" test "$(cat "$case_dir/restored/a")$(cat "$case_dir/restored/b")$(cat "$case_dir/restored/c")" = "a1b1new"
 fi
+
+# --- a worktree the script cannot back up is kept ---------------------------
+# An untracked nested repository cannot be saved as a patch.
+new_case backup-fails
+printf 'a1\n' >"$case_dir/wt/a"
+git init -q "$case_dir/wt/nested"
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "backup-fails: cleanup reports failure" test "$rc" -ne 0
+ok "backup-fails: the message names the worktree" grep -q 'failed to save uncommitted changes; keeping dirty worktree: .*/wt$' <<<"$out"
+ok "backup-fails: worktree and its edit kept" test "$(cat "$case_dir/wt/a")" = a1
+ok "backup-fails: no partial patch left" test -z "$(find "$case_dir/tmp" -name '*.patch')"
 
 if [[ "$fail" -ne 0 ]]; then
   exit 1

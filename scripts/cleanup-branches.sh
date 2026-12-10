@@ -155,15 +155,15 @@ save_worktree_patch() {
             # The working tree matches HEAD; the index patch is the only state.
             cp "$index_state" "$patch_file" || return 1
         else
-            if ! git -C "$wt_path" diff --cached --name-only -z "$base" </dev/null >"$staged_paths"; then
+            if ! git -C "$wt_path" diff --cached --name-only --no-renames -z "$base" </dev/null >"$staged_paths"; then
                 return 1
             fi
-            local unstaged_rc=0
-            git -C "$wt_path" diff --quiet --pathspec-from-file="$staged_paths" --pathspec-file-nul </dev/null || unstaged_rc=$?
-            if [[ "$unstaged_rc" -gt 1 ]]; then
+            # `git diff` takes no --pathspec-from-file, so xargs passes the paths.
+            local unstaged
+            if ! unstaged=$(xargs -0 git -C "$wt_path" --literal-pathspecs diff --name-only -- <"$staged_paths"); then
                 return 1
             fi
-            if [[ "$unstaged_rc" -eq 1 ]]; then
+            if [[ -n "$unstaged" ]]; then
                 cp "$index_state" "$index_patch" || return 1
             fi
         fi

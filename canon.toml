@@ -139,7 +139,7 @@ until = "2027-01-09"
 rule = "STD-12@4 §R1"
 decision = "docs/design/0-scribe/4_decisions.md#std-124-gates-deferred-at-adoption-are-recorded-per-rule"
 kind = "waiver"
-scope = "plural names kept as toolchain, gate or data names: crates/scribe-tools (the crate name), crates/scribe/tests/goldens.rs and goldens/ (the make goldens gate and its golden files), tests/fixtures/ data trees, and scripts/session-id-outcomes.json (a data file)"
+scope = "plural names kept as toolchain, gate or data names: crates/scribe-tools (the crate name), crates/scribe/tests/goldens.rs and goldens/ (the make goldens gate and its golden files), tests/fixtures/ data trees, scripts/session-id-outcomes.json (a data file), and scripts/cleanup-branches.sh with its test (the make cleanup-branches target)"
 
 [[adopt.deviation]]
 rule = "STD-12@4 §R2"
