@@ -40,8 +40,13 @@ pub fn list<E>(
         .proposals()
         .all()?
         .into_iter()
-        .filter(|p| filter.matches(p))
+        .filter(|proposal| filter.matches(proposal))
         .collect();
-    proposals.sort_by(|a, b| b.opened_at.cmp(&a.opened_at).then_with(|| a.id.cmp(&b.id)));
+    proposals.sort_by(|left, right| {
+        right
+            .opened_at
+            .cmp(&left.opened_at)
+            .then_with(|| left.id.cmp(&right.id))
+    });
     Ok((filter, proposals))
 }

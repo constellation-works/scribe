@@ -196,14 +196,14 @@ where
     where
         D: serde::Deserializer<'de>,
     {
-        struct V<'a>(std::marker::PhantomData<&'a ()>);
-        impl<'de, 'a> Visitor<'de> for V<'a>
+        struct MaybeStrVisitor<'a>(std::marker::PhantomData<&'a ()>);
+        impl<'de, 'a> Visitor<'de> for MaybeStrVisitor<'a>
         where
             'de: 'a,
         {
             type Value = MaybeStr<'a>;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a string or any other JSON value")
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a string or any other JSON value")
             }
             fn visit_borrowed_str<E>(self, value: &'de str) -> Result<Self::Value, E> {
                 Ok(MaybeStr(Some(Cow::Borrowed(value))))
@@ -241,7 +241,7 @@ where
                 Ok(MaybeStr(None))
             }
         }
-        deserializer.deserialize_any(V(std::marker::PhantomData))
+        deserializer.deserialize_any(MaybeStrVisitor(std::marker::PhantomData))
     }
 }
 
@@ -254,11 +254,11 @@ impl<'de> Deserialize<'de> for LooseBool {
     where
         D: serde::Deserializer<'de>,
     {
-        struct V;
-        impl<'de> Visitor<'de> for V {
+        struct LooseBoolVisitor;
+        impl<'de> Visitor<'de> for LooseBoolVisitor {
             type Value = LooseBool;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a boolean or any other JSON value")
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a boolean or any other JSON value")
             }
             fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
                 Ok(LooseBool(value))
@@ -296,7 +296,7 @@ impl<'de> Deserialize<'de> for LooseBool {
                 Ok(LooseBool(false))
             }
         }
-        deserializer.deserialize_any(V)
+        deserializer.deserialize_any(LooseBoolVisitor)
     }
 }
 
@@ -332,14 +332,14 @@ where
     where
         D: serde::Deserializer<'de>,
     {
-        struct V<'a>(std::marker::PhantomData<&'a ()>);
-        impl<'de, 'a> Visitor<'de> for V<'a>
+        struct RawMessageVisitor<'a>(std::marker::PhantomData<&'a ()>);
+        impl<'de, 'a> Visitor<'de> for RawMessageVisitor<'a>
         where
             'de: 'a,
         {
             type Value = RawMessage<'a>;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a message object or any other JSON value")
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a message object or any other JSON value")
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
                 let mut content = None;
@@ -384,7 +384,7 @@ where
                 Ok(RawMessage { content: None })
             }
         }
-        deserializer.deserialize_any(V(std::marker::PhantomData))
+        deserializer.deserialize_any(RawMessageVisitor(std::marker::PhantomData))
     }
 }
 
@@ -402,14 +402,14 @@ where
     where
         D: serde::Deserializer<'de>,
     {
-        struct V<'a>(std::marker::PhantomData<&'a ()>);
-        impl<'de, 'a> Visitor<'de> for V<'a>
+        struct RawContentVisitor<'a>(std::marker::PhantomData<&'a ()>);
+        impl<'de, 'a> Visitor<'de> for RawContentVisitor<'a>
         where
             'de: 'a,
         {
             type Value = RawContent<'a>;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("message content")
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("message content")
             }
             fn visit_borrowed_str<E>(self, value: &'de str) -> Result<Self::Value, E> {
                 Ok(RawContent::Text(Cow::Borrowed(value)))
@@ -450,7 +450,7 @@ where
                 Ok(RawContent::Other)
             }
         }
-        deserializer.deserialize_any(V(std::marker::PhantomData))
+        deserializer.deserialize_any(RawContentVisitor(std::marker::PhantomData))
     }
 }
 
@@ -467,14 +467,14 @@ where
     where
         D: serde::Deserializer<'de>,
     {
-        struct V<'a>(std::marker::PhantomData<&'a ()>);
-        impl<'de, 'a> Visitor<'de> for V<'a>
+        struct RawBlockVisitor<'a>(std::marker::PhantomData<&'a ()>);
+        impl<'de, 'a> Visitor<'de> for RawBlockVisitor<'a>
         where
             'de: 'a,
         {
             type Value = RawBlock<'a>;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a content block or any other JSON value")
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a content block or any other JSON value")
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
                 let mut kind: Option<Cow<'_, str>> = None;
@@ -527,7 +527,7 @@ where
                 Ok(RawBlock::Other)
             }
         }
-        deserializer.deserialize_any(V(std::marker::PhantomData))
+        deserializer.deserialize_any(RawBlockVisitor(std::marker::PhantomData))
     }
 }
 
@@ -558,7 +558,7 @@ pub fn predecessors(header: &[u8]) -> Predecessors {
     }
     let mut clear = std::collections::BTreeSet::new();
     let mut launch = Vec::new();
-    for (index, line) in header.split(|b| *b == b'\n').enumerate() {
+    for (index, line) in header.split(|byte| *byte == b'\n').enumerate() {
         if line.is_empty() {
             break;
         }
@@ -641,7 +641,7 @@ fn analyze(bytes: &[u8], with_line_indices: bool, detect_provider: bool) -> Anal
     let mut line_indices = with_line_indices.then(Vec::new);
     let mut cwd: Option<String> = None;
     let mut decided = !detect_provider;
-    for (line_index, line) in bytes.split(|&b| b == b'\n').enumerate() {
+    for (line_index, line) in bytes.split(|&byte| byte == b'\n').enumerate() {
         let raw = match serde_json::from_slice::<RawLine<'_>>(line) {
             Ok(raw) => raw,
             Err(_) => {
@@ -847,8 +847,8 @@ pub fn user_turns(messages: &[Message]) -> Vec<UserTurn> {
 /// never looks further back than that one message.
 #[must_use]
 pub fn reply_before<'a>(messages: &'a [Message], uuid: &str) -> Option<&'a Message> {
-    let at = messages.iter().position(|m| m.uuid == uuid)?;
-    let before = at.checked_sub(1).and_then(|i| messages.get(i))?;
+    let at = messages.iter().position(|message| message.uuid == uuid)?;
+    let before = at.checked_sub(1).and_then(|index| messages.get(index))?;
     let has_text = !before.text().trim().is_empty();
     (before.role == Speaker::Assistant && has_text).then_some(before)
 }
@@ -868,8 +868,8 @@ fn survey_from(messages: &[Message], len: usize) -> Survey {
         .map(UserTurn::prompt)
         .collect();
     Survey {
-        started: messages.first().map(|m| m.at),
-        ended: messages.last().map(|m| m.at),
+        started: messages.first().map(|message| message.at),
+        ended: messages.last().map(|message| message.at),
         bytes: u64::try_from(len).unwrap_or(u64::MAX),
         user_turns: u32::try_from(turns.len()).unwrap_or(u32::MAX),
         first_prompt: first_turns.first().cloned().unwrap_or_default(),
@@ -987,6 +987,6 @@ fn split_pasted_raw(text: &str) -> (String, Vec<String>, Vec<String>) {
         }
     }
     push_own(rest, &mut own, &mut own_segments);
-    pasted.retain(|p| !p.is_empty());
+    pasted.retain(|pasted| !pasted.is_empty());
     (own, own_segments, pasted)
 }

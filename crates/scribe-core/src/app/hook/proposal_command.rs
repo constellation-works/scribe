@@ -127,7 +127,7 @@ pub fn run<E>(ctx: &Ctx<'_, E>, settling: &Settling, turn: &Turn) -> Reply {
         Settled::SessionForgotten(forgot) => {
             let name = forgot
                 .number
-                .map_or_else(|| forgot.id.to_string(), |n| format!("s-{n}"));
+                .map_or_else(|| forgot.id.to_string(), |number| format!("s-{number}"));
             // Whatever was typed, the line names the full id it erased.
             let shown = match forgot.number {
                 Some(_) => format!("{name} ({})", forgot.id),
@@ -147,7 +147,7 @@ pub fn run<E>(ctx: &Ctx<'_, E>, settling: &Settling, turn: &Turn) -> Reply {
             )
         }
         Settled::SessionForgetRepaired { id, number } => {
-            let name = number.map_or_else(|| id.to_string(), |n| format!("s-{n}"));
+            let name = number.map_or_else(|| id.to_string(), |number| format!("s-{number}"));
             let shown = match number {
                 Some(_) => format!("{name} ({id})"),
                 None => name.clone(),

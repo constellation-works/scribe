@@ -42,12 +42,12 @@ fn backfilled(report: GroupBackfilled) -> Output {
         members: report
             .members
             .into_iter()
-            .map(|m| crate::output::GroupBackfillMember {
-                seat: m.seat,
-                session: m.session,
-                stored: m.stored,
-                skipped: m.skipped,
-                transcript_unavailable: m.transcript_unavailable,
+            .map(|member| crate::output::GroupBackfillMember {
+                seat: member.seat,
+                session: member.session,
+                stored: member.stored,
+                skipped: member.skipped,
+                transcript_unavailable: member.transcript_unavailable,
             })
             .collect(),
         stored: report.stored,

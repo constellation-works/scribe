@@ -32,14 +32,15 @@ pub(crate) fn to_sql(
 ) -> std::result::Result<Sql, String> {
     Ok(match (value.unwrap_or(&Value::Null), col) {
         (Value::Null, _) => Sql::Null,
-        (Value::String(s), Col::Text) => Sql::Text(s.clone()),
-        (Value::Bool(b), Col::Bool) => Sql::Integer(i64::from(*b)),
-        (Value::Number(n), Col::Int) => Sql::Integer(
-            n.as_i64()
+        (Value::String(text), Col::Text) => Sql::Text(text.clone()),
+        (Value::Bool(flag), Col::Bool) => Sql::Integer(i64::from(*flag)),
+        (Value::Number(number), Col::Int) => Sql::Integer(
+            number
+                .as_i64()
                 .ok_or_else(|| format!("{field} is out of range"))?,
         ),
-        (v, Col::Json) => Sql::Text(v.to_string()),
-        (v, _) => return Err(format!("{field} has an unexpected shape: {v}")),
+        (other_value, Col::Json) => Sql::Text(other_value.to_string()),
+        (value, _) => return Err(format!("{field} has an unexpected shape: {value}")),
     })
 }
 
@@ -47,11 +48,11 @@ pub(crate) fn to_sql(
 pub(crate) fn from_sql(field: &str, value: Sql, col: Col) -> std::result::Result<Value, String> {
     Ok(match (value, col) {
         (Sql::Null, _) => Value::Null,
-        (Sql::Text(s), Col::Text) => Value::String(s),
-        (Sql::Integer(i), Col::Bool) => Value::Bool(i != 0),
-        (Sql::Integer(i), Col::Int) => Value::Number(i.into()),
-        (Sql::Text(s), Col::Json) => {
-            serde_json::from_str(&s).map_err(|e| format!("{field} is not JSON: {e}"))?
+        (Sql::Text(other_text), Col::Text) => Value::String(other_text),
+        (Sql::Integer(other_index), Col::Bool) => Value::Bool(other_index != 0),
+        (Sql::Integer(index), Col::Int) => Value::Number(index.into()),
+        (Sql::Text(text), Col::Json) => {
+            serde_json::from_str(&text).map_err(|error| format!("{field} is not JSON: {error}"))?
         }
         (_, _) => return Err(format!("{field} has the wrong column type")),
     })
@@ -61,7 +62,7 @@ pub(crate) fn from_sql(field: &str, value: Sql, col: Col) -> std::result::Result
 pub(crate) fn object<T: serde::Serialize>(
     value: &T,
 ) -> std::result::Result<Map<String, Value>, String> {
-    match serde_json::to_value(value).map_err(|e| e.to_string())? {
+    match serde_json::to_value(value).map_err(|error| error.to_string())? {
         Value::Object(map) => Ok(map),
         other @ (Value::Null
         | Value::Bool(_)

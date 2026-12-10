@@ -35,38 +35,38 @@ use support::{Fixture, context_of, make_private, pass, schema, text};
 
 #[test]
 fn pass_candidate_waits_for_typed_approval_and_keeps_original_user_cite() {
-    let s = Setup::new();
+    let setup = Setup::new();
     let quote = "I prefer short progress updates while an agent is working.";
-    s.write(ON, &[line("user", "preference-turn", quote)]);
+    setup.write(ON, &[line("user", "preference-turn", quote)]);
     let mut body = answer();
     body["candidates"] =
         json!([{"quote": quote, "message": "preference-turn", "tag": "preferences"}]);
-    s.answer(&body);
-    s.scribe("/scribe on");
-    s.pass_session(ON);
-    let proposals: Value = s.fx.check(Cli(&["proposal", "list", "--json"]), Json);
-    let p = &proposals["proposals"][0];
-    assert_eq!(p["kind"], "candidate");
-    assert_eq!(p["candidate"]["quote"], quote);
-    assert_eq!(p["candidate"]["cite"]["message"], "preference-turn");
-    assert!(support::exported(&s.fx.root(), "entries/preferences/preferences-1.md").is_none());
-    let id = p["id"].as_str().unwrap();
+    setup.answer(&body);
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
+    let proposals: Value = setup.fx.check(Cli(&["proposal", "list", "--json"]), Json);
+    let value = &proposals["proposals"][0];
+    assert_eq!(value["kind"], "candidate");
+    assert_eq!(value["candidate"]["quote"], quote);
+    assert_eq!(value["candidate"]["cite"]["message"], "preference-turn");
+    assert!(support::exported(&setup.fx.root(), "entries/preferences/preferences-1.md").is_none());
+    let id = value["id"].as_str().unwrap();
     let prompt = format!("#scribe approve {id}");
-    let mut payload = s.payload("UserPromptSubmit");
+    let mut payload = setup.payload("UserPromptSubmit");
     payload["prompt"] = json!(prompt);
-    let first = s.hook("user-prompt-submit", &payload);
+    let first = setup.hook("user-prompt-submit", &payload);
     assert!(
         text(&first.stdout).contains("recorded"),
         "{}",
         text(&first.stdout)
     );
-    s.hook("user-prompt-submit", &payload);
-    let entries: Value = s.fx.check(
+    setup.hook("user-prompt-submit", &payload);
+    let entries: Value = setup.fx.check(
         Cli(&["entry", "list", "--tag", "preferences", "--json"]),
         Json,
     );
     assert_eq!(entries["entries"].as_array().unwrap().len(), 1);
-    let entry: Value = s.entry_json("preferences-1");
+    let entry: Value = setup.entry_json("preferences-1");
     assert_eq!(entry["content"], context_of(quote));
     assert_eq!(entry["quote"], quote);
     assert_eq!(entry["author"]["kind"], "user");
@@ -78,15 +78,17 @@ fn pass_candidate_waits_for_typed_approval_and_keeps_original_user_cite() {
     let criteria = support::PREFERENCE_CRITERIA;
     let admitted = json!({"trigger": "I prefer", "matched": "I prefer", "criteria": criteria});
     assert_eq!(entry["admitted"], admitted);
-    assert_eq!(p["candidate"]["admitted"], admitted);
-    let plain = s.fx.check(Cli(&["entry", "show", "preferences-1"]), Text);
+    assert_eq!(value["candidate"]["admitted"], admitted);
+    let plain = setup
+        .fx
+        .check(Cli(&["entry", "show", "preferences-1"]), Text);
     assert!(
         plain
             .lines()
-            .any(|l| l == format!("admitted\tI prefer\tI prefer\t{criteria}")),
+            .any(|line| line == format!("admitted\tI prefer\tI prefer\t{criteria}")),
         "{plain}"
     );
-    let table = s.fx.check(
+    let table = setup.fx.check(
         Cli(&["entry", "show", "preferences-1", "--format", "table"]),
         Text,
     );
@@ -96,7 +98,7 @@ fn pass_candidate_waits_for_typed_approval_and_keeps_original_user_cite() {
         )),
         "{table}"
     );
-    let listed = s.fx.check(Cli(&["proposal", "list"]), Text);
+    let listed = setup.fx.check(Cli(&["proposal", "list"]), Text);
     assert!(
         listed.ends_with(&format!(
             "\ttrigger \"I prefer\" matched \"I prefer\"; criteria: {criteria}\t-\n"
@@ -104,7 +106,7 @@ fn pass_candidate_waits_for_typed_approval_and_keeps_original_user_cite() {
         "{listed}"
     );
     // An entry not approved from a claim has no admission.
-    let typed: Value = s.fx.check(
+    let typed: Value = setup.fx.check(
         Cli(&[
             "entry",
             "add",
@@ -118,7 +120,7 @@ fn pass_candidate_waits_for_typed_approval_and_keeps_original_user_cite() {
         Json,
     );
     let id = typed["id"].as_str().unwrap();
-    let shown: Value = s.entry_json(id);
+    let shown: Value = setup.entry_json(id);
     assert_eq!(shown["admitted"], Value::Null);
 }
 
@@ -128,20 +130,21 @@ fn a_stored_assistant_finding_candidate_still_approves_into_one_agent_entry() {
     // Daniel's turns only), but one opened before, in a format-10 store,
     // still settles: approval writes the agent's entry, never Daniel's.
     let quote = "Measured: the reviewer mix alone predicts a 7-point first-pass gap.";
-    let s = setup_stored_assistant_finding_candidate(quote);
-    let ps = proposals(&s);
+    let setup = setup_stored_assistant_finding_candidate(quote);
+    let ps = proposals(&setup);
     assert_eq!(ps["proposals"][0]["candidate"]["admitted"], Value::Null);
     assert_eq!(ps["proposals"][0]["closed_reason"], Value::Null);
 
-    let approved = type_settlement(&s, "#scribe approve p-1");
+    let approved = type_settlement(&setup, "#scribe approve p-1");
     assert!(
         text(&approved.stdout).contains("recorded finding-1 as the agent's entry"),
         "{}",
         text(&approved.stdout)
     );
-    type_settlement(&s, "#scribe approve p-1");
-    let entries: Value =
-        s.fx.check(Cli(&["entry", "list", "--tag", "finding", "--json"]), Json);
+    type_settlement(&setup, "#scribe approve p-1");
+    let entries: Value = setup
+        .fx
+        .check(Cli(&["entry", "list", "--tag", "finding", "--json"]), Json);
     assert_eq!(entries["entries"].as_array().unwrap().len(), 1);
     let entry = &entries["entries"][0];
     assert_eq!(entry["content"], quote);
@@ -156,23 +159,24 @@ fn a_stored_assistant_finding_candidate_still_approves_into_one_agent_entry() {
 fn forgetting_an_assistant_derived_entry_keeps_it_readable_with_blank_content() {
     let quote = "Measured: the reviewer mix alone predicts a 7-point first-pass gap.";
     // Format 10 allowed free-form evidence, including the finding itself.
-    let s = setup_stored_assistant_finding_candidate_with(quote, quote);
-    let approved = type_settlement(&s, "#scribe approve p-1");
+    let setup = setup_stored_assistant_finding_candidate_with(quote, quote);
+    let approved = type_settlement(&setup, "#scribe approve p-1");
     assert!(
         text(&approved.stdout).contains("recorded finding-1 as the agent's entry"),
         "{}",
         text(&approved.stdout)
     );
 
-    let forgot = type_settlement(&s, "#scribe forget finding-1");
+    let forgot = type_settlement(&setup, "#scribe forget finding-1");
     assert!(
         text(&forgot.stdout).contains("forgot finding-1"),
         "{}",
         text(&forgot.stdout)
     );
 
-    let listed: Value =
-        s.fx.check(Cli(&["entry", "list", "--tag", "finding", "--json"]), Json);
+    let listed: Value = setup
+        .fx
+        .check(Cli(&["entry", "list", "--tag", "finding", "--json"]), Json);
     assert_eq!(listed["warnings"], json!([]));
     assert_eq!(listed["total"], 1);
     let listed_entry = &listed["entries"][0];
@@ -183,7 +187,7 @@ fn forgetting_an_assistant_derived_entry_keeps_it_readable_with_blank_content() 
     assert_eq!(listed_entry["author"]["kind"], "agent");
     assert_eq!(listed_entry["author"]["name"], "assistant");
 
-    let shown: Value = s.entry_json("finding-1");
+    let shown: Value = setup.entry_json("finding-1");
     assert_eq!(shown["id"], "finding-1");
     assert_eq!(shown["status"], "forgotten");
     assert_eq!(shown["said"], "");
@@ -193,15 +197,16 @@ fn forgetting_an_assistant_derived_entry_keeps_it_readable_with_blank_content() 
     assert_eq!(shown["content_from"]["role"], "assistant");
     assert_eq!(shown["cite"]["message"], "a-find");
 
-    let plain_list =
-        s.fx.check(Cli(&["entry", "list", "--tag", "finding"]), Text);
+    let plain_list = setup
+        .fx
+        .check(Cli(&["entry", "list", "--tag", "finding"]), Text);
     assert!(plain_list.contains("finding-1"), "{plain_list}");
     assert!(plain_list.contains("forgotten"), "{plain_list}");
-    let plain_show = s.fx.check(Cli(&["entry", "show", "finding-1"]), Text);
+    let plain_show = setup.fx.check(Cli(&["entry", "show", "finding-1"]), Text);
     assert!(plain_show.contains("forgotten"), "{plain_show}");
 
-    let stored = support::exported(&s.fx.root(), "proposals.json").unwrap()
-        + &support::exported(&s.fx.root(), "entries/finding/finding-1.md").unwrap();
+    let stored = support::exported(&setup.fx.root(), "proposals.json").unwrap()
+        + &support::exported(&setup.fx.root(), "entries/finding/finding-1.md").unwrap();
     assert!(
         !stored.contains(quote),
         "forgotten words must leave the entry and proposals"
@@ -213,27 +218,27 @@ fn forgetting_an_assistant_derived_entry_keeps_it_readable_with_blank_content() 
     assert!(!plain_show.contains(quote));
     assert!(text(&forgot.stdout).contains("session records stay"));
 
-    let replay = type_settlement(&s, "#scribe forget finding-1");
+    let replay = type_settlement(&setup, "#scribe forget finding-1");
     assert!(
         text(&replay.stdout).contains("already forgotten"),
         "{}",
         text(&replay.stdout)
     );
-    s.run(&["consistency", "scan", "--json"], b"");
+    setup.run(&["consistency", "scan", "--json"], b"");
 }
 
 #[test]
 fn entry_show_refuses_inconsistent_assistant_entry_shapes() {
-    let s = setup_stored_assistant_finding_candidate("Measured result.");
-    let root = s.fx.root();
-    type_settlement(&s, "#scribe approve p-1");
+    let setup = setup_stored_assistant_finding_candidate("Measured result.");
+    let root = setup.fx.root();
+    type_settlement(&setup, "#scribe approve p-1");
     // The entry is a row of `scribe.db` now: keep its active and forgotten
     // rows, and stage each malformed shape by replacing the row.
     support::sql(
         &root,
         "CREATE TABLE snap_active AS SELECT * FROM entries WHERE id = 'finding-1';",
     );
-    type_settlement(&s, "#scribe forget finding-1");
+    type_settlement(&setup, "#scribe forget finding-1");
     support::sql(
         &root,
         "CREATE TABLE snap_forgotten AS SELECT * FROM entries WHERE id = 'finding-1';",
@@ -250,8 +255,9 @@ fn entry_show_refuses_inconsistent_assistant_entry_shapes() {
          UPDATE entries SET content = content || 'leaked words' WHERE id = 'finding-1';",
     ] {
         support::sql(&root, stage);
-        let out =
-            s.fx.check(Cli(&["entry", "show", "finding-1", "--json"]), Capture);
+        let out = setup
+            .fx
+            .check(Cli(&["entry", "show", "finding-1", "--json"]), Capture);
         assert_eq!(out.status.code(), Some(1), "{stage}");
         let error: Value = serde_json::from_slice(&out.stderr).unwrap();
         assert_eq!(error["code"], "store_corrupt", "{stage}");
@@ -278,25 +284,25 @@ fn pass_opens_no_candidate_from_an_assistant_turn() {
             "What if we cache the reviewer mix per crew instead?",
         ),
     ] {
-        let s = Setup::new();
-        s.write(
+        let setup = Setup::new();
+        setup.write(
             ON,
             &[
                 line("user", "u-1", "Always measure before you change the mix."),
                 line("assistant", "a-1", quote),
             ],
         );
-        s.answer(&candidate_answer(quote, "a-1", tag));
-        s.scribe("/scribe on");
-        s.pass_session(ON);
-        assert_eq!(proposals(&s)["total"], 0, "{tag}");
-        assert_eq!(s.record(ON).unwrap()["scribed_through"], "a-1", "{tag}");
+        setup.answer(&candidate_answer(quote, "a-1", tag));
+        setup.scribe("/scribe on");
+        setup.pass_session(ON);
+        assert_eq!(proposals(&setup)["total"], 0, "{tag}");
+        assert_eq!(setup.record(ON).unwrap()["scribed_through"], "a-1", "{tag}");
     }
 
     // Daniel's own firing turn in the same conversation still opens a claim.
-    let s = Setup::new();
+    let setup = Setup::new();
     let daniel_quote = "Always measure before you change the mix.";
-    s.write(
+    setup.write(
         ON,
         &[
             line("user", "u-1", daniel_quote),
@@ -316,10 +322,10 @@ fn pass_opens_no_candidate_from_an_assistant_turn() {
         },
         {"quote": daniel_quote, "message": "u-1", "tag": "preferences"}
     ]);
-    s.answer(&body);
-    s.scribe("/scribe on");
-    s.pass_session(ON);
-    let listed = proposals(&s);
+    setup.answer(&body);
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
+    let listed = proposals(&setup);
     assert_eq!(listed["total"], 1, "{listed}");
     assert_eq!(listed["proposals"][0]["candidate"]["tag"], "preferences");
     assert_eq!(listed["proposals"][0]["candidate"]["quote"], daniel_quote);
@@ -327,10 +333,10 @@ fn pass_opens_no_candidate_from_an_assistant_turn() {
 
 #[test]
 fn pass_asks_for_standing_preferences_only_and_never_proposes_a_decision() {
-    let s = Setup::new();
+    let setup = Setup::new();
     let choice = "For this migration we will go with the blue-green rollout.";
     let standing = "I always want short progress updates while an agent is working.";
-    s.write(
+    setup.write(
         ON,
         &[
             line("user", "u-choice", choice),
@@ -344,15 +350,15 @@ fn pass_asks_for_standing_preferences_only_and_never_proposes_a_decision() {
         {"quote": choice, "message": "u-choice", "tag": "decisions"},
         {"quote": standing, "message": "u-standing", "tag": "preferences"}
     ]);
-    s.answer(&body);
-    s.scribe("/scribe on");
-    s.pass_session(ON);
-    let listed = proposals(&s);
+    setup.answer(&body);
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
+    let listed = proposals(&setup);
     assert_eq!(listed["total"], 1, "{listed}");
     assert_eq!(listed["proposals"][0]["candidate"]["tag"], "preferences");
     assert_eq!(listed["proposals"][0]["candidate"]["quote"], standing);
 
-    let prompts = s.prompts();
+    let prompts = setup.prompts();
     assert!(!prompts.is_empty());
     for prompt in &prompts {
         assert!(
@@ -368,7 +374,7 @@ fn pass_asks_for_standing_preferences_only_and_never_proposes_a_decision() {
     assert_eq!(admitted["matched"], "always");
     assert_eq!(admitted["criteria"], support::PREFERENCE_CRITERIA);
     // Stored text never keeps the prompt placeholder (2_design.md §15.8).
-    let stored = support::exported(&s.fx.root(), "proposals.json").unwrap();
+    let stored = support::exported(&setup.fx.root(), "proposals.json").unwrap();
     assert!(
         !stored.contains("{user}") && !stored.contains("{User}"),
         "{stored}"

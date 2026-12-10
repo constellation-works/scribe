@@ -19,9 +19,12 @@ impl<'s, A: Access> Proposals<'s, A> {
     /// searched, and the store's read errors.
     pub fn resolve(&self, input: &str) -> Result<Proposal> {
         let proposals = self.all()?;
-        let ids: Vec<String> = proposals.iter().map(|p| p.id.to_string()).collect();
-        let i = self.position(input, &ids)?;
-        Ok(proposals[i].clone())
+        let ids: Vec<String> = proposals
+            .iter()
+            .map(|proposal| proposal.id.to_string())
+            .collect();
+        let index = self.position(input, &ids)?;
+        Ok(proposals[index].clone())
     }
 
     /// The index in `ids` of the proposal `input` names, as
@@ -68,8 +71,8 @@ impl<'s, A: Access> Proposals<'s, A> {
         let mut ids: Vec<_> = self
             .all()?
             .into_iter()
-            .filter(|p| p.kind == ProposalKind::Candidate)
-            .map(|p| p.older)
+            .filter(|proposal| proposal.kind == ProposalKind::Candidate)
+            .map(|proposal| proposal.older)
             .collect();
         let deleted = self
             .read_context()
@@ -99,7 +102,7 @@ impl<'s, A: Access> Proposals<'s, A> {
     /// The store's read errors.
     pub fn all(&self) -> Result<Vec<Proposal>> {
         let mut proposals = self.read_context().read_or_empty(document::claims)?;
-        proposals.sort_by_key(|p| p.id);
+        proposals.sort_by_key(|proposal| proposal.id);
         Ok(proposals)
     }
 
@@ -121,8 +124,8 @@ impl Proposals<'_, ReadWrite> {
     pub fn put_all(&self, proposals: &[Proposal]) -> Result<()> {
         self.context.step("write to", |conn, path| {
             let before = document::claims(conn, path)?;
-            document::put_claims(conn, path, &before, proposals, |e| {
-                db_error("write claims to", path, e)
+            document::put_claims(conn, path, &before, proposals, |error| {
+                db_error("write claims to", path, error)
             })
         })
     }

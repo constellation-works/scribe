@@ -27,27 +27,27 @@ pub struct CloseHeader {
 
 impl ReadGroupRows<'_> {
     /// Group `n`'s row as a close reads it.
-    pub fn header(&self, n: i64) -> Rows<Option<CloseHeader>> {
+    pub fn header(&self, count: i64) -> Rows<Option<CloseHeader>> {
         self.conn
             .query_row(
                 "SELECT opener, closed IS NULL, substr(title, 1, 500), related FROM groups WHERE id = ?1",
-                [n],
-                |r| {
+                [count],
+                |row| {
                     Ok(CloseHeader {
-                        opener: r.get(0)?,
-                        open: r.get(1)?,
-                        title: r.get(2)?,
-                        related: r.get(3)?,
+                        opener: row.get(0)?,
+                        open: row.get(1)?,
+                        title: row.get(2)?,
+                        related: row.get(3)?,
                     })
                 },
             )
             .optional()
-            .map_err(|e| self.evidence_fail(e))
+            .map_err(|error| self.evidence_fail(error))
     }
 
     /// Whether `caller` holds the seat whose chain in group `n` contains
     /// `opener`.
-    pub fn holds_opener_seat(&self, n: i64, caller: &str, opener: &str) -> Rows<bool> {
+    pub fn holds_opener_seat(&self, count: i64, caller: &str, opener: &str) -> Rows<bool> {
         self.conn
             .query_row(
                 &format!(
@@ -55,26 +55,26 @@ impl ReadGroupRows<'_> {
                  JOIN group_members o ON o.group_id = m.group_id AND o.seat = m.seat
                  WHERE m.group_id = ?1 AND m.session = ?2 AND o.session = ?3 AND {HOLDS_SEAT})"
                 ),
-                params![n, caller, opener],
-                |r| r.get(0),
+                params![count, caller, opener],
+                |row| row.get(0),
             )
-            .map_err(|e| {
+            .map_err(|error| {
                 RowError(db_error(
                     "read seat chain for group close from",
                     self.path,
-                    e,
+                    error,
                 ))
             })
     }
 
     /// Decode a group's stored related references.
     pub fn related(&self, stored: &str) -> Rows<Vec<Related>> {
-        Ok(serde_json::from_str(stored).map_err(|e| Error::corrupt(self.path, e))?)
+        Ok(serde_json::from_str(stored).map_err(|error| Error::corrupt(self.path, error))?)
     }
 
     /// The newest active handoffs of group `n`'s unforgotten members: id and
     /// the first 1200 characters, at most 16.
-    pub fn member_handoffs(&self, n: i64) -> Rows<Vec<(String, String)>> {
+    pub fn member_handoffs(&self, count: i64) -> Rows<Vec<(String, String)>> {
         let mut handoffs = self
             .conn
             .prepare(&format!(
@@ -85,17 +85,17 @@ impl ReadGroupRows<'_> {
          )
          ORDER BY julianday(e.created) DESC, e.n DESC LIMIT 16",
             ))
-            .map_err(|e| self.evidence_fail(e))?;
+            .map_err(|error| self.evidence_fail(error))?;
         handoffs
-            .query_map([n], |r| Ok((r.get(0)?, r.get(1)?)))
-            .map_err(|e| self.evidence_fail(e))?
+            .query_map([count], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(|error| self.evidence_fail(error))?
             .collect::<SqlResult<Vec<_>>>()
-            .map_err(|e| self.evidence_fail(e))
+            .map_err(|error| self.evidence_fail(error))
     }
 
     /// The newest typed turns of group `n`'s unforgotten members: session,
     /// message id and text, bounded, at most 32.
-    pub fn member_turns(&self, n: i64) -> Rows<Vec<(String, String, String)>> {
+    pub fn member_turns(&self, count: i64) -> Rows<Vec<(String, String, String)>> {
         let mut turns = self
             .conn
             .prepare(&format!(
@@ -103,28 +103,32 @@ impl ReadGroupRows<'_> {
          WHERE role = 'user' AND session IN ({MEMBERS})
          ORDER BY julianday(at) DESC, id DESC LIMIT 32",
             ))
-            .map_err(|e| self.evidence_fail(e))?;
+            .map_err(|error| self.evidence_fail(error))?;
         turns
-            .query_map([n], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .map_err(|e| self.evidence_fail(e))?
+            .query_map([count], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .map_err(|error| self.evidence_fail(error))?
             .collect::<SqlResult<Vec<_>>>()
-            .map_err(|e| self.evidence_fail(e))
+            .map_err(|error| self.evidence_fail(error))
     }
 
-    fn evidence_fail(&self, e: SqlFailure) -> RowError {
-        RowError(db_error("read evidence for group close from", self.path, e))
+    fn evidence_fail(&self, error: SqlFailure) -> RowError {
+        RowError(db_error(
+            "read evidence for group close from",
+            self.path,
+            error,
+        ))
     }
 }
 
 impl GroupRows<'_> {
     /// Close group `n` at `now` with `summary`.
-    pub fn set_closed(&self, n: i64, now: OffsetDateTime, summary: Option<&str>) -> Rows<()> {
+    pub fn set_closed(&self, count: i64, now: OffsetDateTime, summary: Option<&str>) -> Rows<()> {
         self.conn
             .execute(
                 "UPDATE groups SET closed = ?2, summary = ?3 WHERE id = ?1",
-                params![n, stamp(now), summary],
+                params![count, stamp(now), summary],
             )
             .map(drop)
-            .map_err(|e| self.fail(e))
+            .map_err(|error| self.fail(error))
     }
 }

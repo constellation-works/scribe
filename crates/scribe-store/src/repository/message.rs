@@ -90,10 +90,16 @@ impl Messages<'_, ReadWrite> {
             .chain(
                 proposals
                     .iter()
-                    .filter(|p| p.older == entry.id)
-                    .filter_map(|p| p.candidate.as_ref().map(|c| &c.cite)),
+                    .filter(|proposal| proposal.older == entry.id)
+                    .filter_map(|proposal| {
+                        proposal.candidate.as_ref().map(|candidate| &candidate.cite)
+                    }),
             )
-            .filter_map(|c| c.message.clone().map(|m| (c.session.clone(), m)))
+            .filter_map(|cite| {
+                cite.message
+                    .clone()
+                    .map(|message| (cite.session.clone(), message))
+            })
             .collect();
         self.forget_messages(&keys)
     }
@@ -204,31 +210,32 @@ fn write_messages<'a>(
     };
     let mut insert = conn
         .prepare(&format!("{insert} {conflict}"))
-        .map_err(|e| db_error("write messages to", path, e))?;
+        .map_err(|error| db_error("write messages to", path, error))?;
     let mut changed = 0;
     let mut checked = std::collections::BTreeSet::new();
-    for m in messages {
-        if checked.insert(&m.session)
-            && is_forgotten(conn, &m.session).map_err(|e| db_error("write messages to", path, e))?
+    for message in messages {
+        if checked.insert(&message.session)
+            && is_forgotten(conn, &message.session)
+                .map_err(|error| db_error("write messages to", path, error))?
         {
             return Err(crate::forgotten_refusal(
-                &m.session,
+                &message.session,
                 "nothing is written to it",
             ));
         }
-        let text = redactor.message(&m.text);
+        let text = redactor.message(&message.text);
         let sha256 = crate::digest::prompt_sha256(&text);
         changed += insert
             .execute((
-                m.session.as_str(),
-                &m.message,
-                m.role.as_str(),
-                stamp(m.at),
+                message.session.as_str(),
+                &message.message,
+                message.role.as_str(),
+                stamp(message.at),
                 &text,
                 &sha256,
                 group_only,
             ))
-            .map_err(|e| write_error("write messages to", path, started, e))?;
+            .map_err(|error| write_error("write messages to", path, started, error))?;
     }
     Ok(changed)
 }
@@ -252,7 +259,7 @@ pub(crate) fn delete_messages(
         match database(root, wait).read() {
             Ok(_) => {}
             Err(SqliteError::Missing { .. }) => return Ok(0),
-            Err(e) => return Err(from_sqlite_error(e, started)),
+            Err(error) => return Err(from_sqlite_error(error, started)),
         }
     }
     let conn = open_writer(root, wait)?;
@@ -262,15 +269,16 @@ pub(crate) fn delete_messages(
     {
         let mut delete = tx
             .prepare("DELETE FROM messages WHERE session = ?1 AND message = ?2")
-            .map_err(|e| db_error("forget messages in", &path, e))?;
+            .map_err(|error| db_error("forget messages in", &path, error))?;
         for (session, message) in keys {
             deleted += delete
                 .execute((session.as_str(), message))
-                .map_err(|e| write_error("forget messages in", &path, started, e))?;
+                .map_err(|error| write_error("forget messages in", &path, started, error))?;
         }
     }
     if deleted > 0 {
-        optimize_fts(&tx).map_err(|e| write_error("forget messages in", &path, started, e))?;
+        optimize_fts(&tx)
+            .map_err(|error| write_error("forget messages in", &path, started, error))?;
     }
     tx.commit()?;
     if deleted > 0 {
@@ -328,7 +336,7 @@ fn read_matches(
              WHERE messages_fts MATCH ?1 {membership}
              ORDER BY bm25(messages_fts), m.at, m.id"
         ))
-        .map_err(|e| db_error("read", path, e))?;
+        .map_err(|error| db_error("read", path, error))?;
     let params = params![query, group];
     let rows = select
         .query_map(&params[..if group.is_some() { 2 } else { 1 }], |row| {
@@ -342,11 +350,11 @@ fn read_matches(
                 row.get::<_, Option<String>>(6)?,
             ))
         })
-        .map_err(|e| db_error("read", path, e))?;
+        .map_err(|error| db_error("read", path, error))?;
     let mut matches = Vec::new();
     for row in rows {
         let (session, message, role, at, text, bm25, project) =
-            row.map_err(|e| db_error("read", path, e))?;
+            row.map_err(|error| db_error("read", path, error))?;
         let corrupt = |what: &str| Error::corrupt(path, format!("a message row has {what}"));
         matches.push(MessageMatch {
             session: session.parse().map_err(|_| corrupt("a bad session id"))?,
@@ -360,7 +368,7 @@ fn read_matches(
             text,
             score: -bm25,
             group_project: project
-                .map(|p| p.parse())
+                .map(|project| project.parse())
                 .transpose()
                 .map_err(|_| corrupt("a bad group project"))?,
         });
@@ -384,7 +392,7 @@ fn read_user_turns(conn: &Connection, version: u32, path: &Path) -> Result<Vec<S
              WHERE role = 'user' {group_only}
              ORDER BY at, id"
         ))
-        .map_err(|e| db_error("read", path, e))?;
+        .map_err(|error| db_error("read", path, error))?;
     let rows = select
         .query_map([], |row| {
             Ok((
@@ -394,10 +402,10 @@ fn read_user_turns(conn: &Connection, version: u32, path: &Path) -> Result<Vec<S
                 row.get::<_, String>(3)?,
             ))
         })
-        .map_err(|e| db_error("read", path, e))?;
+        .map_err(|error| db_error("read", path, error))?;
     let mut turns = Vec::new();
     for row in rows {
-        let (session, message, at, text) = row.map_err(|e| db_error("read", path, e))?;
+        let (session, message, at, text) = row.map_err(|error| db_error("read", path, error))?;
         let corrupt = |what: &str| Error::corrupt(path, format!("a message row has {what}"));
         turns.push(StoredTurn {
             session: session.parse().map_err(|_| corrupt("a bad session id"))?,
@@ -413,7 +421,7 @@ fn read_user_turns(conn: &Connection, version: u32, path: &Path) -> Result<Vec<S
 fn fts_query(tokens: &[String]) -> String {
     tokens
         .iter()
-        .map(|t| format!("\"{}\"*", t.replace('"', "\"\"")))
+        .map(|token| format!("\"{}\"*", token.replace('"', "\"\"")))
         .collect::<Vec<_>>()
         .join(" OR ")
 }

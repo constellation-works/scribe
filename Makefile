@@ -20,19 +20,28 @@ CI ?=
 # worktrees and branches; default is a dry run.
 CONFIRM ?=
 
-# $(call missing_tool,<tool>,<what it provides>): fail under CI, else warn.
+# The script formatters (STD-12 R3): ruff format for Python, shfmt for shell.
+# CI pins both (.github/workflows/ci.yml); set RUFF or SHFMT to another command.
+RUFF ?= ruff
+SHFMT ?= shfmt
+# The Python or shell sources, NUL-separated: tracked or untracked and not
+# ignored, outside docs/standards/ (scripts/check-script-style.py --list).
+SCRIPT_SOURCES = python3 scripts/check-script-style.py --list
+
+# $(call missing_tool,<tool>,<what it provides>[,<install command>]): fail
+# under CI, else warn.
 define missing_tool
 	if [ "$(CI)" = "true" ]; then \
 		echo "error: $(1) is not installed; CI requires it for $(2)." >&2; exit 1; \
 	fi; \
 	echo "warning: $(1) not installed; continuing without $(2) (CI requires it)." >&2; \
-	echo "         install: cargo install $(1) --locked" >&2
+	echo "         install: $(if $(3),$(3),cargo install $(1) --locked)" >&2
 endef
 
 help:
 	@echo "scribe make targets"
 	@echo ""
-	@echo "  make ci-fast          Pre-handoff gate: fmt, structure, readme-links, docs-index, feature-board, standards-check (no Scribe product crate build; compiles Clippy and rustc fixtures, needs clippy)"
+	@echo "  make ci-fast          Pre-handoff gate: fmt (Rust, Python, shell), structure, readme-links, docs-index, feature-board, standards-check (no Scribe product crate build; compiles Clippy and rustc fixtures, needs clippy)"
 	@echo "  make ci-lint          clippy -D warnings (required) + cargo-deny (skipped locally if not installed)"
 	@echo "  make test             All tests (nextest when installed, else cargo test) + doctests"
 	@echo "  make goldens          Compare --help and output goldens with the built binary"
@@ -59,15 +68,29 @@ TEST_CASES := $(filter-out crates/scribe/tests/support/%,$(wildcard crates/scrib
 fmt:
 	$(CARGO) fmt --all
 	rustfmt $(TEST_CASES)
+	@if command -v $(firstword $(RUFF)) >/dev/null 2>&1; then \
+		$(SCRIPT_SOURCES) python | xargs -0 $(RUFF) format; \
+	else $(call missing_tool,ruff,the Python formatter,uv tool install ruff@0.17.6); fi
+	@if command -v $(firstword $(SHFMT)) >/dev/null 2>&1; then \
+		$(SCRIPT_SOURCES) shell | xargs -0 $(SHFMT) -w; \
+	else $(call missing_tool,shfmt,the shell formatter,go install mvdan.cc/sh/v3/cmd/shfmt@v3.15.0); fi
 
+# Rust, Python (ruff.toml) and shell (.editorconfig) formatting (STD-12 R3).
 fmt-check:
 	$(CARGO) fmt --all -- --check
 	rustfmt --check $(TEST_CASES)
+	@if command -v $(firstword $(RUFF)) >/dev/null 2>&1; then \
+		$(SCRIPT_SOURCES) python | xargs -0 $(RUFF) format --check; \
+	else $(call missing_tool,ruff,the Python format check,uv tool install ruff@0.17.6); fi
+	@if command -v $(firstword $(SHFMT)) >/dev/null 2>&1; then \
+		$(SCRIPT_SOURCES) shell | xargs -0 $(SHFMT) -d; \
+	else $(call missing_tool,shfmt,the shell format check,go install mvdan.cc/sh/v3/cmd/shfmt@v3.15.0); fi
 
 # Structure checks: the architecture map (STD-02 R43), the footprint
 # companions map, dependency direction (STD-02 R1-R6), unit-test module
 # reachability (STD-02 R19),
 # terminal/stream ownership (STD-01 R17), one-level parent paths (STD-12 R26),
+# Python and shell names, blank lines and line width (STD-12 R2, R4, R5),
 # current-format claims in the store spec against FORMAT, shipped version
 # parity (RELEASING.md step 3), and the cases that test those gates themselves
 # (STD-04 R2, R12). The fixture groups in check-gate.sh are Clippy boundary
@@ -86,6 +109,7 @@ structure:
 	./scripts/check-test-module.sh
 	./scripts/check-terminal-guard.sh
 	./scripts/check-source-style.sh
+	python3 scripts/check-script-style.py
 	python3 scripts/check-store-format-claim.py
 	python3 scripts/check-session-id-outcome.py
 	python3 scripts/check-release-version.py

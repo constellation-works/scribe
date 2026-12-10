@@ -36,7 +36,10 @@ pub fn tag_counts(
         if matches!(entry.status, EntryStatus::Retired | EntryStatus::Forgotten) {
             count.0 += 1;
         }
-        if pickups.iter().any(|p| p.entry == entry.id && p.rejected) {
+        if pickups
+            .iter()
+            .any(|pickup| pickup.entry == entry.id && pickup.rejected)
+        {
             count.1 += 1;
         }
     }

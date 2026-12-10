@@ -263,7 +263,7 @@ pub fn check_project_slug(slug: &str, redactor: &Redactor) -> Result<()> {
         || slug.len() > 64
         || !slug
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
         || slug.starts_with('-')
         || slug.ends_with('-')
         || number(slug).is_some()
@@ -286,7 +286,7 @@ pub fn check_project_slug(slug: &str, redactor: &Redactor) -> Result<()> {
 pub fn check_own_user_turns(session: &SessionId, turns: &[NewMessage]) -> Result<()> {
     if turns
         .iter()
-        .any(|m| &m.session != session || m.role != crate::Speaker::User)
+        .any(|message| &message.session != session || message.role != crate::Speaker::User)
     {
         return Err(refusal(
             WriteRefusal::GroupMembership,
@@ -316,7 +316,7 @@ pub fn check_new_group(
     if draft
         .related
         .iter()
-        .any(|r| r.kind() == RelatedKind::Session)
+        .any(|related| related.kind() == RelatedKind::Session)
     {
         return Err(refusal(
             WriteRefusal::GroupMembership,
@@ -357,7 +357,7 @@ pub fn check_join(join: &JoinGroup<'_>) -> Result<()> {
 pub fn check_capture_turns(session: &SessionId, messages: &[NewMessage]) -> Result<()> {
     if messages
         .iter()
-        .any(|m| &m.session != session || m.role != crate::Speaker::User)
+        .any(|message| &message.session != session || message.role != crate::Speaker::User)
     {
         return Err(refusal(
             WriteRefusal::GroupMembership,
@@ -408,7 +408,7 @@ pub fn automatic_seat<E>(
     let mut name = short;
     let mut next = [id.to_owned()]
         .into_iter()
-        .chain((2u64..).map(|n| format!("{stem}-{n}")));
+        .chain((2u64..).map(|count| format!("{stem}-{count}")));
     loop {
         let label = Label::sanitized(&name, "member");
         if !taken(label.as_str())? {

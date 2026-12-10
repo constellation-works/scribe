@@ -166,9 +166,9 @@ impl<'s> ReadContext<'s> {
     /// [`crate::Tx`] read sees its pending writes, else a read-only connection.
     pub(crate) fn read_database<T: Default>(
         root: &Path,
-        f: impl FnOnce(&Conn, u32, &Path) -> Result<T>,
+        operation: impl FnOnce(&Conn, u32, &Path) -> Result<T>,
     ) -> Result<(T, bool)> {
-        sqlite::read(root, f)
+        sqlite::read(root, operation)
     }
 
     pub(crate) fn root_exists(&self) -> Result<bool> {
@@ -179,12 +179,12 @@ impl<'s> ReadContext<'s> {
     /// database (after checking the format stamp), else `None`.
     pub(crate) fn read_db<T>(
         &self,
-        f: impl FnOnce(&Conn, u32, &Path) -> Result<T>,
+        operation: impl FnOnce(&Conn, u32, &Path) -> Result<T>,
     ) -> Result<Option<T>> {
         if !self.root_exists()? {
             return Ok(None);
         }
-        let found = document::read(self.root, f)?;
+        let found = document::read(self.root, operation)?;
         if found.is_some() {
             self.check_stamp()?;
         }
@@ -195,9 +195,9 @@ impl<'s> ReadContext<'s> {
     /// database yet, as the port decides: a file store is refused.
     pub(crate) fn read_or_empty<T>(
         &self,
-        f: impl FnOnce(&Conn, &Path) -> Result<Vec<T>>,
+        operation: impl FnOnce(&Conn, &Path) -> Result<Vec<T>>,
     ) -> Result<Vec<T>> {
-        match self.read_db(|conn, _version, path| f(conn, path))? {
+        match self.read_db(|conn, _version, path| operation(conn, path))? {
             Some(found) => Ok(found),
             None => {
                 (self.missing)(self.root)?;
@@ -297,10 +297,10 @@ impl<'s> WriteContext<'s> {
     pub(crate) fn step<T>(
         &self,
         action: &'static str,
-        f: impl FnOnce(&Conn, &Path) -> Result<T>,
+        operation: impl FnOnce(&Conn, &Path) -> Result<T>,
     ) -> Result<T> {
         let step = scope::Tx::begin(self.conn, self.path, action)?;
-        let out = f(&step, self.path)?;
+        let out = operation(&step, self.path)?;
         step.commit()?;
         Ok(out)
     }

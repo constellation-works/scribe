@@ -65,7 +65,12 @@ impl Cli {
         let cmd = crate::help::install_root_help(Self::command(), help_width);
         let matches = cmd.try_get_matches_from(args)?;
         let cli = Self::from_arg_matches(&matches)?;
-        if cli.global.json && cli.global.format.is_some_and(|f| f != Format::Json) {
+        if cli.global.json
+            && cli
+                .global
+                .format
+                .is_some_and(|format| format != Format::Json)
+        {
             return Err(Self::command().error(
                 ErrorKind::ArgumentConflict,
                 "--json cannot be used with a --format other than json",

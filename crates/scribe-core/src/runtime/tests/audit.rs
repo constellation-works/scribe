@@ -120,7 +120,10 @@ fn both_hook_commands_are_audited_under_their_command_path() {
         (scan.audit(), "consistency scan", Mode::Items),
         (catalog.audit(), "session catalog", Mode::SessionStep),
     ] {
-        assert_eq!(audit.map(|m| (m.command, m.mode)), Some((path, mode)));
+        assert_eq!(
+            audit.map(|meta| (meta.command, meta.mode)),
+            Some((path, mode))
+        );
     }
 }
 

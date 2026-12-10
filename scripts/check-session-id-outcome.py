@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Verify the bounded session-ID table against the shared CLI test matrix."""
+
 import json
 import sys
 from pathlib import Path
@@ -18,7 +19,11 @@ try:
         text = (root / name).read_text()
         start = "<!-- session-id-outcomes:start -->"
         end = "<!-- session-id-outcomes:end -->"
-        if text.count(start) != 1 or text.count(end) != 1 or text.split(start)[1].split(end)[0].strip() != expected:
+        if (
+            text.count(start) != 1
+            or text.count(end) != 1
+            or text.split(start)[1].split(end)[0].strip() != expected
+        ):
             raise ValueError(f"{name}: session-ID outcome table differs from matrix")
 except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
     print(f"check-session-id-outcome: {error}", file=sys.stderr)

@@ -27,8 +27,8 @@ impl Pickups<'_, ReadWrite> {
     /// The store's write errors.
     pub fn put_all(&self, pickups: &[Pickup]) -> Result<()> {
         self.context.step("write to", |conn, path| {
-            document::put_pickups(conn, path, pickups, |e| {
-                db_error("write pickups to", path, e)
+            document::put_pickups(conn, path, pickups, |error| {
+                db_error("write pickups to", path, error)
             })
         })
     }

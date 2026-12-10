@@ -118,8 +118,8 @@ pub(super) fn install(
         }
     };
     check_path(target, true)?;
-    let target =
-        host_fs::canonicalize(target).map_err(|e| Error::io("resolve project", target, e))?;
+    let target = host_fs::canonicalize(target)
+        .map_err(|error| Error::io("resolve project", target, error))?;
     let config_dir = target.join(config_dir);
     let skill_dir = target.join(skill_dir);
     let skill_path = skill_dir.join("SKILL.md");
@@ -144,11 +144,13 @@ pub(super) fn install(
         &target,
         &skill_path,
         skill,
-        receipt.as_ref().map(|r| r.skill_sha256.as_str()),
+        receipt
+            .as_ref()
+            .map(|receipt| receipt.skill_sha256.as_str()),
     )?;
     let mut digests = receipt
         .as_ref()
-        .map_or_else(BTreeMap::new, |r| r.skill_files.clone());
+        .map_or_else(BTreeMap::new, |receipt| receipt.skill_files.clone());
     let mut plans = Vec::new();
     for &(relative, contents) in skill_files {
         let path = skill_dir.join(relative);
@@ -192,9 +194,12 @@ pub(super) fn install(
             .or_insert_with(|| json!([]))
             .as_array_mut()
             .ok_or_else(|| conflict(&hook_path, "hook event must be an array"))?;
-        if let Some(previous) = receipt.as_ref().and_then(|r| r.hooks.get(event)) {
-            if let Some(n) = groups.iter().position(|g| g == previous) {
-                groups.remove(n);
+        if let Some(previous) = receipt
+            .as_ref()
+            .and_then(|receipt| receipt.hooks.get(event))
+        {
+            if let Some(count) = groups.iter().position(|group| group == previous) {
+                groups.remove(count);
             } else if !groups.contains(group) {
                 return Err(conflict(
                     &hook_path,
@@ -212,16 +217,19 @@ pub(super) fn install(
         skill_files: digests,
         hooks: expected,
     };
-    let json_bytes = |v: &Value| -> Result<Vec<u8>> {
-        let mut b = serde_json::to_vec_pretty(v).map_err(|e| Error::corrupt(&hook_path, e))?;
-        b.push(b'\n');
-        Ok(b)
+    let json_bytes = |value: &Value| -> Result<Vec<u8>> {
+        let mut bytes =
+            serde_json::to_vec_pretty(value).map_err(|error| Error::corrupt(&hook_path, error))?;
+        bytes.push(b'\n');
+        Ok(bytes)
     };
     let receipt_value =
-        serde_json::to_value(new_receipt).map_err(|e| Error::corrupt(&receipt_path, e))?;
+        serde_json::to_value(new_receipt).map_err(|error| Error::corrupt(&receipt_path, error))?;
     // Preserve formatting as well as values when no semantic hook change occurs.
     let hook_bytes = match &hook_before {
-        Some(b) if serde_json::from_slice::<Value>(b).ok().as_ref() == Some(&document) => b.clone(),
+        Some(bytes) if serde_json::from_slice::<Value>(bytes).ok().as_ref() == Some(&document) => {
+            bytes.clone()
+        }
         _ => json_bytes(&document)?,
     };
     let receipt_bytes = json_bytes(&receipt_value)?;
@@ -309,12 +317,12 @@ fn read_owned_skill(
 
 fn read_optional(root: &Path, path: &Path) -> Result<Option<Vec<u8>>> {
     host_fs::read_bounded_beneath(root, path, 1024 * 1024)
-        .map_err(|e| Error::io("read scaffold", path, e))
+        .map_err(|error| Error::io("read scaffold", path, error))
 }
 
 fn check_path(path: &Path, directory: bool) -> Result<()> {
     match host_fs::inspect_owned(path, directory)
-        .map_err(|e| Error::io("inspect scaffold", path, e))?
+        .map_err(|error| Error::io("inspect scaffold", path, error))?
     {
         Owned::Missing | Owned::Fits => Ok(()),
         Owned::WrongType => Err(conflict(path, "path is a link or has the wrong type")),

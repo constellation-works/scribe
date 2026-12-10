@@ -10,8 +10,8 @@ use crate::session::SessionId;
 
 const TODAY: time::Date = date!(2026 - 12 - 05);
 
-fn session(n: u8) -> SessionId {
-    format!("0b8ef4a6-0c6a-4d77-9c41-6a4f7b2c1d1{n}")
+fn session(count: u8) -> SessionId {
+    format!("0b8ef4a6-0c6a-4d77-9c41-6a4f7b2c1d1{count}")
         .parse()
         .unwrap()
 }

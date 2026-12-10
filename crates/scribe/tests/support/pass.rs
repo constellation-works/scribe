@@ -365,7 +365,7 @@ pub fn rebuild(
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|w| w.as_str().unwrap().to_owned())
+                .map(|warning| warning.as_str().unwrap().to_owned())
                 .collect();
             return Output {
                 status: std::os::unix::process::ExitStatusExt::from_raw(0),

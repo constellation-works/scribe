@@ -45,7 +45,7 @@ pub(super) fn run(args: CloseArgs, ctx: &Context) -> Result<Output, CliError> {
         quote: args.quote,
         provider,
         summary: match args.summary {
-            Some(s) if s == "-" => {
+            Some(other_text) if other_text == "-" => {
                 use std::io::Read;
                 let mut text = String::new();
                 std::io::stdin()

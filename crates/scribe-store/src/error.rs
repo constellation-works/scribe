@@ -60,12 +60,12 @@ pub enum Error {
         path: PathBuf,
     },
     /// An ordinary pass attempted to rewrite an already sealed segment.
-    #[error("session {id} would change sealed segment {n}; keep sealed segments unchanged")]
+    #[error("session {id} would change sealed segment {number}; keep sealed segments unchanged")]
     SealedSegmentChanged {
         /// Session being written.
         id: SessionId,
         /// Sealed segment number.
-        n: u32,
+        number: u32,
     },
     /// The record on disk changed since the pass loaded it.
     #[error("session {id} record changed since it was loaded; retry from the current record")]
@@ -233,7 +233,7 @@ pub enum Error {
 impl Error {
     pub(crate) fn from_audit(path: &std::path::Path, error: cw_app::Error) -> Self {
         match error {
-            cw_app::Error::Fs(e) => e.into(),
+            cw_app::Error::Fs(error) => error.into(),
             cw_app::Error::NewerFormat {
                 path,
                 found,
@@ -330,8 +330,10 @@ impl From<cw_fs::Error> for Error {
                 waited,
             } => Self::Locked {
                 path,
-                holder: holder
-                    .map_or_else(|| String::from("an unknown process"), |h| h.to_string()),
+                holder: holder.map_or_else(
+                    || String::from("an unknown process"),
+                    |holder| holder.to_string(),
+                ),
                 waited_ms: waited.as_millis(),
             },
             cw_fs::Error::Symlink { path } => Self::Symlink { path },

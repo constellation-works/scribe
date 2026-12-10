@@ -192,7 +192,7 @@ impl TryFrom<String> for EntryId {
         let invalid = || EntryError::InvalidId(value.clone());
         let (tag, number) = value.rsplit_once('-').ok_or_else(invalid)?;
         // `+12` and `012` parse as numbers but would not round-trip.
-        if !number.bytes().all(|b| b.is_ascii_digit()) || number.starts_with('0') {
+        if !number.bytes().all(|byte| byte.is_ascii_digit()) || number.starts_with('0') {
             return Err(invalid());
         }
         let number: NonZeroU64 = number.parse().map_err(|_| invalid())?;
@@ -512,9 +512,9 @@ impl Entry {
     pub fn session_key(&self) -> Option<String> {
         self.related
             .iter()
-            .find(|r| r.kind() == crate::record::RelatedKind::Session)
-            .map(|r| r.target().to_owned())
-            .or_else(|| self.cite.as_ref().map(|c| c.session.to_string()))
+            .find(|related| related.kind() == crate::record::RelatedKind::Session)
+            .map(|related| related.target().to_owned())
+            .or_else(|| self.cite.as_ref().map(|cite| cite.session.to_string()))
     }
 }
 
@@ -551,7 +551,7 @@ impl Outcome {
     /// `forgotten`), and only `task` a non-empty task id.
     #[must_use]
     pub fn is_consistent(&self, forgotten: bool) -> bool {
-        let reason_ok = |r: &Option<String>| match r {
+        let reason_ok = |reply: &Option<String>| match reply {
             Some(text) => !text.trim().is_empty() && !forgotten,
             None => forgotten,
         };
@@ -559,7 +559,11 @@ impl Outcome {
             OutcomeState::Open => self.reason.is_none() && self.task.is_none(),
             OutcomeState::Parked => self.task.is_none() && reason_ok(&self.reason),
             OutcomeState::Task => {
-                self.reason.is_none() && self.task.as_ref().is_some_and(|t| !t.trim().is_empty())
+                self.reason.is_none()
+                    && self
+                        .task
+                        .as_ref()
+                        .is_some_and(|task| !task.trim().is_empty())
             }
         }
     }
@@ -663,15 +667,27 @@ impl EntryFilter {
     /// Whether `entry` passes every criterion (the limit aside).
     #[must_use]
     pub fn matches(&self, entry: &Entry) -> bool {
-        self.tag.as_ref().is_none_or(|t| &entry.tag == t)
-            && self.status.is_none_or(|s| entry.status == s)
-            && self.project.as_ref().is_none_or(|p| &entry.project == p)
-            && self.topics.iter().all(|t| entry.topics.contains(t))
-            && (self.related.is_empty() || self.related.iter().any(|r| entry.related.contains(r)))
+        self.tag.as_ref().is_none_or(|tag| &entry.tag == tag)
+            && self.status.is_none_or(|status| entry.status == status)
+            && self
+                .project
+                .as_ref()
+                .is_none_or(|project| &entry.project == project)
+            && self.topics.iter().all(|topic| entry.topics.contains(topic))
+            && (self.related.is_empty()
+                || self
+                    .related
+                    .iter()
+                    .any(|related| entry.related.contains(related)))
             && self.dates.contains(entry.created)
             && self.after.is_none_or(|after| entry.created > after)
-            && self.author.as_ref().is_none_or(|a| &entry.author.name == a)
-            && self.author_kind.is_none_or(|k| entry.author.kind == k)
+            && self
+                .author
+                .as_ref()
+                .is_none_or(|author| &entry.author.name == author)
+            && self
+                .author_kind
+                .is_none_or(|kind| entry.author.kind == kind)
             && (self.states.is_empty()
                 || ItemState::of(entry).is_some_and(|state| self.states.contains(&state)))
     }
@@ -680,8 +696,12 @@ impl EntryFilter {
     /// then the limit.
     #[must_use]
     pub fn select(&self, mut entries: Vec<Entry>) -> Listing<Entry> {
-        entries.sort_by(|a, b| a.created.cmp(&b.created).then_with(|| a.id.cmp(&b.id)));
-        Listing::select(entries, |e| self.matches(e), self.limit)
+        entries.sort_by(|left, right| {
+            left.created
+                .cmp(&right.created)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        Listing::select(entries, |entry| self.matches(entry), self.limit)
     }
 }
 

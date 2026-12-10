@@ -8,6 +8,7 @@ so a new provider is demanded of those documents the moment it is mirrored. It
 detects omission by name in ENUMERATING_DOCS only; it does not review the skill
 reference bodies, which stay a review matter.
 """
+
 import argparse
 import pathlib
 import sys
@@ -55,7 +56,10 @@ for provider in PROVIDERS:
             failed = True
         elif args.check:
             if relative not in present or target.read_bytes() != contents:
-                print(f"skill copy differs: {name}; run python3 scripts/sync-skill.py", file=sys.stderr)
+                print(
+                    f"skill copy differs: {name}; run python3 scripts/sync-skill.py",
+                    file=sys.stderr,
+                )
                 failed = True
         else:
             target.parent.mkdir(parents=True, exist_ok=True)

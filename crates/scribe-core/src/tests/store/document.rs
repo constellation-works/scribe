@@ -58,12 +58,12 @@ fn put(root: &Path, rel: &str, bytes: &[u8]) {
         missing.push(dir.clone());
         dir = dir.parent().unwrap().to_path_buf();
     }
-    for d in missing.iter().rev() {
-        fs::create_dir(d).unwrap();
+    for dir in missing.iter().rev() {
+        fs::create_dir(dir).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(d, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
         }
     }
     fs::write(&path, bytes).unwrap();
@@ -75,10 +75,10 @@ fn put(root: &Path, rel: &str, bytes: &[u8]) {
 }
 
 fn entry(id: &str, days: i64, content: &str) -> Entry {
-    let mut e = scribe_store::fixture::entry(id, T0 + time::Duration::days(days));
-    e.content = content.to_owned();
-    e.said = format!("#scribe {}: {content}", e.tag);
-    e
+    let mut entry = scribe_store::fixture::entry(id, T0 + time::Duration::days(days));
+    entry.content = content.to_owned();
+    entry.said = format!("#scribe {}: {content}", entry.tag);
+    entry
 }
 
 fn supersedes() -> Proposal {
@@ -155,17 +155,17 @@ fn seeded(root: &Path) -> Store {
 /// An archive directory `name` a phase-7 move left: one entry file and an
 /// `audit.jsonl` of `lines` lines.
 fn archive(root: &Path, name: &str, lines: usize) {
-    let e = entry("preferences-1", 0, "the release train leaves on Tuesdays");
+    let other_entry = entry("preferences-1", 0, "the release train leaves on Tuesdays");
     let rel = format!("{name}/entries/preferences/preferences-1.md");
     put(
         root,
         &rel,
-        &codec::encode_entry(&root.join(&rel), &e).unwrap(),
+        &codec::encode_entry(&root.join(&rel), &other_entry).unwrap(),
     );
     let audit: String = AUDIT_FIXTURE
         .lines()
         .take(lines)
-        .map(|l| format!("{l}\n"))
+        .map(|line| format!("{line}\n"))
         .collect();
     put(root, &format!("{name}/audit.jsonl"), audit.as_bytes());
 }
@@ -173,10 +173,10 @@ fn archive(root: &Path, name: &str, lines: usize) {
 /// Every record kind as the store reads it.
 fn kinds(store: &Store) -> Kinds {
     let mut sessions = store.load_sessions().unwrap().records;
-    sessions.sort_by(|a, b| a.id.cmp(&b.id));
+    sessions.sort_by(|left, right| left.id.cmp(&right.id));
     let (mut entries, skipped) = store.load_entries().unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
-    entries.sort_by(|a, b| a.id.cmp(&b.id));
+    entries.sort_by(|left, right| left.id.cmp(&right.id));
     Kinds {
         sessions,
         entries,
@@ -281,7 +281,10 @@ fn export_writes_every_kind_and_is_not_read_back_as_a_store() {
         "pickups.json",
         "audit.jsonl",
     ] {
-        assert!(exported.files.iter().any(|f| f == rel), "{rel} exported");
+        assert!(
+            exported.files.iter().any(|file| file == rel),
+            "{rel} exported"
+        );
     }
     assert!(fs::read(out.join("audit.jsonl")).unwrap().is_empty());
 
@@ -382,7 +385,11 @@ fn export_writes_every_kind_and_is_not_read_back_as_a_store() {
         control_text.find("\"format\"").unwrap(),
         control_text.find("\"sessions\"").unwrap(),
     ];
-    assert!(control_field_positions.windows(2).all(|p| p[0] < p[1]));
+    assert!(
+        control_field_positions
+            .windows(2)
+            .all(|items| items[0] < items[1])
+    );
 
     let proposal_one = supersedes();
     let mut proposal_two = supersedes();
@@ -534,21 +541,24 @@ fn another_store_settlement_preserves_the_outer_transaction_writer() {
                 let dir = private_tempdir();
                 let root_a = dir.path().join("a");
                 let root_b = dir.path().join("b");
-                let a = seeded(&root_a);
-                let b = seeded(&root_b);
+                let other_store = seeded(&root_a);
+                let store = seeded(&root_b);
                 let pending_a = entry("preferences-3", 2, "outer pending entry");
                 let pending_b = entry("preferences-3", 2, "inner pending entry");
 
-                let result: Result<(), Error> = a.transaction(|| {
+                let result: Result<(), Error> = other_store.transaction(|| {
                     if open_a_first {
-                        a.write(|tx| tx.entries().put(&pending_a, true))?;
+                        other_store.write(|tx| tx.entries().put(&pending_a, true))?;
                     }
-                    let inner: Result<(), Error> = b.write(|tx| {
+                    let inner: Result<(), Error> = store.write(|tx| {
                         tx.entries().put(&pending_b, true)?;
                         if !open_a_first {
-                            a.write(|tx| tx.entries().put(&pending_a, true))?;
+                            other_store.write(|tx| tx.entries().put(&pending_a, true))?;
                         }
-                        assert_eq!(a.read().entries().get(&pending_a.id).unwrap(), pending_a);
+                        assert_eq!(
+                            other_store.read().entries().get(&pending_a.id).unwrap(),
+                            pending_a
+                        );
                         if commit_b {
                             Ok(())
                         } else {
@@ -557,7 +567,7 @@ fn another_store_settlement_preserves_the_outer_transaction_writer() {
                     });
                     assert_eq!(inner.is_ok(), commit_b);
                     assert_eq!(
-                        a.read().entries().get(&pending_a.id).unwrap(),
+                        other_store.read().entries().get(&pending_a.id).unwrap(),
                         pending_a,
                         "A's pending row remains visible after B settles"
                     );
@@ -568,8 +578,11 @@ fn another_store_settlement_preserves_the_outer_transaction_writer() {
                     }
                 });
                 assert_eq!(result.is_ok(), commit_a);
-                assert_eq!(a.read().entries().get(&pending_a.id).is_ok(), commit_a);
-                assert_eq!(b.read().entries().get(&pending_b.id).is_ok(), commit_b);
+                assert_eq!(
+                    other_store.read().entries().get(&pending_a.id).is_ok(),
+                    commit_a
+                );
+                assert_eq!(store.read().entries().get(&pending_b.id).is_ok(), commit_b);
             }
         }
     }
@@ -645,7 +658,7 @@ fn corrupt_pending_archive_forget_row_fails_closed_without_dropping() {
     .unwrap();
 
     let err = store
-        .update_control(|s| control::switch(s, &"s-9".parse().unwrap(), &Switch::On, NOW))
+        .update_control(|state| control::switch(state, &"s-9".parse().unwrap(), &Switch::On, NOW))
         .unwrap_err();
     assert_eq!(err.code(), "store_corrupt", "{err:?}");
 
@@ -674,8 +687,8 @@ fn put_entry_refuses_unreadable_spoken_entry_without_writing() {
     invalid.updated_by = None;
     let conn = db::open_writer(&root, store.lock_wait()).unwrap();
     let db_path = root.join("scribe.db");
-    let result = db::docs::put_entry(&conn, &db_path, &invalid, true, |e| {
-        db::db_error("write", &db_path, e)
+    let result = db::docs::put_entry(&conn, &db_path, &invalid, true, |error| {
+        db::db_error("write", &db_path, error)
     });
     assert!(matches!(result, Err(Error::Corrupt { .. })), "{result:?}");
     let (entries, skipped) = store.load_entries().unwrap();

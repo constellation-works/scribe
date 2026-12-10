@@ -56,7 +56,7 @@ pub(super) fn run(args: ListArgs, ctx: &Context) -> Result<Output, CliError> {
 fn list_input(args: &ListArgs) -> proposal::ListInput<'_> {
     proposal::ListInput {
         filter: ProposalFilter {
-            state: args.state.map(|s| match s {
+            state: args.state.map(|state| match state {
                 StateArg::Open => ProposalState::Open,
                 StateArg::Approved => ProposalState::Approved,
                 StateArg::Rejected => ProposalState::Rejected,

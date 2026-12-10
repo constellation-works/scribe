@@ -33,8 +33,8 @@ impl<E> From<crate::Error> for ScanError<E> {
 impl From<ScanError<crate::runtime::error::CommandError>> for crate::runtime::error::CommandError {
     fn from(err: ScanError<crate::runtime::error::CommandError>) -> Self {
         match err {
-            ScanError::Core(e) => Self::Core(e),
-            ScanError::Port(e) => e,
+            ScanError::Core(source) => Self::Core(source),
+            ScanError::Port(error) => error,
         }
     }
 }
@@ -150,8 +150,8 @@ fn deactivate_aged(
     let limit = config.sessions.inactive_after_days;
     let aged: Vec<(SessionId, SetActive)> = sessions
         .iter()
-        .filter(|s| activity::past_age(s, limit, now))
-        .map(|s| (s.id.clone(), activity::age_change(s, limit)))
+        .filter(|session| activity::past_age(session, limit, now))
+        .map(|session| (session.id.clone(), activity::age_change(session, limit)))
         .collect();
     let outcomes = session::set_active_many(store, &aged, now, redactor)?;
     for ((id, change), outcome) in aged.iter().zip(outcomes) {

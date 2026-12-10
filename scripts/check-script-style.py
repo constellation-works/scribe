@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""scripts/check-script-style.py [--list python|shell] [root] — STD-12 R2, R4
+and R5 on the repository's Python and shell sources, the checks their
+formatters (ruff format and shfmt, STD-12 R3) do not make. `--list` prints the
+sources of one kind, NUL-separated, so `make fmt-check` formats the same set.
+
+The sources are every `.py` and `.sh` file, and every file whose first line is
+a `python` or `sh`/`bash` shebang, that git tracks or would track (gitignored
+paths are skipped); outside a git work tree, every such file under `root`.
+The vendored canon copies under `docs/standards/` are not project source and
+are skipped.
+
+- R5: a line longer than 100 characters fails, unless it is one string
+  literal (with at most a trailing `,`, `;`, `)` or ` \\`) or a comment that
+  holds one URL. In shell, a word made only of quoted parts (`'a'\\''b'`,
+  `$'a\\nb'`) is one string literal; heredoc bodies are checked like any line.
+- R2: a Python variable, parameter, loop or comprehension variable, `as`
+  target or lambda parameter named with one letter fails; so does a shell
+  variable assigned, read, declared `local` or used as a `for` variable with a
+  one-letter name. `_` is not a letter and stays allowed. Shell is read by line
+  with its quotes tracked: quoted text, comments and heredoc bodies hold no
+  bindings.
+- R4: in Python, a blank line must follow the module docstring and the
+  top-level import block, and separate each top-level function or class from
+  its neighbours and the methods of a class. In shell, a blank line must come
+  before each function definition, or before the comment block above it.
+
+Python embedded in a shell script as a heredoc with a quoted delimiter that a
+`python` command on the same line reads is checked as Python for R2, R4 and R5,
+because neither formatter reads it.
+
+`root` defaults to the repository; scripts/tests/check-gate.sh points it at
+fixture trees.
+"""
+
+import argparse
+import ast
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+WIDTH = 100
+SKIP_DIRS = {".git", "target", "node_modules", ".orbit"}
+VENDORED = "docs/standards/"
+SHELL_SHEBANG = re.compile(r"^#!.*\b(?:ba)?sh\b")
+PYTHON_SHEBANG = re.compile(r"^#!.*\bpython")
+STRING_LINE = re.compile(
+    r"""^[rbfuRBFU]{0,2}(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*(?:[,;)]|\\)?$"""
+)
+# A shell word made only of quoted parts (`'a'\''b'`, `$'a\nb'`, `"a"`) is one string.
+SHELL_STRING_LINE = re.compile(
+    r"""^(?:'[^']*'|\$'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\\.)+\s*(?:[,;)]|\\)?$"""
+)
+URL_COMMENT = re.compile(r"^#\s*(?:\S+\s+)?<?https?://\S+>?$")
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_]\w*)\1")
+PYTHON_COMMAND = re.compile(r"\bpython3?\b")
+SHELL_BINDING = (
+    re.compile(r"(?:^|[;&|({]\s*|\bthen\s+|\bdo\s+|\belse\s+)([A-Za-z])\+?="),
+    re.compile(r"\bfor\s+([A-Za-z])\s+in\b"),
+    re.compile(r"\b(?:local|declare|export|readonly)\s+(?:-\w+\s+)*([A-Za-z])\b(?!-)"),
+    re.compile(r"\bread\s+(?:-\w+\s+(?:\S+\s+)?)*(?:\w+\s+)*([A-Za-z])\s*(?:$|[;<|&])"),
+)
+SHELL_FUNCTION = re.compile(r"^(?:function\s+)?[A-Za-z_][\w-]*\s*\(\)\s*\{?\s*$")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="STD-12 R2, R4 and R5 on Python and shell.")
+    parser.add_argument("--list", choices=("python", "shell"), help="print the sources of a kind")
+    parser.add_argument("root", nargs="?", default=Path(__file__).resolve().parent.parent)
+    arguments = parser.parse_args()
+    root = Path(arguments.root)
+    if not root.is_dir():
+        print(
+            f"script-style: cannot scan: root '{root}' is missing or not a directory",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        sources = list_sources(root)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"script-style: cannot scan: {error}", file=sys.stderr)
+        return 1
+    if arguments.list:
+        names = [relative for relative, kind in sources if kind == arguments.list]
+        sys.stdout.write("".join(f"{name}\0" for name in names))
+        return 0
+    if not sources:
+        print("script-style: cannot scan: no Python or shell sources found", file=sys.stderr)
+        return 1
+    findings = []
+    for relative, kind in sources:
+        text = (root / relative).read_text(encoding="utf-8")
+        findings.extend(check_file(relative, kind, text))
+    for finding in findings:
+        print(finding, file=sys.stderr)
+    if findings:
+        return 1
+    print(f"script-style: ok ({len(sources)} files)")
+    return 0
+
+
+def list_sources(root):
+    inside = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+    )
+    if inside.returncode == 0 and Path(inside.stdout.strip()).resolve() == root.resolve():
+        listed = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(root),
+                "ls-files",
+                "-z",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+            ],
+            capture_output=True,
+            check=True,
+        )
+        paths = [Path(name) for name in listed.stdout.decode().split("\0") if name]
+        paths = [path for path in paths if (root / path).is_file()]
+    else:
+        paths = []
+        for directory, subdirectories, files in os.walk(root):
+            subdirectories[:] = sorted(name for name in subdirectories if name not in SKIP_DIRS)
+            for name in sorted(files):
+                paths.append((Path(directory) / name).relative_to(root))
+    sources = []
+    for path in sorted(paths):
+        if path.as_posix().startswith(VENDORED):
+            continue
+        kind = source_kind(root / path)
+        if kind:
+            sources.append((path.as_posix(), kind))
+    return sources
+
+
+def source_kind(path):
+    if path.suffix == ".py":
+        return "python"
+    if path.suffix == ".sh":
+        return "shell"
+    try:
+        with path.open("rb") as handle:
+            first = handle.readline(200).decode("utf-8", "replace")
+    except OSError:
+        return None
+    if PYTHON_SHEBANG.match(first):
+        return "python"
+    if SHELL_SHEBANG.match(first):
+        return "shell"
+    return None
+
+
+def check_file(relative, kind, text):
+    lines = text.split("\n")
+    shell_code, embedded = ([], []) if kind == "python" else scan_shell(lines)
+    python_lines = {
+        offset + number for offset, body in embedded for number in range(1, body.count("\n") + 2)
+    }
+    findings = [
+        f"{relative}:{number}: script-style: STD-12 R5 limits a line to {WIDTH} characters, "
+        f"found {len(line)}"
+        for number, line in enumerate(lines, 1)
+        if len(line) > WIDTH and not unbreakable(line, "python" if number in python_lines else kind)
+    ]
+    if kind == "python":
+        findings.extend(check_python(relative, text, 0))
+    else:
+        findings.extend(check_shell(relative, lines, shell_code))
+        for offset, body in embedded:
+            findings.extend(check_python(relative, body, offset))
+    return findings
+
+
+def unbreakable(line, kind):
+    stripped = line.strip()
+    string_line = STRING_LINE if kind == "python" else SHELL_STRING_LINE
+    return bool(string_line.match(stripped) or URL_COMMENT.match(stripped))
+
+
+def check_python(relative, text, offset):
+    try:
+        tree = ast.parse(text)
+    except SyntaxError as error:
+        return [
+            f"{relative}:{(error.lineno or 0) + offset}: script-style: cannot parse Python: {error.msg}"
+        ]
+    findings = [
+        f"{relative}:{line + offset}: script-style: STD-12 R2 names a binding for what it holds, "
+        f"not one letter: `{name}`"
+        for line, name in sorted(one_letter_bindings(tree))
+    ]
+    lines = text.split("\n")
+    findings.extend(
+        f"{relative}:{line + offset}: script-style: STD-12 R4 needs a blank line before this {what}"
+        for line, what in missing_blank_lines(tree.body, lines, top=True)
+    )
+    return findings
+
+
+def one_letter_bindings(tree):
+    found = set()
+
+    def add(name, node):
+        if len(name) == 1 and name.isalpha():
+            found.add((node.lineno, name))
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            add(node.id, node)
+        elif isinstance(node, ast.arg):
+            add(node.arg, node)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            add(node.name, node)
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            add(node.name, node)
+    return found
+
+
+def missing_blank_lines(body, lines, top):
+    found = []
+    for previous, current in zip(body, body[1:]):
+        if needs_blank(previous, current, top) and not blank_between(previous, current, lines):
+            found.append((first_line(current), describe(current)))
+    for node in body:
+        if isinstance(node, ast.ClassDef):
+            found.extend(missing_blank_lines(node.body, lines, top=False))
+    return found
+
+
+def needs_blank(previous, current, top):
+    items = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    if isinstance(previous, items) or isinstance(current, items):
+        return True
+    if not top:
+        return False
+    if is_docstring(previous):
+        return True
+    imports = (ast.Import, ast.ImportFrom)
+    return isinstance(previous, imports) and not isinstance(current, imports)
+
+
+def is_docstring(node):
+    return (
+        isinstance(node, ast.Expr)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+    )
+
+
+def first_line(node):
+    decorators = getattr(node, "decorator_list", [])
+    return min([node.lineno] + [decorator.lineno for decorator in decorators])
+
+
+def blank_between(previous, current, lines):
+    between = lines[previous.end_lineno : first_line(current) - 1]
+    return any(not line.strip() for line in between)
+
+
+def describe(node):
+    if isinstance(node, ast.ClassDef):
+        return "class"
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return "function"
+    return "statement"
+
+
+def check_shell(relative, lines, shell_code):
+    findings = []
+    for number, code, opens_in_quote in shell_code:
+        for pattern in SHELL_BINDING:
+            for match in pattern.finditer(code):
+                findings.append(
+                    f"{relative}:{number}: script-style: STD-12 R2 names a binding for what it "
+                    f"holds, not one letter: `{match.group(1)}`"
+                )
+        line = lines[number - 1]
+        if opens_in_quote or not SHELL_FUNCTION.match(line):
+            continue
+        above = number - 2
+        while above >= 0 and lines[above].lstrip().startswith("#"):
+            above -= 1
+        if above >= 0 and lines[above].strip():
+            findings.append(
+                f"{relative}:{number}: script-style: STD-12 R4 needs a blank line before "
+                "this function"
+            )
+    return findings
+
+
+def scan_shell(lines):
+    """Read a shell script by line.
+
+    Return each line outside a heredoc body as (number, code, opens_in_quote),
+    where code has its quoted text blanked and its comment cut, and the body of
+    each heredoc with a quoted delimiter that a `python` command reads as
+    (offset, text).
+    """
+    shell_code = []
+    embedded = []
+    quote = None
+    heredoc = None
+    for index, line in enumerate(lines):
+        if heredoc:
+            delimiter, start, is_python = heredoc
+            if line.strip() == delimiter:
+                if is_python:
+                    embedded.append((start, "\n".join(lines[start:index])))
+                heredoc = None
+            continue
+        opens_in_quote = quote is not None
+        code, quote = blank_shell_line(line, quote)
+        shell_code.append((index + 1, code, opens_in_quote))
+        for match in HEREDOC.finditer(line):
+            if code[match.start() : match.start() + 2] == "<<":
+                is_python = bool(match.group(1)) and bool(
+                    PYTHON_COMMAND.search(code[: match.start()])
+                )
+                heredoc = (match.group(2), index + 1, is_python)
+                break
+    return shell_code, embedded
+
+
+def blank_shell_line(line, quote):
+    """Blank the quoted text of a shell line and cut its comment.
+
+    `quote` is the quote the line opens inside (`'`, `"`, `$'` or None); the
+    quote still open at its end is returned with the code, which keeps the
+    line's length up to any comment.
+    """
+    code = []
+    index = 0
+    while index < len(line):
+        char = line[index]
+        if quote:
+            closes = char == "'" if quote != '"' else char == '"'
+            if char == "\\" and quote != "'":
+                code.append("  "[: len(line[index : index + 2])])
+                index += 2
+                continue
+            code.append(char if closes else " ")
+            quote = None if closes else quote
+        elif char == "\\":
+            code.append(line[index : index + 2])
+            index += 2
+            continue
+        elif char == "#" and (index == 0 or line[index - 1] in " \t;"):
+            break
+        elif line.startswith("$'", index):
+            code.append("$'")
+            quote = "$'"
+            index += 2
+            continue
+        elif char in "'\"":
+            code.append(char)
+            quote = char
+        else:
+            code.append(char)
+        index += 1
+    return "".join(code), quote
+
+
+if __name__ == "__main__":
+    sys.exit(main())

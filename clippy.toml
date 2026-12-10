@@ -12,6 +12,10 @@
 # STD-02 §R51 counts the receiver as a parameter.
 too-many-arguments-threshold = 7
 
+# STD-12 R2/R14: no one-letter binding is exempt from clippy::min_ident_chars, not
+# even the lint's default list (i, j, x, y, z, w, n).
+allowed-idents-below-min-chars = []
+
 disallowed-types = [
     { path = "std::fs::File", reason = "file I/O belongs to cw-fs (via scribe-store's driver/file.rs) for store paths or scribe_tools::fs for host files" },
     { path = "std::fs::OpenOptions", reason = "file I/O belongs to cw-fs (via scribe-store's driver/file.rs) for store paths or scribe_tools::fs for host files" },

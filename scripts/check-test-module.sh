@@ -13,8 +13,10 @@ set -euo pipefail
 cd "${1:-$(dirname "$0")/..}"
 
 fail=0
+
 declares() {
-  [[ -f "$1" ]] && grep -qE "^[[:space:]]*(pub(\([a-z]+\))?[[:space:]]+)?mod[[:space:]]+$2[[:space:]]*;" "$1"
+  [[ -f "$1" ]] &&
+    grep -qE "^[[:space:]]*(pub(\([a-z]+\))?[[:space:]]+)?mod[[:space:]]+$2[[:space:]]*;" "$1"
 }
 
 while IFS= read -r file; do
@@ -31,6 +33,12 @@ done < <(find crates -path '*/src/*' -path '*/tests/*' -name '*.rs' | sort)
 # a `mod name;` declaration or part of an inner `#![expect(...)]` attribute.
 wiring_only() {
   awk '
+    # A `mod name;` declaration, `pub` or `pub(...)` or not, with an optional
+    # trailing comment.
+    BEGIN {
+      mod_line = "^[[:space:]]*(pub(\\([a-z]+\\))?[[:space:]]+)?mod[[:space:]]+"
+      mod_line = mod_line "[A-Za-z_][A-Za-z0-9_]*[[:space:]]*;[[:space:]]*(//.*)?$"
+    }
     # The attribute ends at the first `)]`; only a comment may follow it on that
     # line, so an item cannot hide behind the closing bracket.
     in_attr {
@@ -47,7 +55,7 @@ wiring_only() {
       printf "%d: %s\n", NR, $0
       next
     }
-    /^[[:space:]]*(pub(\([a-z]+\))?[[:space:]]+)?mod[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*;[[:space:]]*(\/\/.*)?$/ { next }
+    $0 ~ mod_line { next }
     { printf "%d: %s\n", NR, $0 }
   ' "$1"
 }
@@ -59,7 +67,9 @@ while IFS= read -r file; do
     continue
   fi
   if [[ -n "$offending" ]]; then
-    echo "test-modules: $file holds more than \`mod\` declarations (STD-02 R19; move tests, helpers and re-exports into a named file beside it):" >&2
+    echo \
+      "test-modules: $file holds more than \`mod\` declarations (STD-02 R19; move tests, helpers and re-exports into a named file beside it):" \
+      >&2
     sed 's/^/  | /' <<<"$offending" >&2
     fail=1
   fi
@@ -78,7 +88,9 @@ while IFS= read -r dir; do
     if declares "$candidate" tests; then declared=1; fi
   done
   if [[ "$declared" -eq 0 ]]; then
-    echo "test-modules: $dir/ is not declared by its parent module (add \`#[cfg(test)] mod tests;\` to ${candidates[0]} or ${candidates[1]})" >&2
+    echo \
+      "test-modules: $dir/ is not declared by its parent module (add \`#[cfg(test)] mod tests;\` to ${candidates[0]} or ${candidates[1]})" \
+      >&2
     fail=1
   fi
 done < <(find crates -path '*/src/*' -type d -name tests | sort)

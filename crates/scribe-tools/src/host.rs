@@ -9,6 +9,6 @@ pub fn name() -> Option<String> {
         .nodename()
         .to_str()
         .ok()
-        .filter(|n| !n.is_empty())
+        .filter(|name| !name.is_empty())
         .map(str::to_owned)
 }

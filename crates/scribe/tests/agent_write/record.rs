@@ -32,11 +32,11 @@ fn decision_transcript_timed(fx: &Fixture, session: &str, turns: &[(&str, &str, 
     let rows: String = turns
         .iter()
         .enumerate()
-        .map(|(i, (at, role, words))| {
+        .map(|(index, (at, role, words))| {
             format!(
                 "{}\n",
                 serde_json::json!({
-                    "type": role, "uuid": format!("test-{i}"), "cwd": "/work/scribe",
+                    "type": role, "uuid": format!("test-{index}"), "cwd": "/work/scribe",
                     "timestamp": at, "sessionId": session,
                     "entrypoint": "cli", "message": {"role": role, "content": words}
                 })

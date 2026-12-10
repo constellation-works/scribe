@@ -224,7 +224,7 @@ where
         .sessions()
         .control()?
         .get(&id)
-        .is_some_and(|c| c.provider != Provider::Codex)
+        .is_some_and(|control| control.provider != Provider::Codex)
     {
         return Ok(refused(
             event,
@@ -235,7 +235,7 @@ where
         let session = decoded(&mut end_payload, event)?;
         return session_end::run(ctx, &session);
     }
-    let Some(turn_id) = value["turn_id"].as_str().filter(|s| !s.is_empty()) else {
+    let Some(turn_id) = value["turn_id"].as_str().filter(|text| !text.is_empty()) else {
         return Ok(refused(
             event,
             "Codex supplied no turn_id; typed input cannot be verified",
@@ -248,7 +248,7 @@ where
         if !rollout
             .typed
             .iter()
-            .any(|t| t.turn_id == turn_id && t.message.text() == prompt)
+            .any(|turn| turn.turn_id == turn_id && turn.message.text() == prompt)
         {
             if control::parse(&command_text(prompt)).is_none()
                 && capture::lines(prompt).is_empty()
@@ -278,24 +278,27 @@ where
         prepend_outcomes(&mut out, group_outcomes);
         Ok(out)
     };
-    let candidates: Vec<_> = rollout.typed.iter().filter(|t| relevant(t)).collect();
+    let candidates: Vec<_> = rollout.typed.iter().filter(|turn| relevant(turn)).collect();
     if candidates.is_empty() {
         return finish(group_outcomes, &mut stop_payload);
     }
     let before = ctx.store.read().sessions().control()?;
-    if before
-        .codex_cursors
-        .get(&id)
-        .is_some_and(|cursor| candidates.last().is_some_and(|t| &t.message.uuid == cursor))
-    {
+    if before.codex_cursors.get(&id).is_some_and(|cursor| {
+        candidates
+            .last()
+            .is_some_and(|turn| &turn.message.uuid == cursor)
+    }) {
         return finish(group_outcomes, &mut stop_payload);
     }
     let _ingestion = ctx.store.lock_codex_ingestion(&id)?;
     let state = ctx.store.read().sessions().control()?;
     let cursor = state.codex_cursors.get(&id);
     let start = match cursor {
-        Some(cursor) => match candidates.iter().position(|t| &t.message.uuid == cursor) {
-            Some(n) => n + 1,
+        Some(cursor) => match candidates
+            .iter()
+            .position(|turn| &turn.message.uuid == cursor)
+        {
+            Some(count) => count + 1,
             None => {
                 let mut out = refused(
                     event,
@@ -307,7 +310,7 @@ where
         },
         None => candidates
             .iter()
-            .position(|t| t.turn_id == turn_id)
+            .position(|turn| turn.turn_id == turn_id)
             .unwrap_or(candidates.len()),
     };
     let mut replies = Vec::new();
@@ -340,13 +343,16 @@ where
             },
             &mut read_past,
         )?;
-        let failed = reply.outcomes.iter().any(|o| o.error_code.is_some());
+        let failed = reply
+            .outcomes
+            .iter()
+            .any(|outcome| outcome.error_code.is_some());
         replies.extend(reply.message.or(reply.block));
         outcomes.extend(reply.outcomes);
         if failed
-            && outcomes.iter().any(|o| {
+            && outcomes.iter().any(|outcome| {
                 matches!(
-                    o.error_code,
+                    outcome.error_code,
                     Some("io_error" | "store_locked" | "redact_env_unset" | "config_invalid")
                 )
             })
@@ -384,7 +390,7 @@ where
     let context = [message.clone(), agent_only]
         .into_iter()
         .flatten()
-        .reduce(|a, b| format!("{a}\n{b}"));
+        .reduce(|left, right| format!("{left}\n{right}"));
     Ok(HookReply {
         event,
         message,
@@ -402,7 +408,7 @@ fn with_mark_echoes(mut reply: HookReply, prompt: &str) -> HookReply {
     if reply
         .outcomes
         .iter()
-        .any(|o| o.error_code == Some("provenance_failed"))
+        .any(|outcome| outcome.error_code == Some("provenance_failed"))
         || !has_marks(prompt)
     {
         return reply;

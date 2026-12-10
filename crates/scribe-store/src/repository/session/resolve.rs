@@ -64,7 +64,7 @@ impl<A: Access> Sessions<'_, A> {
             Ok(id) if id == input => Ok(related.clone()),
             Ok(id) => format!("session:{id}")
                 .parse::<crate::Related>()
-                .map_err(|e| refusal(WriteRefusal::InvalidId, e.to_string())),
+                .map_err(|error| refusal(WriteRefusal::InvalidId, error.to_string())),
             Err(Error::SessionNotFound { .. }) => Ok(related.clone()),
             Err(other) => Err(other),
         }
@@ -78,7 +78,7 @@ impl<A: Access> Sessions<'_, A> {
     ) -> Result<Vec<Related>> {
         related
             .iter()
-            .map(|r| self.resolve_related_with(r, extra_ids))
+            .map(|related| self.resolve_related_with(related, extra_ids))
             .collect()
     }
 
@@ -94,9 +94,9 @@ impl<A: Access> Sessions<'_, A> {
                 .all()?
                 .0
                 .iter()
-                .filter(|e| {
-                    e.status == crate::EntryStatus::Active
-                        && e.tag.as_str() == crate::handoff::HANDOFF_TAG
+                .filter(|entry| {
+                    entry.status == crate::EntryStatus::Active
+                        && entry.tag.as_str() == crate::handoff::HANDOFF_TAG
                 })
                 .flat_map(crate::entry::Entry::session_ids)
                 .collect()
@@ -106,7 +106,7 @@ impl<A: Access> Sessions<'_, A> {
         let mut ids: Vec<String> = loaded
             .records
             .iter()
-            .map(|r| r.id.as_str().to_owned())
+            .map(|record| record.id.as_str().to_owned())
             .chain(
                 loaded
                     .skipped
@@ -157,20 +157,24 @@ impl<A: Access> Sessions<'_, A> {
         // An exact provider id first; then `s-<n>`, the row id (2_design.md
         // §15.7), which a provider's UUID never looks like.
         if !ids.iter().any(|id| id == input.as_str())
-            && let Some(n) = input
+            && let Some(count) = input
                 .as_str()
                 .strip_prefix("s-")
-                .and_then(|n| n.parse::<u64>().ok())
+                .and_then(|name| name.parse::<u64>().ok())
         {
-            return match loaded.numbers.iter().find(|(_, v)| v.get() == n) {
+            return match loaded
+                .numbers
+                .iter()
+                .find(|(_, value)| value.get() == count)
+            {
                 Some((id, _)) => Ok(id.clone()),
                 None => not_found(),
             };
         }
         match resolve(input.as_str(), &ids)? {
-            Some(i) => ids[i]
+            Some(index) => ids[index]
                 .parse::<SessionId>()
-                .map_err(|e| refusal(WriteRefusal::InvalidId, e.to_string())),
+                .map_err(|error| refusal(WriteRefusal::InvalidId, error.to_string())),
             None => not_found(),
         }
     }

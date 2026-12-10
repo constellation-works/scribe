@@ -10,10 +10,10 @@ use crate::driver::sqlite::{Conn, SqlValue as Sql, db_error};
 fn export_sql_value(sql: Sql) -> Value {
     match sql {
         Sql::Null => Value::Null,
-        Sql::Integer(n) => Value::Number(n.into()),
-        Sql::Real(f) => serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number),
-        Sql::Text(s) => Value::String(s),
-        Sql::Blob(b) => Value::String(String::from_utf8_lossy(&b).into_owned()),
+        Sql::Integer(count) => Value::Number(count.into()),
+        Sql::Real(real) => serde_json::Number::from_f64(real).map_or(Value::Null, Value::Number),
+        Sql::Text(text) => Value::String(text),
+        Sql::Blob(bytes) => Value::String(String::from_utf8_lossy(&bytes).into_owned()),
     }
 }
 
@@ -25,7 +25,7 @@ pub(crate) fn export_rows(
     db: &Path,
     tables: &[(&'static str, &str)],
 ) -> Result<Vec<(&'static str, Value)>> {
-    let err = |e| db_error("export", db, e);
+    let err = |error| db_error("export", db, error);
     let mut out = Vec::new();
     for &(table, order) in tables {
         let mut select = conn
@@ -35,13 +35,13 @@ pub(crate) fn export_rows(
         let mut rows = select.query([]).map_err(err)?;
         while let Some(row) = rows.next().map_err(err)? {
             let mut obj = Map::new();
-            for (i, name) in names.iter().enumerate() {
-                let value = export_sql_value(row.get::<_, Sql>(i).map_err(err)?);
+            for (index, name) in names.iter().enumerate() {
+                let value = export_sql_value(row.get::<_, Sql>(index).map_err(err)?);
                 obj.insert(name.clone(), value);
             }
             // A database last written by an older build can still carry
             // the original header on its tombstone.
-            if table == "sessions" && obj.get("forgotten").is_some_and(|v| !v.is_null()) {
+            if table == "sessions" && obj.get("forgotten").is_some_and(|value| !value.is_null()) {
                 for (name, value) in &mut obj {
                     match name.as_str() {
                         "id" | "provider_session" | "forgotten" => {}

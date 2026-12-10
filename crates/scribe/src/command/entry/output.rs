@@ -102,10 +102,10 @@ fn list(listed: entry::Listed, args: Option<&ListDisplay<'_>>, ctx: &Context) ->
             .listing
             .items
             .iter()
-            .map(|e| {
+            .map(|entry| {
                 actions
-                    .payload(e, args.is_some_and(|args| args.window))
-                    .with_review(e, project.as_ref(), &listed.open_proposals)
+                    .payload(entry, args.is_some_and(|args| args.window))
+                    .with_review(entry, project.as_ref(), &listed.open_proposals)
             })
             .collect(),
     );

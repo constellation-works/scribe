@@ -106,11 +106,13 @@ pub fn run<E: HookPortError>(
             let mut outcomes = Vec::new();
             for (id, result) in &added.sessions {
                 lines.push(match result {
-                    Added::Joined { stored: Some(n) } => {
+                    Added::Joined {
+                        stored: Some(count),
+                    } => {
                         outcomes.push(joined(id));
                         format!(
-                            "  {id}: added; transcript on disk, {n} typed {} stored",
-                            if *n == 1 { "turn" } else { "turns" }
+                            "  {id}: added; transcript on disk, {count} typed {} stored",
+                            if *count == 1 { "turn" } else { "turns" }
                         )
                     }
                     Added::Joined { stored: None } => {
@@ -181,7 +183,7 @@ fn additions<E: HookPortError>(
     let mut additions: Vec<GroupAddition> = Vec::new();
     for input in named {
         let id = store.read().sessions().resolve_or_typed_with(input, &ids)?;
-        if additions.iter().any(|a| a.session == id) {
+        if additions.iter().any(|addition| addition.session == id) {
             continue;
         }
         if cross_provider.contains(&id) {

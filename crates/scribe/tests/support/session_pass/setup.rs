@@ -74,7 +74,7 @@ impl Setup {
                     .as_array()
                     .unwrap()
                     .iter()
-                    .map(|w| w.as_str().unwrap().to_owned()),
+                    .map(|warning| warning.as_str().unwrap().to_owned()),
             );
             if let Some(code) = payload["error_code"].as_str() {
                 failures.push(format!(
@@ -113,7 +113,7 @@ impl Setup {
     }
 
     pub(crate) fn write(&self, session: &str, lines: &[Value]) {
-        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
         let path = self.transcript(session);
         std::fs::write(&path, text).unwrap();
         make_private(&path);
@@ -121,7 +121,7 @@ impl Setup {
 
     pub(crate) fn append(&self, session: &str, lines: &[Value]) {
         let mut text = std::fs::read_to_string(self.transcript(session)).unwrap_or_default();
-        text.extend(lines.iter().map(|l| format!("{l}\n")));
+        text.extend(lines.iter().map(|line| format!("{line}\n")));
         let path = self.transcript(session);
         std::fs::write(&path, text).unwrap();
         make_private(&path);
@@ -142,9 +142,9 @@ impl Setup {
     /// Every prompt the fake `claude` received, oldest first.
     pub(crate) fn prompts(&self) -> Vec<String> {
         (0..)
-            .map(|n| self.fx.home().join(format!("claude-stdin-{n}")))
-            .take_while(|p| p.exists())
-            .map(|p| std::fs::read_to_string(p).unwrap())
+            .map(|count| self.fx.home().join(format!("claude-stdin-{count}")))
+            .take_while(|path| path.exists())
+            .map(|path| std::fs::read_to_string(path).unwrap())
             .collect()
     }
 
@@ -155,12 +155,12 @@ impl Setup {
         let mut script = String::from(
             "#!/bin/sh\nn=$(ls \"$HOME\" | grep -c '^claude-stdin')\ncat > \"$HOME/claude-stdin-$n\"\ncase $n in\n",
         );
-        for (n, answer) in answers.iter().enumerate() {
+        for (count, answer) in answers.iter().enumerate() {
             match answer {
                 Some(body) => {
-                    script.push_str(&format!("{n}) {} ;;\n", response(body)));
+                    script.push_str(&format!("{count}) {} ;;\n", response(body)));
                 }
-                None => script.push_str(&format!("{n}) exit 3 ;;\n")),
+                None => script.push_str(&format!("{count}) exit 3 ;;\n")),
             }
         }
         script.push_str("*) exit 4 ;;\nesac\n");
@@ -378,7 +378,7 @@ impl Setup {
             self.fx.root().join("scribe.db"),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )
-        .and_then(|c| c.query_row("SELECT count(*) FROM entries", [], |r| r.get(0)))
+        .and_then(|conn| conn.query_row("SELECT count(*) FROM entries", [], |row| row.get(0)))
         .unwrap_or(0)
     }
 
@@ -388,7 +388,11 @@ impl Setup {
             self.fx.root().join("scribe.db"),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )
-        .and_then(|c| c.query_row("SELECT count(*) FROM rebuild_checkpoints", [], |r| r.get(0)))
+        .and_then(|conn| {
+            conn.query_row("SELECT count(*) FROM rebuild_checkpoints", [], |row| {
+                row.get(0)
+            })
+        })
         .expect("the store's scribe.db")
     }
 
@@ -427,7 +431,7 @@ impl Setup {
     pub(crate) fn audit_codes(&self) -> Vec<Value> {
         support::audit_lines(&self.fx.root())
             .iter()
-            .map(|l| l["error_code"].clone())
+            .map(|line| line["error_code"].clone())
             .collect()
     }
 
@@ -464,7 +468,7 @@ fn with_claim_contexts(body: &Value) -> Value {
             let said = candidate
                 .remove("statement")
                 .or_else(|| candidate.get("quote").cloned())
-                .and_then(|v| v.as_str().map(context_of))
+                .and_then(|value| value.as_str().map(context_of))
                 .unwrap_or_default();
             candidate.entry("context").or_insert(json!(said));
             candidate

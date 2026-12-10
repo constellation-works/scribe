@@ -30,9 +30,9 @@ pub struct Searched {
 }
 
 /// A refused query as a usage error (exit 2).
-fn usage<E>(e: SearchError) -> ReadError<E> {
-    match e {
-        SearchError::NoTerms(_) => ReadError::Usage(e.to_string()),
+fn usage<E>(error: SearchError) -> ReadError<E> {
+    match error {
+        SearchError::NoTerms(_) => ReadError::Usage(error.to_string()),
     }
 }
 

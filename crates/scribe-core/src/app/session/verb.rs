@@ -177,11 +177,15 @@ impl SessionVerbs for Store {
             let loaded = tx.sessions().loaded()?;
             let mut out = Vec::with_capacity(requests.len());
             for (id, request) in requests {
-                let mut record = match loaded.records.iter().find(|r| &r.id == id) {
+                let mut record = match loaded.records.iter().find(|record| &record.id == id) {
                     Some(record) => record.clone(),
                     None => {
                         out.push(Err(
-                            match loaded.skipped.iter().find(|(s, _)| s.as_ref() == Some(id)) {
+                            match loaded
+                                .skipped
+                                .iter()
+                                .find(|(session_id, _)| session_id.as_ref() == Some(id))
+                            {
                                 Some((_, bad)) => {
                                     Error::corrupt(bad.path.clone(), bad.error.to_string())
                                 }
@@ -273,7 +277,7 @@ fn apply_session_link(
             if loaded
                 .control
                 .get(id)
-                .is_some_and(|c| c.provider != provider)
+                .is_some_and(|control| control.provider != provider)
             {
                 return Err(refusal(
                     crate::WriteRefusal::HandoffSession,
@@ -345,7 +349,7 @@ fn continuation_entry(store: &Store, selection: HandoffSelection<'_>) -> Result<
         )?
         .into_iter()
         .next()
-        .filter(|e| e.handoff_mode == Some(handoff::Mode::Continue))),
+        .filter(|entry| entry.handoff_mode == Some(handoff::Mode::Continue))),
         HandoffSelection::Named(id) => {
             let entry = store.read().entries().resolve(id)?;
             if entry.status != EntryStatus::Active {

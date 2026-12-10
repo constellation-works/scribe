@@ -88,7 +88,7 @@ impl CandidateEntry for Proposal {
             let agent = self
                 .settled_author
                 .clone()
-                .filter(|a| a.kind == AuthorKind::Agent)?;
+                .filter(|author| author.kind == AuthorKind::Agent)?;
             entry.said = instructed_said(self.id, &agent, instruction);
             entry.approved_by = Some(agent);
             entry.instruction = Some(instruction.clone());
@@ -125,13 +125,15 @@ impl ProposalFilter {
     /// Whether `proposal` passes every criterion.
     #[must_use]
     pub fn matches(&self, proposal: &Proposal) -> bool {
-        self.state.is_none_or(|s| proposal.state == s)
+        self.state.is_none_or(|state| proposal.state == state)
             && self.dates.contains(proposal.opened_at)
             && self
                 .entry
                 .as_ref()
-                .is_none_or(|e| &proposal.older == e || proposal.newer.as_ref() == Some(e))
-            && self.author_kind.is_none_or(|k| proposal.author.kind == k)
+                .is_none_or(|id| &proposal.older == id || proposal.newer.as_ref() == Some(id))
+            && self
+                .author_kind
+                .is_none_or(|kind| proposal.author.kind == kind)
     }
 }
 
@@ -158,10 +160,10 @@ pub fn context_stands_alone(context: &str) -> bool {
 fn sentences(text: &str) -> usize {
     let chars: Vec<char> = text.chars().collect();
     let mut count = 0;
-    let mut i = 0;
-    while i < chars.len() {
-        if matches!(chars[i], '.' | '!' | '?') {
-            let mut end = i;
+    let mut index = 0;
+    while index < chars.len() {
+        if matches!(chars[index], '.' | '!' | '?') {
+            let mut end = index;
             while end + 1 < chars.len()
                 && matches!(
                     chars[end + 1],
@@ -170,12 +172,12 @@ fn sentences(text: &str) -> usize {
             {
                 end += 1;
             }
-            if chars.get(end + 1).is_none_or(|c| c.is_whitespace()) {
+            if chars.get(end + 1).is_none_or(|ch| ch.is_whitespace()) {
                 count += 1;
             }
-            i = end + 1;
+            index = end + 1;
         } else {
-            i += 1;
+            index += 1;
         }
     }
     count

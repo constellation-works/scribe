@@ -800,8 +800,8 @@ fn prepare_one<E: PortError>(
     // first window always starts; once a session or window has been
     // handled, nothing new starts after the cutoff.
     let cutoff = match (result.cursor.start_by, selection.deadline_epoch_s) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
+        (Some(other_left), Some(byte)) => Some(other_left.min(byte)),
+        (left, right) => left.or(right),
     };
     let started = result.cursor.next > 0 || result.cursor.tally.windows > 0;
     let expired = started && cutoff.is_some_and(|at| ctx.clock.now().unix_timestamp() >= at);
@@ -853,7 +853,7 @@ fn prepare_one<E: PortError>(
         &redactor,
         &result.cursor.tally,
     );
-    job.segments = previous.map(|p| p.log.len());
+    job.segments = previous.map(|record| record.log.len());
     job.catalog_project = selection
         .catalog
         .as_ref()
@@ -866,7 +866,7 @@ fn prepare_one<E: PortError>(
         data.map(|data| {
             let offset = pass::start_after(
                 &data.conversation,
-                previous.and_then(|p| p.scribed_through.as_deref()),
+                previous.and_then(|record| record.scribed_through.as_deref()),
             );
             (data, offset)
         })
@@ -913,8 +913,8 @@ fn prepare_one<E: PortError>(
         };
         let basis = Basis {
             session_id: id.clone(),
-            expected_updated: previous.map(|p| p.updated),
-            expected_through: previous.and_then(|p| p.scribed_through.clone()),
+            expected_updated: previous.map(|record| record.updated),
+            expected_through: previous.and_then(|record| record.scribed_through.clone()),
             switch: switch.clone(),
             window_end_uuid: window.through.clone(),
             last_window: window.last,
@@ -963,7 +963,7 @@ fn prepare_one<E: PortError>(
                     ctx,
                     &id,
                     switch,
-                    previous.map(|p| p.updated),
+                    previous.map(|record| record.updated),
                     corrupt.is_none(),
                     if catch_up {
                         FailureDue::ProbeAgain
@@ -1042,7 +1042,7 @@ pub(crate) fn apply<E: PortError>(
         answer.filter(|_| previous_status != Some(ApplyStatus::RetryHeader) || header.is_some());
 
     let found = ctx.store.read().sessions().loaded()?;
-    let previous = found.records.iter().find(|r| &r.id == id);
+    let previous = found.records.iter().find(|record| &record.id == id);
     let known = Known::new(&found.records);
     let config = ctx.store.read().tags().config()?;
     let redactor = ctx
@@ -1058,7 +1058,7 @@ pub(crate) fn apply<E: PortError>(
         &redactor,
         &cursor.tally,
     );
-    job.segments = previous.map(|p| p.log.len());
+    job.segments = previous.map(|record| record.log.len());
     job.catalog_project = basis
         .catalog
         .as_ref()
@@ -1139,7 +1139,7 @@ pub(crate) fn apply<E: PortError>(
     if found.control.get(id) != Some(&basis.switch)
         || !basis.switch.on
         || found.forgotten.contains_key(id)
-        || previous.map(|p| p.updated) != basis.expected_updated
+        || previous.map(|record| record.updated) != basis.expected_updated
     {
         return stale(cursor, &mut job);
     }
@@ -1285,7 +1285,12 @@ fn record_failure<E: PortError>(
             || !expected_switch.on
             || loaded.forgotten.contains_key(id)
             || (check_record
-                && loaded.take(id).transpose()?.as_ref().map(|r| r.updated) != expected_updated)
+                && loaded
+                    .take(id)
+                    .transpose()?
+                    .as_ref()
+                    .map(|record| record.updated)
+                    != expected_updated)
         {
             return Ok(false);
         }

@@ -87,12 +87,12 @@ fn parse_instant(text: &str) -> Result<time::OffsetDateTime, String> {
 /// Allowed statuses come from the domain type, so help and parsing cannot
 /// drift from it (STD-01 R25).
 fn status_parser() -> impl TypedValueParser<Value = EntryStatus> {
-    PossibleValuesParser::new(EntryStatus::NAMES).try_map(|s| s.parse::<EntryStatus>())
+    PossibleValuesParser::new(EntryStatus::NAMES).try_map(|text| text.parse::<EntryStatus>())
 }
 
 /// Allowed open-item states come from the domain type (STD-01 R25).
 fn state_parser() -> impl TypedValueParser<Value = ItemState> {
-    PossibleValuesParser::new(ItemState::NAMES).try_map(|s| s.parse::<ItemState>())
+    PossibleValuesParser::new(ItemState::NAMES).try_map(|text| text.parse::<ItemState>())
 }
 
 pub(super) fn run(command: EntryCommand, ctx: &Context) -> Result<Output, CliError> {

@@ -22,7 +22,7 @@ impl<'s, A: Access> Tags<'s, A> {
             return Ok(None);
         }
         let bytes = file::read(&path)?;
-        let text = std::str::from_utf8(&bytes).map_err(|e| Error::corrupt(&path, e))?;
+        let text = std::str::from_utf8(&bytes).map_err(|error| Error::corrupt(&path, error))?;
         Ok(Some((path, text.to_owned())))
     }
 
@@ -59,7 +59,9 @@ impl Tags<'_, ReadWrite> {
     /// The store's write errors.
     pub fn put_all(&self, tags: &[StoreTag]) -> Result<()> {
         self.context.step("write to", |conn, path| {
-            document::put_tags(conn, path, tags, |e| db_error("write tags to", path, e))
+            document::put_tags(conn, path, tags, |error| {
+                db_error("write tags to", path, error)
+            })
         })
     }
 }

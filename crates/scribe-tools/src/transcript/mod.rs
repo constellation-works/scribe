@@ -180,7 +180,7 @@ pub fn claude_window(
         return Ok(None);
     };
     let window = match claude::read_window(&mut file, &meta, prior) {
-        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
             return Ok(Some(ClaudeRead::Retry));
         }
         result => result.map_err(Unreadable::Io)?,
@@ -210,7 +210,7 @@ fn check_shape(path: &Path, session: &SessionId, root: &Path) -> Result<(), Stri
     let inside = path.is_absolute()
         && !path
             .components()
-            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+            .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
         && path.starts_with(root);
     if !inside {
         return Err(format!(
@@ -220,13 +220,13 @@ fn check_shape(path: &Path, session: &SessionId, root: &Path) -> Result<(), Stri
     }
     let codex_name = path
         .file_stem()
-        .and_then(|s| s.to_str())
-        .is_some_and(|s| s.starts_with("rollout-") && s.ends_with(&format!("-{session}")));
-    let named = path.extension().is_some_and(|e| e == "jsonl")
+        .and_then(|text| text.to_str())
+        .is_some_and(|text| text.starts_with("rollout-") && text.ends_with(&format!("-{session}")));
+    let named = path.extension().is_some_and(|entry| entry == "jsonl")
         && path
             .file_stem()
             .is_some_and(|stem| stem == session.as_str())
-        || (path.extension().is_some_and(|e| e == "jsonl") && codex_name);
+        || (path.extension().is_some_and(|entry| entry == "jsonl") && codex_name);
     if !named {
         return Err(String::from(
             "the transcript is not named for the payload's session_id",
@@ -250,15 +250,18 @@ fn check_transcript(
     check_shape(path, session, root)?;
     let meta = match fs::symlink_metadata(path) {
         Ok(meta) => meta,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(TranscriptState::Missing),
-        Err(e) => return Err(format!("cannot inspect the transcript: {e}")),
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(TranscriptState::Missing);
+        }
+        Err(error) => return Err(format!("cannot inspect the transcript: {error}")),
     };
     if !meta.file_type().is_file() {
         return Err(String::from("the transcript is not a regular file"));
     }
-    let real_root =
-        fs::canonicalize(root).map_err(|e| format!("cannot resolve transcript root: {e}"))?;
-    let real = fs::canonicalize(path).map_err(|e| format!("cannot resolve transcript: {e}"))?;
+    let real_root = fs::canonicalize(root)
+        .map_err(|error| format!("cannot resolve transcript root: {error}"))?;
+    let real =
+        fs::canonicalize(path).map_err(|error| format!("cannot resolve transcript: {error}"))?;
     if !real.starts_with(&real_root) {
         return Err(String::from("transcript escapes its physical root"));
     }
@@ -309,24 +312,24 @@ pub fn check(
                     TranscriptState::Missing
                 }
             })
-            .map_err(|e| match e {
+            .map_err(|unreadable| match unreadable {
                 Unreadable::Refused(why) => why,
-                Unreadable::Io(e) => e.to_string(),
+                Unreadable::Io(error) => error.to_string(),
             });
     }
     let root = scope.root_for(path)?;
     let found = check_transcript(path, session, root)?;
     let codex_name = path
         .file_stem()
-        .and_then(|s| s.to_str())
-        .is_some_and(|s| s.starts_with("rollout-"));
+        .and_then(|text| text.to_str())
+        .is_some_and(|text| text.starts_with("rollout-"));
     if codex_name != (scope.provider == Provider::Codex) {
         return Err(String::from(
             "transcript provider does not match --provider",
         ));
     }
     if matches!(found, TranscriptState::Present) && scope.provider == Provider::Codex {
-        let bytes = read_for(scope, path).map_err(|e| e.to_string())?;
+        let bytes = read_for(scope, path).map_err(|error| error.to_string())?;
         let rollout = codex::parse(&bytes)?;
         if rollout.session != *session {
             return Err(String::from("Codex session_meta does not match session_id"));
@@ -459,11 +462,11 @@ fn read_checked_with(
     };
     read_opened(scope, path, file, rollout)
         .map(Some)
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::InvalidInput {
-                Unreadable::Refused(e.to_string())
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::InvalidInput {
+                Unreadable::Refused(error.to_string())
             } else {
-                Unreadable::Io(e)
+                Unreadable::Io(error)
             }
         })
 }
@@ -491,19 +494,19 @@ pub fn open_checked(
         check_shape(path, session, root).map_err(Unreadable::Refused)?;
         let codex_name = path
             .file_stem()
-            .and_then(|s| s.to_str())
-            .is_some_and(|s| s.starts_with("rollout-"));
+            .and_then(|text| text.to_str())
+            .is_some_and(|text| text.starts_with("rollout-"));
         if codex_name != (scope.provider == Provider::Codex) {
             return Err(refused("transcript provider does not match --provider"));
         }
     }
     let file = match open_transcript(scope, path) {
         Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) if fs::is_link_refusal(&e) => {
+        Err(cause) if cause.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(source) if fs::is_link_refusal(&source) => {
             return Err(refused("the transcript is not a regular file"));
         }
-        Err(e) => return Err(Unreadable::Io(e)),
+        Err(error) => return Err(Unreadable::Io(error)),
     };
     let meta = file.metadata().map_err(Unreadable::Io)?;
     if !meta.is_file() {
@@ -538,7 +541,11 @@ fn open_transcript(scope: &Scope<'_>, path: &Path) -> std::io::Result<File> {
         .strip_prefix(root)
         .map_err(|_| invalid(String::from("the transcript escapes its configured root")))?;
     let parts: Vec<_> = relative.components().collect();
-    if parts.is_empty() || parts.iter().any(|p| !matches!(p, Component::Normal(_))) {
+    if parts.is_empty()
+        || parts
+            .iter()
+            .any(|component| !matches!(component, Component::Normal(_)))
+    {
         return Err(invalid(String::from("invalid transcript path")));
     }
     if scope.provider == Provider::Antigravity {
@@ -589,9 +596,12 @@ fn read_opened(
         return Ok(bytes);
     }
     let rollout = codex::parse(&bytes).map_err(invalid)?;
-    let named = path.file_stem().and_then(|s| s.to_str()).is_some_and(|s| {
-        s.starts_with("rollout-") && s.ends_with(&format!("-{}", rollout.session))
-    });
+    let named = path
+        .file_stem()
+        .and_then(|text| text.to_str())
+        .is_some_and(|text| {
+            text.starts_with("rollout-") && text.ends_with(&format!("-{}", rollout.session))
+        });
     if !named {
         return Err(invalid(String::from(
             "Codex transcript name and host session identity disagree",
@@ -641,8 +651,8 @@ fn discover(
     let mut count = 0usize;
     while let Some((parent, depth)) = pending.pop() {
         let entries = match fs::read_dir(&parent) {
-            Ok(e) => e,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Ok(dir) => dir,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(source) => {
                 return Err(DiscoverError::Read {
                     what: parent.display().to_string(),

@@ -70,24 +70,26 @@ pub(crate) struct ProposalPayload {
 }
 
 impl From<&Proposal> for ProposalPayload {
-    fn from(p: &Proposal) -> Self {
+    fn from(proposal: &Proposal) -> Self {
         Self {
-            candidate: p.candidate.clone(),
-            id: p.id.to_string(),
-            kind: p.kind.as_str(),
-            older: p.older.to_string(),
-            newer: p.newer.as_ref().map(ToString::to_string),
-            reason: p.reason.clone(),
-            quotes: p.quotes.iter().map(QuotePayload::from).collect(),
-            state: p.state.as_str(),
-            opened_at: p.opened_at,
-            settled_at: p.settled_at,
-            settled_by: p.settled_by.as_ref().map(CitePayload::from),
-            author: AuthorPayload::from(&p.author),
-            settled_author: p.settled_author.as_ref().map(AuthorPayload::from),
-            updated_by: p.updated_by.as_ref().map(AuthorPayload::from),
-            closed_reason: p.closed_reason.map(scribe_core::ClosedReason::as_str),
-            instruction: p.instruction.as_ref().map(InstructionPayload::from),
+            candidate: proposal.candidate.clone(),
+            id: proposal.id.to_string(),
+            kind: proposal.kind.as_str(),
+            older: proposal.older.to_string(),
+            newer: proposal.newer.as_ref().map(ToString::to_string),
+            reason: proposal.reason.clone(),
+            quotes: proposal.quotes.iter().map(QuotePayload::from).collect(),
+            state: proposal.state.as_str(),
+            opened_at: proposal.opened_at,
+            settled_at: proposal.settled_at,
+            settled_by: proposal.settled_by.as_ref().map(CitePayload::from),
+            author: AuthorPayload::from(&proposal.author),
+            settled_author: proposal.settled_author.as_ref().map(AuthorPayload::from),
+            updated_by: proposal.updated_by.as_ref().map(AuthorPayload::from),
+            closed_reason: proposal
+                .closed_reason
+                .map(scribe_core::ClosedReason::as_str),
+            instruction: proposal.instruction.as_ref().map(InstructionPayload::from),
         }
     }
 }
@@ -106,7 +108,7 @@ pub(crate) fn list<O: Write, E: Write>(
     sink.emit(&json, |_| {
         let rows = items
             .iter()
-            .flat_map(|p| proposal_rows(p, mode, now, shorts))
+            .flat_map(|payload| proposal_rows(payload, mode, now, shorts))
             .collect();
         table(mode, proposal_columns(), rows)
     })
@@ -160,14 +162,14 @@ fn proposal_columns() -> Vec<Column> {
 /// quote in
 /// the `REASON` column (2_design.md §11.1).
 fn proposal_rows(
-    p: &ProposalPayload,
+    payload: &ProposalPayload,
     mode: Mode,
     now: OffsetDateTime,
     shorts: &ShortIds,
 ) -> Vec<Vec<Cell>> {
-    let mut rows = vec![proposal_row(p, mode, now, shorts)];
+    let mut rows = vec![proposal_row(payload, mode, now, shorts)];
     if mode == Mode::Table
-        && let Some(quote) = stated_candidate_quote(p)
+        && let Some(quote) = stated_candidate_quote(payload)
     {
         let mut under: Vec<Cell> = proposal_columns()
             .iter()
@@ -182,7 +184,7 @@ fn proposal_rows(
         rows.push(under);
     }
     if mode == Mode::Table
-        && let Some(line) = settled_line(p, None, Some(Clock(now)))
+        && let Some(line) = settled_line(payload, None, Some(Clock(now)))
     {
         let mut under: Vec<Cell> = proposal_columns()
             .iter()
@@ -201,8 +203,8 @@ fn proposal_rows(
 
 /// `The user's words: "<quote>"` (or the assistant's) for a candidate
 /// carrying scribe's context or an older claim's statement.
-fn stated_candidate_quote(p: &ProposalPayload) -> Option<String> {
-    let candidate = p.candidate.as_ref()?;
+fn stated_candidate_quote(payload: &ProposalPayload) -> Option<String> {
+    let candidate = payload.candidate.as_ref()?;
     candidate.stated()?;
     Some(format!(
         "{} \"{}\"",
@@ -216,49 +218,53 @@ fn stated_candidate_quote(p: &ProposalPayload) -> Option<String> {
 /// line adds the speaker's quote after it, where the table puts it on the
 /// row under.
 fn proposal_row(
-    p: &ProposalPayload,
+    payload: &ProposalPayload,
     mode: Mode,
     now: OffsetDateTime,
     shorts: &ShortIds,
 ) -> Vec<Cell> {
     let reason = match (
-        p.candidate.as_ref().and_then(claim_context),
-        stated_candidate_quote(p),
+        payload.candidate.as_ref().and_then(claim_context),
+        stated_candidate_quote(payload),
     ) {
         (Some(context), Some(quote)) if mode != Mode::Table => {
             format!("{} | {quote}", one_line(&context))
         }
         (Some(context), _) => one_line(&context),
-        (None, _) => one_line(&p.reason),
+        (None, _) => one_line(&payload.reason),
     };
     // The plain line carries the instruction after the reason, where the
     // table puts it on a row under (2_design.md §12.3).
-    let reason = match settled_line(p, (mode == Mode::Plain).then_some(shorts), None) {
+    let reason = match settled_line(payload, (mode == Mode::Plain).then_some(shorts), None) {
         Some(line) if mode != Mode::Table => format!("{reason} | {line}"),
         _ => reason,
     };
     vec![
-        Cell::plain(p.id.clone()),
-        Cell::plain(p.kind),
+        Cell::plain(payload.id.clone()),
+        Cell::plain(payload.kind),
         Cell {
-            text: p.state.to_owned(),
-            role: if p.state == "open" {
+            text: payload.state.to_owned(),
+            role: if payload.state == "open" {
                 Role::Warn
             } else {
                 Role::Muted
             },
         },
-        Cell::plain(p.older.clone()),
-        Cell::plain(p.newer.clone().unwrap_or_else(|| String::from("-"))),
-        Cell::plain(list_timestamp(p.opened_at, mode, now)),
+        Cell::plain(payload.older.clone()),
+        Cell::plain(payload.newer.clone().unwrap_or_else(|| String::from("-"))),
+        Cell::plain(list_timestamp(payload.opened_at, mode, now)),
         Cell::plain(reason),
         Cell::plain(
-            p.candidate
+            payload
+                .candidate
                 .as_ref()
-                .and_then(|c| c.admitted.as_ref())
-                .map_or_else(|| String::from("-"), |a| one_line(&admitted(a))),
+                .and_then(|candidate| candidate.admitted.as_ref())
+                .map_or_else(
+                    || String::from("-"),
+                    |other_admitted| one_line(&admitted(other_admitted)),
+                ),
         ),
-        Cell::plain(p.closed_reason.unwrap_or("-")),
+        Cell::plain(payload.closed_reason.unwrap_or("-")),
     ]
 }
 
@@ -269,14 +275,14 @@ fn proposal_row(
 /// begins `approved by <aide> ...` or `rejected by …`; `None` when settled by
 /// typing, or still open.
 fn settled_line(
-    p: &ProposalPayload,
+    payload: &ProposalPayload,
     shorts: Option<&ShortIds>,
     clock: Option<Clock>,
 ) -> Option<String> {
-    let inst = p.instruction.as_ref()?;
-    let by = p.settled_author.as_ref()?;
+    let inst = payload.instruction.as_ref()?;
+    let by = payload.settled_author.as_ref()?;
     Some(scribe_core::voice::instructed_line_with_time(
-        p.state,
+        payload.state,
         &by.name,
         scribe_core::voice::INSTRUCTION_YOURS,
         inst.quote.as_deref(),
@@ -288,12 +294,12 @@ fn settled_line(
     ))
 }
 
-fn proposal_detail(out: &mut Detail, p: &ProposalPayload) -> fmt::Result {
-    field(out, "id", &p.id)?;
-    field(out, "kind", p.kind)?;
-    field(out, "state", p.state)?;
-    field(out, "older", &p.older)?;
-    if let Some(candidate) = &p.candidate {
+fn proposal_detail(out: &mut Detail, proposal_payload: &ProposalPayload) -> fmt::Result {
+    field(out, "id", &proposal_payload.id)?;
+    field(out, "kind", proposal_payload.kind)?;
+    field(out, "state", proposal_payload.state)?;
+    field(out, "older", &proposal_payload.older)?;
+    if let Some(candidate) = &proposal_payload.candidate {
         if let Some(context) = claim_context(candidate) {
             field(out, "subject", candidate.subject.as_deref().unwrap_or("-"))?;
             field(out, "context", &context)?;
@@ -308,47 +314,60 @@ fn proposal_detail(out: &mut Detail, p: &ProposalPayload) -> fmt::Result {
         )?;
         // An open claim says how to settle it, so it is settled
         // from here without opening its session (2_design.md §15.3).
-        if p.state == "open" {
+        if proposal_payload.state == "open" {
             field(
                 out,
                 "settle",
-                &format!("#scribe approve {0} or #scribe reject {0}", p.id),
+                &format!(
+                    "#scribe approve {0} or #scribe reject {0}",
+                    proposal_payload.id
+                ),
             )?;
         }
     }
-    field(out, "newer", p.newer.as_deref().unwrap_or("-"))?;
-    field(out, "reason", &p.reason)?;
+    field(
+        out,
+        "newer",
+        proposal_payload.newer.as_deref().unwrap_or("-"),
+    )?;
+    field(out, "reason", &proposal_payload.reason)?;
     field(
         out,
         "author",
-        &format!("{}:{}", p.author.kind, p.author.name),
+        &format!(
+            "{}:{}",
+            proposal_payload.author.kind, proposal_payload.author.name
+        ),
     )?;
     field(
         out,
         "updated_by",
-        &p.updated_by
-            .as_ref()
-            .map_or_else(|| "-".to_owned(), |a| format!("{}:{}", a.kind, a.name)),
+        &proposal_payload.updated_by.as_ref().map_or_else(
+            || "-".to_owned(),
+            |payload| format!("{}:{}", payload.kind, payload.name),
+        ),
     )?;
     field(
         out,
         "settled_author",
-        &p.settled_author
-            .as_ref()
-            .map_or_else(|| "-".to_owned(), |a| format!("{}:{}", a.kind, a.name)),
+        &proposal_payload.settled_author.as_ref().map_or_else(
+            || "-".to_owned(),
+            |payload| format!("{}:{}", payload.kind, payload.name),
+        ),
     )?;
-    if let Some(reason) = p.closed_reason {
+    if let Some(reason) = proposal_payload.closed_reason {
         field(out, "closed_reason", reason)?;
     }
     let clock = out.clock();
-    if let Some(line) = settled_line(p, None, Some(clock)) {
+    if let Some(line) = settled_line(proposal_payload, None, Some(clock)) {
         field(out, "instruction", &line)?;
     }
-    field(out, "opened", &clock.time(p.opened_at))?;
+    field(out, "opened", &clock.time(proposal_payload.opened_at))?;
     field(
         out,
         "settled",
-        &p.settled_at
+        &proposal_payload
+            .settled_at
             .map_or_else(|| "-".to_owned(), |at| clock.time(at)),
     )
 }

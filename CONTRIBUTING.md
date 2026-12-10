@@ -20,6 +20,7 @@ Install these tools before building or running the gates:
 | Rust (at or above `rust-version` in [Cargo.toml](Cargo.toml): `1.89`, edition `2024`) | Always | Include the `rustfmt` and `clippy` components. |
 | `bash` and `python3` | Always | Used by the structure, link, and index gates. |
 | `cargo-nextest` and `cargo-deny` | Required in CI; optional locally | Provide per-test timeouts, zero-test failure, and supply-chain checks. Missing locally warns and falls back or skips; `CI=true` fails. |
+| `ruff`, `shfmt`, and `uv` | Required in CI; optional locally | Format Python and shell scripts. CI installs pinned versions; missing local tools warn and skip, while `CI=true` fails. |
 | Node 18 or later and `npm` | Editing `npm/` or `scripts/smoke-npm-install.sh` | Needed only for the npm proxy package tests. |
 
 ## Required checks
@@ -27,7 +28,7 @@ Install these tools before building or running the gates:
 Run these three gates before review:
 
 ```sh
-make ci-fast          # fmt-check, structure gates, link checks, docs-index-check, feature-board-check, standards-check
+make ci-fast          # format checks, structure gates, links, docs index, feature board, standards
 make ci-lint          # clippy -D warnings and cargo-deny
 make goldens          # compare --help and output goldens against the built binary
 ```

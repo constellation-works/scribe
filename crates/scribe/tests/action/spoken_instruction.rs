@@ -735,7 +735,7 @@ fn spoken_statement_author_survives_other_agents_and_settling_commands() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|e| e["id"] == id && e["stated_by"] == shown["stated_by"])
+                .any(|entry| entry["id"] == id && entry["stated_by"] == shown["stated_by"])
         );
     };
     for (agent, topic) in [("haiku", "communication"), ("opus", "progress")] {

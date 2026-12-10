@@ -56,11 +56,15 @@ impl Answers {
             .take()
             .unwrap_or_else(|| self.answer.clone())
             .map(|mut answer| {
-                if answer.new.first().is_some_and(|s| s.starts_at == "auto") {
+                if answer
+                    .new
+                    .first()
+                    .is_some_and(|answer| answer.starts_at == "auto")
+                {
                     if request
                         .previous
                         .as_ref()
-                        .and_then(|p| p.open.as_ref())
+                        .and_then(|previous| previous.open.as_ref())
                         .is_some()
                     {
                         let segment = answer.new.remove(0);
@@ -83,11 +87,11 @@ impl Answers {
         request: &SessionHeaderRequest,
     ) -> Result<SessionHeader, (&'static str, &'static str)> {
         self.compressed.borrow_mut().push(request.clone());
-        self.answer.clone().map(|a| SessionHeader {
-            title: a.title,
-            summary: a.summary,
-            goals: a.goals,
-            next: a.next,
+        self.answer.clone().map(|answer| SessionHeader {
+            title: answer.title,
+            summary: answer.summary,
+            goals: answer.goals,
+            next: answer.next,
         })
     }
 }
@@ -131,7 +135,7 @@ impl Setup {
 
     fn write(&self, session: &str, lines: &[serde_json::Value]) {
         use std::os::unix::fs::PermissionsExt;
-        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
         let path = self.transcript(session);
         std::fs::write(&path, text).unwrap();
         // Owner-only, as Claude Code writes it: the umask must not decide it.
@@ -140,7 +144,7 @@ impl Setup {
 
     fn append(&self, lines: &[serde_json::Value]) {
         let mut text = std::fs::read_to_string(self.transcript(ON)).unwrap();
-        text.extend(lines.iter().map(|l| format!("{l}\n")));
+        text.extend(lines.iter().map(|line| format!("{line}\n")));
         std::fs::write(self.transcript(ON), text).unwrap();
     }
 
@@ -148,7 +152,7 @@ impl Setup {
         let id: SessionId = ON.parse().unwrap();
         self.ctx
             .store()
-            .update_control(|s| control::switch(s, &id, &Switch::On, self.ctx.now()))
+            .update_control(|state| control::switch(state, &id, &Switch::On, self.ctx.now()))
             .unwrap();
     }
 
@@ -156,7 +160,7 @@ impl Setup {
         let id: SessionId = ON.parse().unwrap();
         self.ctx
             .store()
-            .update_control(|s| s.sessions.get_mut(&id).unwrap().due = true)
+            .update_control(|state| state.sessions.get_mut(&id).unwrap().due = true)
             .unwrap();
     }
 
@@ -451,7 +455,11 @@ fn the_next_pass_reads_only_what_came_after_scribed_through() {
     let passes = setup.run(&models);
     assert_eq!(passes[0].passes, Some(2));
     let asked = models.asked.borrow();
-    let ids: Vec<&str> = asked[0].messages.iter().map(|m| m.uuid.as_str()).collect();
+    let ids: Vec<&str> = asked[0]
+        .messages
+        .iter()
+        .map(|message| message.uuid.as_str())
+        .collect();
     assert_eq!(ids, ["u-2", "a-2"]);
     assert!(asked[0].previous.is_some());
     let record = setup
@@ -533,8 +541,8 @@ fn run_logged(setup: &Setup, models: &Answers) -> (Vec<PassPayload>, Logged) {
 
 /// Switch on `count` more sessions with an unmarked turn each and nothing due.
 fn switch_on_more(setup: &Setup, count: u128) {
-    for n in 0..count {
-        let id = format!("0a1b2c3d-0000-4000-8000-0000000001{n:02}");
+    for count in 0..count {
+        let id = format!("0a1b2c3d-0000-4000-8000-0000000001{count:02}");
         setup.write(&id, &[line("user", "x-1", "An unmarked turn.")]);
         let id: SessionId = id.parse().unwrap();
         setup
@@ -741,8 +749,9 @@ fn an_invalid_answer_keeps_the_previous_record_and_the_pass_due() {
         setup
             .ctx
             .store()
-            .update_control(|s| {
-                s.sessions
+            .update_control(|state| {
+                state
+                    .sessions
                     .get_mut(&ON.parse().unwrap())
                     .unwrap()
                     .retry_after = None
@@ -787,15 +796,17 @@ fn repeated_header_misses_are_repaired_after_the_fixed_retry() {
     for field in ["summary", "goals", "next", "title"] {
         let setup = Setup::new();
         setup.switch_on();
-        let mut a = answer();
+        let mut session_answer = answer();
         match field {
-            "summary" => a.summary = format!("A sentence. {}", "é".repeat(1200)),
-            "goals" => a.goals = format!("A sentence. {}", "é".repeat(600)),
-            "next" => a.next = vec![String::from("Keep this bullet"), "é".repeat(1000)],
-            "title" => a.title = format!("A sentence. {}", "é".repeat(120)),
+            "summary" => session_answer.summary = format!("A sentence. {}", "é".repeat(1200)),
+            "goals" => session_answer.goals = format!("A sentence. {}", "é".repeat(600)),
+            "next" => {
+                session_answer.next = vec![String::from("Keep this bullet"), "é".repeat(1000)]
+            }
+            "title" => session_answer.title = format!("A sentence. {}", "é".repeat(120)),
             _ => unreachable!(),
         }
-        let models = fixed(Ok(a));
+        let models = fixed(Ok(session_answer));
 
         let passes = setup.run(&models);
 
@@ -871,28 +882,30 @@ fn repeated_segment_misses_are_repaired_without_changing_sealed_history() {
             line("assistant", "a-2", "Done."),
         ]);
         setup.mark_due();
-        let mut a = answer();
-        a.new[0].starts_at = String::from("u-2");
+        let mut session_answer = answer();
+        session_answer.new[0].starts_at = String::from("u-2");
         match case {
             "open-length" => {
-                let segment = a.new.remove(0);
-                a.open = Some(SegmentAnswer {
+                let segment = session_answer.new.remove(0);
+                session_answer.open = Some(SegmentAnswer {
                     heading: segment.heading,
                     text: format!("Keep this sentence. {}", "é".repeat(900)),
                     topics: segment.topics,
                     related: segment.related,
                 });
             }
-            "new-length" => a.new[0].text = format!("Keep this sentence. {}", "é".repeat(900)),
-            "old-start" | "overlap-start" => a.new[0].starts_at = String::from("a-1"),
-            "outside-start" => a.new[0].starts_at = String::from("missing"),
+            "new-length" => {
+                session_answer.new[0].text = format!("Keep this sentence. {}", "é".repeat(900))
+            }
+            "old-start" | "overlap-start" => session_answer.new[0].starts_at = String::from("a-1"),
+            "outside-start" => session_answer.new[0].starts_at = String::from("missing"),
             "overflow-start" => {
-                a.new[0].starts_at = String::from("a-1");
-                a.new[0].text = "é".repeat(890);
+                session_answer.new[0].starts_at = String::from("a-1");
+                session_answer.new[0].text = "é".repeat(890);
             }
             _ => unreachable!(),
         }
-        let models = fixed(Ok(a));
+        let models = fixed(Ok(session_answer));
 
         let passes = setup.run(&models);
 
@@ -951,10 +964,10 @@ fn a_fixed_answer_can_omit_open_without_changing_its_content() {
     let before = setup.ctx.store().session(&id).unwrap().record.log[0].clone();
     setup.append(&[line("user", "u-2", "More on levels.")]);
     setup.mark_due();
-    let mut a = answer();
-    a.open = None;
-    a.new.clear();
-    let models = fixed(Ok(a));
+    let mut session_answer = answer();
+    session_answer.open = None;
+    session_answer.new.clear();
+    let models = fixed(Ok(session_answer));
 
     assert_eq!(setup.run(&models)[0].result, "written");
 
@@ -975,7 +988,7 @@ fn session_end_with_nothing_new_marks_the_record_final_without_a_model() {
     setup
         .ctx
         .store()
-        .update_control(|s| control::mark_final(s, &id))
+        .update_control(|state| control::mark_final(state, &id))
         .unwrap();
     let models = fixed(Ok(answer()));
     let passes = setup.run(&models);
@@ -1006,7 +1019,7 @@ fn check_interrupted_pass(hook_marked: bool) {
     setup.write(
         ON,
         &(0..41)
-            .map(|n| line("user", &format!("u-{n}"), "Another turn."))
+            .map(|count| line("user", &format!("u-{count}"), "Another turn."))
             .collect::<Vec<_>>(),
     );
     setup.switch_on();
@@ -1066,15 +1079,15 @@ fn invalid_segment_answers_retry_once_with_the_refusal_and_preserve_the_record()
         line("assistant", "a-2", "Another message."),
     ]);
     let valid = || {
-        let mut a = answer();
-        let s = a.new.remove(0);
-        a.open = Some(SegmentAnswer {
-            heading: s.heading,
-            text: s.text,
-            topics: s.topics,
-            related: s.related,
+        let mut session_answer = answer();
+        let answer = session_answer.new.remove(0);
+        session_answer.open = Some(SegmentAnswer {
+            heading: answer.heading,
+            text: answer.text,
+            topics: answer.topics,
+            related: answer.related,
         });
-        a
+        session_answer
     };
     let new = |id: &str| NewSegmentAnswer {
         starts_at: id.to_owned(),
@@ -1084,44 +1097,44 @@ fn invalid_segment_answers_retry_once_with_the_refusal_and_preserve_the_record()
         related: Vec::new(),
     };
     let mut cases = Vec::new();
-    let mut a = valid();
-    a.open.as_mut().unwrap().text = format!("{}\n# Injected", "é".repeat(901));
-    cases.push((a, "seal it and start a new segment"));
-    let mut a = valid();
-    a.open.as_mut().unwrap().heading = "h".repeat(81);
-    cases.push((a, "segment heading"));
-    let mut a = valid();
-    a.new = vec![new("outside")];
-    a.new[0].topics = vec![String::from("Invalid Topic")];
-    cases.push((a, "outside the window"));
-    let mut a = valid();
-    a.new = vec![new("outside"), new("outside")];
-    cases.push((a, "outside the window"));
-    let mut a = valid();
-    a.new = vec![new("a-2"), new("u-2")];
-    cases.push((a, "transcript order"));
-    let mut a = valid();
-    a.new = vec![new("u-2"), new("u-2")];
-    cases.push((a, "distinct"));
-    let mut a = valid();
-    a.summary = format!("{}\n## Injected", "s".repeat(1201));
-    cases.push((a, "Summary"));
-    let mut a = valid();
-    a.goals = format!("{}\n## Injected", "g".repeat(601));
-    cases.push((a, "Goals"));
-    let mut a = valid();
-    a.next = vec!["n".repeat(999)];
-    a.topics = vec![String::from("Invalid Topic")];
-    cases.push((a, "next"));
-    let mut a = valid();
-    a.open.as_mut().unwrap().text.clear();
-    cases.push((a, "1-900"));
-    let mut a = valid();
-    a.open.as_mut().unwrap().text = String::from("# Injected heading");
-    cases.push((a, "heading line"));
-    let mut a = valid();
-    a.new = vec![new("u-2"); 4];
-    cases.push((a, "at most 3"));
+    let mut invalid = valid();
+    invalid.open.as_mut().unwrap().text = format!("{}\n# Injected", "é".repeat(901));
+    cases.push((invalid, "seal it and start a new segment"));
+    let mut invalid = valid();
+    invalid.open.as_mut().unwrap().heading = "h".repeat(81);
+    cases.push((invalid, "segment heading"));
+    let mut invalid = valid();
+    invalid.new = vec![new("outside")];
+    invalid.new[0].topics = vec![String::from("Invalid Topic")];
+    cases.push((invalid, "outside the window"));
+    let mut invalid = valid();
+    invalid.new = vec![new("outside"), new("outside")];
+    cases.push((invalid, "outside the window"));
+    let mut invalid = valid();
+    invalid.new = vec![new("a-2"), new("u-2")];
+    cases.push((invalid, "transcript order"));
+    let mut invalid = valid();
+    invalid.new = vec![new("u-2"), new("u-2")];
+    cases.push((invalid, "distinct"));
+    let mut invalid = valid();
+    invalid.summary = format!("{}\n## Injected", "s".repeat(1201));
+    cases.push((invalid, "Summary"));
+    let mut invalid = valid();
+    invalid.goals = format!("{}\n## Injected", "g".repeat(601));
+    cases.push((invalid, "Goals"));
+    let mut invalid = valid();
+    invalid.next = vec!["n".repeat(999)];
+    invalid.topics = vec![String::from("Invalid Topic")];
+    cases.push((invalid, "next"));
+    let mut invalid = valid();
+    invalid.open.as_mut().unwrap().text.clear();
+    cases.push((invalid, "1-900"));
+    let mut invalid = valid();
+    invalid.open.as_mut().unwrap().text = String::from("# Injected heading");
+    cases.push((invalid, "heading line"));
+    let mut invalid = valid();
+    invalid.new = vec![new("u-2"); 4];
+    cases.push((invalid, "at most 3"));
     for (bad, reason) in cases {
         let models = fixed(Ok(bad));
         let report = drive(&setup.ctx, &models, &[ON.parse().unwrap()], false);
@@ -1149,20 +1162,20 @@ fn new_segments_derive_ranges_and_sealed_text_is_absent_from_later_requests() {
         line("assistant", "a-2", "Second thread."),
         line("user", "u-3", "Third thread."),
     ];
-    for (i, turn) in turns.iter_mut().enumerate() {
-        turn["timestamp"] = json!(format!("2026-11-03T06:0{}:00Z", i + 1));
+    for (index, turn) in turns.iter_mut().enumerate() {
+        turn["timestamp"] = json!(format!("2026-11-03T06:0{}:00Z", index + 1));
     }
     setup.append(&turns);
     setup.mark_due();
-    let mut a = answer();
-    a.new.clear();
-    a.open = Some(SegmentAnswer {
+    let mut session_answer = answer();
+    session_answer.new.clear();
+    session_answer.open = Some(SegmentAnswer {
         heading: String::from("First thread"),
         text: String::from("UNIQUE SEALED FIRST TEXT"),
         topics: Vec::new(),
         related: Vec::new(),
     });
-    a.new = ["a-2", "u-3"]
+    session_answer.new = ["a-2", "u-3"]
         .map(|id| NewSegmentAnswer {
             starts_at: id.to_owned(),
             heading: format!("Thread {id}"),
@@ -1171,7 +1184,7 @@ fn new_segments_derive_ranges_and_sealed_text_is_absent_from_later_requests() {
             related: vec![String::from("repo:scribe")],
         })
         .to_vec();
-    assert_eq!(setup.run(&fixed(Ok(a)))[0].result, "written");
+    assert_eq!(setup.run(&fixed(Ok(session_answer)))[0].result, "written");
     let record = setup
         .ctx
         .store()
@@ -1205,9 +1218,9 @@ fn new_segments_derive_ranges_and_sealed_text_is_absent_from_later_requests() {
     let models = fixed(Ok(answer()));
     setup.run(&models);
     let asked = models.asked.borrow();
-    let p = asked[0].previous.as_ref().unwrap();
-    assert_eq!(p.sealed.len(), 2);
-    assert_eq!(p.open.as_ref().unwrap().text, "Body u-3");
+    let record = asked[0].previous.as_ref().unwrap();
+    assert_eq!(record.sealed.len(), 2);
+    assert_eq!(record.open.as_ref().unwrap().text, "Body u-3");
     assert!(!asked[0].prompt().contains("UNIQUE SEALED FIRST TEXT"));
     assert!(!asked[0].prompt().contains("Body a-2"));
     assert!(asked[0].prompt().contains("First thread"));
@@ -1231,7 +1244,7 @@ fn windows_seal_at_the_configured_limit_and_the_last_final_window() {
         setup.write(
             ON,
             &(0..7)
-                .map(|i| line("user", &format!("m-{i}"), "Work."))
+                .map(|index| line("user", &format!("m-{index}"), "Work."))
                 .collect::<Vec<_>>(),
         );
         setup.switch_on();
@@ -1250,7 +1263,7 @@ fn windows_seal_at_the_configured_limit_and_the_last_final_window() {
             setup
                 .ctx
                 .store()
-                .update_control(|s| control::mark_final(s, &ON.parse().unwrap()))
+                .update_control(|state| control::mark_final(state, &ON.parse().unwrap()))
                 .unwrap();
         }
         let models = fixed(Ok(answer()));
@@ -1279,7 +1292,7 @@ fn windows_seal_at_the_configured_limit_and_the_last_final_window() {
             record
                 .log
                 .iter()
-                .filter(|s| s.state == scribe_core::SegmentState::Sealed)
+                .filter(|segment| segment.state == scribe_core::SegmentState::Sealed)
                 .count()
         );
         assert_eq!(models.asked.borrow().len(), 7);
@@ -1486,8 +1499,9 @@ fn a_failed_activity_moves_the_run_on_with_the_failure_code() {
     setup
         .ctx
         .store()
-        .update_control(|s| {
-            s.sessions
+        .update_control(|state| {
+            state
+                .sessions
                 .get_mut(&ON.parse().unwrap())
                 .unwrap()
                 .retry_after = None;
@@ -1524,7 +1538,7 @@ fn the_first_window_starts_after_the_deadline_and_no_later_session_does() {
     setup
         .ctx
         .store()
-        .update_control(|s| control::switch(s, &other, &Switch::On, setup.ctx.now()))
+        .update_control(|state| control::switch(state, &other, &Switch::On, setup.ctx.now()))
         .unwrap();
     let past = setup.ctx.now().unix_timestamp() - 1;
     let prepared = prepare_step(&setup.ctx, json!({"deadline_epoch_s": past}));

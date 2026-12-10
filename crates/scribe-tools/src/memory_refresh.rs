@@ -24,7 +24,7 @@ mod cursor_serde {
         deserializer: D,
     ) -> Result<Option<(OffsetDateTime, String)>, D::Error> {
         let wire = Option::<RefreshCursor>::deserialize(deserializer)?;
-        Ok(wire.map(|c| (c.at, c.session)))
+        Ok(wire.map(|cursor| (cursor.at, cursor.session)))
     }
 }
 

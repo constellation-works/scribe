@@ -335,7 +335,7 @@ fn write_pass_candidates(
         // a linked record still matches and its links are merged below.
         let mut loaded = tx.sessions().loaded()?;
         let current = loaded.take(session).transpose()?;
-        if current.as_ref().map(|c| c.updated) != expected
+        if current.as_ref().map(|record| record.updated) != expected
             || parts
                 .expected_switch
                 .is_some_and(|switch| loaded.control.get(session) != Some(switch))
@@ -347,7 +347,7 @@ fn write_pass_candidates(
         let pending = loaded
             .control
             .get(session)
-            .map(|c| c.pending_links.clone())
+            .map(|control| control.pending_links.clone())
             .unwrap_or_default();
         let mut record = record;
         let mut claims = ClaimsWritten::default();
@@ -358,12 +358,12 @@ fn write_pass_candidates(
                 for sealed in current
                     .log
                     .iter()
-                    .filter(|s| s.state == crate::SegmentState::Sealed)
+                    .filter(|segment| segment.state == crate::SegmentState::Sealed)
                 {
-                    if record.segment(sealed.n.get()) != Some(sealed) {
+                    if record.segment(sealed.number.get()) != Some(sealed) {
                         return Err(Error::SealedSegmentChanged {
                             id: session.clone(),
-                            n: sealed.n.get(),
+                            number: sealed.number.get(),
                         });
                     }
                 }
@@ -389,9 +389,13 @@ fn write_pass_candidates(
                 for sealed in current
                     .log
                     .into_iter()
-                    .filter(|s| s.state == crate::SegmentState::Sealed)
+                    .filter(|segment| segment.state == crate::SegmentState::Sealed)
                 {
-                    if let Some(segment) = record.log.iter_mut().find(|s| s.n == sealed.n) {
+                    if let Some(segment) = record
+                        .log
+                        .iter_mut()
+                        .find(|segment| segment.number == sealed.number)
+                    {
                         *segment = sealed;
                     }
                 }
@@ -432,7 +436,8 @@ fn write_pass_candidates(
                 // strand its remainder. A live catalog also clears retry
                 // backoff: the hooks take it from here.
                 if matches!(kind, PassWrite::Checkpoint | PassWrite::CatalogLive)
-                    && let Some(control) = state.sessions.get_mut(session).filter(|c| c.on)
+                    && let Some(control) =
+                        state.sessions.get_mut(session).filter(|control| control.on)
                 {
                     control.due = true;
                     if matches!(kind, PassWrite::CatalogLive) {
@@ -445,7 +450,7 @@ fn write_pass_candidates(
                     && !pending.is_empty()
                     && let Some(control) = state.sessions.get_mut(session)
                 {
-                    control.pending_links.retain(|l| !pending.contains(l));
+                    control.pending_links.retain(|link| !pending.contains(link));
                 }
                 match kind {
                     PassWrite::Settle(ran_final) => {
@@ -498,7 +503,7 @@ fn open_candidates(
         .sessions()
         .control()?
         .get(&record.id)
-        .is_some_and(|c| c.on)
+        .is_some_and(|control| control.on)
     {
         return Ok(ClaimsWritten::default());
     }
@@ -532,19 +537,25 @@ fn open_candidates(
     }
     let mut open = proposals
         .iter()
-        .filter(|p| p.kind == ProposalKind::Candidate && p.state == ProposalState::Open)
+        .filter(|proposal| {
+            proposal.kind == ProposalKind::Candidate && proposal.state == ProposalState::Open
+        })
         .count();
     let mut ids: Vec<_> = entries
         .iter()
-        .map(|e| e.id.clone())
+        .map(|entry| entry.id.clone())
         .chain(
             proposals
                 .iter()
-                .filter(|p| p.kind == ProposalKind::Candidate)
-                .map(|p| p.older.clone()),
+                .filter(|proposal| proposal.kind == ProposalKind::Candidate)
+                .map(|proposal| proposal.older.clone()),
         )
         .collect();
-    let mut next = proposals.iter().map(|p| p.id.number()).max().unwrap_or(0);
+    let mut next = proposals
+        .iter()
+        .map(|proposal| proposal.id.number())
+        .max()
+        .unwrap_or(0);
     let mut changed = false;
     let (mut proposed, mut written) = (0_usize, Vec::<EntryId>::new());
     for claim in drafts {
@@ -608,7 +619,7 @@ fn open_candidates(
             || draft.evidence.is_some()
             || proposals
                 .iter()
-                .filter_map(|p| p.candidate.as_ref())
+                .filter_map(|proposal| proposal.candidate.as_ref())
                 .any(|prior| claim_covers(&candidate_says(prior), &says))
         {
             continue;
@@ -623,7 +634,7 @@ fn open_candidates(
             {
                 continue;
             }
-            let Some(outcome) = checked_outcome(claim, &|s| redactor.mask(s)) else {
+            let Some(outcome) = checked_outcome(claim, &|text| redactor.mask(text)) else {
                 continue;
             };
             let id = EntryId::next_in(&draft.tag, &ids);
@@ -652,7 +663,7 @@ fn open_candidates(
         next = number;
         let id: ProposalId = format!("p-{next}")
             .parse()
-            .map_err(|e| Error::corrupt(tx.proposals().path(), e))?;
+            .map_err(|error| Error::corrupt(tx.proposals().path(), error))?;
         let older = EntryId::next_in(&draft.tag, &ids);
         ids.push(older.clone());
         let mut proposal = Proposal {

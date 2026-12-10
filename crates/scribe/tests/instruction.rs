@@ -171,8 +171,8 @@ fn each_check_refuses_with_its_code_and_changes_nothing() {
         "instruction_mismatch",
     ] {
         assert!(
-            audit.lines().any(|l| {
-                let line: Value = serde_json::from_str(l).unwrap();
+            audit.lines().any(|other_line| {
+                let line: Value = serde_json::from_str(other_line).unwrap();
                 line["error_code"] == code
             }),
             "{code} is audited"
@@ -478,7 +478,7 @@ fn instructed_retire_hides_daniels_entry_and_keeps_its_text() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|e| e["id"].as_str().unwrap())
+        .map(|entry| entry["id"].as_str().unwrap())
         .collect();
     assert!(!ids.contains(&"preferences-1"), "{ids:?}");
     assert!(ids.contains(&"decisions-2"), "{ids:?}");

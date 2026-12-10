@@ -1,8 +1,8 @@
 #[test]
 fn a_pass_keeps_the_windows_typed_turns_for_search_kind_message() {
-    let s = Setup::new();
+    let setup = Setup::new();
     let quote = "Let us keep the merge queue for agent pull requests.";
-    s.write(
+    setup.write(
         ON,
         &[
             line("user", "u-1", quote),
@@ -16,10 +16,10 @@ fn a_pass_keeps_the_windows_typed_turns_for_search_kind_message() {
             ),
         ],
     );
-    s.answer(&candidate_answer(quote, "u-1", "preferences"));
-    s.scribe("/scribe on");
-    s.pass_session(ON);
-    let db = s.fx.root().join("scribe.db");
+    setup.answer(&candidate_answer(quote, "u-1", "preferences"));
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
+    let db = setup.fx.root().join("scribe.db");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -27,7 +27,9 @@ fn a_pass_keeps_the_windows_typed_turns_for_search_kind_message() {
         assert_eq!(mode, 0o600);
     }
     let search = |terms: &str| -> Value {
-        s.fx.check(Cli(&["search", terms, "--kind", "message", "--json"]), Json)
+        setup
+            .fx
+            .check(Cli(&["search", terms, "--kind", "message", "--json"]), Json)
     };
     let found = search("merge");
     assert_eq!(found["total"], 1, "{found}");
@@ -42,17 +44,18 @@ fn a_pass_keeps_the_windows_typed_turns_for_search_kind_message() {
         "Here is the old helper: It can go."
     );
     // The default kinds are entries and sessions: no message hit.
-    let default: Value = s.fx.check(Cli(&["search", "merge", "--json"]), Json);
+    let default: Value = setup.fx.check(Cli(&["search", "merge", "--json"]), Json);
     assert!(
         default["hits"]
             .as_array()
             .unwrap()
             .iter()
-            .all(|h| h["kind"] != "message"),
+            .all(|hook| hook["kind"] != "message"),
         "{default}"
     );
-    let plain =
-        s.fx.check(Cli(&["search", "merge", "--kind", "message"]), Text);
+    let plain = setup
+        .fx
+        .check(Cli(&["search", "merge", "--kind", "message"]), Text);
     assert!(plain.contains("session:s-1"), "{plain}");
 
     // A read-only copy of the store, without the -wal and -shm files, is
@@ -60,13 +63,13 @@ fn a_pass_keeps_the_windows_typed_turns_for_search_kind_message() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let copy = s.fx.elsewhere("copy");
-        copy_store_preserving_modes(&s.fx, &copy);
+        let copy = setup.fx.elsewhere("copy");
+        copy_store_preserving_modes(&setup.fx, &copy);
         std::fs::remove_file(copy.join("scribe.db-wal")).unwrap();
         std::fs::remove_file(copy.join("scribe.db-shm")).unwrap();
         std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o500)).unwrap();
         let copy_arg = copy.display().to_string();
-        let out = s.fx.check(
+        let out = setup.fx.check(
             Cli(&["--root", &copy_arg, "search", "merge", "--kind", "message"]),
             Success,
         );
@@ -82,18 +85,18 @@ fn a_pass_keeps_the_windows_typed_turns_for_search_kind_message() {
 
 #[test]
 fn an_empty_default_search_names_the_stored_messages_that_match() {
-    let s = Setup::new();
+    let setup = Setup::new();
     // The word is only in a turn he typed: no entry or session holds it.
     let quote = "Keep the quartzlark rollout note out of the release.";
-    s.write(ON, &[line("user", "u-1", quote)]);
-    s.answer(&candidate_answer(quote, "u-1", "preferences"));
-    s.scribe("/scribe on");
-    s.pass_session(ON);
+    setup.write(ON, &[line("user", "u-1", quote)]);
+    setup.answer(&candidate_answer(quote, "u-1", "preferences"));
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
     let json = |out: &Output| -> Value { serde_json::from_slice(&out.stdout).unwrap() };
 
     // The default search finds no entry or session, and its last stderr line
     // names the messages and the command that lists them.
-    let found = s.fx.check(Cli(&["search", "quartzlark"]), Success);
+    let found = setup.fx.check(Cli(&["search", "quartzlark"]), Success);
     assert!(found.stdout.is_empty(), "{}", text(&found.stdout));
     let stderr = text(&found.stderr);
     let hint = stderr.lines().last().unwrap();
@@ -109,19 +112,20 @@ fn an_empty_default_search_names_the_stored_messages_that_match() {
     );
     #[cfg(unix)]
     assert_message_hint_replays(
-        &s.fx,
+        &setup.fx,
         hint,
         "1 stored message(s) match, and no entry or session does: ",
         "quartzlark",
     );
-    let listed = json(&s.fx.check(
+    let listed = json(&setup.fx.check(
         Cli(&["search", "quartzlark", "--kind", "message", "--json"]),
         Success,
     ));
     assert_eq!(listed["total"], 1, "{listed}");
     assert_eq!(listed["hits"][0]["message"], "u-1", "{listed}");
     let default_json = json(
-        &s.fx
+        &setup
+            .fx
             .check(Cli(&["search", "quartzlark", "--json"]), Success),
     );
     assert_eq!(default_json["hits"], json!([]), "{default_json}");
@@ -129,7 +133,7 @@ fn an_empty_default_search_names_the_stored_messages_that_match() {
 
     // The count takes the same filters, so a project with no such message
     // gets no hint.
-    let other = s.fx.check(
+    let other = setup.fx.check(
         Cli(&["search", "quartzlark", "--project", "orbit"]),
         Success,
     );
@@ -139,16 +143,17 @@ fn an_empty_default_search_names_the_stored_messages_that_match() {
     );
 
     // With no matching message, the output and the JSON are unchanged.
-    let none = s.fx.check(Cli(&["search", "zzznomatch"]), Success);
+    let none = setup.fx.check(Cli(&["search", "zzznomatch"]), Success);
     assert_eq!(text(&none.stderr), "no records match \"zzznomatch\"\n");
     let none_json = json(
-        &s.fx
+        &setup
+            .fx
             .check(Cli(&["search", "zzznomatch", "--json"]), Success),
     );
     assert!(none_json.get("message_matches").is_none(), "{none_json}");
 
     // An entry that holds the word answers the default search, so no hint.
-    s.fx.check(
+    setup.fx.check(
         Cli(&[
             "entry",
             "add",
@@ -161,28 +166,34 @@ fn an_empty_default_search_names_the_stored_messages_that_match() {
         Success,
     );
     let answered = json(
-        &s.fx
+        &setup
+            .fx
             .check(Cli(&["search", "quartzlark", "--json"]), Success),
     );
     assert_eq!(answered["total"], 1, "{answered}");
     assert!(answered.get("message_matches").is_none(), "{answered}");
     assert!(
-        !text(&s.fx.check(Cli(&["search", "quartzlark"]), Success).stderr)
-            .contains("stored message")
+        !text(
+            &setup
+                .fx
+                .check(Cli(&["search", "quartzlark"]), Success)
+                .stderr
+        )
+        .contains("stored message")
     );
 }
 
 #[test]
 fn a_message_hint_beside_a_hidden_match_names_only_the_visible_entries_and_sessions() {
-    let s = Setup::new();
+    let setup = Setup::new();
     // The word is in a turn he typed, and in a retired entry: the default
     // search finds no visible entry or session, so the hint names the message.
     let quote = "Keep the quartzlark rollout note out of the release.";
-    s.write(ON, &[line("user", "u-1", quote)]);
-    s.answer(&candidate_answer(quote, "u-1", "preferences"));
-    s.scribe("/scribe on");
-    s.pass_session(ON);
-    let added: Value = s.fx.check(
+    setup.write(ON, &[line("user", "u-1", quote)]);
+    setup.answer(&candidate_answer(quote, "u-1", "preferences"));
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
+    let added: Value = setup.fx.check(
         Cli(&[
             "entry",
             "add",
@@ -196,7 +207,7 @@ fn a_message_hint_beside_a_hidden_match_names_only_the_visible_entries_and_sessi
         Json,
     );
     let id = added["id"].as_str().unwrap();
-    s.fx.check(
+    setup.fx.check(
         Cli(&[
             "entry",
             "retire",
@@ -209,14 +220,14 @@ fn a_message_hint_beside_a_hidden_match_names_only_the_visible_entries_and_sessi
         Success,
     );
 
-    let found = s.fx.check(Cli(&["search", "quartzlark"]), Success);
+    let found = setup.fx.check(Cli(&["search", "quartzlark"]), Success);
     assert!(found.stdout.is_empty(), "{}", text(&found.stdout));
     let stderr = text(&found.stderr);
     let hidden = concat!(
         "1 hidden record(s) also match: superseded or retired entries, or inactive sessions; ",
         "--include-hidden shows them",
     );
-    assert!(stderr.lines().any(|l| l == hidden), "{stderr}");
+    assert!(stderr.lines().any(|line| line == hidden), "{stderr}");
     let hint = stderr.lines().last().unwrap();
     let command = hint
         .strip_prefix("1 stored message(s) match, and no visible entry or session does: ")
@@ -230,7 +241,7 @@ fn a_message_hint_beside_a_hidden_match_names_only_the_visible_entries_and_sessi
     );
     #[cfg(unix)]
     assert_message_hint_replays(
-        &s.fx,
+        &setup.fx,
         hint,
         "1 stored message(s) match, and no visible entry or session does: ",
         "quartzlark",
@@ -238,13 +249,15 @@ fn a_message_hint_beside_a_hidden_match_names_only_the_visible_entries_and_sessi
     assert!(!stderr.contains("and no entry or session does"), "{stderr}");
 
     // The count is the same JSON key, and it names the visible message.
-    let json: Value = s.fx.check(Cli(&["search", "quartzlark", "--json"]), Json);
+    let json: Value = setup
+        .fx
+        .check(Cli(&["search", "quartzlark", "--json"]), Json);
     assert_eq!(json["total"], 0, "{json}");
     assert_eq!(json["hits"], json!([]), "{json}");
     assert_eq!(json["message_matches"], 1, "{json}");
 
     // Showing the hidden entry answers the search, so the hint goes.
-    let shown = s.fx.check(
+    let shown = setup.fx.check(
         Cli(&["search", "quartzlark", "--include-hidden", "--json"]),
         Success,
     );
@@ -260,19 +273,19 @@ fn a_message_hint_beside_a_hidden_match_names_only_the_visible_entries_and_sessi
 
 #[test]
 fn a_message_search_hint_keeps_its_root_filters_and_dash_leading_terms() {
-    let s = Setup::new();
+    let setup = Setup::new();
     let quote = "Keep the quartzlark rollout note out of the release.";
-    s.write(ON, &[line("user", "u-1", quote)]);
-    s.answer(&candidate_answer(quote, "u-1", "preferences"));
-    s.scribe("/scribe on");
-    s.pass_session(ON);
+    setup.write(ON, &[line("user", "u-1", quote)]);
+    setup.answer(&candidate_answer(quote, "u-1", "preferences"));
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
 
     // Move the populated fixture store to a nondefault root with spaces so
     // the suggested command must preserve both the selected root and quote it.
-    let root = s.fx.elsewhere("selected store");
-    std::fs::rename(s.fx.root(), &root).unwrap();
+    let root = setup.fx.elsewhere("selected store");
+    std::fs::rename(setup.fx.root(), &root).unwrap();
     let root_arg = root.display().to_string();
-    let search = s.fx.check(
+    let search = setup.fx.check(
         Cli(&[
             "--root",
             &root_arg,
@@ -304,7 +317,7 @@ fn a_message_search_hint_keeps_its_root_filters_and_dash_leading_terms() {
     );
 
     // Execute the hinted command with JSON inserted before its terminator.
-    let listed: Value = s.fx.check(
+    let listed: Value = setup.fx.check(
         Cli(&[
             "--root",
             &root_arg,
@@ -339,7 +352,7 @@ fn a_message_search_hint_keeps_its_root_filters_and_dash_leading_terms() {
                 .unwrap(),
             "-quartzlark",
         );
-        let out = replay_hint(&s.fx, &command, None, true);
+        let out = replay_hint(&setup.fx, &command, None, true);
         assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
         let shell_listed: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(shell_listed["total"], 1, "{shell_listed}");
@@ -353,28 +366,28 @@ fn a_message_hint_replays_when_the_temp_dir_holds_a_separator() {
     const DEFAULT: &str = "1 stored message(s) match, and no entry or session does: ";
     // Every path in this fixture holds the literal " -- " that a replay must
     // not take for its terminator, whatever TMPDIR is.
-    let s = Setup::in_fixture(Fixture::with_dir_prefix("scratch -- "));
+    let setup = Setup::in_fixture(Fixture::with_dir_prefix("scratch -- "));
     let quote = "Keep the quartzlark rollout note out of the release.";
-    s.write(ON, &[line("user", "u-1", quote)]);
-    s.answer(&candidate_answer(quote, "u-1", "preferences"));
-    s.scribe("/scribe on");
-    s.pass_session(ON);
+    setup.write(ON, &[line("user", "u-1", quote)]);
+    setup.answer(&candidate_answer(quote, "u-1", "preferences"));
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
 
     // The default root is printed as one quoted word that holds the separator.
-    let found = s.fx.check(Cli(&["search", "quartzlark"]), Success);
+    let found = setup.fx.check(Cli(&["search", "quartzlark"]), Success);
     let stderr = text(&found.stderr);
     let hint = stderr.lines().last().unwrap();
     assert!(
         hint.contains("--root='") && hint.contains("scratch -- "),
         "{hint}"
     );
-    assert_message_hint_replays(&s.fx, hint, DEFAULT, "quartzlark");
+    assert_message_hint_replays(&setup.fx, hint, DEFAULT, "quartzlark");
 
     // The explicit root is printed the same way.
-    let root = s.fx.elsewhere("selected store");
-    std::fs::rename(s.fx.root(), &root).unwrap();
+    let root = setup.fx.elsewhere("selected store");
+    std::fs::rename(setup.fx.root(), &root).unwrap();
     let root_arg = root.display().to_string();
-    let search = s.fx.check(
+    let search = setup.fx.check(
         Cli(&[
             "--root",
             &root_arg,
@@ -393,24 +406,24 @@ fn a_message_hint_replays_when_the_temp_dir_holds_a_separator() {
     let stderr = text(&search.stderr);
     let hint = stderr.lines().last().unwrap();
     assert!(hint.contains("scratch -- "), "{hint}");
-    assert_message_hint_replays(&s.fx, hint, DEFAULT, "-quartzlark");
+    assert_message_hint_replays(&setup.fx, hint, DEFAULT, "-quartzlark");
 }
 
 #[cfg(unix)]
 #[test]
 fn a_message_search_hint_replays_unusual_roots_without_terminal_controls() {
     for root_name in ["-selected", "control-\u{1}", "newline-\n", "c1-\u{85}"] {
-        let s = Setup::new();
+        let setup = Setup::new();
         let quote = "Keep the quartzlark rollout note out of the release.";
-        s.write(ON, &[line("user", "u-1", quote)]);
-        s.answer(&candidate_answer(quote, "u-1", "preferences"));
-        s.scribe("/scribe on");
-        s.pass_session(ON);
+        setup.write(ON, &[line("user", "u-1", quote)]);
+        setup.answer(&candidate_answer(quote, "u-1", "preferences"));
+        setup.scribe("/scribe on");
+        setup.pass_session(ON);
 
-        let root = s.fx.elsewhere(root_name);
-        std::fs::rename(s.fx.root(), &root).unwrap();
+        let root = setup.fx.elsewhere(root_name);
+        std::fs::rename(setup.fx.root(), &root).unwrap();
         let parent = root.parent().unwrap();
-        let search = search_relative_root(&s.fx, parent, root_name, "-quartzlark");
+        let search = search_relative_root(&setup.fx, parent, root_name, "-quartzlark");
         assert!(search.status.success(), "{}", text(&search.stderr));
         let stderr = text(&search.stderr);
         let hint = stderr
@@ -423,7 +436,7 @@ fn a_message_search_hint_replays_unusual_roots_without_terminal_controls() {
             .unwrap();
         assert!(!hint.chars().any(char::is_control), "{hint:?}");
         let command = json_before_terminator(hint, "-quartzlark");
-        let replay = replay_hint(&s.fx, &command, Some(parent), true);
+        let replay = replay_hint(&setup.fx, &command, Some(parent), true);
         assert!(replay.status.success(), "{}", text(&replay.stderr));
         let listed: Value = serde_json::from_slice(&replay.stdout).unwrap();
         assert_eq!(listed["total"], 1, "{root_name:?}: {listed}");
@@ -434,12 +447,12 @@ fn a_message_search_hint_replays_unusual_roots_without_terminal_controls() {
 #[test]
 fn a_message_search_hint_replays_a_project_with_an_apostrophe() {
     let json = |out: &Output| -> Value { serde_json::from_slice(&out.stdout).unwrap() };
-    let s = Setup::new();
+    let setup = Setup::new();
     // A project is the cwd's basename, so this transcript names it with an
     // apostrophe, which a POSIX shell reads as an opening quote.
     let project = "editor's-project";
     let quote = "Keep the quartzlark rollout note out of the release.";
-    s.write(
+    setup.write(
         ON,
         &[
             json!({"type": "user", "uuid": "u-1", "timestamp": "2026-11-03T06:00:00Z",
@@ -447,11 +460,11 @@ fn a_message_search_hint_replays_a_project_with_an_apostrophe() {
                  "message": {"role": "user", "content": quote}}),
         ],
     );
-    s.answer(&candidate_answer(quote, "u-1", "preferences"));
-    s.scribe("/scribe on");
-    s.pass_session(ON);
+    setup.answer(&candidate_answer(quote, "u-1", "preferences"));
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
 
-    let search = s.fx.check(
+    let search = setup.fx.check(
         Cli(&["search", "quartzlark", "--project", project]),
         Success,
     );
@@ -463,7 +476,7 @@ fn a_message_search_hint_replays_a_project_with_an_apostrophe() {
     );
 
     // The direct argv search is the reference the replayed hint must match.
-    let direct = json(&s.fx.check(
+    let direct = json(&setup.fx.check(
         Cli(&[
             "search",
             "quartzlark",
@@ -489,7 +502,7 @@ fn a_message_search_hint_replays_a_project_with_an_apostrophe() {
                 .unwrap(),
             "quartzlark",
         );
-        let out = replay_hint(&s.fx, &command, None, true);
+        let out = replay_hint(&setup.fx, &command, None, true);
         assert_eq!(
             out.status.code(),
             Some(0),

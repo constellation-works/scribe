@@ -42,10 +42,10 @@ pub fn show<E>(
     let view = match super::session_view(&ctx.store.read(), &id) {
         Ok(view) => view,
         Err(crate::Error::SessionNotFound { .. }) if !handoffs.is_empty() => {
-            if let Some(n) = segment {
+            if let Some(other_count) = segment {
                 return Err(ReadError::SegmentNotFound {
                     session: id,
-                    n: n.get(),
+                    number: other_count.get(),
                     count: 0,
                 });
             }
@@ -59,12 +59,12 @@ pub fn show<E>(
         }
         Err(err) => return Err(err.into()),
     };
-    if let Some(n) = segment
-        && view.record.segment(n.get()).is_none()
+    if let Some(other_count) = segment
+        && view.record.segment(other_count.get()).is_none()
     {
         return Err(ReadError::SegmentNotFound {
             session: view.record.id.clone(),
-            n: n.get(),
+            number: other_count.get(),
             count: view.record.log.len(),
         });
     }

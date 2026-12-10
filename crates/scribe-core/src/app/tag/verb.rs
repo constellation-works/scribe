@@ -98,7 +98,7 @@ impl TagVerbs for Store {
         }
         let (merged, _) = configured
             .merge_store(&tags)
-            .map_err(|e| refusal(WriteRefusal::TagConflict, e.to_string()))?;
+            .map_err(|error| refusal(WriteRefusal::TagConflict, error.to_string()))?;
         let mut defs = merged
             .tags()
             .iter()
@@ -106,7 +106,8 @@ impl TagVerbs for Store {
             .cloned()
             .collect::<Vec<_>>();
         defs.push(tag.definition());
-        TagTable::new(defs).map_err(|e| refusal(WriteRefusal::TagConflict, e.to_string()))?;
+        TagTable::new(defs)
+            .map_err(|error| refusal(WriteRefusal::TagConflict, error.to_string()))?;
         Ok(())
     }
 
@@ -128,14 +129,14 @@ impl TagVerbs for Store {
                 ));
             }
             let mut tags = tx.tags().all()?;
-            let i = tags
+            let index = tags
                 .iter()
-                .position(|t| &t.name == name)
+                .position(|tag| &tag.name == name)
                 .ok_or_else(|| refusal(WriteRefusal::TagNotFound, "no store tag with that name"))?;
-            let before = tags[i].clone();
-            let tag = &mut tags[i];
+            let before = tags[index].clone();
+            let tag = &mut tags[index];
             tag.aliases
-                .retain(|a| configured.resolve(a.as_str()).is_none());
+                .retain(|name| configured.resolve(name.as_str()).is_none());
             if let Some(description) = patching.description {
                 check_description(&description)?;
                 tag.description = redactor.mask(&description);
@@ -156,15 +157,16 @@ impl TagVerbs for Store {
             let result = tag.clone();
             let mut defs = configured
                 .merge_store(&tx.tags().all()?)
-                .map_err(|e| refusal(WriteRefusal::TagConflict, e.to_string()))?
+                .map_err(|error| refusal(WriteRefusal::TagConflict, error.to_string()))?
                 .0
                 .tags()
                 .iter()
-                .filter(|t| t.name != result.name)
+                .filter(|def| def.name != result.name)
                 .cloned()
                 .collect::<Vec<_>>();
             defs.push(result.definition());
-            TagTable::new(defs).map_err(|e| refusal(WriteRefusal::TagConflict, e.to_string()))?;
+            TagTable::new(defs)
+                .map_err(|error| refusal(WriteRefusal::TagConflict, error.to_string()))?;
             if changed {
                 tx.tags().put_all(&tags)?;
             }
@@ -193,7 +195,11 @@ fn check_new_tag<A: Access>(store: &Store, tags: Tags<'_, A>, tag: &StoreTag) ->
         };
         return Err(refusal(WriteRefusal::TagConflict, message));
     }
-    if tags.all()?.iter().any(|t| t.name == tag.name) {
+    if tags
+        .all()?
+        .iter()
+        .any(|store_tag| store_tag.name == tag.name)
+    {
         return Err(refusal(
             WriteRefusal::TagConflict,
             format!(
@@ -205,6 +211,6 @@ fn check_new_tag<A: Access>(store: &Store, tags: Tags<'_, A>, tag: &StoreTag) ->
     }
     let mut defs = tags.config()?.tags.tags().to_vec();
     defs.push(tag.definition());
-    TagTable::new(defs).map_err(|e| refusal(WriteRefusal::TagConflict, e.to_string()))?;
+    TagTable::new(defs).map_err(|error| refusal(WriteRefusal::TagConflict, error.to_string()))?;
     Ok(())
 }

@@ -177,7 +177,7 @@ pub fn command_text(original: &str) -> String {
         }
         Some(args)
     });
-    if let Some(args) = args.filter(|s| !s.contains('\n')) {
+    if let Some(args) = args.filter(|text| !text.contains('\n')) {
         let candidate = format!("/scribe {args}");
         if matches!(
             parse(&candidate),

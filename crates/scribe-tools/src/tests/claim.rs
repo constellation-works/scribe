@@ -212,7 +212,7 @@ fn a_stated_entry_covers_a_line_matching_its_quote() {
     stated.stated_by = Some(crate::record::Author::session_pass());
     let found = pass::covering_entry(std::slice::from_ref(&stated), quote, &tag, &project);
     assert_eq!(
-        found.map(|e| e.id.to_string()).as_deref(),
+        found.map(|entry| entry.id.to_string()).as_deref(),
         Some("preferences-1")
     );
     // A `quote` without `stated_by` (an agent's action entry) is not what

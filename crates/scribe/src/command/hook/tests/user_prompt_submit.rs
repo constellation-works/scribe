@@ -41,7 +41,7 @@ impl Setup {
                    "message": {"role": "assistant",
                                "content": [{"type": "text", "text": SPOKEN}]}}),
         ];
-        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
         let transcript = projects.join(format!("{SESSION}.jsonl"));
         std::fs::write(&transcript, text).unwrap();
         // Owner-only, as Claude Code writes it: the umask must not decide it.
@@ -114,7 +114,7 @@ impl Setup {
                    "timestamp": "2026-11-01T06:00:09Z",
                    "message": {"role": "user", "content": "agentorchid"}}),
         ];
-        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
         let path = self
             .dir
             .path()

@@ -35,8 +35,11 @@ pub fn repair(
         cut_field(field, text, max, &mut repairs);
     }
     let items = super::next_items(&answer.next);
-    let next_chars =
-        items.iter().map(|s| s.chars().count() + 2).sum::<usize>() + items.len().saturating_sub(1);
+    let next_chars = items
+        .iter()
+        .map(|text| text.chars().count() + 2)
+        .sum::<usize>()
+        + items.len().saturating_sub(1);
     if next_chars > BUDGETS.next {
         let mut kept = Vec::new();
         let mut chars = 0;
@@ -60,7 +63,10 @@ pub fn repair(
         answer.next = kept;
     }
 
-    let expected = request.previous.as_ref().and_then(|p| p.open.as_ref());
+    let expected = request
+        .previous
+        .as_ref()
+        .and_then(|previous| previous.open.as_ref());
     // Match check's tolerant unexpected-open conversion before repairing text
     // and ranges. Its segment count was checked above.
     if expected.is_none()
@@ -83,7 +89,7 @@ pub fn repair(
     let over_open = answer
         .open
         .as_ref()
-        .is_some_and(|s| s.text.trim().chars().count() > SEGMENT_CHARS);
+        .is_some_and(|answer| answer.text.trim().chars().count() > SEGMENT_CHARS);
     if let Some(open) = &mut answer.open {
         cut_field(
             "open segment text",
@@ -92,9 +98,9 @@ pub fn repair(
             &mut repairs,
         );
     }
-    for (i, segment) in answer.new.iter_mut().enumerate() {
+    for (other_index, segment) in answer.new.iter_mut().enumerate() {
         cut_field(
-            &format!("new segment {} text", i + 1),
+            &format!("new segment {} text", other_index + 1),
             &mut segment.text,
             SEGMENT_CHARS,
             &mut repairs,
@@ -102,25 +108,30 @@ pub fn repair(
     }
 
     let last_open = expected
-        .and_then(|s| s.last_message.as_ref())
-        .and_then(|id| conversation.iter().position(|m| &m.uuid == id));
-    let position = |uuid: &str| conversation.iter().position(|m| m.uuid == uuid);
-    let window_index = |uuid: &str| request.messages.iter().position(|m| m.uuid == uuid);
+        .and_then(|segment| segment.last_message.as_ref())
+        .and_then(|id| conversation.iter().position(|message| &message.uuid == id));
+    let position = |uuid: &str| conversation.iter().position(|message| message.uuid == uuid);
+    let window_index = |uuid: &str| {
+        request
+            .messages
+            .iter()
+            .position(|message| message.uuid == uuid)
+    };
     let follows =
-        |uuid: &str| last_open.is_none_or(|last| position(uuid).is_some_and(|i| i > last));
+        |uuid: &str| last_open.is_none_or(|last| position(uuid).is_some_and(|index| index > last));
     // Starts the final check accepts as they stand; a relocated segment must
     // land before them, so the transcript order the check enforces holds.
     let earliest_kept = answer
         .new
         .iter()
-        .filter(|s| follows(&s.starts_at))
-        .filter_map(|s| window_index(&s.starts_at))
+        .filter(|answer| follows(&answer.starts_at))
+        .filter_map(|answer| window_index(&answer.starts_at))
         .min();
     let mut kept = Vec::new();
     let mut relocated: Vec<NewSegmentAnswer> = Vec::new();
     let mut last_anchor = None;
     let mut forced_seal = false;
-    for (i, mut segment) in std::mem::take(&mut answer.new).into_iter().enumerate() {
+    for (index, mut segment) in std::mem::take(&mut answer.new).into_iter().enumerate() {
         if window_index(&segment.starts_at).is_some() && follows(&segment.starts_at) {
             kept.push(segment);
             continue;
@@ -142,16 +153,16 @@ pub fn repair(
                 merge_into(open, segment, continuation);
                 repairs.push(format!(
                     "repaired new segment {} starts_at: continued the open segment",
-                    i + 1
+                    index + 1
                 ));
                 continue;
             }
             // The first window message after the open segment's last message
             // that the check can place before every start it keeps.
-            let anchor = request.messages.iter().enumerate().find(|(at, m)| {
+            let anchor = request.messages.iter().enumerate().find(|(at, message)| {
                 last_anchor.is_none_or(|last| *at > last)
                     && earliest_kept.is_none_or(|kept| *at < kept)
-                    && follows(&m.uuid)
+                    && follows(&message.uuid)
             });
             let Some((at, first)) = anchor else {
                 // No start can hold this content: it ends the open segment at
@@ -161,7 +172,7 @@ pub fn repair(
                 forced_seal = true;
                 repairs.push(format!(
                     "repaired new segment {} starts_at: continued the open segment, cut at {boundary} boundary (budget {SEGMENT_CHARS} characters)",
-                    i + 1
+                    index + 1
                 ));
                 continue;
             };
@@ -170,7 +181,7 @@ pub fn repair(
             relocated.push(segment);
             repairs.push(format!(
                 "repaired new segment {} starts_at: opened at the first window message after the open segment",
-                i + 1
+                index + 1
             ));
             continue;
         }
@@ -184,7 +195,7 @@ pub fn repair(
         relocated.push(segment);
         repairs.push(format!(
             "repaired new segment {} starts_at: opened at the window's first message",
-            i + 1
+            index + 1
         ));
     }
     let mut new = relocated;
@@ -234,9 +245,9 @@ fn cut(text: &str, max: usize, sentence: bool) -> (String, &'static str) {
     let prefix: String = text.chars().take(max).collect();
     if sentence {
         let mut end = None;
-        for (i, c) in prefix.char_indices() {
-            if matches!(c, '.' | '!' | '?' | '。' | '！' | '？') {
-                let mut after = i + c.len_utf8();
+        for (index, ch) in prefix.char_indices() {
+            if matches!(ch, '.' | '!' | '?' | '。' | '！' | '？') {
+                let mut after = index + ch.len_utf8();
                 for closing in text[after..].chars() {
                     if !matches!(closing, '"' | '\'' | '”' | '’' | ')' | ']' | '}') {
                         break;
@@ -244,7 +255,7 @@ fn cut(text: &str, max: usize, sentence: bool) -> (String, &'static str) {
                     after += closing.len_utf8();
                 }
                 if after <= prefix.len()
-                    && (matches!(c, '。' | '！' | '？')
+                    && (matches!(ch, '。' | '！' | '？')
                         || text[after..].chars().next().is_none_or(char::is_whitespace))
                 {
                     end = Some(after);

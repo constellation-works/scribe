@@ -82,7 +82,7 @@ scope = "legacy archive and schema migration paths stay active pre-release until
 rule = "STD-04@2 §R10"
 decision = "docs/design/0-scribe/4_decisions.md#missing-gate-tools-warn-locally-and-fail-in-ci"
 kind = "waiver"
-scope = "local Makefile runs warn and skip or fall back when cargo-deny or cargo-nextest is missing (CI=true fails)"
+scope = "local Makefile runs warn and skip or fall back when cargo-deny, cargo-nextest, ruff or shfmt is missing (CI=true fails)"
 
 [[adopt.deviation]]
 rule = "STD-04@2 §R10"
@@ -140,31 +140,3 @@ rule = "STD-12@4 §R1"
 decision = "docs/design/0-scribe/4_decisions.md#std-124-gates-deferred-at-adoption-are-recorded-per-rule"
 kind = "waiver"
 scope = "plural names kept as toolchain, gate or data names: crates/scribe-tools (the crate name), crates/scribe/tests/goldens.rs and goldens/ (the make goldens gate and its golden files), tests/fixtures/ data trees, scripts/session-id-outcomes.json (a data file), and scripts/cleanup-branches.sh with its test (the make cleanup-branches target)"
-
-[[adopt.deviation]]
-rule = "STD-12@4 §R2"
-decision = "docs/design/0-scribe/4_decisions.md#std-124-gates-deferred-at-adoption-are-recorded-per-rule"
-kind = "debt"
-scope = "clippy::min_ident_chars across Rust crates and 173 one-letter bindings in scripts/ deferred pending cleanup"
-until = "ORB-34214"
-
-[[adopt.deviation]]
-rule = "STD-12@9 §R3"
-decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
-kind = "debt"
-scope = "no Python/shell formatter gate configured in CI yet (STD-12@9 step 5b)"
-until = "ORB-34214"
-
-[[adopt.deviation]]
-rule = "STD-12@9 §R4"
-decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
-kind = "debt"
-scope = "3 missing post-docstring/post-import blank lines in scripts/*.py (STD-12@9 step 5b)"
-until = "ORB-34214"
-
-[[adopt.deviation]]
-rule = "STD-12@9 §R5"
-decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
-kind = "debt"
-scope = "408 lines exceeding 100 chars across 17 scripts/*.py and scripts/*.sh files (STD-12@9 step 5b)"
-until = "ORB-34214"

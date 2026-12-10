@@ -71,7 +71,7 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &SessionStartInput<'_>) -> Hoo
     let open = match ctx.store.read().proposals().all() {
         Ok(proposals) => proposals
             .iter()
-            .filter(|p| p.state == ProposalState::Open)
+            .filter(|proposal| proposal.state == ProposalState::Open)
             .count(),
         Err(err) => {
             tracing::warn!(%err, "cannot read the proposals; not reporting them");
@@ -83,8 +83,8 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &SessionStartInput<'_>) -> Hoo
         1 => Some(String::from(
             "scribe: 1 proposal to review — scribe proposal list",
         )),
-        n => Some(format!(
-            "scribe: {n} proposals to review — scribe proposal list"
+        count => Some(format!(
+            "scribe: {count} proposals to review — scribe proposal list"
         )),
     };
     let items = match ctx.store.read().entries().list(&crate::EntryFilter {
@@ -93,12 +93,12 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &SessionStartInput<'_>) -> Hoo
         ..crate::EntryFilter::default()
     }) {
         Ok(listed) => {
-            let n =
+            let count =
                 crate::brief::open_items(&listed.listing.items, None, &Default::default()).len();
-            (n > 0).then(|| {
+            (count > 0).then(|| {
                 format!(
-                    "scribe: {n} open {} for you",
-                    if n == 1 { "item" } else { "items" }
+                    "scribe: {count} open {} for you",
+                    if count == 1 { "item" } else { "items" }
                 )
             })
         }
@@ -388,7 +388,10 @@ fn stuck_line(counts: &BTreeMap<TagName, usize>) -> Option<String> {
     } else {
         format!("{hours} hours")
     };
-    let per_tag: Vec<String> = counts.iter().map(|(tag, n)| format!("{tag} {n}")).collect();
+    let per_tag: Vec<String> = counts
+        .iter()
+        .map(|(tag, count)| format!("{tag} {count}"))
+        .collect();
     let noun = if total == 1 { "entry" } else { "entries" };
     Some(format!(
         "scribe: {total} action {noun} not picked up after {age} ({}) — scribe entry list --tag <tag> --status active",

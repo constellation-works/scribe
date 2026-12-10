@@ -91,7 +91,7 @@ fn git_value(value: &str) -> String {
 
 fn basename(cwd: &Path) -> String {
     cwd.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
+        .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
 
@@ -121,7 +121,7 @@ fn read_metadata(path: &Path) -> io::Result<String> {
             "the Git metadata file is larger than the limit",
         ));
     }
-    String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 /// The git directory shared by every worktree of the repository holding
@@ -133,22 +133,25 @@ fn common_dir(cwd: &Path) -> Option<PathBuf> {
 fn git_dirs(cwd: &Path) -> Option<(PathBuf, PathBuf)> {
     let dot_git = cwd
         .ancestors()
-        .map(|d| d.join(".git"))
-        .find(|p| p.exists())?;
+        .map(|path| path.join(".git"))
+        .find(|path| path.exists())?;
     if dot_git.is_dir() {
         return Some((dot_git.clone(), dot_git));
     }
     // A worktree: `.git` is a file `gitdir: <dir>`, and `<dir>/commondir`
     // names the shared directory relative to it.
     let text = read_metadata(&dot_git).ok()?;
-    let gitdir = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
+    let gitdir = text
+        .lines()
+        .find_map(|line| line.strip_prefix("gitdir:"))?
+        .trim();
     let base = dot_git.parent()?;
     let gitdir = base.join(gitdir);
     let common = match read_metadata(&gitdir.join("commondir")) {
         Ok(common) => gitdir.join(common.trim()),
         // A missing `commondir` means the worktree's directory is the common
         // one; a present but unsafe one names nothing.
-        Err(e) if e.kind() == io::ErrorKind::NotFound => gitdir.clone(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => gitdir.clone(),
         Err(_) => return None,
     };
     Some((gitdir, common))

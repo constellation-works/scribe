@@ -21,7 +21,7 @@ impl MergeStore for TagTable {
         // An existing store tag named rules with alias rule predates the
         // shipped default. Keep its identity so its entries remain reachable.
         let legacy_rule = stored.iter().any(|tag| {
-            tag.name.as_str() == "rules" && tag.aliases.iter().any(|a| a.as_str() == "rule")
+            tag.name.as_str() == "rules" && tag.aliases.iter().any(|name| name.as_str() == "rule")
         }) && TagTable::shipped_rule()
             .is_some_and(|shipped| self.get(&shipped.name) == Some(&shipped));
         if legacy_rule {

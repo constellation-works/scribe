@@ -59,33 +59,33 @@ impl From<&TagSummary> for TagPayload {
             aliases: tag
                 .def
                 .as_ref()
-                .map(|d| strings(&d.aliases))
+                .map(|def| strings(&def.aliases))
                 .unwrap_or_default(),
             description: tag
                 .def
                 .as_ref()
-                .and_then(|d| d.description.as_deref().map(shown)),
+                .and_then(|def| def.description.as_deref().map(shown)),
             stale_after_days: tag
                 .def
                 .as_ref()
-                .and_then(|d| d.stale_after_days)
-                .map(|d| d.get()),
+                .and_then(|def| def.stale_after_days)
+                .map(|def| def.get()),
             configured: tag.source == Some("config"),
             entries: tag.entries,
             action: tag
                 .def
                 .as_ref()
-                .and_then(|d| d.action)
-                .map(|a| TagActionPayload {
-                    mode: a.mode(),
-                    require_quote: a.require_quote,
+                .and_then(|def| def.action)
+                .map(|action| TagActionPayload {
+                    mode: action.mode(),
+                    require_quote: action.require_quote,
                     retired: tag.retired,
                     rejected: tag.rejected,
                 }),
             route: tag
                 .def
                 .as_ref()
-                .and_then(|d| d.capture.route())
+                .and_then(|def| def.capture.route())
                 .map(scribe_core::CaptureRoute::as_str),
         }
     }
@@ -144,31 +144,32 @@ impl TagShowPayload {
     /// The payload for `def`, read from `source`, whose config file is
     /// `config_file`.
     pub(crate) fn new(def: &scribe_core::TagDef, source: &'static str, config_file: &str) -> Self {
-        let c = &def.capture;
+        let rules = &def.capture;
         Self {
             tag: def.name.to_string(),
             source,
             aliases: strings(&def.aliases),
             description: def.description.as_deref().map(shown),
             stale_after_days: def.stale_after_days.map(std::num::NonZeroU32::get),
-            action: def.action.map(|a| TagShowActionPayload {
-                mode: a.mode(),
-                require_quote: a.require_quote,
+            action: def.action.map(|action| TagShowActionPayload {
+                mode: action.mode(),
+                require_quote: action.require_quote,
             }),
             capture: CapturePayload {
-                from: c.from.as_ref().map(|r| r.value.as_str()),
-                route: c.route.as_ref().map(|r| r.value.as_str()),
-                triggers: c.triggers.as_ref().map(|r| r.value.clone()),
-                criteria: c.criteria.as_ref().map(|r| shown(&r.value)),
-                not: c.not.as_ref().map(|r| shown(&r.value)),
-                max_open: (c.max_open.is_some() || c.route.is_some()).then(|| c.max_open()),
+                from: rules.from.as_ref().map(|rule| rule.value.as_str()),
+                route: rules.route.as_ref().map(|rule| rule.value.as_str()),
+                triggers: rules.triggers.as_ref().map(|rule| rule.value.clone()),
+                criteria: rules.criteria.as_ref().map(|rule| shown(&rule.value)),
+                not: rules.not.as_ref().map(|rule| shown(&rule.value)),
+                max_open: (rules.max_open.is_some() || rules.route.is_some())
+                    .then(|| rules.max_open()),
                 origin: CaptureOriginPayload {
-                    from: OriginPayload::of(c.from.as_ref(), config_file),
-                    route: OriginPayload::of(c.route.as_ref(), config_file),
-                    triggers: OriginPayload::of(c.triggers.as_ref(), config_file),
-                    criteria: OriginPayload::of(c.criteria.as_ref(), config_file),
-                    not: OriginPayload::of(c.not.as_ref(), config_file),
-                    max_open: match (&c.max_open, &c.route) {
+                    from: OriginPayload::of(rules.from.as_ref(), config_file),
+                    route: OriginPayload::of(rules.route.as_ref(), config_file),
+                    triggers: OriginPayload::of(rules.triggers.as_ref(), config_file),
+                    criteria: OriginPayload::of(rules.criteria.as_ref(), config_file),
+                    not: OriginPayload::of(rules.not.as_ref(), config_file),
+                    max_open: match (&rules.max_open, &rules.route) {
                         (Some(rule), _) => OriginPayload::of(Some(rule), config_file),
                         (None, Some(_)) => OriginPayload::SHIPPED,
                         (None, None) => OriginPayload::of::<()>(None, config_file),
@@ -238,7 +239,7 @@ pub(crate) fn show<O: Write, E: Write>(
                 out,
                 "stale_after_days",
                 &tag.stale_after_days
-                    .map_or_else(|| "-".to_owned(), |d| d.to_string()),
+                    .map_or_else(|| "-".to_owned(), |day| day.to_string()),
             )?;
             let clock = out.clock();
             field(out, "created", &clock.time(tag.created))?;
@@ -275,122 +276,136 @@ fn tag_columns() -> Vec<Column> {
     ]
 }
 
-fn tag_row(t: &TagPayload) -> Vec<Cell> {
+fn tag_row(payload: &TagPayload) -> Vec<Cell> {
     vec![
         Cell {
-            text: t.name.clone(),
-            role: if t.configured {
+            text: payload.name.clone(),
+            role: if payload.configured {
                 Role::Neutral
             } else {
                 Role::Muted
             },
         },
-        Cell::plain(t.entries.to_string()),
+        Cell::plain(payload.entries.to_string()),
         Cell::plain(
-            t.stale_after_days
-                .map_or_else(|| String::from("-"), |d| d.to_string()),
+            payload
+                .stale_after_days
+                .map_or_else(|| String::from("-"), |day| day.to_string()),
         ),
-        Cell::plain(joined(&t.aliases)),
-        Cell::plain(one_line(t.description.as_deref().unwrap_or("-"))),
-        Cell::plain(t.source.unwrap_or("-").to_owned()),
-        Cell::plain(t.action.as_ref().map_or_else(
+        Cell::plain(joined(&payload.aliases)),
+        Cell::plain(one_line(payload.description.as_deref().unwrap_or("-"))),
+        Cell::plain(payload.source.unwrap_or("-").to_owned()),
+        Cell::plain(payload.action.as_ref().map_or_else(
             || String::from("-"),
-            |a| {
-                if a.require_quote {
-                    format!("{},quote", a.mode)
+            |action| {
+                if action.require_quote {
+                    format!("{},quote", action.mode)
                 } else {
-                    a.mode.to_owned()
+                    action.mode.to_owned()
                 }
             },
         )),
         Cell::plain(
-            t.action
+            payload
+                .action
                 .as_ref()
-                .map_or_else(|| String::from("-"), |a| a.retired.to_string()),
+                .map_or_else(|| String::from("-"), |action| action.retired.to_string()),
         ),
         Cell::plain(
-            t.action
+            payload
+                .action
                 .as_ref()
-                .map_or_else(|| String::from("-"), |a| a.rejected.to_string()),
+                .map_or_else(|| String::from("-"), |action| action.rejected.to_string()),
         ),
-        Cell::plain(t.route.unwrap_or("-").to_owned()),
+        Cell::plain(payload.route.unwrap_or("-").to_owned()),
     ]
 }
 
 /// `tag show`: the tag's settings, then each capture field with its value
 /// and origin. Plain is `<field>\t<value>\t<origin>` lines (origin `-` for
 /// a setting); the table aligns the same lines, labels first.
-fn tag_rules(out: &mut Detail, t: &TagShowPayload, table: bool) -> fmt::Result {
+fn tag_rules(out: &mut Detail, tag_show_payload: &TagShowPayload, table: bool) -> fmt::Result {
     let origin = origin_text;
-    let c = &t.capture;
-    let action = t.action.as_ref().map_or_else(
+    let payload = &tag_show_payload.capture;
+    let action = tag_show_payload.action.as_ref().map_or_else(
         || String::from("-"),
-        |a| {
-            if a.require_quote {
-                format!("{},quote", a.mode)
+        |action| {
+            if action.require_quote {
+                format!("{},quote", action.mode)
             } else {
-                a.mode.to_owned()
+                action.mode.to_owned()
             }
         },
     );
     let rows: Vec<(&str, String, String)> = vec![
-        ("tag", t.tag.clone(), String::from("-")),
-        ("source", t.source.to_owned(), String::from("-")),
-        ("aliases", joined(&t.aliases), String::from("-")),
+        ("tag", tag_show_payload.tag.clone(), String::from("-")),
+        (
+            "source",
+            tag_show_payload.source.to_owned(),
+            String::from("-"),
+        ),
+        (
+            "aliases",
+            joined(&tag_show_payload.aliases),
+            String::from("-"),
+        ),
         (
             "description",
-            one_line(t.description.as_deref().unwrap_or("-")),
+            one_line(tag_show_payload.description.as_deref().unwrap_or("-")),
             String::from("-"),
         ),
         (
             "stale_after_days",
-            t.stale_after_days
-                .map_or_else(|| String::from("-"), |d| d.to_string()),
+            tag_show_payload
+                .stale_after_days
+                .map_or_else(|| String::from("-"), |description| description.to_string()),
             String::from("-"),
         ),
         ("action", action, String::from("-")),
         (
             "from",
-            c.from.unwrap_or("-").to_owned(),
-            origin(&c.origin.from),
+            payload.from.unwrap_or("-").to_owned(),
+            origin(&payload.origin.from),
         ),
         (
             "route",
-            c.route.unwrap_or("-").to_owned(),
-            origin(&c.origin.route),
+            payload.route.unwrap_or("-").to_owned(),
+            origin(&payload.origin.route),
         ),
         (
             "triggers",
-            c.triggers.as_ref().map_or_else(
+            payload.triggers.as_ref().map_or_else(
                 || String::from("-"),
-                |t| {
-                    if t.is_empty() {
+                |trigger| {
+                    if trigger.is_empty() {
                         String::from("(none: the pass captures nothing)")
                     } else {
-                        t.iter()
-                            .map(|x| format!("{x:?}"))
+                        trigger
+                            .iter()
+                            .map(|phrase| format!("{phrase:?}"))
                             .collect::<Vec<_>>()
                             .join(", ")
                     }
                 },
             ),
-            origin(&c.origin.triggers),
+            origin(&payload.origin.triggers),
         ),
         (
             "criteria",
-            one_line(c.criteria.as_deref().unwrap_or("-")),
-            origin(&c.origin.criteria),
+            one_line(payload.criteria.as_deref().unwrap_or("-")),
+            origin(&payload.origin.criteria),
         ),
         (
             "not",
-            one_line(c.not.as_deref().unwrap_or("-")),
-            origin(&c.origin.not),
+            one_line(payload.not.as_deref().unwrap_or("-")),
+            origin(&payload.origin.not),
         ),
         (
             "max_open",
-            c.max_open
-                .map_or_else(|| String::from("-"), |n| n.to_string()),
-            origin(&c.origin.max_open),
+            payload
+                .max_open
+                .map_or_else(|| String::from("-"), |count| count.to_string()),
+            origin(&payload.origin.max_open),
         ),
     ];
     for (label, value, from) in rows {

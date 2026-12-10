@@ -39,9 +39,9 @@ impl RawTag {
         // An alias is a word Daniel types, so its case folds; a name is also
         // the entries directory, so it must already be lowercase.
         let word = |key: String, value: String| {
-            TagName::try_from(value).map_err(|e| ConfigError {
+            TagName::try_from(value).map_err(|error| ConfigError {
                 line: None,
-                message: format!("{key}: {e}"),
+                message: format!("{key}: {error}"),
             })
         };
         let key = format!("tags.{name}");
@@ -58,7 +58,7 @@ impl RawTag {
                 require_quote,
                 ask_first: self
                     .ask_first
-                    .unwrap_or_else(|| shipped_action.is_some_and(|a| a.ask_first)),
+                    .unwrap_or_else(|| shipped_action.is_some_and(|tag| tag.ask_first)),
             })
         } else {
             if self.ask_first.is_some() {
@@ -204,7 +204,7 @@ impl RawCapture {
             let mut seen: Vec<String> = Vec::new();
             for trigger in list {
                 crate::trigger::check(&trigger)
-                    .map_err(|e| refuse(span.clone(), format!("{key}.triggers: {e}")))?;
+                    .map_err(|error| refuse(span.clone(), format!("{key}.triggers: {error}")))?;
                 if !seen.contains(&trigger) {
                     seen.push(trigger);
                 }
@@ -238,7 +238,10 @@ impl RawCapture {
         if let Some(max_open) = self.max_open {
             let span = max_open.span();
             let value = NonZeroU32::new(*max_open.get_ref())
-                .filter(|n| usize::try_from(n.get()).is_ok_and(|n| n <= MAX_OPEN_CANDIDATES))
+                .filter(|other_count| {
+                    usize::try_from(other_count.get())
+                        .is_ok_and(|count| count <= MAX_OPEN_CANDIDATES)
+                })
                 .ok_or_else(|| {
                     refuse(
                         span.clone(),

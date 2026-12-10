@@ -7,8 +7,8 @@ artifact=$1
 version=$2
 asset=${artifact##*/}
 case "$artifact" in
-    /*) ;;
-    *) artifact="$PWD/$artifact" ;;
+  /*) ;;
+  *) artifact="$PWD/$artifact" ;;
 esac
 
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/scribe-test-install.XXXXXX")
@@ -19,17 +19,18 @@ fixture=$(cd "$fixture" && pwd -P)
 mkdir "$fixture/bin" "$fixture/assets"
 cp "$artifact" "$artifact.sha256" "$fixture/assets/"
 
-cat > "$fixture/bin/curl" <<'FETCH'
+cat >"$fixture/bin/curl" <<'FETCH'
 #!/bin/sh
 set -eu
 while [ "$1" != "--output" ]; do shift; done
 output=$2
 url=$3
+release=https://github.com/constellation-works/scribe/releases/download/"$EXPECTED_TAG"
 case "$url" in
-    https://github.com/constellation-works/scribe/releases/download/"$EXPECTED_TAG"/"$EXPECTED_ASSET")
+    "$release/$EXPECTED_ASSET")
         cp "$FIXTURE_ASSETS/${url##*/}" "$output"
         ;;
-    https://github.com/constellation-works/scribe/releases/download/"$EXPECTED_TAG"/"$EXPECTED_ASSET".sha256)
+    "$release/$EXPECTED_ASSET.sha256")
         if [ "${CURL_MODE:-download}" = interrupt ]; then
             kill -TERM "$PPID"
             exit 0
@@ -48,55 +49,62 @@ chmod +x "$fixture/bin/curl"
 mkdir "$fixture/bootstrap"
 mkdir "$fixture/bootstrap-tmp"
 mkdir "$fixture/home"
-printf 'caller installer\n' > "$fixture/bootstrap/install.sh"
-printf 'caller checksum\n' > "$fixture/bootstrap/install.sh.sha256"
-printf '#!/bin/sh\nprintf ran > "$BOOTSTRAP_MARKER"\n' > "$fixture/assets/install.sh"
+printf 'caller installer\n' >"$fixture/bootstrap/install.sh"
+printf 'caller checksum\n' >"$fixture/bootstrap/install.sh.sha256"
+printf '#!/bin/sh\nprintf ran > "$BOOTSTRAP_MARKER"\n' >"$fixture/assets/install.sh"
 if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum < "$fixture/assets/install.sh" | cut -d ' ' -f 1 > "$fixture/assets/install.sh.sha256"
+  sha256sum <"$fixture/assets/install.sh" | cut -d ' ' -f 1 >"$fixture/assets/install.sh.sha256"
 else
-    shasum -a 256 < "$fixture/assets/install.sh" | cut -d ' ' -f 1 > "$fixture/assets/install.sh.sha256"
+  shasum -a 256 <"$fixture/assets/install.sh" | cut -d ' ' -f 1 >"$fixture/assets/install.sh.sha256"
 fi
-awk '/^<summary>Install without npm<\/summary>$/ { quick=1; next } quick && /^```sh$/ { block=1; next } block && /^```$/ { exit } block { print }' README.md > "$fixture/bootstrap.sh"
-printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/scribe"
+awk \
+  '/^<summary>Install without npm<\/summary>$/ { quick=1; next } quick && /^```sh$/ { block=1; next } block && /^```$/ { exit } block { print }' \
+  README.md >"$fixture/bootstrap.sh"
+printf '#!/bin/sh\nexit 0\n' >"$fixture/bin/scribe"
 chmod +x "$fixture/bin/scribe"
 export BOOTSTRAP_MARKER="$fixture/bootstrap/ran"
 export HOME="$fixture/home"
 export PATH="$fixture/bin:$PATH"
 export EXPECTED_TAG=vX.Y.Z EXPECTED_ASSET=install.sh FIXTURE_ASSETS="$fixture/assets"
-(cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh "$fixture/bootstrap.sh")
+(cd "$fixture/bootstrap" &&
+  TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh "$fixture/bootstrap.sh")
 test -f "$BOOTSTRAP_MARKER"
 test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
+
 check_caller_files() {
-    test "$(cat "$fixture/bootstrap/install.sh")" = 'caller installer'
-    test "$(cat "$fixture/bootstrap/install.sh.sha256")" = 'caller checksum'
-    test "$(find "$fixture/bootstrap" -mindepth 1 | wc -l | tr -d ' ')" = 3
+  test "$(cat "$fixture/bootstrap/install.sh")" = 'caller installer'
+  test "$(cat "$fixture/bootstrap/install.sh.sha256")" = 'caller checksum'
+  test "$(find "$fixture/bootstrap" -mindepth 1 | wc -l | tr -d ' ')" = 3
 }
 check_caller_files
 
 # Interrupt the exact README entry point during its checksum download. The
 # installer is already staged, but the signal trap must still clean it up.
-printf 'not-run' > "$BOOTSTRAP_MARKER"
-if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=interrupt sh "$fixture/bootstrap.sh") > "$fixture/bootstrap-interrupted" 2>&1; then
-    printf 'Bootstrap succeeded after SIGTERM during the checksum download\n' >&2
-    exit 1
+printf 'not-run' >"$BOOTSTRAP_MARKER"
+if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=interrupt sh \
+  "$fixture/bootstrap.sh") >"$fixture/bootstrap-interrupted" 2>&1; then
+  printf 'Bootstrap succeeded after SIGTERM during the checksum download\n' >&2
+  exit 1
 fi
 test "$(cat "$BOOTSTRAP_MARKER")" = 'not-run'
 test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
-printf 'ran' > "$BOOTSTRAP_MARKER"
+printf 'ran' >"$BOOTSTRAP_MARKER"
 
-printf 'printf tampered > "$BOOTSTRAP_MARKER"\n' >> "$fixture/assets/install.sh"
-if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh "$fixture/bootstrap.sh") > "$fixture/bootstrap-error" 2>&1; then
-    printf 'Bootstrap accepted an invalid installer checksum\n' >&2
-    exit 1
+printf 'printf tampered > "$BOOTSTRAP_MARKER"\n' >>"$fixture/assets/install.sh"
+if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh \
+  "$fixture/bootstrap.sh") >"$fixture/bootstrap-error" 2>&1; then
+  printf 'Bootstrap accepted an invalid installer checksum\n' >&2
+  exit 1
 fi
 grep -F 'Installer SHA-256 mismatch' "$fixture/bootstrap-error"
 test "$(cat "$BOOTSTRAP_MARKER")" = ran
 test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
 check_caller_files
 mv "$fixture/assets/install.sh.sha256" "$fixture/assets/saved-checksum"
-if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh "$fixture/bootstrap.sh") > "$fixture/bootstrap-error" 2>&1; then
-    printf 'Bootstrap accepted a failed checksum download\n' >&2
-    exit 1
+if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh \
+  "$fixture/bootstrap.sh") >"$fixture/bootstrap-error" 2>&1; then
+  printf 'Bootstrap accepted a failed checksum download\n' >&2
+  exit 1
 fi
 test "$(cat "$BOOTSTRAP_MARKER")" = ran
 test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
@@ -113,22 +121,22 @@ cmp "$artifact" "$installed"
 # The receipt beside the binary holds the digest of what the installer wrote,
 # which is how `scribe update` knows it may replace it.
 if command -v sha256sum >/dev/null 2>&1; then
-    installed_digest=$(sha256sum < "$installed" | cut -d ' ' -f 1)
+  installed_digest=$(sha256sum <"$installed" | cut -d ' ' -f 1)
 else
-    installed_digest=$(shasum -a 256 < "$installed" | cut -d ' ' -f 1)
+  installed_digest=$(shasum -a 256 <"$installed" | cut -d ' ' -f 1)
 fi
 test "$(cat "$SCRIBE_INSTALL_DIR/.scribe-installed.sha256")" = "$installed_digest"
 
 # Invalid receipt destinations must be refused before replacing the binary.
 receipt="$SCRIBE_INSTALL_DIR/.scribe-installed.sha256"
-printf 'existing executable\n' > "$installed"
+printf 'existing executable\n' >"$installed"
 cp "$installed" "$fixture/prior-scribe"
-printf 'receipt symlink target\n' > "$fixture/receipt-target"
+printf 'receipt symlink target\n' >"$fixture/receipt-target"
 rm "$receipt"
 ln -s "$fixture/receipt-target" "$receipt"
-if sh install.sh "$version" > "$fixture/receipt-symlink-error" 2>&1; then
-    printf 'Installer accepted a symlink receipt destination\n' >&2
-    exit 1
+if sh install.sh "$version" >"$fixture/receipt-symlink-error" 2>&1; then
+  printf 'Installer accepted a symlink receipt destination\n' >&2
+  exit 1
 fi
 grep -F "refusing to replace $receipt" "$fixture/receipt-symlink-error"
 test -L "$receipt"
@@ -137,9 +145,9 @@ test "$(cat "$fixture/receipt-target")" = 'receipt symlink target'
 rm "$receipt"
 
 mkdir "$receipt"
-if sh install.sh "$version" > "$fixture/receipt-directory-error" 2>&1; then
-    printf 'Installer accepted a directory receipt destination\n' >&2
-    exit 1
+if sh install.sh "$version" >"$fixture/receipt-directory-error" 2>&1; then
+  printf 'Installer accepted a directory receipt destination\n' >&2
+  exit 1
 fi
 grep -F "refusing to replace $receipt" "$fixture/receipt-directory-error"
 test -d "$receipt"
@@ -147,7 +155,7 @@ cmp "$fixture/prior-scribe" "$installed"
 rmdir "$receipt"
 
 cp "$artifact" "$installed"
-printf '%s\n' "$installed_digest" > "$receipt"
+printf '%s\n' "$installed_digest" >"$receipt"
 
 # A separately held update lock must prevent the installer from replacing
 # either file. The parent holds it while the installer runs to completion.
@@ -196,7 +204,7 @@ chmod 0755 "$fixture/locked-parent"
 # errno for one path. The installer otherwise runs unchanged.
 perl_fault="$fixture/perl-fault"
 mkdir "$perl_fault"
-cat > "$perl_fault/ScribeFault.pm" <<'PERL'
+cat >"$perl_fault/ScribeFault.pm" <<'PERL'
 package ScribeFault;
 use strict;
 use warnings;
@@ -209,15 +217,18 @@ BEGIN {
             $! = ($ENV{SCRIBE_FAULT_ERRNO} // '') eq 'EACCES' ? EACCES() : EROFS();
             return 0;
         }
-        return @_ > 3 ? CORE::sysopen($_[0], $_[1], $_[2], $_[3]) : CORE::sysopen($_[0], $_[1], $_[2]);
+        return @_ > 3
+            ? CORE::sysopen($_[0], $_[1], $_[2], $_[3])
+            : CORE::sysopen($_[0], $_[1], $_[2]);
     };
 }
 
 1;
 PERL
+
 fault_install() {
-    SCRIBE_FAULT_ERRNO=$1 SCRIBE_FAULT_PATH=$2 SCRIBE_INSTALL_DIR=$3 \
-        PERL5OPT="-I$perl_fault -MScribeFault" sh install.sh "$version"
+  SCRIBE_FAULT_ERRNO=$1 SCRIBE_FAULT_PATH=$2 SCRIBE_INSTALL_DIR=$3 \
+    PERL5OPT="-I$perl_fault -MScribeFault" sh install.sh "$version"
 }
 
 # An absent legacy lock that cannot be created on a read-only filesystem is
@@ -232,28 +243,29 @@ test ! -e "$read_only/.scribe-install.lock"
 # An existing legacy lock is never skipped, whatever errno opening it fails
 # with. The installer refuses before writing, so the prior binary stays.
 for errno in EROFS EACCES; do
-    refused="$fixture/refused-$errno"
-    mkdir -p "$refused/bin"
-    printf 'prior\n' > "$refused/bin/scribe"
-    : > "$refused/.scribe-install.lock"
-    if fault_install "$errno" "$refused/.scribe-install.lock" "$refused/bin" > "$refused.log" 2>&1; then
-        printf 'Installer skipped an existing legacy lock that failed with %s\n' "$errno" >&2
-        exit 1
-    fi
-    grep -F 'cannot open installation lock' "$refused.log"
-    test "$(cat "$refused/bin/scribe")" = prior
-    test ! -e "$refused/bin/.scribe-installed.sha256"
+  refused="$fixture/refused-$errno"
+  mkdir -p "$refused/bin"
+  printf 'prior\n' >"$refused/bin/scribe"
+  : >"$refused/.scribe-install.lock"
+  if fault_install "$errno" "$refused/.scribe-install.lock" "$refused/bin" >"$refused.log" \
+    2>&1; then
+    printf 'Installer skipped an existing legacy lock that failed with %s\n' "$errno" >&2
+    exit 1
+  fi
+  grep -F 'cannot open installation lock' "$refused.log"
+  test "$(cat "$refused/bin/scribe")" = prior
+  test ! -e "$refused/bin/.scribe-installed.sha256"
 done
 
 # A symlink at the legacy path is unsafe rather than absent, so it is refused.
 symlinked="$fixture/symlinked-parent"
 mkdir -p "$symlinked/bin"
-printf 'prior\n' > "$symlinked/bin/scribe"
-printf 'elsewhere\n' > "$fixture/symlink-target"
+printf 'prior\n' >"$symlinked/bin/scribe"
+printf 'elsewhere\n' >"$fixture/symlink-target"
 ln -s "$fixture/symlink-target" "$symlinked/.scribe-install.lock"
-if SCRIBE_INSTALL_DIR="$symlinked/bin" sh install.sh "$version" > "$symlinked.log" 2>&1; then
-    printf 'Installer accepted a symlinked legacy lock\n' >&2
-    exit 1
+if SCRIBE_INSTALL_DIR="$symlinked/bin" sh install.sh "$version" >"$symlinked.log" 2>&1; then
+  printf 'Installer accepted a symlinked legacy lock\n' >&2
+  exit 1
 fi
 grep -F 'cannot open installation lock' "$symlinked.log"
 test "$(cat "$symlinked/bin/scribe")" = prior
@@ -265,27 +277,28 @@ system_uname=$(command -v uname)
 export SYSTEM_GREP="$system_grep" SYSTEM_UNAME="$system_uname"
 mkdir "$fixture/no-checksum-bin"
 cp "$fixture/bin/curl" "$fixture/no-checksum-bin/curl"
-cat > "$fixture/no-checksum-bin/grep" <<'WRAPPER'
+cat >"$fixture/no-checksum-bin/grep" <<'WRAPPER'
 #!/bin/sh
 exec "$SYSTEM_GREP" "$@"
 WRAPPER
-cat > "$fixture/no-checksum-bin/uname" <<'WRAPPER'
+cat >"$fixture/no-checksum-bin/uname" <<'WRAPPER'
 #!/bin/sh
 exec "$SYSTEM_UNAME" "$@"
 WRAPPER
 chmod +x "$fixture/no-checksum-bin/grep" "$fixture/no-checksum-bin/uname"
-if PATH="$fixture/no-checksum-bin" /bin/sh install.sh "$version" > "$fixture/missing-checksum-error" 2>&1; then
-    printf 'Installer accepted a PATH without a checksum utility\n' >&2
-    exit 1
+if PATH="$fixture/no-checksum-bin" /bin/sh install.sh "$version" \
+  >"$fixture/missing-checksum-error" 2>&1; then
+  printf 'Installer accepted a PATH without a checksum utility\n' >&2
+  exit 1
 fi
 grep -F 'sha256sum or shasum is required' "$fixture/missing-checksum-error"
 cmp "$artifact" "$installed"
 
 # A bad download must fail before replacing the previously installed binary.
-printf 'damaged\n' >> "$fixture/assets/$asset"
-if sh install.sh "$version" > "$fixture/error" 2>&1; then
-    printf 'Installer accepted an invalid checksum\n' >&2
-    exit 1
+printf 'damaged\n' >>"$fixture/assets/$asset"
+if sh install.sh "$version" >"$fixture/error" 2>&1; then
+  printf 'Installer accepted an invalid checksum\n' >&2
+  exit 1
 fi
 grep -F 'SHA-256 mismatch' "$fixture/error"
 cmp "$artifact" "$installed"

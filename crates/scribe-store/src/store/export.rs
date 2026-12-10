@@ -110,7 +110,7 @@ impl Store {
         let audit = cw_app::AuditLog::new(self.audit_root()?);
         let records = audit
             .read(cw_app::Cap::bytes(1024 * 1024 * 1024))
-            .map_err(|e| Error::from_audit(&audit.path(), e))?;
+            .map_err(|error| Error::from_audit(&audit.path(), error))?;
         let mut log = Vec::new();
         for record in records {
             let record = match record {
@@ -129,7 +129,8 @@ impl Store {
                 reason: legacy_now_reason(&record),
                 record: &record,
             };
-            serde_json::to_writer(&mut log, &row).map_err(|e| Error::corrupt(audit.path(), e))?;
+            serde_json::to_writer(&mut log, &row)
+                .map_err(|error| Error::corrupt(audit.path(), error))?;
             log.push(b'\n');
             out.audit_lines += 1;
         }
@@ -157,15 +158,15 @@ impl Store {
                 let mut tables: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
                 for (table, row) in rows {
                     let line = tables.entry(table).or_default();
-                    serde_json::to_writer(&mut *line, &row).map_err(|e| {
-                        Error::corrupt(target, format!("a row does not encode: {e}"))
+                    serde_json::to_writer(&mut *line, &row).map_err(|error| {
+                        Error::corrupt(target, format!("a row does not encode: {error}"))
                     })?;
                     line.push(b'\n');
                 }
                 let lines = |name: &str| {
-                    tables
-                        .get(name)
-                        .map_or(0, |b| b.iter().filter(|c| **c == b'\n').count())
+                    tables.get(name).map_or(0, |bytes| {
+                        bytes.iter().filter(|count| **count == b'\n').count()
+                    })
                 };
                 out.sessions = lines("sessions");
                 out.entries = lines("entries");
@@ -177,7 +178,11 @@ impl Store {
             None => {
                 let loaded = self.read().sessions().loaded()?;
                 let mut records = loaded.records;
-                records.sort_by(|a, b| a.started.cmp(&b.started).then_with(|| a.id.cmp(&b.id)));
+                records.sort_by(|left, right| {
+                    left.started
+                        .cmp(&right.started)
+                        .then_with(|| left.id.cmp(&right.id))
+                });
                 for record in &records {
                     let rel = format!(
                         "{SESSIONS_DIR}/{:04}/{:02}/{}{RECORD_EXT}",
@@ -195,7 +200,7 @@ impl Store {
                 )?;
                 out.sessions = records.len();
                 out.skipped
-                    .extend(loaded.skipped.into_iter().map(|(_, s)| s.path));
+                    .extend(loaded.skipped.into_iter().map(|(_, skipped)| skipped.path));
                 self.export_documents(target, &mut write, &mut out)?;
             }
         }
@@ -218,7 +223,7 @@ impl Store {
     ) -> Result<()> {
         let read = self.read();
         let (mut entries, skipped) = read.entries().all()?;
-        entries.sort_by(|a, b| a.id.cmp(&b.id));
+        entries.sort_by(|left, right| left.id.cmp(&right.id));
         for entry in &entries {
             let rel = format!(
                 "{ENTRIES_DIR}/{}/{}{RECORD_EXT}",
@@ -229,7 +234,8 @@ impl Store {
             write(rel, &bytes)?;
         }
         out.entries = entries.len();
-        out.skipped.extend(skipped.into_iter().map(|s| s.path));
+        out.skipped
+            .extend(skipped.into_iter().map(|skipped| skipped.path));
         let proposals = read.proposals().all()?;
         let path = target.join(PROPOSALS_FILE);
         write(
@@ -274,7 +280,7 @@ fn legacy_now_reason(record: &cw_app::Record) -> Option<&'static str> {
 fn prepare_target(target: &Path) -> Result<()> {
     match file::symlink_metadata(target)? {
         None => {
-            if let Some(parent) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
+            if let Some(parent) = target.parent().filter(|path| !path.as_os_str().is_empty()) {
                 file::create_dir_all(parent)?;
             }
             Ok(cw_fs::create_private_dir(target)?)
@@ -306,9 +312,9 @@ fn read_export(
 ) -> Result<DbExport> {
     let (found, _) = sqlite::read(root, |conn, version, path| {
         let sessions_moved =
-            session::moved(conn, version).map_err(|e| sqlite::db_error("read", path, e))?;
-        let docs_moved =
-            document_rows::moved(conn, version).map_err(|e| sqlite::db_error("read", path, e))?;
+            session::moved(conn, version).map_err(|error| sqlite::db_error("read", path, error))?;
+        let docs_moved = document_rows::moved(conn, version)
+            .map_err(|error| sqlite::db_error("read", path, error))?;
         let mut rows = Vec::new();
         if sessions_moved {
             rows.extend(session::export_rows(conn, version, path, session_tables)?);

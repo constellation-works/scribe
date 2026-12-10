@@ -46,7 +46,7 @@ pub(crate) fn file_store_items(root: &Path) -> Result<Vec<String>> {
     items.extend(
         file::list_root(root)?
             .into_iter()
-            .filter(|n| n.starts_with(".codex-") && n.ends_with(".lock")),
+            .filter(|name| name.starts_with(".codex-") && name.ends_with(".lock")),
     );
     let memory = root.join(crate::MEMORY_DIR);
     if cw_fs::inspect_dir(&memory)? {
@@ -91,17 +91,19 @@ fn document_has_content(root: &Path, name: &str) -> Result<bool> {
     }
     let bytes = file::read(&path)?;
     let value: serde_json::Value =
-        serde_json::from_slice(&bytes).map_err(|e| Error::corrupt(&path, e))?;
-    Ok(value
-        .as_object()
-        .is_some_and(|o| o.iter().any(|(k, v)| k != "format" && !is_empty(v))))
+        serde_json::from_slice(&bytes).map_err(|error| Error::corrupt(&path, error))?;
+    Ok(value.as_object().is_some_and(|object| {
+        object
+            .iter()
+            .any(|(key, value)| key != "format" && !is_empty(value))
+    }))
 }
 
 fn is_empty(value: &serde_json::Value) -> bool {
     match value {
         serde_json::Value::Null => true,
-        serde_json::Value::Array(a) => a.is_empty(),
-        serde_json::Value::Object(o) => o.is_empty(),
+        serde_json::Value::Array(items) => items.is_empty(),
+        serde_json::Value::Object(object) => object.is_empty(),
         serde_json::Value::Bool(_)
         | serde_json::Value::Number(_)
         | serde_json::Value::String(_) => false,

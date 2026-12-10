@@ -189,7 +189,7 @@ fn update_replaces_an_installer_binary_with_the_verified_release_and_converges_t
     );
     let mut left: Vec<_> = std::fs::read_dir(exe.parent().unwrap())
         .unwrap()
-        .map(|e| e.unwrap().file_name())
+        .map(|result| result.unwrap().file_name())
         .collect();
     left.sort();
     assert_eq!(

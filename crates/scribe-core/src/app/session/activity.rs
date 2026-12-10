@@ -69,15 +69,17 @@ pub struct ActivityWritten {
 pub fn parse_session_ref(raw: &str) -> Result<SessionRef, String> {
     let rest = raw.strip_prefix("session:").unwrap_or(raw);
     let (id, segment) = match rest.split_once('#') {
-        Some((id, n)) => {
-            let n = n.parse::<NonZeroU32>().map_err(|_| {
-                format!("invalid segment '{n}' in '{raw}': expected session:<id>#<n> with n from 1")
+        Some((id, name)) => {
+            let count = name.parse::<NonZeroU32>().map_err(|_| {
+                format!(
+                    "invalid segment '{name}' in '{raw}': expected session:<id>#<n> with n from 1"
+                )
             })?;
-            (id, Some(n))
+            (id, Some(count))
         }
         None => (rest, None),
     };
-    let id = id.parse::<SessionId>().map_err(|e| e.to_string())?;
+    let id = id.parse::<SessionId>().map_err(|error| error.to_string())?;
     Ok(SessionRef { id, segment })
 }
 
@@ -125,7 +127,10 @@ pub fn activate<E>(
         .read()
         .sessions()
         .resolve(&whole_session(&input.target)?)?;
-    let reason = input.reason.map(|r| reason("--reason", r)).transpose()?;
+    let reason = input
+        .reason
+        .map(|reply| reason("--reason", reply))
+        .transpose()?;
     let request = SetActive::Activate {
         by: Author::agent(input.author),
         reason,
@@ -171,8 +176,8 @@ fn write<E>(
 /// segment, since activity belongs to the whole session.
 fn whole_session<E>(target: &SessionRef) -> Result<SessionId, WriteError<E>> {
     match target.segment {
-        Some(n) => Err(WriteError::Usage(format!(
-            "'session:{}#{n}' names one segment; a session is activated or deactivated whole, so give session:{}",
+        Some(count) => Err(WriteError::Usage(format!(
+            "'session:{}#{count}' names one segment; a session is activated or deactivated whole, so give session:{}",
             target.id, target.id
         ))),
         None => Ok(target.id.clone()),
@@ -232,8 +237,10 @@ fn validated_cite<E>(ctx: &Ctx<'_, E>, text: &str) -> Result<String, WriteError<
         }
     };
     if text.starts_with("session:") {
-        let reference = parse_session_ref(text).map_err(|e| {
-            WriteError::Usage(format!("--cite '{text}' is not a session reference: {e}"))
+        let reference = parse_session_ref(text).map_err(|entry| {
+            WriteError::Usage(format!(
+                "--cite '{text}' is not a session reference: {entry}"
+            ))
         })?;
         let id = store
             .read()
@@ -242,13 +249,18 @@ fn validated_cite<E>(ctx: &Ctx<'_, E>, text: &str) -> Result<String, WriteError<
             .map_err(not_a_record)?;
         return match reference.segment {
             None => Ok(format!("session:{id}")),
-            Some(n) => {
+            Some(count) => {
                 let view = store.read().sessions().get(&id)?;
-                if view.record.log.iter().any(|segment| segment.n == n) {
-                    Ok(format!("session:{id}#{n}"))
+                if view
+                    .record
+                    .log
+                    .iter()
+                    .any(|segment| segment.number == count)
+                {
+                    Ok(format!("session:{id}#{count}"))
                 } else {
                     Err(WriteError::Usage(format!(
-                        "--cite '{text}' names segment {n}, but session {id} has {} segment(s)",
+                        "--cite '{text}' names segment {count}, but session {id} has {} segment(s)",
                         view.record.log.len()
                     )))
                 }

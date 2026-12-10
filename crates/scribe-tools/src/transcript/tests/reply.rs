@@ -48,7 +48,10 @@ fn read(lines: &[String]) -> Vec<Message> {
 }
 
 fn uuids(messages: &[Message]) -> Vec<&str> {
-    messages.iter().map(|m| m.uuid.as_str()).collect()
+    messages
+        .iter()
+        .map(|message| message.uuid.as_str())
+        .collect()
 }
 
 #[test]
@@ -94,7 +97,7 @@ fn a_turn_after_another_of_his_messages_takes_no_earlier_reply() {
         "the first message has no reply"
     );
     assert_eq!(
-        transcript::reply_before(&messages, "u-2").map(|m| m.uuid.as_str()),
+        transcript::reply_before(&messages, "u-2").map(|message| message.uuid.as_str()),
         Some("a-1"),
     );
     assert!(

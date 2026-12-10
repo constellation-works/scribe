@@ -42,20 +42,20 @@ impl RefusalCode for Settled {
     }
 }
 
-fn id(s: &str) -> EntryId {
-    s.parse().unwrap()
+fn id(text: &str) -> EntryId {
+    text.parse().unwrap()
 }
 
-fn pid(s: &str) -> ProposalId {
-    s.parse().unwrap()
+fn pid(text: &str) -> ProposalId {
+    text.parse().unwrap()
 }
 
 /// An active entry `id`, recorded `days` after T0, saying `content`.
 fn with(id: &str, days: i64, content: &str) -> Entry {
-    let mut e = entry(id, T0 + Duration::days(days));
-    e.content = content.to_owned();
-    e.said = format!("#scribe {}: {content}", e.tag);
-    e
+    let mut other_entry = entry(id, T0 + Duration::days(days));
+    other_entry.content = content.to_owned();
+    other_entry.said = format!("#scribe {}: {content}", other_entry.tag);
+    other_entry
 }
 
 fn cite() -> Cite {
@@ -70,7 +70,7 @@ fn cite() -> Cite {
 }
 
 fn proposal(
-    n: &str,
+    name: &str,
     kind: ProposalKind,
     older: &str,
     newer: Option<&str>,
@@ -86,7 +86,7 @@ fn proposal(
             text: String::from("the older words"),
         }],
     }
-    .into_proposal(pid(n), T0)
+    .into_proposal(pid(name), T0)
     .with_state(state)
 }
 
@@ -342,12 +342,12 @@ fn forget_clears_every_free_text_field_of_the_entry_and_its_candidates() {
     use crate::record::{Author, Label, Project};
     let mut entries = store();
     {
-        let e = &mut entries[0];
-        e.evidence = Some(String::from("task:ORB-1"));
-        e.as_of = Some(date!(2026 - 11 - 01));
-        e.quote = Some(String::from("quoted correction"));
-        e.retirement_reason = Some(String::from("because of the quoted words"));
-        e.window = Some(Window {
+        let entry = &mut entries[0];
+        entry.evidence = Some(String::from("task:ORB-1"));
+        entry.as_of = Some(date!(2026 - 11 - 01));
+        entry.quote = Some(String::from("quoted correction"));
+        entry.retirement_reason = Some(String::from("because of the quoted words"));
+        entry.window = Some(Window {
             turns: vec![WindowTurn {
                 role: Speaker::User,
                 message: None,
@@ -394,14 +394,14 @@ fn forget_clears_every_free_text_field_of_the_entry_and_its_candidates() {
         NOW,
     );
     assert_eq!(done, Settled::Forgotten(id("preferences-1")));
-    let e = &entries[0];
+    let entry = &entries[0];
     assert_eq!(
         (
-            &e.evidence,
-            &e.as_of,
-            &e.quote,
-            &e.retirement_reason,
-            &e.window
+            &entry.evidence,
+            &entry.as_of,
+            &entry.quote,
+            &entry.retirement_reason,
+            &entry.window
         ),
         (&None, &None, &None, &None, &None),
         "the entry keeps no forgotten words, evidence date, quote, window or reason"

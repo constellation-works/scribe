@@ -51,7 +51,7 @@ pub(crate) fn quote<E: PortError>(
 ) -> Result<(), WriteError<E>> {
     let session_refs: Vec<&Related> = related
         .iter()
-        .filter(|r| r.kind() == RelatedKind::Session)
+        .filter(|related| related.kind() == RelatedKind::Session)
         .collect();
     let sessions: Vec<SessionId> = if require_all_sessions {
         let mut parsed = Vec::with_capacity(session_refs.len());
@@ -70,7 +70,7 @@ pub(crate) fn quote<E: PortError>(
     } else {
         session_refs
             .iter()
-            .filter_map(|r| r.target().parse().ok())
+            .filter_map(|related| related.target().parse().ok())
             .collect()
     };
     if sessions.is_empty() {
@@ -147,7 +147,9 @@ pub(crate) fn self_refresh<E: PortError>(
     current: Option<&str>,
 ) -> Result<(), WriteError<E>> {
     let refuse = |kind, message: &str| -> WriteError<E> { refusal(kind, message.to_owned()) };
-    let target = related.iter().find(|r| r.kind() == RelatedKind::Session);
+    let target = related
+        .iter()
+        .find(|related| related.kind() == RelatedKind::Session);
     if mode.is_none() || current != target.map(Related::target) || current.is_none() {
         return Err(refuse(
             WriteRefusal::QuoteRequired,
@@ -155,7 +157,7 @@ pub(crate) fn self_refresh<E: PortError>(
         ));
     }
     let id = target
-        .and_then(|r| r.target().parse::<SessionId>().ok())
+        .and_then(|related| related.target().parse::<SessionId>().ok())
         .ok_or_else(|| refuse(WriteRefusal::QuoteRequired, "invalid refresh session"))?;
     // Walk launchers in metadata order with one budget and cycle guard. A
     // clear predecessor takes precedence over every launch edge at that node.
@@ -254,8 +256,8 @@ fn typed_sessions<'a, E: PortError>(
 ) -> impl Iterator<Item = Result<(SessionId, TypedTurns), WriteError<E>>> + 'a {
     related
         .iter()
-        .filter(|r| r.kind() == RelatedKind::Session)
-        .filter_map(|r| r.target().parse::<SessionId>().ok())
+        .filter(|related| related.kind() == RelatedKind::Session)
+        .filter_map(|related| related.target().parse::<SessionId>().ok())
         .filter_map(move |session| {
             let read = || -> Result<Option<(SessionId, TypedTurns)>, WriteError<E>> {
                 let Some(path) = locate(ctx, provider, &session).map_err(WriteError::Port)? else {
@@ -342,7 +344,10 @@ pub(crate) fn answer<E: PortError>(
     related: &[Related],
     quote: &str,
 ) -> Result<(SessionId, OffsetDateTime), WriteError<E>> {
-    if !related.iter().any(|r| r.kind() == RelatedKind::Session) {
+    if !related
+        .iter()
+        .any(|related| related.kind() == RelatedKind::Session)
+    {
         return Err(refusal(
             WriteRefusal::QuoteRequired,
             String::from(

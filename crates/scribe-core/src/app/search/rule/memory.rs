@@ -54,7 +54,7 @@ pub fn memory(query: &SearchQuery, corpus: MemoryCorpus<'_>) -> Result<Found, Se
     }
     let mut units: Vec<Unit> = Vec::new();
     for item in corpus.now {
-        let (status, label) = match item.closed.as_ref().map(|c| c.outcome) {
+        let (status, label) = match item.closed.as_ref().map(|closed| closed.outcome) {
             None => ("open", "now"),
             Some(outcome) => (outcome.as_str(), "now, closed"),
         };
@@ -91,7 +91,7 @@ pub fn memory(query: &SearchQuery, corpus: MemoryCorpus<'_>) -> Result<Found, Se
             .item
             .parse::<crate::memory::Stem>()
             .ok()
-            .and_then(|s| s.date());
+            .and_then(|stem| stem.date());
         let (title, text) = row.text.split_once('\n').unwrap_or((row.text.as_str(), ""));
         units.push(Unit {
             id: row.item.clone(),
@@ -104,18 +104,19 @@ pub fn memory(query: &SearchQuery, corpus: MemoryCorpus<'_>) -> Result<Found, Se
             at: row.removed_at,
         });
     }
-    units.retain(|u| {
-        u.date
-            .is_none_or(|d| query.dates.contains(d.midnight().assume_utc()))
+    units.retain(|unit| {
+        unit.date
+            .is_none_or(|date| query.dates.contains(date.midnight().assume_utc()))
     });
-    let by_tokens: Vec<(&[String], f64)> = units.iter().map(|u| (&u.tokens[..], 1.0)).collect();
+    let by_tokens: Vec<(&[String], f64)> =
+        units.iter().map(|unit| (&unit.tokens[..], 1.0)).collect();
     let scores = bm25_units(&by_tokens, &wanted);
     let mut ranked: Vec<(f64, &Unit)> = scores
         .into_iter()
         .zip(&units)
         .filter(|(score, _)| *score > 0.0)
         .collect();
-    ranked.sort_by(|(sa, a), (sb, b)| sb.total_cmp(sa).then_with(|| b.at.cmp(&a.at)));
+    ranked.sort_by(|(sa, left), (sb, right)| sb.total_cmp(sa).then_with(|| right.at.cmp(&left.at)));
     let total = ranked.len();
     let hits = ranked
         .into_iter()

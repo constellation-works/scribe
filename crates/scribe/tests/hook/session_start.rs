@@ -107,7 +107,10 @@ fn decision_and_open_item_markers_are_refused_before_a_model_call() {
         "{message}"
     );
     assert!(!fx.home().join("claude-stdin-0").exists());
-    let codes: Vec<Value> = audit(&fx).iter().map(|l| l["error_code"].clone()).collect();
+    let codes: Vec<Value> = audit(&fx)
+        .iter()
+        .map(|line| line["error_code"].clone())
+        .collect();
     assert_eq!(codes, vec![json!("unknown_tag"); 6]);
     assert!(entries(&fx).is_empty());
 }
@@ -164,7 +167,7 @@ fn a_config_that_declares_decisions_makes_it_work_like_any_config_tag() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| t["name"].as_str().unwrap())
+        .map(|tag| tag["name"].as_str().unwrap())
         .collect();
     assert!(names.contains(&"decisions"), "{names:?}");
 }
@@ -183,7 +186,7 @@ fn entries_under_decisions_in_a_store_without_that_tag_stay_readable_and_settlea
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["name"] == "decisions")
+        .find(|tag| tag["name"] == "decisions")
         .unwrap();
     assert_eq!(row["entries"], 2, "{row}");
     assert_eq!(row["configured"], false, "{row}");
@@ -368,20 +371,20 @@ fn a_fourth_marker_is_refused_too_many_marks() {
     hook_ok(&fx, "stop", &claude.payload("stop.json"));
     let marks = marks_json(&fx);
     assert_eq!(marks.len(), 4);
-    let fourth = marks.iter().find(|m| m["marker"] == 4).unwrap();
+    let fourth = marks.iter().find(|mark| mark["marker"] == 4).unwrap();
     assert_eq!(fourth["outcome"], "refused");
     assert_eq!(fourth["code"], "too_many_marks");
     assert!(
         marks
             .iter()
-            .filter(|m| m["marker"] != 4)
-            .all(|m| m["code"] == "agent_handoff"),
+            .filter(|mark| mark["marker"] != 4)
+            .all(|mark| mark["code"] == "agent_handoff"),
         "{marks:?}"
     );
     assert!(
         audit(&fx)
             .iter()
-            .any(|l| l["error_code"] == "too_many_marks")
+            .any(|line| line["error_code"] == "too_many_marks")
     );
 }
 
@@ -563,8 +566,8 @@ fn add_question(fx: &Fixture, project: &str, related: &[&str], question: &str) {
         "nothing",
         &project_arg,
     ];
-    for r in related {
-        args.extend(["--related", r]);
+    for reply in related {
+        args.extend(["--related", reply]);
     }
     args.push(question);
     fx.check(Cli(&args), Success);
@@ -685,10 +688,10 @@ fn a_linked_open_question_here_cues_its_open_proposals_in_brief_hook_list_and_sh
         .as_array()
         .unwrap()
         .iter()
-        .map(|e| {
+        .map(|entry| {
             (
-                e["id"].as_str().unwrap().to_owned(),
-                e["review_proposals"].clone(),
+                entry["id"].as_str().unwrap().to_owned(),
+                entry["review_proposals"].clone(),
             )
         })
         .collect();
@@ -700,10 +703,13 @@ fn a_linked_open_question_here_cues_its_open_proposals_in_brief_hook_list_and_sh
     );
     let rows = text(&plain.stdout);
     assert!(
-        rows.lines().any(|l| l.ends_with("\topen\tp-2,p-1")),
+        rows.lines().any(|line| line.ends_with("\topen\tp-2,p-1")),
         "{rows}"
     );
-    assert!(rows.lines().any(|l| l.ends_with("\topen\t-")), "{rows}");
+    assert!(
+        rows.lines().any(|line| line.ends_with("\topen\t-")),
+        "{rows}"
+    );
 
     // The expanded detail, from a directory of the item's project, and of another.
     let show = |dir: &std::path::Path, mode: &[&str]| -> String {
@@ -749,8 +755,8 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
     // eleventh linked open question in `review-project` past row 10, plus a
     // twelfth item answered in `other-project`.
     add_question(&fx, "other-project", &["proposal:p-2"], "Other 1?");
-    for n in 2..=10 {
-        add_question(&fx, "other-project", &[], &format!("Other {n}?"));
+    for count in 2..=10 {
+        add_question(&fx, "other-project", &[], &format!("Other {count}?"));
     }
     add_question(&fx, "review-project", &["proposal:p-1"], "Review past ten?");
     add_question(&fx, "other-project", &["proposal:p-2"], "Answered other?");
@@ -807,7 +813,7 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
         .unwrap_or_else(|| panic!("missing overflow line in:\n{brief_out}"));
     let advertised = overflow_line
         .strip_prefix("(+2 more: ")
-        .and_then(|s| s.strip_suffix(')'))
+        .and_then(|text| text.strip_suffix(')'))
         .unwrap();
     let advertised_args: Vec<&str> = advertised.split_whitespace().skip(1).collect();
     assert_eq!(advertised, expected_cmd);
@@ -827,7 +833,7 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
     assert_eq!(entries.len(), 12, "{list_json}");
     let by_id: std::collections::BTreeMap<&str, &Value> = entries
         .iter()
-        .map(|e| (e["id"].as_str().unwrap(), e))
+        .map(|entry| (entry["id"].as_str().unwrap(), entry))
         .collect();
     assert_eq!(by_id["open-item-11"]["project"], "review-project");
     assert_eq!(by_id["open-item-11"]["state"], "open");
@@ -852,19 +858,19 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
     assert!(
         plain
             .lines()
-            .any(|l| l.starts_with("open-item-11\t") && l.ends_with("\topen\tp-1")),
+            .any(|line| line.starts_with("open-item-11\t") && line.ends_with("\topen\tp-1")),
         "{plain}"
     );
     assert!(
         plain
             .lines()
-            .any(|l| l.starts_with("open-item-1\t") && l.ends_with("\topen\t-")),
+            .any(|line| line.starts_with("open-item-1\t") && line.ends_with("\topen\t-")),
         "{plain}"
     );
     assert!(
         plain
             .lines()
-            .any(|l| l.starts_with("open-item-12\t") && l.ends_with("\tanswered\t-")),
+            .any(|line| line.starts_with("open-item-12\t") && line.ends_with("\tanswered\t-")),
         "{plain}"
     );
 
@@ -883,8 +889,8 @@ fn brief_overflow_command_replays_shell_special_projects() {
         support::seed_open_claims(&fx.root(), 1, 1, "preferences");
         let other_dir = fx.elsewhere("other-project");
         std::fs::create_dir_all(&other_dir).unwrap();
-        for n in 1..=10 {
-            add_question(&fx, "other-project", &[], &format!("Other {n}?"));
+        for count in 1..=10 {
+            add_question(&fx, "other-project", &[], &format!("Other {count}?"));
         }
         add_question(&fx, project, &["proposal:p-1"], "Selected?");
         let project_arg = format!("--project={project}");
@@ -913,13 +919,16 @@ fn brief_overflow_command_replays_shell_special_projects() {
         );
         let entries = list["entries"].as_array().unwrap();
         assert_eq!(entries.len(), 11, "{project}: {list}");
-        let selected = entries.iter().find(|e| e["project"] == project).unwrap();
+        let selected = entries
+            .iter()
+            .find(|entry| entry["project"] == project)
+            .unwrap();
         assert_eq!(selected["review_proposals"], json!(["p-1"]));
         assert!(
             entries
                 .iter()
-                .filter(|e| e["project"] == "other-project")
-                .all(|e| e["review_proposals"] == json!([]))
+                .filter(|entry| entry["project"] == "other-project")
+                .all(|entry| entry["review_proposals"] == json!([]))
         );
     }
 }

@@ -81,9 +81,13 @@ def json_version(text):
 
 def marketplace_version(text):
     data = json.loads(text)
-    entries = [p for p in data.get("plugins", []) if p.get("name") == MARKETPLACE_PLUGIN]
+    entries = [
+        plugin for plugin in data.get("plugins", []) if plugin.get("name") == MARKETPLACE_PLUGIN
+    ]
     if len(entries) != 1:
-        raise ValueError(f"expected one plugins entry named {MARKETPLACE_PLUGIN!r}, found {len(entries)}")
+        raise ValueError(
+            f"expected one plugins entry named {MARKETPLACE_PLUGIN!r}, found {len(entries)}"
+        )
     return [entries[0]["version"]] if "version" in entries[0] else []
 
 
@@ -118,7 +122,9 @@ def lock_problems(text, expected):
     problems = []
     for name in SCRIBE_PACKAGES:
         label = f"Cargo.lock package {name}"
-        found = [e for e in entries if e.get("name") == [name] and "source" not in e]
+        found = [
+            entry for entry in entries if entry.get("name") == [name] and "source" not in entry
+        ]
         if len(found) != 1:
             problems.append(f"{label}: expected one workspace entry, found {len(found)}")
             continue
@@ -136,9 +142,14 @@ def report(problems, ok_message):
 
 
 def main(argv):
-    root = pathlib.Path(argv[1]) if len(argv) > 1 else pathlib.Path(__file__).resolve().parent.parent
+    root = (
+        pathlib.Path(argv[1]) if len(argv) > 1 else pathlib.Path(__file__).resolve().parent.parent
+    )
     if not root.is_dir():
-        print(f"release-versions: cannot check: root {str(root)!r} is not a directory", file=sys.stderr)
+        print(
+            f"release-versions: cannot check: root {str(root)!r} is not a directory",
+            file=sys.stderr,
+        )
         return 1
     try:
         expected = workspace_version(read(root, "Cargo.toml"))

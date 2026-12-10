@@ -114,14 +114,14 @@ impl<'s, A: Access> Memory<'s, A> {
         let dbv = row::memory_view(read.root)?;
         let file = files.profile_text()?;
         let profile = if dbv.open_journal {
-            dbv.latest.as_ref().map(|r| ProfileView {
-                text: r.content.clone(),
-                as_of: Some(r.created.date()),
+            dbv.latest.as_ref().map(|revision| ProfileView {
+                text: revision.content.clone(),
+                as_of: Some(revision.created.date()),
             })
         } else {
             file.map(|text| ProfileView {
                 text,
-                as_of: dbv.closed.as_ref().map(|r| r.created.date()),
+                as_of: dbv.closed.as_ref().map(|revision| revision.created.date()),
             })
         };
         Ok(MemoryView {
@@ -168,21 +168,22 @@ impl<'s, A: Access> Memory<'s, A> {
                 .ok_or_else(|| not_found(id, root));
         }
         let stem = bare(id);
-        if let Some(item) = view.now.into_iter().find(|n| n.stem.as_str() == stem) {
+        if let Some(item) = view.now.into_iter().find(|item| item.stem.as_str() == stem) {
             return Ok(MemoryShown::Now(item));
         }
         if let Some(item) = view
             .milestones
             .into_iter()
-            .find(|m| m.stem.as_str() == stem)
+            .find(|milestone| milestone.stem.as_str() == stem)
         {
             return Ok(MemoryShown::Milestone(item));
         }
-        if let Some(bad) = view.skipped.into_iter().find(|s| {
-            s.path
+        if let Some(bad) = view.skipped.into_iter().find(|skipped| {
+            skipped
+                .path
                 .file_stem()
-                .and_then(|s| s.to_str())
-                .is_some_and(|s| s == stem)
+                .and_then(|text| text.to_str())
+                .is_some_and(|text| text == stem)
         }) {
             return Err(bad.error);
         }
@@ -207,17 +208,17 @@ impl<'s, A: Access> Memory<'s, A> {
     /// # Errors
     ///
     /// `revision_not_found`, and store failures.
-    pub fn profile_revision(&self, n: i64) -> Result<ProfileRevision> {
-        row::revision_at(self.read_context().root, n)?
-            .map(|r| ProfileRevision {
-                n: r.n,
-                created: r.created,
-                content: r.content,
+    pub fn profile_revision(&self, count: i64) -> Result<ProfileRevision> {
+        row::revision_at(self.read_context().root, count)?
+            .map(|revision| ProfileRevision {
+                number: revision.number,
+                created: revision.created,
+                content: revision.content,
             })
             .ok_or_else(|| {
                 refusal(
                     WriteRefusal::RevisionNotFound,
-                    format!("no profile revision {n}; the first is 1"),
+                    format!("no profile revision {count}; the first is 1"),
                 )
             })
     }
@@ -246,17 +247,17 @@ impl<'s, A: Access> Memory<'s, A> {
                         && (item.sources.is_empty()
                             || item.sources.iter().any(|id| !forgotten.contains_key(id)))
                 })
-                .map(|n| MemoryContext {
-                    stem: n.stem.to_string(),
-                    date: crate::record::nullable_date::format(n.date),
-                    title: n.title.clone(),
+                .map(|item| MemoryContext {
+                    stem: item.stem.to_string(),
+                    date: crate::record::nullable_date::format(item.date),
+                    title: item.title.clone(),
                 })
                 .collect(),
             pending
                 .iter()
-                .map(|p| PendingContext {
-                    id: format!("pending-{}", p.id),
-                    subject: p.subject.clone(),
+                .map(|pending| PendingContext {
+                    id: format!("pending-{}", pending.id),
+                    subject: pending.subject.clone(),
                 })
                 .collect(),
         ))
@@ -336,7 +337,7 @@ pub enum MemoryShown {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProfileRevision {
     /// Its number.
-    pub n: i64,
+    pub number: i64,
     /// When it was committed.
     pub created: OffsetDateTime,
     /// The profile's text.

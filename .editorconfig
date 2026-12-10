@@ -1,0 +1,23 @@
+# shfmt reads its options from here (STD-12 R3): `make fmt-check` runs
+# `shfmt -d` over every tracked shell script.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+
+[*.sh]
+indent_style = space
+indent_size = 2
+switch_case_indent = true
+
+# The plugin launchers are shell scripts without a .sh suffix.
+[plugin/**/bin/*]
+indent_style = space
+indent_size = 2
+switch_case_indent = true
+
+# The vendored canon copies are not project source.
+[docs/standards/**]
+ignore = true

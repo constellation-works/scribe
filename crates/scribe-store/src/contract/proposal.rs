@@ -312,6 +312,6 @@ impl EntryCandidate {
                 .cite
                 .prompt_sha256
                 .bytes()
-                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+                .all(|count| count.is_ascii_digit() || (b'a'..=b'f').contains(&count))
     }
 }

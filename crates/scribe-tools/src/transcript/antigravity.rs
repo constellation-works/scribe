@@ -72,8 +72,8 @@ pub(super) fn discover(
     };
     let names = match fs::read_dir_beneath(root, brain) {
         Ok(names) => names,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(found),
-        Err(e) => return Err(read_error(e)),
+        Err(source) if source.kind() == ErrorKind::NotFound => return Ok(found),
+        Err(error) => return Err(read_error(error)),
     };
     for (index, name) in names.enumerate() {
         if index >= 100_000 {
@@ -123,7 +123,7 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Message>, String> {
     }
     let mut messages = Vec::new();
     let mut seen = BTreeSet::new();
-    for (index, line) in bytes.split(|&b| b == b'\n').enumerate() {
+    for (index, line) in bytes.split(|&byte| byte == b'\n').enumerate() {
         let bad = |why| format!("Antigravity transcript line {}: {why}", index + 1);
         if line.trim_ascii_start().first() != Some(&b'{') {
             return Err(bad("malformed JSONL (expected an object)"));
@@ -182,7 +182,7 @@ fn user_request(content: &str) -> Option<String> {
         let Some((name, suffix)) = WRAPPERS.iter().find_map(|&name| {
             let suffix = tag.strip_prefix(name)?;
             suffix
-                .starts_with(|c: char| c == '>' || c == '/' || c.is_ascii_whitespace())
+                .starts_with(|ch: char| ch == '>' || ch == '/' || ch.is_ascii_whitespace())
                 .then_some((name, suffix))
         }) else {
             continue;

@@ -28,7 +28,7 @@ pub fn run<E>(ctx: &Ctx<'_, E>, session: &SessionId) -> Result<HookReply, HookEr
         .sessions()
         .control()?
         .get(session)
-        .is_some_and(|c| c.on);
+        .is_some_and(|control| control.on);
     let marked = on
         && ctx.store.write(|tx| {
             tx.sessions()

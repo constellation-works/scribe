@@ -4,14 +4,14 @@ use time::macros::date;
 use crate::entry::TagName;
 use crate::tag::{TagDef, TagError, TagTable};
 
-fn name(s: &str) -> TagName {
-    s.parse().unwrap()
+fn name(text: &str) -> TagName {
+    text.parse().unwrap()
 }
 
 #[test]
 fn the_defaults_include_the_agent_written_records() {
     let table = TagTable::defaults();
-    let names: Vec<&str> = table.tags().iter().map(|t| t.name.as_str()).collect();
+    let names: Vec<&str> = table.tags().iter().map(|def| def.name.as_str()).collect();
     assert_eq!(
         names,
         [
@@ -58,9 +58,9 @@ fn the_defaults_include_the_agent_written_records() {
 
 #[test]
 fn a_word_claimed_by_two_tags_is_refused() {
-    let tag = |n: &str, aliases: &[&str]| TagDef {
-        name: name(n),
-        aliases: aliases.iter().map(|a| name(a)).collect(),
+    let tag = |other_name: &str, aliases: &[&str]| TagDef {
+        name: name(other_name),
+        aliases: aliases.iter().map(|alias| name(alias)).collect(),
         description: None,
         stale_after_days: None,
         action: None,
@@ -108,7 +108,7 @@ fn review_after_counts_the_stale_days_from_creation() {
 fn the_shipped_catchers_are_exactly_preference_and_standard() {
     use crate::tag::{CaptureFrom, CaptureRoute, CaptureRules, DEFAULT_MAX_OPEN};
     let table = TagTable::defaults();
-    let names: Vec<&str> = table.tags().iter().map(|t| t.name.as_str()).collect();
+    let names: Vec<&str> = table.tags().iter().map(|def| def.name.as_str()).collect();
     assert_eq!(
         names,
         [
@@ -126,7 +126,7 @@ fn the_shipped_catchers_are_exactly_preference_and_standard() {
         "handoff has no pass capture rules"
     );
     assert_eq!(
-        table.resolve("preference").map(|t| t.name.as_str()),
+        table.resolve("preference").map(|def| def.name.as_str()),
         Some("preferences")
     );
     for tag in ["preferences", "standard", "rule"] {
@@ -135,7 +135,7 @@ fn the_shipped_catchers_are_exactly_preference_and_standard() {
         assert_eq!(rules.route(), Some(CaptureRoute::Propose), "{tag}");
         assert!(!rules.writes(), "{tag}");
         assert!(
-            rules.pass_triggers().is_some_and(|t| !t.is_empty()),
+            rules.pass_triggers().is_some_and(|items| !items.is_empty()),
             "{tag}"
         );
         assert!(rules.criteria.is_some() && rules.not.is_some(), "{tag}");
@@ -144,8 +144,8 @@ fn the_shipped_catchers_are_exactly_preference_and_standard() {
     assert!(
         table
             .resolve("standard")
-            .and_then(|t| t.action)
-            .is_some_and(|a| a.require_quote),
+            .and_then(|def| def.action)
+            .is_some_and(|action| action.require_quote),
         "standard keeps its window and quote check"
     );
     // `idea` and `issue` are config examples now (specs/catchers.md).

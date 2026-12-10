@@ -63,13 +63,13 @@ fn link_commands_parse_with_a_target_and_an_optional_type() {
 
 #[test]
 fn group_add_names_a_slug_and_at_least_one_session() {
-    let a = "11111111-1111-4111-8111-111111111111";
-    let b = "22222222-2222-4222-8222-222222222222";
+    let arg = "11111111-1111-4111-8111-111111111111";
+    let body = "22222222-2222-4222-8222-222222222222";
     assert_eq!(
-        control::parse(&format!("/scribe GROUP Add water {a} {b}")),
+        control::parse(&format!("/scribe GROUP Add water {arg} {body}")),
         Some(Switch::GroupAdd {
             slug: "water".into(),
-            sessions: vec![a.parse().unwrap(), b.parse().unwrap()],
+            sessions: vec![arg.parse().unwrap(), body.parse().unwrap()],
         })
     );
     // Two words after `group` is still the slug form, even when it reads "add".

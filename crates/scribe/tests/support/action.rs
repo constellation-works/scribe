@@ -49,13 +49,13 @@ impl Claude {
         let now = time::OffsetDateTime::now_utc()
             .replace_nanosecond(0)
             .unwrap();
-        for (n, (uuid, role, body)) in turns.iter().enumerate() {
+        for (count, (uuid, role, body)) in turns.iter().enumerate() {
             let content = if *role == "user" {
                 json!(body)
             } else {
                 json!([{"type": "text", "text": body}])
             };
-            let ago = i64::try_from(turns.len() - n).unwrap();
+            let ago = i64::try_from(turns.len() - count).unwrap();
             let at = (now - time::Duration::minutes(ago))
                 .format(&time::format_description::well_known::Rfc3339)
                 .unwrap();
@@ -94,7 +94,7 @@ impl Claude {
             return (String::new(), String::new());
         }
         let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
-        let field = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+        let field = |value: &Value| value.as_str().unwrap_or_default().to_owned();
         (
             field(&reply["systemMessage"]),
             field(&reply["hookSpecificOutput"]["additionalContext"]),
@@ -175,9 +175,11 @@ pub(super) fn entries_of_tag(fx: &Fixture, tag: &str) -> bool {
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     );
     let Ok(conn) = conn else { return false };
-    conn.query_row("SELECT count(*) FROM entries WHERE tag = ?1", [tag], |r| {
-        r.get::<_, i64>(0)
-    })
+    conn.query_row(
+        "SELECT count(*) FROM entries WHERE tag = ?1",
+        [tag],
+        |row| row.get::<_, i64>(0),
+    )
     .unwrap_or(0)
         > 0
 }
@@ -197,7 +199,7 @@ pub(super) fn tag_row(fx: &Fixture, name: &str) -> Value {
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["name"] == name)
+        .find(|tag| tag["name"] == name)
         .cloned()
         .unwrap()
 }

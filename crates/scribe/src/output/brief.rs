@@ -87,51 +87,51 @@ pub(crate) struct BriefPayload {
 
 impl BriefPayload {
     /// The payload of `b`, whose memory block is `memory`.
-    pub(crate) fn new(b: &scribe_core::brief::Brief, memory: MemoryBlockPayload) -> Self {
+    pub(crate) fn new(brief: &scribe_core::brief::Brief, memory: MemoryBlockPayload) -> Self {
         let warnings = memory.warnings.clone();
         Self {
             memory,
             warnings,
-            project: b.project.as_ref().map(ToString::to_string),
-            last_group: b.last_group.clone(),
-            sessions: b
+            project: brief.project.as_ref().map(ToString::to_string),
+            last_group: brief.last_group.clone(),
+            sessions: brief
                 .sessions
                 .iter()
-                .map(|s| BriefSessionPayload {
-                    id: s.id.to_string(),
-                    project: s.project.to_string(),
-                    title: s.title.clone(),
-                    at: s.at,
-                    has_record: s.has_record,
-                    handoff: s.handoff.as_ref().map(ToString::to_string),
-                    handoffs: s.handoffs,
-                    handoff_mode: s.handoff_mode,
+                .map(|session| BriefSessionPayload {
+                    id: session.id.to_string(),
+                    project: session.project.to_string(),
+                    title: session.title.clone(),
+                    at: session.at,
+                    has_record: session.has_record,
+                    handoff: session.handoff.as_ref().map(ToString::to_string),
+                    handoffs: session.handoffs,
+                    handoff_mode: session.handoff_mode,
                 })
                 .collect(),
-            claim_count: b.claim_count(),
-            open_items: b.open_items.iter().take(10).cloned().collect(),
-            claims: b
+            claim_count: brief.claim_count(),
+            open_items: brief.open_items.iter().take(10).cloned().collect(),
+            claims: brief
                 .claims
                 .iter()
-                .map(|g| BriefClaimGroupPayload {
-                    tag: g.tag.to_string(),
-                    claims: g
+                .map(|group| BriefClaimGroupPayload {
+                    tag: group.tag.to_string(),
+                    claims: group
                         .claims
                         .iter()
-                        .map(|c| BriefClaimPayload {
-                            id: c.id.to_string(),
-                            kind: c.kind.as_str(),
-                            quote: c.quote.clone(),
-                            statement: c.statement.clone(),
-                            subject: c.subject.clone(),
-                            older: c.older.as_ref().map(ToString::to_string),
-                            newer: c.newer.as_ref().map(ToString::to_string),
-                            opened_at: c.opened_at,
+                        .map(|claim| BriefClaimPayload {
+                            id: claim.id.to_string(),
+                            kind: claim.kind.as_str(),
+                            quote: claim.quote.clone(),
+                            statement: claim.statement.clone(),
+                            subject: claim.subject.clone(),
+                            older: claim.older.as_ref().map(ToString::to_string),
+                            newer: claim.newer.as_ref().map(ToString::to_string),
+                            opened_at: claim.opened_at,
                         })
                         .collect(),
                 })
                 .collect(),
-            text: b.text(),
+            text: brief.text(),
         }
     }
 }

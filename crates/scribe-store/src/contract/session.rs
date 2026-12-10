@@ -152,7 +152,7 @@ impl TryFrom<String> for SessionId {
             && !value.starts_with('.')
             && value
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
         if valid {
             Ok(Self(value))
         } else {
@@ -238,11 +238,11 @@ impl ShortIds {
             other.map_or(0, |other| {
                 id.chars()
                     .zip(other.chars())
-                    .take_while(|(a, b)| a == b)
+                    .take_while(|(left, right)| left == right)
                     .count()
             })
         };
-        let before = shared(at.checked_sub(1).and_then(|i| self.ids.get(i)));
+        let before = shared(at.checked_sub(1).and_then(|index| self.ids.get(index)));
         let after = shared(self.ids.get(at.saturating_add(1)));
         let want = before.max(after).saturating_add(1).max(SHORT_ID_MIN);
         match id.char_indices().nth(want) {
@@ -332,7 +332,8 @@ impl SegmentOrigin {
 #[serde(deny_unknown_fields)]
 pub struct Segment {
     /// Its number, from 1 with no gaps.
-    pub n: NonZeroU32,
+    #[serde(rename = "n")]
+    pub number: NonZeroU32,
     /// At most [`SEGMENT_HEADING_CHARS`] characters, one line; equal to
     /// the body's heading.
     pub heading: String,
@@ -546,13 +547,17 @@ impl SessionRecord {
     /// The open segment: the last one, when it is open.
     #[must_use]
     pub fn open_segment(&self) -> Option<&Segment> {
-        self.log.last().filter(|s| s.state == SegmentState::Open)
+        self.log
+            .last()
+            .filter(|segment| segment.state == SegmentState::Open)
     }
 
     /// Segment `n`, from 1.
     #[must_use]
-    pub fn segment(&self, n: u32) -> Option<&Segment> {
-        self.log.iter().find(|s| s.n.get() == n)
+    pub fn segment(&self, count: u32) -> Option<&Segment> {
+        self.log
+            .iter()
+            .find(|segment| segment.number.get() == count)
     }
 }
 
@@ -596,15 +601,26 @@ impl SessionFilter {
     #[must_use]
     pub fn matches(&self, record: &SessionRecord) -> bool {
         (self.include_inactive || record.active)
-            && self.project.as_ref().is_none_or(|p| &record.project == p)
-            && self.topics.iter().all(|t| {
-                record.topics.contains(t) || record.log.iter().any(|s| s.topics.contains(t))
+            && self
+                .project
+                .as_ref()
+                .is_none_or(|project| &record.project == project)
+            && self.topics.iter().all(|topic| {
+                record.topics.contains(topic)
+                    || record
+                        .log
+                        .iter()
+                        .any(|segment| segment.topics.contains(topic))
             })
             && (self.related.is_empty()
-                || self.related.iter().any(|r| {
-                    record.related.contains(r) || record.log.iter().any(|s| s.related.contains(r))
+                || self.related.iter().any(|related| {
+                    record.related.contains(related)
+                        || record
+                            .log
+                            .iter()
+                            .any(|segment| segment.related.contains(related))
                 }))
-            && self.status.is_none_or(|s| record.status == s)
+            && self.status.is_none_or(|status| record.status == status)
             && self.dates.overlaps(record.started, record.updated)
     }
 
@@ -614,13 +630,22 @@ impl SessionFilter {
     pub fn select(&self, mut records: Vec<SessionRecord>) -> Listing<SessionRecord> {
         match self.order {
             SessionOrder::Started => {
-                records.sort_by(|a, b| a.started.cmp(&b.started).then_with(|| a.id.cmp(&b.id)));
+                records.sort_by(|left, right| {
+                    left.started
+                        .cmp(&right.started)
+                        .then_with(|| left.id.cmp(&right.id))
+                });
             }
             SessionOrder::Updated => {
-                records.sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| a.id.cmp(&b.id)));
+                records.sort_by(|left, right| {
+                    right
+                        .updated
+                        .cmp(&left.updated)
+                        .then_with(|| left.id.cmp(&right.id))
+                });
             }
         }
-        Listing::select(records, |r| self.matches(r), self.limit)
+        Listing::select(records, |record| self.matches(record), self.limit)
     }
 }
 

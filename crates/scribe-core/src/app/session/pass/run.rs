@@ -180,7 +180,7 @@ impl<'a> Known<'a> {
         let mut terms: BTreeSet<String> = BTreeSet::new();
         for record in records {
             topics.extend(record.topics.as_slice().iter().map(ToString::to_string));
-            terms.extend(record.terms.iter().map(|t| t.term.clone()));
+            terms.extend(record.terms.iter().map(|term| term.term.clone()));
         }
         Self {
             topics: topics.into_iter().take(MAX_LISTED).collect(),
@@ -260,13 +260,13 @@ impl<E: PortError> Job<'_, E> {
         let conversation = &data.conversation;
         let offset = pass::start_after(
             conversation,
-            previous.and_then(|p| p.scribed_through.as_deref()),
+            previous.and_then(|record| record.scribed_through.as_deref()),
         );
         let limit = match prepared_end {
             Some((uuid, _)) => conversation[offset..]
                 .iter()
-                .position(|m| m.uuid == uuid)
-                .map(|n| offset + n + 1)
+                .position(|message| message.uuid == uuid)
+                .map(|count| offset + count + 1)
                 .ok_or_else(|| {
                     PassError::new("record_changed", "prepared transcript window disappeared")
                 })?,
@@ -277,14 +277,16 @@ impl<E: PortError> Job<'_, E> {
             None,
             self.config.catalog_window,
         );
-        let Some(through) = window.messages.last().map(|m| m.uuid.clone()) else {
+        let Some(through) = window.messages.last().map(|message| message.uuid.clone()) else {
             return Ok(None);
         };
         let end = offset + window.messages.len();
         let last = end == conversation.len();
         let final_pass = self.is_final() && prepared_end.map_or(last, |(_, was_last)| was_last);
         // The linked sessions' latest records, read once: context only.
-        let mut links = previous.map(|p| p.links.clone()).unwrap_or_default();
+        let mut links = previous
+            .map(|record| record.links.clone())
+            .unwrap_or_default();
         for link in &self.switch.pending_links {
             if !links.contains(link) {
                 links.push(link.clone());
@@ -295,7 +297,7 @@ impl<E: PortError> Job<'_, E> {
         let mut terms: BTreeSet<_> = known.terms.iter().cloned().collect();
         if let Some(record) = previous {
             topics.extend(record.topics.as_slice().iter().map(ToString::to_string));
-            terms.extend(record.terms.iter().map(|t| t.term.clone()));
+            terms.extend(record.terms.iter().map(|term| term.term.clone()));
         }
         let mut request = pass::request(pass::RequestInput {
             previous,
@@ -371,12 +373,13 @@ impl<E: PortError> Job<'_, E> {
         // still in the tag table here.
         if proposals
             .iter()
-            .filter(|p| {
-                p.kind == crate::ProposalKind::Candidate
-                    && p.state == crate::ProposalState::Open
-                    && p.candidate
+            .filter(|proposal| {
+                proposal.kind == crate::ProposalKind::Candidate
+                    && proposal.state == crate::ProposalState::Open
+                    && proposal
+                        .candidate
                         .as_ref()
-                        .is_some_and(|c| self.config.tags.get(&c.tag).is_some())
+                        .is_some_and(|candidate| self.config.tags.get(&candidate.tag).is_some())
             })
             .count()
             >= pass::MAX_OPEN_CANDIDATES
@@ -489,8 +492,8 @@ impl<E: PortError> Job<'_, E> {
 
     fn payload(&self, result: &'static str, record: Option<&SessionRecord>) -> PassPayload {
         let mut payload = PassPayload::new(self.id.to_string(), result);
-        payload.passes = record.map(|r| r.passes);
-        payload.segments = record.map(|r| r.log.len());
+        payload.passes = record.map(|record| record.passes);
+        payload.segments = record.map(|record| record.log.len());
         self.populate_tallies(&mut payload);
         payload
     }
@@ -513,7 +516,7 @@ impl<E: PortError> Job<'_, E> {
             .ctx
             .transcripts
             .locate_own(self.provider, self.id)
-            .map_err(|e| PassError::new(e.code(), e.to_string()))?
+            .map_err(|item| PassError::new(item.code(), item.to_string()))?
         else {
             return Ok(None);
         };
@@ -576,27 +579,36 @@ impl<E: PortError> Job<'_, E> {
         let messages = data.messages.as_slice();
         let conversation = data.conversation.as_slice();
         let through = window.through.clone();
-        let first_message = window.request.messages.first().map(|m| m.uuid.clone());
-        let expected = previous.map(|p| p.updated);
+        let first_message = window
+            .request
+            .messages
+            .first()
+            .map(|message| message.uuid.clone());
+        let expected = previous.map(|record| record.updated);
         let memory_limit = window.request.memory_limit;
         let now = self.ctx.clock.now();
         let window_meta = window
             .request
             .messages
             .iter()
-            .map(|m| {
+            .map(|message| {
                 (
-                    m.uuid.clone(),
+                    message.uuid.clone(),
                     messages
                         .iter()
-                        .find(|sent| sent.uuid == m.uuid)
+                        .find(|sent| sent.uuid == message.uuid)
                         .map_or(now, |sent| sent.at),
                 )
             })
             .collect();
         let guard = self.guard(&data.cwd);
         let masks = |text: &str| self.redactor.mask(text) != text;
-        let sent = |uuid: &str| messages.iter().find(|m| m.uuid == uuid).map(|m| m.at);
+        let sent = |uuid: &str| {
+            messages
+                .iter()
+                .find(|message| message.uuid == uuid)
+                .map(|message| message.at)
+        };
         let mut checked = memory::check(
             &distilled.memory,
             &conversation[offset..end],
@@ -641,8 +653,9 @@ impl<E: PortError> Job<'_, E> {
         let write_answers = distilled
             .candidates
             .iter()
-            .filter(|c| {
-                c.tag
+            .filter(|candidate| {
+                candidate
+                    .tag
                     .parse()
                     .ok()
                     .and_then(|tag| self.config.tags.get(&tag))
@@ -658,8 +671,8 @@ impl<E: PortError> Job<'_, E> {
         let warnings = window_warnings(self.windows + 1, &distilled);
         // The window's first and last messages' times bound the segment.
         let sent = |uuid: Option<&str>| {
-            uuid.and_then(|u| messages.iter().find(|m| m.uuid == u))
-                .map_or(now, |m| m.at)
+            uuid.and_then(|uuid| messages.iter().find(|message| message.uuid == uuid))
+                .map_or(now, |message| message.at)
         };
         let from = sent(first_message.as_deref());
         let to = sent(Some(&through));
@@ -669,7 +682,7 @@ impl<E: PortError> Job<'_, E> {
             provider: Label::sanitized(self.provider.as_str(), self.provider.as_str()),
             host: self.host.clone(),
             cwd: data.cwd.clone(),
-            started: messages.first().map_or(now, |m| m.at),
+            started: messages.first().map_or(now, |message| message.at),
             on_since: self.switch.since.unwrap_or(now),
             through: Some(through),
             first_message,
@@ -685,23 +698,24 @@ impl<E: PortError> Job<'_, E> {
                 crate::SegmentOrigin::Pass
             },
         };
-        let sealed_before = previous.map_or(0, |p| {
-            p.log
+        let sealed_before = previous.map_or(0, |record| {
+            record
+                .log
                 .iter()
-                .filter(|s| s.state == crate::SegmentState::Sealed)
+                .filter(|segment| segment.state == crate::SegmentState::Sealed)
                 .count()
         });
         let record = self.stamp_catalog(pass::record(previous, distilled, meta));
         let sealed_after = record
             .log
             .iter()
-            .filter(|s| s.state == crate::SegmentState::Sealed)
+            .filter(|segment| segment.state == crate::SegmentState::Sealed)
             .count();
         let candidates =
             pass::candidate_drafts(&candidate_answers, messages, &record, &self.config.tags);
         let mode = if !last {
             checkpoint
-        } else if self.catalog.as_ref().is_some_and(|c| c.ended) {
+        } else if self.catalog.as_ref().is_some_and(|catalog| catalog.ended) {
             super::PassWrite::CatalogFinal
         } else if self.catalog.is_some() {
             super::PassWrite::CatalogLive
@@ -713,13 +727,13 @@ impl<E: PortError> Job<'_, E> {
         let candidate_turns = match self.ctx.store.read().memory().pending(self.id) {
             Ok(pending) => pending
                 .into_iter()
-                .filter_map(|p| {
+                .filter_map(|pending| {
                     let own = messages
                         .iter()
-                        .find(|m| m.uuid == p.message)
+                        .find(|message| message.uuid == pending.message)
                         .and_then(transcript::user_turn)?
                         .own;
-                    Some((p.message, own))
+                    Some((pending.message, own))
                 })
                 .collect(),
             Err(err) => return Err(PassError::new(err.code(), err.to_string())),
@@ -728,7 +742,7 @@ impl<E: PortError> Job<'_, E> {
             drafts: drafted.drafts,
             signal: signal
                 .zip(record.scribed_through.clone())
-                .map(|(s, t)| (t, s)),
+                .map(|(scribed_through, token)| (token, scribed_through)),
             final_pass: record.status == crate::SessionStatus::Final,
             guard,
             candidate_turns,
@@ -778,11 +792,11 @@ impl<E: PortError> Job<'_, E> {
             written
                 .closed_candidates
                 .into_iter()
-                .map(|p| p.id.to_string())
+                .map(|proposal| proposal.id.to_string())
                 .chain(written.written_entries.iter().map(ToString::to_string)),
         );
         self.segments_sealed += sealed_after.saturating_sub(sealed_before);
-        self.segments = record.as_ref().map(|r| r.log.len());
+        self.segments = record.as_ref().map(|record| record.log.len());
         self.windows = self.windows.saturating_add(1);
         self.dropped_terms = self.dropped_terms.saturating_add(dropped);
         self.warnings.extend(warnings);
@@ -799,20 +813,20 @@ impl<E: PortError> Job<'_, E> {
         wait: bool,
     ) -> Result<PassPayload, PassError> {
         if self.catalog.is_some() {
-            let ended = self.catalog.as_ref().is_some_and(|c| c.ended);
+            let ended = self.catalog.as_ref().is_some_and(|catalog| catalog.ended);
             // An ended transcript with nothing left to send is still final,
             // and the switch turns off with that write. A live one, or a
             // transcript with no message yet, stays on and due.
             if ended && !wait {
-                let record = previous.map(|p| {
-                    let mut finalized = pass::finalized(p, self.ctx.clock.now());
+                let record = previous.map(|record| {
+                    let mut finalized = pass::finalized(record, self.ctx.clock.now());
                     if finalized.cataloged_by.is_none() {
                         finalized.cataloged_by.clone_from(&self.switch.cataloged_by);
                     }
                     finalized
                 });
-                let newly_sealed = previous.is_some_and(|p| p.open_segment().is_some());
-                let written = self.settle_off(record, previous.map(|p| p.updated))?;
+                let newly_sealed = previous.is_some_and(|record| record.open_segment().is_some());
+                let written = self.settle_off(record, previous.map(|record| record.updated))?;
                 self.segments_sealed += usize::from(newly_sealed);
                 let result = if written.is_some() {
                     "written"
@@ -825,9 +839,9 @@ impl<E: PortError> Job<'_, E> {
             return Ok(self.payload(result, previous));
         }
         if self.switch.final_pass {
-            let record = previous.map(|p| pass::finalized(p, self.ctx.clock.now()));
-            let newly_sealed = previous.is_some_and(|p| p.open_segment().is_some());
-            let written = self.settle(record, previous.map(|p| p.updated))?;
+            let record = previous.map(|record| pass::finalized(record, self.ctx.clock.now()));
+            let newly_sealed = previous.is_some_and(|record| record.open_segment().is_some());
+            let written = self.settle(record, previous.map(|record| record.updated))?;
             self.segments_sealed += usize::from(newly_sealed);
             let result = if written.is_some() {
                 "written"
@@ -839,7 +853,7 @@ impl<E: PortError> Job<'_, E> {
         if wait {
             return Ok(self.payload("waiting", previous));
         }
-        self.settle(None, previous.map(|p| p.updated))?;
+        self.settle(None, previous.map(|record| record.updated))?;
         Ok(self.payload("unchanged", previous))
     }
 }
@@ -918,9 +932,9 @@ impl From<PassRunError<crate::runtime::error::CommandError>>
 {
     fn from(err: PassRunError<crate::runtime::error::CommandError>) -> Self {
         match err {
-            PassRunError::Core(e) => Self::Core(e),
+            PassRunError::Core(cause) => Self::Core(cause),
             PassRunError::SessionNotOn(id) => Self::SessionNotOn(id),
-            PassRunError::Port(e) => e,
+            PassRunError::Port(source) => source,
             PassRunError::Input(message) => Self::Usage(message.to_owned()),
             PassRunError::Step(error) => Self::SessionPassStep {
                 code: error.code,

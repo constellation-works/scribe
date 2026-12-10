@@ -213,9 +213,9 @@ fn imported_issue_route() {
     fx.config("[tags.issue]\ndescription = \"Stored incidents\"\n");
     // Two live issue entries; issue-2 quotes the cause the archived issue-1
     // file holds, so the file is its source whatever its name says.
-    let issue = |n: usize, content: &str, quote: &str| {
+    let issue = |count: usize, content: &str, quote: &str| {
         agent_entry(1, content)
-            .replace("preferences-1", &format!("issue-{n}"))
+            .replace("preferences-1", &format!("issue-{count}"))
             .replace("tag: preferences", "tag: issue")
             .replace("quote: null", &format!("quote: \"{quote}\""))
     };

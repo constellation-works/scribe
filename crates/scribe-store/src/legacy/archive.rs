@@ -29,7 +29,7 @@ pub(crate) fn imported(conn: &Connection, db: &Path, name: &str) -> Result<bool>
         [name],
         |row| row.get(0),
     )
-    .map_err(|e| db_error("read archives from", db, e))
+    .map_err(|error| db_error("read archives from", db, error))
 }
 
 /// Record that the directory `name` and its `files` were imported.
@@ -45,7 +45,7 @@ pub(crate) fn put_archive(
         (name, stamp(now), i64::try_from(files).unwrap_or(i64::MAX)),
     )
     .map(drop)
-    .map_err(|e| db_error("import archives into", db, e))
+    .map_err(|error| db_error("import archives into", db, error))
 }
 
 /// Insert one archived record.
@@ -64,12 +64,12 @@ pub(crate) fn put_record(
         (archive, path, line, kind, record.to_string()),
     )
     .map(drop)
-    .map_err(|e| db_error("import archives into", db, e))
+    .map_err(|error| db_error("import archives into", db, error))
 }
 
 /// How many records of each kind the archive `name` holds.
 pub(crate) fn counts(conn: &Connection, db: &Path, name: &str) -> Result<BTreeMap<String, usize>> {
-    let err = |e| db_error("read archives from", db, e);
+    let err = |error| db_error("read archives from", db, error);
     let mut select = conn
         .prepare("SELECT kind, count(*) FROM archive_records WHERE archive = ?1 GROUP BY kind")
         .map_err(err)?;
@@ -80,15 +80,15 @@ pub(crate) fn counts(conn: &Connection, db: &Path, name: &str) -> Result<BTreeMa
         .map_err(err)?;
     let mut out = BTreeMap::new();
     for row in rows {
-        let (kind, n) = row.map_err(err)?;
-        out.insert(kind, usize::try_from(n).unwrap_or(0));
+        let (kind, count) = row.map_err(err)?;
+        out.insert(kind, usize::try_from(count).unwrap_or(0));
     }
     Ok(out)
 }
 
 /// Every archived record of the `kinds`, in archive, path and line order.
 pub(crate) fn records(conn: &Connection, db: &Path, kinds: &[&str]) -> Result<Vec<ArchiveRow>> {
-    let err = |e| db_error("read archives from", db, e);
+    let err = |source| db_error("read archives from", db, source);
     let mut select = conn
         .prepare(
             "SELECT id, archive, path, line, kind, record FROM archive_records
@@ -113,10 +113,10 @@ pub(crate) fn records(conn: &Connection, db: &Path, kinds: &[&str]) -> Result<Ve
         if !kinds.contains(&kind.as_str()) {
             continue;
         }
-        let record = serde_json::from_str(&record).map_err(|e| {
+        let record = serde_json::from_str(&record).map_err(|error| {
             Error::corrupt(
                 db.with_file_name(format!("scribe.db#archive_records/{id}")),
-                e,
+                error,
             )
         })?;
         out.push(ArchiveRow {
@@ -138,12 +138,12 @@ pub(crate) fn update(conn: &Connection, db: &Path, id: i64, record: &Value) -> R
         (id, record.to_string()),
     )
     .map(drop)
-    .map_err(|e| db_error("erase from the archives of", db, e))
+    .map_err(|error| db_error("erase from the archives of", db, error))
 }
 
 /// Delete an archived record.
 pub(crate) fn delete(conn: &Connection, db: &Path, id: i64) -> Result<()> {
     conn.execute("DELETE FROM archive_records WHERE id = ?1", [id])
         .map(drop)
-        .map_err(|e| db_error("erase from the archives of", db, e))
+        .map_err(|error| db_error("erase from the archives of", db, error))
 }

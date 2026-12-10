@@ -18,7 +18,7 @@ impl<A: Access> Marks<'_, A> {
         Ok(self
             .all()?
             .into_iter()
-            .filter(|m| m.session == *session)
+            .filter(|record| record.session == *session)
             .collect())
     }
 
@@ -43,7 +43,9 @@ impl<A: Access> Marks<'_, A> {
         Ok(self
             .all()?
             .into_iter()
-            .filter(|m| m.uncataloged() && session.is_none_or(|s| m.session == *s))
+            .filter(|record| {
+                record.uncataloged() && session.is_none_or(|session| record.session == *session)
+            })
             .collect())
     }
 }
@@ -58,7 +60,9 @@ impl Marks<'_, ReadWrite> {
     /// The store's write errors.
     pub fn put_all(&self, marks: &[MarkRecord]) -> Result<()> {
         self.context.step("write to", |conn, path| {
-            document::put_marks(conn, path, marks, |e| db_error("write marks to", path, e))
+            document::put_marks(conn, path, marks, |error| {
+                db_error("write marks to", path, error)
+            })
         })
     }
 }

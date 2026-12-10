@@ -113,11 +113,11 @@ impl Store {
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn with_conn<T>(
         &self,
-        f: impl FnOnce(&sqlite::Conn, &Path) -> Result<T>,
+        operation: impl FnOnce(&sqlite::Conn, &Path) -> Result<T>,
     ) -> Result<T> {
         self.write_step(|| {
             let conn = self.begin()?;
-            f(&conn, &self.root.join(DB_FILE))
+            operation(&conn, &self.root.join(DB_FILE))
         })
     }
 
@@ -132,9 +132,9 @@ impl Store {
     /// `f`'s error, and [`Store::transaction`]'s.
     pub fn write<T, E: From<Error>>(
         &self,
-        f: impl FnOnce(&Tx<'_>) -> std::result::Result<T, E>,
+        operation: impl FnOnce(&Tx<'_>) -> std::result::Result<T, E>,
     ) -> std::result::Result<T, E> {
-        self.step(|| self.in_tx(f))
+        self.step(|| self.in_tx(operation))
     }
 
     /// [`Store::write`] that keeps its committed result when the cleanup after
@@ -147,9 +147,9 @@ impl Store {
     /// `f`'s error, and [`Store::transaction`]'s.
     pub fn write_with_cleanup<T>(
         &self,
-        f: impl FnOnce(&Tx<'_>) -> Result<T>,
+        operation: impl FnOnce(&Tx<'_>) -> Result<T>,
     ) -> Result<(T, Result<()>)> {
-        self.write_step_with_cleanup(|| self.in_tx(f))
+        self.write_step_with_cleanup(|| self.in_tx(operation))
     }
 
     /// The connection and after-commit port of the write under way.
@@ -209,9 +209,9 @@ impl Store {
     /// wait; store failures from the commit or the work after it.
     pub fn transaction<T, E: From<Error>>(
         &self,
-        f: impl FnOnce() -> std::result::Result<T, E>,
+        operation: impl FnOnce() -> std::result::Result<T, E>,
     ) -> std::result::Result<T, E> {
-        self.transaction_as(Move::AtWrite, None, OffsetDateTime::now_utc(), f)
+        self.transaction_as(Move::AtWrite, None, OffsetDateTime::now_utc(), operation)
     }
 
     /// Run the command in a transaction and return any failure of post-commit
@@ -224,28 +224,29 @@ impl Store {
     /// reports cleanup of files after a successful commit.
     pub fn transaction_and_cleanup<T, E: From<Error>>(
         &self,
-        f: impl FnOnce() -> Result<T, E>,
+        operation: impl FnOnce() -> Result<T, E>,
     ) -> Result<(T, Result<()>), E> {
-        self.transaction_with_cleanup(Move::AtWrite, None, OffsetDateTime::now_utc(), f)
+        self.transaction_with_cleanup(Move::AtWrite, None, OffsetDateTime::now_utc(), operation)
     }
 
     /// Whether a write transaction is pending on this thread for this
     /// store (begun or not): the transaction state [`Store::write`] keeps.
     #[must_use]
     pub fn in_write(&self) -> bool {
-        with_pending(&self.root, |p| p.is_some())
+        with_pending(&self.root, |pending| pending.is_some())
     }
 
     /// Whether the current write has recovery effects to commit or finish.
     #[must_use]
     pub fn pending_recovery(&self) -> bool {
-        with_pending(&self.root, |p| {
-            p.is_some_and(|p| {
-                p.after.journals
-                    || !p.after.archive_removals.is_empty()
-                    || p.moved
+        with_pending(&self.root, |other_pending| {
+            other_pending.is_some_and(|pending| {
+                pending.after.journals
+                    || !pending.after.archive_removals.is_empty()
+                    || pending
+                        .moved
                         .as_ref()
-                        .is_some_and(|m| m.archives > 0 || m.archived > 0)
+                        .is_some_and(|imported| imported.archives > 0 || imported.archived > 0)
             })
         })
     }
@@ -254,12 +255,12 @@ impl Store {
     /// the caller's step has begun.
     fn in_tx<T, E: From<Error>>(
         &self,
-        f: impl FnOnce(&Tx<'_>) -> std::result::Result<T, E>,
+        operation: impl FnOnce(&Tx<'_>) -> std::result::Result<T, E>,
     ) -> std::result::Result<T, E> {
         let conn = sqlite::open_writer(&self.root, self.lock_wait)?;
         let path = self.root.join(DB_FILE);
         let write = self.write_context(&conn, &path);
-        f(&Tx { write })
+        operation(&Tx { write })
     }
 
     /// [`Store::transaction`] making `mode`'s move, dated `now`; `check`
@@ -269,9 +270,9 @@ impl Store {
         mode: Move,
         check: Option<ImportCheck>,
         now: OffsetDateTime,
-        f: impl FnOnce() -> std::result::Result<T, E>,
+        operation: impl FnOnce() -> std::result::Result<T, E>,
     ) -> std::result::Result<T, E> {
-        let (value, cleanup) = self.transaction_with_cleanup(mode, check, now, f)?;
+        let (value, cleanup) = self.transaction_with_cleanup(mode, check, now, operation)?;
         cleanup?;
         Ok(value)
     }
@@ -279,20 +280,20 @@ impl Store {
     /// Run `f` as one store write: inside the command's transaction when
     /// there is one, else in a transaction of its own. A refusal rolls back
     /// everything `f` wrote.
-    fn write_step<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
-        self.step(f)
+    fn write_step<T>(&self, operation: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.step(operation)
     }
 
     /// [`Store::write_step`] for any error a store error converts into: the
     /// same lock, transaction and savepoint ([`Store::write`] runs on it).
     fn step<T, E: From<Error>>(
         &self,
-        f: impl FnOnce() -> std::result::Result<T, E>,
+        operation: impl FnOnce() -> std::result::Result<T, E>,
     ) -> std::result::Result<T, E> {
         self.transaction(|| {
             let conn = self.begin()?;
             let step = scope::Tx::begin(&conn, &self.root.join(DB_FILE), "write to")?;
-            let out = f()?;
+            let out = operation()?;
             step.commit()?;
             Ok(out)
         })
@@ -300,22 +301,28 @@ impl Store {
 
     /// Run a write and retain its committed result even if cleanup fails.
     /// The caller must run outside a pending write to observe the commit.
-    fn write_step_with_cleanup<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<(T, Result<()>)> {
+    fn write_step_with_cleanup<T>(
+        &self,
+        operation: impl FnOnce() -> Result<T>,
+    ) -> Result<(T, Result<()>)> {
         self.transaction_with_cleanup(Move::AtWrite, None, OffsetDateTime::now_utc(), || {
-            self.write_step(f)
+            self.write_step(operation)
         })
     }
 
     /// The connection of the transaction under way, if it began.
     fn open_conn(&self) -> Option<Rc<WriteConn>> {
-        with_pending(&self.root, |p| {
-            p.and_then(|p| p.open.as_ref().map(|o| Rc::clone(&o.conn)))
+        with_pending(&self.root, |other_pending| {
+            other_pending
+                .and_then(|pending| pending.open.as_ref().map(|open| Rc::clone(&open.conn)))
         })
     }
 
     /// What the pending write's move did, once it began.
     fn moved_now(&self) -> Option<crate::Imported> {
-        with_pending(&self.root, |p| p.and_then(|p| p.moved.clone()))
+        with_pending(&self.root, |other_pending| {
+            other_pending.and_then(|pending| pending.moved.clone())
+        })
     }
 
     /// Return the transaction result and any post-commit error separately.
@@ -325,7 +332,7 @@ impl Store {
         mode: Move,
         check: Option<ImportCheck>,
         now: OffsetDateTime,
-        f: impl FnOnce() -> Result<T, E>,
+        operation: impl FnOnce() -> Result<T, E>,
     ) -> Result<(T, Result<()>), E> {
         if self.in_write() {
             if mode == Move::ByHand {
@@ -351,10 +358,10 @@ impl Store {
                     .into());
                 }
             }
-            return f().map(|value| (value, Ok(())));
+            return operation().map(|value| (value, Ok(())));
         }
-        let depth = PENDING.with(|p| {
-            let mut stack = p.borrow_mut();
+        let depth = PENDING.with(|pending| {
+            let mut stack = pending.borrow_mut();
             let depth = stack.len();
             stack.push(Pending {
                 root: self.root.clone(),
@@ -368,7 +375,7 @@ impl Store {
             depth
         });
         let mut restore = Restore { depth: Some(depth) };
-        let out = f();
+        let out = operation();
         restore.depth = None;
         let Some(pending) = pop_pending(depth).into_iter().next() else {
             return out.map(|value| (value, Ok(())));
@@ -388,10 +395,10 @@ impl Store {
                     self.after_commit(pending.after, pending.now, truncate),
                 ))
             }
-            Err(e) => {
+            Err(item) => {
                 scope::rollback_outer(&open.conn);
                 drop(open.scope);
-                Err(e)
+                Err(item)
             }
         }
     }
@@ -442,7 +449,9 @@ impl Store {
             sqlite::truncate_wal_of(&self.root, self.lock_wait)?;
         }
         #[cfg(any(test, feature = "test-support"))]
-        if !after.archive_removals.is_empty() && CRASH_BEFORE_REMOVAL.with(|c| c.replace(false)) {
+        if !after.archive_removals.is_empty()
+            && CRASH_BEFORE_REMOVAL.with(|crash_before_removal| crash_before_removal.replace(false))
+        {
             return Err(Error::io(
                 "remove",
                 self.root.join(DB_FILE),
@@ -598,14 +607,22 @@ pub(crate) fn request_after_commit(root: &Path, work: Later) -> bool {
 
 /// Pop this write's pending entry (and any left above it).
 fn pop_pending(depth: usize) -> Vec<Pending> {
-    PENDING.with(|p| {
-        let mut stack = p.borrow_mut();
+    PENDING.with(|pending| {
+        let mut stack = pending.borrow_mut();
         let at = depth.min(stack.len());
         stack.split_off(at)
     })
 }
 
 /// Run `f` on the innermost pending write of `root` on this thread.
-fn with_pending<R>(root: &Path, f: impl FnOnce(Option<&mut Pending>) -> R) -> R {
-    PENDING.with(|p| f(p.borrow_mut().iter_mut().rev().find(|p| p.root == root)))
+fn with_pending<R>(root: &Path, operation: impl FnOnce(Option<&mut Pending>) -> R) -> R {
+    PENDING.with(|pendings| {
+        operation(
+            pendings
+                .borrow_mut()
+                .iter_mut()
+                .rev()
+                .find(|pending| pending.root == root),
+        )
+    })
 }

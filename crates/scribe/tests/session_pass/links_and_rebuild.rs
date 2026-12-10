@@ -96,13 +96,13 @@ fn a_session_links_to_its_parent_and_its_pass_reads_the_parent_as_context() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|s| s["id"].as_str().unwrap())
+        .map(|session| session["id"].as_str().unwrap())
         .collect();
     assert_eq!(order, [ON, CHILD]);
     let plain = setup.run(&["session", "list", "--tree"], b"");
     let rows: Vec<Vec<String>> = text(&plain.stdout)
         .lines()
-        .map(|l| l.split('\t').map(str::to_owned).collect())
+        .map(|line| line.split('\t').map(str::to_owned).collect())
         .collect();
     assert_eq!(
         rows[1][..2],
@@ -261,7 +261,7 @@ fn rebuild_refusals_are_audited_and_leave_the_record_unchanged() {
     assert_eq!(setup.prompts().len(), 1, "no model calls for refusals");
     let rebuilds: Vec<Value> = support::audit_lines(&setup.fx.root())
         .into_iter()
-        .filter(|l| l["command"] == "session rebuild")
+        .filter(|line| line["command"] == "session rebuild")
         .collect();
     assert_eq!(rebuilds.len(), 3);
     for line in rebuilds {
@@ -303,7 +303,7 @@ fn rebuild_refusal_audit_targets_resolved_session_and_null_when_unresolved() {
     assert_eq!(setup.prompts().len(), calls, "refusals take no model call");
     let rebuilds: Vec<Value> = support::audit_lines(&setup.fx.root())
         .into_iter()
-        .filter(|l| l["command"] == "session rebuild")
+        .filter(|line| line["command"] == "session rebuild")
         .collect();
     assert_eq!(rebuilds.len(), 2, "{rebuilds:?}");
     for line in &rebuilds {
@@ -317,25 +317,29 @@ fn rebuild_refusal_audit_targets_resolved_session_and_null_when_unresolved() {
 
 #[test]
 fn a_rebuild_of_a_forgotten_session_is_refused_before_any_model_call_or_checkpoint() {
-    let s = Setup::new();
-    s.scribe("/scribe on");
-    s.pass();
-    let forgot = text(&type_settlement(&s, "#scribe forget s-1").stdout);
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.pass();
+    let forgot = text(&type_settlement(&setup, "#scribe forget s-1").stdout);
     assert!(forgot.contains("scribe: forgot s-1"), "{forgot}");
     // The transcript is still on disk, so only the refusal stands between
     // the rebuild and the model.
-    assert!(s.transcript(ON).exists());
-    let calls = s.prompts().len();
-    let out = s.run_any(&rebuild_args(true), b"");
+    assert!(setup.transcript(ON).exists());
+    let calls = setup.prompts().len();
+    let out = setup.run_any(&rebuild_args(true), b"");
     assert_eq!(out.status.code(), Some(1));
     let error: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(error["code"], "session_forgotten", "{error}");
     assert_eq!(
-        s.prompts().len(),
+        setup.prompts().len(),
         calls,
         "a forgotten session takes no model call"
     );
-    assert_eq!(s.checkpoint_count(), 0, "and keeps no rebuild checkpoint");
+    assert_eq!(
+        setup.checkpoint_count(),
+        0,
+        "and keeps no rebuild checkpoint"
+    );
 }
 
 // The rebuild lock is gone (2_design.md §19.6): a session forgotten after
@@ -343,12 +347,12 @@ fn a_rebuild_of_a_forgotten_session_is_refused_before_any_model_call_or_checkpoi
 // checkpoint is written.
 #[test]
 fn rebuild_apply_refuses_a_session_forgotten_after_prepare() {
-    let s = Setup::new();
-    s.scribe("/scribe on");
-    s.pass();
-    let config = pass::claude_config(&s.fx);
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.pass();
+    let config = pass::claude_config(&setup.fx);
     let prepared = pass::plugin_tool(
-        &s.fx,
+        &setup.fx,
         &[],
         "session-rebuild-prepare",
         json!({"session": ON, "author": "test-agent", "confirm": true}),
@@ -356,13 +360,13 @@ fn rebuild_apply_refuses_a_session_forgotten_after_prepare() {
     )
     .unwrap();
     assert_eq!(prepared["needs_model"], true, "{prepared}");
-    let answer = s
+    let answer = setup
         .fixed_response(&prepared["window_request"], false)
         .unwrap();
-    let forgot = text(&type_settlement(&s, "#scribe forget s-1").stdout);
+    let forgot = text(&type_settlement(&setup, "#scribe forget s-1").stdout);
     assert!(forgot.contains("scribe: forgot s-1"), "{forgot}");
     let reply = pass::plugin_tool(
-        &s.fx,
+        &setup.fx,
         &[],
         "session-rebuild-apply",
         json!({"basis": prepared["basis"], "cursor": prepared["cursor"], "answer": [answer, null]}),
@@ -371,18 +375,18 @@ fn rebuild_apply_refuses_a_session_forgotten_after_prepare() {
     .unwrap_err();
     let reply: Value = serde_json::from_slice(&reply.stdout).unwrap();
     assert_eq!(reply["error"]["code"], "session_forgotten", "{reply}");
-    assert_eq!(s.checkpoint_count(), 0);
+    assert_eq!(setup.checkpoint_count(), 0);
 }
 
 #[test]
 fn a_catalog_of_a_forgotten_session_with_a_record_is_refused_before_any_model_call() {
-    let s = Setup::new();
-    s.scribe("/scribe on");
-    s.pass();
-    let forgot = text(&type_settlement(&s, "#scribe forget s-1").stdout);
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.pass();
+    let forgot = text(&type_settlement(&setup, "#scribe forget s-1").stdout);
     assert!(forgot.contains("scribe: forgot s-1"), "{forgot}");
-    let calls = s.prompts().len();
-    let out = s.run_any(
+    let calls = setup.prompts().len();
+    let out = setup.run_any(
         &["session", "catalog", ON, "--author", "opus", "--json"],
         b"",
     );
@@ -390,26 +394,26 @@ fn a_catalog_of_a_forgotten_session_with_a_record_is_refused_before_any_model_ca
     let error: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(error["code"], "session_forgotten", "{error}");
     assert_eq!(
-        s.prompts().len(),
+        setup.prompts().len(),
         calls,
         "a forgotten session takes no model call"
     );
-    assert_eq!(s.checkpoint_count(), 0);
+    assert_eq!(setup.checkpoint_count(), 0);
 }
 
 #[test]
 fn a_catalog_of_a_forgotten_session_never_passed_is_refused_before_any_model_call() {
-    let s = Setup::new();
+    let setup = Setup::new();
     // Switched on, never passed: a switch row with no record.
-    let mut payload = s.payload("UserPromptSubmit");
+    let mut payload = setup.payload("UserPromptSubmit");
     payload["session_id"] = json!(NEVER);
-    payload["transcript_path"] = json!(s.transcript(NEVER));
+    payload["transcript_path"] = json!(setup.transcript(NEVER));
     payload["prompt"] = json!("/scribe on");
-    s.hook("user-prompt-submit", &payload);
-    let forgot = text(&type_settlement(&s, &format!("#scribe forget {NEVER}")).stdout);
+    setup.hook("user-prompt-submit", &payload);
+    let forgot = text(&type_settlement(&setup, &format!("#scribe forget {NEVER}")).stdout);
     assert!(forgot.contains("scribe: forgot s-"), "{forgot}");
-    let calls = s.prompts().len();
-    let out = s.run_any(
+    let calls = setup.prompts().len();
+    let out = setup.run_any(
         &["session", "catalog", NEVER, "--author", "opus", "--json"],
         b"",
     );
@@ -417,11 +421,11 @@ fn a_catalog_of_a_forgotten_session_never_passed_is_refused_before_any_model_cal
     let error: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(error["code"], "session_forgotten", "{error}");
     assert_eq!(
-        s.prompts().len(),
+        setup.prompts().len(),
         calls,
         "a forgotten session takes no model call"
     );
-    assert_eq!(s.checkpoint_count(), 0);
+    assert_eq!(setup.checkpoint_count(), 0);
 }
 
 #[test]
@@ -596,7 +600,7 @@ fn rebuild_resumes_hidden_checkpoints_and_preserves_identity_links_and_activity(
     );
     let rebuild_line = support::audit_lines(&setup.fx.root())
         .into_iter()
-        .rfind(|l| l["command"] == "session rebuild")
+        .rfind(|line| line["command"] == "session rebuild")
         .unwrap();
     assert_eq!(rebuild_line["status"], "success");
     assert_eq!(rebuild_line["author"], "test-agent");
@@ -611,13 +615,9 @@ fn rebuild_resumes_hidden_checkpoints_and_preserves_identity_links_and_activity(
     assert_eq!(rebuilt.scribed_through.as_deref(), Some("u-3"));
     assert_eq!(rebuilt.passes, 3);
     assert_eq!(rebuilt.status, scribe_core::SessionStatus::Final);
-    assert!(
-        rebuilt
-            .log
-            .iter()
-            .all(|s| s.origin == scribe_core::SegmentOrigin::Rebuild
-                && s.state == scribe_core::SegmentState::Sealed)
-    );
+    assert!(rebuilt.log.iter().all(|segment| segment.origin
+        == scribe_core::SegmentOrigin::Rebuild
+        && segment.state == scribe_core::SegmentState::Sealed));
     assert!(!support::has_checkpoint(&setup.fx.root(), ON));
     let prompts = setup.prompts();
     assert!(
@@ -767,12 +767,17 @@ fn a_catalog_switch_stays_audited_when_post_commit_archive_cleanup_fails() {
     use scribe_core::composition::Context;
     use scribe_core::testing::db::CRASH_BEFORE_REMOVAL;
 
-    let s = Setup::new();
-    s.fx.create_private_dir_all(&s.fx.root().join("pre-sqlite-fixture"));
-    let file = s.fx.root().join("pre-sqlite-fixture/old.txt");
+    let setup = Setup::new();
+    setup
+        .fx
+        .create_private_dir_all(&setup.fx.root().join("pre-sqlite-fixture"));
+    let file = setup.fx.root().join("pre-sqlite-fixture/old.txt");
     std::fs::write(&file, "archive").unwrap();
     support::make_private(&file);
-    let ctx = Context::at(s.fx.root(), Some(s.project.parent().unwrap().to_owned()));
+    let ctx = Context::at(
+        setup.fx.root(),
+        Some(setup.project.parent().unwrap().to_owned()),
+    );
     let id = ON.parse().unwrap();
     let author = "opus".parse().unwrap();
     CRASH_BEFORE_REMOVAL.with(|flag| flag.set(true));
@@ -786,8 +791,11 @@ fn a_catalog_switch_stays_audited_when_post_commit_archive_cleanup_fails() {
         }),
     );
     assert_eq!(result.err().unwrap().code(), "io_error");
-    assert_eq!(support::control(&s.fx.root())["sessions"][ON]["on"], true);
-    let records = support::audit_lines(&s.fx.root());
+    assert_eq!(
+        support::control(&setup.fx.root())["sessions"][ON]["on"],
+        true
+    );
+    let records = support::audit_lines(&setup.fx.root());
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(records[0]["status"], "success");
     assert_eq!(records[0]["target"], format!("session:{ON}"));
@@ -795,19 +803,19 @@ fn a_catalog_switch_stays_audited_when_post_commit_archive_cleanup_fails() {
 
 #[test]
 fn rebuild_retry_preserves_cursor_masks_header_and_rejects_a_false_status() {
-    let s = Setup::new();
-    s.scribe("/scribe on");
-    s.pass();
-    s.config("[redact]\nenv = [\"TEST_SECRET\"]\n");
-    let config = pass::claude_config(&s.fx);
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.pass();
+    setup.config("[redact]\nenv = [\"TEST_SECRET\"]\n");
+    let config = pass::claude_config(&setup.fx);
     let env = [("TEST_SECRET", "sensitive-value-123")];
-    let call = |tool: &str, input| pass::plugin_tool(&s.fx, &env, tool, input, &config);
+    let call = |tool: &str, input| pass::plugin_tool(&setup.fx, &env, tool, input, &config);
     let prepared = call(
         "session-rebuild-prepare",
         json!({"session": ON, "author": "test-agent", "confirm": true}),
     )
     .unwrap();
-    let answer = s
+    let answer = setup
         .fixed_response(&prepared["window_request"], false)
         .unwrap();
     let mut over = answer.clone();
@@ -827,7 +835,7 @@ fn rebuild_retry_preserves_cursor_masks_header_and_rejects_a_false_status() {
     let payload = retry["header_request"].to_string();
     assert!(payload.contains("[redacted:TEST_SECRET]"), "{payload}");
     assert!(!payload.contains("sensitive-value-123"));
-    assert_eq!(s.checkpoint_count(), 0);
+    assert_eq!(setup.checkpoint_count(), 0);
 
     let mut invalid = input(over.clone());
     invalid["repair"] = json!(true);
@@ -841,7 +849,7 @@ fn rebuild_retry_preserves_cursor_masks_header_and_rejects_a_false_status() {
             .contains("previous_status is not the status of the first answer"),
         "{error}"
     );
-    assert_eq!(s.checkpoint_count(), 0);
+    assert_eq!(setup.checkpoint_count(), 0);
 
     let mut broader = answer.clone();
     broader["topics"] = json!(["Invalid Topic"]);
@@ -866,7 +874,7 @@ fn rebuild_retry_preserves_cursor_masks_header_and_rejects_a_false_status() {
             .contains("a final retry requires the first session answer"),
         "{error}"
     );
-    assert_eq!(s.checkpoint_count(), 0);
+    assert_eq!(setup.checkpoint_count(), 0);
 
     let mut final_input = input(over);
     final_input["repair"] = json!(true);
@@ -874,7 +882,7 @@ fn rebuild_retry_preserves_cursor_masks_header_and_rejects_a_false_status() {
     final_input["header"] = json!([pass::orbit_output(&pass::header(&answer)), null]);
     let written = call("session-rebuild-apply", final_input).unwrap();
     assert_eq!(written["status"], "written", "{written}");
-    assert_eq!(s.checkpoint_count(), 1);
+    assert_eq!(setup.checkpoint_count(), 1);
 }
 
 // A fan-in over an Orbit agent activity holds its step output: the answer
@@ -882,13 +890,13 @@ fn rebuild_retry_preserves_cursor_masks_header_and_rejects_a_false_status() {
 // Apply reads the answer alone, and still refuses a field the model added.
 #[test]
 fn apply_reads_the_answer_from_an_orbit_activity_output() {
-    let s = Setup::new();
-    s.scribe("/scribe on");
-    let config = pass::claude_config(&s.fx);
-    let call = |tool: &str, input| pass::plugin_tool(&s.fx, &[], tool, input, &config);
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    let config = pass::claude_config(&setup.fx);
+    let call = |tool: &str, input| pass::plugin_tool(&setup.fx, &[], tool, input, &config);
     let prepared = call("session-pass-prepare", json!({"sessions": [ON]})).unwrap();
     assert_eq!(prepared["needs_model"], true, "{prepared}");
-    let answer = s
+    let answer = setup
         .fixed_response(&prepared["window_request"], false)
         .unwrap();
     let apply = |answer: Value| {
@@ -906,7 +914,7 @@ fn apply_reads_the_answer_from_an_orbit_activity_output() {
         refused.to_string().contains("unknown field `segments`"),
         "{refused}"
     );
-    assert_eq!(s.checkpoint_count(), 0);
+    assert_eq!(setup.checkpoint_count(), 0);
 
     let record = pass::orbit_output(&answer);
     assert!(record["argv_redacted"].is_array(), "{record}");

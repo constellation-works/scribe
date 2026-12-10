@@ -23,34 +23,37 @@ fn an_instructed_approval_writes_daniels_reserved_entry_with_the_agent_as_approv
 
     let out = fx.check(&settle("p-1", "--approve", words), Success);
     assert_eq!(text(&out.stderr).trim(), "", "it settled the claim");
-    let p = show(&fx, "proposal", "p-1");
-    assert_eq!(p["state"], "approved");
+    let payload = show(&fx, "proposal", "p-1");
+    assert_eq!(payload["state"], "approved");
     assert_eq!(
-        p["settled_author"],
+        payload["settled_author"],
         json!({"kind": "agent", "name": "opus"})
     );
-    assert_eq!(p["settled_by"]["session"], SESSION);
-    assert_eq!(p["settled_by"]["message"], "u-1");
-    assert_eq!(p["instruction"]["session"], SESSION);
-    assert_eq!(p["instruction"]["message"], "u-1");
-    assert_eq!(p["instruction"]["quote"], words);
-    assert_eq!(p["closed_reason"], Value::Null);
+    assert_eq!(payload["settled_by"]["session"], SESSION);
+    assert_eq!(payload["settled_by"]["message"], "u-1");
+    assert_eq!(payload["instruction"]["session"], SESSION);
+    assert_eq!(payload["instruction"]["message"], "u-1");
+    assert_eq!(payload["instruction"]["quote"], words);
+    assert_eq!(payload["closed_reason"], Value::Null);
 
     // His entry, under the id the claim reserved: his cite and words.
-    let e = show(&fx, "entry", "preferences-1");
-    assert_eq!(e["author"], json!({"kind": "user", "name": "user"}));
-    assert_eq!(e["content"], CLAIM_STATEMENT);
-    assert_eq!(e["quote"], CLAIM_QUOTE);
-    assert_eq!(e["cite"]["session"], "s-1");
-    assert_eq!(e["cite"]["message"], "turn-p-1");
-    assert_eq!(e["content_from"]["kind"], "message");
-    assert_eq!(e["content_from"]["role"], "user");
-    assert_eq!(e["approved_by"], json!({"kind": "agent", "name": "opus"}));
-    assert_eq!(e["instruction"], p["instruction"]);
+    let entry = show(&fx, "entry", "preferences-1");
+    assert_eq!(entry["author"], json!({"kind": "user", "name": "user"}));
+    assert_eq!(entry["content"], CLAIM_STATEMENT);
+    assert_eq!(entry["quote"], CLAIM_QUOTE);
+    assert_eq!(entry["cite"]["session"], "s-1");
+    assert_eq!(entry["cite"]["message"], "turn-p-1");
+    assert_eq!(entry["content_from"]["kind"], "message");
+    assert_eq!(entry["content_from"]["role"], "user");
+    assert_eq!(
+        entry["approved_by"],
+        json!({"kind": "agent", "name": "opus"})
+    );
+    assert_eq!(entry["instruction"], payload["instruction"]);
     let said = format!(
         "scribe proposal settle p-1 --approve --author opus --session {SESSION} --instruction '{words}'"
     );
-    assert_eq!(e["said"], said.as_str());
+    assert_eq!(entry["said"], said.as_str());
 
     // The same command again changes nothing; another settlement is refused.
     let again = fx.check(&settle("p-1", "--approve", words), Success);
@@ -90,17 +93,23 @@ fn an_instructed_approval_of_an_assistant_claim_writes_one_agent_entry() {
     let words = "accept p-2, keep that one";
     claude(&fx, Some("cli"), &[("u-1", "user", words, 1)]);
     fx.check(&settle("p-2", "--approve", words), Success);
-    let e = show(&fx, "entry", "preferences-2");
-    assert_eq!(e["author"], json!({"kind": "agent", "name": "assistant"}));
-    assert_eq!(e["content"], ASSISTANT_QUOTE);
-    assert_eq!(e["content_from"]["role"], "assistant");
-    assert_eq!(e["approved_by"], json!({"kind": "agent", "name": "opus"}));
+    let entry = show(&fx, "entry", "preferences-2");
+    assert_eq!(
+        entry["author"],
+        json!({"kind": "agent", "name": "assistant"})
+    );
+    assert_eq!(entry["content"], ASSISTANT_QUOTE);
+    assert_eq!(entry["content_from"]["role"], "assistant");
+    assert_eq!(
+        entry["approved_by"],
+        json!({"kind": "agent", "name": "opus"})
+    );
     assert!(
-        e["said"]
+        entry["said"]
             .as_str()
             .unwrap()
             .starts_with("scribe proposal settle p-2 --approve --author opus"),
-        "{e}"
+        "{entry}"
     );
     // It rereads from disk in every listing.
     let listed: Value =
@@ -116,12 +125,12 @@ fn an_instructed_rejection_writes_no_entry_and_closes_the_claim_instructed() {
     claude(&fx, Some("cli"), &[("u-1", "user", words, 1)]);
     for id in ["p-1", "p-2"] {
         fx.check(&settle(id, "--reject", words), Success);
-        let p = show(&fx, "proposal", id);
-        assert_eq!(p["state"], "rejected");
-        assert_eq!(p["closed_reason"], "instructed");
-        assert_eq!(p["settled_author"]["name"], "opus");
-        assert_eq!(p["instruction"]["message"], "u-1");
-        assert_eq!(p["instruction"]["quote"], words);
+        let payload = show(&fx, "proposal", id);
+        assert_eq!(payload["state"], "rejected");
+        assert_eq!(payload["closed_reason"], "instructed");
+        assert_eq!(payload["settled_author"]["name"], "opus");
+        assert_eq!(payload["instruction"]["message"], "u-1");
+        assert_eq!(payload["instruction"]["quote"], words);
     }
     let entries: Value =
         serde_json::from_slice(&fx.check(&["entry", "list", "--json"], Success).stdout).unwrap();
@@ -191,15 +200,15 @@ fn a_scan_replays_an_interrupted_instructed_approval_with_its_attribution() {
     let out = fx.check(&["consistency", "scan", "--json"], Success);
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(report["reapplied"][0]["entry"], "preferences-1", "{report}");
-    let e = show(&fx, "entry", "preferences-1");
-    assert_eq!(e["approved_by"]["name"], "opus");
-    assert_eq!(e["instruction"]["message"], "u-1");
+    let value = show(&fx, "entry", "preferences-1");
+    assert_eq!(value["approved_by"]["name"], "opus");
+    assert_eq!(value["instruction"]["message"], "u-1");
     assert!(
-        e["said"]
+        value["said"]
             .as_str()
             .unwrap()
             .starts_with("scribe proposal settle p-1 --approve"),
-        "never a typed #scribe approve: {e}"
+        "never a typed #scribe approve: {value}"
     );
     assert_eq!(
         support::exported(&fx.root(), entry).unwrap(),
@@ -207,8 +216,8 @@ fn a_scan_replays_an_interrupted_instructed_approval_with_its_attribution() {
         "the same entry"
     );
     // A typed repeat changes nothing either.
-    let p = show(&fx, "proposal", "p-1");
-    assert_eq!(p["state"], "approved");
+    let payload = show(&fx, "proposal", "p-1");
+    assert_eq!(payload["state"], "approved");
 }
 
 #[test]
@@ -243,12 +252,12 @@ fn a_scan_closes_an_instructed_approval_covered_since_as_covered_not_rejected() 
     assert_eq!(report["covered"][0]["proposal"], "p-1", "{report}");
     assert_eq!(report["covered"][0]["by"], added["id"], "{report}");
     // The store still reads, and the approval and instruction are kept.
-    let p = show(&fx, "proposal", "p-1");
-    assert_eq!(p["state"], "rejected");
-    assert_eq!(p["closed_reason"], "covered");
-    assert_eq!(p["settled_author"]["name"], "opus");
-    assert_eq!(p["instruction"]["message"], "u-1");
-    assert_eq!(p["instruction"]["quote"], words);
+    let payload = show(&fx, "proposal", "p-1");
+    assert_eq!(payload["state"], "rejected");
+    assert_eq!(payload["closed_reason"], "covered");
+    assert_eq!(payload["settled_author"]["name"], "opus");
+    assert_eq!(payload["instruction"]["message"], "u-1");
+    assert_eq!(payload["instruction"]["quote"], words);
     assert!(support::exported(&fx.root(), "entries/preferences/preferences-1.md").is_none());
     // The same instruction again is done; nothing changes.
     let again = fx.check(&settle("p-1", "--approve", words), Success);
@@ -416,17 +425,17 @@ fn retiring_an_instructed_approval_keeps_the_approval_apart_from_the_retirement(
         ],
     );
     fx.check(&retire("preferences-1", retire_words), Success);
-    let e = show(&fx, "entry", "preferences-1");
-    assert_eq!(e["status"], "retired");
+    let value = show(&fx, "entry", "preferences-1");
+    assert_eq!(value["status"], "retired");
     // The approval: who, the command and the instruction it was run on.
-    assert_eq!(e["approved_by"], approved["approved_by"]);
-    assert_eq!(e["said"], approved["said"]);
-    assert_eq!(e["instruction"], approved["instruction"]);
-    assert_eq!(e["instruction"]["message"], "u-1");
-    assert_eq!(e["instruction"]["quote"], approve);
+    assert_eq!(value["approved_by"], approved["approved_by"]);
+    assert_eq!(value["said"], approved["said"]);
+    assert_eq!(value["instruction"], approved["instruction"]);
+    assert_eq!(value["instruction"]["message"], "u-1");
+    assert_eq!(value["instruction"]["quote"], approve);
     // The retirement, on its own.
-    assert_eq!(e["removal_instruction"]["message"], "u-2");
-    assert_eq!(e["removal_instruction"]["quote"], retire_words);
+    assert_eq!(value["removal_instruction"]["message"], "u-2");
+    assert_eq!(value["removal_instruction"]["quote"], retire_words);
     // Forgetting it later blanks both quotes and keeps both ids apart.
     let forget_words = "forget preferences-1 for good";
     claude(
@@ -438,12 +447,12 @@ fn retiring_an_instructed_approval_keeps_the_approval_apart_from_the_retirement(
         ],
     );
     fx.check(&forget("preferences-1", forget_words), Success);
-    let e = show(&fx, "entry", "preferences-1");
-    assert_eq!(e["status"], "forgotten");
-    assert_eq!(e["instruction"]["message"], "u-1");
-    assert_eq!(e["instruction"]["quote"], Value::Null);
-    assert_eq!(e["removal_instruction"]["message"], "u-3");
-    assert_eq!(e["removal_instruction"]["quote"], Value::Null);
+    let entry = show(&fx, "entry", "preferences-1");
+    assert_eq!(entry["status"], "forgotten");
+    assert_eq!(entry["instruction"]["message"], "u-1");
+    assert_eq!(entry["instruction"]["quote"], Value::Null);
+    assert_eq!(entry["removal_instruction"]["message"], "u-3");
+    assert_eq!(entry["removal_instruction"]["quote"], Value::Null);
 }
 
 #[test]
@@ -456,6 +465,6 @@ fn a_multiline_instruction_cites_the_line_its_quote_starts_on() {
     let words = "approve p-1, that is\nhow I want reviews";
     claude(&fx, Some("cli"), &[("u-1", "user", turn, 1)]);
     fx.check(&settle("p-1", "--approve", words), Success);
-    let p = show(&fx, "proposal", "p-1");
-    assert_eq!(p["settled_by"]["line"], 3, "{p}");
+    let payload = show(&fx, "proposal", "p-1");
+    assert_eq!(payload["settled_by"]["line"], 3, "{payload}");
 }

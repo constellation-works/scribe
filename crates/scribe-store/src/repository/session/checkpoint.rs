@@ -58,7 +58,7 @@ pub(crate) fn checkpoint_files(root: &Path) -> Result<Vec<(SessionId, PathBuf)>>
             for name in cw_fs::list(&month_dir)? {
                 let Some(id) = name
                     .strip_prefix('.')
-                    .and_then(|n| n.strip_suffix(".rebuild.md"))
+                    .and_then(|name| name.strip_suffix(".rebuild.md"))
                 else {
                     continue;
                 };
@@ -77,10 +77,10 @@ pub(crate) fn checkpoint_files(root: &Path) -> Result<Vec<(SessionId, PathBuf)>>
 /// still files or there is none.
 pub(crate) fn read_checkpoint(root: &Path, id: &SessionId) -> Result<Option<String>> {
     let (found, _) = ReadContext::read_database(root, |conn, version, path| {
-        if !super::moved(conn, version).map_err(|e| db_error("read", path, e))? {
+        if !super::moved(conn, version).map_err(|error| db_error("read", path, error))? {
             return Ok(None);
         }
-        checkpoint(conn, version, id).map_err(|e| db_error("read", path, e))
+        checkpoint(conn, version, id).map_err(|error| db_error("read", path, error))
     })?;
     Ok(found)
 }

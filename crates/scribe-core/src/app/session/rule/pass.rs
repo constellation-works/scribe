@@ -133,7 +133,7 @@ pub fn linked_context(links: &[SessionLink], records: &[SessionRecord]) -> Vec<L
     links
         .iter()
         .filter_map(|link| {
-            let record = records.iter().find(|r| r.id == link.session)?;
+            let record = records.iter().find(|record| record.id == link.session)?;
             Some(LinkedRecord {
                 kind: link.kind,
                 session: record.id.to_string(),
@@ -158,25 +158,25 @@ pub fn request(input: RequestInput<'_>) -> SessionWindowInput {
     } = input;
     SessionWindowInput {
         voice,
-        previous: previous.map(|r| PreviousRecord {
-            title: r.title.clone(),
-            summary: r.summary.clone(),
-            goals: r.goals.clone(),
-            open: r.open_segment().map(Into::into),
-            sealed: r
+        previous: previous.map(|record| PreviousRecord {
+            title: record.title.clone(),
+            summary: record.summary.clone(),
+            goals: record.goals.clone(),
+            open: record.open_segment().map(Into::into),
+            sealed: record
                 .log
                 .iter()
-                .filter(|s| s.state == SegmentState::Sealed)
-                .map(|s| SegmentHeading {
-                    n: s.n.get(),
-                    heading: s.heading.clone(),
-                    from: s.from,
-                    to: s.to,
+                .filter(|segment| segment.state == SegmentState::Sealed)
+                .map(|segment| SegmentHeading {
+                    number: segment.number.get(),
+                    heading: segment.heading.clone(),
+                    from: segment.from,
+                    to: segment.to,
                 })
                 .collect(),
-            terms: r.terms.clone(),
-            next: r.next.clone(),
-            topics: r
+            terms: record.terms.clone(),
+            next: record.next.clone(),
+            topics: record
                 .topics
                 .as_slice()
                 .iter()
@@ -215,8 +215,8 @@ pub(in crate::app::session) fn window_digest(
 ) -> String {
     let upto = messages
         .iter()
-        .position(|m| m.uuid == through)
-        .map_or(messages, |n| &messages[..=n]);
+        .position(|message| message.uuid == through)
+        .map_or(messages, |count| &messages[..=count]);
     crate::text::bytes_sha256(json!([request_messages, cwd, upto]).to_string().as_bytes())
 }
 
@@ -256,7 +256,7 @@ pub fn record(
 ) -> SessionRecord {
     let log = log_after(previous, &distilled, &meta);
     let terms = merge_terms(
-        previous.map_or(&[][..], |p| p.terms.as_slice()),
+        previous.map_or(&[][..], |record| record.terms.as_slice()),
         distilled.terms,
     );
     SessionRecord {
@@ -266,28 +266,28 @@ pub fn record(
         } else {
             SessionStatus::Open
         },
-        active: previous.is_none_or(|p| p.active),
-        keep_active: previous.is_some_and(|p| p.keep_active),
-        active_change: previous.and_then(|p| p.active_change.clone()),
-        cataloged_by: previous.and_then(|p| p.cataloged_by.clone()),
-        rebuilt_by: previous.and_then(|p| p.rebuilt_by.clone()),
-        project: previous.map_or(meta.project, |p| p.project.clone()),
+        active: previous.is_none_or(|record| record.active),
+        keep_active: previous.is_some_and(|record| record.keep_active),
+        active_change: previous.and_then(|record| record.active_change.clone()),
+        cataloged_by: previous.and_then(|record| record.cataloged_by.clone()),
+        rebuilt_by: previous.and_then(|record| record.rebuilt_by.clone()),
+        project: previous.map_or(meta.project, |record| record.project.clone()),
         topics: distilled.topics,
         related: distilled.related,
-        links: previous.map_or_else(Vec::new, |p| p.links.clone()),
+        links: previous.map_or_else(Vec::new, |record| record.links.clone()),
         terms,
-        provider: previous.map_or(meta.provider, |p| p.provider.clone()),
-        host: previous.map_or(meta.host, |p| p.host.clone()),
-        created: previous.map_or(meta.now, |p| p.created),
+        provider: previous.map_or(meta.provider, |record| record.provider.clone()),
+        host: previous.map_or(meta.host, |record| record.host.clone()),
+        created: previous.map_or(meta.now, |record| record.created),
         updated: meta.now,
         title: distilled.title,
-        cwd: previous.map_or(meta.cwd, |p| p.cwd.clone()),
-        started: previous.map_or(meta.started, |p| p.started),
+        cwd: previous.map_or(meta.cwd, |record| record.cwd.clone()),
+        started: previous.map_or(meta.started, |record| record.started),
         on_since: meta.on_since,
         scribed_through: meta
             .through
-            .or_else(|| previous.and_then(|p| p.scribed_through.clone())),
-        passes: previous.map_or(0, |p| p.passes).saturating_add(1),
+            .or_else(|| previous.and_then(|record| record.scribed_through.clone())),
+        passes: previous.map_or(0, |record| record.passes).saturating_add(1),
         next_open: distilled.next_open,
         log,
         summary: distilled.summary,
@@ -303,10 +303,12 @@ fn log_after(
     distilled: &Distilled,
     meta: &PassMeta,
 ) -> Vec<Segment> {
-    let mut log = previous.map_or_else(Vec::new, |p| p.log.clone());
+    let mut log = previous.map_or_else(Vec::new, |record| record.log.clone());
     let end = meta.window.len().saturating_sub(1);
     if let Some(content) = &distilled.open
-        && let Some(open) = log.last_mut().filter(|s| s.state == SegmentState::Open)
+        && let Some(open) = log
+            .last_mut()
+            .filter(|segment| segment.state == SegmentState::Open)
     {
         open.heading.clone_from(&content.heading);
         open.text.clone_from(&content.text);
@@ -317,7 +319,7 @@ fn log_after(
             .new
             .first()
             .map_or(Some(end), |(start, _)| start.checked_sub(1));
-        if let Some((id, at)) = until.and_then(|i| meta.window.get(i)) {
+        if let Some((id, at)) = until.and_then(|index| meta.window.get(index)) {
             open.last_message = Some(id.clone());
             open.to = *at;
         }
@@ -325,18 +327,18 @@ fn log_after(
             open.state = SegmentState::Sealed;
         }
     }
-    for (i, (start, content)) in distilled.new.iter().enumerate() {
+    for (index, (start, content)) in distilled.new.iter().enumerate() {
         let until = distilled
             .new
-            .get(i + 1)
+            .get(index + 1)
             .map_or(end, |(next, _)| next.saturating_sub(1));
         let first = meta.window.get(*start);
         let last = meta.window.get(until);
-        let n = u32::try_from(log.len())
+        let count = u32::try_from(log.len())
             .unwrap_or(u32::MAX)
             .saturating_add(1);
         log.push(Segment {
-            n: NonZeroU32::new(n).unwrap_or(NonZeroU32::MAX),
+            number: NonZeroU32::new(count).unwrap_or(NonZeroU32::MAX),
             heading: content.heading.clone(),
             text: content.text.clone(),
             first_message: first.map(|(id, _)| id.clone()),
@@ -345,7 +347,7 @@ fn log_after(
             to: last.map_or(meta.to, |(_, at)| *at),
             windows: NonZeroU32::MIN,
             origin: meta.origin,
-            state: if i + 1 < distilled.new.len() {
+            state: if index + 1 < distilled.new.len() {
                 SegmentState::Sealed
             } else {
                 SegmentState::Open
@@ -358,7 +360,7 @@ fn log_after(
         || distilled.seal_open
         || log
             .last()
-            .is_some_and(|s| s.windows >= meta.segment_windows)
+            .is_some_and(|segment| segment.windows >= meta.segment_windows)
     {
         seal(&mut log);
     }

@@ -11,19 +11,19 @@ use crate::portrait::{
 
 const START: OffsetDateTime = datetime!(2026-06-01 09:00 UTC);
 
-fn candidate(i: usize, text: &str, reply: &str) -> Candidate {
+fn candidate(index: usize, text: &str, reply: &str) -> Candidate {
     Candidate {
-        session: format!("s{}", i % 7),
-        message: format!("m{i:05}"),
-        at: START + Duration::minutes(i64::try_from(i).unwrap()),
+        session: format!("s{}", index % 7),
+        message: format!("m{index:05}"),
+        at: START + Duration::minutes(i64::try_from(index).unwrap()),
         text: text.to_owned(),
         reply: reply.to_owned(),
     }
 }
 
-fn candidates(n: usize, chars: usize) -> Vec<Candidate> {
-    (0..n)
-        .map(|i| candidate(i, &"x".repeat(chars), "the agent asked a question"))
+fn candidates(count: usize, chars: usize) -> Vec<Candidate> {
+    (0..count)
+        .map(|index| candidate(index, &"x".repeat(chars), "the agent asked a question"))
         .collect()
 }
 
@@ -36,10 +36,10 @@ fn window() -> PortraitWindow {
 
 fn refs(count: usize) -> Vec<SampleRef> {
     (1..=count)
-        .map(|n| SampleRef {
-            n,
-            session: format!("s{n}"),
-            message: format!("m{n}"),
+        .map(|count| SampleRef {
+            number: count,
+            session: format!("s{count}"),
+            message: format!("m{count}"),
         })
         .collect()
 }
@@ -67,7 +67,10 @@ fn a_draw_keeps_at_most_the_message_cap_in_date_order() {
     let drawn = draw(candidates(MAX_MESSAGES + 300, 30), 7);
     assert_eq!(drawn.len(), MAX_MESSAGES);
     assert!(drawn.windows(2).all(|pair| pair[0].at <= pair[1].at));
-    let distinct: BTreeSet<&str> = drawn.iter().map(|c| c.message.as_str()).collect();
+    let distinct: BTreeSet<&str> = drawn
+        .iter()
+        .map(|candidate| candidate.message.as_str())
+        .collect();
     assert_eq!(distinct.len(), MAX_MESSAGES, "no message is drawn twice");
 }
 
@@ -76,7 +79,7 @@ fn a_draw_stops_before_the_character_cap() {
     let drawn = draw(candidates(MAX_MESSAGES, 480), 11);
     let chars: usize = drawn
         .iter()
-        .map(|c| c.text.chars().count() + c.reply.chars().count())
+        .map(|candidate| candidate.text.chars().count() + candidate.reply.chars().count())
         .sum();
     assert!(chars <= MAX_SAMPLE_CHARS, "{chars}");
     assert!(drawn.len() < MAX_MESSAGES);
@@ -104,11 +107,11 @@ fn a_draw_reaches_every_part_of_the_window() {
     let drawn = draw(candidates(MAX_MESSAGES * 3, 30), 42);
     let early = drawn
         .iter()
-        .filter(|c| c.message.as_str() < "m01000")
+        .filter(|candidate| candidate.message.as_str() < "m01000")
         .count();
     let late = drawn
         .iter()
-        .filter(|c| c.message.as_str() >= "m02000")
+        .filter(|candidate| candidate.message.as_str() >= "m02000")
         .count();
     assert!(early > 200 && late > 200, "early {early}, late {late}");
 }
@@ -171,7 +174,7 @@ fn a_sample_opens_with_the_short_share_and_numbers_its_messages_in_order() {
          \n[1] 2026-06-01\nagent: …shall I rename it?\nuser: please keep the old name\n\
          \n[2] 2026-06-01\nagent: …I will now delete the branch\nuser: no, stop and ask first\n"
     );
-    assert_eq!(prepared.refs[1].n, 2);
+    assert_eq!(prepared.refs[1].number, 2);
     assert_eq!(prepared.refs[1].message, "m00001");
     assert!(prepared.summary.contains("9 left out for no reply"));
 }

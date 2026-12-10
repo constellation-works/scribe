@@ -220,8 +220,8 @@ impl<E> From<HookError<E>> for Error<E> {
 impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error::CommandError {
     fn from(err: Error<crate::runtime::error::CommandError>) -> Self {
         match err {
-            Error::Core(e) => Self::Core(e),
-            Error::Port(e) => e,
+            Error::Core(cause) => Self::Core(cause),
+            Error::Port(error) => error,
             Error::Read { what, source } => Self::Read { what, source },
             Error::TranscriptRefused { id, reason } => Self::TranscriptRefused { id, reason },
             Error::Usage(message) => Self::Usage(message),
@@ -267,8 +267,8 @@ impl<E> From<crate::Error> for HookError<E> {
 impl From<HookError<crate::runtime::error::CommandError>> for crate::runtime::error::CommandError {
     fn from(err: HookError<crate::runtime::error::CommandError>) -> Self {
         match err {
-            HookError::Core(e) => Self::Core(e),
-            HookError::Port(e) => e,
+            HookError::Core(cause) => Self::Core(cause),
+            HookError::Port(error) => error,
             HookError::Read { what, source } => Self::Read { what, source },
             HookError::TranscriptRefused { id, reason } => Self::TranscriptRefused { id, reason },
             HookError::Usage(message) => Self::Usage(message),
@@ -380,7 +380,12 @@ pub(crate) fn run<E: PortError>(
 /// command runs.
 #[must_use]
 pub fn resolved_id(ctx: &Context, id: &str) -> Option<String> {
-    ctx.store().read().groups().get(id).ok().map(|g| g.id)
+    ctx.store()
+        .read()
+        .groups()
+        .get(id)
+        .ok()
+        .map(|group| group.id)
 }
 
 /// Create or join an open project group on a user-typed hook command

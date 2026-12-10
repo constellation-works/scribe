@@ -611,7 +611,9 @@ impl Admitted {
         let mark = stored.as_ref().map(Mark::of);
         let offset = pass::start_after(
             &data.conversation,
-            stored.as_ref().and_then(|p| p.scribed_through.as_deref()),
+            stored
+                .as_ref()
+                .and_then(|record| record.scribed_through.as_deref()),
         );
         let previous = stored.filter(|_| offset > 0);
         Ok((mark, previous, offset))
@@ -625,7 +627,7 @@ impl Admitted {
                 .sessions()
                 .control()?
                 .get(&self.id)
-                .is_some_and(|s| s.final_pass))
+                .is_some_and(|control| control.final_pass))
     }
 
     /// The window after `offset`, ending at `end_uuid` when replaying a
@@ -641,9 +643,9 @@ impl Admitted {
         let limit = match end_uuid {
             Some(uuid) => match data.conversation[offset..]
                 .iter()
-                .position(|m| m.uuid == uuid)
+                .position(|message| message.uuid == uuid)
             {
-                Some(n) => offset + n + 1,
+                Some(count) => offset + count + 1,
                 None => return Ok(None),
             },
             None => data.conversation.len(),
@@ -653,7 +655,7 @@ impl Admitted {
             None,
             self.config.catalog_window,
         );
-        let Some(through) = window.messages.last().map(|m| m.uuid.clone()) else {
+        let Some(through) = window.messages.last().map(|message| message.uuid.clone()) else {
             return Ok(None);
         };
         let end = offset + window.messages.len();
@@ -673,7 +675,7 @@ impl Admitted {
         let mut terms: BTreeSet<String> = BTreeSet::new();
         for record in records.iter().chain(previous) {
             topics.extend(record.topics.as_slice().iter().map(ToString::to_string));
-            terms.extend(record.terms.iter().map(|t| t.term.clone()));
+            terms.extend(record.terms.iter().map(|term| term.term.clone()));
         }
         let request = pass::request(pass::RequestInput {
             previous,
@@ -717,8 +719,8 @@ impl From<RebuildError<crate::runtime::error::CommandError>>
 {
     fn from(err: RebuildError<crate::runtime::error::CommandError>) -> Self {
         match err {
-            RebuildError::Core(e) => Self::Core(e),
-            RebuildError::Port(e) => e,
+            RebuildError::Core(other_error) => Self::Core(other_error),
+            RebuildError::Port(cause) => cause,
             RebuildError::Usage(message) => Self::Usage(message),
             RebuildError::ConfirmRequired {
                 id,
@@ -871,7 +873,7 @@ pub(crate) fn prepare<E: PortError>(
     let (mark, previous, offset) = admitted.checkpoint(ctx, &data)?;
     let expected = mark
         .as_ref()
-        .map_or(admitted.original.updated, |m| m.updated);
+        .map_or(admitted.original.updated, |mark| mark.updated);
     let mut basis = RebuildBasis {
         session_id: admitted.id.clone(),
         author: input.author,
@@ -1069,12 +1071,12 @@ pub(crate) fn apply<E: PortError>(
     let now = ctx.clock.now();
     let window_meta: Vec<_> = data.conversation[window.offset..window.end]
         .iter()
-        .map(|m| {
+        .map(|message| {
             (
-                m.uuid.clone(),
+                message.uuid.clone(),
                 data.messages
                     .iter()
-                    .find(|sent| sent.uuid == m.uuid)
+                    .find(|sent| sent.uuid == message.uuid)
                     .map_or(now, |sent| sent.at),
             )
         })
@@ -1116,10 +1118,11 @@ pub(crate) fn apply<E: PortError>(
 }
 
 fn sealed(record: Option<&SessionRecord>) -> usize {
-    record.map_or(0, |r| {
-        r.log
+    record.map_or(0, |record| {
+        record
+            .log
             .iter()
-            .filter(|s| s.state == SegmentState::Sealed)
+            .filter(|segment| segment.state == SegmentState::Sealed)
             .count()
     })
 }

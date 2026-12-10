@@ -38,7 +38,7 @@ pub struct Rollout {
 #[must_use]
 pub fn excluded_thread(bytes: &[u8], expected: &SessionId) -> bool {
     let rows: Result<Vec<Value>, _> = bytes
-        .split(|b| *b == b'\n')
+        .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty())
         .map(serde_json::from_slice)
         .collect();
@@ -81,7 +81,7 @@ pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
     let rows: Vec<_> = rows(bytes).collect::<Result<_, _>>()?;
     let metas: Vec<_> = rows
         .iter()
-        .filter(|r| r["type"] == "session_meta")
+        .filter(|row| row["type"] == "session_meta")
         .collect();
     if metas.len() != 1 {
         return Err(String::from(
@@ -163,7 +163,7 @@ fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String
         };
         let at = row["timestamp"]
             .as_str()
-            .and_then(|s| OffsetDateTime::parse(s, &Rfc3339).ok())
+            .and_then(|text| OffsetDateTime::parse(text, &Rfc3339).ok())
             .ok_or("Codex message has no valid timestamp")?;
         let role = match item["role"].as_str() {
             Some("user") => Speaker::User,
@@ -176,7 +176,7 @@ fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String
             let (Some(kinds), Some(origins), Some(turn_id)) = (
                 metadata["content_item_kinds"].as_array(),
                 metadata["content_item_metadata"].as_array(),
-                metadata["turn_id"].as_str().filter(|s| !s.is_empty()),
+                metadata["turn_id"].as_str().filter(|text| !text.is_empty()),
             ) else {
                 continue;
             };
@@ -199,8 +199,8 @@ fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String
         } else {
             content
                 .iter()
-                .filter(|b| b["type"] == "output_text")
-                .filter_map(|b| b["text"].as_str().map(str::to_owned))
+                .filter(|body| body["type"] == "output_text")
+                .filter_map(|body| body["text"].as_str().map(str::to_owned))
                 .collect()
         };
         if blocks.is_empty() {
@@ -208,7 +208,7 @@ fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String
         }
         let uuid = item["id"]
             .as_str()
-            .filter(|s| !s.is_empty())
+            .filter(|text| !text.is_empty())
             .map(str::to_owned)
             .unwrap_or_else(|| {
                 format!(

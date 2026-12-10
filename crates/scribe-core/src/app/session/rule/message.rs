@@ -22,11 +22,11 @@ pub fn window(
     transcript: &[transcript::Message],
     claims: &[PassClaim],
 ) -> Vec<NewMessage> {
-    let line = |uuid: &str| transcript.iter().find(|m| m.uuid == uuid);
+    let line = |uuid: &str| transcript.iter().find(|message| message.uuid == uuid);
     let mut kept: Vec<NewMessage> = window
         .iter()
-        .filter(|m| m.role == Speaker::User)
-        .filter_map(|m| typed_turn(session, line(&m.uuid)?, &m.text))
+        .filter(|message| message.role == Speaker::User)
+        .filter_map(|message| typed_turn(session, line(&message.uuid)?, &message.text))
         .collect();
     for claim in claims {
         let candidate = &claim.candidate;
@@ -36,17 +36,19 @@ pub fn window(
         let Some(uuid) = candidate.cite.message.as_deref() else {
             continue;
         };
-        if kept.iter().any(|k| k.message == uuid) {
+        if kept.iter().any(|message| message.message == uuid) {
             continue;
         }
-        let Some(m) = line(uuid) else { continue };
-        let text = m.text().trim().to_owned();
+        let Some(other_message) = line(uuid) else {
+            continue;
+        };
+        let text = other_message.text().trim().to_owned();
         if keeps(&text) {
             kept.push(NewMessage {
                 session: session.clone(),
                 message: uuid.to_owned(),
                 role: Speaker::Assistant,
-                at: m.at,
+                at: other_message.at,
                 text,
             });
         }

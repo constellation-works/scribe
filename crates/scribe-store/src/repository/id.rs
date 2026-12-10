@@ -26,8 +26,8 @@ const MAX_CANDIDATES: usize = 10;
 /// [`MIN_PREFIX`] characters; `id_ambiguous` listing the candidates when
 /// several ids match.
 pub(crate) fn resolve_id_index(input: &str, ids: &[String]) -> Result<Option<usize>> {
-    if let Some(i) = ids.iter().position(|id| id == input) {
-        return Ok(Some(i));
+    if let Some(inner_index) = ids.iter().position(|id| id == input) {
+        return Ok(Some(inner_index));
     }
     if input.chars().count() < MIN_PREFIX {
         return Err(refusal(
@@ -41,14 +41,14 @@ pub(crate) fn resolve_id_index(input: &str, ids: &[String]) -> Result<Option<usi
         .iter()
         .enumerate()
         .filter(|(_, id)| id.starts_with(input))
-        .map(|(i, _)| i)
+        .map(|(input, _)| input)
         .collect();
     match matches.as_slice() {
-        [i] => Ok(Some(*i)),
+        [other_index] => Ok(Some(*other_index)),
         [] => Ok(None),
         _ => Err(ambiguous_id(
             input,
-            matches.iter().map(|i| ids[*i].as_str()),
+            matches.iter().map(|index| ids[*index].as_str()),
         )),
     }
 }
@@ -62,7 +62,7 @@ pub(crate) fn resolve_id_index(input: &str, ids: &[String]) -> Result<Option<usi
 /// `usage_error` for an input shorter than [`MIN_PREFIX`] that is not an id;
 /// `id_ambiguous` when several ids match.
 pub(crate) fn resolve_prefix(input: &str, ids: &[String]) -> Result<Option<String>> {
-    Ok(resolve_id_index(input, ids)?.map(|i| ids[i].clone()))
+    Ok(resolve_id_index(input, ids)?.map(|index| ids[index].clone()))
 }
 
 fn ambiguous_id<'a>(input: &str, candidates: impl Iterator<Item = &'a str>) -> Error {

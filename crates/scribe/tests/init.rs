@@ -40,21 +40,21 @@ fn bundled_skills_use_generic_user_references() {
 #[test]
 fn init_embeds_skill_preserves_unrelated_config_and_is_idempotent() {
     for provider in ["codex", "claude-code"] {
-        let f = Fixture::new();
-        let target = f.elsewhere("project");
-        f.create_private_dir_all(&target);
+        let fixture = Fixture::new();
+        let target = fixture.elsewhere("project");
+        fixture.create_private_dir_all(&target);
         let program = if provider == "codex" {
             "codex"
         } else {
             "claude"
         };
-        let path = f.fake_program(program, "#!/bin/sh\nexit 0\n");
+        let path = fixture.fake_program(program, "#!/bin/sh\nexit 0\n");
         let config = target.join(if provider == "codex" {
             ".codex"
         } else {
             ".claude"
         });
-        f.create_private_dir_all(&config);
+        fixture.create_private_dir_all(&config);
         let hooks = config.join(if provider == "codex" {
             "hooks.json"
         } else {
@@ -68,7 +68,7 @@ fn init_embeds_skill_preserves_unrelated_config_and_is_idempotent() {
         )
         .unwrap();
         support::make_private(&hooks);
-        let run = || install(&f, provider, &target, &path, true);
+        let run = || install(&fixture, provider, &target, &path, true);
         let first = run();
         assert!(first.status.success(), "{}", text(&first.stderr));
         let report: Value = serde_json::from_slice(&first.stdout).unwrap();
@@ -84,11 +84,12 @@ fn init_embeds_skill_preserves_unrelated_config_and_is_idempotent() {
                 .is_some_and(|files| !files.is_empty())
         );
         assert!(
-            report["next"].as_array().unwrap().iter().any(|s| s
-                .as_str()
+            report["next"]
+                .as_array()
                 .unwrap()
-                .contains("review")
-                || s.as_str().unwrap().contains("Review"))
+                .iter()
+                .any(|session| session.as_str().unwrap().contains("review")
+                    || session.as_str().unwrap().contains("Review"))
         );
         let skill = target.join(if provider == "codex" {
             ".agents/skills/scribe/SKILL.md"
@@ -120,7 +121,7 @@ fn init_embeds_skill_preserves_unrelated_config_and_is_idempotent() {
         assert_eq!(merged["hooks"]["Stop"][0]["hooks"][0], unrelated);
         let before = support::snapshot(&target)
             .into_iter()
-            .filter(|(p, _, _)| p.file_name().unwrap() != ".scribe-init.lock")
+            .filter(|(path, _, _)| path.file_name().unwrap() != ".scribe-init.lock")
             .collect::<Vec<_>>();
         let again = run();
         assert!(again.status.success());
@@ -131,7 +132,7 @@ fn init_embeds_skill_preserves_unrelated_config_and_is_idempotent() {
         assert_eq!(
             support::snapshot(&target)
                 .into_iter()
-                .filter(|(p, _, _)| p.file_name().unwrap() != ".scribe-init.lock")
+                .filter(|(path, _, _)| path.file_name().unwrap() != ".scribe-init.lock")
                 .collect::<Vec<_>>(),
             before
         );
@@ -139,7 +140,7 @@ fn init_embeds_skill_preserves_unrelated_config_and_is_idempotent() {
         support::make_private(&skill);
         let before = support::snapshot(&target)
             .into_iter()
-            .filter(|(p, _, _)| p.file_name().unwrap() != ".scribe-init.lock")
+            .filter(|(path, _, _)| path.file_name().unwrap() != ".scribe-init.lock")
             .collect::<Vec<_>>();
         let conflict = run();
         assert_eq!(conflict.status.code(), Some(1));
@@ -147,7 +148,7 @@ fn init_embeds_skill_preserves_unrelated_config_and_is_idempotent() {
         assert_eq!(
             support::snapshot(&target)
                 .into_iter()
-                .filter(|(p, _, _)| p.file_name().unwrap() != ".scribe-init.lock")
+                .filter(|(path, _, _)| path.file_name().unwrap() != ".scribe-init.lock")
                 .collect::<Vec<_>>(),
             before
         );
@@ -156,12 +157,12 @@ fn init_embeds_skill_preserves_unrelated_config_and_is_idempotent() {
 
 #[test]
 fn init_upgrades_a_single_file_receipt_and_preflights_reference_conflicts() {
-    let f = Fixture::new();
-    let target = f.elsewhere("project");
+    let fixture = Fixture::new();
+    let target = fixture.elsewhere("project");
     let skill_dir = target.join(".agents/skills/scribe");
     let config = target.join(".codex");
-    f.create_private_dir_all(&skill_dir.join("references"));
-    f.create_private_dir_all(&config);
+    fixture.create_private_dir_all(&skill_dir.join("references"));
+    fixture.create_private_dir_all(&config);
     let skill = skill_dir.join("SKILL.md");
     let receipt = config.join("scribe-init.json");
     let reference = skill_dir.join("references/session-groups.md");
@@ -175,8 +176,8 @@ fn init_upgrades_a_single_file_receipt_and_preflights_reference_conflicts() {
     });
     std::fs::write(&receipt, legacy.to_string()).unwrap();
     support::make_private(&receipt);
-    let path = f.fake_program("codex", "#!/bin/sh\nexit 0\n");
-    let run = || install(&f, "codex", &target, &path, true);
+    let path = fixture.fake_program("codex", "#!/bin/sh\nexit 0\n");
+    let run = || install(&fixture, "codex", &target, &path, true);
     let snapshot = || {
         support::snapshot(&target)
             .into_iter()
@@ -215,10 +216,10 @@ fn init_upgrades_a_single_file_receipt_and_preflights_reference_conflicts() {
 
 #[test]
 fn init_reports_an_unsupported_receipt_format_before_its_shape() {
-    let f = Fixture::new();
-    let target = f.elsewhere("project");
+    let fixture = Fixture::new();
+    let target = fixture.elsewhere("project");
     let config = target.join(".codex");
-    f.create_private_dir_all(&config);
+    fixture.create_private_dir_all(&config);
     let receipt = config.join("scribe-init.json");
     let future = json!({
         "format": 3,
@@ -229,7 +230,7 @@ fn init_reports_an_unsupported_receipt_format_before_its_shape() {
     });
     std::fs::write(&receipt, future.to_string()).unwrap();
     support::make_private(&receipt);
-    let path = f.fake_program("codex", "#!/bin/sh\nexit 0\n");
+    let path = fixture.fake_program("codex", "#!/bin/sh\nexit 0\n");
     let snapshot = || {
         support::snapshot(&target)
             .into_iter()
@@ -237,7 +238,7 @@ fn init_reports_an_unsupported_receipt_format_before_its_shape() {
             .collect::<Vec<_>>()
     };
     let before = snapshot();
-    let refused = install(&f, "codex", &target, &path, true);
+    let refused = install(&fixture, "codex", &target, &path, true);
     assert_eq!(refused.status.code(), Some(1));
     let stderr = text(&refused.stderr);
     assert!(stderr.contains("init_conflict"), "{stderr}");
@@ -251,16 +252,16 @@ fn init_reports_an_unsupported_receipt_format_before_its_shape() {
 
 #[test]
 fn init_refuses_missing_runtime_unknown_provider_and_symlinked_artifacts() {
-    let f = Fixture::new();
-    let target = f.elsewhere("project");
-    f.create_private_dir_all(&target);
-    let missing = f.check(
+    let fixture = Fixture::new();
+    let target = fixture.elsewhere("project");
+    fixture.create_private_dir_all(&target);
+    let missing = fixture.check(
         &["--provider", "codex", "--target", target.to_str().unwrap()],
         Code(2),
     );
     assert!(text(&missing.stderr).contains("not executable on PATH"));
     assert!(!target.join(".codex").exists());
-    f.check(
+    fixture.check(
         &[
             "--provider",
             "unknown",
@@ -269,11 +270,11 @@ fn init_refuses_missing_runtime_unknown_provider_and_symlinked_artifacts() {
         ],
         Code(2),
     );
-    let path = f.fake_program("codex", "#!/bin/sh\nexit 0\n");
-    let outside = f.elsewhere("outside");
-    f.create_private_dir_all(&outside);
+    let path = fixture.fake_program("codex", "#!/bin/sh\nexit 0\n");
+    let outside = fixture.elsewhere("outside");
+    fixture.create_private_dir_all(&outside);
     std::os::unix::fs::symlink(&outside, target.join(".agents")).unwrap();
-    let denied = install(&f, "codex", &target, &path, false);
+    let denied = install(&fixture, "codex", &target, &path, false);
     assert_eq!(denied.status.code(), Some(1));
     assert!(std::fs::read_dir(&outside).unwrap().next().is_none());
 }

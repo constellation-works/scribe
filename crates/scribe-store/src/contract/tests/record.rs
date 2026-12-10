@@ -28,7 +28,7 @@ fn topics_are_kebab_case_at_most_five_and_never_repeated() {
         Topics::try_from(
             names
                 .iter()
-                .map(|n| n.parse::<Topic>().unwrap())
+                .map(|name| name.parse::<Topic>().unwrap())
                 .collect::<Vec<_>>(),
         )
     };
@@ -81,7 +81,11 @@ fn related_references_need_a_known_kind_and_a_target() {
 
 #[test]
 fn a_listing_counts_every_match_before_the_limit() {
-    let listing = Listing::select(vec![1, 2, 3, 4, 5], |n| n % 2 == 1, NonZeroUsize::new(2));
+    let listing = Listing::select(
+        vec![1, 2, 3, 4, 5],
+        |count| count % 2 == 1,
+        NonZeroUsize::new(2),
+    );
     assert_eq!(listing.items, [1, 3]);
     assert_eq!(listing.total, 3);
     assert!(listing.truncated());

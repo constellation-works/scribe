@@ -92,8 +92,14 @@ impl Redactor {
             .into_iter()
             .filter(|(_, value)| value.chars().count() >= MIN_SECRET_CHARS)
             .collect();
-        secrets.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
-        secrets.dedup_by(|a, b| a.1 == b.1);
+        secrets.sort_by(|left, right| {
+            right
+                .1
+                .len()
+                .cmp(&left.1.len())
+                .then_with(|| left.0.cmp(&right.0))
+        });
+        secrets.dedup_by(|left, right| left.1 == right.1);
         Self { secrets }
     }
 
@@ -169,7 +175,7 @@ impl Redactor {
 impl std::fmt::Debug for Redactor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Never print the values themselves (STD-05 R13).
-        let names: Vec<&str> = self.secrets.iter().map(|(n, _)| n.as_str()).collect();
+        let names: Vec<&str> = self.secrets.iter().map(|(name, _)| name.as_str()).collect();
         f.debug_struct("Redactor").field("names", &names).finish()
     }
 }
@@ -181,13 +187,14 @@ fn is_shape_char(byte: u8, alphabet: &[u8]) -> bool {
 
 /// A match at `i` starts a new token: it is not the tail of a longer word
 /// or identifier (STD-05 R14: never mask part of an ordinary identifier).
-fn at_token_start(bytes: &[u8], i: usize) -> bool {
-    i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || matches!(bytes[i - 1], b'_' | b'-'))
+fn at_token_start(bytes: &[u8], index: usize) -> bool {
+    index == 0
+        || !(bytes[index - 1].is_ascii_alphanumeric() || matches!(bytes[index - 1], b'_' | b'-'))
 }
 
 /// The end of the token starting at `i`, over `alphabet` plus alphanumerics.
-fn token_end(bytes: &[u8], i: usize, alphabet: &[u8]) -> usize {
-    let mut end = i;
+fn token_end(bytes: &[u8], index: usize, alphabet: &[u8]) -> usize {
+    let mut end = index;
     while end < bytes.len() && is_shape_char(bytes[end], alphabet) {
         end += 1;
     }
@@ -196,8 +203,8 @@ fn token_end(bytes: &[u8], i: usize, alphabet: &[u8]) -> usize {
 
 /// A PEM private-key block starting at `i`: its end (the whole block, or
 /// the rest of the text when the end marker is missing, failing closed).
-fn pem_block_end(text: &str, i: usize) -> Option<usize> {
-    let rest = text.get(i..)?;
+fn pem_block_end(text: &str, index: usize) -> Option<usize> {
+    let rest = text.get(index..)?;
     if !rest.starts_with("-----BEGIN ") {
         return None;
     }
@@ -211,7 +218,7 @@ fn pem_block_end(text: &str, i: usize) -> Option<usize> {
             .and_then(|start| {
                 rest[start..]
                     .find(close)
-                    .map(|at| i + start + at + close.len())
+                    .map(|at| index + start + at + close.len())
             })
             .unwrap_or(text.len()),
     )
@@ -219,12 +226,12 @@ fn pem_block_end(text: &str, i: usize) -> Option<usize> {
 
 /// An `Authorization: Bearer <token>` header starting at `i`
 /// (case-insensitive): the token's `(start, end)`, header kept as written.
-fn bearer_token_span(text: &str, i: usize) -> Option<(usize, usize)> {
+fn bearer_token_span(text: &str, index: usize) -> Option<(usize, usize)> {
     const SCHEME: &str = "authorization:";
     const BEARER: &str = "bearer";
     // Compared in place: a lower-cased copy of the rest of the text on every
     // call would make masking a whole captured stream quadratic.
-    let rest = text.get(i..)?;
+    let rest = text.get(index..)?;
     if !rest.get(..SCHEME.len())?.eq_ignore_ascii_case(SCHEME) {
         return None;
     }
@@ -240,14 +247,14 @@ fn bearer_token_span(text: &str, i: usize) -> Option<(usize, usize)> {
         return None;
     }
     let token = after_bearer.trim_start_matches([' ', '\t']);
-    let token_start = i + (rest.len() - token.len());
+    let token_start = index + (rest.len() - token.len());
     let bytes = text.as_bytes();
     let end = token_end(bytes, token_start, b"._~+/=-");
     (end - token_start >= MIN_SHAPE_TAIL).then_some((token_start, end))
 }
 
 /// A prefixed credential starting at `i`: its `(end, replacement)`.
-fn prefixed_shape(bytes: &[u8], i: usize) -> Option<(usize, &'static str)> {
+fn prefixed_shape(bytes: &[u8], index: usize) -> Option<(usize, &'static str)> {
     // Longest prefixes first, so `sk-ant-…` is not claimed by `sk-`.
     const PREFIXES: &[(&[u8], &[u8], &str)] = &[
         (b"github_pat_", b"_", "[redacted:github-token]"),
@@ -258,8 +265,8 @@ fn prefixed_shape(bytes: &[u8], i: usize) -> Option<(usize, &'static str)> {
         (b"xoxp-", b"-", "[redacted:slack-token]"),
     ];
     for (prefix, alphabet, replacement) in PREFIXES {
-        if bytes[i..].starts_with(prefix) {
-            let tail_start = i + prefix.len();
+        if bytes[index..].starts_with(prefix) {
+            let tail_start = index + prefix.len();
             let end = token_end(bytes, tail_start, alphabet);
             if end - tail_start >= MIN_SHAPE_TAIL {
                 return Some((end, replacement));
@@ -267,12 +274,12 @@ fn prefixed_shape(bytes: &[u8], i: usize) -> Option<(usize, &'static str)> {
         }
     }
     // An AWS access key id: `AKIA` plus exactly 16 upper-case/digit chars.
-    if bytes[i..].starts_with(b"AKIA") {
-        let end = i + 4 + 16;
+    if bytes[index..].starts_with(b"AKIA") {
+        let end = index + 4 + 16;
         if end <= bytes.len()
-            && bytes[i + 4..end]
+            && bytes[index + 4..end]
                 .iter()
-                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
             && (end == bytes.len() || !bytes[end].is_ascii_alphanumeric())
         {
             return Some((end, "[redacted:aws-access-key]"));
@@ -285,29 +292,29 @@ fn prefixed_shape(bytes: &[u8], i: usize) -> Option<(usize, &'static str)> {
 fn mask_shapes(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if at_token_start(bytes, i) {
-            if let Some(end) = pem_block_end(text, i) {
+    let mut index = 0;
+    while index < bytes.len() {
+        if at_token_start(bytes, index) {
+            if let Some(end) = pem_block_end(text, index) {
                 out.push_str("[redacted:private-key]");
-                i = end;
+                index = end;
                 continue;
             }
-            if let Some((start, end)) = bearer_token_span(text, i) {
-                out.push_str(&text[i..start]);
+            if let Some((start, end)) = bearer_token_span(text, index) {
+                out.push_str(&text[index..start]);
                 out.push_str("[redacted:bearer]");
-                i = end;
+                index = end;
                 continue;
             }
-            if let Some((end, replacement)) = prefixed_shape(bytes, i) {
+            if let Some((end, replacement)) = prefixed_shape(bytes, index) {
                 out.push_str(replacement);
-                i = end;
+                index = end;
                 continue;
             }
         }
-        let ch_len = text[i..].chars().next().map_or(1, char::len_utf8);
-        out.push_str(&text[i..i + ch_len]);
-        i += ch_len;
+        let ch_len = text[index..].chars().next().map_or(1, char::len_utf8);
+        out.push_str(&text[index..index + ch_len]);
+        index += ch_len;
     }
     out
 }
@@ -414,7 +421,7 @@ pub fn proposal_fields(proposal: &mut Proposal) -> Vec<(&'static str, &mut Strin
         proposal
             .quotes
             .iter_mut()
-            .map(|q| ("proposal.quotes.text", &mut q.text)),
+            .map(|quote| ("proposal.quotes.text", &mut quote.text)),
     );
     if let Some(candidate) = &mut proposal.candidate {
         fields.push(("proposal.candidate.quote", &mut candidate.quote));

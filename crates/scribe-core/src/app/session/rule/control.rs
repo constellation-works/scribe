@@ -160,7 +160,7 @@ pub fn apply_link(
         }
         // Preserve an explicit or later child switch.
         LinkSwitch::Inherit if !added || state.sessions.contains_key(session) => false,
-        LinkSwitch::Inherit if state.get(&link.session).is_some_and(|s| s.on) => {
+        LinkSwitch::Inherit if state.get(&link.session).is_some_and(|session| session.on) => {
             switch(state, session, &Switch::On, now) == Change::SwitchedOn
         }
         LinkSwitch::Inherit => {
@@ -257,7 +257,7 @@ pub fn switch(
             Some(control) if control.on => Change::AlreadyOn(control),
             Some(_) | None => {
                 let (pending_links, cataloged_by) = current
-                    .map(|c| (c.pending_links, c.cataloged_by))
+                    .map(|control| (control.pending_links, control.cataloged_by))
                     .unwrap_or_default();
                 state.sessions.insert(
                     session.clone(),
@@ -327,7 +327,9 @@ pub fn mark_due(
 /// record and the transcript for every other session.
 #[must_use]
 pub fn needs_cadence(state: &ControlState, session: &SessionId) -> bool {
-    state.get(session).is_some_and(|c| c.on && !c.due)
+    state
+        .get(session)
+        .is_some_and(|control| control.on && !control.due)
 }
 
 /// The session ended: mark its last pass due and final. Only a session that
@@ -365,7 +367,7 @@ pub fn settle(state: &mut ControlState, session: &SessionId, ran_final: bool) ->
 /// A failed pass stays due, with automatic retries after 5, 10, 20, 40,
 /// then at most 60 minutes. Partial progress does not reset this counter.
 pub fn fail(state: &mut ControlState, session: &SessionId, now: OffsetDateTime) {
-    if let Some(control) = state.sessions.get_mut(session).filter(|c| c.on) {
+    if let Some(control) = state.sessions.get_mut(session).filter(|control| control.on) {
         control.due = true;
         back_off(control, now);
     }
@@ -386,8 +388,8 @@ pub fn due(state: &ControlState) -> Vec<(SessionId, SessionControl)> {
     state
         .sessions
         .iter()
-        .filter(|(_, c)| c.on && c.due)
-        .map(|(id, c)| (id.clone(), c.clone()))
+        .filter(|(_, control)| control.on && control.due)
+        .map(|(id, control)| (id.clone(), control.clone()))
         .collect()
 }
 

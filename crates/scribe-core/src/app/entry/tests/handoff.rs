@@ -151,11 +151,11 @@ fn preamble_duplicate_and_unknown_headings_are_refused() {
 #[test]
 fn for_session_returns_only_active_handoffs_for_that_session_newest_first() {
     let make = |id: &str, session: &str, mins: i64, status: EntryStatus| {
-        let mut e = entry(id, T0 + Duration::minutes(mins));
-        e.status = status;
-        e.author = Author::agent("opus".parse().unwrap());
-        e.related = vec![format!("session:{session}").parse().unwrap()];
-        e
+        let mut other_entry = entry(id, T0 + Duration::minutes(mins));
+        other_entry.status = status;
+        other_entry.author = Author::agent("opus".parse().unwrap());
+        other_entry.related = vec![format!("session:{session}").parse().unwrap()];
+        other_entry
     };
     let entries = [
         make("handoff-1", "s-1", 10, EntryStatus::Active),
@@ -166,13 +166,13 @@ fn for_session_returns_only_active_handoffs_for_that_session_newest_first() {
     ];
     let s1: crate::session::SessionId = "s-1".parse().unwrap();
     let found = handoff::for_session(&entries, &s1);
-    let ids: Vec<String> = found.iter().map(|e| e.id.to_string()).collect();
+    let ids: Vec<String> = found.iter().map(|entry| entry.id.to_string()).collect();
     assert_eq!(ids, ["handoff-2", "handoff-1"]);
 }
 
 #[test]
 fn check_related_requires_exactly_one_valid_session_ref() {
-    let rel = |s: &str| -> Related { s.parse().unwrap() };
+    let rel = |text: &str| -> Related { text.parse().unwrap() };
 
     assert_eq!(
         handoff::check_related(&[]).unwrap_err(),
@@ -212,7 +212,7 @@ fn check_related_requires_exactly_one_valid_session_ref() {
 
 #[test]
 fn session_refs_changed_detects_any_session_ref_addition_removal_or_swap() {
-    let rel = |s: &str| -> Related { s.parse().unwrap() };
+    let rel = |text: &str| -> Related { text.parse().unwrap() };
     let base = [rel("session:s-1"), rel("task:ORB-1")];
 
     assert!(!handoff::session_refs_changed(

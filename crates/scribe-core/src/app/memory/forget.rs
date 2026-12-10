@@ -24,11 +24,11 @@ pub fn forget<E>(
             Ok(shown) => shown,
             // A retired file whose text is kept in history can still be
             // forgotten.
-            Err(e) if e.code() == "memory_not_found" => match memory.archived(id)? {
+            Err(source) if source.code() == "memory_not_found" => match memory.archived(id)? {
                 Some(row) => MemoryShown::Archived(row),
-                None => return Err(e.into()),
+                None => return Err(source.into()),
             },
-            Err(e) => return Err(e.into()),
+            Err(error) => return Err(error.into()),
         };
         return Err(Error::ConfirmRequired(Box::new(shown)));
     }

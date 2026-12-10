@@ -169,7 +169,7 @@ pub(crate) fn import_at_write(
 ) -> Result<Imported> {
     let conn = write.connection();
     let path = root.join(DB_FILE);
-    let fail = |e| db_error("move documents into", &path, e);
+    let fail = |error| db_error("move documents into", &path, error);
     let version = conn.version();
     let sessions_moved = session::moved(conn, version).map_err(fail)?;
     let documents_moved = document::moved(conn, version).map_err(fail)?;
@@ -292,10 +292,10 @@ fn import_leftovers(
     let db = root.join(DB_FILE);
     let base = format!("{MOVED_PREFIX}{}", moved_date(now));
     let mut name = base.clone();
-    let mut n = 2;
+    let mut count = 2;
     while rows::imported(conn, &db, &name)? || cw_fs::inspect_dir(&root.join(&name))? {
-        name = format!("{base}.{n}");
-        n += 1;
+        name = format!("{base}.{count}");
+        count += 1;
     }
     let records = import_dir(conn, &db, &name, root, Some(items), now)?;
     for item in items {
@@ -353,11 +353,11 @@ fn import_dir(
         let bytes = file::read_archived(&path)?;
         let kind = classify(rel, issue);
         if kind == "audit" {
-            for (n, line) in bytes.split(|b| *b == b'\n').enumerate() {
+            for (count, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
                 if line.iter().all(u8::is_ascii_whitespace) {
                     continue;
                 }
-                let line_no = u32::try_from(n + 1).unwrap_or(u32::MAX);
+                let line_no = u32::try_from(count + 1).unwrap_or(u32::MAX);
                 rows::put_record(conn, db, name, rel, line_no, kind, &json_or_text(line))?;
                 *expected.entry(kind.to_owned()).or_default() += 1;
             }
@@ -395,9 +395,9 @@ fn replay_forgets(conn: &Connection, db: &Path) -> Result<()> {
     for item in &pending {
         forget::scrub_pending_entry(conn, db, item)?;
     }
-    let ids: Vec<i64> = pending.iter().map(|p| p.id).collect();
-    document::delete_pending_archive_forgets(conn, &ids, |e| {
-        db_error("clear pending archive forgets in", db, e)
+    let ids: Vec<i64> = pending.iter().map(|forget| forget.id).collect();
+    document::delete_pending_archive_forgets(conn, &ids, |error| {
+        db_error("clear pending archive forgets in", db, error)
     })
 }
 
@@ -499,8 +499,8 @@ fn text(bytes: &[u8]) -> Value {
         Ok(text) => json!({ "text": text }),
         Err(_) => {
             let mut hex = String::with_capacity(bytes.len() * 2);
-            for b in bytes {
-                let _ = write!(&mut hex, "{b:02x}");
+            for byte in bytes {
+                let _ = write!(&mut hex, "{byte:02x}");
             }
             json!({ "hex": hex })
         }
@@ -522,5 +522,7 @@ fn is_moved_variant(name: &str, base: &str) -> bool {
         || name
             .strip_prefix(base)
             .and_then(|rest| rest.strip_prefix('.'))
-            .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()))
+            .is_some_and(|suffix| {
+                !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+            })
 }

@@ -39,6 +39,6 @@ pub(super) fn switch_off(fx: &Fixture) {
 
 pub(super) fn archive_rows(fx: &Fixture) -> i64 {
     let conn = rusqlite::Connection::open(fx.root().join("scribe.db")).unwrap();
-    conn.query_row("SELECT count(*) FROM archive_records", [], |r| r.get(0))
+    conn.query_row("SELECT count(*) FROM archive_records", [], |row| row.get(0))
         .unwrap()
 }

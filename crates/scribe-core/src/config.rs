@@ -80,7 +80,7 @@ pub use scribe_tools::window::{WINDOW_CHARS, WINDOW_MESSAGES, WindowLimits};
 
 /// Default windows before sealing an open segment.
 pub const SEGMENT_WINDOWS: std::num::NonZeroU32 = match std::num::NonZeroU32::new(3) {
-    Some(n) => n,
+    Some(count) => count,
     None => std::num::NonZeroU32::MIN,
 };
 
@@ -139,7 +139,7 @@ impl Default for Cadence {
 /// Why `config.toml` was refused: the parser's message and, when known, the
 /// line it points at.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{}{message}", line.map(|n| format!("line {n}: ")).unwrap_or_default())]
+#[error("{}{message}", line.map(|count| format!("line {count}: ")).unwrap_or_default())]
 pub struct ConfigError {
     /// The 1-based line of the offending key or value.
     pub line: Option<usize>,
@@ -159,7 +159,7 @@ pub struct SessionsConfig {
 impl SessionsConfig {
     /// The default age limit, in days.
     pub const DEFAULT_INACTIVE_AFTER_DAYS: NonZeroU32 = match NonZeroU32::new(120) {
-        Some(n) => n,
+        Some(count) => count,
         None => NonZeroU32::MIN,
     };
 }
@@ -204,9 +204,9 @@ impl Config {
     /// Parse `config.toml`'s text. A missing table or key takes its default;
     /// an unknown key, a bad value or an ambiguous tag word is refused.
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
-        let raw: RawConfig = toml::from_str(text).map_err(|e| ConfigError {
-            line: e.span().map(|span| line_of(text, span.start)),
-            message: e.message().trim().to_owned(),
+        let raw: RawConfig = toml::from_str(text).map_err(|error| ConfigError {
+            line: error.span().map(|span| line_of(text, span.start)),
+            message: error.message().trim().to_owned(),
         })?;
         let unlocated = |message: String| ConfigError {
             line: None,
@@ -413,8 +413,8 @@ fn is_env_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     bytes
         .next()
-        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
 /// `[projects.<slug>]` with a kebab-case slug and at least one path.
@@ -432,8 +432,8 @@ fn projects_from(
                 Label::MAX_CHARS
             )));
         }
-        let project_id =
-            Project::try_from(slug.clone()).map_err(|e| err(format!("projects.{slug}: {e}")))?;
+        let project_id = Project::try_from(slug.clone())
+            .map_err(|error| err(format!("projects.{slug}: {error}")))?;
         let mut paths = Vec::new();
         for path in project.paths {
             let path = path.trim().to_owned();

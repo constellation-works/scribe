@@ -296,9 +296,9 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
         extra.extend(
             groups
                 .iter()
-                .flat_map(|g| g.members().into_iter().map(|id| id.to_string())),
+                .flat_map(|group| group.members().into_iter().map(|id| id.to_string())),
         );
-        extra.extend(groups.iter().map(|g| g.opener.clone()));
+        extra.extend(groups.iter().map(|group| group.opener.clone()));
     }
     ctx.short_ids(extra)
 }

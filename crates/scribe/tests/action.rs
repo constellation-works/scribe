@@ -59,7 +59,8 @@ fn a_config_marked_action_tag_is_handed_over_read_and_picked_up() {
     assert!(
         lines
             .iter()
-            .all(|l| l.starts_with("scribe: #scribe in your message is the agent's to record — ")),
+            .all(|line| line
+                .starts_with("scribe: #scribe in your message is the agent's to record — ")),
         "{echo}"
     );
     let context: Vec<&str> = context.lines().collect();
@@ -87,9 +88,9 @@ fn a_config_marked_action_tag_is_handed_over_read_and_picked_up() {
             "{turns: [{role: user, message: u-1, at: 2026-01-02T03:04:05Z, text: \"the sync is slow\", cut: false}], truncated: false, omitted: 0}",
         )],
     );
-    let e = entry(&fx, "task-1", &[]);
-    assert_eq!(e["window_turns"], 1);
-    assert!(e["action"].is_object());
+    let value = entry(&fx, "task-1", &[]);
+    assert_eq!(value["window_turns"], 1);
+    assert!(value["action"].is_object());
 
     let task = tag_row(&fx, "task");
     assert_eq!(
@@ -143,7 +144,7 @@ fn a_config_marked_action_tag_is_handed_over_read_and_picked_up() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|e| e["id"] == "task-1")
+        .find(|entry| entry["id"] == "task-1")
         .unwrap();
     assert_eq!(first["window"]["turns"][0]["text"], "the sync is slow");
 
@@ -173,8 +174,8 @@ fn task_friction_remind_and_finding_are_unknown_tags_without_config_and_not_in_t
         .collect();
     let replies: Vec<String> = tags.iter().map(|tag| format!("a-{tag}")).collect();
     let mut turns = vec![("u-1", "user", "the sync is slow")];
-    for (n, tag) in tags.iter().enumerate() {
-        let (uuid, prompt) = (&prompts[n].0, &prompts[n].1);
+    for (count, tag) in tags.iter().enumerate() {
+        let (uuid, prompt) = (&prompts[count].0, &prompts[count].1);
         assert_eq!(
             claude.prompt(&fx, prompt),
             "scribe: marked — cataloged after the reply",
@@ -182,7 +183,7 @@ fn task_friction_remind_and_finding_are_unknown_tags_without_config_and_not_in_t
         );
         turns.extend([
             (uuid.as_str(), "user", prompt.as_str()),
-            (replies[n].as_str(), "assistant", "Noted."),
+            (replies[count].as_str(), "assistant", "Noted."),
         ]);
         claude.write(&turns);
         let (echo, context) = claude.stop(&fx);
@@ -197,7 +198,7 @@ fn task_friction_remind_and_finding_are_unknown_tags_without_config_and_not_in_t
         );
         let mark = marks_json(&fx)
             .into_iter()
-            .find(|m| m["message"] == uuid.as_str())
+            .find(|message| message["message"] == uuid.as_str())
             .unwrap();
         assert_eq!(mark["outcome"], "refused", "{tag}");
         assert_eq!(mark["code"], "agent_handoff", "{tag}");
@@ -208,8 +209,8 @@ fn task_friction_remind_and_finding_are_unknown_tags_without_config_and_not_in_t
         .as_array()
         .unwrap()
         .iter()
-        .filter(|t| t["action"].is_object())
-        .map(|t| t["name"].as_str().unwrap())
+        .filter(|tag| tag["action"].is_object())
+        .map(|tag| tag["name"].as_str().unwrap())
         .collect();
     assert_eq!(action, ["standard"]);
 }
@@ -342,7 +343,7 @@ fn pickups_are_recorded_once_refused_off_action_tags_and_count_rejections() {
         "--result",
         "task:<id>",
     ];
-    let args: Vec<String> = args.iter().map(|a| a.replace("<id>", "T-9")).collect();
+    let args: Vec<String> = args.iter().map(|arg| arg.replace("<id>", "T-9")).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     fx.check(Cli(&args), Success);
     let before = support::exported(&fx.root(), "pickups.json").unwrap();
@@ -354,8 +355,15 @@ fn pickups_are_recorded_once_refused_off_action_tags_and_count_rejections() {
     );
     let pickups: Vec<Value> = support::audit_lines(&fx.root())
         .into_iter()
-        .filter(|l| l["command"] == "entry pickup")
-        .map(|l| json!([l["status"], l["target"], l["error_code"], l["author"]]))
+        .filter(|line| line["command"] == "entry pickup")
+        .map(|line| {
+            json!([
+                line["status"],
+                line["target"],
+                line["error_code"],
+                line["author"]
+            ])
+        })
         .collect();
     assert_eq!(
         pickups,
@@ -444,7 +452,10 @@ fn a_quote_is_required_and_checked_against_daniels_typed_turns() {
         "name the unit in every size",
     ];
     let with = |extra: &[&str]| -> Vec<String> {
-        base.iter().chain(extra).map(|s| (*s).to_owned()).collect()
+        base.iter()
+            .chain(extra)
+            .map(|text| (*text).to_owned())
+            .collect()
     };
     let run = |extra: &[&str]| {
         let args = with(extra);

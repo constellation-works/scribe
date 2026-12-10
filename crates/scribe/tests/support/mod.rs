@@ -275,8 +275,8 @@ pub fn control(root: &Path) -> serde_json::Value {
         .expect("read the switches");
     let format = std::fs::read(root.join("control.json"))
         .ok()
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-        .and_then(|v| v.get("format").cloned())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|value| value.get("format").cloned())
         .unwrap_or(serde_json::Value::Null);
     serde_json::json!({
         "format": format,
@@ -395,7 +395,7 @@ pub fn audit_lines(root: &Path) -> Vec<serde_json::Value> {
     exported(root, "audit.jsonl")
         .unwrap_or_default()
         .lines()
-        .map(|l| serde_json::from_str(l).expect("audit line JSON"))
+        .map(|line| serde_json::from_str(line).expect("audit line JSON"))
         .collect()
 }
 
@@ -425,12 +425,12 @@ pub fn make_private(path: &Path) {
 
 /// One valid current-format entry's Markdown, `preferences-<n>`, with
 /// `content` as its body, for [`seed_records`].
-pub fn entry_text(n: usize, content: &str) -> String {
+pub fn entry_text(count: usize, content: &str) -> String {
     format!(
         "---
 format: 33
 kind: entry
-id: preferences-{n}
+id: preferences-{count}
 tag: preferences
 status: active
 project: scribe
@@ -485,16 +485,16 @@ pub fn seed_records(root: &Path, records: &[&str]) {
 pub fn seed_open_claims(root: &Path, first: u64, count: u64, tag: &str) {
     let sha = "0".repeat(64);
     let proposals: Vec<serde_json::Value> = (first..first + count)
-        .map(|n| {
+        .map(|count| {
             serde_json::json!({
-                "id": format!("p-{n}"), "kind": "candidate", "older": format!("{tag}-{n}"),
+                "id": format!("p-{count}"), "kind": "candidate", "older": format!("{tag}-{count}"),
                 "newer": null,
                 "candidate": {
-                    "tag": tag, "role": "user", "quote": format!("prefer option {n}"),
-                    "statement": format!("The user prefers option {n}."), "context": null,
-                    "subject": format!("option {n}"), "evidence": null, "admitted": null,
+                    "tag": tag, "role": "user", "quote": format!("prefer option {count}"),
+                    "statement": format!("The user prefers option {count}."), "context": null,
+                    "subject": format!("option {count}"), "evidence": null, "admitted": null,
                     "cite": {"session": "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02",
-                        "message": format!("u-{n}"),
+                        "message": format!("u-{count}"),
                         "at": "2026-11-15T00:00:00Z", "prompt_sha256": sha, "line": 1,
                         "cwd": "/work/scribe"},
                     "project": "scribe", "provider": "claude-code", "host": "host"
@@ -517,10 +517,12 @@ pub fn seed_open_claims(root: &Path, first: u64, count: u64, tag: &str) {
 /// need more data than the fixture holds.
 pub fn write_entries(root: &Path, count: usize) {
     let texts: Vec<String> = (1..=count)
-        .map(|n| {
+        .map(|count| {
             entry_text(
-                n,
-                &format!("decision number {n} with content long enough to fill the pipe quickly"),
+                count,
+                &format!(
+                    "decision number {count} with content long enough to fill the pipe quickly"
+                ),
             )
         })
         .collect();

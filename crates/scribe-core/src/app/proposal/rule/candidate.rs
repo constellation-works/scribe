@@ -64,11 +64,14 @@ pub fn capture_request(
                 trigger: fired.trigger,
                 matched: fired.matched,
             });
-            if !rules.iter().any(|r| r.tag == tag.name.as_str()) {
+            if !rules
+                .iter()
+                .any(|criteria| criteria.tag == tag.name.as_str())
+            {
                 rules.push(TagCriteria {
                     tag: tag.name.to_string(),
-                    criteria: tag.capture.criteria.as_ref().map(|c| c.value.clone()),
-                    not: tag.capture.not.as_ref().map(|n| n.value.clone()),
+                    criteria: tag.capture.criteria.as_ref().map(|rule| rule.value.clone()),
+                    not: tag.capture.not.as_ref().map(|rule| rule.value.clone()),
                     writes: tag.capture.writes(),
                 });
             }
@@ -133,7 +136,7 @@ pub fn admission(tags: &TagTable, tag: &TagName, speaker: Speaker, own: &str) ->
             .capture
             .criteria
             .as_ref()
-            .map(|c| crate::voice::UserName::default().fill(&c.value)),
+            .map(|rule| crate::voice::UserName::default().fill(&rule.value)),
     })
 }
 
@@ -266,7 +269,7 @@ fn checked_outcome(
                 .and_then(|(said, id)| {
                     let message = messages
                         .iter()
-                        .find(|m| m.uuid == id && m.role == Speaker::User)?;
+                        .find(|message| message.uuid == id && message.role == Speaker::User)?;
                     let turn = transcript::user_turn(message)?;
                     (!said.trim().is_empty()
                         && own_span(&turn.own, said)
@@ -322,7 +325,9 @@ pub fn candidate_drafts(
     checked
         .iter()
         .filter_map(|answer| {
-            let message = messages.iter().find(|m| m.uuid == answer.message)?;
+            let message = messages
+                .iter()
+                .find(|message| message.uuid == answer.message)?;
             let raw = message.text();
             // The original text check also rejects a span joined across pasted data
             // or a window's truncation marker.
@@ -352,7 +357,8 @@ pub fn candidate_drafts(
             };
             let start = raw.find(&answer.quote)?;
             let line =
-                u32::try_from(raw[..start].bytes().filter(|b| *b == b'\n').count() + 1).ok()?;
+                u32::try_from(raw[..start].bytes().filter(|byte| *byte == b'\n').count() + 1)
+                    .ok()?;
             Some(PassClaim {
                 candidate: EntryCandidate {
                     tag,
@@ -401,25 +407,25 @@ pub fn candidate_exclusions(
         &request
             .messages
             .iter()
-            .map(|m| m.text.as_str())
+            .map(|message| message.text.as_str())
             .collect::<Vec<_>>()
             .join(" "),
     );
     let statements = entries
         .iter()
-        .filter(|e| e.tag.as_str() != crate::handoff::HANDOFF_TAG)
-        .map(|e| e.content.as_str())
+        .filter(|entry| entry.tag.as_str() != crate::handoff::HANDOFF_TAG)
+        .map(|entry| entry.content.as_str())
         .chain(
             proposals
                 .iter()
-                .filter_map(|p| p.candidate.as_ref())
-                .map(|c| c.stated().unwrap_or(&c.quote)),
+                .filter_map(|proposal| proposal.candidate.as_ref())
+                .map(|candidate| candidate.stated().unwrap_or(&candidate.quote)),
         );
     let mut ranked: Vec<_> = statements
         .map(|text| (words(text).intersection(&query).count(), text))
         .filter(|(score, _)| *score > 0)
         .collect();
-    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+    ranked.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(right.1)));
     ranked
         .into_iter()
         .take(15)
@@ -458,7 +464,7 @@ pub fn write_exclusions(
         &request
             .messages
             .iter()
-            .map(|m| m.text.as_str())
+            .map(|message| message.text.as_str())
             .collect::<Vec<_>>()
             .join(" "),
     );
@@ -482,10 +488,12 @@ pub fn write_exclusions(
             (words(&text).intersection(&query).count(), entry, text)
         })
         .collect();
-    ranked.sort_by(|a, b| {
-        b.0.cmp(&a.0)
-            .then_with(|| b.1.created.cmp(&a.1.created))
-            .then_with(|| a.1.id.cmp(&b.1.id))
+    ranked.sort_by(|left, right| {
+        right
+            .0
+            .cmp(&left.0)
+            .then_with(|| right.1.created.cmp(&left.1.created))
+            .then_with(|| left.1.id.cmp(&right.1.id))
     });
     ranked
         .into_iter()

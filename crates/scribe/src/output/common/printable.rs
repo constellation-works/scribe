@@ -32,33 +32,33 @@ impl<W: Write> Printable<W> {
 impl<W: Write> Write for Printable<W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let mut out = Vec::with_capacity(buf.len());
-        let mut i = 0;
+        let mut index = 0;
         if self.pending_lead {
             self.pending_lead = false;
             match buf.first() {
                 Some(0x80..=0x9F) => {
                     out.extend_from_slice(REPLACEMENT);
-                    i = 1;
+                    index = 1;
                 }
                 _ => out.push(C1_LEAD),
             }
         }
-        while i < buf.len() {
-            let byte = buf[i];
+        while index < buf.len() {
+            let byte = buf[index];
             match byte {
                 b'\n' | b'\t' => out.push(byte),
                 0x00..=0x1F | 0x7F => out.extend_from_slice(REPLACEMENT),
-                C1_LEAD => match buf.get(i + 1) {
+                C1_LEAD => match buf.get(index + 1) {
                     Some(0x80..=0x9F) => {
                         out.extend_from_slice(REPLACEMENT);
-                        i += 1;
+                        index += 1;
                     }
                     Some(_) => out.push(byte),
                     None => self.pending_lead = true,
                 },
                 _ => out.push(byte),
             }
-            i += 1;
+            index += 1;
         }
         self.inner.write_all(&out)?;
         Ok(buf.len())

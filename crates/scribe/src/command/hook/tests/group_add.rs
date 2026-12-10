@@ -11,15 +11,15 @@ use crate::command::hook::group_add::{self, run_with_transcript_reader};
 use crate::command::hook::group_turn;
 use crate::output::Output;
 
-const A: &str = "00000000-0000-4000-8000-000000000001";
+const SESSION_A: &str = "00000000-0000-4000-8000-000000000001";
 
-const B: &str = "00000000-0000-4000-8000-000000000002";
+const SESSION_B: &str = "00000000-0000-4000-8000-000000000002";
 
-const C: &str = "00000000-0000-4000-8000-000000000003";
+const SESSION_C: &str = "00000000-0000-4000-8000-000000000003";
 
-const D: &str = "00000000-0000-4000-8000-000000000004";
+const SESSION_D: &str = "00000000-0000-4000-8000-000000000004";
 
-const E: &str = "00000000-0000-4000-8000-000000000005";
+const SESSION_E: &str = "00000000-0000-4000-8000-000000000005";
 
 /// A callback the read seam runs with the path about to be read.
 type ReadCallback = Box<dyn FnMut(&std::path::Path)>;
@@ -78,8 +78,8 @@ fn removing_a_discovered_refused_entry_refuses_the_whole_addition() {
     let regular_dir = projects.join("regular");
     let refused_dir = projects.join("refused");
     std::fs::create_dir_all(&regular_dir).unwrap();
-    std::fs::create_dir_all(refused_dir.join(format!("{B}.jsonl"))).unwrap();
-    let regular = regular_dir.join(format!("{B}.jsonl"));
+    std::fs::create_dir_all(refused_dir.join(format!("{SESSION_B}.jsonl"))).unwrap();
+    let regular = regular_dir.join(format!("{SESSION_B}.jsonl"));
     std::fs::write(
         &regular,
         format!(
@@ -104,15 +104,18 @@ fn removing_a_discovered_refused_entry_refuses_the_whole_addition() {
     }
     let ctx = Context::at(root, Some(projects));
     let payload: PromptPayload = serde_json::from_value(json!({
-        "session_id": A,
-        "transcript_path": home.join(".claude/projects/regular").join(format!("{A}.jsonl")),
+        "session_id": SESSION_A,
+        "transcript_path": home.join(".claude/projects/regular").join(format!("{SESSION_A}.jsonl")),
         "cwd": "/work",
         "prompt": "/scribe group add planning"
     }))
     .unwrap();
-    let named = [B.parse::<SessionId>().unwrap(), C.parse().unwrap()];
-    let session = A.parse::<SessionId>().unwrap();
-    let refused_path = refused_dir.join(format!("{B}.jsonl"));
+    let named = [
+        SESSION_B.parse::<SessionId>().unwrap(),
+        SESSION_C.parse().unwrap(),
+    ];
+    let session = SESSION_A.parse::<SessionId>().unwrap();
+    let refused_path = refused_dir.join(format!("{SESSION_B}.jsonl"));
 
     let output = run_with_transcript_reader(
         "planning",
@@ -121,7 +124,7 @@ fn removing_a_discovered_refused_entry_refuses_the_whole_addition() {
         &session,
         &ctx,
         |provider_ctx, id, path| {
-            assert_eq!(id.as_str(), B);
+            assert_eq!(id.as_str(), SESSION_B);
             assert_eq!(path, refused_path);
             std::fs::remove_dir(path).unwrap();
             group_turn::past(provider_ctx, id, path)
@@ -178,33 +181,34 @@ fn cross_provider_collision_stays_refused_when_discovered_refused_entry_becomes_
     // B collides across Claude Code and Codex and also has a third refused
     // entry that transitions into a regular transcript if opened.
     write_private(
-        &regular_dir.join(format!("{B}.jsonl")),
+        &regular_dir.join(format!("{SESSION_B}.jsonl")),
         &claude_turn_line("b-claude", "collidingclaudeorchid"),
     );
     write_private(
-        &codex_sessions.join(format!("rollout-2090-11-20T01-00-00-{B}.jsonl")),
-        &codex_rollout_body(B, "collidingcodexorchid"),
+        &codex_sessions.join(format!("rollout-2090-11-20T01-00-00-{SESSION_B}.jsonl")),
+        &codex_rollout_body(SESSION_B, "collidingcodexorchid"),
     );
-    let refused_b_path = refused_dir.join(format!("{B}.jsonl"));
+    let refused_b_path = refused_dir.join(format!("{SESSION_B}.jsonl"));
     std::fs::create_dir_all(&refused_b_path).unwrap();
 
     // D has a regular Claude transcript and a refused Codex entry that
     // transitions into a regular Codex rollout before open.
     write_private(
-        &regular_dir.join(format!("{D}.jsonl")),
+        &regular_dir.join(format!("{SESSION_D}.jsonl")),
         &claude_turn_line("d-claude", "oneproviderclaudeorchid"),
     );
-    let refused_d_path = codex_archived.join(format!("rollout-2090-11-19T01-00-00-{D}.jsonl"));
+    let refused_d_path =
+        codex_archived.join(format!("rollout-2090-11-19T01-00-00-{SESSION_D}.jsonl"));
     std::fs::create_dir_all(&refused_d_path).unwrap();
 
     // C (Claude) and E (Codex) are unrelated and nonambiguous.
     write_private(
-        &regular_dir.join(format!("{C}.jsonl")),
+        &regular_dir.join(format!("{SESSION_C}.jsonl")),
         &claude_turn_line("c-claude", "nonambiguousclaudeorchid"),
     );
     write_private(
-        &codex_sessions.join(format!("rollout-2090-11-20T01-00-00-{E}.jsonl")),
-        &codex_rollout_body(E, "nonambiguouscodexorchid"),
+        &codex_sessions.join(format!("rollout-2090-11-20T01-00-00-{SESSION_E}.jsonl")),
+        &codex_rollout_body(SESSION_E, "nonambiguouscodexorchid"),
     );
 
     let root = dir.path().join("root");
@@ -216,17 +220,17 @@ fn cross_provider_collision_stays_refused_when_discovered_refused_entry_becomes_
     }
     let ctx = Context::at(root, Some(projects)).with_codex_home(Some(codex_home));
     let payload: PromptPayload = serde_json::from_value(json!({
-        "session_id": A,
-        "transcript_path": regular_dir.join(format!("{A}.jsonl")),
+        "session_id": SESSION_A,
+        "transcript_path": regular_dir.join(format!("{SESSION_A}.jsonl")),
         "cwd": "/work",
         "prompt": "/scribe group add planning"
     }))
     .unwrap();
-    let session = A.parse::<SessionId>().unwrap();
-    let id_b = B.parse::<SessionId>().unwrap();
-    let id_c = C.parse::<SessionId>().unwrap();
-    let id_d = D.parse::<SessionId>().unwrap();
-    let id_e = E.parse::<SessionId>().unwrap();
+    let session = SESSION_A.parse::<SessionId>().unwrap();
+    let id_b = SESSION_B.parse::<SessionId>().unwrap();
+    let id_c = SESSION_C.parse::<SessionId>().unwrap();
+    let id_d = SESSION_D.parse::<SessionId>().unwrap();
+    let id_e = SESSION_E.parse::<SessionId>().unwrap();
 
     // Case 1: B had two regular transcripts across providers plus a refused
     // entry that becomes a regular transcript if read_past reaches it.
@@ -269,9 +273,12 @@ fn cross_provider_collision_stays_refused_when_discovered_refused_entry_becomes_
         &ctx,
         |provider_ctx, id, path| {
             if path == refused_d_path {
-                assert_eq!(id.as_str(), D);
+                assert_eq!(id.as_str(), SESSION_D);
                 std::fs::remove_dir(path).unwrap();
-                write_private(path, &codex_rollout_body(D, "codextransitionedorchid"));
+                write_private(
+                    path,
+                    &codex_rollout_body(SESSION_D, "codextransitionedorchid"),
+                );
             }
             group_turn::past(provider_ctx, id, path)
         },
@@ -324,13 +331,13 @@ fn cross_provider_collision_stays_refused_when_discovered_refused_entry_becomes_
     assert!(reason.contains("group planning (g-1) opened"), "{reason}");
     assert!(
         reason.contains(&format!(
-            "{C}: added; transcript on disk, 1 typed turn stored"
+            "{SESSION_C}: added; transcript on disk, 1 typed turn stored"
         )),
         "{reason}"
     );
     assert!(
         reason.contains(&format!(
-            "{E}: added; transcript on disk, 1 typed turn stored"
+            "{SESSION_E}: added; transcript on disk, 1 typed turn stored"
         )),
         "{reason}"
     );
@@ -361,8 +368,12 @@ fn two_refused_entries_in_one_root_refuse_the_whole_line_when_one_becomes_readab
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
         let projects = home.join(".claude/projects");
-        let refused_a = projects.join("refused-a").join(format!("{B}.jsonl"));
-        let refused_b = projects.join("refused-b").join(format!("{B}.jsonl"));
+        let refused_a = projects
+            .join("refused-a")
+            .join(format!("{SESSION_B}.jsonl"));
+        let refused_b = projects
+            .join("refused-b")
+            .join(format!("{SESSION_B}.jsonl"));
         std::fs::create_dir_all(&refused_a).unwrap();
         std::fs::create_dir_all(&refused_b).unwrap();
 
@@ -376,14 +387,14 @@ fn two_refused_entries_in_one_root_refuse_the_whole_line_when_one_becomes_readab
         let ctx =
             Context::at(root, Some(projects.clone())).with_codex_home(Some(home.join(".codex")));
         let payload: PromptPayload = serde_json::from_value(json!({
-            "session_id": A,
-            "transcript_path": projects.join("regular").join(format!("{A}.jsonl")),
+            "session_id": SESSION_A,
+            "transcript_path": projects.join("regular").join(format!("{SESSION_A}.jsonl")),
             "cwd": "/work",
             "prompt": "/scribe group add planning"
         }))
         .unwrap();
-        let session = A.parse::<SessionId>().unwrap();
-        let named = [B.parse::<SessionId>().unwrap()];
+        let session = SESSION_A.parse::<SessionId>().unwrap();
+        let named = [SESSION_B.parse::<SessionId>().unwrap()];
         let opened = std::cell::RefCell::new(Vec::new());
 
         let output = run_with_transcript_reader(
@@ -393,7 +404,7 @@ fn two_refused_entries_in_one_root_refuse_the_whole_line_when_one_becomes_readab
             &session,
             &ctx,
             |provider_ctx, id, path| {
-                assert_eq!(id.as_str(), B);
+                assert_eq!(id.as_str(), SESSION_B);
                 let first = opened.borrow().is_empty();
                 opened.borrow_mut().push(path.to_path_buf());
                 if first || every_path_transitions {
@@ -591,7 +602,7 @@ fn transcript_enrollment_state_matrix() {
                         if source == Source::Claude {
                             let foreign = format!(
                                 "{}\n{}\n",
-                                json!({"type":"user", "uuid":"foreign", "sessionId": C,
+                                json!({"type":"user", "uuid":"foreign", "sessionId": SESSION_C,
                                     "timestamp":"2020-01-01T00:00:00Z",
                                     "message":{"role":"user", "content":"foreignorchid"}}),
                                 json!({"type":"assistant", "uuid":"assistant",
@@ -714,8 +725,9 @@ fn transcript_enrollment_state_matrix() {
                     });
                     let output = submit(
                         &ctx,
-                        json!({"session_id": A,
-                            "transcript_path": projects.join("caller").join(format!("{A}.jsonl")),
+                        json!({"session_id": SESSION_A,
+                            "transcript_path":
+                                projects.join("caller").join(format!("{SESSION_A}.jsonl")),
                             "cwd": "/work",
                             "prompt": format!("/scribe group add planning {ids}")}),
                     );
@@ -758,13 +770,13 @@ fn transcript_enrollment_state_matrix() {
                         .unwrap()
                         .into_iter()
                         .map(|record| {
-                            let r = record.unwrap();
-                            let status = serde_json::to_value(r.status).unwrap();
+                            let other_record = record.unwrap();
+                            let status = serde_json::to_value(other_record.status).unwrap();
                             (
-                                r.command,
+                                other_record.command,
                                 status.as_str().unwrap().to_owned(),
-                                r.target,
-                                r.error_code,
+                                other_record.target,
+                                other_record.error_code,
                             )
                         })
                         .collect();
@@ -778,7 +790,11 @@ fn transcript_enrollment_state_matrix() {
                         .to_owned(),
                         Some(format!(
                             "session:{}",
-                            if expected_error.is_some() { A } else { target }
+                            if expected_error.is_some() {
+                                SESSION_A
+                            } else {
+                                target
+                            }
                         )),
                         expected_error.map(str::to_owned),
                     )];
@@ -807,7 +823,7 @@ fn transcript_enrollment_state_matrix() {
                             .query_row(
                                 "SELECT turn_cursor FROM group_members WHERE session = ?1",
                                 [target],
-                                |r| r.get(0),
+                                |row| row.get(0),
                             )
                             .unwrap();
                         let expected_cursor = if state != State::Regular {

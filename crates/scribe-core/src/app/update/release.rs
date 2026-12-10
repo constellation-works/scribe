@@ -67,7 +67,7 @@ impl FromStr for Version {
         let mut parts = bare.split('.');
         let mut next = || -> Result<u64, String> {
             let part = parts.next().ok_or_else(invalid)?;
-            let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+            let digits = !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
             if !digits || (part.len() > 1 && part.starts_with('0')) {
                 return Err(invalid());
             }
@@ -159,7 +159,7 @@ pub(super) fn parse_checksum(sidecar: &[u8]) -> Result<String, String> {
     if digest.len() == 64
         && digest
             .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
     {
         Ok(digest.to_owned())
     } else {
@@ -209,7 +209,9 @@ pub(super) fn is_test_harness(path: &Path) -> bool {
         .file_name()
         .and_then(|name| name.to_str())
         .and_then(|name| name.rsplit_once('-'))
-        .is_some_and(|(_, hash)| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
+        .is_some_and(|(_, hash)| {
+            hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        });
     in_deps && hashed
 }
 

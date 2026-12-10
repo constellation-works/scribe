@@ -66,7 +66,7 @@ pub fn list_sessions(
 ) -> Result<SessionList> {
     let mut loaded = read.sessions().loaded()?;
     if let Some(members) = members {
-        loaded.records.retain(|r| members.contains(&r.id));
+        loaded.records.retain(|record| members.contains(&record.id));
         loaded
             .skipped
             .retain(|(id, _)| id.as_ref().is_some_and(|id| members.contains(id)));
@@ -78,7 +78,11 @@ pub fn list_sessions(
         .iter()
         .filter_map(|(id, _)| id.clone())
         .collect();
-    let skipped: Vec<Skipped> = loaded.skipped.into_iter().map(|(_, s)| s).collect();
+    let skipped: Vec<Skipped> = loaded
+        .skipped
+        .into_iter()
+        .map(|(_, skipped)| skipped)
+        .collect();
     let numbers = loaded.numbers;
     let forgotten = loaded.forgotten;
     let inactive_hidden = if filter.include_inactive {
@@ -90,14 +94,14 @@ pub fn list_sessions(
         };
         records
             .iter()
-            .filter(|r| !r.active && any.matches(r))
+            .filter(|record| !record.active && any.matches(record))
             .count()
     };
     // `listing` takes `records` by value, so what borrows it is bound first.
     let children = session_mod::children(&records);
     let titles = records
         .iter()
-        .map(|r| (r.id.clone(), r.title.clone()))
+        .map(|record| (record.id.clone(), record.title.clone()))
         .collect();
     Ok(SessionList {
         listing: filter.select(records),
@@ -129,8 +133,8 @@ pub fn session_view(read: &Snapshot<'_>, id: &SessionId) -> Result<SessionView> 
     } = read.sessions().get(id)?;
     let linked_titles = others
         .iter()
-        .filter(|r| record.links.iter().any(|l| l.session == r.id))
-        .map(|r| (r.id.clone(), r.title.clone()))
+        .filter(|right| record.links.iter().any(|left| left.session == right.id))
+        .map(|record| (record.id.clone(), record.title.clone()))
         .collect();
     others.push(record.clone());
     let children = session_mod::children(&others)

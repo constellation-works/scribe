@@ -30,7 +30,7 @@ pub(super) fn read(
     path: &Path,
     number: Option<i64>,
 ) -> Result<Vec<Group>> {
-    let fail = |e| db_error("read groups from", path, e);
+    let fail = |source| db_error("read groups from", path, source);
     let summary = if version >= 11 { "g.summary" } else { "NULL" };
     let slug = if version >= 12 { "g.slug" } else { "NULL" };
     let sql = ROSTER.replace("{summary}", summary).replace("{slug}", slug);
@@ -40,7 +40,7 @@ pub(super) fn read(
     let mut newest = None;
     while let Some(row) = rows.next().map_err(fail)? {
         let id = format!("g-{}", row.get::<_, i64>(0).map_err(fail)?);
-        if groups.last().is_none_or(|g| g.id != id) {
+        if groups.last().is_none_or(|group| group.id != id) {
             let related: String = row.get(7).map_err(fail)?;
             groups.push(Group {
                 id,
@@ -52,7 +52,8 @@ pub(super) fn read(
                 closed: row.get(5).map_err(fail)?,
                 summary: row.get(14).map_err(fail)?,
                 opener: row.get(6).map_err(fail)?,
-                related: serde_json::from_str(&related).map_err(|e| Error::corrupt(path, e))?,
+                related: serde_json::from_str(&related)
+                    .map_err(|error| Error::corrupt(path, error))?,
                 seats: Vec::new(),
             });
         }
@@ -60,7 +61,7 @@ pub(super) fn read(
             continue;
         };
         if let Some(group) = groups.last_mut() {
-            if group.seats.last().is_none_or(|s| s.name != name) {
+            if group.seats.last().is_none_or(|seat| seat.name != name) {
                 newest = None;
                 group.seats.push(Seat {
                     name,
@@ -72,12 +73,15 @@ pub(super) fn read(
             let session: String = row.get(10).map_err(fail)?;
             if let Some(seat) = group.seats.last_mut() {
                 if seat.transcripts.last().map(SessionId::as_str) != Some(&session) {
-                    seat.transcripts
-                        .push(session.parse().map_err(|e| Error::corrupt(path, e))?);
+                    seat.transcripts.push(
+                        session
+                            .parse()
+                            .map_err(|error| Error::corrupt(path, error))?,
+                    );
                 }
                 if let Some(created) = row.get::<_, Option<String>>(12).map_err(fail)? {
                     let at = OffsetDateTime::parse(&created, &Rfc3339)
-                        .map_err(|e| Error::corrupt(path, e))?;
+                        .map_err(|error| Error::corrupt(path, error))?;
                     let key = (at, row.get::<_, i64>(13).map_err(fail)?);
                     if newest.is_none_or(|prior| key > prior) {
                         newest = Some(key);

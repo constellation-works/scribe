@@ -140,7 +140,7 @@ fn check_format(path: &Path, probe: std::result::Result<FormatProbe, Error>) -> 
 /// The body is everything after it, less the one line break that ends the
 /// file.
 pub(crate) fn split_frontmatter<'a>(path: &Path, bytes: &'a [u8]) -> Result<(&'a str, &'a str)> {
-    let text = std::str::from_utf8(bytes).map_err(|e| Error::corrupt(path, e))?;
+    let text = std::str::from_utf8(bytes).map_err(|error| Error::corrupt(path, error))?;
     let missing = || shape(path, "expected YAML frontmatter between two '---' lines");
     let rest = text.strip_prefix("---\n").ok_or_else(missing)?;
     let (front, body) = if let Some(body) = rest.strip_prefix("---\n") {
@@ -163,9 +163,9 @@ pub(crate) fn split_frontmatter<'a>(path: &Path, bytes: &'a [u8]) -> Result<(&'a
 /// and the remaining mapping as a YAML value.
 fn parse_frontmatter(path: &Path, front: &str, kind: &str) -> Result<(u32, yaml_serde::Value)> {
     let mut map: yaml_serde::Mapping =
-        yaml_serde::from_str(front).map_err(|e| Error::corrupt(path, e))?;
+        yaml_serde::from_str(front).map_err(|error| Error::corrupt(path, error))?;
     let probe = yaml_serde::from_value::<FormatProbe>(yaml_serde::Value::Mapping(map.clone()))
-        .map_err(|e| Error::corrupt(path, e));
+        .map_err(|error| Error::corrupt(path, error));
     let from = check_format(path, probe)?;
     map.remove("format");
     match map.remove("kind") {
@@ -195,7 +195,7 @@ pub(crate) fn decode_session(path: &Path, bytes: &[u8], expected: &str) -> Resul
         ));
     }
     let mut record: SessionRecord =
-        yaml_serde::from_value(value).map_err(|e| Error::corrupt(path, e))?;
+        yaml_serde::from_value(value).map_err(|error| Error::corrupt(path, error))?;
     if record.id.as_str() != expected {
         return Err(shape(
             path,
@@ -210,7 +210,7 @@ pub(crate) fn decode_session(path: &Path, bytes: &[u8], expected: &str) -> Resul
     for (segment, text) in record.log.iter_mut().zip(texts) {
         segment.text = text;
     }
-    check_log(&record).map_err(|e| Error::corrupt(path, e))?;
+    check_log(&record).map_err(|error| Error::corrupt(path, error))?;
     Ok(record)
 }
 
@@ -219,7 +219,7 @@ pub(crate) fn decode_session(path: &Path, bytes: &[u8], expected: &str) -> Resul
 pub(crate) fn check_stamp(path: &Path, bytes: &[u8]) -> Result<()> {
     check_format(
         path,
-        serde_json::from_slice(bytes).map_err(|e| Error::corrupt(path, e)),
+        serde_json::from_slice(bytes).map_err(|error| Error::corrupt(path, error)),
     )
     .map(drop)
 }
@@ -231,13 +231,13 @@ pub(crate) fn check_stamp(path: &Path, bytes: &[u8]) -> Result<()> {
 /// broken log, or text holding a line that would read as a heading) is
 /// refused rather than written.
 pub fn encode_session(path: &Path, record: &SessionRecord) -> Result<Vec<u8>> {
-    check_log(record).map_err(|e| Error::corrupt(path, e))?;
+    check_log(record).map_err(|error| Error::corrupt(path, error))?;
     let front = yaml_serde::to_string(&SessionFront {
         format: FORMAT,
         kind: SESSION_KIND,
         record,
     })
-    .map_err(|e| Error::corrupt(path, e))?;
+    .map_err(|error| Error::corrupt(path, error))?;
     let mut text = String::from("---\n");
     text.push_str(&front);
     if !front.ends_with('\n') {
@@ -264,20 +264,20 @@ pub fn encode_session(path: &Path, record: &SessionRecord) -> Result<Vec<u8>> {
     text.push_str("## ");
     text.push_str(LOG_SECTION);
     text.push('\n');
-    for (i, segment) in record.log.iter().enumerate() {
-        if segment.text.lines().any(|l| l.starts_with("### ")) {
+    for (index, segment) in record.log.iter().enumerate() {
+        if segment.text.lines().any(|line| line.starts_with("### ")) {
             return Err(shape(
                 path,
                 format!(
                     "segment {} holds a '### ' line, which would read as a heading",
-                    segment.n
+                    segment.number
                 ),
             ));
         }
-        if i > 0 {
+        if index > 0 {
             text.push('\n');
         }
-        text.push_str(&format!("### {}. {}\n", segment.n, segment.heading));
+        text.push_str(&format!("### {}. {}\n", segment.number, segment.heading));
         if !segment.text.is_empty() {
             text.push_str(&segment.text);
             text.push('\n');
@@ -289,7 +289,7 @@ pub fn encode_session(path: &Path, record: &SessionRecord) -> Result<Vec<u8>> {
 /// Whether `line` is one of the format-4 body's `## ` section headings.
 fn top_heading(line: &str) -> bool {
     line.strip_prefix("## ")
-        .is_some_and(|h| h == LOG_SECTION || HEADER_SECTIONS.contains(&h))
+        .is_some_and(|heading| heading == LOG_SECTION || HEADER_SECTIONS.contains(&heading))
 }
 
 /// A format-4 body: the header's three sections and each segment's text,
@@ -313,7 +313,7 @@ fn split_body(
     let mut current: Option<usize> = None;
     let mut lines = body.lines();
     for line in lines.by_ref() {
-        let next = current.map_or(0, |i| i + 1);
+        let next = current.map_or(0, |index| index + 1);
         if names
             .get(next)
             .is_some_and(|name| line.strip_prefix("## ") == Some(name))
@@ -332,13 +332,13 @@ fn split_body(
             ));
         }
         match current {
-            Some(i) => header[i].push(line),
+            Some(index) => header[index].push(line),
             None if line.trim().is_empty() => {}
             None => return Err(shape(path, "the body must start with '## Summary'")),
         }
     }
     if current != Some(3) {
-        let missing = names[current.map_or(0, |i| i + 1)];
+        let missing = names[current.map_or(0, |index| index + 1)];
         return Err(shape(
             path,
             format!(
@@ -358,7 +358,7 @@ fn split_body(
                     ),
                 ));
             };
-            let wanted = format!("### {}. {}", segment.n, segment.heading);
+            let wanted = format!("### {}. {}", segment.number, segment.heading);
             if line != wanted {
                 return Err(shape(
                     path,
@@ -413,7 +413,8 @@ pub(crate) fn encode_control(path: &Path, state: &ControlState) -> Result<Vec<u8
 /// Pretty-serialize one export document, associating errors with its path
 /// and ending its bytes with exactly one line break.
 fn encode_pretty_json<T: Serialize>(path: &Path, document: T) -> Result<Vec<u8>> {
-    let mut bytes = serde_json::to_vec_pretty(&document).map_err(|e| Error::corrupt(path, e))?;
+    let mut bytes =
+        serde_json::to_vec_pretty(&document).map_err(|error| Error::corrupt(path, error))?;
     bytes.push(b'\n');
     Ok(bytes)
 }
@@ -527,11 +528,14 @@ pub(crate) fn check_proposals(path: &Path, proposals: &[Proposal]) -> Result<()>
 
 fn has_matching_instruction(proposal: &Proposal, inst: &crate::Instruction) -> bool {
     !inst.message.trim().is_empty()
-        && inst.quote.as_deref().is_none_or(|q| !q.trim().is_empty())
+        && inst
+            .quote
+            .as_deref()
+            .is_none_or(|quote| !quote.trim().is_empty())
         && proposal
             .settled_author
             .as_ref()
-            .is_some_and(|a| a.kind == crate::AuthorKind::Agent)
+            .is_some_and(|author| author.kind == crate::AuthorKind::Agent)
         && proposal.settled_by.as_ref().is_some_and(|cite| {
             cite.session == inst.session
                 && cite.message.as_deref() == Some(inst.message.as_str())
@@ -546,7 +550,7 @@ fn has_matching_instruction(proposal: &Proposal, inst: &crate::Instruction) -> b
 /// module has no decoder that reads these bytes back into records.
 pub(crate) fn encode_proposals(path: &Path, proposals: &[Proposal]) -> Result<Vec<u8>> {
     let mut sorted = proposals.to_vec();
-    sorted.sort_by_key(|p| p.id);
+    sorted.sort_by_key(|proposal| proposal.id);
     encode_pretty_json(
         path,
         ProposalsOut {
@@ -560,12 +564,13 @@ pub(crate) fn encode_proposals(path: &Path, proposals: &[Proposal]) -> Result<Ve
 /// `scribe.db` row's alike.
 pub(crate) fn check_tags(path: &Path, tags: &[crate::StoreTag]) -> Result<()> {
     crate::TagTable::new(tags.iter().map(crate::StoreTag::definition).collect())
-        .map_err(|e| Error::corrupt(path, e))?;
-    if tags.iter().any(|t| {
-        t.author.kind != crate::AuthorKind::Agent
-            || t.updated_by
+        .map_err(|error| Error::corrupt(path, error))?;
+    if tags.iter().any(|tag| {
+        tag.author.kind != crate::AuthorKind::Agent
+            || tag
+                .updated_by
                 .as_ref()
-                .is_some_and(|a| a.kind != crate::AuthorKind::Agent)
+                .is_some_and(|author| author.kind != crate::AuthorKind::Agent)
     }) {
         return Err(shape(path, "store tags must have agent authors"));
     }
@@ -574,7 +579,7 @@ pub(crate) fn check_tags(path: &Path, tags: &[crate::StoreTag]) -> Result<()> {
 
 pub(crate) fn encode_tags(path: &Path, tags: &[crate::StoreTag]) -> Result<Vec<u8>> {
     let mut tags = tags.to_vec();
-    tags.sort_by(|a, b| a.name.cmp(&b.name));
+    tags.sort_by(|left, right| left.name.cmp(&right.name));
     encode_pretty_json(
         path,
         TagsDocument {
@@ -588,7 +593,7 @@ pub(crate) fn encode_tags(path: &Path, tags: &[crate::StoreTag]) -> Result<Vec<u
 pub(crate) fn check_pickups(path: &Path, pickups: &[crate::Pickup]) -> Result<()> {
     if pickups
         .iter()
-        .any(|p| p.author.kind != crate::AuthorKind::Agent)
+        .any(|pickup| pickup.author.kind != crate::AuthorKind::Agent)
     {
         return Err(shape(path, "pickups must have agent authors"));
     }
@@ -598,7 +603,11 @@ pub(crate) fn check_pickups(path: &Path, pickups: &[crate::Pickup]) -> Result<()
 /// `pickups.json`'s bytes at the current format, oldest first.
 pub(crate) fn encode_pickups(path: &Path, pickups: &[crate::Pickup]) -> Result<Vec<u8>> {
     let mut pickups = pickups.to_vec();
-    pickups.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.entry.cmp(&b.entry)));
+    pickups.sort_by(|left, right| {
+        left.at
+            .cmp(&right.at)
+            .then_with(|| left.entry.cmp(&right.entry))
+    });
     encode_pretty_json(
         path,
         PickupsDocument {
@@ -611,7 +620,7 @@ pub(crate) fn encode_pickups(path: &Path, pickups: &[crate::Pickup]) -> Result<V
 /// Refuse a mark whose fields disagree with its outcome: a file's and a
 /// row's alike.
 pub(crate) fn check_marks(path: &Path, marks: &[crate::MarkRecord]) -> Result<()> {
-    if let Some(bad) = marks.iter().find(|m| !m.is_consistent()) {
+    if let Some(bad) = marks.iter().find(|mark| !mark.is_consistent()) {
         return Err(shape(
             path,
             format!(
@@ -667,12 +676,12 @@ fn split_memory_body(path: &Path, body: &str) -> Result<(String, String)> {
 
 fn memory_front<T: serde::de::DeserializeOwned>(path: &Path, bytes: &[u8]) -> Result<(T, String)> {
     let (front, body) = split_frontmatter(path, bytes)?;
-    let value: T = yaml_serde::from_str(front).map_err(|e| Error::corrupt(path, e))?;
+    let value: T = yaml_serde::from_str(front).map_err(|error| Error::corrupt(path, error))?;
     Ok((value, body.to_owned()))
 }
 
 fn stem_of(path: &Path, stem: &str) -> Result<crate::Stem> {
-    stem.parse().map_err(|e: String| shape(path, e))
+    stem.parse().map_err(|entry: String| shape(path, entry))
 }
 
 /// Parse `memory/now/<stem>.md`.
@@ -708,7 +717,7 @@ pub(crate) fn encode_now(path: &Path, item: &crate::NowItem) -> Result<String> {
         said: item.said.clone(),
         closed: item.closed.clone(),
     })
-    .map_err(|e| Error::corrupt(path, e))?;
+    .map_err(|error| Error::corrupt(path, error))?;
     Ok(format!(
         "---\n{front}---\n{}",
         memory_body(&item.title, &item.text)
@@ -737,7 +746,7 @@ pub(crate) fn encode_milestone(path: &Path, item: &crate::Milestone) -> Result<S
         sources: item.sources.clone(),
         updated: item.updated,
     })
-    .map_err(|e| Error::corrupt(path, e))?;
+    .map_err(|error| Error::corrupt(path, error))?;
     Ok(format!(
         "---\n{front}---\n{}",
         memory_body(&item.title, &item.text)
@@ -746,5 +755,5 @@ pub(crate) fn encode_milestone(path: &Path, item: &crate::Milestone) -> Result<S
 
 /// The checkpoint's file text at the current format, as a row holds it.
 pub(crate) fn encode_checkpoint(path: &Path, record: &SessionRecord) -> Result<String> {
-    String::from_utf8(encode_session(path, record)?).map_err(|e| Error::corrupt(path, e))
+    String::from_utf8(encode_session(path, record)?).map_err(|error| Error::corrupt(path, error))
 }

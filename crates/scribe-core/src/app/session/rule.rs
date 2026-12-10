@@ -38,7 +38,10 @@ pub fn check_active_author(request: &crate::activity::SetActive) -> Result<()> {
 
 /// Refuse a rebuild write while `id` is on and due: a pass owns it.
 pub fn refuse_busy(control: &crate::ControlState, id: &crate::SessionId) -> Result<()> {
-    if control.get(id).is_some_and(|c| c.on && c.due) {
+    if control
+        .get(id)
+        .is_some_and(|control| control.on && control.due)
+    {
         return Err(Error::SessionBusy(id.clone()));
     }
     Ok(())

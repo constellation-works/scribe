@@ -21,7 +21,11 @@ ROOT="${1:-$SCRIPT_DIR/..}"
 MAP="docs/footprint-companions.md"
 
 fail=0
-err() { echo "footprint-companions: $*" >&2; fail=1; }
+
+err() {
+  echo "footprint-companions: $*" >&2
+  fail=1
+}
 
 map="$ROOT/$MAP"
 if [[ ! -f "$map" ]]; then
@@ -36,21 +40,28 @@ done < <(grep -E '^- path: `[^`]+`$' "$map" | sed -E 's/^- path: `([^`]+)`$/\1/'
 targets=()
 while IFS= read -r line; do
   [[ -n "$line" ]] && targets+=("$line")
-done < <(grep -E '^- make-target: `[^`]+`$' "$map" | sed -E 's/^- make-target: `([^`]+)`$/\1/' || true)
+done < <(grep -E '^- make-target: `[^`]+`$' "$map" | sed -E 's/^- make-target: `([^`]+)`$/\1/' ||
+  true)
 
 if [[ "${#paths[@]}" -eq 0 && "${#targets[@]}" -eq 0 ]]; then
   err "$MAP names no checked entries; list each companion path and regeneration target"
 fi
 
 makefile="$ROOT/Makefile"
-for p in ${paths[@]+"${paths[@]}"}; do
-  if [[ ! -e "$ROOT/$p" ]]; then
-    err "$MAP names \`$p\`, which does not exist"
+for path in ${paths[@]+"${paths[@]}"}; do
+  if [[ ! -e "$ROOT/$path" ]]; then
+    err "$MAP names \`$path\`, which does not exist"
   fi
 done
-for t in ${targets[@]+"${targets[@]}"}; do
-  if [[ ! -f "$makefile" ]] || ! footprint_target="$t" awk '
-    BEGIN { wanted = ENVIRON["footprint_target"]; depth = 0 }
+for target in ${targets[@]+"${targets[@]}"}; do
+  if [[ ! -f "$makefile" ]] || ! footprint_target="$target" awk '
+    BEGIN {
+      wanted = ENVIRON["footprint_target"]
+      depth = 0
+      # The target colon, its modifiers and the variable name before an
+      # assignment operator.
+      target_assignment = "^:[ \t]+((export|unexport|override|private)[ \t]+)*[^ \t]+[ \t]*"
+    }
     # Judge one logical line: physical lines joined across trailing
     # backslashes, as GNU make reads them.
     function judge(line,    rest) {
@@ -76,7 +87,7 @@ for t in ${targets[@]+"${targets[@]}"}; do
       }
       # A target-specific assignment has whitespace after the target colon
       # and then a variable assignment rather than a prerequisite list.
-      if (rest ~ /^:[ \t]+((export|unexport|override|private)[ \t]+)*[^ \t]+[ \t]*(:::=|::=|:=|\?=|\+=|!=|=)/) {
+      if (rest ~ (target_assignment "(:::=|::=|:=|\\?=|\\+=|!=|=)")) {
         return 0
       }
       return 1
@@ -138,8 +149,8 @@ for t in ${targets[@]+"${targets[@]}"}; do
       }
       exit !found
     }
-  ' < "$makefile"; then
-    err "$MAP names make target \`$t\`, which is not a Makefile target"
+  ' <"$makefile"; then
+    err "$MAP names make target \`$target\`, which is not a Makefile target"
   fi
 done
 

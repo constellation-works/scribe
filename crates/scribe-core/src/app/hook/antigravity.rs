@@ -191,7 +191,7 @@ pub fn run<E: HookPortError>(
         .sessions()
         .control()?
         .get(&id)
-        .is_some_and(|c| c.provider != provider)
+        .is_some_and(|control| control.provider != provider)
     {
         return Ok(refused(
             name,
@@ -200,7 +200,7 @@ pub fn run<E: HookPortError>(
     }
     let typed: Vec<Message> = messages
         .into_iter()
-        .filter(|m| m.role == Speaker::User)
+        .filter(|message| message.role == Speaker::User)
         .collect();
     let mut outcomes: Vec<HookOutcome> = group::message_turns(ctx, provider, &id, &typed)?
         .into_iter()
@@ -232,8 +232,8 @@ pub fn run<E: HookPortError>(
         // Without a cursor only the current turn is processed: history from
         // before scribe was installed is never replayed.
         let start = match state.codex_cursors.get(&id) {
-            Some(cursor) => match typed.iter().position(|t| &t.uuid == cursor) {
-                Some(n) => n + 1,
+            Some(cursor) => match typed.iter().position(|message| &message.uuid == cursor) {
+                Some(count) => count + 1,
                 None => {
                     let mut out = refused(
                         name,
@@ -268,9 +268,9 @@ pub fn run<E: HookPortError>(
                     },
                     &mut *read_past,
                 )?;
-                let failed = reply.outcomes.iter().any(|o| {
+                let failed = reply.outcomes.iter().any(|outcome| {
                     matches!(
-                        o.error_code,
+                        outcome.error_code,
                         Some("io_error" | "store_locked" | "redact_env_unset" | "config_invalid")
                     )
                 });

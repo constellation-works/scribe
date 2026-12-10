@@ -202,9 +202,9 @@ impl ItemState {
         }
         let item = entry.item.as_ref();
         Some(match entry.status {
-            EntryStatus::Active if item.is_some_and(|i| i.answer.is_some()) => Self::Answered,
+            EntryStatus::Active if item.is_some_and(|item| item.answer.is_some()) => Self::Answered,
             EntryStatus::Active => Self::Open,
-            EntryStatus::Retired if item.is_none_or(|i| i.closed.is_some()) => Self::Closed,
+            EntryStatus::Retired if item.is_none_or(|item| item.closed.is_some()) => Self::Closed,
             EntryStatus::Retired | EntryStatus::Superseded | EntryStatus::Forgotten => {
                 Self::Withdrawn
             }

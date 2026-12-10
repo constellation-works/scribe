@@ -234,7 +234,7 @@ fn an_empty_store_lists_nothing_on_stdout_and_says_why_on_stderr() {
     let tags = fx.check(&["tag", "list"], Text);
     let names: Vec<&str> = tags
         .lines()
-        .map(|l| l.split('\t').next().unwrap())
+        .map(|line| line.split('\t').next().unwrap())
         .collect();
     assert_eq!(
         names,
@@ -253,7 +253,7 @@ fn an_empty_store_lists_nothing_on_stdout_and_says_why_on_stderr() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["name"] == "rule")
+        .find(|tool| tool["name"] == "rule")
         .unwrap();
     assert_eq!(rule["aliases"], serde_json::json!(["rules"]));
     assert!(
@@ -301,7 +301,7 @@ fn legacy_rules_store_tag_wins_and_its_entries_remain_readable() {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|t| t["name"] == "rule" || t["name"] == "rules")
+        .filter(|tag| tag["name"] == "rule" || tag["name"] == "rules")
         .collect();
     assert_eq!(matching.len(), 1);
     assert_eq!(matching[0]["name"], "rules");
@@ -367,7 +367,7 @@ fn every_filter_selects_what_it_names() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|r| r["id"].as_str().unwrap().to_owned())
+            .map(|record| record["id"].as_str().unwrap().to_owned())
             .collect()
     };
     assert_eq!(ids(&["entry", "list", "--tag", "rituals"]), ["rituals-1"]);
@@ -437,7 +437,9 @@ fn piped_output_is_one_undecorated_line_per_record() {
         assert_eq!(stdout.lines().count(), rows, "{args:?}: {stdout}");
         assert!(!stdout.contains('\x1b'), "no ANSI escapes off a terminal");
         assert!(
-            stdout.lines().all(|l| l.split('\t').count() == fields),
+            stdout
+                .lines()
+                .all(|line| line.split('\t').count() == fields),
             "{args:?}: {stdout}"
         );
         // The one stderr line allowed is the hint that the fixture's inactive
@@ -528,7 +530,7 @@ fn json_list_and_show_are_typed_documents() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|p| p["id"].as_str().unwrap())
+        .map(|proposal| proposal["id"].as_str().unwrap())
         .collect();
     assert_eq!(ids, ["p-1", "p-2"], "sorted by id, not file order");
     assert_eq!(proposals["proposals"][1]["settled_by"]["line"], 1);

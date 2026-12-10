@@ -46,7 +46,7 @@ pub(crate) struct BriefArgs {
 fn sessions_parser(text: &str) -> Result<usize, String> {
     text.parse::<usize>()
         .ok()
-        .filter(|n| *n <= MAX_SESSIONS)
+        .filter(|count| *count <= MAX_SESSIONS)
         .ok_or_else(|| format!("expected a whole number from 0 to {MAX_SESSIONS}"))
 }
 

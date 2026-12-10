@@ -107,7 +107,7 @@ pub(in crate::command) fn output(outcome: Outcome) -> Output {
                     skipped: exported
                         .skipped
                         .iter()
-                        .map(|p| p.display().to_string())
+                        .map(|path| path.display().to_string())
                         .collect(),
                 })),
             }

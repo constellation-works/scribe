@@ -40,7 +40,7 @@ pub fn list_tags(read: &Snapshot<'_>) -> Result<TagList> {
     let (table, mut warnings) = config
         .tags
         .merge_store(&stored)
-        .map_err(|e| refusal(WriteRefusal::TagConflict, e.to_string()))?;
+        .map_err(|error| refusal(WriteRefusal::TagConflict, error.to_string()))?;
     warnings.extend(config.tag_warnings);
     let configured = &config.tags;
     let (entries, skipped) = read.entries().all()?;
@@ -62,8 +62,8 @@ pub fn list_tags(read: &Snapshot<'_>) -> Result<TagList> {
         if tag.source == Some("store") {
             tag.author = stored
                 .iter()
-                .find(|t| t.name == tag.name)
-                .map(|t| t.author.clone());
+                .find(|store_tag| store_tag.name == tag.name)
+                .map(|tag| tag.author.clone());
         }
     }
     Ok(TagList {

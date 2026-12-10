@@ -162,8 +162,10 @@ pub fn run<E: PortError>(
     let marked: Vec<(usize, Vec<Mark>)> = messages
         .iter()
         .enumerate()
-        .filter(|(_, m)| m.role == Speaker::User && m.text().contains(capture::MARKER))
-        .map(|(i, m)| (i, annotation::turn_marks(&m.text())))
+        .filter(|(_, message)| {
+            message.role == Speaker::User && message.text().contains(capture::MARKER)
+        })
+        .map(|(index, message)| (index, annotation::turn_marks(&message.text())))
         .filter(|(_, marks)| !marks.is_empty())
         .collect();
     if marked.is_empty() {
@@ -174,12 +176,12 @@ pub fn run<E: PortError>(
     let unsettled = |message: &Message, mark: &Mark| {
         !records
             .iter()
-            .any(|r| r.is(&message.uuid, mark.number) && r.outcome.is_final())
+            .any(|record| record.is(&message.uuid, mark.number) && record.outcome.is_final())
     };
     let candidates: BTreeSet<&str> = marked
         .iter()
-        .filter(|(i, marks)| marks.iter().any(|m| unsettled(&messages[*i], m)))
-        .map(|(i, _)| messages[*i].uuid.as_str())
+        .filter(|(index, marks)| marks.iter().any(|mark| unsettled(&messages[*index], mark)))
+        .map(|(index, _)| messages[*index].uuid.as_str())
         .collect();
     if candidates.is_empty() {
         return Ok(out);
@@ -251,11 +253,15 @@ pub fn run<E: PortError>(
         let written = written_lines(ctx, session, message)?;
         let (refused, open): (Vec<Mark>, Vec<Mark>) = marks
             .into_iter()
-            .filter(|m| unsettled(message, m) && !written.contains(&m.line))
-            .partition(|m| m.problem.is_some());
+            .filter(|mark| unsettled(message, mark) && !written.contains(&mark.line))
+            .partition(|mark| mark.problem.is_some());
         let refused = refused
             .into_iter()
-            .filter(|m| !records.iter().any(|r| r.is(&message.uuid, m.number)))
+            .filter(|mark| {
+                !records
+                    .iter()
+                    .any(|record| record.is(&message.uuid, mark.number))
+            })
             .collect::<Vec<_>>();
         if !refused.is_empty() || !open.is_empty() {
             work.push(Work {
@@ -291,7 +297,10 @@ pub fn run<E: PortError>(
             marker: mark.number,
         };
         for mark in &item.refused {
-            let code = mark.problem.as_ref().map_or(MODEL_FAILED, |p| p.code());
+            let code = mark
+                .problem
+                .as_ref()
+                .map_or(MODEL_FAILED, |problem| problem.code());
             updates.push((key(mark), MarkChange::Refused(code)));
             says.push(Say::Silent);
         }
@@ -510,7 +519,7 @@ fn raw_lines(
         .map(|(message, line_index)| (*line_index, message.uuid.clone()))
         .collect::<BTreeMap<_, _>>();
     let mut raw = BTreeMap::new();
-    for (line_index, line) in bytes.split(|&b| b == b'\n').enumerate() {
+    for (line_index, line) in bytes.split(|&byte| byte == b'\n').enumerate() {
         // Keep a DOM only for candidate user rows the parser retained, so
         // progress rows and replayed or skipped conversation rows cannot lend
         // origin metadata to another message with the same uuid.

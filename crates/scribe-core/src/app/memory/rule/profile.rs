@@ -72,7 +72,7 @@ pub fn sections(text: &str) -> Option<Vec<(&str, &str)>> {
         let bare = line.trim_end_matches(['\n', '\r']);
         if let Some(heading) = bare.strip_prefix("## ") {
             match head {
-                Some(h) => out.push((h, &text[body_start..offset])),
+                Some(heading) => out.push((heading, &text[body_start..offset])),
                 None => {
                     if !text[..offset].trim().is_empty() {
                         return None;
@@ -85,7 +85,7 @@ pub fn sections(text: &str) -> Option<Vec<(&str, &str)>> {
         offset += line.len();
     }
     out.push((head?, &text[body_start..]));
-    let names: Vec<&str> = out.iter().map(|(h, _)| *h).collect();
+    let names: Vec<&str> = out.iter().map(|(heading, _)| *heading).collect();
     (names == HEADINGS).then_some(out)
 }
 
@@ -95,7 +95,7 @@ pub fn sections(text: &str) -> Option<Vec<(&str, &str)>> {
 pub fn pinned(text: &str) -> Option<&str> {
     sections(text)?
         .into_iter()
-        .find(|(h, _)| *h == PINNED)
+        .find(|(heading, _)| *heading == PINNED)
         .map(|(_, body)| body.trim_end_matches(['\n', '\r', ' ', '\t']))
 }
 
@@ -126,8 +126,8 @@ pub fn check(
     }
     let generated: String = parts
         .iter()
-        .filter(|(h, _)| *h != PINNED)
-        .map(|(h, body)| format!("## {h}\n{body}"))
+        .filter(|(heading, _)| *heading != PINNED)
+        .map(|(heading, body)| format!("## {heading}\n{body}"))
         .collect();
     if links(&generated, tags).iter().any(|id| !known.contains(id)) {
         return Err(ProfileRefusal::UnknownLink);
@@ -147,20 +147,20 @@ pub fn names_generated(text: &str, guard: &super::Guard) -> bool {
     sections(text).is_some_and(|parts| {
         parts
             .iter()
-            .filter(|(h, _)| *h != PINNED)
-            .any(|(h, body)| super::names_in(h, guard) || super::names_in(body, guard))
+            .filter(|(heading, _)| *heading != PINNED)
+            .any(|(heading, body)| super::names_in(heading, guard) || super::names_in(body, guard))
     })
 }
 
 /// The entry ids `text` names: a word `<tag>-<n>` for a tag in `tags`.
 #[must_use]
 pub fn links(text: &str, tags: &[String]) -> Vec<String> {
-    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+    text.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'))
         .filter(|word| {
-            word.rsplit_once('-').is_some_and(|(tag, n)| {
-                !n.is_empty()
-                    && n.bytes().all(|b| b.is_ascii_digit())
-                    && tags.iter().any(|t| t == tag)
+            word.rsplit_once('-').is_some_and(|(tag, name)| {
+                !name.is_empty()
+                    && name.bytes().all(|byte| byte.is_ascii_digit())
+                    && tags.iter().any(|token| token == tag)
             })
         })
         .map(str::to_owned)
@@ -172,31 +172,37 @@ pub fn links(text: &str, tags: &[String]) -> Vec<String> {
 /// `…`. Empty when they are equal.
 #[must_use]
 pub fn diff(old: &str, new: &str) -> String {
-    let a: Vec<&str> = old.lines().collect();
-    let b: Vec<&str> = new.lines().collect();
+    let other_items: Vec<&str> = old.lines().collect();
+    let items: Vec<&str> = new.lines().collect();
     // Longest common subsequence table, from the end.
-    let mut table = vec![vec![0_u32; b.len() + 1]; a.len() + 1];
-    for i in (0..a.len()).rev() {
-        for j in (0..b.len()).rev() {
-            table[i][j] = if a[i] == b[j] {
-                table[i + 1][j + 1].saturating_add(1)
+    let mut table = vec![vec![0_u32; items.len() + 1]; other_items.len() + 1];
+    for other_index in (0..other_items.len()).rev() {
+        for inner_index in (0..items.len()).rev() {
+            table[other_index][inner_index] = if other_items[other_index] == items[inner_index] {
+                table[other_index + 1][inner_index + 1].saturating_add(1)
             } else {
-                table[i + 1][j].max(table[i][j + 1])
+                table[other_index + 1][inner_index].max(table[other_index][inner_index + 1])
             };
         }
     }
     let mut lines: Vec<String> = Vec::new();
-    let (mut i, mut j) = (0, 0);
-    while i < a.len() || j < b.len() {
-        if i < a.len() && j < b.len() && a[i] == b[j] {
-            i += 1;
-            j += 1;
-        } else if j < b.len() && (i == a.len() || table[i][j + 1] >= table[i + 1][j]) {
-            lines.push(format!("+ {}", b[j]));
-            j += 1;
+    let (mut index, mut inner_index) = (0, 0);
+    while index < other_items.len() || inner_index < items.len() {
+        if index < other_items.len()
+            && inner_index < items.len()
+            && other_items[index] == items[inner_index]
+        {
+            index += 1;
+            inner_index += 1;
+        } else if inner_index < items.len()
+            && (index == other_items.len()
+                || table[index][inner_index + 1] >= table[index + 1][inner_index])
+        {
+            lines.push(format!("+ {}", items[inner_index]));
+            inner_index += 1;
         } else {
-            lines.push(format!("- {}", a[i]));
-            i += 1;
+            lines.push(format!("- {}", other_items[index]));
+            index += 1;
         }
     }
     let mut out = String::new();

@@ -26,8 +26,8 @@ pub(crate) fn is_forgotten(conn: &Conn, id: &SessionId) -> SqlResult<bool> {
 }
 
 /// Where a row lives, for an error: `<root>/scribe.db#s-<n>`.
-pub(super) fn row_path(db: &Path, n: i64) -> PathBuf {
-    PathBuf::from(format!("{}#s-{n}", db.display()))
+pub(super) fn row_path(db: &Path, count: i64) -> PathBuf {
+    PathBuf::from(format!("{}#s-{count}", db.display()))
 }
 
 /// Whether the sessions live in the database: schema 3 or newer and a
@@ -47,7 +47,7 @@ pub(crate) fn moved(conn: &Conn, version: u32) -> SqlResult<bool> {
 /// `None` means sessions have not moved into the database yet.
 pub(crate) fn read_forgotten(root: &Path) -> Result<Option<BTreeMap<SessionId, Tombstone>>> {
     let (found, _) = read(root, |conn, version, path| {
-        if !moved(conn, version).map_err(|e| db_error("read", path, e))? {
+        if !moved(conn, version).map_err(|error| db_error("read", path, error))? {
             return Ok(None);
         }
         forgotten(conn, version, path).map(Some)
@@ -62,7 +62,7 @@ pub(crate) fn forgotten(
     version: u32,
     db: &Path,
 ) -> Result<BTreeMap<SessionId, Tombstone>> {
-    let err = |e| db_error("read sessions from", db, e);
+    let err = |source| db_error("read sessions from", db, source);
     let mut out = BTreeMap::new();
     if version < 4 {
         return Ok(out);
@@ -75,14 +75,16 @@ pub(crate) fn forgotten(
         .map_err(err)?;
     let mut rows = select.query([]).map_err(err)?;
     while let Some(row) = rows.next().map_err(err)? {
-        let n: i64 = row.get(0).map_err(err)?;
+        let count: i64 = row.get(0).map_err(err)?;
         let id: String = row.get(1).map_err(err)?;
         let at: String = row.get(2).map_err(err)?;
-        let id: SessionId = id.parse().map_err(|e| Error::corrupt(row_path(db, n), e))?;
+        let id: SessionId = id
+            .parse()
+            .map_err(|error| Error::corrupt(row_path(db, count), error))?;
         let at = OffsetDateTime::parse(&at, &time::format_description::well_known::Rfc3339)
-            .map_err(|e| Error::corrupt(row_path(db, n), format!("forgotten: {e}")))?;
-        let number = NonZeroU64::new(u64::try_from(n).unwrap_or(0))
-            .ok_or_else(|| Error::corrupt(row_path(db, n), "row id is not positive"))?;
+            .map_err(|error| Error::corrupt(row_path(db, count), format!("forgotten: {error}")))?;
+        let number = NonZeroU64::new(u64::try_from(count).unwrap_or(0))
+            .ok_or_else(|| Error::corrupt(row_path(db, count), "row id is not positive"))?;
         out.insert(id, Tombstone { number, at });
     }
     Ok(out)

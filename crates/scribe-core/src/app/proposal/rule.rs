@@ -126,23 +126,26 @@ pub fn is_settled_or_gone(draft: &Draft, proposals: &[Proposal], entries: &[Entr
     let active = |id: &EntryId| {
         entries
             .iter()
-            .any(|e| &e.id == id && e.status == EntryStatus::Active)
+            .any(|entry| &entry.id == id && entry.status == EntryStatus::Active)
     };
-    let gone = !active(&draft.older) || draft.newer.as_ref().is_some_and(|n| !active(n));
-    gone || proposals.iter().any(|p| same_subject(p, draft))
+    let gone = !active(&draft.older) || draft.newer.as_ref().is_some_and(|id| !active(id));
+    gone || proposals
+        .iter()
+        .any(|proposal| same_subject(proposal, draft))
 }
 
 /// Whether `p` is about what `draft` is about: the same unordered pair for
 /// `supersedes`, the same entry for `stale`.
-fn same_subject(p: &Proposal, draft: &Draft) -> bool {
-    if p.kind != draft.kind {
+fn same_subject(proposal: &Proposal, draft: &Draft) -> bool {
+    if proposal.kind != draft.kind {
         return false;
     }
-    match (&p.newer, &draft.newer) {
-        (Some(a), Some(b)) => {
-            (p.older == draft.older && a == b) || (&p.older == b && a == &draft.older)
+    match (&proposal.newer, &draft.newer) {
+        (Some(left), Some(right)) => {
+            (proposal.older == draft.older && left == right)
+                || (&proposal.older == right && left == &draft.older)
         }
-        (None, None) => p.older == draft.older,
+        (None, None) => proposal.older == draft.older,
         (Some(_), None) | (None, Some(_)) => false,
     }
 }
@@ -167,13 +170,12 @@ pub fn reapply(
     now: OffsetDateTime,
 ) -> Vec<Reapplied> {
     let mut out = Vec::new();
-    for proposal in proposals
-        .iter()
-        .filter(|p| p.state == ProposalState::Approved && p.kind != ProposalKind::Candidate)
-    {
+    for proposal in proposals.iter().filter(|proposal| {
+        proposal.state == ProposalState::Approved && proposal.kind != ProposalKind::Candidate
+    }) {
         let Some(entry) = entries
             .iter_mut()
-            .find(|e| e.id == proposal.older && e.status == EntryStatus::Active)
+            .find(|entry| entry.id == proposal.older && entry.status == EntryStatus::Active)
         else {
             continue;
         };
@@ -215,7 +217,7 @@ pub fn settle(
     match action {
         Settle::Approve(id) => approve(*id, proposals, entries, cite, now),
         Settle::Reject(id) => {
-            let Some(proposal) = proposals.iter_mut().find(|p| p.id == *id) else {
+            let Some(proposal) = proposals.iter_mut().find(|proposal| proposal.id == *id) else {
                 return Settled::Refused(SettleRefusal::NoProposal(*id));
             };
             match proposal.state {
@@ -234,7 +236,7 @@ pub fn settle(
             }
         }
         Settle::Retire(id) => {
-            let Some(entry) = entries.iter_mut().find(|e| e.id == *id) else {
+            let Some(entry) = entries.iter_mut().find(|entry| entry.id == *id) else {
                 return Settled::Refused(SettleRefusal::NoEntry(id.clone()));
             };
             match entry.status {
@@ -269,7 +271,7 @@ fn approve(
     cite: &Cite,
     now: OffsetDateTime,
 ) -> Settled {
-    let Some(proposal) = proposals.iter_mut().find(|p| p.id == id) else {
+    let Some(proposal) = proposals.iter_mut().find(|proposal| proposal.id == id) else {
         return Settled::Refused(SettleRefusal::NoProposal(id));
     };
     match proposal.state {
@@ -303,10 +305,10 @@ fn approve(
             agent_authored: proposal
                 .candidate
                 .as_ref()
-                .is_some_and(|c| c.role == crate::Speaker::Assistant),
+                .is_some_and(|candidate| candidate.role == crate::Speaker::Assistant),
         };
     }
-    let Some(entry) = entries.iter_mut().find(|e| e.id == proposal.older) else {
+    let Some(entry) = entries.iter_mut().find(|entry| entry.id == proposal.older) else {
         return Settled::Refused(SettleRefusal::NoEntry(proposal.older.clone()));
     };
     if entry.status != EntryStatus::Active {
@@ -339,7 +341,7 @@ pub fn apply_approval(proposal: &Proposal, entry: &mut Entry, now: OffsetDateTim
     if proposal
         .settled_author
         .as_ref()
-        .is_some_and(|a| a.kind == crate::AuthorKind::Agent)
+        .is_some_and(|author| author.kind == crate::AuthorKind::Agent)
     {
         entry.updated_by.clone_from(&proposal.settled_author);
     }
@@ -449,7 +451,14 @@ pub fn pass_entry(
 pub fn open_under(proposals: &[Proposal], tag: &crate::TagName) -> usize {
     proposals
         .iter()
-        .filter(|p| p.kind == ProposalKind::Candidate && p.state == ProposalState::Open)
-        .filter(|p| p.candidate.as_ref().is_some_and(|c| &c.tag == tag))
+        .filter(|proposal| {
+            proposal.kind == ProposalKind::Candidate && proposal.state == ProposalState::Open
+        })
+        .filter(|proposal| {
+            proposal
+                .candidate
+                .as_ref()
+                .is_some_and(|candidate| &candidate.tag == tag)
+        })
         .count()
 }

@@ -71,7 +71,7 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedPortrait, Error
     let mut tally = Tally::default();
     let mut candidates = Vec::new();
     for (session, turns) in by_session {
-        let provider = controls.get(&session).map(|c| c.provider);
+        let provider = controls.get(&session).map(|control| control.provider);
         let messages = transcript_messages(ctx, provider, &session);
         for turn in turns {
             let reply = messages
@@ -122,7 +122,7 @@ fn transcript_messages<E: PortError>(
     provider: Option<Provider>,
     session: &SessionId,
 ) -> Option<Vec<Message>> {
-    let providers = provider.map_or_else(|| Provider::ALL.to_vec(), |p| vec![p]);
+    let providers = provider.map_or_else(|| Provider::ALL.to_vec(), |provider| vec![provider]);
     providers.into_iter().find_map(|provider| {
         let path = match ctx.transcripts.locate_own(provider, session) {
             Ok(path) => path?,

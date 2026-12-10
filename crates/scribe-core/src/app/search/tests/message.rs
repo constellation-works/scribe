@@ -54,7 +54,7 @@ fn message_hits_filter_through_their_session_and_hide_an_inactive_one() {
     let ids: Vec<_> = all
         .hits
         .iter()
-        .map(|h| h.message.clone().unwrap())
+        .map(|hit| hit.message.clone().unwrap())
         .collect();
     assert_eq!(ids, ["m-1", "m-3"], "no record for s-9; s-2 hidden");
     assert_eq!(all.hidden_matches, 1);

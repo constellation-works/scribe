@@ -31,7 +31,7 @@ pub fn check_migrate_pending(pending: bool) -> Result<()> {
 ///
 /// `migrate_blocked` naming the first session switched on.
 pub fn check_migrate_none_on(control: &ControlState) -> Result<()> {
-    if let Some((id, _)) = control.sessions.iter().find(|(_, c)| c.on) {
+    if let Some((id, _)) = control.sessions.iter().find(|(_, control)| control.on) {
         return Err(refusal(
             WriteRefusal::MigrateBlocked,
             format!(

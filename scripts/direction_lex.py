@@ -84,15 +84,9 @@ class ScannedFile(NamedTuple):
 
 
 RAW_STR_PREFIX_RE = re.compile(r'(?:br|cr|r)(#*)"')
-CHAR_LIT_RE = re.compile(
-    r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^'\\\n\r])'"
-)
-BYTE_CHAR_LIT_RE = re.compile(
-    r"b'(?:\\(?:x[0-9a-fA-F]{2}|.)|[^'\\\n\r])'"
-)
-NUMBER_RE = re.compile(
-    r"[0-9](?:[0-9A-Za-z_]|(?:\.(?![A-Za-z_.]))|(?:[eE][+-]))*"
-)
+CHAR_LIT_RE = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^'\\\n\r])'")
+BYTE_CHAR_LIT_RE = re.compile(r"b'(?:\\(?:x[0-9a-fA-F]{2}|.)|[^'\\\n\r])'")
+NUMBER_RE = re.compile(r"[0-9](?:[0-9A-Za-z_]|(?:\.(?![A-Za-z_.]))|(?:[eE][+-]))*")
 ITEM_DEF_KEYWORDS = frozenset(
     ("fn", "struct", "enum", "trait", "type", "const", "static", "union", "mod")
 )
@@ -103,10 +97,39 @@ ITEM_DEF_KEYWORDS = frozenset(
 # so does a keyword spelled after `$`, which is a macro metavariable.
 PATH_PREFIX_KEYWORDS = frozenset(
     (
-        "as", "async", "await", "break", "const", "continue", "dyn", "else",
-        "enum", "extern", "fn", "for", "if", "impl", "in", "let", "loop",
-        "match", "mod", "move", "mut", "pub", "ref", "return", "static",
-        "struct", "trait", "type", "unsafe", "use", "where", "while", "yield",
+        "as",
+        "async",
+        "await",
+        "break",
+        "const",
+        "continue",
+        "dyn",
+        "else",
+        "enum",
+        "extern",
+        "fn",
+        "for",
+        "if",
+        "impl",
+        "in",
+        "let",
+        "loop",
+        "match",
+        "mod",
+        "move",
+        "mut",
+        "pub",
+        "ref",
+        "return",
+        "static",
+        "struct",
+        "trait",
+        "type",
+        "unsafe",
+        "use",
+        "where",
+        "while",
+        "yield",
     )
 )
 # Leading segment kept for an absolute `::` path when `keep_absolute` is set.
@@ -122,9 +145,29 @@ ANONYMOUS_ALIAS = "_"
 # `dyn`, `impl`, `async`, `crate`, `self`, `super`, `Self` can).
 _NON_GENERIC_KEYWORDS = frozenset(
     (
-        "await", "break", "continue", "else", "enum", "if", "in", "let",
-        "loop", "match", "mod", "move", "pub", "ref", "return", "static",
-        "struct", "trait", "type", "use", "where", "while", "yield",
+        "await",
+        "break",
+        "continue",
+        "else",
+        "enum",
+        "if",
+        "in",
+        "let",
+        "loop",
+        "match",
+        "mod",
+        "move",
+        "pub",
+        "ref",
+        "return",
+        "static",
+        "struct",
+        "trait",
+        "type",
+        "use",
+        "where",
+        "while",
+        "yield",
     )
 )
 _TYPE_DELIM_PREFIX_KEYWORDS = frozenset(
@@ -163,9 +206,7 @@ def _is_adjacent_punct(
     )
 
 
-def _is_expr_operand_end(
-    code: Sequence[Token], idx: int, include_brace: bool = True
-) -> bool:
+def _is_expr_operand_end(code: Sequence[Token], idx: int, include_brace: bool = True) -> bool:
     """Return True when `code[idx]` can end an expression operand."""
     tok = code[idx]
     if tok.kind in ("RAW_IDENT", "NUMBER", "STRING", "CHAR"):
@@ -179,16 +220,16 @@ def _is_expr_operand_end(
 
 def _is_type_alias_rhs(code: Sequence[Token], eq_idx: int) -> bool:
     """Return True when `=` at `eq_idx` introduces a `type` alias right-hand side."""
-    j = eq_idx - 1
-    while j >= 0:
-        tok = code[j]
+    probe = eq_idx - 1
+    while probe >= 0:
+        tok = code[probe]
         if tok.kind == "PUNCT" and tok.text in (";", "{", "}"):
             break
-        if tok.kind == "IDENT" and tok.text == "type" and not _is_metavar(code, j):
+        if tok.kind == "IDENT" and tok.text == "type" and not _is_metavar(code, probe):
             return True
-        if tok.kind == "IDENT" and tok.text == "let" and not _is_metavar(code, j):
+        if tok.kind == "IDENT" and tok.text == "let" and not _is_metavar(code, probe):
             return False
-        j -= 1
+        probe -= 1
     return False
 
 
@@ -207,11 +248,7 @@ def _before_attributes(code: Sequence[Token], idx: int) -> int:
                     if depth == 0:
                         break
             open_idx -= 1
-        if (
-            open_idx < 1
-            or code[open_idx - 1].kind != "PUNCT"
-            or code[open_idx - 1].text != "#"
-        ):
+        if open_idx < 1 or code[open_idx - 1].kind != "PUNCT" or code[open_idx - 1].text != "#":
             return idx
         idx = open_idx - 2
     return idx
@@ -238,13 +275,13 @@ def _inside_unclosed_angle(code: Sequence[Token], start: int, end: int) -> bool:
     rather than a finished item body.
     """
     depth = 0
-    for k in range(start + 1, end + 1):
-        tok = code[k]
+    for probe in range(start + 1, end + 1):
+        tok = code[probe]
         if tok.kind != "PUNCT":
             continue
         if tok.text == "<":
             depth += 1
-        elif tok.text == ">" and not _is_adjacent_punct(code, k - 1, k, "-", ">"):
+        elif tok.text == ">" and not _is_adjacent_punct(code, probe - 1, probe, "-", ">"):
             depth -= 1
     return depth > 0
 
@@ -280,11 +317,11 @@ def _field_value_colon(code: Sequence[Token], colon_idx: int) -> bool:
         return False
 
     # Find the enclosing brace, skipping complete earlier field expressions.
-    pairs = { ")": "(", "]": "[", "}": "{" }
+    pairs = {")": "(", "]": "[", "}": "{"}
     stack: List[str] = []
-    j = sep_idx
-    while j >= 0:
-        tok = code[j]
+    probe = sep_idx
+    while probe >= 0:
+        tok = code[probe]
         if tok.kind == "PUNCT":
             if tok.text in pairs:
                 stack.append(pairs[tok.text])
@@ -296,37 +333,37 @@ def _field_value_colon(code: Sequence[Token], colon_idx: int) -> bool:
                     break
                 else:
                     return False
-        j -= 1
-    if j < 0:
+        probe -= 1
+    if probe < 0:
         return False
 
     # A declaration (including an enum's struct variant) contains types.
     # A brace following an expression path is a struct literal instead.
     item_body_keywords = ("fn", "struct", "enum", "union", "trait", "impl", "mod")
-    while j >= 0:
+    while probe >= 0:
         paren_depth = 0
         bracket_depth = 0
         saw_comma = False
         saw_eq = False
-        j -= 1
-        while j >= 0:
-            tok = code[j]
+        probe -= 1
+        while probe >= 0:
+            tok = code[probe]
             if tok.kind == "PUNCT" and tok.text == "}":
                 # Earlier enum variants can have their own braced fields.
                 # Skip a sibling body, but do not cross a previous item body.
                 depth = 1
-                j -= 1
-                while j >= 0 and depth:
-                    tok = code[j]
+                probe -= 1
+                while probe >= 0 and depth:
+                    tok = code[probe]
                     if tok.kind == "PUNCT":
                         if tok.text == "}":
                             depth += 1
                         elif tok.text == "{":
                             depth -= 1
-                    j -= 1
+                    probe -= 1
                 if depth:
                     break
-                header_idx = j
+                header_idx = probe
                 while header_idx >= 0 and code[header_idx].text not in ("{", "}", ";"):
                     if _is_item_keyword(code, header_idx, item_body_keywords):
                         break
@@ -334,45 +371,45 @@ def _field_value_colon(code: Sequence[Token], colon_idx: int) -> bool:
                 if header_idx >= 0:
                     if _is_item_keyword(
                         code, header_idx, item_body_keywords
-                    ) and not _inside_unclosed_angle(code, header_idx, j):
+                    ) and not _inside_unclosed_angle(code, header_idx, probe):
                         break
                 continue
             if tok.kind == "PUNCT":
                 if tok.text == ")":
                     paren_depth += 1
-                    j -= 1
+                    probe -= 1
                     continue
                 if tok.text == "(":
                     if paren_depth == 0:
                         return True
                     paren_depth -= 1
-                    j -= 1
+                    probe -= 1
                     continue
                 if tok.text == "]":
                     bracket_depth += 1
-                    j -= 1
+                    probe -= 1
                     continue
                 if tok.text == "[":
                     if bracket_depth == 0:
                         return True
                     bracket_depth -= 1
-                    j -= 1
+                    probe -= 1
                     continue
                 if paren_depth == 0 and bracket_depth == 0:
                     if tok.text == ">":
                         # A turbofish's commas separate its generic arguments, not
                         # variants, so skip the whole `::<...>` before reading `,`/`=`.
-                        turbofish_open = _turbofish_open_idx(code, j)
+                        turbofish_open = _turbofish_open_idx(code, probe)
                         if turbofish_open is not None:
-                            j = turbofish_open - 1
+                            probe = turbofish_open - 1
                             continue
                     if tok.text == ",":
                         saw_comma = True
-                    elif not saw_comma and _is_plain_eq(code, j):
+                    elif not saw_comma and _is_plain_eq(code, probe):
                         saw_eq = True
             if tok.kind == "IDENT" and tok.text in ("struct", "enum", "union"):
                 return False
-            if _is_item_keyword(code, j, ("fn",)):
+            if _is_item_keyword(code, probe, ("fn",)):
                 return True
             if tok.kind == "PUNCT" and tok.text in ("{", ";"):
                 # A standalone `=` directly introducing a braced block inside an
@@ -380,8 +417,8 @@ def _field_value_colon(code: Sequence[Token], colon_idx: int) -> bool:
                 if tok.text == "{" and saw_eq:
                     return True
                 break
-            j -= 1
-        if j < 0 or code[j].text != "{":
+            probe -= 1
+        if probe < 0 or code[probe].text != "{":
             break
     return True
 
@@ -426,28 +463,28 @@ def _in_type_delim(code: Sequence[Token], idx: int) -> bool:
     paren_depth = 0
     bracket_depth = 0
     brace_depth = 0
-    j = idx
-    while j >= 0:
-        tok = code[j]
+    probe = idx
+    while probe >= 0:
+        tok = code[probe]
         if tok.kind == "PUNCT":
             if tok.text == ")":
                 paren_depth += 1
             elif tok.text == "(":
                 if paren_depth == 0:
-                    res = _delim_opens_type(code, j)
+                    res = _delim_opens_type(code, probe)
                     if res is not None:
                         return res
-                    j -= 1
+                    probe -= 1
                     continue
                 paren_depth -= 1
             elif tok.text == "]":
                 bracket_depth += 1
             elif tok.text == "[":
                 if bracket_depth == 0:
-                    res = _delim_opens_type(code, j)
+                    res = _delim_opens_type(code, probe)
                     if res is not None:
                         return res
-                    j -= 1
+                    probe -= 1
                     continue
                 bracket_depth -= 1
             elif tok.text == "}":
@@ -458,7 +495,7 @@ def _in_type_delim(code: Sequence[Token], idx: int) -> bool:
                 brace_depth -= 1
             elif tok.text == ";" and paren_depth == 0 and bracket_depth == 0 and brace_depth == 0:
                 return True
-        j -= 1
+        probe -= 1
     return True
 
 
@@ -475,32 +512,35 @@ class _GenericOpen(NamedTuple):
     saw_non_trailing_gt: bool
 
 
-def _rules_out_generic_args(code: Sequence[Token], k: int) -> bool:
-    """True when depth-0 punctuation at `k` (other than `<`/`>`) cannot sit inside `<...>`."""
-    tok = code[k]
+def _rules_out_generic_args(code: Sequence[Token], probe: int) -> bool:
+    """True when depth-0 punctuation at `probe` (other than `<`/`>`) cannot sit inside `<...>`."""
+    tok = code[probe]
     if tok.text in (";", "|", "^", "%", "/", "."):
         return True
     if tok.text == "=" and (
         (
-            k >= 1
-            and code[k - 1].kind == "PUNCT"
-            and code[k - 1].text in ("=", "!", "<", ">")
-            and code[k - 1].end == tok.start
+            probe >= 1
+            and code[probe - 1].kind == "PUNCT"
+            and code[probe - 1].text in ("=", "!", "<", ">")
+            and code[probe - 1].end == tok.start
         )
-        or (k + 1 < len(code) and _is_adjacent_punct(code, k, k + 1, "=", "="))
+        or (probe + 1 < len(code) and _is_adjacent_punct(code, probe, probe + 1, "=", "="))
     ):
         return True
     return (
         tok.text == "&"
-        and k >= 1
-        and _is_adjacent_punct(code, k - 1, k, "&", "&")
-        and k >= 2
-        and _is_expr_operand_end(code, k - 2)
+        and probe >= 1
+        and _is_adjacent_punct(code, probe - 1, probe, "&", "&")
+        and probe >= 2
+        and _is_expr_operand_end(code, probe - 2)
     )
 
 
 def _scan_generic_open(code: Sequence[Token], gt_idx: int) -> Optional[_GenericOpen]:
-    """Scan back from the `>` at `gt_idx` to its matching `<`; None when the tokens rule out generics."""
+    """Scan back from the `>` at `gt_idx` to its matching `<`.
+
+    None when the tokens rule out generics.
+    """
     # `->` and `=>` end with `>` but open a type or expression, so `::` after them is leading.
     if gt_idx >= 1 and (
         _is_adjacent_punct(code, gt_idx - 1, gt_idx, "-", ">")
@@ -516,96 +556,96 @@ def _scan_generic_open(code: Sequence[Token], gt_idx: int) -> Optional[_GenericO
     trailing_gt = True
     saw_non_trailing_gt = False
 
-    k = gt_idx - 1
-    while k >= 0:
-        tok = code[k]
+    probe = gt_idx - 1
+    while probe >= 0:
+        tok = code[probe]
         if tok.kind == "PUNCT":
             if tok.text == ")":
                 paren_depth += 1
                 trailing_gt = False
-                k -= 1
+                probe -= 1
                 continue
             if tok.text == "(":
                 if paren_depth == 0:
                     return None
                 paren_depth -= 1
-                k -= 1
+                probe -= 1
                 continue
             if tok.text == "]":
                 bracket_depth += 1
                 trailing_gt = False
-                k -= 1
+                probe -= 1
                 continue
             if tok.text == "[":
                 if bracket_depth == 0:
                     return None
                 bracket_depth -= 1
-                k -= 1
+                probe -= 1
                 continue
             if tok.text == "}":
                 if paren_depth == 0 and bracket_depth == 0 and brace_depth == 0:
                     # Inside `<...>`, a `{ ... }` const-generic block can only be
                     # followed at depth 0 by `,` or `>`, never a statement like `c >`.
-                    nxt = code[k + 1]
+                    nxt = code[probe + 1]
                     if not (nxt.kind == "PUNCT" and nxt.text in (",", ">")):
                         return None
                 brace_depth += 1
                 trailing_gt = False
-                k -= 1
+                probe -= 1
                 continue
             if tok.text == "{":
                 if brace_depth == 0:
                     return None
                 brace_depth -= 1
                 if paren_depth == 0 and bracket_depth == 0 and brace_depth == 0:
-                    if k == 0:
+                    if probe == 0:
                         return None
-                    prev = code[k - 1]
+                    prev = code[probe - 1]
                     if not (
                         (prev.kind == "PUNCT" and prev.text in ("<", ",", "="))
                         or (prev.kind == "IDENT" and prev.text == "const")
                     ):
                         return None
-                k -= 1
+                probe -= 1
                 continue
 
         if paren_depth > 0 or bracket_depth > 0 or brace_depth > 0:
-            k -= 1
+            probe -= 1
             continue
 
         if tok.kind == "PUNCT":
             if tok.text == ">":
-                if k >= 1 and _is_adjacent_punct(code, k - 1, k, "-", ">"):
+                if probe >= 1 and _is_adjacent_punct(code, probe - 1, probe, "-", ">"):
                     trailing_gt = False
-                    k -= 2
+                    probe -= 2
                     continue
-                if k >= 1 and _is_adjacent_punct(code, k - 1, k, "=", ">"):
+                if probe >= 1 and _is_adjacent_punct(code, probe - 1, probe, "=", ">"):
                     return None
                 if not trailing_gt:
                     saw_non_trailing_gt = True
                 angle_depth += 1
-                k -= 1
+                probe -= 1
                 continue
 
             trailing_gt = False
-            if _rules_out_generic_args(code, k):
+            if _rules_out_generic_args(code, probe):
                 return None
             if tok.text == ",":
                 saw_comma = True
             if tok.text == "<":
                 angle_depth -= 1
                 if angle_depth == 0:
-                    return _GenericOpen(k, saw_comma, saw_non_trailing_gt)
+                    return _GenericOpen(probe, saw_comma, saw_non_trailing_gt)
         else:
             trailing_gt = False
             if (
                 tok.kind == "IDENT"
                 and tok.text in _NON_GENERIC_KEYWORDS
-                and not _is_metavar(code, k)
+                and not _is_metavar(code, probe)
             ):
                 return None
 
-        k -= 1
+        probe -= 1
     return None
 
 
@@ -641,22 +681,26 @@ def _generic_open_context_ok(code: Sequence[Token], gt_idx: int, scan: _GenericO
     if not scan.saw_comma:
         return True
 
-    p = open_idx - 1
+    path_start = open_idx - 1
     while (
-        p >= 2
-        and code[p - 1].kind == "PUNCT"
-        and code[p - 1].text == "::"
-        and code[p - 2].kind in ("IDENT", "RAW_IDENT")
+        path_start >= 2
+        and code[path_start - 1].kind == "PUNCT"
+        and code[path_start - 1].text == "::"
+        and code[path_start - 2].kind in ("IDENT", "RAW_IDENT")
     ):
-        p -= 2
-    if p >= 1 and code[p - 1].kind == "PUNCT" and code[p - 1].text == "::":
-        p -= 1
-    if p == 0 or not (
-        code[p - 1].kind == "PUNCT" and code[p - 1].text in ("(", "[", ",")
+        path_start -= 2
+    if (
+        path_start >= 1
+        and code[path_start - 1].kind == "PUNCT"
+        and code[path_start - 1].text == "::"
+    ):
+        path_start -= 1
+    if path_start == 0 or not (
+        code[path_start - 1].kind == "PUNCT" and code[path_start - 1].text in ("(", "[", ",")
     ):
         return True
 
-    return _in_type_delim(code, p - 1)
+    return _in_type_delim(code, path_start - 1)
 
 
 def _generic_open_idx(code: Sequence[Token], gt_idx: int) -> Optional[int]:
@@ -668,7 +712,10 @@ def _generic_open_idx(code: Sequence[Token], gt_idx: int) -> Optional[int]:
 
 
 def _is_generic_close(code: Sequence[Token], gt_idx: int) -> bool:
-    """Return True when `>` at `gt_idx` closes `<...>` rather than `->`, `=>`, or a comparison/shift."""
+    """Return True when `>` at `gt_idx` closes `<...>`.
+
+    False for `->`, `=>`, or a comparison/shift.
+    """
     return _generic_open_idx(code, gt_idx) is not None
 
 
@@ -681,8 +728,8 @@ def _turbofish_open_idx(code: Sequence[Token], gt_idx: int) -> Optional[int]:
 
 
 def _scan_ident_end(src: str, pos: int) -> int:
-    n = len(src)
-    while pos < n and _is_ident_continue(src[pos]):
+    length = len(src)
+    while pos < length and _is_ident_continue(src[pos]):
         pos += 1
     return pos
 
@@ -690,146 +737,146 @@ def _scan_ident_end(src: str, pos: int) -> int:
 def tokenize(src: str) -> List[Token]:
     """Tokenize Rust source preserving exact character offsets and line numbers."""
     tokens: List[Token] = []
-    i = 0
-    n = len(src)
+    index = 0
+    length = len(src)
     line = 1
 
-    while i < n:
-        ch = src[i]
-        start = i
+    while index < length:
+        ch = src[index]
+        start = index
         start_line = line
 
         # Whitespace
         if ch.isspace():
-            while i < n and src[i].isspace():
-                if src[i] == "\n":
+            while index < length and src[index].isspace():
+                if src[index] == "\n":
                     line += 1
-                i += 1
-            tokens.append(Token("WS", src[start:i], start, i, start_line))
+                index += 1
+            tokens.append(Token("WS", src[start:index], start, index, start_line))
             continue
 
         # Line comment: // ...
-        if ch == "/" and i + 1 < n and src[i + 1] == "/":
-            nl = src.find("\n", i + 2)
-            i = n if nl < 0 else nl
-            tokens.append(Token("COMMENT", src[start:i], start, i, start_line))
+        if ch == "/" and index + 1 < length and src[index + 1] == "/":
+            nl = src.find("\n", index + 2)
+            index = length if nl < 0 else nl
+            tokens.append(Token("COMMENT", src[start:index], start, index, start_line))
             continue
 
         # Nested block comment: /* ... */
-        if ch == "/" and i + 1 < n and src[i + 1] == "*":
+        if ch == "/" and index + 1 < length and src[index + 1] == "*":
             depth = 1
-            i += 2
-            while i < n and depth > 0:
-                if src[i] == "/" and i + 1 < n and src[i + 1] == "*":
+            index += 2
+            while index < length and depth > 0:
+                if src[index] == "/" and index + 1 < length and src[index + 1] == "*":
                     depth += 1
-                    i += 2
-                elif src[i] == "*" and i + 1 < n and src[i + 1] == "/":
+                    index += 2
+                elif src[index] == "*" and index + 1 < length and src[index + 1] == "/":
                     depth -= 1
-                    i += 2
+                    index += 2
                 else:
-                    if src[i] == "\n":
+                    if src[index] == "\n":
                         line += 1
-                    i += 1
-            tokens.append(Token("COMMENT", src[start:i], start, i, start_line))
+                    index += 1
+            tokens.append(Token("COMMENT", src[start:index], start, index, start_line))
             continue
 
         # Raw strings: r#*"..."#*, br#*"..."#*, cr#*"..."#*
         if ch in ("r", "b", "c"):
-            m = RAW_STR_PREFIX_RE.match(src, i)
-            if m:
-                hashes = m.group(1)
+            found = RAW_STR_PREFIX_RE.match(src, index)
+            if found:
+                hashes = found.group(1)
                 end_pat = '"' + hashes
-                end_pos = src.find(end_pat, m.end())
-                i = n if end_pos < 0 else end_pos + len(end_pat)
-                text = src[start:i]
+                end_pos = src.find(end_pat, found.end())
+                index = length if end_pos < 0 else end_pos + len(end_pat)
+                text = src[start:index]
                 line += text.count("\n")
-                tokens.append(Token("STRING", text, start, i, start_line))
+                tokens.append(Token("STRING", text, start, index, start_line))
                 continue
 
         # Normal, byte, or C string: "...", b"...", c"..."
-        if ch == '"' or (ch in ("b", "c") and i + 1 < n and src[i + 1] == '"'):
-            i += 1 if ch == '"' else 2
-            while i < n:
-                c = src[i]
-                if c == "\\" and i + 1 < n:
-                    if src[i + 1] == "\n":
+        if ch == '"' or (ch in ("b", "c") and index + 1 < length and src[index + 1] == '"'):
+            index += 1 if ch == '"' else 2
+            while index < length:
+                char = src[index]
+                if char == "\\" and index + 1 < length:
+                    if src[index + 1] == "\n":
                         line += 1
-                    i += 2
-                elif c == '"':
-                    i += 1
+                    index += 2
+                elif char == '"':
+                    index += 1
                     break
                 else:
-                    if c == "\n":
+                    if char == "\n":
                         line += 1
-                    i += 1
-            tokens.append(Token("STRING", src[start:i], start, i, start_line))
+                    index += 1
+            tokens.append(Token("STRING", src[start:index], start, index, start_line))
             continue
 
         # Byte char literal: b'...'
-        if ch == "b" and i + 1 < n and src[i + 1] == "'":
-            m = BYTE_CHAR_LIT_RE.match(src, i)
-            if m:
-                i = m.end()
-                tokens.append(Token("CHAR", src[start:i], start, i, start_line))
+        if ch == "b" and index + 1 < length and src[index + 1] == "'":
+            found = BYTE_CHAR_LIT_RE.match(src, index)
+            if found:
+                index = found.end()
+                tokens.append(Token("CHAR", src[start:index], start, index, start_line))
                 continue
 
         # Char literal or lifetime: '...' vs 'a / '_ / 'r#ident
         if ch == "'":
-            m = CHAR_LIT_RE.match(src, i)
-            if m:
-                i = m.end()
-                tokens.append(Token("CHAR", src[start:i], start, i, start_line))
+            found = CHAR_LIT_RE.match(src, index)
+            if found:
+                index = found.end()
+                tokens.append(Token("CHAR", src[start:index], start, index, start_line))
                 continue
             if (
-                i + 3 < n
-                and src[i + 1] == "r"
-                and src[i + 2] == "#"
-                and _is_ident_start(src[i + 3])
+                index + 3 < length
+                and src[index + 1] == "r"
+                and src[index + 2] == "#"
+                and _is_ident_start(src[index + 3])
             ):
-                i = _scan_ident_end(src, i + 4)
-                tokens.append(Token("LIFETIME", src[start:i], start, i, start_line))
+                index = _scan_ident_end(src, index + 4)
+                tokens.append(Token("LIFETIME", src[start:index], start, index, start_line))
                 continue
-            if i + 1 < n and _is_ident_start(src[i + 1]):
-                i = _scan_ident_end(src, i + 2)
-                tokens.append(Token("LIFETIME", src[start:i], start, i, start_line))
+            if index + 1 < length and _is_ident_start(src[index + 1]):
+                index = _scan_ident_end(src, index + 2)
+                tokens.append(Token("LIFETIME", src[start:index], start, index, start_line))
                 continue
-            i += 1
-            tokens.append(Token("PUNCT", ch, start, i, start_line))
+            index += 1
+            tokens.append(Token("PUNCT", ch, start, index, start_line))
             continue
 
         # Raw identifier: r#<ident>
         if (
             ch == "r"
-            and i + 2 < n
-            and src[i + 1] == "#"
-            and _is_ident_start(src[i + 2])
+            and index + 2 < length
+            and src[index + 1] == "#"
+            and _is_ident_start(src[index + 2])
         ):
-            i = _scan_ident_end(src, i + 3)
-            tokens.append(Token("RAW_IDENT", src[start:i], start, i, start_line))
+            index = _scan_ident_end(src, index + 3)
+            tokens.append(Token("RAW_IDENT", src[start:index], start, index, start_line))
             continue
 
         # Identifier
         if _is_ident_start(ch):
-            i = _scan_ident_end(src, i + 1)
-            tokens.append(Token("IDENT", src[start:i], start, i, start_line))
+            index = _scan_ident_end(src, index + 1)
+            tokens.append(Token("IDENT", src[start:index], start, index, start_line))
             continue
 
         # Numeric literal
         if ch.isdigit():
-            m = NUMBER_RE.match(src, i)
-            i = m.end() if m else i + 1
-            tokens.append(Token("NUMBER", src[start:i], start, i, start_line))
+            found = NUMBER_RE.match(src, index)
+            index = found.end() if found else index + 1
+            tokens.append(Token("NUMBER", src[start:index], start, index, start_line))
             continue
 
         # Path separator ::
-        if ch == ":" and i + 1 < n and src[i + 1] == ":":
-            i += 2
-            tokens.append(Token("PUNCT", "::", start, i, start_line))
+        if ch == ":" and index + 1 < length and src[index + 1] == ":":
+            index += 2
+            tokens.append(Token("PUNCT", "::", start, index, start_line))
             continue
 
         # Single punctuation character
-        i += 1
-        tokens.append(Token("PUNCT", ch, start, i, start_line))
+        index += 1
+        tokens.append(Token("PUNCT", ch, start, index, start_line))
 
     return tokens
 
@@ -865,10 +912,10 @@ def unquote_rust_string(tok: Token) -> Optional[str]:
     if tok.kind != "STRING":
         return None
     text = tok.text
-    m = RAW_STR_PREFIX_RE.match(text)
-    if m:
-        hashes = m.group(1)
-        body_start = m.end()
+    found = RAW_STR_PREFIX_RE.match(text)
+    if found:
+        hashes = found.group(1)
+        body_start = found.end()
         body_end = len(text) - 1 - len(hashes)
         return text[body_start:body_end] if body_end >= body_start else ""
     start = 1 if text.startswith('"') else 2
@@ -876,51 +923,49 @@ def unquote_rust_string(tok: Token) -> Optional[str]:
         return None
     body = text[start:-1]
     out: List[str] = []
-    i = 0
-    n = len(body)
+    index = 0
+    length = len(body)
     simple = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"', "'": "'", "0": "\0"}
-    while i < n:
-        c = body[i]
-        if c == "\\" and i + 1 < n:
-            nxt = body[i + 1]
+    while index < length:
+        char = body[index]
+        if char == "\\" and index + 1 < length:
+            nxt = body[index + 1]
             if nxt in simple:
                 out.append(simple[nxt])
-                i += 2
+                index += 2
             elif nxt == "\n":
-                i += 2
-                while i < n and body[i] in (" ", "\t", "\r"):
-                    i += 1
-            elif nxt == "x" and i + 3 < n:
+                index += 2
+                while index < length and body[index] in (" ", "\t", "\r"):
+                    index += 1
+            elif nxt == "x" and index + 3 < length:
                 try:
-                    out.append(chr(int(body[i + 2 : i + 4], 16)))
-                    i += 4
+                    out.append(chr(int(body[index + 2 : index + 4], 16)))
+                    index += 4
                 except ValueError:
-                    out.append(body[i : i + 2])
-                    i += 2
-            elif nxt == "u" and i + 2 < n and body[i + 2] == "{":
-                close = body.find("}", i + 3)
-                if close > i + 3:
-                    hex_val = body[i + 3 : close].replace("_", "")
+                    out.append(body[index : index + 2])
+                    index += 2
+            elif nxt == "u" and index + 2 < length and body[index + 2] == "{":
+                close = body.find("}", index + 3)
+                if close > index + 3:
+                    hex_val = body[index + 3 : close].replace("_", "")
                     try:
                         out.append(chr(int(hex_val, 16)))
-                        i = close + 1
+                        index = close + 1
                         continue
                     except ValueError:
                         pass
-                out.append(c)
-                i += 1
+                out.append(char)
+                index += 1
             else:
                 out.append(nxt)
-                i += 2
+                index += 2
         else:
-            out.append(c)
-            i += 1
+            out.append(char)
+            index += 1
     return "".join(out)
 
 
-def _find_matching_delim(
-    toks: Sequence[Token], open_idx: int, open_ch: str, close_ch: str
-) -> int:
+def _find_matching_delim(toks: Sequence[Token], open_idx: int, open_ch: str, close_ch: str) -> int:
     """Return index of matching close_ch for open_ch at open_idx, or len(toks) - 1."""
     depth = 0
     for idx in range(open_idx, len(toks)):
@@ -986,10 +1031,10 @@ def is_test_only_cfg_pred(toks: Sequence[Token], test_support: bool = True) -> b
         inner = toks[2:-1]
         if op == "any":
             preds = _split_top_level_commas(inner)
-            return bool(preds) and all(is_test_only_cfg_pred(p, test_support) for p in preds)
+            return bool(preds) and all(is_test_only_cfg_pred(pred, test_support) for pred in preds)
         if op == "all":
             preds = _split_top_level_commas(inner)
-            return any(is_test_only_cfg_pred(p, test_support) for p in preds)
+            return any(is_test_only_cfg_pred(pred, test_support) for pred in preds)
         if op == "not":
             return False
     return False
@@ -1016,23 +1061,21 @@ def has_test_cfg(attrs: Sequence[Sequence[Token]], test_support: bool = True) ->
 
 def parse_visibility(toks: Sequence[Token], idx: int) -> Tuple[Optional[str], int]:
     """Parse optional Rust visibility (`pub` or `pub(...)`) at `idx`."""
-    n = len(toks)
-    if idx < n and toks[idx].kind == "IDENT" and toks[idx].text == "pub":
-        if idx + 1 < n and toks[idx + 1].kind == "PUNCT" and toks[idx + 1].text == "(":
+    length = len(toks)
+    if idx < length and toks[idx].kind == "IDENT" and toks[idx].text == "pub":
+        if idx + 1 < length and toks[idx + 1].kind == "PUNCT" and toks[idx + 1].text == "(":
             close = _find_matching_delim(toks, idx + 1, "(", ")")
             return "pub_restricted", close + 1
         return "pub", idx + 1
     return None, idx
 
 
-def _parse_outer_attrs(
-    toks: Sequence[Token], idx: int
-) -> Tuple[List[Tuple[Token, ...]], int]:
+def _parse_outer_attrs(toks: Sequence[Token], idx: int) -> Tuple[List[Tuple[Token, ...]], int]:
     """Consume consecutive outer attributes `#[...]` starting at `idx`."""
     attrs: List[Tuple[Token, ...]] = []
-    n = len(toks)
+    length = len(toks)
     while (
-        idx + 1 < n
+        idx + 1 < length
         and toks[idx].kind == "PUNCT"
         and toks[idx].text == "#"
         and toks[idx + 1].kind == "PUNCT"
@@ -1071,19 +1114,17 @@ def flatten_use_tokens(
             # Locate matching `{` for the trailing `}`
             brace_open = None
             depth = 0
-            for j in range(len(item) - 1, -1, -1):
-                if item[j].kind == "PUNCT":
-                    if item[j].text == "}":
+            for probe in range(len(item) - 1, -1, -1):
+                if item[probe].kind == "PUNCT":
+                    if item[probe].text == "}":
                         depth += 1
-                    elif item[j].text == "{":
+                    elif item[probe].text == "{":
                         depth -= 1
                         if depth == 0:
-                            brace_open = j
+                            brace_open = probe
                             break
             if brace_open is not None:
-                head_segs = _extract_path_segments(
-                    item[:brace_open], keep_absolute=keep_absolute
-                )
+                head_segs = _extract_path_segments(item[:brace_open], keep_absolute=keep_absolute)
                 out.extend(
                     flatten_use_tokens(
                         item[brace_open + 1 : -1],
@@ -1116,9 +1157,7 @@ def flatten_use_tokens(
     return out
 
 
-def bound_use_name(
-    segs: Sequence[str], alias: Optional[str]
-) -> Optional[str]:
+def bound_use_name(segs: Sequence[str], alias: Optional[str]) -> Optional[str]:
     """Return the local identifier bound by a flattened `(segs, alias)` pair, or None.
 
     Glob imports (`*`) and anonymous imports (`as _`, where `alias ==
@@ -1129,9 +1168,7 @@ def bound_use_name(
     return alias or segs[-1]
 
 
-def _extract_path_segments(
-    toks: Sequence[Token], keep_absolute: bool = False
-) -> Tuple[str, ...]:
+def _extract_path_segments(toks: Sequence[Token], keep_absolute: bool = False) -> Tuple[str, ...]:
     """Extract canonical path segments (and `*`) from a `::`-separated token slice.
 
     With `keep_absolute`, a leading `::` (after trivia) is kept as
@@ -1156,9 +1193,7 @@ def _extract_path_segments(
     return tuple(segs)
 
 
-def resolve_path(
-    segs: Sequence[str], mod_parts: Sequence[str]
-) -> Optional[List[str]]:
+def resolve_path(segs: Sequence[str], mod_parts: Sequence[str]) -> Optional[List[str]]:
     """Resolve a crate-relative path (`crate`/`super`/`self`) to module segments, or None."""
     if not segs:
         return None
@@ -1185,19 +1220,19 @@ def resolve_super_text(src: str, mod_parts: Sequence[str]) -> str:
     """
     toks = tokenize(src)
     out: List[str] = []
-    i = 0
-    n = len(toks)
+    index = 0
+    length = len(toks)
     prev_code: Optional[Token] = None
 
-    while i < n:
-        tok = toks[i]
+    while index < length:
+        tok = toks[index]
         if tok.kind in ("COMMENT", "STRING", "CHAR"):
             out.append(_blank_preserving_newlines(tok.text))
-            i += 1
+            index += 1
             continue
         if tok.kind == "WS":
             out.append(tok.text)
-            i += 1
+            index += 1
             continue
 
         # Check for start of a `super::` chain not preceded by `::` or `.`
@@ -1210,42 +1245,40 @@ def resolve_super_text(src: str, mod_parts: Sequence[str]) -> str:
             )
         ):
             # Look ahead for one or more `super ::` pairs (allowing WS/COMMENT between)
-            j = i
+            probe = index
             up = 0
             ws_between: List[str] = []
             while True:
-                if j >= n or not (toks[j].kind == "IDENT" and toks[j].text == "super"):
+                if probe >= length or not (
+                    toks[probe].kind == "IDENT" and toks[probe].text == "super"
+                ):
                     break
-                k = j + 1
+                cursor = probe + 1
                 mid: List[str] = []
-                while k < n and toks[k].kind in ("WS", "COMMENT"):
+                while cursor < length and toks[cursor].kind in ("WS", "COMMENT"):
                     mid.append(
-                        _blank_preserving_newlines(toks[k].text)
-                        if toks[k].kind == "COMMENT"
-                        else toks[k].text
+                        _blank_preserving_newlines(toks[cursor].text)
+                        if toks[cursor].kind == "COMMENT"
+                        else toks[cursor].text
                     )
-                    k += 1
-                if k < n and toks[k].kind == "PUNCT" and toks[k].text == "::":
+                    cursor += 1
+                if cursor < length and toks[cursor].kind == "PUNCT" and toks[cursor].text == "::":
                     up += 1
                     ws_between.extend(mid)
-                    j = k + 1
+                    probe = cursor + 1
                     # Consume trailing WS/COMMENT before checking another `super`
-                    k2 = j
+                    k2 = probe
                     mid2: List[str] = []
-                    while k2 < n and toks[k2].kind in ("WS", "COMMENT"):
+                    while k2 < length and toks[k2].kind in ("WS", "COMMENT"):
                         mid2.append(
                             _blank_preserving_newlines(toks[k2].text)
                             if toks[k2].kind == "COMMENT"
                             else toks[k2].text
                         )
                         k2 += 1
-                    if (
-                        k2 < n
-                        and toks[k2].kind == "IDENT"
-                        and toks[k2].text == "super"
-                    ):
+                    if k2 < length and toks[k2].kind == "IDENT" and toks[k2].text == "super":
                         ws_between.extend(mid2)
-                        j = k2
+                        probe = k2
                         continue
                     break
                 break
@@ -1254,46 +1287,46 @@ def resolve_super_text(src: str, mod_parts: Sequence[str]) -> str:
                 base = "::".join(mod_parts[:keep])
                 rewritten = "crate::" if not base else f"crate::{base}::"
                 # Preserve any newlines that occurred inside the replaced super:: chain
-                newlines = "".join("\n" for s in ws_between for ch in s if ch == "\n")
+                newlines = "".join("\n" for span in ws_between for ch in span if ch == "\n")
                 out.append(newlines + rewritten)
-                prev_code = toks[j - 1]
-                i = j
+                prev_code = toks[probe - 1]
+                index = probe
                 continue
 
         out.append(tok.text)
         prev_code = tok
-        i += 1
+        index += 1
 
     return "".join(out)
 
 
 def is_facade_body(body_code_toks: Sequence[Token]) -> bool:
     """True when an inline module body holds only bare `pub use` statements."""
-    n = len(body_code_toks)
-    if n == 0:
+    length = len(body_code_toks)
+    if length == 0:
         return False
     idx = 0
     count = 0
-    while idx < n:
+    while idx < length:
         _attrs, idx = _parse_outer_attrs(body_code_toks, idx)
         vis, idx = parse_visibility(body_code_toks, idx)
         if vis != "pub":
             return False
-        if idx >= n or not (
+        if idx >= length or not (
             body_code_toks[idx].kind == "IDENT" and body_code_toks[idx].text == "use"
         ):
             return False
         idx += 1
         semi = None
         brace_depth = 0
-        while idx < n:
-            t = body_code_toks[idx]
-            if t.kind == "PUNCT":
-                if t.text == "{":
+        while idx < length:
+            token = body_code_toks[idx]
+            if token.kind == "PUNCT":
+                if token.text == "{":
                     brace_depth += 1
-                elif t.text == "}":
+                elif token.text == "}":
                     brace_depth = max(0, brace_depth - 1)
-                elif t.text == ";" and brace_depth == 0:
+                elif token.text == ";" and brace_depth == 0:
                     semi = idx
                     idx += 1
                     break
@@ -1315,149 +1348,155 @@ class _Frame(NamedTuple):
     line: int
 
 
-def _skip_impl_generics(code: Sequence[Token], k: int) -> int:
-    """Return the index after an `impl<...>` parameter list at `k`, or `k` when there is none."""
-    if not _is_punct(code, k, "<"):
-        return k
-    n = len(code)
+def _skip_impl_generics(code: Sequence[Token], probe: int) -> int:
+    """Return the index after an `impl<...>` parameter list at `probe`.
+
+    `probe` itself when there is none.
+    """
+    if not _is_punct(code, probe, "<"):
+        return probe
+    length = len(code)
     angle = 1
     paren_d = 0
     bracket_d = 0
     brace_d = 0
-    k += 1
-    while k < n and angle > 0:
-        t = code[k]
-        if t.kind == "PUNCT":
-            if t.text == "(":
+    probe += 1
+    while probe < length and angle > 0:
+        token = code[probe]
+        if token.kind == "PUNCT":
+            if token.text == "(":
                 paren_d += 1
-            elif t.text == ")":
+            elif token.text == ")":
                 paren_d = max(0, paren_d - 1)
-            elif t.text == "[":
+            elif token.text == "[":
                 bracket_d += 1
-            elif t.text == "]":
+            elif token.text == "]":
                 bracket_d = max(0, bracket_d - 1)
-            elif t.text == "{":
+            elif token.text == "{":
                 brace_d += 1
-            elif t.text == "}":
+            elif token.text == "}":
                 brace_d = max(0, brace_d - 1)
             elif paren_d == 0 and bracket_d == 0 and brace_d == 0:
-                if t.text == "<":
+                if token.text == "<":
                     angle += 1
-                elif t.text == ">" and not _is_adjacent_punct(code, k - 1, k, "-", ">"):
+                elif token.text == ">" and not _is_adjacent_punct(code, probe - 1, probe, "-", ">"):
                     angle -= 1
-        k += 1
-    return k
+        probe += 1
+    return probe
 
 
-def _inherent_impl_body_open(code: Sequence[Token], k: int) -> Optional[int]:
-    """Return the body `{` of the impl header from `k`; None for a trait `impl ... for ...` or no body."""
-    n = len(code)
+def _inherent_impl_body_open(code: Sequence[Token], probe: int) -> Optional[int]:
+    """Return the body `{` of the impl header from `probe`.
+
+    None for a trait `impl ... for ...` or no body.
+    """
+    length = len(code)
     angle = 0
     paren_d = 0
     bracket_d = 0
-    while k < n:
-        t = code[k]
-        if t.kind == "PUNCT":
-            if t.text == "(":
+    while probe < length:
+        token = code[probe]
+        if token.kind == "PUNCT":
+            if token.text == "(":
                 paren_d += 1
-            elif t.text == ")":
+            elif token.text == ")":
                 paren_d = max(0, paren_d - 1)
-            elif t.text == "[":
+            elif token.text == "[":
                 bracket_d += 1
-            elif t.text == "]":
+            elif token.text == "]":
                 bracket_d = max(0, bracket_d - 1)
             elif paren_d == 0 and bracket_d == 0:
-                if t.text == "<":
+                if token.text == "<":
                     angle += 1
-                elif t.text == ">" and not _is_adjacent_punct(code, k - 1, k, "-", ">"):
+                elif token.text == ">" and not _is_adjacent_punct(code, probe - 1, probe, "-", ">"):
                     angle = max(0, angle - 1)
-                elif angle == 0 and t.text == "{":
-                    return k
-                elif angle == 0 and t.text == ";":
+                elif angle == 0 and token.text == "{":
+                    return probe
+                elif angle == 0 and token.text == ";":
                     return None
         elif (
             angle == 0
             and paren_d == 0
             and bracket_d == 0
-            and t.kind == "IDENT"
-            and t.text == "for"
-            and not _is_punct(code, k + 1, "<")
+            and token.kind == "IDENT"
+            and token.text == "for"
+            and not _is_punct(code, probe + 1, "<")
         ):
             return None
-        k += 1
+        probe += 1
     return None
 
 
-def _scan_impl_target(
-    code: Sequence[Token], k: int
-) -> Optional[Tuple[Tuple[str, ...], int]]:
-    """Return an inherent impl's target path segments and body `{` index, starting at `k`."""
-    n = len(code)
-    if k >= n or code[k].kind not in ("IDENT", "RAW_IDENT") or (
-        code[k].kind == "IDENT" and code[k].text in PATH_PREFIX_KEYWORDS
+def _scan_impl_target(code: Sequence[Token], probe: int) -> Optional[Tuple[Tuple[str, ...], int]]:
+    """Return an inherent impl's target path segments and body `{` index, starting at `probe`."""
+    length = len(code)
+    if (
+        probe >= length
+        or code[probe].kind not in ("IDENT", "RAW_IDENT")
+        or (code[probe].kind == "IDENT" and code[probe].text in PATH_PREFIX_KEYWORDS)
     ):
         return None
 
-    target_segs = [canonical_ident(code[k].text)]
-    k += 1
+    target_segs = [canonical_ident(code[probe].text)]
+    probe += 1
     while (
-        k + 1 < n
-        and _is_punct(code, k, "::")
-        and code[k + 1].kind in ("IDENT", "RAW_IDENT")
+        probe + 1 < length
+        and _is_punct(code, probe, "::")
+        and code[probe + 1].kind in ("IDENT", "RAW_IDENT")
     ):
-        target_segs.append(canonical_ident(code[k + 1].text))
-        k += 2
+        target_segs.append(canonical_ident(code[probe + 1].text))
+        probe += 2
 
-    body_open = _inherent_impl_body_open(code, k)
+    body_open = _inherent_impl_body_open(code, probe)
     if body_open is None:
         return None
     return tuple(target_segs), body_open
 
 
-def _skip_fn_qualifiers(code: Sequence[Token], q: int) -> int:
+def _skip_fn_qualifiers(code: Sequence[Token], cursor: int) -> int:
     """Skip `const`, `async`, `unsafe` and `extern ["abi"]` qualifiers before `fn`."""
-    n = len(code)
-    while q < n:
-        if code[q].kind == "IDENT" and code[q].text in ("const", "async", "unsafe"):
-            q += 1
-        elif code[q].kind == "IDENT" and code[q].text == "extern":
-            q += 1
-            if q < n and code[q].kind == "STRING":
-                q += 1
+    length = len(code)
+    while cursor < length:
+        if code[cursor].kind == "IDENT" and code[cursor].text in ("const", "async", "unsafe"):
+            cursor += 1
+        elif code[cursor].kind == "IDENT" and code[cursor].text == "extern":
+            cursor += 1
+            if cursor < length and code[cursor].kind == "STRING":
+                cursor += 1
         else:
             break
-    return q
+    return cursor
 
 
 def _impl_method_names(
     code: Sequence[Token], body_open: int, test_support: bool
 ) -> Tuple[str, ...]:
     """Collect the non-test `fn` names declared directly in the impl body opened at `body_open`."""
-    n = len(code)
+    length = len(code)
     methods: List[str] = []
-    m = body_open + 1
+    found = body_open + 1
     b_depth = 0
     p_depth = 0
     br_depth = 0
     m_item_start = True
     m_test_cfg = False
-    while m < n:
-        mt = code[m]
+    while found < length:
+        mt = code[found]
         if m_item_start and b_depth == 0 and p_depth == 0 and br_depth == 0:
-            if mt.kind == "PUNCT" and mt.text == "#" and _is_punct(code, m + 1, "["):
-                attrs, next_m = _parse_outer_attrs(code, m)
+            if mt.kind == "PUNCT" and mt.text == "#" and _is_punct(code, found + 1, "["):
+                attrs, next_m = _parse_outer_attrs(code, found)
                 if has_test_cfg(attrs, test_support):
                     m_test_cfg = True
-                m = next_m
+                found = next_m
                 continue
-            q = _skip_fn_qualifiers(code, parse_visibility(code, m)[1])
+            cursor = _skip_fn_qualifiers(code, parse_visibility(code, found)[1])
             if (
-                _is_item_keyword(code, q, ("fn",))
-                and q + 1 < n
-                and code[q + 1].kind in ("IDENT", "RAW_IDENT")
+                _is_item_keyword(code, cursor, ("fn",))
+                and cursor + 1 < length
+                and code[cursor + 1].kind in ("IDENT", "RAW_IDENT")
                 and not m_test_cfg
             ):
-                methods.append(canonical_ident(code[q + 1].text))
+                methods.append(canonical_ident(code[cursor + 1].text))
         if mt.kind == "PUNCT":
             if mt.text == "{":
                 b_depth += 1
@@ -1488,7 +1527,7 @@ def _impl_method_names(
                 m_item_start = False
         else:
             m_item_start = False
-        m += 1
+        found += 1
     return tuple(methods)
 
 
@@ -1513,11 +1552,11 @@ def _scan_inherent_impl(
     )
 
 
-def _continues_path(code: Sequence[Token], i: int) -> bool:
-    """True when the token at `i` is a mid-path segment such as `self` in `foo::self::bar`."""
-    if not (i >= 2 and _is_punct(code, i - 1, "::")):
+def _continues_path(code: Sequence[Token], index: int) -> bool:
+    """True when the token at `index` is a mid-path segment such as `self` in `foo::self::bar`."""
+    if not (index >= 2 and _is_punct(code, index - 1, "::")):
         return False
-    prev = code[i - 2]
+    prev = code[index - 2]
     return (
         prev.kind == "RAW_IDENT"
         or (
@@ -1525,19 +1564,17 @@ def _continues_path(code: Sequence[Token], i: int) -> bool:
             and (
                 prev.text not in PATH_PREFIX_KEYWORDS
                 # `$for::...` qualifies a path with a metavariable
-                or _is_metavar(code, i - 2)
+                or _is_metavar(code, index - 2)
             )
         )
-        or (prev.kind == "PUNCT" and prev.text == ">" and _is_generic_close(code, i - 2))
+        or (prev.kind == "PUNCT" and prev.text == ">" and _is_generic_close(code, index - 2))
     )
 
 
 class _FileScanner:
     """One `scan_file` pass: the delimiter stack, item-start state and collected records."""
 
-    def __init__(
-        self, code: Sequence[Token], base_mod: Sequence[str], test_support: bool
-    ) -> None:
+    def __init__(self, code: Sequence[Token], base_mod: Sequence[str], test_support: bool) -> None:
         self.code = code
         self.n = len(code)
         self.base_tuple = tuple(base_mod)
@@ -1569,62 +1606,62 @@ class _FileScanner:
         self.at_item_start = True
 
     def run(self) -> None:
-        i = 0
-        while i < self.n:
-            i = self._step(i)
+        index = 0
+        while index < self.n:
+            index = self._step(index)
 
-    def _step(self, i: int) -> int:
-        """Consume the construct starting at token `i` and return the next index."""
+    def _step(self, index: int) -> int:
+        """Consume the construct starting at token `index` and return the next index."""
         code = self.code
-        tok = code[i]
+        tok = code[index]
         if self.current_test_only():
-            self.test_only_code_indices.add(i)
+            self.test_only_code_indices.add(index)
         flat = self.paren_depth == 0 and self.bracket_depth == 0
 
         # Inner attribute `#![...]` (does not attach to the following item)
         if (
             flat
-            and _is_punct(code, i, "#")
-            and _is_punct(code, i + 1, "!")
-            and _is_punct(code, i + 2, "[")
+            and _is_punct(code, index, "#")
+            and _is_punct(code, index + 1, "!")
+            and _is_punct(code, index + 2, "[")
         ):
-            return _find_matching_delim(code, i + 2, "[", "]") + 1
+            return _find_matching_delim(code, index + 2, "[", "]") + 1
 
         if flat and self.at_item_start:
             # Outer attributes `#[...]` at item/statement start
-            if _is_punct(code, i, "#") and _is_punct(code, i + 1, "["):
-                attrs, next_i = _parse_outer_attrs(code, i)
+            if _is_punct(code, index, "#") and _is_punct(code, index + 1, "["):
+                attrs, next_i = _parse_outer_attrs(code, index)
                 if has_test_cfg(attrs, self.test_support):
                     self.pending_test_cfg = True
                 return next_i
-            next_i = self._scan_item_start(i)
+            next_i = self._scan_item_start(index)
             if next_i is not None:
                 return next_i
 
         if tok.kind == "PUNCT":
-            self._track_punct(i)
-            return i + 1
+            self._track_punct(index)
+            return index + 1
 
-        next_i = self._scan_inline_path(i)
+        next_i = self._scan_inline_path(index)
         if next_i is not None:
             self.at_item_start = False
             return next_i
 
         # Also catch `unsafe fn`, `async fn`, `const fn`, `extern "C" fn` top-level defs
-        self._record_item_def(i, allow_macro_rules=False)
+        self._record_item_def(index, allow_macro_rules=False)
         self.at_item_start = False
-        return i + 1
+        return index + 1
 
-    def _scan_item_start(self, i: int) -> Optional[int]:
+    def _scan_item_start(self, index: int) -> Optional[int]:
         """Handle `[vis] use`, `[vis] mod`, item defs and inherent impls at item start."""
         code = self.code
-        vis, after_vis = parse_visibility(code, i)
+        vis, after_vis = parse_visibility(code, index)
         if after_vis >= self.n or code[after_vis].kind != "IDENT":
             return None
         kw = code[after_vis].text
         self._record_item_def(after_vis, allow_macro_rules=True)
         if kw == "use":
-            return self._scan_use(i, vis, after_vis)
+            return self._scan_use(index, vis, after_vis)
         if kw == "mod":
             next_i = self._scan_mod(vis, after_vis)
             if next_i is not None:
@@ -1650,25 +1687,25 @@ class _FileScanner:
         if name_idx < self.n and code[name_idx].kind in ("IDENT", "RAW_IDENT"):
             self.item_defs.add(canonical_ident(code[name_idx].text))
 
-    def _scan_use(self, i: int, vis: Optional[str], after_vis: int) -> Optional[int]:
-        """Record `[vis] use <tree>;` starting at `i`; None when it has no closing `;`."""
+    def _scan_use(self, index: int, vis: Optional[str], after_vis: int) -> Optional[int]:
+        """Record `[vis] use <tree>;` starting at `index`; None when it has no closing `;`."""
         code = self.code
         tree_start = after_vis + 1
-        j = tree_start
+        probe = tree_start
         use_brace = 0
-        while j < self.n:
-            t = code[j]
-            if t.kind == "PUNCT":
-                if t.text == "{":
+        while probe < self.n:
+            token = code[probe]
+            if token.kind == "PUNCT":
+                if token.text == "{":
                     use_brace += 1
-                elif t.text == "}":
+                elif token.text == "}":
                     use_brace = max(0, use_brace - 1)
-                elif t.text == ";" and use_brace == 0:
+                elif token.text == ";" and use_brace == 0:
                     break
-            j += 1
-        if j >= self.n:
+            probe += 1
+        if probe >= self.n:
             return None
-        tree_toks = code[tree_start:j]
+        tree_toks = code[tree_start:probe]
         self.use_stmts.append(
             UseStmt(
                 mod_path=self.current_mod_path(),
@@ -1676,18 +1713,21 @@ class _FileScanner:
                 brace_depth=len(self.stack),
                 vis=vis,
                 line=code[after_vis].line,
-                start_char=code[i].start,
-                end_char=code[j].end,
+                start_char=code[index].start,
+                end_char=code[probe].end,
                 tree_toks=tree_toks,
                 paths=tuple(flatten_use_tokens(tree_toks, keep_self=False)),
                 paths_keep_self=tuple(flatten_use_tokens(tree_toks, keep_self=True)),
             )
         )
         self._end_item()
-        return j + 1
+        return probe + 1
 
     def _scan_mod(self, vis: Optional[str], after_vis: int) -> Optional[int]:
-        """Record `mod <name>;` or open `mod <name> {`; None when `mod` is not followed by either."""
+        """Record `mod <name>;` or open `mod <name> {`.
+
+        None when `mod` is not followed by either.
+        """
         code = self.code
         if not (
             after_vis + 2 < self.n
@@ -1756,9 +1796,9 @@ class _FileScanner:
         if imp is not None:
             self.inherent_impls.append(imp)
 
-    def _track_punct(self, i: int) -> None:
-        """Track parens/brackets/braces and statement boundaries at punctuation `i`."""
-        tok = self.code[i]
+    def _track_punct(self, index: int) -> None:
+        """Track parens/brackets/braces and statement boundaries at punctuation `index`."""
+        tok = self.code[index]
         if tok.text == "(":
             self.paren_depth += 1
             self.at_item_start = False
@@ -1779,7 +1819,7 @@ class _FileScanner:
                     is_test_only=self.current_test_only(),
                     mod_name=None,
                     start_char=tok.start,
-                    body_tok_start=i + 1,
+                    body_tok_start=index + 1,
                     vis=None,
                     line=tok.line,
                 )
@@ -1797,7 +1837,7 @@ class _FileScanner:
                             start_char=frame.start_char,
                             end_char=tok.start,
                             body_tok_start=frame.body_tok_start,
-                            body_tok_end=i,
+                            body_tok_end=index,
                             vis=frame.vis,
                             line=frame.line,
                         )
@@ -1809,29 +1849,32 @@ class _FileScanner:
         else:
             self.at_item_start = False
 
-    def _scan_inline_path(self, i: int) -> Optional[int]:
-        """Record a `crate::`/`super::`/`self::` path outside `use` at `i`; return the index after it."""
+    def _scan_inline_path(self, index: int) -> Optional[int]:
+        """Record a `crate::`/`super::`/`self::` path outside `use` at `index`.
+
+        Return the index after it.
+        """
         code = self.code
-        tok = code[i]
+        tok = code[index]
         # `$super::...` and `$self::...` name metavariables, so only `$crate` can root a path.
         if not (
             tok.kind == "IDENT"
             and tok.text in ("crate", "super", "self")
-            and (tok.text == "crate" or not _is_metavar(code, i))
-            and i + 2 < self.n
-            and _is_punct(code, i + 1, "::")
-            and code[i + 2].kind in ("IDENT", "RAW_IDENT")
-        ) or _continues_path(code, i):
+            and (tok.text == "crate" or not _is_metavar(code, index))
+            and index + 2 < self.n
+            and _is_punct(code, index + 1, "::")
+            and code[index + 2].kind in ("IDENT", "RAW_IDENT")
+        ) or _continues_path(code, index):
             return None
         segs: List[str] = [tok.text]
-        j = i + 1
+        probe = index + 1
         while (
-            j + 1 < self.n
-            and _is_punct(code, j, "::")
-            and code[j + 1].kind in ("IDENT", "RAW_IDENT")
+            probe + 1 < self.n
+            and _is_punct(code, probe, "::")
+            and code[probe + 1].kind in ("IDENT", "RAW_IDENT")
         ):
-            segs.append(canonical_ident(code[j + 1].text))
-            j += 2
+            segs.append(canonical_ident(code[probe + 1].text))
+            probe += 2
         self.inline_paths.append(
             InlinePath(
                 mod_path=self.current_mod_path(),
@@ -1839,10 +1882,10 @@ class _FileScanner:
                 segments=tuple(segs),
                 line=tok.line,
                 start_char=tok.start,
-                end_char=code[j - 1].end,
+                end_char=code[probe - 1].end,
             )
         )
-        return j
+        return probe
 
 
 def scan_file(
@@ -1852,7 +1895,7 @@ def scan_file(
 ) -> ScannedFile:
     """Parse modules, `use` statements, inline paths, and item defs in one pass."""
     tokens = tuple(tokenize(src))
-    code = tuple(t for t in tokens if t.kind not in ("WS", "COMMENT"))
+    code = tuple(token for token in tokens if token.kind not in ("WS", "COMMENT"))
     scanner = _FileScanner(code, base_mod, test_support)
     scanner.run()
     return ScannedFile(

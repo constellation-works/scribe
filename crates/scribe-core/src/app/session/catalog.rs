@@ -116,8 +116,8 @@ impl From<CatalogError<crate::runtime::error::CommandError>>
 {
     fn from(err: CatalogError<crate::runtime::error::CommandError>) -> Self {
         match err {
-            CatalogError::Core(e) => Self::Core(e),
-            CatalogError::Port(e) => e,
+            CatalogError::Core(cause) => Self::Core(cause),
+            CatalogError::Port(error) => error,
             CatalogError::TranscriptNotFound { id, dir } => Self::TranscriptNotFound { id, dir },
             CatalogError::TranscriptRefused { id, reason } => {
                 Self::TranscriptRefused { id, reason }

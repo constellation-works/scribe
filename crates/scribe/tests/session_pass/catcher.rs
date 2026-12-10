@@ -3,8 +3,8 @@ fn config_only_catchers_from_the_spec_catch_from_their_speakers_with_no_code_cha
     // The orbit collector reads the user, the todo catcher the assistant
     // and the issue example both, on an incident turn; each is only the
     // config block specs/catchers.md documents.
-    let s = Setup::new();
-    s.config(&format!(
+    let setup = Setup::new();
+    setup.config(&format!(
         "{}\n{}\n{}",
         catcher_example("orbit"),
         catcher_example("todo"),
@@ -15,7 +15,7 @@ fn config_only_catchers_from_the_spec_catch_from_their_speakers_with_no_code_cha
     let asked = "can you investigate why the drain keeps failing with HTTP 429";
     let found =
         "The root cause was parallel drains sharing one token; fixed by serialising pushes.";
-    s.write(
+    setup.write(
         ON,
         &[
             line("user", "u-orbit", orbit),
@@ -52,11 +52,11 @@ fn config_only_catchers_from_the_spec_catch_from_their_speakers_with_no_code_cha
             "Parallel drains shared one token; serialising pushes fixed it."
         ),
     ]);
-    s.answer(&body);
-    s.scribe("/scribe on");
-    s.pass_session(ON);
+    setup.answer(&body);
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
 
-    let prompt = &s.prompts()[0];
+    let prompt = &setup.prompts()[0];
     for listed in [
         "- message u-orbit (the user's turn): tag orbit (written; trigger \"orbit\", matched \"orbit\")",
         "- message a-todo (the assistant's turn): tag todo (written; trigger \"you need to\", matched \"You need to\")",
@@ -69,27 +69,31 @@ fn config_only_catchers_from_the_spec_catch_from_their_speakers_with_no_code_cha
     // `todo` reads only the assistant: the user's turns never reach it.
     assert!(!prompt.contains("(the user's turn): tag todo"), "{prompt}");
 
-    assert_eq!(proposals(&s)["total"], 0, "write catchers open no claims");
+    assert_eq!(
+        proposals(&setup)["total"],
+        0,
+        "write catchers open no claims"
+    );
     for (tag, quotes) in [
         ("orbit", vec![(orbit, "user")]),
         ("todo", vec![(todo, "assistant")]),
         ("issue", vec![(asked, "user"), (found, "assistant")]),
     ] {
-        let listed = entries_json(&s, &["--tag", tag]);
+        let listed = entries_json(&setup, &["--tag", tag]);
         assert_eq!(listed["total"], quotes.len(), "{tag}: {listed}");
         for (quote, role) in quotes {
             let entry = listed["entries"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|e| e["quote"] == quote)
+                .find(|entry| entry["quote"] == quote)
                 .unwrap_or_else(|| panic!("{tag}: {quote}: {listed}"));
             assert_eq!(entry["content_from"]["role"], role, "{entry}");
             assert_eq!(entry["author"]["name"], "session-pass", "{entry}");
         }
     }
     // Readers never give the assistant's words to the user.
-    let found: Value = s.fx.check(
+    let found: Value = setup.fx.check(
         Cli(&[
             "search",
             "approve GitHub app install",
@@ -109,10 +113,10 @@ fn config_only_catchers_from_the_spec_catch_from_their_speakers_with_no_code_cha
 fn an_assistant_quote_under_a_user_catcher_is_refused() {
     // `orbit` reads the user only: a claim quoting the assistant's turn is
     // not one of the listed turns, and the store writes nothing.
-    let s = Setup::new();
-    s.config(&catcher_example("orbit"));
+    let setup = Setup::new();
+    setup.config(&catcher_example("orbit"));
     let said = "I restarted the orbit drain on the box.";
-    s.write(
+    setup.write(
         ON,
         &[
             line("user", "u-1", "Please restart it."),
@@ -126,21 +130,21 @@ fn an_assistant_quote_under_a_user_catcher_is_refused() {
         "orbit",
         "The drain was restarted."
     )]);
-    s.answer(&body);
-    s.scribe("/scribe on");
-    s.pass_session(ON);
+    setup.answer(&body);
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
     assert!(
-        s.prompts()[0].contains("Return candidates: [] (none are requested in this window)."),
+        setup.prompts()[0].contains("Return candidates: [] (none are requested in this window)."),
         "{}",
-        s.prompts()[0]
+        setup.prompts()[0]
     );
-    assert_eq!(entries_json(&s, &["--tag", "orbit"])["total"], 0);
+    assert_eq!(entries_json(&setup, &["--tag", "orbit"])["total"], 0);
 }
 
 #[test]
 fn max_open_caps_one_tags_open_claims_and_leaves_the_others_theirs() {
-    let s = Setup::new();
-    s.config("[tags.preferences.capture]\nmax_open = 1\n");
+    let setup = Setup::new();
+    setup.config("[tags.preferences.capture]\nmax_open = 1\n");
     let quotes = [
         ("u-1", "I always want short commit subjects.", "preferences"),
         (
@@ -154,7 +158,7 @@ fn max_open_caps_one_tags_open_claims_and_leaves_the_others_theirs() {
             "standard",
         ),
     ];
-    s.write(
+    setup.write(
         ON,
         &quotes
             .iter()
@@ -168,15 +172,15 @@ fn max_open_caps_one_tags_open_claims_and_leaves_the_others_theirs() {
             .map(|(id, quote, tag)| json!({"quote": quote, "message": id, "tag": tag}))
             .collect::<Vec<_>>()
     );
-    s.answer(&body);
-    s.scribe("/scribe on");
-    s.pass_session(ON);
-    let open = proposals(&s);
+    setup.answer(&body);
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
+    let open = proposals(&setup);
     let tags: Vec<&str> = open["proposals"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|p| p["candidate"]["tag"].as_str().unwrap())
+        .map(|payload| payload["candidate"]["tag"].as_str().unwrap())
         .collect();
     assert_eq!(tags, ["preferences", "standard"], "{open}");
     assert_eq!(open["proposals"][0]["candidate"]["quote"], quotes[0].1);
@@ -184,8 +188,8 @@ fn max_open_caps_one_tags_open_claims_and_leaves_the_others_theirs() {
 
 #[test]
 fn approved_assistant_claim_shows_statement_and_assistant_words_in_ask_and_search() {
-    let s = Setup::new();
-    s.config(
+    let setup = Setup::new();
+    setup.config(
         "[tags.notes]\n\
          description = \"Noteworthy assistant observations.\"\n\n\
          [tags.notes.capture]\n\
@@ -198,7 +202,7 @@ fn approved_assistant_claim_shows_statement_and_assistant_words_in_ask_and_searc
         "The user and the agent investigated repeated drain stalls. The agent reported that ",
         "parallel drains share one auth token and collide on refresh.",
     );
-    s.write(
+    setup.write(
         ON,
         &[
             line("user", "u-1", "Why does the drain stall?"),
@@ -213,17 +217,17 @@ fn approved_assistant_claim_shows_statement_and_assistant_words_in_ask_and_searc
         "context": context,
         "subject": "shared drain auth token"
     }]);
-    s.answer(&pass_body);
-    s.scribe("/scribe on");
-    s.pass_session(ON);
+    setup.answer(&pass_body);
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
 
-    let open = proposals(&s);
+    let open = proposals(&setup);
     assert_eq!(open["total"], 1, "{open}");
     assert_eq!(open["proposals"][0]["candidate"]["role"], "assistant");
     let id = open["proposals"][0]["id"].as_str().unwrap().to_owned();
-    type_settlement(&s, &format!("#scribe approve {id}"));
+    type_settlement(&setup, &format!("#scribe approve {id}"));
 
-    let shown: Value = s.entry_json("notes-1");
+    let shown: Value = setup.entry_json("notes-1");
     assert_eq!(shown["author"]["kind"], "agent");
     assert_eq!(shown["author"]["name"], "assistant");
     assert_eq!(shown["content"], context);
@@ -233,7 +237,7 @@ fn approved_assistant_claim_shows_statement_and_assistant_words_in_ask_and_searc
         json!({"kind": "scribe", "name": "session-pass"})
     );
 
-    let table = s.fx.check(
+    let table = setup.fx.check(
         Cli(&["entry", "show", "notes-1", "--format", "table"]),
         Text,
     );
@@ -245,7 +249,7 @@ fn approved_assistant_claim_shows_statement_and_assistant_words_in_ask_and_searc
 
     // `scribe search` labels it as scribe's statement of the assistant's turn
     // with the assistant's quote, never as an agent note or the user's words.
-    let found: Value = s.fx.check(
+    let found: Value = setup.fx.check(
         Cli(&[
             "search",
             "parallel drains share",
@@ -272,8 +276,8 @@ fn approved_assistant_claim_shows_statement_and_assistant_words_in_ask_and_searc
 
 #[test]
 fn approved_assistant_claim_refuses_content_update_and_stays_readable() {
-    let s = Setup::new();
-    s.config(
+    let setup = Setup::new();
+    setup.config(
         "[tags.notes]\n\
          description = \"Noteworthy assistant observations.\"\n\n\
          [tags.notes.capture]\n\
@@ -286,7 +290,7 @@ fn approved_assistant_claim_refuses_content_update_and_stays_readable() {
         "The user and the agent investigated repeated drain stalls. The agent reported that ",
         "parallel drains share one auth token and collide on refresh.",
     );
-    s.write(
+    setup.write(
         ON,
         &[
             line("user", "u-1", "Why does the drain stall?"),
@@ -301,19 +305,19 @@ fn approved_assistant_claim_refuses_content_update_and_stays_readable() {
         "context": context,
         "subject": "shared drain auth token"
     }]);
-    s.answer(&pass_body);
-    s.scribe("/scribe on");
-    s.pass_session(ON);
+    setup.answer(&pass_body);
+    setup.scribe("/scribe on");
+    setup.pass_session(ON);
 
-    let open = proposals(&s);
+    let open = proposals(&setup);
     let id = open["proposals"][0]["id"].as_str().unwrap().to_owned();
-    type_settlement(&s, &format!("#scribe approve {id}"));
+    type_settlement(&setup, &format!("#scribe approve {id}"));
 
-    let before: Value = s.entry_json("notes-1");
+    let before: Value = setup.entry_json("notes-1");
 
     // Content edits (even alongside metadata flags) must be refused before
     // changing the approved assistant-context entry, keeping it readable.
-    let out = s.fx.check(
+    let out = setup.fx.check(
         Cli(&[
             "entry",
             "update",
@@ -332,11 +336,11 @@ fn approved_assistant_claim_refuses_content_update_and_stays_readable() {
     let err: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(err["code"], "not_agent_note", "{err}");
 
-    let after_refusal: Value = s.entry_json("notes-1");
+    let after_refusal: Value = setup.entry_json("notes-1");
     assert_eq!(after_refusal, before);
 
     // Metadata-only updates remain allowed and keep `stated_by` intact.
-    let patched: Value = s.fx.check(
+    let patched: Value = setup.fx.check(
         Cli(&[
             "entry",
             "update",
@@ -358,7 +362,7 @@ fn approved_assistant_claim_refuses_content_update_and_stays_readable() {
     );
     assert_eq!(patched["topics"], json!(["drains"]));
     assert_eq!(patched["related"], json!(["repo:scribe"]));
-    let reread: Value = s.entry_json("notes-1");
+    let reread: Value = setup.entry_json("notes-1");
     assert_eq!(reread["content"], context);
     assert_eq!(
         reread["stated_by"],
@@ -372,11 +376,11 @@ fn approved_assistant_claim_refuses_content_update_and_stays_readable() {
 #[test]
 fn older_approved_assistant_finding_refuses_content_update() {
     let quote = "Measured: the reviewer mix alone predicts a 7-point first-pass gap.";
-    let s = setup_stored_assistant_finding_candidate(quote);
-    type_settlement(&s, "#scribe approve p-1");
-    let before: Value = s.entry_json("finding-1");
+    let setup = setup_stored_assistant_finding_candidate(quote);
+    type_settlement(&setup, "#scribe approve p-1");
+    let before: Value = setup.entry_json("finding-1");
 
-    let out = s.fx.check(
+    let out = setup.fx.check(
         Cli(&[
             "entry",
             "update",
@@ -393,7 +397,7 @@ fn older_approved_assistant_finding_refuses_content_update() {
     let err: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(err["code"], "not_agent_note", "{err}");
 
-    let after: Value = s.entry_json("finding-1");
+    let after: Value = setup.entry_json("finding-1");
     assert_eq!(after, before);
 }
 
@@ -415,7 +419,9 @@ fn unmatched_session_matrix_outcomes() {
     let expected = support::session_id_outcome("session_pass");
     assert_eq!(
         out.status.code(),
-        expected["exit"].as_i64().map(|n| i32::try_from(n).unwrap())
+        expected["exit"]
+            .as_i64()
+            .map(|count| i32::try_from(count).unwrap())
     );
     let error: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(error["code"], expected["code"]);

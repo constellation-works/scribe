@@ -100,7 +100,7 @@ fn each_scribe_line_of_the_fixture_prompt_is_a_marker_handed_to_the_agent_at_sto
     assert!(
         marks
             .iter()
-            .all(|m| m["outcome"] == "refused" && m["code"] == "agent_handoff"),
+            .all(|mark| mark["outcome"] == "refused" && mark["code"] == "agent_handoff"),
         "{marks:?}"
     );
 }
@@ -298,12 +298,12 @@ fn a_mixed_prompt_notes_each_line_by_whether_it_was_recorded() {
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     assert_eq!(items.len(), 4, "{items:?}");
-    for i in 0..2 {
-        assert_eq!(items[i]["phase"], "started");
-        assert_eq!(items[i + 2]["phase"], "outcome");
-        assert!(items[i]["id"].is_string());
-        assert_eq!(items[i]["id"], items[i + 2]["id"]);
-        assert_eq!(items[i]["target"], items[i + 2]["target"]);
+    for index in 0..2 {
+        assert_eq!(items[index]["phase"], "started");
+        assert_eq!(items[index + 2]["phase"], "outcome");
+        assert!(items[index]["id"].is_string());
+        assert_eq!(items[index]["id"], items[index + 2]["id"]);
+        assert_eq!(items[index]["target"], items[index + 2]["target"]);
     }
     assert_ne!(items[0]["id"], items[1]["id"]);
     assert_eq!(items[2]["status"], "success");
@@ -431,7 +431,10 @@ fn the_audit_log_holds_ids_and_codes_never_what_was_said() {
     ] {
         assert!(!log.contains(needle), "{needle} leaked into {log}");
     }
-    let codes: Vec<Value> = audit(&fx).iter().map(|l| l["error_code"].clone()).collect();
+    let codes: Vec<Value> = audit(&fx)
+        .iter()
+        .map(|line| line["error_code"].clone())
+        .collect();
     assert_eq!(
         codes,
         [json!("unparsed_instruction"), json!("agent_handoff")]
@@ -481,7 +484,10 @@ fn a_transcript_outside_claudes_projects_fails_the_provenance_check() {
     );
     assert!(message.contains("transcript check"), "{message}");
     assert!(entries(&fx).is_empty(), "nothing written");
-    let codes: Vec<Value> = audit(&fx).iter().map(|l| l["error_code"].clone()).collect();
+    let codes: Vec<Value> = audit(&fx)
+        .iter()
+        .map(|line| line["error_code"].clone())
+        .collect();
     assert_eq!(
         codes,
         [json!("provenance_failed"), json!("provenance_failed")]
@@ -571,11 +577,15 @@ fn a_bad_config_is_reported_in_the_reply_and_nothing_is_written() {
         )
         .unwrap();
     assert!(
-        std::fs::read_dir(export.path().join("x/entries")).map_or(true, |mut d| d.next().is_none()),
+        std::fs::read_dir(export.path().join("x/entries"))
+            .map_or(true, |mut dir| dir.next().is_none()),
         "no entry written"
     );
     assert!(marks_json(&fx).is_empty(), "the marker stays unsettled");
-    let codes: Vec<Value> = audit(&fx).iter().map(|l| l["error_code"].clone()).collect();
+    let codes: Vec<Value> = audit(&fx)
+        .iter()
+        .map(|line| line["error_code"].clone())
+        .collect();
     assert_eq!(codes, [json!("config_invalid")]);
 }
 
@@ -619,9 +629,9 @@ fn the_stop_hook_fills_the_cite_message_uuid_from_the_transcript() {
         assert_eq!(entry["cite"]["message"], "u-prompt", "{}", entry["id"]);
     }
     let lines = audit(&fx);
-    let filled: Vec<&Value> = lines.iter().map(|l| &l["target"]).collect();
+    let filled: Vec<&Value> = lines.iter().map(|line| &line["target"]).collect();
     assert_eq!(filled, [&json!("preferences-1"), &json!("preferences-2")]);
-    assert!(lines.iter().all(|l| l["command"] == "hook stop"));
+    assert!(lines.iter().all(|line| line["command"] == "hook stop"));
 
     // Nothing waits any more: the next Stop changes nothing at all.
     let before = snapshot(&fx.root());

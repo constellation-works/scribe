@@ -37,7 +37,7 @@ fn only_conversation_text_is_kept() {
     let messages = transcript::parse(TRANSCRIPT.as_bytes());
     let summary: Vec<(&str, Speaker, String)> = messages
         .iter()
-        .map(|m| (m.uuid.as_str(), m.role, m.text()))
+        .map(|message| (message.uuid.as_str(), message.role, message.text()))
         .collect();
     assert_eq!(
         summary,
@@ -183,7 +183,10 @@ fn a_replayed_line_keeps_its_first_position_and_counts_once() {
     ]
     .join("\n");
     let messages = transcript::parse(raw.as_bytes());
-    let ids: Vec<&str> = messages.iter().map(|m| m.uuid.as_str()).collect();
+    let ids: Vec<&str> = messages
+        .iter()
+        .map(|message| message.uuid.as_str())
+        .collect();
     assert_eq!(ids, ["u-1", "u-2", "u-3"]);
     assert_eq!(transcript::survey(raw.as_bytes()).user_turns, 3);
 }
@@ -237,7 +240,10 @@ fn a_slash_command_he_typed_is_his_in_its_args_and_its_tags_are_not() {
     ]
     .join("\n");
     let messages = transcript::parse(raw.as_bytes());
-    let ids: Vec<&str> = messages.iter().map(|m| m.uuid.as_str()).collect();
+    let ids: Vec<&str> = messages
+        .iter()
+        .map(|message| message.uuid.as_str())
+        .collect();
     assert_eq!(ids, ["u-1", "u-3", "u-4", "u-5", "u-6", "u-7"]);
     let own: Vec<String> = transcript::user_turns(&messages)
         .into_iter()
@@ -340,7 +346,10 @@ fn a_queued_message_he_typed_is_a_user_turn_and_other_queued_lines_are_not() {
     ]
     .join("\n");
     let messages = transcript::parse(raw.as_bytes());
-    let ids: Vec<&str> = messages.iter().map(|m| m.uuid.as_str()).collect();
+    let ids: Vec<&str> = messages
+        .iter()
+        .map(|message| message.uuid.as_str())
+        .collect();
     assert_eq!(ids, ["q-typed"]);
     assert_eq!(messages[0].role, Speaker::User);
     assert_eq!(messages[0].text(), "can you create the scribe group");

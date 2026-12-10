@@ -10,17 +10,17 @@ const T0: OffsetDateTime = datetime!(2026-10-01 09:00 UTC);
 
 /// An active entry `id`, recorded `days` after T0, saying `content`.
 fn with(id: &str, days: i64, content: &str) -> Entry {
-    let mut e = entry(id, T0 + Duration::days(days));
-    e.content = content.to_owned();
-    e.said = format!("#scribe {}: {content}", e.tag);
-    e
+    let mut other_entry = entry(id, T0 + Duration::days(days));
+    other_entry.content = content.to_owned();
+    other_entry.said = format!("#scribe {}: {content}", other_entry.tag);
+    other_entry
 }
 
 #[test]
 fn a_stale_draft_quotes_the_start_of_the_entry() {
-    let mut e = with("preferences-3", 6, "the release train leaves on Thursdays");
-    e.review_after = Some(date!(2026 - 11 - 01));
-    let draft = consistency::stale(&e);
+    let mut entry = with("preferences-3", 6, "the release train leaves on Thursdays");
+    entry.review_after = Some(date!(2026 - 11 - 01));
+    let draft = consistency::stale(&entry);
     assert_eq!(draft.kind, ProposalKind::Stale);
     assert_eq!(draft.newer, None);
     assert_eq!(

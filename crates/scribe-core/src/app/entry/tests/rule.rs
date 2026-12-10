@@ -11,10 +11,10 @@ use crate::record::{Author, AuthorName};
 use crate::transcript::Message;
 
 fn agent(id: &str) -> Entry {
-    let mut e = entry(id, T0);
-    e.author = Author::agent(AuthorName::try_from(String::from("opus")).unwrap());
-    e.cite = None;
-    e
+    let mut other_entry = entry(id, T0);
+    other_entry.author = Author::agent(AuthorName::try_from(String::from("opus")).unwrap());
+    other_entry.cite = None;
+    other_entry
 }
 
 fn pickup(entry: &Entry, rejected: bool, at_minutes: i64) -> Pickup {
@@ -29,11 +29,11 @@ fn pickup(entry: &Entry, rejected: bool, at_minutes: i64) -> Pickup {
 
 #[test]
 fn an_agent_entry_is_inside_its_cancel_window_until_it_ends() {
-    let e = agent("remind-1");
-    let fresh = action::state(&e, &[], T0 + CANCEL_WINDOW - Duration::seconds(1));
+    let other_entry = agent("remind-1");
+    let fresh = action::state(&other_entry, &[], T0 + CANCEL_WINDOW - Duration::seconds(1));
     assert!(!fresh.past_cancel_window);
     assert_eq!(fresh.cancel_window_ends, Some(T0 + CANCEL_WINDOW));
-    assert!(action::state(&e, &[], T0 + CANCEL_WINDOW).past_cancel_window);
+    assert!(action::state(&other_entry, &[], T0 + CANCEL_WINDOW).past_cancel_window);
 
     let daniels = entry("remind-2", T0);
     let state = action::state(&daniels, &[], T0);
@@ -43,17 +43,17 @@ fn an_agent_entry_is_inside_its_cancel_window_until_it_ends() {
 
 #[test]
 fn state_reports_its_own_pickups_oldest_first_and_any_rejection() {
-    let e = agent("remind-1");
+    let entry = agent("remind-1");
     let other = agent("remind-2");
     let pickups = [
-        pickup(&e, true, 30),
+        pickup(&entry, true, 30),
         pickup(&other, false, 10),
-        pickup(&e, false, 20),
+        pickup(&entry, false, 20),
     ];
-    let state = action::state(&e, &pickups, T0 + Duration::hours(2));
+    let state = action::state(&entry, &pickups, T0 + Duration::hours(2));
     assert_eq!(state.age, Duration::hours(2));
     assert!(state.picked_up && state.rejected);
-    let at: Vec<_> = state.pickups.iter().map(|p| p.at).collect();
+    let at: Vec<_> = state.pickups.iter().map(|pickup| pickup.at).collect();
     assert_eq!(at, [T0 + Duration::minutes(20), T0 + Duration::minutes(30)]);
     assert!(!action::state(&other, &[], T0).picked_up);
 }
@@ -74,7 +74,10 @@ fn stuck_counts_active_unpicked_action_entries_past_the_age_per_tag() {
     ];
     let now = T0 + STUCK_AFTER;
     let counts = action::stuck(&entries, &tags, &[pickup(&picked, false, 1)], now);
-    let view: Vec<(&str, usize)> = counts.iter().map(|(t, n)| (t.as_str(), *n)).collect();
+    let view: Vec<(&str, usize)> = counts
+        .iter()
+        .map(|(name, count)| (name.as_str(), *count))
+        .collect();
     assert_eq!(
         view,
         [("idea", 1), ("standard", 1)],

@@ -47,21 +47,23 @@ impl Clock for FixedClock {
     }
 }
 
-fn id(n: u32) -> SessionId {
-    format!("0b8ef4a6-0c6a-4d77-9c41-{n:012}").parse().unwrap()
+fn id(count: u32) -> SessionId {
+    format!("0b8ef4a6-0c6a-4d77-9c41-{count:012}")
+        .parse()
+        .unwrap()
 }
 
-fn record(n: u32, at: OffsetDateTime) -> SessionRecord {
-    let mut r = session(id(n).as_str(), at);
-    r.updated = at;
-    r
+fn record(count: u32, at: OffsetDateTime) -> SessionRecord {
+    let mut record = session(id(count).as_str(), at);
+    record.updated = at;
+    record
 }
 
 fn draft(title: &str, date: Option<Date>) -> Draft {
     let turn = match date {
-        Some(d) if d != date!(2026 - 12 - 12) => format!(
+        Some(date) if date != date!(2026 - 12 - 12) => format!(
             "My event is on {}.",
-            crate::record::nullable_date::format(d)
+            crate::record::nullable_date::format(date)
         ),
         _ => TURN.to_owned(),
     };
@@ -132,7 +134,7 @@ fn portrait_replacement_rolls_back_and_recovers_after_commit() {
     assert!(failed.is_err());
     assert_eq!(fs::read_to_string(&file).unwrap(), "old portrait");
 
-    CRASH_AFTER_COMMIT.with(|c| c.set(true));
+    CRASH_AFTER_COMMIT.with(|crash_after_commit| crash_after_commit.set(true));
     assert!(
         store
             .write(|tx| tx.memory().replace_portrait("new portrait"))
@@ -159,32 +161,45 @@ fn an_undated_candidate_is_pending_and_the_final_pass_drops_it() {
     let dir = private_tempdir();
     let store = Store::open(dir.path().join("store"));
     let redactor = Redactor::default();
-    let r = record(1, T0);
+    let session_record = record(1, T0);
     let written = store
         .write_pass_memory(
             &pass(vec![draft("Book the venue", None)], false),
             &redactor,
-            &r,
+            &session_record,
         )
         .unwrap();
     assert_eq!(written.pending, 1);
     assert!(written.written.is_empty(), "no now file without a date");
-    assert_eq!(db::pending_read(store.root(), &r.id).unwrap().len(), 1);
+    assert_eq!(
+        db::pending_read(store.root(), &session_record.id)
+            .unwrap()
+            .len(),
+        1
+    );
     // The session ends: its candidate never got a date, so it is dropped.
     store
-        .write_pass_memory(&pass(Vec::new(), true), &redactor, &r)
+        .write_pass_memory(&pass(Vec::new(), true), &redactor, &session_record)
         .unwrap();
-    assert!(db::pending_read(store.root(), &r.id).unwrap().is_empty());
+    assert!(
+        db::pending_read(store.root(), &session_record.id)
+            .unwrap()
+            .is_empty()
+    );
     // An undated candidate in the final pass itself is never kept.
     let written = store
         .write_pass_memory(
             &pass(vec![draft("Pick a caterer", None)], true),
             &redactor,
-            &r,
+            &session_record,
         )
         .unwrap();
     assert_eq!(written.pending, 0);
-    assert!(db::pending_read(store.root(), &r.id).unwrap().is_empty());
+    assert!(
+        db::pending_read(store.root(), &session_record.id)
+            .unwrap()
+            .is_empty()
+    );
     assert!(store.memory_view().unwrap().now.is_empty());
 }
 
@@ -193,15 +208,19 @@ fn a_dated_now_element_writes_its_file_once_and_a_replay_writes_nothing() {
     let dir = private_tempdir();
     let store = Store::open(dir.path().join("store"));
     let redactor = Redactor::default();
-    let r = record(1, T0);
+    let session_record = record(1, T0);
     let window = pass(
         vec![draft("Sister's wedding", Some(date!(2026 - 12 - 12)))],
         false,
     );
-    let written = store.write_pass_memory(&window, &redactor, &r).unwrap();
+    let written = store
+        .write_pass_memory(&window, &redactor, &session_record)
+        .unwrap();
     assert_eq!(written.written, ["memory:now/2026-12-12-sister-s-wedding"]);
     let before = tree(store.root());
-    let again = store.write_pass_memory(&window, &redactor, &r).unwrap();
+    let again = store
+        .write_pass_memory(&window, &redactor, &session_record)
+        .unwrap();
     assert!(again.written.is_empty());
     let path = store
         .root()
@@ -214,13 +233,15 @@ fn a_crash_between_the_journal_commit_and_the_files_is_replayed_by_the_next_writ
     let dir = private_tempdir();
     let store = Store::open(dir.path().join("store"));
     let redactor = Redactor::default();
-    let r = record(1, T0);
+    let session_record = record(1, T0);
     let window = pass(
         vec![draft("Sister's wedding", Some(date!(2026 - 12 - 12)))],
         false,
     );
-    CRASH_AFTER_COMMIT.with(|c| c.set(true));
-    let err = store.write_pass_memory(&window, &redactor, &r).unwrap_err();
+    CRASH_AFTER_COMMIT.with(|crash_after_commit| crash_after_commit.set(true));
+    let err = store
+        .write_pass_memory(&window, &redactor, &session_record)
+        .unwrap_err();
     assert!(matches!(err, Error::Io { .. }), "{err:?}");
     let file = store
         .root()
@@ -232,7 +253,7 @@ fn a_crash_between_the_journal_commit_and_the_files_is_replayed_by_the_next_writ
     assert!(view.now.is_empty());
     // Any next write replays the journal first.
     store
-        .write_pass_memory(&pass(Vec::new(), true), &redactor, &r)
+        .write_pass_memory(&pass(Vec::new(), true), &redactor, &session_record)
         .unwrap();
     assert!(file.exists());
     let view = store.memory_view().unwrap();
@@ -264,7 +285,7 @@ fn now_migration_replays_a_committed_removal_without_archiving_twice() {
 
     let ctx = Context::at(root.clone(), None);
     let migrate = || crate::app::store::exec(&ctx, StoreCommand::Migrate);
-    CRASH_AFTER_COMMIT.with(|c| c.set(true));
+    CRASH_AFTER_COMMIT.with(|crash_after_commit| crash_after_commit.set(true));
     assert!(migrate().is_err());
     assert!(file.exists());
     assert!(store.memory_view().unwrap().pending);
@@ -294,23 +315,25 @@ fn memory_reads_write_nothing() {
     let dir = private_tempdir();
     let store = Store::open(dir.path().join("store"));
     let redactor = Redactor::default();
-    let r = record(1, T0);
+    let session_record = record(1, T0);
     let window = pass(
         vec![draft("Sister's wedding", Some(date!(2026 - 12 - 12)))],
         false,
     );
-    store.write_pass_memory(&window, &redactor, &r).unwrap();
+    store
+        .write_pass_memory(&window, &redactor, &session_record)
+        .unwrap();
     let before = tree(store.root());
     store.memory_view().unwrap();
     store.memory_file("2026-12-12-sister-s-wedding").unwrap();
-    store.memory_context(&r.id).unwrap();
+    store.memory_context(&session_record.id).unwrap();
     assert_eq!(tree(store.root()), before);
 }
 
 /// Seed `count` session records, one a day from `from`.
 fn sessions(store: &Store, count: u32, from: OffsetDateTime) {
     let records = (1..=count)
-        .map(|n| record(n, from + Duration::days(i64::from(n))))
+        .map(|count| record(count, from + Duration::days(i64::from(count))))
         .collect();
     seed(
         store.root(),
@@ -579,7 +602,7 @@ fn a_refresh_refuses_when_memory_changed_since_its_inputs() {
     let store = Store::open(dir.path().join("store"));
     let redactor = Redactor::default();
     let inputs = store.profile_inputs(T0).unwrap();
-    let r = record(1, T0);
+    let session_record = record(1, T0);
     store
         .write_pass_memory(
             &pass(
@@ -587,7 +610,7 @@ fn a_refresh_refuses_when_memory_changed_since_its_inputs() {
                 false,
             ),
             &redactor,
-            &r,
+            &session_record,
         )
         .unwrap();
     let stale = PreparedRefresh {
@@ -612,7 +635,7 @@ fn a_passed_now_item_becomes_a_milestone_or_history_after_fourteen_days() {
     let dir = private_tempdir();
     let store = Store::open(dir.path().join("store"));
     let redactor = Redactor::default();
-    let r = record(1, T0);
+    let session_record = record(1, T0);
     let window = pass(
         vec![
             draft("Release ships", Some(date!(2026 - 11 - 05))),
@@ -621,14 +644,20 @@ fn a_passed_now_item_becomes_a_milestone_or_history_after_fourteen_days() {
         ],
         false,
     );
-    store.write_pass_memory(&window, &redactor, &r).unwrap();
+    store
+        .write_pass_memory(&window, &redactor, &session_record)
+        .unwrap();
     // On 11-19 nothing has passed its 14 days.
     let early = prepare_at(&store, T0 + Duration::days(18));
     assert!(early.nothing_new);
     let now = T0 + Duration::days(25);
     let prepared = prepare_at(&store, now);
     assert!(!prepared.nothing_new);
-    let passed: Vec<&str> = prepared.passed_stems.iter().map(|s| s.as_str()).collect();
+    let passed: Vec<&str> = prepared
+        .passed_stems
+        .iter()
+        .map(|stem| stem.as_str())
+        .collect();
     assert_eq!(passed, ["2026-11-05-release-ships", "2026-11-06-dentist"]);
     // A milestone with an unknown passed stem returns retry+correction on allow_retry.
     let mut bad = answer(profile::template());
@@ -663,10 +692,13 @@ fn a_passed_now_item_becomes_a_milestone_or_history_after_fourteen_days() {
         ["2026-11-05-release-ships", "2026-11-06-dentist"]
     );
     let view = store.memory_view().unwrap();
-    let now_left: Vec<&str> = view.now.iter().map(|n| n.stem.as_str()).collect();
+    let now_left: Vec<&str> = view.now.iter().map(|item| item.stem.as_str()).collect();
     assert_eq!(now_left, ["2026-12-12-sister-s-wedding"]);
     assert_eq!(view.milestones.len(), 1);
-    assert_eq!(view.milestones[0].sources, std::slice::from_ref(&r.id));
+    assert_eq!(
+        view.milestones[0].sources,
+        std::slice::from_ref(&session_record.id)
+    );
 }
 
 fn refused_code(
@@ -689,7 +721,7 @@ fn an_apply_naming_a_current_now_item_as_passed_is_refused() {
     let dir = private_tempdir();
     let store = Store::open(dir.path().join("store"));
     let redactor = Redactor::default();
-    let r = record(1, T0);
+    let session_record = record(1, T0);
     let window = pass(
         vec![
             draft("Release ships", Some(date!(2026 - 11 - 05))),
@@ -697,7 +729,9 @@ fn an_apply_naming_a_current_now_item_as_passed_is_refused() {
         ],
         false,
     );
-    store.write_pass_memory(&window, &redactor, &r).unwrap();
+    store
+        .write_pass_memory(&window, &redactor, &session_record)
+        .unwrap();
     let now = T0 + Duration::days(25);
     let prepared = prepare_at(&store, now);
     let current = store
@@ -705,7 +739,7 @@ fn an_apply_naming_a_current_now_item_as_passed_is_refused() {
         .unwrap()
         .now
         .into_iter()
-        .find(|n| n.stem.as_str() == "2026-12-12-sister-s-wedding")
+        .find(|item| item.stem.as_str() == "2026-12-12-sister-s-wedding")
         .unwrap()
         .stem;
     let mut forged = request_for(&prepared, answer(profile::template()), true);
@@ -748,21 +782,26 @@ fn an_apply_with_a_forged_cursor_or_session_ids_is_refused() {
     };
     // A future cursor would skip every later session for good.
     assert_eq!(
-        forge(&|r| r.cursor_to.as_mut().unwrap().at = now + Duration::days(365)),
+        forge(
+            &|other_request| other_request.cursor_to.as_mut().unwrap().at =
+                now + Duration::days(365)
+        ),
         "memory_changed"
     );
     // A cursor past a session the request did not read.
     assert_eq!(
-        forge(&|r| r.session_ids.retain(|s| *s != first)),
+        forge(&|refresh_request| refresh_request
+            .session_ids
+            .retain(|session_id| *session_id != first)),
         "memory_changed"
     );
     // A session id that is not a session after the cursor.
     assert_eq!(
-        forge(&|r| r.session_ids.push(id(9).to_string())),
+        forge(&|apply_refresh_request| apply_refresh_request.session_ids.push(id(9).to_string())),
         "memory_changed"
     );
     // Session ids without a cursor.
-    assert_eq!(forge(&|r| r.cursor_to = None), "memory_changed");
+    assert_eq!(forge(&|request| request.cursor_to = None), "memory_changed");
     // The request as prepared commits, and its backlog is recomputed.
     let ApplyRefreshOutcome::Written(written) =
         apply_at(&store, &prepared, answer(built.clone()), false, now).unwrap()
@@ -1005,7 +1044,7 @@ fn closing_is_journaled_cited_and_excluded_from_context() {
 }
 
 /// A close written by `later` on 2026-12-12 at noon.
-fn close_item(store: &Store, stem: &str, outcome: crate::store::CloseOutcome, n: u32) {
+fn close_item(store: &Store, stem: &str, outcome: crate::store::CloseOutcome, count: u32) {
     let at = time::macros::datetime!(2026-12-12 12:00 UTC);
     let mut close = draft("", None);
     close.checked.kind = ElementKind::Close;
@@ -1022,7 +1061,7 @@ fn close_item(store: &Store, stem: &str, outcome: crate::store::CloseOutcome, n:
         .write_pass_memory(
             &pass(vec![close], false),
             &Redactor::default(),
-            &record(n, at),
+            &record(count, at),
         )
         .unwrap();
 }
@@ -1063,15 +1102,27 @@ fn the_first_refresh_after_a_close_settles_the_item_and_never_promotes_a_cancell
         3,
     );
     let prepared = prepare_at(&store, now);
-    let passed: Vec<&str> = prepared.passed_stems.iter().map(|s| s.as_str()).collect();
+    let passed: Vec<&str> = prepared
+        .passed_stems
+        .iter()
+        .map(|stem| stem.as_str())
+        .collect();
     assert_eq!(
         passed,
         ["2026-12-12-sister-s-wedding", "2026-12-13-dentist"]
     );
     let inputs = prepared.inputs.as_ref().unwrap();
-    let titled: Vec<&str> = inputs.passed.iter().map(|p| p.stem.as_str()).collect();
+    let titled: Vec<&str> = inputs
+        .passed
+        .iter()
+        .map(|item| item.stem.as_str())
+        .collect();
     assert_eq!(titled, passed, "the model reads each settled item");
-    let open: Vec<&str> = inputs.now.iter().map(|n| n.stem.as_str()).collect();
+    let open: Vec<&str> = inputs
+        .now
+        .iter()
+        .map(|context| context.stem.as_str())
+        .collect();
     assert_eq!(
         open,
         ["2026-12-14-conference"],
@@ -1108,11 +1159,11 @@ fn the_first_refresh_after_a_close_settles_the_item_and_never_promotes_a_cancell
         ["2026-12-12-sister-s-wedding", "2026-12-13-dentist"]
     );
     let view = store.memory_view().unwrap();
-    let left: Vec<&str> = view.now.iter().map(|n| n.stem.as_str()).collect();
+    let left: Vec<&str> = view.now.iter().map(|item| item.stem.as_str()).collect();
     assert_eq!(left, ["2026-12-14-conference"]);
     assert_eq!(view.milestones.len(), 1);
     let archive = store.memory_archive().unwrap();
-    let kept: Vec<&str> = archive.iter().map(|r| r.item.as_str()).collect();
+    let kept: Vec<&str> = archive.iter().map(|row| row.item.as_str()).collect();
     assert_eq!(
         kept,
         ["2026-12-13-dentist"],

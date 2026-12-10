@@ -71,10 +71,12 @@ pub fn list<E: crate::runtime::PortError>(
         .read()
         .entries()
         .list_where(&unlimited, super::of_members(members.as_ref()))?;
-    found
-        .listing
-        .items
-        .sort_by(|a, b| b.created.cmp(&a.created).then_with(|| a.id.cmp(&b.id)));
+    found.listing.items.sort_by(|left, right| {
+        right
+            .created
+            .cmp(&left.created)
+            .then_with(|| left.id.cmp(&right.id))
+    });
     if let Some(limit) = filter.limit {
         found.listing.items.truncate(limit.get());
     }
@@ -113,5 +115,5 @@ fn links_proposal(entry: &crate::Entry) -> bool {
         && entry
             .related
             .iter()
-            .any(|r| r.kind() == crate::record::RelatedKind::Proposal)
+            .any(|related| related.kind() == crate::record::RelatedKind::Proposal)
 }

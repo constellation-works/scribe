@@ -24,7 +24,7 @@ impl Sessions<'_, ReadWrite> {
         let text = encode_checkpoint(self.context.read.root, record)?;
         let id = &record.id;
         self.sessions_tx(|tx, path| {
-            let fail = |e| write_error("write sessions to", path, tx.started(), e);
+            let fail = |error| write_error("write sessions to", path, tx.started(), error);
             if is_forgotten(tx, id).map_err(fail)? {
                 return Err(forgotten_refusal(id, "nothing is written to it"));
             }
@@ -45,7 +45,7 @@ impl Sessions<'_, ReadWrite> {
         self.sessions_tx(|tx, path| {
             row::put_record(tx, path, record)?;
             checkpoint::drop_checkpoint(tx, &record.id)
-                .map_err(|e| write_error("write sessions to", path, tx.started(), e))
+                .map_err(|error| write_error("write sessions to", path, tx.started(), error))
         })
     }
 
@@ -58,12 +58,12 @@ impl Sessions<'_, ReadWrite> {
     /// `f`'s error, and the store's write errors.
     pub fn change<T>(
         &self,
-        f: impl FnOnce(&mut ControlState) -> Result<(T, Option<SessionRecord>)>,
+        operation: impl FnOnce(&mut ControlState) -> Result<(T, Option<SessionRecord>)>,
     ) -> Result<T> {
         self.sessions_tx(|tx, path| {
             let mut state = row::control(tx, path)?;
             let before = state.clone();
-            let (out, record) = f(&mut state)?;
+            let (out, record) = operation(&mut state)?;
             if state != before {
                 row::put_control(tx, path, &before, &state)?;
             }
@@ -170,18 +170,18 @@ impl Sessions<'_, ReadWrite> {
                 "UPDATE meta SET pass_scan_after = ?1 WHERE id = 1 AND pass_scan_after IS ?2",
                 (through, previous),
             )
-            .map_err(|e| write_error("write sessions to", path, tx.started(), e))?;
+            .map_err(|error| write_error("write sessions to", path, tx.started(), error))?;
             Ok(())
         })
     }
 
     fn sessions_tx<T>(
         &self,
-        f: impl FnOnce(&scope::Tx<'_>, &std::path::Path) -> Result<T>,
+        operation: impl FnOnce(&scope::Tx<'_>, &std::path::Path) -> Result<T>,
     ) -> Result<T> {
         self.context.step("write to", |conn, path| {
             let tx = scope::Tx::begin(conn, path, "write sessions to")?;
-            let out = f(&tx, path)?;
+            let out = operation(&tx, path)?;
             tx.commit()?;
             Ok(out)
         })
@@ -206,5 +206,5 @@ fn set_field(
         }
     };
     conn.execute(sql, (id.as_str(), value))
-        .map_err(|e| db_error("update session in", path, e))
+        .map_err(|error| db_error("update session in", path, error))
 }

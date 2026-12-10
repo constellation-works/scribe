@@ -35,7 +35,7 @@ pub enum ReadError<E> {
         /// The session.
         session: SessionId,
         /// The segment asked for.
-        n: u32,
+        number: u32,
         /// How many it has.
         count: usize,
     },
@@ -150,12 +150,12 @@ pub enum CommandError {
     SessionNotOn(crate::SessionId),
     /// `session show --segment <n>` (or `session:<id>#<n>`) named a segment
     /// the record's log does not have.
-    #[error("session {session} has no segment {n}: its log has {count} segment(s)")]
+    #[error("session {session} has no segment {number}: its log has {count} segment(s)")]
     SegmentNotFound {
         /// The session.
         session: crate::SessionId,
         /// The segment asked for.
-        n: u32,
+        number: u32,
         /// How many segments the log has.
         count: usize,
     },
@@ -208,8 +208,8 @@ impl CommandError {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Kit(e) => e.code(),
-            Self::Core(e) => e.code(),
+            Self::Kit(source) => source.code(),
+            Self::Core(error) => error.code(),
             Self::Usage(_) => "usage_error",
             Self::NoDataDir => "no_data_dir",
             Self::RedactEnvUnset(_) => "redact_env_unset",
@@ -232,8 +232,8 @@ impl CommandError {
 impl From<WriteError<CommandError>> for CommandError {
     fn from(err: WriteError<CommandError>) -> Self {
         match err {
-            WriteError::Core(e) => Self::Core(e),
-            WriteError::Port(e) => e,
+            WriteError::Core(cause) => Self::Core(cause),
+            WriteError::Port(error) => error,
             WriteError::Usage(message) => Self::Usage(message),
             WriteError::Read { what, source } => Self::Read { what, source },
             WriteError::ConfirmRequired(id) => Self::ForgetConfirmRequired(id),
@@ -245,13 +245,19 @@ impl From<WriteError<CommandError>> for CommandError {
 impl From<ReadError<CommandError>> for CommandError {
     fn from(err: ReadError<CommandError>) -> Self {
         match err {
-            ReadError::Core(e) => Self::Core(e),
-            ReadError::Port(e) => e,
+            ReadError::Core(cause) => Self::Core(cause),
+            ReadError::Port(error) => error,
             ReadError::Usage(message) => Self::Usage(message),
             ReadError::Read { what, source } => Self::Read { what, source },
-            ReadError::SegmentNotFound { session, n, count } => {
-                Self::SegmentNotFound { session, n, count }
-            }
+            ReadError::SegmentNotFound {
+                session,
+                number,
+                count,
+            } => Self::SegmentNotFound {
+                session,
+                number,
+                count,
+            },
             ReadError::TranscriptNotFound { id, dir } => Self::TranscriptNotFound { id, dir },
             ReadError::TranscriptRefused { id, reason } => Self::TranscriptRefused { id, reason },
         }

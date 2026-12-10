@@ -75,7 +75,7 @@ impl Claude {
                 "content": [{"type": "text", "text": "Noted."}],
             }}),
         ];
-        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
         std::fs::write(&self.transcript, text).unwrap();
         make_private(&self.transcript);
     }
@@ -201,10 +201,10 @@ pub(super) fn fake_claude(fx: &Fixture, body: &str) -> std::ffi::OsString {
 /// The argv of each call the fake `claude` received, oldest first.
 pub(super) fn claude_calls(fx: &Fixture) -> Vec<Vec<String>> {
     (0..)
-        .map(|n| fx.home().join(format!("claude-argv-{n}")))
-        .take_while(|p| p.exists())
-        .map(|p| {
-            std::fs::read_to_string(p)
+        .map(|count| fx.home().join(format!("claude-argv-{count}")))
+        .take_while(|path| path.exists())
+        .map(|path| {
+            std::fs::read_to_string(path)
                 .unwrap()
                 .lines()
                 .map(str::to_owned)
@@ -225,17 +225,17 @@ pub(super) fn prompt_payload(claude: &Claude, prompt: &str) -> Value {
 /// is `None`.
 pub(super) fn write_verbatim(
     fx: &Fixture,
-    n: usize,
+    count: usize,
     said: &str,
     prompt: &str,
     line: u32,
     message: Option<&str>,
 ) {
-    let content = said.split_once(": ").map_or(said, |(_, c)| c);
+    let content = said.split_once(": ").map_or(said, |(_, code)| code);
     let sha = scribe_core::capture::prompt_sha256(prompt);
-    let message = message.map_or_else(|| String::from("null"), |m| format!("\"{m}\""));
+    let message = message.map_or_else(|| String::from("null"), |message| format!("\"{message}\""));
     let text = format!(
-        "---\nformat: 33\nkind: entry\nid: preferences-{n}\ntag: preferences\nstatus: active\n\
+        "---\nformat: 33\nkind: entry\nid: preferences-{count}\ntag: preferences\nstatus: active\n\
          project: scribe\ntopics: []\nrelated: []\nprovider: claude-code\nhost: host\n\
          author: {{kind: user, name: user}}\nupdated_by: null\n\
          created: 2026-01-02T03:04:05Z\nupdated: 2026-01-02T03:04:05Z\ninactive_since: null\n\

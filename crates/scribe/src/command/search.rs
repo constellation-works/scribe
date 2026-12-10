@@ -123,7 +123,7 @@ pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
         .unwrap_or(NonZeroUsize::MIN);
     let query = SearchQuery {
         terms: args.terms,
-        kind: args.kind.map(|k| match k {
+        kind: args.kind.map(|kind| match kind {
             KindArg::Entry => RecordKind::Entry,
             KindArg::Session => RecordKind::Session,
             KindArg::Message => RecordKind::Message,
@@ -315,7 +315,7 @@ fn shell_word(text: &str) -> String {
     let bare = !text.is_empty()
         && text
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_./:=,@%+".contains(c));
+            .all(|ch| ch.is_ascii_alphanumeric() || "-_./:=,@%+".contains(ch));
     if bare {
         text.to_owned()
     } else {

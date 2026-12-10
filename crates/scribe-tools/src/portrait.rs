@@ -76,10 +76,10 @@ struct SplitMix64(u64);
 impl SplitMix64 {
     fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
+        let mut state = self.0;
+        state = (state ^ (state >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        state = (state ^ (state >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        state ^ (state >> 31)
     }
 
     /// A number in `0..bound`, every one as likely (`bound` > 0).
@@ -110,7 +110,8 @@ pub struct PortraitWindow {
 #[serde(deny_unknown_fields)]
 pub struct SampleRef {
     /// The sample number, from 1.
-    pub n: usize,
+    #[serde(rename = "n")]
+    pub number: usize,
     /// The session.
     pub session: String,
     /// The provider's message id.
@@ -222,7 +223,7 @@ impl PortraitApplyRequest {
         self.answer
             .get("model")
             .and_then(Value::as_str)
-            .filter(|m| !m.trim().is_empty())
+            .filter(|item| !item.trim().is_empty())
             .map_or_else(|| self.crew.clone(), str::to_owned)
     }
 }
@@ -338,7 +339,9 @@ pub fn draw(mut candidates: Vec<Candidate>, seed: u64) -> Vec<Candidate> {
         taken += 1;
     }
     candidates.truncate(taken);
-    candidates.sort_by(|a, b| (a.at, &a.session, &a.message).cmp(&(b.at, &b.session, &b.message)));
+    candidates.sort_by(|left, right| {
+        (left.at, &left.session, &left.message).cmp(&(right.at, &right.session, &right.message))
+    });
     candidates
 }
 
@@ -384,16 +387,16 @@ pub fn prepare(window: PortraitWindow, tally: Tally, sample: &[Candidate]) -> Pr
     );
     let mut refs = Vec::with_capacity(sample.len());
     for (index, turn) in sample.iter().enumerate() {
-        let n = index + 1;
+        let count = index + 1;
         let _ = write!(
             text,
-            "\n[{n}] {}\nagent: …{}\nuser: {}\n",
+            "\n[{count}] {}\nagent: …{}\nuser: {}\n",
             turn.at.date(),
             turn.reply,
             turn.text.trim()
         );
         refs.push(SampleRef {
-            n,
+            number: count,
             session: turn.session.clone(),
             message: turn.message.clone(),
         });
@@ -418,8 +421,8 @@ pub fn prepare(window: PortraitWindow, tally: Tally, sample: &[Candidate]) -> Pr
 fn cite_groups(text: &str) -> Vec<(std::ops::Range<usize>, Vec<i64>)> {
     let mut groups = Vec::new();
     let mut from = 0;
-    while let Some(open) = text[from..].find('[').map(|i| from + i) {
-        let Some(close) = text[open..].find(']').map(|i| open + i) else {
+    while let Some(open) = text[from..].find('[').map(|index| from + index) {
+        let Some(close) = text[open..].find(']').map(|index| open + index) else {
             break;
         };
         let inner = &text[open + 1..close];
@@ -428,7 +431,7 @@ fn cite_groups(text: &str) -> Vec<(std::ops::Range<usize>, Vec<i64>)> {
             .map(|token| {
                 let token = token.trim();
                 let digits = token.strip_prefix('#').unwrap_or(token);
-                (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+                (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
                     .then(|| digits.parse::<i64>().unwrap_or(i64::MAX))
             })
             .collect();
@@ -476,14 +479,16 @@ pub fn check(
     {
         return Err(PortraitRefusal::Shape);
     }
-    let known = |n: &i64| usize::try_from(*n).is_ok_and(|n| (1..=count).contains(&n));
+    let known = |inner_count: &i64| {
+        usize::try_from(*inner_count).is_ok_and(|other_count| (1..=count).contains(&other_count))
+    };
     let cited = cites_in(&answer.portrait).into_iter().chain(
         answer
             .lines
             .iter()
             .flat_map(|line| line.cites.iter().copied().chain(cites_in(&line.text))),
     );
-    if cited.into_iter().any(|n| !known(&n)) {
+    if cited.into_iter().any(|count| !known(&count)) {
         return Err(PortraitRefusal::UnknownCite);
     }
     if answer.lines.iter().any(|line| {
@@ -509,17 +514,17 @@ pub fn check(
 
 /// A sample number's reference: the session and message, as a message hit
 /// cites them.
-fn reference(refs: &[SampleRef], n: i64) -> String {
-    usize::try_from(n)
+fn reference(refs: &[SampleRef], other_count: i64) -> String {
+    usize::try_from(other_count)
         .ok()
-        .and_then(|n| refs.iter().find(|r| r.n == n))
+        .and_then(|count| refs.iter().find(|reference| reference.number == count))
         .map_or_else(
-            || format!("#{n}"),
-            |r| {
+            || format!("#{other_count}"),
+            |reference| {
                 format!(
                     "session:{} message:{}",
-                    one_line(&r.session),
-                    one_line(&r.message)
+                    one_line(&reference.session),
+                    one_line(&reference.message)
                 )
             },
         )
@@ -531,7 +536,10 @@ fn rewrite(text: &str, refs: &[SampleRef]) -> String {
     let mut last = 0;
     for (range, numbers) in cite_groups(text) {
         out.push_str(&text[last..range.start]);
-        let shown: Vec<String> = numbers.iter().map(|n| reference(refs, *n)).collect();
+        let shown: Vec<String> = numbers
+            .iter()
+            .map(|number| reference(refs, *number))
+            .collect();
         let _ = write!(out, "[{}]", shown.join("; "));
         last = range.end;
     }
@@ -561,7 +569,11 @@ pub fn render(header: &Header, answer: &PortraitAnswer, refs: &[SampleRef]) -> S
     out.push_str(rewrite(answer.portrait.trim(), refs).as_str());
     out.push_str("\n\n## Lines\n\n");
     for line in &answer.lines {
-        let cites: Vec<String> = line.cites.iter().map(|n| reference(refs, *n)).collect();
+        let cites: Vec<String> = line
+            .cites
+            .iter()
+            .map(|count| reference(refs, *count))
+            .collect();
         let _ = write!(out, "- {}", one_line(&rewrite(line.text.trim(), refs)));
         if !cites.is_empty() {
             let _ = write!(out, " [{}]", cites.join("; "));

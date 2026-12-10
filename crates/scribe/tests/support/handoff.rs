@@ -57,13 +57,13 @@ impl Transcript {
         let now = time::OffsetDateTime::now_utc()
             .replace_nanosecond(0)
             .unwrap();
-        for (n, (uuid, role, body)) in turns.iter().enumerate() {
+        for (count, (uuid, role, body)) in turns.iter().enumerate() {
             let content = if *role == "user" {
                 json!(body)
             } else {
                 json!([{"type": "text", "text": body}])
             };
-            let ago = i64::try_from(turns.len() - n).unwrap();
+            let ago = i64::try_from(turns.len() - count).unwrap();
             let at = (now - time::Duration::minutes(ago))
                 .format(&time::format_description::well_known::Rfc3339)
                 .unwrap();
@@ -239,7 +239,9 @@ pub(super) fn ancestry_transcript(fx: &Fixture, id: &str, edges: &[(&str, &str)]
     ];
     std::fs::write(
         &tr.path,
-        rows.iter().map(|r| format!("{r}\n")).collect::<String>(),
+        rows.iter()
+            .map(|row| format!("{row}\n"))
+            .collect::<String>(),
     )
     .unwrap();
     make_private(&tr.path);

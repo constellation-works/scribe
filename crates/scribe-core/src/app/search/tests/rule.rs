@@ -27,15 +27,15 @@ fn query(terms: &str) -> SearchQuery {
 }
 
 fn noted(id: &str, content: &str) -> Entry {
-    let mut e = entry(id, T0);
-    content.clone_into(&mut e.content);
-    e
+    let mut other_entry = entry(id, T0);
+    content.clone_into(&mut other_entry.content);
+    other_entry
 }
 
-fn run(q: &SearchQuery, entries: &[Entry], sessions: &[SessionRecord]) -> search::Found {
+fn run(query: &SearchQuery, entries: &[Entry], sessions: &[SessionRecord]) -> search::Found {
     let tags = TagTable::defaults();
     search::search(
-        q,
+        query,
         Corpus {
             entries,
             sessions,
@@ -48,7 +48,7 @@ fn run(q: &SearchQuery, entries: &[Entry], sessions: &[SessionRecord]) -> search
 }
 
 fn cites(found: &search::Found) -> Vec<String> {
-    found.hits.iter().map(|h| h.cite.clone()).collect()
+    found.hits.iter().map(|hit| hit.cite.clone()).collect()
 }
 
 #[test]
@@ -65,9 +65,9 @@ fn daniel_entries_weigh_half_again_as_much_as_agent_notes() {
 
 #[test]
 fn sessions_rank_as_a_header_and_one_unit_per_segment() {
-    let mut r = session("s-1", T0);
-    r.title = String::from("release planning");
-    r.log = vec![
+    let mut record = session("s-1", T0);
+    record.title = String::from("release planning");
+    record.log = vec![
         segment(1, SegmentState::Sealed, T0, "nothing relevant here"),
         segment(
             2,
@@ -76,12 +76,12 @@ fn sessions_rank_as_a_header_and_one_unit_per_segment() {
             "the release train leaves friday",
         ),
     ];
-    let found = run(&query("release train"), &[], &[r]);
+    let found = run(&query("release train"), &[], &[record]);
     assert_eq!(cites(&found), ["session:s-1#2", "session:s-1"]);
     assert_eq!(found.hits[0].segment, Some(2));
     assert_eq!(found.hits[0].title, "part 2");
     assert_eq!(found.hits[1].title, "release planning");
-    assert!(found.hits.iter().all(|h| h.kind == RecordKind::Session));
+    assert!(found.hits.iter().all(|hit| hit.kind == RecordKind::Session));
 }
 
 #[test]
@@ -115,14 +115,14 @@ fn tag_keeps_only_entries_under_that_name_and_no_session() {
     let mut superseded = noted("decisions-2", "merge agent PRs with a merge commit");
     superseded.status = EntryStatus::Superseded;
     let pref = noted("preferences-1", "merge agent PRs with a merge commit");
-    let mut r = session("s-1", T0);
-    r.summary = String::from("merge agent PRs");
+    let mut record = session("s-1", T0);
+    record.summary = String::from("merge agent PRs");
     let entries = [decision, superseded, pref];
-    let sessions = [r];
+    let sessions = [record];
     let tagged = |tag: &str| {
-        let mut q = query("merge");
-        q.tag = Some(tag.parse().unwrap());
-        run(&q, &entries, &sessions)
+        let mut search_query = query("merge");
+        search_query.tag = Some(tag.parse().unwrap());
+        run(&search_query, &entries, &sessions)
     };
     let found = tagged("decisions");
     assert_eq!(cites(&found), ["decisions-1"]);
@@ -131,53 +131,57 @@ fn tag_keeps_only_entries_under_that_name_and_no_session() {
     assert_eq!(found.hidden_matches, 1);
     assert!(tagged("rituals").hits.is_empty());
     // A tag with an entry of the other kind keeps nothing: sessions carry no tag.
-    let mut q = query("merge");
-    q.tag = Some("decisions".parse().unwrap());
-    q.kind = Some(RecordKind::Session);
-    assert!(run(&q, &entries, &sessions).hits.is_empty());
+    let mut search_query = query("merge");
+    search_query.tag = Some("decisions".parse().unwrap());
+    search_query.kind = Some(RecordKind::Session);
+    assert!(run(&search_query, &entries, &sessions).hits.is_empty());
 }
 
 #[test]
 fn filters_narrow_by_kind_project_topics_and_dates() {
-    let mut e = noted("preferences-1", "pin the toolchain");
-    e.topics = vec!["ci".parse().unwrap()].try_into().unwrap();
-    let mut r = session("s-1", T0 + Duration::days(10));
-    r.summary = String::from("toolchain upgrade");
-    r.log[0].text = String::from("toolchain bumped");
-    r.log[0].topics = vec!["ci".parse().unwrap()].try_into().unwrap();
-    let entries = [e];
-    let sessions = [r];
-    let with = |f: &dyn Fn(&mut SearchQuery)| {
-        let mut q = query("toolchain");
-        f(&mut q);
-        cites(&run(&q, &entries, &sessions))
+    let mut entry = noted("preferences-1", "pin the toolchain");
+    entry.topics = vec!["ci".parse().unwrap()].try_into().unwrap();
+    let mut record = session("s-1", T0 + Duration::days(10));
+    record.summary = String::from("toolchain upgrade");
+    record.log[0].text = String::from("toolchain bumped");
+    record.log[0].topics = vec!["ci".parse().unwrap()].try_into().unwrap();
+    let entries = [entry];
+    let sessions = [record];
+    let with = |operation: &dyn Fn(&mut SearchQuery)| {
+        let mut search_query = query("toolchain");
+        operation(&mut search_query);
+        cites(&run(&search_query, &entries, &sessions))
     };
     assert_eq!(with(&|_| {}).len(), 3);
     assert_eq!(
-        with(&|q| q.kind = Some(RecordKind::Entry)),
+        with(&|other_search_query| other_search_query.kind = Some(RecordKind::Entry)),
         ["preferences-1"]
     );
-    assert_eq!(with(&|q| q.kind = Some(RecordKind::Session)).len(), 2);
-    assert!(with(&|q| q.project = Some("orbit".parse().unwrap())).is_empty());
+    assert_eq!(
+        with(&|each_query| each_query.kind = Some(RecordKind::Session)).len(),
+        2
+    );
+    assert!(with(&|inner_query| inner_query.project = Some("orbit".parse().unwrap())).is_empty());
     // A segment carries its own topics as well as its session's.
-    let mut ci = with(&|q| q.topics = vec!["ci".parse().unwrap()]);
+    let mut ci = with(&|other_query| other_query.topics = vec!["ci".parse().unwrap()]);
     ci.sort();
     assert_eq!(ci, ["preferences-1", "session:s-1#1"]);
-    let later = with(&|q| q.dates.since = Some((T0 + Duration::days(5)).date()));
+    let later =
+        with(&|search_query| search_query.dates.since = Some((T0 + Duration::days(5)).date()));
     assert_eq!(later.len(), 2);
     assert!(!later.contains(&String::from("preferences-1")));
-    let earlier = with(&|q| q.dates.until = Some((T0 + Duration::days(5)).date()));
+    let earlier = with(&|query| query.dates.until = Some((T0 + Duration::days(5)).date()));
     assert_eq!(earlier, ["preferences-1"]);
 }
 
 #[test]
 fn the_limit_cuts_after_counting_every_hit() {
     let entries: Vec<Entry> = (1..=5)
-        .map(|n| noted(&format!("preferences-{n}"), "rotate the keys"))
+        .map(|count| noted(&format!("preferences-{count}"), "rotate the keys"))
         .collect();
-    let mut q = query("rotate keys");
-    q.limit = NonZeroUsize::new(2).unwrap();
-    let found = run(&q, &entries, &[]);
+    let mut search_query = query("rotate keys");
+    search_query.limit = NonZeroUsize::new(2).unwrap();
+    let found = run(&search_query, &entries, &[]);
     assert_eq!(found.hits.len(), 2);
     assert_eq!(found.total, 5);
 }
@@ -225,20 +229,20 @@ fn approved_assistant_context_entry_snippet_labels_statement_and_assistant_words
     let context =
         "The user and the agent investigated drain stalls. The agent reported a token collision.";
     let quote = "The root cause is that parallel drains share a single auth token.";
-    let mut e = noted("notes-1", context);
-    e.author = Author::assistant();
-    e.said = String::from("#scribe approve p-1");
-    e.content_from = crate::entry::ContentFrom::Message {
+    let mut entry = noted("notes-1", context);
+    entry.author = Author::assistant();
+    entry.said = String::from("#scribe approve p-1");
+    entry.content_from = crate::entry::ContentFrom::Message {
         role: crate::entry::Speaker::Assistant,
         message: String::from("a-1"),
         at: T0,
     };
-    e.quote = Some(quote.to_owned());
-    e.stated_by = Some(Author::session_pass());
+    entry.quote = Some(quote.to_owned());
+    entry.stated_by = Some(Author::session_pass());
 
     // A query matching only the assistant's quote still ranks the entry
     // and renders the statement + assistant's words snippet.
-    let found = run(&query("single auth token"), &[e], &[]);
+    let found = run(&query("single auth token"), &[entry], &[]);
     assert_eq!(cites(&found), ["notes-1"]);
     let snip = &found.hits[0].snippet;
     assert_eq!(
@@ -253,15 +257,15 @@ fn approved_assistant_context_entry_snippet_labels_statement_and_assistant_words
 fn spoken_instruction_entry_snippet_labels_agents_statement_and_users_words() {
     let statement = "The user prefers concise progress updates.";
     let quote = "please keep your progress updates concise";
-    let mut e = noted("preferences-1", statement);
-    e.author = Author::agent("opus".parse().unwrap());
-    e.said.clear();
-    e.content_from = crate::entry::ContentFrom::Agent;
-    e.cite = None;
-    e.quote = Some(quote.to_owned());
-    e.stated_by = Some(Author::agent("opus".parse().unwrap()));
+    let mut entry = noted("preferences-1", statement);
+    entry.author = Author::agent("opus".parse().unwrap());
+    entry.said.clear();
+    entry.content_from = crate::entry::ContentFrom::Agent;
+    entry.cite = None;
+    entry.quote = Some(quote.to_owned());
+    entry.stated_by = Some(Author::agent("opus".parse().unwrap()));
 
-    let found = run(&query("progress updates concise"), &[e], &[]);
+    let found = run(&query("progress updates concise"), &[entry], &[]);
     assert_eq!(cites(&found), ["preferences-1"]);
     assert_eq!(
         found.hits[0].snippet,
@@ -303,12 +307,12 @@ fn labels_decisions_and_open_items() {
         found
             .hits
             .iter()
-            .any(|h| h.title == "decision-1 (decision, by the user)")
+            .any(|hit| hit.title == "decision-1 (decision, by the user)")
     );
     assert!(
         found
             .hits
             .iter()
-            .any(|h| h.title == "open-item-1 (open-item, open)")
+            .any(|hit| hit.title == "open-item-1 (open-item, open)")
     );
 }

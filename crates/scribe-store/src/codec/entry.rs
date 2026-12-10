@@ -277,7 +277,11 @@ pub(crate) fn validate_entry(
                 format!("entry {key} message must not be empty"),
             ));
         }
-        if inst.quote.as_deref().is_some_and(|q| q.trim().is_empty()) {
+        if inst
+            .quote
+            .as_deref()
+            .is_some_and(|quote| quote.trim().is_empty())
+        {
             return Err(shape(path, format!("entry {key} quote must not be empty")));
         }
     }
@@ -293,7 +297,7 @@ pub fn encode_entry(path: &Path, entry: &Entry) -> Result<Vec<u8>> {
         kind: ENTRY_KIND,
         entry,
     })
-    .map_err(|e| Error::corrupt(path, e))?;
+    .map_err(|error| Error::corrupt(path, error))?;
     let mut text = String::with_capacity(front.len() + entry.content.len() + 10);
     text.push_str("---\n");
     text.push_str(&front);
@@ -319,7 +323,8 @@ pub(crate) fn decode_entry(path: &Path, bytes: &[u8]) -> Result<Entry> {
             format!("an entry has format {FORMAT}, not {from}"),
         ));
     }
-    let entry: Entry = yaml_serde::from_value(value).map_err(|e| Error::corrupt(path, e))?;
+    let entry: Entry =
+        yaml_serde::from_value(value).map_err(|error| Error::corrupt(path, error))?;
     let (id, tag) = (entry.id.to_string(), entry.tag.as_str().to_owned());
     checked_entry(path, entry, body, &id, &tag)
 }

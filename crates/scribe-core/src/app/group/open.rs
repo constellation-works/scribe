@@ -61,16 +61,16 @@ pub fn run<E: PortError>(
     // The provider identifies the caller independently of transcript availability.
     ctx.notes.session(session.as_str());
     let quote = quote
-        .filter(|q| !q.trim().is_empty())
+        .filter(|quote| !quote.trim().is_empty())
         .ok_or_else(|| crate::Error::AgentWrite {
             kind: WriteRefusal::QuoteRequired,
             message: "pass --quote with the user's own words from this session".into(),
         })?;
     let path = locate(ctx, provider, &session)?;
     let bytes = path
-        .and_then(|p| {
+        .and_then(|path| {
             ctx.transcripts
-                .read_checked(provider, &p, &session)
+                .read_checked(provider, &path, &session)
                 .ok()
                 .flatten()
         })

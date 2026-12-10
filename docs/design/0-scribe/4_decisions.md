@@ -2,13 +2,13 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-09
+updated_date: 2026-12-10
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
 doc_role: decisions
 type: design
-summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22, why a `now` item is admitted by checks in code rather than the prompt (approved and built), why an inferred preference is omitted only on positive evidence, why the brief raises a claim only on a linked open question of the project, why scribe-store is laid out by what each unit holds (driver, codec, repository, legacy, store), superseding its layout by app and the spread legacy readers, and why scribe records its format-2 Canon profile, declines STD-07@20, adopts STD-08@4 and STD-09@6, and reconciles its Canon deviations.
+summary: Why superseded entries are hidden not removed, why one JSON file per tag and per session with no persisted index, why no migration from orbit-office and the evolving default tags, why hooks call the binary, why Orbit runs model work while Scribe prepares inputs and verifies answers, why session passes run from an opt-in routine or by hand with bounded windows and retries, why frontmatter is parsed by yaml_serde, why a session record is a rewritable header over an append-only log of segments, why sessions carry an active flag deactivated mainly when their feature is removed and why only Daniel-authored entries count as removal evidence, why agents read and write through the CLI under one skill with authors recorded and Daniel's entries left to him, why tags agents create live in the store, why a tmux popup rather than an app, and why backfill catalogs only sessions Daniel names, why action tags are config-marked with a capped window, a cancel window, pickups, a stuck line, a CLI quote check and SSH reads from the owner host, why scribe keeps a descriptive memory the session pass writes without approval, why that memory has a personal base fed by every typed session (with people, recurring dates and light catalog entries) and a work layer fed only by sessions switched on by /scribe on or cataloged by name, why scribe reads local provider transcripts (no hosted server, app connector or ChatGPT import), why Antigravity is transcript-only, why the personal base, people, recurring dates and light catalog entries are parked, why the session pass writes Daniel's ideas itself with their outcome, why #scribe becomes an annotation anywhere in a typed turn cataloged at the end of the turn with a statement and his verbatim quote (proposed), why tags become configurable catchers, memory a fixed three-part synthesis and the rest one SQLite database, with approved entries in SQLite, `issue` a catcher tag rather than a record kind, only cited assistant turns stored, and the meaning landing before the storage (proposed), plus the engineering decisions carried over from the Rust CLI template, why scribe was four crates (domain, store, use cases, CLI) and is now laid out by app in four crates (scribe, core, store, tools), why ask, the Orbit task search and the tmux popup are removed, why the consistency scan and the Stop hook call no model, and why the store file adapter keeps its filesystem lint expectations statement-scoped under STD-02 R6 and R35, why the standards sync adopts STD-02@10, STD-12@4 and STD-14@1 with each deferred gate recorded per rule, why pre-release migrations and file-store archives stay until Daniel exports them, why the npm package is a download proxy whose command stays in the caller's process group under STD-03@2 R11 to R13 and R22, why a `now` item is admitted by checks in code rather than the prompt (approved and built), why an inferred preference is omitted only on positive evidence, why the brief raises a claim only on a linked open question of the project, why scribe-store is laid out by what each unit holds (driver, codec, repository, legacy, store), superseding its layout by app and the spread legacy readers, why scribe records its format-2 Canon profile, declines STD-07@20, adopts STD-08@4 and STD-09@6, and reconciles its Canon deviations, and why the Python and shell scripts meet STD-12 through ruff, shfmt and a script-style check.
 tags: [scribe, decisions]
 paths: ["Cargo.toml", "crates/**", "plugin/**", "Makefile"]
 related_features: [scribe]
@@ -1257,20 +1257,21 @@ would silently discard that item.
 
 ## Missing gate tools warn locally and fail in CI
 
-**Recorded:** 2026-09 · [ORB-13134]
-**Code anchors:** `Makefile` `missing_tool`, `test`, `goldens`, `deny`, `ci-fast`
+**Recorded:** 2026-09 · [ORB-13134]; extended to `ruff` and `shfmt` 2026-12-10 · [ORB-34214]
+**Code anchors:** `Makefile` `missing_tool`, `fmt`, `fmt-check`, `test`, `goldens`, `deny`, `ci-fast`
 
 ### Context
 
-STD-04@2 §R10 says a gate whose tool is missing fails; `cargo-nextest` and
-`cargo-deny` are not installed everywhere this repository is built.
+STD-04@2 §R10 says a gate whose tool is missing fails; `cargo-nextest`,
+`cargo-deny`, `ruff` and `shfmt` are not installed everywhere this repository
+is built.
 
 ### Decision
 
 Deviation from STD-04@2 §R10 for local runs only: without `cargo-deny` the
-supply-chain check is skipped and without `cargo-nextest` tests run under
-`cargo test`, each with a warning. Under `CI=true` either missing tool
-fails.
+supply-chain check is skipped, without `cargo-nextest` tests run under
+`cargo test`, and without `ruff` or `shfmt` the Python or shell format check is
+skipped, each with a warning. Under `CI=true` any missing tool fails.
 
 ### Consequences
 
@@ -6191,7 +6192,7 @@ unadopted in this repository.
 ## STD-12@4 gates deferred at adoption are recorded per rule
 
 **Recorded:** 2026-11-26 · [ORB-28921] · **Daniel's direction**
-**Code anchors:** `Makefile` `fmt-check`, `structure` and `clippy`; `rustfmt.toml`; `clippy.toml`; `Cargo.toml` `[workspace.lints]`; `scripts/check-source-style.sh` (STD-12 §R13, §R21, §R22 and §R26)
+**Code anchors:** `Makefile` `fmt-check`, `structure` and `clippy`; `rustfmt.toml`; `clippy.toml`; `Cargo.toml` `[workspace.lints]`; `scripts/check-source-style.sh` (STD-12 §R13, §R21, §R22 and §R26); `scripts/check-script-style.py` (§R2, §R4 and §R5 for scripts)
 
 ### Context
 
@@ -6206,7 +6207,7 @@ At adoption, §R20 and §R23 had cited adoption deviations pending ORB-28950. Th
 | Rule | Gate (checks.md) | Status | Evidence | Follow-up |
 |---|---|---|---|---|
 | STD-12@4 §R1, singular names | CI name check (none yet; names scanned by hand) | met except kept names | ORB-34410 renamed `apps/`, `commands/` and `contracts/` to `app/`, `command/` and `contract/` and every other plural module, directory and file under `crates/` and `scripts/` to the singular (about 340 files, with `mod`, `use`, `#[path]`, `include!`, doc and guard-script paths updated; no golden changed). Kept: `crates/scribe-tools` (the crate and package name), `crates/scribe/tests/goldens.rs` and `goldens/` (named by the `make goldens` gate), `tests/fixtures/` data trees (contract fixtures), `scripts/session-id-outcomes.json` (a data file) and `scripts/cleanup-branches.sh` with its test (named for the `make cleanup-branches` target). `tests/` is toolchain-fixed. | closed by ORB-34410; the kept names are the `canon.toml` waiver |
-| STD-12@4 §R2 (gate §R14), one-letter bindings | `clippy::min_ident_chars` with `allowed-idents-below-min-chars = []` | deferred | 2976 sites | proposed task, sized by count: enable the lint and fix per crate |
+| STD-12@4 §R2 (gate §R14), one-letter bindings | `clippy::min_ident_chars` with `allowed-idents-below-min-chars = []` | met | 2976 sites at adoption and 3210 when ORB-34214 started. Each binding was renamed for what it holds with scope-checked renames (rust-analyzer, with `include!`d test files fixed from compiler errors), and `make ci-lint` passes with the lint at warn and `-D warnings`. Struct fields named `n` became `number` with `#[serde(rename = "n")]` where serialized, so no `--json` field, persisted shape or golden changed; one-letter constants and serde visitors took descriptive names. Scripts are held to the same rule by `scripts/check-script-style.py` (see [Python and shell scripts meet STD-12](#python-and-shell-scripts-meet-std-12-through-ruff-shfmt-and-a-script-style-check)). | closed by ORB-34214 |
 | STD-12@4 §R4 (gate §R12), blank line between items | `scripts/check-source-style.sh` | met | 175 missing blank lines (117 between top-level items, 58 between impl methods) across 58 files, each inserted with no behavior change; the gate separates header docs, the `mod` block, the `use` block, top-level items and impl methods, with accepting and rejecting fixtures in `scripts/tests/check-gate.sh`. | closed by ORB-32191 |
 | STD-12@4 §R5 (gate §R13), line width | `scripts/check-source-style.sh`, width check | met | 642 lines over 100 characters by text match at adoption, before the string and URL exemption. ORB-32344 and ORB-32345 fixed the sites under the other crates; the gate then counted 141 sites in 43 files under `crates/scribe/tests`, each fixed by breaking expressions, splitting strings with `concat!` or a `\` continuation, or wrapping comments with no behavior change, and 0 remain across `crates/`. The gate fails any line longer than `max_width` from `rustfmt.toml` apart from a line that is one string literal or one URL, with accepting and rejecting fixtures for both exemptions in `scripts/tests/check-gate.sh`. | closed by ORB-32344, ORB-32345 and ORB-32346 |
 | STD-12@4 §R15, no glob imports | `clippy::wildcard_imports` and `clippy::enum_glob_use` | met | Enabled at warn; `make ci-lint` passes all workspace targets with `-D warnings` on Clippy 1.96.0 (0 non-exempt sites). | enabled in Cargo.toml `[workspace.lints.clippy]` |
@@ -6220,7 +6221,7 @@ At adoption, §R20 and §R23 had cited adoption deviations pending ORB-28950. Th
 
 ### Consequences
 
-- Cost: each deferred rule is unchecked in CI until its gate lands. Reviewers check them by hand meanwhile.
+- Cost: each deferred rule was unchecked in CI until its gate landed, and reviewers checked it by hand meanwhile. Since ORB-34214 no rule in the table is deferred; §R1 keeps a waiver for the kept names.
 - Cost: the counts come from one run and will move as the code does. Rows marked not measured have no count yet.
 - The adoption measurement for §R20 and §R23 was 341 primary diagnostic locations in 158 files (311 and 30 above), taken with both canonical lints verified on 1.96.0 fixtures. ORB-28950 enabled the lints at warn, corrected one missed ordering site in `memory/verbs.rs`, and verified the current workspace with `make ci-lint`.
 
@@ -6228,6 +6229,64 @@ At adoption, §R20 and §R23 had cited adoption deviations pending ORB-28950. Th
 
 Defer the missing gates without recording each rule. Reviewers would lack the
 specific deviations and follow-up evidence.
+
+## Python and shell scripts meet STD-12 through ruff, shfmt and a script-style check
+
+**Recorded:** 2026-12-10 · [ORB-34214]
+**Code anchors:** `Makefile` `fmt`, `fmt-check` and `structure`; `ruff.toml`; `.editorconfig`; `scripts/check-script-style.py`; `.github/workflows/ci.yml`
+
+### Context
+
+`STD-12@9` binds the Python and shell scripts under `scripts/`, `install.sh` and
+the plugin launchers: a formatter gate (§R3), blank lines between functions
+(§R4), the 100-character width checked as written (§R5) and names that are not
+one letter (§R2). At adoption these were `canon.toml` debts until ORB-34214: no
+formatter ran in CI, and the scripts held about 220 one-letter bindings, 18
+missing blank lines and about 510 long lines by the check below.
+
+### Decision
+
+- **Formatters (§R3).** `make fmt-check` runs `ruff format --check` (0.17.6;
+  `ruff.toml`: width 100, each file's quote style kept) on the Python sources
+  and `shfmt -d` (3.15.0; `.editorconfig`: two-space indent, indented `case`
+  arms) on the shell sources; `make fmt` rewrites both. CI installs shfmt and
+  uv with `taiki-e/install-action` and runs ruff as `uvx ruff@0.17.6`.
+- **What the formatters leave (§R2, §R4, §R5).** `scripts/check-script-style.py`
+  runs in `make structure` over the same file set (`--list` feeds the
+  formatters): a `.py` or `.sh` file, or one with a `python` or `sh`/`bash`
+  shebang, tracked or untracked and not ignored, outside `docs/standards/`. It
+  rejects a one-letter Python binding (`_` allowed) or shell variable, a missing
+  blank line after a module docstring or import block, around a Python function
+  or class or before a top-level shell function, and a line over 100
+  characters. A line that is one string literal or one URL comment is exempt;
+  in shell a word made only of quoted parts (`'a'\''b'`, `$'a\nb'`) is one
+  string literal. Python in a heredoc with a quoted delimiter that a `python`
+  command reads is checked as Python.
+- **How the debt was cleared.** Bindings were renamed for what they hold.
+  Shell lines were wrapped at word boundaries with `\`, `||` or `&&`, and each
+  wrapped file's shfmt syntax tree was compared with the original to prove no
+  command changed. Long fixture literals became arrays or variables; long
+  awk regular expressions became variables built in `BEGIN`.
+
+### Alternatives
+
+- **Black and isort, or shfmt flags in the Makefile.** Rejected: ruff formats
+  as black does in one pinned tool, and `.editorconfig` lets editors read the
+  same shell options the gate uses.
+- **Exempt heredoc bodies from §R5.** Rejected: most are fixture code the
+  project writes, and the few long ones could be wrapped.
+
+### Consequences
+
+- The four `STD-12` debts in `canon.toml` (`STD-12@4 §R2`, `STD-12@9 §R3`,
+  `§R4`, `§R5`) are removed; `STD-04@2 §R10`'s missing-tool waiver now names
+  `ruff` and `shfmt`.
+- Cost: a contributor without ruff or shfmt gets a warning locally, and CI is
+  the first place a script formatting slip fails.
+- Cost: `check-script-style.py` reads shell by line with its quotes tracked, not
+  by a parse: a one-letter variable set inside a quoted `$(...)` or by an
+  unusual form goes unseen, and a `python3 -c` body is not checked as Python.
+  Its fixtures in `scripts/tests/check-gate.sh` pin the forms it recognises.
 
 ## Pre-release migrations and file-store archives stay until Daniel exports them (STD-14@1 §R1)
 
@@ -6459,7 +6518,7 @@ binaries have to be proved equal to the release assets.
 - [ORB-33922] — made text Daniel pastes into his own turn count as his for `#scribe` lines, markers, settle instructions and quotes.
 - [ORB-33350] — recorded scribe's format-2 Canon profile, the `STD-07@20` decline, `STD-08@4` and `STD-09@6` adoption, and reconciled `canon.toml` deviations.
 - [ORB-34213] — resolved the `STD-09@6` documentation conformance debt (`§R8`, `§R16`, `§R17`, `§R21`, `§R23`, `§R25`, `§R26`, `§R29`, and `§R15` for all covered root and `docs/` files), leaving only `CHANGELOG.md`'s `§R15` debt for release preparation.
-- [ORB-34214] — tracks the deferred `STD-12@4` and `STD-12@9` source-style and script cleanup debt.
+- [ORB-34214] — cleared the deferred `STD-12@4 §R2` and `STD-12@9 §R3`–`§R5` debt: `clippy::min_ident_chars` with no allowed names, ruff and shfmt in `make fmt-check`, and `scripts/check-script-style.py` in `make structure`.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
@@ -7409,6 +7468,8 @@ existing decision anchor, `kind`, and `scope`.
      `§R2` and `STD-12@9 §R3`, `§R4`, `§R5` (`debt`, `until = "ORB-34214"`):
      one-letter bindings, missing Python/shell CI formatter, 3 missing Python blank lines,
      and 408 lines over 100 columns in `scripts/` recorded at `STD-12@9` step 5b.
+     [ORB-34214] met all four and removed them from `canon.toml` (see
+     [Python and shell scripts meet STD-12](#python-and-shell-scripts-meet-std-12-through-ruff-shfmt-and-a-script-style-check)).
 
 ### Alternatives
 
@@ -7425,6 +7486,6 @@ existing decision anchor, `kind`, and `scope`.
   waiver, and debt directly from `canon.toml`.
 - Cost: [ORB-34213] resolved the `STD-09@6` gaps except the narrowed
   `CHANGELOG.md` `§R15` debt (`until = "2027-01-09"`), which stays until release
-  preparation compiles `CHANGELOG.md`; [ORB-34214] remains open to clear the
-  `STD-12` debt entries, and `canon status` will flag any debt whose `until`
-  target closes without removing the entry from `canon.toml`.
+  preparation compiles `CHANGELOG.md`; [ORB-34214] cleared the `STD-12` debt
+  entries, and `canon status` will flag any debt whose `until` target closes
+  without removing the entry from `canon.toml`.
