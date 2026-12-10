@@ -7,7 +7,7 @@ updated_date: 2026-12-09
 
 # Developing scribe
 
-For contributors. The [guide](guide.md) is for people who use scribe; the
+For contributors. The [documentation](README.md) is for people who use scribe; the
 [agent guide](../AGENTS.md) holds the rules every change follows.
 
 ## Where this repository came from
@@ -82,7 +82,7 @@ fixtures first fetch the locked kit dependencies, so a cold cargo cache needs
 network for that step. CI installs `clippy` with its pinned toolchain.
 
 Every line in the root [README](../README.md) and every command example in the
-[guide](guide.md) that starts with `scribe ` is parsed by
+[guide](guide.md) and the [guide pages](guide/README.md) that starts with `scribe ` is parsed by
 `every_documented_command_line_parses` (`crates/scribe/src/tests/cli.rs`), so
 those lines have to stay real commands. The same test parses the examples in
 `--help`.

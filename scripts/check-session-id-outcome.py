@@ -14,7 +14,7 @@ try:
         code = f'`{row["code"]}`' if row["code"] else "—"
         lines.append(f'| {row["case"]} | {row["outcome"]} | {row["exit"]} | {code} |')
     expected = "\n".join(lines)
-    for name in ("docs/guide.md", "docs/design/0-scribe/2_design.md"):
+    for name in ("docs/guide/commands.md", "docs/design/0-scribe/2_design.md"):
         text = (root / name).read_text()
         start = "<!-- session-id-outcomes:start -->"
         end = "<!-- session-id-outcomes:end -->"

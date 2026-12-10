@@ -33,7 +33,7 @@ Agent:   scribe search "stable"
 scribe:  Finds the entry, and quotes your sentence.
 ```
 
-The `#scribe` marker works in Claude Code, Codex and Antigravity. Type `/scribe on` in Claude Code or Antigravity, or the exact `$scribe on` in Codex, to catalog a session. Install each integration from the [guide](docs/guide.md); Antigravity uses a [native plugin](docs/guide.md#antigravity-package). Orbit jobs run session distillation, profile refresh and group summaries.
+The `#scribe` marker works in Claude Code, Codex and Antigravity. Type `/scribe on` in Claude Code or Antigravity, or the exact `$scribe on` in Codex, to catalog a session. Install each integration from the [documentation](docs/README.md); Antigravity uses a [native plugin](docs/guide/antigravity.md#antigravity-package). Orbit jobs run session distillation, profile refresh and group summaries.
 
 ## Quick start
 
@@ -47,7 +47,7 @@ scribe entry list --tag preferences --status active
 ```
 
 1. `npm install -g @orbit-tools/scribe` downloads the release binary for your platform, checks its SHA-256 and puts `scribe` on `PATH` ([npm package](npm/README.md)).
-2. `scribe init` scaffolds the skill and hooks into a project you already have; use `--provider codex` for Codex. It grants no hook trust: restart the provider and review its hooks, then type `/scribe on` (Claude Code) or `$scribe on` (Codex) to catalog a session. Antigravity uses a [native plugin](docs/guide.md#antigravity-package) instead. To mark a sentence or catalog a session, install the Claude Code, Codex or Antigravity package using the [guide](docs/guide.md).
+2. `scribe init` scaffolds the skill and hooks into a project you already have; use `--provider codex` for Codex. It grants no hook trust: restart the provider and review its hooks, then type `/scribe on` (Claude Code) or `$scribe on` (Codex) to catalog a session. Antigravity uses a [native plugin](docs/guide/antigravity.md#antigravity-package) instead. To mark a sentence or catalog a session, install the Claude Code, Codex or Antigravity package using the [documentation](docs/README.md).
 3. Read the page from `scribe brief`. An empty data directory still prints it.
 4. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
 5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.
@@ -94,7 +94,7 @@ A group links sessions working on the same task and keeps eligible typed turns w
 /scribe group release-review
 ```
 
-Agents can join with `scribe group join <slug> --author <name>`. See the [group controls, transcript checks and refusal rules](docs/guide.md#claude-code-package).
+Agents can join with `scribe group join <slug> --author <name>`. See the [group controls, transcript checks and refusal rules](docs/guide/groups.md).
 
 ### Terminal output
 
@@ -109,7 +109,7 @@ Audited mutating commands that reach admission leave audit lines in `audit.jsonl
 ## Learn more
 
 - [Documentation index](docs/INDEX.md) — every repository document and its summary.
-- [Guide](docs/guide.md) — Claude Code, Codex, Antigravity and Orbit install, the commands, and the data directory.
+- [Documentation](docs/README.md) — the start page: install each integration, then marks, sessions, groups, commands, your data and settings.
 - [Development](docs/development.md) — where the repository came from, its layout, and the local gates.
 - [Overview](docs/design/0-scribe/1_overview.md) — what scribe is for.
 - [Design](docs/design/0-scribe/2_design.md) — how the pieces work.

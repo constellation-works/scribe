@@ -276,7 +276,7 @@ fn bad_arguments_are_usage_errors_and_an_unknown_session_is_not_found() {
     assert_eq!(doc["active"], false);
 }
 
-/// docs/guide.md: a `session:<id>` reference keeps an id no session matches
+/// docs/guide/commands.md: a `session:<id>` reference keeps an id no session matches
 /// as written, while a command that acts on a session refuses it.
 #[test]
 fn a_session_reference_is_kept_as_typed_and_a_lookup_of_a_session_is_not_found() {

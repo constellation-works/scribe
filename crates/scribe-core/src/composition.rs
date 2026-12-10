@@ -649,7 +649,7 @@ pub(crate) fn current_exe() -> Result<PathBuf, CommandError> {
 
 /// The usage table of [`ENV_VARS`] as Markdown: a header, then one row per
 /// variable with its name, meaning, default and overriding flag (`—` when
-/// there is none). A `|` in a cell is escaped. `docs/guide.md` carries this
+/// there is none). A `|` in a cell is escaped. `docs/guide/settings.md` carries this
 /// table, and `make goldens` fails when the two differ.
 #[must_use]
 pub fn env_table() -> String {
