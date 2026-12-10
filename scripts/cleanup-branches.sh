@@ -145,7 +145,8 @@ save_worktree_patch() {
     # `diff $base` collapses the index into the working tree, so a staged change
     # the working tree later reverses (or alters) leaves no trace in it. Keep the
     # index state (HEAD -> index) in `<name>.index.patch` when a staged path also
-    # differs between index and working tree. Restore with `git apply` on the main
+    # differs between index and working tree, or a staged deletion's path is kept
+    # on disk. Restore with `git apply` on the main
     # patch (working tree), then `git apply --cached` on the index patch.
     local index_patch="${patch_file%.patch}.index.patch"
     rm -f "$index_patch"
@@ -167,7 +168,20 @@ save_worktree_patch() {
             if ! unstaged=$(xargs -0 git -C "$wt_path" --literal-pathspecs diff --name-only -- <"$staged_paths"); then
                 return 1
             fi
-            if [[ -n "$unstaged" ]]; then
+            # A staged deletion (or the old path of a staged rename) is no longer
+            # in the index, so `git diff` skips it even when the path is still on
+            # disk as an untracked file; the main patch then recreates it.
+            local kept=0 staged_path=""
+            if [[ -z "$unstaged" ]]; then
+                while IFS= read -r -d '' staged_path; do
+                    [[ -e "$wt_path/$staged_path" || -L "$wt_path/$staged_path" ]] || continue
+                    if [[ -z "$(git -C "$wt_path" --literal-pathspecs ls-files --cached -- "$staged_path" </dev/null)" ]]; then
+                        kept=1
+                        break
+                    fi
+                done <"$staged_paths"
+            fi
+            if [[ -n "$unstaged" || "$kept" -eq 1 ]]; then
                 cp "$index_state" "$index_patch" || return 1
             fi
         fi

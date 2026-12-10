@@ -88,6 +88,32 @@ if [[ ! -d "$case_dir/wt" ]]; then
   ok "staged-only: staged content recovered" test "$(cat "$case_dir/restored/a")" = staged
 fi
 
+# --- staged deletion whose file is kept on disk ------------------------------
+# `git rm --cached` leaves the path out of the index but on disk, so `git diff`
+# sees nothing; the index patch must still be saved.
+new_case staged-delete-kept
+git -C "$case_dir/wt" rm -q --cached a
+ok "staged-delete-kept: setup is D a, ?? a" test "$(git -C "$case_dir/wt" status --porcelain)" = "$(printf 'D  a\n?? a')"
+ok "staged-delete-kept: cleanup saves and removes" confirm_cleanup
+if [[ ! -d "$case_dir/wt" ]]; then
+  ok "staged-delete-kept: index patch saved" test -s "${patch_dir}"/*.index.patch
+  ok "staged-delete-kept: restore" restore
+  ok "staged-delete-kept: status recovered" test "$(git -C "$case_dir/restored" status --porcelain)" = "$(printf 'D  a\n?? a')"
+  ok "staged-delete-kept: file content recovered" test "$(cat "$case_dir/restored/a")" = a0
+fi
+
+# --- staged rename whose old path is recreated on disk -----------------------
+new_case staged-rename-kept
+git -C "$case_dir/wt" mv a c
+printf 'a_new\n' >"$case_dir/wt/a"
+ok "staged-rename-kept: setup is R a -> c, ?? a" test "$(git -C "$case_dir/wt" status --porcelain)" = "$(printf 'R  a -> c\n?? a')"
+ok "staged-rename-kept: cleanup saves and removes" confirm_cleanup
+if [[ ! -d "$case_dir/wt" ]]; then
+  ok "staged-rename-kept: restore" restore
+  ok "staged-rename-kept: status recovered" test "$(git -C "$case_dir/restored" status --porcelain)" = "$(printf 'R  a -> c\n?? a')"
+  ok "staged-rename-kept: file content recovered" test "$(cat "$case_dir/restored/a")" = a_new
+fi
+
 # --- ignored file in an otherwise clean worktree ---------------------------
 # Ignored files can be user data; the cleanup must save them or keep the tree.
 new_case ignored-only
