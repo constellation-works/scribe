@@ -438,11 +438,7 @@ def separator_length(code, index):
 
 def next_token_starts_for_body(code, index):
     rest = code[index:].lstrip(" \t")
-    return (
-        rest == "in"
-        or rest.startswith(("in ", "in\t", ";", "do ", "do\t"))
-        or rest == "do"
-    )
+    return rest == "in" or rest.startswith(("in ", "in\t", ";", "do ", "do\t")) or rest == "do"
 
 
 def parse_read_flags(flags, found):
