@@ -75,7 +75,7 @@ holds the individual cases. The install-target checks in
 named `scribe`, not the Scribe crate. `scripts/tests/check-cleanup-branches.sh`
 builds scratch repositories and checks that `make cleanup-branches CONFIRM=1`
 saves staged and working-tree changes (a second `.index.patch` when they differ)
-before removing a worktree, and keeps a worktree it cannot save.
+before removing a worktree.
 `make ci-lint` runs `clippy`. A missing component fails the gate rather than
 skipping it (STD-04 R10); add it with `rustup component add clippy`. The Clippy
 fixtures first fetch the locked kit dependencies, so a cold cargo cache needs
