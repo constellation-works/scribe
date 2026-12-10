@@ -499,6 +499,54 @@ fn separate() {}
 use self::child::Item;
 RS
 
+# STD-12@11 R12: a run of `mod x;` declarations has no blank line inside it.
+reject_layout R12 "a blank line between two mod declarations" <<'RS'
+pub mod profile;
+
+mod when;
+RS
+if ! grep -Fq "R12 forbids a blank line inside a run of mod declarations" "$work/out"; then
+  echo "check-gate: FAIL: the spaced mod run did not report its R12 diagnostic" >&2
+  fail=1
+fi
+
+reject_layout R12 "a blank line before an attributed mod declaration" <<'RS'
+mod child;
+
+/// Documentation and attributes belong to the declaration they precede.
+#[cfg(unix)]
+mod platform;
+RS
+
+cat >"$layout_file" <<'RS'
+pub mod profile;
+mod when;
+RS
+expect pass check-source-style.sh "$style_layout" "a run of mod declarations with no blank line"
+
+cat >"$layout_file" <<'RS'
+mod child;
+#[cfg(unix)]
+mod platform;
+
+mod inline {}
+
+#[cfg(test)]
+mod tests;
+RS
+expect pass check-source-style.sh "$style_layout" \
+  "an inline module after a blank line ends the mod run"
+
+cat >"$layout_file" <<'RS'
+mod child;
+mod platform;
+
+#[cfg(test)]
+mod tests;
+RS
+expect pass check-source-style.sh "$style_layout" \
+  "a test module after the mod run and one blank line"
+
 printf 'use std::fmt;\nuse crate::Item;\n' \
   >"$style_plugin_clean/plugin/.orbit-plugin/tests/conformance.rs"
 expect fail check-source-style.sh "$style_plugin_clean" "merged use groups in plugin conformance.rs"

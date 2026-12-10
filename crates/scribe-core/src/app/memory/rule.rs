@@ -32,7 +32,6 @@
 //! are planned (§15.5).
 
 pub mod profile;
-
 mod when;
 
 use time::{Date, Duration, OffsetDateTime, UtcOffset};

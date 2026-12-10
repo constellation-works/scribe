@@ -12,3 +12,20 @@ Version history of [STD-09](STD-09.md). Adopting repos pin the `version:` in its
 - **v5 (2026-11-27):** Link the feature board once rather than indexing each feature design document (scribe standard-30).
 - **Editorial (2026-11-29, version unchanged):** lines that named the owner by name now say "the owner", so the canon names no person now that it is vendored into public repositories (canon design §14 step 8; chief, g-9, under canon-wording, ORB-30750).
 - **v6 (2026-11-30):** R21 changed: the root ARCHITECTURE.md is a slim overview that defers to docs/architecture/ (layering rules, the dependency table and one link per component page); module trees and other per-component detail live in docs/architecture/<component>.md, and a gate that reads the architecture map reads it from there (scribe standard-40).
+- **Editorial (2026-12-09, version unchanged):** R12 gate cell cites Orbit's scripts at their folders since orbit#13718 (7b5cdf5dcd); no rule changed (ORB-34370).
+- **Editorial (2026-12-09, version unchanged):** R12's reason cites Orbit's link checker at its folder since orbit#13718 (7b5cdf5dcd); no rule changed (ORB-34370).
+- **Editorial (2026-12-09, version unchanged):** the R12 exemplar cites Orbit's `check-doc-links.py` and `ci-guardrails.sh` at their folders since orbit#13718 (7b5cdf5dcd). No rule changed (ORB-34370).
+- **v7 (2026-12-10):** R31 added: a start page that maps the project's subjects (ORB-34975).
+  - R32 added: a list of pages in each folder, by subject (ORB-34975).
+  - R33 added: every guide within three links, and records kept apart (ORB-34975).
+  - R34 added: a guide names its reader and question (ORB-34975).
+  - R35 added: the answer comes first, in one sentence (ORB-34975).
+  - R36 added: a contents list past 1,200 words, and no length limit (ORB-34975).
+  - R37 added: what most readers came for goes first (ORB-34975).
+  - R38 added: a term is explained where it first appears (ORB-34975).
+  - R39 added: caps of 80, 60 and 40 words (ORB-34975).
+  - R40 added: split or move long text, never squeeze it (ORB-34975).
+  - R41 added: cases that share a form go in a table (ORB-34975).
+  - R42 added: new pages meet the rules, and old ones as they are edited. The scope now tells a guide from a record, and takes in reference docs (ORB-34975).
+  - R16 changed: the index is a catalogue, and the start page is the way in (ORB-34975).
+  - R24 changed: at most two sentences before the command, and a runbook directory may have a README, since R32 asks for one (ORB-34975).

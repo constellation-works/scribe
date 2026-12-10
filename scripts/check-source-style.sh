@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # scripts/check-source-style.sh [root] — STD-12 R12 blank lines between header
-# docs, the mod block, the use block, top-level items and impl methods, R16 one
-# module per use, R19 rustfmt::skip comment, R21 type/impl order, R22 member
-# order inside an inherent impl, R26 one-level super paths, R27 four-group use
-# layout, and R13 line width.
+# docs, the mod block, the use block, top-level items and impl methods, and none
+# inside a run of `mod x;` declarations (a trailing `#[cfg(test)]` mod may follow
+# the run after one), R16 one module per use, R19 rustfmt::skip comment, R21
+# type/impl order, R22 member order inside an inherent impl, R26 one-level super
+# paths, R27 four-group use layout, and R13 line width.
 #
 # R13 fails any line longer than `max_width` in `rustfmt.toml` (rustfmt's default of
 # 100 when the file or key is absent), apart from a line that is one string literal
@@ -526,6 +527,19 @@ def check_layout(source):
         boundary = bisect_left(blanks, tokens[previous.end - 1].end)
         return boundary < len(blanks) and blanks[boundary] < tokens[item.start].start
 
+    def test_mod(item):
+        # R20's test module: a `mod` declaration with a `#[cfg(test)]` attribute.
+        index = item.start
+        while index < item.head:
+            if [token.text for token in tokens[index:index + 2]] == ["#", "["]:
+                close = matching[index + 1]
+                if is_test_cfg_attr(tokens[index + 2:close], test_support=False):
+                    return True
+                index = close + 1
+            else:
+                index += 1
+        return False
+
     def check_impl_members(item):
         # STD-12 R12: a blank line separates the methods of an impl.
         head = item.head + (tokens[item.head].text == "unsafe")
@@ -590,6 +604,10 @@ def check_layout(source):
                     previous.kind == item.kind and item.kind in ("header", "mod", "use")
                 ):
                     yield line, "R12 requires a blank line between items"
+                # STD-12@11 R12: a run of `mod x;` declarations has no blank line,
+                # but R20's `#[cfg(test)]` module may follow the run after one.
+                if blank and previous.kind == item.kind == "mod" and not test_mod(item):
+                    yield line, "R12 forbids a blank line inside a run of mod declarations"
 
             if item.kind == "use":
                 groups = use_groups(tokens, item, children)
