@@ -2,8 +2,8 @@
 title: Portrait — Overview
 owner: claude
 created_date: 2026-12-08
-updated_date: 2026-12-08
-last_validated: 2026-12-08
+updated_date: 2026-12-10
+last_validated: 2026-12-10
 status: Accepted
 stage: designing
 next: Build stage 1, the job and the file [ORB-34440]
@@ -80,9 +80,13 @@ Four points were settled as recommended. The reasons are in
    used one. The cheapest crew was not tried.
 3. **What a session sees.** The lines only, through the profile. The full portrait is
    printed by `scribe memory show portrait` to whoever runs it.
-4. **Sensitive content.** The rule memory already has, unchanged. A portrait never
-   keeps money, health or other people's details. It may describe a pattern of
-   behaviour that is unflattering, with its messages cited.
+4. **Sensitive content.** The rule memory already has, unchanged, checked by the same
+   model-free redactor and word lists. Those refuse a configured secret, a credential
+   shape, and a listed finance or sensitive-event word. They do not refuse a third party's
+   identifying details, or a health or money detail outside the lists: those are left to
+   the model's judgment and are not guaranteed
+   ([the decision](4_decisions.md#the-model-free-guarantee-covers-only-the-redactor-and-the-word-lists)).
+   It may describe a pattern of behaviour that is unflattering, with its messages cited.
 
 ## 5. At a glance
 
