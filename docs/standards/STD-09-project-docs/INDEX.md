@@ -39,6 +39,27 @@
 - R29 · review · Every project document that carries YAML frontmatter MUST carry `created_date` and `updated_date`, both formatted as `Y…
 - R30 · review · Where a document records when its commands, procedures or claims were last checked against the live system or code, tha…
 
+### Finding a page
+
+- R31 · local · `docs/README.md` MUST be the start page: a map of the project's subjects, with links to the pages about each.
+- R32 · local · A folder under `docs/` with three or more guides MUST have a `README.md` that lists them by subject.
+- R33 · local · The root README MUST link the start page, and so MUST the project's documentation website if it has one.
+
+### The page
+
+- R34 · local · A guide MUST name its reader and the question it answers, in the frontmatter keys `reader` and `question`.
+- R35 · local · The first sentence of a guide, after its title, MUST answer its question.
+- R36 · local · A guide or a record longer than 1,200 words MUST have a contents list before its first section, with a link to each `##…
+- R37 · review · A guide MUST put what most of its readers came for first.
+
+### The writing
+
+- R38 · review · A guide MUST explain or link each term its reader may not know, where the term first appears.
+- R39 · local · In a guide, a paragraph MUST be at most 80 words, a list item 60 and a table cell 40.
+- R40 · review · Text over a cap MUST be split, or moved under a heading of its own.
+- R41 · review · In a guide, three or more cases that share a form MUST be a table, one case to a row.
+- R42 · local · A new guide MUST meet §R34–R41.
+
 ### Changelog
 
 - R18 · review · A repository that ships releases MUST keep a `CHANGELOG.md` at its root that opens with an `## Unreleased` section, the…
@@ -53,7 +74,7 @@
 
 ### Runbooks
 
-- R24 · review · A runbook MUST cover one operator goal or one failure mode, MUST lead with the command, and MUST NOT carry a host inven…
+- R24 · review · A runbook MUST cover one operator goal or one failure mode.
 - R28 · review · A runbook file (excluding templates such as `_template.md`) MUST be named `RB-<nn>-<slug>.md`, where `nn` is a two-digi…
 
 ### Contributing and security

@@ -108,8 +108,9 @@ check = "review"
 state = "live"
 cluster = "Shared docs"
 added = { version = 2, date = "2026-11-25" }
+changed = { version = 7, date = "2026-12-10" }
 origin = "direction"
-refs = ["standard-9", "ORB-27809"]
+refs = ["standard-9", "ORB-27809", "ORB-34975"]
 check = "local"
 
 [R17]
@@ -145,6 +146,108 @@ changed = { version = 4, date = "2026-11-25" }
 origin = "direction"
 refs = ["standard-10", "ORB-28209"]
 check = "review"
+
+[R31]
+state = "live"
+cluster = "Finding a page"
+added = { version = 7, date = "2026-12-10" }
+origin = "direction"
+refs = ["ORB-34975"]
+check = "local"
+partial = true
+
+[R32]
+state = "live"
+cluster = "Finding a page"
+added = { version = 7, date = "2026-12-10" }
+origin = "direction"
+refs = ["ORB-34975"]
+check = "local"
+partial = true
+
+[R33]
+state = "live"
+cluster = "Finding a page"
+added = { version = 7, date = "2026-12-10" }
+origin = "direction"
+refs = ["ORB-34975"]
+check = "local"
+partial = true
+
+[R34]
+state = "live"
+cluster = "The page"
+added = { version = 7, date = "2026-12-10" }
+origin = "direction"
+refs = ["ORB-34975"]
+check = "local"
+partial = true
+
+[R35]
+state = "live"
+cluster = "The page"
+added = { version = 7, date = "2026-12-10" }
+origin = "direction"
+refs = ["ORB-34975"]
+check = "local"
+partial = true
+
+[R36]
+state = "live"
+cluster = "The page"
+added = { version = 7, date = "2026-12-10" }
+origin = "direction"
+refs = ["ORB-34975"]
+check = "local"
+
+[R37]
+state = "live"
+cluster = "The page"
+added = { version = 7, date = "2026-12-10" }
+origin = "direction"
+refs = ["ORB-34975"]
+check = "review"
+
+[R38]
+state = "live"
+cluster = "The writing"
+added = { version = 7, date = "2026-12-10" }
+origin = "direction"
+refs = ["ORB-34975"]
+check = "review"
+
+[R39]
+state = "live"
+cluster = "The writing"
+added = { version = 7, date = "2026-12-10" }
+origin = "direction"
+refs = ["ORB-34975"]
+check = "local"
+
+[R40]
+state = "live"
+cluster = "The writing"
+added = { version = 7, date = "2026-12-10" }
+origin = "direction"
+refs = ["ORB-34975"]
+check = "review"
+
+[R41]
+state = "live"
+cluster = "The writing"
+added = { version = 7, date = "2026-12-10" }
+origin = "direction"
+refs = ["ORB-34975"]
+check = "review"
+
+[R42]
+state = "live"
+cluster = "The writing"
+added = { version = 7, date = "2026-12-10" }
+origin = "direction"
+refs = ["ORB-34975"]
+check = "local"
+partial = true
 
 [R18]
 state = "live"
@@ -199,8 +302,9 @@ check = "review"
 state = "live"
 cluster = "Runbooks"
 added = { version = 2, date = "2026-11-25" }
+changed = { version = 7, date = "2026-12-10" }
 origin = "direction"
-refs = ["standard-9", "ORB-27809"]
+refs = ["standard-9", "ORB-27809", "ORB-34975"]
 check = "review"
 
 [R28]
