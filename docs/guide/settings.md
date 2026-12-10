@@ -72,10 +72,15 @@ non-empty `CLICOLOR_FORCE` overrides `TERM=dumb` and never overrides
 
 Exit status is 0 on success, 1 when a command fails and 2 on a usage error.
 `--json` is the contract in the
-[output spec](../design/0-scribe/specs/output-contract.md): a list is
-`{"<entries|sessions|proposals|tags|hits|transcripts|marks|items>": [...], "total": N, "truncated": false, "warnings": [...]}`
-(`mark list` uses `marks` and `group list` uses `items`),
-one record is an object, and an error in JSON mode is one `{"error", "code"}`
+[output spec](../design/0-scribe/specs/output-contract.md): list envelopes include
+`total`, `truncated` and `warnings` alongside a record array keyed by
+`entries`, `sessions`, `proposals`, `tags`, `hits`, `transcripts`, `marks` or
+`items` (`mark list` uses `marks`; `group list` uses `items`). `truncated` is
+true when fewer records are returned than `total`, and false otherwise. A
+default `search` adds `message_matches` only when stored messages match the
+filters but no visible entry or session does; see the
+[search message-hint condition in the output spec](../design/0-scribe/specs/output-contract.md#json-list-envelope).
+One record is an object, and an error in JSON mode is one `{"error", "code"}`
 object on stderr.
 
 ## Instructions and prompts
