@@ -101,6 +101,19 @@ if [[ ! -d "$case_dir/wt" ]]; then
   ok "plain: edits recovered" test "$(cat "$case_dir/restored/a")$(cat "$case_dir/restored/b")$(cat "$case_dir/restored/c")" = "a1b1new"
 fi
 
+# --- a worktree the script cannot back up is kept ---------------------------
+# An untracked nested repository cannot be saved as a patch.
+new_case backup-fails
+printf 'a1\n' >"$case_dir/wt/a"
+git init -q "$case_dir/wt/nested"
+out=""
+rc=0
+out=$(cd "$case_dir/repo" && TMPDIR="$case_dir/tmp" "$SCRIPT" --confirm 2>&1) || rc=$?
+ok "backup-fails: cleanup reports failure" test "$rc" -ne 0
+ok "backup-fails: the message names the worktree" grep -q 'failed to save uncommitted changes; keeping dirty worktree: .*/wt$' <<<"$out"
+ok "backup-fails: worktree and its edit kept" test "$(cat "$case_dir/wt/a")" = a1
+ok "backup-fails: no partial patch left" test -z "$(find "$case_dir/tmp" -name '*.patch')"
+
 if [[ "$fail" -ne 0 ]]; then
   exit 1
 fi
