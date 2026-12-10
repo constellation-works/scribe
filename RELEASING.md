@@ -41,7 +41,7 @@ Task work never edits `CHANGELOG.md` ([AGENTS.md](AGENTS.md)). A release-prepara
 
 - Rename the content of `## Unreleased` into `## <X.Y.Z> - <YYYY-MM-DD>` (the planned tag date) and keep an empty `## Unreleased` heading above it (STD-09 §R18).
 - Under it, `### Breaking` (minor bumps and the first release; one line each, ending in its migration as `X -> do Y`, STD-09 §R19) and `### Highlights` (3 to 6 user-facing items). Sections released before 0.4.0 keep their older headings.
-- It is a short consumer-facing note, not a commit log. Cite task IDs as pointers.
+- It is a short consumer-facing note, not a commit log. Entries carry no tracker ids: the project site's build refuses a page that has one, so keep them out of headings, lists and prose.
 - Released sections are frozen; never reflow them.
 
 ### 3. Align versions
