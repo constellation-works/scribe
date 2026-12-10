@@ -11,42 +11,66 @@ question: how do I put sessions in a group, and which session does scribe take a
 
 Type `/scribe group <slug>` in a session to join the open project group titled `<slug>`, which scribe creates first when it is absent.
 
-## Typed group lines
+## Join a group
 
-`/scribe group <slug>` creates an open
-`project` group titled `<slug>` in the working directory's project if absent and
-joins the calling session on an automatic seat: the first eight ID characters,
-then the full ID, then the first available numbered name. Numbered names use
-the first 116 ID characters plus `-2`, `-3`… (or the whole ID when shorter),
-so a 128-character ID of `a`s gets 116 `a`s plus `-2` when its short and full
-names are already taken. A join never displaces a seat and uses role `member`;
-when typed from another session, the command joins the existing open group
-(one group per session until `scribe group leave`; non-typed prompts are
-refused). `/scribe group add <slug> <session-id>...` adds only the named
-sessions to the group, creating it when absent. The session typing the line is
-included only when its ID is explicitly named. For each named session, scribe
-checks and reads a transcript on disk before storing its typed turns; if no
-transcript exists, the session gets membership only.
-If a present transcript fails its checks or cannot be read, the hook refuses
-the whole line before writing membership; it does not treat that transcript as
-absent. An unreadable Codex or Antigravity transcript also refuses the line. Claude
-Code skips lines that are not valid JSON, so a transcript with no parseable
-lines can still be added with zero typed turns. A session already in another
-group also refuses the whole line. It is a typed line only; there is no
-terminal command. Codex accepts the
-same `/scribe group <slug>`, `$scribe group <slug>`,
-`$scribe group add <slug> <session-id>...`, and skill mention link `[$scribe](.../scribe/SKILL.md) group <slug>` once the host
-rollout verifies the typed turn.
+Type `/scribe group <slug>` in a session to create an open `project` group titled `<slug>` in the working directory's project if absent and join the calling session on an automatic **seat** (the named slot a session holds in a group, with role `member`).
 
-## Who the caller is
+Typing `/scribe group <slug>` from another session joins the same existing open group. A session stays in one group at a time until it leaves with `scribe group leave`; non-typed prompts are refused.
 
-Inside Antigravity,
-`ANTIGRAVITY_CONVERSATION_ID` identifies the calling session for group
-commands. Group commands infer the caller from `CLAUDE_CODE_SESSION_ID`, then
-`CODEX_THREAD_ID`, then `ANTIGRAVITY_CONVERSATION_ID`. An explicit
-`--provider` selects only that provider's session variable and does not fall
-back.
+An agent joining from the CLI can pick a seat name directly:
 
 ```sh
 scribe group join <group> --as reviewer --author aide
 ```
+
+## Add past sessions to a group
+
+Type `/scribe group add <slug> <session-id>...` to add only the named sessions to `<slug>`, creating the group when absent. The session where you type the line is included only when its ID is explicitly named. This is a typed line only; there is no terminal command for it.
+
+For each named session, scribe checks and reads a transcript on disk before storing its typed turns. If no transcript exists on disk, the session receives membership only.
+
+## Codex forms
+
+Once the host rollout (Codex's session transcript file; see [Codex](codex.md)) verifies the typed turn, Codex accepts four forms:
+
+| Form | What it does |
+| --- | --- |
+| `/scribe group <slug>` | Joins the calling session to `<slug>`. |
+| `$scribe group <slug>` | Joins the calling session to `<slug>`. |
+| `$scribe group add <slug> <session-id>...` | Adds the named sessions to `<slug>`. |
+| `[$scribe](.../scribe/SKILL.md) group <slug>` | Joins the calling session via a skill mention link. |
+
+## Automatic seats
+
+A typed join never displaces an existing seat and always uses role `member`. Scribe chooses the first free seat name in this order:
+
+| Order | Seat name tried |
+| --- | --- |
+| 1 | The first eight characters of the session ID. |
+| 2 | The full session ID. |
+| 3 | The first available numbered name: the first 116 ID characters (or the whole ID when shorter) plus `-2`, `-3`, and so on. |
+
+For example, a 128-character ID of `a`s gets 116 `a`s plus `-2` when its short and full names are already taken.
+
+## Transcript checks and refusals
+
+When `/scribe group add` hits an unreadable transcript or membership conflict, it refuses the whole line before writing any membership:
+
+| Case | Outcome |
+| --- | --- |
+| Present transcript fails checks or cannot be read | Refuses the whole line; never treated as absent. |
+| Unreadable Codex or Antigravity transcript | Refuses the whole line. |
+| Claude Code transcript with invalid JSON lines | Skips invalid lines; a file with no parseable lines still adds with zero typed turns. |
+| A named session is already in another group | Refuses the whole line. |
+
+## Who the caller is
+
+Group CLI commands infer the calling session from environment variables in this order:
+
+| Order | Environment variable | Provider |
+| --- | --- | --- |
+| 1 | `CLAUDE_CODE_SESSION_ID` | Claude Code |
+| 2 | `CODEX_THREAD_ID` | Codex |
+| 3 | `ANTIGRAVITY_CONVERSATION_ID` | Antigravity |
+
+Inside Antigravity, `ANTIGRAVITY_CONVERSATION_ID` identifies the calling session for group commands. Passing an explicit `--provider` selects only that provider's session variable and does not fall back to the others.

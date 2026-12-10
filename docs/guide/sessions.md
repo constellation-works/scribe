@@ -2,7 +2,7 @@
 type: guide
 summary: Catalog a session, run a pass over it, switch it off and on, and carry it on in another with handoff and link controls.
 created_date: 2026-12-09
-updated_date: 2026-12-09
+updated_date: 2026-12-10
 reader: someone who wants scribe to keep a record of a chat session
 question: how do I catalog a session, run a pass, deactivate or activate it, and link it to another?
 ---
@@ -13,37 +13,39 @@ Type `/scribe on` in Claude Code or Antigravity, or `$scribe on` in Codex, to ca
 
 ## Catalog a session and run a pass
 
-`/scribe on` in Claude Code or Antigravity, or an exact `$scribe on` in Codex,
-catalogs that session. Antigravity's typed controls are
-`/scribe on|off|status|group|catalog|continue` ([Antigravity package](antigravity.md#antigravity-package)).
-The Orbit job `scribe-session-pass` writes records for due sessions and
-checks the tails of switched-on sessions for turns the hooks missed. It
-proposes qualifying claims from your turns. `scribe session pass` settles
-empty or unchanged windows and points you to the job when it finds new work.
+Type `/scribe on` in Claude Code or Antigravity, or an exact `$scribe on` in Codex, to opt the current session into cataloging. Antigravity's typed controls are `/scribe on|off|status|group|catalog|continue` ([Antigravity package](antigravity.md#antigravity-package)).
+
+A **session pass** reads a switched-on session's transcript, writes its catalog record, checks its tail for turns hooks missed, and proposes qualifying claims from your turns. The Orbit job `scribe-session-pass` runs passes for due sessions (Orbit is the job runner for scribe's model steps).
+
+Running `scribe session pass` by hand settles empty or unchanged windows and points you to the Orbit job when it finds new work.
 
 ## Typed controls and links
 
-A prompt whose first line is `/scribe on`, `/scribe off` or `/scribe status`
-is answered by `UserPromptSubmit` and never reaches the model. So are
-`/scribe on --from <id>`, `/scribe link <id> [--type continues]`, `/scribe catalog <id>`,
-and `/scribe group <slug>` (also `/scribe:scribe …`). The link forms connect
-this session to the one it was spawned from or continues, and refuse an
-unknown id, a self-link or a cycle.
+A prompt whose first line is a `/scribe` control (or `/scribe:scribe …`) is answered by the `UserPromptSubmit` hook (the hook your coding tool runs when you submit a prompt) and never reaches the model.
+
+| Typed line | What it does |
+| --- | --- |
+| `/scribe on` | Starts cataloging this session. |
+| `/scribe off` | Stops cataloging this session; existing records stay. |
+| `/scribe status` | Reports whether cataloging is on or off. |
+| `/scribe on --from <id>` | Starts cataloging and links this session to the one it was spawned from. |
+| `/scribe link <id> [--type continues]` | Connects this session to the one it was spawned from or continues. |
+| `/scribe catalog <id>` | Requests cataloging for a past session by id. |
+| `/scribe group <slug>` | Joins or opens a [session group](groups.md) titled `<slug>`. |
+
+The link forms (`/scribe on --from <id>` and `/scribe link <id>`) refuse an unknown id, a self-link, or a cycle.
 
 ## Handoff after a clear
 
-After a desktop clear, the transcript names
-the previous session. When its newest active handoff has mode `continue`, the
-hook puts that body before the brief, carries the recording switch and writes
-a `continues` link. If the ancestry is missing, type
-`/scribe continue <handoff-id>`. A `new` handoff starts with the ordinary
-brief. Orbit runs session distillation when a pass needs it.
+A **handoff** is an agent-written summary entry that lets the next session pick up where the previous one stopped. After a desktop clear, the new transcript names the previous session.
+
+When that session's newest active handoff has mode `continue`, the `SessionStart` hook places its body before the brief (the summary injected at session start), carries over the recording switch, and writes a `continues` link.
+
+If the session ancestry is missing, type `/scribe continue <handoff-id>` to apply the handoff manually. A handoff with mode `new` starts with the ordinary brief instead. Orbit runs session distillation (turning transcript windows into structured records) when a pass needs it.
 
 ## Deactivate and activate
 
-The scan also deactivates sessions with no messages for
-`[sessions] inactive_after_days` (the default named in `scribe consistency scan
---help`). By hand:
+`scribe consistency scan` (the review check for stale records) automatically deactivates sessions with no messages for `[sessions] inactive_after_days` (the default is named in `scribe consistency scan --help`). To change a session's active state by hand:
 
 ```sh
 scribe session deactivate <id> --author opus --reason 'the feature was removed'
