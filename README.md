@@ -51,7 +51,6 @@ scribe entry list --tag preferences --status active
 3. Read the page from `scribe brief`. An empty data directory still prints it.
 4. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
 5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.
-6. Later, `scribe update` installs the newest release (through npm when npm installed it, and only over a binary npm or the installer put there) and converges the project's skill and hooks; `scribe update --check` only reports. See the [guide](docs/guide.md#update).
 
 <details>
 <summary>Install without npm</summary>
@@ -109,6 +108,7 @@ Audited mutating commands that reach admission leave audit lines in `audit.jsonl
 
 ## Learn more
 
+- [Documentation index](docs/INDEX.md) — every repository document and its summary.
 - [Guide](docs/guide.md) — Claude Code, Codex, Antigravity and Orbit install, the commands, and the data directory.
 - [Development](docs/development.md) — where the repository came from, its layout, and the local gates.
 - [Overview](docs/design/0-scribe/1_overview.md) — what scribe is for.
@@ -116,7 +116,7 @@ Audited mutating commands that reach admission leave audit lines in `audit.jsonl
 - [Store and configuration](docs/design/0-scribe/specs/store.md) — directory layout and every config key.
 - [Catchers](docs/design/0-scribe/specs/catchers.md) — what a session pass keeps.
 - [Output contract](docs/design/0-scribe/specs/output-contract.md) — JSON shapes, streams and exit status.
-- [Architecture](ARCHITECTURE.md) — crate layers and what may call what.
+- [Architecture](ARCHITECTURE.md) — crate layers, dependency rules and component pages.
 - [Architecture spec](docs/design/0-scribe/specs/architecture.md) — the approved layout by app, amended to match the tree as built.
 - [Changelog](CHANGELOG.md) — notable changes.
 - [Releasing](RELEASING.md) — how a release is prepared, tagged and promoted.
@@ -126,7 +126,7 @@ Audited mutating commands that reach admission leave audit lines in `audit.jsonl
 
 ## Contributing
 
-Working rules and gates are in [AGENTS.md](AGENTS.md). Before review, `make ci-fast`, `make ci-lint` and `make goldens` pass; `make ci` is the full run.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and required checks, and [AGENTS.md](AGENTS.md) for agent rules. Report security issues through [SECURITY.md](SECURITY.md).
 
 ## Licence
 

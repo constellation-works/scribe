@@ -1,6 +1,8 @@
 ---
 type: design
 summary: "Spec: catchers — the [tags.<tag>.capture] fields (from, route, triggers, criteria, not, max_open), how the session pass applies them, the shipped preferences, standard and rule catchers, and example catchers (orbit, todo, issue, idea) that are config only"
+created_date: 2026-11-21
+updated_date: 2026-12-08
 last_validated: 2026-12-09
 ---
 

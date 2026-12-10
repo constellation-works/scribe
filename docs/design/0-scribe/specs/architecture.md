@@ -1,6 +1,8 @@
 ---
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
+created_date: 2026-11-24
+updated_date: 2026-12-09
 last_validated: 2026-12-05
 ---
 
@@ -360,7 +362,7 @@ so hooks can acquire it outside a database transaction.
   `check_*`, a limit or constant that belongs to a flow (window sizes, retry
   counts), or anything that reads the clock.
 - **Unit order (STD-02 R39).** Each unit imports only lower units:
-  `contracts < error < digest, redact < driver < codec < repository < legacy < store`.
+  `contract < error < digest, redact < driver < codec < repository < legacy < store`.
   Digest and redaction share a level. Only `driver/sqlite/` uses the SQLite
   libraries. The codec converts records and bytes without I/O. The
   repositories use the driver's types for database access. The legacy importer

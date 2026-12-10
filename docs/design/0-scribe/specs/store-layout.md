@@ -1,6 +1,8 @@
 ---
 type: design
 summary: "Spec (built; all ten slices complete): scribe-store's db/ is split into driver/, codec/, repository/, legacy/ and store/, following the store layout of rust-cli-template; each record's SQL joins its handle and the methods of Store behind it fold in, leaving Store, Snapshot and Tx; the file-by-file mapping, the import order and the ten slices"
+created_date: 2026-12-05
+updated_date: 2026-12-09
 last_validated: 2026-12-05
 ---
 
@@ -100,7 +102,7 @@ chooses its files.
 
 The top-level units import only earlier ones (STD-02 R39):
 
-`contracts < error < digest, redact < driver < codec < repository < legacy < store`
+`contract < error < digest, redact < driver < codec < repository < legacy < store`
 
 - **`driver/`** sets a storage mechanism up and returns a handle. It holds no record query.
   Only `driver/sqlite/` names `cw_sqlite` or `rusqlite`, and a statement that changes the

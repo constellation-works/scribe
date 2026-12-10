@@ -98,6 +98,82 @@ printf '## `fixture` — Fixture crate\n' >"$architecture_map_clean/ARCHITECTURE
 architecture_map_expect pass bash "$architecture_map_clean" "a clean map under bash"
 architecture_map_expect pass sh "$architecture_map_clean" "a clean map under sh"
 
+# Multi-crate split architecture map (STD-09 R21, R23): root ARCHITECTURE.md
+# defers to docs/architecture/README.md and docs/architecture/<crate>.md.
+arch_split_tree() { # arch_split_tree <name>
+  local root="$work/$1"
+  mkdir -p "$root/scripts" "$root/docs/architecture" \
+    "$root/crates/alpha/src" "$root/crates/beta/src"
+  cp "$GATES/check-architecture-map.sh" "$root/scripts/"
+  cat >"$root/Cargo.toml" <<'TOML'
+[workspace]
+members = ["crates/alpha", "crates/beta"]
+resolver = "2"
+TOML
+  printf '[package]\nname = "alpha"\nversion = "0.1.0"\nedition = "2024"\n' >"$root/crates/alpha/Cargo.toml"
+  printf '[package]\nname = "beta"\nversion = "0.1.0"\nedition = "2024"\n' >"$root/crates/beta/Cargo.toml"
+  printf '//! Alpha crate.\npub mod core;\n' >"$root/crates/alpha/src/lib.rs"
+  printf '//! Alpha core module.\n' >"$root/crates/alpha/src/core.rs"
+  printf '//! Beta crate.\n' >"$root/crates/beta/src/lib.rs"
+  cat >"$root/ARCHITECTURE.md" <<'MD'
+# Architecture
+- [alpha](docs/architecture/alpha.md)
+- [beta](docs/architecture/beta.md)
+MD
+  cat >"$root/docs/architecture/README.md" <<'MD'
+# Architecture overview
+- [alpha](alpha.md)
+- [beta](beta.md)
+MD
+  cat >"$root/docs/architecture/alpha.md" <<'MD'
+# alpha
+## What it owns
+Alpha.
+## Main modules
+```
+core.rs  alpha core
+```
+## Dependencies
+None.
+## Entry points
+`crates/alpha/src/lib.rs`
+MD
+  cat >"$root/docs/architecture/beta.md" <<'MD'
+# beta
+## What it owns
+Beta.
+## Main modules
+`lib.rs`
+## Dependencies
+None.
+## Entry points
+`crates/beta/src/lib.rs`
+MD
+}
+
+arch_split_tree arch-split-clean
+architecture_map_expect pass bash "$work/arch-split-clean" "a clean split multi-crate architecture map"
+
+arch_split_tree arch-split-no-page
+rm "$work/arch-split-no-page/docs/architecture/beta.md"
+architecture_map_expect fail bash "$work/arch-split-no-page" "a split map missing a component page"
+
+arch_split_tree arch-split-no-link
+printf '# Architecture\n- [alpha](docs/architecture/alpha.md)\n' >"$work/arch-split-no-link/ARCHITECTURE.md"
+architecture_map_expect fail bash "$work/arch-split-no-link" "a split map whose ARCHITECTURE.md omits a component link"
+
+arch_split_tree arch-split-no-readme
+rm "$work/arch-split-no-readme/docs/architecture/README.md"
+architecture_map_expect fail bash "$work/arch-split-no-readme" "a multi-crate split map missing docs/architecture/README.md"
+
+arch_split_tree arch-split-missing-section
+printf '# alpha\n## What it owns\nAlpha.\n## Main modules\n`core.rs`\n' >"$work/arch-split-missing-section/docs/architecture/alpha.md"
+architecture_map_expect fail bash "$work/arch-split-missing-section" "a component page missing required STD-09 R23 sections"
+
+arch_split_tree arch-split-missing-mod
+sed -i.bak 's/core\.rs/other/' "$work/arch-split-missing-mod/docs/architecture/alpha.md"
+architecture_map_expect fail bash "$work/arch-split-missing-mod" "a component page omitting a top-level module"
+
 # --- check-source-style.sh: STD-12 R26 ----------------------------------
 style_one_level="$work/style-one-level"
 mkdir -p "$style_one_level/crates/scribe-core/src/app/session"
@@ -2735,6 +2811,86 @@ expect fail check-readme-link.py "$(readme_with readme-escapes-root '[x](../outs
 expect fail check-readme-link.py "$(readme_with readme-live-after-code-span '```x``` [y](docs/missing.md)')" \
   "a live link after a triple-backtick code span on the same line"
 expect fail check-readme-link.py "$(tree readme-absent)" "a repository with no README.md"
+
+# STD-09 R17: extend link and anchor checks to covered root and docs/ Markdown.
+docs_clean=$(readme docs-links-clean <<<"$readme_clean")
+mkdir -p "$docs_clean/docs/design/0-scribe" "$docs_clean/docs/standards/STD-09" "$docs_clean/docs/design/_templates"
+printf -- '---\ntype: policy\nsummary: Contributing.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\nSee [guide](docs/guide.md#install) and [README](README.md#scribe).\n' >"$docs_clean/CONTRIBUTING.md"
+printf '## Install\n\nBack to [README](../README.md#scribe) and [design](design/0-scribe/1_overview.md#overview).\n' >"$docs_clean/docs/guide.md"
+printf '# Overview\n\nUp to [guide](../../guide.md#install).\n' >"$docs_clean/docs/design/0-scribe/1_overview.md"
+# Excluded files (CHANGELOG without frontmatter, docs/standards/, docs/design/_templates/) do not fail.
+printf '# Changelog\n\n[frozen](docs/missing.md)\n' >"$docs_clean/CHANGELOG.md"
+printf '[waived](missing.md)\n' >"$docs_clean/docs/standards/STD-09/STD-09.md"
+printf '[template](../../../crates/missing)\n' >"$docs_clean/docs/design/_templates/1_overview.md"
+expect pass check-readme-link.py "$docs_clean" "covered root and docs files whose relative links and anchors resolve"
+
+docs_bad_link=$(readme docs-bad-link <<<"$readme_clean")
+printf '## Install\n\nBroken [link](missing.md).\n' >"$docs_bad_link/docs/guide.md"
+expect fail check-readme-link.py "$docs_bad_link" "a broken relative link inside docs/"
+
+docs_bad_anchor=$(readme docs-bad-anchor <<<"$readme_clean")
+printf '## Install\n\nBroken [anchor](../README.md#no-such-anchor).\n' >"$docs_bad_anchor/docs/guide.md"
+expect fail check-readme-link.py "$docs_bad_anchor" "a broken heading anchor inside docs/"
+
+docs_escapes=$(readme docs-escapes <<<"$readme_clean")
+printf '## Install\n\nEscape [outside](../../outside-target.md).\n' >"$docs_escapes/docs/guide.md"
+expect fail check-readme-link.py "$docs_escapes" "a link in docs/ that escapes the repository root"
+
+docs_root_bad=$(readme docs-root-bad <<<"$readme_clean")
+printf '# Contributing\n\nBroken [link](docs/missing.md).\n' >"$docs_root_bad/CONTRIBUTING.md"
+expect fail check-readme-link.py "$docs_root_bad" "a broken relative link in a covered root doc"
+
+# --- generate-docs-index.py: STD-09 R15, R16, R29 ------------------------
+docs_index_tree() { # docs_index_tree <name>
+  local root="$work/$1"
+  mkdir -p "$root/docs/design/0-scribe" "$root/docs/standards/STD-09" "$root/docs/design/_templates"
+  printf '# README\n' >"$root/README.md"
+  printf '# AGENTS\n' >"$root/AGENTS.md"
+  printf '# Changelog\n' >"$root/CHANGELOG.md"
+  printf -- '---\ntype: policy\nsummary: Contributing rules.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Contributing\n' >"$root/CONTRIBUTING.md"
+  printf -- '---\ntype: design\nsummary: Feature board.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Feature board\n' >"$root/docs/design/FEATURES.md"
+  printf -- '---\ntype: guide\nsummary: Using the tool.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Guide\n' >"$root/docs/guide.md"
+  printf -- '---\ntype: design\nsummary: Feature doc omitted from index.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Feature\n' >"$root/docs/design/0-scribe/1_overview.md"
+  printf '# Standard\n' >"$root/docs/standards/STD-09/STD-09.md"
+  python3 "$GATES/generate-docs-index.py" "$root"
+}
+expect_docs_index() { # expect_docs_index <pass|fail> <tree> <what>
+  n=$((n + 1))
+  local got=pass
+  python3 "$GATES/generate-docs-index.py" --check "$2" >"$work/out" 2>&1 || got=fail
+  if [[ "$got" != "$1" ]]; then
+    echo "check-gate: FAIL: generate-docs-index.py --check on $3: expected $1, got $got" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+}
+
+docs_index_tree docs-index-clean
+expect_docs_index pass "$work/docs-index-clean" "a freshly generated docs/INDEX.md"
+if grep -Fq "0-scribe" "$work/docs-index-clean/docs/INDEX.md"; then
+  echo "check-gate: FAIL: generated docs/INDEX.md included a feature design folder" >&2
+  fail=1
+fi
+if [ "$(grep -c "FEATURES.md" "$work/docs-index-clean/docs/INDEX.md")" -ne 1 ]; then
+  echo "check-gate: FAIL: generated docs/INDEX.md did not link FEATURES.md exactly once" >&2
+  fail=1
+fi
+
+docs_index_tree docs-index-stale
+printf '\n# Extra\n' >>"$work/docs-index-stale/docs/INDEX.md"
+expect_docs_index fail "$work/docs-index-stale" "a stale docs/INDEX.md"
+
+docs_index_tree docs-index-missing-fm
+printf '# No frontmatter\n' >"$work/docs-index-missing-fm/docs/guide.md"
+expect_docs_index fail "$work/docs-index-missing-fm" "a covered doc missing frontmatter"
+
+docs_index_tree docs-index-legacy-key
+printf -- '---\ntype: guide\nsummary: Guide.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\nlast_updated: 2026-12-09\n---\n\n# Guide\n' >"$work/docs-index-legacy-key/docs/guide.md"
+expect_docs_index fail "$work/docs-index-legacy-key" "a covered doc carrying legacy last_updated"
+
+docs_index_tree docs-index-two-sentences
+printf -- '---\ntype: guide\nsummary: First sentence. Second sentence.\ncreated_date: 2026-12-09\nupdated_date: 2026-12-09\n---\n\n# Guide\n' >"$work/docs-index-two-sentences/docs/guide.md"
+expect_docs_index fail "$work/docs-index-two-sentences" "a covered doc with a two-sentence summary"
 
 # --- check-store-format-claim.py: marked current-format claims in the store spec ---
 # format_tree <name> <FORMAT>: a fixture root whose codec/mod.rs declares FORMAT

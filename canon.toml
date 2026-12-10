@@ -129,67 +129,11 @@ scope = "live forgets call legacy/forget.rs to erase imported archive rows"
 # --- Debts ---
 
 [[adopt.deviation]]
-rule = "STD-09@6 §R8"
-decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
-kind = "debt"
-scope = "README.md Quick start currently lists 6 numbered steps instead of at most 5"
-until = "ORB-34213"
-
-[[adopt.deviation]]
 rule = "STD-09@6 §R15"
 decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
 kind = "debt"
-scope = "root and docs/ project Markdown files lacking type and one-sentence summary YAML frontmatter"
-until = "ORB-34213"
-
-[[adopt.deviation]]
-rule = "STD-09@6 §R16"
-decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
-kind = "debt"
-scope = "generated docs/INDEX.md and CI regeneration check are not yet added"
-until = "ORB-34213"
-
-[[adopt.deviation]]
-rule = "STD-09@6 §R17"
-decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
-kind = "debt"
-scope = "CI link/anchor checking currently covers README.md only rather than all root and docs/ Markdown files"
-until = "ORB-34213"
-
-[[adopt.deviation]]
-rule = "STD-09@6 §R21"
-decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
-kind = "debt"
-scope = "ARCHITECTURE.md holds full per-component details instead of a slim overview deferring to docs/architecture/"
-until = "ORB-34213"
-
-[[adopt.deviation]]
-rule = "STD-09@6 §R23"
-decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
-kind = "debt"
-scope = "docs/architecture/README.md and per-component docs/architecture/<component>.md pages do not exist yet"
-until = "ORB-34213"
-
-[[adopt.deviation]]
-rule = "STD-09@6 §R25"
-decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
-kind = "debt"
-scope = "root SECURITY.md does not exist yet"
-until = "ORB-34213"
-
-[[adopt.deviation]]
-rule = "STD-09@6 §R26"
-decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
-kind = "debt"
-scope = "root CONTRIBUTING.md does not exist yet"
-until = "ORB-34213"
-
-[[adopt.deviation]]
-rule = "STD-09@6 §R29"
-decision = "docs/design/0-scribe/4_decisions.md#scribe-adopts-format-2-canon-profile-std-084-and-std-096-and-reconciles-deviations"
-kind = "debt"
-scope = "existing project docs missing created_date/updated_date or using legacy last_updated frontmatter"
-until = "ORB-34213"
+scope = "CHANGELOG.md lacks type and one-sentence summary YAML frontmatter until release preparation compiles it"
+until = "2027-01-09"
 
 [[adopt.deviation]]
 rule = "STD-12@4 §R1"
