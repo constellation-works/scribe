@@ -5554,6 +5554,114 @@ SOURCE
 EOF
 script_style pass "$root" "heredocs belong to their own commands"
 
+root=$(script_tree script-heredoc-substitution-clean)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+value=$(cat <<'TEXT'
+it's fine
+x=1
+TEXT
+)
+echo "hello
+world" && cat <<'TEXT'
+x=1
+TEXT
+END_FIXTURE
+script_style pass "$root" "non-Python substitution and multiline quote heredocs"
+
+root=$(script_tree script-heredoc-substitution-later-binding)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+value=$(cat <<'TEXT'
+it's fine
+TEXT
+)
+x=1
+END_FIXTURE
+script_style fail "$root" "binding after a substitution heredoc" \
+  'scripts/clean.sh:24: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-quote-later-binding)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+echo "hello
+world" && cat <<'TEXT'
+it's fine
+TEXT
+x=1
+END_FIXTURE
+script_style fail "$root" "binding after a multiline quote heredoc" \
+  'scripts/clean.sh:24: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-quote-python)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+echo "hello
+world" && python3 - <<'PY'
+x = 1
+PY
+END_FIXTURE
+script_style fail "$root" "Python after a closing multiline quote" \
+  'scripts/clean.sh:22: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-substitution-order)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+cat <<'FIRST' <(python3 - <<'SECOND'
+it's fine
+FIRST
+x = 1
+SECOND
+)
+END_FIXTURE
+script_style fail "$root" "outer and nested heredocs retain source order" \
+  'scripts/clean.sh:23: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-command-substitution)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+value=$(python3 - <<'PY'
+x = 1
+PY
+)
+END_FIXTURE
+script_style fail "$root" "Python in a command substitution" \
+  'scripts/clean.sh:21: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-input-substitution)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+while IFS= read -r line; do :; done < <(python3 -IB - <<'PY' 3<<<"$metadata"
+x = 1
+PY
+)
+END_FIXTURE
+script_style fail "$root" "Python in an input process substitution" \
+  'scripts/clean.sh:21: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-output-substitution)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+cat > >(python3 - <<'PY'
+x = 1
+PY
+)
+END_FIXTURE
+script_style fail "$root" "Python in an output process substitution" \
+  'scripts/clean.sh:21: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-substitution-r4)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+value=$(python3 - <<'PY'
+def first():
+    pass
+def second():
+    pass
+PY
+)
+END_FIXTURE
+script_style fail "$root" "Python spacing in a substitution" \
+  'scripts/clean.sh:23: script-style: STD-12 R4'
+
+root=$(script_tree script-heredoc-substitution-r5)
+printf "value=\$(python3 - <<'PY'\n" >>"$root/scripts/clean.sh"
+printf 'descriptive = "%s" + "suffix"\n' "$(r13_fill 100)" >>"$root/scripts/clean.sh"
+printf 'PY\n)\n' >>"$root/scripts/clean.sh"
+script_style fail "$root" "Python width in a substitution" \
+  'scripts/clean.sh:21: script-style: STD-12 R5'
+
 root=$(script_tree script-py-blank)
 printf 'def third():\n    return 3\n' >>"$root/scripts/clean.py"
 printf 'def fourth():\n    return 4\n' >>"$root/scripts/clean.py"

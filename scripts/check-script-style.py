@@ -622,15 +622,24 @@ def scan_shell(lines):
         opens_in_quote = quote is not None
         code, quote = blank_shell_line(line, quote)
         shell_code.append((index + 1, code, opens_in_quote))
-        heredocs = shell_heredocs(line, code)
+        heredocs = shell_heredocs(line, code, opens_in_quote)
         start = index + 1
     return shell_code, embedded
 
 
-def shell_heredocs(line, code):
+def shell_heredocs(line, code, opens_in_quote=False):
     """Associate heredocs with the command word in their simple command."""
+    if opens_in_quote:
+        closing = next((index for index, char in enumerate(code) if char in "'\""), len(code))
+        code = " " * min(closing + 1, len(code)) + code[closing + 1 :]
+    return [heredoc for _, heredoc in sorted(shell_heredocs_at_positions(line, code))]
+
+
+def shell_heredocs_at_positions(line, code):
+    """Collect heredocs with positions so nested substitutions retain source order."""
     heredocs = []
     pending = []
+    subcommands = []
     command = None
     index = 0
     while index < len(code):
@@ -654,9 +663,9 @@ def shell_heredocs(line, code):
                 index = redir.end()
                 while index < len(code) and code[index] in " \t":
                     index += 1
-                index = consume_redirection_target(line, index, [])
+                index = consume_redirection_target(code, index, subcommands)
             continue
-        word, end = read_shell_word(line, index, [])
+        word, end = read_shell_word(code, index, subcommands)
         if end == index:
             index += 1
             continue
@@ -665,14 +674,27 @@ def shell_heredocs(line, code):
                 command = word
         index = end
     heredocs.extend((match, command, stdin) for match, stdin in pending)
-    return [
+    found = [
         (
-            match.group(2),
-            line[match.start() :].startswith("<<-"),
-            stdin and bool(match.group(1)) and bool(command and PYTHON_COMMAND.fullmatch(command)),
+            match.start(),
+            (
+                match.group(2),
+                line[match.start() :].startswith("<<-"),
+                stdin
+                and bool(match.group(1))
+                and bool(command and PYTHON_COMMAND.fullmatch(command)),
+            ),
         )
         for match, command, stdin in heredocs
     ]
+    for offset, subcommand in subcommands:
+        found.extend(
+            (offset + position, heredoc)
+            for position, heredoc in shell_heredocs_at_positions(
+                line[offset : offset + len(subcommand)], subcommand
+            )
+        )
+    return found
 
 
 def blank_shell_line(line, quote):
