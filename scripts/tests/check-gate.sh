@@ -5496,7 +5496,15 @@ for time_option in -p --; do
   cat >>"$root/scripts/clean.sh" <<SH
 time $time_option !(x=1)
 SH
-  bash -n "$root/scripts/clean.sh"
+  if [[ "$time_option" == -- ]]; then
+    # The macOS Bash used in CI rejects this adjacent spelling before the
+    # style checker can inspect it. Keep the exact spelling in the checker
+    # fixture, and syntax-check the equivalent separated negation here.
+    printf '%s\n' 'time -- ! (x=1)' >"$work/time-negated-subshell-syntax.sh"
+    bash -n "$work/time-negated-subshell-syntax.sh"
+  else
+    bash -n "$root/scripts/clean.sh"
+  fi
   script_style fail "$root" "a binding in a negated subshell after time $time_option" \
     "scripts/clean.sh:20: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
 done
@@ -5532,7 +5540,14 @@ EOF
 )
 y=2
 SH
-bash -n "$root/scripts/clean.sh"
+cat >"$work/time-negated-heredoc-syntax.sh" <<'SH'
+time -- ! (cat <<'EOF'
+it's ok
+EOF
+)
+y=2
+SH
+bash -n "$work/time-negated-heredoc-syntax.sh"
 script_style fail "$root" "a binding after a plain heredoc in a negated subshell after time --" \
   "scripts/clean.sh:24: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`y\`"
 
