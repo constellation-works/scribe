@@ -5771,17 +5771,96 @@ END_FIXTURE
 script_style fail "$root" "Python after a closing multiline quote" \
   'scripts/clean.sh:22: script-style: STD-12 R2'
 
-root=$(script_tree script-heredoc-substitution-order)
+bash_syntax_clean() { # bash_syntax_clean <script> <what>
+  case_count=$((case_count + 1))
+  if ! bash -n "$1" >"$work/out" 2>&1 || [[ -s "$work/out" ]]; then
+    echo "check-gate: FAIL: bash -n warned or failed on $2" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+}
+
+root=$(script_tree script-heredoc-nested-clean)
 cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
-cat <<'FIRST' <(python3 - <<'SECOND'
-it's fine
-FIRST
+
+INNER() {
+  :
+}
+
+result=$(cat <<'OUTER' <(python3 - <<'INNER'
+print("inner body")
+INNER
+)
+plain outer body
+OUTER
+)
+printf '%s\n' "$result"
+INNER
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" "nested inner and outer heredocs (clean)"
+case_count=$((case_count + 1))
+if ! bash "$root/scripts/clean.sh" >"$work/out" 2>"$work/err" ||
+  [[ -s "$work/err" ]] ||
+  ! grep -Fqx 'inner body' "$work/out"; then
+  echo "check-gate: FAIL: nested heredoc clean fixture did not run cleanly" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  sed 's/^/  | /' "$work/err" >&2
+  fail=1
+fi
+script_style pass "$root" "nested inner and outer heredocs with clean Python"
+
+root=$(script_tree script-heredoc-nested-violation)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+
+INNER() {
+  :
+}
+
+result=$(cat <<'OUTER' <(python3 - <<'INNER'
 x = 1
+INNER
+)
+plain outer body
+OUTER
+)
+printf '%s\n' "$result"
+INNER
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" "nested inner and outer heredocs (R2 violation)"
+script_style fail "$root" "nested inner Python binding before outer heredoc" \
+  'scripts/clean.sh:26: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-nested-subsequent-shell)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+result=$(cat <<'OUTER' <(python3 - <<'INNER'
+print("inner body")
+INNER
+)
+plain outer body
+OUTER
+)
+y=1
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" "nested heredocs with subsequent shell binding"
+script_style fail "$root" "subsequent shell binding after nested heredocs" \
+  'scripts/clean.sh:27: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-nested-multi)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+cat <<'OUTER' <(python3 - <<'FIRST'
+print("first")
+FIRST
+) <(python3 - <<'SECOND'
+k = 2
 SECOND
 )
+plain outer body
+OUTER
 END_FIXTURE
-script_style fail "$root" "outer and nested heredocs retain source order" \
-  'scripts/clean.sh:23: script-style: STD-12 R2'
+bash_syntax_clean "$root/scripts/clean.sh" \
+  "multiple nested process substitutions before outer heredoc"
+script_style fail "$root" "second nested process substitution Python binding" \
+  'scripts/clean.sh:24: script-style: STD-12 R2'
 
 root=$(script_tree script-heredoc-command-substitution)
 cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
