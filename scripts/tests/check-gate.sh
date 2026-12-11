@@ -5378,6 +5378,42 @@ root=$(script_tree script-sh-indented-local)
 printf '\nindented_local() {\n  local whole=1 x=2\n}\n' >>"$root/scripts/clean.sh"
 script_style fail "$root" "an indented multi-name local binding" \
   "scripts/clean.sh:22: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+root=$(script_tree script-sh-amper-read)
+printf '\nread -r &>/dev/null x <<< "hello"\n' >>"$root/scripts/clean.sh"
+script_style fail "$root" "a one-letter read operand after &>" \
+  "scripts/clean.sh:21: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+root=$(script_tree script-sh-amper-read-append)
+printf '\nread -r &>>/dev/null x <<< "hello"\n' >>"$root/scripts/clean.sh"
+script_style fail "$root" "a one-letter read operand after &>>" \
+  "scripts/clean.sh:21: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+root=$(script_tree script-sh-amper-local)
+printf '\nprobe_amper() {\n  local &>/dev/null x\n}\n' >>"$root/scripts/clean.sh"
+script_style fail "$root" "a one-letter local operand after &>" \
+  "scripts/clean.sh:22: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+root=$(script_tree script-sh-procsub-local)
+printf '\nprobe_procsub() {\n  local whole=<(echo hi) x\n}\n' >>"$root/scripts/clean.sh"
+script_style fail "$root" "a one-letter local operand after a <(...) value" \
+  "scripts/clean.sh:22: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+root=$(script_tree script-sh-procsub-inner)
+printf '%s\n' 'cat <(x=1)' >>"$root/scripts/clean.sh"
+script_style fail "$root" "a one-letter binding inside a <(...) argument" \
+  "scripts/clean.sh:20: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+root=$(script_tree script-sh-procsub-inner-out)
+printf '%s\n' 'echo hi > >(x=1)' >>"$root/scripts/clean.sh"
+script_style fail "$root" "a one-letter binding inside a >(...) redirection target" \
+  "scripts/clean.sh:20: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+root=$(script_tree script-sh-amper-clean)
+printf '%s\n' 'printf "%s\n" &>/dev/null x=1' >>"$root/scripts/clean.sh"
+script_style pass "$root" "a non-binding argument after &>"
+root=$(script_tree script-sh-amper-append-clean)
+printf '%s\n' 'printf "%s\n" &>>/dev/null x=1' >>"$root/scripts/clean.sh"
+script_style pass "$root" "a non-binding argument after &>>"
+root=$(script_tree script-sh-procsub-clean)
+printf '%s\n' 'printf "%s %s\n" <(echo hi) x=1' >>"$root/scripts/clean.sh"
+script_style pass "$root" "a non-binding argument after a <(...) argument"
+root=$(script_tree script-sh-procsub-out-clean)
+printf '%s\n' 'printf "%s %s\n" >(echo hi) x=1' >>"$root/scripts/clean.sh"
+script_style pass "$root" "a non-binding argument after a >(...) argument"
 root=$(script_tree script-sh-multi-clean)
 cat >>"$root/scripts/clean.sh" <<'EOF'
 
