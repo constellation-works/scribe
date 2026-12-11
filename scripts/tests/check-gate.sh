@@ -5780,6 +5780,26 @@ bash_syntax_clean() { # bash_syntax_clean <script> <what>
   fi
 }
 
+root=$(script_tree script-heredoc-quote-python-argument)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+printf '%s\n' 'first
+second' python3 <<'TEXT'
+ordinary text that is not Python
+TEXT
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" "python3 as an argument after a multiline quote"
+script_style pass "$root" "python3 as an argument on the line closing a multiline quote"
+
+root=$(script_tree script-heredoc-quote-python-argument-then-command)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+printf '%s\n' 'first
+second' python3 && python3 - <<'PY'
+x = 1
+PY
+END_FIXTURE
+script_style fail "$root" "a Python command after an argument python3 on a closing quote line" \
+  'scripts/clean.sh:22: script-style: STD-12 R2'
+
 root=$(script_tree script-heredoc-nested-clean)
 cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
 
