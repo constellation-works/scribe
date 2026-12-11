@@ -2,7 +2,8 @@
 type: guide
 summary: How to prepare, tag, verify, and promote a scribe release, publish @orbit-tools/scribe to npm, and handle hotfixes.
 created_date: 2026-11-29
-updated_date: 2026-12-09
+updated_date: 2026-12-10
+last_validated: 2026-12-10
 ---
 
 # Releasing scribe
@@ -216,7 +217,7 @@ Each step follows the previous one.
 
 ### 1. Align versions on the reviewed commit
 
-Use a clean checkout of the reviewed commit that carries `npm/`, with a workspace version equal to the release's. For `0.3.0` only, whose tag predates `npm/`, that is the reviewed `agent-main` commit while its workspace version is still `0.3.0`; the tag does not move. From the next release on, use the tagged commit.
+Use a clean checkout of the release's tagged commit. It carries `npm/` and a workspace version equal to the release's; the tags from `v0.4.0` on do, and the `v0.3.0` tag predates `npm/`.
 
 ```sh
 git status --short                        # prints nothing
