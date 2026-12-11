@@ -216,9 +216,9 @@ Feature folders:
 - [portrait](../portrait/1_overview.md): a model's cold read of the user's own typed
   messages, ending in a few lines on what an agent should do differently. Accepted,
   not built.
-- [tangent](../tangent/1_overview.md): a zero-model Scribe spool and leased worker
-  contract that offloads side tasks, delegations, frictions, and record writes from
-  single-threaded design and command sessions.
+- [background-delegation](../background-delegation/1_overview.md): a two-stage
+  `#scribe background:` triage and complexity-routed execution pipeline that offloads
+  side issues from single-threaded design and command sessions.
 
 | Concern | Where it lives | Slice |
 |---------|--------------------|-------|
@@ -259,6 +259,6 @@ Feature folders:
 - [ORB-27657] — added open items to the brief and labels to search.
 - [ORB-27911] — removed `ask`, the tmux popup and in-process model calls.
 - [ORB-33403] — moved this folder to `0-scribe`, gave it the id `DS-00` and added the outcome to the vision.
-- [ORB-35382] — designed background tangents (`docs/design/tangent/`) for single-threaded sessions.
+- [ORB-35382] — designed background delegation (`docs/design/background-delegation/`) for single-threaded sessions.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
