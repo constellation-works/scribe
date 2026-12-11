@@ -83,7 +83,7 @@ Only the `<USER_REQUEST>` block in a host-attributed explicit user input supplie
 
 Antigravity is transcript-only. For model work, use Orbit (the job runner for scribe's model steps) with the jobs `scribe-session-pass`, `scribe-session-catalog`, and `scribe-session-rebuild`.
 
-A typed `/scribe catalog <id>` in Antigravity includes `"provider":"antigravity"` in the catalog job input. The direct `session catalog` command refuses Antigravity and prints no job command.
+A typed `/scribe catalog <id>` in Antigravity starts the catalog and prints the job command: `orbit run job scribe-session-catalog --input session=<id> --input author=<name> --input provider=antigravity`. The `--input provider=antigravity` flag, after `author`, points the job at the Antigravity transcript. Its windows run on the next `scribe-session-pass` Orbit job run, or now with that command. The direct `session catalog` command refuses Antigravity and prints no job command.
 
 Orbit jobs run in a sandbox and do not search `$HOME`. Set `antigravity_home` in the [Orbit plugin](../../plugin/.orbit-plugin/README.md) (or the [generated Codex package](../../plugin/orbit-codex/README.md)) to one absolute app-data directory, such as `/home/<user>/.gemini/antigravity-cli`, never `~/.gemini` as a whole.
 
