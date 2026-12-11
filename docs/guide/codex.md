@@ -52,7 +52,9 @@ A rollout identifies a main user thread by its `session_meta` `source` and `thre
 | `cli` | `user` | Supported. |
 | `vscode` | `security_scan`, any other value, or missing | Refused as non-interactive. |
 | `cli` | any other value or missing | Refused. |
-| `exec`, `codex_exec`, or a subagent object | any | Excluded silently. |
+| `exec`, `codex_exec`, or a subagent object | any | Refused by checked reads. The hook excludes it silently only with a matching session identity, as described below. |
+
+The silent exclusion is a hook outcome; checked reads never apply it. The hook excludes an `exec`, `codex_exec`, or subagent rollout silently, without recording, auditing or replying, only when it is well-formed JSONL with exactly one `session_meta` whose `id` parses as a session ID and matches the hook's `session_id`, and any `session_id` alias present in that metadata is the same string. When that identity check fails (a missing, unparsable or mismatched `id`, or a `session_id` alias that is present and differs), the hook instead records an audited `provenance_failed` refusal. The refusal is nonblocking: the hook exits successfully and reports that nothing was recorded.
 
 An `agent_created_thread` tab does not widen what counts as typed. The delegations that created it or messaged it (`create_thread`, `send_message_to_thread`) are tool outputs, not host-attributed user messages, so they never record a turn or activate `/scribe` or `#scribe`. Only text the host marks as typed by the user does, and no session is enabled or replayed because its thread was created by an agent.
 
