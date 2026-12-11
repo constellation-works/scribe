@@ -5692,6 +5692,15 @@ script_style fail "$root" "a function keyword declaration with no blank line bef
 root=$(script_tree script-sh-blank-keyword-ok)
 printf 'long_name=1\n\nfunction helper {\n  :\n}\n' >>"$root/scripts/clean.sh"
 script_style pass "$root" "a blank line before a function keyword declaration"
+root=$(script_tree script-sh-blank-continuation-ok)
+printf "\nprintf '%%s\\n' \\\nfunction helper # argument words\n" >>"$root/scripts/clean.sh"
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "definition-shaped words on a continued command line"
+root=$(script_tree script-sh-blank-continuation-definition)
+printf "\nprintf '%%s\\n' \\\nfunction helper # argument words\n" >>"$root/scripts/clean.sh"
+printf 'long_name=1\nfunction helper {\n  :\n}\n' >>"$root/scripts/clean.sh"
+script_style fail "$root" "a real function definition after a continued command line" \
+  "scripts/clean.sh:24: script-style: STD-12 R4 needs a blank line before this function"
 
 root=$(script_tree script-py-width)
 printf '\n\nVALUE = "%s" + "tail"\n' "$(r13_fill 100)" >>"$root/scripts/clean.py"
