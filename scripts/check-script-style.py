@@ -16,10 +16,15 @@ are skipped.
   `$'a\\nb'`) is one string literal; heredoc bodies are checked like any line.
 - R2: a Python variable, parameter, loop or comprehension variable, `as`
   target or lambda parameter named with one letter fails; so does a shell
-  variable assigned, read, declared `local` or used as a `for` variable with a
-  one-letter name. `_` is not a letter and stays allowed. Shell is read by line
-  with its quotes tracked: quoted text, comments and heredoc bodies hold no
-  bindings.
+  variable assigned, read, declared (`local`, `declare`, `export`, `readonly`)
+  or used as a `for` variable with a one-letter name. `_` is not a letter and
+  stays allowed. Physical shell lines are masked first with quotes tracked
+  (quoted text is blanked, comments are cut and heredoc bodies are separated),
+  then the joined non-heredoc code is scanned across logical shell commands
+  (continuations, `case` patterns, `[[ ... ]]` tests, `(( ... ))` arithmetic,
+  redirections, arrays and unquoted substitutions), reporting each binding on
+  its physical line. Quoted text, comments, heredoc bodies and quoted `$(...)`
+  substitutions hold no shell bindings.
 - R4: in Python, a blank line must follow the module docstring and the
   top-level import block, and separate each top-level function or class from
   its neighbours and the methods of a class. In shell, a blank line must come
@@ -378,7 +383,11 @@ def shell_bindings(code):
             redir = SHELL_REDIRECTION.match(code, index)
         if redir:
             index = redir.end()
-            if index < len(code) and code[index] not in " \t;&|()":
+            if (
+                index < len(code)
+                and code[index] not in " \t;&|()"
+                and not code.startswith("\\\n", index)
+            ):
                 index = consume_redirection_target(code, index, subcommands)
             else:
                 expect_redir_target = True
@@ -504,8 +513,20 @@ def separator_length(code, index):
 
 
 def next_token_starts_for_body(code, index):
-    rest = code[index:].split("\n", 1)[0].lstrip(" \t")
-    return rest == "in" or rest.startswith(("in ", "in\t", ";", "do ", "do\t")) or rest == "do"
+    position = index
+    while position < len(code):
+        if code.startswith("\\\n", position):
+            position += 2
+        elif code[position] in " \t\n":
+            position += 1
+        else:
+            break
+    if position >= len(code):
+        return False
+    if code[position] == ";":
+        return True
+    word, _ = read_shell_word(code, position, [])
+    return word in ("in", "do")
 
 
 def parse_read_flags(flags, found, position):
@@ -578,7 +599,14 @@ def consume_redirection_target(code, index, subcommands):
 
 def read_shell_word(code, start, subcommands):
     index = start
+    parts = []
+    chunk_start = start
     while index < len(code):
+        if code.startswith("\\\n", index):
+            parts.append(code[chunk_start:index])
+            index += 2
+            chunk_start = index
+            continue
         if code.startswith(("<(", ">("), index):
             index = queue_substitution(code, index, subcommands)
             continue
@@ -593,7 +621,8 @@ def read_shell_word(code, start, subcommands):
             index = scan_shell_array(code, index + 2, subcommands)
             continue
         index += 1
-    return code[start:index], index
+    parts.append(code[chunk_start:index])
+    return "".join(parts), index
 
 
 def find_closing_quote(code, start, quote_char):

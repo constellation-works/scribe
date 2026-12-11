@@ -5375,11 +5375,31 @@ for binding in \
 done
 root=$(script_tree script-sh-for-line-end)
 cat >>"$root/scripts/clean.sh" <<'EOF'
-for x in
+for x in \
   one two; do :; done
 EOF
-script_style fail "$root" "a one-letter loop variable before a line break" \
+bash -n "$root/scripts/clean.sh"
+script_style fail "$root" "a one-letter loop variable before a continued word list" \
   "scripts/clean.sh:20: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+
+root=$(script_tree script-sh-for-continued-in)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+for x \
+  in one two; do :; done
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style fail "$root" "a one-letter loop variable continued before in" \
+  "scripts/clean.sh:20: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+
+root=$(script_tree script-sh-for-continued-var)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+for \
+  x \
+  in one two; do :; done
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style fail "$root" "a continued one-letter loop variable before in" \
+  "scripts/clean.sh:21: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
 root=$(script_tree script-sh-indented-assign)
 printf '\nindented_assign() {\n  x=1\n}\n' >>"$root/scripts/clean.sh"
 script_style fail "$root" "an indented standalone shell assignment" \
@@ -5440,8 +5460,34 @@ probe() {
     x
 }
 EOF
+bash -n "$root/scripts/clean.sh"
 script_style fail "$root" "a continued local operand" \
   "scripts/clean.sh:23: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+
+root=$(script_tree script-sh-adjoining-local)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+
+probe_adjoining() {
+  local\
+    x
+}
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style fail "$root" "an adjoining backslash-continued local operand" \
+  "scripts/clean.sh:23: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+
+root=$(script_tree script-sh-continued-joined-clean)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+
+probe_joined() {
+  local x\
+y=1
+  local >\
+    x
+}
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "continued two-letter identifier and continued redirection target"
 
 root=$(script_tree script-sh-continued-read)
 cat >>"$root/scripts/clean.sh" <<'EOF'
