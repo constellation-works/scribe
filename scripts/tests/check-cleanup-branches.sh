@@ -15,6 +15,7 @@ trap 'rm -rf "$work"' EXIT
 
 fail=0
 case_count=0
+
 ok() { # ok <what> <command...>
   local what=$1
   shift

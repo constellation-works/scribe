@@ -46,6 +46,7 @@ edition = "2024"
 TOML
   printf '//! Fixture crate.\n' >"$1/crates/fixture/src/lib.rs"
 }
+
 architecture_map_expect() { # architecture_map_expect <pass|fail> <shell> <root> <what>
   case_count=$((case_count + 1))
   local got=pass
@@ -3239,6 +3240,7 @@ docs_index_tree() { # docs_index_tree <name>
   printf '# Standard\n' >"$root/docs/standards/STD-09/STD-09.md"
   python3 "$GATES/generate-docs-index.py" "$root"
 }
+
 expect_docs_index() { # expect_docs_index <pass|fail> <tree> <what>
   case_count=$((case_count + 1))
   local got=pass
@@ -5204,6 +5206,7 @@ fi
 # Split on whitespace, newline included.
 provider_docs="README.md docs/README.md docs/guide/README.md crates/scribe/src/command/AGENTS.md
 docs/design/0-scribe/references/glossary.md docs/design/0-scribe/2_design.md"
+
 provider_tree() { # provider_tree <name>: mirrors and documents naming all three providers
   local tree_dir="$work/$1" mirror doc
   mkdir -p "$tree_dir/scripts" "$tree_dir/skills/scribe"
@@ -5218,6 +5221,7 @@ provider_tree() { # provider_tree <name>: mirrors and documents naming all three
     printf 'Claude Code, Codex and Antigravity\n' >"$tree_dir/$doc"
   done
 }
+
 sync_skills_check() { # sync_skills_check <pass|fail> <tree> <what>
   case_count=$((case_count + 1))
   local got=pass
@@ -5463,6 +5467,20 @@ root=$(script_tree script-sh-blank-comment)
 printf '\n# later: a comment block above the function is part of it.\nlater() {\n  :\n}\n' \
   >>"$root/scripts/clean.sh"
 script_style pass "$root" "a blank line before a shell function's comment block"
+root=$(script_tree script-sh-blank-brace-comment)
+printf 'long_name=1\nhelper() { # report\n  :\n}\n' >>"$root/scripts/clean.sh"
+script_style fail "$root" "a shell function with a comment after its brace, no blank line" \
+  "scripts/clean.sh:21: script-style: STD-12 R4 needs a blank line before this function"
+root=$(script_tree script-sh-blank-brace-comment-ok)
+printf 'long_name=1\n\nhelper() { # report\n  :\n}\n' >>"$root/scripts/clean.sh"
+script_style pass "$root" "a blank line before a shell function with a comment after its brace"
+root=$(script_tree script-sh-blank-keyword)
+printf 'long_name=1\nfunction helper {\n  :\n}\n' >>"$root/scripts/clean.sh"
+script_style fail "$root" "a function keyword declaration with no blank line before it" \
+  "scripts/clean.sh:21: script-style: STD-12 R4 needs a blank line before this function"
+root=$(script_tree script-sh-blank-keyword-ok)
+printf 'long_name=1\n\nfunction helper {\n  :\n}\n' >>"$root/scripts/clean.sh"
+script_style pass "$root" "a blank line before a function keyword declaration"
 
 root=$(script_tree script-py-width)
 printf '\n\nVALUE = "%s" + "tail"\n' "$(r13_fill 100)" >>"$root/scripts/clean.py"

@@ -76,7 +76,9 @@ SHELL_PREFIX_KEYWORDS = {
     "{",
 }
 SHELL_DECL_KEYWORDS = {"local", "declare", "export", "readonly"}
-SHELL_FUNCTION = re.compile(r"^(?:function\s+)?[A-Za-z_][\w-]*\s*\(\)\s*\{?\s*$")
+SHELL_FUNCTION = re.compile(
+    r"^(?:function\s+[A-Za-z_][\w-]*(?:\s*\(\))?|[A-Za-z_][\w-]*\s*\(\))\s*\{?\s*$"
+)
 
 
 def main():
@@ -298,8 +300,7 @@ def check_shell(relative, lines, shell_code):
                 f"{relative}:{number}: script-style: STD-12 R2 names a binding for what it "
                 f"holds, not one letter: `{name}`"
             )
-        line = lines[number - 1]
-        if opens_in_quote or not SHELL_FUNCTION.match(line):
+        if opens_in_quote or not SHELL_FUNCTION.match(code):
             continue
         above = number - 2
         while above >= 0 and lines[above].lstrip().startswith("#"):
