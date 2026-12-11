@@ -3,7 +3,7 @@ title: scribe — Overview
 id: DS-00
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-10
+updated_date: 2026-12-11
 last_validated: 2026-11-02
 status: Draft
 stage: building
@@ -216,9 +216,10 @@ Feature folders:
 - [portrait](../portrait/1_overview.md): a model's cold read of the user's own typed
   messages, ending in a few lines on what an agent should do differently. Accepted,
   not built.
-- [background-delegation](../background-delegation/1_overview.md): a two-stage
-  `#scribe background:` triage and complexity-routed execution pipeline that offloads
-  side issues from single-threaded design and command sessions.
+- [background-delegation](../background-delegation/1_overview.md): an in-chat
+  `#scribe background:` marker that dispatches a fast background agent at `Stop` to
+  execute side delegations, task filings, and record writes outside single-threaded
+  design and command sessions.
 
 | Concern | Where it lives | Slice |
 |---------|--------------------|-------|

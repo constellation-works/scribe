@@ -2,13 +2,13 @@
 title: Background Delegation — Decisions
 owner: gemini
 created_date: 2026-12-10
-updated_date: 2026-12-10
-last_validated: 2026-12-10
+updated_date: 2026-12-11
+last_validated: 2026-12-11
 status: Draft
 feature: background-delegation
 doc_role: decisions
 type: design
-summary: Standing rules for background delegation — proactive assistant `#scribe background:` markers in switched-on focus sessions, zero-handoff Stop capture, a cheap triage pass that writes structured `background-<n>` entry profiles with complexity tiers, and `scribe.transcript-read` exposed to background jobs with `mcp_scope` set to `none`.
+summary: Standing rules for background delegation — proactive `#scribe background:` markers in switched-on advisor and chief replies, out-of-band Stop dispatch without main-agent handoff, direct single-pass execution leaving deep task scoping to Orbit, and `scribe.transcript-read` exposed to background jobs with `mcp_scope` set to `none`.
 tags: [background-delegation]
 paths: ["docs/design/background-delegation/**"]
 related_features: [0-scribe]
@@ -30,9 +30,9 @@ All entries below are proposed under [ORB-35382], awaiting owner review.
 
 Ordinary `#scribe` markers are read only from user-typed turns so an assistant cannot
 fabricate human preferences or consent. However, during single-threaded design and
-command sessions, the `advisor` or `chief` agent is the one expected to notice and
-offload side issues proactively without making the human remember marker syntax—and
-even a single shell tool call mid-turn forces an extra full-context frontier model
+command sessions, the `advisor` or `chief` agent is expected to notice and hand off
+side issues proactively without making the human remember marker syntax—and even a
+single shell tool call mid-turn forces an extra full-context frontier model
 round-trip.
 
 ### Decision
@@ -40,10 +40,10 @@ round-trip.
 When `/scribe on` is active on an interactive session whose open-group seat role is in
 `[background] assistant_roles` (default `["chief", "advisor"]`, or when `[background]
 allow_assistant = true`), `Stop` accepts standalone unfenced `#scribe background:`
-lines from assistant turns as well as user turns. Profiles created from an assistant
-marker record `triggered_by: assistant`, which grants agent authority only (never
-human approval for preferences or user decisions). Headless sessions remain excluded.
-The alternatives were user-only markers and requiring the main agent to invoke a CLI
+lines from assistant turns as well as user turns. Records created from an assistant
+marker carry `triggered_by: assistant`, granting agent authority only (never human
+approval for preferences or user decisions). Headless sessions remain excluded. The
+alternatives were user-only markers and requiring the main agent to invoke a CLI
 command mid-turn.
 
 ### Consequences
@@ -53,7 +53,7 @@ command mid-turn.
 - Cost: assistant replies in opted-in focus sessions must not place a literal
   unfenced line beginning with `#scribe background:` unless delegating work.
 
-## Stop queues background markers for triage instead of handing them back to the main agent
+## Stop dispatches background markers out of band instead of handing them back to the main agent
 
 **Recorded:** 2026-12 · [ORB-35382]
 **Principles:** CP-4 over CP-3: avoiding an extra frontier continuation turn outweighs uniform `AGENT_HANDOFF` processing across all `#scribe` markers
@@ -67,84 +67,88 @@ very clerical turn background delegation exists to avoid.
 
 ### Decision
 
-`Stop` records `#scribe background:` markers directly as `pending_triage` in `marks`
-with no `AGENT_HANDOFF` continuation turn. Out-of-band Stage 1 triage consumes them.
-The alternative was reusing `AGENT_HANDOFF` to have the main session write the issue
-profile.
+`Stop` writes `background-<n>` (`state: pending`) directly under Scribe's structured
+`entries` store ([ORB-27655]) with no `AGENT_HANDOFF` continuation turn, and triggers
+a non-blocking detached job submission (`orbit run job` without `--wait`) so execution
+starts right away outside the chat turn. The alternative was reusing `AGENT_HANDOFF`
+on the main session.
 
 ### Consequences
 
-- `#scribe background:` costs zero extra turns on the interactive session.
-- Cost: issue-profile creation waits for the next Stage 1 triage run rather than
-  existing synchronously at the end of the turn.
+- `#scribe background:` costs zero extra turns on the interactive session and begins
+  executing within seconds of `Stop`.
+- Cost: immediate dispatch leaves no pre-pickup cancel delay when the runner is live,
+  so undoing a mistaken handoff means discarding the resulting `proposed` task or note
+  named in the receipt.
 
-## A cheap triage model builds the issue profile and assigns execution complexity
+## One fast background agent acts directly, leaving deep scoping to Orbit's task pipeline
 
 **Recorded:** 2026-12 · [ORB-35382]
-**Principles:** CP-4, CP-7: a cheap reader finds the exact transcript span and right-sizes the executor so neither a dumb fixed window nor an always-expensive worker is used
+**Principles:** CP-4, CP-7: Scribe hands off conversational tangents once on a cheap crew instead of duplicating Orbit's task-piloting and complexity-routing pipeline
 
 ### Context
 
-Slicing a fixed mechanical window before a marker either misses earlier turns where an
-issue was diagnosed or dumps unrelated design discussion into the worker, while
-running every background task on a frontier model wastes budget on simple ticket
-filing and running every task on a small model fails on subtle investigations. It is
-also tempting to build a dedicated SQLite job-lease and retry table inside Scribe,
-duplicating Orbit's job runner.
+A two-stage background design was considered in which a cheap triage pass first wrote
+a pending issue profile with a `complexity` rating (`low`, `medium`, `high`), and a
+second Orbit routine later hired a stronger model (`sonnet`, `opus`, `carbon`) to
+design a task and solution. In practice, clerical actions (delegating to a shift
+captain, filing a task or friction, writing a Scribe record) need no second stage—and
+when an issue outside a shift is genuinely complex or vague, filing it as a `proposed`
+Orbit task already routes it into Orbit's own `task-pilot` and planning crews.
 
 ### Decision
 
-Background delegation splits into two Orbit-managed stages over Scribe's existing
-structured `entries` store ([ORB-27655]): Stage 1 (`scribe-background-triage`, running
-on `haiku` or `luna`) locates the relevant transcript turns, distills the problem,
-assigns `complexity` (`low`, `medium`, or `high`), and writes a `background-<n>`
-entry with `state: pending`; Stage 2 dispatches `pending` profiles on the crew mapped
-to that complexity (`haiku`/`luna`, `sonnet`, or `opus`/`carbon`). No separate SQLite
-lease/queue table is added to Scribe. The alternatives were single-stage fixed-window
-intake and a custom SQLite lease queue inside `scribe-store`.
+A single fast background agent (`haiku` or `luna`) resolves `#scribe background:`
+items directly in one pass using its authorized tools (shift mail, `proposed` Orbit
+task/friction creation, Scribe entry writes) and closes `background-<n>`. No separate
+issue-profile triage queue or Scribe-side complexity router is built. The
+alternatives were a two-stage triage-then-complexity-routed pipeline and a custom
+SQLite lease queue in `scribe-store`.
 
 ### Consequences
 
-- Scribe's store schema stays minimal (`background-<n>` reuses `entry list/show/close`,
-  `retire`, and `forget`), and frontier models run in Stage 2 only when Stage 1
-  judges `complexity: high`.
-- Cost: every delegated item pays one small `haiku`/`luna` triage call before Stage 2
-  execution starts.
+- Half the moving parts, half the latency, and one model call (`haiku`/`luna`) per
+  tangent instead of two.
+- Complex issues still get strong models, through Orbit's normal task pipeline rather
+  than a parallel router inside Scribe.
+- Cost: the filing agent itself is a small model, so a vague issue's initial
+  `proposed` task carries transcript context and citations for Orbit's pilot to refine
+  rather than a frontier-authored specification up front.
 
 ## `scribe.transcript-read` is agent-callable for background jobs with `mcp_scope: none`
 
 **Recorded:** 2026-12 · [ORB-35382]
-**Principles:** CP-4, CP-5: background executors need bounded primary-source transcript lookup without exposing MCP tools to interactive sessions or wide filesystem grants to workers
+**Principles:** CP-4, CP-5: background workers need bounded primary-source transcript lookup without exposing MCP tools to interactive sessions or wide filesystem grants to workers
 
 ### Context
 
-Stage 1 flags the message IDs it believes encompass the issue, yet a Stage 2 executor
-handling a `medium` or `high` profile may discover it needs earlier turns from the
-same conversation. Giving every background worker raw filesystem read grants to
-`~/.claude`, `~/.codex`, and Antigravity app-data directories widens exposure, while
-advertising an MCP tool globally violates Scribe's zero-MCP rule for main sessions.
+An initial window of recent turns covers most `#scribe background:` references, yet
+some issues refer to context twenty or more turns earlier. Passing the full session
+transcript on every run wastes tokens, granting raw filesystem access to `~/.claude`,
+`~/.codex`, and Antigravity directories widens sandbox scope, and advertising an MCP
+tool globally violates Scribe's zero-MCP rule for main sessions.
 
 ### Decision
 
 Extend `scribe transcript show` ([ORB-28770]) with `--around <message-id> [--turns
 <n>]` across both cataloged and uncataloged local sessions (redacted, read-only), and
 expose it in Scribe's Orbit plugin as `scribe.transcript-read` with `execution_kind:
-read_only`, `agent_callable: true`, and `mcp_scope: none`. Stage 2 Orbit jobs declare
-it in `required_tools`; interactive sessions never see it in MCP. The alternatives
-were passing the entire session transcript into every Stage 2 prompt or granting raw
-transcript-directory filesystem paths to external workers.
+read_only`, `agent_callable: true`, and `mcp_scope: none`. Background Orbit jobs
+declare it in `required_tools`; interactive sessions never see it in MCP. The
+alternatives were sending full transcripts on every run or granting raw provider home
+directories to external jobs.
 
 ### Consequences
 
-- Stage 2 prompts stay small by default and expand deterministically through Scribe's
+- Background runs stay small by default and expand deterministically through Scribe's
   provenance and redaction boundary only when needed.
 - Cost: adds one `agent_callable: true` (`mcp_scope: none`) read tool to
   `plugin/.orbit-plugin/plugin.yaml` and `plugin/orbit-tool-sets.yaml`.
 
 ## Task References
 
-- [ORB-27655] — established structured entry records in Scribe, reused for `background-<n>` issue profiles.
-- [ORB-27911] — established Scribe's Orbit prepare/apply job architecture and `Stop` marker handoff.
+- [ORB-27655] — established structured entry records in Scribe, reused for `background-<n>`.
+- [ORB-27911] — established Scribe's Orbit job architecture and `Stop` marker handling.
 - [ORB-28770] — separated read-only `transcript` commands into `app/transcript`.
 - [ORB-35382] — proposed these standing decisions for background delegation.
 

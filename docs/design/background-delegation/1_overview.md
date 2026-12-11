@@ -2,15 +2,15 @@
 title: Background Delegation — Overview
 owner: gemini
 created_date: 2026-12-10
-updated_date: 2026-12-10
-last_validated: 2026-12-10
+updated_date: 2026-12-11
+last_validated: 2026-12-11
 status: Draft
 stage: designing
-next: Owner review of the two-stage background-delegation design
+next: Owner review of the single-pass background-delegation design
 feature: background-delegation
 doc_role: overview
 type: design
-summary: A two-stage Scribe and Orbit pipeline where an in-chat `#scribe background:` marker from an advisor, chief, or user triggers a cheap triage model to locate the relevant transcript turns and write a pending issue profile, which an Orbit job executes with a complexity-matched crew and on-demand `scribe.transcript` reads.
+summary: An in-chat `#scribe background:` marker used proactively by advisors, chiefs, and users that dispatches a fast background agent right away at Stop to inspect the relevant transcript turns and execute clerical tasks, shift delegations, and record writes with authorized tools.
 tags: [background-delegation]
 paths: ["docs/design/background-delegation/**"]
 related_features: [0-scribe]
@@ -21,59 +21,57 @@ related_artifacts: [ORB-25159, ORB-27655, ORB-27911, ORB-28770, ORB-35382]
 
 During single-threaded design and command discussions—chiefly `advisor` and `chief`
 sessions running with `/scribe on`—side issues surface mid-conversation: a broken
-hook, a follow-up ticket for another workspace, a cross-seat delegation, or lasting
-record bookkeeping. Handling those items inline stalls the conversation, burns
-frontier tokens on clerical tool calls, and clutters the main context window.
+hook to hand to another seat, a follow-up ticket or friction for another workspace,
+or lasting Scribe bookkeeping. Running those detours inline stalls the conversation,
+burns frontier model tokens on clerical tool schemas, and clutters the main context
+window.
 
-**Background delegation** keeps the main thread uninterrupted through a two-stage
-handoff:
+**Background delegation** keeps the main thread uninterrupted in one direct pass:
 
 1. **In-chat marker (`#scribe background: …`).** Either the interactive agent
    (`advisor` or `chief`, proactively) or the user writes a standalone
-   `#scribe background: take care of the issue above` line in their message. The
-   `Stop` hook records the trigger with zero main-thread tool calls and no
-   continuation turn.
-2. **Two-stage background pipeline (cheap triage → complexity-routed execution).**
-   A cheap triage model (`haiku` or `luna`) reads the surrounding transcript, finds
-   the turns that encompass the issue, assesses complexity, and writes a structured
-   **issue profile** (`background-<n>`, `state: pending`). An Orbit routine/job then
-   picks up pending profiles using a crew matched to that complexity (`haiku`/`luna`,
-   `sonnet`, or `opus`/`carbon`), pulling wider conversation context on demand via
-   `scribe.transcript` whenever the flagged turns are not enough.
+   `#scribe background: delegate the hook failure above to the scribe captain` line
+   in their message. `scribe hook stop` records `background-<n>` (`state: pending`)
+   with zero main-thread tool calls and no continuation turn, and submits a detached
+   background run right away.
+2. **Immediate single-pass execution (`haiku` or `luna`).** A fast, cheap background
+   agent reads the recent transcript turns around the marker (pulling earlier turns
+   on demand through `scribe.transcript` when needed) and resolves the clerical
+   action directly using its authorized tools—sending a shift delegation, filing a
+   `proposed` Orbit task or friction, or recording a quote-checked Scribe entry—then
+   closes `background-<n>`.
 
-## 1. Motivation and Lesson from Earlier Intake
+## 1. Motivation and Why One Pass Is Enough
 
-An earlier background-agent intake ([ORB-25159]) relied on the user typing
-`#scribe task:` or `#scribe friction:` with a self-contained body and sliced a fixed
-mechanical turn window straight into a task with no triage pass. In practice:
-
-- **Advisors and chiefs notice off-thread work more often than the user wants to type
-  markers.** During an architectural discussion, the assistant is in the natural
-  position to drop one `#scribe background:` marker and stay on the design topic.
-- **A fixed mechanical slice misses where an issue actually started or includes
-  unrelated turns.** Finding which earlier messages explain "the issue above" is
-  cheap reading work well suited to a small model (`haiku` or `luna`).
-- **One fixed worker tier wastes tokens or underpowers hard tasks.** Routine filing
-  needs only `haiku` or `luna`, whereas diagnosing a subtle regression or composing a
-  cross-repository task specification warrants `sonnet`, `opus`, or `carbon`.
+- **Advisors and chiefs can offload proactively without breaking flow.** An earlier
+  intake ([ORB-25159]) required the human to type `#scribe task:` with a
+  self-contained description and sliced a rigid mechanical turn window. Letting
+  `advisor` and `chief` replies emit `#scribe background:` in plain prose offloads
+  side work in the same single model pass that answers the design question.
+- **No redundant staging or complexity-routing pipeline.** Most off-thread items
+  (relaying an issue to a workspace captain, filing a ticket or friction, writing a
+  Scribe record) are straightforward actions a cheap agent (`haiku` or `luna`) can
+  execute immediately once given the right transcript turns and authorized tools.
+  When an issue outside a shift is vague or complicated, the background agent simply
+  files the `proposed` Orbit task with the relevant transcript context, and Orbit's
+  existing `task-pilot` and execution crews handle scoping, complexity sizing, and
+  solution design.
 
 ## 2. Core Concepts
 
 - **`#scribe background:` marker** — a standalone unfenced line written by the
   session's assistant (in an active `/scribe on` focus session) or by the user,
-  captured by `scribe hook stop` without bouncing work back to the main chat.
-- **Triage pass (Stage 1)** — a fast, cheap model pass (`haiku` or `luna`) that
-  locates the transcript messages encompassing the issue and writes a `pending` issue
-  profile.
-- **Issue profile (`background-<n>`)** — a structured Scribe entry ([ORB-27655]
-  entry-record family) holding `state` (`pending`, `done`, `failed`), `triggered_by`
-  (`user` or `assistant`), `complexity` (`low`, `medium`, `high`), `flagged_messages`,
-  and a concise problem summary.
-- **Complexity-routed execution (Stage 2)** — an Orbit job/routine that dispatches
-  each `pending` issue profile to the crew configured for its `complexity` tier.
-- **`scribe.transcript` expansion** — read-only bounded transcript lookup around any
-  message ID ([ORB-28770]), letting the Stage 2 agent inspect earlier or later turns
-  when the flagged span is insufficient.
+  caught at `Stop` with no `AGENT_HANDOFF` bounce back to the main thread.
+- **Background record (`background-<n>`)** — a lightweight structured Scribe entry
+  ([ORB-27655]) tracking `state` (`pending`, `done`, `failed`, `withdrawn`),
+  `triggered_by` (`user` or `assistant`), the originating session and message ID, and
+  the one-line outcome.
+- **Detached immediate dispatch** — `Stop` submits the background job without
+  `--wait` (`orbit run job`, returning as soon as durable in `<100 ms`), so execution
+  starts right away without blocking the chat prompt.
+- **`scribe.transcript` lookup** — read-only bounded turn-range reads around any
+  message ID ([ORB-28770]), letting the background agent pull earlier conversation
+  context whenever the initial turn window is not enough.
 
 ## 3. At a Glance
 
@@ -82,37 +80,34 @@ main chat (/scribe on, advisor / chief / user)
   "…here is the design tradeoff.
    #scribe background: delegate the hook failure above to the scribe captain."
         │
-        ▼  Stop hook (0 tool calls, 0 extra main-thread turns)
-  marks trigger due
+        ▼  Stop hook (0 main-thread tool calls, 0 continuation turns)
+  writes `background-<n>` (state: pending) + submits detached background run
         │
-        ▼  Stage 1: `scribe-background-triage` (haiku / luna)
-  reads transcript around marker ─▶ writes Issue Profile `background-<n>`
-                                    (state: pending, flagged_messages, complexity)
-        │
-        ▼  Stage 2: Orbit execution routine/job (crew chosen by `complexity`)
-  low -> haiku/luna  |  medium -> sonnet  |  high -> opus/carbon
-  (calls `scribe.transcript` if wider transcript context is needed)
+        ▼  Background agent (`haiku` or `luna`, authorized tools)
+  reads recent turns (and `scribe.transcript` if earlier context is needed)
+    ├─▶ shift active: delegates to owning seat / files `proposed` record
+    ├─▶ standalone:   creates `proposed` Orbit task (Orbit pilots complex ones) or friction
+    └─▶ bookkeeping:  writes quote-checked Scribe entry
         │
         ▼
-  files task / delegates / writes record ─▶ closes `background-<n>` (state: done)
+  closes `background-<n>` (state: done, quiet 1-line receipt on next hook turn)
 ```
 
 | Concern | Planned location |
 |---------|------------------|
-| `#scribe background:` detection on user and `/scribe on` assistant turns | `crates/scribe-core/src/app/hook/{stop,annotation}.rs`, `crates/scribe-tools/` |
-| `background` entry record shape (`IssueProfile`, `pending`/`done`/`failed`) | `crates/scribe-store/src/contract/entry/record.rs`, `crates/scribe-core/src/app/entry/` |
+| `#scribe background:` detection on user and `/scribe on` assistant turns + detached submit | `crates/scribe-core/src/app/hook/{stop,annotation}.rs`, `crates/scribe-tools/` |
+| `background-<n>` structured entry state (`pending`/`done`/`failed`/`withdrawn`) | `crates/scribe-store/src/contract/entry/record.rs`, `crates/scribe-core/src/app/entry/` |
 | Bounded turn-range reads (`transcript show --around` and `scribe.transcript-read`) | `crates/scribe-core/src/app/transcript/`, `crates/scribe/src/command/transcript.rs` |
-| Stage 1 triage job and Stage 2 complexity-routed execution job/routine | `plugin/.orbit-plugin/`, host Orbit consumer job |
-| Proactive `#scribe background:` guidance for `advisor` and `chief` seats | `skills/scribe/` |
+| Background worker job and proactive `#scribe background:` skill guidance | `plugin/.orbit-plugin/`, host consumer job, `skills/scribe/` |
 
 Detail: [2_design.md](./2_design.md) · Standing rules: [4_decisions.md](./4_decisions.md).
 
 ## Task References
 
-- [ORB-25159] — built the first deterministic work-intake pass, whose fixed-window and user-only limits motivate Stage 1 triage.
-- [ORB-27655] — introduced structured Scribe entry records (`decision`, `open-item`), which `background-<n>` issue profiles extend.
-- [ORB-27911] — moved Scribe model execution out of the CLI binary into Orbit `agent_loop` jobs over deterministic prepare/apply tools.
-- [ORB-28770] — separated read-only `transcript` inspection into its own Scribe app (`crates/scribe-core/src/app/transcript/`).
+- [ORB-25159] — built the earlier fixed-window, user-only work intake that this direct background agent replaces for interactive sessions.
+- [ORB-27655] — introduced structured Scribe entry records (`decision`, `open-item`), reused here for `background-<n>`.
+- [ORB-27911] — moved model execution out of the `scribe` binary into Orbit `agent_loop` jobs.
+- [ORB-28770] — separated read-only `transcript` inspection into `crates/scribe-core/src/app/transcript/`.
 - [ORB-35382] — authored this background-delegation design.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
