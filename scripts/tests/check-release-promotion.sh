@@ -3,7 +3,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$(mktemp -d)"
-trap 'rm -r "$work"' EXIT
+trap 'rm -rf "$work"' EXIT
 
 # The fixture commits must not inherit the caller's Git configuration or hooks.
 for name in ${!GIT_@}; do
