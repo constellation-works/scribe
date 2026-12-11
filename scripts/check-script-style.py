@@ -408,7 +408,9 @@ def shell_bindings(code):
             expect_redir_target = False
             continue
         start = index
-        word, index = read_shell_word(code, index, subcommands)
+        word, index = read_shell_word(
+            code, index, subcommands, allow_leading_bang_extglob=(mode != "prefix")
+        )
         if not word:
             index += 1
             continue
@@ -571,8 +573,8 @@ def consume_shell_expansion(code, index, subcommands):
     return None
 
 
-def scan_shell_array(code, start, subcommands):
-    """Scan past a `=(...)` array literal while queuing nested substitutions."""
+def scan_parenthesized(code, start, subcommands):
+    """Scan past a `(...)` array or extglob body while queuing nested substitutions."""
     depth = 1
     index = start
     while index < len(code):
@@ -597,7 +599,7 @@ def consume_redirection_target(code, index, subcommands):
     return next_index
 
 
-def read_shell_word(code, start, subcommands):
+def read_shell_word(code, start, subcommands, allow_leading_bang_extglob=True):
     index = start
     parts = []
     chunk_start = start
@@ -618,7 +620,15 @@ def read_shell_word(code, start, subcommands):
             index = next_index
             continue
         if char == "=" and index + 1 < len(code) and code[index + 1] == "(":
-            index = scan_shell_array(code, index + 2, subcommands)
+            index = scan_parenthesized(code, index + 2, subcommands)
+            continue
+        if (
+            char in "?*+@!"
+            and index + 1 < len(code)
+            and code[index + 1] == "("
+            and (char != "!" or index > start or allow_leading_bang_extglob)
+        ):
+            index = scan_parenthesized(code, index + 2, subcommands)
             continue
         index += 1
     parts.append(code[chunk_start:index])
@@ -734,7 +744,9 @@ def shell_heredocs_at_positions(line, code):
                     index += 1
                 index = consume_redirection_target(code, index, subcommands)
             continue
-        word, end = read_shell_word(code, index, subcommands)
+        word, end = read_shell_word(
+            code, index, subcommands, allow_leading_bang_extglob=(command is not None)
+        )
         if end == index:
             index += 1
             continue
