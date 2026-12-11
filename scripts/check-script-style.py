@@ -302,8 +302,11 @@ def check_shell(relative, lines, shell_code):
             f"{relative}:{number}: script-style: STD-12 R2 names a binding for what it "
             f"holds, not one letter: `{name}`"
         )
+    continued = False
     for number, code, opens_in_quote in shell_code:
-        if opens_in_quote or not SHELL_FUNCTION.match(code):
+        was_continued = continued
+        continued = continues_line(code)
+        if opens_in_quote or was_continued or not SHELL_FUNCTION.match(code):
             continue
         above = number - 2
         while above >= 0 and lines[above].lstrip().startswith("#"):
@@ -314,6 +317,11 @@ def check_shell(relative, lines, shell_code):
                 "this function"
             )
     return findings
+
+
+def continues_line(code):
+    """Report whether blanked shell code ends in an unescaped line continuation."""
+    return (len(code) - len(code.rstrip("\\"))) % 2 == 1
 
 
 def shell_bindings(code):
