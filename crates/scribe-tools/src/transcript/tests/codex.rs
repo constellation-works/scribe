@@ -160,6 +160,92 @@ fn formation_queue_wake_is_excluded_while_genuine_typed_text_is_kept() {
     clippy::disallowed_methods,
     reason = "stage checked Codex rollouts for unit tests"
 )]
+fn composer_typed_formation_wake_is_kept_while_the_synthetic_wake_stays_excluded() {
+    let seat: SessionId = "9a1b2c3d-0000-4000-8000-000000000012".parse().unwrap();
+    let cli: SessionId = "9a1b2c3d-0000-4000-8000-000000000013".parse().unwrap();
+    let seat_meta = json!({
+        "type": "session_meta",
+        "payload": {
+            "id": seat,
+            "cwd": "/work",
+            "source": "vscode",
+            "thread_source": "agent_created_thread",
+        },
+    });
+
+    // An agent-created Desktop seat: the synthetic wake (no trigger) is dropped,
+    // while the same exact text the operator typed in the composer is kept.
+    let seat_bytes = to_jsonl(&[
+        seat_meta.clone(),
+        user_message("wake-synthetic", "t-1", &[FORMATION_WAKE], None),
+        user_message("wake-composer", "t-2", &[FORMATION_WAKE], Some("composer")),
+        assistant_message("reply-1", "Acknowledged."),
+    ]);
+    let rollout = codex::parse(&seat_bytes).unwrap();
+    let typed: Vec<String> = rollout
+        .typed
+        .iter()
+        .map(|turn| turn.message.text())
+        .collect();
+    assert_eq!(typed, [FORMATION_WAKE]);
+    let ids: Vec<&str> = rollout
+        .messages
+        .iter()
+        .map(|message| message.uuid.as_str())
+        .collect();
+    assert_eq!(ids, ["wake-composer", "reply-1"]);
+
+    // An ordinary CLI rollout follows the same boundary.
+    let cli_meta = json!({
+        "type": "session_meta",
+        "payload": {"id": cli, "cwd": "/work", "source": "cli", "thread_source": "user"},
+    });
+    let cli_bytes = to_jsonl(&[
+        cli_meta,
+        user_message("cli-synthetic", "t-3", &[FORMATION_WAKE], None),
+        user_message("cli-composer", "t-4", &[FORMATION_WAKE], Some("composer")),
+    ]);
+    let rollout = codex::parse(&cli_bytes).unwrap();
+    let typed: Vec<String> = rollout
+        .typed
+        .iter()
+        .map(|turn| turn.message.text())
+        .collect();
+    assert_eq!(typed, [FORMATION_WAKE]);
+    let ids: Vec<&str> = rollout
+        .messages
+        .iter()
+        .map(|message| message.uuid.as_str())
+        .collect();
+    assert_eq!(ids, ["cli-composer"]);
+
+    // Bounded tail reads share `conversation`, so they keep the same split.
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join(format!("rollout-2026-12-11-{seat}.jsonl"));
+    let middle = "x".repeat(usize::try_from(PASS_TAIL_BYTES).unwrap());
+    let tail_rows = format!(
+        "{seat_meta}\n{middle}\n{}\n{}\n",
+        user_message("wake-tail-synthetic", "t-5", &[FORMATION_WAKE], None),
+        user_message(
+            "wake-tail-composer",
+            "t-6",
+            &[FORMATION_WAKE],
+            Some("composer")
+        ),
+    );
+    std::fs::write(&path, tail_rows).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let scope = Scope::new(vec![root.path()], scribe_store::Provider::Codex);
+    let tail = read_tail(&scope, &path, &seat).unwrap().unwrap();
+    let tail_ids: Vec<&str> = tail.iter().map(|message| message.uuid.as_str()).collect();
+    assert_eq!(tail_ids, ["wake-tail-composer"]);
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "stage checked Codex rollouts for unit tests"
+)]
 fn subagent_and_non_interactive_boundaries_remain_intact() {
     let id: SessionId = "9a1b2c3d-0000-4000-8000-000000000011".parse().unwrap();
     let subagent = to_jsonl(&[

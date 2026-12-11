@@ -15,7 +15,8 @@ use crate::{SessionId, Speaker};
 /// Codex Desktop serializes it as `user.text` with `provenance.type == "user"`
 /// and no `turn_trigger`; excluding it at the shared conversation boundary keeps
 /// downstream turn capture, group backfill, verification and passes from
-/// attributing it to the operator.
+/// attributing it to the operator. An explicit `turn_trigger: "composer"` is
+/// the one override: the operator typed or pasted that block into the composer.
 const FORMATION_QUEUE_WAKE: &str = concat!(
     "Formation: mail is waiting for this seat. ",
     "Formation queued this line. The operator did not type it.",
@@ -203,6 +204,7 @@ fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String
                 continue;
             }
             turn = Some(turn_id.to_owned());
+            let composer = metadata["turn_trigger"] == "composer";
             content
                 .iter()
                 .zip(kinds)
@@ -214,7 +216,7 @@ fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String
                         .then(|| {
                             block["text"]
                                 .as_str()
-                                .filter(|text| !is_formation_queue_wake(text))
+                                .filter(|text| composer || !is_formation_queue_wake(text))
                                 .map(str::to_owned)
                         })
                         .flatten()

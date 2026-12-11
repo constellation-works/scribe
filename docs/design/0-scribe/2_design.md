@@ -8204,7 +8204,9 @@ trigger `/scribe` or `#scribe`, and no session is enabled or replayed. The exact
 synthetic Formation queue wake line
 (`Formation: mail is waiting for this seat. Formation queued this line. The operator did not type it.`)
 is also excluded at `codex::parse` even when serialized as `user.text` with
-`provenance.type == "user"`. Exact typed skill controls normalize only after that evidence is read;
+`provenance.type == "user"` and no `turn_trigger`. A message marked
+`turn_trigger: "composer"` keeps the exact text, because the operator typed or
+pasted it into the composer. Exact typed skill controls normalize only after that evidence is read;
 ordinary prompt text is preserved. Before persistence, input is deferred to Stop.
 Current-turn bootstrap and durable id-only cursors avoid historical settlement
 replay. An explicit Codex rollout whose single `session_meta` names source

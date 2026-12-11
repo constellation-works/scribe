@@ -642,6 +642,27 @@ fn formation_queue_wake_is_excluded_from_user_turns_and_retains_genuine_text() {
 }
 
 #[test]
+fn composer_typed_formation_wake_text_is_a_user_turn_and_the_synthetic_wake_is_not() {
+    const WAKE: &str = concat!(
+        "Formation: mail is waiting for this seat. ",
+        "Formation queued this line. The operator did not type it.",
+    );
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.agent_created();
+    codex.typed("wake-1", "t-wake", WAKE);
+    codex.typed("typed-1", "t-typed", WAKE);
+    let typed = codex.rows.last_mut().unwrap();
+    typed["payload"]["internal_chat_message_metadata_passthrough"]["turn_trigger"] =
+        json!("composer");
+    codex.write();
+
+    let shown: Value = fixture.check(&["transcript", "show", ID, "--json"][..], Json);
+    assert_eq!(shown["user_turns"], 1, "{shown}");
+    assert_eq!(shown["first_prompt"], WAKE, "{shown}");
+}
+
+#[test]
 fn agent_created_thread_mixed_group_backfill_skips_formation_wake_and_is_idempotent() {
     const WAKE: &str = concat!(
         "Formation: mail is waiting for this seat. ",
