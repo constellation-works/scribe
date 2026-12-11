@@ -7291,9 +7291,12 @@ Specified in [specs/preference-claim-review.md](./specs/preference-claim-review.
    nothing. JSON keeps `claims` and `claim_count`, and `scribe proposal
    list` and `show` stay the full review.
 3. **The count stays the user's.** "N proposals to review" is still sent
-   at both caps, as Claude Code's `systemMessage` and Antigravity's
-   `metadata.user_markdown`; Antigravity's system message carries only the
-   brief.
+   at both caps, as Claude Code's `systemMessage`; Antigravity's system
+   message carries only the brief. (Amended by ORB-35539: this decision
+   also sent the count as Antigravity's `metadata.user_markdown`, but
+   `hub-2.39.0`'s `utils.ScrubInternalFields` panics on that field and
+   drops the reply, so Antigravity prints no count until a host accepts
+   one.)
 
 ### Alternatives
 
@@ -7321,8 +7324,9 @@ Specified in [specs/preference-claim-review.md](./specs/preference-claim-review.
   neither writes. The cue depends on the selected project, so `entry show`
   run outside the item's project shows `[]`.
 - Antigravity's other `SessionStart` lines (open items, stuck actions, the
-  continuation reminder, seat messages) also move to `user_markdown`,
-  matching Claude Code, where they were already the user's alone.
+  continuation reminder, seat messages) are the user's alone, matching
+  Claude Code. They moved to `user_markdown` here; ORB-35539 stopped
+  printing them on Antigravity (see decision 3).
 
 ## Text Daniel pastes into his own turn is his
 
