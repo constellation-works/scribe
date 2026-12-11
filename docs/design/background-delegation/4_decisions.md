@@ -8,7 +8,7 @@ status: Draft
 feature: background-delegation
 doc_role: decisions
 type: design
-summary: Standing rules for background delegation — proactive `#scribe background:` markers in switched-on advisor and chief replies, out-of-band Stop dispatch without main-agent handoff, direct single-pass execution leaving deep task scoping to Orbit, and `scribe.transcript-read` exposed to background jobs with `mcp_scope` set to `none`.
+summary: Standing rules for background delegation — a v1 `focus-on` / `focus-off` skill keyword with no persisted session switch, `#scribe background:` markers accepted from interactive assistant and user turns, out-of-band Stop dispatch without main-agent handoff, direct single-pass execution, and `scribe.transcript-read` exposed to background jobs with `mcp_scope` set to `none`.
 tags: [background-delegation]
 paths: ["docs/design/background-delegation/**"]
 related_features: [0-scribe]
@@ -21,37 +21,63 @@ Record non-obvious decisions here by title. Task references carry provenance; su
 
 All entries below are proposed under [ORB-35382], awaiting owner review.
 
-## Switched-on advisor and chief replies may emit `#scribe background:` markers
+## v1 Focus Mode is a skill keyword with no persisted session switch
 
 **Recorded:** 2026-12 · [ORB-35382]
-**Principles:** CP-4 over CP-3: eliminating mid-discussion tool calls and letting command/advisory agents offload side work proactively justifies a scoped exception to user-only `#scribe` markers
+**Principles:** CP-2, CP-4: prove single-threaded tangent routing with a zero-plumbing chat keyword before adding persisted session-control flags and hook context injection
+
+### Context
+
+Interactive sessions need an explicit `on/off` signal so the agent knows when to stay
+single-threaded and route tangents to `#scribe background:` versus handling tasks
+inline. Building a persisted `SessionControl.focus` boolean, `/scribe focus` slash
+subcommands, and per-turn prompt-hook context injection adds store and hook surface
+before real sessions test the workflow.
+
+### Decision
+
+In v1, Focus Mode is invoked by typing the keyword `focus-on` (and ended by
+`focus-off`) in chat, defined in `skills/scribe/SKILL.md`. No `SessionControl` field
+or prompt-hook command is added in v1; promoting Focus Mode to a hook-persisted
+`/scribe focus on|off` switch waits until compaction drift shows it is needed. The
+alternatives were a persisted `/scribe focus on|off` switch in v1 and inferring Focus
+Mode implicitly from group seat roles.
+
+### Consequences
+
+- Zero store migration or prompt-hook changes are required to toggle Focus Mode in v1.
+- Cost: typing `focus-on` spends a normal conversational turn (or accompanies the
+  user's message), and a session summary that drops Focus Mode across `/compact`
+  requires re-stating `focus-on`.
+
+## Interactive assistant and user turns may both emit `#scribe background:` markers
+
+**Recorded:** 2026-12 · [ORB-35382]
+**Principles:** CP-4 over CP-3: eliminating mid-discussion tool calls and letting focused agents offload tangents proactively justifies a scoped exception to user-only `#scribe` markers
 
 ### Context
 
 Ordinary `#scribe` markers are read only from user-typed turns so an assistant cannot
-fabricate human preferences or consent. However, during single-threaded design and
-command sessions, the `advisor` or `chief` agent is expected to notice and hand off
-side issues proactively without making the human remember marker syntax—and even a
-single shell tool call mid-turn forces an extra full-context frontier model
-round-trip.
+fabricate human preferences or consent. However, under `focus-on`, the interactive
+agent (`advisor`, `chief`, or design partner) is expected to route tangents to the
+background proactively—and even a single shell tool call mid-turn forces an extra
+full-context frontier model round-trip.
 
 ### Decision
 
-When `/scribe on` is active on an interactive session whose open-group seat role is in
-`[background] assistant_roles` (default `["chief", "advisor"]`, or when `[background]
-allow_assistant = true`), `Stop` accepts standalone unfenced `#scribe background:`
-lines from assistant turns as well as user turns. Records created from an assistant
-marker carry `triggered_by: assistant`, granting agent authority only (never human
-approval for preferences or user decisions). Headless sessions remain excluded. The
-alternatives were user-only markers and requiring the main agent to invoke a CLI
-command mid-turn.
+`Stop` accepts standalone unfenced `#scribe background:` lines from both verified
+assistant turns and verified user turns of interactive sessions. Records created from
+an assistant marker carry `triggered_by: assistant`, granting agent authority only
+(never human approval for preferences or user decisions). Headless sessions remain
+excluded. The alternatives were user-only markers and requiring the focused agent to
+invoke a CLI command mid-turn.
 
 ### Consequences
 
-- An `advisor` or `chief` hands off a tangent in the same single model pass that
-  answers the main design question, with zero tool calls and full chat visibility.
-- Cost: assistant replies in opted-in focus sessions must not place a literal
-  unfenced line beginning with `#scribe background:` unless delegating work.
+- A focused agent hands off a tangent in the same single model pass that answers the
+  main design question, with zero tool calls and full chat visibility.
+- Cost: assistant replies in interactive sessions must not place a literal unfenced
+  line beginning with `#scribe background:` unless delegating work.
 
 ## Stop dispatches background markers out of band instead of handing them back to the main agent
 
