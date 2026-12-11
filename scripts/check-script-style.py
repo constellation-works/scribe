@@ -294,12 +294,15 @@ def describe(node):
 
 def check_shell(relative, lines, shell_code):
     findings = []
+    code_lines = {number: code for number, code, _ in shell_code}
+    code = "\n".join(code_lines.get(number, "") for number in range(1, len(lines) + 1))
+    for position, name in shell_bindings(code):
+        number = code.count("\n", 0, position) + 1
+        findings.append(
+            f"{relative}:{number}: script-style: STD-12 R2 names a binding for what it "
+            f"holds, not one letter: `{name}`"
+        )
     for number, code, opens_in_quote in shell_code:
-        for name in shell_bindings(code, opens_in_quote):
-            findings.append(
-                f"{relative}:{number}: script-style: STD-12 R2 names a binding for what it "
-                f"holds, not one letter: `{name}`"
-            )
         if opens_in_quote or not SHELL_FUNCTION.match(code):
             continue
         above = number - 2
@@ -313,20 +316,13 @@ def check_shell(relative, lines, shell_code):
     return findings
 
 
-def shell_bindings(code, opens_in_quote):
-    """Return each one-letter variable bound on one blanked shell line."""
+def shell_bindings(code):
+    """Return offsets and names of one-letter bindings in blanked shell code."""
     found = []
     subcommands = []
     index = 0
     mode = "prefix"
-    if opens_in_quote:
-        for position, char in enumerate(code):
-            if char in ("'", '"'):
-                index = position + 1
-                mode = "other"
-                break
-        else:
-            return found
+    cases = []
 
     expect_redir_target = False
     decl_double_dash = False
@@ -335,8 +331,30 @@ def shell_bindings(code, opens_in_quote):
 
     while index < len(code):
         char = code[index]
+        if code.startswith("\\\n", index):
+            index += 2
+            continue
         if char in " \t":
             index += 1
+            continue
+        if char == "\n":
+            index += 1
+            if mode not in ("case_word", "case_in"):
+                mode = "prefix"
+            continue
+        if cases and cases[-1] == "pattern":
+            if char == ")":
+                cases[-1] = "body"
+                mode = "prefix"
+                index += 1
+            elif char in "(|":
+                index += 1
+            else:
+                word, end = read_shell_word(code, index, subcommands)
+                index = end if end > index else index + 1
+                if word == "esac":
+                    cases.pop()
+                    mode = "other"
             continue
         if code.startswith("((", index):
             index = find_closing_delimiter(code, index + 2, "(", "))")
@@ -358,16 +376,40 @@ def shell_bindings(code, opens_in_quote):
                 expect_redir_target = True
             continue
         if char in ";&|()":
-            index += separator_length(code, index)
+            length = separator_length(code, index)
+            if (
+                cases
+                and cases[-1] == "body"
+                and code[index : index + length] in (";;", ";&", ";;&")
+            ):
+                cases[-1] = "pattern"
+            index += length
             mode = "prefix"
             expect_redir_target = False
             continue
+        start = index
         word, index = read_shell_word(code, index, subcommands)
         if not word:
             index += 1
             continue
 
+        if mode == "case_word":
+            mode = "case_in"
+            continue
+        if mode == "case_in":
+            if word == "in":
+                cases[-1] = "pattern"
+                mode = "prefix"
+            continue
         if mode == "prefix":
+            if word == "case":
+                cases.append("header")
+                mode = "case_word"
+                continue
+            if word == "esac" and cases:
+                cases.pop()
+                mode = "other"
+                continue
             if word in SHELL_PREFIX_KEYWORDS:
                 continue
             if word == "function":
@@ -387,7 +429,7 @@ def shell_bindings(code, opens_in_quote):
                 continue
             assign = SHELL_ASSIGNMENT.match(word)
             if assign:
-                record_if_one_letter(assign.group(1), found)
+                record_if_one_letter(assign.group(1), found, start)
                 continue
             mode = "other"
         elif mode == "func_name":
@@ -395,7 +437,7 @@ def shell_bindings(code, opens_in_quote):
         elif mode == "for_var":
             match = SHELL_FOR_VAR.match(word)
             if match and next_token_starts_for_body(code, index):
-                record_if_one_letter(match.group(1), found)
+                record_if_one_letter(match.group(1), found, start)
             mode = "other"
         elif mode == "decl":
             if not decl_double_dash and word == "--":
@@ -405,33 +447,33 @@ def shell_bindings(code, opens_in_quote):
                 continue
             match = SHELL_DECL_IDENT.match(word)
             if match:
-                record_if_one_letter(match.group(1), found)
+                record_if_one_letter(match.group(1), found, start)
         elif mode == "read":
             if read_expect_arg is not None:
                 if read_expect_arg == "binding":
                     match = SHELL_READ_IDENT.match(word)
                     if match:
-                        record_if_one_letter(match.group(1), found)
+                        record_if_one_letter(match.group(1), found, start)
                 read_expect_arg = None
                 continue
             if not read_double_dash and word == "--":
                 read_double_dash = True
                 continue
             if not read_double_dash and word.startswith("-") and len(word) > 1:
-                read_expect_arg = parse_read_flags(word[1:], found)
+                read_expect_arg = parse_read_flags(word[1:], found, start)
                 continue
             match = SHELL_READ_IDENT.match(word)
             if match:
-                record_if_one_letter(match.group(1), found)
+                record_if_one_letter(match.group(1), found, start)
 
-    for subcommand in subcommands:
-        found.extend(shell_bindings(subcommand, False))
+    for offset, subcommand in subcommands:
+        found.extend((offset + position, name) for position, name in shell_bindings(subcommand))
     return found
 
 
-def record_if_one_letter(name, found):
+def record_if_one_letter(name, found, position):
     if len(name) == 1 and ("a" <= name <= "z" or "A" <= name <= "Z"):
-        found.append(name)
+        found.append((position, name))
 
 
 def separator_length(code, index):
@@ -444,11 +486,11 @@ def separator_length(code, index):
 
 
 def next_token_starts_for_body(code, index):
-    rest = code[index:].lstrip(" \t")
+    rest = code[index:].split("\n", 1)[0].lstrip(" \t")
     return rest == "in" or rest.startswith(("in ", "in\t", ";", "do ", "do\t")) or rest == "do"
 
 
-def parse_read_flags(flags, found):
+def parse_read_flags(flags, found, position):
     for offset, flag in enumerate(flags):
         if flag in "dinNptu":
             if offset + 1 == len(flags):
@@ -458,7 +500,7 @@ def parse_read_flags(flags, found):
             if offset + 1 < len(flags):
                 match = SHELL_READ_IDENT.match(flags[offset + 1 :])
                 if match:
-                    record_if_one_letter(match.group(1), found)
+                    record_if_one_letter(match.group(1), found, position)
                 return None
             return "binding"
     return None
@@ -468,7 +510,7 @@ def consume_redirection_target(code, index, subcommands):
     if code.startswith("<(", index) or code.startswith(">(", index):
         end = find_closing_delimiter(code, index + 2, "(", ")")
         tail = end - 1 if end > index + 2 and code[end - 1] == ")" else end
-        subcommands.append(code[index + 2 : tail])
+        subcommands.append((index + 2, code[index + 2 : tail]))
         return end
     _, next_index = read_shell_word(code, index, subcommands)
     return next_index
@@ -481,10 +523,10 @@ def read_shell_word(code, start, subcommands):
         if code.startswith("<(", index) or code.startswith(">(", index):
             end = find_closing_delimiter(code, index + 2, "(", ")")
             tail = end - 1 if end > index + 2 and code[end - 1] == ")" else end
-            subcommands.append(code[index + 2 : tail])
+            subcommands.append((index + 2, code[index + 2 : tail]))
             index = end
             continue
-        if char in " \t;&|()<>":
+        if char in " \t\n;&|()<>":
             break
         if char == "\\":
             index += 2
@@ -501,7 +543,7 @@ def read_shell_word(code, start, subcommands):
         if code.startswith("$(", index):
             end = find_closing_delimiter(code, index + 2, "(", ")")
             tail = end - 1 if end > index + 2 and code[end - 1] == ")" else end
-            subcommands.append(code[index + 2 : tail])
+            subcommands.append((index + 2, code[index + 2 : tail]))
             index = end
             continue
         if code.startswith("${", index):

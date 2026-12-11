@@ -5370,6 +5370,13 @@ for binding in \
   script_style fail "$root" "a one-letter shell binding: $binding" \
     "scripts/clean.sh:20: script-style: STD-12 R2"
 done
+root=$(script_tree script-sh-for-line-end)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+for x in
+  one two; do :; done
+EOF
+script_style fail "$root" "a one-letter loop variable before a line break" \
+  "scripts/clean.sh:20: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
 root=$(script_tree script-sh-indented-assign)
 printf '\nindented_assign() {\n  x=1\n}\n' >>"$root/scripts/clean.sh"
 script_style fail "$root" "an indented standalone shell assignment" \
@@ -5378,6 +5385,66 @@ root=$(script_tree script-sh-indented-local)
 printf '\nindented_local() {\n  local whole=1 x=2\n}\n' >>"$root/scripts/clean.sh"
 script_style fail "$root" "an indented multi-name local binding" \
   "scripts/clean.sh:22: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+root=$(script_tree script-sh-continued-clean)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+case "${1:-x=1}" in
+  x=* | y=*) echo ok ;;
+  (other) echo other ;;
+esac
+printf "%s\n" \
+  x=1
+items=(
+  x=1
+  "another ) value"
+)
+EOF
+script_style pass "$root" "case patterns, continued arguments and array elements"
+
+root=$(script_tree script-sh-case-body)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+case "${1:-x=1}" in
+  x=* | y=*) y=1 ;;
+esac
+EOF
+script_style fail "$root" "a binding in a case arm body" \
+  "scripts/clean.sh:21: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`y\`"
+
+root=$(script_tree script-sh-continued-local)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+
+probe() {
+  local \
+    x
+}
+EOF
+script_style fail "$root" "a continued local operand" \
+  "scripts/clean.sh:23: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+
+root=$(script_tree script-sh-continued-read)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+read -r \
+  x <<< "1"
+EOF
+script_style fail "$root" "a continued read operand" \
+  "scripts/clean.sh:21: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+
+root=$(script_tree script-sh-continued-prefix)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+if \
+  x=1; then :; fi
+EOF
+script_style fail "$root" "an assignment after a continued prefix" \
+  "scripts/clean.sh:21: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+
+root=$(script_tree script-sh-array-after)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+items=(
+  x=1
+)
+x=1
+EOF
+script_style fail "$root" "an assignment after a multiline array" \
+  "scripts/clean.sh:23: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
 root=$(script_tree script-sh-amper-read)
 printf '\nread -r &>/dev/null x <<< "hello"\n' >>"$root/scripts/clean.sh"
 script_style fail "$root" "a one-letter read operand after &>" \
