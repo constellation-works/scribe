@@ -5338,6 +5338,20 @@ script_style fail "$root" "a one-letter Python loop variable" \
 root=$(script_tree script-py-lambda)
 printf '\n\nKEY = sorted([], key=lambda p: p)\n' >>"$root/scripts/clean.py"
 script_style fail "$root" "a one-letter lambda parameter" "not one letter: \`p\`"
+root=$(script_tree script-py-import-alias)
+printf '\n\nimport math as x\n' >>"$root/scripts/clean.py"
+script_style fail "$root" "a one-letter import alias" \
+  "scripts/clean.py:24: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+root=$(script_tree script-py-import-alias-clean)
+printf '\n\nimport math as helper\n' >>"$root/scripts/clean.py"
+script_style pass "$root" "a descriptive import alias"
+root=$(script_tree script-py-match-rest)
+printf '\n\nmatch {}:\n    case {**x}:\n        pass\n' >>"$root/scripts/clean.py"
+script_style fail "$root" "a one-letter mapping-rest capture" \
+  "scripts/clean.py:25: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+root=$(script_tree script-py-match-rest-clean)
+printf '\n\nmatch {}:\n    case {**rest}:\n        pass\n' >>"$root/scripts/clean.py"
+script_style pass "$root" "a descriptive mapping-rest capture"
 for binding in \
   'for f in a b; do :; done' \
   'local n=1' \
