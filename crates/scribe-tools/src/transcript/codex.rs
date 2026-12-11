@@ -11,6 +11,16 @@ use time::format_description::well_known::Rfc3339;
 use super::Message;
 use crate::{SessionId, Speaker};
 
+/// Synthetic wake line Formation injects into a Codex seat's input queue.
+/// Codex Desktop serializes it as `user.text` with `provenance.type == "user"`
+/// and no `turn_trigger`; excluding it at the shared conversation boundary keeps
+/// downstream turn capture, group backfill, verification and passes from
+/// attributing it to the operator.
+const FORMATION_QUEUE_WAKE: &str = concat!(
+    "Formation: mail is waiting for this seat. ",
+    "Formation queued this line. The operator did not type it.",
+);
+
 /// One host-attributed human input, separate from injected skill instructions.
 #[derive(Clone, Debug)]
 pub struct TypedTurn {
@@ -151,6 +161,10 @@ fn main_thread(meta: &Value) -> Result<(SessionId, &str), String> {
     Ok((session, cwd))
 }
 
+fn is_formation_queue_wake(text: &str) -> bool {
+    text.trim() == FORMATION_QUEUE_WAKE
+}
+
 fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String> {
     let mut messages = Vec::new();
     let mut typed = Vec::new();
@@ -197,7 +211,12 @@ fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String
                     (kind == "user.text"
                         && origin["provenance"]["type"] == "user"
                         && block["type"] == "input_text")
-                        .then(|| block["text"].as_str().map(str::to_owned))
+                        .then(|| {
+                            block["text"]
+                                .as_str()
+                                .filter(|text| !is_formation_queue_wake(text))
+                                .map(str::to_owned)
+                        })
                         .flatten()
                 })
                 .collect()

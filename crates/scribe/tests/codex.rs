@@ -564,6 +564,274 @@ fn agent_created_desktop_threads_open_groups_backfill_and_catalog() {
 }
 
 #[test]
+fn formation_queue_wake_is_excluded_from_user_turns_and_retains_genuine_text() {
+    const WAKE: &str = concat!(
+        "Formation: mail is waiting for this seat. ",
+        "Formation queued this line. The operator did not type it.",
+    );
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.agent_created();
+    codex.typed("wake-1", "t-wake", WAKE);
+    codex.typed("u-1", "t-1", "Genuine typed prompt before reply");
+    let set_composer = |rows: &mut [Value]| {
+        let meta = &mut rows.last_mut().unwrap()["payload"];
+        meta["internal_chat_message_metadata_passthrough"]["turn_trigger"] = json!("composer");
+    };
+    set_composer(&mut codex.rows);
+    codex.reply("a-1", "Noted.");
+    let prose = "Formation mail check: keep the genuine typed turn";
+    codex.typed("u-2", "t-2", prose);
+    set_composer(&mut codex.rows);
+    codex.write();
+
+    let shown: Value = fixture.check(&["transcript", "show", ID, "--json"][..], Json);
+    assert_eq!(shown["user_turns"], 2, "{shown}");
+    assert_eq!(
+        shown["first_prompt"], "Genuine typed prompt before reply",
+        "{shown}"
+    );
+    assert_eq!(
+        shown["user_first_turns"],
+        json!(["Genuine typed prompt before reply", prose]),
+        "{shown}"
+    );
+
+    let submit_wake = codex.hook(&fixture, "UserPromptSubmit", "t-wake", WAKE);
+    assert!(
+        submit_wake.stdout.is_empty(),
+        "{}",
+        text(&submit_wake.stdout)
+    );
+    let stop_wake = codex.hook(&fixture, "Stop", "t-wake", "");
+    assert!(stop_wake.stdout.is_empty(), "{}", text(&stop_wake.stdout));
+    assert!(!support::has_control(&fixture.root()));
+
+    let session = format!("session:{ID}");
+    let add = |quote| {
+        fixture.check(
+            &[
+                "entry",
+                "add",
+                "--tag",
+                "decision",
+                "--author",
+                "sol",
+                "--decided-by",
+                "user",
+                "--quote",
+                quote,
+                "--reason-quote",
+                "Genuine typed prompt before reply",
+                "--related",
+                &session,
+                "--related",
+                "task:ORB-35489",
+                "Keep only genuine typed turns",
+                "--json",
+            ],
+            Capture,
+        )
+    };
+    let refused = add(WAKE);
+    assert!(!refused.status.success(), "{refused:?}");
+    let error: Value = serde_json::from_slice(&refused.stderr).unwrap();
+    assert_eq!(error["code"], "quote_not_found");
+    let accepted = add(prose);
+    assert!(accepted.status.success(), "{}", text(&accepted.stderr));
+}
+
+#[test]
+fn agent_created_thread_mixed_group_backfill_skips_formation_wake_and_is_idempotent() {
+    const WAKE: &str = concat!(
+        "Formation: mail is waiting for this seat. ",
+        "Formation queued this line. The operator did not type it.",
+    );
+    const SEAT: &str = "33333333-4444-4555-8666-777777777777";
+    let fixture = Fixture::new();
+
+    // Opener opens the group and takes chief; seat joins before its rollout
+    // hits disk so backfill exercises the full mixed rollout.
+    let mut opener = Codex::new(&fixture);
+    opener.typed("open", "t-open", "Please open our release review");
+    opener.write();
+    let run_as = |session: &str, args: &[&str]| {
+        fixture.check(
+            with_env(
+                &[&["--provider", "codex"], args, &["--json"]].concat(),
+                "CODEX_THREAD_ID",
+                session,
+            ),
+            Capture,
+        )
+    };
+    let opened = run_as(
+        ID,
+        &[
+            "group",
+            "open",
+            "--kind",
+            "review",
+            "--title",
+            "Release",
+            "--quote",
+            "open our release review",
+        ],
+    );
+    assert!(opened.status.success(), "{}", text(&opened.stderr));
+    let joined_chief = run_as(
+        ID,
+        &["group", "join", "g-1", "--as", "chief", "--author", "aide"],
+    );
+    assert!(
+        joined_chief.status.success(),
+        "{}",
+        text(&joined_chief.stderr)
+    );
+    let joined_seat = run_as(
+        SEAT,
+        &[
+            "group", "join", "g-1", "--as", "advisor", "--author", "aide",
+        ],
+    );
+    assert!(
+        joined_seat.status.success(),
+        "{}",
+        text(&joined_seat.stderr)
+    );
+
+    let seat_dir = fixture.home().join(".codex/sessions/2026/12/11");
+    fixture.create_private_dir_all(&seat_dir);
+    let seat_path = seat_dir.join(format!("rollout-2026-12-11T04-00-00-{SEAT}.jsonl"));
+    let seat_rows = [
+        json!({
+            "type": "session_meta",
+            "payload": {
+                "id": SEAT,
+                "source": "vscode",
+                "thread_source": "agent_created_thread",
+                "cwd": fixture.home(),
+            },
+        }),
+        json!({
+            "type": "response_item",
+            "timestamp": "2026-12-11T04:00:00Z",
+            "payload": {
+                "type": "function_call_output",
+                "call_id": "call-seat-1",
+                "output": "<codex_delegation>Delegated seat boot prompt</codex_delegation>",
+            },
+        }),
+        json!({
+            "type": "response_item",
+            "timestamp": "2026-12-11T04:00:01Z",
+            "payload": {
+                "type": "message",
+                "id": "wake-before",
+                "role": "user",
+                "content": [{"type": "input_text", "text": WAKE}],
+                "internal_chat_message_metadata_passthrough": {
+                    "turn_id": "t-wake-1",
+                    "content_item_kinds": ["user.text"],
+                    "content_item_metadata": [{"provenance": {"type": "user"}}],
+                },
+            },
+        }),
+        json!({
+            "type": "response_item",
+            "timestamp": "2026-12-11T04:00:02Z",
+            "payload": {
+                "type": "message",
+                "id": "seat-turn-1",
+                "role": "user",
+                "content": [{
+                    "type": "input_text",
+                    "text": "Ship the g-16 backfill once wake filtering lands",
+                }],
+                "internal_chat_message_metadata_passthrough": {
+                    "turn_id": "t-seat-1",
+                    "turn_trigger": "composer",
+                    "content_item_kinds": ["user.text"],
+                    "content_item_metadata": [{"provenance": {"type": "user"}}],
+                },
+            },
+        }),
+        json!({
+            "type": "response_item",
+            "timestamp": "2026-12-11T04:00:03Z",
+            "payload": {
+                "type": "message",
+                "id": "wake-after",
+                "role": "user",
+                "content": [{"type": "input_text", "text": WAKE}],
+                "internal_chat_message_metadata_passthrough": {
+                    "turn_id": "t-wake-2",
+                    "content_item_kinds": ["user.text"],
+                    "content_item_metadata": [{"provenance": {"type": "user"}}],
+                },
+            },
+        }),
+        json!({
+            "type": "response_item",
+            "timestamp": "2026-12-11T04:00:04Z",
+            "payload": {
+                "type": "message",
+                "id": "seat-reply-1",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "Understood."}],
+            },
+        }),
+    ];
+    std::fs::write(
+        &seat_path,
+        seat_rows
+            .iter()
+            .map(|row| format!("{row}\n"))
+            .collect::<String>(),
+    )
+    .unwrap();
+    support::make_private(&seat_path);
+
+    let first = run_as(ID, &["group", "backfill", "g-1"]);
+    assert!(first.status.success(), "{}", text(&first.stderr));
+    let first_report: Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert_eq!(first_report["stored"], 1, "{first_report}");
+    assert_eq!(first_report["skipped"], 1, "{first_report}");
+    let advisor = first_report["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|member| member["seat"] == "advisor")
+        .unwrap();
+    assert_eq!(advisor["stored"], 1, "{first_report}");
+    assert_eq!(advisor["skipped"], 0, "{first_report}");
+    assert_eq!(advisor["transcript_unavailable"], false, "{first_report}");
+
+    let found = |query: &str| -> Value {
+        let out = run_as(
+            ID,
+            &["search", query, "--kind", "message", "--group", "g-1"],
+        );
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    assert_eq!(found("wake filtering lands")["total"], 1);
+    assert_eq!(found("Formation")["total"], 0);
+    assert_eq!(found("mail is waiting")["total"], 0);
+    assert_eq!(found("Delegated seat boot")["total"], 0);
+    assert!(!support::has_control(&fixture.root()));
+
+    let second = run_as(ID, &["group", "backfill", "g-1"]);
+    assert!(second.status.success(), "{}", text(&second.stderr));
+    let second_report: Value = serde_json::from_slice(&second.stdout).unwrap();
+    assert_eq!(second_report["stored"], 0, "{second_report}");
+    assert_eq!(second_report["skipped"], 2, "{second_report}");
+    assert_eq!(found("wake filtering lands")["total"], 1);
+    assert_eq!(found("Formation")["total"], 0);
+    assert!(!support::has_control(&fixture.root()));
+}
+
+#[test]
 fn desktop_threads_that_are_not_interactive_are_refused_and_audited() {
     for (source, thread_source) in [
         ("vscode", Some("security_scan")),
