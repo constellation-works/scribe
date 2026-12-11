@@ -8200,7 +8200,11 @@ through `create_thread`, such as a Formation seat), or `source: "cli"` with
 Accepting `agent_created_thread` grants no authority: the agent's own
 `create_thread` and `send_message_to_thread` delegations are `function_call_output`
 rows, not host-attributed `user.text`, so they yield no typed turns and cannot
-trigger `/scribe` or `#scribe`, and no session is enabled or replayed. Exact typed skill controls normalize only after that evidence is read;
+trigger `/scribe` or `#scribe`, and no session is enabled or replayed. The exact
+synthetic Formation queue wake line
+(`Formation: mail is waiting for this seat. Formation queued this line. The operator did not type it.`)
+is also excluded at `codex::parse` even when serialized as `user.text` with
+`provenance.type == "user"`. Exact typed skill controls normalize only after that evidence is read;
 ordinary prompt text is preserved. Before persistence, input is deferred to Stop.
 Current-turn bootstrap and durable id-only cursors avoid historical settlement
 replay. An explicit Codex rollout whose single `session_meta` names source
