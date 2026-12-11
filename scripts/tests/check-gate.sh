@@ -5393,6 +5393,60 @@ printf "python3 - <<'PY'\nfor k in []:\n    pass\nPY\n" >>"$root/scripts/clean.s
 script_style fail "$root" "a one-letter binding in an embedded <<'PY' heredoc" \
   "scripts/clean.sh:21: script-style: STD-12 R2"
 
+root=$(script_tree script-heredoc-indented-delimiter)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+python3 - <<'PY'
+if False:
+    PY
+PY
+printf python3 <<'PAYLOAD'
+payload with spaces
+PAYLOAD
+EOF
+if ! bash "$root/scripts/clean.sh" >"$work/out" 2>&1; then
+  echo "check-gate: FAIL: valid heredoc fixture did not execute" >&2
+  fail=1
+fi
+script_style pass "$root" "indented delimiter text and python3 as an argument"
+
+root=$(script_tree script-heredoc-indented-violation)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+python3 - 0<<'PY'
+if True:
+    PY
+    x = 1
+PY
+EOF
+script_style fail "$root" "a binding after indented delimiter text" \
+  "scripts/clean.sh:23: script-style: STD-12 R2"
+
+root=$(script_tree script-heredoc-tabs)
+printf "python3 - <<-'PY'\n\tif True:\n\t    value = 1\n\tPY\n" >>"$root/scripts/clean.sh"
+script_style pass "$root" "tab-stripped Python heredoc"
+
+root=$(script_tree script-heredoc-tabs-violation)
+printf "python3 - <<-'PY'\n\tif True:\n\t    x = 1\n\tPY\n" >>"$root/scripts/clean.sh"
+script_style fail "$root" "a Python binding violation after tab stripping" \
+  "scripts/clean.sh:22: script-style: STD-12 R2"
+
+root=$(script_tree script-heredoc-command-separators)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+printf python3; cat <<'TEXT'
+not valid Python
+TEXT
+cat <<'FIRST'; python3 - <<'SECOND'
+not valid Python
+FIRST
+value = 1
+SECOND
+python3 - 3<<'DATA' <<'SOURCE'
+not valid Python
+DATA
+value = 1
+SOURCE
+EOF
+script_style pass "$root" "heredocs belong to their own commands"
+
 root=$(script_tree script-py-blank)
 printf 'def third():\n    return 3\n' >>"$root/scripts/clean.py"
 printf 'def fourth():\n    return 4\n' >>"$root/scripts/clean.py"
