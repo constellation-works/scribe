@@ -5497,10 +5497,10 @@ for time_option in -p --; do
 time $time_option !(x=1)
 SH
   if [[ "$time_option" == -- ]]; then
-    # The macOS Bash used in CI rejects this adjacent spelling before the
-    # style checker can inspect it. Keep the exact spelling in the checker
-    # fixture, and syntax-check the equivalent separated negation here.
-    printf '%s\n' 'time -- ! (x=1)' >"$work/time-negated-subshell-syntax.sh"
+    # Keep the exact spelling in the checker fixture. macOS CI Bash rejects
+    # negated pipelines after `time --`, so syntax-check the same subshell
+    # body with the portable `time -p` option.
+    printf '%s\n' 'time -p ! (x=1)' >"$work/time-negated-subshell-syntax.sh"
     bash -n "$work/time-negated-subshell-syntax.sh"
   else
     bash -n "$root/scripts/clean.sh"
@@ -5541,7 +5541,7 @@ EOF
 y=2
 SH
 cat >"$work/time-negated-heredoc-syntax.sh" <<'SH'
-time -- ! (cat <<'EOF'
+time -p ! (cat <<'EOF'
 it's ok
 EOF
 )
