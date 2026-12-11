@@ -80,6 +80,7 @@ SHELL_PREFIX_KEYWORDS = {
     "coproc",
     "{",
 }
+SHELL_TIME_OPTIONS = {"-p", "--"}
 SHELL_DECL_KEYWORDS = {"local", "declare", "export", "readonly"}
 SHELL_FUNCTION = re.compile(
     r"^(?:function\s+[A-Za-z_][\w-]*(?:\s*\(\))?|[A-Za-z_][\w-]*\s*\(\))\s*(?:\{.*|\(.*)?$"
@@ -383,6 +384,7 @@ def shell_bindings(code):
     index = 0
     mode = "prefix"
     cases = []
+    after_time = False
 
     expect_redir_target = False
     decl_double_dash = False
@@ -399,6 +401,7 @@ def shell_bindings(code):
             continue
         if char == "\n":
             index += 1
+            after_time = False
             if mode not in ("case_word", "case_in", "test"):
                 mode = "prefix"
             continue
@@ -452,6 +455,7 @@ def shell_bindings(code):
                 cases[-1] = "pattern"
             index += length
             mode = "prefix"
+            after_time = False
             expect_redir_target = False
             continue
         start = index
@@ -486,6 +490,10 @@ def shell_bindings(code):
                 cases.pop()
                 mode = "other"
                 continue
+            if after_time and word in SHELL_TIME_OPTIONS:
+                after_time = word != "--"
+                continue
+            after_time = word == "time"
             if word in SHELL_PREFIX_KEYWORDS:
                 continue
             if word == "function":
@@ -788,6 +796,7 @@ def new_heredoc_frame():
         "cases": [],
         "paren_depth": 0,
         "expect_redir_target": False,
+        "after_time": False,
     }
 
 
@@ -799,6 +808,7 @@ def flush_heredoc_pending(frame):
         frame["heredocs"].append((delimiter, strip_tabs, allow_python and is_python_command))
     frame["pending"] = []
     frame["command"] = None
+    frame["after_time"] = False
     frame["expect_redir_target"] = False
 
 
@@ -961,6 +971,10 @@ def update_heredoc_word_state(frame, word, continues_into_sub):
         return
     if mode != "prefix":
         return
+    if frame["after_time"] and word in SHELL_TIME_OPTIONS:
+        frame["after_time"] = word != "--"
+        return
+    frame["after_time"] = word == "time"
     if word == "[[":
         frame["mode"] = "test"
     elif word == "case":
