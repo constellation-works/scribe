@@ -5452,6 +5452,45 @@ esac
 EOF
 script_style pass "$root" "case patterns after a test command with a case operand"
 
+root=$(script_tree script-sh-case-extglob-clean)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+case word in
+  @(*|other)x=1) : ;;
+  (@(a|+(b|c))x=1|!(esac|other)y=2) : ;;
+  ?(x=1|y=2)) : ;;
+esac
+echo @(*|other) x=1
+EOF
+bash -O extglob -n "$root/scripts/clean.sh"
+script_style pass "$root" "extended glob case patterns and arguments"
+
+root=$(script_tree script-sh-case-extglob-body)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+case word in
+  @(*|other)x=1) y=2 ;;
+esac
+EOF
+bash -O extglob -n "$root/scripts/clean.sh"
+script_style fail "$root" "a binding after an extended glob case pattern delimiter" \
+  "scripts/clean.sh:21: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`y\`"
+if grep -Fq "not one letter: \`x\`" "$work/out"; then
+  echo "check-gate: FAIL: extglob case pattern suffix \`x\` was falsely reported" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  fail=1
+fi
+
+root=$(script_tree script-sh-case-extglob-body-next-line)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+case word in
+  (@(a|+(b|c))x=1|!(esac|other)y=2)
+    z=3
+    ;;
+esac
+EOF
+bash -O extglob -n "$root/scripts/clean.sh"
+script_style fail "$root" "a binding on the body line after a nested extended glob case pattern" \
+  "scripts/clean.sh:22: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`z\`"
+
 root=$(script_tree script-sh-continued-local)
 cat >>"$root/scripts/clean.sh" <<'EOF'
 
