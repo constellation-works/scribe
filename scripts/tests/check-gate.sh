@@ -5981,6 +5981,57 @@ printf 'long_name=1\n\\\nhelper() {\n  :\n}\n' >>"$root/scripts/clean.sh"
 bash -n "$root/scripts/clean.sh"
 script_style fail "$root" "a function declaration after a standalone continuation" \
   "scripts/clean.sh:22: script-style: STD-12 R4 needs a blank line before this function"
+root=$(script_tree script-sh-blank-continuation-escaped-semicolon)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+
+printf '%s\n' \; \
+function helper # argument words
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "an escaped semicolon argument before continued function-shaped words"
+root=$(script_tree script-sh-blank-continuation-escaped-amp)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+
+printf '%s\n' \& \
+function helper # argument words
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "an escaped ampersand argument before continued function-shaped words"
+root=$(script_tree script-sh-blank-continuation-escaped-pipe)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+
+printf '%s\n' \| \
+function helper # argument words
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "an escaped pipe argument before continued function-shaped words"
+root=$(script_tree script-sh-blank-continuation-redir-noclobber)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+
+echo hi >| \
+function helper
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "a noclobber redirection before continued function-shaped words"
+root=$(script_tree script-sh-blank-continuation-redir-stderr)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+
+echo hi >& \
+function helper
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "a descriptor redirection before continued function-shaped words"
+root=$(script_tree script-sh-blank-continuation-even-backslash)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+long_name=1
+echo hi \\; \
+function helper {
+  :
+}
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style fail "$root" "a function declaration after an even-backslash separator" \
+  "scripts/clean.sh:" "STD-12 R4 needs a blank line before this function"
 root=$(script_tree script-sh-blank-subshell)
 printf 'whole=1\nhelper() (\n  :\n)\n' >>"$root/scripts/clean.sh"
 bash -n "$root/scripts/clean.sh"
