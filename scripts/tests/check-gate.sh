@@ -5491,6 +5491,51 @@ bash -O extglob -n "$root/scripts/clean.sh"
 script_style fail "$root" "a binding on the body line after a nested extended glob case pattern" \
   "scripts/clean.sh:22: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`z\`"
 
+for time_option in -p --; do
+  root=$(script_tree "script-sh-time-negated-subshell-${time_option//-/d}")
+  cat >>"$root/scripts/clean.sh" <<SH
+time $time_option !(x=1)
+SH
+  bash -n "$root/scripts/clean.sh"
+  script_style fail "$root" "a binding in a negated subshell after time $time_option" \
+    "scripts/clean.sh:20: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+done
+
+root=$(script_tree script-sh-time-negated-python-heredoc)
+cat >>"$root/scripts/clean.sh" <<'SH'
+time -p !(python3 - <<'PY'
+x = 1
+PY
+)
+SH
+bash -n "$root/scripts/clean.sh"
+script_style fail "$root" "embedded Python in a negated subshell after time -p" \
+  "scripts/clean.sh:21: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+
+root=$(script_tree script-sh-time-negated-plain-heredoc)
+cat >>"$root/scripts/clean.sh" <<'SH'
+time -p !(cat <<'EOF'
+)
+x=1
+it's ok
+EOF
+)
+SH
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "a plain heredoc in a negated subshell after time -p"
+
+root=$(script_tree script-sh-time-negated-plain-heredoc-quote)
+cat >>"$root/scripts/clean.sh" <<'SH'
+time -- !(cat <<'EOF'
+it's ok
+EOF
+)
+y=2
+SH
+bash -n "$root/scripts/clean.sh"
+script_style fail "$root" "a binding after a plain heredoc in a negated subshell after time --" \
+  "scripts/clean.sh:24: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`y\`"
+
 root=$(script_tree script-sh-continued-local)
 cat >>"$root/scripts/clean.sh" <<'EOF'
 
