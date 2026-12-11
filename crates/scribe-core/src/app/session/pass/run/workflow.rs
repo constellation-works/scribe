@@ -756,7 +756,7 @@ pub(crate) fn settle_only<E: PortError>(
     }
     let remaining = cursor.pending() + pending;
     let notices = if pending > 0 {
-        let mut command = "orbit job run scribe-session-pass".to_owned();
+        let mut command = "orbit run job scribe-session-pass".to_owned();
         if !forced.is_empty() {
             command.push_str(&format!(" --input 'sessions={}'", json!(forced)));
         }

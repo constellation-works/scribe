@@ -58,7 +58,7 @@ runs its windows and keeps cataloged_by user.
 Examples:
   scribe session catalog <id> --author opus
   scribe session catalog <id> --author opus --project scribe
-  orbit job run scribe-session-catalog --input '{\"session\":\"<id>\",\"author\":\"opus\"}'";
+  orbit run job scribe-session-catalog --input session=<id> --input author=opus";
 
 /// Arguments to `session catalog`.
 #[derive(Debug, Args)]

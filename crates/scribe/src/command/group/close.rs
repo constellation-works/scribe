@@ -8,7 +8,7 @@ use crate::output::Output;
 
 pub(super) const CLOSE_EXAMPLES: &str = "\
 Draft with `scribe group evidence <id> --json`, then use --summary and --if-evidence, or run \
-`orbit job run scribe-group-close`.\nExample: scribe group close <id> --summary 'Review complete'";
+`orbit run job scribe-group-close`.\nExample: scribe group close <id> --summary 'Review complete'";
 
 /// Arguments to `group close`.
 #[derive(Debug, Args)]

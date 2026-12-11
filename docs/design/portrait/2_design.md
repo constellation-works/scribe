@@ -202,7 +202,7 @@ profile's existing 6,000-character cap.
    retry.
 
 A seeded routine runs it monthly, disabled until the user enables it, as scribe's
-other routines are. `orbit job run scribe-portrait` runs it by hand, which is how the
+other routines are. `orbit run job scribe-portrait` runs it by hand, which is how the
 first portrait is made.
 
 ### As built (stage 1)

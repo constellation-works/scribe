@@ -570,8 +570,8 @@ write that changed nothing prints the record unchanged and `nothing
 changed` on stderr. `session rebuild` and `session catalog` are preflights;
 neither runs a window or calls a model. A successful catalog preflight
 reports one `waiting` pass with `error_code: null` and `remaining: 1`;
-rebuild reports `passes: []` and `remaining: 1`. Each prints the `orbit job
-run` command that runs its windows on stderr. `switch_written` is internal,
+rebuild reports `passes: []` and `remaining: 1`. Each prints the `orbit run
+job` command that runs its windows on stderr. `switch_written` is internal,
 not an output field. See [design §19.3.3 and §19.3.4](../2_design.md#1933-session-catalog-scribe-session-catalog-job-and-cli-switch)
 for job behavior. *(S10, as built)* `session deactivate` and `session
 activate` print the session in `session show`'s shape (`--json`: the
@@ -1015,9 +1015,9 @@ already linked: <type> <id> — nothing changed`, or `scribe: /scribe
 `link_conflict` (a second `spawned_from` parent) or `link_session_off`
 (`/scribe link` in a session neither switched on nor recorded). A catalog
 replies `scribe: cataloging <id> as yours — its windows run at the next
-session pass, …` (the rest names `orbit job run scribe-session-catalog
---input '{"session":"<id>","author":"<name>"}'` for running them now; a
-non-Claude hook adds `"provider":"<provider>"` after `author`, and Claude
+session pass, …` (the rest names `orbit run job scribe-session-catalog
+--input session=<id> --input author=<name>` for running them now; a
+non-Claude hook adds `--input provider=<provider>` after `author`, and Claude
 Code omits `provider`), `scribe: <id> is already being cataloged — nothing changed; …`
 (a catalog switch still due; the same job input, and no new switch write), or `scribe: /scribe catalog <id> refused —
 <message>` with the code `session catalog` would give
@@ -1095,9 +1095,9 @@ failure, and the pass's audit line names each `memory:now/<stem>` and
 The `scribe session catalog` preflight reports one session `waiting` with
 `error_code: null` and `remaining: 1`; `author` stays `null` (the catalog
 flag is not a JSON field). Its notice names the catalog job on stderr.
-Claude Code's input is `{"session":"<id>","author":"<name>"}`, plus
-`"project":"<slug>"` when `--project` is set. A non-Claude catalog adds
-`"provider":"<provider>"` after that optional project (`"provider":"codex"`
+Claude Code's input is `--input session=<id> --input author=<name>`, plus
+`--input project=<slug>` when `--project` is set. A non-Claude catalog adds
+`--input provider=<provider>` after that optional project (`--input provider=codex`
 for Codex). The job runs model windows; a failed window leaves the switch due, and another
 job run resumes it (see [design §19.3.3](../2_design.md#1933-session-catalog-scribe-session-catalog-job-and-cli-switch)).
 The preflight succeeds with exit 0 and cannot return `session_pass_failed`.
@@ -1142,7 +1142,7 @@ retries wait 5, 10, 20, 40, then at most 60 minutes; `--session <id>` ignores
 backoff. When any pass failed, the report is printed as usual and,
 on writable stdout, the run then exits 1 with `session_pass_failed` on stderr, `error: <n>
 session pass(es) failed: <id> <code>: <reason>, ...; automatic retries use
-backoff; use 'orbit job run scribe-session-pass' with explicit sessions to retry now` (or that message in the JSON error object
+backoff; use 'orbit run job scribe-session-pass' with explicit sessions to retry now` (or that message in the JSON error object
 under `--json`); on a closed stdout the run exits 0 with no aggregate pass error (EPIPE ends silently, as §Errors states). `--session <id>` naming a session that is not on exits 1
 with `session_not_on` before any pass. Each pass except a `waiting`
 one writes one audit line (`target` `session:<id>`, with its code only; the
@@ -1184,7 +1184,7 @@ date; fields that do not apply are `null`). `portrait` is
 messages read, messages left out for no reply and model
 ([portrait design §4](../../portrait/2_design.md#4-what-is-kept)); with no
 file it is `memory_not_found`, whose message names
-`orbit job run scribe-portrait`. `memory show --revision <n>`
+`orbit run job scribe-portrait`. `memory show --revision <n>`
 prints a stored profile revision: plain and table its text, JSON
 `{"revision", "created", "text"}`; an unknown one is `revision_not_found`.
 
@@ -1202,7 +1202,7 @@ audit line.
 §19.3.5): replays any open `memory_journal`, archives legacy format-24 items,
 and succeeds with `result: "nothing_new"` when there are no new sessions,
 profile edits or passed `now` items; otherwise it exits 2 (`usage_error`)
-directing the caller to `orbit job run scribe-memory-refresh` (or `memory
+directing the caller to `orbit run job scribe-memory-refresh` (or `memory
 prepare` / `memory apply`). A `now` item counts as passed when it is more
 than 14 days past its date or a session closed it; `memory prepare` lists
 each in `inputs.passed` with `stem`, `date`, `title` and `outcome`

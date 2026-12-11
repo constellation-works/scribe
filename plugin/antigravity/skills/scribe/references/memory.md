@@ -20,7 +20,7 @@ for `scribe memory show`.
   --author <name>`.
 - **Milestones.** Raise one only when the conversation goes there.
 - **The profile** is rebuilt weekly by the `scribe-memory-refresh` Orbit job
-  (`orbit job run scribe-memory-refresh`, or via `scribe memory prepare --json`
+  (`orbit run job scribe-memory-refresh`, or via `scribe memory prepare --json`
   and `scribe memory apply`). Orbit runs the configured `profile_refresh_crew`.
   `[instructions] profile` supplies local guidance in the prepared inputs.
   When the human says something in it is wrong,
@@ -34,7 +34,7 @@ for `scribe memory show`.
 - **Reading it.** `scribe memory show portrait --json`; with none yet it fails
   with `memory_not_found`. The human does not edit it; what they want kept
   goes in the profile's `## Pinned`.
-- **Making it.** Run `orbit job run scribe-portrait` by hand; no routine runs
+- **Making it.** Run `orbit run job scribe-portrait` by hand; no routine runs
   it. With fewer than 200 messages of 20 to 500 characters it writes nothing.
   `portrait_crew` (default `sonnet`) reads the sample with no tools.
 - **Its checks.** The job replaces the file only when every citation is a

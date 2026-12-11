@@ -79,7 +79,7 @@ pub enum Command {
     },
     /// `memory refresh`: runs the deterministic part (replays any open
     /// `memory_journal` and archives legacy format-24 items), succeeds when
-    /// nothing is new, and directs the caller to `orbit job run
+    /// nothing is new, and directs the caller to `orbit run job
     /// scribe-memory-refresh` when a model rebuild is needed.
     Refresh,
     /// `memory prepare` / `scribe.memory-refresh-prepare`: replays any open
@@ -278,7 +278,7 @@ impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error:
                     pending.push(format!("{passed} passed now item(s)"));
                 }
                 Self::Usage(format!(
-                    "memory refresh needs a model run ({}); run `orbit job run scribe-memory-refresh`, or use `scribe memory prepare --json` and `scribe memory apply`",
+                    "memory refresh needs a model run ({}); run `orbit run job scribe-memory-refresh`, or use `scribe memory prepare --json` and `scribe memory apply`",
                     pending.join(", ")
                 ))
             }

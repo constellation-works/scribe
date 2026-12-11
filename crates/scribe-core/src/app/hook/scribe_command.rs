@@ -251,7 +251,7 @@ fn run_catalog<E: HookPortError>(
             if begun.wrote_switch {
                 blocked(
                     format!(
-                        "scribe: cataloging {id} as yours — its windows run at the next session pass, or now with `orbit job run scribe-session-catalog --input '{job}'`; the record keeps cataloged_by user"
+                        "scribe: cataloging {id} as yours — its windows run at the next session pass, or now with `orbit run job scribe-session-catalog {job}`; the record keeps cataloged_by user"
                     ),
                     vec![HookOutcome {
                         target: Some(format!("session:{id}")),
@@ -261,7 +261,7 @@ fn run_catalog<E: HookPortError>(
             } else {
                 blocked(
                     format!(
-                        "scribe: {id} is already being cataloged — nothing changed; its windows run at the next session pass, or now with `orbit job run scribe-session-catalog --input '{job}'`"
+                        "scribe: {id} is already being cataloged — nothing changed; its windows run at the next session pass, or now with `orbit run job scribe-session-catalog {job}`"
                     ),
                     Vec::new(),
                 )
@@ -277,15 +277,15 @@ fn run_catalog<E: HookPortError>(
     }
 }
 
-/// The job input a typed catalog prints. Claude Code omits `provider`, so
-/// that reply stays the historical text. Any other provider is named, or a
+/// The job input flags a typed catalog prints. Claude Code omits `provider`,
+/// so that reply stays the historical text. Any other provider is named, or a
 /// host that also has Claude projects resolves the id there.
 fn catalog_job_input(id: &SessionId, provider: Provider) -> String {
     if provider == Provider::ClaudeCode {
-        format!(r#"{{"session":"{id}","author":"<name>"}}"#)
+        format!("--input session={id} --input author=<name>")
     } else {
         format!(
-            r#"{{"session":"{id}","author":"<name>","provider":"{}"}}"#,
+            "--input session={id} --input author=<name> --input provider={}",
             provider.as_str()
         )
     }

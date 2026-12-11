@@ -94,11 +94,11 @@ The `scribe-session-catalog` and `scribe-session-rebuild` jobs use the same crew
 
 A Codex `session catalog` prints the `scribe-session-catalog` job command with `provider` set; Claude Code omits `provider`. When `--project` is set, `project` is placed before `provider`.
 
-A typed `/scribe catalog <id>` on Codex prints the same input and leaves `"author":"<name>"` for the agent running the job:
+A typed `/scribe catalog <id>` on Codex prints the same input and leaves `author=<name>` for the agent running the job:
 
 ```sh
-orbit job run scribe-session-catalog --input '{"session":"<id>","author":"<name>","provider":"codex"}'
-orbit job run scribe-session-catalog --input '{"session":"<id>","author":"<name>","project":"<slug>","provider":"codex"}'
+orbit run job scribe-session-catalog --input session=<id> --input author=<name> --input provider=codex
+orbit run job scribe-session-catalog --input session=<id> --input author=<name> --input project=<slug> --input provider=codex
 ```
 
 ### Orbit plugin settings

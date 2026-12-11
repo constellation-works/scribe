@@ -79,7 +79,7 @@ impl Cli {
         if matches!(&cli.command, Command::Group(group) if group.lacks_close_summary()) {
             return Err(Self::command().error(
                 ErrorKind::MissingRequiredArgument,
-                "group close requires --summary or --no-summary; draft with `scribe group evidence <id> --json` and --summary, or run `orbit job run scribe-group-close`",
+                "group close requires --summary or --no-summary; draft with `scribe group evidence <id> --json` and --summary, or run `orbit run job scribe-group-close`",
             ));
         }
         if matches!(cli.command, Command::Init(_)) && cli.global.provider.is_none() {

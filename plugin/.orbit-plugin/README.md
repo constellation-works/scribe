@@ -12,7 +12,7 @@ It uses `scribe plugin call` as its exec backend. Every tool has
 | `scribe-consistency` | `scribe.consistency-scan` | Mondays at 06:00, disabled |
 | `scribe-memory-refresh` | `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply` | Sundays at 05:00, disabled |
 | `scribe-group-close` | `scribe.group-close-prepare`, `scribe.group-close-apply` | None |
-| `scribe-portrait` | `scribe.portrait-prepare`, `scribe.portrait-apply` | None; run by hand with `orbit job run scribe-portrait` |
+| `scribe-portrait` | `scribe.portrait-prepare`, `scribe.portrait-apply` | None; run by hand with `orbit run job scribe-portrait` |
 
 Settle proposals through typed `#scribe approve|reject` prompts.
 [Plugin design](../../docs/design/0-scribe/2_design.md#1-boundary-and-surfaces)
@@ -95,8 +95,8 @@ session_header_crew = "haiku"
 ```
 
 ```sh
-orbit job run scribe-session-pass
-orbit job run scribe-session-pass --input 'sessions=["<id>"]'
+orbit run job scribe-session-pass
+orbit run job scribe-session-pass --input 'sessions=["<id>"]'
 ```
 
 Orbit keeps one active session-pass run at a time. Enable the five-minute
@@ -116,8 +116,8 @@ session bypasses backoff. `[instructions] session` and `session_header`
 override activity guidance before the fixed answer contract.
 
 ```sh
-orbit job run scribe-session-catalog --input '{"session":"<id>","author":"<name>"}'
-orbit job run scribe-session-rebuild --input '{"session":"<id>","author":"<name>","confirm":true}'
+orbit run job scribe-session-catalog --input session=<id> --input author=<name>
+orbit run job scribe-session-rebuild --input session=<id> --input author=<name> --input confirm=true
 ```
 
 The catalog job writes or resumes a past session's catalog switch, then runs
@@ -130,7 +130,7 @@ failed run keeps what it wrote: running the job again resumes it.
 write only the switch (catalog), and print these commands.
 
 ```sh
-orbit job run scribe-portrait
+orbit run job scribe-portrait
 ```
 
 The portrait job draws a random sample of the user's stored typed messages

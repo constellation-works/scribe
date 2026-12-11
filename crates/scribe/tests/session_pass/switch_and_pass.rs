@@ -142,11 +142,11 @@ fn scribe_catalog_in_a_typed_prompt_catalogs_a_past_session_as_daniel() {
     // Typed by Daniel in another session: the switch is written as his,
     // and no window runs in the hook. Claude Code omits `provider`.
     let reason = setup.scribe(&format!("/scribe catalog {NEVER}"));
-    let claude_job = format!(r#"{{"session":"{NEVER}","author":"<name>"}}"#);
+    let claude_job = format!("--input session={NEVER} --input author=<name>");
     assert_eq!(
         reason,
         format!(
-            "scribe: cataloging {NEVER} as yours — its windows run at the next session pass, or now with `orbit job run scribe-session-catalog --input '{claude_job}'`; the record keeps cataloged_by user"
+            "scribe: cataloging {NEVER} as yours — its windows run at the next session pass, or now with `orbit run job scribe-session-catalog {claude_job}`; the record keeps cataloged_by user"
         )
     );
     let switch = support::control(&setup.fx.root())["sessions"][NEVER].clone();
@@ -164,7 +164,7 @@ fn scribe_catalog_in_a_typed_prompt_catalogs_a_past_session_as_daniel() {
     assert_eq!(
         reason,
         format!(
-            "scribe: {NEVER} is already being cataloged — nothing changed; its windows run at the next session pass, or now with `orbit job run scribe-session-catalog --input '{claude_job}'`"
+            "scribe: {NEVER} is already being cataloged — nothing changed; its windows run at the next session pass, or now with `orbit run job scribe-session-catalog {claude_job}`"
         )
     );
     assert_eq!(setup.control_bytes(), before);
@@ -519,7 +519,7 @@ fn session_names_a_switched_on_session_whose_due_was_cleared_and_passes_it() {
     assert!(preview.status.success(), "{}", text(&preview.stderr));
     let report: Value = serde_json::from_slice(&preview.stdout).unwrap();
     assert_eq!(report, json!({"passes": [], "remaining": 1}));
-    assert!(text(&preview.stderr).contains("orbit job run scribe-session-pass"));
+    assert!(text(&preview.stderr).contains("orbit run job scribe-session-pass"));
     assert_eq!(setup.control()["due"], false);
     assert!(setup.prompts().is_empty());
 
@@ -527,7 +527,7 @@ fn session_names_a_switched_on_session_whose_due_was_cleared_and_passes_it() {
     assert_eq!(queued.status.code(), Some(0));
     let settlement: Value = serde_json::from_slice(&queued.stdout).unwrap();
     assert_eq!(settlement, json!({"passes": [], "remaining": 1}));
-    assert!(text(&queued.stderr).contains("orbit job run scribe-session-pass"));
+    assert!(text(&queued.stderr).contains("orbit run job scribe-session-pass"));
     assert!(setup.record(ON).is_none());
 
     let out = setup.run(

@@ -10,7 +10,7 @@ pub(super) const REFRESH_EXAMPLES: &str = "\
 Runs the deterministic part of memory refresh: replays any open memory
 journal, archives legacy format-24 items, and succeeds with nothing_new when
 there are no new sessions, profile edits or passed now items. When a model
-rebuild is needed, points you to 'orbit job run scribe-memory-refresh' (or
+rebuild is needed, points you to 'orbit run job scribe-memory-refresh' (or
 'scribe memory prepare --json' and 'scribe memory apply' for an interactive
 agent).
 

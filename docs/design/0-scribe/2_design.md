@@ -1820,7 +1820,7 @@ same switch with
 with what it did, but runs no window, because a catalog can be dozens
 of model calls. The next `session pass` runs them (a pass of a switch with
 `cataloged_by` runs as a catalog: `origin: catalog`, the attribution
-kept, final and off when the transcript has ended), or `orbit job run
+kept, final and off when the transcript has ended), or `orbit run job
 scribe-session-catalog` runs them now; either keeps the user's attribution
 ([4_decisions.md](./4_decisions.md#daniel-writes-only-through-his-typed-prompt-agent-names-are-attribution)):
 
@@ -2245,7 +2245,7 @@ none.
   finish its two 120-second activity attempts within the routine timeout.
   Eligible sessions and unprocessed windows wait for the next run.
 - **Cataloging requires host opt-in.** The routine ships disabled. Enable
-  it on the host or run `orbit job run scribe-session-pass`. Automatic
+  it on the host or run `orbit run job scribe-session-pass`. Automatic
   retries can wait up to an hour. A job input explicitly naming sessions
   bypasses backoff. `scribe session list` shows which sessions are due.
 - **A guessed referent is still an entry.** When Haiku fails, the fallback
@@ -6204,7 +6204,7 @@ a `now` file (`raised: {at, session}`), set by `scribe memory ack <id>`.
 items. The rebuild is the Orbit job `scribe-memory-refresh`
 ([§19.3.5](#1935-memory-refresh-scribe-memory-refresh-job-and-routine)),
 which the seeded routine runs weekly (disabled until the user enables it) and
-a user can start with `orbit job run scribe-memory-refresh`. The command
+a user can start with `orbit run job scribe-memory-refresh`. The command
 itself is deterministic: it replays an open journal and archives legacy items,
 and when a model rebuild is due it exits with a usage error naming the job.
 It writes through a SQLite write transaction and the journal of §15.6, and
@@ -7973,7 +7973,7 @@ The `scribe-session-pass` routine (`*/5 * * * *`, seeded `enabled: false`, `poli
 - **CLI `scribe session catalog <id> --author <name> [--project <slug>] [--provider ...]`** runs only `catalog::begin` deterministically:
   1. Resolves the transcript on this host, refuses forgotten sessions, and refuses already-cataloged sessions (`session_cataloged`) unless their catalog switch is still on and due; that switch resumes even when a partial record exists. It then runs the transcript provenance check.
   2. Writes the control switch (`cataloged_by: {at, by: agent(<name>)}`, `on: true`, `due: true`, `provider`, optional `project` override) and audits the switch write.
-  3. Prints the switch result and instructs the caller to run `orbit job run scribe-session-catalog`. Claude Code prints `--input '{"session":"<id>","author":"<name>"}'`, and adds `"project":"<slug>"` after `author` when `--project` is set. A non-Claude catalog adds the selected provider after that optional project, so Codex prints `'{"session":"<id>","author":"<name>","provider":"codex"}'` or `'{"session":"<id>","author":"<name>","project":"<slug>","provider":"codex"}'`. The caller can instead let the `scribe-session-pass` routine pick the switch up on its next run, since `switch.cataloged_by.is_some()` already runs in catalog mode. `/scribe catalog <id>` in `UserPromptSubmit` prints the same input shape with the placeholder `"author":"<name>"`: Claude Code omits `provider`, and a Codex or Antigravity hook adds `"provider":"codex"` or `"provider":"antigravity"`.
+  3. Prints the switch result and instructs the caller to run `orbit run job scribe-session-catalog`. Claude Code prints `--input session=<id> --input author=<name>`, and adds `--input project=<slug>` after `author` when `--project` is set. A non-Claude catalog adds the selected provider after that optional project, so Codex prints `--input session=<id> --input author=<name> --input provider=codex` or `--input session=<id> --input author=<name> --input project=<slug> --input provider=codex`. The caller can instead let the `scribe-session-pass` routine pick the switch up on its next run, since `switch.cataloged_by.is_some()` already runs in catalog mode. `/scribe catalog <id>` in `UserPromptSubmit` prints the same input shape with the placeholder `author=<name>`: Claude Code omits `provider`, and a Codex or Antigravity hook adds `--input provider=codex` or `--input provider=antigravity`.
 - **Orbit job `scribe-session-catalog` (`input: {session, author, project?, provider?}`, `max_active_runs: 1`)**:
   - Starts with `begin` (`plugin.tool_call`: `scribe.session-catalog-begin`, idempotent when resuming a catalog switch), then runs the same `loop` (`prepare` -> `scribe_session_distill` -> `apply` with optional header/window retry) in catalog mode (`origin: catalog`, no 5-session cap, `ended` from the 24-hour rule -> `CatalogFinal` on the last window).
 
@@ -7993,7 +7993,7 @@ As built ([ORB-28143]): `scribe session catalog` keeps its checks (author, trans
 
 As built ([ORB-28143]):
 
-- On the supported direct CLI path (Claude Code or Codex), `scribe session rebuild <id> --author <name> --confirm` first passes the store compatibility preflight; a `store_too_new` refusal there has no audit effect. Once admitted, it runs prepare's refusals in source order (author, resolution, `session_forgotten`, provider, `confirm_required` with the segment and pass counts, `session_busy`, `transcript_missing` for the transcript path lookup, configuration and redactor setup, then transcript provenance), audited as `session rebuild`, then prints the `orbit job run scribe-session-rebuild` command; it starts no model and takes no lock. `rebuild-<id>.lock` is gone: `max_active_runs: 1` and the checks below replace it.
+- On the supported direct CLI path (Claude Code or Codex), `scribe session rebuild <id> --author <name> --confirm` first passes the store compatibility preflight; a `store_too_new` refusal there has no audit effect. Once admitted, it runs prepare's refusals in source order (author, resolution, `session_forgotten`, provider, `confirm_required` with the segment and pass counts, `session_busy`, `transcript_missing` for the transcript path lookup, configuration and redactor setup, then transcript provenance), audited as `session rebuild`, then prints the `orbit run job scribe-session-rebuild` command; it starts no model and takes no lock. `rebuild-<id>.lock` is gone: `max_active_runs: 1` and the checks below replace it.
 - Antigravity direct CLI dispatch is refused after audit admission and before the shared rebuild checks run. It reports the transcript-only provider refusal and prints no job command; use the `scribe-session-rebuild` Orbit job directly, whose prepare step runs those checks.
 - Every step admits the rebuild again with the same checks, so a session forgotten or switched on after prepare is refused at apply or finish, before any write.
 - The cursor (windows, sealed segments, dropped terms, warnings) and the basis (session, author, the checkpoint's mark `{through, updated}`, `expected_updated`, the window end, `final_window` and a digest of the request and the transcript through the window end) are sealed. Apply refuses a basis paired with another cursor, except the final attempt that carries a written window and finish, which require the cursor to name the basis's session and author.
@@ -8027,7 +8027,7 @@ Resolves the open question in [specs/architecture.md](./specs/architecture.md#no
    - Re-checks closer authorization (and `--quote` when provided).
    - With `--summary <text>` (or `-` from stdin): redacts the summary, requires 1–4,000 characters before and after redaction (`invalid_text`), and appends `\n\nFor work missing from the handoffs, see <related>.` when `related` is non-empty.
    - With `--no-summary`: closes the group with `summary: null` (or related-refs note only if present) without calling a model.
-   - Omitting both `--summary` and `--no-summary` refuses with a usage error (`exit 2`) pointing to `scribe group evidence <id>` + `--summary` and `orbit job run scribe-group-close`.
+   - Omitting both `--summary` and `--no-summary` refuses with a usage error (`exit 2`) pointing to `scribe group evidence <id>` + `--summary` and `orbit run job scribe-group-close`.
    - When `--if-evidence <sha256>` is supplied, the `scribe.db` write transaction verifies that the group's current `CloseEvidence` digest still matches before setting `closed` and `summary` (refusing with `group_evidence_changed` if new handoffs or turns arrived while the summary was drafted).
    - Already-closed groups still return the current record unchanged (`changed: false`).
 3. **Interactive vs. automated callers**:
@@ -8054,8 +8054,8 @@ Current surfaces:
 - **CLI (`scribe`)**:
   - `group evidence <id> [--quote '<span>'] [--json]` and `group close <id> [--quote '<span>'] (--summary <text> | --summary - | --no-summary) [--if-evidence <sha256>]`
   - `group evidence --json` returns `{id, closed, evidence, related, evidence_sha256, instructions}` while open, or `{id, closed: true}` when closed. `evidence.turns` contains `[session id, provider message id, text]` tuples. `group close --json` prints the updated group record.
-  - `session catalog <id> --author <name> [--project <slug>]` writes the catalog switch deterministically and prints the queued switch + `orbit job run scribe-session-catalog` command. Claude Code's input omits `provider`. A non-Claude catalog includes it after the optional project (`"provider":"codex"` for Codex).
-  - `session pass` handles model-free settlements and directs the caller to `orbit job run scribe-session-pass` when new windows need distillation. `session pass-prepare` and `session pass-apply` read JSON on stdin and use the same app flows as the plugin tools.
+  - `session catalog <id> --author <name> [--project <slug>]` writes the catalog switch deterministically and prints the queued switch + `orbit run job scribe-session-catalog` command. Claude Code's input omits `provider`. A non-Claude catalog includes it after the optional project (`--input provider=codex` for Codex).
+  - `session pass` handles model-free settlements and directs the caller to `orbit run job scribe-session-pass` when new windows need distillation. `session pass-prepare` and `session pass-apply` read JSON on stdin and use the same app flows as the plugin tools.
 
 ### 19.5 Deletions and configuration migration (after approval)
 
@@ -8079,7 +8079,7 @@ overrides still reach Orbit activities.
 
 - **No OS lock held across Orbit steps.** Unlike the in-process `rebuild-<id>.lock`, Orbit runs separate `plugin.tool_call` -> `agent_loop` -> `plugin.tool_call` steps in distinct subprocesses. Correctness relies on `max_active_runs: 1` per job and optimistic concurrency inside `scribe.db` (`expected_updated` and sealed-segment equality for passes/rebuilds, `Basis` for memory refresh, `evidence_sha256` for group close), which may reject and retry a window if a concurrent writer modifies the same record mid-call.
 - **Step checkpoint payload size in Orbit.** Orbit's `PipelineState` persists every top-level step output in `job_run_states`. Bounding `scribe-session-pass` to `max_iterations: 25` windows per run (leaving extra windows in `remaining` for the next 5-minute routine run) and keeping `prepare` JSON free of redundant prompt prose bounds checkpoint growth.
-- **Standalone hosts without Orbit.** Because `scribe` itself calls no model, `scribe session rebuild`, `scribe memory refresh`, and automated `scribe session pass` require either Orbit (`orbit job run` / routines) or an interactive agent driving the `prepare`/`apply` CLI verbs.
+- **Standalone hosts without Orbit.** Because `scribe` itself calls no model, `scribe session rebuild`, `scribe memory refresh`, and automated `scribe session pass` require either Orbit (`orbit run job` / routines) or an interactive agent driving the `prepare`/`apply` CLI verbs.
 - **Job schema validation against installed Orbit.** The exact `loop` + `when` + `plugin.tool_call` + `agent_loop` YAML shapes must be validated with `orbit plugin validate` and `orbit plugin test` against the host Orbit version during implementation.
 
 ### 19.7 Decisions on the open questions
@@ -8089,7 +8089,7 @@ Daniel answered the four questions on 2026-11-25 in the chief's chat, each as a 
 1. **Crew / model routing for `agent_loop` activities.** Asked: Haiku-tier for `scribe_session_distill` and `scribe_session_header_compress`, Sonnet-tier for `scribe_profile_refresh` and `scribe_group_summarize`, or dedicated scribe crews. Daniel: "configurable. let's go with haiku for both for now. if we see issue, we can revise later". The crew of each `agent_loop` activity is a setting, and all four default to a Haiku-tier crew.
 2. **Disposition of `[instructions]` in `config.toml`.** Asked: retire `[instructions]` (`session`, `session_header`, `profile`) once prompts live in `plugin/.orbit-plugin/activities/*.yaml`, or have `prepare` emit them so user overrides in `~/.scribe/config.toml` still customize the `agent_loop` prompt. Daniel: "keep". `[instructions]` stays, and `prepare` carries the overrides to the activity.
 3. **Retiring `plugin/orbit-codex/.orbit-plugin/`.** Asked: retire it and `scripts/sync-orbit-package.py` when `providers/` is deleted, since `codex_runtime_tmp` and `codex_installation_id` write grants are then unnecessary. Daniel: "keep for now". Both stay; [§19.5](#195-deletions-and-configuration-migration-after-approval) records the shipped change.
-4. **Omitted `--summary` on `scribe group close <id>`.** Asked: fail closed (`exit 2`, pointing to `scribe group evidence <id>` + `--summary` and `orbit job run scribe-group-close`), with `--no-summary` for an explicit close without one. Daniel: "yes". As in [§19.3](#193-replacing-each-of-the-five-callers).
+4. **Omitted `--summary` on `scribe group close <id>`.** Asked: fail closed (`exit 2`, pointing to `scribe group evidence <id>` + `--summary` and `orbit run job scribe-group-close`), with `--no-summary` for an explicit close without one. Daniel: "yes". As in [§19.3](#193-replacing-each-of-the-five-callers).
 
 Daniel approved §19 on 2026-11-25 with these four answers ("Approve"); its `agent_loop` condition is answered in [§19.2](#192-core-split-deterministic-scribe-boundary-vs-orbit-agent_loop-jobs).
 

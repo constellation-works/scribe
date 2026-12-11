@@ -30,8 +30,8 @@ window before reading the next. Named sessions bypass retry backoff.
 Examples:
   scribe session pass
   scribe session pass --session <id> --json
-  orbit job run scribe-session-pass
-  orbit job run scribe-session-pass --input 'sessions=[\"<id>\"]'";
+  orbit run job scribe-session-pass
+  orbit run job scribe-session-pass --input 'sessions=[\"<id>\"]'";
 
 /// Arguments to session pass.
 #[derive(Debug, Args)]

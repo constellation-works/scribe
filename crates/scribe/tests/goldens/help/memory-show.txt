@@ -37,7 +37,7 @@ With no id, prints the memory block the session-start brief embeds:
 Profile, Now (every item, nearest date first) and Milestones (the last
 five, newest first). With an id (profile, portrait, or a now or milestone
 file stem), prints that file. The portrait is memory/portrait.md, which
-`orbit job run scribe-portrait` writes. --revision prints one stored profile
+`orbit run job scribe-portrait` writes. --revision prints one stored profile
 revision.
 
 Examples:
