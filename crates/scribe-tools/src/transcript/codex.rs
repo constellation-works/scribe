@@ -133,8 +133,13 @@ fn rows(bytes: &[u8]) -> impl Iterator<Item = Result<Value, String>> {
 }
 
 fn main_thread(meta: &Value) -> Result<(SessionId, &str), String> {
-    let source = meta["source"].as_str();
-    if !matches!(source, Some("vscode" | "cli")) || meta["thread_source"] != "user" {
+    // Codex Desktop tabs another thread opened through `create_thread` carry
+    // `agent_created_thread`; they are interactive, and the per-content host
+    // user provenance in `conversation` still decides what counts as typed.
+    if !matches!(
+        (meta["source"].as_str(), meta["thread_source"].as_str()),
+        (Some("vscode"), Some("user" | "agent_created_thread")) | (Some("cli"), Some("user"))
+    ) {
         return Err(String::from(
             "Codex transcript is not a supported main user thread (subagent, automation or missing thread_source)",
         ));

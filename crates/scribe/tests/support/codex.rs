@@ -84,6 +84,25 @@ impl Codex {
         )
     }
 
+    /// Mark the rollout as a Codex Desktop tab another thread created.
+    pub(super) fn agent_created(&mut self) {
+        self.rows[0]["payload"]["thread_source"] = json!("agent_created_thread");
+    }
+
+    /// A `create_thread` or `send_message_to_thread` delegation, which Codex
+    /// records as a tool output, never as a host-attributed user message.
+    pub(super) fn delegation(&mut self, call: &str, body: &str) {
+        self.rows.push(json!({
+            "type":"response_item",
+            "timestamp":"2026-11-12T00:00:00Z",
+            "payload":{
+                "type":"function_call_output",
+                "call_id":call,
+                "output":format!("<codex_delegation>{body}</codex_delegation>"),
+            },
+        }));
+    }
+
     pub(super) fn typed(&mut self, id: &str, turn: &str, body: &str) {
         self.rows.push(json!({
             "type":"response_item",

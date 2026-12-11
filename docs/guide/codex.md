@@ -43,6 +43,19 @@ Scribe reads Codex rollouts (Codex's saved transcript files) from `$CODEX_HOME/s
 
 A supported desktop or CLI rollout must identify a main user thread and carry per-content user provenance (host-written metadata proving a person typed the text) with a host turn ID. User roles alone, injected skills, repository instructions, tools, automation, and subagents do not supply that provenance.
 
+A rollout identifies a main user thread by its `session_meta` `source` and `thread_source`:
+
+| `source` | `thread_source` | Result |
+| --- | --- | --- |
+| `vscode` (Codex Desktop) | `user` | Supported. |
+| `vscode` (Codex Desktop) | `agent_created_thread` | Supported: an interactive tab another thread opened through `create_thread`, such as a Formation seat. |
+| `cli` | `user` | Supported. |
+| `vscode` | `security_scan`, any other value, or missing | Refused as non-interactive. |
+| `cli` | any other value or missing | Refused. |
+| `exec`, `codex_exec`, or a subagent object | any | Excluded silently. |
+
+An `agent_created_thread` tab does not widen what counts as typed. The delegations that created it or messaged it (`create_thread`, `send_message_to_thread`) are tool outputs, not host-attributed user messages, so they never record a turn or activate `/scribe` or `#scribe`. Only text the host marks as typed by the user does, and no session is enabled or replayed because its thread was created by an agent.
+
 ### How hooks verify and replay turns
 
 Scribe tracks the ID of the last typed turn it processed in a per-session ingestion cursor. Each hook situation behaves as follows:
