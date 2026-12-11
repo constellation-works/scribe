@@ -569,8 +569,16 @@ def queue_substitution(code, index, subcommands):
     """Queue the body of a `$(...)`, `<(...)`, or `>(...)` substitution."""
     end = find_closing_delimiter(code, index + 2, "(", ")")
     tail = end - 1 if end > index + 2 and code[end - 1] == ")" else end
-    subcommands.append((index + 2, code[index + 2 : tail]))
+    if subcommands is not None:
+        subcommands.append((index + 2, code[index + 2 : tail]))
     return end
+
+
+def is_substitution_start(code, index):
+    """Report whether `code` starts `$(`, `<(`, or `>(` (not `$((`) at `index`."""
+    return code.startswith(("<(", ">("), index) or (
+        code.startswith("$(", index) and not code.startswith("$((", index)
+    )
 
 
 def consume_shell_expansion(code, index, subcommands):
@@ -627,6 +635,13 @@ def read_shell_word(code, start, subcommands, allow_leading_bang_extglob=True):
             index += 2
             chunk_start = index
             continue
+        if subcommands is None and index + 1 == len(code) and code[index] == "\\":
+            parts.append(code[chunk_start:index])
+            index += 1
+            chunk_start = index
+            break
+        if subcommands is None and is_substitution_start(code, index):
+            break
         if code.startswith(("<(", ">("), index):
             index = queue_substitution(code, index, subcommands)
             continue
@@ -638,6 +653,9 @@ def read_shell_word(code, start, subcommands, allow_leading_bang_extglob=True):
             index = next_index
             continue
         if char == "=" and index + 1 < len(code) and code[index + 1] == "(":
+            if subcommands is None:
+                index += 1
+                break
             index = scan_parenthesized(code, index + 2, subcommands)
             continue
         if (
@@ -703,6 +721,7 @@ def scan_shell(lines):
     embedded = []
     quote = None
     heredocs = []
+    frames = [new_heredoc_frame()]
     start = 0
     for index, line in enumerate(lines):
         if heredocs:
@@ -719,81 +738,213 @@ def scan_shell(lines):
         opens_in_quote = quote is not None
         code, quote = blank_shell_line(line, quote)
         shell_code.append((index + 1, code, opens_in_quote))
-        heredocs = shell_heredocs(line, code, opens_in_quote)
+        heredocs = shell_heredocs(
+            line,
+            code,
+            opens_in_quote,
+            frames=frames,
+            flush=quote is None and not continues_line(code),
+        )
         start = index + 1
     return shell_code, embedded
 
 
-def shell_heredocs(line, code, opens_in_quote=False):
-    """Associate heredocs with the command word in their simple command."""
+def new_heredoc_frame():
+    """Return parser state for a top-level shell stream or nested substitution."""
+    return {
+        "heredocs": [],
+        "pending": [],
+        "command": None,
+        "mode": "prefix",
+        "cases": [],
+        "paren_depth": 0,
+        "expect_redir_target": False,
+    }
+
+
+def flush_heredoc_pending(frame):
+    """Bind pending heredocs in `frame` to its current simple command."""
+    command = frame["command"]
+    is_python_command = bool(command and PYTHON_COMMAND.fullmatch(command))
+    for delimiter, strip_tabs, allow_python in frame["pending"]:
+        frame["heredocs"].append((delimiter, strip_tabs, allow_python and is_python_command))
+    frame["pending"] = []
+    frame["command"] = None
+    frame["expect_redir_target"] = False
+
+
+def shell_heredocs(line, code, opens_in_quote=False, frames=None, flush=True):
+    """Collect heredocs consumed at this line in Bash body order."""
     if opens_in_quote:
         closing = next((index for index, char in enumerate(code) if char in "'\""), len(code))
-        code = " " * min(closing + 1, len(code)) + code[closing + 1 :]
-    return [heredoc for _, heredoc in sorted(shell_heredocs_at_positions(line, code))]
-
-
-def shell_heredocs_at_positions(line, code):
-    """Collect heredocs with positions so nested substitutions retain source order."""
-    heredocs = []
-    pending = []
-    subcommands = []
-    command = None
+        mask = " " * min(closing + 1, len(code))
+        code = mask + code[closing + 1 :]
+        line = mask + line[closing + 1 :]
+    if frames is None:
+        frames = [new_heredoc_frame()]
     index = 0
     while index < len(code):
-        if code[index] in " \t":
-            index += 1
-            continue
-        if code[index] in ";&|()":
-            heredocs.extend((match, command, stdin) for match, stdin in pending)
-            pending = []
-            command = None
-            index += separator_length(code, index)
-            continue
-        redir = SHELL_REDIRECTION.match(code, index)
-        if redir:
-            operator = index + len(redir.group()) - len(redir.group().lstrip("0123456789"))
-            match = HEREDOC.match(line, operator)
-            if match:
-                pending.append((match, line[index:operator] in ("", "0")))
-                index = match.end()
-            else:
-                index = redir.end()
-                while index < len(code) and code[index] in " \t":
-                    index += 1
-                index = consume_redirection_target(code, index, subcommands)
-            continue
-        word, end = read_shell_word(
-            code, index, subcommands, allow_leading_bang_extglob=(command is not None)
-        )
-        if end == index:
-            index += 1
-            continue
-        if command is None and word not in SHELL_PREFIX_KEYWORDS:
-            if not SHELL_ASSIGNMENT.match(word):
-                command = word
-        index = end
-    heredocs.extend((match, command, stdin) for match, stdin in pending)
-    found = [
-        (
-            match.start(),
-            (
-                match.group(2),
-                line[match.start() :].startswith("<<-"),
-                stdin
-                and bool(match.group(1))
-                and bool(command and PYTHON_COMMAND.fullmatch(command)),
-            ),
-        )
-        for match, command, stdin in heredocs
-    ]
-    for offset, subcommand in subcommands:
-        found.extend(
-            (offset + position, heredoc)
-            for position, heredoc in shell_heredocs_at_positions(
-                line[offset : offset + len(subcommand)], subcommand
-            )
-        )
-    return found
+        index = step_heredoc_frame(line, code, frames, index)
+    if not flush:
+        return []
+    frame = frames[-1]
+    flush_heredoc_pending(frame)
+    heredocs = frame["heredocs"]
+    frame["heredocs"] = []
+    if frame["mode"] not in ("case_word", "case_in", "test"):
+        frame["mode"] = "prefix"
+    return heredocs
+
+
+def step_heredoc_frame(line, code, frames, index):
+    """Advance `frames` across one token in blanked shell `code`."""
+    frame = frames[-1]
+    char = code[index]
+    if char in " \t":
+        return index + 1
+    if index + 1 == len(code) and char == "\\":
+        return index + 1
+    if frame["cases"] and frame["cases"][-1] == "pattern":
+        return step_heredoc_case_pattern(code, frames, index)
+    if frame["mode"] != "test" and code.startswith("((", index):
+        frame["mode"] = "other"
+        frame["expect_redir_target"] = False
+        return find_closing_delimiter(code, index + 2, "(", "))")
+    if frame["expect_redir_target"]:
+        frame["expect_redir_target"] = False
+        if code.startswith(("<(", ">("), index):
+            frames.append(new_heredoc_frame())
+            return index + 2
+        _, end = read_shell_word(code, index, None)
+        return end if end > index else index + 1
+    if is_substitution_start(code, index):
+        if (
+            frame["command"] is None
+            and frame["mode"] == "prefix"
+            and (index == 0 or code[index - 1] in " \t;&|()")
+        ):
+            frame["command"] = "$()"
+            frame["mode"] = "other"
+        frames.append(new_heredoc_frame())
+        return index + 2
+    if frame["mode"] == "test" and char in "&|()":
+        return index + separator_length(code, index)
+    if char in ";&|":
+        length = separator_length(code, index)
+        if (
+            frame["cases"]
+            and frame["cases"][-1] == "body"
+            and code[index : index + length] in (";;", ";&", ";;&")
+        ):
+            frame["cases"][-1] = "pattern"
+        flush_heredoc_pending(frame)
+        frame["mode"] = "prefix"
+        return index + length
+    if char == "(":
+        frame["paren_depth"] += 1
+        flush_heredoc_pending(frame)
+        frame["mode"] = "prefix"
+        return index + 1
+    if char == ")":
+        close_heredoc_paren(frames)
+        return index + 1
+    redir = SHELL_REDIRECTION.match(code, index)
+    if redir:
+        return consume_heredoc_redirection(line, code, frame, index, redir)
+    word, end = read_shell_word(
+        code, index, None, allow_leading_bang_extglob=(frame["command"] is not None)
+    )
+    if end == index:
+        return index + 1
+    update_heredoc_word_state(frame, word, is_substitution_start(code, end))
+    return end
+
+
+def step_heredoc_case_pattern(code, frames, index):
+    """Advance `frames[-1]` through a `case` pattern list."""
+    frame = frames[-1]
+    char = code[index]
+    if char == ")":
+        frame["cases"][-1] = "body"
+        frame["mode"] = "prefix"
+        frame["command"] = None
+        return index + 1
+    if char in "(|":
+        return index + 1
+    if is_substitution_start(code, index):
+        frames.append(new_heredoc_frame())
+        return index + 2
+    word, end = read_shell_word(code, index, None)
+    if word == "esac":
+        frame["cases"].pop()
+        frame["mode"] = "other"
+    return end if end > index else index + 1
+
+
+def close_heredoc_paren(frames):
+    """Close an inner grouping paren or pop a finished substitution frame."""
+    frame = frames[-1]
+    if frame["paren_depth"] > 0:
+        frame["paren_depth"] -= 1
+        flush_heredoc_pending(frame)
+        frame["mode"] = "prefix"
+    elif len(frames) > 1:
+        child = frames.pop()
+        flush_heredoc_pending(child)
+        frames[-1]["heredocs"].extend(child["heredocs"])
+        frames[-1]["expect_redir_target"] = False
+    else:
+        flush_heredoc_pending(frame)
+        frame["mode"] = "prefix"
+
+
+def consume_heredoc_redirection(line, code, frame, index, redir):
+    """Record a heredoc redirection or flag the next word as a redirection target."""
+    operator = index + len(redir.group()) - len(redir.group().lstrip("0123456789"))
+    match = HEREDOC.match(line, operator)
+    if match:
+        is_stdin = line[index:operator] in ("", "0")
+        strip_tabs = line[match.start() :].startswith("<<-")
+        quoted_delim = bool(match.group(1))
+        frame["pending"].append((match.group(2), strip_tabs, is_stdin and quoted_delim))
+        return match.end()
+    frame["expect_redir_target"] = True
+    return redir.end()
+
+
+def update_heredoc_word_state(frame, word, continues_into_sub):
+    """Update command/keyword state in `frame` after reading `word`."""
+    mode = frame["mode"]
+    if mode == "test":
+        if word == "]]":
+            frame["mode"] = "other"
+        return
+    if mode == "case_word":
+        frame["mode"] = "case_in"
+        return
+    if mode == "case_in":
+        if word == "in":
+            frame["cases"][-1] = "pattern"
+            frame["mode"] = "prefix"
+        return
+    if mode == "func_name":
+        frame["mode"] = "prefix"
+        return
+    if mode != "prefix":
+        return
+    if word == "[[":
+        frame["mode"] = "test"
+    elif word == "case":
+        frame["cases"].append("header")
+        frame["mode"] = "case_word"
+    elif word == "esac" and frame["cases"]:
+        frame["cases"].pop()
+        frame["mode"] = "other"
+    elif word == "function":
+        frame["mode"] = "func_name"
+    elif word not in SHELL_PREFIX_KEYWORDS and not SHELL_ASSIGNMENT.match(word):
+        frame["command"] = "$()" if continues_into_sub else word
+        frame["mode"] = "other"
 
 
 def blank_shell_line(line, quote):
