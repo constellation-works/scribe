@@ -5327,11 +5327,14 @@ EOF
 # when given, the diagnostic it must print.
 script_style() {
   expect "$1" check-script-style.py "$2" "$3"
-  if [[ -n "${4:-}" ]] && ! grep -Fq -- "$4" "$work/out"; then
-    echo "check-gate: FAIL: check-script-style.py on $3 lacks: $4" >&2
-    sed 's/^/  | /' "$work/out" >&2
-    fail=1
-  fi
+  local expected
+  for expected in "${@:4}"; do
+    if ! grep -Fq -- "$expected" "$work/out"; then
+      echo "check-gate: FAIL: check-script-style.py on $3 lacks: $expected" >&2
+      sed 's/^/  | /' "$work/out" >&2
+      fail=1
+    fi
+  done
 }
 script_style pass "$(script_tree script-clean)" "clean scripts with exempt long lines"
 
@@ -5408,6 +5411,26 @@ esac
 EOF
 script_style fail "$root" "a binding in a case arm body" \
   "scripts/clean.sh:21: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`y\`"
+
+root=$(script_tree script-sh-test-case-operand)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+[[ -n "$value" && case == "$value" ]]
+whole=1
+x=1
+y=2
+EOF
+script_style fail "$root" "assignments after a test command with a case operand" \
+  "scripts/clean.sh:22: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`" \
+  "scripts/clean.sh:23: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`y\`"
+
+root=$(script_tree script-sh-test-case-pattern)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+[[ -n "$value" && case == "$value" ]]
+case "$value" in
+  x=* | y=*) whole=1 ;;
+esac
+EOF
+script_style pass "$root" "case patterns after a test command with a case operand"
 
 root=$(script_tree script-sh-continued-local)
 cat >>"$root/scripts/clean.sh" <<'EOF'

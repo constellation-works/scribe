@@ -347,7 +347,7 @@ def shell_bindings(code):
             continue
         if char == "\n":
             index += 1
-            if mode not in ("case_word", "case_in"):
+            if mode not in ("case_word", "case_in", "test"):
                 mode = "prefix"
             continue
         if cases and cases[-1] == "pattern":
@@ -364,7 +364,7 @@ def shell_bindings(code):
                     cases.pop()
                     mode = "other"
             continue
-        if code.startswith("((", index):
+        if mode != "test" and code.startswith("((", index):
             index = find_closing_delimiter(code, index + 2, "(", "))")
             mode = "other"
             expect_redir_target = False
@@ -382,6 +382,9 @@ def shell_bindings(code):
                 index = consume_redirection_target(code, index, subcommands)
             else:
                 expect_redir_target = True
+            continue
+        if mode == "test" and char in "&|()":
+            index += separator_length(code, index)
             continue
         if char in ";&|()":
             length = separator_length(code, index)
@@ -401,6 +404,10 @@ def shell_bindings(code):
             index += 1
             continue
 
+        if mode == "test":
+            if word == "]]":
+                mode = "other"
+            continue
         if mode == "case_word":
             mode = "case_in"
             continue
@@ -410,6 +417,9 @@ def shell_bindings(code):
                 mode = "prefix"
             continue
         if mode == "prefix":
+            if word == "[[":
+                mode = "test"
+                continue
             if word == "case":
                 cases.append("header")
                 mode = "case_word"
