@@ -151,7 +151,7 @@ pub fn apply<E: PortError>(
 /// Deterministic `scribe memory refresh` (2_design.md §19.3.5, §19.4): replays
 /// any open `memory_journal` and archives legacy format-24 items; succeeds with
 /// nothing new when no model step is needed, and otherwise directs the caller
-/// to `orbit job run scribe-memory-refresh` (or `prepare`/`apply`).
+/// to `orbit run job scribe-memory-refresh` (or `prepare`/`apply`).
 ///
 /// # Errors
 ///

@@ -268,5 +268,5 @@ fn memory_show_portrait_says_when_there_is_none() {
     assert!(!out.status.success());
     let stderr = text(&out.stderr);
     assert!(stderr.contains("there is no portrait yet"), "{stderr}");
-    assert!(stderr.contains("orbit job run scribe-portrait"), "{stderr}");
+    assert!(stderr.contains("orbit run job scribe-portrait"), "{stderr}");
 }

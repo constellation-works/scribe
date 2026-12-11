@@ -42,7 +42,7 @@ pub fn show<E>(ctx: &Ctx<'_, E>, revision: Option<i64>, id: Option<&str>) -> Res
                 Some(text) => Ok(Shown::Portrait(text)),
                 None => Err(refusal(
                     WriteRefusal::MemoryNotFound,
-                    "there is no portrait yet: memory/portrait.md is written by `orbit job run scribe-portrait`",
+                    "there is no portrait yet: memory/portrait.md is written by `orbit run job scribe-portrait`",
                 )),
             };
         }

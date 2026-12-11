@@ -642,9 +642,9 @@ fn a_slash_scribe_on_that_lands_while_the_catalog_waits_for_the_lock_is_not_over
 
 #[test]
 fn the_notice_prints_the_job_input_in_the_documented_key_order() {
-    // The notice is the text the CLI prints. Its keys read `session`,
-    // `author`, `project` (2_design.md §19.3.3), and Claude Code omits
-    // `provider`. A sorted map would print `author` first.
+    // The notice is the text the CLI prints. Its `--input` flags read
+    // `session`, `author`, `project` (2_design.md §19.3.3), and Claude Code
+    // omits `provider`.
     let notice = |project: Option<&str>| {
         let setup = Setup::new();
         let old = setup.stamp(time::Duration::hours(25));
@@ -659,13 +659,13 @@ fn the_notice_prints_the_job_input_in_the_documented_key_order() {
     assert_eq!(
         notice(None),
         format!(
-            "the catalog switch is on; run orbit job run scribe-session-catalog --input '{{\"session\":\"{ID}\",\"author\":\"opus\"}}' to write its windows"
+            "the catalog switch is on; run orbit run job scribe-session-catalog --input session={ID} --input author=opus to write its windows"
         )
     );
     assert_eq!(
         notice(Some("scribe")),
         format!(
-            "the catalog switch is on; run orbit job run scribe-session-catalog --input '{{\"session\":\"{ID}\",\"author\":\"opus\",\"project\":\"scribe\"}}' to write its windows"
+            "the catalog switch is on; run orbit run job scribe-session-catalog --input session={ID} --input author=opus --input project=scribe to write its windows"
         )
     );
 }

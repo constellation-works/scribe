@@ -107,11 +107,11 @@ Run a [session pass](sessions.md), rebuild a session, or catalog a past session 
 ```sh
 scribe session pass --json
 scribe session pass --session <id> --json
-orbit job run scribe-session-pass --input 'sessions=["<id>"]'
+orbit run job scribe-session-pass --input 'sessions=["<id>"]'
 scribe session rebuild <id> --author <name> --confirm
-orbit job run scribe-session-rebuild --input '{"session":"<id>","author":"<name>","confirm":true}'
+orbit run job scribe-session-rebuild --input session=<id> --input author=<name> --input confirm=true
 scribe session catalog <id> --author <name>
-orbit job run scribe-session-catalog --input '{"session":"<id>","author":"<name>"}'
+orbit run job scribe-session-catalog --input session=<id> --input author=<name>
 ```
 
 Mark a session inactive or bring it back as active:

@@ -1039,23 +1039,31 @@ fn codex_catalog_job_input_resumes_on_a_host_that_also_has_claude_projects() {
     assert_eq!(report["remaining"], 1);
 
     let notice = text(&out.stderr);
-    let marker = "--input '";
+    let prefix = "orbit run job scribe-session-catalog ";
     let start = notice
-        .find(marker)
-        .unwrap_or_else(|| panic!("job input missing: {notice}"))
-        + marker.len();
+        .find(prefix)
+        .unwrap_or_else(|| panic!("job command missing: {notice}"))
+        + prefix.len();
     let end = notice[start..]
-        .find('\'')
-        .unwrap_or_else(|| panic!("job input unclosed: {notice}"))
+        .find(" to write its windows")
+        .unwrap_or_else(|| panic!("job command unclosed: {notice}"))
         + start;
     // The notice text itself keeps the documented key order (2_design.md
     // §19.3.3), not only the parsed JSON.
+    let flags = &notice[start..end];
     assert_eq!(
-        &notice[start..end],
-        format!(r#"{{"session":"{ID}","author":"sol","project":"scribe","provider":"codex"}}"#),
+        flags,
+        format!(
+            "--input session={ID} --input author=sol --input project=scribe --input provider=codex"
+        ),
         "{notice}"
     );
-    let job_input: Value = serde_json::from_str(&notice[start..end]).unwrap();
+    let mut job_map = serde_json::Map::new();
+    for pair in flags.split("--input ").skip(1) {
+        let (key, val) = pair.trim().split_once('=').unwrap();
+        job_map.insert(key.to_owned(), json!(val));
+    }
+    let job_input = Value::Object(job_map);
     assert_eq!(
         job_input,
         json!({"session": ID, "author": "sol", "project": "scribe", "provider": "codex"})
@@ -1156,12 +1164,12 @@ fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
     .unwrap();
     support::make_private(&past);
 
-    let job = format!(r#"{{"session":"{PAST}","author":"<name>","provider":"codex"}}"#);
+    let job = format!("--input session={PAST} --input author=<name> --input provider=codex");
     let started = hook_reply(&current.hook(&fixture, "UserPromptSubmit", "t-1", &prompt));
     assert_eq!(
         started["systemMessage"],
         format!(
-            "scribe: cataloging {PAST} as yours — its windows run at the next session pass, or now with `orbit job run scribe-session-catalog --input '{job}'`; the record keeps cataloged_by user"
+            "scribe: cataloging {PAST} as yours — its windows run at the next session pass, or now with `orbit run job scribe-session-catalog {job}`; the record keeps cataloged_by user"
         ),
         "{started}"
     );
@@ -1185,7 +1193,7 @@ fn typed_codex_catalog_keeps_the_provider_and_the_user_switch() {
     assert_eq!(
         again["systemMessage"],
         format!(
-            "scribe: {PAST} is already being cataloged — nothing changed; its windows run at the next session pass, or now with `orbit job run scribe-session-catalog --input '{job}'`"
+            "scribe: {PAST} is already being cataloged — nothing changed; its windows run at the next session pass, or now with `orbit run job scribe-session-catalog {job}`"
         ),
         "{again}"
     );

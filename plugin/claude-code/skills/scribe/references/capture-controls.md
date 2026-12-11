@@ -32,13 +32,13 @@ and do not print a job command. Use the Orbit jobs directly instead. For a catal
 the job checks and writes the switch, then runs its windows:
 
 ```sh
-orbit job run scribe-session-catalog --input '{"session":"<id>","author":"<name>","provider":"antigravity"}'
+orbit run job scribe-session-catalog --input session=<id> --input author=<name> --input provider=antigravity
 ```
 
 For a rebuild, the job performs the rebuild checks and processes the transcript:
 
 ```sh
-orbit job run scribe-session-rebuild --input '{"session":"<id>","author":"<name>","confirm":true}'
+orbit run job scribe-session-rebuild --input session=<id> --input author=<name> --input confirm=true
 ```
 
 For Claude Code or Codex transcripts, run
@@ -119,7 +119,7 @@ turns the hooks missed.
 
 `scribe session pass` settles sessions with no new window and prints the
 job command when there is more work.
-Run `orbit job run scribe-session-pass` from an authorized workspace. To select
+Run `orbit run job scribe-session-pass` from an authorized workspace. To select
 a switched-on session explicitly, add `--input 'sessions=["<id>"]'`.
 The Orbit routine ships disabled.
 Agents must not bypass hook trust or change scheduling merely to make a

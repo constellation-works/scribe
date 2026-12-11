@@ -1,6 +1,6 @@
 # The scribe-portrait job (docs/design/portrait/2_design.md §6): prepare
 # draws the sample -> scribe_portrait_read -> apply, with one conditional
-# retry when the checks refuse. No routine runs it yet: `orbit job run
+# retry when the checks refuse. No routine runs it yet: `orbit run job
 # scribe-portrait` runs it by hand.
 #
 # A tool step's templated input is its `default_input.input`; Orbit renders

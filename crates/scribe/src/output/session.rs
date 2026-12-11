@@ -456,20 +456,20 @@ impl PassFailure for PassReport {
         (!failed.is_empty()).then(|| {
             if self.catalog {
                 return crate::error::CliError::PassFailed(format!(
-                    "{} session catalog(s) failed: {}; the switch stays due; run 'orbit job run scribe-session-catalog' for the session again to resume",
+                    "{} session catalog(s) failed: {}; the switch stays due; run 'orbit run job scribe-session-catalog' for the session again to resume",
                     failed.len(),
                     failed.join(", ")
                 ));
             }
             if self.passes.iter().any(|pass| pass.author.is_some()) {
                 return crate::error::CliError::PassFailed(format!(
-                    "{} session rebuild(s) failed: {}; checkpoint kept; run 'orbit job run scribe-session-rebuild' for the session again to resume",
+                    "{} session rebuild(s) failed: {}; checkpoint kept; run 'orbit run job scribe-session-rebuild' for the session again to resume",
                     failed.len(),
                     failed.join(", ")
                 ));
             }
             crate::error::CliError::PassFailed(format!(
-                "{} session pass(es) failed: {}; automatic retries use backoff; use 'orbit job run scribe-session-pass' with explicit sessions to retry now",
+                "{} session pass(es) failed: {}; automatic retries use backoff; use 'orbit run job scribe-session-pass' with explicit sessions to retry now",
                 failed.len(),
                 failed.join(", ")
             ))

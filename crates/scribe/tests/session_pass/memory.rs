@@ -428,7 +428,7 @@ fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
     let needs_orbit = setup.run_any(&["memory", "refresh", "--json"], b"");
     assert_eq!(needs_orbit.status.code(), Some(2));
     assert!(
-        text(&needs_orbit.stderr).contains("orbit job run scribe-memory-refresh"),
+        text(&needs_orbit.stderr).contains("orbit run job scribe-memory-refresh"),
         "{}",
         text(&needs_orbit.stderr)
     );

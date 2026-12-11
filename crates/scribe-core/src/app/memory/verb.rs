@@ -480,7 +480,7 @@ impl MemoryVerbs for Store {
             {
                 return Err(refusal(
                     WriteRefusal::MemoryChanged,
-                    "a session was forgotten while the profile was rebuilt; run 'orbit job run scribe-memory-refresh' again",
+                    "a session was forgotten while the profile was rebuilt; run 'orbit run job scribe-memory-refresh' again",
                 ));
             }
             let config = tx.tags().config()?;
@@ -513,7 +513,7 @@ impl MemoryVerbs for Store {
                 if basis != request.basis {
                     return Err(refusal(
                         WriteRefusal::MemoryChanged,
-                        "memory changed while the profile was rebuilt; nothing was written, run 'orbit job run scribe-memory-refresh' again",
+                        "memory changed while the profile was rebuilt; nothing was written, run 'orbit run job scribe-memory-refresh' again",
                     ));
                 }
                 let current = files
@@ -567,7 +567,7 @@ fn not_prepared(what: &str) -> crate::Error {
     refusal(
         WriteRefusal::MemoryChanged,
         format!(
-            "{what} does not match what 'memory prepare' covers; nothing was written, run 'orbit job run scribe-memory-refresh' again"
+            "{what} does not match what 'memory prepare' covers; nothing was written, run 'orbit run job scribe-memory-refresh' again"
         ),
     )
 }
@@ -592,7 +592,7 @@ fn checked_passed(
         let Some(item) = now_items.iter().find(|item| &item.stem == stem) else {
             return Err(refusal(
                 WriteRefusal::MemoryChanged,
-                "memory changed while the profile was rebuilt; nothing was written, run 'orbit job run scribe-memory-refresh' again",
+                "memory changed while the profile was rebuilt; nothing was written, run 'orbit run job scribe-memory-refresh' again",
             ));
         };
         if !memory::settles(item, today) {

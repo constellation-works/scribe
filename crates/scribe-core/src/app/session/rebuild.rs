@@ -829,16 +829,15 @@ pub fn check<E: PortError>(
             });
         }
     }
-    let job_input = json!({
-        "session": admitted.id,
-        "author": input.author,
-        "confirm": true,
-    });
+    let job_flags = format!(
+        "--input session={} --input author={} --input confirm=true",
+        admitted.id, input.author
+    );
     Ok(PassReport {
         passes: Vec::new(),
         remaining: 1,
         notices: vec![format!(
-            "the rebuild runs as an Orbit job; run orbit job run scribe-session-rebuild --input '{job_input}'"
+            "the rebuild runs as an Orbit job; run orbit run job scribe-session-rebuild {job_flags}"
         )],
         catalog: false,
         switch_written: false,

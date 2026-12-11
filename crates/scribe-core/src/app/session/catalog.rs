@@ -129,38 +129,25 @@ impl From<CatalogError<crate::runtime::error::CommandError>>
     }
 }
 
-/// The job input the notice prints. Claude Code keeps the omitted-provider
-/// input. Any other selected provider has to travel with the job, or a host
-/// that also has Claude projects resolves the id there and reports the
-/// transcript missing. The fields serialize in declaration order, so the
-/// keys read `session`, `author`, `project`, `provider` as 2_design.md
-/// §19.3.3 gives them; a `serde_json` map would sort them.
-#[expect(
-    clippy::expect_used,
-    reason = "the fields are id newtypes and a fixed enum, which always serialize (STD-02 R13)"
-)]
+/// The job input flags the notice prints. Claude Code keeps the
+/// omitted-provider input. Any other selected provider has to travel with the
+/// job, or a host that also has Claude projects resolves the id there and
+/// reports the transcript missing. Flags appear in the documented key order:
+/// `session`, `author`, `project`, `provider` (2_design.md §19.3.3).
 fn catalog_job_input(
     session: &SessionId,
     author: &AuthorName,
     project: Option<&Project>,
     provider: Provider,
 ) -> String {
-    #[derive(Serialize)]
-    struct Input<'a> {
-        session: &'a SessionId,
-        author: &'a AuthorName,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        project: Option<&'a Project>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        provider: Option<Provider>,
+    let mut flags = format!("--input session={session} --input author={author}");
+    if let Some(project) = project {
+        flags.push_str(&format!(" --input project={project}"));
     }
-    let input = Input {
-        session,
-        author,
-        project,
-        provider: (provider != Provider::ClaudeCode).then_some(provider),
-    };
-    serde_json::to_string(&input).expect("the job input's fields always serialize")
+    if provider != Provider::ClaudeCode {
+        flags.push_str(&format!(" --input provider={}", provider.as_str()));
+    }
+    flags
 }
 
 /// Run `session catalog`: begin the catalog, and name the job that runs
@@ -191,7 +178,7 @@ pub fn run<E: PortError>(
         passes: vec![PassPayload::new(begun.id.to_string(), "waiting")],
         remaining: 1,
         notices: vec![format!(
-            "the catalog switch is on; run orbit job run scribe-session-catalog --input '{job_input}' to write its windows"
+            "the catalog switch is on; run orbit run job scribe-session-catalog {job_input} to write its windows"
         )],
         catalog: true,
         switch_written: begun.wrote_switch,
