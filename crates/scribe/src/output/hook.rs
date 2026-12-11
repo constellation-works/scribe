@@ -32,25 +32,31 @@ struct HookJson<'a> {
     hook_specific_output: Option<HookSpecificJson<'a>>,
 }
 
-/// An Antigravity system message step: `systemMessage` reaches the model,
-/// `metadata.user_markdown` the user.
+/// An Antigravity system message step: `systemMessage` reaches the model.
+/// It never carries `metadata`: Antigravity `hub-2.39.0`'s
+/// `utils.ScrubInternalFields` panics on its string entries
+/// (`type mismatch: cannot convert string to message`), which drops the whole
+/// reply.
 #[derive(Serialize)]
 struct AntigravitySystemMessage<'a> {
     #[serde(rename = "systemMessage")]
     system_message: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    metadata: Option<AntigravityMetadata<'a>>,
 }
 
+/// An Antigravity error step: `userMessage` is shown to the user.
 #[derive(Serialize)]
-struct AntigravityMetadata<'a> {
-    user_markdown: &'a str,
+struct AntigravityError<'a> {
+    #[serde(rename = "userMessage")]
+    user_message: &'a str,
 }
 
+/// One `injectSteps` entry, a system message or an error message.
 #[derive(Serialize)]
-struct AntigravityStep<'a> {
+enum AntigravityStep<'a> {
     #[serde(rename = "systemMessage")]
-    system_message: AntigravitySystemMessage<'a>,
+    System(AntigravitySystemMessage<'a>),
+    #[serde(rename = "errorMessage")]
+    Error(AntigravityError<'a>),
 }
 
 /// The JSON an Antigravity hook prints; `{}` when it has nothing to say.
@@ -100,73 +106,44 @@ pub(crate) fn emit<O: Write, E: Write>(sink: &mut Sink<O, E>, reply: &HookReply)
 /// An Antigravity hook's reply: one line of its hook JSON, always printed.
 ///
 /// - `SessionStart` injects the brief (the reply's context) as the system
-///   message and shows the start lines (the proposal count and the other
-///   notices) to the user as `user_markdown`, so a count never reaches the
-///   model.
+///   message. The start lines (the proposal count and the other notices) are
+///   user-only text with no channel that Antigravity accepts, so they are
+///   not printed: `{}` when there is no brief.
 /// - `PreInvocation` (the `UserPromptSubmit` reply) answers a `/scribe`
-///   command to the user and terminates the invocation, so it spends no
-///   model turn; otherwise it injects the echoes, the agent's notes as the
-///   system message and the user's lines as `user_markdown`.
+///   command or a refusal to the user as an `errorMessage` step and
+///   terminates the invocation, so it spends no model turn; otherwise it
+///   injects the agent's notes (the context) as the system message and drops
+///   the user-only echoes.
 /// - `Stop` asks the agent to continue only to record handed-over
 ///   `#scribe` markers, with the hand-over as the reason. Its message (a
 ///   refusal, a failed check, a marker echo or a replayed control answer)
-///   reaches the user as `user_markdown` and never asks for a continuation.
+///   has no channel there (`Stop` accepts only `decision` and `reason`), so
+///   it is not printed and never asks for a continuation.
 pub(crate) fn emit_antigravity<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
     reply: &HookReply,
 ) -> Result {
     let mut json = AntigravityJson::default();
-    match reply.event {
-        "Stop" => {
-            if let Some(message) = reply.message.as_deref() {
-                json.inject_steps.push(AntigravityStep {
-                    system_message: AntigravitySystemMessage {
-                        system_message: "",
-                        metadata: Some(AntigravityMetadata {
-                            user_markdown: message,
-                        }),
-                    },
-                });
-            }
-            if let Some(context) = reply.context.as_deref() {
-                json.decision = Some("continue");
-                json.reason = Some(context);
-            }
+    if reply.event == "Stop" {
+        if let Some(context) = reply.context.as_deref() {
+            json.decision = Some("continue");
+            json.reason = Some(context);
         }
-        "SessionStart" => {
-            if reply.message.is_some() || reply.context.is_some() {
-                json.inject_steps.push(AntigravityStep {
-                    system_message: AntigravitySystemMessage {
-                        system_message: reply.context.as_deref().unwrap_or_default(),
-                        metadata: reply.message.as_deref().map(|message| AntigravityMetadata {
-                            user_markdown: message,
-                        }),
-                    },
-                });
-            }
-        }
-        _ => {
-            if let Some(block) = reply.block.as_deref() {
-                json.inject_steps.push(AntigravityStep {
-                    system_message: AntigravitySystemMessage {
-                        system_message: "",
-                        metadata: Some(AntigravityMetadata {
-                            user_markdown: block,
-                        }),
-                    },
-                });
-                json.termination_behavior = Some("terminate");
-            } else if reply.message.is_some() || reply.context.is_some() {
-                json.inject_steps.push(AntigravityStep {
-                    system_message: AntigravitySystemMessage {
-                        system_message: reply.context.as_deref().unwrap_or_default(),
-                        metadata: reply.message.as_deref().map(|message| AntigravityMetadata {
-                            user_markdown: message,
-                        }),
-                    },
-                });
-            }
-        }
+    } else if let Some(block) = reply
+        .block
+        .as_deref()
+        .filter(|_| reply.event != "SessionStart")
+    {
+        json.inject_steps
+            .push(AntigravityStep::Error(AntigravityError {
+                user_message: block,
+            }));
+        json.termination_behavior = Some("terminate");
+    } else if let Some(context) = reply.context.as_deref() {
+        json.inject_steps
+            .push(AntigravityStep::System(AntigravitySystemMessage {
+                system_message: context,
+            }));
     }
     sink.emit_text(&json, |_| String::new())
 }

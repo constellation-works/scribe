@@ -766,8 +766,12 @@ last group, a session or an open item to show, `SessionStart` also gives the age
 none) gets none. An open claim alone gives the agent nothing: the
 proposals line is for the user only. Antigravity's `SessionStart` reply
 injects the brief alone as `injectSteps[0].systemMessage.systemMessage`
-and shows these user lines as its `metadata.user_markdown`, so a count
-never reaches the model ([claim review cues](#claim-review-cues)). A verified clear with a single predecessor and a current
+and prints `{}` without one. It prints no user lines: the only channel for
+them, `systemMessage.metadata.user_markdown`, panics Antigravity
+`hub-2.39.0`'s `utils.ScrubInternalFields` (`type mismatch: cannot convert
+string to message`) and drops the reply, so `metadata` is omitted until a
+host accepts it. A count never reaches the model
+([claim review cues](#claim-review-cues)). A verified clear with a single predecessor and a current
 `continue` handoff prepends its body to the brief and writes the link.
 A `new`, missing or legacy handoff leaves the ordinary brief alone.
 Multiple clear predecessors are named in `systemMessage`. When the single
@@ -1312,9 +1316,10 @@ model-free and reads only.
 
 The `SessionStart` user notice keeps the full open-proposal count and the
 listing command, at the tag and store caps alike, in the user channel only:
-`systemMessage` in Claude Code (beside `additionalContext`, the brief) and
-`metadata.user_markdown` in Antigravity, whose injected system message is
-the brief alone.
+`systemMessage` in Claude Code (beside `additionalContext`, the brief). Antigravity has no
+accepted user channel on `SessionStart` (`metadata.user_markdown` is
+omitted; see above), so its notice is not printed and its injected system
+message is the brief alone.
 
 ## Consistency scan report
 
@@ -1459,8 +1464,8 @@ configuration runs the pass, catalog-begin and rebuild steps with no Claude
 transcripts directory, reading the Codex rollouts under `codex_home` (its
 `sessions` and `archived_sessions`). Antigravity-only (`antigravity_home` set,
 `transcripts` and `codex_home` empty or absent) runs those steps against
-`brain/<conversation-id>/.system_generated/logs/transcript.jsonl` under that
-one app-data directory. When both homes are set and `transcripts` is empty,
+`brain/<conversation-id>/.system_generated/logs/transcript.jsonl` (or
+`transcript_full.jsonl` when absent) under that one app-data directory. When both homes are set and `transcripts` is empty,
 the default provider is Codex; an explicit `provider` of `antigravity` still
 reads the Antigravity root. A relative `transcripts` is
 `not_configured` even with either home set.

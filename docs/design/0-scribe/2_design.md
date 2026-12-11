@@ -5815,9 +5815,10 @@ relating `proposal:p-<n>` (§18.4's related references).
 - **The user's count stays apart.** `SessionStart` still tells the user
   "N proposals to review — scribe proposal list" for every open proposal,
   at the tag cap (10) and the store cap (20) alike, through the user
-  channel only: Claude Code's `systemMessage` and Antigravity's
-  `metadata.user_markdown`. Antigravity's `SessionStart` injects only the
-  context (the brief) as its system message.
+  channel only: Claude Code's `systemMessage`. Antigravity has no accepted
+  user channel on `SessionStart` (see the Antigravity lifecycle hooks), so
+  it prints no count and injects only the context (the brief) as its system
+  message.
 
 ### 15.5 Memory: one fixed shape
 
@@ -8253,7 +8254,10 @@ must not be a symbolic link. With `transcripts` and `codex_home` empty,
 that setting alone runs those jobs.
 
 The exact suffix `brain/<conversation-id>/.system_generated/logs/transcript.jsonl`
-binds the checked file to its session. Discovery enumerates only the
+or `.../transcript_full.jsonl` (the name Antigravity's hooks send in
+`transcriptPath`, with the same row schema) binds the checked file to its
+session. Discovery names one path per conversation: `transcript.jsonl`, else
+`transcript_full.jsonl`. Discovery enumerates only the
 `brain` directory. The configured root and the components beneath it are
 opened without following links, and the transcript's ownership and mode
 are verified on the open handle. Duplicate logs across roots are ambiguous.
@@ -8285,10 +8289,14 @@ has no such event. The adapter is `app/hook/antigravity.rs`; the CLI
 renders its reply in Antigravity's hook protocol.
 
 `SessionStart` runs as an interactive start and prints one `injectSteps`
-step whose system message is the brief and whose `metadata.user_markdown`
-holds its lines for the user (the proposal and open-item counts among
-them), or prints `{}`; before ORB-33239 both went into the system message
-(§15.4, **Claim review at startup**). `PreInvocation`
+step whose system message is the brief, or prints `{}`; before ORB-33239
+the user's lines went into the system message too (§15.4, **Claim review
+at startup**). The system message carries no `metadata`: Antigravity
+`hub-2.39.0`'s `utils.ScrubInternalFields` panics on its string entries
+(`type mismatch: cannot convert string to message`), so a `user_markdown`
+channel dropped the whole reply (live-verified on `agy 1.5.28`). The start
+lines are therefore not printed on Antigravity until the host accepts
+them. `PreInvocation`
 never trusts `lastUserInput`: the checked log's last typed turn (a
 top-level `<USER_REQUEST>`) must have the same text, and the log's words
 are what runs. A prompt with a scribe line that the log does not show yet
@@ -8296,17 +8304,19 @@ is refused and left to `Stop`; one without prints `{}`. The session's
 ingestion cursor, shared with Codex in `codex_cursors` and keyed by session,
 holds the last typed turn processed, so a turn applies once however many
 invocations it has, and a session with no cursor never replays history.
-A `/scribe` control line answers in `metadata.user_markdown` with
-`terminationBehavior: "terminate"`; markers and settling lines are echoed
-in an `injectSteps` system message without terminating. `/scribe continue`
+A `/scribe` control line (or a blocked reply) answers as an
+`injectSteps` `errorMessage` step (`userMessage`) with
+`terminationBehavior: "terminate"`, which `agy` shows before any model
+call; markers and settling lines do not terminate, and only their
+agent-facing note is injected as a system message. `/scribe continue`
 restores its handoff as that system message.
 
 `Stop` replays the typed turns after the cursor through the prompt hook,
 then runs the Stop hook. Its marker hand-over becomes
 `{"decision": "continue", "reason": <hand-over>}`; with
 `continuationActive: true` nothing is handed over, so the continuation never
-asks for another. Any other Stop message (a refusal such as a missing
-transcript, a failed provenance check, a marker echo or a replayed control
-answer) is an `injectSteps` step with `metadata.user_markdown` and no
-`decision`, so the user sees it and the agent is not asked to continue.
+asks for another. `Stop` never prints `injectSteps`, which its parser rejects
+(`unknown field "injectSteps"`): any other Stop message (a refusal such as a
+missing transcript, a failed provenance check, a marker echo or a replayed
+control answer) is not printed, and the agent is not asked to continue.
 Cites, group turns and the pass cadence work as under Claude Code.

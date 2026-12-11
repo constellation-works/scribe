@@ -43,7 +43,7 @@ impl Agy {
         let cwd = fixture.elsewhere("work/scribe");
         std::fs::create_dir_all(&cwd).unwrap();
         Self {
-            path: dir.join("transcript.jsonl"),
+            path: dir.join("transcript_full.jsonl"),
             cwd,
             rows: Vec::new(),
         }
@@ -137,9 +137,9 @@ pub(super) fn injected_system(reply: &Value) -> &str {
         .unwrap_or_else(|| panic!("{reply}"))
 }
 
-/// The text the reply shows the user.
-pub(super) fn user_markdown(reply: &Value) -> &str {
-    reply["injectSteps"][0]["systemMessage"]["metadata"]["user_markdown"]
+/// The text the reply shows the user: an `errorMessage` step.
+pub(super) fn user_message(reply: &Value) -> &str {
+    reply["injectSteps"][0]["errorMessage"]["userMessage"]
         .as_str()
         .unwrap_or_else(|| panic!("{reply}"))
 }
