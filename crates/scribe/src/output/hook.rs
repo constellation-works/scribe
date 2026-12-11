@@ -109,11 +109,14 @@ pub(crate) fn emit<O: Write, E: Write>(sink: &mut Sink<O, E>, reply: &HookReply)
 ///   message. The start lines (the proposal count and the other notices) are
 ///   user-only text with no channel that Antigravity accepts, so they are
 ///   not printed: `{}` when there is no brief.
-/// - `PreInvocation` (the `UserPromptSubmit` reply) answers a `/scribe`
-///   command or a refusal to the user as an `errorMessage` step and
-///   terminates the invocation, so it spends no model turn; otherwise it
-///   injects the agent's notes (the context) as the system message and drops
-///   the user-only echoes.
+/// - `PreInvocation` (the `UserPromptSubmit` reply) answers a blocked reply
+///   (`block` is set: `/scribe` controls other than a successful `continue`,
+///   and refused `/scribe continue` attempts) to the user as an
+///   `errorMessage` step and terminates the invocation, spending no model
+///   turn. When `block` is absent—a successful `/scribe continue`, a `#scribe`
+///   marker or settling note, or a prompt-provenance refusal placed in
+///   `context`—it injects `context` as the system message without
+///   terminating and drops the user-only `message` echoes.
 /// - `Stop` asks the agent to continue only to record handed-over
 ///   `#scribe` markers, with the hand-over as the reason. Its message (a
 ///   refusal, a failed check, a marker echo or a replayed control answer)
