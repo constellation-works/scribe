@@ -19,5 +19,9 @@ Global options:
       --format <FORMAT>      Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $SCRIBE_FORMAT, else auto] [possible values: auto, table, json]
       --json                 Shorthand for --format json
 
-Draft with `scribe group evidence <id> --json`, then use --summary and --if-evidence, or run `orbit run job scribe-group-close`.
-Example: scribe group close <id> --summary 'Review complete'
+Draft with `scribe group evidence <id> --json`, then use --summary and --if-evidence, or run `orbit run job scribe-group-close` (`provider` is `claude-code` or `codex`; add `--input quote='<span>'` when closing from a session with no seat).
+
+Examples:
+  scribe group close <id> --summary 'Review complete'
+  orbit run job scribe-group-close --input group=<id> --input session=<session-id> --input provider=<claude-code|codex>
+  orbit run job scribe-group-close --input group=<id> --input session=<session-id> --input provider=<claude-code|codex> --input quote='<span>'
