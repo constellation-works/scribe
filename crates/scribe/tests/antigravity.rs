@@ -581,6 +581,36 @@ fn public_entry_points_name_the_shipped_antigravity_routes() {
     );
 }
 
+#[test]
+fn typed_catalog_job_input_is_the_one_the_guide_documents() {
+    // The job a typed `/scribe catalog` prints is the job the guide shows, so a
+    // reader copies the same input the hook names, `provider` included.
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    let line = format!("/scribe catalog {ID}");
+    agy.typed(&line);
+    agy.write();
+    let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(&line, 1));
+    let shown = user_message(&reply);
+    let job = shown
+        .split("orbit run job scribe-session-catalog ")
+        .nth(1)
+        .and_then(|rest| rest.split('`').next())
+        .unwrap_or_else(|| panic!("{shown}"))
+        .replace(ID, "<id>");
+    assert_eq!(
+        job, "--input session=<id> --input author=<name> --input provider=antigravity",
+        "{shown}"
+    );
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let guide = std::fs::read_to_string(root.join("docs/guide/antigravity.md")).unwrap();
+    assert!(
+        guide.contains(&format!("orbit run job scribe-session-catalog {job}")),
+        "the guide does not show the job a typed catalog prints: {job}"
+    );
+}
+
 /// The commands in the `sh` fences of one reference, with `\` continuations joined.
 fn shell_commands(markdown: &str) -> Vec<String> {
     let mut commands = Vec::new();
