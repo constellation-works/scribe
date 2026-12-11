@@ -44,17 +44,6 @@ fn path_named(root: &Path, session: &SessionId, name: &str) -> PathBuf {
         .join(name)
 }
 
-/// The canonical log of a conversation: `transcript.jsonl` when present,
-/// else `transcript_full.jsonl` when present, else the preferred name.
-fn path_for(root: &Path, session: &SessionId) -> PathBuf {
-    let preferred = path_named(root, session, LOG_NAMES[0]);
-    let fallback = path_named(root, session, LOG_NAMES[1]);
-    if fs::symlink_metadata(&preferred).is_err() && fs::symlink_metadata(&fallback).is_ok() {
-        return fallback;
-    }
-    preferred
-}
-
 pub(super) fn session_for(root: &Path, path: &Path) -> Option<SessionId> {
     if !path.is_absolute()
         || path
@@ -114,16 +103,24 @@ fn inspect(
     found: &mut Discovered,
     id: SessionId,
 ) -> Result<(), DiscoverError> {
-    let path = path_for(root, &id);
-    match open_checked(scope, &path, &id) {
-        Ok(Some(_)) => found.files.push((id, path)),
-        Err(Unreadable::Refused(_)) => found.refused.push((id, path)),
-        Ok(None) => {}
-        Err(Unreadable::Io(source)) => {
-            return Err(DiscoverError::Read {
-                what: path.display().to_string(),
-                source,
-            });
+    for name in LOG_NAMES {
+        let path = path_named(root, &id, name);
+        match open_checked(scope, &path, &id) {
+            Ok(Some(_)) => {
+                found.files.push((id, path));
+                return Ok(());
+            }
+            Err(Unreadable::Refused(_)) => {
+                found.refused.push((id, path));
+                return Ok(());
+            }
+            Ok(None) => continue,
+            Err(Unreadable::Io(source)) => {
+                return Err(DiscoverError::Read {
+                    what: path.display().to_string(),
+                    source,
+                });
+            }
         }
     }
     Ok(())
