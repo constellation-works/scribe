@@ -124,6 +124,85 @@ fn scribe_controls_terminate_cleanly_once_per_turn() {
 }
 
 #[test]
+fn successful_continue_injects_system_message_without_terminating() {
+    let fixture = support::Fixture::new();
+    let parent = "11111111-2222-4333-8444-555555555555";
+    let parent_dir = fixture
+        .home()
+        .join(".gemini/antigravity/brain")
+        .join(parent)
+        .join(".system_generated/logs");
+    fixture.create_private_dir_all(&parent_dir);
+    let parent_log = parent_dir.join("transcript_full.jsonl");
+    let row = json!({
+        "step_index": 1,
+        "source": "USER_EXPLICIT",
+        "type": "USER_INPUT",
+        "status": "DONE",
+        "created_at": "2026-11-28T10:00:00Z",
+        "content": "<USER_REQUEST>please hand this session off to the next one</USER_REQUEST>"
+    });
+    std::fs::write(&parent_log, format!("{row}\n")).unwrap();
+    support::make_private(&parent_log);
+
+    let related = format!("session:{parent}");
+    let body = concat!(
+        "## State\n",
+        "Paused before release.\n",
+        "## In flight\n",
+        "(none)\n",
+        "## Next\n",
+        "Run the verification suite.\n",
+        "## Waiting on you\n",
+        "(none)\n",
+        "## Do not touch\n",
+        "(none)\n",
+        "## Pointers\n",
+        "(none)",
+    );
+    let added = fixture.check(
+        &[
+            "entry",
+            "add",
+            "--tag",
+            "handoff",
+            "--author",
+            "antigravity-test",
+            "--project",
+            "scribe",
+            "--related",
+            related.as_str(),
+            "--mode",
+            "continue",
+            "--quote",
+            "hand this session off",
+            body,
+        ],
+        Text,
+    );
+    assert!(added.contains("handoff-1"), "{added}");
+
+    let mut agy = Agy::new(&fixture);
+    let line = "/scribe continue handoff-1";
+    agy.typed(line);
+    agy.write();
+    let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 1));
+    assert!(reply.get("terminationBehavior").is_none(), "{reply}");
+    assert!(
+        reply["injectSteps"][0].get("errorMessage").is_none(),
+        "{reply}"
+    );
+    assert!(!reply.to_string().contains("metadata"), "{reply}");
+    assert!(
+        injected_system(&reply).contains("Paused before release."),
+        "{reply}"
+    );
+
+    let again = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 2));
+    assert_eq!(again, json!({}));
+}
+
+#[test]
 fn unverified_or_missing_transcripts_are_refused_and_stop_applies_verified_turns() {
     let fixture = support::Fixture::new();
     let mut agy = Agy::new(&fixture);

@@ -13,7 +13,7 @@ Type `#scribe` in a sentence of your own turn to mark it, settle a proposal with
 
 ## What a mark does
 
-In Claude Code, Codex, or Antigravity, typing `#scribe` inside a sentence or at the start of a line (`#scribe idea: …`, `#scribe add this to preferences`) marks that sentence. The prompt hook (the script your coding tool runs when you submit a turn) echoes the mark.
+In Claude Code, Codex, or Antigravity, typing `#scribe` inside a sentence or at the start of a line (`#scribe idea: …`, `#scribe add this to preferences`) marks that sentence. The prompt hook (the script your coding tool runs when you submit a turn) echoes the mark to both you and the agent on Claude Code and Codex, and as an agent-facing system note on Antigravity (where no user-only prompt echo is printed).
 
 After the agent replies, the `Stop` hook hands the marked line to the agent with no model call. The agent records it with `scribe entry add --spoken`, using its own statement as the content and your words as the `quote`, or records nothing when the line marks nothing.
 
