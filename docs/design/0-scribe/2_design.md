@@ -8207,15 +8207,19 @@ is also excluded at `codex::parse` even when serialized as `user.text` with
 `provenance.type == "user"`. Exact typed skill controls normalize only after that evidence is read;
 ordinary prompt text is preserved. Before persistence, input is deferred to Stop.
 Current-turn bootstrap and durable id-only cursors avoid historical settlement
-replay. An explicit Codex rollout whose single `session_meta` names source
+replay. On the Codex ingestion events `UserPromptSubmit`, `Stop` and
+`SessionEnd`, an explicit rollout whose single `session_meta` names source
 `exec` or `codex_exec`, or a source object carrying a `subagent` key, is
-silently excluded without an audit failure — no memory or capture — only when
-its session identity is valid and matches the hook's `session_id` (the `id`
-parses, and any `session_id` alias agrees with it). When that identity check
-fails (a missing, unparsable, or mismatched `id`, or a contradictory
-`session_id` alias), the same explicit sources return a nonblocking, audited
-`provenance_failed` refusal instead; unsupported or missing metadata does the
-same. Descriptor-rooted
+silently excluded without an audit failure — no memory, capture, audit line
+or reply — only when its session identity is valid and matches the hook's
+`session_id` (the `id` parses, and any `session_id` alias agrees with it).
+`SessionStart` is dispatched through the common startup handler before Codex
+ingestion and does not run this rollout classifier. Checked transcript reads
+refuse these explicit sources even when their identity matches; they do not
+apply the hook's silent exclusion. When the identity check fails (a missing,
+unparsable, or mismatched `id`, or a contradictory `session_id` alias), the
+ingestion event instead returns a nonblocking, audited `provenance_failed`
+refusal; unsupported or missing metadata does the same. Descriptor-rooted
 no-follow reads validate the opened file before parsing, bounded at 64 MiB.
 `archived_sessions` remains discoverable for post-archive final passes.
 
