@@ -6283,10 +6283,14 @@ missing blank lines and about 510 long lines by the check below.
   `ruff` and `shfmt`.
 - Cost: a contributor without ruff or shfmt gets a warning locally, and CI is
   the first place a script formatting slip fails.
-- Cost: `check-script-style.py` reads shell by line with its quotes tracked, not
-  by a parse: a one-letter variable set inside a quoted `$(...)` or by an
-  unusual form goes unseen, and a `python3 -c` body is not checked as Python.
-  Its fixtures in `scripts/tests/check-gate.sh` pin the forms it recognises.
+- Cost: `check-script-style.py` masks physical shell lines with quotes tracked
+  (blanking quoted text, cutting comments and separating heredoc bodies), then
+  scans the joined non-heredoc code as logical shell commands across
+  continuations, `case` arms, array literals and unquoted substitutions rather
+  than doing a full shell parse: a one-letter variable set inside a quoted
+  `$(...)`, an unquoted heredoc or an unusual form goes unseen, and a
+  `python3 -c` body is not checked as Python. Its fixtures in
+  `scripts/tests/check-gate.sh` pin the forms it recognises.
 
 ## Pre-release migrations and file-store archives stay until Daniel exports them (STD-14@1 §R1)
 
