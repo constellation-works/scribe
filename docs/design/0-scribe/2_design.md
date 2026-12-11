@@ -8192,7 +8192,15 @@ of project scaffolding; its launcher handles GUI PATH omissions.
 Codex has separate lifecycle/schema handling in `command/hook/codex.rs` and
 pure transcript parsing in `scribe-core::codex`. A supported main user rollout
 must carry per-content host user provenance and turn ids. Hooks alone are not
-identity. Exact typed skill controls normalize only after that evidence is read;
+identity. Its `session_meta` must be `source: "vscode"` with `thread_source` of
+`user` or `agent_created_thread` (a Codex Desktop tab another thread opened
+through `create_thread`, such as a Formation seat), or `source: "cli"` with
+`thread_source: "user"`. Other or missing `thread_source` values, such as
+`security_scan`, and `cli` with `agent_created_thread`, are provenance refusals.
+Accepting `agent_created_thread` grants no authority: the agent's own
+`create_thread` and `send_message_to_thread` delegations are `function_call_output`
+rows, not host-attributed `user.text`, so they yield no typed turns and cannot
+trigger `/scribe` or `#scribe`, and no session is enabled or replayed. Exact typed skill controls normalize only after that evidence is read;
 ordinary prompt text is preserved. Before persistence, input is deferred to Stop.
 Current-turn bootstrap and durable id-only cursors avoid historical settlement
 replay. An explicit Codex rollout whose single `session_meta` names source

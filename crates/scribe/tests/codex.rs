@@ -464,6 +464,141 @@ fn unsupported_transcripts_return_nonblocking_refusal_for_ordinary_prompts() {
 }
 
 #[test]
+fn agent_created_desktop_threads_record_typed_turns_and_ignore_delegations() {
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.agent_created();
+    codex.delegation("call-1", "/scribe on");
+    codex.delegation("call-2", MARKED);
+    codex.write();
+    for event in ["UserPromptSubmit", "Stop", "SessionEnd"] {
+        let out = codex.hook(&fixture, event, "t", "/scribe on");
+        assert!(
+            !text(&out.stdout).contains("not a supported main user thread"),
+            "{event}: {}",
+            text(&out.stdout)
+        );
+    }
+    assert!(!support::has_control(&fixture.root()), "delegation opts in");
+    assert!(entries(&fixture).is_empty());
+    let before = support::audit_lines(&fixture.root()).len();
+    codex.typed("on", "t", "/scribe on");
+    codex.write();
+    codex.hook(&fixture, "UserPromptSubmit", "t", "/scribe on");
+    codex.hook(&fixture, "Stop", "t", "");
+    let state: Value = support::control(&fixture.root());
+    assert_eq!(state["sessions"][ID]["on"], true);
+    let audit = support::audit_lines(&fixture.root());
+    assert!(
+        audit[before..]
+            .iter()
+            .all(|line| line["error_code"] != "provenance_failed"),
+        "{audit:?}"
+    );
+}
+
+#[test]
+fn agent_created_desktop_threads_open_groups_backfill_and_catalog() {
+    let fixture = Fixture::new();
+    let mut codex = Codex::new(&fixture);
+    codex.agent_created();
+    codex.delegation("call-1", "Injected release request");
+    codex.typed("u", "turn", "Please open our release review");
+    codex.write();
+    let run = |args: &[&str]| {
+        fixture.check(
+            with_env(
+                &[&["--provider", "codex"], args, &["--json"]].concat(),
+                "CODEX_THREAD_ID",
+                ID,
+            ),
+            Capture,
+        )
+    };
+    let open = |quote| {
+        run(&[
+            "group", "open", "--kind", "review", "--title", "Release", "--quote", quote,
+        ])
+    };
+    assert!(!open("Injected release request").status.success());
+    let opened = open("open our release review");
+    assert!(opened.status.success(), "{}", text(&opened.stderr));
+    let joined = run(&[
+        "group", "join", "g-1", "--as", "reviewer", "--author", "aide",
+    ]);
+    assert!(joined.status.success(), "{}", text(&joined.stderr));
+    // Joining stores the earlier typed turn; the delegation is not a turn.
+    let found = |query: &str| -> Value {
+        let out = run(&["search", query, "--kind", "message", "--group", "g-1"]);
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    assert_eq!(found("release")["total"], 1);
+    assert_eq!(found("Injected")["total"], 0);
+    let backfill = run(&["group", "backfill", "g-1"]);
+    assert!(backfill.status.success(), "{}", text(&backfill.stderr));
+    let report: Value = serde_json::from_slice(&backfill.stdout).unwrap();
+    assert_eq!(report["stored"], 0, "{report}");
+    assert_eq!(report["skipped"], 1, "{report}");
+    let path = fake_model(&fixture);
+    let out = fixture.check(
+        with_env(
+            &[
+                "--provider",
+                "codex",
+                "session",
+                "catalog",
+                ID,
+                "--author",
+                "sol",
+                "--json",
+            ],
+            "PATH",
+            &path,
+        ),
+        Capture,
+    );
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let state: Value = support::control(&fixture.root());
+    assert_eq!(state["sessions"][ID]["provider"], "codex");
+}
+
+#[test]
+fn desktop_threads_that_are_not_interactive_are_refused_and_audited() {
+    for (source, thread_source) in [
+        ("vscode", Some("security_scan")),
+        ("vscode", Some("unknown_origin")),
+        ("vscode", None),
+        ("cli", Some("agent_created_thread")),
+        ("cli", None),
+    ] {
+        let fixture = Fixture::new();
+        let mut codex = Codex::new(&fixture);
+        codex.typed("on", "t", "/scribe on");
+        let meta = codex.rows[0]["payload"].as_object_mut().unwrap();
+        meta.insert("source".into(), json!(source));
+        match thread_source {
+            Some(origin) => meta.insert("thread_source".into(), json!(origin)),
+            None => meta.remove("thread_source"),
+        };
+        codex.write();
+        let out = codex.hook(&fixture, "Stop", "t", "");
+        assert!(
+            text(&out.stdout).contains("not recorded"),
+            "{source} {thread_source:?}"
+        );
+        let audit = support::audit_lines(&fixture.root());
+        assert!(
+            audit.iter().any(
+                |line| line["status"] == "failure" && line["error_code"] == "provenance_failed"
+            ),
+            "{source} {thread_source:?}: {audit:?}"
+        );
+        assert!(!support::has_control(&fixture.root()));
+    }
+}
+
+#[test]
 fn whitespace_preserves_original_prompt_hash_lines_and_message_citation() {
     let fixture = Fixture::seeded();
     let before = entries(&fixture);
