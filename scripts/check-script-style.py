@@ -55,7 +55,7 @@ SHELL_STRING_LINE = re.compile(
 )
 URL_COMMENT = re.compile(r"^#\s*(?:\S+\s+)?<?https?://\S+>?$")
 HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_]\w*)\1")
-PYTHON_COMMAND = re.compile(r"\bpython3?\b")
+PYTHON_COMMAND = re.compile(r"(?:.*/)?python3?\Z")
 SHELL_REDIRECTION = re.compile(r"(?:\d+)?(?:<<<|<<-|<<|<&|<>|<|>>|>&|>\||>|&>>|&>)")
 SHELL_ASSIGNMENT = re.compile(r"^([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=")
 SHELL_DECL_IDENT = re.compile(r"^([A-Za-z_]\w*)(?:$|\+?=|\[)")
@@ -554,26 +554,74 @@ def scan_shell(lines):
     shell_code = []
     embedded = []
     quote = None
-    heredoc = None
+    heredocs = []
+    start = 0
     for index, line in enumerate(lines):
-        if heredoc:
-            delimiter, start, is_python = heredoc
-            if line.strip() == delimiter:
+        if heredocs:
+            delimiter, strip_tabs, is_python = heredocs[0]
+            if (line.lstrip("\t") if strip_tabs else line) == delimiter:
                 if is_python:
-                    embedded.append((start, "\n".join(lines[start:index])))
-                heredoc = None
+                    body = lines[start:index]
+                    if strip_tabs:
+                        body = [body_line.lstrip("\t") for body_line in body]
+                    embedded.append((start, "\n".join(body)))
+                heredocs.pop(0)
+                start = index + 1
             continue
         opens_in_quote = quote is not None
         code, quote = blank_shell_line(line, quote)
         shell_code.append((index + 1, code, opens_in_quote))
-        for match in HEREDOC.finditer(line):
-            if code[match.start() : match.start() + 2] == "<<":
-                is_python = bool(match.group(1)) and bool(
-                    PYTHON_COMMAND.search(code[: match.start()])
-                )
-                heredoc = (match.group(2), index + 1, is_python)
-                break
+        heredocs = shell_heredocs(line, code)
+        start = index + 1
     return shell_code, embedded
+
+
+def shell_heredocs(line, code):
+    """Associate heredocs with the command word in their simple command."""
+    heredocs = []
+    pending = []
+    command = None
+    index = 0
+    while index < len(code):
+        if code[index] in " \t":
+            index += 1
+            continue
+        if code[index] in ";&|()":
+            heredocs.extend((match, command, stdin) for match, stdin in pending)
+            pending = []
+            command = None
+            index += separator_length(code, index)
+            continue
+        redir = SHELL_REDIRECTION.match(code, index)
+        if redir:
+            operator = index + len(redir.group()) - len(redir.group().lstrip("0123456789"))
+            match = HEREDOC.match(line, operator)
+            if match:
+                pending.append((match, line[index:operator] in ("", "0")))
+                index = match.end()
+            else:
+                index = redir.end()
+                while index < len(code) and code[index] in " \t":
+                    index += 1
+                index = consume_redirection_target(line, index, [])
+            continue
+        word, end = read_shell_word(line, index, [])
+        if end == index:
+            index += 1
+            continue
+        if command is None and word not in SHELL_PREFIX_KEYWORDS:
+            if not SHELL_ASSIGNMENT.match(word):
+                command = word
+        index = end
+    heredocs.extend((match, command, stdin) for match, stdin in pending)
+    return [
+        (
+            match.group(2),
+            line[match.start() :].startswith("<<-"),
+            stdin and bool(match.group(1)) and bool(command and PYTHON_COMMAND.fullmatch(command)),
+        )
+        for match, command, stdin in heredocs
+    ]
 
 
 def blank_shell_line(line, quote):
