@@ -514,12 +514,54 @@ def parse_read_flags(flags, found, position):
     return None
 
 
+def queue_substitution(code, index, subcommands):
+    """Queue the body of a `$(...)`, `<(...)`, or `>(...)` substitution."""
+    end = find_closing_delimiter(code, index + 2, "(", ")")
+    tail = end - 1 if end > index + 2 and code[end - 1] == ")" else end
+    subcommands.append((index + 2, code[index + 2 : tail]))
+    return end
+
+
+def consume_shell_expansion(code, index, subcommands):
+    """Advance past a quote, escape, expansion, or substitution at `index`."""
+    char = code[index]
+    if char == "\\":
+        return index + 2
+    if code.startswith("$'", index):
+        return find_closing_quote(code, index + 2, "'")
+    if char in ("'", '"'):
+        return find_closing_quote(code, index + 1, char)
+    if code.startswith("$((", index):
+        return find_closing_delimiter(code, index + 3, "(", "))")
+    if code.startswith(("<(", ">(", "$("), index):
+        return queue_substitution(code, index, subcommands)
+    if code.startswith("${", index):
+        return find_closing_delimiter(code, index + 2, "{", "}")
+    return None
+
+
+def scan_shell_array(code, start, subcommands):
+    """Scan past a `=(...)` array literal while queuing nested substitutions."""
+    depth = 1
+    index = start
+    while index < len(code):
+        next_index = consume_shell_expansion(code, index, subcommands)
+        if next_index is not None:
+            index = next_index
+            continue
+        if code[index] == "(":
+            depth += 1
+        elif code[index] == ")":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    return len(code)
+
+
 def consume_redirection_target(code, index, subcommands):
-    if code.startswith("<(", index) or code.startswith(">(", index):
-        end = find_closing_delimiter(code, index + 2, "(", ")")
-        tail = end - 1 if end > index + 2 and code[end - 1] == ")" else end
-        subcommands.append((index + 2, code[index + 2 : tail]))
-        return end
+    if code.startswith(("<(", ">("), index):
+        return queue_substitution(code, index, subcommands)
     _, next_index = read_shell_word(code, index, subcommands)
     return next_index
 
@@ -527,38 +569,18 @@ def consume_redirection_target(code, index, subcommands):
 def read_shell_word(code, start, subcommands):
     index = start
     while index < len(code):
-        char = code[index]
-        if code.startswith("<(", index) or code.startswith(">(", index):
-            end = find_closing_delimiter(code, index + 2, "(", ")")
-            tail = end - 1 if end > index + 2 and code[end - 1] == ")" else end
-            subcommands.append((index + 2, code[index + 2 : tail]))
-            index = end
+        if code.startswith(("<(", ">("), index):
+            index = queue_substitution(code, index, subcommands)
             continue
+        char = code[index]
         if char in " \t\n;&|()<>":
             break
-        if char == "\\":
-            index += 2
-            continue
-        if code.startswith("$'", index):
-            index = find_closing_quote(code, index + 2, "'")
-            continue
-        if char in ("'", '"'):
-            index = find_closing_quote(code, index + 1, char)
-            continue
-        if code.startswith("$((", index):
-            index = find_closing_delimiter(code, index + 3, "(", "))")
-            continue
-        if code.startswith("$(", index):
-            end = find_closing_delimiter(code, index + 2, "(", ")")
-            tail = end - 1 if end > index + 2 and code[end - 1] == ")" else end
-            subcommands.append((index + 2, code[index + 2 : tail]))
-            index = end
-            continue
-        if code.startswith("${", index):
-            index = find_closing_delimiter(code, index + 2, "{", "}")
+        next_index = consume_shell_expansion(code, index, subcommands)
+        if next_index is not None:
+            index = next_index
             continue
         if char == "=" and index + 1 < len(code) and code[index + 1] == "(":
-            index = find_closing_delimiter(code, index + 2, "(", ")")
+            index = scan_shell_array(code, index + 2, subcommands)
             continue
         index += 1
     return code[start:index], index

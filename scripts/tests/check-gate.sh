@@ -5445,6 +5445,69 @@ x=1
 EOF
 script_style fail "$root" "an assignment after a multiline array" \
   "scripts/clean.sh:23: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+
+root=$(script_tree script-sh-array-clean-sub)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+items=(
+  x=1
+  $(descriptive=1; printf '%s' value)
+  <(descriptive=2; printf '%s' value)
+)
+EOF
+script_style pass "$root" "literal x=1 and descriptive substitutions in a multiline array"
+
+root=$(script_tree script-sh-array-cmdsub)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+items=(
+  x=1
+  $(x=1; printf '%s' value)
+)
+EOF
+script_style fail "$root" "a one-letter binding inside a multiline array command substitution" \
+  "scripts/clean.sh:22: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+
+root=$(script_tree script-sh-array-cmdsub-multiline)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+items=(
+  x=1
+  $(
+    descriptive=1
+    y=2
+  )
+)
+EOF
+script_style fail "$root" "a multiline binding inside a multiline array command substitution" \
+  "scripts/clean.sh:24: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`y\`"
+
+root=$(script_tree script-sh-array-procsub-in)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+items=(
+  x=1
+  <(x=1)
+)
+EOF
+script_style fail "$root" "a one-letter binding inside a multiline array <(...) element" \
+  "scripts/clean.sh:22: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+
+root=$(script_tree script-sh-array-procsub-out)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+items=(
+  x=1
+  >(x=1)
+)
+EOF
+script_style fail "$root" "a one-letter binding inside a multiline array >(...) element" \
+  "scripts/clean.sh:22: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+
+root=$(script_tree script-sh-array-append-cmdsub)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+items+=(
+  x=1
+  $(x=1)
+)
+EOF
+script_style fail "$root" "a one-letter binding inside an appended array command substitution" \
+  "scripts/clean.sh:22: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
 root=$(script_tree script-sh-amper-read)
 printf '\nread -r &>/dev/null x <<< "hello"\n' >>"$root/scripts/clean.sh"
 script_style fail "$root" "a one-letter read operand after &>" \
