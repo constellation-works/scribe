@@ -308,25 +308,43 @@ def check_shell(relative, lines, shell_code):
             f"holds, not one letter: `{name}`"
         )
     continued = False
+    continued_command_has_arguments = False
     for number, code, opens_in_quote in shell_code:
         was_continued = continued
         continued = continues_line(code)
-        if opens_in_quote or was_continued or not SHELL_FUNCTION.match(code):
-            continue
-        above = number - 2
-        while above >= 0 and lines[above].lstrip().startswith("#"):
-            above -= 1
-        if above >= 0 and lines[above].strip():
-            findings.append(
-                f"{relative}:{number}: script-style: STD-12 R4 needs a blank line before "
-                "this function"
+        if (
+            not opens_in_quote
+            and not (was_continued and continued_command_has_arguments)
+            and SHELL_FUNCTION.match(code)
+        ):
+            above = number - 2
+            while above >= 0 and lines[above].lstrip().startswith("#"):
+                above -= 1
+            if above >= 0 and lines[above].strip():
+                findings.append(
+                    f"{relative}:{number}: script-style: STD-12 R4 needs a blank line before "
+                    "this function"
+                )
+        if continued:
+            continued_command_has_arguments = continued_line_has_arguments(
+                code, continued_command_has_arguments
             )
+        else:
+            continued_command_has_arguments = False
     return findings
 
 
 def continues_line(code):
     """Report whether blanked shell code ends in an unescaped line continuation."""
     return (len(code) - len(code.rstrip("\\"))) % 2 == 1
+
+
+def continued_line_has_arguments(code, previous):
+    """Report whether a continued shell line leaves its command taking arguments."""
+    continued_code = code.rstrip()[:-1].rstrip()
+    if not continued_code:
+        return previous
+    return not re.search(r"(?:;|&&|\|\||\|&?|&)$", continued_code)
 
 
 def shell_bindings(code):

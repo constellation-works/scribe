@@ -5872,6 +5872,16 @@ printf "\nprintf '%%s\\n' \\\nfunction helper # argument words\n" >>"$root/scrip
 printf 'long_name=1\nfunction helper {\n  :\n}\n' >>"$root/scripts/clean.sh"
 script_style fail "$root" "a real function definition after a continued command line" \
   "scripts/clean.sh:24: script-style: STD-12 R4 needs a blank line before this function"
+root=$(script_tree script-sh-blank-continuation-separator)
+printf 'long_name=1\n:; \\\nfunction helper {\n  :\n}\n' >>"$root/scripts/clean.sh"
+bash -n "$root/scripts/clean.sh"
+script_style fail "$root" "a function declaration after a continued command separator" \
+  "scripts/clean.sh:22: script-style: STD-12 R4 needs a blank line before this function"
+root=$(script_tree script-sh-blank-continuation-alone)
+printf 'long_name=1\n\\\nhelper() {\n  :\n}\n' >>"$root/scripts/clean.sh"
+bash -n "$root/scripts/clean.sh"
+script_style fail "$root" "a function declaration after a standalone continuation" \
+  "scripts/clean.sh:22: script-style: STD-12 R4 needs a blank line before this function"
 root=$(script_tree script-sh-blank-subshell)
 printf 'whole=1\nhelper() (\n  :\n)\n' >>"$root/scripts/clean.sh"
 bash -n "$root/scripts/clean.sh"
