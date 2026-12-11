@@ -344,7 +344,36 @@ def continued_line_has_arguments(code, previous):
     continued_code = code.rstrip()[:-1].rstrip()
     if not continued_code:
         return previous
-    return not re.search(r"(?:;|&&|\|\||\|&?|&)$", continued_code)
+    return not ends_with_command_separator(continued_code)
+
+
+def is_separator_char_escaped(text, pos):
+    """Report whether `text[pos]` is escaped by an odd run of backslashes."""
+    count = 0
+    index = pos - 1
+    while index >= 0 and text[index] == "\\":
+        count += 1
+        index -= 1
+    return count % 2 == 1
+
+
+def ends_with_command_separator(text):
+    """Report whether blanked shell text ends with an unescaped separator."""
+    for separator in ("&&", "||", "|&", ";", "&", "|"):
+        if not text.endswith(separator):
+            continue
+        start = len(text) - len(separator)
+        if any(is_separator_char_escaped(text, start + offset) for offset in range(len(separator))):
+            continue
+        if (
+            separator[0] in "&|"
+            and start > 0
+            and text[start - 1] in "<>"
+            and not is_separator_char_escaped(text, start - 1)
+        ):
+            continue
+        return True
+    return False
 
 
 def shell_bindings(code):
