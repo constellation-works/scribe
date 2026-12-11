@@ -5833,6 +5833,24 @@ printf "\nprintf '%%s\\n' \\\nfunction helper # argument words\n" >>"$root/scrip
 printf 'long_name=1\nfunction helper {\n  :\n}\n' >>"$root/scripts/clean.sh"
 script_style fail "$root" "a real function definition after a continued command line" \
   "scripts/clean.sh:24: script-style: STD-12 R4 needs a blank line before this function"
+root=$(script_tree script-sh-blank-subshell)
+printf 'whole=1\nhelper() (\n  :\n)\n' >>"$root/scripts/clean.sh"
+bash -n "$root/scripts/clean.sh"
+script_style fail "$root" "a subshell function without a blank line before it" \
+  "scripts/clean.sh:21: script-style: STD-12 R4 needs a blank line before this function"
+root=$(script_tree script-sh-blank-subshell-ok)
+printf 'whole=1\n\nhelper() (\n  :\n)\n' >>"$root/scripts/clean.sh"
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "a blank line before a subshell function"
+root=$(script_tree script-sh-blank-inline)
+printf 'whole=1\nhelper() { :; }\n' >>"$root/scripts/clean.sh"
+bash -n "$root/scripts/clean.sh"
+script_style fail "$root" "a single-line function without a blank line before it" \
+  "scripts/clean.sh:21: script-style: STD-12 R4 needs a blank line before this function"
+root=$(script_tree script-sh-blank-inline-ok)
+printf 'whole=1\n\nhelper() { :; }\n' >>"$root/scripts/clean.sh"
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "a blank line before a single-line function"
 
 root=$(script_tree script-py-width)
 printf '\n\nVALUE = "%s" + "tail"\n' "$(r13_fill 100)" >>"$root/scripts/clean.py"

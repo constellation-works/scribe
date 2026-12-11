@@ -82,7 +82,7 @@ SHELL_PREFIX_KEYWORDS = {
 }
 SHELL_DECL_KEYWORDS = {"local", "declare", "export", "readonly"}
 SHELL_FUNCTION = re.compile(
-    r"^(?:function\s+[A-Za-z_][\w-]*(?:\s*\(\))?|[A-Za-z_][\w-]*\s*\(\))\s*\{?\s*$"
+    r"^(?:function\s+[A-Za-z_][\w-]*(?:\s*\(\))?|[A-Za-z_][\w-]*\s*\(\))\s*(?:\{.*|\(.*)?$"
 )
 
 

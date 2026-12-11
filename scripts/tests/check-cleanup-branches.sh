@@ -218,8 +218,10 @@ limited_cleanup() {
   ) || rc=$?
   patch_dir=$(printf '%s\n' "$out" | sed -n 's/^Dirty worktree patches saved in: //p')
 }
+
 # archive_members: the paths in the saved ignored archive.
 archive_members() { tar -tf "$(ls "$patch_dir"/*.ignored.tar)"; }
+
 removed_cleanly() { [[ "$rc" -eq 0 && ! -d "$case_dir/wt" ]]; }
 
 new_case build-output-only
