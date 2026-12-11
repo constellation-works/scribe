@@ -234,6 +234,10 @@ def one_letter_bindings(tree):
             add(node.name, node)
         elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
             add(node.name, node)
+        elif isinstance(node, ast.alias) and node.asname:
+            add(node.asname, node)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            add(node.rest, node)
     return found
 
 
