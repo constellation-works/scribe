@@ -343,22 +343,24 @@ def shell_bindings(code, opens_in_quote):
             mode = "other"
             expect_redir_target = False
             continue
-        if char in ";&|()":
-            index += separator_length(code, index)
-            mode = "prefix"
-            expect_redir_target = False
-            continue
         if expect_redir_target:
             expect_redir_target = False
             index = consume_redirection_target(code, index, subcommands)
             continue
-        redir = SHELL_REDIRECTION.match(code, index)
+        redir = None
+        if not (code.startswith("<(", index) or code.startswith(">(", index)):
+            redir = SHELL_REDIRECTION.match(code, index)
         if redir:
             index = redir.end()
             if index < len(code) and code[index] not in " \t;&|()":
                 index = consume_redirection_target(code, index, subcommands)
             else:
                 expect_redir_target = True
+            continue
+        if char in ";&|()":
+            index += separator_length(code, index)
+            mode = "prefix"
+            expect_redir_target = False
             continue
         word, index = read_shell_word(code, index, subcommands)
         if not word:
@@ -476,6 +478,12 @@ def read_shell_word(code, start, subcommands):
     index = start
     while index < len(code):
         char = code[index]
+        if code.startswith("<(", index) or code.startswith(">(", index):
+            end = find_closing_delimiter(code, index + 2, "(", ")")
+            tail = end - 1 if end > index + 2 and code[end - 1] == ")" else end
+            subcommands.append(code[index + 2 : tail])
+            index = end
+            continue
         if char in " \t;&|()<>":
             break
         if char == "\\":
