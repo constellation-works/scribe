@@ -2,7 +2,7 @@
 type: guide
 summary: Install the scribe package for Antigravity, and see how scribe reads Antigravity transcripts.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-11
 reader: someone who uses Antigravity and wants scribe in it
 question: how do I install the Antigravity package, and how does scribe read an Antigravity transcript?
 ---
@@ -30,10 +30,10 @@ The hooks run inside the plugin folder as `sh ./bin/scribe-hook <event>`, which 
 
 | Order | Source | Behaviour |
 | --- | --- | --- |
-| 1 | `SCRIBE_BIN` | Uses this path when set to an absolute executable. |
-| 2 | `scribe` on `PATH` | Uses the first executable `scribe` on `PATH`. |
-| 3 | `~/.cargo/bin/scribe` | Falls back to the default Cargo install path. |
-| 4 | None found | Prints `{}` and records nothing. |
+| 1 | `SCRIBE_BIN` | A nonempty value selects this override. It is used only when it names an absolute executable; otherwise the hook prints `{}` and stops, without checking `PATH` or Cargo even if either has a working `scribe`. |
+| 2 | `scribe` on `PATH` | Checked only when `SCRIBE_BIN` is unset or empty. Uses the first executable `scribe` on `PATH`. |
+| 3 | `~/.cargo/bin/scribe` | Checked only when `SCRIBE_BIN` is unset or empty and no executable `scribe` is found on `PATH`. |
+| 4 | None found | When `SCRIBE_BIN` is unset or empty and neither fallback has an executable, prints `{}` and records nothing. |
 
 ### What each hook does
 
