@@ -116,6 +116,28 @@ fn build<E>(
 /// Resolve display names against all known sessions, including the
 /// `provider` transcripts on disk.
 fn short_ids<E: PortError>(ctx: &Ctx<'_, E>, provider: Provider, brief: &Brief) -> ShortIds {
+    let mut extra: Vec<String> = brief
+        .sessions
+        .iter()
+        .map(|session| session.id.to_string())
+        .collect();
+    extra.extend(
+        brief
+            .open_items
+            .iter()
+            .filter_map(|item| item.answer_in.strip_prefix("session:").map(str::to_owned)),
+    );
+    shorts(ctx, provider, extra)
+}
+
+/// The display names over every session the store knows, the `provider`
+/// transcripts on disk and `extra` ids: `s-<n>` for a numbered session, else
+/// its shortest unique prefix. Both forms resolve in `/scribe on --from`.
+pub(crate) fn shorts<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    provider: Provider,
+    extra: Vec<String>,
+) -> ShortIds {
     let mut ids = ctx.store.read().sessions().ids().unwrap_or_default();
     ids.extend(
         ctx.transcripts
@@ -124,13 +146,7 @@ fn short_ids<E: PortError>(ctx: &Ctx<'_, E>, provider: Provider, brief: &Brief) 
             .into_iter()
             .map(|(id, _)| id.to_string()),
     );
-    ids.extend(brief.sessions.iter().map(|session| session.id.to_string()));
-    ids.extend(
-        brief
-            .open_items
-            .iter()
-            .filter_map(|item| item.answer_in.strip_prefix("session:").map(str::to_owned)),
-    );
+    ids.extend(extra);
     let mut shorts = ShortIds::new(ids);
     if let Ok(numbers) = ctx.store.read().sessions().numbers() {
         shorts.set_aliases(

@@ -13,6 +13,16 @@ pub(super) const SESSION: &str = "5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f";
 
 pub(super) const CURRENT: &str = "3d6a8c12-4e5f-4061-c8d9-0e1f2a3b4c5d";
 
+pub(super) const SHIFT_ONE_CHIEF: &str = "a1000000-0000-4000-8000-000000000001";
+
+pub(super) const SHIFT_ONE_ADVISOR: &str = "a1000000-0000-4000-8000-000000000002";
+
+pub(super) const SHIFT_TWO_CHIEF: &str = "a2000000-0000-4000-8000-000000000001";
+
+pub(super) const SHIFT_TWO_ADVISOR: &str = "a2000000-0000-4000-8000-000000000002";
+
+pub(super) const UNGROUPED: &str = "a3000000-0000-4000-8000-000000000001";
+
 pub(super) const PREVIOUS: &str = "1b4e6a90-2c3d-4e5f-a6b7-8c9d0e1f2a3b";
 
 pub(super) const NEWER: &str = "2c5f7b01-3d4e-4f60-b7c8-9d0e1f2a3b4c";
@@ -305,10 +315,41 @@ pub(super) fn start_payload(cwd: Option<&Path>, session: &str) -> Value {
     payload
 }
 
-pub(super) fn continuation_line(id: &str) -> String {
+/// The single-record continuation line for a session titled "Continue the
+/// work" (what [`write_session`] writes), named by `selector`.
+pub(super) fn continuation_line(selector: &str) -> String {
     format!(
-        "scribe: this may continue {id} (recorded) — type /scribe on --from {id} to keep recording"
+        "scribe: this may continue {selector} \"Continue the work\" (recorded) — type /scribe on --from {selector} to keep recording"
     )
+}
+
+/// Seat `session` in group `group` (created on first use, closed when
+/// `closed` is `Some`): a seat named `seat` with `role`, to stage the group
+/// records `scribe group` writes without its consent flow.
+pub(super) fn seat_session(
+    fx: &Fixture,
+    group: u32,
+    closed: Option<&str>,
+    seat: &str,
+    role: &str,
+    session: &str,
+) {
+    let closed = closed.map_or_else(|| String::from("NULL"), |at| format!("'{at}'"));
+    let project = "'scribe'";
+    let opened = "'2026-11-01T00:00:00Z'";
+    support::sql(
+        &fx.root(),
+        &format!(
+            "INSERT OR IGNORE INTO groups \
+             (id, title, kind, project, opened, closed, opener, related) \
+             VALUES ({group}, 'Shift {group}', 'shift', {project}, {opened}, {closed}, \
+             '{session}', '[]'); \
+             INSERT OR IGNORE INTO group_seats(group_id, name, role) \
+             VALUES ({group}, '{seat}', '{role}'); \
+             INSERT INTO group_members(group_id, seat, session, author, joined) \
+             VALUES ({group}, '{seat}', '{session}', 'aide', {opened});"
+        ),
+    );
 }
 
 /// One recorded session. `started` names the `sessions/<yyyy>/<mm>` directory.
@@ -319,6 +360,28 @@ pub(super) fn write_session(
     started: &str,
     updated: &str,
     active: bool,
+) {
+    write_titled_session(
+        fx,
+        id,
+        project,
+        started,
+        updated,
+        active,
+        "Continue the work",
+    );
+}
+
+/// [`write_session`] with `title` written as a YAML scalar, as given: quote
+/// it for control characters or an empty title (`''`).
+pub(super) fn write_titled_session(
+    fx: &Fixture,
+    id: &str,
+    project: &str,
+    started: &str,
+    updated: &str,
+    active: bool,
+    title: &str,
 ) {
     let active = if active { "true" } else { "false" };
     let body = format!(
@@ -341,7 +404,7 @@ provider: claude-code
 host: host
 created: {started}
 updated: {updated}
-title: Continue the work
+title: {title}
 cwd: /work/scribe
 started: {started}
 on_since: {started}

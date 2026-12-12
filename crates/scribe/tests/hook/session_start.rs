@@ -932,3 +932,216 @@ fn brief_overflow_command_replays_shell_special_projects() {
         );
     }
 }
+
+/// `/scribe on --from <selector>` typed in `session`, whose transcript holds
+/// the line; the hook's reply text.
+fn type_on_from(fx: &Fixture, cwd: &std::path::Path, session: &str, selector: &str) -> String {
+    let prompt = format!("/scribe on --from {selector}");
+    let dir = fx.home().join(".claude/projects/-test");
+    fx.create_private_dir_all(&dir);
+    let path = dir.join(format!("{session}.jsonl"));
+    let row = json!({"sessionId": session, "uuid": "u-typed", "type": "user", "entrypoint": "cli",
+        "timestamp": "2090-11-20T01:00:00Z", "message": {"role": "user", "content": prompt}});
+    std::fs::write(&path, format!("{row}\n")).unwrap();
+    make_private(&path);
+    let payload = json!({
+        "session_id": session,
+        "hook_event_name": "UserPromptSubmit",
+        "cwd": cwd,
+        "transcript_path": path,
+        "prompt": prompt
+    });
+    let out = hook_ok(fx, "user-prompt-submit", &payload);
+    reply(&out)["reason"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn session_start_titles_each_choice_with_its_role_and_a_selector_that_resolves() {
+    let fx = Fixture::new();
+    let cwd = project_cwd(&fx);
+    let hour = |ago: i64| {
+        (time::OffsetDateTime::now_utc() - time::Duration::hours(ago))
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap()
+    };
+    // Two shifts: g-1 closed, g-2 open; the oldest-first write order numbers
+    // the records s-1..s-5.
+    write_titled_session(
+        &fx,
+        SHIFT_ONE_CHIEF,
+        "scribe",
+        &hour(5),
+        &hour(5),
+        true,
+        "Plan the release",
+    );
+    write_titled_session(
+        &fx,
+        SHIFT_ONE_ADVISOR,
+        "scribe",
+        &hour(4),
+        &hour(4),
+        true,
+        "Review the plan",
+    );
+    write_titled_session(
+        &fx,
+        SHIFT_TWO_CHIEF,
+        "scribe",
+        &hour(3),
+        &hour(3),
+        true,
+        "Run shift two",
+    );
+    write_titled_session(
+        &fx,
+        SHIFT_TWO_ADVISOR,
+        "scribe",
+        &hour(2),
+        &hour(2),
+        true,
+        "Advise shift two",
+    );
+    write_titled_session(&fx, UNGROUPED, "scribe", &hour(1), &hour(1), true, "''");
+    seat_session(
+        &fx,
+        1,
+        Some("2026-11-02T00:00:00Z"),
+        "chief",
+        "chief",
+        SHIFT_ONE_CHIEF,
+    );
+    seat_session(
+        &fx,
+        1,
+        Some("2026-11-02T00:00:00Z"),
+        "advisor",
+        "advisor",
+        SHIFT_ONE_ADVISOR,
+    );
+    seat_session(&fx, 2, None, "chief", "chief", SHIFT_TWO_CHIEF);
+    seat_session(&fx, 2, None, "advisor", "advisor", SHIFT_TWO_ADVISOR);
+
+    // No seat known for the new session: newest first, a role only where the
+    // group records name one, an honest "(untitled)" and no role for the
+    // session no group holds.
+    start_message(&fx, &start_payload(Some(&cwd), CURRENT));
+    let before = snapshot(&fx.root());
+    let message = start_message(&fx, &start_payload(Some(&cwd), CURRENT));
+    assert_eq!(
+        message,
+        concat!(
+            "scribe: possible recorded predecessors — type /scribe on --from <id> to choose one:\n",
+            "- s-5 (untitled)\n",
+            "- s-4 \"Advise shift two\" (advisor, g-2)\n",
+            "- s-3 \"Run shift two\" (chief, g-2)\n",
+            "- s-2 \"Review the plan\" (advisor, g-1)\n",
+            "- s-1 \"Plan the release\" (chief, g-1)"
+        )
+    );
+    assert_eq!(snapshot(&fx.root()), before, "a suggestion writes nothing");
+    assert!(
+        support::control(&fx.root())["sessions"]
+            .get(CURRENT)
+            .is_none(),
+        "a suggestion never switches the session on"
+    );
+
+    // The new session already holds the advisor seat of the open shift (its
+    // predecessor's chain): the same seat leads, then the same role, then the
+    // rest by recency.
+    seat_session(&fx, 2, None, "advisor", "advisor", CURRENT);
+    let message = start_message(&fx, &start_payload(Some(&cwd), CURRENT));
+    assert_eq!(
+        message,
+        concat!(
+            "scribe: possible recorded predecessors — type /scribe on --from <id> to choose one:\n",
+            "- s-4 \"Advise shift two\" (advisor, g-2, same seat)\n",
+            "- s-2 \"Review the plan\" (advisor, g-1, same role)\n",
+            "- s-5 (untitled)\n",
+            "- s-3 \"Run shift two\" (chief, g-2)\n",
+            "- s-1 \"Plan the release\" (chief, g-1)"
+        )
+    );
+
+    // Each shown selector resolves, only when typed, and switches on only then.
+    assert!(
+        support::control(&fx.root())["sessions"]
+            .get(CURRENT)
+            .is_none(),
+        "still off until Daniel types the command"
+    );
+    let reason = type_on_from(&fx, &cwd, CURRENT, "s-4");
+    assert!(
+        reason.contains(&format!("spawned_from {SHIFT_TWO_ADVISOR}")) && reason.contains("on"),
+        "{reason}"
+    );
+    assert_eq!(
+        support::control(&fx.root())["sessions"][CURRENT]["on"],
+        true
+    );
+}
+
+#[test]
+fn session_start_selector_falls_back_to_a_unique_prefix_that_resolves() {
+    let fx = Fixture::new();
+    let cwd = project_cwd(&fx);
+    let now = now_rfc3339();
+    write_session(&fx, PREVIOUS, "scribe", &now, &now, true);
+    // The id prefix a session without an `s-<n>` alias would show is unique
+    // across the store and the transcripts, and `/scribe on --from` takes it.
+    let prefix = &PREVIOUS[..8];
+    let reason = type_on_from(&fx, &cwd, CURRENT, prefix);
+    assert!(
+        reason.contains(&format!("spawned_from {PREVIOUS}")),
+        "{reason}"
+    );
+}
+
+#[test]
+fn session_start_caps_the_choices_and_leaves_the_rest_to_the_list_command() {
+    let fx = Fixture::new();
+    let cwd = project_cwd(&fx);
+    let now = now_rfc3339();
+    for number in 1..=8 {
+        let id = format!("b0000000-0000-4000-8000-00000000000{number}");
+        write_titled_session(
+            &fx,
+            &id,
+            "scribe",
+            &now,
+            &now,
+            true,
+            &format!("\"Work \\u001b[31m{number}\""),
+        );
+    }
+    let message = start_message(&fx, &start_payload(Some(&cwd), CURRENT));
+    let lines: Vec<&str> = message.lines().collect();
+    assert_eq!(lines.len(), 8, "{message}");
+    assert!(
+        lines[7].ends_with("(+2 more: scribe session list)"),
+        "{message}"
+    );
+    assert!(
+        !message.contains('\u{1b}'),
+        "controls never reach the terminal"
+    );
+    assert!(lines[1].contains("\"Work [31m"), "{message}");
+}
+
+#[test]
+fn session_start_does_not_suggest_at_a_clear() {
+    let fx = Fixture::new();
+    let cwd = project_cwd(&fx);
+    let now = now_rfc3339();
+    write_session(&fx, PREVIOUS, "scribe", &now, &now, true);
+    let mut payload = start_payload(Some(&cwd), CURRENT);
+    payload["source"] = json!("clear");
+    assert_eq!(start_message(&fx, &payload), "", "a clear never suggests");
+    payload["source"] = json!("startup");
+    assert_eq!(
+        start_message(&fx, &payload),
+        continuation_line("s-1"),
+        "a startup does"
+    );
+}

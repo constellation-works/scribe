@@ -152,7 +152,7 @@ prints `scribe: <n> proposals to review — scribe proposal list` as a
 counting action entries left unpicked for over an hour
 ([§4.6](#46-action-tags)), and, when this session is not opted in and a
 session in the same project was recorded within the last day, adds
-`scribe: this may continue <id> (recorded) — type /scribe on --from <id> to keep recording`
+`scribe: this may continue <selector> "<title>" (<role>, <group>) (recorded) — type /scribe on --from <selector> to keep recording`
 ([§5.4](#54-session-links), [§7](#7-consistency-routine)). It prints nothing
 otherwise. Restoring a continue handoff (§16.7) and inheriting a group seat across a clear (§17) are the hook’s write paths. It does not create `config.toml`
 ([§3](#3-storage)).
@@ -2032,8 +2032,13 @@ Daniel sees open proposals at session start (the `SessionStart` hook returns
 `scribe: 3 proposals to review — scribe proposal list`). The same hook adds
 one further line when the session starting is not opted in and an active
 session in that working directory's project was recorded within the last
-day: `scribe: this may continue <id> (recorded) — type /scribe on --from <id> to keep recording`,
-when there is one possible record. With several it names their ids. This reminder does not write the link
+day: `scribe: this may continue <selector> "<title>" (<role>, <group>) (recorded) — type /scribe on --from <selector> to keep recording`,
+when there is one possible record. With several it lists one titled choice per line, newest first
+(six at most, then `scribe session list`), each with the selector `/scribe on --from` resolves
+(`s-<n>`, else a unique id prefix) and, when a group seat holds the session, its role and group;
+a seat the starting session already holds puts its own seat, then its role, first. A missing title
+reads `(untitled)` and an unknown role is left out. The exact lines are in
+[the output contract](./specs/output-contract.md#hook-replies). This reminder does not write the link
 ([§5.4](#54-session-links)). There is no such line when this session is
 already opted in (its switch is on, or it already has a record), when no
 active record in the project was updated that recently, or when the
