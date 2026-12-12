@@ -250,7 +250,7 @@ pub fn encode_session(path: &Path, record: &SessionRecord) -> Result<Vec<u8>> {
     text.push_str("---\n");
     let bodies = [&record.summary, &record.goals, &record.next];
     for (name, body) in HEADER_SECTIONS.iter().zip(bodies) {
-        if body.lines().any(top_heading) {
+        if header_holds_heading(body) {
             return Err(shape(
                 path,
                 format!("## {name} holds a line that would read as a section heading"),
@@ -297,6 +297,16 @@ fn top_heading(line: &str) -> bool {
         || line
             .strip_prefix("## ")
             .is_some_and(|heading| heading == LOG_SECTION || HEADER_SECTIONS.contains(&heading))
+}
+
+/// Whether header text contains a reserved heading after the encoder adds its
+/// trailing LF. `str::lines` leaves a lone terminal CR in place, but the LF
+/// turns that CR into a CRLF terminator when the text is serialized.
+fn header_holds_heading(body: &str) -> bool {
+    body.lines().any(top_heading)
+        || body
+            .strip_suffix('\r')
+            .is_some_and(|body| body.lines().any(top_heading))
 }
 
 /// A format-4 body: the header's three sections and each segment's text,
