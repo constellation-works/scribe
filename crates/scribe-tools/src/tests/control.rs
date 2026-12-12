@@ -85,3 +85,23 @@ fn group_add_names_a_slug_and_at_least_one_session() {
         );
     }
 }
+
+#[test]
+fn antigravity_skill_mentions_normalize_only_valid_single_line_controls() {
+    for prefix in ["@[/scribe]", "@[/scribe:scribe]"] {
+        for args in ["on", "off", "status", "on --from s-1", "continue h-1"] {
+            assert_eq!(
+                control::command_text(&format!("{prefix} {args}")),
+                format!("/scribe {args}")
+            );
+        }
+    }
+    for input in [
+        "@[/scribe] bogus",
+        "@[/other] on",
+        "@[/scribe] on\nextra",
+        "@[/scribe] on\n",
+    ] {
+        assert_eq!(control::command_text(input), input);
+    }
+}

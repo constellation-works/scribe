@@ -232,6 +232,7 @@ pub fn run<E: HookPortError>(
         // Without a cursor only the current turn is processed: history from
         // before scribe was installed is never replayed.
         let start = match state.codex_cursors.get(&id) {
+            Some(cursor) if cursor.is_empty() => 0,
             Some(cursor) => match typed.iter().position(|message| &message.uuid == cursor) {
                 Some(count) => count + 1,
                 None => {

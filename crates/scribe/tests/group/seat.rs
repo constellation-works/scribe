@@ -497,7 +497,7 @@ fn old_schema_reads_empty_without_migration_then_upgrades_on_open() {
     };
     assert_eq!(version(), 8);
     open(&fixture);
-    assert_eq!(version(), 23);
+    assert_eq!(version(), 24);
 }
 
 #[test]

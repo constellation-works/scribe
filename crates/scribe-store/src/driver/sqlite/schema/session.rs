@@ -126,3 +126,14 @@ WHERE session IN (SELECT id FROM sessions WHERE forgotten IS NOT NULL);
 
 /// Version 10 marks completion of the schema-8 WAL cleanup barrier.
 pub(super) const V10: &str = "SELECT 1;";
+
+/// Permit the empty Antigravity start sentinel while preserving existing cursors.
+pub(super) const V24: &str = r"
+ALTER TABLE codex_cursors RENAME TO codex_cursors_v23;
+CREATE TABLE codex_cursors (
+    session TEXT NOT NULL PRIMARY KEY CHECK (length(session) BETWEEN 1 AND 128),
+    message TEXT NOT NULL
+) STRICT;
+INSERT INTO codex_cursors SELECT session, message FROM codex_cursors_v23;
+DROP TABLE codex_cursors_v23;
+";
