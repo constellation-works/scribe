@@ -163,7 +163,7 @@ Two things the principle asks for that no task covers yet:
 
 | Part | Does | Model |
 |---|---|---|
-| `#scribe` marker | The prompt hook marks a typed turn. At Stop, an unresolved marker is handed to the main agent, which records it through the CLI with a checked quote, or records nothing when the line marks nothing. The hook tells Daniel why a refused marker wrote nothing. | Main agent |
+| `#scribe` marker | The prompt hook marks a typed turn. At Stop, an unresolved marker is handed to the main agent, which records it through the CLI with a checked quote, or records nothing when the line marks nothing. A refused marker's reason reaches the agent at prompt time as a system message, not Daniel; a refused Stop prints nothing (`{}` on Antigravity) and never asks to continue. | Main agent |
 | `/scribe on` and `scribe session catalog` | Catalog the current session or a named past session. The session pass refreshes a header and append-only log from its provider transcript. | Orbit job's crew |
 | `scribe search` | Ranks entries, session headers and log segments. `--kind message` searches stored turns. Search reads the local store and makes no model or Orbit call. | None |
 | `entry`, `proposal`, `memory`, `group` and `brief` | Read and manage entries (including decisions and open items), proposals, memory, session groups and the session-start page. | Depends on the command |
