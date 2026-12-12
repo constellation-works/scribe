@@ -55,6 +55,16 @@ fn outcome_heading_is_refused_in_each_header_section() {
 }
 
 #[test]
+fn outcome_heading_terminated_by_lone_cr_is_refused_in_each_header_section() {
+    for name in HEADER_SECTIONS {
+        let record = with_header(name, "first line\n## Outcome\r");
+        let message = format!("## {name} holds a line that would read as a section heading");
+        assert_eq!(refusal(encode_session(path(), &record)), message);
+        assert_eq!(refusal(encode_checkpoint(path(), &record)), message);
+    }
+}
+
+#[test]
 fn an_inline_outcome_mention_is_written_and_read_back() {
     let mut record = session("s-1", T0);
     record.summary = String::from("the retired ## Outcome heading, named inside a line");
