@@ -37,6 +37,7 @@ impl Store {
     }
 
     /// Override how long a writer waits for the lock.
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn with_lock_wait(mut self, wait: Duration) -> Self {
         self.lock_wait = wait;
