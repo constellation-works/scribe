@@ -2,15 +2,15 @@
 title: Portrait — Overview
 owner: claude
 created_date: 2026-12-08
-updated_date: 2026-12-10
+updated_date: 2026-12-12
 last_validated: 2026-12-10
 status: Accepted
-stage: building
-next: Stage 2, the weekly profile job reads the portrait's lines (no task yet)
+stage: shipped
+next: Manual-only Stage 1 is shipped; Stages 2–3 are retired (no profile injection or monthly routine).
 feature: portrait
 doc_role: overview
 type: design
-summary: A portrait is a model's cold read of a sample of the user's own typed messages, each claim citing messages, ending in a few lines on what an agent should do differently; it replaces the expectations design.
+summary: A manually run cold read of the user's typed messages, saved with citations and actionable lines in memory/portrait.md for explicit reading.
 tags: [portrait]
 paths: ["docs/design/portrait/**"]
 related_features: [0-scribe]
@@ -27,8 +27,10 @@ decides, what they want from the work and how they deal with agents. Every claim
 the messages it rests on. It ends with a few lines on what an agent should do
 differently for this user.
 
-A job writes it about once a month. The closing lines go into the profile that every
-session's brief already carries. The full text is for the user to read.
+The user runs `scribe-portrait` by hand. It writes the portrait and its closing lines
+to `memory/portrait.md`, which can be read with `scribe memory show portrait`. The
+monthly routine and the stage that would copy lines into `profile.md` and session
+briefs were retired before they were built.
 
 ## 2. Why
 
@@ -62,24 +64,27 @@ job reads the user's own words from three sessions only, on the cheapest crew.
 | **Cold read** | The reader gets the sample and nothing else: no profile, no preferences, no earlier portrait. |
 | **Portrait** | The reader's text, kept in `memory/portrait.md`. |
 | **Citation** | The messages a claim rests on. The job refuses a citation that is not in the sample. |
-| **Lines** | Up to seven sentences on what an agent should do differently. They are what a session is shown. |
-| **Pinned** | The user's own text in the profile. It wins over a line. |
+| **Lines** | Up to seven sentences on what an agent should do differently, kept with the portrait in `memory/portrait.md`. |
+| **Profile** | Ordinary `profile.md` refresh and explicit preferences remain separate from the portrait. |
 
 ## 4. What the owner settled
 
 The owner withdrew the expectations design on 2026-12-08 in favour of this approach,
-and approved this design the same day. Its build is in three stages
-([2_design.md §7](2_design.md#7-stages)); the expectations build is not carried out.
+and approved this design the same day. Stage 1 shipped as a manual-only job and file.
+Daniel retired stages 2 and 3 on 2026-12-12; no portrait lines are injected into the
+profile or session briefs and no monthly routine runs
+([decision](4_decisions.md#the-portrait-remains-manual-only-stage-1)).
 
 Four points were settled as recommended. The reasons are in
 [4_decisions.md](4_decisions.md).
 
-1. **How often.** Monthly. How a person works moves slowly, and each run reads about a
-   thousand messages.
+1. **How often.** Stage 1 runs when invoked by hand. The proposed monthly routine was
+   retired and not built.
 2. **Which model.** A Sonnet-class crew by default, in its own config key. The trial
    used one. The cheapest crew was not tried.
-3. **What a session sees.** The lines only, through the profile. The full portrait is
-   printed by `scribe memory show portrait` to whoever runs it.
+3. **What is available to read.** The portrait and its lines stay in
+   `memory/portrait.md`, printed by `scribe memory show portrait`; they are not
+   automatically included in a session brief.
 4. **Sensitive content.** The rule memory already has, unchanged, checked by the same
    model-free redactor and word lists. Those refuse a configured secret, a credential
    shape, and a listed finance or sensitive-event word. They do not refuse a third party's
@@ -91,20 +96,21 @@ Four points were settled as recommended. The reasons are in
 ## 5. At a glance
 
 ```text
-messages scribe holds                 scribe-portrait job              every session
-┌────────────────────────┐   sample   ┌──────────────────────┐        ┌─────────────┐
-│ what the user typed,   │ ─────────▶ │ one cold read        │        │ brief       │
-│ in sessions switched on│            │ citations checked    │        │  profile    │
-└────────────────────────┘            └──────┬───────────────┘        │   lines     │
-                                             │                        └──────▲──────┘
-                                             ▼                               │
-                                    memory/portrait.md ── lines ── weekly profile job
+messages scribe holds          run by hand              read on request
+┌───────────────────────┐     ┌──────────────────┐     ┌──────────────────────────┐
+│ what the user typed,  │ ──▶ │ scribe-portrait  │ ──▶ │ memory/portrait.md       │
+│ in sessions switched on│    │ cold read,       │     │ portrait and lines       │
+└───────────────────────┘     │ citations checked│     └────────────┬─────────────┘
+                              └──────────────────┘                  │
+                                      no routine                     ▼
+                                                     scribe memory show portrait
 ```
 
 ## Task References
 
 - [ORB-34427] — wrote this design.
 - [ORB-34440] — built stage 1: the job, the file and `scribe memory show portrait`.
+- [ORB-35959] — recorded Stage 1 as shipped and Stages 2–3 as retired.
 - [ORB-34327] — wrote the expectations design this one replaces.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

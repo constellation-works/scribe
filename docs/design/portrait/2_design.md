@@ -2,13 +2,13 @@
 title: Portrait — Design
 owner: claude
 created_date: 2026-12-08
-updated_date: 2026-12-10
+updated_date: 2026-12-12
 last_validated: 2026-12-10
 status: Accepted
 feature: portrait
 doc_role: design
 type: design
-summary: How scribe draws a sample of the user's typed messages, has one model read it cold, checks the citations, keeps the portrait and passes its closing lines into the profile.
+summary: How the manually run scribe-portrait job draws a sample, checks a cold read's citations, and writes the portrait and lines to memory/portrait.md.
 tags: [portrait]
 paths: ["docs/design/portrait/**"]
 related_features: [0-scribe]
@@ -176,7 +176,12 @@ profile's Pinned section, which no job changes.
 
 Not built: earlier portraits kept as revisions, until someone wants to compare two.
 
-## 5. Into the profile
+## 5. Into the profile (retired / not built)
+
+Daniel retired this stage on 2026-12-12. Portrait lines are not written into
+`profile.md` and are not included in session briefs. The weekly profile job and
+explicit preferences remain separate and unchanged. The paragraphs below describe
+the retired proposal, not shipped behavior.
 
 The weekly profile job gains one input, the current lines, and writes them under the
 profile's "How they work" section, beside the habits it already links to preference
@@ -201,11 +206,10 @@ profile's existing 6,000-character cap.
 3. **`apply`** runs the checks and writes the file, or returns the reason for one
    retry.
 
-A seeded routine runs it monthly, disabled until the user enables it, as scribe's
-other routines are. `orbit run job scribe-portrait` runs it by hand, which is how the
-first portrait is made.
+The monthly routine was Stage 3 and was retired on 2026-12-12 before it was built.
+No routine is seeded. Stage 1 is run by hand with `orbit run job scribe-portrait`.
 
-### As built (stage 1)
+### As shipped (stage 1, manual-only)
 
 - **Tools.** `scribe.portrait-prepare` (`read_only`) and `scribe.portrait-apply`
   (`mutating`), served by `scribe plugin call`; the read is the `scribe_portrait_read`
@@ -253,10 +257,12 @@ first portrait is made.
 
 ## 7. Stages
 
-1. **The job and the file.** `scribe-portrait` run by hand, `memory/portrait.md`,
-   `scribe memory show portrait`.
-2. **The lines in the profile.** The weekly profile job reads them.
-3. **The monthly routine.**
+1. **Shipped, manual-only: the job and the file.** `scribe-portrait` run by hand,
+   writing `memory/portrait.md`, read with `scribe memory show portrait`.
+2. **Retired / not built: the lines in the profile.** Portrait lines are not written
+   to `profile.md` and do not enter session briefs. The ordinary weekly profile refresh
+   remains unchanged.
+3. **Retired / not built: the monthly routine.** No routine runs the portrait job.
 
 ## 8. Limits and what was not checked
 
@@ -268,8 +274,9 @@ first portrait is made.
   here runs with its own prompt and no such notes.
 - **The trial read transcripts scribe does not hold.** It used every transcript of one
   provider on one host. The job reads only sessions switched on, which is fewer.
-- **A portrait that reads true is not shown to change how agents behave.** A hand
-  trial of lines in the brief is being measured separately.
+- **A portrait that reads true is not shown to change how agents behave.** Portrait
+  lines are not injected into session briefs; whether an agent changes after someone
+  explicitly shows them the portrait is not established.
 - **The cheapest crew was not tried.**
 - **The 20-character minimum was not tried.** The trial read had none; the minimum
   comes from counting what it would have dropped.
@@ -301,5 +308,6 @@ first portrait is made.
 - [ORB-34455] — set where a turn's reply comes from, after the store was found not to
   hold it.
 - [ORB-34440] — built stage 1: the job, the file and `scribe memory show portrait`.
+- [ORB-35959] — confirmed manual-only Stage 1 and retired Stages 2–3.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

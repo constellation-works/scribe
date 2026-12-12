@@ -216,8 +216,9 @@ far is designed here, except the portrait's. Where it is heading is in [3_vision
 Feature folders:
 
 - [portrait](../portrait/1_overview.md): a model's cold read of the user's own typed
-  messages, ending in a few lines on what an agent should do differently. Accepted,
-  stage 1 built (the `scribe-portrait` job and `scribe memory show portrait`), stage 2 not.
+  messages, ending in a few lines on what an agent should do differently. Shipped as
+  manual-only Stage 1 (`scribe-portrait`, `memory/portrait.md`, `scribe memory show
+  portrait`); Stages 2–3 are retired.
 
 | Concern | Where it lives | Slice |
 |---------|--------------------|-------|
@@ -241,6 +242,7 @@ Feature folders:
 - [ORB-21747] — designed the standalone scribe plugin.
 - [ORB-34327] — designed expectations, the first feature folder, since withdrawn.
 - [ORB-34427] — designed the portrait, which replaced expectations.
+- [ORB-35959] — retired portrait Stages 2–3, leaving Stage 1 manual-only.
 - [ORB-21744] — the orbit-office scribe redesign this plugin supersedes (archived).
 - [ORB-21404] — the on-call task the scribe redesign was spawned from.
 - [ORB-23849] — session links between session records.

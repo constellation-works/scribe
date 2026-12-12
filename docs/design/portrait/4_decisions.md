@@ -2,17 +2,17 @@
 title: Portrait — Decisions
 owner: claude
 created_date: 2026-12-08
-updated_date: 2026-12-10
+updated_date: 2026-12-12
 last_validated: 2026-12-10
 status: Accepted
 feature: portrait
 doc_role: decisions
 type: design
-summary: The standing rules of the portrait — a cold read in place of labelled reactions, a reader given nothing but the sample, checked citations, lines in the brief and the full text out of it, a turn's reply read from its transcript rather than the store, and a model-free guarantee limited to the redactor and the word lists.
+summary: The portrait's standing rules: a cold read, checked citations, manual-only Stage 1, and the model-free guarantee limited to the redactor and word lists.
 tags: [portrait]
 paths: ["docs/design/portrait/**"]
 related_features: [0-scribe]
-related_artifacts: [ORB-34427, ORB-34327, ORB-34455, ORB-34456, ORB-34628]
+related_artifacts: [ORB-34427, ORB-34327, ORB-34455, ORB-34456, ORB-34628, ORB-35959]
 ---
 
 # Portrait — Decisions
@@ -24,6 +24,8 @@ four with the design the same day, and set the fifth after it. The sixth, on whe
 turn's reply comes from, was settled by [ORB-34455] on 2026-12-09 and is for the owner
 to confirm before the build. A later entry narrows the memory-rule entry on sensitive
 content; the owner answered decision request dr-9ecb50bc1b443916 ([ORB-34628]) on 2026-12-10.
+Daniel retired the remaining planned profile and monthly stages on 2026-12-12
+([ORB-35959]).
 
 ## A cold read replaces labelled reactions
 
@@ -105,6 +107,7 @@ citations point at the session and message.
 
 **Recorded:** 2026-12 · [ORB-34427]
 **Principles:** CP-4: a session reads seven lines it can act on, not several thousand characters about a person
+**Superseded by:** [The portrait remains manual-only Stage 1](#the-portrait-remains-manual-only-stage-1).
 
 ### Context
 
@@ -125,6 +128,36 @@ Only the lines enter the profile, and so the brief. The portrait stays in
   and Pinned wins over a line.
 - Cost: the portrait is not private from agents. Any agent that can run `scribe` can
   print it.
+
+## The portrait remains manual-only Stage 1
+
+**Recorded:** 2026-12-12 · [ORB-35959]
+**Principles:** CP-4: a manually run portrait avoids recurring model runs and keeps portrait text out of every session's context; the cost in convenience is accepted
+
+### Context
+
+Stage 1 shipped the `scribe-portrait` job, which writes `memory/portrait.md`, and
+`scribe memory show portrait`, which reads it. The approved design also planned a
+stage that copied portrait lines into `profile.md` and a monthly routine. Daniel
+retired both planned stages on 2026-12-12, before they were built. Ordinary
+`scribe-memory-refresh` continues to maintain `profile.md`, and explicit preferences
+remain separate from the portrait.
+
+### Decision
+
+Keep the portrait as manual-only Stage 1: run `scribe-portrait` by hand, save its
+portrait and lines in `memory/portrait.md`, and read them with
+`scribe memory show portrait`. Do not add an automatic monthly routine or write
+portrait lines into `profile.md` or session briefs. Keep ordinary profile refresh and
+explicit preferences unchanged and separate.
+
+### Consequences
+
+- The portrait stays available for explicit reading without changing the profile or
+  the content loaded into every session brief.
+- The profile refresh and explicit preference records retain their existing roles.
+- Cost: no routine refreshes the portrait and no session receives its lines
+  automatically; someone must run the job and request the file when it is useful.
 
 ## The memory rule on sensitive content applies unchanged
 
@@ -265,5 +298,6 @@ change shows.
 - [ORB-34455] — settled where a turn's reply comes from, for the owner to confirm.
 - [ORB-34456] — narrowed the model-free guarantee, with the superseding decision above and the design edits.
 - [ORB-34628] — carries decision request dr-9ecb50bc1b443916, which chose the narrowing.
+- [ORB-35959] — retired profile injection and the monthly routine, keeping manual-only Stage 1.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
