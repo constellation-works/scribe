@@ -216,10 +216,9 @@ Feature folders:
 - [portrait](../portrait/1_overview.md): a model's cold read of the user's own typed
   messages, ending in a few lines on what an agent should do differently. Accepted,
   not built.
-- [background-delegation](../background-delegation/1_overview.md): an in-chat
-  `#scribe background:` marker that dispatches a fast background agent at `Stop` to
-  execute side delegations, task filings, and record writes outside single-threaded
-  design and command sessions.
+- [background-delegation](../background-delegation/1_overview.md) proposes a
+  cancellable receipt for side requests, with bounded preparation and verified
+  results from the systems that own each effect.
 
 | Concern | Where it lives | Slice |
 |---------|--------------------|-------|

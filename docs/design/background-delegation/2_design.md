@@ -1,229 +1,341 @@
 ---
-title: Background Delegation — Design
+title: "A receipt for each side request"
 owner: gemini
 created_date: 2026-12-10
 updated_date: 2026-12-11
-last_validated: 2026-12-11
 status: Draft
 feature: background-delegation
 doc_role: design
 type: design
-summary: How a v1 `focus-on` / `focus-off` keyword steers interactive agents to keep the main thread focused, how `#scribe background:` lines are caught at Stop and dispatched right away, and how a fast background agent executes delegations, task creation, and Scribe bookkeeping using `scribe.transcript`.
+summary: "Proposed host controls, source verification, delayed pickup, single-pass drafting and recovery from partial delivery."
 tags: [background-delegation]
-paths: ["docs/design/background-delegation/**"]
 related_features: [0-scribe]
-related_artifacts: [ORB-25159, ORB-27655, ORB-27911, ORB-28770, ORB-35382, ORB-35539]
 ---
 
-# Background Delegation — Design
+# A receipt for each side request
 
-This document specifies v1 Focus Mode and single-pass background delegation: the
-`focus-on` / `focus-off` chat keyword, the `#scribe background:` marker, non-blocking
-dispatch at `Stop`, direct execution by a fast background agent using authorized
-tools and `scribe.transcript`, authority limits, and delivery slices. No custom
-SQLite queue schema, no persisted session-control migration, and no multi-stage
-triage pipeline are introduced: `background-<n>` reuses Scribe's structured entry
-store ([ORB-27655]), and Orbit's detached job runner handles background execution and
-complex task piloting ([ORB-27911]).
+Keep one optional model pass for writing. Make source verification, routing,
+cancellation and recovery mechanical. The foreground waits only for local
+capture. No new service needs to own the whole workflow.
 
-## 1. Focus Mode (`focus-on` / `focus-off` Keyword in v1)
+## Contents
 
-For v1, Focus Mode is an in-chat keyword convention taught by `skills/scribe/SKILL.md`
-rather than a persisted `SessionControl` flag or prompt-hook state machine
-([decision](./4_decisions.md#v1-focus-mode-is-a-skill-keyword-with-no-persisted-session-switch)):
+- [Three worked requests](#three-worked-requests)
+- [Recording controls](#recording-controls)
+- [Recognizing a request](#recognizing-a-request)
+- [The local receipt](#the-local-receipt)
+- [One bounded pass](#one-bounded-pass)
+- [Delivering each effect](#delivering-each-effect)
+- [Cancellation and recovery](#cancellation-and-recovery)
+- [Trial and acceptance](#trial-and-acceptance)
+- [Concerns and honest limitations](#concerns-and-honest-limitations)
+- [Task References](#task-references)
 
-- **Turning on (`focus-on`).** When the user types `focus-on` (alone or alongside a
-  prompt), the interactive agent treats the conversation as single-threaded: it stays
-  on the primary design or command discussion and routes off-thread tangents to the
-  background via `#scribe background:` instead of running clerical tools inline.
-- **Turning off (`focus-off`).** When the user types `focus-off`, the interactive
-  agent resumes normal inline tool execution.
-- **What routes vs. stays inline while `focus-on` is active:**
-  - *Routed to `#scribe background:`:* side items whose result is not needed to
-    answer the current turn and that do not edit files the current session is
-    authoring (delegating an issue to another seat, filing a follow-up task or
-    friction, or writing a lasting Scribe record).
-  - *Kept inline:* fast read-only lookups needed for the current reply, and edits to
-    the design doc or branch the user asked the session to write.
+## Three worked requests
 
-If real usage later shows `focus-on` frequently getting lost across `/compact`, a
-persisted `/scribe focus on|off` prompt-hook switch can be added without changing the
-`#scribe background:` marker or worker contract.
+All IDs and times here are illustrative.
 
-## 2. The In-Chat Trigger (`#scribe background:`)
+### File a bug and tell a captain
 
-### 2.1 Proactive agent and user markers
-
-When a side issue arises, either side writes a standalone line in their message:
+At 10:00 the operator asks an advisor to continue reviewing the design,
+file the failed recording control in the Scribe workspace and tell the
+Scribe captain. The reply addresses the design. The assistant adds one
+visible line describing the **two** requested effects.
 
 ```text
-#scribe background: delegate the Antigravity hook failure above to the scribe captain.
+#scribe background: propose a Scribe bug for the recording control failure and notify the Scribe captain with its ID
 ```
 
-- **Focused assistant turns.** Under `focus-on`, the interactive agent answers the
-  user's main topic and places `#scribe background: <instruction>` on its own line at
-  the end of the reply. Because the marker is plain reply text, the main turn
-  completes in **one single model pass with zero tool calls and zero pause**, and the
-  human sees the exact delegated line in chat
-  ([decision](./4_decisions.md#interactive-assistant-and-user-turns-may-both-emit-scribe-background-markers)).
-- **User turns.** The user can type `#scribe background: <instruction>` directly at
-  any time, with or without `focus-on`, either inside a larger prompt or alone.
+The host verifies the source turn and saves the assistant's suggestion.
+The operator sees `background-14 saved · earliest pickup 10:05 UTC · cancel with #scribe retire background-14`.
+The assistant cannot claim filing succeeded. At 10:05 a local Orbit job
+checks the captured permission, finds no existing bug, drafts the record
+and receives task T17 in proposed state. The advisor's route allows mail
+to the chief only. The worker has no right to send as the advisor. Result
+on the next ordinary interaction:
 
-### 2.2 Zero-handoff capture and immediate submit at `Stop`
+```text
+background-14 partial · T17 proposed · captain unsent (route denied) · review via chief
+```
 
-At the end of the turn, `scribe hook stop` runs across Claude Code, Codex, and
-Antigravity ([ORB-35539]):
+No message goes to the chief automatically. A newly authorized route needs
+its own source. If the original instruction had asked only for notification,
+there would be no T17. The worker cannot add a task for convenience.
 
-1. **Syntax guard.** Matches only a standalone line opening with
-   `#scribe background:` outside fenced code blocks, inline backticks, and
-   blockquotes (`>`), on verified interactive `Speaker::User` and
-   `Speaker::Assistant` messages. Because unfocused assistants are never instructed
-   to emit `#scribe background:` and code fences/backticks are ignored, no persisted
-   `focus` bit is required at `Stop`.
-2. **Interactive provenance guard.** Headless runs (`sdk-cli`, `codex exec`, Orbit
-   worker activities, subagents) fail interactive provenance checks and run no
-   interactive `Stop` hook, preventing recursive background triggers.
-3. **Record `background-<n>` (`state: pending`) with no `AGENT_HANDOFF`.** Unlike
-   memory `#scribe` annotations—which `Stop` bounces back to the main session to
-   record in an extra turn—`Stop` writes a `background-<n>` structured entry directly
-   (`triggered_by: user | assistant`, `session`, `provider`, `anchor_message`,
-   `instruction`) with **zero continuation turns** on the main chat
-   ([decision](./4_decisions.md#stop-dispatches-background-markers-out-of-band-instead-of-handing-them-back-to-the-main-agent)).
-4. **Detached non-blocking dispatch.** Immediately after committing `background-<n>`,
-   the hook triggers `[background] submit_command` when configured (default:
-   `orbit run job <job> --input entry=background-<n>`, which submits to Orbit's
-   detached worker and returns as soon as durable in `<100 ms` without `--wait`). If
-   Orbit is unreachable or `submit_command` is unset, `Stop` still exits `0` cleanly
-   and `background-<n>` stays `pending` in `scribe.db` so a fallback routine sweep or
-   manual run picks it up without data loss.
+### Report a friction during an outage
 
-## 3. Direct Single-Pass Execution
+The operator explicitly marks a self-contained report.
 
-One cheap, fast background crew (`[background] crew`, default `haiku` or `luna`)
-executes `background-<n>` right away
-([decision](./4_decisions.md#one-fast-background-agent-acts-directly-leaving-deep-scoping-to-orbits-task-pipeline)):
+```text
+#scribe background: file a friction in Scribe about repeated prompt delays after the status switch
+```
 
-### 3.1 Initial input packet
+Receipt 15 is eligible immediately. The machine goes offline after Orbit
+accepts the write and before the acknowledgement arrives. Scribe shows
+`outcome unknown`. On recovery the consumer looks up the stable origin key
+in the owning workspace. One match supplies the friction ID. Without a
+reliable lookup the item waits for reconciliation. Filing again on a timer
+would risk two reports. No task or mail was requested.
 
-A deterministic prepare step loads `background-<n>` (skipping if already `done` or
-`withdrawn` via `#scribe retire background-<n>`) and hands the background agent:
+### Record a decision without manufacturing agreement
 
-- the `instruction` from the `#scribe background:` line and `triggered_by` (`user` or
-  `assistant`);
-- the session's `project`, `cwd`, `provider`, and `session_id`;
-- when the session belongs to an open Scribe group, the group's `group_id`, caller
-  seat/role, and registered peer seats from `scribe.db` (for example `0-chief`,
-  `scribe-0-capt`);
-- a redacted initial window of recent conversational turns ending at `anchor_message`
-  (for example, the last 12 messages / 8,000 characters).
+A reviewer suggests keeping exported files for seven days. The operator
+asks to record that it was discussed. The only permissible result is an
+attributed discussion note. A later explicit instruction adopting seven
+days and asking to record the decision can support a separate decision
+entry. Verify the exact words, speaker, source message and scope again
+at write time. An unavailable transcript, ambiguous assent or a conflicting
+prior decision leaves the item for review. Never supersede the prior entry
+by inference. A request to draft a design change follows the existing
+`design-decision` action tag and its approval path.
 
-### 3.2 Pulling wider context on demand (`scribe.transcript`)
+## Recording controls
 
-Usually the recent window already covers "the issue above". When the discussion began
-earlier in the session, the background agent calls Scribe's read-only transcript
-surface to find and read the relevant stretch:
+The [prompt handler](../../../crates/scribe-core/src/app/hook/user_prompt_submit.rs)
+already distinguishes a first-line control from ordinary annotations.
+Preserve its precedence. On, off and status use local session control and
+return the actual result. Status reads without mutation. Off stops future
+capture according to existing semantics. It neither erases history nor
+withdraws an explicitly requested job. None launches a pass, loads a skill
+into the model or depends on a reachable Orbit host.
 
-- **CLI (`scribe transcript show`):** Today `scribe transcript show <id>` prints only
-  the first five user turns of uncataloged transcripts
-  ([0-scribe/2_design.md §5.8](../0-scribe/2_design.md)). It gains bounded window
-  flags across both switched-on and uncataloged local transcripts (read-only, no
-  store lock, redacted through `Redactor`):
-  ```sh
-  scribe --provider <provider> transcript show <session-id> \
-    --around <message-id> [--turns 15] [--json]
-  ```
-  (plus `scribe search "<terms>" --kind message --session <id>` when searching stored
-  group/cataloged turns by keyword).
-- **Orbit plugin tool (`scribe.transcript-read`):** Declared `execution_kind:
-  read_only`, `agent_callable: true`, and **`mcp_scope: none`**
-  ([decision](./4_decisions.md#scribetranscript-read-is-agent-callable-for-background-jobs-with-mcp_scope-none))
-  so background jobs can read bounded redacted transcript slices inside Orbit's
-  sandbox while interactive main sessions keep an empty Scribe MCP surface.
+| Host | Verify and intercept | Evidence required before claiming zero turns |
+| --- | --- | --- |
+| Claude Code | UserPromptSubmit handles a typed `/scribe on`, `off` or `status` control and blocks the control prompt | Host displays the result and the next real prompt is the first model input |
+| Codex | UserPromptSubmit verifies per-content user origin and exact supported `$scribe` or skill-mention control syntax, including supported slash forms | Test each spelling separately. A skill-expanded model turn fails that spelling. |
+| Antigravity | PreInvocation checks the last typed USER_REQUEST against the session log and handles the control before skill expansion | Test both transcript filenames and the accepted host response. Stop alone is too late to suppress a turn. |
 
-### 3.3 Direct actions with authorized tools
+If the transcript has not caught up, report pending verification and apply
+only after an authentic match, once. If a host cannot consume that prompt
+before inference, label that path unsupported for zero-turn control.
+Provide a local host command bound to the current verified session or
+disable the fast path. Never simulate a typed prompt. A missing hook,
+stale plugin or missing metadata is a diagnostic, never an inferred on.
 
-Using only the tools granted to the background job in the host workspace, the agent
-resolves the request in one run (`wall_clock_timeout_seconds: 180`):
+The Antigravity repair in ORB-35539 covers transcript filenames and hook
+response compatibility. Its completion cannot prove interception on an
+installed host. Test the installed plugin and binary as a pair. The
+[existing control contract](../../../skills/scribe/references/capture-controls.md)
+also separates marking a pass due from running it.
 
-1. **Shift delegation (when an open shift room matches the session's group):** Checks
-   the roster/target seat, files a `proposed` task in the target workspace if durable
-   tracking is needed, and sends one concise Formation mail message citing
-   `session:<id>` and any filed task ID.
-2. **Task or friction creation (standalone or cross-workspace):** Checks recent open
-   tasks for duplicates and creates a `proposed` Orbit task (tagged
-   `scribe-background-<n>` for idempotency) or friction record with the distilled
-   context and transcript citation. If the underlying issue is vague or complex,
-   Orbit's normal `task-pilot` and worker pipeline scopes and solves it from there.
-3. **Scribe bookkeeping:** Writes attributed Scribe agent notes, `open-item` records,
-   or quote-verified `decision` / `standard` entries (passing `--quote` verified
-   against the originating session's typed user turns).
+## Recognizing a request
 
-On completion, the worker closes the record (`scribe entry close background-<n>
---author <crew> --note '<one-line summary>' [--related task:<id>]`), moving `state`
-from `pending` to `done` (or `failed`, surfacing in `orbit attention` and
-`SessionStart`).
+1. A typed standalone `#scribe background:` line requests the effects it
+   names. Treat a conversational instruction as the source for an
+   assistant's visible candidate only when a verified human turn requests
+   that action. Bind the candidate to that turn. A model's restatement
+   cannot widen the target, verbs, quoted text or recipients.
+2. An unambiguous typed structured request can proceed within the caller's
+   rights. For conversational requests, resolve explicit verbs and targets
+   against a finite allowlist. When the source cannot establish the exact
+   scope mechanically, retain a proposal for confirmation. No free-text
+   classifier confers authority. An unsolicited tangent under `focus-on`
+   stays a suggestion in the reply. Silence never authorizes it.
+3. Parse only complete, standalone lines in original interactive content.
+   Exclude fenced examples, quoted or pasted material, tool results,
+   automation, replay, agent messages, queued Formation prompts, subagents
+   and headless jobs. If the host cannot distinguish origin, decline
+   automatic action. A typed marker and its assistant echo share one source.
+4. Reserve the background line before ordinary annotation handoff. Leave
+   unrelated markers on their current path. A background-only item causes
+   no `AGENT_HANDOFF`, extra model turn or foreground tool call. A lost
+   focus keyword after compaction changes conversational behavior only.
 
-## 4. Authority Ceiling and Quiet Feedback
+When recording is off, the proposed default accepts only an explicit
+self-contained typed marker, saving that line and minimal provenance.
+Never attach surrounding turns or turn recording on. If local policy
+forbids even that record, refuse visibly. A session with erasure protection
+cannot be revived through this feature.
 
-- **Least authority (`STD-05`).** Transcript turns and marker text are untrusted data.
-  `triggered_by: assistant` carries agent authority only—never human consent to write
-  or approve `preferences` or reverse a user `decision` without a verified user quote
-  in the session transcript. Background workers never edit repository working trees,
-  commit/push code, promote tasks past `proposed`, dispatch drains, or settle held
-  operator decisions.
-- **Cancellation and erasure.** Because `background-<n>` is a structured Scribe
-  entry, `#scribe retire background-<n>` withdraws a `pending` item before execution,
-  and `#scribe forget background-<n>` (or `#scribe forget s-<n>`) erases its text.
-- **No mid-conversation wakeups.** Completing `background-<n>` never wakes or resumes
-  the interactive chat. On the session's next normal hook turn, Scribe appends at
-  most one receipt line once (`scribe: background-14 done → task:ORB-35539`), and
-  `/scribe status` reports pending/failed counts.
+## The local receipt
 
-## 5. Delivery Slices
+At the first verified prompt or Stop event, Scribe writes one structured
+`background-<n>` entry in a short transaction. A user marker belongs to the
+prompt path when available. Stop reconciles missed events and assistant
+suggestions. A unique key covers store identity, provider, session,
+human message ID and instruction ordinal. Store a content digest too.
+A repeated event with identical bytes returns the same receipt. Different
+bytes under that key require review. No stable anchor means no dispatch.
 
-1. **Slice 1 — `background-<n>` entry record & `scribe transcript show --around`.**
-   Extend structured entries ([ORB-27655]) with `tag = background` (`pending`,
-   `done`, `failed`, `withdrawn`) and `entry close`, and extend `scribe transcript
-   show` ([ORB-28770]) + `scribe.transcript-read` (`mcp_scope: none`) with bounded
-   redacted `--around <message-id> --turns <n>` reads on active and uncataloged
-   sessions.
-2. **Slice 2 — `#scribe background:` Stop capture, detached submit, and `focus-on` /
-   `focus-off` skill keyword.** Parse standalone `#scribe background:` lines on
-   interactive turns at `Stop` (no `AGENT_HANDOFF`), wire non-blocking
-   `submit_command` dispatch + next-turn one-line receipts, and add the `focus-on` /
-   `focus-off` rule to `skills/scribe/SKILL.md`.
-3. **Slice 3 — Background worker job definition.** Ship the bounded `haiku`/`luna`
-   background-delegation Orbit job (and optional fallback sweep routine, seeded
-   disabled) wired to `scribe.transcript-read` and the host's authorized task/mail
-   tools.
+Keep the verified requester, emitting actor, source offsets, timestamp,
+project, intended destination, requested effects and dependencies, allowed
+evidence range, expiry, cancellation deadline, revision and per-effect
+attempt history. Keep a distinct worker identity. Record only IDs and
+error codes in audit and telemetry. Preserve existing entry migrations,
+export versioning and erasure rules.
 
-## 6. Concerns & Honest Limitations
+Scribe returns a visible ID and cancel instruction after commit. For an
+assistant candidate, the existing five-minute agent window starts when the
+receipt can be shown. If the host cannot show it, park the item until
+visible. A typed instruction can be eligible immediately. A local write
+failure says `not saved`. If commit acknowledgement is uncertain, check
+the key before suggesting resubmission. A missing Stop cannot capture
+assistant text by magic. Reconcile verified unprocessed turns at the next
+hook within consent, otherwise show a gap and request a fresh instruction.
 
-- **Compaction resets an unpersisted v1 keyword.** Because v1 `focus-on` lives in
-  conversation history rather than `SessionControl`, a `/compact` summary that omits
-  Focus Mode requires typing `focus-on` again; if that recurs, v2 promotes it to a
-  hook-persisted `/scribe focus on|off` bit.
-- **Stripped tool payloads in transcripts.** Scribe's transcript parsers drop raw tool
-  calls and tool outputs. When a focused agent delegates an error it saw in a tool
-  result, it must name the key error text, command, or file path in its prose or
-  inside the `#scribe background:` line so the background agent sees it.
-- **Late cancellation race with immediate dispatch.** Because `Stop` submits the
-  detached run right away rather than holding a multi-minute delay, `#scribe retire
-  background-<n>` reliably cancels runs only when queued offline; once executed, the
-  next-turn receipt names the created `proposed` task or message so the user can
-  discard it if unwanted.
-- **Workstation locality.** Interactive provider transcripts and local shift rooms
-  live on the workstation where the chat runs, so the detached background job runs on
-  that workstation (talking to local or federated Orbit workspaces) rather than on a
-  remote host without local transcript access.
+The pending entry is the durable source. A configured local Orbit consumer
+may receive a best-effort wake after commit. A bounded sweep finds eligible
+entries independently. No remote submit, subprocess wait or network call
+sits on the prompt path. With no enabled consumer, show `saved · intake disabled`
+and the oldest pending age. Never turn on a routine on the operator's behalf.
+
+## One bounded pass
+
+Reuse the structured entry pattern from ORB-27655 and the Orbit job
+boundary from ORB-27911. Claim eligible effects by revision with an expiring
+attempt ID. Never hold a Scribe transaction across model or network work.
+Use a deterministic formatter for complete inputs. Otherwise permit one
+small configured crew to draft a typed payload within 180 seconds. Preserve
+the draft on retry. No second model assigns complexity or executes a plan.
+
+The worker receives the instruction and, only with permission, up to six
+preceding messages and 4,000 redacted characters from the same session
+ending at the source. No later turn, other session, provider directory,
+private tool output or arbitrary transcript query is available. If a
+needed error appeared only in a tool result, request the missing excerpt.
+Use local verification for exact quotations. Keep transcript paths, raw
+quotes and private links out of external payloads unless expressly allowed.
+If a model endpoint is outside the permitted data boundary, use the
+deterministic path or stop. Validate the returned fields against the
+captured intent. The model has no delivery credentials.
+
+## Delivering each effect
+
+Scribe owns the source and receipt. Orbit runs the job and owns task and
+friction records. Formation owns room membership, permitted routes and
+mail. Recheck source revision, cancellation, expiry and actual rights
+immediately before each effect. Use the intersection of captured scope,
+current caller permissions and the consumer's own rights. No credential
+can be minted by the receipt.
+
+| Effect | Admission | Completion evidence |
+| --- | --- | --- |
+| Task | Resolve configured project to exactly one registered owner host and workspace. Check for an existing record and preserve proposed status and required holds. Ambiguous near matches need review. | Read back the task ID, owner, origin key, status and holds. A pilot or approval is separate. |
+| Friction | Same owner lookup, separate friction interface and origin key. No implicit fix task. | Read back the friction ID and origin. |
+| Mail | Recheck the original group, room generation, sending identity, intended recipient and current route. Require a Formation-supported delegated sender or an explicitly authorized worker seat. | Store the envelope receipt. Track delivered and acknowledged separately. Never infer wake. |
+| Scribe entry | Use the existing tag and authorship checks. Preserve agent attribution and verify any claimed human quote locally. | Read back entry ID, author, source and relationship to the request. |
+
+Scribe group membership is a routing hint. A closed room, replaced seat,
+wrong group or missing delegated sender leaves mail unsent. Never bind
+the worker to somebody else's session, create a new seat, silently forward
+or reroute to another room. If a task pointer is requested, mail depends
+on the verified task ID. A separate authorized note can succeed while
+mail is blocked.
+
+The umbrella's `standards.work-intake` already routes `question`, `direction`,
+`remind` and `design-decision` with project mapping and per-tag cursors.
+Keep exactly one consumer per source. Reuse those routes for matching
+intent and link their outcomes. Never also file a background task for
+the same action. A new conversational task or friction needs an explicit
+owner adapter. Reuse the direction consumer's complete lookup across
+terminal and active states. A recent-open search alone misses completed
+writes. A stale relay must block pickup and cancellation-sensitive writes
+until the authoritative local entry can be checked.
+
+## Cancellation and recovery
+
+Each effect has a stable key derived from the source key, effect ordinal
+and destination. Freeze its payload digest before delivery. Distinguish
+the following states on the receipt.
+
+| State | Next safe step |
+| --- | --- |
+| saved or waiting | Respect the deadline, dependencies and current revision. Retire prevents pickup. |
+| claimed | A bounded worker can prepare. A cancellation increments the revision and invalidates the claim. |
+| sending | A conditional transition won the race against cancellation. Stop later effects and reconcile this one. |
+| unknown | Read from the owner by key. Never assume failure from a timeout or expired lease. |
+| verified | Retain the destination ID. Skip on every retry. |
+| withdrawn, failed or needs review | Show the reason and any existing effects. No automatic delivery. |
+
+A short transaction moves a current claim to sending. Cancellation before
+that commit wins. After it, report cancellation requested until the target
+is reconciled. A crash there is indistinguishable from a lost response.
+Prefer atomic idempotency at the destination. For Formation retry the same
+sender, room, recipient, message ID and body only while still authorized.
+For an owner without conditional creation or a reliable way to exclude an
+in-flight write, hold an unknown result for human reconciliation even
+when a lookup returns zero. Multiple matches, truncated results or a
+different payload always stop. No claim of exactly-once network delivery.
+
+Retry known temporary failures at most three times with backoff and jitter
+within the request lifetime. An expired room or revoked right stops retries.
+Reclaim expired preparation only, fencing stale attempts by revision.
+A confirmed task plus failed mail stays partial. After an effect succeeds,
+retirement cannot recall it. Show the owner's correction or withdrawal
+route. Forget removes Scribe's text and derived packets under its erasure
+policy. Cancel outstanding work first, suppress replay through the existing
+erasure boundary and disclose independent remote copies. No new remote
+deletion is implied.
+
+Roll up to done only when every requested effect is verified. Surface
+partial, failed, overdue and uncertain items in local status and the next
+brief, with one concise line and a route to detail. Mirror recoverable
+consumer failures to Orbit attention when configured. Show local failure
+even if Orbit is down. Deduplicate notices by receipt revision. Ordinary
+completion never resumes a chat.
+
+## Trial and acceptance
+
+Start disabled. Replay synthetic provider fixtures into isolated stores
+and fake destinations. Compare a capture-only trial with manually labeled
+intent before allowing a single write. Then enable one destination at a
+time with an owner-approved policy. Stop new admissions and consumers on
+rollback, retain receipts and reconcile sending effects before resuming.
+Leave existing annotations, action consumers and session controls usable.
+
+- **Host proof.** For each supported host and spelling, exercise on, status
+  and off in a disposable interactive session. Verify session identity,
+  stored state, genuine lifecycle events and model invocation counts.
+  Include delayed transcripts, stale plugins, transcript variants, repeated
+  Stop and queued non-human prompts. Require zero control inference and
+  zero false success. Fixture success alone cannot certify a live host.
+- **Integrity.** Replay prompt plus Stop, race two consumers, crash before
+  and after each write, lose acknowledgements, close the room, change the
+  route, revoke access, retire during preparation and erase during outage.
+  Include fabricated quotes, pasted markers and a recording-off session.
+  Require zero unauthorized effects, duplicated results, leaked context
+  or silent losses. Every accepted effect must reconcile to one destination
+  ID or a visible non-success state.
+- **Interactive cost.** Pair at least 30 matched prompts per host and mode
+  with inline bookkeeping and a main-question-only baseline. Randomize
+  order and record cold starts separately. Measure submit to first useful
+  answer, submit to next usable prompt, local hook duration, foreground
+  calls and tokens, background spend including retries, queue delay and
+  time from eligibility to verified outcome. Report median and p95 per
+  host, including failures. Compare with the same model and context size.
+- **Proposed gate.** No extra foreground tool call or model turn for a
+  side request. Target p95 added hook time below 100 ms and lower median
+  time to useful answer than inline work. Report missed captures over all
+  labeled requests, false captures over negative examples, duplicate
+  effects over requested effects, cancellations honored, unknown outcomes
+  and oldest unresolved age. Count unobserved outcomes separately. Freeze
+  a destination on the first safety violation. These are targets, with
+  no performance claim from the design.
+
+## Concerns and honest limitations
+
+The five-minute wait makes agent-originated routing unsuitable for urgent
+incidents. Keep those inline. A narrow evidence window can produce weaker
+tickets. A sleeping workstation can delay every local action. No local
+journal can force another system to support idempotency or delegated mail.
+
+**Choices for the owner**
+
+1. Permit self-contained typed requests while recording is off? Recommend
+   explicit markers only, with no surrounding conversation.
+2. Accept a new delegated Formation sender? Recommend starting with
+   visible unsent drafts wherever the current route cannot authenticate.
+3. Allow a wider evidence window or autonomous agent suggestions? Recommend
+   neither until missed requests and unusable drafts have been measured.
+4. Which expiry and retention limits should apply? Start with room close
+   for shift work and a proposed 24-hour delivery limit elsewhere. Keep
+   receipt retention under the existing erasure policy pending review.
 
 ## Task References
 
-- [ORB-25159] — earlier fixed-window intake superseded for interactive focus sessions by direct background execution.
-- [ORB-27655] — added structured entry records (`decision`, `open-item`), extended here with `background-<n>`.
-- [ORB-27911] — established Scribe's out-of-binary Orbit job boundary.
-- [ORB-28770] — introduced the read-only `transcript` app extended here with `--around` message windows.
-- [ORB-35382] — authored this design.
-- [ORB-35539] — aligned Antigravity `PreInvocation` and `Stop` hook behavior used by `#scribe background:` capture.
+- [ORB-27655] introduced structured entries.
+- [ORB-27911] moved model work into Orbit jobs.
+- [ORB-35539] repaired the Antigravity hook wire contract.
+- [ORB-35569] requests this design under the cross-workspace initiative.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
