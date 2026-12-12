@@ -351,6 +351,28 @@ fn a_format_three_session_a_migration_moved_reads_and_a_read_writes_nothing() {
 
 #[test]
 fn audited_commands_preflight_before_any_audit_effect() {
+    let supported_schema = {
+        let probe = Fixture::new();
+        probe.config("");
+        probe.check(
+            &[
+                "tag",
+                "add",
+                "probe",
+                "--author",
+                "opus",
+                "--description",
+                "probe",
+            ],
+            Success,
+        );
+        let conn = rusqlite::Connection::open(probe.root().join("scribe.db")).unwrap();
+        let version: u32 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert!(version > 0);
+        format!("supports through version {version}")
+    };
     for newer in ["schema", "stamp", "unsettled"] {
         for existing_log in [false, true] {
             let fx = Fixture::seeded();
@@ -419,7 +441,7 @@ fn audited_commands_preflight_before_any_audit_effect() {
                     let message = error["error"].as_str().unwrap();
                     for part in [
                         "999",
-                        "supports through version 23",
+                        supported_schema.as_str(),
                         "may not have taken effect",
                         "wrote nothing",
                     ] {
