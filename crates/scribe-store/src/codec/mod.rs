@@ -53,6 +53,10 @@ const SESSION_KIND: &str = "session";
 /// current frontmatter.
 const SESSION_SINCE: u32 = 6;
 
+/// The retired `## Outcome` heading. The format-4 reader refuses this exact
+/// line in a session body, so the writer refuses it in a header section too.
+const RETIRED_HEADING: &str = "## Outcome";
+
 /// A shape problem found after parsing: a missing delimiter, a section out
 /// of order, a record whose id does not match its file.
 #[derive(Debug)]
@@ -286,10 +290,13 @@ pub fn encode_session(path: &Path, record: &SessionRecord) -> Result<Vec<u8>> {
     Ok(text.into_bytes())
 }
 
-/// Whether `line` is one of the format-4 body's `## ` section headings.
+/// Whether `line` is one of the format-4 body's `## ` section headings, or the
+/// retired heading the reader refuses (see [`split_body`]).
 fn top_heading(line: &str) -> bool {
-    line.strip_prefix("## ")
-        .is_some_and(|heading| heading == LOG_SECTION || HEADER_SECTIONS.contains(&heading))
+    line == RETIRED_HEADING
+        || line
+            .strip_prefix("## ")
+            .is_some_and(|heading| heading == LOG_SECTION || HEADER_SECTIONS.contains(&heading))
 }
 
 /// A format-4 body: the header's three sections and each segment's text,
@@ -325,7 +332,7 @@ fn split_body(
             current = Some(next);
             continue;
         }
-        if line == "## Outcome" {
+        if line == RETIRED_HEADING {
             return Err(shape(
                 path,
                 "a format-4 session body has no '## Outcome': what happened is in '## Log'",

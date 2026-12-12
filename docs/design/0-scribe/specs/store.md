@@ -851,8 +851,9 @@ that starts no segment, or more or fewer segments than `log` items is
 to the next `### ` line. Header text is every line up to the next `##`
 heading of the four; a format-4 record with `## Outcome` is
 `store_corrupt`. The writer refuses (rather than writes) a header text
-holding one of those heading lines or a segment text holding a `### `
-line, so a written record always reads back the same.
+holding one of those heading lines or the retired `## Outcome` line, or a
+segment text holding a `### ` line, so a written record always reads back
+the same.
 
 A format 1–3 record's body is exactly the headings `## Summary`, `## Goals`,
 `## Outcome` and `## Next`, in that order, each followed by its text; any
