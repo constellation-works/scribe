@@ -2,13 +2,13 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-10
+updated_date: 2026-12-12
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
 doc_role: design
 type: design
-summary: How the scribe plugin is bounded (one binary; users write through provider hooks, agents read and write through the CLI taught by their provider skills, and no tool is advertised over MCP), how #scribe entries, /scribe on session records (a rewritable header over an append-only log of segments), active and inactive sessions, search, the consistency routine, and backfill by name work, where everything is stored, which model does what, and the slice plan that builds it; §11–§13 are proposed designs (claims and issues, settling on instruction, and the descriptive memory written from sessions switched on by /scribe on or cataloged by name; its personal base for sessions that are off, people, recurring dates and light catalog entries are designed but parked 2026-11-21, and scribe reads local provider transcripts); §14 (approved 2026-11-21; step 1 built, store format 22) catalogs `#scribe` as an annotation anywhere in a typed turn, at the end of the turn, with a statement and a verbatim quote; §15 (proposed 2026-11-22; most of its phases are built, phases 2 and 3 partly, §15.9 has the status) makes tags configurable catchers whose inferred catches are claims with a context paragraph and a verbatim quote, adds `scribe brief`, fixes memory to `profile.md`, `now/` and `milestones/` with a weekly profile job, removes every personal name from shipped text, makes `issue` a catcher tag instead of a record kind, and moves sessions, entries, claims, state and audit into one SQLite database, and an amendment approved 2026-12-05 (built) to §15.4–§15.6 checks `now` admission in code, shows `now` items for 2 days after their date, lets a session close one and settles closed items weekly; §18 (approved 2026-11-23; records built by [ORB-27655], settling built by [ORB-27656] and reading built by [ORB-27657], with skill and formation follow-up) defines `decision` and `open-item` records: a checked decision record for choices that outlive a task, and an open item with open, answered and closed states that the brief counts; §19 (approved 2026-11-25; the replacement jobs and §19.5 adapter deletion and config migration are built) replaced the five model callers (session pass, session catalog, session rebuild, memory refresh, group close summary) with deterministic prepare/apply CLI and plugin primitives and Orbit `agent_loop` jobs.
+summary: Scribe's CLI and provider hooks, transcript capture, retrieval, session records, catchers, memory, and Orbit jobs. The design records the early slices and superseded proposals alongside the shipped decisions, open items, session groups, agent handoffs, SQLite store, and provider integrations.
 tags: [scribe, plugin, architecture]
 paths: ["crates/**", "plugin/**", "scripts/**", "Makefile"]
 related_features: [scribe]
@@ -36,9 +36,10 @@ search and the tmux popup
 the sections that define them say so, and a mention of `ask` elsewhere
 describes the design as it was, kept as history. Where this doc and the template's engineering
 rules meet (atomic writes, the store lock, the audit guard, output modes,
-gates), the template's mechanisms carry over unchanged and are not restated:
-see [ARCHITECTURE.md](../../../ARCHITECTURE.md) and the
-[store-module decision](./4_decisions.md#persistence-is-one-module-inside-the-core-crate).
+gates), [ARCHITECTURE.md](../../../ARCHITECTURE.md) describes the current
+crate boundaries and the [store specification](./specs/store.md) describes
+persistence and audit. Dated slice descriptions preserve their original
+implementation context.
 
 ## 1. Boundary and surfaces
 
@@ -160,10 +161,10 @@ otherwise. Restoring a continue handoff (§16.7) and inheriting a group seat acr
 [§13.6](#136-reading-back). Recurring dates computed into its `now` part,
 [§13.14](#1314-recurring-dates), are parked.)
 
-Entry writes never go through Orbit's tool surface: the hooks call the
-binary, and from S12 agents call the CLI ([§1.1](#11-the-cli-agent-surface)). The three routine tools write session records, proposals and memory, but they
-are `mutating` and not agent-callable, so no tool needs `agent_callable` or an
-operator override, and the MCP list is empty.
+Explicit entry writes reach the binary through the hooks or the CLI
+([§1.1](#11-the-cli-agent-surface)). Orbit jobs can also write inferred
+entries through `scribe.session-pass-apply`. The plugin tools all declare
+`agent_callable: false` and `mcp_scope: none`.
 
 **Historical, as built in S5** (superseded by the live tree above; ORB-27911
 removed `ask`, its schemas and `task_workspaces`): the plugin tree was
@@ -227,7 +228,7 @@ No tool is advertised over MCP. Agents with a shell use the CLI, and one skill t
 
 | Want | Command | Model |
 |---|---|---|
-| Words to look for | `scribe search "<terms>" [--kind entry\|session\|message] [--group <id>] [--tag <tag>] [--project <p>] [--topic <t>]… [--since <date>] [--until <date>] [--include-hidden] [--limit <n>]` | none ([§6.8](#68-scribe-search)) |
+| Words to look for | `scribe search "<terms>" [--kind entry\|session\|message\|memory] [--group <id>] [--tag <tag>] [--project <p>] [--topic <t>]… [--since <date>] [--until <date>] [--include-hidden] [--limit <n>]` | none ([§6.8](#68-scribe-search)) |
 | Records by metadata | `entry list` and `session list` with `--since <date>`, `--until <date>`, `--status <status>`, repeated `--topic <t>` (every one must match) and repeated `--related <kind:target>` (any may match); `entry list` also `--author <name>` and `--author-kind user\|agent\|scribe`; `session list` also `--include-inactive`; `proposal list` with `--state`, `--since`, `--until`, `--entry <id>` and `--author-kind user\|agent\|scribe` | none |
 | One record | `entry show <id>`, `session show <id> [--log] [--segment <n>]`; `session show session:<id>#<n>` shows one segment | none |
 | Record a note | `scribe entry add --tag <tag> --author <name> [--topic <t>]… [--related <r>]… [--project <p>] <content>` | none |
@@ -316,12 +317,11 @@ The manual-link row reports the hook process exit and its audited refusal code.
   `[a-z0-9._-]`, 1–40 characters, by convention the agent's crew or model,
   such as `opus`) and records `{kind: agent, name}`. `kind: agent` means
   "written through the CLI"; Daniel's channel is still `#scribe`, which
-  records `kind: daniel` ([4_decisions.md](./4_decisions.md#every-entry-and-proposal-records-its-author)).
-  The names `daniel`, `scribe` and `consistency` are reserved for the
-  non-agent channels: an agent write using one is refused
-  `reserved_author` (reads still accept them as filters), with or without
-  a terminal: no CLI write records `kind: daniel`. Daniel catalogs a past
-  session with `/scribe catalog <id>` in his typed prompt
+  records `kind: user` ([4_decisions.md](./4_decisions.md#every-entry-and-proposal-records-its-author)).
+  The reserved author names are `user`, the legacy `daniel`, `scribe`,
+  `consistency`, `session-pass` and `tag-retired`. An agent write using one
+  returns `reserved_author`. Reads accept these names as filters. Daniel
+  catalogs a past session with `/scribe catalog <id>` in his typed prompt
   ([§5.8](#58-cataloging-a-past-session),
   [4_decisions.md](./4_decisions.md#daniel-writes-only-through-his-typed-prompt-agent-names-are-attribution)).
 - **The guard.** `ask` never presents an agent's entry as Daniel's words
@@ -348,10 +348,9 @@ The manual-link row reports the hook process exit and its audited refusal code.
   tag, recorded in `updated_by`
   ([4_decisions.md](./4_decisions.md#daniel-writes-only-through-his-typed-prompt-agent-names-are-attribution)).
 - **Audit and redaction.** Each write verb is a mutating command: one
-  audit line per change, and per refusal once the command is admitted
-  (ids and codes only), store lock, `write_atomic`, and every free-text
-  argument passes the redactor before it is stored. A repeated write that
-  changes nothing prints `nothing changed` and writes no audit line. Every
+  logical audit record per change or admitted refusal. Store writes use the
+  transaction boundary and redact stored free text. An idempotent repeat
+  that changes nothing prints `nothing changed` and writes no audit record. Every
   audited command, hook writes included, runs the store compatibility
   preflight before admission. A `store_too_new` preflight refusal comes
   before admission: it has no audit effect and leaves the store and
@@ -456,10 +455,13 @@ skill are files in `plugin/`, not code.
 
 ## 3. Storage
 
-The root is `--root` > `SCRIBE_ROOT` > `~/.scribe`, as in the template. The
-hooks, the CLI and the Orbit backend resolve the same root, so one store
-serves every workspace on the host. The plugin's config key `root` (default
-`~/.scribe`) is passed to the backend as `--root`.
+The CLI and hooks resolve the root from `--root`, then `SCRIBE_ROOT`,
+then `~/.scribe`. Set the Orbit plugin's `root` to the same absolute store
+directory to share a store across these surfaces. The manifest's default
+`/var/tmp` marks the plugin as unconfigured. See the [current layout](./specs/store.md#layout)
+for `scribe.db`, memory files and the kit audit log.
+
+The early file store had this layout:
 
 ```
 ~/.scribe/                       0700, owner-checked on every load
@@ -1317,6 +1319,11 @@ counted in `remaining` alongside sessions waiting for backoff or the next run
 
 ### 5.3 A pass
 
+The original pass design follows. The shipped pass uses the Orbit window
+workflow in [§19.3.2](#1932-session-pass-scribe-session-pass-job-and-routine),
+and the session data lives in SQLite as described in the
+[store specification](./specs/store.md#sessions-in-scribedb-phase-6).
+
 1. Parse the transcript from its first message (the whole opted-in
    session, not only messages since `on_since`), dropping tool payloads,
    `<task-notification>` and other synthetic turns, and attributing pasted
@@ -1929,7 +1936,7 @@ are built in S12.
 
 ### 6.8 `scribe search`
 
-`scribe search "<terms>" [--kind entry|session|message] [--tag <tag>]
+`scribe search "<terms>" [--kind entry|session|message|memory] [--tag <tag>]
 [--project <p>] [--group <id>] [--topic <t>]… [--since <date>] [--until <date>]
 [--include-hidden] [--limit <n>]` runs §6.2's filtering, tokenizing and ranking
 with the §6.7 units and weights: no model and no Orbit call. Hidden entries and
@@ -1945,7 +1952,7 @@ reads only and writes no audit line.
 As built (S11): `scribe_core::search` (`app/search/rule.rs`) builds the units with
 `store_docs` and ranks them with `rank` (the named-tag boost and the §6.2
 step 0 narrowing included); until ORB-27911 `ask` shared both. `--kind` takes
-`entry`, `session` and `message`; there is no `discussion` kind, since
+`entry`, `session`, `message` and `memory`; there is no `discussion` kind, since
 discussions were never built. `--kind message` ranks the stored turns in
 `scribe.db` with FTS5 and cannot be combined with `--tag`. `--group <id>` (an id,
 a unique prefix or a project group's slug) keeps only the entries and sessions
@@ -1990,11 +1997,18 @@ the same visibility rules. It implies entries:
 search with a tag never falls back to stored messages, since they carry no
 tag. The echoed criteria name it as `--tag <tag>`, after `--kind`.
 
+`--kind memory` searches current `now/` items, milestones and settled
+memory history ([§15.5](#155-memory-one-fixed-shape)). It accepts date
+bounds. Memory carries no tag, project, topic or group, so the command
+refuses those filters in this mode.
+
 ## 7. Consistency routine
 
-> Proposed change ([§13.5](#135-consolidation-the-weekly-consistency-routine),
-> not built): the scan also merges and supersedes memory items and
-> completes their promotions, directly and without proposals.
+The current scan is model-free. It reapplies approvals, closes candidates
+whose tags have retired, opens stale-entry proposals and deactivates aged
+sessions. The separate [weekly profile job](#156-the-weekly-profile-job)
+settles current memory items. The S6 file-store recovery and earlier
+session-start behavior below are historical.
 
 The `scribe-consistency` routine (`0 6 * * 1`, weekly, seeded disabled)
 runs `scribe.consistency-scan`. First it re-applies each approved proposal
@@ -2137,10 +2151,11 @@ settings in the Orbit plugin. Scribe carries `[user] name` and the active
 redaction settings and rejects the retired model tables. See the
 [migration in §19.5](#195-deletions-and-configuration-migration-after-approval).
 
-Mutating commands — every `hook` event that writes, `session pass`,
-`consistency scan` — run through `cw_app::exec`. Audit
-lines hold ids and error codes only; `said`, `content` and model text never
-enter the audit log. A hook run writes one line per entry written
+Mutating commands admit audit starts through the kit write-ahead log.
+The binary settles outcomes after rendering. The log records provenance,
+ids, outcomes and error codes. It excludes arguments, record content and
+model text. See the [audit decision](./4_decisions.md#command-audit-moves-to-the-kits-write-ahead-log).
+A hook run records one logical audit item per entry written
 (`target` the entry id), per refusal and per failed line (`target`
 `session:<id>`, with its `error_code`) and per cite filled. A session start that
 records a deferred ancestry check, and a typed `UserPromptSubmit` that consumes
@@ -2159,8 +2174,8 @@ none.
 - **Provenance is an accident guard.** Any process running as Daniel can
   pipe forged JSON into `scribe hook user-prompt-submit` or edit `~/.scribe`.
   The transcript checks stop a confused agent, not a hostile one (STD-05 R5).
-  Agents have shell access, so "main agents see only `ask`" holds for the MCP
-  surface, not for the shell.
+  Agents with shell access use the CLI. The Orbit plugin advertises zero
+  Scribe tools over MCP ([§1](#1-boundary-and-surfaces)).
 - **Claude Code hook details are partly verified.** S2 confirmed against
   Claude Code 2.1.317 on dk-server-1 that `plugin/claude-code/` validates
   (`claude plugin validate`, also `--strict`), installs from the local
@@ -2308,7 +2323,8 @@ none.
 
 ## 10. Slice plan
 
-Each slice is one Orbit task on `agent-main`, in order; each must pass
+This is the original slice plan. Each slice is one Orbit task on
+`agent-main`, in order. Each must pass
 `make ci-fast`, `make ci-lint`, `make goldens` and the tests it adds, and
 update these docs and [specs/](./specs/) for what it builds.
 
@@ -2779,12 +2795,11 @@ pointing at the same commands; that is a constellation change.
 
 ## 11. Claims in context, capture rules and issues (proposed)
 
-[ORB-26214], designed 2026-11-21 and **not built**. Nothing in this
-section is implemented until Daniel approves it and its implementation
-tasks land, in the order of [§11.7](#117-order-and-sequencing). Where it
-changes a rule stated earlier (§4.6, §4.7, §5.3), the earlier text
-describes what is built today and carries a pointer here. The reasons and
-the alternatives are in
+[ORB-26214] records the proposal of 2026-11-21. The built notes below
+record the parts that landed. [§15](#15-catchers-claims-with-context-one-memory-shape-and-a-sqlite-store-proposed)
+supersedes the original claim and issue shapes. The earlier rules
+in §4.6, §4.7 and §5.3 describe the design that this proposal revised.
+The reasons and alternatives are in
 [4_decisions.md](./4_decisions.md#claims-carry-a-statement-tags-carry-capture-rules-and-issues-are-their-own-record).
 
 Daniel, chief's chat, 2026-11-21: "few issues with current cataloging. 1.
@@ -2804,7 +2819,7 @@ p-8: "ok that makes sense. then let's keep it like this."
 ### 11.1 A claim carries a statement
 
 A claim is anything the pass captures from a turn: a candidate proposal
-and a pass-written `idea` entry (built in step (b2), [ORB-26265],
+and a pass-written `idea` entry (built in step (b2), [ORB-26504],
 [§11.6](#116-idea-capture-after-finding-is-gone)). Each one gains a
 **statement** beside its **quote**.
 
@@ -2867,7 +2882,7 @@ format 11: a candidate payload gains
 (`null` on upgrade). One append-only step in `store/format.rs::UPGRADES`;
 `specs/store.md` describes the fields when the step lands.
 
-**Built (step b1, ORB-26264, store format 14).** Formats 12 and 13 were
+**Built (step b1, ORB-26489, store format 14, replacing archived ORB-26264).** Formats 12 and 13 were
 taken by §5.3's `inactive_since` and §12.7, so the step is 13→14
 (`claim_statement`). The pass's schema asks for `statement` and `subject` on
 every claim; the pass opens nothing for an empty or over-long statement or
@@ -3417,12 +3432,11 @@ Not built until seen:
 
 ## 12. Settling and deleting on Daniel's instruction (proposed)
 
-[ORB-26204], designed 2026-11-21 and **not built**. Nothing in this
-section is implemented until Daniel approves it and its implementation
-tasks land after [§11.7](#117-order-and-sequencing) step (a). Where it
-changes a rule stated earlier ([§1.1](#11-the-cli-agent-surface)'s guard,
-[§5.3](#53-a-pass)'s "Agents cannot settle or edit candidate proposals"),
-the earlier text describes what is built today and carries a pointer here.
+[ORB-26204] records the proposal of 2026-11-21. The built notes below
+record the implementation. The plan sequenced the work after
+[§11.7](#117-order-and-sequencing) step (a). This section changes the
+earlier guard in [§1.1](#11-the-cli-agent-surface) and the candidate
+settlement rules in [§5.3](#53-a-pass).
 
 **Built (task 1 of 6, ORB-26242).** The check of §12.2 and §12.5 and its
 refusal codes: `scribe-core/src/instruction.rs` (word lists, freshness,
@@ -3783,6 +3797,11 @@ Not built until seen:
   confirmation dialog beyond the transcript check.
 
 ## 13. Memory: profile, projects, working, now and milestones (proposed)
+
+This section records the original memory implementation and the parked
+addendum. [§15.5](#155-memory-one-fixed-shape) and
+[§15.6](#156-the-weekly-profile-job) describe the replacement memory shape
+and weekly job.
 
 [ORB-26219], designed 2026-11-21. Steps (a), (b) and (c) of
 [§13.10](#1310-order-and-sequencing) are built: (a) (ORB-26258, store
@@ -4901,8 +4920,10 @@ Not built until seen:
 > marker `refused` `agent_handoff`. Daniel: "Any operations that require
 > agent invocations … should be executed as orbit jobs". §14.2's model
 > call, §14.3's window and call, §14.4's scribe-written entry and §14.5's
-> retries and `scribe mark retry` describe the removed design; detection
-> (§14.1), the echo at submit and `marks.json` remain. The current
+> retries and `scribe mark retry` describe the removed design. Detection
+> (§14.1) and the echo at submit remain. SQLite's `marks` table holds
+> marker outcomes ([§15.11](#1511-every-record-kind-and-state-file-fate-and-migration)).
+> The current
 > replies are in [output-contract.md](./specs/output-contract.md#hook-replies)
 > and the reasons in
 > [4_decisions.md](./4_decisions.md#the-consistency-scan-and-stop-call-no-model).
@@ -5304,11 +5325,10 @@ Answered 2026-11-21 ("Approve as proposed"): all five as proposed.
 
 [ORB-26640], designed 2026-11-22 and accepted by Daniel that day. Its phases
 land in the order of [§15.9](#159-phases), which records what each one shipped
-and what is still open, as of `20d36fc` (2026-11-26). The text below is the
-proposal as written, kept as the historical record. Where a sentence describes
-a phase as future, §15.9's status gives the current state. Where it changes a
-rule stated earlier, the earlier text describes what is built at store format
-22 and carries a pointer here once the phase that changes it lands:
+and what was still open at `20d36fc` (2026-11-26). The text below records
+the proposal and later amendments. The [store specification](./specs/store.md)
+and [catcher specification](./specs/catchers.md) describe the current
+contracts. The earlier sections preserve the design at store format 22:
 
 - §3, the Markdown store;
 - §5.3, the pass's claims;
@@ -6585,8 +6605,8 @@ so no kind is ever unreadable outside the binary.
   - On the file store (phases 1–2), `daniel` is still read, and the next
     write persists `user` (part of format step 23).
   - In `--json`, the change is recorded as a contract change in
-    `specs/output-contract.md`. Its only reader is the skill, which ships in
-    the same package (the tmux popup was removed in ORB-27911).
+    `specs/output-contract.md`. The skill ships in the same package and
+    documents how agents use that output (the tmux popup was removed in ORB-27911).
   - Labels such as `CAPTURED_DANIEL` and `STATED_WHOSE` ("scribe's statement
     of Daniel's turn") become "the user's".
 - The design docs keep Daniel's words as provenance. They are the record of
@@ -6776,9 +6796,10 @@ ORB-28931) that landed after `20d36fc`.
   migration 3); `s-<n>` ids; `scribe export` and `scribe store migrate`
   (`crates/scribe/src/command/export.rs`, `command/store.rs`).
 - **Phase 7: built.** Entries, claims, agent tags, marks, pickups and audit are
-  rows of `scribe.db` (migration 5), landed in [ORB-26656] (`14c0b18`). The
-  per-session locks remain lock files in `locks/`
-  (`crates/scribe-store/src/repository/session/checkpoint.rs`), as §15.11 says.
+  rows of `scribe.db` (migration 5), landed in [ORB-26656] (`14c0b18`).
+  Audit subsequently moved to the kit log at `<root>/audit.jsonl`
+  ([decision](./4_decisions.md#command-audit-moves-to-the-kits-write-ahead-log)).
+  Migration 21 removes the SQLite audit table. See §15.11 for the per-session locks.
 - **Phase 8: built.** [ORB-26657] (`8c4d4e1`) removed the file store:
   `store/format.rs` and `UPGRADES` are gone, and the archive import is
   migration 20 (`crates/scribe-store/src/driver/sqlite/schema/archive.rs`).
@@ -7076,11 +7097,9 @@ by `scribe_core::handoff::check`:
     deactivated) appears in `## Recent sessions` only through its active
     handoff, labelled `no session record [handoff: <id>]`, with
     `has_record: false` in JSON. An inactive session record stays hidden.
-- **`ask` and `search`.** Both treat a `handoff` entry as an ordinary
-  agent note (`author.kind: agent`, weight 1.0, `whose`: `agent note
-  (<author>)`, `stated_quote: None`): always attributed as the agent's
-  account, never the user's words. Both include the mode in their text and
-  JSON when it is present.
+- **`search`.** A `handoff` is an agent note with `author.kind: agent` and
+  ranking weight 1.0. Search includes its mode when present. The retired
+  `ask` also labelled handoffs as agent notes.
 - **The skill.** The [handoffs reference](../../../skills/scribe/references/handoffs.md)
   teaches agents to write a handoff on explicit request, with the self-refresh
   exception above. At the start of a session the skill directs agents to read the last
@@ -7869,7 +7888,8 @@ store with shipped decisions.
 4. **Reading, built** (scribe, [ORB-27657]): the `## Open items` brief part and JSON, the
    `systemMessage` count and `search` labels.
    `ask` attribution was removed with `ask` in [ORB-27911]; `search` returns matching decision and open-item entries (§18.5), with no open-item exclusion.
-5. **Skill** (scribe): `references/decisions.md` and the router line.
+5. **Skill, built** (scribe): [the decisions reference](../../../skills/scribe/references/decisions.md)
+   and its router line in the [skill](../../../skills/scribe/SKILL.md).
 6. **Formation** (constellation): the trial section becomes a pointer; the
    aide's check-in lists open items beside `orbit attention`.
 
@@ -7901,7 +7921,11 @@ Daniel's direction ([ORB-27911]):
 
 Each model activity includes its result JSON Schema and an example in its instruction. Orbit's `output_schema_json` declaration alone is not model input. Contract tests compare the instruction to that declaration and exercise the apply answer types; the Codex package mirrors the canonical activity files.
 
-Under [specs/architecture.md](./specs/architecture.md), **scribe starts no model and spawns no child process**, and **scribe does not call Orbit**. Every operation that previously called `Models` splits into three pure/deterministic responsibilities owned by `scribe` and one model-execution step owned by Orbit:
+The [architecture spec](./specs/architecture.md) assigns model execution
+to Orbit. Scribe prepares and applies the work and prints the job command
+when an operator needs to run it. The [update decision](./4_decisions.md#scribe-update-runs-supervised-children)
+documents the supervised children of `scribe update`. Each operation that
+previously called `Models` follows this prepare, reason and apply flow:
 
 ```text
 +-----------------------------------+       +--------------------------------------+
@@ -7971,10 +7995,10 @@ The `scribe-session-pass` routine (`*/5 * * * *`, seeded `enabled: false`, `poli
 
 #### 19.3.3 `session catalog` (`scribe-session-catalog` job and CLI switch)
 
-- **CLI `scribe session catalog <id> --author <name> [--project <slug>] [--provider ...]`** runs only `catalog::begin` deterministically:
+- **CLI `scribe [--provider <provider>] session catalog <id> --author <name> [--project <slug>]`** runs `catalog::begin` deterministically for Claude Code and Codex. For Antigravity, use the typed control or the Orbit job.
   1. Resolves the transcript on this host, refuses forgotten sessions, and refuses already-cataloged sessions (`session_cataloged`) unless their catalog switch is still on and due; that switch resumes even when a partial record exists. It then runs the transcript provenance check.
   2. Writes the control switch (`cataloged_by: {at, by: agent(<name>)}`, `on: true`, `due: true`, `provider`, optional `project` override) and audits the switch write.
-  3. Prints the switch result and instructs the caller to run `orbit run job scribe-session-catalog`. Claude Code prints `--input session=<id> --input author=<name>`, and adds `--input project=<slug>` after `author` when `--project` is set. A non-Claude catalog adds the selected provider after that optional project, so Codex prints `--input session=<id> --input author=<name> --input provider=codex` or `--input session=<id> --input author=<name> --input project=<slug> --input provider=codex`. The caller can instead let the `scribe-session-pass` routine pick the switch up on its next run, since `switch.cataloged_by.is_some()` already runs in catalog mode. `/scribe catalog <id>` in `UserPromptSubmit` prints the same input shape with the placeholder `author=<name>`: Claude Code omits `provider`, and a Codex or Antigravity hook adds `--input provider=codex` or `--input provider=antigravity`.
+  3. Prints the switch result and instructs the caller to run `orbit run job scribe-session-catalog`. Claude Code prints `--input session=<id> --input author=<name>`, and adds `--input project=<slug>` after `author` when `--project` is set. It shell-quotes the project input when needed. Codex appends `--input provider=codex`. The caller can also let the `scribe-session-pass` routine pick up the switch on its next run, since `switch.cataloged_by.is_some()` selects catalog mode. A typed `/scribe catalog <id>` prints job inputs with the placeholder `author=<name>`. Claude Code omits `provider`. Codex and Antigravity append `--input provider=codex` and `--input provider=antigravity`, respectively.
 - **Orbit job `scribe-session-catalog` (`input: {session, author, project?, provider?}`, `max_active_runs: 1`)**:
   - Starts with `begin` (`plugin.tool_call`: `scribe.session-catalog-begin`, idempotent when resuming a catalog switch), then runs the same `loop` (`prepare` -> `scribe_session_distill` -> `apply` with optional header/window retry) in catalog mode (`origin: catalog`, no 5-session cap, `ended` from the 24-hour rule -> `CatalogFinal` on the last window).
 
@@ -8116,8 +8140,8 @@ Daniel approved §19 on 2026-11-25 with these four answers ("Approve"); its `age
 - [ORB-26214] — designed §11: claim statements, per-tag capture rules, the
   tag set without `remind` and `finding`, the retired-tag cleanup and issues.
 - [ORB-25987] — the pass captures Daniel's ideas; revised by §11.6.
-- [ORB-26265] — built §11.6 (step b2): the pass writes Daniel's ideas
-  itself, with their outcome (format 16).
+- [ORB-26504] — built §11.6 (step b2): the pass writes Daniel's ideas
+  itself, with their outcome (format 16). It replaced archived [ORB-26265].
 - [ORB-26204] — designed §12: an agent Daniel instructs settles claims and deletes records
   through the CLI; sequenced after §11 step (a).
 - [ORB-26219] — designed §13: the `memory` record kind with its five sections, the
@@ -8142,7 +8166,7 @@ Daniel approved §19 on 2026-11-25 with these four answers ("Approve"); its `age
 - [ORB-26640] — designed §15: tags as catchers, claims with a context
   paragraph and `scribe brief`, memory as `profile.md`, `now/` and
   `milestones/` with a weekly profile job, generic prompts, and one SQLite
-  store, with `issue` a tag rather than a record kind (proposed, not built).
+  store, with `issue` a tag rather than a record kind. §15.9 records delivery by phase.
 - [ORB-26826] — §16 (phase 1): agent-written session handoffs — shipped
   `handoff` tag (`require_quote`, fixed six headings, 3,000-char limit),
   `session show` handoffs (including off sessions with no record), `brief`
@@ -8184,15 +8208,16 @@ Daniel approved §19 on 2026-11-25 with these four answers ("Approve"); its `age
 
 The provider-neutral source is the [skill directory](../../../skills/scribe/).
 The binary embeds its files for `scribe init`, and the sync script mirrors
-them into both provider packages. Init takes an explicit
-provider and project target, reconciles digest-owned artifacts, preserves
-unrelated hook groups and refuses edits/symlinks. It never trusts hooks or enables
-cataloging. The native Codex marketplace installs `plugin/codex/` independently
+them into the Claude Code, Codex and Antigravity packages. For Claude Code
+and Codex, `scribe init --target <dir>` reconciles digest-owned artifacts,
+preserves unrelated hook groups and refuses edits or symlinks. Hook trust
+and catalog opt-in are separate user actions. Antigravity uses its native
+package. The native Codex marketplace installs `plugin/codex/` independently
 of project scaffolding; its launcher handles GUI PATH omissions.
 
-Codex has separate lifecycle/schema handling in `command/hook/codex.rs` and
-pure transcript parsing in `scribe-core::codex`. A supported main user rollout
-must carry per-content host user provenance and turn ids. Hooks alone are not
+Codex lifecycle handling lives in `scribe-core/src/app/hook/codex.rs`.
+Transcript parsing lives in `scribe-tools/src/transcript/codex.rs`. A supported
+main user rollout must carry per-content host user provenance and turn ids. Hooks alone are not
 identity. Its `session_meta` must be `source: "vscode"` with `thread_source` of
 `user` or `agent_created_thread` (a Codex Desktop tab another thread opened
 through `create_thread`, such as a Formation seat), or `source: "cli"` with
@@ -8246,8 +8271,8 @@ and IDE roots under `$HOME/.gemini`. Sandbox callers supply their own root
 through `Context::with_antigravity_home`. The override replaces discovery
 roots, including when the caller supplies `None`. The Orbit plugin's
 optional `antigravity_home` (default empty, read-only) is that root for
-`scribe-session-pass`, `scribe-session-catalog`, `scribe-session-rebuild`
-and `scribe-group-close`. It names one app-data directory, such as
+`scribe-session-pass`, `scribe-session-catalog` and `scribe-session-rebuild`.
+It names one app-data directory, such as
 `~/.gemini/antigravity-cli`, never `~/.gemini` as a whole. A non-empty
 value must be an absolute existing directory this process can read and
 must not be a symbolic link. With `transcripts` and `codex_home` empty,
@@ -8273,7 +8298,8 @@ group-add flow can read these logs. The provider has no direct model
 transport. The CLI reports the Orbit session jobs when Antigravity needs
 model work, and the `[models]` and `[codex.models]` tables are retired and
 rejected by config loading. The Orbit jobs use their configured crews and
-read `antigravity_home` when it is set, as described above.
+read `antigravity_home` when it is set, as described above. The
+`scribe-group-close` job schema accepts `claude-code` and `codex`.
 
 ### Antigravity lifecycle hooks
 
