@@ -821,3 +821,185 @@ versions:
         - scribe.session-rebuild-apply
         - scribe.session-rebuild-finish
         - scribe.session-rebuild-prepare
+  "0.5.0":
+    tools:
+      - consistency-scan
+      - group-close-apply
+      - group-close-prepare
+      - memory-refresh-apply
+      - memory-refresh-prepare
+      - portrait-apply
+      - portrait-prepare
+      - session-catalog-begin
+      - session-pass-apply
+      - session-pass-fail
+      - session-pass-prepare
+      - session-rebuild-apply
+      - session-rebuild-finish
+      - session-rebuild-prepare
+    declarations:
+      consistency-scan:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/empty.input.json
+          sha256: 0315fc123cf5b3495e854ac63c47aaff76b34851a87baa07a783533f93acfe57
+        mcp_scope: none
+        output_schema:
+          ref: schemas/routine.output.json
+          sha256: fd41ddd29059cfd7edf6a807a9b6b8b1c5a909263c470b248e2e142e14cd0895
+      group-close-apply:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/group-close-apply.input.json
+          sha256: 0447a4c76cd9178efc4900493d3eb297564daad4acd4d89ec6d7360729f3acb0
+        mcp_scope: none
+        output_schema:
+          ref: schemas/group-close-apply.output.json
+          sha256: e57a177f25eda94895951e96b3d02eae1502bc0c8983438314bea8927b354744
+      group-close-prepare:
+        agent_callable: false
+        execution_kind: read_only
+        input_schema:
+          ref: schemas/group-close-prepare.input.json
+          sha256: 501a28ccfa794ca01ce4c7238b596613c7d42f35e3e46b146bcacf3d98bd03ab
+        mcp_scope: none
+        output_schema:
+          ref: schemas/group-close-prepare.output.json
+          sha256: 865fe0666a85c4fdd87a18767f56f5f1e4f425dc439a624878d3f130fe853239
+      memory-refresh-apply:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/memory-refresh-apply.input.json
+          sha256: 0d4fb5c0e3acb1ea64a3dd230bafa4c4e1e5d8bc5eca5306bc41c87ed595ab8e
+        mcp_scope: none
+        output_schema:
+          ref: schemas/memory-refresh-apply.output.json
+          sha256: 7918cc3a11cca66667addecd43f2c29c26138d079f9d2b48ced0ea19ce54b3a5
+      memory-refresh-prepare:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/empty.input.json
+          sha256: 0315fc123cf5b3495e854ac63c47aaff76b34851a87baa07a783533f93acfe57
+        mcp_scope: none
+        output_schema:
+          ref: schemas/memory-refresh-prepare.output.json
+          sha256: 7f3ddd2a1e99cb0d41a1aed6e74a9e0e3ffe36f89f9289cf22eb9e090524ead8
+      portrait-apply:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/portrait-apply.input.json
+          sha256: 98a0e17c2337604a7ce52b630e3b259dacb7f57edc30db41f5206d4f4e90d7a5
+        mcp_scope: none
+        output_schema:
+          ref: schemas/portrait-apply.output.json
+          sha256: a2e0ec76e0f415cb0e82449f018465fe82d3cc4fa7679fc4f10edd738cc56ddf
+      portrait-prepare:
+        agent_callable: false
+        execution_kind: read_only
+        input_schema:
+          ref: schemas/empty.input.json
+          sha256: 0315fc123cf5b3495e854ac63c47aaff76b34851a87baa07a783533f93acfe57
+        mcp_scope: none
+        output_schema:
+          ref: schemas/portrait-prepare.output.json
+          sha256: eb0913ffd34cd4405d817c665532b7d5a8d1f69fb139ea39c57ae94b0a7ab5b2
+      session-catalog-begin:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/session-catalog-begin.input.json
+          sha256: 9711f89342ba1f0a4a53cbcf0b677ceb50bc6ed370ad345ba683b31f458bfd97
+        mcp_scope: none
+        output_schema:
+          ref: schemas/session-catalog-begin.output.json
+          sha256: 98da4737ba5ffbaa23d74d1de4b2929bd14e442e58a7d3531f4269f35ec65a4e
+      session-pass-apply:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/session-pass-apply.input.json
+          sha256: c30f8e8e8ea5dd79f31877d968a8c506633a796800f72be90fefe4e3d47b33d9
+        mcp_scope: none
+        output_schema:
+          ref: schemas/session-pass-apply.output.json
+          sha256: 0c7a886eaf830c27f2d62e1f61985cade8f9aa64c08d0c6e16c32d91334b4457
+      session-pass-fail:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/session-pass-fail.input.json
+          sha256: 7b3de7c353547918b0b95ecbd1d8d725437c8e4ee9ffcde4997498b81cdbfa52
+        mcp_scope: none
+        output_schema:
+          ref: schemas/session-pass-fail.output.json
+          sha256: 977ea31b5c13b75667676eb8cc69369823a419f4266d79e919722f92e80454bc
+      session-pass-prepare:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/session-pass-prepare.input.json
+          sha256: d41204207860c8515b648387cccc15de021729034e4f5cea27cd2d94081aa4d5
+        mcp_scope: none
+        output_schema:
+          ref: schemas/session-pass-prepare.output.json
+          sha256: 2f2048d6c3dcee35381777b00bc4cb3bc98d75385e87977a761390915fa0f0f3
+      session-rebuild-apply:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/session-rebuild-apply.input.json
+          sha256: 9ac06cd37719b385bfbe7881d215f63205c7abd42c2040edad89963f568c7ef3
+        mcp_scope: none
+        output_schema:
+          ref: schemas/session-rebuild-apply.output.json
+          sha256: 24fb2f08433e3792720cecdb3cee8fac2643e687b8b07b2550326bfeda498727
+      session-rebuild-finish:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/session-rebuild-finish.input.json
+          sha256: cc82f5531b75b8451ce6b29251449207c20f707c9664ce13e0551f17414bbb74
+        mcp_scope: none
+        output_schema:
+          ref: schemas/session-rebuild-finish.output.json
+          sha256: d232fb8e7ed3bdf51dfab9ce92ae1163356efe15392f53105b1a2fa6d80e4f1a
+      session-rebuild-prepare:
+        agent_callable: false
+        execution_kind: mutating
+        input_schema:
+          ref: schemas/session-rebuild-prepare.input.json
+          sha256: 4948accbe5f1669d0dcdef74a16a941bae16dd68fa810fe08a26eebd2b092cac
+        mcp_scope: none
+        output_schema:
+          ref: schemas/session-rebuild-prepare.output.json
+          sha256: f009124fb3517fa2a3fb81066b5baee1f6abac75bbd4927ec6e5292500475a0a
+    definitions:
+      activities/session_pass_fail.yaml:
+        - scribe.session-pass-fail
+      jobs/consistency.yaml:
+        - scribe.consistency-scan
+      jobs/group_close.yaml:
+        - scribe.group-close-apply
+        - scribe.group-close-prepare
+      jobs/memory_refresh.yaml:
+        - scribe.memory-refresh-apply
+        - scribe.memory-refresh-prepare
+      jobs/portrait.yaml:
+        - scribe.portrait-apply
+        - scribe.portrait-prepare
+      jobs/session_catalog.yaml:
+        - scribe.session-catalog-begin
+        - scribe.session-pass-apply
+        - scribe.session-pass-prepare
+      jobs/session_pass.yaml:
+        - scribe.session-pass-apply
+        - scribe.session-pass-prepare
+      jobs/session_rebuild.yaml:
+        - scribe.session-rebuild-apply
+        - scribe.session-rebuild-finish
+        - scribe.session-rebuild-prepare
