@@ -1,9 +1,9 @@
 #!/bin/sh
-# Antigravity may omit ~/.cargo/bin from the GUI PATH. A set SCRIBE_BIN
-# overrides discovery only when absolute; an invalid override does not fall
-# back to another binary. When unset, search PATH then the standard user
-# installation. If no selected binary is executable, return `{}` and leave
-# the turn unrecorded; never bypass trust.
+# Antigravity may omit ~/.cargo/bin from the GUI PATH. A nonempty SCRIBE_BIN
+# overrides discovery only when absolute; a nonempty unusable override does
+# not fall back to another binary. When SCRIBE_BIN is unset or empty, search
+# PATH then the standard user installation. If no selected binary is
+# executable, return `{}` and leave the turn unrecorded; never bypass trust.
 set -eu
 if [ -n "${SCRIBE_BIN:-}" ]; then
   case "$SCRIBE_BIN" in /*) bin=$SCRIBE_BIN ;; *) bin= ;; esac
