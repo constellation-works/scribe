@@ -851,7 +851,7 @@ def step_heredoc_frame(line, code, frames, index):
         return find_closing_delimiter(code, index + 2, "(", "))")
     if frame["expect_redir_target"]:
         frame["expect_redir_target"] = False
-        if code.startswith(("<(", ">("), index):
+        if is_substitution_start(code, index):
             frames.append(new_heredoc_frame())
             return index + 2
         _, end = read_shell_word(code, index, None)
