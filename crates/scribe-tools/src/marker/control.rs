@@ -164,20 +164,24 @@ pub fn parse(prompt: &str) -> Option<Switch> {
 #[must_use]
 pub fn command_text(original: &str) -> String {
     let text = original.trim();
-    let args = text.strip_prefix("$scribe ").or_else(|| {
-        let (label, rest) = text.split_once("](")?;
-        if !matches!(label, "[$scribe]" | "[$scribe:scribe]")
-            && !matches!(label, "[$scribe" | "[$scribe:scribe")
-        {
-            return None;
-        }
-        let (path, args) = rest.split_once(") ")?;
-        if !path.ends_with("/scribe/SKILL.md") {
-            return None;
-        }
-        Some(args)
-    });
-    if let Some(args) = args.filter(|text| !text.contains('\n')) {
+    let args = text
+        .strip_prefix("$scribe ")
+        .or_else(|| text.strip_prefix("@[/scribe] "))
+        .or_else(|| text.strip_prefix("@[/scribe:scribe] "))
+        .or_else(|| {
+            let (label, rest) = text.split_once("](")?;
+            if !matches!(label, "[$scribe]" | "[$scribe:scribe]")
+                && !matches!(label, "[$scribe" | "[$scribe:scribe")
+            {
+                return None;
+            }
+            let (path, args) = rest.split_once(") ")?;
+            if !path.ends_with("/scribe/SKILL.md") {
+                return None;
+            }
+            Some(args)
+        });
+    if let Some(args) = args.filter(|_| !original.contains(['\n', '\r'])) {
         let candidate = format!("/scribe {args}");
         if matches!(
             parse(&candidate),
@@ -187,6 +191,7 @@ pub fn command_text(original: &str) -> String {
                     | Switch::Status
                     | Switch::Link { .. }
                     | Switch::Catalog(_)
+                    | Switch::Continue(_)
                     | Switch::Group(_)
                     | Switch::GroupAdd { .. }
                     | Switch::GroupMove { .. }

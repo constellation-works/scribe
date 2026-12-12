@@ -1,5 +1,6 @@
 ---
 name: scribe
+disable-slash-command: true
 description: Reads recorded preferences and opted-in session history with citations, and writes attributed agent notes. It applies at every interactive project session start, and to requests for lookups, capture, handoffs, session refresh, groups, store maintenance and scribe setup for Codex, Claude Code or Antigravity. The Orbit skill handles task and friction records.
 ---
 

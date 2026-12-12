@@ -8329,7 +8329,13 @@ are what runs. A prompt with a scribe line that the log does not show yet
 is refused and left to `Stop`; one without prints `{}`. The session's
 ingestion cursor, shared with Codex in `codex_cursors` and keyed by session,
 holds the last typed turn processed, so a turn applies once however many
-invocations it has, and a session with no cursor never replays history.
+invocations it has. On a checked Antigravity `SessionStart`, an absent cursor
+is anchored to the last existing typed turn, or an empty sentinel when the
+transcript is missing or has no typed turns. The sentinel replays from the
+first typed turn; without a start or cursor only the last turn is processed,
+so pre-install history is not replayed. A missing non-empty cursor refuses a
+rewritten transcript. Typed `@[/scribe]` and `@[/scribe:scribe]` control
+invocations are normalized, and the mirrored skill disables slash activation.
 A `/scribe` control line (or a blocked reply) answers as an
 `injectSteps` `errorMessage` step (`userMessage`) with
 `terminationBehavior: "terminate"`, which `agy` shows before any model

@@ -135,6 +135,11 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &SessionStartInput<'_>) -> Hoo
     } else {
         ClearedPredecessor::None
     };
+    let baseline = if provider == Provider::Antigravity {
+        transcript_path.and_then(|path| antigravity_baseline(ctx, &session, path))
+    } else {
+        None
+    };
     let refresh = continuation::at_start(ctx, &session, &predecessor);
     let (continuation, handoff, mut outcomes) = match refresh {
         Some(reply) => (reply.message, reply.context, reply.outcomes),
@@ -145,6 +150,7 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &SessionStartInput<'_>) -> Hoo
             (reminder, None, Vec::new())
         }
     };
+    outcomes.extend(baseline);
     if matches!(deferral, Some(Ok(true))) {
         outcomes.push(HookOutcome {
             target: Some(format!("session:{session}")),
@@ -186,6 +192,65 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &SessionStartInput<'_>) -> Hoo
         context,
         block: None,
         outcomes,
+    }
+}
+
+/// Anchor a new Antigravity session without replaying existing history.
+fn antigravity_baseline<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    session: &SessionId,
+    path: &Path,
+) -> Option<HookOutcome> {
+    let result = (|| -> Result<bool, String> {
+        let _ingestion = ctx
+            .store
+            .lock_codex_ingestion(session)
+            .map_err(|err| err.to_string())?;
+        let state = ctx
+            .store
+            .read()
+            .sessions()
+            .control()
+            .map_err(|err| err.to_string())?;
+        if state.codex_cursors.contains_key(session)
+            || state
+                .sessions
+                .get(session)
+                .is_some_and(|control| control.provider != Provider::Antigravity)
+        {
+            return Ok(false);
+        }
+        let bytes = ctx
+            .transcripts
+            .read_checked(Provider::Antigravity, path, session)
+            .map_err(|err| format!("{err:?}"))?;
+        let cursor = match bytes {
+            None => String::new(),
+            Some(bytes) => crate::transcript::antigravity::parse(&bytes)?
+                .into_iter()
+                .rev()
+                .find(|message| message.role == crate::Speaker::User)
+                .map_or_else(String::new, |message| message.uuid),
+        };
+        ctx.store
+            .write(|tx| {
+                tx.sessions().change_control(|state| {
+                    state.codex_cursors.entry(session.clone()).or_insert(cursor);
+                })
+            })
+            .map_err(|err| err.to_string())?;
+        Ok(true)
+    })();
+    match result {
+        Ok(true) => Some(HookOutcome {
+            target: Some(format!("session:{session}")),
+            error_code: None,
+        }),
+        Ok(false) => None,
+        Err(err) => {
+            tracing::warn!(%err, "cannot anchor Antigravity ingestion cursor");
+            None
+        }
     }
 }
 

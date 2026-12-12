@@ -27,6 +27,7 @@ fn session_start_never_prints_the_start_lines_and_prints_an_empty_object_without
     agy.write();
     let empty = Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", ""));
     assert_eq!(empty, json!({}));
+    assert_eq!(support::control(&fixture.root())["codex_cursors"][ID], "");
 
     open_proposal(&fixture);
     let reply = Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", ""));
@@ -717,4 +718,132 @@ fn shell_commands(markdown: &str) -> Vec<String> {
         }
     }
     commands
+}
+
+#[test]
+fn session_start_anchors_missing_turns_and_replays_without_terminating_followup() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    assert_eq!(
+        Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", "")),
+        json!({})
+    );
+    assert_eq!(support::control(&fixture.root())["codex_cursors"][ID], "");
+    let waiting = Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("/scribe on", 1),
+    );
+    assert!(injected_system(&waiting).contains("waiting for the Antigravity transcript"));
+    agy.typed("/scribe on");
+    agy.typed("continue");
+    agy.write();
+    let reply = Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("continue", 1),
+    );
+    assert!(reply.get("terminationBehavior").is_none(), "{reply}");
+    let state = support::control(&fixture.root());
+    assert_eq!(state["sessions"][ID]["on"], true);
+    assert_eq!(state["codex_cursors"][ID], "antigravity-2");
+}
+
+#[test]
+fn startup_cursor_preserves_history_and_rejects_invalid_paths_and_rewrites() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    let mut invalid = agy.payload("SessionStart", "");
+    invalid["transcriptPath"] = json!(fixture.elsewhere("transcript_full.jsonl"));
+    assert_eq!(Agy::hook(&fixture, "session-start", &invalid), json!({}));
+    assert!(!support::has_control(&fixture.root()));
+
+    agy.typed("/scribe on");
+    agy.write();
+    assert_eq!(
+        Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", "")),
+        json!({})
+    );
+    assert_eq!(
+        support::control(&fixture.root())["codex_cursors"][ID],
+        "antigravity-1"
+    );
+    agy.typed("continue");
+    agy.write();
+    Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", ""));
+    assert_eq!(
+        support::control(&fixture.root())["codex_cursors"][ID],
+        "antigravity-1"
+    );
+    Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &agy.invocation("continue", 1),
+    );
+    let state = support::control(&fixture.root());
+    assert!(state["sessions"].get(ID).is_none());
+    assert_eq!(state["codex_cursors"][ID], "antigravity-2");
+
+    let mut rewritten = Agy::new(&fixture);
+    rewritten.typed("continue");
+    rewritten.write();
+    let reply = Agy::hook(
+        &fixture,
+        "user-prompt-submit",
+        &rewritten.invocation("continue", 1),
+    );
+    assert!(
+        injected_system(&reply).contains("ingestion cursor disappeared"),
+        "{reply}"
+    );
+    assert_eq!(
+        support::control(&fixture.root())["codex_cursors"][ID],
+        "antigravity-2"
+    );
+}
+
+#[test]
+fn absent_start_does_not_replay_preinstall_history() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    agy.typed("/scribe on");
+    agy.typed("continue");
+    agy.write();
+    assert_eq!(
+        Agy::hook(
+            &fixture,
+            "user-prompt-submit",
+            &agy.invocation("continue", 1)
+        ),
+        json!({})
+    );
+    let state = support::control(&fixture.root());
+    assert!(state["sessions"].get(ID).is_none());
+    assert_eq!(state["codex_cursors"][ID], "antigravity-2");
+}
+
+#[test]
+fn migration_preserves_existing_cursors_and_accepts_empty_start() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    agy.typed("hello");
+    agy.write();
+    Agy::hook(&fixture, "user-prompt-submit", &agy.invocation("hello", 1));
+    support::sql(
+        &fixture.root(),
+        "ALTER TABLE codex_cursors RENAME TO cursor_new;\n        CREATE TABLE codex_cursors (session TEXT NOT NULL PRIMARY KEY CHECK (length(session) BETWEEN 1 AND 128), message TEXT NOT NULL CHECK (length(message) >= 1)) STRICT;\n        INSERT INTO codex_cursors SELECT * FROM cursor_new; DROP TABLE cursor_new; PRAGMA user_version = 23;",
+    );
+    let mut second = agy.payload("SessionStart", "");
+    let second_id = "11111111-2222-4333-8444-555555555555";
+    second["conversationId"] = json!(second_id);
+    let second_path = fixture
+        .home()
+        .join(".gemini/antigravity/brain")
+        .join(second_id)
+        .join(".system_generated/logs/transcript_full.jsonl");
+    second["transcriptPath"] = json!(second_path);
+    Agy::hook(&fixture, "session-start", &second);
+    let state = support::control(&fixture.root());
+    assert_eq!(state["codex_cursors"][ID], "antigravity-1");
+    assert_eq!(state["codex_cursors"][second_id], "");
 }
