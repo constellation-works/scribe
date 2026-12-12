@@ -5942,6 +5942,68 @@ bash_syntax_clean "$root/scripts/clean.sh" \
 script_style fail "$root" "second nested process substitution Python binding" \
   'scripts/clean.sh:24: script-style: STD-12 R2'
 
+root=$(script_tree script-heredoc-nested-redir-target-clean)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+result=$(cat <<'OUTER' >$(cat <<'VALUE'
+generated descriptive value
+VALUE
+)
+plain outer body
+OUTER
+)
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" \
+  "a nested heredoc in a command-substitution redirection target (clean)"
+script_style pass "$root" "nested redirection-target heredoc with descriptive values"
+
+root=$(script_tree script-heredoc-nested-redir-target-violation)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+result=$(cat <<'OUTER' >$(python3 <<'PY'
+x = 1
+PY
+)
+plain outer body
+OUTER
+)
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" \
+  "a nested Python heredoc in a command-substitution redirection target"
+script_style fail "$root" "Python binding in a command-substitution redirection target" \
+  'scripts/clean.sh:21: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-nested-redir-target-spaced-reversed)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+result=$(cat > $(python3 <<'PY'
+x = 1
+PY
+) <<'OUTER'
+plain outer body
+OUTER
+)
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" \
+  "a spaced redirection target before the outer heredoc"
+script_style fail "$root" "Python binding in a spaced reversed redirection target" \
+  'scripts/clean.sh:21: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-nested-redir-target-resumes)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+result=$(cat <<'OUTER' >$(cat <<'VALUE'
+generated descriptive value
+VALUE
+)
+plain outer body
+OUTER
+)
+python3 - <<'PY'
+x = 1
+PY
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" \
+  "scanning after a command-substitution redirection-target heredoc"
+script_style fail "$root" "Python binding after the outer redirection-target heredoc" \
+  'scripts/clean.sh:28: script-style: STD-12 R2'
+
 root=$(script_tree script-heredoc-command-substitution)
 cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
 value=$(python3 - <<'PY'
