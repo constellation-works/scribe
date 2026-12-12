@@ -169,7 +169,7 @@ Two things the principle asks for that no task covers yet:
 | `entry`, `proposal`, `memory`, `group` and `brief` | Read and manage entries (including decisions and open items), proposals, memory, session groups and the session-start page. | Depends on the command |
 | `consistency scan` | Reapplies approved proposals, opens proposals for stale entries, closes candidates for retired tags, and deactivates aged sessions. It does not judge entry pairs or infer feature removal. | None |
 | Orbit plugin | Its jobs call the plugin's prepare/apply tools; the manifest sets every tool's `mcp_scope` to `none`. | Orbit runner |
-| Backfill by name | `scribe transcript list` finds uncataloged provider transcripts; Daniel can pick one with `scribe session catalog <id>`. | Orbit job's crew |
+| Backfill by name | `scribe transcript list --since 2026-12-01` lists uncataloged provider transcripts whose span reaches that day or later (`--since` is required). Daniel catalogs his pick by typing `/scribe catalog <id>` in a Claude Code or Antigravity prompt, which records him as the author. An agent catalogs one with `scribe session catalog <id> --author <NAME>`; the CLI requires the author name. | Orbit job's crew |
 
 When an entry attributes words to Daniel, it cites his typed turn and keeps
 the checked quote; agent-authored records identify their author. The plugin
