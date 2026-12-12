@@ -1,8 +1,9 @@
 #!/bin/sh
-# Antigravity runs hook commands in the plugin folder, possibly with a GUI
-# PATH without ~/.cargo/bin. Prefer an explicit executable, then PATH, then
-# the standard user installation. A missing binary answers `{}` so the
-# conversation continues unrecorded; never bypass trust.
+# Antigravity may omit ~/.cargo/bin from the GUI PATH. A set SCRIBE_BIN
+# overrides discovery only when absolute; an invalid override does not fall
+# back to another binary. When unset, search PATH then the standard user
+# installation. If no selected binary is executable, return `{}` and leave
+# the turn unrecorded; never bypass trust.
 set -eu
 if [ -n "${SCRIBE_BIN:-}" ]; then
   case "$SCRIBE_BIN" in /*) bin=$SCRIBE_BIN ;; *) bin= ;; esac
