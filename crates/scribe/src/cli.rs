@@ -76,11 +76,23 @@ impl Cli {
                 "--json cannot be used with a --format other than json",
             ));
         }
-        if matches!(&cli.command, Command::Group(group) if group.lacks_close_summary()) {
-            return Err(Self::command().error(
-                ErrorKind::MissingRequiredArgument,
-                "group close requires --summary or --no-summary; draft with `scribe group evidence <id> --json` and --summary, or run `orbit run job scribe-group-close`",
-            ));
+        if let Command::Group(group) = &cli.command
+            && group.lacks_close_summary()
+        {
+            let message = if group.has_close_quote() {
+                "group close requires --summary or --no-summary; draft with \
+                 `scribe group evidence <id> --quote '<span>' --json` and --summary, or run \
+                 `orbit run job scribe-group-close --input group=<id> \
+                 --input session=<session-id> --input provider=<claude-code|codex> \
+                 --input quote='<span>'`"
+            } else {
+                "group close requires --summary or --no-summary; draft with \
+                 `scribe group evidence <id> --json` and --summary, or run \
+                 `orbit run job scribe-group-close --input group=<id> \
+                 --input session=<session-id> --input provider=<claude-code|codex>` \
+                 (add `--input quote='<span>'` when closing from a session with no seat)"
+            };
+            return Err(Self::command().error(ErrorKind::MissingRequiredArgument, message));
         }
         if matches!(cli.command, Command::Init(_)) && cli.global.provider.is_none() {
             return Err(Self::command().error(

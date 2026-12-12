@@ -8,7 +8,15 @@ use crate::output::Output;
 
 pub(super) const CLOSE_EXAMPLES: &str = "\
 Draft with `scribe group evidence <id> --json`, then use --summary and --if-evidence, or run \
-`orbit run job scribe-group-close`.\nExample: scribe group close <id> --summary 'Review complete'";
+`orbit run job scribe-group-close` (`provider` is `claude-code` or `codex`; add \
+`--input quote='<span>'` when closing from a session with no seat).
+
+Examples:
+  scribe group close <id> --summary 'Review complete'
+  orbit run job scribe-group-close --input group=<id> --input session=<session-id> \
+--input provider=<claude-code|codex>
+  orbit run job scribe-group-close --input group=<id> --input session=<session-id> \
+--input provider=<claude-code|codex> --input quote='<span>'";
 
 /// Arguments to `group close`.
 #[derive(Debug, Args)]
@@ -34,6 +42,11 @@ impl CloseArgs {
     /// Whether neither `--summary` nor `--no-summary` was given.
     pub(super) fn lacks_summary(&self) -> bool {
         self.summary.is_none() && !self.no_summary
+    }
+
+    /// Whether `--quote` was supplied.
+    pub(super) fn has_quote(&self) -> bool {
+        self.quote.is_some()
     }
 }
 

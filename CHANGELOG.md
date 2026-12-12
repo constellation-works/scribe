@@ -54,7 +54,7 @@ this release loses.
   `from` (`user`, `assistant` or `both`), `route` (`propose` or `write`) and
   `max_open` (1–20, default 10). Only `preferences`, `standard` and `rule`
   ship; `idea` is a config example in
-  [specs/catchers.md](docs/design/scribe/specs/catchers.md).
+  [specs/catchers.md](docs/design/0-scribe/specs/catchers.md).
   Stored `idea-<n>` entries stay readable.
 - **`scribe issue` removed:** every `issue` verb, `issue stats`,
   `search --kind issue`, `question ask --kind issue`, the `scribe.ask` scope

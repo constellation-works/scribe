@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: catchers — the [tags.<tag>.capture] fields (from, route, triggers, criteria, not, max_open), how the session pass applies them, the shipped preferences, standard and rule catchers, and example catchers (orbit, todo, issue, idea) that are config only"
 created_date: 2026-11-21
-updated_date: 2026-12-08
+updated_date: 2026-12-11
 last_validated: 2026-12-09
 ---
 
@@ -73,8 +73,7 @@ from, route"). Other values outside the table above are refused as
    claim records the speaker (`candidate.role`). Under the store lock the
    pass checks the trigger again against the config of that moment, so a
    catcher edited while the model ran refuses what it no longer catches.
-   `ask` and the brief never present an assistant quote as the user's
-   words.
+   The brief never presents an assistant quote as the user's words.
 3. **The bounds.**
    - `propose`: at most 3 claims per pass across tags, `max_open` open
      claims per tag, and 20 open claims store-wide.

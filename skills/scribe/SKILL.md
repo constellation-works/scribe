@@ -75,8 +75,10 @@ answer it first and do this right after.
 
    The brief does not list the open claim queue. Its JSON still carries
    `claims` and `claim_count` for other consumers; don't present them or
-   rebuild the queue from them or from `scribe proposal list`. The hook tells
-   the human the open-proposal count separately.
+   rebuild the queue from them or from `scribe proposal list`. In Claude Code
+   and Codex, the `SessionStart` hook tells the human the open-proposal count
+   separately; Antigravity omits that startup count because its `SessionStart`
+   has no user-only display channel.
 
    A handoff is marked `[handoff: <entry-id>]`.
    An off session appears only through its handoff as `no session record`.

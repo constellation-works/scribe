@@ -2,7 +2,7 @@
 type: guide
 summary: Install the scribe package for Antigravity, and see how scribe reads Antigravity transcripts.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-11
 reader: someone who uses Antigravity and wants scribe in it
 question: how do I install the Antigravity package, and how does scribe read an Antigravity transcript?
 ---
@@ -30,29 +30,29 @@ The hooks run inside the plugin folder as `sh ./bin/scribe-hook <event>`, which 
 
 | Order | Source | Behaviour |
 | --- | --- | --- |
-| 1 | `SCRIBE_BIN` | Uses this path when set to an absolute executable. |
-| 2 | `scribe` on `PATH` | Uses the first executable `scribe` on `PATH`. |
-| 3 | `~/.cargo/bin/scribe` | Falls back to the default Cargo install path. |
-| 4 | None found | Prints `{}` and records nothing. |
+| 1 | `SCRIBE_BIN` | A nonempty value selects this override. It is used only when it names an absolute executable; otherwise the hook prints `{}` and stops, without checking `PATH` or Cargo even if either has a working `scribe`. |
+| 2 | `scribe` on `PATH` | Checked only when `SCRIBE_BIN` is unset or empty. Uses the first executable `scribe` on `PATH`. |
+| 3 | `~/.cargo/bin/scribe` | Checked only when `SCRIBE_BIN` is unset or empty and no executable `scribe` is found on `PATH`. |
+| 4 | None found | When `SCRIBE_BIN` is unset or empty and neither fallback has an executable, prints `{}` and records nothing. |
 
 ### What each hook does
 
 | Event | Route | Summary |
 | --- | --- | --- |
-| `SessionStart` | `SessionStart` runs `hook session-start` | Injects the brief as the system message and shows open proposal and open-item counts in `user_markdown`. |
-| `PreInvocation` | `PreInvocation` runs `hook user-prompt-submit` | Verifies typed prompts against the log, applies controls and settling lines, and echoes `#scribe` markers. |
+| `SessionStart` | `SessionStart` runs `hook session-start` | Injects the brief as the system message; prints `{}` when there is no brief. |
+| `PreInvocation` | `PreInvocation` runs `hook user-prompt-submit` | Verifies typed prompts against the log, applies controls and settling lines, and echoes `#scribe` markers to the agent. |
 | `Stop` | `Stop` runs `hook stop` | Hands unrecorded `#scribe` markers to the agent once, replays deferred lines, and marks switched-on passes due. |
 | `SessionEnd` | `hook session-end` (refused) | Antigravity has no `SessionEnd` hook; `hook session-end` refuses it. |
 
 ### SessionStart
 
-`SessionStart` injects the brief (`scribe brief`) as the system message. It shows open [proposals](marks.md#settle-a-proposal) and open-item counts in `user_markdown` (a user-only display field), so those counts never reach the model.
+`SessionStart` injects the brief (`scribe brief`) as the system message: `{"injectSteps":[{"systemMessage":{"systemMessage":"..."}}]}`. Open [proposal](marks.md#settle-a-proposal) and open-item counts are not shown on Antigravity, and they never reach the model. They used to travel in `systemMessage.metadata.user_markdown`, but Antigravity `hub-2.39.0`'s `utils.ScrubInternalFields` panics on that field (`type mismatch: cannot convert string to message`), which dropped the whole reply. Scribe omits `metadata` until Antigravity accepts string entries there.
 
 ### PreInvocation
 
 A prompt counts only when the conversation log's last host-attributed `<USER_REQUEST>` matches `lastUserInput`; scribe applies the log's words.
 
-A `/scribe on|off|status|group|catalog|continue` line answers in `user_markdown` and ends the invocation with `terminationBehavior: "terminate"`, spending no model turn. A `#scribe` [marker](marks.md) or settling line is echoed without ending the invocation.
+Among the typed controls (`/scribe on|off|status|group|catalog|continue`), `/scribe on|off|status|group|catalog` and a refused `/scribe continue` answer as an `errorMessage` step and end the invocation: `{"injectSteps":[{"errorMessage":{"userMessage":"..."}}],"terminationBehavior":"terminate"}`, spending no model turn. A successful `/scribe continue <handoff-id>` injects the restored handoff as a system message without `metadata` or `terminationBehavior`, so the invocation proceeds. A `#scribe` [marker](marks.md) or settling line does not end the invocation either; its agent-facing echo or note is injected as that system message, and its user-only echo is not printed. A prompt-verification refusal (such as an unverified or missing transcript) also reaches the agent as that system message without terminating.
 
 Each typed turn applies once: the ingestion cursor (the ID of the last processed turn) prevents replay, so a later invocation of the same turn prints `{}`. A scribe line in a prompt the log does not show yet is refused, and `Stop` applies it once the log has it.
 
@@ -60,7 +60,7 @@ Each typed turn applies once: the ingestion cursor (the ID of the last processed
 
 `Stop` hands unrecorded `#scribe` markers to the agent once with `{"decision": "continue", "reason": ...}`. A stop with `continuationActive: true` hands nothing over, so it never loops.
 
-Any other stop message, such as a refusal (a missing transcript or an unverified check) or a replayed control answer, appears in `user_markdown` with no `decision`. A switched-on conversation's [session pass](sessions.md) is marked due by the same cadence as Claude Code.
+`Stop` accepts only `decision` and `reason`; Antigravity rejects `injectSteps` there (`unknown field "injectSteps"`). Any other stop message, such as a refusal (a missing transcript or an unverified check) or a replayed control answer, is not printed: `Stop` prints `{}` and never asks the agent to continue. A switched-on conversation's [session pass](sessions.md) is marked due by the same cadence as Claude Code.
 
 ## Antigravity transcripts
 
@@ -71,7 +71,7 @@ scribe --provider antigravity transcript list --since 2026-11-01 --json
 scribe --provider antigravity transcript show <id> --json
 ```
 
-Scribe reads `brain/<conversation-id>/.system_generated/logs/transcript.jsonl` below `ANTIGRAVITY_APP_DATA_DIR` and whichever of these default roots exist:
+Scribe reads `brain/<conversation-id>/.system_generated/logs/transcript.jsonl`, or `transcript_full.jsonl` (the name Antigravity's hooks send in `transcriptPath`) when `transcript.jsonl` is absent, below `ANTIGRAVITY_APP_DATA_DIR` and whichever of these default roots exist:
 
 - `~/.gemini/antigravity-cli`
 - `~/.gemini/antigravity`
@@ -83,7 +83,7 @@ Only the `<USER_REQUEST>` block in a host-attributed explicit user input supplie
 
 Antigravity is transcript-only. For model work, use Orbit (the job runner for scribe's model steps) with the jobs `scribe-session-pass`, `scribe-session-catalog`, and `scribe-session-rebuild`.
 
-A typed `/scribe catalog <id>` in Antigravity includes `"provider":"antigravity"` in the catalog job input. The direct `session catalog` command refuses Antigravity and prints no job command.
+A typed `/scribe catalog <id>` in Antigravity starts the catalog and prints the job command: `orbit run job scribe-session-catalog --input session=<id> --input author=<name> --input provider=antigravity`. The `--input provider=antigravity` flag, after `author`, points the job at the Antigravity transcript. Its windows run on the next `scribe-session-pass` Orbit job run, or now with that command. The direct `session catalog` command refuses Antigravity and prints no job command.
 
 Orbit jobs run in a sandbox and do not search `$HOME`. Set `antigravity_home` in the [Orbit plugin](../../plugin/.orbit-plugin/README.md) (or the [generated Codex package](../../plugin/orbit-codex/README.md)) to one absolute app-data directory, such as `/home/<user>/.gemini/antigravity-cli`, never `~/.gemini` as a whole.
 

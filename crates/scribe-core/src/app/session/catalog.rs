@@ -142,12 +142,26 @@ fn catalog_job_input(
 ) -> String {
     let mut flags = format!("--input session={session} --input author={author}");
     if let Some(project) = project {
-        flags.push_str(&format!(" --input project={project}"));
+        let project = format!("project={project}");
+        flags.push_str(&format!(" --input {}", shell_word(&project)));
     }
     if provider != Provider::ClaudeCode {
         flags.push_str(&format!(" --input provider={}", provider.as_str()));
     }
     flags
+}
+
+/// `value` as one shell word, retaining a bare form for shell-safe input.
+fn shell_word(value: &str) -> String {
+    let plain = !value.is_empty()
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch));
+    if plain {
+        value.to_owned()
+    } else {
+        format!("'{}'", value.replace('\'', "'\\''"))
+    }
 }
 
 /// Run `session catalog`: begin the catalog, and name the job that runs

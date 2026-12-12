@@ -22,6 +22,10 @@ const WRAPPERS: [&str; 4] = [
     "SKILL",
 ];
 
+/// The log names Antigravity writes under `.system_generated/logs`, most
+/// preferred first. Both hold the same row schema.
+const LOG_NAMES: [&str; 2] = ["transcript.jsonl", "transcript_full.jsonl"];
+
 #[derive(Deserialize)]
 struct Row {
     step_index: u64,
@@ -33,10 +37,11 @@ struct Row {
     content: Value,
 }
 
-fn path_for(root: &Path, session: &SessionId) -> PathBuf {
+fn path_named(root: &Path, session: &SessionId, name: &str) -> PathBuf {
     root.join("brain")
         .join(session.as_str())
-        .join(".system_generated/logs/transcript.jsonl")
+        .join(".system_generated/logs")
+        .join(name)
 }
 
 pub(super) fn session_for(root: &Path, path: &Path) -> Option<SessionId> {
@@ -52,7 +57,10 @@ pub(super) fn session_for(root: &Path, path: &Path) -> Option<SessionId> {
         return None;
     }
     let session: SessionId = parts.next()?.as_os_str().to_str()?.parse().ok()?;
-    (path == path_for(root, &session)).then_some(session)
+    LOG_NAMES
+        .iter()
+        .any(|name| path == path_named(root, &session, name))
+        .then_some(session)
 }
 
 pub(super) fn discover(
@@ -95,16 +103,24 @@ fn inspect(
     found: &mut Discovered,
     id: SessionId,
 ) -> Result<(), DiscoverError> {
-    let path = path_for(root, &id);
-    match open_checked(scope, &path, &id) {
-        Ok(Some(_)) => found.files.push((id, path)),
-        Err(Unreadable::Refused(_)) => found.refused.push((id, path)),
-        Ok(None) => {}
-        Err(Unreadable::Io(source)) => {
-            return Err(DiscoverError::Read {
-                what: path.display().to_string(),
-                source,
-            });
+    for name in LOG_NAMES {
+        let path = path_named(root, &id, name);
+        match open_checked(scope, &path, &id) {
+            Ok(Some(_)) => {
+                found.files.push((id, path));
+                return Ok(());
+            }
+            Err(Unreadable::Refused(_)) => {
+                found.refused.push((id, path));
+                return Ok(());
+            }
+            Ok(None) => continue,
+            Err(Unreadable::Io(source)) => {
+                return Err(DiscoverError::Read {
+                    what: path.display().to_string(),
+                    source,
+                });
+            }
         }
     }
     Ok(())

@@ -64,6 +64,11 @@ impl GroupCommand {
     pub(crate) fn lacks_close_summary(&self) -> bool {
         matches!(self, Self::Close(args) if args.lacks_summary())
     }
+
+    /// Whether this is `group close` with `--quote`.
+    pub(crate) fn has_close_quote(&self) -> bool {
+        matches!(self, Self::Close(args) if args.has_quote())
+    }
 }
 
 pub(super) fn run(command: GroupCommand, ctx: &Context) -> Result<Output, CliError> {

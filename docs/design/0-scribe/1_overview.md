@@ -3,8 +3,8 @@ title: scribe — Overview
 id: DS-00
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-11
-last_validated: 2026-11-02
+updated_date: 2026-12-12
+last_validated: 2026-12-12
 status: Draft
 stage: building
 next: S7 discussions unfiled
@@ -15,7 +15,7 @@ summary: A standalone Rust CLI and Orbit plugin that records explicit preference
 tags: [scribe]
 paths: ["crates/**", "plugin/**"]
 related_features: [scribe]
-related_artifacts: [ORB-21747, ORB-21744, ORB-21404, ORB-23849, ORB-23892, ORB-25977, ORB-25980, ORB-25983, ORB-25987, ORB-27638, ORB-27655, ORB-27656, ORB-27657, ORB-27911, ORB-33403, ORB-34327, ORB-35382]
+related_artifacts: [ORB-21747, ORB-21744, ORB-21404, ORB-23849, ORB-23892, ORB-25797, ORB-25977, ORB-25980, ORB-25983, ORB-25987, ORB-26214, ORB-26265, ORB-26504, ORB-27638, ORB-27655, ORB-27656, ORB-27657, ORB-27911, ORB-33403, ORB-34327, ORB-34427, ORB-35382]
 ---
 
 # scribe — Overview
@@ -28,9 +28,11 @@ records and proposals current. Scribe replaces the scribe built inside
 orbit-office, without the Library, to-dos or calendar around it.
 
 > The design ([2_design.md](./2_design.md),
-> [4_decisions.md](./4_decisions.md)) describes the plugin. Delivery state
-> lives only in the [slice plan](./2_design.md#10-slice-plan); this overview
-> does not restate it.
+> [4_decisions.md](./4_decisions.md)) describes the plugin. What is built is
+> recorded in its [slice plan](./2_design.md#10-slice-plan) and the status
+> notes of its sections; the `stage` and `next` above feed the generated
+> [feature board](../FEATURES.md). This overview restates delivery state
+> only for the tasks it names.
 
 **Principle (Daniel, 2026-11-20).** "I think scribe's best value is from
 providing insights implicitly, rather than explicitly - seamlessly
@@ -140,14 +142,14 @@ none under `task`, `friction`, `decisions`, `finding` or `idea`; and 20 open
 proposals, the store-wide cap, so the session pass had asked for no
 candidates since 2026-11-17.
 
-| Change | Task | State when filed |
-|---|---|---|
-| `task` and `friction` stop shipping; work and friction are filed in Orbit | [ORB-25977] | filed, not landed |
-| `decisions` stops shipping; a decision lives on its Orbit task or in a `4_decisions.md` | [ORB-25980] | filed, not landed |
-| The session pass writes findings itself, verbatim, with no proposal or approval | [ORB-25983] | filed, not landed |
-| The session pass captures his ideas and what became of them, and links near ones | [ORB-25987] | filed, not landed |
-| `preferences` keep his typed approval: agents act on them, so a wrong one costs more | none | unchanged |
-| Amended 2026-11-23: a decision that outlives a task is a `decision` record again; open items join it | [ORB-27638], [ORB-27655], [ORB-27656], [ORB-27657] | Records, entry writes, the settling verbs (`entry answer`, `entry close`, `entry list --state`) and reading (the `## Open items` brief part and JSON, the `SessionStart` count, `search` labels) built |
+| Change | Task | State when filed | Outcome (checked 2026-12-12) |
+|---|---|---|---|
+| `task` and `friction` stop shipping; work and friction are filed in Orbit | [ORB-25977] | filed, not landed | Landed 2026-11-20; neither ships |
+| `decisions` stops shipping; a decision lives on its Orbit task or in a `4_decisions.md` | [ORB-25980] | filed, not landed | Landed 2026-11-20; `decisions` does not ship (the amended row below brought back `decision`) |
+| The session pass writes findings itself, verbatim, with no proposal or approval | [ORB-25983] | filed, not landed | Archived 2026-11-21 before it landed: Daniel dropped the `finding` tag in [ORB-26214] ([2_design.md §11.3](./2_design.md#113-the-shipped-tag-set-and-retired-tag-cleanup)); `finding` does not ship |
+| The session pass captures his ideas and what became of them, and links near ones | [ORB-25987] | filed, not landed | Archived 2026-11-21 and replaced by [ORB-26265], which was redone as [ORB-26504] ([2_design.md §11.6](./2_design.md#116-idea-capture-after-finding-is-gone)); `idea` has since stopped shipping ([§15.2](./2_design.md#152-tags-are-catchers)) |
+| `preferences` keep his typed approval: agents act on them, so a wrong one costs more | none | unchanged | Unchanged: `preferences` ships and its candidates wait for his approval |
+| Amended 2026-11-23: a decision that outlives a task is a `decision` record again; open items join it | [ORB-27638], [ORB-27655], [ORB-27656], [ORB-27657] | Records, entry writes, the settling verbs (`entry answer`, `entry close`, `entry list --state`) and reading (the `## Open items` brief part and JSON, the `SessionStart` count, `search` labels) built | Built; `decision` and `open-item` ship |
 
 Two things the principle asks for that no task covers yet:
 
@@ -161,13 +163,13 @@ Two things the principle asks for that no task covers yet:
 
 | Part | Does | Model |
 |---|---|---|
-| `#scribe` marker | The prompt hook marks a typed turn. At Stop, an unresolved marker is handed to the main agent, which records it through the CLI with a checked quote or explains why nothing was recorded. | Main agent |
-| `/scribe on` and `scribe session catalog` | Catalog the current session or a named past session. The session pass refreshes a header and append-only log from its provider transcript. | Session model |
+| `#scribe` marker | The prompt hook marks a typed turn. At Stop, an unresolved marker is handed to the main agent, which records it through the CLI with a checked quote, or records nothing when the line marks nothing. A refused marker's reason reaches the agent at prompt time as a system message, not Daniel; a refused Stop prints nothing (`{}` on Antigravity) and never asks to continue. | Main agent |
+| `/scribe on` and `scribe session catalog` | Catalog the current session or a named past session. The session pass refreshes a header and append-only log from its provider transcript. | Orbit job's crew |
 | `scribe search` | Ranks entries, session headers and log segments. `--kind message` searches stored turns. Search reads the local store and makes no model or Orbit call. | None |
 | `entry`, `proposal`, `memory`, `group` and `brief` | Read and manage entries (including decisions and open items), proposals, memory, session groups and the session-start page. | Depends on the command |
 | `consistency scan` | Reapplies approved proposals, opens proposals for stale entries, closes candidates for retired tags, and deactivates aged sessions. It does not judge entry pairs or infer feature removal. | None |
 | Orbit plugin | Its jobs call the plugin's prepare/apply tools; the manifest sets every tool's `mcp_scope` to `none`. | Orbit runner |
-| Backfill by name | `scribe transcript list` finds uncataloged provider transcripts; Daniel can pick one with `scribe session catalog <id>`. | Session model |
+| Backfill by name | `scribe transcript list --since 2026-12-01` lists uncataloged provider transcripts whose span reaches that day or later (`--since` is required). Daniel catalogs his pick by typing `/scribe catalog <id>` in a Claude Code or Antigravity prompt, which records him as the author. An agent catalogs one with `scribe session catalog <id> --author <NAME>`; the CLI requires the author name. | Orbit job's crew |
 
 When an entry attributes words to Daniel, it cites his typed turn and keeps
 the checked quote; agent-authored records identify their author. The plugin
@@ -202,20 +204,20 @@ can override.
 | Question | Decision |
 |---|---|
 | Whether superseded entries are ever removed, or only hidden (the directions say "outdated record removal") | [Superseded and stale entries are hidden, not removed](./4_decisions.md#superseded-and-stale-entries-are-hidden-not-removed) |
-| Storage and search | [The SQLite store and its exported document formats](./specs/store.md); [`scribe search` ranks stored records without a persisted search index](./4_decisions.md#ask-ranks-in-memory-with-no-persisted-index) |
+| Storage and search | [The SQLite store and its exported document formats](./specs/store.md); [`scribe search` ranks entries and session records in memory with no persisted index](./4_decisions.md#ask-ranks-in-memory-with-no-persisted-index), and stored turns (`--kind message`) through the store's FTS5 index |
 | The migration from the orbit-office scribe (its v1 and v2 records) | [No migration of orbit-office scribe records](./4_decisions.md#no-migration-of-orbit-office-scribe-records) |
 | Which tags ship by default | [The shipped tag definitions](./specs/store.md) |
 
 ## 5. At a glance
 
 This folder is the design for scribe as a whole (`DS-00`). Every mechanism built so
-far is designed here. Where it is heading is in [3_vision.md](./3_vision.md).
+far is designed here, except the portrait's. Where it is heading is in [3_vision.md](./3_vision.md).
 
 Feature folders:
 
 - [portrait](../portrait/1_overview.md): a model's cold read of the user's own typed
   messages, ending in a few lines on what an agent should do differently. Accepted,
-  not built.
+  stage 1 built (the `scribe-portrait` job and `scribe memory show portrait`), stage 2 not.
 - [background-delegation](../background-delegation/1_overview.md) proposes a
   cancellable receipt for side requests, with bounded preparation and verified
   results from the systems that own each effect.
@@ -251,8 +253,11 @@ Feature folders:
   directions.
 - [ORB-25977] — stop shipping the `task` and `friction` action tags.
 - [ORB-25980] — stop shipping the `decisions` memory tag.
-- [ORB-25983] — the session pass writes findings itself.
-- [ORB-25987] — the session pass captures ideas and their outcome.
+- [ORB-25983] — the session pass writes findings itself (archived, never landed).
+- [ORB-25987] — the session pass captures ideas and their outcome (archived, never landed).
+- [ORB-26214] — designed claims with context, per-tag capture rules, and dropping `remind` and `finding`.
+- [ORB-26265] — the first rebuild of idea capture, replacing ORB-25987 (archived).
+- [ORB-26504] — the redo of ORB-26265 that built idea capture.
 - [ORB-27638] — designed the `decision` and `open-item` records.
 - [ORB-27655] — built the decision and open-item entry records.
 - [ORB-27656] — built open-item answer, close and state commands.

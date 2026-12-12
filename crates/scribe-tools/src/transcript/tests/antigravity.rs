@@ -192,3 +192,114 @@ fn checked_reads_require_the_exact_owned_log_under_an_explicit_root() {
     refused(&linked_scope, &log(&linked_root, id.as_str()), &id);
     assert!(transcript::files_for(&linked_scope).is_err());
 }
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "stage transcript fixtures with specific path types and modes"
+)]
+fn full_logs_are_accepted_and_discovery_keeps_one_path_per_conversation() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("root");
+    let bytes = jsonl(&[row(
+        1,
+        "USER_EXPLICIT",
+        "USER_INPUT",
+        "<USER_REQUEST>hello</USER_REQUEST>",
+    )]);
+    let stage = |id: &str, names: &[&str]| {
+        let dir = root.join("brain").join(id).join(".system_generated/logs");
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in names {
+            let path = dir.join(name);
+            std::fs::write(&path, &bytes).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        dir
+    };
+    let only_full = stage("full-only", &["transcript_full.jsonl"]);
+    let both = stage("both-logs", &["transcript.jsonl", "transcript_full.jsonl"]);
+    let plain = stage("plain-only", &["transcript.jsonl"]);
+    stage("other-name", &["transcript_other.jsonl"]);
+
+    let scope = Scope::new(vec![&root], Provider::Antigravity);
+    let full_id: SessionId = "full-only".parse().unwrap();
+    let full_path = only_full.join("transcript_full.jsonl");
+    assert_eq!(
+        transcript::check(&scope, &full_path, &full_id),
+        Ok(TranscriptState::Present)
+    );
+    assert!(transcript::read_checked(&scope, &full_path, &full_id).is_ok());
+
+    // Both names are accepted for a conversation; another name is refused.
+    let both_id: SessionId = "both-logs".parse().unwrap();
+    for name in ["transcript.jsonl", "transcript_full.jsonl"] {
+        assert!(transcript::read_checked(&scope, &both.join(name), &both_id).is_ok());
+    }
+    let other_id: SessionId = "other-name".parse().unwrap();
+    let other = root.join("brain/other-name/.system_generated/logs/transcript_other.jsonl");
+    assert!(matches!(
+        transcript::read_checked(&scope, &other, &other_id),
+        Err(Unreadable::Refused(_))
+    ));
+
+    // Discovery names one canonical path per conversation, preferring
+    // `transcript.jsonl` and falling back to `transcript_full.jsonl`.
+    let mut found = transcript::files_for(&scope).unwrap();
+    found.sort();
+    let mut expected = vec![
+        (full_id, full_path),
+        (both_id, both.join("transcript.jsonl")),
+        (
+            "plain-only".parse().unwrap(),
+            plain.join("transcript.jsonl"),
+        ),
+    ];
+    expected.sort();
+    assert_eq!(found, expected);
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "stage invalid and linked transcript fixtures"
+)]
+fn discovery_refuses_invalid_preferred_logs_without_falling_back() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("root");
+    let outside = temp.path().join("outside");
+    let stage = |base: &Path, id: &str| {
+        let dir = base.join("brain").join(id).join(".system_generated/logs");
+        std::fs::create_dir_all(&dir).unwrap();
+        let fallback = dir.join("transcript_full.jsonl");
+        std::fs::write(&fallback, b"{}").unwrap();
+        std::fs::set_permissions(&fallback, std::fs::Permissions::from_mode(0o600)).unwrap();
+        dir
+    };
+    let bad_mode = stage(&root, "bad-mode");
+    let preferred = bad_mode.join("transcript.jsonl");
+    std::fs::write(&preferred, b"{}").unwrap();
+    std::fs::set_permissions(&preferred, std::fs::Permissions::from_mode(0o660)).unwrap();
+
+    let linked_file = stage(&root, "linked-file");
+    symlink(
+        linked_file.join("transcript_full.jsonl"),
+        linked_file.join("transcript.jsonl"),
+    )
+    .unwrap();
+
+    let outside_dir = stage(&outside, "linked-parent");
+    symlink(
+        outside_dir.parent().unwrap().parent().unwrap(),
+        root.join("brain/linked-parent"),
+    )
+    .unwrap();
+
+    let scope = Scope::new(vec![&root], Provider::Antigravity);
+    let found = transcript::discovered_for(&scope).unwrap();
+    assert!(found.files.is_empty());
+    for id in ["bad-mode", "linked-file", "linked-parent"] {
+        let session: SessionId = id.parse().unwrap();
+        assert!(found.refused.contains(&(session, log(&root, id))), "{id}");
+    }
+}

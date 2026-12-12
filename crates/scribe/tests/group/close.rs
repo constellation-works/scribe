@@ -655,3 +655,87 @@ fn a_quoted_close_keeps_a_transcript_io_failure_apart_from_missing_evidence() {
     assert_close_refused_with(&fixture, SESSION_D, &args, "quote_not_found");
     assert_eq!(show_group(&fixture, SESSION_A, "g-1"), group);
 }
+
+#[test]
+fn group_close_usage_error_and_help_include_required_job_inputs_and_optional_quote() {
+    let fixture = Fixture::new();
+    let missing = fixture.check(Cli(&["group", "close", "g-1"]), Code(2));
+    let stderr = text(&missing.stderr);
+    assert!(
+        stderr.contains("scribe group evidence <id> --json"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(
+            "orbit run job scribe-group-close --input group=<id> \
+             --input session=<session-id> --input provider=<claude-code|codex>"
+        ),
+        "{stderr}"
+    );
+    assert!(stderr.contains("--input quote='<span>'"), "{stderr}");
+
+    let missing_with_quote = fixture.check(
+        Cli(&["group", "close", "g-1", "--quote", "close g-1"]),
+        Code(2),
+    );
+    let quoted_stderr = text(&missing_with_quote.stderr);
+    assert!(
+        quoted_stderr.contains("scribe group evidence <id> --quote '<span>' --json"),
+        "{quoted_stderr}"
+    );
+    assert!(
+        quoted_stderr.contains(
+            "orbit run job scribe-group-close --input group=<id> \
+             --input session=<session-id> --input provider=<claude-code|codex> \
+             --input quote='<span>'"
+        ),
+        "{quoted_stderr}"
+    );
+
+    let help = fixture.check(Cli(&["group", "close", "--help"]), Text);
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../../plugin/.orbit-plugin/schemas/group-close-prepare.input.json"
+    ))
+    .unwrap();
+    let props = schema["properties"].as_object().unwrap();
+    for key in schema["required"].as_array().unwrap() {
+        let name = key.as_str().unwrap();
+        assert!(
+            help.contains(&format!("--input {name}=")),
+            "help omits required input `{name}`:\n{help}"
+        );
+        assert!(
+            stderr.contains(&format!("--input {name}=")),
+            "usage error omits required input `{name}`:\n{stderr}"
+        );
+    }
+    for provider in schema["properties"]["provider"]["enum"].as_array().unwrap() {
+        let name = provider.as_str().unwrap();
+        assert!(
+            help.contains(name),
+            "help omits allowed provider `{name}`:\n{help}"
+        );
+        assert!(
+            stderr.contains(name),
+            "usage error omits allowed provider `{name}`:\n{stderr}"
+        );
+    }
+    assert!(
+        props.contains_key("quote") && help.contains("--input quote='<span>'"),
+        "help omits optional quote input:\n{help}"
+    );
+    for line in help
+        .lines()
+        .chain(stderr.lines())
+        .chain(quoted_stderr.lines())
+        .filter(|line| line.contains("orbit run job scribe-group-close --input"))
+    {
+        for flag in line.split("--input ").skip(1) {
+            let key = flag.split('=').next().unwrap();
+            assert!(
+                props.contains_key(key),
+                "documented input `{key}` is not in prepare input schema: {line}"
+            );
+        }
+    }
+}

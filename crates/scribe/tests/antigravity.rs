@@ -21,7 +21,7 @@ use subject::*;
 use support::text;
 
 #[test]
-fn session_start_shows_the_start_lines_to_the_user_or_prints_an_empty_object() {
+fn session_start_never_prints_the_start_lines_and_prints_an_empty_object_without_a_brief() {
     let fixture = support::Fixture::new();
     let agy = Agy::new(&fixture);
     agy.write();
@@ -30,19 +30,14 @@ fn session_start_shows_the_start_lines_to_the_user_or_prints_an_empty_object() {
 
     open_proposal(&fixture);
     let reply = Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", ""));
-    // The count reaches the user, never the model: a claim alone injects
-    // no context.
-    assert_eq!(
-        user_markdown(&reply),
-        "scribe: 1 proposal to review — scribe proposal list",
-        "{reply}"
-    );
-    assert_eq!(injected_system(&reply), "", "{reply}");
-    assert!(reply.get("terminationBehavior").is_none(), "{reply}");
+    // The count has no channel Antigravity accepts (`metadata` panics its
+    // hook host), and it never reaches the model: a claim alone is `{}`.
+    assert_eq!(reply, json!({}));
 
-    // A payload for another event is refused at this entry point.
+    // A payload for another event is refused at this entry point, and the
+    // refusal has no user channel either.
     let wrong = Agy::hook(&fixture, "session-start", &agy.payload("Stop", ""));
-    assert!(user_markdown(&wrong).contains("hookEventName"), "{wrong}");
+    assert_eq!(wrong, json!({}));
 }
 
 #[test]
@@ -57,12 +52,7 @@ fn session_start_keeps_a_full_claim_queue_out_of_the_model_context() {
             support::seed_open_claims(&fixture.root(), 11, extra, "decisions");
         }
         let reply = Agy::hook(&fixture, "session-start", &agy.payload("SessionStart", ""));
-        assert_eq!(
-            user_markdown(&reply),
-            format!("scribe: {total} proposals to review — scribe proposal list"),
-            "{reply}"
-        );
-        assert_eq!(injected_system(&reply), "", "{reply}");
+        assert_eq!(reply, json!({}), "{total}");
     }
 }
 
@@ -78,8 +68,11 @@ fn scribe_controls_terminate_cleanly_once_per_turn() {
         &agy.invocation("/scribe on", 1),
     );
     assert_eq!(on["terminationBehavior"], "terminate", "{on}");
-    assert_eq!(injected_system(&on), "");
-    assert!(user_markdown(&on).contains("scribe: on"), "{on}");
+    // A control answer is an error step shown to the user, with no system
+    // message for the model and never a `metadata` field.
+    assert!(on["injectSteps"][0].get("systemMessage").is_none(), "{on}");
+    assert!(!on.to_string().contains("metadata"), "{on}");
+    assert!(user_message(&on).contains("scribe: on"), "{on}");
     let state = support::control(&fixture.root());
     assert_eq!(state["sessions"][ID]["on"], true);
     assert_eq!(state["sessions"][ID]["provider"], "antigravity");
@@ -120,7 +113,7 @@ fn scribe_controls_terminate_cleanly_once_per_turn() {
         agy.write();
         let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 1));
         assert_eq!(reply["terminationBehavior"], "terminate", "{line}: {reply}");
-        assert!(user_markdown(&reply).contains(said), "{line}: {reply}");
+        assert!(user_message(&reply).contains(said), "{line}: {reply}");
         let repeat = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 2));
         assert_eq!(repeat, json!({}), "{line}");
     }
@@ -128,6 +121,85 @@ fn scribe_controls_terminate_cleanly_once_per_turn() {
         support::control(&fixture.root())["sessions"][ID]["on"],
         false
     );
+}
+
+#[test]
+fn successful_continue_injects_system_message_without_terminating() {
+    let fixture = support::Fixture::new();
+    let parent = "11111111-2222-4333-8444-555555555555";
+    let parent_dir = fixture
+        .home()
+        .join(".gemini/antigravity/brain")
+        .join(parent)
+        .join(".system_generated/logs");
+    fixture.create_private_dir_all(&parent_dir);
+    let parent_log = parent_dir.join("transcript_full.jsonl");
+    let row = json!({
+        "step_index": 1,
+        "source": "USER_EXPLICIT",
+        "type": "USER_INPUT",
+        "status": "DONE",
+        "created_at": "2026-11-28T10:00:00Z",
+        "content": "<USER_REQUEST>please hand this session off to the next one</USER_REQUEST>"
+    });
+    std::fs::write(&parent_log, format!("{row}\n")).unwrap();
+    support::make_private(&parent_log);
+
+    let related = format!("session:{parent}");
+    let body = concat!(
+        "## State\n",
+        "Paused before release.\n",
+        "## In flight\n",
+        "(none)\n",
+        "## Next\n",
+        "Run the verification suite.\n",
+        "## Waiting on you\n",
+        "(none)\n",
+        "## Do not touch\n",
+        "(none)\n",
+        "## Pointers\n",
+        "(none)",
+    );
+    let added = fixture.check(
+        &[
+            "entry",
+            "add",
+            "--tag",
+            "handoff",
+            "--author",
+            "antigravity-test",
+            "--project",
+            "scribe",
+            "--related",
+            related.as_str(),
+            "--mode",
+            "continue",
+            "--quote",
+            "hand this session off",
+            body,
+        ],
+        Text,
+    );
+    assert!(added.contains("handoff-1"), "{added}");
+
+    let mut agy = Agy::new(&fixture);
+    let line = "/scribe continue handoff-1";
+    agy.typed(line);
+    agy.write();
+    let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 1));
+    assert!(reply.get("terminationBehavior").is_none(), "{reply}");
+    assert!(
+        reply["injectSteps"][0].get("errorMessage").is_none(),
+        "{reply}"
+    );
+    assert!(!reply.to_string().contains("metadata"), "{reply}");
+    assert!(
+        injected_system(&reply).contains("Paused before release."),
+        "{reply}"
+    );
+
+    let again = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 2));
+    assert_eq!(again, json!({}));
 }
 
 #[test]
@@ -157,7 +229,7 @@ fn unverified_or_missing_transcripts_are_refused_and_stop_applies_verified_turns
         &agy.invocation("/scribe on", 1),
     );
     assert!(
-        user_markdown(&forged).contains("not yet verified"),
+        injected_system(&forged).contains("not yet verified"),
         "{forged}"
     );
     assert!(forged.get("terminationBehavior").is_none(), "{forged}");
@@ -170,7 +242,7 @@ fn unverified_or_missing_transcripts_are_refused_and_stop_applies_verified_turns
         &agy.invocation("/scribe on", 1),
     );
     assert!(
-        user_markdown(&skill).contains("not yet verified"),
+        injected_system(&skill).contains("not yet verified"),
         "{skill}"
     );
     assert!(
@@ -180,10 +252,10 @@ fn unverified_or_missing_transcripts_are_refused_and_stop_applies_verified_turns
 
     // A log outside the configured roots fails the transcript check.
     let mut outside = agy.invocation("/scribe on", 1);
-    outside["transcriptPath"] = json!(fixture.elsewhere("transcript.jsonl"));
+    outside["transcriptPath"] = json!(fixture.elsewhere("transcript_full.jsonl"));
     let refused = Agy::hook(&fixture, "user-prompt-submit", &outside);
     assert!(
-        user_markdown(&refused).contains("not recorded"),
+        injected_system(&refused).contains("not recorded"),
         "{refused}"
     );
     // A payload without a conversation id changes nothing.
@@ -191,20 +263,18 @@ fn unverified_or_missing_transcripts_are_refused_and_stop_applies_verified_turns
     anonymous.as_object_mut().unwrap().remove("conversationId");
     let anonymous = Agy::hook(&fixture, "user-prompt-submit", &anonymous);
     assert!(
-        user_markdown(&anonymous).contains("conversationId"),
+        injected_system(&anonymous).contains("conversationId"),
         "{anonymous}"
     );
     assert!(!support::has_control(&fixture.root()));
 
-    // Once the log has the typed line, Stop applies it and reports the answer.
+    // Once the log has the typed line, Stop applies it. Its answer has no
+    // channel (`Stop` accepts only `decision` and `reason`) and never asks
+    // to continue.
     agy.typed("/scribe on");
     agy.write();
     let stop = Agy::hook(&fixture, "stop", &agy.stop("/scribe on", false));
-    assert!(user_markdown(&stop).contains("scribe: on"), "{stop}");
-    assert!(
-        stop.get("decision").is_none(),
-        "a control answer never asks to continue: {stop}"
-    );
+    assert_eq!(stop, json!({}), "a control answer never asks to continue");
     assert_eq!(
         support::control(&fixture.root())["sessions"][ID]["on"],
         true
@@ -212,40 +282,27 @@ fn unverified_or_missing_transcripts_are_refused_and_stop_applies_verified_turns
 }
 
 #[test]
-fn refused_stops_report_the_reason_without_asking_to_continue() {
+fn refused_stops_print_nothing_and_never_ask_to_continue() {
     let fixture = support::Fixture::new();
     let mut agy = Agy::new(&fixture);
-    // No log yet: the refusal reaches the user and never continues the turn.
+    // No log yet: the refusal never continues the turn, and `Stop` accepts
+    // no `injectSteps`, so it prints `{}`.
     let waiting = Agy::hook(&fixture, "stop", &agy.stop("/scribe on", false));
-    assert!(
-        user_markdown(&waiting).contains("waiting for the Antigravity transcript"),
-        "{waiting}"
-    );
-    for key in ["decision", "reason", "terminationBehavior"] {
-        assert!(waiting.get(key).is_none(), "{key}: {waiting}");
-    }
+    assert_eq!(waiting, json!({}));
 
     agy.typed("hello");
     agy.write();
     // A log outside the configured roots fails the transcript check.
     let mut outside = agy.stop("hello", false);
-    outside["transcriptPath"] = json!(fixture.elsewhere("transcript.jsonl"));
+    outside["transcriptPath"] = json!(fixture.elsewhere("transcript_full.jsonl"));
     let refused = Agy::hook(&fixture, "stop", &outside);
-    assert!(
-        user_markdown(&refused).contains("not recorded"),
-        "{refused}"
-    );
-    assert!(refused.get("decision").is_none(), "{refused}");
+    assert_eq!(refused, json!({}));
 
     // A payload without a conversation id is refused too, and writes nothing.
     let mut anonymous = agy.stop("hello", false);
     anonymous.as_object_mut().unwrap().remove("conversationId");
     let anonymous = Agy::hook(&fixture, "stop", &anonymous);
-    assert!(
-        user_markdown(&anonymous).contains("conversationId"),
-        "{anonymous}"
-    );
-    assert!(anonymous.get("decision").is_none(), "{anonymous}");
+    assert_eq!(anonymous, json!({}));
     assert!(
         !support::has_control(&fixture.root()),
         "a refused Stop wrote"
@@ -260,7 +317,7 @@ fn markers_echo_once_and_stop_hands_them_off_unless_continuing() {
     agy.write();
     let first = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(MARKED, 1));
     assert!(first.get("terminationBehavior").is_none(), "{first}");
-    assert!(user_markdown(&first).contains("scribe: marked"), "{first}");
+    assert!(!first.to_string().contains("metadata"), "{first}");
     assert!(
         injected_system(&first).contains("record nothing for it before then"),
         "{first}"
@@ -277,6 +334,8 @@ fn markers_echo_once_and_stop_hands_them_off_unless_continuing() {
 
     let stop = Agy::hook(&fixture, "stop", &agy.stop(MARKED, false));
     assert_eq!(stop["decision"], "continue", "{stop}");
+    // `Stop` accepts only `decision` and `reason`: never `injectSteps`.
+    assert!(stop.get("injectSteps").is_none(), "{stop}");
     let reason = stop["reason"].as_str().unwrap();
     assert!(
         reason.contains("scribe entry add --tag preferences "),
@@ -345,7 +404,7 @@ fn settling_lines_apply_once_across_invocations() {
     agy.write();
     let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 1));
     assert!(reply.get("terminationBehavior").is_none(), "{reply}");
-    assert!(user_markdown(&reply).contains("p-1"), "{reply}");
+    assert!(!reply.to_string().contains("metadata"), "{reply}");
     assert_eq!(
         support::proposals_doc(&fixture.root())["proposals"][0]["state"],
         "rejected"
@@ -598,6 +657,36 @@ fn public_entry_points_name_the_shipped_antigravity_routes() {
             .any(|line| line.starts_with("| `scribe hook <event>` |")
                 && line.contains("`plugin/antigravity/`")),
         "the design entry table omits the Antigravity hook package"
+    );
+}
+
+#[test]
+fn typed_catalog_job_input_is_the_one_the_guide_documents() {
+    // The job a typed `/scribe catalog` prints is the job the guide shows, so a
+    // reader copies the same input the hook names, `provider` included.
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    let line = format!("/scribe catalog {ID}");
+    agy.typed(&line);
+    agy.write();
+    let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(&line, 1));
+    let shown = user_message(&reply);
+    let job = shown
+        .split("orbit run job scribe-session-catalog ")
+        .nth(1)
+        .and_then(|rest| rest.split('`').next())
+        .unwrap_or_else(|| panic!("{shown}"))
+        .replace(ID, "<id>");
+    assert_eq!(
+        job, "--input session=<id> --input author=<name> --input provider=antigravity",
+        "{shown}"
+    );
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let guide = std::fs::read_to_string(root.join("docs/guide/antigravity.md")).unwrap();
+    assert!(
+        guide.contains(&format!("orbit run job scribe-session-catalog {job}")),
+        "the guide does not show the job a typed catalog prints: {job}"
     );
 }
 

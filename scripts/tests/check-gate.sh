@@ -5491,6 +5491,66 @@ bash -O extglob -n "$root/scripts/clean.sh"
 script_style fail "$root" "a binding on the body line after a nested extended glob case pattern" \
   "scripts/clean.sh:22: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`z\`"
 
+for time_option in -p --; do
+  root=$(script_tree "script-sh-time-negated-subshell-${time_option//-/d}")
+  cat >>"$root/scripts/clean.sh" <<SH
+time $time_option !(x=1)
+SH
+  if [[ "$time_option" == -- ]]; then
+    # Keep the exact spelling in the checker fixture. macOS CI Bash rejects
+    # negated pipelines after `time --`, so syntax-check the same subshell
+    # body with the portable `time -p` option.
+    printf '%s\n' 'time -p ! (x=1)' >"$work/time-negated-subshell-syntax.sh"
+    bash -n "$work/time-negated-subshell-syntax.sh"
+  else
+    bash -n "$root/scripts/clean.sh"
+  fi
+  script_style fail "$root" "a binding in a negated subshell after time $time_option" \
+    "scripts/clean.sh:20: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+done
+
+root=$(script_tree script-sh-time-negated-python-heredoc)
+cat >>"$root/scripts/clean.sh" <<'SH'
+time -p !(python3 - <<'PY'
+x = 1
+PY
+)
+SH
+bash -n "$root/scripts/clean.sh"
+script_style fail "$root" "embedded Python in a negated subshell after time -p" \
+  "scripts/clean.sh:21: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`x\`"
+
+root=$(script_tree script-sh-time-negated-plain-heredoc)
+cat >>"$root/scripts/clean.sh" <<'SH'
+time -p !(cat <<'EOF'
+)
+x=1
+it's ok
+EOF
+)
+SH
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "a plain heredoc in a negated subshell after time -p"
+
+root=$(script_tree script-sh-time-negated-plain-heredoc-quote)
+cat >>"$root/scripts/clean.sh" <<'SH'
+time -- !(cat <<'EOF'
+it's ok
+EOF
+)
+y=2
+SH
+cat >"$work/time-negated-heredoc-syntax.sh" <<'SH'
+time -p ! (cat <<'EOF'
+it's ok
+EOF
+)
+y=2
+SH
+bash -n "$work/time-negated-heredoc-syntax.sh"
+script_style fail "$root" "a binding after a plain heredoc in a negated subshell after time --" \
+  "scripts/clean.sh:24: script-style: STD-12 R2 names a binding for what it holds, not one letter: \`y\`"
+
 root=$(script_tree script-sh-continued-local)
 cat >>"$root/scripts/clean.sh" <<'EOF'
 
@@ -5771,17 +5831,178 @@ END_FIXTURE
 script_style fail "$root" "Python after a closing multiline quote" \
   'scripts/clean.sh:22: script-style: STD-12 R2'
 
-root=$(script_tree script-heredoc-substitution-order)
+bash_syntax_clean() { # bash_syntax_clean <script> <what>
+  case_count=$((case_count + 1))
+  if ! bash -n "$1" >"$work/out" 2>&1 || [[ -s "$work/out" ]]; then
+    echo "check-gate: FAIL: bash -n warned or failed on $2" >&2
+    sed 's/^/  | /' "$work/out" >&2
+    fail=1
+  fi
+}
+
+root=$(script_tree script-heredoc-quote-python-argument)
 cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
-cat <<'FIRST' <(python3 - <<'SECOND'
-it's fine
-FIRST
+printf '%s\n' 'first
+second' python3 <<'TEXT'
+ordinary text that is not Python
+TEXT
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" "python3 as an argument after a multiline quote"
+script_style pass "$root" "python3 as an argument on the line closing a multiline quote"
+
+root=$(script_tree script-heredoc-quote-python-argument-then-command)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+printf '%s\n' 'first
+second' python3 && python3 - <<'PY'
 x = 1
+PY
+END_FIXTURE
+script_style fail "$root" "a Python command after an argument python3 on a closing quote line" \
+  'scripts/clean.sh:22: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-nested-clean)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+
+INNER() {
+  :
+}
+
+result=$(cat <<'OUTER' <(python3 - <<'INNER'
+print("inner body")
+INNER
+)
+plain outer body
+OUTER
+)
+printf '%s\n' "$result"
+INNER
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" "nested inner and outer heredocs (clean)"
+case_count=$((case_count + 1))
+if ! bash "$root/scripts/clean.sh" >"$work/out" 2>"$work/err" ||
+  [[ -s "$work/err" ]] ||
+  ! grep -Fqx 'inner body' "$work/out"; then
+  echo "check-gate: FAIL: nested heredoc clean fixture did not run cleanly" >&2
+  sed 's/^/  | /' "$work/out" >&2
+  sed 's/^/  | /' "$work/err" >&2
+  fail=1
+fi
+script_style pass "$root" "nested inner and outer heredocs with clean Python"
+
+root=$(script_tree script-heredoc-nested-violation)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+
+INNER() {
+  :
+}
+
+result=$(cat <<'OUTER' <(python3 - <<'INNER'
+x = 1
+INNER
+)
+plain outer body
+OUTER
+)
+printf '%s\n' "$result"
+INNER
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" "nested inner and outer heredocs (R2 violation)"
+script_style fail "$root" "nested inner Python binding before outer heredoc" \
+  'scripts/clean.sh:26: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-nested-subsequent-shell)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+result=$(cat <<'OUTER' <(python3 - <<'INNER'
+print("inner body")
+INNER
+)
+plain outer body
+OUTER
+)
+y=1
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" "nested heredocs with subsequent shell binding"
+script_style fail "$root" "subsequent shell binding after nested heredocs" \
+  'scripts/clean.sh:27: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-nested-multi)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+cat <<'OUTER' <(python3 - <<'FIRST'
+print("first")
+FIRST
+) <(python3 - <<'SECOND'
+k = 2
 SECOND
 )
+plain outer body
+OUTER
 END_FIXTURE
-script_style fail "$root" "outer and nested heredocs retain source order" \
-  'scripts/clean.sh:23: script-style: STD-12 R2'
+bash_syntax_clean "$root/scripts/clean.sh" \
+  "multiple nested process substitutions before outer heredoc"
+script_style fail "$root" "second nested process substitution Python binding" \
+  'scripts/clean.sh:24: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-nested-redir-target-clean)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+result=$(cat <<'OUTER' >$(cat <<'VALUE'
+generated descriptive value
+VALUE
+)
+plain outer body
+OUTER
+)
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" \
+  "a nested heredoc in a command-substitution redirection target (clean)"
+script_style pass "$root" "nested redirection-target heredoc with descriptive values"
+
+root=$(script_tree script-heredoc-nested-redir-target-violation)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+result=$(cat <<'OUTER' >$(python3 <<'PY'
+x = 1
+PY
+)
+plain outer body
+OUTER
+)
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" \
+  "a nested Python heredoc in a command-substitution redirection target"
+script_style fail "$root" "Python binding in a command-substitution redirection target" \
+  'scripts/clean.sh:21: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-nested-redir-target-spaced-reversed)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+result=$(cat > $(python3 <<'PY'
+x = 1
+PY
+) <<'OUTER'
+plain outer body
+OUTER
+)
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" \
+  "a spaced redirection target before the outer heredoc"
+script_style fail "$root" "Python binding in a spaced reversed redirection target" \
+  'scripts/clean.sh:21: script-style: STD-12 R2'
+
+root=$(script_tree script-heredoc-nested-redir-target-resumes)
+cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
+result=$(cat <<'OUTER' >$(cat <<'VALUE'
+generated descriptive value
+VALUE
+)
+plain outer body
+OUTER
+)
+python3 - <<'PY'
+x = 1
+PY
+END_FIXTURE
+bash_syntax_clean "$root/scripts/clean.sh" \
+  "scanning after a command-substitution redirection-target heredoc"
+script_style fail "$root" "Python binding after the outer redirection-target heredoc" \
+  'scripts/clean.sh:28: script-style: STD-12 R2'
 
 root=$(script_tree script-heredoc-command-substitution)
 cat >>"$root/scripts/clean.sh" <<'END_FIXTURE'
@@ -5882,6 +6103,57 @@ printf 'long_name=1\n\\\nhelper() {\n  :\n}\n' >>"$root/scripts/clean.sh"
 bash -n "$root/scripts/clean.sh"
 script_style fail "$root" "a function declaration after a standalone continuation" \
   "scripts/clean.sh:22: script-style: STD-12 R4 needs a blank line before this function"
+root=$(script_tree script-sh-blank-continuation-escaped-semicolon)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+
+printf '%s\n' \; \
+function helper # argument words
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "an escaped semicolon argument before continued function-shaped words"
+root=$(script_tree script-sh-blank-continuation-escaped-amp)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+
+printf '%s\n' \& \
+function helper # argument words
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "an escaped ampersand argument before continued function-shaped words"
+root=$(script_tree script-sh-blank-continuation-escaped-pipe)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+
+printf '%s\n' \| \
+function helper # argument words
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "an escaped pipe argument before continued function-shaped words"
+root=$(script_tree script-sh-blank-continuation-redir-noclobber)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+
+echo hi >| \
+function helper
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "a noclobber redirection before continued function-shaped words"
+root=$(script_tree script-sh-blank-continuation-redir-stderr)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+
+echo hi >& \
+function helper
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style pass "$root" "a descriptor redirection before continued function-shaped words"
+root=$(script_tree script-sh-blank-continuation-even-backslash)
+cat >>"$root/scripts/clean.sh" <<'EOF'
+long_name=1
+echo hi \\; \
+function helper {
+  :
+}
+EOF
+bash -n "$root/scripts/clean.sh"
+script_style fail "$root" "a function declaration after an even-backslash separator" \
+  "scripts/clean.sh:" "STD-12 R4 needs a blank line before this function"
 root=$(script_tree script-sh-blank-subshell)
 printf 'whole=1\nhelper() (\n  :\n)\n' >>"$root/scripts/clean.sh"
 bash -n "$root/scripts/clean.sh"
