@@ -13,7 +13,7 @@ use crate::runtime::error::CommandError;
 use crate::runtime::{Ctx, PortError};
 
 pub use page::{BriefInput, BriefPage};
-pub(crate) use page::{at_start, shorts};
+pub(crate) use page::{at_start, shorts_with_resolver};
 
 /// A `brief` command.
 pub enum Command<'i> {

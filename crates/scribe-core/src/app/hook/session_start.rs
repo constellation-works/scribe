@@ -384,7 +384,7 @@ pub fn seat_at_start<E>(
 /// `/scribe on --from` resolves: a short name when it resolves to the choice,
 /// otherwise the full provider id. The line only suggests; it enables nothing.
 /// No `cwd`, no such record, or a store that cannot be listed: nothing.
-fn continuation_line<E: PortError>(
+pub(super) fn continuation_line<E: PortError>(
     ctx: &Ctx<'_, E>,
     session: &SessionId,
     cwd: Option<&str>,
@@ -463,30 +463,17 @@ fn continuation_line<E: PortError>(
             std::cmp::Reverse(choice.updated),
         )
     });
-    let shorts = crate::app::brief::shorts(
+    let (shorts, resolver) = crate::app::brief::shorts_with_resolver(
         ctx,
         provider,
         choices.iter().map(|choice| choice.id.to_string()).collect(),
     );
-    let transcripts: Vec<String> = ctx
-        .transcripts
-        .files(provider)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(id, _)| id.to_string())
-        .collect();
     let describe = |choice: &Choice| {
         let short = shorts.display(choice.id.as_str());
         let id = short
             .parse::<SessionId>()
             .ok()
-            .and_then(|selector| {
-                ctx.store
-                    .read()
-                    .sessions()
-                    .resolve_with(&selector, &transcripts)
-                    .ok()
-            })
+            .and_then(|selector| resolver.as_ref()?.resolve(&selector).ok().flatten())
             .filter(|resolved| resolved == &choice.id)
             .map_or(choice.id.as_str(), |_| short);
         let title = title_text(&choice.title);

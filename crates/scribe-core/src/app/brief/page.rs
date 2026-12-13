@@ -133,29 +133,40 @@ fn short_ids<E: PortError>(ctx: &Ctx<'_, E>, provider: Provider, brief: &Brief) 
 /// The display names over every session the store knows, the `provider`
 /// transcripts on disk and `extra` ids: `s-<n>` for a numbered session, else
 /// its shortest unique prefix. Both forms resolve in `/scribe on --from`.
-pub(crate) fn shorts<E: PortError>(
+fn shorts<E: PortError>(ctx: &Ctx<'_, E>, provider: Provider, extra: Vec<String>) -> ShortIds {
+    shorts_with_resolver(ctx, provider, extra).0
+}
+
+/// [`shorts`], also giving the store's id universe it was built from, so a
+/// caller checking many selectors reads the store and walks the `provider`
+/// transcripts once. `None` when the store cannot be read.
+pub(crate) fn shorts_with_resolver<E: PortError>(
     ctx: &Ctx<'_, E>,
     provider: Provider,
     extra: Vec<String>,
-) -> ShortIds {
-    let mut ids = ctx.store.read().sessions().ids().unwrap_or_default();
-    ids.extend(
-        ctx.transcripts
-            .files(provider)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(id, _)| id.to_string()),
-    );
+) -> (ShortIds, Option<scribe_store::SessionResolver>) {
+    let transcripts: Vec<String> = ctx
+        .transcripts
+        .files(provider)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(id, _)| id.to_string())
+        .collect();
+    let resolver = ctx.store.read().sessions().resolver(&transcripts).ok();
+    let mut ids = resolver
+        .as_ref()
+        .map_or_else(|| transcripts.clone(), |resolver| resolver.ids().to_vec());
     ids.extend(extra);
     let mut shorts = ShortIds::new(ids);
-    if let Ok(numbers) = ctx.store.read().sessions().numbers() {
+    if let Some(resolver) = &resolver {
         shorts.set_aliases(
-            numbers
-                .into_iter()
+            resolver
+                .numbers()
+                .iter()
                 .map(|(id, number)| (id.to_string(), format!("s-{number}"))),
         );
     }
-    shorts
+    (shorts, resolver)
 }
 
 /// The memory block's text, or `None` when memory holds nothing or the
