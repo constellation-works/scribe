@@ -203,17 +203,22 @@ impl SessionResolver {
     /// `s-<n>` (looked up by its number, never as a prefix), then a unique
     /// prefix of at least four characters.
     ///
-    /// `None` is an unknown selector: an eligible input that matches no id in
-    /// the universe, which the caller reports as its own not-found. A selector
-    /// that matches several ids is an error, never `None`.
+    /// A numeric alias with no row yields `None` even when longer provider
+    /// ids start with the same characters, such as `s-000001-one` for
+    /// `s-000001`.
+    ///
+    /// `None` is an unknown selector: an input that matches no id in the
+    /// universe, which the caller reports as its own not-found. Only the
+    /// prefix step can match several ids; that is an error, never `None`.
     ///
     /// # Errors
     ///
     /// `usage_error` when `input` is shorter than four characters and is
     /// neither an exact id nor an `s-<n>`, or when the one id it prefixes is
     /// text that is not a valid session id, such as an extra id. An `s-<n>` is
-    /// never refused for its length. `id_ambiguous` when several ids start
-    /// with `input`.
+    /// never refused for its length. `id_ambiguous` only for a prefix
+    /// selector: one that is not an exact id or an `s-<n>` alias, has at least
+    /// four characters, and starts several ids.
     pub fn resolve(&self, input: &SessionId) -> Result<Option<SessionId>> {
         select(input, &self.ids, &self.numbers)
     }
