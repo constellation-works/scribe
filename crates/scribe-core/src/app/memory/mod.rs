@@ -30,7 +30,7 @@ pub use portrait::{PortraitApplied, PortraitApplyRequest, PreparedPortrait};
 pub use refresh::{
     ApplyRefreshOutcome, ApplyRefreshRequest, Basis, PreparedProfileInputs, PreparedRefresh,
     ProfileInputs, REFRESH_SESSIONS, REFRESH_SUMMARY_CHARS, REFRESH_VERBATIM_CHARS,
-    REFRESH_VERBATIM_SESSIONS, RefreshCursor, RefreshWritten,
+    REFRESH_VERBATIM_SESSIONS, RefreshCursor, RefreshWritten, masked_parse_error,
 };
 pub use rule::check_sensitive_drafts;
 pub use show::Shown;

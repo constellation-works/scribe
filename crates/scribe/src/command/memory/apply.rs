@@ -1,5 +1,5 @@
 use clap::Args;
-use scribe_core::app::memory::{ApplyRefreshRequest, Command, exec};
+use scribe_core::app::memory::{ApplyRefreshRequest, Command, exec, masked_parse_error};
 use scribe_core::composition::Context;
 
 use super::outcome::output;
@@ -38,7 +38,8 @@ pub(super) fn run(ApplyArgs {}: ApplyArgs, ctx: &Context) -> Result<Output, CliE
     })?;
     let request: ApplyRefreshRequest = serde_json::from_slice(&raw).map_err(|err| {
         CliError::Usage(format!(
-            "memory apply expects JSON on stdin ({{basis, cursor_to, session_ids, backlog, passed_stems, answer}}): {err}"
+            "memory apply expects JSON on stdin ({{basis, cursor_to, session_ids, backlog, passed_stems, answer}}): {}",
+            masked_parse_error(ctx, &err)
         ))
     })?;
     let command = Command::Apply {

@@ -1220,3 +1220,55 @@ fn memory_search_refuses_the_filters_memory_does_not_carry() {
         );
     }
 }
+
+#[test]
+fn memory_apply_masks_credentials_in_malformed_stdin_errors() {
+    const EXPLICIT_SECRET: &str = "test-credential-value-12345";
+    const DEFAULT_SECRET: &str = "default-credential-value-67890";
+    let apply = |setup: &Setup, args: &[&str], name: &str, secret: &str| -> Output {
+        let raw = format!("{{\"basis\": \"{secret}\"}}");
+        let mut cmd = setup.fx.cmd(args);
+        cmd.env("PATH", &setup.path).env(name, secret);
+        setup.fx.check(&mut cmd, Capture.stdin(raw.as_bytes()))
+    };
+    // A `[redact] env` value mistyped as the basis: `serde` quotes it in the
+    // type-mismatch error, so the usage error must carry the masked marker.
+    let setup = memory_setup();
+    setup.fx.config("[redact]\nenv = [\"TEST_SECRET\"]\n");
+    for args in [&["memory", "apply"][..], &["memory", "apply", "--json"]] {
+        let out = apply(&setup, args, "TEST_SECRET", EXPLICIT_SECRET);
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "{args:?}: {}",
+            text(&out.stderr)
+        );
+        let stderr = text(&out.stderr);
+        assert!(
+            stderr.contains("memory apply expects JSON on stdin"),
+            "{stderr}"
+        );
+        assert!(stderr.contains("[redacted:TEST_SECRET]"), "{stderr}");
+        assert!(!stderr.contains(EXPLICIT_SECRET), "{stderr}");
+        assert!(!text(&out.stdout).contains(EXPLICIT_SECRET));
+    }
+    // A default-masked value (`ANTHROPIC_API_KEY`) with no `[redact] env`
+    // entry is masked the same way.
+    let plain = memory_setup();
+    for args in [&["memory", "apply"][..], &["memory", "apply", "--json"]] {
+        let out = apply(&plain, args, "ANTHROPIC_API_KEY", DEFAULT_SECRET);
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "{args:?}: {}",
+            text(&out.stderr)
+        );
+        let stderr = text(&out.stderr);
+        assert!(stderr.contains("[redacted:ANTHROPIC_API_KEY]"), "{stderr}");
+        assert!(!stderr.contains(DEFAULT_SECRET), "{stderr}");
+        assert!(!text(&out.stdout).contains(DEFAULT_SECRET));
+    }
+    // The refused request writes nothing durable: no audit line either.
+    assert!(support::audit_lines(&setup.fx.root()).is_empty());
+    assert!(support::audit_lines(&plain.fx.root()).is_empty());
+}
