@@ -346,14 +346,23 @@ pub(super) fn memory_element(kind: &str, title: &str, quote: &str, message: &str
 /// An `ON` session with two memory-bearing turns and a model answer naming
 /// both: a dated `now` item and an undated candidate.
 pub(super) fn memory_setup() -> Setup {
+    memory_setup_dated("2026-12-12")
+}
+
+/// [`memory_setup`] with its wedding on `wedding_date` (`YYYY-MM-DD`): the turn,
+/// its quote (which the pass checks for the element's date) and the element.
+/// For a test whose block line depends on the day it runs.
+pub(super) fn memory_setup_dated(wedding_date: &str) -> Setup {
     let setup = Setup::new();
+    let turn = WEDDING.replace("2026-12-12", wedding_date);
+    let quote = WEDDING_QUOTE.replace("2026-12-12", wedding_date);
     setup.append(
         ON,
-        &[line("user", "u-w", WEDDING), line("user", "u-v", VENUE)],
+        &[line("user", "u-w", &turn), line("user", "u-v", VENUE)],
     );
     let mut body = answer();
-    let mut wedding = memory_element("now", "Sister's wedding", WEDDING_QUOTE, "u-w");
-    wedding["date"] = json!("2026-12-12");
+    let mut wedding = memory_element("now", "Sister's wedding", &quote, "u-w");
+    wedding["date"] = json!(wedding_date);
     wedding["now_kind"] = json!("event");
     body["memory"] = json!([
         wedding,
