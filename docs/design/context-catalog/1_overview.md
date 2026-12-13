@@ -2,11 +2,11 @@
 title: Context catalog — Overview
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-12
-last_validated: 2026-12-12
+updated_date: 2026-12-13
+last_validated: 2026-12-13
 status: Draft
 stage: designing
-next: Review how the graph connects unfamiliar requests to evidence and where traversal stops.
+next: Operator decides the choices in the overview before any implementation task is filed.
 feature: context-catalog
 doc_role: overview
 type: design
@@ -24,40 +24,48 @@ The sketches all show how to find a machine. None explains what happens
 to a reservation when a volunteer takes the machine out for repair.
 
 The team discussed that months ago under *repairs*. A volunteer tried
-posting a sign. Someone pointed out that the borrower was already on
-the way. Nobody chose a solution. There is no decision to retrieve.
+posting a sign. Someone pointed out that the borrower was already on the
+way. Nobody chose a solution. There is no decision to retrieve.
 
 **Scribe should be able to recover that discussion from the new work
 alone.** The connection is the reservation. The directory creates one,
 and taking a machine out of service can break one. Both conversations
 belong in the history of the same problem.
 
-This example is fictional. The catalog below is a proposal.
+This example is fictional. The catalog below is a proposal, revised
+after two reviews of its first draft.
 
 ## 1. Make the subject a way into the record
 
 A session tells us where a conversation happened. A message tells us
 what someone said. An entry tells us what someone chose to record and
 under whose authority. A **subject** lets us follow the same concern
-through all three. It can be as specific as *keeping a reservation
-when equipment becomes unavailable*. It can start with one remark.
+through all three. It can be as specific as *keeping a reservation when
+equipment becomes unavailable*. It can start with one remark.
 
 At catalog time, connect the relevant part of a message to the subject.
 Keep track of the problem, the experiment, the outcome and the open
 question wherever the evidence supports them. Follow corrections and
-changes of name across sessions. Let an idea stay tentative indefinitely.
-Nobody needs to tag each message or file a decision to make it findable.
+changes of name across sessions. Let an idea stay tentative
+indefinitely. Nobody needs to tag each message or file a decision to
+make it findable.
 
-At read time, a person can ask for their exact words. An agent can describe
-the work in front of it and discover related subjects. Both can follow the
-same citations back to authorized source text. Each can tell which parts
-are someone's words, which are interpretation and where the record ends.
+At read time, a person can ask for their exact words. An agent can
+describe the work in front of it and discover related subjects. Both can
+follow the same citations back to authorized source text. Each can tell
+which parts are someone's words, which are interpretation and where the
+record ends.
+
+Two limits keep this honest. Scribe says when two mentions are only
+*possibly* the same thing, and never merges them on its own judgment.
+And it reports what was said and when, never what is true now.
 
 ## 2. What a reader could get
 
 For the workshop, an agent supplies the brief *Design a public directory
 where members can reserve shared machines.* A possible result follows.
-The short references stand for openable citations in this invented example.
+The short references stand for openable citations in this invented
+example.
 
 | What the catalog found | Evidence |
 | --- | --- |
@@ -74,42 +82,70 @@ reply or a review of failed experiments. A directory design is one use.
 ## 3. When the brief contains only a name
 
 Suppose a designer knows only the name of a new site, *Lantern*. A
-conversation about the site says it represents the workshop network.
-A separate, earlier exchange explains why the network set up a council
-to settle disputes between workshops. Neither exchange alone explains
-why the designer might want to know about that council.
+conversation about the site says it represents the workshop network. A
+separate, earlier exchange explains why the network set up a council to
+settle disputes between workshops. Neither exchange alone explains why
+the designer might want to know about that council.
 
-Scribe could follow two documented relationships from Lantern to the
-network to the council. The designer can then read the original dispute
-and decide whether visitors need help finding the right people. There
-is no evidence yet that the council belongs on the home page.
+Scribe goes one step and shows the doors. It returns what is recorded
+about Lantern, including that it represents the network. Then it lists
+what is recorded about the network, one line for each responsibility,
+with the date of each statement and a mark on any that later
+conversations put in doubt. The designer, or the agent working for them,
+opens the line about disputes and reads the original exchange.
 
-This is a small **knowledge graph**. The names and concepts are its
-nodes. Each relationship has a direction, a meaning and a source. A
-reader can inspect every step. The graph can be rebuilt from the records.
-If the site has no known connection to the network, Scribe must leave
-that gap visible.
+Scribe takes that first step only when something firmer than a shared
+name ties the two conversations together: a reference both carry, a link
+the team declared, or a person's confirmation. Without one it says the
+two networks are possibly the same and stops. If the site has no known
+connection to the network, that gap stays visible.
 
-[Follow the fictional example from cataloging to retrieval](./2_design.md#44-a-name-only-request).
+[Follow the fictional example from cataloging to
+retrieval](./2_design.md#44-a-name-only-request).
 
 ## 4. What to build first
 
 1. **Make the record inspectable.** List all eligible stored turns in
    order, identify speakers, resolve an entry to its sources and report
-   gaps. A keyword should be optional.
-2. **Make ideas traceable.** Index passages about a subject, connect them
-   across sessions and preserve how the thinking changed.
-3. **Make context retrievable.** From an unfamiliar request, return a
+   gaps. Search passages directly. A keyword should be optional.
+2. **Link what already carries a reference.** Connect sources that name
+   the same task, file, entry or declared thing, by fixed rules and with
+   no model.
+3. **Interpret, as an experiment.** Have a model propose subjects,
+   observations and dated assertions. Keep every proposal cited and
+   tentative.
+4. **Make context retrievable.** From an unfamiliar request, return a
    small set of relevant histories, the reasons for the matches and a
    path to the complete available evidence.
 
-Test all three before asking an agent to consult Scribe routinely.
-The earlier proposal put the burden of discovery on whoever wrote the
-brief. That left every other reader with the same catalog gaps. This
-revision replaces that experiment. It changes no workflow or live store.
+Test each step before building the next. The bar for every derived layer
+is an agent that simply searches, reads and searches again. The earlier
+proposal put the burden of discovery on whoever wrote the brief. That
+left every other reader with the same catalog gaps. This revision
+replaces that experiment. It changes no workflow or live store.
 
-[Data model, reads and acceptance cases](./2_design.md) ·
-[Open questions](./3_vision.md) · [Decisions](./4_decisions.md)
+## 5. Choices awaiting the operator
+
+The first draft built a model-extracted graph and walked it two steps
+automatically. Two reviews found that its proof depended on an
+identifier real conversations lack, that a changed responsibility could
+come back as current, and that a busy subject made the automatic walk
+arbitrary. The revision answers each, and these choices follow from it.
+
+| Choice | Proposed | Given up |
+| --- | --- | --- |
+| Build order | The record and passage search first, anchors second, model interpretation only after its gates | The graph arrives later, or never if a searching agent does as well |
+| The second step | Scribe returns one hop and a directory. The caller chooses what to open | A second call, and a miss when the caller opens the wrong line |
+| Currency | Every assertion carries its date, its state and any later mentions | Shorter, more confident answers |
+| Identity | Only a shared reference, a declared link or a person makes two mentions one subject | The same idea stays split until someone joins it. Whether an exact proper name within one project should count is left open |
+| Project context | `--about` picks the right namesake without narrowing what an authorized reader sees | One read can now span projects the reader is already allowed to see |
+| Declared links | Scribe may read one file the operator names for durable facts | A new input, and a file to keep true |
+| Word forms | A second, stemmed index beside the existing one | More storage and one more place a forget must reach |
+| Old answers | No replay of an earlier index generation | An earlier result cannot be reproduced after a rebuild |
+| Retaining more dialogue | Decide after measuring how many retained turns stand on their own | Nothing yet |
+
+[Data model, reads and acceptance cases](./2_design.md) · [Open
+questions](./3_vision.md) · [Decisions](./4_decisions.md)
 
 ## Task References
 

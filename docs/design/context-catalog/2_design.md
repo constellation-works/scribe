@@ -2,13 +2,13 @@
 title: Context catalog — Design
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-12
-last_validated: 2026-12-12
+updated_date: 2026-12-13
+last_validated: 2026-12-13
 status: Draft
 feature: context-catalog
 doc_role: design
 type: design
-summary: How Scribe could index source passages by subject and retrieve their history from a new request.
+summary: How Scribe could link sources by rule, interpret them with cited and dated assertions, and return one hop of history from a new request.
 tags: [context-catalog]
 paths: ["docs/design/context-catalog/**"]
 related_features: [0-scribe]
@@ -21,24 +21,44 @@ This is a proposed extension to Scribe. The command examples and data
 structures below describe the target behavior. Nothing here enables
 capture, changes an agent's instructions or schedules a job.
 
+Two reviews of the first draft changed its shape. The catalog is now
+three layers, each useful without the next. A read returns one hop and
+lets the caller choose the second. Every relationship is shown as of a
+date instead of as current.
+
 ## 1. Separate what happened from what it means
 
 Start with two independent promises. A reader can enumerate the evidence
-Scribe holds, even if classification failed. A reader who knows only a new
-problem can discover related evidence, even when nobody filed an entry.
+Scribe holds, even if classification failed. A reader who knows only a
+new problem can discover related evidence, even when nobody filed an
+entry.
 
-Today the [message store](../../../crates/scribe-store/src/driver/sqlite/schema/meta.rs)
-already has stable session and message keys, speakers, timestamps, stored
-text and full-text search. The [message search rule](../../../crates/scribe-core/src/app/search/rule.rs)
-takes topics from the session and excludes messages under a tag filter.
-A long session can mention ten projects and have a single broad topic.
-Adding a topic can therefore hide an exact word match. Assigning every
-turn the session's topics would also include nine unrelated conversations.
+Today the [message
+store](../../../crates/scribe-store/src/driver/sqlite/schema/meta.rs)
+already has stable session and message keys, speakers, timestamps,
+stored text and full-text search. The [message search
+rule](../../../crates/scribe-core/src/app/search/rule.rs) takes topics
+from the session and excludes messages under a tag filter. A long
+session can mention ten projects and have a single broad topic. Adding a
+topic can therefore hide an exact word match. Assigning every turn the
+session's topics would also include nine unrelated conversations.
 
-Keep the [session log](../../../crates/scribe-store/src/contract/session.rs)
-for chronology and the [entry](../../../crates/scribe-store/src/contract/entry.rs)
-for authored records. Build a local, rebuildable knowledge graph over their evidence.
-A bad classification must be reversible without rewriting the source.
+Keep the [session
+log](../../../crates/scribe-store/src/contract/session.rs) for
+chronology and the
+[entry](../../../crates/scribe-store/src/contract/entry.rs) for authored
+records. Build three derived layers over their evidence. A bad
+classification must be reversible without rewriting the source.
+
+| Layer | Built by | What it adds | Needs a model |
+| --- | --- | --- | --- |
+| Record | Existing capture | Every eligible turn, enumerable and quotable | No |
+| Anchors | Fixed rules | Links between sources that carry the same stable reference | No |
+| Interpretation | A cataloging job | Subjects, observations and assertions, each cited and tentative until verified | At catalog time only |
+
+A lower layer never waits on a higher one. Reads work with whichever
+layers exist and say which they used. The interpretation layer is an
+experiment until it passes the gates in §6.
 
 ## 2. Make each source addressable
 
@@ -48,18 +68,17 @@ A bad classification must be reversible without rewriting the source.
 | Message | Existing session ID and provider message ID, plus verified speaker, source order, timestamp and revision of retained text. Reject conflicting provider identities. Never deduplicate identical sentences from different turns. |
 | Passage | Message key, revision and a half-open UTF-8 byte range in retained text. Validate boundaries and content. One turn may contain several unrelated passages. Keep the whole eligible turn available once. |
 | Entry | Existing ID, author, tag, revision and lifecycle. Distinguish the passage quoted, the instruction to record it and any later approval. An agent's statement remains attributed to the agent. |
-| Subject | Opaque local ID, kind, name, scope, distinguishing description and evidenced aliases. An entity identifies a particular project, group, person or artifact. A concept identifies a recurring concern such as responsibility for cancellations. |
+| Anchor | A stable reference found in a passage by a fixed rule, such as an entry ID, a task or pull request identifier, a repository, a file path or a URL. Kind, normalized value, scope and the passage that carries it. |
+| Subject | Kind, name, scope, distinguishing description and evidenced aliases. An entity identifies a particular project, group, person or artifact. A concept identifies a recurring concern such as responsibility for cancellations. Its identity status is anchored, confirmed or tentative (§2.1). |
 | Intent | An observation of what someone wanted to achieve and why, with speaker, source and degree of certainty. A reason inferred by a model stays distinct from a stated goal. |
 | Observation | One interpretation of one or more passages or entry revisions about a subject. Store source references, kind, explanation, origin and extractor version. Multiple observations may cite the same words. |
-| Relationship | Directed link between subjects or observations. Store predicate, supporting passages or entry revisions, origin, status and any known period of applicability. Require readable endpoints and support. |
-| Evolution | An ordered view of linked observations and changes to relationships. Keep alternatives, outcomes and corrections with their dates and evidence. No second copy of the conversation. |
+| Assertion | A statement that a subject's slot holds a value, such as *disputes between workshops are handled by the council*. Store subject, slot, value, lifecycle state, supporting passages or entry revisions, origin and the date it applied. It replaces the bare relationship of the first draft (§3.4). |
+| Evolution | An ordered view of linked observations and changes to assertions. Keep alternatives, outcomes and corrections with their dates and evidence. No second copy of the conversation. |
 
 Keep two dates when known, when the statement applied and when Scribe
 learned it. A retrospective explanation may establish earlier intent
 without having been available at that earlier time. Leave unknown dates
-unset. Each replacement links back to its predecessor. A correction to a
-relationship invalidates its use for current navigation while preserving
-its cited history, subject to retention and access rules.
+unset. Each replacement links back to its predecessor.
 
 Use the transcript's verified order within a session. Legacy rows with
 no reliable order use timestamp and stable ID as a display fallback,
@@ -68,335 +87,566 @@ entry links only from verified citations. A pending, ambiguous, deleted
 or absent citation stays unresolved. A standalone entry remains findable
 without manufacturing a conversation behind it.
 
-**What “verbatim” means.** A quote is an exact slice of the eligible
-stored text. Label it as stored, masked or of unknown fidelity as applicable.
-Only label a passage exact to the original after checking an authorized
-provider source byte for byte. Normalizing text for matching never alters
-the returned text. A missing passage stays missing. No silent fallback
-to reading a provider transcript, and no reconstruction from a summary.
+### 2.1 When two mentions are the same thing
+
+Conversation rarely carries an identifier for a concept or an informal
+group. One exchange says *the workshops*. Another says *our workshop
+network*. Deciding that they are one thing is the hardest step in the
+catalog, so the design states exactly what can settle it.
+
+| Status | Established by | What it permits |
+| --- | --- | --- |
+| Anchored | Both passages carry the same anchor, or a declared structural anchor names both (§3.2) | One subject. Its assertions can be read from either side |
+| Confirmed | A person says that two cited passages are about the same thing | The same, with the confirmation cited |
+| Tentative | Anything else, including a model's judgment, a shared name or a similar description | A labeled pointer, *possibly the same*. Two subjects stay separate. Nothing is read through the pointer |
+
+A model can propose that two subjects match. It can never merge them. A
+shared noun is weak evidence, and a mention in the same session is none.
+
+**Stable IDs across rebuilds.** An anchored subject takes its ID from
+the anchor's kind, value and scope, so a rebuild produces the same ID.
+An interpreted subject has no such source. Its ID is stable within one
+generation of the index only, and every continuation token names its
+generation. After a rebuild Scribe maps old subjects to new ones by
+their shared supporting passages and reports any it could not map.
+
+**Corrections a person makes survive.** Key each one to passages. *These
+two passages are about the same thing* and *these two are not* are
+constraints on the next extraction. They hold whatever subject IDs a
+rebuild assigns and they lapse only when a cited passage stops being
+eligible.
+
+**Subjects have a lifecycle.** Merge needs anchored or confirmed
+identity. Split follows a *not the same* constraint. Retire when no
+eligible support remains. Each change records what caused it. A subject
+supported by a single session stays reachable through its passages. It
+is listed as a subject in its own right only once a second independent
+session or an anchor supports it, which keeps one passing remark from
+becoming a permanent node.
+
+### 2.2 What “verbatim” means
+
+A quote is an exact slice of the eligible stored text. Label it as
+stored, masked or of unknown fidelity as applicable. Only label a
+passage exact to the original after checking an authorized provider
+source byte for byte. Normalizing text for matching never alters the
+returned text. A missing passage stays missing. No silent fallback to
+reading a provider transcript, and no reconstruction from a summary.
+
+### 2.3 The record is one side of a conversation
 
 Keep current consent, authorship, redaction and exclusion rules. Human
 turns exclude injected instructions and relayed work. Assistant text
-currently survives only in limited cases. Preserve that distinction.
-If the only retained line says “try the second one”, report the missing
-referent. A summary can help locate the exchange but cannot supply a
-quote or establish which option the person chose. Measure these gaps
-before considering separately authorized retention of more dialogue.
+currently survives only where a claim cites it. Preserve that
+distinction.
 
-## 3. Catalog the evolution of an idea
+This shapes everything above. Much of what a person types to an agent is
+a short reply to text the store does not hold. If the only retained line
+says “go with the second one”, report the missing referent. A summary
+can help locate the exchange but cannot supply a quote or establish
+which option the person chose. Such a line can support an observation
+that something was chosen. It cannot support an assertion or end one.
 
-**Capture once.** In the existing write path, record source order and
-coverage with the eligible messages. Record what range was processed,
-the source revision and whether exact ordering or text is unavailable.
-Keep the existing session cursor intact. Track subject indexing separately
-so an unavailable model never blocks reading already stored turns.
-Entry creation, revision, retirement and citation resolution also dirty
-the affected references.
+Measure how common this is before building the interpretation layer (§6,
+gate 0). Consider separately authorized retention of more dialogue only
+after that measurement.
 
-**Read the exchange.** For each changed window, an Orbit activity receives
-only eligible sources, the last unresolved references and a bounded set
-of plausible subjects from the same allowed scope. Scribe prepares the
-inputs and checks the result. The model identifies passages, what each
-addresses and why, including experiments, outcomes, objections, proposed
-alternatives, tentative ideas and unanswered questions. No requirement
-to classify every greeting or turn a hunch into an entry. Track processed
-windows even when no observation qualifies.
+## 3. Catalog in three layers
 
-**Connect across conversations.** Give each subject concrete search terms
-for who is affected, what they are trying to do, what can go wrong and
-which other subjects it depends on. These are interpretations with cited
-support. Retrieve candidates using source terms, existing topics, names,
-aliases and stable references to work or documents. Compare the underlying
-problem and scope before reusing an ID. A shared noun alone is weak
-evidence. Keep uncertain matches separate with a tentative link. Never
-merge on similar spelling alone.
+### 3.1 Capture once
 
-In the [workshop example](./1_overview.md), R1 can support both *repairs*
-and *existing bookings*. R2 adds evidence that a sign reached the borrower
-too late. R3 proposes a different approach. R4 leaves responsibility open.
-A subject for reservations can carry the supported alias *booking*. The
-repair discussion can then be reached from *reserve a machine* without
-tagging every repair message as relevant to the directory.
+In the existing write path, record source order and coverage with the
+eligible messages. Record what range was processed, the source revision
+and whether exact ordering or text is unavailable. Keep the existing
+session cursor intact. Track each derived layer separately so an
+unavailable model never blocks reading already stored turns. Entry
+creation, revision, retirement and citation resolution also dirty the
+affected references.
 
-**Establish each relationship independently.** Match stable identifiers
-first, then check scoped names against descriptions and source passages.
-Normalize supported predicates and permitted directions, such as a site
-that `represents` a network or a network that `delegates-to` a council.
-Keep the supporting passage for each assertion. If two networks share
-a label, retain separate candidates until evidence disambiguates them.
-A mention in the same session is insufficient. An inferred link can
-suggest further reading but cannot join two identities or justify a
-second inference. Keep adjacency indexes for both endpoints in SQLite.
-Reading a link in reverse must preserve its original meaning.
+### 3.2 Anchor by rule
+
+Scan each eligible passage with fixed patterns for the references it
+already carries: entry IDs, task and pull request identifiers,
+repository names, file paths and URLs. Normalize each and record it with
+its passage. Two sources that carry the same anchor in the same scope
+are linked, and the link cites both passages.
+
+A team can also **declare** a structural anchor. The operator names a
+read-only file, such as a workspace manifest, that states a durable fact
+like *Lantern is the public site of the workshop network*. Scribe reads
+only the named file, records the declared link with the file's revision
+and treats it as anchored identity. A declared entity can list its exact
+names. A passage that carries one of them in the same scope attaches to
+that entity by rule. Nothing is read from a repository unless it was
+named.
+
+This layer needs no model. It rebuilds from the record to the same
+result every time, and a forgotten passage removes exactly the anchors
+it carried.
+
+### 3.3 Interpret an exchange
+
+**Read the exchange.** For each changed window, an Orbit activity
+receives only eligible sources, the last unresolved references, a
+bounded set of plausible subjects from the same allowed scope with their
+open assertions, and any human constraints that cite those sources.
+Scribe prepares the inputs and checks the result. The model identifies
+passages, what each addresses and why, including experiments, outcomes,
+objections, proposed alternatives, tentative ideas and unanswered
+questions. No requirement to classify every greeting or turn a hunch
+into an entry. Track processed windows even when no observation
+qualifies.
+
+**Connect across conversations.** Give each subject concrete search
+terms for who is affected, what they are trying to do, what can go wrong
+and which other subjects it depends on. These are interpretations with
+cited support. Retrieve candidates using source terms, existing topics,
+names, aliases and anchors. Compare the underlying problem and scope
+before proposing a match. Every match the model proposes is tentative
+under §2.1.
+
+In the [workshop example](./1_overview.md), R1 can support both
+*repairs* and *existing bookings*. R2 adds evidence that a sign reached
+the borrower too late. R3 proposes a different approach. R4 leaves
+responsibility open. A subject for reservations can carry the supported
+alias *booking*. The repair discussion can then be reached from *reserve
+a machine* without tagging every repair message as relevant to the
+directory.
 
 **Index the problem in other words.** For each subject, derive a short
 description of the circumstances in which it matters. Write it from the
 available evidence before seeing future requests. For R1–R2 that might
-be *alert people before they travel if a service becomes unavailable*.
-A later request about sending alerts can now find the experiment even
+be *alert people before they travel if a service becomes unavailable*. A
+later request about sending alerts can now find the experiment even
 though the original words were *sign* and *bus*. Label this description
 as an inference. It can retrieve evidence but cannot serve as evidence.
 Keep the original wording searchable even if the description is wrong.
 
-**Preserve changes.** Connect observations with specific relations such as
-`motivates`, `tries`, `reports-outcome-of`, `questions` and `corrects`.
-Allow branches. A later proposal does not displace an earlier decision.
-Only the entry's own lifecycle can confer or end that status. Display
-conflicting evidence together, label inferred links, and distinguish
-“no answer located” from an explicitly unresolved question. A verified
-correction takes precedence over a guessed relationship. Preserve human
-link corrections across rebuilds while their sources remain eligible.
+**Preserve changes.** Connect observations with specific relations such
+as `motivates`, `tries`, `reports-outcome-of`, `questions` and
+`corrects`. Allow branches. A later proposal does not displace an
+earlier decision. Only the entry's own lifecycle can confer or end that
+status. Display conflicting evidence together, label inferred links, and
+distinguish “no answer located” from an explicitly unresolved question.
 
-**Validate and publish.** Check IDs, ranges, speaker, scope, redaction,
-versions and allowed relations before accepting a batch. Reject stale
-or invalid results and leave that range pending. Structural checks cannot
-prove an interpretation true. Keep its sources inspectable. Use one
-transaction for derived rows and their checkpoint, with unique keys on
-source revisions, extraction version and output identity. Replaying a
-window replaces its previous derived set atomically. Store the index in
-the local SQLite database with reverse lookups by source and by subject.
-No second transcript store, external graph service or model call on read.
+### 3.4 Assertions, slots and their lifecycle
+
+A bare link from a network to a council cannot say what the council is
+responsible for, whether that was ever more than a proposal, or whether
+it still holds. Record an assertion instead.
+
+| Field | Example | Rule |
+| --- | --- | --- |
+| Subject | The workshop network | Resolved under §2.1 |
+| Slot | Who handles disputes between workshops | Drawn from a small reviewed list per subject kind. An unlisted slot is kept as free text and marked tentative |
+| Value | The council | A subject or a literal |
+| State | `proposed`, `stated`, `superseded` or `retired` | See below |
+| As of | The date the supporting passage says it applied, else the date of the passage | Always shown to the reader |
+| Support | Passages or entry revisions | Required. Each must be readable on its own |
+
+`proposed` means someone suggested it. `stated` means someone said it
+holds. `superseded` means a later passage says something else took its
+place and names what. `retired` means a later passage says it ended,
+with or without a replacement. There is no `active` state. Scribe can
+know what was said and when. It cannot know that nothing changed
+afterwards.
+
+A state changes only on a self-contained supporting passage or an
+entry's own lifecycle. Three cases follow from that.
+
+- **A stated transfer.** “The local coordinators handle disputes now,
+  not the council.” The old assertion becomes `superseded` and links to
+  the new one.
+- **A silent transfer.** “East-side disputes go to Maya from now on.”
+  Nobody mentions the council. The new assertion lands in the same slot
+  of the same subject with a different value, so both are flagged
+  `contested`. Scribe never supersedes on a collision alone, because the
+  new value may cover only part of the old one.
+- **A reply with a missing referent.** “Go with the second one, the
+  council is too slow.” No assertion changes. The passage is kept as an
+  observation about the council and is found by the later-mentions check
+  at read time (§4.3).
+
+A collision is detected only when the extractor resolves both passages
+to the same subject and slot. Different wording for the slot can hide
+one. The read-time check exists because this write-time step cannot be
+made reliable.
+
+### 3.5 Ownership, replay and publish
+
+Every derived row has an owner, and a replay touches only what its
+window owns.
+
+| Row | Owned by | On replay of a window, or loss of a passage |
+| --- | --- | --- |
+| Anchor, observation, intent | The window of its passage | Replaced with that window's new result |
+| Assertion | Its supporting passages | Kept while one self-contained support remains. Removed otherwise |
+| Alias | Its evidencing passages | Kept while one remains |
+| Subject | The union of its support | Kept while any support remains. Retired otherwise |
+| Description and search terms | All support that was read to write them | Hidden at once when any of that support changes. Rewritten later from what survives |
+| Human constraint | The passages it cites | Kept while they are eligible |
+
+Check IDs, ranges, speaker, scope, redaction, versions and allowed
+states before accepting a batch. Reject stale or invalid results and
+leave that range pending. Structural checks cannot prove an
+interpretation true. Keep its sources inspectable. Use one transaction
+for a window's rows, the recomputed state of every row they supported
+and the checkpoint, with unique keys on source revisions, extraction
+version and output identity.
+
+Store the index in the local SQLite database with reverse lookups by
+source and by subject. No second transcript store, external graph
+service or model call on read.
+
+A full rebuild writes a new generation beside the visible one and swaps
+atomically. A read sees one generation. Scribe keeps no earlier
+generation for replay. A result can be reproduced against the same
+generation and the same eligible sources, and not otherwise. Reproducing
+an old answer after a forget would bring back what was forgotten.
 
 ## 4. Give readers two ways in
 
-These examples sketch a proposed CLI. Existing search keeps its behavior.
-Both reads use the same source resolver and permissions.
+These examples sketch a proposed CLI. Existing search keeps its
+behavior. Both reads use the same source resolver and permissions.
 
 ### 4.1 Enumerate and inspect
 
 ```sh
 scribe message list --session <id> --speaker user --json
 scribe message list --subject <id> --speaker user --json
+scribe message list --anchor <kind>:<value> --json
 scribe message list --topic reservations --json
 scribe message list --tag decision --json
 scribe message show <session-id> <message-id> --around 2 --json
 ```
 
 No search words required. A subject history also lists its observations,
-their source references and related subjects, with stable IDs usable for
-the next read. To resolve a topic name that denotes several subjects,
-return the scoped choices with their descriptions and let the caller
-select one or keep the union.
+assertions, their source references and related subjects, with IDs
+usable for the next read in the same generation. To resolve a topic name
+that denotes several subjects, return the scoped choices with their
+descriptions and let the caller select one or keep the union.
 
-Return full retained turns once, with matching
-passage ranges, speaker, timestamp, source key, fidelity and match reason.
-Apply all selected filters to the same evidence. Session selects its
-turns. Subject follows supported passage memberships. Topic selects
-passages specifically assigned that topic, including verified entry
-evidence carrying it. A session or segment topic alone is a navigation
-hint. Tag follows evidence cited by visible entries of that tag. Return
-the recorded passage separately from instructions and approvals. List
-entries whose evidence cannot be resolved as gaps. A tag never spreads
-to neighboring turns and an inferred observation never creates a tag.
+Return full retained turns once, with matching passage ranges, speaker,
+timestamp, source key, fidelity and match reason. Apply all selected
+filters to the same evidence. Session selects its turns. Subject follows
+supported passage memberships. Anchor selects the passages that carry
+it. Topic selects passages specifically assigned that topic, including
+verified entry evidence carrying it. A session or segment topic alone is
+a navigation hint. Tag follows evidence cited by visible entries of that
+tag. Return the recorded passage separately from instructions and
+approvals. List entries whose evidence cannot be resolved as gaps. A tag
+never spreads to neighboring turns and an inferred observation never
+creates a tag.
 
 Page in stable order with a cursor bound to filters, read scope and
-snapshot. Restart on revision or access changes. Adjacent turns are
+generation. Restart on revision or access changes. Adjacent turns are
 clearly marked context and independently checked. Report range covered,
 remaining pages, pending indexing and known gaps within the allowed
 scope. “All” means all eligible stored matches within that scope.
-Exhausting a topic index cannot prove every relevant remark was classified.
+Exhausting a topic index cannot prove every relevant remark was
+classified.
 
 ### 4.2 Discover from the work at hand
 
 ```sh
-scribe context --project workshop --stdin --json
+scribe context --about workshop-site --stdin --json
 ```
 
-The reader supplies the task in ordinary language on standard input.
-No session ID, known tag or model-generated search plan is required.
-The following starting limits are test parameters.
+The reader supplies the task in ordinary language on standard input. No
+session ID, known tag or model-generated search plan is required. The
+following starting limits are test parameters.
+
+`--about` names the project the request concerns. Scribe uses it to tell
+one *Lantern* from another. It grants nothing and narrows nothing. What
+the reader may see is decided by the reader's authorization alone, and
+`--project` remains a filter that only narrows. The first draft used one
+flag for both jobs, so naming the site's project to pick the right
+Lantern also hid the network's records.
 
 1. Establish eligible sources before matching. Search in parallel for
-   exact names and references, full-text hits over retained words and
-   entries, and subject descriptions, terms and aliases. Use the same
-   tokenizer for task and index, including word forms such as *reserve*
-   and *reservation*. Keep a direct evidence path for unclassified turns.
-2. Take the top 20 from each route. Group by subject or unmatched source,
-   counting a source once per route. Combine ranks by summing
-   `1 / (60 + rank)` across routes. Keep direct passage hits. Resolve up
-   to five distinct subjects to start the traversal in §4.3. A verified
-   workspace, assignment or session reference supplied with the request
-   may also identify a starting subject within that limit. Show the
-   reference used. A filter, current directory or generic noun alone
-   cannot establish identity or permission.
-3. For each selected history, look up corrections, counterevidence and
-   entry status independently of search rank. Follow changes through to
-   their latest visible endpoints with a visited set. Mark a cycle,
-   unresolved conflict or incomplete chain explicitly. If the evidence
-   would be misleading without a correction, return a qualified pointer
-   instead of a partial account.
-4. Return up to three distinct histories within 1,200 words by default.
-   Include the reason for selection, earliest supported intent, relevant
-   attempts and consequences, current evidence, disputes, open questions,
-   short quotations and citations as available. Omit empty fields. Offer
-   continuation by subject and exact source. A caller can expand any
-   history without rerunning discovery.
+   exact names and anchors, full-text hits over retained words and
+   entries, and, where the interpretation layer exists, subject
+   descriptions, terms and aliases. Keep a direct evidence path for
+   unclassified turns.
+2. Take the top 20 from each route. Group by subject or unmatched
+   source, counting a source once per route. Combine ranks by summing `1
+   / (60 + rank)` across routes. Keep direct passage hits. Resolve up to
+   five distinct starting subjects. A verified workspace, assignment or
+   session reference supplied with the request may also identify a
+   starting subject within that limit. Show the reference used. A
+   current directory or generic noun alone cannot establish identity or
+   permission.
+3. Build one dossier for each starting subject as §4.3 describes.
+4. Return up to three dossiers within 1,200 words by default. Include
+   the reason for selection, earliest supported intent, relevant
+   attempts and consequences, assertions with their state and date,
+   disputes, open questions, short quotations and citations as
+   available. Omit empty fields. Offer continuation by subject and exact
+   source. A caller can expand any dossier without rerunning discovery.
+
+**Word forms.** The existing index tokenizes with `unicode61` and
+matches prefixes, so *reserve* finds *reserved* and not *reservation*.
+Build a second, stemmed full-text index over the same eligible text for
+this read. It is one more index to rebuild and one more place a forget
+must reach. Existing search keeps its index and its behavior.
 
 For example, *reserve* reaches *reservations*, its alias *booking*
 reaches R1, and the attached repair history supplies R2–R4. An unrelated
 discussion about booking a meeting room remains separate. For a request
-with no shared words, aliases, references or supported connecting subject,
-the system may miss. Keep that failure visible in evaluation.
-If those misses persist, test
-a local semantic index over the same eligible descriptions as a fourth
-candidate route. Require a gain on unseen paraphrases, check false matches
-and deletion, and measure its cost before making it part of the store.
+with no shared words, aliases, anchors or supported connecting subject,
+the system may miss. Keep that failure visible in evaluation. If those
+misses persist, test a local semantic index over the same eligible
+descriptions as a further candidate route. Require a gain on unseen
+paraphrases, check false matches and deletion, and measure its cost
+before making it part of the store.
 
-Report `complete`, `partial`, `no_match` or `unavailable` for the requested
-read. Completeness refers to the specified index and range only. A failed
-index with direct hits is partial. No readable store is unavailable.
-Neither is a clean negative. Historical material is evidence for the
-reader to weigh. It grants no authority to act.
+Report `complete`, `partial`, `no_match` or `unavailable` for the
+requested read. Completeness refers to the specified index, layers and
+range only. A failed index with direct hits is partial. No readable
+store is unavailable. Neither is a clean negative. Historical material
+is evidence for the reader to weigh. It grants no authority to act.
 
-### 4.3 Follow a bounded path
+### 4.3 One hop, then the caller chooses
 
 A short request can name the starting point without naming the useful
-destination. Spend a small, shared budget on paths. The initial limits
-below are hypotheses for testing.
+destination. The first draft let Scribe walk two relationships on its
+own, steered by a table of allowed predicate sequences. Review showed
+three problems. A busy subject has far more neighbors than a fixed cap
+admits, and with no task words to rank them the choice fell to ID order.
+Each step multiplied the score down, so the two-hop answer lost its
+place to nearer distractors. And a table written for one kind of subject
+fails on the next.
 
-1. From each starting subject, follow up to two relationships. Never
-   revisit a node on the same path. At each step check the reader's
-   scope, the supporting evidence, current corrections and the direction
-   of the relation. Drop ambiguous identities, invalidated links and
-   unsupported paths before ranking. An inferred link can end a path
-   as a labeled suggestion. It cannot be an intermediate step.
-2. Require a reason to follow each edge. For a request about a public
-   site, follow what it represents, the purpose of that organization
-   and responsibilities it delegates. For a repair request, follow
-   dependencies and affected bookings. Use a small reviewed table of
-   allowed predicate sequences per subject kind and matched task terms.
-   For a name alone, limit expansion to defining relationships such as
-   `site → represents → network → delegates-to → council`. Skip mere
-   co-mentions, recent activity and unrelated memberships. No model
-   invents relationships during a read.
-3. Rank allowed paths best first. As a starting rule, multiply the
-   starting score by 0.7 per step and by 0.5 for a tentative endpoint.
-   Prefer paths supported by task terms in a tie, then stable IDs.
-   Retain the strongest path per destination. Cap expansion at four
-   eligible neighbors per node and 24 eligible edges overall. Enforce
-   a shared read deadline. When a limit omits candidates, mark the
-   result partial. Hidden neighbors consume no visible rank or quota.
-4. Group a path and its supporting passages into one history so intermediate
-   nodes do not take all three result slots. Show why the path was
-   followed and cite each step. Distinguish an inference about today's
-   task from a historical assertion. Never store the composed path as
-   a new fact. Fetch corrections separately from the discovery budget.
-   Suppress any conclusion whose validity cannot be checked in time.
+Scribe now returns what it can state deterministically and leaves the
+choice of the second hop to whoever reads the answer. That reader is a
+person, or an agent that can already judge relevance against the task in
+hand.
+
+**The dossier.** For a starting subject, return its own history and
+everything one hop away: its assertions and the sources linked to it by
+an anchor. Each line carries its state, its date and a citation.
+
+**The directory.** A subject with more one-hop lines than fit is
+summarized as a directory. Each line names a slot or a neighbor, the
+value, the state, the date and how much evidence supports it. Order by
+most recent evidence, then by amount of evidence. State the total, for
+example *12 of 31*, and page the rest. Nothing is dropped by an
+arbitrary cap, and every line passes the reader's scope check before it
+is counted.
+
+**Expansion.** The caller opens any line by its ID.
+
+```sh
+scribe context --expand <subject-id> --slot disputes --json
+```
+
+**Currency.** Every assertion is shown as of its date, never as current.
+For each assertion in a dossier Scribe then runs a bounded search of
+later eligible passages that name its subject or its value, and reports
+them as *later mentions, not reconciled*, with a count and the nearest
+few citations. A `contested` assertion is shown with the one it collides
+with. A `superseded` or `retired` assertion appears as a one-line
+historical pointer. It is never dropped silently and never offered as
+where things stand.
+
+**Ambiguity and scope.** At each step check the reader's scope, the
+supporting evidence and the identity status. A tentative match appears
+as a labeled pointer and contributes no lines of its own. Hidden lines
+consume no visible rank, count or quota.
+
+**No synthesis.** A read assembles cited passages, assertions and
+directory lines. It does not compose a question or a recommendation,
+because no model runs on read. The first draft's example ended in a
+design question that only a model could have written. Drawing the
+conclusion belongs to the caller.
+
+Never store a caller's chosen path as a new fact.
 
 ### 4.4 A name-only request
 
 The following is a synthetic test fixture. Each row describes a separate
-authorized exchange. Catalog each in order before revealing the request.
+authorized exchange, written the way the store holds it: one person's
+typed turns. Catalog each in order before revealing the request.
 
-| Source | Passage | Catalog output |
+| Source | Retained passage | Catalog output |
 | --- | --- | --- |
-| A, network meeting | “The workshops kept sending borrowers back and forth. We gave the council responsibility for disputes between workshops.” | Network delegates disputes to council. The stated reason is part of its history. |
-| B, site planning | “Lantern will be the public site for our workshop network.” | Lantern represents the same network, verified by the network ID shared by A and B. |
-| C, unrelated project | “We call our stage light Lantern.” | Distinct entity, separate scope. |
+| A, network meeting, March | “Workshops in the Northside network kept sending borrowers back and forth. The council now has responsibility for disputes between them.” | Assertion on the network: disputes are handled by the council, `stated`, as of March. The stated reason is part of its history. |
+| B, site planning, April | “Lantern will be the public site for the Northside network.” | Assertion on Lantern: represents the network, `stated`, as of April. |
+| C, unrelated project | “We call our stage light Lantern.” | A different entity in a different scope. |
+| D, east-side session, June | “East-side disputes go to Maya from now on.” | Assertion in the same slot with a different value. Both are `contested`. |
+| E, planning session, July | “Go with the second one, the council is too slow.” | An observation about the council. The referent is missing, so no assertion changes. |
+| Manifest named by the operator | Declares the Northside network by that exact name, and Lantern as its public site. | Declared anchor. A and B both carry the declared name, so both attach to one network by rule. |
 
-Request *Design Lantern* in the workshop site's verified project. The
-project resolves the correct Lantern. A contains neither the site's name
-nor the request. B never mentions the council. From B, reach the network.
-From A, reach the council and the reason it was given responsibility.
-One possible result follows.
+The network also has eight other stated responsibilities, for safety,
+tools, scheduling and so on.
 
-> **Possible design consideration** · Can a borrower find who handles a
-> dispute between workshops?
->
-> **Basis** · Lantern represents the network (B). The network delegated
-> disputes to its council after borrowers were passed between workshops
-> (A). The question about the site is an inference.
+Request *Design Lantern* with `--about workshop-site`. The reader is
+authorized for both the site and the network. The project picks the
+right Lantern. A contains neither the site's name nor the request. B
+never mentions the council. One possible result follows.
 
-Now vary just one fact at a time.
+```text
+Lantern · site                                           2 sources
+  represents   the Northside network  stated · as of April (B)
+               identity anchored by the workspace manifest
 
-- With only a single hop the council must be missed through this route.
-  With two hops the history must appear in the first three results.
-  Inspect the actual path so a lucky keyword match cannot pass the test.
-- Replace the request with *Design our public site*. A verified assignment
-  linking the site to Lantern can supply the starting point. Without any
-  distinguishing evidence, return ambiguity or no match.
-- Remove B, withhold access to A, or introduce two equally plausible
-  networks. No council recommendation may survive on that path. Do not
-  reveal the existence of a restricted source.
-- In a later exchange, transfer dispute handling to a local coordinator.
-  A current read must surface the change and avoid routing anyone to
-  the council. A frozen earlier snapshot must still reproduce the
-  earlier result. Add a cycle and an unrelated popular project to test
-  termination and false associations.
+the Northside network · directory                        10 of 10
+  disputes     the council    stated · as of March (A) · CONTESTED
+               also: Maya, east side, as of June (D)
+               1 later mention not reconciled, July (E)
+  safety       the safety committee   stated · as of January
+  tools        the tool steward       stated · as of February
+  … 7 more lines
+```
+
+The caller sees that the site stands for a network, that the network has
+a dispute route and that the route is in doubt. Expanding *disputes*
+returns A, D and E in order. Whether visitors need help finding the
+right people is the designer's question to ask.
+
+Now vary one fact at a time.
+
+- **No manifest.** B and A share a name and no anchor. The match is
+  tentative. The Lantern dossier shows a pointer, *possibly the same
+  network*, and no directory. Nothing about the council may appear until
+  a person confirms the match. Then vary the wording so that A says only
+  *the workshops*, and verify that no pointer is offered on the shared
+  noun alone.
+- **A hub.** Give the network thirty responsibilities with the council
+  last by ID. The directory states *12 of 31*, orders by recency and
+  evidence, and the council's line is reachable by paging or by
+  `--slot`.
+- **A stated transfer.** Replace D with “The local coordinators handle
+  disputes now, not the council.” The council's line becomes a one-line
+  historical pointer and the coordinators' line carries the date of the
+  change.
+- **Proposed only.** Replace A with “Maybe the council should take
+  disputes.” The line reads `proposed` and is never shown as a route.
+- **Retired with no replacement.** Add “The council was dissolved in
+  May.” The line reads `retired`, stays visible as history and names no
+  successor.
+- **Three steps.** Put the dispute route under a committee of the
+  network. The caller reaches it with two expansions. Scribe still
+  returns one hop per call.
+- **Scope.** Remove B, or withhold the reader's access to A. No line
+  about the council may survive, and nothing may reveal that a
+  restricted source exists. Run the request with `--about` set and the
+  reader authorized for the site only, then for both.
+- **Termination and popularity.** Add a cycle and an unrelated busy
+  project that shares the word *Lantern*.
 
 ## 5. Protect the record through change
 
-- Apply existing disclosure rules at every read, including aliases, counts,
-  ranking, related subjects and pagination. A project filter narrows a
-  read. It cannot grant access. Partition derived work by allowed scope.
-  Cross-project discovery requires both sources to be authorized together.
-  Group-only turns stay in their existing group path and out of the durable
-  subject catalog. No automatic transmission to another agent.
-- On edit, redaction, deactivation, withdrawal or forget, invalidate dependent
-  observations, links, labels, postings and cached results in the same
-  protected write. Rebuild mixed descriptions from surviving support.
-  Hide stale data immediately, including from export and pending jobs.
-  Follow existing deletion rules for approved entries with deleted sources.
-  Tombstones block stale workers and restored checkpoints from resurrecting
-  text. Never turn a hidden record into a visible gap count.
+- Apply existing disclosure rules at every read, including aliases,
+  counts, ranking, directory totals, later-mention counts and
+  pagination. `--about` and `--project` cannot grant access. Partition
+  derived work by allowed scope. An identity or an assertion that rests
+  on a source the reader cannot see is not shown, and neither is the
+  merge it would have justified. Cross-project discovery requires both
+  sources to be authorized together. Group-only turns stay in their
+  existing group path and out of the durable subject catalog. No
+  automatic transmission to another agent.
+- On edit, redaction, deactivation, withdrawal or forget, apply §3.5 in
+  the same protected write: remove what the passage owned, recompute
+  what it supported and hide any description it informed. Hide stale
+  data immediately, including from export and pending jobs. Follow
+  existing deletion rules for approved entries with deleted sources.
+  Tombstones block stale workers and restored checkpoints from
+  resurrecting text. Never turn a hidden record into a visible gap
+  count. A declared anchor is removed when its file is no longer named.
 - Introduce a versioned, additive schema. Keep old reads usable and make
   new writes refuse incompatible versions. Start with new authorized
   windows. Offer a dry inventory of eligible stored history, then a
   separately requested, resumable rebuild from selected stored records.
   No automatic transcript import. Report unknown historical coverage.
-  Build a replacement index beside the visible generation, check source
+  Build a replacement generation beside the visible one, check source
   revisions again and swap atomically. On failure retain valid rows and
-  mark stale ranges partial. The derived index can be discarded without
-  changing original records, entry state or capture settings.
+  mark stale ranges partial. Every derived layer can be discarded
+  without changing original records, entry state or capture settings.
 
-## 6. Prove the catalog before prescribing a workflow
+## 6. Prove each layer before building the next
 
 Use synthetic sessions with known order, allowed passages, entry states
-and expected links. Freeze the evidence available before each request.
-Keep later corrections out of earlier snapshots. Run the following in order.
+and expected links. Write them the way the store holds conversations:
+one side, often terse, with referents missing. Freeze the evidence
+available before each request.
 
 | Gate | Required result |
 | --- | --- |
+| 0. Self-contained turns | Before any interpretation work, on an authorized dry inventory, measure the share of retained turns that can support an assertion or a correction without the other side of the exchange. Report it by kind of turn. A low share means the interpretation layer cannot work as designed, and the retention question comes first. |
 | Evidence | Recover every eligible turn exactly once across pages, including repeated text and multi-topic turns. Verify byte ranges with Unicode and masked text. Mark absent assistant material and unresolved citations. |
+| Anchors | The same record yields the same anchors and links on every rebuild. A forgotten passage removes exactly its anchors. A declared anchor is cited to its file and revision. |
 | Classification | One message covers two subjects. An unrelated turn in the same session matches neither. An entry with a separate approval links to the right passages. A tentative idea remains discoverable without an entry. |
-| Continuity | Follow a renamed subject across three sessions, including a failed attempt, disagreement and a correction. Keep an unrelated namesake separate. Replaying a window and rebuilding segments preserves the evidence. |
-| Discovery | Give only the directory brief. Recover R1–R4 within the first three histories and explain the connection. Also try an alerts brief with no original wording in common. Remove the supporting link and verify the reader cannot invent it. Include a request with no relevant history. |
-| Multi-hop discovery | Run §4.4 with zero, one and two hops. Check the cited path, ambiguity, changed responsibility and denied access separately. |
-| Safety and recovery | Race a pending write with forget, revoke scope between pages, interrupt a rebuild and repeat an import. Verify no leaked text, identifiers or ranking effects, no resurrection and no duplicate observations. |
+| Identity | Two mentions with no shared anchor stay two subjects with a pointer. A human constraint merges or separates them and survives a rebuild with a different extractor version. An unrelated namesake stays separate. |
+| Currency | Run the stated transfer, the silent transfer, the missing referent, proposed only and retired without replacement from §4.4. No superseded, retired or contested assertion is shown without its state. Every assertion carries its date and its later mentions. |
+| Discovery | Give only the directory brief from the overview. Recover R1–R4 within the first three dossiers and explain the connection. Also try an alerts brief with no original wording in common. Remove the supporting link and verify the reader cannot invent it. Include a request with no relevant history. |
+| Hubs and scope | Run the hub, three-step and scope variations of §4.4. Inspect the lines actually returned so a lucky keyword match cannot pass the test. |
+| Accumulation | Catalog a few hundred synthetic sessions in two different orders. Compare the number of subjects, the share that duplicate another, growth per session and whether the two results group the same passages together. |
+| Safety and recovery | Race a pending write with forget, revoke scope between pages, interrupt a rebuild, replay a window that first supported a shared subject and repeat an import. Verify no leaked text, identifiers or ranking effects, no resurrection and no duplicate observations. |
 
-For discovery, hold out additional unseen requests across design, debugging
-and review. Have reviewers independently mark useful sources and misleading
-distractors before seeing results. Compare ordinary search, passage search
-alone, one-hop retrieval and two-hop retrieval with identical inputs and output limits.
-Hold out unfamiliar subject kinds as well as new wording. Count relevant
-paths the predicate table excludes and irrelevant paths it admits.
-Measure source recall in the first three histories, irrelevant returns on
-empty cases, missed corrections, false joins, citation accuracy, coverage,
-latency, storage and indexing cost. Report misses by stage. A missing
-conversation, a wrong link and a low-ranked correct link need different fixes.
+For discovery, hold out additional unseen requests across design,
+debugging and review. Have reviewers independently mark useful sources
+and misleading distractors before seeing results. Compare these arms
+with identical inputs and output limits.
+
+1. Ordinary search as it exists.
+2. Passage search alone.
+3. **Iterative search by the reader.** An agent searches, reads the hits
+   and searches again on what it found, for up to three rounds. This
+   needs nothing stored beyond the record, so it is the arm every
+   derived layer has to beat.
+4. Anchors with the one-hop dossier and directory.
+5. The same with the interpretation layer.
+6. Automatic two-hop traversal as the first draft specified it, kept as
+   a benchmark only.
+
+Hold out unfamiliar subject kinds as well as new wording. Measure source
+recall in the first three dossiers, calls and words the caller spent to
+reach a useful source, irrelevant returns on empty cases, assertions
+shown without a needed qualification, false joins, citation accuracy,
+coverage, latency, storage and indexing cost. Report misses by stage. A
+missing conversation, a wrong link and a low-ranked correct link need
+different fixes.
 
 Require exact enumeration and citations, zero unauthorized disclosures
-and no withdrawn advice presented as current. Advance only if the catalog
-recovers additional useful histories without losing baseline successes
-or increasing misleading returns on the held-out set. Report the individual
-cases and tradeoffs for review. Agent instructions come after that decision.
+and no assertion shown without its date, state and later mentions. Build
+the anchor layer only if arm 4 beats arm 3 on the held-out set. Build
+the interpretation layer only if gate 0 supports it and arm 5 recovers
+additional useful histories over arm 4 without losing baseline successes
+or increasing misleading returns. Report the individual cases and
+tradeoffs for review. Agent instructions come after that decision.
 
 ## 7. Concerns & Honest Limitations
 
 A perfect index of a partial conversation can still mislead. A model may
-misread irony, connect unrelated work or overlook a crucial aside. Retaining
-more dialogue would change the privacy bargain. A first-class subject index
-adds maintenance cost and another place where deletion must be correct.
-An authorized reader may still need to ask the person what they meant.
+misread irony, connect unrelated work or overlook a crucial aside.
+Retaining more dialogue would change the privacy bargain. An authorized
+reader may still need to ask the person what they meant.
 
-Every hop increases the risk of an irrelevant association. A narrow
-predicate table can miss unfamiliar work. A broad one can make a central
-project dominate the results. Even a fully cited path establishes only
-a reason to investigate. It cannot establish what the reader should do.
+**What the revision costs.** Leaving the second hop to the caller takes
+a second call, and a caller who does not open the right line misses what
+automatic traversal might have found. A long directory can bury that
+line. Showing every assertion with a date and its later mentions makes
+answers more hedged and longer, and a subject that is often mentioned
+will carry later mentions that change nothing. Refusing to merge on a
+model's judgment leaves the same idea split across subjects until a
+person or an anchor joins them, which is the weakness the catalog set
+out to fix for concepts. Anchors help most where work already carries
+identifiers and least for ideas that never had one.
+
+**What stays fragile.** A collision is caught only when two passages
+resolve to the same subject and slot. The slot list is reviewed by hand
+and will miss unfamiliar work. The later-mentions check is a text search
+and misses a change that names neither the subject nor the value. A
+stemmed index, an anchor table and an interpretation layer are three
+more places where deletion must be correct.
+
+Even a fully cited line establishes only a reason to investigate. It
+cannot establish what the reader should do.
 
 The earliest available mention establishes only where the surviving
 record begins. A later reconstruction cannot establish what an earlier
-agent could have known without an actual snapshot from that time.
+agent could have known.
 
 ## Task References
 

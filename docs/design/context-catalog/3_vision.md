@@ -2,8 +2,8 @@
 title: Context catalog — Vision
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-12
-last_validated: 2026-12-12
+updated_date: 2026-12-13
+last_validated: 2026-12-13
 status: Draft
 feature: context-catalog
 doc_role: vision
@@ -22,7 +22,8 @@ related_artifacts: []
 A person can return to a line of thought years later, recover the words
 that started it and see where their mind changed. A collaborator who
 knows only today's problem can find earlier work under a different name,
-understand why a promising attempt failed and see what remains uncertain.
+understand why a promising attempt failed and see what remains
+uncertain.
 
 The record can preserve a disagreement without settling it. When an
 interpretation turns out to be wrong, the underlying conversation is
@@ -30,16 +31,23 @@ still there to read.
 
 ## 2. Open questions
 
-1. How often is a retained human reply unintelligible because the agent's
-   proposal is missing? Would separately authorized retention of specific
-   exchanges be worth the privacy cost?
+1. How often is a retained human reply unintelligible because the
+   agent's proposal is missing? The design now measures this before any
+   interpretation work. Would separately authorized retention of
+   specific exchanges be worth the privacy cost?
 2. Which useful connections escape subject links and local text search?
    Does semantic matching help enough to justify another local index?
-3. How can someone correct a mistaken connection once and keep that
-   correction useful when the catalog is rebuilt or a subject splits?
-4. When does following a second relationship recover an important idea,
-   and when does it pull the reader into a superficially related project?
-   Can the same rules work across unfamiliar kinds of work?
+3. Should an exact proper name within one project count as the same
+   thing without a shared reference or a person's confirmation?
+   Requiring one keeps namesakes apart and leaves more ideas split.
+4. When does a caller fail to open the directory line that mattered?
+   Could task words order the lines without bringing back an arbitrary
+   choice?
+5. How long should a later mention keep qualifying an assertion it did
+   not change? Can a person dismiss it once, and does that dismissal
+   survive a rebuild?
+6. Can one reviewed list of slots serve unfamiliar kinds of work, or
+   does every new kind of subject need its own?
 
 ## 3. References
 
