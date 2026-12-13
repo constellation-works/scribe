@@ -8,12 +8,14 @@
 
 pub mod brief;
 pub mod consistency;
+pub mod context;
 pub mod entry;
 pub mod group;
 pub mod hook;
 pub mod init;
 pub mod mark;
 pub mod memory;
+pub mod message;
 pub mod proposal;
 pub mod search;
 pub mod session;

@@ -1127,6 +1127,7 @@ expect pass check-dependency-direction.sh "$rel" \
   "legal relative imports within an app, and the root places"
 
 for spec in \
+  'app/message/mod.rs|use super::context::Command;' \
   'app/entry/mod.rs|use super::session::Entry;' \
   'app/entry/flow.rs|use super::super::session::Entry;' \
   'app/entry/mod.rs|use super::{session::Entry};' \
@@ -1162,6 +1163,7 @@ done
 
 # The downward twins of the grouped and relative spellings above are legal.
 for spec in \
+  'app/context/mod.rs|use super::message::Command;' \
   'app/entry/mod.rs|use super::tag::Command;' \
   'app/entry/mod.rs|use super::tag::helper;' \
   'app/entry/mod.rs|use super::tag::{helper, Other};' \

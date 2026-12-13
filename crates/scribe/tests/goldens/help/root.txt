@@ -17,6 +17,8 @@ Records:
 Find:
   brief        Show the session-start page: memory, open items and sessions
   search       Search every stored record by words, with no model call
+  message      Inspect retained messages and their verified passages
+  context      Find related passages or measure retained history without a model
   transcript   List uncataloged provider transcripts and show one, writing nothing
 
 Upkeep:

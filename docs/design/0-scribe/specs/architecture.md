@@ -121,6 +121,8 @@ Invariants:
 | `memory` | `memory` |
 | `tag` | `tag` |
 | `search` | `search` |
+| `message` | `message` |
+| `context` | `context` |
 | `brief` | `brief` |
 | `consistency` | `consistency` |
 | `hook` | `hook` |
@@ -183,7 +185,10 @@ config/voice.rs      the prompt half of voice
   `Command::subject(&self, &Context) -> AuditSubject` gives the record and
   author, resolved before the command runs. Both are exhaustive. `exec`
   builds the `Audit` from them; the binary declares none. The hook app
-  declares on its `Event`.
+  declares on its `Event`. The read-only `message` and `context` apps
+  pass no audit, like `search`. The `message` app owns visible passage
+  resolution and pagination. The `context` app combines its eligible
+  records with the ranking rules exported by `search` and owns inventory.
 - Under it, each app has `pub(crate) fn run(ctx: &Ctx<'_, E>, command: Command)`,
   which is `exec` without surface dispatch. Other apps call `run`. Tests
   reach a flow through `exec`, or through the entry points the crate's
@@ -209,7 +214,7 @@ config/voice.rs      the prompt half of voice
   the guard record it:
 
   ```
-  tag < mark < memory < entry < proposal < session < transcript < group < search < brief < consistency < hook < init < update < store
+  tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < consistency < hook < init < update < store
   ```
 - There is no `app/common`, `app/shared` or `app/util`. Code two apps need
   goes to the lower of the two in the order above, to `runtime` if it is about

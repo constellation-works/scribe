@@ -1,0 +1,21 @@
+{
+  "messages": [],
+  "total": 0,
+  "truncated": false,
+  "warnings": [],
+  "gaps": [],
+  "range": [
+    0,
+    0
+  ],
+  "next_cursor": null,
+  "remaining_pages": 0,
+  "pending_indexing": [
+    "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02"
+  ],
+  "incomplete_coverage": [
+    "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01",
+    "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02"
+  ],
+  "assistant_coverage": "cited_only"
+}

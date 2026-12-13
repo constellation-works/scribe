@@ -1,0 +1,44 @@
+{
+  "messages": [
+    {
+      "session": "5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f",
+      "message": "u-1",
+      "speaker": "user",
+      "at": "2026-11-03T06:00:00Z",
+      "text": "Keep the rollout note out of the release.",
+      "source_order": 0,
+      "revision": 1,
+      "fidelity": "stored",
+      "order": "verified",
+      "reason": "target",
+      "context": false,
+      "passages": [
+        {
+          "passage": {
+            "session": "5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f",
+            "message": "u-1",
+            "revision": 1,
+            "start": 0,
+            "end": 41
+          },
+          "entry": null,
+          "instruction": null,
+          "approval": null
+        }
+      ]
+    }
+  ],
+  "total": 1,
+  "truncated": false,
+  "warnings": [],
+  "gaps": [],
+  "range": [
+    0,
+    1
+  ],
+  "next_cursor": null,
+  "remaining_pages": 0,
+  "pending_indexing": [],
+  "incomplete_coverage": [],
+  "assistant_coverage": "cited_only"
+}

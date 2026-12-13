@@ -66,6 +66,11 @@ pub(super) const HELP: &[(&str, &[&str])] = &[
     ("tag-show", &["tag", "show", "--help"]),
     ("brief", &["brief", "--help"]),
     ("search", &["search", "--help"]),
+    ("message", &["message", "--help"]),
+    ("message-list", &["message", "list", "--help"]),
+    ("message-show", &["message", "show", "--help"]),
+    ("context", &["context", "--help"]),
+    ("context-inventory", &["context", "inventory", "--help"]),
     ("transcript", &["transcript", "--help"]),
     ("transcript-list", &["transcript", "list", "--help"]),
     ("transcript-show", &["transcript", "show", "--help"]),
@@ -146,6 +151,9 @@ pub(super) const OUTPUT: &[(&str, &[&str])] = &[
     ),
     // Ranked with no model call: entries, session headers and segments.
     ("search", &["search", "merge agent PRs"]),
+    ("context", &["context", "merge agent PRs"]),
+    ("context-inventory", &["context", "inventory"]),
+    ("message-list", &["message", "list"]),
     ("tag-list", &["tag", "list"]),
     // Capture rules, each field with its origin: all shipped here.
     ("tag-show", &["tag", "show", "preferences"]),

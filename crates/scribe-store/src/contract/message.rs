@@ -107,15 +107,17 @@ pub enum OrderCertainty {
 }
 
 /// One visible message and the information needed to cite its bytes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct MessageRecord {
     /// Session that owns the message.
     pub session: SessionId,
     /// Provider message id.
     pub message: String,
     /// Whose words they are.
+    #[serde(rename = "speaker")]
     pub role: Speaker,
     /// When they were written.
+    #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
     /// Retained text after redaction.
     pub text: String,

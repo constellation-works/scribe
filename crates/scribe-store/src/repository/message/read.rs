@@ -232,7 +232,7 @@ fn scoped_session(scope: &MessageReadScope) -> Option<&SessionId> {
     }
 }
 
-fn catalog_rows(version: u32) -> String {
+pub(super) fn catalog_rows(version: u32) -> String {
     if version >= CATALOG_VERSION {
         return "SELECT m.*, EXISTS (
                     SELECT 1 FROM catalog_messages other

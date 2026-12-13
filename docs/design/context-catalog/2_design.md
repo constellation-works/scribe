@@ -6,7 +6,7 @@ updated_date: 2026-12-13
 last_validated: 2026-12-13
 status: Accepted
 stage: building
-next: Stage 1A store foundation (ORB-36611)
+next: Evaluate the Gate 0 inventory on authorized history
 feature: context-catalog
 doc_role: design
 type: design
@@ -20,7 +20,8 @@ related_artifacts: []
 # Context catalog — Design
 
 The command examples and derived catalog layers describe the target
-behavior. Stage 1A implements the message store changes. Capture, agent
+behavior. Stage 1A provides the message store. Stage 1B implements
+inspection, record-only discovery and dry inventory. Capture, agent
 instructions and scheduling remain subject to the evaluation gates in §6.
 
 Two reviews of the first draft changed its shape. The catalog is now
@@ -163,6 +164,20 @@ that something was chosen. It cannot support an assertion or end one.
 Measure how common this is before building the interpretation layer (§6,
 gate 0). Consider separately authorized retention of more dialogue only
 after that measurement.
+
+**Gate 0 measurement.** Run `scribe context inventory --json` against
+an authorized store. The dry read reports totals, self-contained counts
+and their fraction by kind and by speaker. An empty sample has a null
+share. The denominator includes retained assistant citations. Use the
+user breakdown to assess how much the one-sided record can support.
+
+The first estimate (`english_lexical_v1`) treats questions and replies
+with unresolved references as unsupported. It counts explicit assertion
+or correction cues in turns with enough words to name a subject. Other
+instructions and unrecognized text stay in the denominator. This English
+heuristic can miss other languages and implicit corrections, and can
+misread a pronoun or a hypothetical. Check a sample before drawing a
+retention conclusion. Inventory records no interpretations.
 
 ## 3. Catalog in three layers
 
@@ -337,6 +352,14 @@ scribe message list --tag decision --json
 scribe message show <session-id> <message-id> --around 2 --json
 ```
 
+Stage 1B accepts full session IDs. Combine `--session`, `--speaker`,
+`--project`, `--tag` and `--topic` with `--limit` (default 20). Pass
+`next_cursor` back as `--cursor` with the same filters. The zero-based
+`range` excludes its end. Coverage reports due or failed passes and
+unknown or incomplete windows by visible session. Only verified entry
+passages currently carry topics. Anchor and subject filters return an
+unavailable-layer warning and no turns.
+
 No search words required. A subject history also lists its observations,
 assertions, their source references and related subjects, with IDs
 usable for the next read in the same generation. To resolve a topic name
@@ -371,6 +394,15 @@ classified.
 ```sh
 scribe context --about workshop-site --stdin --json
 ```
+
+The record layer accepts up to 64 KiB on stdin or a quoted task argument
+and up to 256 distinct searchable words. Its two FTS routes rank by
+match count inside eligible turns, with stable source order breaking ties.
+The third route ranks eligible entries and session units by existing BM25
+rules and keeps the best unit per record. The named project takes
+precedence within each route. Each dossier gives the contributing ranks
+and either a cited message slice or a navigational record snippet.
+There is no model call. Check `truncated` for omitted evidence.
 
 The reader supplies the task in ordinary language on standard input. No
 session ID, known tag or model-generated search plan is required. The
@@ -673,6 +705,7 @@ agent could have known.
 
 ## Task References
 
+- [ORB-36612] adds record inspection, discovery and Gate 0 inventory.
 - [ORB-36611] adds the store foundation for message order, passages and stemmed search.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
