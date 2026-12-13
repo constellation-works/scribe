@@ -609,21 +609,24 @@ fn memory_refresh_prepare(input: &Value, config: &Value) -> PluginReply {
 
 fn memory_refresh_apply(input: &Value, config: &Value) -> PluginReply {
     use scribe_core::app::memory::{
-        self, ApplyRefreshOutcome, ApplyRefreshRequest, Command, Outcome,
+        self, ApplyRefreshOutcome, ApplyRefreshRequest, Command, Outcome, masked_parse_error,
+    };
+    let routine = match routine_context(config, Transcripts::Fixed(None)) {
+        Ok(routine) => routine,
+        Err(reply) => return reply,
     };
     let request: ApplyRefreshRequest = match serde_json::from_value(input.clone()) {
         Ok(value) => value,
         Err(err) => {
             return failure(
                 "invalid_input",
-                format!("scribe.memory-refresh-apply input: {err}"),
+                format!(
+                    "scribe.memory-refresh-apply input: {}",
+                    masked_parse_error(&routine, &err)
+                ),
                 false,
             );
         }
-    };
-    let routine = match routine_context(config, Transcripts::Fixed(None)) {
-        Ok(routine) => routine,
-        Err(reply) => return reply,
     };
     let command = Command::Apply {
         request: Box::new(request),
