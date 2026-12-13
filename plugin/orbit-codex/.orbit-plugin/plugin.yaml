@@ -7,7 +7,7 @@ schemaVersion: 2
 kind: Plugin
 metadata:
   name: scribe
-  version: 0.5.0
+  version: 0.5.1
   description: >-
     The routine jobs that keep the user's scribe store current: session
     passes, the consistency scan and the memory refresh; and the session
@@ -48,6 +48,10 @@ spec:
       # empty or relative path against it), so the default can be neither
       # empty nor made up (4_decisions.md).
       session_distill_crew: haiku
+      # A weighted pool such as ["haiku:50", "luna:50"]: each window draws
+      # its first crew by weight and, after a first-attempt timeout, retries
+      # once on another crew of the pool. Empty uses session_distill_crew.
+      session_distill_crews: []
       session_header_crew: haiku
       group_summary_crew: haiku
       # The portrait's reader (docs/design/portrait/2_design.md §6).
@@ -87,6 +91,16 @@ spec:
       mcp_scope: none
       input_schema: { $ref: schemas/session-pass-fail.input.json }
       output_schema: { $ref: schemas/session-pass-fail.output.json }
+
+    - name: session-pass-failover
+      description: >-
+        Decide whether a window whose first distillation attempt timed out
+        is retried once on the alternate crew.
+      execution_kind: read_only
+      agent_callable: false
+      mcp_scope: none
+      input_schema: { $ref: schemas/session-pass-failover.input.json }
+      output_schema: { $ref: schemas/session-pass-failover.output.json }
 
     - name: session-catalog-begin
       description: >-

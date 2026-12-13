@@ -88,6 +88,8 @@ scribe session pass --session <id> --json
 
 Orbit (the job runner for scribe's model steps) selects models through the `session_distill_crew` and `session_header_crew` plugin settings, where a crew is Orbit's configured model runner. Both default to `haiku`.
 
+Set the optional `session_distill_crews` pool (for example `["haiku:50", "luna:50"]`) to split window distillation between crews by weight; a window whose 300-second attempt times out is tried once on another crew of the pool before the session backs off.
+
 The `scribe-session-catalog` and `scribe-session-rebuild` jobs use the same crews and read the record's provider. Orbit runs its configured crews under its own provider settings.
 
 ### Cataloging a past Codex session

@@ -302,9 +302,15 @@ fn failed_session_pass_matches_golden() {
     // Exercise the actual failure tool's output with a prepared window.
     let prepared =
         support::pass::cli_step(&fx, &[], "prepare", json!({"sessions": [SESSION]})).unwrap();
-    let failed = support::pass::cli_step(&fx, &[], "fail", json!({
+    let mut failed = support::pass::cli_step(&fx, &[], "fail", json!({
         "basis": prepared["basis"], "error_code": "model_failed", "reason": "golden model refusal",
     })).unwrap();
+    // The first backoff is five minutes from the binary's own clock: check
+    // its shape, then hold it still for the golden.
+    let retry_after = failed["pass"]["retry_after"].as_str().unwrap().to_owned();
+    time::OffsetDateTime::parse(&retry_after, &time::format_description::well_known::Rfc3339)
+        .unwrap();
+    failed["pass"]["retry_after"] = json!("<five minutes after the failure>");
     let output = serde_json::to_string_pretty(&failed).unwrap() + "\n";
     let failures: Vec<String> = compare_golden("output/session-pass-failed.json", &output)
         .into_iter()

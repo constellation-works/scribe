@@ -253,7 +253,16 @@ Version 23 adds a nullable scan position in `meta` for the session pass.
 Older databases start at the first eligible session. The position stores
 a short session number only and is omitted from exports.
 
-### Tables (version 24)
+Version 25 adds `pass_failures`: the stable error code and time of each
+session's latest failed pass, written with the retry backoff in the same
+transaction. `session list` and `session show` report it as `last_error`
+while the switch counts failures; a later failure replaces the row, and a
+successful pass leaves it in place but no longer shown. It holds a code and
+a time, never model or transcript text, is omitted from exports, and
+`#scribe forget` deletes it. Reads of an older database report no last
+error.
+
+### Tables (version 25)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
@@ -277,6 +286,7 @@ a short session number only and is omitted from exports.
 | `session_links` | `session INTEGER NOT NULL`; `position INTEGER NOT NULL`; `type TEXT NOT NULL CHECK (type IN ('spawned_from', 'continues'))`; `target TEXT NOT NULL` (a provider session id); `PRIMARY KEY (session, position)` | the record's writer (version 3) |
 | `session_terms` | `session INTEGER NOT NULL`; `position INTEGER NOT NULL`; `term`, `said`, `message`; `PRIMARY KEY (session, position)` | the record's writer (version 3) |
 | `codex_cursors` | `session TEXT PRIMARY KEY`, 1–128 characters; `message TEXT NOT NULL` (empty is the Antigravity start sentinel since schema 24) | Codex and Antigravity ingestion (version 3) |
+| `pass_failures` | `session TEXT PRIMARY KEY`, 1–128 characters (the provider session id); `code TEXT NOT NULL`, 1–64 characters (the failure's stable error code, such as `model_timeout`); `at TEXT NOT NULL` | a failed session pass, with its backoff; replaced by the next failure and deleted by `#scribe forget` (version 25) |
 | `rebuild_checkpoints` | `session INTEGER NOT NULL PRIMARY KEY` (`sessions.id`); `record TEXT NOT NULL`, the checkpoint as a record file's text; `created TEXT NOT NULL` | `session rebuild`; dropped in the transaction that writes the rebuilt record, and by `#scribe forget` (version 3). A forgotten session keeps none: export omits a row an older build left, and version 8 deletes it. A checkpoint of a session that was not forgotten stays |
 | `record_kinds` | `kind TEXT PRIMARY KEY CHECK (kind IN ('sessions', 'entries', 'claims', 'agent_tags', 'marks', 'pickups', 'audit'))`; `moved_at TEXT NOT NULL`; `moved_to TEXT`, the `pre-sqlite-<date>` directory the kind's files moved to, `NULL` when that kind had no files | the move; a row says that kind is rows (version 3; the kinds past `sessions` version 5). Since phase 8 the first write of a new store adds every row with `moved_to` `NULL` |
 | `entries` | `id TEXT PRIMARY KEY` (`<tag>-<n>`); `tag TEXT NOT NULL`; `n INTEGER NOT NULL`, `UNIQUE (tag, n)`; every frontmatter field of an entry as a column (`"window"` quoted; lists, cites, authors and other objects as JSON text); `content TEXT NOT NULL`, the body | every entry write (version 5) |

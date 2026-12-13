@@ -110,7 +110,9 @@ Stop verifies it. Relay the hook's actual status. These checks prevent
 accidents. They do not authenticate a process running as the same OS user.
 
 Orbit runs session-pass, catalog and rebuild activities using the
-`session_distill_crew` and `session_header_crew` plugin settings.
+`session_distill_crew` (or the optional `session_distill_crews` pool) and
+`session_header_crew` plugin settings. `scribe session show <id>` names a
+failing session's last error and retry time.
 `[instructions] session` and `session_header` supply local guidance.
 
 Stop and SessionEnd mark opted-in sessions due. The routine also checks

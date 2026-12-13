@@ -173,6 +173,41 @@ pub(crate) fn read_pass_scan(root: &Path) -> Result<Option<NonZeroI64>> {
     Ok(found)
 }
 
+/// Each session's latest failed pass, read-only; empty before schema 25.
+pub(crate) fn read_pass_failures(
+    root: &Path,
+) -> Result<BTreeMap<SessionId, crate::session::PassFailure>> {
+    let (found, _) = ReadContext::read_database(root, |conn, version, path| {
+        let mut found = BTreeMap::new();
+        if version < 25 {
+            return Ok(found);
+        }
+        let err = |source| db_error("read pass failures from", path, source);
+        let mut select = conn
+            .prepare("SELECT session, code, at FROM pass_failures ORDER BY session")
+            .map_err(err)?;
+        let rows = select
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(err)?;
+        for row in rows {
+            let (session, code, at) = row.map_err(err)?;
+            let session = SessionId::try_from(session)
+                .map_err(|error| Error::corrupt(path, format!("pass_failures: {error}")))?;
+            let at = OffsetDateTime::parse(&at, &time::format_description::well_known::Rfc3339)
+                .map_err(|error| Error::corrupt(path, format!("pass_failures: {error}")))?;
+            found.insert(session, crate::session::PassFailure { code, at });
+        }
+        Ok(found)
+    })?;
+    Ok(found)
+}
+
 /// Whether the sessions live in the database, read-only.
 pub(crate) fn read_moved(root: &Path) -> Result<bool> {
     let (found, _) = ReadContext::read_database(root, |conn, version, path| {

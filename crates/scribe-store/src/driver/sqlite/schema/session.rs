@@ -137,3 +137,17 @@ CREATE TABLE codex_cursors (
 INSERT INTO codex_cursors SELECT session, message FROM codex_cursors_v23;
 DROP TABLE codex_cursors_v23;
 ";
+
+/// Version 25: the code and time of each switched-on session's latest failed
+/// pass, so `session list` and `session show` can say why a session is
+/// waiting for its retry. Diagnostic state beside the switch: it is not
+/// exported, a later failure replaces it, and it is shown only while the
+/// switch counts failures. `IF NOT EXISTS`, so a store set back to an
+/// earlier version replays the step.
+pub(super) const V25: &str = r"
+CREATE TABLE IF NOT EXISTS pass_failures (
+    session TEXT NOT NULL PRIMARY KEY CHECK (length(session) BETWEEN 1 AND 128),
+    code    TEXT NOT NULL CHECK (length(code) BETWEEN 1 AND 64),
+    at      TEXT NOT NULL
+) STRICT;
+";

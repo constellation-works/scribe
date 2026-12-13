@@ -80,6 +80,7 @@ impl Sessions<'_, ReadWrite> {
             ("now_pending", "session"),
             ("pass_signals", "session"),
             ("codex_cursors", "session"),
+            ("pass_failures", "session"),
             ("marks", "session"),
         ] {
             changed += conn

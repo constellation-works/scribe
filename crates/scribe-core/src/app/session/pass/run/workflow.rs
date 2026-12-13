@@ -1,5 +1,6 @@
 //! The deterministic sides of the session-pass job.
 
+mod crew;
 mod selection;
 
 use scribe_tools::activity_output;
@@ -18,10 +19,17 @@ use crate::app::tag::ConfigReads;
 use crate::models::{PassMessage, SessionAnswer, SessionHeader, SessionWindowInput};
 use selection::ProbeMode;
 
-/// How long after a job's first prepare a later session or window may start:
-/// a window may take two 120-second activity attempts and the job must end
-/// inside the routine's timeout. The first window of a run always starts.
+pub use crew::{CrewDraw, CrewPool};
+
+/// How long after a job's first prepare a later session or window may start.
+/// A window started before the cutoff may still take three 300-second
+/// activity attempts (the first model, the alternate model after a timeout,
+/// and one correction), and the routine's timeout leaves room for them. The
+/// first window of a run always starts.
 pub const PASS_START_BY_SECONDS: i64 = 50;
+
+/// The most deferred sessions a notice names.
+const MAX_DEFERRED_NAMED: usize = 5;
 
 /// Select due sessions, or explicitly name switched-on sessions.
 #[derive(Debug, Default, Deserialize)]
@@ -343,6 +351,17 @@ pub struct ApplyInput {
     /// First distillation result.
     #[serde(default)]
     pub answer: Option<ActivityAnswer<SessionAnswer>>,
+    /// The alternate model's result for the same window, after the first
+    /// model timed out. Read only when `answer` holds none, so a window
+    /// commits at most one of the two.
+    #[serde(default)]
+    pub alternate_answer: Option<ActivityAnswer<SessionAnswer>>,
+    /// The crew the first attempt ran on, for the attempt report.
+    #[serde(default)]
+    pub crew: Option<String>,
+    /// The crew the alternate attempt ran on, for the attempt report.
+    #[serde(default)]
+    pub alternate_crew: Option<String>,
     /// Header compression result.
     #[serde(default)]
     pub header: Option<ActivityAnswer<SessionHeader>>,
@@ -363,30 +382,55 @@ pub struct ApplyInput {
 /// An activity's result is its step output: the model's answer beside Orbit's
 /// record of the invocation. Each is read as the answer alone
 /// ([`scribe_tools::activity_output`]); the answer type still refuses any
-/// field the model itself adds.
+/// field the model itself adds. The record's provider and duration are kept
+/// beside it for the attempt report.
 #[derive(Debug)]
-pub enum ActivityAnswer<T> {
-    /// A supplied answer.
-    One(T),
-    /// The result of the first worker, followed by a skipped worker.
-    FanIn(Vec<Option<T>>),
+pub struct ActivityAnswer<T> {
+    /// A supplied answer is one result; a fan-in is the first worker's
+    /// result followed by a skipped worker.
+    results: Vec<Option<(T, Invocation)>>,
 }
 
 impl<T> ActivityAnswer<T> {
+    /// Every position's record of its invocation, `None` for a failed or
+    /// skipped worker; empty for a CLI answer.
+    #[must_use]
+    pub fn invocations(&self) -> Vec<Option<&Invocation>> {
+        self.results
+            .iter()
+            .map(|result| result.as_ref().map(|(_, invocation)| invocation))
+            .collect()
+    }
+
+    /// Every position's answer, `None` for a failed or skipped worker.
+    #[must_use]
+    pub fn into_results(self) -> Vec<Option<T>> {
+        self.results
+            .into_iter()
+            .map(|result| result.map(|(answer, _)| answer))
+            .collect()
+    }
+
     pub(crate) fn first(self) -> Option<T> {
-        match self {
-            Self::One(answer) => Some(answer),
-            Self::FanIn(results) => results.into_iter().next().flatten(),
-        }
+        self.answered().map(|(answer, _)| answer)
+    }
+
+    /// The first result with Orbit's record of its invocation.
+    pub(crate) fn answered(self) -> Option<(T, Invocation)> {
+        self.results.into_iter().next().flatten()
     }
 }
 
 impl<'de, T: serde::de::DeserializeOwned> Deserialize<'de> for ActivityAnswer<T> {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = Value::deserialize(deserializer)?;
-        let parse =
-            |value: Value| activity_output::from_output(value).map_err(serde::de::Error::custom);
-        if let Value::Array(results) = value {
+        let parse = |value: Value| {
+            let invocation = Invocation::of(&value);
+            activity_output::from_output(value)
+                .map(|answer| (answer, invocation))
+                .map_err(serde::de::Error::custom)
+        };
+        let results = if let Value::Array(results) = value {
             results
                 .into_iter()
                 .map(|result| {
@@ -396,10 +440,38 @@ impl<'de, T: serde::de::DeserializeOwned> Deserialize<'de> for ActivityAnswer<T>
                         parse(result).map(Some)
                     }
                 })
-                .collect::<Result<_, _>>()
-                .map(Self::FanIn)
+                .collect::<Result<_, _>>()?
         } else {
-            parse(value).map(Self::One)
+            vec![Some(parse(value)?)]
+        };
+        Ok(Self { results })
+    }
+}
+
+/// Orbit's record of one agent invocation, read from beside the answer in
+/// its step output: never the answer's text. Empty for a CLI answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Invocation {
+    /// The provider Orbit ran (`claude`, `codex`, ...).
+    pub provider: Option<String>,
+    /// The attempt's wall-clock duration in milliseconds.
+    pub duration_ms: Option<u64>,
+}
+
+impl Invocation {
+    fn of(output: &Value) -> Self {
+        let Some(object) = output
+            .as_object()
+            .filter(|object| object.contains_key("response_result_fields"))
+        else {
+            return Self::default();
+        };
+        Self {
+            provider: object
+                .get("provider")
+                .and_then(Value::as_str)
+                .map(bounded_name),
+            duration_ms: object.get("duration_ms").and_then(Value::as_u64),
         }
     }
 }
@@ -421,6 +493,11 @@ pub struct ApplyOutput {
     pub header_request: Option<Value>,
     /// Corrected request on a full-window refusal.
     pub window_request: Option<Value>,
+    /// The crew whose answer this apply checked, which a correction
+    /// retry reuses; null when no model answered.
+    pub answered_by: Option<String>,
+    /// The model attempts this step settles, each reported once per window.
+    pub attempts: Vec<ModelAttempt>,
     #[serde(skip)]
     pub(crate) persisted_targets: Vec<String>,
     #[serde(skip)]
@@ -437,6 +514,8 @@ impl ApplyOutput {
             correction: None,
             header_request: None,
             window_request: None,
+            answered_by: None,
+            attempts: Vec::new(),
             persisted_targets: Vec::new(),
             memory_targets: Vec::new(),
         }
@@ -450,6 +529,75 @@ impl ApplyOutput {
         self.memory_targets = std::mem::take(&mut job.memory.targets);
         self
     }
+}
+
+/// One model attempt at a window: which crew and provider ran it, how long
+/// it took, and how it ended. Ids and codes only, never model text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ModelAttempt {
+    /// `first`, `alternate` (the other model after a first-attempt
+    /// timeout), `correction` (the whole-window retry) or `header` (the
+    /// header compression).
+    pub stage: &'static str,
+    /// The crew the attempt ran on; null when the caller named none.
+    pub crew: Option<String>,
+    /// The provider Orbit ran; null when Orbit recorded no invocation.
+    pub provider: Option<String>,
+    /// The attempt's wall-clock duration; null when not recorded.
+    pub duration_ms: Option<u64>,
+    /// `written`, `failed`, `retry_header` or `retry_window` for an
+    /// answer, a model failure code (`model_timeout`, ...) for none, or
+    /// `no_answer` when a retry returned nothing.
+    pub outcome: &'static str,
+}
+
+impl ModelAttempt {
+    fn new(stage: &'static str, crew: Option<&str>, invocation: Option<&Invocation>) -> Self {
+        Self {
+            stage,
+            crew: crew.map(bounded_name),
+            provider: invocation.and_then(|invocation| invocation.provider.clone()),
+            duration_ms: invocation.and_then(|invocation| invocation.duration_ms),
+            outcome: "no_answer",
+        }
+    }
+
+    fn ended(mut self, outcome: &'static str) -> Self {
+        self.outcome = outcome;
+        self
+    }
+}
+
+/// What `session-pass-fail` reports: the failure it recorded, if its basis
+/// was still current, and the model attempts that failed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FailReport {
+    /// The failed pass; null when the basis was no longer current.
+    pub pass: Option<PassPayload>,
+    /// The first and alternate attempts that returned no answer.
+    pub attempts: Vec<ModelAttempt>,
+}
+
+/// Whether to retry a window whose first model attempt failed with the
+/// other model, before the session backs off.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FailoverInput {
+    /// The first attempt's position-aligned worker errors.
+    pub errors: Vec<Option<String>>,
+    /// The alternate crew prepare drew; null or empty when there is none.
+    pub crew: Option<String>,
+}
+
+/// The failover decision.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FailoverOutput {
+    /// Run the alternate attempt.
+    pub retry: bool,
+    /// The crew to run it on; null when `retry` is false.
+    pub crew: Option<String>,
+    /// The first attempt's failure code; null when it did not fail.
+    pub error_code: Option<&'static str>,
 }
 
 /// Result of checking one window.
@@ -466,6 +614,20 @@ pub enum ApplyStatus {
     RetryHeader,
     /// Retry the full window with a correction.
     RetryWindow,
+}
+
+impl ApplyStatus {
+    /// The status's wire name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Written => "written",
+            Self::Failed => "failed",
+            Self::RetryHeader => "retry_header",
+            Self::RetryWindow => "retry_window",
+        }
+    }
 }
 
 /// How a session answer fares under the retry rules. The status a retry
@@ -497,6 +659,16 @@ pub struct FailInput {
     /// `fan_in.errors`): null for a worker that succeeded or was skipped.
     #[serde(default)]
     pub errors: Vec<Option<String>>,
+    /// The alternate attempt's worker errors, when the first attempt timed
+    /// out and the other model was tried; its code is the failure's.
+    #[serde(default)]
+    pub alternate_errors: Vec<Option<String>>,
+    /// The crew the first attempt ran on, for the attempt report.
+    #[serde(default)]
+    pub crew: Option<String>,
+    /// The crew the alternate attempt ran on, for the attempt report.
+    #[serde(default)]
+    pub alternate_crew: Option<String>,
 }
 
 enum Preparation {
@@ -504,6 +676,47 @@ enum Preparation {
     NeedsModel,
     Settled(Box<PassPayload>),
     Window(Box<(Basis, Value)>),
+}
+
+/// The answers one apply checks, routed: the first model's answer, else
+/// the alternate model's, never both.
+struct Routed {
+    basis: Option<Basis>,
+    cursor: Cursor,
+    first: Option<SessionAnswer>,
+    header: Option<SessionHeader>,
+    retry_answer: Option<SessionAnswer>,
+    repair: bool,
+    previous_status: Option<ApplyStatus>,
+    correction: Option<String>,
+}
+
+/// Retry the same window once with the alternate crew when, and only when,
+/// the first attempt timed out and an alternate crew was drawn. Any other
+/// failure backs the session off as before.
+#[must_use]
+pub fn failover(input: FailoverInput) -> FailoverOutput {
+    let error_code = input
+        .errors
+        .into_iter()
+        .flatten()
+        .next()
+        .map(|error| model_code(None, Some(&error)));
+    let crew = input
+        .crew
+        .map(|crew| crew.trim().to_owned())
+        .filter(|crew| !crew.is_empty())
+        .filter(|_| error_code == Some("model_timeout"));
+    FailoverOutput {
+        retry: crew.is_some(),
+        crew: crew.as_deref().map(bounded_name),
+        error_code,
+    }
+}
+
+/// A crew or provider name echoed into a report, bounded.
+fn bounded_name(name: &str) -> String {
+    name.chars().take(64).collect()
 }
 
 /// The stable model code for an activity failure: an allowlisted
@@ -542,9 +755,22 @@ pub(crate) fn fail<E: PortError>(
     ctx: &Ctx<'_, E>,
     host: &Label,
     input: FailInput,
-) -> Result<Option<PassPayload>, PassRunError<E>> {
-    let Some(basis) = input.basis else {
-        return Ok(None);
+) -> Result<FailReport, PassRunError<E>> {
+    let FailInput {
+        basis,
+        error_code,
+        reason,
+        errors,
+        alternate_errors,
+        crew,
+        alternate_crew,
+    } = input;
+    let mut report = FailReport {
+        pass: None,
+        attempts: Vec::new(),
+    };
+    let Some(basis) = basis else {
+        return Ok(report);
     };
     let basis = basis.checked()?;
     let config = ctx.store.read().tags().config()?;
@@ -552,28 +778,54 @@ pub(crate) fn fail<E: PortError>(
         .redaction
         .redactor(&config)
         .map_err(PassRunError::Port)?;
-    let worker_error = input.errors.into_iter().flatten().next();
+    let first_error = errors.into_iter().flatten().next();
+    let alternate_error = alternate_errors.into_iter().flatten().next();
+    // The last attempt's failure is the window's: after a first-attempt
+    // timeout, the alternate model's.
     let code = model_code(
-        input.error_code.as_deref(),
-        worker_error.as_deref().or(input.reason.as_deref()),
+        error_code.as_deref(),
+        alternate_error
+            .as_deref()
+            .or(first_error.as_deref())
+            .or(reason.as_deref()),
     );
-    let failure = PassError::new(
-        code,
-        input
-            .reason
-            .or(worker_error)
-            .unwrap_or_else(|| "the model failed".into()),
-    );
-    if !record_failure(
+    // A first or alternate attempt is reported here, once; a correction or
+    // header attempt that returned nothing is reported by the final apply.
+    if crew.is_some() {
+        report.attempts.push(
+            ModelAttempt::new("first", crew.as_deref(), None)
+                .ended(model_code(None, first_error.as_deref())),
+        );
+    }
+    if alternate_crew.is_some() {
+        report.attempts.push(
+            ModelAttempt::new("alternate", alternate_crew.as_deref(), None)
+                .ended(model_code(None, alternate_error.as_deref())),
+        );
+    }
+    let reason = match (reason, first_error, alternate_error) {
+        (Some(reason), ..) => reason,
+        (None, Some(first), Some(alternate)) => format!(
+            "{}: {first}; then {}: {alternate}",
+            crew.as_deref().unwrap_or("first model"),
+            alternate_crew.as_deref().unwrap_or("alternate model"),
+        ),
+        (None, Some(error), None) | (None, None, Some(error)) => error,
+        (None, None, None) => "the model failed".into(),
+    };
+    let failure = PassError::new(code, reason);
+    let Some(retry_after) = record_failure(
         ctx,
         &basis.session_id,
         &basis.switch,
         basis.expected_updated,
         true,
         basis.failure_due(),
-    )? {
-        return Ok(None);
-    }
+        code,
+    )?
+    else {
+        return Ok(report);
+    };
     let job = new_job(
         ctx,
         host,
@@ -583,7 +835,10 @@ pub(crate) fn fail<E: PortError>(
         &redactor,
         &Tally::default(),
     );
-    Ok(Some(job.failure_payload(failure)))
+    let mut payload = job.failure_payload(failure);
+    payload.retry_after = Some(retry_after);
+    report.pass = Some(payload);
+    Ok(report)
 }
 
 /// The named sessions, resolved when asked.
@@ -755,7 +1010,12 @@ pub(crate) fn settle_only<E: PortError>(
         }
     }
     let remaining = cursor.pending() + pending;
-    let notices = if pending > 0 {
+    let deferred = if selection.sessions.is_empty() {
+        deferred(ctx)?
+    } else {
+        String::new()
+    };
+    let mut notices = if pending > 0 {
         let mut command = "orbit run job scribe-session-pass".to_owned();
         if !forced.is_empty() {
             command.push_str(&format!(" --input 'sessions={}'", json!(forced)));
@@ -764,12 +1024,17 @@ pub(crate) fn settle_only<E: PortError>(
     } else if passes.is_empty() {
         vec![if remaining == 0 {
             "no session pass is due".into()
-        } else {
+        } else if deferred.is_empty() {
             format!("{remaining} due session pass(es) waiting for retry backoff")
+        } else {
+            format!("{remaining} due session pass(es) waiting for retry backoff: {deferred}")
         }]
     } else {
         Vec::new()
     };
+    if !deferred.is_empty() && (pending > 0 || !passes.is_empty()) {
+        notices.push(format!("deferred by retry backoff: {deferred}"));
+    }
     Ok(PassReport {
         passes,
         remaining,
@@ -779,6 +1044,48 @@ pub(crate) fn settle_only<E: PortError>(
         persisted_targets: Vec::new(),
         memory_targets: Vec::new(),
     })
+}
+
+/// The switched-on sessions whose failures defer their next automatic pass,
+/// soonest retry first: each with its last error, failure count and retry
+/// time. Empty when none is deferred.
+fn deferred<E: PortError>(ctx: &Ctx<'_, E>) -> crate::Result<String> {
+    let read = ctx.store.read();
+    let control = read.sessions().control()?;
+    let failures = read.sessions().pass_failures()?;
+    let now = ctx.clock.now();
+    let mut waiting: Vec<(OffsetDateTime, &SessionId, &SessionControl)> = control
+        .sessions
+        .iter()
+        .filter(|(_, switch)| switch.on)
+        .filter_map(|(id, switch)| {
+            switch
+                .retry_after
+                .filter(|at| now < *at)
+                .map(|at| (at, id, switch))
+        })
+        .collect();
+    waiting.sort_by(|left, right| (left.0, left.1).cmp(&(right.0, right.1)));
+    let mut named: Vec<String> = waiting
+        .iter()
+        .take(MAX_DEFERRED_NAMED)
+        .map(|(at, id, switch)| {
+            let code = failures
+                .get(*id)
+                .map_or("failed", |failure| failure.code.as_str());
+            let at = at
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap_or_default();
+            format!(
+                "{id} {code} after {} failure(s), retry at {at}",
+                switch.consecutive_failures
+            )
+        })
+        .collect();
+    if waiting.len() > MAX_DEFERRED_NAMED {
+        named.push(format!("and {} more", waiting.len() - MAX_DEFERRED_NAMED));
+    }
+    Ok(named.join("; "))
 }
 
 fn prepare_one<E: PortError>(
@@ -958,7 +1265,9 @@ fn prepare_one<E: PortError>(
         Err(err) => {
             // A store or transcript error backs the session off like any
             // failed pass, so the next run moves on to the sessions after it.
-            if err.code != "record_changed" {
+            let retry_after = if err.code == "record_changed" {
+                None
+            } else {
                 record_failure(
                     ctx,
                     &id,
@@ -970,11 +1279,13 @@ fn prepare_one<E: PortError>(
                     } else {
                         FailureDue::MarkDue
                     },
-                )?;
-            }
+                    err.code,
+                )?
+            };
             result.cursor.remaining += 1;
             let mut payload = job.failure_payload(err);
             payload.windows = 0;
+            payload.retry_after = retry_after;
             result.settled.push(payload);
             result.cursor.advance();
         }
@@ -991,6 +1302,116 @@ pub(crate) fn apply<E: PortError>(
         basis,
         cursor,
         answer,
+        alternate_answer,
+        crew,
+        alternate_crew,
+        header,
+        retry_answer,
+        repair,
+        previous_status,
+        correction,
+    } = input;
+    // The first model's answer wins; the alternate's is read only when the
+    // first returned none, so the window commits at most one of them. The
+    // basis refuses a second commit of the same window either way.
+    let (first, answered_by, first_attempts) =
+        match (answer.and_then(ActivityAnswer::answered), alternate_answer) {
+            (Some((answer, invocation)), _) => (
+                Some(answer),
+                crew.clone(),
+                vec![ModelAttempt::new(
+                    "first",
+                    crew.as_deref(),
+                    Some(&invocation),
+                )],
+            ),
+            (None, alternate) => match alternate.and_then(ActivityAnswer::answered) {
+                Some((answer, invocation)) => (
+                    Some(answer),
+                    alternate_crew.clone(),
+                    vec![
+                        ModelAttempt::new("first", crew.as_deref(), None).ended("model_timeout"),
+                        ModelAttempt::new(
+                            "alternate",
+                            alternate_crew.as_deref(),
+                            Some(&invocation),
+                        ),
+                    ],
+                ),
+                None => (None, None, Vec::new()),
+            },
+        };
+    let header = header.and_then(ActivityAnswer::answered);
+    let retry_answer = retry_answer.and_then(ActivityAnswer::answered);
+    let mut stage_attempt = match previous_status {
+        Some(ApplyStatus::RetryWindow) if repair => Some(ModelAttempt::new(
+            "correction",
+            answered_by.as_deref(),
+            retry_answer.as_ref().map(|(_, invocation)| invocation),
+        )),
+        Some(ApplyStatus::RetryHeader) if repair => Some(ModelAttempt::new(
+            "header",
+            None,
+            header.as_ref().map(|(_, invocation)| invocation),
+        )),
+        _ => None,
+    };
+    let retried = retry_answer.is_some();
+    let compressed = header.is_some();
+    let mut output = apply_routed(
+        ctx,
+        host,
+        Routed {
+            basis,
+            cursor,
+            first,
+            header: header.map(|(header, _)| header),
+            retry_answer: retry_answer.map(|(answer, _)| answer),
+            repair,
+            previous_status,
+            correction,
+        },
+    )?;
+    let outcome = output.status.as_str();
+    output.attempts = if repair {
+        // The final apply reports only its own stage's attempt.
+        stage_attempt
+            .take()
+            .map(|attempt| {
+                let answered = match attempt.stage {
+                    "correction" => retried,
+                    _ => compressed,
+                };
+                if answered {
+                    attempt.ended(outcome)
+                } else {
+                    attempt
+                }
+            })
+            .into_iter()
+            .collect()
+    } else if output.status == ApplyStatus::Idle {
+        Vec::new()
+    } else {
+        let mut attempts = first_attempts;
+        if let Some(last) = attempts.last_mut() {
+            last.outcome = outcome;
+        }
+        attempts
+    };
+    output.answered_by = answered_by;
+    Ok(output)
+}
+
+fn apply_routed<E: PortError>(
+    ctx: &Ctx<'_, E>,
+    host: &Label,
+    input: Routed,
+) -> Result<ApplyOutput, PassRunError<E>> {
+    let Routed {
+        basis,
+        cursor,
+        first,
         header,
         retry_answer,
         repair,
@@ -1030,10 +1451,8 @@ pub(crate) fn apply<E: PortError>(
             "the pass cursor does not name the prepared session",
         ));
     }
-    let first = answer.and_then(ActivityAnswer::first);
-    let header = header.and_then(ActivityAnswer::first);
     let answer = if previous_status == Some(ApplyStatus::RetryWindow) {
-        retry_answer.and_then(ActivityAnswer::first)
+        retry_answer
     } else {
         first.clone()
     };
@@ -1074,15 +1493,17 @@ pub(crate) fn apply<E: PortError>(
             basis.expected_updated,
             true,
             basis.failure_due(),
+            "model_failed",
         )?;
         cursor.remaining += 1;
         cursor.advance();
         let reply = ApplyOutput::new(ApplyStatus::Failed, cursor);
-        return Ok(if recorded {
-            let payload = job.failure_payload(PassError::new(
+        return Ok(if let Some(retry_after) = recorded {
+            let mut payload = job.failure_payload(PassError::new(
                 "model_failed",
                 "the session distillation activity returned no answer",
             ));
+            payload.retry_after = Some(retry_after);
             reply.reported(payload, &mut job)
         } else {
             reply
@@ -1094,7 +1515,7 @@ pub(crate) fn apply<E: PortError>(
             // An explicit selection may start while not due. Keep that
             // obligation if the record changed in place. A different cursor
             // can mean another writer already finished the prepared window.
-            if !basis.switch.due
+            let retry_after = if !basis.switch.due
                 && previous.and_then(|record| record.scribed_through.as_ref())
                     == basis.expected_through.as_ref()
             {
@@ -1105,14 +1526,18 @@ pub(crate) fn apply<E: PortError>(
                     previous.map(|record| record.updated),
                     true,
                     basis.failure_due(),
-                )?;
-            }
+                    "record_changed",
+                )?
+            } else {
+                None
+            };
             cursor.remaining += 1;
             cursor.advance();
-            let payload = job.failure_payload(PassError::new(
+            let mut payload = job.failure_payload(PassError::new(
                 "record_changed",
                 "the session record or transcript changed since it was loaded",
             ));
+            payload.retry_after = retry_after;
             Ok(ApplyOutput::new(ApplyStatus::Failed, cursor).reported(payload, job))
         };
     // A store or transcript error fails the pass with its code and backs the
@@ -1121,19 +1546,22 @@ pub(crate) fn apply<E: PortError>(
                   job: &mut Job<'_, E>,
                   err: PassError|
      -> Result<ApplyOutput, PassRunError<E>> {
-        if !record_failure(
+        let Some(retry_after) = record_failure(
             ctx,
             id,
             &basis.switch,
             basis.expected_updated,
             true,
             basis.failure_due(),
-        )? {
+            err.code,
+        )?
+        else {
             return stale(cursor, job);
-        }
+        };
         cursor.remaining += 1;
         cursor.advance();
-        let payload = job.failure_payload(err);
+        let mut payload = job.failure_payload(err);
+        payload.retry_after = Some(retry_after);
         Ok(ApplyOutput::new(ApplyStatus::Failed, cursor).reported(payload, job))
     };
     if found.control.get(id) != Some(&basis.switch)
@@ -1250,19 +1678,22 @@ pub(crate) fn apply<E: PortError>(
             Ok(ApplyOutput::new(ApplyStatus::Written, cursor).reported(payload, &mut job))
         }
         Err(err) => {
-            if !record_failure(
+            let Some(retry_after) = record_failure(
                 ctx,
                 id,
                 &basis.switch,
                 basis.expected_updated,
                 true,
                 basis.failure_due(),
-            )? {
+                "session_answer_invalid",
+            )?
+            else {
                 return stale(cursor, &mut job);
-            }
+            };
             let reason = correction
                 .map_or_else(|| err.to_string(), |first| format!("{first}; retry: {err}"));
-            let payload = job.failure_payload(PassError::new("session_answer_invalid", reason));
+            let mut payload = job.failure_payload(PassError::new("session_answer_invalid", reason));
+            payload.retry_after = Some(retry_after);
             cursor.remaining += 1;
             cursor.advance();
             Ok(ApplyOutput::new(ApplyStatus::Failed, cursor).reported(payload, &mut job))
@@ -1270,7 +1701,10 @@ pub(crate) fn apply<E: PortError>(
     }
 }
 
-// A fallback retried after a commit or another failure cannot penalize it.
+/// Back the session off and keep `code` as its last error, in one write.
+/// Returns when the next automatic attempt may start, or `None` when the
+/// basis is no longer current: a fallback retried after a commit or another
+/// failure cannot penalize it.
 fn record_failure<E: PortError>(
     ctx: &Ctx<'_, E>,
     id: &SessionId,
@@ -1278,7 +1712,8 @@ fn record_failure<E: PortError>(
     expected_updated: Option<OffsetDateTime>,
     check_record: bool,
     due: FailureDue,
-) -> crate::Result<bool> {
+    code: &str,
+) -> crate::Result<Option<OffsetDateTime>> {
     ctx.store.write(|tx| {
         let mut loaded = tx.sessions().loaded()?;
         if loaded.control.get(id) != Some(expected_switch)
@@ -1292,18 +1727,23 @@ fn record_failure<E: PortError>(
                     .map(|record| record.updated)
                     != expected_updated)
         {
-            return Ok(false);
+            return Ok(None);
         }
         let now = ctx.clock.now();
-        tx.sessions().change_control(|state| match due {
-            FailureDue::MarkDue => control::fail(state, id, now),
-            FailureDue::ProbeAgain => {
-                if let Some(switch) = state.sessions.get_mut(id) {
-                    control::back_off(switch, now);
+        let mut retry_after = None;
+        tx.sessions().change_control(|state| {
+            match due {
+                FailureDue::MarkDue => control::fail(state, id, now),
+                FailureDue::ProbeAgain => {
+                    if let Some(switch) = state.sessions.get_mut(id) {
+                        control::back_off(switch, now);
+                    }
                 }
             }
+            retry_after = state.sessions.get(id).and_then(|switch| switch.retry_after);
         })?;
-        Ok(true)
+        tx.sessions().record_pass_failure(id, code, now)?;
+        Ok(Some(retry_after.unwrap_or(now)))
     })
 }
 

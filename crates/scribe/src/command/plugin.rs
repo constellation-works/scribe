@@ -22,6 +22,7 @@
 //! call writes is known only once the envelope is read (4_decisions.md).
 
 use clap::{Args, Subcommand};
+use scribe_core::app::session::{CrewDraw, CrewPool, FailoverInput, failover};
 use scribe_core::composition::{self, Context};
 use serde::Deserialize;
 use serde_json::Value;
@@ -55,10 +56,11 @@ const MAX_ENVELOPE: u64 = 1024 * 1024;
 /// The verbs `call` serves, in the manifest's order. Keep it in step with the
 /// `match` in [`call`]; a test calls each one and the plugin tests compare it
 /// with `plugin.yaml` and every job's tool names.
-const SERVED_VERBS: [&str; 14] = [
+const SERVED_VERBS: [&str; 15] = [
     "session-pass-prepare",
     "session-pass-apply",
     "session-pass-fail",
+    "session-pass-failover",
     "session-catalog-begin",
     "session-rebuild-prepare",
     "session-rebuild-apply",
@@ -214,6 +216,7 @@ fn call(raw: &[u8]) -> PluginReply {
         | "session-rebuild-prepare"
         | "session-rebuild-apply"
         | "session-rebuild-finish" => session_pass(verb, envelope.input, &envelope.context.config),
+        "session-pass-failover" => session_pass_failover(envelope.input),
         "consistency-scan" => consistency_scan(&envelope.input, &envelope.context.config),
         "memory-refresh-prepare" => {
             memory_refresh_prepare(&envelope.input, &envelope.context.config)
@@ -379,7 +382,58 @@ fn crew_or<'a>(config: &'a Value, key: &str, default: &'a str) -> &'a str {
         .unwrap_or(default)
 }
 
+/// The `session_distill_crews` pool, or `None` when it is unset or empty
+/// and the single `session_distill_crew` distills every window.
+fn distill_pool(config: &Value) -> Result<Option<CrewPool>, PluginReply> {
+    let refuse = |reason: &str| {
+        failure(
+            "not_configured",
+            format!(
+                "set [plugins.scribe] session_distill_crews to [] or a crew pool such as [\"haiku:50\", \"luna:50\"]: {reason}"
+            ),
+            false,
+        )
+    };
+    let entries = match config.get("session_distill_crews") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| entry.as_str().map(str::to_owned))
+            .collect::<Option<Vec<String>>>()
+            .ok_or_else(|| refuse("each entry is a string"))?,
+        Some(_) => return Err(refuse("the setting is a list of strings")),
+    };
+    CrewPool::parse(&entries).map_err(|reason| refuse(&reason))
+}
+
+/// Whether a window whose first attempt failed retries once on the
+/// alternate crew: a pure decision, no store access.
+fn session_pass_failover(input: Value) -> PluginReply {
+    let input = if input.is_null() {
+        serde_json::json!({})
+    } else {
+        input
+    };
+    match serde_json::from_value::<FailoverInput>(input) {
+        Ok(input) => PluginReply::Data(serde_json::json!(failover(input))),
+        Err(error) => failure(
+            "invalid_input",
+            format!("session-pass-failover input: {error}"),
+            false,
+        ),
+    }
+}
+
 fn session_pass(verb: &str, input: Value, config: &Value) -> PluginReply {
+    let prepare = verb == "session-pass-prepare" || verb == "session-rebuild-prepare";
+    let pool = if prepare {
+        match distill_pool(config) {
+            Ok(pool) => pool,
+            Err(reply) => return reply,
+        }
+    } else {
+        None
+    };
     let mut input = if input.is_null() {
         serde_json::json!({})
     } else {
@@ -426,9 +480,21 @@ fn session_pass(verb: &str, input: Value, config: &Value) -> PluginReply {
             failure(code, message, false)
         }
         Ok(mut value) => {
-            if verb == "session-pass-prepare" || verb == "session-rebuild-prepare" {
-                for key in ["session_distill_crew", "session_header_crew"] {
-                    value[key] = Value::String(crew_setting(config, key).to_owned());
+            if prepare {
+                // Each window draws from the pool on its own sealed basis, so
+                // a replayed prepare draws the same crews.
+                let draw = pool.as_ref().map_or_else(
+                    || CrewDraw {
+                        first: crew_setting(config, "session_distill_crew").to_owned(),
+                        alternate: None,
+                    },
+                    |pool| pool.draw(&value["basis"].to_string()),
+                );
+                value["session_distill_crew"] = Value::String(draw.first);
+                value["session_header_crew"] =
+                    Value::String(crew_setting(config, "session_header_crew").to_owned());
+                if verb == "session-pass-prepare" {
+                    value["session_distill_alternate_crew"] = serde_json::json!(draw.alternate);
                 }
             }
             PluginReply::Data(value)

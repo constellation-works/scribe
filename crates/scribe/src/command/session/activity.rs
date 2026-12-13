@@ -131,6 +131,7 @@ pub(super) fn output(written: ActivityWritten) -> Output {
         },
     )
     .with_number(view.number)
+    .with_pass_failure(view.pass_failure.as_ref())
     .with_log(&view.record.log);
     Output::Written {
         record: Record::Session(Box::new(payload)),

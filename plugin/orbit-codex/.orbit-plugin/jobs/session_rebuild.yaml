@@ -62,7 +62,7 @@ spec:
               max_workers: 1
               worker:
                 id: distill_window
-                timeout_seconds: 300
+                timeout_seconds: 360
                 when: "{{ item }} == true && {{ steps.prepare.output.needs_model }} == true"
                 target: activity:scribe_session_distill
                 default_input:
@@ -90,7 +90,7 @@ spec:
               max_workers: 1
               worker:
                 id: compress_header
-                timeout_seconds: 300
+                timeout_seconds: 360
                 when: "{{ item }} == true && {{ steps.apply.output.status }} == retry_header"
                 target: activity:scribe_session_header_compress
                 default_input:
@@ -105,7 +105,7 @@ spec:
               max_workers: 1
               worker:
                 id: distill_corrected_window
-                timeout_seconds: 300
+                timeout_seconds: 360
                 when: "{{ item }} == true && {{ steps.apply.output.status }} == retry_window"
                 target: activity:scribe_session_distill
                 default_input:

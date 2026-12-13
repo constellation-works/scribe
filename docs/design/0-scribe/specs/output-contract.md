@@ -324,6 +324,14 @@ for compatibility; `summary`, `goals`, and `next` are model-written.
 `links` and `children` were added with session links (store format 3);
 every other field is unchanged.
 
+Database version 25 adds `failures` (the switch's consecutive pass
+failures, `0` without a switch), `retry_after` (the automatic retry time
+while `failures` is above zero, else `null`), and `last_error` and
+`last_failed` (the stable code and time of the latest failed pass while
+`failures` is above zero, else `null`), after `due`. The `session show`
+table detail prints `failures  <n>, last <code> at <time>` and `retry after
+<time>` lines only for a failing session.
+
 Store format 6 adds `rebuilt_by` (`null` or `{kind, name}`): the agent whose
 `--author` ran the `session rebuild` that wrote the record. It is in `--json`
 only; the table view does not print it.
@@ -1072,7 +1080,9 @@ or message yet; still due) or `failed` (the previous record kept with retry
 backoff; catch-up failures leave the hook's flag clear);
 `error_code` is a stable code or `null`; `error` is present only on a failed
 pass and contains its store-redacted reason, flattened to one line and cut to
-at most 300 characters; `passes` is the record's pass
+at most 300 characters; `retry_after` (added with database version 25) is
+present only on a failed pass that recorded backoff, the time automatic
+retries resume; `passes` is the record's pass
 count (successful record updates, one per window), or `null` on failure
 or without a record; `windows` is the number of successfully persisted
 windows for this session in this invocation (including progress before a
@@ -1163,7 +1173,11 @@ Plain and table
 print one row per pass (`session result error_code passes dropped_terms`);
 with nothing due stdout is empty, stderr says `no session pass is due` and
 the exit is 0. If all due sessions are waiting for backoff, `passes` is
-empty, `remaining` counts them, and stderr names the retry wait. Automatic
+empty, `remaining` counts them, and stderr names the retry wait:
+`<n> due session pass(es) waiting for retry backoff: <id> <code> after <n>
+failure(s), retry at <time>; ...` (at most five named, earliest retry first;
+`and <n> more` for the rest). When other passes were reported or windows are
+ready, the same list follows as a `deferred by retry backoff: ...` notice. Automatic
 retries wait 5, 10, 20, 40, then at most 60 minutes; `--session <id>` ignores
 backoff. When any pass failed, the report is printed as usual and,
 on writable stdout, the run then exits 1 with `session_pass_failed` on stderr, `error: <n>
@@ -1428,7 +1442,7 @@ Removed with `scribe question ask` and the Orbit tool `scribe.ask`
 `scribe plugin call` reads Orbit's exec envelope (`{"schema_version": 1,
 "tool": "scribe.<verb>", "input", "context": {"config": {"root",
 "transcripts", "codex_home", "antigravity_home", "group_summary_crew", "portrait_crew",
-"profile_refresh_crew", "session_distill_crew", "session_header_crew"}, …}}`) on stdin and prints exactly one
+"profile_refresh_crew", "session_distill_crew", "session_distill_crews", "session_header_crew"}, …}}`) on stdin and prints exactly one
 compact line, in every mode, then exits 0. The envelope is read up to 1 MiB
 (1,048,576 bytes), for every plugin tool. A larger stdin is refused before it
 is parsed or dispatched with the reply `{"ok": false, "error": {"code":
@@ -1436,7 +1450,7 @@ is parsed or dispatched with the reply `{"ok": false, "error": {"code":
 false}}` and exit 0; unlike `memory apply`, this is not a usage error. Exactly
 1 MiB is read in full. The plugin tools are
 `scribe.session-pass-prepare`, `scribe.session-pass-apply`,
-`scribe.session-pass-fail`, `scribe.session-catalog-begin`,
+`scribe.session-pass-fail`, `scribe.session-pass-failover`, `scribe.session-catalog-begin`,
 `scribe.session-rebuild-prepare`, `scribe.session-rebuild-apply`,
 `scribe.session-rebuild-finish`, `scribe.consistency-scan`,
 `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply`,
@@ -1522,10 +1536,22 @@ the plugin in the step payloads below.
 **Session-pass steps.** Prepare takes optional `sessions`, `resolve`,
 `max_sessions`, `deadline_epoch_s`, `progress` and `catalog`. It returns
 `done`, `needs_model`, `settled`, `cursor`, `basis` and `window_request`. The
-plugin also returns the configured crew names (`session_distill_crew` and
-`session_header_crew`). Apply takes `basis`, `cursor`
-and `answer` and returns `status`, `cursor`, `pass`, `error_code`,
-`correction`, `header_request` and `window_request`. A retry forwards the
+plugin also returns the crew names (`session_distill_crew`, drawn for the
+window from `session_distill_crews` when that pool is set, and
+`session_header_crew`) and `session_distill_alternate_crew` (another crew of
+the pool, or `null` without one). A `session_distill_crews` value that is not
+an array of strings or not a valid pool is refused as `not_configured`.
+`scribe.session-pass-failover` takes `errors` (the first attempt's fan-in
+errors) and `crew` (the alternate) and returns `{retry, crew, error_code}`:
+`retry` is `true`, with `error_code` `model_timeout`, only when the first
+error is a wall-clock timeout and `crew` is not blank; it writes nothing.
+Apply takes `basis`, `cursor`, `answer` and optional `alternate_answer`,
+`crew` and `alternate_crew`, and returns `status`, `cursor`, `pass`, `error_code`,
+`correction`, `header_request`, `window_request`, `answered_by` (the crew
+whose answer it checked, or `null`) and `attempts`: one `{stage, crew,
+provider, duration_ms, outcome}` per model attempt it saw, `stage` `first`,
+`alternate`, `correction` or `header`, `outcome` the status that answer
+reached or a model code (`no_answer` when the attempt returned nothing). A retry forwards the
 first status as `previous_status`, the correction, and `repair: true`.
 For `retry_header`, supply the original `answer` and the compressed
 `header`. For `retry_window`, supply `retry_answer`. Unused request and
@@ -1550,10 +1576,13 @@ run's first window always starts, and catalog mode sets no automatic start
 deadline so only `deadline_epoch_s` can stop it starting. The CLI's
 `session pass-prepare` and `session pass-apply` exchange those JSON payloads
 directly. The failure tool receives the prepared `basis`, optional
-`error_code`, `reason` and the fan-in's `errors`. It records backoff only when
+`error_code`, `reason`, the fan-in's `errors`, and the alternate attempt's
+`alternate_errors`, `crew` and `alternate_crew`; the last attempt's error
+chooses the code. It returns `attempts` as apply does. It records backoff only when
 the basis still names a switched-on, unforgotten session whose record revision
 is unchanged; a null `basis` (no activity was pending) or a stale basis (the
-switch or record moved on) writes no backoff and returns `{"pass": null}`.
+switch or record moved on) writes no backoff and returns `{"pass": null, "attempts": [...]}`.
+Every recorded failure also stores the session's last error code and time.
 Otherwise it returns `{"pass": <pass>}` whose `error_code` is `model_timeout`,
 `model_unavailable`, `model_malformed` or `model_failed`. With `abort: true`
 and a recorded pass it instead answers a plugin error with that model code,

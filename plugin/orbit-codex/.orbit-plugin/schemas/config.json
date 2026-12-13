@@ -41,6 +41,16 @@
       "minLength": 1,
       "description": "Orbit crew for session window distillation. Defaults to haiku."
     },
+    "session_distill_crews": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 72
+      },
+      "description": "Weighted Orbit crew pool for session window distillation, as [\"haiku:50\", \"luna:50\"] or bare crew names (equal weights). Each window draws its first crew by weight; after a first-attempt timeout it retries once on another crew from the pool. Empty uses session_distill_crew alone."
+    },
     "session_header_crew": {
       "type": "string",
       "minLength": 1,

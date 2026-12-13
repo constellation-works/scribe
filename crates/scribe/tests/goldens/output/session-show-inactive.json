@@ -28,6 +28,10 @@
   "next": "",
   "on": false,
   "due": false,
+  "failures": 0,
+  "last_error": null,
+  "last_failed": null,
+  "retry_after": null,
   "active": false,
   "keep_active": false,
   "active_change": {

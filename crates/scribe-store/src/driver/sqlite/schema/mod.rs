@@ -17,7 +17,7 @@ use document::{V5, V7, V17};
 use group::V13;
 use memory::V2;
 use meta::migrate_v1;
-use session::{V3, V4, V8, V10};
+use session::{V3, V4, V8, V10, V25};
 
 /// The schema, one step per `user_version`: step `n` (1-based) moves the
 /// database from version `n - 1` to `n`. Append only; never edit a shipped
@@ -50,4 +50,5 @@ pub(super) const MIGRATIONS: &[Step] = &[
     Step::function(memory::migrate_v22),
     Step::function(meta::migrate_v23),
     Step::sql(session::V24),
+    Step::sql(V25),
 ];

@@ -7,6 +7,10 @@ trigger:
   cron: "*/5 * * * *"
   missed_run: skip
 target: job:scribe-session-pass
+# The timeout covers the job's 90-second loop gate plus one window whose
+# every step runs to its limit (31 minutes): the 360-second workers of the
+# first crew, the alternate crew after a timeout, the header compression
+# and the correction, and the 60-second tool steps.
 policy:
-  timeout_minutes: 6
+  timeout_minutes: 35
   overlap: forbid
