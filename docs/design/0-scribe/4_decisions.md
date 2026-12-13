@@ -5343,7 +5343,7 @@ chat.
 
 **Code anchors:** `crates/scribe-store/src/contract/session.rs` (`set_aliases`); `docs/design/0-scribe/specs/output-contract.md` (group and session ids)
 
-Daniel chose “Yes, s-<n> alias for open-item-7” after asking “can we only show first n letters of the session_id column?”. Piped session ids, the session-start brief and group show use the stable `s-<n>` where a sessions row exists; otherwise they use the shortest unique prefix of at least eight characters. JSON and stored references retain the full provider id. This supersedes our earlier reading of STD-01@2 §R15 for piped session ids: the accepted alias is a complete, stable identifier, and keeps agent output concise.
+Daniel chose “Yes, s-<n> alias for open-item-7” after asking “can we only show first n letters of the session_id column?”. Piped session ids, the session-start brief and group show use the stable `s-<n>` where a sessions row exists; otherwise they use the shortest unique prefix of at least eight characters, extended when it parses as a numeric alias (`s-<n>`) until it no longer parses as an alias, or the full provider id is reached, because row numbers resolve before prefixes. JSON and stored references retain the full provider id. This supersedes our earlier reading of STD-01@2 §R15 for piped session ids: the accepted alias is a complete, stable identifier, and keeps agent output concise.
 
 Alternative: show the first n letters of the provider id, which is what Daniel
 first asked. Not chosen: Daniel accepted the `s-<n>` alias instead.
