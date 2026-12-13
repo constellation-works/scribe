@@ -7,6 +7,33 @@ description: Reads recorded preferences and opted-in session history with citati
 Read the human's recorded preferences and session history with verbatim citations.
 Use scribe for attributed records and session capture.
 
+## When to suggest a Scribe action
+
+- After answering the current ask, offer at most one brief suggestion when the
+  user clearly signals a recurring need. Give the reason in their terms; don't
+  pitch features or interrupt. Skip low-signal cues, duplicates, and anything
+  already saved, answered or declined.
+- Match the cue to one action: a repeated correction may merit a preference at
+  its exact scope; a settled choice may need a source-backed decision in its
+  proper home; trouble recalling why calls for a cited history search; a
+  question they want to revisit may merit an open item; a clear continuity
+  need may merit a handoff.
+- For searchable session history or shared work across sessions, explain the
+  opt-in catalog or group path. Keep tentative ideas tentative, and leave Orbit
+  decision requests and open proposals in their existing review flow.
+
+Positive: “You’ve asked for light mode by default across these sites. Should I
+save that as a project preference?”
+
+Counterexample: “Use a table for this comparison.” Just follow the one-off
+formatting request.
+
+- A suggestion authorizes no write or capture. Never infer or write a user
+  preference or memory, change session or group capture, or settle a proposal.
+  The session pass captures only opted-in sessions. Preserve the existing
+  quote, author, privacy and redaction rules. When the human explicitly asks for
+  an action, follow its normal procedure without asking again.
+
 Use the installed `scribe` binary. The store is `$SCRIBE_ROOT`, otherwise
 `~/.scribe`. Pass `--root <directory>` to select a different store explicitly.
 `--provider` selects the transcript provider for hooks, discovery and
