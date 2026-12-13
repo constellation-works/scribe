@@ -124,6 +124,17 @@ fn job(
     fixture: &Fixture,
     config: &Value,
     selection: Value,
+    model: impl FnMut(&str, &Value) -> Reply,
+) -> Vec<Iteration> {
+    job_with_draw(fixture, config, selection, None, model)
+}
+
+/// Optionally control the two-crew draw to exercise each routing direction.
+fn job_with_draw(
+    fixture: &Fixture,
+    config: &Value,
+    selection: Value,
+    draw: Option<(&str, &str)>,
     mut model: impl FnMut(&str, &Value) -> Reply,
 ) -> Vec<Iteration> {
     let skipped = || (json!([null, null]), json!([null, null]));
@@ -133,9 +144,13 @@ fn job(
     for _ in 0..25 {
         let mut input = selection.clone();
         input["progress"] = progress.clone();
-        let prepare = tool(fixture, config, "session-pass-prepare", input);
+        let mut prepare = tool(fixture, config, "session-pass-prepare", input);
         if prepare["done"] == true {
             break;
+        }
+        if let Some((first, other)) = draw {
+            prepare["session_distill_crew"] = json!(first);
+            prepare["session_distill_alternate_crew"] = json!(other);
         }
         let needs_model = prepare["needs_model"] == true;
         let mut calls = Vec::new();
@@ -466,23 +481,26 @@ fn assert_complete_and_matches_reference(
 
 #[test]
 fn a_timed_out_first_attempt_commits_on_the_other_crew_in_both_directions() {
-    // Weights that all but fix the first crew, so each direction is driven:
-    // the first crew times out on every window and the other one answers.
-    for (crews, first, other) in [
-        (["haiku:1000000", "luna:1"], "haiku", "luna"),
-        (["haiku:1", "luna:1000000"], "luna", "haiku"),
-    ] {
+    // Drive both legal draws explicitly: the first crew times out on every
+    // window and the other one answers, regardless of the actual draw.
+    for (first, other) in [("haiku", "luna"), ("luna", "haiku")] {
         let fixture = Fixture::new();
         small_windows(&fixture);
         let ids = history(&fixture, ID, "s", 12);
-        let config = config(&fixture, &crews);
-        let iterations = job(&fixture, &config, json!({}), |crew, request| {
-            if crew == first {
-                Reply::Timeout
-            } else {
-                Reply::Answer(reference(request), 290_000)
-            }
-        });
+        let config = config(&fixture, &["haiku:50", "luna:50"]);
+        let iterations = job_with_draw(
+            &fixture,
+            &config,
+            json!({}),
+            Some((first, other)),
+            |crew, request| {
+                if crew == first {
+                    Reply::Timeout
+                } else {
+                    Reply::Answer(reference(request), 290_000)
+                }
+            },
+        );
         let windows: Vec<&Iteration> = iterations.iter().filter(|it| it.written()).collect();
         assert!(windows.len() >= 4, "a long history takes many windows");
         for window in &windows {
