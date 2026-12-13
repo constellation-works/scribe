@@ -182,6 +182,10 @@ pub enum Settle {
     /// (2_design.md §15.7). The store applies it
     /// (`ProposalVerbs::settle` in scribe-core).
     ForgetSession(SessionId),
+    /// Try the literal dotted selector first, then its punctuation-free form.
+    ForgetSessionDotted(SessionId, SessionId),
+    /// A dotted session selector that could also be a punctuated entry id.
+    ForgetEntryDotted(SessionId, EntryId),
 }
 
 impl Settle {
@@ -191,7 +195,8 @@ impl Settle {
         match self {
             Self::Approve(id) | Self::Reject(id) => id.to_string(),
             Self::Retire(id) | Self::Forget(id) => id.to_string(),
-            Self::ForgetSession(id) => id.to_string(),
+            Self::ForgetSession(id) | Self::ForgetSessionDotted(id, _) => id.to_string(),
+            Self::ForgetEntryDotted(id, _) => id.to_string(),
         }
     }
 }
@@ -498,10 +503,11 @@ fn parse(line: u32, said: &str) -> Option<Parsed> {
         return refuse(Refusal::MarkerNotOnEntry);
     }
     let verb = first.to_lowercase();
-    let id = match body.as_slice() {
-        [_, id] => id.trim_end_matches(['.', '!', ',', ';']),
+    let raw_id = match body.as_slice() {
+        [_, id] => id.trim_end_matches(['!', ',', ';']),
         _ => "",
     };
+    let id = raw_id.trim_end_matches('.');
     let action = match verb.as_str() {
         "approve" | "reject" => id.parse::<ProposalId>().ok().map(|id| {
             if verb == "approve" {
@@ -510,7 +516,32 @@ fn parse(line: u32, said: &str) -> Option<Parsed> {
                 Settle::Reject(id)
             }
         }),
-        "forget" if session_id(id).is_some() => session_id(id).map(Settle::ForgetSession),
+        "forget" if session_id(id).is_some() => session_id(id).map(|short| {
+            if raw_id != id
+                && let Ok(literal) = raw_id.parse()
+            {
+                return Settle::ForgetSessionDotted(literal, short);
+            }
+            Settle::ForgetSession(short)
+        }),
+        "forget"
+            if raw_id != id
+                && is_numeric_prefixed_session_prefix(raw_id)
+                && id.parse::<EntryId>().is_ok() =>
+        {
+            raw_id
+                .parse()
+                .ok()
+                .zip(id.parse().ok())
+                .map(|(session, entry)| Settle::ForgetEntryDotted(session, entry))
+        }
+        "forget"
+            if raw_id != id
+                && is_numeric_prefixed_session_prefix(raw_id)
+                && id.parse::<EntryId>().is_err() =>
+        {
+            raw_id.parse().ok().map(Settle::ForgetSession)
+        }
         _ => id.parse::<EntryId>().ok().map(|id| {
             if verb == "retire" {
                 Settle::Retire(id)
