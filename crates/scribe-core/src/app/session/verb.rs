@@ -90,6 +90,7 @@ pub trait SessionVerbs {
         child: &SessionId,
         selection: HandoffSelection<'_>,
         now: OffsetDateTime,
+        provider: Provider,
     ) -> Result<Option<(String, bool)>>;
 
     /// Set one user-specified session record field, `title` or `project`,
@@ -209,6 +210,7 @@ impl SessionVerbs for Store {
         child: &SessionId,
         selection: HandoffSelection<'_>,
         now: OffsetDateTime,
+        provider: Provider,
     ) -> Result<Option<(String, bool)>> {
         if continuation_entry(self, selection)?.is_none() {
             return Ok(None);
@@ -230,7 +232,7 @@ impl SessionVerbs for Store {
                 &link,
                 control::LinkSwitch::Inherit,
                 now,
-                Provider::ClaudeCode,
+                provider,
             )?;
             Ok(Some((entry.content, linked.added)))
         })

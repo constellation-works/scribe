@@ -27,6 +27,7 @@ impl Fixture {
 
 /// One conversation log under the default `~/.gemini/antigravity` root.
 pub(super) struct Agy {
+    id: String,
     pub(super) path: PathBuf,
     pub(super) cwd: PathBuf,
     rows: Vec<Value>,
@@ -34,15 +35,20 @@ pub(super) struct Agy {
 
 impl Agy {
     pub(super) fn new(fixture: &Fixture) -> Self {
+        Self::new_for_session(fixture, ID)
+    }
+
+    pub(super) fn new_for_session(fixture: &Fixture, id: &str) -> Self {
         let dir = fixture
             .home()
             .join(".gemini/antigravity/brain")
-            .join(ID)
+            .join(id)
             .join(".system_generated/logs");
         fixture.create_private_dir_all(&dir);
         let cwd = fixture.elsewhere("work/scribe");
         std::fs::create_dir_all(&cwd).unwrap();
         Self {
+            id: id.to_owned(),
             path: dir.join("transcript_full.jsonl"),
             cwd,
             rows: Vec::new(),
@@ -69,7 +75,7 @@ impl Agy {
     /// The payload every Antigravity hook receives, for `event`.
     pub(super) fn payload(&self, event: &str, last: &str) -> Value {
         json!({
-            "conversationId": ID,
+            "conversationId": self.id,
             "workspacePaths": [self.cwd],
             "transcriptPath": self.path,
             "artifactDirectoryPath": self.cwd.join("artifacts"),

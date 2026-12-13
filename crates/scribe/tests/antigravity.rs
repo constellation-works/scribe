@@ -20,6 +20,108 @@ use crate::support::command::Text;
 use subject::*;
 use support::text;
 
+const CONTINUE_BODY: &str = concat!(
+    "## State\n",
+    "Paused before release.\n",
+    "## In flight\n",
+    "(none)\n",
+    "## Next\n",
+    "Run the verification suite.\n",
+    "## Waiting on you\n",
+    "(none)\n",
+    "## Do not touch\n",
+    "(none)\n",
+    "## Pointers\n",
+    "(none)",
+);
+
+fn add_continue_handoff(fixture: &support::Fixture, parent: &str) {
+    let related = format!("session:{parent}");
+    let added = fixture.check(
+        &[
+            "entry",
+            "add",
+            "--tag",
+            "handoff",
+            "--author",
+            "antigravity-test",
+            "--project",
+            "scribe",
+            "--related",
+            related.as_str(),
+            "--mode",
+            "continue",
+            "--quote",
+            "hand this session off",
+            CONTINUE_BODY,
+        ],
+        Text,
+    );
+    assert!(added.contains("handoff-1"), "{added}");
+}
+
+fn set_agy_switch(fixture: &support::Fixture, agy: &mut Agy, on: bool) {
+    for line in if on {
+        &["/scribe on"][..]
+    } else {
+        &["/scribe on", "/scribe off"][..]
+    } {
+        agy.typed(line);
+        agy.write();
+        let reply = Agy::hook(fixture, "user-prompt-submit", &agy.invocation(line, 1));
+        assert_eq!(reply["terminationBehavior"], "terminate", "{line}: {reply}");
+    }
+}
+
+fn set_claude_switch_on(fixture: &support::Fixture) {
+    let session = "5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f";
+    let project = fixture.home().join(".claude/projects/-work-scribe");
+    fixture.create_private_dir_all(&project);
+    let transcript = project.join(format!("{session}.jsonl"));
+    let rows = [
+        json!({"type": "session-owner", "sessionId": session}),
+        json!({
+            "type": "user", "uuid": "u-cross-provider-on", "sessionId": session,
+            "timestamp": "2026-12-13T12:00:00Z",
+            "message": {"role": "user", "content": "/scribe on"}
+        }),
+        json!({
+            "type": "assistant", "uuid": "a-cross-provider-on", "sessionId": session,
+            "timestamp": "2026-12-13T12:00:01Z",
+            "message": {"role": "assistant", "content": [{"type": "text", "text": "Noted."}]}
+        }),
+    ];
+    std::fs::write(
+        &transcript,
+        rows.iter()
+            .map(|row| format!("{row}\n"))
+            .collect::<String>(),
+    )
+    .unwrap();
+    support::make_private(&transcript);
+    let cwd = fixture.elsewhere("work/scribe");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let payload = json!({
+        "session_id": session,
+        "transcript_path": transcript,
+        "cwd": cwd,
+        "permission_mode": "default",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "/scribe on"
+    });
+    let output = support::command::Input::Cli(&["hook", "user-prompt-submit"]).run(
+        fixture,
+        &[],
+        Success.stdin(payload.to_string().as_bytes()),
+    );
+    let reply: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(reply["decision"], "block", "{reply}");
+    assert_eq!(
+        support::control(&fixture.root())["sessions"][session]["provider"],
+        "claude-code"
+    );
+}
+
 #[test]
 fn session_start_never_prints_the_start_lines_and_prints_an_empty_object_without_a_brief() {
     let fixture = support::Fixture::new();
@@ -201,6 +303,121 @@ fn successful_continue_injects_system_message_without_terminating() {
 
     let again = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 2));
     assert_eq!(again, json!({}));
+}
+
+#[test]
+fn continue_inherits_and_preserves_antigravity_switch_states() {
+    for (parent_on, child_on) in [
+        (None, None),
+        (Some(true), None),
+        (Some(false), None),
+        (Some(true), Some(false)),
+        (Some(false), Some(true)),
+    ] {
+        let fixture = support::Fixture::new();
+        let parent_id = "11111111-2222-4333-8444-555555555555";
+        let child_id = "22222222-3333-4444-8555-666666666666";
+        let mut parent = Agy::new_for_session(&fixture, parent_id);
+        parent.typed("Please hand this session off to the next agent.");
+        parent.write();
+        if let Some(on) = parent_on {
+            set_agy_switch(&fixture, &mut parent, on);
+        }
+        add_continue_handoff(&fixture, parent_id);
+
+        let mut child = Agy::new_for_session(&fixture, child_id);
+        if let Some(on) = child_on {
+            set_agy_switch(&fixture, &mut child, on);
+        }
+        let line = "/scribe continue handoff-1";
+        child.typed(line);
+        child.write();
+        let reply = Agy::hook(&fixture, "user-prompt-submit", &child.invocation(line, 1));
+        assert!(reply.get("terminationBehavior").is_none(), "{reply}");
+        assert!(
+            reply["injectSteps"][0].get("errorMessage").is_none(),
+            "{reply}"
+        );
+        assert!(
+            injected_system(&reply).contains("Paused before release."),
+            "{reply}"
+        );
+
+        let state = support::control(&fixture.root());
+        let child_state = &state["sessions"][child_id];
+        assert_eq!(child_state["provider"], "antigravity", "{state}");
+        assert_eq!(
+            child_state["on"],
+            child_on.or(parent_on).unwrap_or(false),
+            "parent={parent_on:?}, child={child_on:?}: {state}"
+        );
+        assert_eq!(
+            child_state["pending_links"].as_array().unwrap().len(),
+            1,
+            "{state}"
+        );
+        assert_eq!(
+            child_state["pending_links"][0]["type"], "continues",
+            "{state}"
+        );
+        assert_eq!(
+            child_state["pending_links"][0]["session"], parent_id,
+            "{state}"
+        );
+        if let Some(on) = parent_on {
+            let parent_state = &state["sessions"][parent_id];
+            assert_eq!(parent_state["provider"], "antigravity", "{state}");
+            assert_eq!(parent_state["on"], on, "{state}");
+        }
+    }
+}
+
+#[test]
+fn continue_still_refuses_switches_owned_by_another_provider() {
+    for foreign_switch in ["parent", "child"] {
+        let fixture = support::Fixture::new();
+        const CLAUDE_SESSION: &str = "5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f";
+        let (parent_id, child_id) = if foreign_switch == "parent" {
+            (CLAUDE_SESSION, "22222222-3333-4444-8555-666666666666")
+        } else {
+            ("11111111-2222-4333-8444-555555555555", CLAUDE_SESSION)
+        };
+        let mut parent = Agy::new_for_session(&fixture, parent_id);
+        parent.typed("Please hand this session off to the next agent.");
+        parent.write();
+        add_continue_handoff(&fixture, parent_id);
+
+        let mut child = Agy::new_for_session(&fixture, child_id);
+        let line = "/scribe continue handoff-1";
+        child.typed(line);
+        child.write();
+        set_claude_switch_on(&fixture);
+        let before = support::control(&fixture.root());
+
+        let reply = Agy::hook(&fixture, "user-prompt-submit", &child.invocation(line, 1));
+        if foreign_switch == "parent" {
+            assert_eq!(reply["terminationBehavior"], "terminate", "{reply}");
+            assert!(
+                user_message(&reply).contains("session belongs to another transcript provider"),
+                "{reply}"
+            );
+        } else {
+            assert!(reply.get("terminationBehavior").is_none(), "{reply}");
+            assert!(
+                injected_system(&reply).contains("session id already belongs to another provider"),
+                "{reply}"
+            );
+        }
+        let after = support::control(&fixture.root());
+        assert_eq!(
+            after["sessions"], before["sessions"],
+            "refusal changed switch state"
+        );
+        assert_eq!(
+            before["sessions"][CLAUDE_SESSION]["provider"], "claude-code",
+            "{before}"
+        );
+    }
 }
 
 #[test]

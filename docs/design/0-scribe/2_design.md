@@ -8379,7 +8379,10 @@ A `/scribe` control line (or a blocked reply) answers as an
 `terminationBehavior: "terminate"`, which `agy` shows before any model
 call; markers and settling lines do not terminate, and only their
 agent-facing note is injected as a system message. `/scribe continue`
-restores its handoff as that system message.
+restores its handoff as that system message. Continuation requires any
+existing parent or child switch to belong to Antigravity. A child without a
+switch inherits the parent's on/off state; an existing child switch keeps
+its state. The new continues link retains the Antigravity provider.
 
 `Stop` replays the typed turns after the cursor through the prompt hook,
 then runs the Stop hook. Its marker hand-over becomes

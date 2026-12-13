@@ -226,7 +226,7 @@ fn apply_deferred_ancestry<E: HookPortError>(
     if !group::take_deferred_ancestry(ctx.store, session)? {
         return Ok(());
     }
-    let restored = continuation::at_start(ctx, session, &predecessor);
+    let restored = continuation::at_start(ctx, session, &predecessor, input.provider);
     let seat = session_start::seat_at_start(ctx, session, &predecessor);
     let reply = output;
     let mut contexts = Vec::new();
