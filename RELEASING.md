@@ -2,8 +2,8 @@
 type: guide
 summary: How to prepare, tag, verify, and promote a scribe release, publish @orbit-tools/scribe to npm, and handle hotfixes.
 created_date: 2026-11-29
-updated_date: 2026-12-12
-last_validated: 2026-12-12
+updated_date: 2026-12-13
+last_validated: 2026-12-13
 ---
 
 # Releasing scribe
@@ -173,7 +173,7 @@ After the tag workflow finishes green, verify the public release independently. 
   done
   ```
 
-  Any missing pair, mismatch or difference from the tagged installer stops the check. The README Quick start installs from this release.
+  Any missing pair, mismatch or difference from the tagged installer stops the check. The README's "Install without npm" block installs from this release; its Quick start installs through npm, which downloads this release's binary.
 
 The release carries only these binaries and the installer. The npm package downloads them from the published release; publish it afterwards, as in [Publish to npm](#publish-to-npm). A Homebrew formula is deferred.
 
