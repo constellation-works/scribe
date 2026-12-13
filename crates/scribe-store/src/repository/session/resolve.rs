@@ -234,3 +234,60 @@ fn select(
         None => Ok(None),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ShortIds;
+
+    #[test]
+    fn numeric_display_prefixes_round_trip_with_and_without_a_matching_number() {
+        let target = "s-000001-tail";
+        let ids = vec![
+            "alpha-session".to_owned(),
+            "s-2".to_owned(),
+            target.to_owned(),
+        ];
+        for matching_number in [false, true] {
+            let mut numbers =
+                BTreeMap::from([(target.parse().unwrap(), NonZeroU64::new(2).unwrap())]);
+            if matching_number {
+                numbers.insert(
+                    "alpha-session".parse().unwrap(),
+                    NonZeroU64::new(1).unwrap(),
+                );
+            }
+            let mut shorts = ShortIds::new(ids.clone());
+            shorts.set_aliases([(target.to_owned(), "s-2".to_owned())]);
+            let prefix_only = shorts.prefixes_only();
+            for shown in [prefix_only.display(target), shorts.display(target)] {
+                assert_eq!(shown, "s-000001-");
+                assert_eq!(
+                    select(&shown.parse().unwrap(), &ids, &numbers)
+                        .unwrap()
+                        .unwrap()
+                        .as_str(),
+                    target
+                );
+            }
+            for exact in ["s-2", target] {
+                assert_eq!(
+                    select(&exact.parse().unwrap(), &ids, &numbers)
+                        .unwrap()
+                        .unwrap()
+                        .as_str(),
+                    exact
+                );
+            }
+            if matching_number {
+                assert_eq!(
+                    select(&"s-1".parse().unwrap(), &ids, &numbers)
+                        .unwrap()
+                        .unwrap()
+                        .as_str(),
+                    "alpha-session"
+                );
+            }
+        }
+    }
+}

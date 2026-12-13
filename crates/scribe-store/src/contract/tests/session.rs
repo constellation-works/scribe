@@ -189,3 +189,15 @@ fn an_alias_that_is_another_known_id_is_not_displayed() {
     free.set_aliases([(numbered.to_owned(), "s-1".to_owned())]);
     assert_eq!(free.display(numbered), "s-1");
 }
+
+#[test]
+fn numeric_short_ids_extend_only_as_far_as_resolution_requires() {
+    use crate::ShortIds;
+    let numeric = "s-000001";
+    let extended = "s-000002123-tail";
+    let overflow = "s-18446744073709551616-tail";
+    let shorts = ShortIds::new([numeric, extended, overflow]);
+    assert_eq!(shorts.short(numeric), numeric);
+    assert_eq!(shorts.short(extended), "s-000002123-");
+    assert_eq!(shorts.short(overflow), "s-18446744073709551616");
+}
