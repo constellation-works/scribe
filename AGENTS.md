@@ -25,14 +25,14 @@ scribe is a standalone Rust CLI and Orbit plugin that records explicitly marked 
 
 - Follow [ARCHITECTURE.md](ARCHITECTURE.md) for layer boundaries and ownership.
 - Declare coupled files up front using [the footprint companions map](docs/footprint-companions.md).
-- Store writes go through `Store::write`, or `Store::transaction` for a whole command, so itemized commands can admit their kit audit starts before committing the effects (both in [store/tx.rs](crates/scribe-store/src/store/tx.rs)).
+- Store writes go through `Store::write`, or `Store::transaction` for a whole command, so itemized commands can admit their kit audit starts before committing the effects. Use the corresponding `write_with_cleanup` or `transaction_and_cleanup` variant when a caller must retain the committed result separately from post-commit cleanup errors (all in [store/tx.rs](crates/scribe-store/src/store/tx.rs)).
 - Never hold a `Store::transaction` across a model call ([store/tx.rs](crates/scribe-store/src/store/tx.rs)).
 - Reads never write or lock.
 - Each app's `Command::audit` in `scribe-core` (`crates/scribe-core/src/app/<app>/mod.rs`) decides whether its commands are audited. `hook` declares on its `Event` ([app/hook/stdin.rs](crates/scribe-core/src/app/hook/stdin.rs)) instead, and the read-only `brief`, `mark` and `search` have no `Command::audit`: they pass no audit to `composition::execute`.
 - Read commands return `None` from `Command::audit`.
 - The binary settles kit outcomes after output.
 - Audit lines carry ids and error codes, never argument values, content or model text ([decision](docs/design/0-scribe/4_decisions.md#mutating-commands-are-audited-through-one-guard)).
-- `--json` field names, the list envelope and the store's persisted shape are contracts: add fields, never rename or retype them (STD-01 R10).
+- `--json` field names and the list envelope are contracts: add fields, never rename or retype them (STD-01 R10). The store's persisted shape is also a contract; preserve compatibility when changing it.
 - A change to an exported document's shape bumps `FORMAT` in [codec/mod.rs](crates/scribe-store/src/codec/mod.rs).
 - A persisted-shape change appends a database migration step in [driver/sqlite/schema/](crates/scribe-store/src/driver/sqlite/schema/mod.rs).
 - Do not bump `FORMAT` unless a change also alters an exported document's shape.
