@@ -1,0 +1,31 @@
+{
+  "status": "complete",
+  "layers": [
+    "record"
+  ],
+  "dossiers": [
+    {
+      "kind": "message",
+      "cite": "session:5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f",
+      "project": "scribe",
+      "text": "Keep the rollout note out of the release.",
+      "passage": {
+        "session": "5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f",
+        "message": "u-1",
+        "revision": 1,
+        "start": 0,
+        "end": 41
+      },
+      "speaker": "user",
+      "fidelity": "stored",
+      "routes": {
+        "exact": 1,
+        "stemmed": 1
+      },
+      "score": 0.03278688524590164
+    }
+  ],
+  "truncated": false,
+  "warnings": [],
+  "words": 8
+}

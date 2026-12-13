@@ -13,6 +13,7 @@
 
 pub(in crate::command) mod brief;
 mod consistency;
+mod context;
 mod entry;
 mod export;
 mod group;
@@ -21,6 +22,7 @@ mod init;
 mod instruction;
 mod mark;
 pub(in crate::command) mod memory;
+mod message;
 mod plugin;
 mod proposal;
 mod search;
@@ -99,6 +101,12 @@ pub(crate) enum Command {
     /// acknowledge, retire or forget an item.
     #[command(subcommand, after_help = memory::MEMORY_EXAMPLES)]
     Memory(MemoryCommand),
+    /// Inspect retained messages and their verified passages
+    #[command(subcommand, after_help = "Examples:\n  scribe message list --json")]
+    Message(message::MessageCommand),
+    /// Find related passages or measure retained history without a model
+    #[command(after_help = "Examples:\n  scribe context --about workshop-site --stdin --json")]
+    Context(context::ContextArgs),
     /// Search every stored record by words, with no model call
     ///
     /// Ranks entries, session headers and segments for words, best first, with no model call.
@@ -271,6 +279,8 @@ pub(crate) fn short_ids(output: &Output, ctx: &Context) -> scribe_core::ShortIds
         | Output::AntigravityHook(_)
         | Output::Plugin(_)
         | Output::PassStep(_)
+        | Output::Messages(_)
+        | Output::Context(_)
         | Output::GroupEvidence(_) => false,
     };
     if !prints_sessions {
@@ -316,6 +326,8 @@ pub(crate) fn run(command: Command, ctx: &Context) -> Result<Output, CliError> {
         Command::Mark(command) => mark::run(command, ctx),
         Command::Proposal(command) => proposal::run(command, ctx),
         Command::Memory(command) => memory::run(command, ctx),
+        Command::Message(args) => message::run(args, ctx),
+        Command::Context(args) => context::run(args, ctx),
         Command::Search(args) => search::run(args, ctx),
         Command::Consistency(command) => consistency::run(command, ctx),
         Command::Store(command) => store::run(command, ctx),

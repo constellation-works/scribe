@@ -16,6 +16,8 @@
     reason = "integration tests stage files, databases, environment and child processes directly"
 )]
 
+#[path = "read_surface/catalog.rs"]
+mod catalog;
 #[path = "support/read_surface.rs"]
 mod subject;
 mod support;

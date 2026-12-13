@@ -1946,6 +1946,13 @@ are built in S12.
   1.0×, like session units. A hit labels an agent entry `agent note
   (<name>)`, never `Daniel`.
 
+### Retained evidence and context
+
+`scribe message list` and `scribe message show` inspect retained evidence.
+`scribe context` ranks sources and `scribe context inventory` measures the
+retained sample. These read-only apps share catalog eligibility and leave
+search independent. See the [catalog design](../context-catalog/2_design.md#41-enumerate-and-inspect).
+
 ### 6.8 `scribe search`
 
 `scribe search "<terms>" [--kind entry|session|message|memory] [--tag <tag>]

@@ -1,0 +1,5 @@
+5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f u-1  user  2026-11-03 6:00:00.0 +00:00:00  target  Stored  Verified
+  bytes 0..41
+Keep the rollout note out of the release.
+Turns 0..1 of 1 (0 pages remaining)
+Assistant turns retained only when cited. Pending sessions 0. Incomplete coverage 0.

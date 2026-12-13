@@ -6,7 +6,7 @@ updated_date: 2026-12-13
 last_validated: 2026-12-13
 status: Accepted
 stage: building
-next: Stage 1A store foundation (ORB-36611)
+next: Evaluate the Gate 0 inventory on authorized history
 feature: context-catalog
 doc_role: overview
 type: design

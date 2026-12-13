@@ -268,6 +268,16 @@ for crate in crates:
         if path:
             needs_doc(path, f"{name}::{module}")
 
+# Every shipped catalog app needs its own CLI mapping and import-order row.
+if split_mode and "scribe-core" in by_name and "scribe" in by_name:
+    for app in ("message", "context"):
+        for component in ("scribe", "scribe-core"):
+            page = os.path.join(ARCH_DIR, component + ".md")
+            if os.path.isfile(page) and not any(
+                line.startswith(f"| `{app}` |") for line in open(page, encoding="utf-8")
+            ):
+                fail(f"{page}: missing catalog app `{app}`")
+
 for message in fails:
     print(f"architecture-map: {message}", file=sys.stderr)
 if fails:

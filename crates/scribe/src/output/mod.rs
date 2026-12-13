@@ -11,6 +11,7 @@
 mod brief;
 mod common;
 mod consistency;
+mod context;
 mod entry;
 mod export;
 mod group;
@@ -18,6 +19,7 @@ mod hook;
 mod init;
 mod mark;
 mod memory;
+mod message;
 mod plugin;
 mod proposal;
 mod search;
@@ -143,6 +145,8 @@ pub(crate) enum Record {
 /// What a command produced, before rendering.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Output {
+    Messages(Box<scribe_core::app::message::Outcome>),
+    Context(Box<scribe_core::app::context::Outcome>),
     /// Provider integration scaffold result.
     Init(scribe_core::app::init::InitReport),
     /// What `update` found and did.
@@ -225,7 +229,9 @@ impl RenderOutput for Output {
             }
             Self::GroupEvidence(_) | Self::PassStep(_) => SinkStyle::MachinePrettyJson,
             Self::GroupBackfill(_) => SinkStyle::Compact,
-            Self::Init(_)
+            Self::Messages(_)
+            | Self::Context(_)
+            | Self::Init(_)
             | Self::Update(_)
             | Self::List { .. }
             | Self::Show { .. }
@@ -242,6 +248,8 @@ impl RenderOutput for Output {
         now: OffsetDateTime,
     ) -> cw_cli::Result<()> {
         match self {
+            Self::Messages(page) => message::emit(sink, now, page),
+            Self::Context(found) => context::emit(sink, now, found),
             Self::Init(report) => init::emit(sink, report),
             Self::Update(report) => update::emit(sink, report),
             Self::List {
@@ -285,7 +293,9 @@ impl RenderOutput for Output {
     fn after_emit(&self) -> Result<(), CliError> {
         match self {
             Self::Pass(report) => report.failure().map_or(Ok(()), Err),
-            Self::Init(_)
+            Self::Messages(_)
+            | Self::Context(_)
+            | Self::Init(_)
             | Self::Update(_)
             | Self::List { .. }
             | Self::Show { .. }

@@ -57,7 +57,7 @@ The core's four root modules are its places: `app`, `composition`, `config`, and
 
 Each app's public surface is `Command`, `Outcome`, `Error`, and `pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError>` (`hook::exec` takes `Event` instead of `Command`).
 
-- **Load, plan, commit:** A write flow reads through `store.read()` snapshots, plans with pure rules and `scribe-tools`, and commits through `store.write(|tx| ...)` or `store.transaction`. A flow may take several snapshots, so checks requiring atomicity re-run inside the write closure. The `consistency` app writes while scanning: it reapplies approved proposals, closes retired candidates, opens proposals for stale entries, and deactivates aged sessions. Read-only command paths are `brief`, `search`, `transcript`, and `mark::Command::List`. The `mark` app also exposes `mark::record_marks`, a write helper used by `hook` to persist marker outcomes.
+- **Load, plan, commit:** A write flow reads through `store.read()` snapshots, plans with pure rules and `scribe-tools`, and commits through `store.write(|tx| ...)` or `store.transaction`. A flow may take several snapshots, so checks requiring atomicity re-run inside the write closure. The `consistency` app writes while scanning: it reapplies approved proposals, closes retired candidates, opens proposals for stale entries, and deactivates aged sessions. Read-only command paths are `brief`, `search`, `message`, `context`, `transcript`, and `mark::Command::List`. The `mark` app also exposes `mark::record_marks`, a write helper used by `hook` to persist marker outcomes.
 - **Context and `run`:** `composition::Context` holds the opened `Store`, Claude Code / Codex / Antigravity transcript roots, provider, caller session state, interactivity flag, and invocation surface. `exec` lends ports to the app's `run` as `Ctx<'_, CommandError>` via `ctx.core()` (implemented in `composition/host/`).
 - **`*Verbs` traits:** `EntryVerbs`, `PickupVerbs`, `GroupVerbs`, `MarkVerbs`, `MemoryVerbs`, `ProposalVerbs`, `RebuildVerbs`, `SessionVerbs`, `PassVerbs`, and `TagVerbs` stay private to their apps and are re-exported at the crate root under `test-support` only.
 
@@ -68,7 +68,7 @@ Mutating operations declare their audit metadata up front so refusals and partia
 | App category | How audit metadata is declared |
 |---|---|
 | Standard apps (11 apps) | `mod.rs` implements `Command::audit()` (command path and commit mode, or `None` for reads; STD-01 R31) and `Command::subject(&Context)` (resolves record and author before running). |
-| Apps without command audit methods (`brief`, `mark`, `search`) | Declare neither method and pass `None` to `composition::execute`. `mark::Command::List` is read-only; `mark::record_marks` is a write helper called by `hook`. |
+| Apps without command audit methods (`brief`, `mark`, `search`, `message`, `context`) | Declare neither method and pass `None` to `composition::execute`. `mark::Command::List` is read-only; `mark::record_marks` is a write helper called by `hook`. |
 | `hook` | Declares `audit()` and `subject(&Context)` on `Event` in `app/hook/stdin.rs`. |
 | `memory-refresh-apply` | Keeps an empty subject through `Command::Apply { routine: true, .. }`. |
 
@@ -79,7 +79,7 @@ Audited `exec` calls pass metadata and subject to `Audit::declared` and dispatch
 Apps import each other in one strict order, lowest first, and only through the lower app's `mod.rs` (never its flow files). There is no `common`, `shared`, or `util` app, preventing hidden cycles.
 
 ```text
-tag < mark < memory < entry < proposal < session < transcript < group < search < brief < consistency < hook < init < update < store
+tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < consistency < hook < init < update < store
 ```
 
 | App | Lower apps it calls |
@@ -90,6 +90,8 @@ tag < mark < memory < entry < proposal < session < transcript < group < search <
 | `session` | `entry`, `memory`, `proposal`, `tag` |
 | `transcript` | `session`, `tag` |
 | `group`, `search` | `entry`, `session`, `tag` |
+| `message` | `session`, `tag` |
+| `context` | `message`, `search`, `session`, `tag` |
 | `brief` | `memory`, `session` |
 | `consistency` | `proposal`, `session`, `tag` |
 | `hook` | `brief`, `entry`, `group`, `mark`, `proposal`, `session`, `tag` |

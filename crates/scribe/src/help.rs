@@ -35,7 +35,7 @@ pub(crate) const ROOT_GROUPS: &[Group] = &[
     },
     Group {
         heading: "Find",
-        commands: &["brief", "search", "transcript"],
+        commands: &["brief", "search", "message", "context", "transcript"],
     },
     Group {
         heading: "Upkeep",
