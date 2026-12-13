@@ -889,6 +889,24 @@ fn only_a_timeout_with_an_alternate_crew_fails_over() {
             json!("model_unavailable"),
         ),
         (
+            json!(["[provider_capacity] request timeout", null]),
+            json!("luna"),
+            false,
+            json!("model_unavailable"),
+        ),
+        (
+            json!(["invalid timeout configuration", null]),
+            json!("luna"),
+            false,
+            json!("model_failed"),
+        ),
+        (
+            json!(["request timed out", null]),
+            json!("luna"),
+            false,
+            json!("model_failed"),
+        ),
+        (
             json!(["exit status 1", null]),
             json!("luna"),
             false,

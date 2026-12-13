@@ -741,14 +741,20 @@ pub(crate) fn model_code(error_code: Option<&str>, message: Option<&str>) -> &'s
     .any(|marker| message.contains(marker))
     {
         "model_unavailable"
-    } else if ["timeout", "timed out", "wall clock", "wall-clock"]
-        .iter()
-        .any(|marker| message.contains(marker))
-    {
+    } else if wall_clock_expired(&message) {
         "model_timeout"
     } else {
         "model_failed"
     }
+}
+
+/// Whether a lowercased failure message reports an expired wall clock, the
+/// `cli subprocess exceeded <n>s wall-clock timeout` an activity reports
+/// when its clock runs out. Other timeout wording, such as an invalid
+/// timeout configuration, names no expiry and never authorizes a retry.
+fn wall_clock_expired(message: &str) -> bool {
+    message.contains("exceeded")
+        && (message.contains("wall-clock") || message.contains("wall clock"))
 }
 
 pub(crate) fn fail<E: PortError>(
