@@ -198,11 +198,22 @@ impl SessionResolver {
         &self.numbers
     }
 
-    /// The session `input` names, or `None` when it names none.
+    /// The session `input` names, or `None` when it names none. `input` is
+    /// read as [`Sessions::resolve_with`] reads it: an exact id wins, then an
+    /// `s-<n>` (looked up by its number, never as a prefix), then a unique
+    /// prefix of at least four characters.
+    ///
+    /// `None` is an unknown selector: an eligible input that matches no id in
+    /// the universe, which the caller reports as its own not-found. A selector
+    /// that matches several ids is an error, never `None`.
     ///
     /// # Errors
     ///
-    /// `id_ambiguous`.
+    /// `usage_error` when `input` is shorter than four characters and is
+    /// neither an exact id nor an `s-<n>`, or when the one id it prefixes is
+    /// text that is not a valid session id, such as an extra id. An `s-<n>` is
+    /// never refused for its length. `id_ambiguous` when several ids start
+    /// with `input`.
     pub fn resolve(&self, input: &SessionId) -> Result<Option<SessionId>> {
         select(input, &self.ids, &self.numbers)
     }
@@ -289,5 +300,41 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn cached_resolver_names_each_selector_outcome() {
+        let resolver = SessionResolver {
+            ids: vec![
+                "abc".to_owned(),
+                "abcd-one".to_owned(),
+                "abcd-two".to_owned(),
+                "dddd/extra".to_owned(),
+                "wxyz-three".to_owned(),
+            ],
+            numbers: BTreeMap::new(),
+        };
+        let selector = |text: &str| text.parse::<SessionId>().unwrap();
+        // A short exact id is found, and it wins over the ids it prefixes.
+        assert_eq!(
+            resolver.resolve(&selector("abc")).unwrap(),
+            Some(selector("abc"))
+        );
+        // A short input that is not an exact id is refused, not unknown.
+        let short = resolver.resolve(&selector("ab")).unwrap_err();
+        assert_eq!(short.code(), "usage_error", "{short:?}");
+        // Four characters prefix two ids: ambiguous, not unknown.
+        let ambiguous = resolver.resolve(&selector("abcd")).unwrap_err();
+        assert_eq!(ambiguous.code(), "id_ambiguous", "{ambiguous:?}");
+        // A unique prefix of one id resolves to it.
+        assert_eq!(
+            resolver.resolve(&selector("wxyz")).unwrap(),
+            Some(selector("wxyz-three"))
+        );
+        // An eligible selector that names no session is unknown: `None`.
+        assert_eq!(resolver.resolve(&selector("zzzz")).unwrap(), None);
+        // A prefix of an extra id that is not a valid session id is a usage error.
+        let invalid = resolver.resolve(&selector("dddd")).unwrap_err();
+        assert_eq!(invalid.code(), "usage_error", "{invalid:?}");
     }
 }
