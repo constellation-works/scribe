@@ -71,8 +71,6 @@ struct Place {
     seat: String,
     /// The seat's role label, possibly empty.
     role: String,
-    /// Whether the group is still open.
-    open: bool,
 }
 
 /// One recorded session the new one may continue.
@@ -422,7 +420,7 @@ fn continuation_line<E: PortError>(
     }
     let now = ctx.clock.now();
     let places = places(ctx);
-    let own = places.get(session).filter(|place| place.open);
+    let own = current_open_place(ctx, session);
     let mut choices: Vec<Choice> = listed
         .listing
         .items
@@ -442,7 +440,7 @@ fn continuation_line<E: PortError>(
         return None;
     }
     let same_seat = |choice: &Choice| {
-        own.is_some_and(|own| {
+        own.as_ref().is_some_and(|own| {
             choice
                 .place
                 .as_ref()
@@ -450,7 +448,7 @@ fn continuation_line<E: PortError>(
         })
     };
     let same_role = |choice: &Choice| {
-        own.is_some_and(|own| {
+        own.as_ref().is_some_and(|own| {
             !own.role.is_empty()
                 && choice
                     .place
@@ -517,8 +515,35 @@ fn continuation_line<E: PortError>(
     Some(out)
 }
 
-/// The seat each grouped session held, open groups first. A store that
-/// cannot be read names no roles; the suggestion still stands.
+/// The open seat the starting session holds now, if any. A replaced member
+/// keeps its chain row but holds nothing, so its old seat gives no priority.
+/// The authoritative rule is the newest chain position (the open-seat holder
+/// check the seat notice uses); the candidate labels in `places` stay
+/// historical.
+fn current_open_place<E: PortError>(ctx: &Ctx<'_, E>, session: &SessionId) -> Option<Place> {
+    match ctx
+        .store
+        .read()
+        .groups()
+        .read_rows(|rows| rows.newest_open_seat(session))
+    {
+        Ok(Some((group, seat, role, _))) => Some(Place {
+            group: format!("g-{group}"),
+            seat,
+            role,
+        }),
+        Ok(None) => None,
+        Err(err) => {
+            tracing::warn!(%err, "cannot read the held seat; suggesting without seat priority");
+            None
+        }
+    }
+}
+
+/// The seat each grouped session sat in, open groups first. Labels stay
+/// historical so a replaced member still names its old seat and role; ranking
+/// uses `current_open_place`, not this map. A store that cannot be read
+/// names no roles; the suggestion still stands.
 fn places<E: PortError>(ctx: &Ctx<'_, E>) -> BTreeMap<SessionId, Place> {
     let mut groups = match ctx.store.read().groups().all() {
         Ok(groups) => groups,
@@ -536,7 +561,6 @@ fn places<E: PortError>(ctx: &Ctx<'_, E>) -> BTreeMap<SessionId, Place> {
                     group: group.id.clone(),
                     seat: seat.name.clone(),
                     role: seat.role.clone(),
-                    open: group.closed.is_none(),
                 });
             }
         }

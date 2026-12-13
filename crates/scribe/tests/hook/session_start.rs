@@ -1083,6 +1083,74 @@ fn session_start_titles_each_choice_with_its_role_and_a_selector_that_resolves()
 }
 
 #[test]
+fn session_start_replaced_starter_gets_no_seat_priority() {
+    let fx = Fixture::new();
+    let cwd = project_cwd(&fx);
+    let hour = |ago: i64| {
+        (time::OffsetDateTime::now_utc() - time::Duration::hours(ago))
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap()
+    };
+    // An open advisor seat whose chain is OLD, then the starter, then its
+    // replacement: the starter keeps its chain row but holds nothing. The
+    // older record keeps its historical seat label; the newer unrelated
+    // record has none.
+    write_titled_session(
+        &fx,
+        SHIFT_TWO_ADVISOR,
+        "scribe",
+        &hour(3),
+        &hour(3),
+        true,
+        "Old advise",
+    );
+    write_titled_session(
+        &fx,
+        UNGROUPED,
+        "scribe",
+        &hour(1),
+        &hour(1),
+        true,
+        "New work",
+    );
+    seat_session(&fx, 2, None, "advisor", "advisor", SHIFT_TWO_ADVISOR);
+    seat_session(&fx, 2, None, "advisor", "advisor", CURRENT);
+    seat_session(
+        &fx,
+        2,
+        None,
+        "advisor",
+        "advisor",
+        "b0000000-0000-4000-8000-000000000001",
+    );
+
+    // Recency orders the predecessors; the starter's old seat gives no
+    // same-seat or same-role priority, while the old record still names it.
+    let message = start_message(&fx, &start_payload(Some(&cwd), CURRENT));
+    assert_eq!(
+        message,
+        concat!(
+            "scribe: possible recorded predecessors — type /scribe on --from <id> to choose one:\n",
+            "- s-2 \"New work\"\n",
+            "- s-1 \"Old advise\" (advisor, g-2)"
+        ),
+        "{message}"
+    );
+    assert!(
+        !message.contains("same seat") && !message.contains("same role"),
+        "a replaced starter gives no seat priority: {message}"
+    );
+
+    // The same start reports the starter as replaced and holding none.
+    let reply = start_from(&fx, "cli", &start_payload(Some(&cwd), CURRENT));
+    let context = reply["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert!(context.contains("was replaced"), "{reply}");
+    assert!(!context.contains("holds seat"), "{reply}");
+}
+
+#[test]
 fn session_start_selector_falls_back_to_a_unique_prefix_that_resolves() {
     let fx = Fixture::new();
     let cwd = project_cwd(&fx);
