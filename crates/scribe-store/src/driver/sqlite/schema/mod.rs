@@ -7,6 +7,7 @@ mod archive;
 mod document;
 pub(crate) mod group;
 mod memory;
+mod message;
 mod meta;
 mod session;
 
@@ -16,8 +17,11 @@ use archive::{V6, V16};
 use document::{V5, V7, V17};
 use group::V13;
 use memory::V2;
+use message::migrate_v26;
 use meta::migrate_v1;
 use session::{V3, V4, V8, V10, V25};
+
+pub(crate) use message::CATALOG_VERSION;
 
 /// The schema, one step per `user_version`: step `n` (1-based) moves the
 /// database from version `n - 1` to `n`. Append only; never edit a shipped
@@ -51,4 +55,5 @@ pub(super) const MIGRATIONS: &[Step] = &[
     Step::function(meta::migrate_v23),
     Step::sql(session::V24),
     Step::sql(V25),
+    Step::function(migrate_v26),
 ];

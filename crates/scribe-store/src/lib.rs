@@ -80,7 +80,11 @@ pub use contract::memory::{
     Pending, PendingContext, ProfileView, Raised, Refusal, SLUG_CHARS, Stem, TEXT_CHARS,
     TITLE_CHARS,
 };
-pub use contract::message::{MessageMatch, MessageSearch, NewMessage, StoredTurn};
+pub use contract::message::{
+    MessageAround, MessageCoverage, MessageFidelity, MessageListFilter, MessageMatch, MessagePage,
+    MessagePageCursor, MessageReadScope, MessageRecord, MessageSearch, NewMessage, OrderCertainty,
+    PassageSpan, StoredTurn,
+};
 pub use contract::proposal::{
     Admitted, CONTEXT_CHARS, CONTEXT_SENTENCES, ClosedReason, EntryCandidate,
     INSTRUCTED_SAID_PREFIX, Proposal, ProposalError, ProposalId, ProposalKind, ProposalState,

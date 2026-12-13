@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: store — layout, scribe.db (phase 4: messages with FTS5, WAL, read-only copies; phase 5: the memory journal and pass signals; phase 6: sessions, switches, Codex cursors and rebuild checkpoints as rows, s-<n> ids, store migrate and export; phase 8: the file store's archives imported into archive tables, no file decoder), memory files (profile, now items, milestones), record files with YAML frontmatter (format 31: decisions and open items; format 30: withdrawn claims and deleted source markers; format 25: memory files migrated from memory items; format 24: a claim's context paragraph; format 23: the user author channel; format 22: marks.json and the annotation entry; format 21: a working item's preference_proposal; format 20: memory consolidation and promotion; format 19: memory items; format 18: entry removal_instruction apart from the approval instruction; format 17: issue records; format 16: entry outcome on a pass-written idea; format 15: instructed approval said and closed_reason covered; format 14: candidate statement and subject, entry stated_by; format 13: entry approved_by and instruction, proposal instruction, closed_reason instructed; format 12: entry inactive_since; format 11: proposal admitted and closed_reason; format 10: entry evidence and as_of, candidate role; format 9: proposal candidate; format 8: action entries' quote and transcript window, pickups.json; format 7: agent provenance, write metadata and the rebuilding author; session header and append-only log, active flag, authors), JSON documents, the tags store, config, private modes, links, format versioning, corrupt records, redaction, locking and the audit log"
 created_date: 2026-11-02
-updated_date: 2026-12-10
+updated_date: 2026-12-13
 last_validated: 2026-11-26
 ---
 
@@ -105,6 +105,20 @@ session control and `codex_cursors` to `control.json`; missing older values
 upgrade in memory to `claude-code` and an empty cursor map. Format 6 adds the session
 `rebuilt_by` field (ORB-24003); S12 is built;
 other future-slice markers describe work outside this slice.
+
+**Contents**
+
+- [Why This Exists](#why-this-exists)
+- [Layout](#layout)
+- [scribe.db (phase 4)](#scribedb-phase-4)
+- [Record files](#record-files)
+- [Issue files](#issue-files)
+- [Memory files](#memory-files)
+- [JSON documents](#json-documents)
+- [Config](#config)
+- [Invariants](#invariants)
+- [Known gaps](#known-gaps)
+- [Codex ingestion state (format 7)](#codex-ingestion-state-format-7)
 
 ## Why This Exists
 
@@ -262,18 +276,21 @@ a time, never model or transcript text, is omitted from exports, and
 `#scribe forget` deletes it. Reads of an older database report no last
 error.
 
-### Tables (version 25)
+### Tables (version 26)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
-| `meta` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `store_id TEXT NOT NULL`, 32 hex characters; `created TEXT NOT NULL`; nullable `pass_scan_after INTEGER`, positive (version 23) | the first migration creates the one row. Session-pass prepare advances the scan position when it caps a batch |
+| `meta` | `id INTEGER PRIMARY KEY CHECK (id = 1)`; `store_id TEXT NOT NULL`, 32 hex characters; `created TEXT NOT NULL`; nullable `pass_scan_after INTEGER`, positive (version 23); `message_generation INTEGER NOT NULL DEFAULT 0`, nonnegative (version 26) | the first migration creates the one row. Session-pass prepare advances the scan position when it caps a batch |
 | `groups` | `id INTEGER PRIMARY KEY AUTOINCREMENT` (shown as `g-<n>`), `title` and `kind` nonblank redacted text, `project` slug, `opened` timestamp, nullable `closed` timestamp and redacted `summary`, `opener` provider session id, `related` JSON array of task, PR and repository references, nullable `slug TEXT` with unique partial index `group_open_slug` on `slug WHERE slug IS NOT NULL AND closed IS NULL` (version 12) | `group open` on a verified typed quote, `/scribe group <slug>` (or Codex `$scribe group <slug>`), `group close` by the opener or the newest transcript of the opener's seat, or with `--quote` by a session whose verified typed turn names the group |
 | `group_seats` | `group_id INTEGER` referencing the group, `name TEXT`, `role TEXT` (redacted free label), primary key `(group_id, name)` | `group join` creates the seat, `group leave` removes an empty seat |
 | `group_members` | `position INTEGER PRIMARY KEY AUTOINCREMENT`, foreign key `(group_id, seat)` to the seat, `session TEXT UNIQUE` (provider id), `author TEXT` (joining agent), `joined` (the join time, the cutoff for a member with no cursor; for `group join` the time taken before the transcript was read), nullable `turn_cursor` (provider message id), `restarted` (`1` once a displaced holder's seat was restored and its `joined` restarted, or version 19 judged it possibly restored; version 18). Index on `(group_id, seat, position)` orders the chain. | `group join` or clear inheritance appends, capture advances the cursor, `group leave` removes the caller’s row |
 | `group_claude_progress` | `position INTEGER PRIMARY KEY` referencing a membership, `file_id TEXT` (device and inode), `offset INTEGER` (next byte), `modified TEXT` (file mtime) and `boundary TEXT` (digest of bounded head and tail samples). | Claude group capture, with its message and cursor updates |
 | `group_claude_seen` | Primary key `(position, id_hash)` referencing the checkpoint by position. `id_hash TEXT` is the hashed provider message id, `permitted INTEGER` the nullable first origin and entry-point verdict, and `message INTEGER` records whether the parser saw a message for that id. | Claude group capture advances the index with its checkpoint. Replaying a transcript replaces the index, and deleting a membership cascades to both tables. |
-| `messages` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters (the session record's id); `message TEXT NOT NULL`, non-empty (the provider's message id); `role TEXT NOT NULL CHECK (role IN ('user', 'assistant'))`; `at TEXT NOT NULL`; `text TEXT NOT NULL`, redacted; `sha256 TEXT NOT NULL`, 64 hex characters of the redacted text; `group_only INTEGER NOT NULL DEFAULT 0` (0 or 1); `UNIQUE (session, message)` | the session pass and group hooks |
+| `messages` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters (the session record's id); `message TEXT NOT NULL`, non-empty (the provider's message id); `role TEXT NOT NULL CHECK (role IN ('user', 'assistant'))`; `at TEXT NOT NULL`; `text TEXT NOT NULL`, redacted; `sha256 TEXT NOT NULL`, 64 hex characters of the redacted text; `group_only INTEGER NOT NULL DEFAULT 0` (0 or 1); `UNIQUE (session, message)`; nullable nonnegative `source_order INTEGER`, unique when known within each session; `revision INTEGER NOT NULL DEFAULT 1`, positive; `fidelity TEXT NOT NULL DEFAULT 'stored'`, one of `stored`, `masked`, `unknown` (version 26) | the session pass and group hooks |
 | `messages_fts` | FTS5 over `messages.text`, external content (`content = 'messages'`, `content_rowid = 'id'`), `tokenize = 'unicode61 remove_diacritics 2'`; kept by `AFTER INSERT`, `AFTER DELETE` and `AFTER UPDATE OF text` triggers | the triggers |
+| `messages_fts_stemmed` | FTS5 over the `catalog_messages` external-content view using `porter unicode61 remove_diacritics 2`, keyed by `messages.id`. The view excludes group-only, inactive-session and forgotten-session turns. | Version 26 backfills the view. Message and session triggers maintain the index and the catalog generation in the same write. |
+| `message_coverage` | `session TEXT PRIMARY KEY`; `start INTEGER` and `end INTEGER`, a nonempty half-open range of source positions; `source_revision TEXT`, the 64-character transcript digest; `order_unavailable INTEGER` and `text_unavailable INTEGER`, booleans (version 26) | The pass commits its latest processed range beside the existing cursor. Edits, deactivation and erasure invalidate affected coverage. |
+| `forgotten_messages` | `PRIMARY KEY (session, message)` over provider identifiers (version 26), with no message text | Entry and memory forget reserve erased message keys. Session forget replaces these reservations with the session tombstone. |
 | `now_pending` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters; `message TEXT NOT NULL`, non-empty; `subject TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `created TEXT NOT NULL`; `UNIQUE (session, subject)`; a `BEFORE INSERT` trigger aborts a sixth row for one session | the session pass; dropped by the session's final pass or when a dated element completes one |
 | `memory_history` | `id INTEGER PRIMARY KEY`; `item TEXT NOT NULL`, non-empty (the removed item's id or file stem); `kind TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `sources TEXT NOT NULL`, a JSON array; `removed_at TEXT NOT NULL`; nullable `reason TEXT` (version 22) | the format-33 upgrade (`legacy_unverified`), the `m-<n>` migration (before phase 8), `memory refresh` (a passed `now` item it does not promote); `memory forget` deletes an item's rows, including those of a file already retired |
 | `profile_revisions` | `n INTEGER PRIMARY KEY AUTOINCREMENT` (the revision); `created TEXT NOT NULL`; `content TEXT NOT NULL`; `file_sha256 TEXT`, `NULL` until the journal closes, else 64 hex characters | `memory refresh` and `memory restore` |

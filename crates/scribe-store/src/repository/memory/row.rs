@@ -646,6 +646,17 @@ pub(crate) fn stage(
     }
     let mut erased = 0;
     for item in &commit.forget_messages {
+        conn.execute(
+            "INSERT INTO forgotten_messages (session, message)
+             SELECT l.session, l.message FROM memory_messages l WHERE l.item = ?1
+               AND NOT EXISTS (
+                   SELECT 1 FROM sessions s
+                   WHERE s.provider_session = l.session AND s.forgotten IS NOT NULL
+               )
+             ON CONFLICT DO NOTHING",
+            [item],
+        )
+        .map_err(fail)?;
         erased += conn
             .execute(
                 "DELETE FROM messages WHERE EXISTS (SELECT 1 FROM memory_messages l
@@ -654,6 +665,21 @@ pub(crate) fn stage(
                 [item],
             )
             .map_err(fail)?;
+        let coverage = conn
+            .execute(
+                "DELETE FROM message_coverage WHERE session IN (
+                SELECT session FROM memory_messages WHERE item = ?1
+             )",
+                [item],
+            )
+            .map_err(fail)?;
+        if coverage > 0 {
+            conn.execute(
+                "UPDATE meta SET message_generation = message_generation + 1",
+                [],
+            )
+            .map_err(fail)?;
+        }
         conn.execute("DELETE FROM memory_messages WHERE item = ?1", [item])
             .map_err(fail)?;
     }

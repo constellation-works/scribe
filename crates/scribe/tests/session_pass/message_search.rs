@@ -26,6 +26,31 @@ fn a_pass_keeps_the_windows_typed_turns_for_search_kind_message() {
         let mode = std::fs::metadata(&db).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
     }
+    let conn =
+        rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    let mut select = conn
+        .prepare(
+            "SELECT message, source_order FROM messages WHERE session = ?1 ORDER BY source_order",
+        )
+        .unwrap();
+    let messages = select
+        .query_map([ON], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<(String, i64)>>>()
+        .unwrap();
+    assert_eq!(messages, [("u-1".to_owned(), 0), ("u-2".to_owned(), 2)]);
+    let coverage: (i64, i64, bool, bool) = conn
+        .query_row(
+            "SELECT start, end, order_unavailable, text_unavailable
+         FROM message_coverage WHERE session = ?1",
+            [ON],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(coverage, (0, 3, false, true));
+    drop(select);
+    drop(conn);
     let search = |terms: &str| -> Value {
         setup
             .fx

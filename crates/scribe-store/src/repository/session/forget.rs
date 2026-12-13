@@ -82,6 +82,8 @@ impl Sessions<'_, ReadWrite> {
             ("codex_cursors", "session"),
             ("pass_failures", "session"),
             ("marks", "session"),
+            ("message_coverage", "session"),
+            ("forgotten_messages", "session"),
         ] {
             changed += conn
                 .execute(
