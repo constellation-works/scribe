@@ -941,8 +941,11 @@ shape (store.md): `session`, `message`, `prompt_sha256`, `marker`,
 `outcome`, `entry`, `code`, `attempts`, `at`. The table columns are
 `SESSION MESSAGE MARKER OUTCOME CODE ATTEMPTS AT`; piped lines are
 tab-separated with timestamps. `SESSION` in both forms is the session's `s-<n>`
-alias when it is cataloged, otherwise its shortest unique prefix (`ShortIds`,
-at least eight characters); either form is accepted back as a session id.
+alias when it is cataloged, unless that alias equals another known session's
+literal id; in that case, exact-id precedence means `SESSION` is the session's
+shortest unique prefix (`ShortIds`, at least eight characters). Without an
+alias, it is also the shortest unique prefix. Either form is accepted back as
+a session id.
 `--json` keeps the provider id in `session`. An empty list prints nothing on
 stdout and `no #scribe markers without an entry from scribe` on stderr. It
 is read-only and not audited. `scribe mark retry` was removed in ORB-27911
