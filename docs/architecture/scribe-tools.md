@@ -5,7 +5,7 @@ reader: a contributor adding or changing a transcript, marker, payload, activity
 question: what does scribe-tools own, how are its modules ordered, and what rules keep it stateless?
 created_date: 2026-12-09
 updated_date: 2026-12-10
-last_validated: 2026-12-10
+last_validated: 2026-12-13
 ---
 
 # `scribe-tools`
