@@ -125,6 +125,28 @@ fn a_scan_proposes_a_stale_entry_once() {
 }
 
 #[test]
+fn a_numeric_prefixed_table_selector_forgets_its_session_from_a_typed_prompt() {
+    let setup = Setup::new();
+    setup.session(&SessionFile {
+        id: "s-100000-tail",
+        days_ago: 2,
+        updated_ago: 2,
+        title: "numeric provider id",
+        topics: "numeric-prefix",
+        keep_active: false,
+        segment: "A numeric-prefixed provider session.",
+    });
+
+    let listed = setup.run(&["session", "list", "--format", "table"], b"");
+    assert_eq!(listed.status.code(), Some(0), "{}", text(&listed.stderr));
+    let table = text(&listed.stdout);
+    assert!(table.contains("s-100000-"), "{table}");
+
+    let reply = setup.type_prompt("#scribe forget s-100000-");
+    assert!(reply.contains("forgot s-1 (s-100000-tail)"), "{reply}");
+}
+
+#[test]
 fn settling_from_a_prompt_approves_rejects_retires_and_forgets() {
     let setup = Setup::new();
     // A supersession opened before the scan stopped judging pairs.

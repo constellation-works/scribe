@@ -16,7 +16,7 @@
 //! parsed here, a whole line, model-free:
 //!
 //! 4. `#scribe approve|reject <p-id>` · `#scribe retire|forget <entry-id>` ·
-//!    `#scribe forget <session-id>` (`s-<n>`, or the provider's UUID; §15.7)
+//!    `#scribe forget <session-id>` (`s-<n>`, or a provider-id prefix; §15.7)
 //!
 //! It parses to a [`Settling`] (scribe-core's `consistency::settle` applies it).
 //! A settling verb with the wrong kind of id is refused,
@@ -540,20 +540,38 @@ fn parse(line: u32, said: &str) -> Option<Parsed> {
 
 /// The session a forget names: `s-<n>` (no leading zero), a provider
 /// session id in UUID form, or a prefix of one (at least
-/// [`crate::session::MIN_ID_PREFIX`] characters, as a table prints it). A UUID or
-/// its prefix is read as a session before an entry id, which it could
-/// otherwise swallow when its last group is all digits. The store resolves a
-/// prefix, refusing an ambiguous one. Anything else is an entry id or
-/// nothing.
+/// [`crate::session::MIN_ID_PREFIX`] characters, as a table prints it). A UUID
+/// or its prefix is read as a session before an entry id, which it could
+/// otherwise swallow when its last group is all digits. Numeric-prefixed
+/// provider ids also need a prefix after `s-<n>`; preserve entry ids when the
+/// same text has their shape. The store resolves a prefix, refusing an
+/// ambiguous one. Anything else is an entry id or nothing.
 fn session_id(id: &str) -> Option<SessionId> {
     let numbered = id.strip_prefix("s-").is_some_and(|numbered| {
         !numbered.is_empty()
             && !numbered.starts_with('0')
             && numbered.bytes().all(|byte| byte.is_ascii_digit())
     });
-    (numbered || is_uuid_prefix(id))
+    (numbered || is_numeric_prefixed_session_prefix(id) || is_uuid_prefix(id))
         .then(|| id.parse().ok())
         .flatten()
+}
+
+/// Whether `id` extends a numeric `s-<n>` alias as a provider-id prefix.
+/// Entry-shaped ids keep their existing meaning when the two grammars overlap.
+fn is_numeric_prefixed_session_prefix(id: &str) -> bool {
+    if id.parse::<EntryId>().is_ok() {
+        return false;
+    }
+    let Some(rest) = id.strip_prefix("s-") else {
+        return false;
+    };
+    let digits_len = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits_len == 0 {
+        return false;
+    }
+    let digits = &rest[..digits_len];
+    !rest[digits_len..].is_empty() || digits.parse::<u64>().is_err()
 }
 
 /// Whether `id` is a UUID, whole or cut anywhere after its first

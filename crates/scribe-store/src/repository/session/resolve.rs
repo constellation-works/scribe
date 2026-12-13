@@ -303,6 +303,58 @@ mod tests {
     }
 
     #[test]
+    fn numeric_provider_prefix_does_not_resolve_as_another_sessions_number() {
+        let target = "s-100000-tail";
+        let number_owner = "alpha-session";
+        let ids = vec![number_owner.to_owned(), target.to_owned()];
+        let displayed = ShortIds::new(ids.clone()).prefixes_only();
+        let selector = displayed.display(target);
+        assert_eq!(selector, "s-100000-");
+
+        let target_number =
+            BTreeMap::from([(target.parse().unwrap(), NonZeroU64::new(100_000).unwrap())]);
+        assert_eq!(
+            select(&"s-100000".parse().unwrap(), &ids, &target_number)
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            target,
+            "the former table selector resolves by the target's row number"
+        );
+        assert_eq!(
+            select(&selector.parse().unwrap(), &ids, &target_number)
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            target
+        );
+
+        let other_number = BTreeMap::from([
+            (
+                number_owner.parse().unwrap(),
+                NonZeroU64::new(100_000).unwrap(),
+            ),
+            (target.parse().unwrap(), NonZeroU64::new(2).unwrap()),
+        ]);
+        assert_eq!(
+            select(&selector.parse().unwrap(), &ids, &other_number)
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            target,
+            "the displayed prefix resolves by provider id, not by its numeric prefix"
+        );
+        assert_eq!(
+            select(&"s-100000".parse().unwrap(), &ids, &other_number)
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            number_owner,
+            "the actual numeric alias still names its row owner"
+        );
+    }
+
+    #[test]
     fn cached_resolver_names_each_selector_outcome() {
         let resolver = SessionResolver {
             ids: vec![

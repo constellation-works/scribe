@@ -221,6 +221,17 @@ fn forget_takes_a_printed_session_prefix_before_an_entry_id() {
 }
 
 #[test]
+fn forget_takes_the_table_prefix_of_a_numeric_prefixed_session_id() {
+    // The store's ShortIds regression proves this provider id displays as
+    // this selector; the typed marker must preserve it as a session id.
+    let selector = "s-100000-";
+    assert_eq!(
+        settles(&format!("#scribe forget {selector}")),
+        [Settle::ForgetSession(selector.parse().unwrap())]
+    );
+}
+
+#[test]
 fn forget_takes_a_session_as_s_n_or_its_uuid_before_an_entry_id() {
     let session = |id: &str| Settle::ForgetSession(id.parse().unwrap());
     assert_eq!(settles("#scribe forget s-12"), [session("s-12")]);
@@ -232,6 +243,12 @@ fn forget_takes_a_session_as_s_n_or_its_uuid_before_an_entry_id() {
         [Settle::Forget(
             EntryId::try_from(String::from("preferences-4")).unwrap()
         )]
+    );
+    // Numeric-prefixed entry ids retain their meaning when they overlap the
+    // shape of a provider session id.
+    assert_eq!(
+        settles("#scribe forget s-100-1"),
+        [Settle::Forget(entry("s-100-1"))]
     );
     // Retire takes entries only, and `s-012` does not round-trip.
     assert_eq!(
