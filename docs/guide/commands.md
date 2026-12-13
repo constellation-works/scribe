@@ -157,7 +157,7 @@ These lines match what `scribe --help` and each subcommand's `--help` document. 
 
 `--author` names the agent on a write. Six names are reserved and refused: `user`, `daniel` (the retired name for the user, still refused), `scribe`, `consistency`, `session-pass`, and `tag-retired`.
 
-An agent's own notes have no typed-turn citation. `scribe entry show` labels their `from` and `cite` as `agent note (<name>)`; `scribe search` titles them `<id> (<tag>)` and, in `--json`, gives the author as `{"kind": "agent", "name": "<name>"}`. Repeating an unchanged write prints the record with `nothing changed` on stderr and writes no [audit event](data.md#the-audit-log).
+An agent's own notes have no typed-turn citation. `scribe entry show` labels their `from` and `cite` as `agent note (<name>)`; `scribe search` titles them `<id> (<tag>)` and, in `--json`, gives the author as `{"kind": "agent", "name": "<name>"}`. Repeating `entry add` with text an active entry already covers is refused with exit 1 (`already_covered`: `error: already covered by <id>; nothing written`) and an [audit event](data.md#the-audit-log) carrying that code. Repeating `entry update` with no effective change, or repeating `entry retire` / `entry forget`, prints the record with `nothing changed` on stderr, exits 0, and writes no audit event.
 
 ## Ids and prefixes
 
