@@ -153,7 +153,9 @@ counting action entries left unpicked for over an hour
 ([§4.6](#46-action-tags)), and, when this session is not opted in and a
 session in the same project was recorded within the last day, adds
 `scribe: this may continue <selector> "<title>" (<role>, <group>) (recorded) — type /scribe on --from <selector> to keep recording`
-([§5.4](#54-session-links), [§7](#7-consistency-routine)). It prints nothing
+for one record, or a header and one line per choice (six at most, then an overflow line) for several,
+ordered by the starting session's own seat, then role, then recency; an untitled record reads `(untitled)`
+([§5.4](#54-session-links), [§7](#7-consistency-routine); [output contract](./specs/output-contract.md#hook-replies)). It prints nothing
 otherwise. Restoring a continue handoff (§16.7) and inheriting a group seat across a clear (§17) are the hook’s write paths. It does not create `config.toml`
 ([§3](#3-storage)).
 (Proposed, not built: it also gives the agent the memory page as
@@ -2030,16 +2032,17 @@ settleable.
 
 Daniel sees open proposals at session start (the `SessionStart` hook returns
 `scribe: 3 proposals to review — scribe proposal list`). The same hook adds
-one further line when the session starting is not opted in and an active
+a continuation block when the session starting is not opted in and an active
 session in that working directory's project was recorded within the last
-day: `scribe: this may continue <selector> "<title>" (<role>, <group>) (recorded) — type /scribe on --from <selector> to keep recording`,
-when there is one possible record. With several it lists one titled choice per line, newest first
-(six at most, then `scribe session list`), each with the selector `/scribe on --from` resolves
-(`s-<n>`, else a unique id prefix) and, when a group seat holds the session, its role and group;
-a seat the starting session already holds puts its own seat, then its role, first. A missing title
-reads `(untitled)` and an unknown role is left out. The exact lines are in
-[the output contract](./specs/output-contract.md#hook-replies). This reminder does not write the link
-([§5.4](#54-session-links)). There is no such line when this session is
+day. With one possible record the block is one line:
+`scribe: this may continue <selector> "<title>" (<role>, <group>) (recorded) — type /scribe on --from <selector> to keep recording`.
+With several it is a header and one line per choice, six at most, then `scribe session list` for the rest.
+Each line gives the selector `/scribe on --from` resolves (`s-<n>`, else a unique id prefix of at least
+eight characters) and the record's title, quoted, or `(untitled)` unquoted. When a group seat holds the
+session, its role (else its seat name) and group follow. The starting session's own open group seat sorts
+first (`same seat`), then a choice with the same seat role (`same role`), then the rest by recency. The
+exact lines are in [the output contract](./specs/output-contract.md#hook-replies). This reminder does not
+write the link ([§5.4](#54-session-links)). There is no such block when this session is
 already opted in (its switch is on, or it already has a record), when no
 active record in the project was updated that recently, or when the
 sessions cannot be read; a read error is logged and the session still

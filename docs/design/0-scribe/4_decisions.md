@@ -2,7 +2,7 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-10
+updated_date: 2026-12-12
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
@@ -2081,6 +2081,7 @@ continue-handoff path and §17 group seat inheritance across a clear,
 child's `continues` link and inherited switch, and inheriting a group seat
 appends the child to the predecessor's open seat; both audit their writes.
 **Further refined by ORB-27153 and ORB-27176:** An eligible start whose transcript is not yet written records an audited deferred ancestry check; the first unblocked typed prompt once the transcript is readable (or once the session already has a continuation link or seat) consumes it and performs the same restoration and seat inheritance. Blocked `/scribe` prompts and prompts while the transcript is still missing keep the check pending.
+**Refined by ORB-36096:** the same-project reminder shows each choice's title and seat role or group, and lists several choices under a header, with an overflow line past six (see Decision).
 **Code anchors:** `crates/scribe-core/src/app/hook/session_start.rs`,
 `crates/scribe-core/src/app/hook/continuation.rs` (the restoration)
 
@@ -2099,12 +2100,15 @@ replies with a message and additional context:
 
 - The message is the open-proposal count (`scribe: N proposals to review`),
   the stuck-action line for action entries with no pickup after an hour, and
-  at most one continuation line. On a start that is not `clear`, that line is
-  the same-project reminder (or the list of possible predecessors when
-  several qualify). In an interactive Claude Code session whose transcript
-  names a cleared predecessor, the restoration gives the line instead: an
-  ambiguity note when several are named, or a failure note when the restore
-  fails.
+  at most one continuation block. On a start that is not `clear`, that block is
+  the same-project reminder: one line for one possible record, or a header with
+  one line per choice (six at most, then an overflow line) for several. Each
+  choice shows its title, or `(untitled)`, and when a group seat holds it, its
+  seat role (else its seat name) and group. The starting session's own open seat
+  puts same-seat choices first, then same-role ones, then the rest by recency.
+  In an interactive Claude Code session whose transcript names a cleared
+  predecessor, the restoration gives the line instead: an ambiguity note when
+  several are named, or a failure note when the restore fails.
 - The context is a restored continue handoff's body, any group-seat status,
   then, in an interactive session, the brief for this project with its memory
   page. Seat inheritance and ancestry lookup run only for interactive Claude

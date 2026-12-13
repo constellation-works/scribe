@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-10
+updated_date: 2026-12-12
 last_validated: 2026-11-29
 ---
 
@@ -753,21 +753,25 @@ line of the same `systemMessage` (after the proposals line when there is
 one), `scribe: <n> action entries not picked up after 1 hour (<tag> <n>,
 …) — scribe entry list --tag <tag> --status active` (`1 action entry`).
 When this session is not opted in and an active session in the same
-project was updated within the last day, it adds one more line of that
-`systemMessage` (after the stuck-entries line when there is one),
-`scribe: this may continue <selector> "<title>" (<role>, <group>) (recorded) — type /scribe on --from <selector> to keep recording`,
-when just one record matches. `<selector>` is what `/scribe on --from` resolves: the session's
-`s-<n>` number, else its shortest unique id prefix. `<title>` is the record's title on one line,
-control characters removed and cut at 60 characters, or `(untitled)` when it has none; the
-`(<role>, <group>)` note appears only when a group seat's transcripts hold the session (the seat's
-role, else its seat name, then the group id) and is left out otherwise. With several matches the
-line is a header and one line per choice, newest first:
+project was updated within the last day, it adds one more block to that
+`systemMessage` (after the stuck-entries line when there is one). With one matching record the
+block is one line:
+`scribe: this may continue <selector> <title> (<role>, <group>) (recorded) — type /scribe on --from <selector> to keep recording`.
+With several matches it is a header and one line per choice, six at most, then one overflow line
+when more matched:
 `scribe: possible recorded predecessors — type /scribe on --from <id> to choose one:`, then
-`- <selector> "<title>" (<role>, <group>)`, at most six, then `- (+<n> more: scribe session list)`.
-When the starting session already holds an open seat, a choice in the same group seat is listed
-first and marked `same seat`, then one whose seat role is the same, marked `same role`. The line
-only suggests: the session stays off until the typed `/scribe on --from` runs, a `clear` start adds
-no line, and the agent is not told. No line when this session's
+`- <selector> <title> (<role>, <group>)` per choice, then `- (+<n> more: scribe session list)`.
+`<selector>` is what `/scribe on --from` resolves: the session's `s-<n>` number, else its shortest
+unique id prefix, never shorter than eight characters (up to the whole id). `<title>` is the record's
+title on one line, with control characters and runs of whitespace turned into single spaces, cut to
+60 characters ending in `…`, and quoted; it is `(untitled)`, unquoted, when the record has none. The
+`(<role>, <group>)` note appears only when a group seat's transcripts hold the session: the seat's
+role, else its seat name, then the group id. It is left out otherwise. A choice is annotated against
+the starting session's own open seat: one in the same group seat ends its note with `, same seat`;
+otherwise one whose seat role equals the starting seat's non-empty role ends it with `, same role`.
+Choices sort with the same seat first, then the same role, then newest first.
+The block only suggests: the session stays off until the typed `/scribe on --from` runs, a `clear` start
+adds no block, and the agent is not told. No block when this session's
 switch is on or it already has a record, when no record in the project is
 that recent, or when the sessions cannot be read. (Format 19) In an
 interactive session (`CLAUDE_CODE_ENTRYPOINT` is `cli` or `claude-desktop`) with memory, a

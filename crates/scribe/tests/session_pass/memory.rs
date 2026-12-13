@@ -225,7 +225,12 @@ fn ack_marks_a_now_item_raised_once_per_session_and_forget_removes_it() {
 
 #[test]
 fn the_session_start_page_carries_the_memory_block_in_interactive_sessions_only() {
-    let setup = memory_setup();
+    // The block shows a `now` item from two days before today onward, and the
+    // binary reads the real UTC clock, so the item is dated tomorrow: due on
+    // this run and on the next day's.
+    let due = (time::OffsetDateTime::now_utc().date() + time::Duration::days(1)).to_string();
+    let stem = format!("{due}-sister-s-wedding");
+    let setup = memory_setup_dated(&due);
     setup.scribe("/scribe on");
     pass_on(&setup);
 
@@ -247,7 +252,7 @@ fn the_session_start_page_carries_the_memory_block_in_interactive_sessions_only(
         .unwrap_or_else(|| panic!("{interactive}"));
     assert!(
         page.contains(&format!(
-            "## Profile\n(none)\n## Now\n- {WEDDING_STEM} · due 2026-12-12 · Sister's wedding\n## Milestones\n(none)\n"
+            "## Profile\n(none)\n## Now\n- {stem} · due {due} · Sister's wedding\n## Milestones\n(none)\n"
         )),
         "{page}"
     );
