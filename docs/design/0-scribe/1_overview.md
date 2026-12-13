@@ -215,6 +215,9 @@ far is designed here, except the portrait's. Where it is heading is in [3_vision
 
 Feature folders:
 
+- [Context catalog](../context-catalog/1_overview.md) proposes linking subjects
+  across conversations, stored messages and entries so a reader can trace how
+  an idea developed and check the original evidence.
 - [portrait](../portrait/1_overview.md): a model's cold read of the user's own typed
   messages, ending in a few lines on what an agent should do differently. Shipped as
   manual-only Stage 1 (`scribe-portrait`, `memory/portrait.md`, `scribe memory show
