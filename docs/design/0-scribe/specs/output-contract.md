@@ -762,7 +762,8 @@ when more matched:
 `scribe: possible recorded predecessors — type /scribe on --from <id> to choose one:`, then
 `- <selector> <title> (<role>, <group>)` per choice, then `- (+<n> more: scribe session list)`.
 `<selector>` is what `/scribe on --from` resolves: the session's `s-<n>` number, else its shortest
-unique id prefix, never shorter than eight characters (up to the whole id). `<title>` is the record's
+unique id prefix, never shorter than eight characters (up to the whole id). If that short selector
+does not resolve to the displayed session, the full provider id is shown instead. `<title>` is the record's
 title on one line, with control characters and runs of whitespace turned into single spaces, cut to
 60 characters ending in `…`, and quoted; it is `(untitled)`, unquoted, when the record has none. The
 `(<role>, <group>)` note appears only when a group seat's transcripts hold the session: the seat's
