@@ -2,8 +2,9 @@
 
 use std::path::Path;
 
-use crate::store::{ExportFormat, Store};
-use crate::testing::private_tempdir;
+use crate::driver::sqlite;
+use crate::testing::{StoreTestInternals, private_tempdir};
+use crate::{ExportFormat, Store};
 
 fn compare_tree(expected: &Path, actual: &Path) {
     let mut names: Vec<_> = std::fs::read_dir(expected)
@@ -54,16 +55,18 @@ fn phase_seven_store_loads_and_exports_unchanged() {
         )
         .unwrap();
     }
-    let db_path = root.join("scribe.db");
     let count = |query: &str| -> i64 {
-        cw_sqlite::rusqlite::Connection::open(&db_path)
-            .unwrap()
-            .query_row(query, [], |row| row.get(0))
-            .unwrap()
+        let (count, _) = sqlite::read(&root, |conn, _, path| {
+            conn.query_row(query, [], |row| row.get(0))
+                .map(Some)
+                .map_err(|error| sqlite::db_error("read", path, error))
+        })
+        .unwrap();
+        count.expect("migrated fixture database is present")
     };
     assert_eq!(count("SELECT count(*) FROM audit"), 5);
     let store = Store::open(&root);
-    assert_eq!(store.load_sessions().unwrap().records.len(), 1);
+    assert_eq!(store.read().sessions().loaded().unwrap().records.len(), 1);
     assert_eq!(store.load_entries().unwrap().0.len(), 2);
     assert_eq!(store.proposals().unwrap().len(), 1);
     for (name, format) in [
@@ -92,14 +95,14 @@ fn phase_seven_store_loads_and_exports_unchanged() {
                     session: "s-1".parse().unwrap(),
                     message: String::from("m-post-cw-sqlite"),
                     role: crate::entry::Speaker::User,
-                    at: crate::fixtures::T0,
+                    at: crate::fixture::T0,
                     text: String::from("post-migration message"),
                 }],
                 &crate::Redactor::default(),
             )
         })
         .unwrap();
-    assert_eq!(store.load_sessions().unwrap().records.len(), 1);
+    assert_eq!(store.read().sessions().loaded().unwrap().records.len(), 1);
     assert_eq!(store.load_entries().unwrap().0.len(), 2);
     assert_eq!(store.proposals().unwrap().len(), 1);
     assert_eq!(

@@ -1,0 +1,98 @@
+---
+type: guide
+summary: Bring scribe to the newest published release and rerun init for the projects it finds.
+created_date: 2026-12-09
+updated_date: 2026-12-10
+reader: someone who has scribe installed and wants the newest release
+question: how do I update scribe and the projects I set up with it?
+---
+
+# Update
+
+Run `scribe update` to bring the binary to the newest published release and rerun its `init` for the projects it finds, or add `--check` to report the release and projects without changing anything.
+
+## Update scribe
+
+```sh
+scribe update --check                      # report only: the release and the projects found
+scribe update                              # the newest release
+scribe update --version 0.3.0 --target /absolute/path/to/project
+```
+
+With no `--version`, `scribe update` looks up the newest release once on the GitHub API, and every later step uses that exact tag.
+
+`scribe update` never runs on its own and never checks for a release unless you run it. Rerunning it changes nothing once everything is current, and finishes a run that stopped part way.
+
+## How projects are updated
+
+After the binary is current, `update` converges (brings up to date) each provider whose `scribe-init.json` [receipt](project-init.md#receipts-locks-and-refusals) sits in the working directory or in `--target`, by running:
+
+```text
+<binary> --root <root> --provider <p> --json init --target <dir>
+```
+
+`scribe init` keeps no list of projects, so run `scribe update --target <dir>` once for each other initialized project.
+
+Each `init` follows the rules in [project init](project-init.md): your edits stop it with a conflict, and hooks are never trusted for you. A Codex project whose files changed needs its hooks reviewed again.
+
+## How scribe replaces the binary
+
+`scribe update` only replaces a binary whose installer it can prove. Replacing the binary needs Unix; elsewhere `update` reports the commands to install by hand.
+
+| Install channel | How `update` proves ownership | What `update` does |
+| --- | --- | --- |
+| Checksum installer (`install.sh`) | `.scribe-installed.sha256` beside the binary matches its digest | Downloads, checks the `.sha256` sidecar, replaces in place, and rewrites the receipt. |
+| npm package (`@orbit-tools/scribe`) | Binary sits inside the package with its manifest | Runs `npm install -g @orbit-tools/scribe@<version>` and checks the package and binary changed. |
+| Anything else | `make install`, a copy, or a binary modified since install | Never replaces it; prints the manual install commands and changes nothing. |
+
+### Checksum installer and locks
+
+`install.sh` writes `.scribe-installed.sha256` beside the binary. When that receipt matches the binary, `update` downloads the release, verifies it against its `.sha256` sidecar (the published checksum file), stages it beside the old binary, renames it over, and rewrites the receipt.
+
+If the binary changed since installation, including while the release downloaded, `update` leaves it untouched and prints the manual install commands.
+
+Both `install.sh` and `update` serialize writes with a persistent `.scribe-install.lock` in the install directory. For the transition from the preceding installer, both also take `.scribe-install.lock` in the install directory's parent first.
+
+Do not remove either lock file while writers may run. The install directory must be writable by you; its parent need not be.
+
+If that parent lock is absent and the parent denies creation (by permission or a read-only filesystem), both proceed with the installation lock alone. An existing inaccessible or unsafe parent lock is an error.
+
+### npm package upgrades
+
+A binary inside `@orbit-tools/scribe` is never written directly: `update` runs `npm install -g @orbit-tools/scribe@<version>`, then verifies that this package now names the release and its binary changed.
+
+When `npm` on `PATH` belongs to another Node, or a project-local or `npx` copy of scribe ran, npm upgrades another global prefix (install root). `update` reports that with the command and converges nothing.
+
+### When npm skips postinstall (`npm_binary_missing`)
+
+When npm upgrades the package but skips its postinstall script (npm 12 blocks install scripts unless approved, and `--ignore-scripts` skips them), the native binary is missing and `update` reports `npm_binary_missing`.
+
+The diagnostic prints the recovery route for your package and project paths. When both paths are UTF-8, relay and run the printed Node command beginning with `env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package>/bin/scribe.js update ...` exactly as printed, preserving both `env -u` entries and the printed quoting.
+
+That package's own `scribe.js` shim (Node wrapper) downloads and verifies the binary, which an earlier `scribe` on `PATH` from another install cannot do, then converges the project.
+
+The `env -u` prefix clears `SCRIBE_BINARY` and `SCRIBE_SKIP_DOWNLOAD` for that command only: a nonempty `SCRIBE_BINARY` would run another binary, and `SCRIBE_SKIP_DOWNLOAD=1` would skip the download and leave the binary missing.
+
+### Non-UTF-8 paths during npm recovery
+
+If either the package or project path is not UTF-8, Node cannot reliably carry those native path bytes, so the diagnostic prints a native installer route instead of a Node command.
+
+Relay and follow that complete recovery as printed: download `install.sh` and `install.sh.sha256` from the release, verify the SHA-256, and install into a chosen UTF-8 directory with `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh install.sh <release-tag>`.
+
+Then use your shell's native path handling to change to the original project directory and run `<absolute-UTF-8-directory>/scribe update --version <version> --target .`.
+
+This changes the project hooks to use the separate installation. The original npm package still needs repair or removal.
+
+## Downloads, failures and child processes
+
+When `curl` or `npm` is missing or fails, `update` stops and prints the exact commands to run instead.
+
+Downloads enforce HTTPS on every hop and ignore `.curlrc` (like `install.sh`, without `--retry`), plus a connect timeout and an idle deadline so a stalled transfer ends while a slow one finishes.
+
+Every child `update` runs executes in its own process group with a wall-clock deadline and a cleared environment containing only allowlisted variables ([decision](../design/0-scribe/4_decisions.md#scribe-update-runs-supervised-children)):
+
+| Child | Allowed environment variables |
+| --- | --- |
+| `init` | Base only: `PATH`, `HOME`, `USER`, `LOGNAME`, locale (`LANG`, `LC_ALL`, `LC_CTYPE`), `TMPDIR`. |
+| `curl` | Base variables, plus proxy and trust-store variables. |
+| `npm` | Base, proxy and trust-store variables, plus npm prefix, registry and userconfig variables. |

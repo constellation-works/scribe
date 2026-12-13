@@ -26,7 +26,9 @@ read the one-line statement in place of a context paragraph. The pass offers
 up to three claims per session pass, with at most twenty open candidates in
 the store.
 
-Mention open candidates in the brief. The human types
+The brief cues a candidate only on an open question of this project that
+links it (`review_proposals`); review the rest when the human asks, from
+`scribe proposal list --state open`. The human types
 `#scribe approve <proposal-id>` to keep one or `#scribe reject <proposal-id>`
 to drop it for good. If they ask you to settle it, use the settlement
 procedure linked from the skill.

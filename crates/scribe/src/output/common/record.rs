@@ -92,7 +92,7 @@ impl OriginPayload {
     };
 
     pub(crate) fn of<T>(rule: Option<&scribe_core::Rule<T>>, file: &str) -> Self {
-        match rule.map(|r| r.origin) {
+        match rule.map(|rule| rule.origin) {
             None => Self {
                 source: "none",
                 file: None,
@@ -197,29 +197,29 @@ pub(crate) fn date(date: time::Date) -> String {
 }
 
 /// `user`, or `<kind>:<name>` for an agent's or scribe's entry.
-pub(crate) fn author(a: &AuthorPayload) -> String {
-    if a.kind == "user" {
-        a.name.clone()
+pub(crate) fn author(payload: &AuthorPayload) -> String {
+    if payload.kind == "user" {
+        payload.name.clone()
     } else {
-        format!("{}:{}", a.kind, a.name)
+        format!("{}:{}", payload.kind, payload.name)
     }
 }
 
-pub(crate) fn origin_text(o: &OriginPayload) -> String {
-    match (&o.file, o.line) {
-        (Some(file), Some(line)) => format!("{} {file}:{line}", o.source),
-        (Some(file), None) => format!("{} {file}", o.source),
-        (None, _) => o.source.to_owned(),
+pub(crate) fn origin_text(payload: &OriginPayload) -> String {
+    match (&payload.file, payload.line) {
+        (Some(file), Some(line)) => format!("{} {file}:{line}", payload.source),
+        (Some(file), None) => format!("{} {file}", payload.source),
+        (None, _) => payload.source.to_owned(),
     }
 }
 
 /// What admitted a pass claim, on one line: the trigger as configured, the
 /// turn's words it matched and the criteria in force.
-pub(crate) fn admitted(a: &scribe_core::Admitted) -> String {
+pub(crate) fn admitted(admitted: &scribe_core::Admitted) -> String {
     format!(
         "trigger {:?} matched {:?}; criteria: {}",
-        a.trigger,
-        a.matched,
-        a.criteria.as_deref().unwrap_or("-")
+        admitted.trigger,
+        admitted.matched,
+        admitted.criteria.as_deref().unwrap_or("-")
     )
 }

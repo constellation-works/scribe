@@ -5,10 +5,22 @@
 
 use serde_json::Value;
 use std::collections::BTreeSet;
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use super::Message;
 use crate::{SessionId, Speaker};
+
+/// Synthetic wake line Formation injects into a Codex seat's input queue.
+/// Codex Desktop serializes it as `user.text` with `provenance.type == "user"`
+/// and no `turn_trigger`; excluding it at the shared conversation boundary keeps
+/// downstream turn capture, group backfill, verification and passes from
+/// attributing it to the operator. An explicit `turn_trigger: "composer"` is
+/// the one override: the operator typed or pasted that block into the composer.
+const FORMATION_QUEUE_WAKE: &str = concat!(
+    "Formation: mail is waiting for this seat. ",
+    "Formation queued this line. The operator did not type it.",
+);
 
 /// One host-attributed human input, separate from injected skill instructions.
 #[derive(Clone, Debug)]
@@ -32,31 +44,34 @@ pub struct Rollout {
     pub messages: Vec<Message>,
 }
 
-/// Parse a supported main user thread. Unsupported or contradictory identity
-/// metadata is refused, never guessed from message roles.
-pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
-    let mut rows = Vec::new();
-    for line in bytes.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
-        let value = serde_json::from_slice::<Value>(line)
-            .map_err(|_| String::from("unsupported Codex transcript: malformed JSONL; retry after the host finishes writing"))?;
-        rows.push(value);
-    }
-    let metas: Vec<_> = rows
-        .iter()
-        .filter(|r| r["type"] == "session_meta")
+/// Whether a well-formed rollout explicitly identifies an excluded thread.
+/// Unknown or missing metadata remains a provenance refusal.
+#[must_use]
+pub fn excluded_thread(bytes: &[u8], expected: &SessionId) -> bool {
+    let rows: Result<Vec<Value>, _> = bytes
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(serde_json::from_slice)
         .collect();
-    if metas.len() != 1 {
-        return Err(String::from(
-            "unsupported Codex transcript: expected one session_meta",
-        ));
+    let Ok(rows) = rows else { return false };
+    let mut metas = rows.iter().filter(|row| row["type"] == "session_meta");
+    let Some(meta) = metas.next() else {
+        return false;
+    };
+    if metas.next().is_some() {
+        return false;
     }
-    let meta = &metas[0]["payload"];
-    let source = meta["source"].as_str();
-    if !matches!(source, Some("vscode" | "cli")) || meta["thread_source"] != "user" {
-        return Err(String::from(
-            "Codex transcript is not a supported main user thread (subagent, automation or missing thread_source)",
-        ));
+    if session_identity(&meta["payload"]).as_ref() != Ok(expected) {
+        return false;
     }
+    let source = &meta["payload"]["source"];
+    matches!(source.as_str(), Some("exec" | "codex_exec"))
+        || source
+            .as_object()
+            .is_some_and(|obj| obj.contains_key("subagent"))
+}
+
+fn session_identity(meta: &Value) -> Result<SessionId, String> {
     let session: SessionId = meta["id"]
         .as_str()
         .ok_or("Codex session_meta has no id")?
@@ -68,14 +83,94 @@ pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
     {
         return Err(String::from("contradictory Codex session identity"));
     }
+    Ok(session)
+}
+
+/// Parse a supported main user thread. Unsupported or contradictory identity
+/// metadata is refused, never guessed from message roles.
+pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
+    let rows: Vec<_> = rows(bytes).collect::<Result<_, _>>()?;
+    let metas: Vec<_> = rows
+        .iter()
+        .filter(|row| row["type"] == "session_meta")
+        .collect();
+    if metas.len() != 1 {
+        return Err(String::from(
+            "unsupported Codex transcript: expected one session_meta",
+        ));
+    }
+    let (session, cwd) = main_thread(&metas[0]["payload"])?;
+    let (messages, typed) = conversation(&rows)?;
+    Ok(Rollout {
+        session,
+        cwd: cwd.to_owned(),
+        typed,
+        messages,
+    })
+}
+
+/// The tail has no session metadata of its own. Verify the opening record
+/// separately and reuse the full parser's conversation and origin rules.
+pub(super) fn tail_messages(
+    header: &[u8],
+    tail: &[u8],
+    expected: &SessionId,
+) -> Result<Vec<Message>, String> {
+    let meta = rows(header)
+        .next()
+        .transpose()?
+        .filter(|row| row["type"] == "session_meta")
+        .ok_or("unsupported Codex transcript: expected opening session_meta")?;
+    let (session, _) = main_thread(&meta["payload"])?;
+    if &session != expected {
+        return Err(String::from("Codex session_meta does not match session_id"));
+    }
+    let rows: Vec<_> = rows(tail).collect::<Result<_, _>>()?;
+    conversation(&rows).map(|(messages, _)| messages)
+}
+
+fn rows(bytes: &[u8]) -> impl Iterator<Item = Result<Value, String>> {
+    bytes
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            serde_json::from_slice(line).map_err(|_| {
+                String::from(
+                    "unsupported Codex transcript: malformed JSONL; \
+                 retry after the host finishes writing",
+                )
+            })
+        })
+}
+
+fn main_thread(meta: &Value) -> Result<(SessionId, &str), String> {
+    // Codex Desktop tabs another thread opened through `create_thread` carry
+    // `agent_created_thread`; they are interactive, and the per-content host
+    // user provenance in `conversation` still decides what counts as typed.
+    if !matches!(
+        (meta["source"].as_str(), meta["thread_source"].as_str()),
+        (Some("vscode"), Some("user" | "agent_created_thread")) | (Some("cli"), Some("user"))
+    ) {
+        return Err(String::from(
+            "Codex transcript is not a supported main user thread (subagent, automation or missing thread_source)",
+        ));
+    }
+    let session = session_identity(meta)?;
     let cwd = meta["cwd"]
         .as_str()
-        .ok_or("Codex session_meta has no cwd")?
-        .to_owned();
+        .ok_or("Codex session_meta has no cwd")?;
+    Ok((session, cwd))
+}
+
+fn is_formation_queue_wake(text: &str) -> bool {
+    text.trim() == FORMATION_QUEUE_WAKE
+}
+
+fn conversation(rows: &[Value]) -> Result<(Vec<Message>, Vec<TypedTurn>), String> {
     let mut messages = Vec::new();
     let mut typed = Vec::new();
     let mut ids = BTreeSet::new();
-    for row in &rows {
+    for row in rows {
         if row["type"] != "response_item" {
             continue;
         }
@@ -88,7 +183,7 @@ pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
         };
         let at = row["timestamp"]
             .as_str()
-            .and_then(|s| OffsetDateTime::parse(s, &Rfc3339).ok())
+            .and_then(|text| OffsetDateTime::parse(text, &Rfc3339).ok())
             .ok_or("Codex message has no valid timestamp")?;
         let role = match item["role"].as_str() {
             Some("user") => Speaker::User,
@@ -101,7 +196,7 @@ pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
             let (Some(kinds), Some(origins), Some(turn_id)) = (
                 metadata["content_item_kinds"].as_array(),
                 metadata["content_item_metadata"].as_array(),
-                metadata["turn_id"].as_str().filter(|s| !s.is_empty()),
+                metadata["turn_id"].as_str().filter(|text| !text.is_empty()),
             ) else {
                 continue;
             };
@@ -109,6 +204,7 @@ pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
                 continue;
             }
             turn = Some(turn_id.to_owned());
+            let composer = metadata["turn_trigger"] == "composer";
             content
                 .iter()
                 .zip(kinds)
@@ -117,15 +213,20 @@ pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
                     (kind == "user.text"
                         && origin["provenance"]["type"] == "user"
                         && block["type"] == "input_text")
-                        .then(|| block["text"].as_str().map(str::to_owned))
+                        .then(|| {
+                            block["text"]
+                                .as_str()
+                                .filter(|text| composer || !is_formation_queue_wake(text))
+                                .map(str::to_owned)
+                        })
                         .flatten()
                 })
                 .collect()
         } else {
             content
                 .iter()
-                .filter(|b| b["type"] == "output_text")
-                .filter_map(|b| b["text"].as_str().map(str::to_owned))
+                .filter(|body| body["type"] == "output_text")
+                .filter_map(|body| body["text"].as_str().map(str::to_owned))
                 .collect()
         };
         if blocks.is_empty() {
@@ -133,7 +234,7 @@ pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
         }
         let uuid = item["id"]
             .as_str()
-            .filter(|s| !s.is_empty())
+            .filter(|text| !text.is_empty())
             .map(str::to_owned)
             .unwrap_or_else(|| {
                 format!(
@@ -158,10 +259,5 @@ pub fn parse(bytes: &[u8]) -> Result<Rollout, String> {
         }
         messages.push(message);
     }
-    Ok(Rollout {
-        session,
-        cwd,
-        typed,
-        messages,
-    })
+    Ok((messages, typed))
 }

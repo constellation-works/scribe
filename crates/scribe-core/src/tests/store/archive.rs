@@ -2,7 +2,7 @@
 //! phase-7 move left, imported once by the next write and then removed,
 //! and `forget` erasing from them as it erases from the live rows.
 
-use scribe_store::fixtures::{T0, session};
+use scribe_store::fixture::{T0, session};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
@@ -10,7 +10,7 @@ use std::path::Path;
 
 use super::{Seed, on_disk, private_tempdir, seed};
 use crate::ProposalVerbs;
-use crate::apps::store::MigrateTestWrites;
+use crate::app::store::MigrateTestWrites;
 use crate::consistency::{Settle, Settled};
 use crate::control::{self, Switch};
 use crate::entry::{Cite, Entry};
@@ -19,14 +19,19 @@ use crate::store::{Store, codec, db};
 use crate::testing::StoreTestInternals;
 
 const ARCHIVE: &str = "pre-sqlite-2026-10-01";
+
 /// Words only the forgotten session's record holds.
 const SESSION_WORDS: &str = "the forgotten session planned the offsite";
+
 /// Words only the other session's record holds.
 const KEPT_SESSION_WORDS: &str = "the kept session tuned the build cache";
+
 /// Words only the forgotten entry holds.
 const ENTRY_WORDS: &str = "the dashboard password rotates on fridays";
+
 /// Words only the unrelated entry holds.
 const KEPT_ENTRY_WORDS: &str = "the release train leaves on tuesdays";
+
 /// A free-text extra a legacy audit line carried.
 const AUDIT_EXTRA: &str = "said the offsite is in lisbon";
 
@@ -39,12 +44,12 @@ fn put(root: &Path, rel: &str, bytes: &[u8]) {
         missing.push(dir.clone());
         dir = dir.parent().unwrap().to_path_buf();
     }
-    for d in missing.iter().rev() {
-        fs::create_dir(d).unwrap();
+    for dir in missing.iter().rev() {
+        fs::create_dir(dir).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(d, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
         }
     }
     fs::write(&path, bytes).unwrap();
@@ -55,8 +60,8 @@ fn put(root: &Path, rel: &str, bytes: &[u8]) {
     }
 }
 
-fn id(s: &str) -> SessionId {
-    s.parse().unwrap()
+fn id(text: &str) -> SessionId {
+    text.parse().unwrap()
 }
 
 fn cite(session: &str) -> Cite {
@@ -70,19 +75,19 @@ fn cite(session: &str) -> Cite {
     }
 }
 
-fn record(s: &str, words: &str) -> crate::SessionRecord {
-    let mut r = session(s, T0);
-    r.summary = words.to_owned();
-    r
+fn record(text: &str, words: &str) -> crate::SessionRecord {
+    let mut record = session(text, T0);
+    record.summary = words.to_owned();
+    record
 }
 
 /// Daniel's entry `n`, typed in `session`.
-fn entry(n: u32, session: &str, words: &str) -> Entry {
-    let mut e = scribe_store::fixtures::entry(&format!("preferences-{n}"), T0);
-    e.content = words.to_owned();
-    e.said = format!("#scribe preferences: {words}");
-    e.cite = Some(cite(session));
-    e
+fn entry(count: u32, session: &str, words: &str) -> Entry {
+    let mut entry = scribe_store::fixture::entry(&format!("preferences-{count}"), T0);
+    entry.content = words.to_owned();
+    entry.said = format!("#scribe preferences: {words}");
+    entry.cite = Some(cite(session));
+    entry
 }
 
 /// A store with live sessions `s-1` and `s-2` and entries 1 to 3, and the
@@ -115,26 +120,30 @@ fn archive_store(root: &Path, entries: Vec<Entry>, extra_audit: &[Value]) -> Sto
             ..Seed::default()
         },
     );
-    for r in &sessions {
-        let rel = format!("{ARCHIVE}/sessions/2026/11/{}.md", r.id);
+    for record in &sessions {
+        let rel = format!("{ARCHIVE}/sessions/2026/11/{}.md", record.id);
         put(
             root,
             &rel,
-            &codec::encode_session(&root.join(&rel), r).unwrap(),
+            &codec::encode_session(&root.join(&rel), record).unwrap(),
         );
     }
-    for e in &entries {
-        let rel = format!("{ARCHIVE}/entries/preferences/{}.md", e.id);
+    for entry in &entries {
+        let rel = format!("{ARCHIVE}/entries/preferences/{}.md", entry.id);
         put(
             root,
             &rel,
-            &codec::encode_entry(&root.join(&rel), e).unwrap(),
+            &codec::encode_entry(&root.join(&rel), entry).unwrap(),
         );
     }
     put(
         root,
         &format!("{ARCHIVE}/control.json"),
-        br#"{"format": 26, "codex_cursors": {}, "sessions": {"s-1": {"on": false, "due": false}, "s-2": {"on": false, "due": false}}}"#,
+        concat!(
+            r#"{"format": 26, "codex_cursors": {}, "sessions": "#,
+            r#"{"s-1": {"on": false, "due": false}, "s-2": {"on": false, "due": false}}}"#,
+        )
+        .as_bytes(),
     );
     let mut audit = format!(
         "{}\n{}\n",
@@ -208,13 +217,13 @@ fn the_next_write_imports_an_archive_once_and_removes_its_files() {
     let root = dir.path().join("store");
     let store = store_with_archive(&root);
     store
-        .update_control(|s| control::switch(s, &id("s-9"), &Switch::On, T0))
+        .update_control(|state| control::switch(state, &id("s-9"), &Switch::On, T0))
         .unwrap();
     assert!(!root.join(ARCHIVE).exists(), "the files are removed");
     let expected: BTreeMap<String, usize> =
         [("audit", 2), ("control", 1), ("entry", 3), ("session", 2)]
             .into_iter()
-            .map(|(k, n)| (k.to_owned(), n))
+            .map(|(key, count)| (key.to_owned(), count))
             .collect();
     assert_eq!(kinds(&root), expected);
     let session = &archived(&root)[&(String::from("sessions/2026/11/s-1.md"), 0)].1;
@@ -225,7 +234,7 @@ fn the_next_write_imports_an_archive_once_and_removes_its_files() {
 
     // A second write imports nothing more.
     store
-        .update_control(|s| control::switch(s, &id("s-9"), &Switch::Off, T0))
+        .update_control(|state| control::switch(state, &id("s-9"), &Switch::Off, T0))
         .unwrap();
     assert_eq!(kinds(&root), expected);
     let err = store.migrate_store(T0).unwrap_err();
@@ -277,7 +286,7 @@ fn forgetting_a_session_erases_it_from_the_archive_and_keeps_unrelated_records()
         .settle(&Settle::ForgetSession(id("s-1")), &cite("s-2"), T0)
         .unwrap();
     assert!(
-        matches!(settled, Settled::SessionForgotten(ref f) if f.files == 1),
+        matches!(settled, Settled::SessionForgotten(ref forget) if forget.files == 1),
         "{settled:?}"
     );
     assert!(!root.join(ARCHIVE).exists());
@@ -333,19 +342,19 @@ fn forgetting_an_entry_erases_its_text_from_the_archive_and_keeps_others() {
 }
 
 /// An idea the session pass wrote, with `outcome`.
-fn idea(n: u32, words: &str, outcome: crate::Outcome) -> Entry {
-    let mut e = entry(n, "s-2", words);
-    e.author = crate::Author::session_pass();
-    e.stated_by = Some(crate::Author::session_pass());
-    e.said = String::new();
-    e.content_from = crate::entry::ContentFrom::Message {
+fn idea(count: u32, words: &str, outcome: crate::Outcome) -> Entry {
+    let mut other_entry = entry(count, "s-2", words);
+    other_entry.author = crate::Author::session_pass();
+    other_entry.stated_by = Some(crate::Author::session_pass());
+    other_entry.said = String::new();
+    other_entry.content_from = crate::entry::ContentFrom::Message {
         role: crate::entry::Speaker::User,
         message: String::from("m-1"),
         at: T0,
     };
-    e.quote = Some(format!("quote of {words}"));
-    e.outcome = Some(outcome);
-    e
+    other_entry.quote = Some(format!("quote of {words}"));
+    other_entry.outcome = Some(outcome);
+    other_entry
 }
 
 /// Forgetting an entry erases the archived audit lines that carry its
@@ -419,10 +428,10 @@ fn forgetting_an_entry_erases_audit_lines_with_its_free_texts_but_not_its_task_i
     let archived_entry =
         codec::encode_entry(&root.join(&archived_entry_path), &archived_parked).unwrap();
     put(&root, &archived_entry_path, &archived_entry);
-    for n in [3, 4] {
+    for count in [3, 4] {
         store
             .settle(
-                &Settle::Forget(format!("preferences-{n}").parse().unwrap()),
+                &Settle::Forget(format!("preferences-{count}").parse().unwrap()),
                 &cite("s-2"),
                 T0,
             )
@@ -447,7 +456,7 @@ fn an_archive_imported_after_a_forget_is_erased_on_import() {
         .unwrap();
     fs::rename(&parked, root.join(ARCHIVE)).unwrap();
     store
-        .update_control(|s| control::switch(s, &id("s-9"), &Switch::On, T0))
+        .update_control(|state| control::switch(state, &id("s-9"), &Switch::On, T0))
         .unwrap();
     assert!(!root.join(ARCHIVE).exists());
     assert!(!holds(&root, SESSION_WORDS));
@@ -477,7 +486,7 @@ fn forgetting_an_open_item_keeps_audit_lines_that_share_only_structural_words() 
     const ITEM_BODY: &str = "Restart the dashboard";
     const BLOCKED: &str = "the deploy waits on the cache";
     const STRUCTURAL_NOTE: &str = "many runners finished";
-    let mut item = scribe_store::fixtures::entry("open-item-4", T0);
+    let mut item = scribe_store::fixture::entry("open-item-4", T0);
     item.content = ITEM_BODY.to_owned();
     item.said.clear();
     item.author = crate::Author::agent("0-chief".parse().unwrap());
@@ -529,7 +538,7 @@ fn forgetting_an_open_item_keeps_audit_lines_that_share_only_structural_words() 
 fn forgetting_a_decision_keeps_audit_lines_that_share_only_structural_words() {
     const RATIONALE: &str = "the nightly export is cheaper";
     const OPTION: &str = "weekly export";
-    let mut decision = scribe_store::fixtures::entry("decision-5", T0);
+    let mut decision = scribe_store::fixture::entry("decision-5", T0);
     decision.content = String::from("Export the notes nightly");
     decision.said.clear();
     decision.author = crate::Author::agent("0-chief".parse().unwrap());

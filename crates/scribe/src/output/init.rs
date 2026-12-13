@@ -8,7 +8,7 @@ use super::common::table::Result;
 /// Render scaffold artifacts and actionable next steps without claiming capture.
 pub(crate) fn emit<O: Write, E: Write>(
     sink: &mut Sink<O, E>,
-    report: &scribe_core::apps::init::InitReport,
+    report: &scribe_core::app::init::InitReport,
 ) -> Result {
     sink.emit_text(report, |report| {
         let mut text = String::new();

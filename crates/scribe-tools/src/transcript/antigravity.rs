@@ -7,18 +7,24 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use super::{DiscoverError, Discovered, Message, Scope, Unreadable, open_checked};
 use crate::{SessionId, Speaker, fs};
 
 const REQUEST: &str = "USER_REQUEST";
+
 const WRAPPERS: [&str; 4] = [
     REQUEST,
     "ADDITIONAL_METADATA",
     "USER_SETTINGS_CHANGE",
     "SKILL",
 ];
+
+/// The log names Antigravity writes under `.system_generated/logs`, most
+/// preferred first. Both hold the same row schema.
+const LOG_NAMES: [&str; 2] = ["transcript.jsonl", "transcript_full.jsonl"];
 
 #[derive(Deserialize)]
 struct Row {
@@ -31,10 +37,11 @@ struct Row {
     content: Value,
 }
 
-fn path_for(root: &Path, session: &SessionId) -> PathBuf {
+fn path_named(root: &Path, session: &SessionId, name: &str) -> PathBuf {
     root.join("brain")
         .join(session.as_str())
-        .join(".system_generated/logs/transcript.jsonl")
+        .join(".system_generated/logs")
+        .join(name)
 }
 
 pub(super) fn session_for(root: &Path, path: &Path) -> Option<SessionId> {
@@ -50,7 +57,10 @@ pub(super) fn session_for(root: &Path, path: &Path) -> Option<SessionId> {
         return None;
     }
     let session: SessionId = parts.next()?.as_os_str().to_str()?.parse().ok()?;
-    (path == path_for(root, &session)).then_some(session)
+    LOG_NAMES
+        .iter()
+        .any(|name| path == path_named(root, &session, name))
+        .then_some(session)
 }
 
 pub(super) fn discover(
@@ -70,8 +80,8 @@ pub(super) fn discover(
     };
     let names = match fs::read_dir_beneath(root, brain) {
         Ok(names) => names,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(found),
-        Err(e) => return Err(read_error(e)),
+        Err(source) if source.kind() == ErrorKind::NotFound => return Ok(found),
+        Err(error) => return Err(read_error(error)),
     };
     for (index, name) in names.enumerate() {
         if index >= 100_000 {
@@ -93,16 +103,24 @@ fn inspect(
     found: &mut Discovered,
     id: SessionId,
 ) -> Result<(), DiscoverError> {
-    let path = path_for(root, &id);
-    match open_checked(scope, &path, &id) {
-        Ok(Some(_)) => found.files.push((id, path)),
-        Err(Unreadable::Refused(_)) => found.refused.push((id, path)),
-        Ok(None) => {}
-        Err(Unreadable::Io(source)) => {
-            return Err(DiscoverError::Read {
-                what: path.display().to_string(),
-                source,
-            });
+    for name in LOG_NAMES {
+        let path = path_named(root, &id, name);
+        match open_checked(scope, &path, &id) {
+            Ok(Some(_)) => {
+                found.files.push((id, path));
+                return Ok(());
+            }
+            Err(Unreadable::Refused(_)) => {
+                found.refused.push((id, path));
+                return Ok(());
+            }
+            Ok(None) => continue,
+            Err(Unreadable::Io(source)) => {
+                return Err(DiscoverError::Read {
+                    what: path.display().to_string(),
+                    source,
+                });
+            }
         }
     }
     Ok(())
@@ -121,7 +139,7 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Message>, String> {
     }
     let mut messages = Vec::new();
     let mut seen = BTreeSet::new();
-    for (index, line) in bytes.split(|&b| b == b'\n').enumerate() {
+    for (index, line) in bytes.split(|&byte| byte == b'\n').enumerate() {
         let bad = |why| format!("Antigravity transcript line {}: {why}", index + 1);
         if line.trim_ascii_start().first() != Some(&b'{') {
             return Err(bad("malformed JSONL (expected an object)"));
@@ -180,7 +198,7 @@ fn user_request(content: &str) -> Option<String> {
         let Some((name, suffix)) = WRAPPERS.iter().find_map(|&name| {
             let suffix = tag.strip_prefix(name)?;
             suffix
-                .starts_with(|c: char| c == '>' || c == '/' || c.is_ascii_whitespace())
+                .starts_with(|ch: char| ch == '>' || ch == '/' || ch.is_ascii_whitespace())
                 .then_some((name, suffix))
         }) else {
             continue;

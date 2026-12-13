@@ -155,15 +155,18 @@ pub fn read_dir(path: impl AsRef<Path>) -> io::Result<ReadDir> {
 
 /// Whether `e` is the refusal to open a link where a file or directory was
 /// expected (`O_NOFOLLOW` on a link, or a directory component that is one).
-pub fn is_link_refusal(e: &io::Error) -> bool {
+pub fn is_link_refusal(error: &io::Error) -> bool {
     #[cfg(unix)]
     {
         use rustix::io::Errno;
-        matches!(Errno::from_io_error(e), Some(Errno::LOOP | Errno::NOTDIR))
+        matches!(
+            Errno::from_io_error(error),
+            Some(Errno::LOOP | Errno::NOTDIR)
+        )
     }
     #[cfg(not(unix))]
     {
-        let _ = e;
+        let _ = error;
         false
     }
 }
@@ -194,9 +197,9 @@ pub(crate) fn open_beneath_no_follow(root: &Path, parts: &[Component<'_>]) -> io
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
     )?;
-    for (n, part) in parts.iter().enumerate() {
+    for (count, part) in parts.iter().enumerate() {
         let mut flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        if n + 1 != parts.len() {
+        if count + 1 != parts.len() {
             flags |= OFlags::DIRECTORY;
         } else {
             // A pipe swapped in for the file must not block the open; the
@@ -343,9 +346,9 @@ pub fn open_no_follow(path: &Path) -> io::Result<File> {
 /// When the path cannot be inspected for a reason other than its absence.
 pub fn inspect_owned(path: &Path, directory: bool) -> io::Result<Owned> {
     let meta = match symlink_metadata(path) {
-        Ok(m) => m,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Owned::Missing),
-        Err(e) => return Err(e),
+        Ok(metadata) => metadata,
+        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(Owned::Missing),
+        Err(error) => return Err(error),
     };
     if meta.file_type().is_symlink()
         || (directory && !meta.is_dir())
@@ -389,8 +392,8 @@ pub fn read_bounded_beneath(root: &Path, path: &Path, limit: u64) -> io::Result<
     }
     let file = match open_beneath(root, &parts) {
         Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
+        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
     };
     let meta = file.metadata()?;
     if !meta.is_file()
@@ -423,5 +426,104 @@ pub fn read_bounded_beneath(
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "safe project initialization requires Unix",
+    ))
+}
+
+/// Read at most `limit` bytes of the regular file at `path`, without
+/// following a link at its last name: how `scribe update` reads its own
+/// executable, the install receipt beside it and the npm manifest above it.
+///
+/// # Errors
+///
+/// When `path` is missing, a link or not a regular file, cannot be read, or
+/// holds more than `limit` bytes.
+pub fn read_no_follow(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    let file = open_no_follow(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("not a regular file"));
+    }
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
+        return Err(io::Error::other(format!("file exceeds {limit} bytes")));
+    }
+    Ok(bytes)
+}
+
+/// Replace the regular file at `path` with `bytes` and give it `mode`, as
+/// `scribe update` installs a verified release and then its install receipt:
+/// the bytes go to a new file beside `path` (created exclusively, flushed),
+/// which is renamed over it, so a reader or a running hook sees the whole old
+/// file or the whole new one. The staged file is removed on any failure.
+/// `path` must already be a regular file, not a link; anything else is
+/// refused before a byte is written.
+///
+/// # Errors
+///
+/// When `path` is not a regular file, or staging, flushing or the rename
+/// fails.
+#[cfg(unix)]
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "scribe update replaces its own executable and receipt: stat, stage, rename (STD-02 \
+        R5)"
+)]
+pub fn replace_file(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() {
+        return Err(io::Error::other("the file is a link or not a regular file"));
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::other("the file has no parent directory"))?;
+    // A name no other run is using: the pid and an attempt count, moving
+    // past a leftover or a reused pid's file instead of failing on it.
+    let (staged, mut file) = (0..64)
+        .find_map(|attempt| {
+            let staged = parent.join(format!(".scribe-update.{}.{attempt}", std::process::id()));
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(mode)
+                .open(&staged)
+            {
+                Ok(file) => Some(Ok((staged, file))),
+                Err(source) if source.kind() == io::ErrorKind::AlreadyExists => None,
+                Err(error) => Some(Err(error)),
+            }
+        })
+        .unwrap_or_else(|| Err(io::Error::other("no free name to stage the file beside it")))?;
+    let result = (|| {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&staged, path)?;
+        if let Ok(dir) = std::fs::File::open(parent) {
+            // A filesystem that cannot flush a directory keeps the rename as
+            // it keeps any other.
+            let _ = dir.sync_all();
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&staged);
+    }
+    result
+}
+
+/// Replace the regular file at `path`: unsupported off Unix, where
+/// `scribe update` reports how to install a release by hand instead.
+///
+/// # Errors
+///
+/// Always.
+#[cfg(not(unix))]
+pub fn replace_file(_path: &Path, _bytes: &[u8], _mode: u32) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "replacing the scribe binary requires Unix",
     ))
 }

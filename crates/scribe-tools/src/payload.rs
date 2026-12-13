@@ -1,4 +1,4 @@
-//! What a provider sends a hook on stdin (docs/design/scribe/2_design.md
+//! What a provider sends a hook on stdin (docs/design/0-scribe/2_design.md
 //! §4.1): the fields of each payload scribe uses, and their decoding. The
 //! payload is a claim, not authority (STD-05 R1): the hook app holds its
 //! `transcript_path` to the transcript provenance check before it acts on a
@@ -128,7 +128,7 @@ pub fn agent_originated(payload: &PromptPayload) -> bool {
 ///
 /// The JSON error's message.
 pub fn decode<T: DeserializeOwned>(input: &[u8]) -> Result<T, String> {
-    serde_json::from_slice(input).map_err(|e| e.to_string())
+    serde_json::from_slice(input).map_err(|error| error.to_string())
 }
 
 /// The payload's session id, validated.
@@ -138,5 +138,5 @@ pub fn decode<T: DeserializeOwned>(input: &[u8]) -> Result<T, String> {
 /// The id error's message.
 pub fn session(id: &str) -> Result<SessionId, String> {
     id.parse()
-        .map_err(|e: scribe_store::session::SessionError| e.to_string())
+        .map_err(|error: scribe_store::session::SessionError| error.to_string())
 }

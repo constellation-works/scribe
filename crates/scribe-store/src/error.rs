@@ -42,13 +42,13 @@ pub enum Error {
         message: String,
     },
 
-    /// No entry has this id. The message names the file looked for, so a
+    /// No entry has this id. The message names the place searched, so a
     /// mis-resolved data directory is visible (STD-02 R26).
-    #[error("no entry {id}: {} does not exist", path.display())]
+    #[error("no entry {id} under {}", path.display())]
     EntryNotFound {
         /// The id that was looked up.
         id: EntryId,
-        /// The file it would be in.
+        /// The place searched.
         path: PathBuf,
     },
     /// No session record has this id.
@@ -60,12 +60,12 @@ pub enum Error {
         path: PathBuf,
     },
     /// An ordinary pass attempted to rewrite an already sealed segment.
-    #[error("session {id} would change sealed segment {n}; keep sealed segments unchanged")]
+    #[error("session {id} would change sealed segment {number}; keep sealed segments unchanged")]
     SealedSegmentChanged {
         /// Session being written.
         id: SessionId,
         /// Sealed segment number.
-        n: u32,
+        number: u32,
     },
     /// The record on disk changed since the pass loaded it.
     #[error("session {id} record changed since it was loaded; retry from the current record")]
@@ -137,6 +137,21 @@ pub enum Error {
         /// The format the file declares.
         found: u32,
         /// The newest format this build understands.
+        supported: u32,
+    },
+    /// A newer migration is in the WAL but may not yet be visible.
+    #[error(
+        "{}: a migration to schema version {high} is recorded in the write-ahead log and may not \
+         have taken effect; this build supports through version {supported}; the command wrote \
+         nothing; upgrade this tool",
+        path.display()
+    )]
+    UnsettledSchema {
+        /// The database file.
+        path: PathBuf,
+        /// The newer version recorded in the WAL.
+        high: u32,
+        /// The newest supported version.
         supported: u32,
     },
     /// A write or migration could not acquire its lock before the deadline (STD-03 R7).
@@ -218,7 +233,7 @@ pub enum Error {
 impl Error {
     pub(crate) fn from_audit(path: &std::path::Path, error: cw_app::Error) -> Self {
         match error {
-            cw_app::Error::Fs(e) => e.into(),
+            cw_app::Error::Fs(error) => error.into(),
             cw_app::Error::NewerFormat {
                 path,
                 found,
@@ -244,6 +259,26 @@ impl Error {
         }
     }
 
+    /// A file at `path` that does not parse.
+    pub fn corrupt(
+        path: impl Into<PathBuf>,
+        source: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+    ) -> Self {
+        Self::Corrupt {
+            path: path.into(),
+            source: source.into(),
+        }
+    }
+
+    /// An I/O failure `action` on `path`.
+    pub fn io(action: &'static str, path: impl Into<PathBuf>, source: io::Error) -> Self {
+        Self::Io {
+            action,
+            path: path.into(),
+            source,
+        }
+    }
+
     /// A stable `snake_case` code for this failure, for machine output
     /// (STD-01 R19). Adding a code is fine; changing one is a breaking change.
     #[must_use]
@@ -262,7 +297,7 @@ impl Error {
             Self::Corrupt { .. } => "store_corrupt",
             Self::Config { .. } => "config_invalid",
             Self::Database { .. } => "store_database",
-            Self::NewerFormat { .. } => "store_too_new",
+            Self::NewerFormat { .. } | Self::UnsettledSchema { .. } => "store_too_new",
             Self::Locked { .. } => "store_locked",
             Self::Symlink { .. } => "store_symlink",
             Self::ForeignOwner { .. } => "store_foreign_owner",
@@ -270,26 +305,6 @@ impl Error {
             Self::NotRegular { .. } => "store_not_regular",
             Self::TooLarge { .. } => "store_too_large",
             Self::Reentrant { .. } => "store_lock_reentrant",
-        }
-    }
-
-    /// A file at `path` that does not parse.
-    pub fn corrupt(
-        path: impl Into<PathBuf>,
-        source: impl Into<Box<dyn std::error::Error + Send + Sync>>,
-    ) -> Self {
-        Self::Corrupt {
-            path: path.into(),
-            source: source.into(),
-        }
-    }
-
-    /// An I/O failure `action` on `path`.
-    pub fn io(action: &'static str, path: impl Into<PathBuf>, source: io::Error) -> Self {
-        Self::Io {
-            action,
-            path: path.into(),
-            source,
         }
     }
 }
@@ -315,8 +330,10 @@ impl From<cw_fs::Error> for Error {
                 waited,
             } => Self::Locked {
                 path,
-                holder: holder
-                    .map_or_else(|| String::from("an unknown process"), |h| h.to_string()),
+                holder: holder.map_or_else(
+                    || String::from("an unknown process"),
+                    |holder| holder.to_string(),
+                ),
                 waited_ms: waited.as_millis(),
             },
             cw_fs::Error::Symlink { path } => Self::Symlink { path },
@@ -336,6 +353,15 @@ impl From<cw_fs::Error> for Error {
 
 /// `Result` with this crate's [`Error`].
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// A record file a listing left out because it did not parse.
+#[derive(Debug)]
+pub struct Skipped {
+    /// The file.
+    pub path: PathBuf,
+    /// Why: always [`Error::Corrupt`], which names the file.
+    pub error: Error,
+}
 
 /// Domain classification of a refused direct write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -399,7 +425,7 @@ pub enum WriteRefusal {
     FindingCap,
     /// `instruction_not_found`: the session's transcript is not on this
     /// host or not readable, or `--instruction` is in no turn Daniel
-    /// plainly typed in it (docs/design/scribe/2_design.md §12.2).
+    /// plainly typed in it (docs/design/0-scribe/2_design.md §12.2).
     InstructionNotFound,
     /// `instruction_stale`: the instruction turn is not one of his last
     /// three typed turns, or is more than 30 minutes old.
@@ -438,9 +464,24 @@ pub enum WriteRefusal {
     /// `profile_sensitive`: the rebuilt profile or a promoted milestone holds
     /// a credential, a finance word or a sensitive event.
     ProfileSensitive,
+    /// `profile_named`: the rebuilt profile outside Pinned, or a promoted
+    /// milestone, holds a known user name (or the milestone does not say
+    /// "the user").
+    ProfileNamed,
     /// `profile_milestone`: a promoted milestone names no passed `now` item,
     /// or has no real date, title or text within bounds.
     ProfileMilestone,
+    /// `portrait_unknown_cite`: a portrait cites a number that is not in its
+    /// sample (docs/design/portrait/2_design.md §3).
+    PortraitUnknownCite,
+    /// `portrait_thin_line`: a portrait line cites fewer than three messages.
+    PortraitThinLine,
+    /// `portrait_shape`: more than seven lines, a line over 200 characters,
+    /// or a portrait over 6,000.
+    PortraitShape,
+    /// `portrait_sensitive`: a portrait or a line holds a value the redactor
+    /// masks, or a listed finance or sensitive-event word.
+    PortraitSensitive,
     /// `migrate_blocked`: `store migrate` was refused: a session is switched
     /// on, a rebuild checkpoint waits, or no archive is left to import.
     MigrateBlocked,
@@ -511,6 +552,7 @@ pub enum WriteRefusal {
     /// `invalid_decision`: `entry close --decision` names no active decision that settles the item.
     InvalidDecision,
 }
+
 impl WriteRefusal {
     /// Stable machine-readable code.
     #[must_use]
@@ -555,7 +597,12 @@ impl WriteRefusal {
             Self::ProfileTooLong => "profile_too_long",
             Self::ProfileUnknownLink => "profile_unknown_link",
             Self::ProfileSensitive => "profile_sensitive",
+            Self::ProfileNamed => "profile_named",
             Self::ProfileMilestone => "profile_milestone",
+            Self::PortraitUnknownCite => "portrait_unknown_cite",
+            Self::PortraitThinLine => "portrait_thin_line",
+            Self::PortraitShape => "portrait_shape",
+            Self::PortraitSensitive => "portrait_sensitive",
             Self::MigrateBlocked => "migrate_blocked",
             Self::ExportTargetExists => "export_target_exists",
             Self::SessionForgotten => "session_forgotten",

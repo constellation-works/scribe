@@ -1,5 +1,5 @@
 //! End-to-end tests of S10's manual route through the built binary
-//! (docs/design/scribe/2_design.md §5.7, §10 S10): `scribe session
+//! (docs/design/0-scribe/2_design.md §5.7, §10 S10): `scribe session
 //! deactivate` and `scribe session activate` change `active` and
 //! `keep_active`, record `active_change` with route `manual`, and write one
 //! audit line; a repeat changes nothing and writes none; deactivating a
@@ -75,7 +75,7 @@ fn deactivate_hides_the_session_records_why_and_audits_once() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|s| s["id"] == SESSION),
+            .any(|session| session["id"] == SESSION),
         "hidden from the list"
     );
 
@@ -156,7 +156,7 @@ fn activate_pins_and_a_pinned_session_deactivated_by_hand_is_unpinned() {
     assert_eq!(doc["active_change"]["reason"], "activated by hand");
     let commands: Vec<String> = audit(&fx)
         .iter()
-        .map(|l| l["command"].as_str().unwrap().to_owned())
+        .map(|line| line["command"].as_str().unwrap().to_owned())
         .collect();
     assert_eq!(
         commands,
@@ -276,7 +276,7 @@ fn bad_arguments_are_usage_errors_and_an_unknown_session_is_not_found() {
     assert_eq!(doc["active"], false);
 }
 
-/// docs/guide.md: a `session:<id>` reference keeps an id no session matches
+/// docs/guide/commands.md: a `session:<id>` reference keeps an id no session matches
 /// as written, while a command that acts on a session refuses it.
 #[test]
 fn a_session_reference_is_kept_as_typed_and_a_lookup_of_a_session_is_not_found() {

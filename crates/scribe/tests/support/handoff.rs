@@ -57,13 +57,13 @@ impl Transcript {
         let now = time::OffsetDateTime::now_utc()
             .replace_nanosecond(0)
             .unwrap();
-        for (n, (uuid, role, body)) in turns.iter().enumerate() {
+        for (count, (uuid, role, body)) in turns.iter().enumerate() {
             let content = if *role == "user" {
                 json!(body)
             } else {
                 json!([{"type": "text", "text": body}])
             };
-            let ago = i64::try_from(turns.len() - n).unwrap();
+            let ago = i64::try_from(turns.len() - count).unwrap();
             let at = (now - time::Duration::minutes(ago))
                 .format(&time::format_description::well_known::Rfc3339)
                 .unwrap();
@@ -138,7 +138,7 @@ Leave `crates/scribe/tests/goldens/` untouched until the contract review passes.
 
 ## Pointers
 - `crates/scribe-core/src/handoff.rs`
-- `docs/design/scribe/2_design.md`
+- `docs/design/0-scribe/2_design.md`
 "
     )
 }
@@ -231,12 +231,17 @@ pub(super) fn ancestry_transcript(fx: &Fixture, id: &str, edges: &[(&str, &str)]
         json!({"type":"session-owner", "sessionId":id}),
         json!({"type":"derived-from", "sessions":sessions}),
         json!({"type":"user", "uuid":"peer-1", "sessionId":id,
-            "timestamp":"2026-11-22T12:00:00Z", "promptSource":"system",
-            "turnOrigin":"peer", "message":{"role":"user", "content":"<cross-session>continue from handoff-1</cross-session>"}}),
+        "timestamp":"2026-11-22T12:00:00Z", "promptSource":"system",
+        "turnOrigin":"peer", "message":{
+            "role":"user",
+            "content":"<cross-session>continue from handoff-1</cross-session>",
+        }}),
     ];
     std::fs::write(
         &tr.path,
-        rows.iter().map(|r| format!("{r}\n")).collect::<String>(),
+        rows.iter()
+            .map(|row| format!("{row}\n"))
+            .collect::<String>(),
     )
     .unwrap();
     make_private(&tr.path);

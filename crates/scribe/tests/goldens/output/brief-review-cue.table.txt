@@ -1,0 +1,15 @@
+# scribe brief
+
+## Profile
+(none)
+## Now
+(none)
+## Milestones
+(none)
+
+## Open items
+- open-item-1 · open · 0-chief · ORB-42 · Which date format should future exports use? · Review p-1 · scribe proposal show p-1
+- open-item-2 · open · 0-chief · - · Restart the dashboard
+
+## Recent sessions
+(none)

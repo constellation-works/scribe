@@ -56,12 +56,18 @@ pub(crate) fn list<O: Write, E: Write>(
         let (columns, rows) = if mode == Mode::Table {
             (
                 group_list_columns(),
-                items.iter().map(|g| group_list_row(g, now)).collect(),
+                items
+                    .iter()
+                    .map(|group| group_list_row(group, now))
+                    .collect(),
             )
         } else {
             (
                 GROUP_COLUMNS.iter().map(|label| left(label)).collect(),
-                items.iter().map(|g| group_row(g, Some(shorts))).collect(),
+                items
+                    .iter()
+                    .map(|group| group_row(group, Some(shorts)))
+                    .collect(),
             )
         };
         table(mode, columns, rows)
@@ -164,18 +170,19 @@ fn group_list_columns() -> Vec<Column> {
     ]
 }
 
-fn group_list_row(g: &scribe_core::group::Group, now: OffsetDateTime) -> Vec<Cell> {
+fn group_list_row(group: &scribe_core::group::Group, now: OffsetDateTime) -> Vec<Cell> {
     [
-        g.id.clone(),
-        one_line(&g.title),
-        one_line(&g.kind),
-        g.project.clone(),
-        short_time_string(&g.opened, now),
-        g.closed
+        group.id.clone(),
+        one_line(&group.title),
+        one_line(&group.kind),
+        group.project.clone(),
+        short_time_string(&group.opened, now),
+        group
+            .closed
             .as_deref()
             .map(|at| short_time_string(at, now))
             .unwrap_or_else(|| "-".into()),
-        g.seats.len().to_string(),
+        group.seats.len().to_string(),
     ]
     .into_iter()
     .map(Cell::plain)
@@ -184,11 +191,12 @@ fn group_list_row(g: &scribe_core::group::Group, now: OffsetDateTime) -> Vec<Cel
 
 /// One line per seat: its name and role, its sessions, and its
 /// newest handoff.
-fn seat_lines(g: &scribe_core::group::Group, shorts: Option<&ShortIds>) -> Vec<String> {
-    g.seats
+fn seat_lines(group: &scribe_core::group::Group, shorts: Option<&ShortIds>) -> Vec<String> {
+    group
+        .seats
         .iter()
-        .map(|s| {
-            let chain = s
+        .map(|seat| {
+            let chain = seat
                 .transcripts
                 .iter()
                 .map(|id| shown_id(id.as_str(), shorts))
@@ -196,10 +204,10 @@ fn seat_lines(g: &scribe_core::group::Group, shorts: Option<&ShortIds>) -> Vec<S
                 .join(" -> ");
             format!(
                 "{} ({}): {} [handoff: {}]",
-                s.name,
-                one_line(&s.role),
+                seat.name,
+                one_line(&seat.role),
                 chain,
-                s.newest_handoff.as_deref().unwrap_or("-")
+                seat.newest_handoff.as_deref().unwrap_or("-")
             )
         })
         .collect()
@@ -207,21 +215,22 @@ fn seat_lines(g: &scribe_core::group::Group, shorts: Option<&ShortIds>) -> Vec<S
 
 /// A group's full field list; `shorts` prints each seat's sessions as short
 /// ids, for a terminal.
-fn group_row(g: &scribe_core::group::Group, shorts: Option<&ShortIds>) -> Vec<Cell> {
-    let seats = seat_lines(g, shorts).join("; ");
+fn group_row(group: &scribe_core::group::Group, shorts: Option<&ShortIds>) -> Vec<Cell> {
+    let seats = seat_lines(group, shorts).join("; ");
     [
-        g.id.clone(),
-        one_line(&g.title),
-        one_line(&g.kind),
-        g.project.clone(),
-        g.opened.clone(),
-        g.closed.clone().unwrap_or_else(|| "-".into()),
-        shown_id(&g.opener, shorts),
+        group.id.clone(),
+        one_line(&group.title),
+        one_line(&group.kind),
+        group.project.clone(),
+        group.opened.clone(),
+        group.closed.clone().unwrap_or_else(|| "-".into()),
+        shown_id(&group.opener, shorts),
         or_dash(
-            &g.related
+            &group
+                .related
                 .iter()
-                .map(|r| {
-                    let cite = r.to_string();
+                .map(|related| {
+                    let cite = related.to_string();
                     shorts.map_or(cite.clone(), |ids| shown_cite(&cite, ids))
                 })
                 .collect::<Vec<_>>()
@@ -229,7 +238,10 @@ fn group_row(g: &scribe_core::group::Group, shorts: Option<&ShortIds>) -> Vec<Ce
         )
         .to_owned(),
         or_dash(&seats).to_owned(),
-        g.summary.as_deref().map_or_else(|| "-".into(), one_line),
+        group
+            .summary
+            .as_deref()
+            .map_or_else(|| "-".into(), one_line),
     ]
     .into_iter()
     .map(Cell::plain)

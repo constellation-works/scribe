@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-01-hackathon-deadline",
+  "id": "2099-12-01-hackathon-deadline",
   "kind": "now",
-  "date": "2026-12-01",
+  "date": "2099-12-01",
   "now_kind": "deadline",
   "title": "Hackathon submission deadline",
-  "text": "The user said the hackathon submission is due on 2026-12-01.",
+  "text": "The user said the hackathon submission is due on 2099-12-01.",
   "sources": [
     "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02"
   ],

@@ -21,7 +21,9 @@ fn the_repository_name_is_the_last_segment_of_the_remote_url() {
 
 #[test]
 fn origin_wins_over_the_first_remote() {
-    let config = "[core]\n\turl = not-a-remote\n[remote \"upstream\"]\n\turl = https://h/up/first.git\n[remote \"origin\"]\n\turl = https://h/me/mine.git\n";
+    let config = "[core]\n\turl = not-a-remote\n\
+                  [remote \"upstream\"]\n\turl = https://h/up/first.git\n\
+                  [remote \"origin\"]\n\turl = https://h/me/mine.git\n";
     assert_eq!(remote_url(config).as_deref(), Some("https://h/me/mine.git"));
     let no_origin = "[remote \"upstream\"]\n\turl = https://h/up/first.git\n";
     assert_eq!(

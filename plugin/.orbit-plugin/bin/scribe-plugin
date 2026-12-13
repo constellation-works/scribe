@@ -6,12 +6,12 @@
 set -u
 
 fail() {
-    cat >/dev/null
-    printf '{"ok":false,"error":{"code":"%s","message":"%s","retryable":false}}\n' "$1" "$2"
-    exit 0
+  cat >/dev/null
+  printf '{"ok":false,"error":{"code":"%s","message":"%s","retryable":false}}\n' "$1" "$2"
+  exit 0
 }
 
 bin=$(command -v scribe) ||
-    fail not_installed "no scribe binary on PATH; run make install in the scribe repository"
+  fail not_installed "no scribe binary on PATH; run make install in the scribe repository"
 
 exec "$bin" plugin call

@@ -59,9 +59,9 @@ impl std::fmt::Debug for State {
         for (kind, set) in [("file", &self.files), ("record", &self.records)] {
             for (path, bytes, mode) in set {
                 let name = path.components().rev().take(3).collect::<Vec<_>>();
-                let sum = bytes
-                    .iter()
-                    .fold(0u64, |a, b| a.wrapping_mul(31).wrapping_add(u64::from(*b)));
+                let sum = bytes.iter().fold(0u64, |left, right| {
+                    left.wrapping_mul(31).wrapping_add(u64::from(*right))
+                });
                 writeln!(
                     f,
                     "{kind} {name:?} {} bytes sum {sum} mode {mode:o}",
@@ -232,8 +232,8 @@ pub(super) fn forget<'a>(id: &'a str, instruction: &'a str) -> Vec<&'a str> {
 pub(super) fn audit_lines(fx: &Fixture, command: &str) -> Vec<Value> {
     support::audit_text(&fx.root())
         .lines()
-        .map(|l| serde_json::from_str::<Value>(l).unwrap())
-        .filter(|l| l["command"] == command)
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|line| line["command"] == command)
         .collect()
 }
 
@@ -304,7 +304,7 @@ pub(super) fn store_with_candidates_opened_at(opened_at: &str) -> Fixture {
             "instruction": null
         })
     };
-    let proposals = json!({"format": 32, "proposals": [
+    let proposals = json!({"format": 33, "proposals": [
         candidate("p-1", "preferences-1", "user", CLAIM_QUOTE, Some(CLAIM_STATEMENT)),
         candidate("p-2", "preferences-2", "assistant", ASSISTANT_QUOTE, None),
     ]})
@@ -323,7 +323,7 @@ pub(super) fn show(fx: &Fixture, noun: &str, id: &str) -> Value {
             .as_array()
             .unwrap()
             .iter()
-            .find(|p| p["id"] == id)
+            .find(|payload| payload["id"] == id)
             .cloned()
             .unwrap();
     }

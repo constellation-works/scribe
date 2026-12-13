@@ -76,13 +76,13 @@ pub(crate) fn own_lines_where(text: &str, keep: impl Fn(&str) -> bool) -> String
     let mut own = String::new();
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim_start();
-        let marker = trimmed.chars().next().filter(|c| matches!(c, '`' | '~'));
-        let marker = marker.and_then(|c| {
-            let n = trimmed.chars().take_while(|m| *m == c).count();
-            (n >= 3).then_some((c, n))
+        let marker = trimmed.chars().next().filter(|ch| matches!(ch, '`' | '~'));
+        let marker = marker.and_then(|other_ch| {
+            let count = trimmed.chars().take_while(|ch| *ch == other_ch).count();
+            (count >= 3).then_some((other_ch, count))
         });
         if let Some((mark, len)) = fence {
-            if marker.is_some_and(|(m, n)| m == mark && n >= len) {
+            if marker.is_some_and(|(ch, count)| ch == mark && count >= len) {
                 fence = None;
             }
             own.push('\0');

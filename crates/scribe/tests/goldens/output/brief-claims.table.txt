@@ -13,7 +13,3 @@
 ## Recent sessions
 - s-3 · 2026-11-02 19:40Z · constellation-works/scribe · Merge policy for agent PRs
 - s-1 · 2026-10-20 11:02Z · constellation-works/scribe · Scribe store layout
-
-## Open claims
-- p-6 · 2026-11-15 00:06Z · preferences · "yeah, for the popup just show the newest five, nothing older."
-Settle a claim by typing #scribe approve <id> or #scribe reject <id>; scribe proposal show <id> shows one in full.

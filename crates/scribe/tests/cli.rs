@@ -15,6 +15,7 @@ mod support;
 #[cfg(unix)]
 mod unix {
     //! Modes, links and read-only state (STD-01 R31, STD-05 R7–R9).
+
     use std::fs::{self, Permissions};
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::Path;
@@ -233,7 +234,7 @@ fn an_empty_store_lists_nothing_on_stdout_and_says_why_on_stderr() {
     let tags = fx.check(&["tag", "list"], Text);
     let names: Vec<&str> = tags
         .lines()
-        .map(|l| l.split('\t').next().unwrap())
+        .map(|line| line.split('\t').next().unwrap())
         .collect();
     assert_eq!(
         names,
@@ -252,7 +253,7 @@ fn an_empty_store_lists_nothing_on_stdout_and_says_why_on_stderr() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["name"] == "rule")
+        .find(|tool| tool["name"] == "rule")
         .unwrap();
     assert_eq!(rule["aliases"], serde_json::json!(["rules"]));
     assert!(
@@ -300,7 +301,7 @@ fn legacy_rules_store_tag_wins_and_its_entries_remain_readable() {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|t| t["name"] == "rule" || t["name"] == "rules")
+        .filter(|tag| tag["name"] == "rule" || tag["name"] == "rules")
         .collect();
     assert_eq!(matching.len(), 1);
     assert_eq!(matching[0]["name"], "rules");
@@ -366,13 +367,13 @@ fn every_filter_selects_what_it_names() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|r| r["id"].as_str().unwrap().to_owned())
+            .map(|record| record["id"].as_str().unwrap().to_owned())
             .collect()
     };
     assert_eq!(ids(&["entry", "list", "--tag", "rituals"]), ["rituals-1"]);
     assert_eq!(
         ids(&["entry", "list", "--status", "active"]),
-        ["preferences-1", "decisions-2"]
+        ["decisions-2", "preferences-1"]
     );
     assert_eq!(ids(&["entry", "list", "--project", "orbit"]), ["rituals-1"]);
     assert_eq!(
@@ -436,7 +437,9 @@ fn piped_output_is_one_undecorated_line_per_record() {
         assert_eq!(stdout.lines().count(), rows, "{args:?}: {stdout}");
         assert!(!stdout.contains('\x1b'), "no ANSI escapes off a terminal");
         assert!(
-            stdout.lines().all(|l| l.split('\t').count() == fields),
+            stdout
+                .lines()
+                .all(|line| line.split('\t').count() == fields),
             "{args:?}: {stdout}"
         );
         // The one stderr line allowed is the hint that the fixture's inactive
@@ -476,18 +479,20 @@ fn json_list_and_show_are_typed_documents() {
         .as_array()
         .expect("a list carries an entries array");
     assert_eq!(list.len(), 4);
-    let last = &list[3];
-    assert_eq!(last["id"], "decisions-2");
+    let entry = list
+        .iter()
+        .find(|entry| entry["id"] == "decisions-2")
+        .expect("the JSON list includes decisions-2");
     assert_eq!(
-        last["topics"],
+        entry["topics"],
         serde_json::json!(["merge-policy", "release"])
     );
-    assert_eq!(last["content_from"]["role"], "assistant");
+    assert_eq!(entry["content_from"]["role"], "assistant");
     assert!(
-        last["cite"]["message"].is_null(),
+        entry["cite"]["message"].is_null(),
         "absent is null, not omitted"
     );
-    assert!(last["review_after"].is_null());
+    assert!(entry["review_after"].is_null());
 
     let show = json(
         &fx.check(&["entry", "show", "decisions-2", "--json"], Success)
@@ -525,7 +530,7 @@ fn json_list_and_show_are_typed_documents() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|p| p["id"].as_str().unwrap())
+        .map(|proposal| proposal["id"].as_str().unwrap())
         .collect();
     assert_eq!(ids, ["p-1", "p-2"], "sorted by id, not file order");
     assert_eq!(proposals["proposals"][1]["settled_by"]["line"], 1);
@@ -597,6 +602,25 @@ fn a_missing_record_fails_with_exit_one_and_says_how_to_find_ids() {
         assert_eq!(stderr.lines().count(), 1, "{stderr}");
         assert!(stderr.starts_with(start), "got {stderr:?}");
         assert!(stderr.contains(hint), "says how to find ids: {stderr}");
+    }
+}
+
+#[test]
+fn a_missing_entry_names_the_store_its_entries_live_in() {
+    // STD-02 R26: a not-found error names the place searched. The fixture's
+    // entries have moved into scribe.db, so `entries/` is never read.
+    for args in [
+        &["entry", "show", "decisions-7"][..],
+        &["entry", "show", "zzzz"][..],
+    ] {
+        let fx = Fixture::seeded();
+        let out = fx.check(args, Capture);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        let stderr = text(&out.stderr);
+        let searched = format!("under {}", fx.root().join("scribe.db").display());
+        assert!(stderr.contains(&searched), "names scribe.db: {stderr}");
+        let unused = format!("under {}", fx.root().join("entries").display());
+        assert!(!stderr.contains(&unused), "not the unused dir: {stderr}");
     }
 }
 

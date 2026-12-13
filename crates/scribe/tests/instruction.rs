@@ -1,4 +1,4 @@
-//! End-to-end tests of the instruction check (docs/design/scribe/2_design.md
+//! End-to-end tests of the instruction check (docs/design/0-scribe/2_design.md
 //! §12.2, §12.5): `--session` and `--instruction` on `proposal settle` and
 //! `entry retire`, given together or not at all, and each refusal code,
 //! which changes nothing in the store; then what a passing check allows
@@ -171,8 +171,8 @@ fn each_check_refuses_with_its_code_and_changes_nothing() {
         "instruction_mismatch",
     ] {
         assert!(
-            audit.lines().any(|l| {
-                let line: Value = serde_json::from_str(l).unwrap();
+            audit.lines().any(|other_line| {
+                let line: Value = serde_json::from_str(other_line).unwrap();
                 line["error_code"] == code
             }),
             "{code} is audited"
@@ -478,7 +478,7 @@ fn instructed_retire_hides_daniels_entry_and_keeps_its_text() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|e| e["id"].as_str().unwrap())
+        .map(|entry| entry["id"].as_str().unwrap())
         .collect();
     assert!(!ids.contains(&"preferences-1"), "{ids:?}");
     assert!(ids.contains(&"decisions-2"), "{ids:?}");
@@ -656,5 +656,6 @@ fn an_instruction_does_not_let_entry_update_change_daniels_content() {
     assert_eq!(lines[0]["error_code"], "user_only");
 }
 
-include!("instruction/approvals.rs");
+include!("instruction/approval.rs");
+
 include!("instruction/session_resolution.rs");

@@ -10,7 +10,7 @@ fn consistency_scan_closes_retired_tag_candidates_without_a_model_call() {
         .join(".claude/projects/-work-scribe")
         .join(format!("{SESSION}.jsonl"));
     let cwd = fx.elsewhere("work/scribe");
-    let s = Setup {
+    let setup = Setup {
         fx,
         path,
         transcript,
@@ -27,7 +27,7 @@ fn consistency_scan_closes_retired_tag_candidates_without_a_model_call() {
         })
     };
     let mut initial = Vec::new();
-    let mut n = 0usize;
+    let mut other_count = 0usize;
     for (tag, count) in [
         ("decisions", 7),
         ("task", 7),
@@ -35,20 +35,20 @@ fn consistency_scan_closes_retired_tag_candidates_without_a_model_call() {
         ("preferences", 2),
         ("standard", 2),
     ] {
-        for i in 1..=count {
-            n += 1;
-            let quote = format!("I always keep {tag} item {i} documented.");
+        for index in 1..=count {
+            other_count += 1;
+            let quote = format!("I always keep {tag} item {index} documented.");
             initial.push(json!({
-                "id": format!("p-{n}"),
+                "id": format!("p-{other_count}"),
                 "kind": "candidate",
-                "older": format!("{tag}-{i}"),
+                "older": format!("{tag}-{index}"),
                 "newer": null,
                 "candidate": {
                     "tag": tag,
                     "role": "user",
                     "quote": quote,
                     "evidence": null,
-                    "cite": cite(&format!("seed-{n}")),
+                    "cite": cite(&format!("seed-{other_count}")),
                     "project": "scribe",
                     "provider": "claude-code",
                     "host": "host",
@@ -67,52 +67,52 @@ fn consistency_scan_closes_retired_tag_candidates_without_a_model_call() {
             }));
         }
     }
-    s.write_proposals(&json!(initial));
+    setup.write_proposals(&json!(initial));
 
-    let report = s.scan();
-    assert_eq!(s.calls(), 0, "retired-tag cleanup needs no model call");
-    let entries = s.json(&["entry", "list", "--json"]);
+    let report = setup.scan();
+    assert_eq!(setup.calls(), 0, "retired-tag cleanup needs no model call");
+    let entries = setup.json(&["entry", "list", "--json"]);
     assert!(
         entries["entries"].as_array().unwrap().is_empty(),
         "no entry is written"
     );
     assert_eq!(report["closed"].as_array().unwrap().len(), 16, "{report}");
-    for p in report["closed"].as_array().unwrap() {
-        assert_eq!(p["state"], "rejected");
-        assert_eq!(p["closed_reason"], "tag_retired");
+    for payload in report["closed"].as_array().unwrap() {
+        assert_eq!(payload["state"], "rejected");
+        assert_eq!(payload["closed_reason"], "tag_retired");
         assert_eq!(
-            p["settled_author"],
+            payload["settled_author"],
             json!({"kind": "scribe", "name": "tag-retired"})
         );
-        assert!(p["settled_by"].is_null());
+        assert!(payload["settled_by"].is_null());
     }
 
-    let audit = s.audit();
+    let audit = setup.audit();
     assert_eq!(audit.len(), 16, "{audit:?}");
     assert!(
         audit
             .iter()
-            .all(|l| l["command"] == "consistency scan" && l["status"] == "success")
+            .all(|line| line["command"] == "consistency scan" && line["status"] == "success")
     );
     let audit_targets: Vec<&str> = audit
         .iter()
-        .map(|l| l["target"].as_str().unwrap())
+        .map(|line| line["target"].as_str().unwrap())
         .collect();
-    for i in 1..=16 {
-        assert!(audit_targets.contains(&format!("p-{i}").as_str()));
+    for index in 1..=16 {
+        assert!(audit_targets.contains(&format!("p-{index}").as_str()));
     }
 
     // Running consistency scan again changes nothing more.
-    let second = s.scan();
+    let second = setup.scan();
     assert_eq!(second["closed"], json!([]));
     assert_eq!(second["opened"], json!([]));
-    assert_eq!(s.calls(), 0);
-    assert_eq!(s.audit().len(), 16);
+    assert_eq!(setup.calls(), 0);
+    assert_eq!(setup.audit().len(), 16);
 
     // Open preferences and standard candidates remain untouched.
-    let open = s.json(&["proposal", "list", "--state", "open", "--json"]);
+    let open = setup.json(&["proposal", "list", "--state", "open", "--json"]);
     assert_eq!(open["total"], 4);
-    let rejected_table = s.fx.check(
+    let rejected_table = setup.fx.check(
         Cli(&[
             "proposal", "list", "--state", "rejected", "--format", "table",
         ]),
@@ -138,7 +138,7 @@ fn a_scan_that_fails_after_closing_candidates_rolls_back_and_audits_failure() {
         .join(".claude/projects/-work-scribe")
         .join(format!("{SESSION}.jsonl"));
     let cwd = fx.elsewhere("work/scribe");
-    let s = Setup {
+    let setup = Setup {
         fx,
         path,
         transcript,
@@ -178,25 +178,25 @@ fn a_scan_that_fails_after_closing_candidates_rolls_back_and_audits_failure() {
         "settled_author": null,
         "closed_reason": null
     });
-    s.write_proposals(&json!([proposal]));
+    setup.write_proposals(&json!([proposal]));
 
     // The seeded files move into scribe.db first, then a missing sessions
     // table is invisible to the close (that reads proposals only) and fails
     // list_sessions afterwards, deterministically.
-    break_sessions(&s);
+    break_sessions(&setup);
 
-    let out = s.run(&["consistency", "scan", "--json"], b"");
+    let out = setup.run(&["consistency", "scan", "--json"], b"");
     assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
     let err: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(err["code"], "store_database", "{err}");
-    assert_eq!(s.calls(), 0, "the failure is before any model call");
+    assert_eq!(setup.calls(), 0, "the failure is before any model call");
 
-    mend_sessions(&s);
-    let stored = support::proposals_doc(&s.fx.root());
+    mend_sessions(&setup);
+    let stored = support::proposals_doc(&setup.fx.root());
     assert_eq!(stored["proposals"][0]["state"], "open");
     assert!(stored["proposals"][0]["closed_reason"].is_null());
 
-    let scan_lines: Vec<Value> = s
+    let scan_lines: Vec<Value> = setup
         .audit()
         .into_iter()
         .filter(|line| line["command"] == "consistency scan")
@@ -212,11 +212,12 @@ fn a_scan_that_fails_after_closing_candidates_rolls_back_and_audits_failure() {
         .count();
     assert_eq!(failures, 1, "{scan_lines:?}");
 
-    let report = s.scan();
+    let report = setup.scan();
     assert_eq!(ids(&report["closed"]), ["p-1"]);
-    assert_eq!(s.proposal("p-1")["closed_reason"], "tag_retired");
+    assert_eq!(setup.proposal("p-1")["closed_reason"], "tag_retired");
     assert_eq!(
-        s.audit()
+        setup
+            .audit()
             .into_iter()
             .filter(|line| line["command"] == "consistency scan" && line["status"] == "success")
             .count(),
@@ -236,24 +237,24 @@ fn consistency_scan_with_custom_tag_config_keeps_open_preferences_candidates() {
         .join(".claude/projects/-work-scribe")
         .join(format!("{SESSION}.jsonl"));
     let cwd = fx.elsewhere("work/scribe");
-    let s = Setup {
+    let setup = Setup {
         fx,
         path,
         transcript,
         cwd,
     };
-    std::fs::create_dir_all(s.fx.root()).unwrap();
-    make_private(&s.fx.root());
-    let config = s.fx.root().join("config.toml");
+    std::fs::create_dir_all(setup.fx.root()).unwrap();
+    make_private(&setup.fx.root());
+    let config = setup.fx.root().join("config.toml");
     std::fs::write(&config, "[tags.remind]\naction = true\n").unwrap();
     make_private(&config);
 
-    let candidate = |n: usize, tag: &str| {
-        let quote = format!("I always keep {tag} item {n} documented.");
+    let candidate = |count: usize, tag: &str| {
+        let quote = format!("I always keep {tag} item {count} documented.");
         json!({
-            "id": format!("p-{n}"),
+            "id": format!("p-{count}"),
             "kind": "candidate",
-            "older": format!("{tag}-{n}"),
+            "older": format!("{tag}-{count}"),
             "newer": null,
             "candidate": {
                 "tag": tag,
@@ -262,7 +263,7 @@ fn consistency_scan_with_custom_tag_config_keeps_open_preferences_candidates() {
                 "evidence": null,
                 "cite": {
                     "session": SESSION,
-                    "message": format!("seed-{n}"),
+                    "message": format!("seed-{count}"),
                     "at": "2026-11-15T00:00:00Z",
                     "prompt_sha256": "0".repeat(64),
                     "line": 1,
@@ -285,19 +286,19 @@ fn consistency_scan_with_custom_tag_config_keeps_open_preferences_candidates() {
             "closed_reason": null
         })
     };
-    s.write_proposals(&json!([
+    setup.write_proposals(&json!([
         candidate(1, "preferences"),
         candidate(2, "decisions")
     ]));
 
-    let report = s.scan();
-    assert_eq!(s.calls(), 0);
+    let report = setup.scan();
+    assert_eq!(setup.calls(), 0);
     let closed = report["closed"].as_array().unwrap();
     assert_eq!(closed.len(), 1, "{report}");
     assert_eq!(closed[0]["id"], "p-2");
     assert_eq!(closed[0]["closed_reason"], "tag_retired");
 
-    let open = s.json(&["proposal", "list", "--state", "open", "--json"]);
+    let open = setup.json(&["proposal", "list", "--state", "open", "--json"]);
     assert_eq!(open["total"], 1, "{open}");
     assert_eq!(open["proposals"][0]["id"], "p-1");
     assert_eq!(open["proposals"][0]["candidate"]["tag"], "preferences");
@@ -315,7 +316,7 @@ fn a_scan_that_fails_after_reapply_and_open_rolls_back_every_write() {
         .join(".claude/projects/-work-scribe")
         .join(format!("{SESSION}.jsonl"));
     let cwd = fx.elsewhere("work/scribe");
-    let s = Setup {
+    let setup = Setup {
         fx,
         path,
         transcript,
@@ -325,21 +326,21 @@ fn a_scan_that_fails_after_reapply_and_open_rolls_back_every_write() {
     // - preferences-1 would be superseded when p-1 is reapplied
     // - preferences-2 would cover approved candidate p-2 (closed as covered)
     // - rituals-1 is past review_after so open_proposals would open p-4
-    s.entry(
+    setup.entry(
         "preferences-1",
         "2026-01-02T03:04:05Z",
         OLDER,
         "active",
         None,
     );
-    s.entry(
+    setup.entry(
         "preferences-2",
         "2026-02-02T03:04:05Z",
         NEWER,
         "active",
         None,
     );
-    s.entry(
+    setup.entry(
         "rituals-1",
         "2026-01-05T03:04:05Z",
         RITUAL,
@@ -431,26 +432,26 @@ fn a_scan_that_fails_after_reapply_and_open_rolls_back_every_write() {
             }
         ]
     });
-    s.write_proposals(&doc["proposals"]);
+    setup.write_proposals(&doc["proposals"]);
 
     // A missing segments table fails deactivate_sessions AFTER
     // reapply_approved, close_retired_candidates, and open_proposals have run
     // inside the scan's outer transaction.
-    break_sessions(&s);
+    break_sessions(&setup);
 
-    let out = s.run(&["consistency", "scan", "--json"], b"");
+    let out = setup.run(&["consistency", "scan", "--json"], b"");
     assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
     let err: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(err["code"], "store_database", "{err}");
     assert_eq!(
-        s.calls(),
+        setup.calls(),
         0,
         "stale-only open_proposals needs no model call"
     );
-    mend_sessions(&s);
+    mend_sessions(&setup);
 
-    assert_eq!(s.entry_json("preferences-1")["status"], "active");
-    let stored = support::proposals_doc(&s.fx.root());
+    assert_eq!(setup.entry_json("preferences-1")["status"], "active");
+    let stored = support::proposals_doc(&setup.fx.root());
     let proposals = stored["proposals"].as_array().unwrap();
     assert_eq!(proposals.len(), 3, "{proposals:?}");
     assert_eq!(proposals[1]["state"], "approved");
@@ -458,7 +459,7 @@ fn a_scan_that_fails_after_reapply_and_open_rolls_back_every_write() {
     assert_eq!(proposals[2]["state"], "open");
     assert!(proposals[2]["closed_reason"].is_null());
 
-    let scan_lines: Vec<Value> = s
+    let scan_lines: Vec<Value> = setup
         .audit()
         .into_iter()
         .filter(|line| line["command"] == "consistency scan")
@@ -480,10 +481,10 @@ fn a_scan_that_fails_after_reapply_and_open_rolls_back_every_write() {
         "{scan_lines:?}"
     );
 
-    let report = s.scan();
+    let report = setup.scan();
     assert_eq!(ids(&report["opened"]), ["p-4"]);
-    assert_eq!(s.entry_json("preferences-1")["status"], "superseded");
-    let scan_lines: Vec<Value> = s
+    assert_eq!(setup.entry_json("preferences-1")["status"], "superseded");
+    let scan_lines: Vec<Value> = setup
         .audit()
         .into_iter()
         .filter(|line| line["command"] == "consistency scan")
@@ -502,32 +503,32 @@ fn a_scan_that_fails_after_reapply_and_open_rolls_back_every_write() {
 
 #[test]
 fn a_routine_consistency_scan_commits_with_audit_and_rolls_back_on_failure() {
-    let s = Setup::new();
-    let root = s.fx.root();
+    let setup = Setup::new();
+    let root = setup.fx.root();
     let config = json!({"root": root, "task_workspaces": []});
 
-    break_sessions(&s);
-    let reply = plugin(&s, "scribe.consistency-scan", &config);
+    break_sessions(&setup);
+    let reply = plugin(&setup, "scribe.consistency-scan", &config);
     assert_eq!(reply["ok"], false, "{reply}");
     assert_eq!(reply["error"]["code"], "store_database", "{reply}");
-    mend_sessions(&s);
+    mend_sessions(&setup);
 
-    let list = s.json(&["proposal", "list", "--json"]);
+    let list = setup.json(&["proposal", "list", "--json"]);
     assert!(
         list["proposals"].as_array().unwrap().is_empty(),
         "failed routine scan rolled back opened proposal: {list}"
     );
-    let scan_lines = s.audit();
+    let scan_lines = setup.audit();
     assert_eq!(scan_lines.len(), 1, "{scan_lines:?}");
     assert_eq!(scan_lines[0]["command"], "consistency scan");
     assert_eq!(scan_lines[0]["status"], "failure");
     assert_eq!(scan_lines[0]["error_code"], "store_database");
 
-    let reply = plugin(&s, "scribe.consistency-scan", &config);
+    let reply = plugin(&setup, "scribe.consistency-scan", &config);
     assert_eq!(reply["ok"], true, "{reply}");
     assert_eq!(ids(&reply["output"]["opened"]), ["p-1"]);
-    assert_eq!(s.proposal("p-1")["state"], "open");
-    let scan_lines = s.audit();
+    assert_eq!(setup.proposal("p-1")["state"], "open");
+    let scan_lines = setup.audit();
     assert_eq!(scan_lines.len(), 2, "{scan_lines:?}");
     assert_eq!(scan_lines[1]["command"], "consistency scan");
     assert_eq!(scan_lines[1]["status"], "success");

@@ -186,6 +186,17 @@
               },
               "title": {
                 "type": "string"
+              },
+              "outcome": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "happened",
+                  "cancelled",
+                  null
+                ]
               }
             },
             "required": [

@@ -1,15 +1,18 @@
 //! scribe's tools: functions of host files, bytes and text that decide
-//! nothing about a record (docs/design/scribe/specs/architecture.md).
+//! nothing about a record (docs/design/0-scribe/specs/architecture.md).
 //!
 //! - [`transcript`]: provider transcripts on this host, found under the
 //!   transcript roots and read under the provenance checks;
 //! - [`project`]: the project a working directory belongs to, from git's own
 //!   files;
 //! - [`host`]: this host's name;
-//! - [`markers`]: the `#scribe` markers and settling lines of a typed turn,
-//!   and the `/scribe` control line ([`markers::control`]);
+//! - [`marker`]: the `#scribe` markers and settling lines of a typed turn,
+//!   and the `/scribe` control line ([`marker::control`]);
 //! - [`origin`]: the origin guard, whether a turn was plainly typed;
 //! - [`window`]: the messages a session pass reads and the window it sends;
+//! - [`portrait`]: the portrait's sample, checks and file, pure;
+//! - [`activity_output`]: the model's answer inside an Orbit agent activity's
+//!   step output;
 //! - [`fs`]: the crate's file-system access, the only module naming
 //!   `std::fs`.
 //!
@@ -22,13 +25,15 @@
 // Unit tests use unwrap/expect for fixture setup; production call sites remain linted.
 #![cfg_attr(test, allow(clippy::expect_used, clippy::unwrap_used))]
 
+pub mod activity_output;
 pub mod fs;
 pub mod group_close;
 pub mod host;
-pub mod markers;
+pub mod marker;
 pub mod memory_refresh;
 pub mod origin;
 pub mod payload;
+pub mod portrait;
 pub mod project;
 pub mod session_distill;
 #[cfg(test)]
@@ -45,5 +50,5 @@ use scribe_store::session::{self, SessionId};
 // The domain's modules and names at the paths the transcript parser,
 // `codex`, `markers` and `control` name them by, and the control parser and
 // Codex rollout at the root paths they had in the domain.
-use markers::control;
+use marker::control;
 use transcript::codex;

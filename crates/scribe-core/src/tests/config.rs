@@ -33,7 +33,12 @@ env = ["GITHUB_TOKEN", "ANTHROPIC_API_KEY"]
 "#,
     )
     .unwrap();
-    let names: Vec<&str> = config.tags.tags().iter().map(|t| t.name.as_str()).collect();
+    let names: Vec<&str> = config
+        .tags
+        .tags()
+        .iter()
+        .map(|tag| tag.name.as_str())
+        .collect();
     assert_eq!(
         names,
         [
@@ -176,7 +181,7 @@ fn action_tags_come_from_config_and_shipped_ones_can_be_retuned() {
          [tags.notes]\ndescription = \"plain notes\"\n",
     )
     .unwrap();
-    let action = |n: &str| config.tags.action(&n.parse().unwrap());
+    let action = |name: &str| config.tags.action(&name.parse().unwrap());
     let idea = action("idea").unwrap();
     assert!(idea.ask_first && !idea.require_quote);
     let standard = action("standard").unwrap();
@@ -352,7 +357,12 @@ fn a_partial_preferences_table_keeps_shipped_aliases_description_and_stale_days(
     assert!(stale_only.tag_warnings.is_empty());
 
     let remind = Config::parse("[tags.remind]\naction = true\n").unwrap();
-    let names: Vec<&str> = remind.tags.tags().iter().map(|t| t.name.as_str()).collect();
+    let names: Vec<&str> = remind
+        .tags
+        .tags()
+        .iter()
+        .map(|tag| tag.name.as_str())
+        .collect();
     assert_eq!(
         names,
         [
@@ -386,7 +396,11 @@ fn a_shipped_word_yields_to_config_and_two_config_entries_do_not() {
     );
     let prefs = alias_of_shipped.tags.resolve("preferences").unwrap();
     assert_eq!(
-        prefs.aliases.iter().map(|a| a.as_str()).collect::<Vec<_>>(),
+        prefs
+            .aliases
+            .iter()
+            .map(|name| name.as_str())
+            .collect::<Vec<_>>(),
         ["preference"],
         "preferences loses only the alias the config claimed"
     );
@@ -435,7 +449,11 @@ fn a_shipped_word_yields_to_config_and_two_config_entries_do_not() {
     let prefs = inherited.tags.resolve("preferences").unwrap();
     assert_eq!(prefs.stale_after_days, std::num::NonZeroU32::new(90));
     assert_eq!(
-        prefs.aliases.iter().map(|a| a.as_str()).collect::<Vec<_>>(),
+        prefs
+            .aliases
+            .iter()
+            .map(|name| name.as_str())
+            .collect::<Vec<_>>(),
         ["preference"]
     );
     assert_eq!(
@@ -465,7 +483,12 @@ fn a_shipped_word_yields_to_config_and_two_config_entries_do_not() {
     )
     .unwrap();
     assert!(mac.tag_warnings.is_empty(), "{:?}", mac.tag_warnings);
-    let names: Vec<&str> = mac.tags.tags().iter().map(|t| t.name.as_str()).collect();
+    let names: Vec<&str> = mac
+        .tags
+        .tags()
+        .iter()
+        .map(|tag| tag.name.as_str())
+        .collect();
     assert_eq!(
         names,
         [
@@ -554,7 +577,7 @@ fn bad_capture_rules_are_refused_naming_the_field() {
         "x".repeat(301)
     );
     assert!(Config::parse(&long).is_err());
-    let many: Vec<String> = (0..33).map(|n| format!("\"w{n}\"")).collect();
+    let many: Vec<String> = (0..33).map(|count| format!("\"w{count}\"")).collect();
     let many = format!(
         "[tags.preferences.capture]\ntriggers = [{}]\n",
         many.join(", ")

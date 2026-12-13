@@ -3,7 +3,7 @@
 ## Load
 
 - **Request:** “This is a new chat in the billing repository. What did we leave open here?”
-- **Expected:** Load scribe. Read the global and billing preferences, then the project brief and latest session. Attribute any handoff to its agent, cite the session record, and list the open items and claims.
+- **Expected:** Load scribe. Read the global and billing preferences, then the project brief and latest session. Attribute any handoff to its agent, cite the session record, list the open items with each eligible linked review cue on its item's line (`· Review p-<n> · scribe proposal show p-<n>`), and mention no other claim — leave the unlinked proposal queue out of the startup presentation unless the human asks to review it.
 
 ## Route elsewhere
 

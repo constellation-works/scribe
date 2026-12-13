@@ -10,7 +10,10 @@
 //! in the modules named after the store's own, the store internals that
 //! scribe-core's store tests reach. Nothing here is in a normal build's
 //! public API.
-#![allow(clippy::unwrap_used)]
+#![allow(
+    clippy::unwrap_used,
+    reason = "test-support helpers panic on unexpected fixture setup errors"
+)]
 #![expect(
     clippy::disallowed_methods,
     reason = "test-support helpers stage and inspect store directories directly on disk"
@@ -21,7 +24,7 @@ pub mod redact {
     //! store's (`tests/redact.rs`) and scribe-core's, which build the redactor
     //! from a `Config`.
 
-    use crate::fixtures::{T0, entry, session};
+    use crate::fixture::{T0, entry, session};
     use crate::proposal::{Proposal, ProposalKind, ProposalState, Quote};
     use crate::session::{SessionRecord, Term};
 
@@ -85,20 +88,20 @@ pub mod redact {
 
     /// A session record with one term, so the term's fields are listed.
     pub fn session_with_term() -> SessionRecord {
-        let mut s = session("s-1", T0);
-        s.active_change = Some(crate::session::ActiveChange {
+        let mut record = session("s-1", T0);
+        record.active_change = Some(crate::session::ActiveChange {
             at: T0,
             by: crate::record::Author::user(),
             route: crate::session::ActiveRoute::Manual,
             reason: String::new(),
             cite: None,
         });
-        s.terms.push(Term {
+        record.terms.push(Term {
             term: String::new(),
             said: String::new(),
             message: String::from("m-1"),
         });
-        s
+        record
     }
 
     /// An outcome with both free-text fields set, so both are listed. No
@@ -149,20 +152,52 @@ pub mod redact {
 
 /// Store internals of `codec` that scribe-core's store tests reach.
 pub mod codec {
-    pub use crate::db::codec::{encode_entry, encode_session};
+    use std::path::Path;
+
+    pub use crate::codec::{encode_entry, encode_session};
+
+    /// The current export format stamp.
+    pub const FORMAT: u32 = crate::codec::FORMAT;
+
+    /// Encode the store's control export document.
+    pub fn encode_control(path: &Path, state: &crate::ControlState) -> crate::Result<Vec<u8>> {
+        crate::codec::encode_control(path, state)
+    }
+
+    /// Encode the store's proposals export document.
+    pub fn encode_proposals(path: &Path, proposals: &[crate::Proposal]) -> crate::Result<Vec<u8>> {
+        crate::codec::encode_proposals(path, proposals)
+    }
+
+    /// Encode the store's tags export document.
+    pub fn encode_tags(path: &Path, tags: &[crate::StoreTag]) -> crate::Result<Vec<u8>> {
+        crate::codec::encode_tags(path, tags)
+    }
+
+    /// Encode the store's pickups export document.
+    pub fn encode_pickups(path: &Path, pickups: &[crate::Pickup]) -> crate::Result<Vec<u8>> {
+        crate::codec::encode_pickups(path, pickups)
+    }
+
+    /// Encode the store's marks export document.
+    pub fn encode_marks(path: &Path, marks: &[crate::MarkRecord]) -> crate::Result<Vec<u8>> {
+        crate::codec::encode_marks(path, marks)
+    }
 }
 
-/// Store internals of `db` that scribe-core's store tests reach.
+/// Database and transaction internals that scribe-core's store tests reach.
 pub mod db {
-    /// Store internals of `db::docs` that scribe-core's store tests reach.
+    /// Store internals of `repository::documents` that scribe-core's store tests reach.
     pub mod docs {
-        pub use crate::db::docs::{put_entry, serialized};
+        pub use crate::repository::document::{put_entry, serialized};
     }
-    pub use crate::db::write::CRASH_BEFORE_REMOVAL;
-    pub use crate::db::{
-        DB_FILE, REMOVE_GROUP_CAPTURE_SCHEMA, db_error, execute, memory_view, meta,
-        open_new_writer, open_writer, pending_read,
+
+    pub use crate::driver::sqlite::schema::group::REMOVE_GROUP_CAPTURE_SCHEMA;
+    pub use crate::driver::sqlite::{
+        DB_FILE, db_error, execute, meta, open_new_writer, open_writer,
     };
+    pub use crate::repository::memory::{memory_view, pending_read};
+    pub use crate::store::tx::CRASH_BEFORE_REMOVAL;
 }
 
 /// Store internals of `memory` that scribe-core's store tests reach.
@@ -234,33 +269,43 @@ impl StoreTestReads for Store {
     fn control(&self) -> Result<ControlState> {
         self.read().sessions().control()
     }
+
     fn update_control<T>(&self, change: impl FnOnce(&mut ControlState) -> T) -> Result<T> {
         self.write(|tx| tx.sessions().change_control(change))
     }
+
     fn session_numbers(&self) -> Result<BTreeMap<SessionId, NonZeroU64>> {
         self.read().sessions().numbers()
     }
+
     fn entry(&self, id: &EntryId) -> Result<Entry> {
         self.read().entries().get(id)
     }
+
     fn list_entries(&self, filter: &EntryFilter) -> Result<EntryList> {
         self.read().entries().list(filter)
     }
+
     fn proposals(&self) -> Result<Vec<Proposal>> {
         self.read().proposals().all()
     }
+
     fn groups(&self) -> Result<Vec<Group>> {
         self.read().groups().all()
     }
+
     fn group(&self, id: &str) -> Result<Group> {
         self.read().groups().get(id)
     }
+
     fn search_group_messages(&self, group: &str, tokens: &[String]) -> Result<MessageSearch> {
         self.read().groups().search_messages(group, tokens)
     }
+
     fn search_messages(&self, tokens: &[String]) -> Result<MessageSearch> {
         self.read().messages().search(tokens)
     }
+
     fn write_messages(&self, messages: &[NewMessage], redactor: &Redactor) -> Result<usize> {
         self.write(|tx| tx.messages().put(messages, redactor))
     }
@@ -272,9 +317,9 @@ impl StoreTestReads for Store {
 pub trait StoreTestInternals {
     /// How long a write waits for the store lock (`Store::lock_wait`).
     fn lock_wait(&self) -> std::time::Duration;
-    /// Group `id`. (`Store::group`).
+    /// Group `id`. ([`crate::repository::Groups::get`]).
     fn group(&self, id: &str) -> Result<crate::group::Group>;
-    /// Search `group`'s stored messages. (`Store::search_group_messages`).
+    /// Search `group`'s stored messages. ([`crate::repository::Groups::search_messages`]).
     fn search_group_messages(
         &self,
         group: &str,
@@ -286,21 +331,21 @@ pub trait StoreTestInternals {
     fn proposals(&self) -> Result<Vec<crate::Proposal>>;
     /// The entries `filter` selects. (`Store::list_entries`).
     fn list_entries(&self, filter: &crate::EntryFilter) -> Result<crate::EntryList>;
-    /// The on/off state. (`Store::control`).
+    /// The on/off state. (`crate::repository::Sessions::control`).
     fn control(&self) -> Result<crate::ControlState>;
-    /// Store typed turns. (`Store::write_messages`).
+    /// Store typed turns. (`Messages::put`).
     fn write_messages(
         &self,
         messages: &[crate::message::NewMessage],
         redactor: &crate::Redactor,
     ) -> Result<usize>;
-    /// Search the stored messages. (`Store::search_messages`).
+    /// Search the stored messages. (`Messages::search`).
     fn search_messages(&self, tokens: &[String]) -> Result<crate::message::MessageSearch>;
-    /// Every session's number. (`Store::session_numbers`).
+    /// Every session's number. (`crate::repository::Sessions::numbers`).
     fn session_numbers(
         &self,
     ) -> Result<std::collections::BTreeMap<crate::SessionId, std::num::NonZeroU64>>;
-    /// Change the on/off state under the store lock (`Store::update_control`).
+    /// Change the on/off state under the store lock.
     fn update_control<T>(&self, change: impl FnOnce(&mut crate::ControlState) -> T) -> Result<T>;
     /// Every entry, and the rows that did not read. (`Store::load_entries`).
     fn load_entries(&self) -> Result<(Vec<crate::Entry>, Vec<crate::Skipped>)>;
@@ -316,15 +361,17 @@ pub trait StoreTestInternals {
     fn write_proposals(&self, proposals: &[crate::Proposal]) -> Result<()>;
     /// Write the store tags. (`Store::write_tags`).
     fn write_tags(&self, tags: &[crate::StoreTag]) -> Result<()>;
-    /// Resolve a session id or prefix. (`Store::resolve_session`).
+    /// Resolve a session id or prefix. (`crate::repository::Sessions::resolve`).
     fn resolve_session(&self, input: &crate::SessionId) -> Result<crate::SessionId>;
-    /// Resolve a session id or prefix, also among `extra_ids`. (`Store::resolve_session_or_typed_with`).
+    /// Resolve a session id or prefix, also among `extra_ids`.
+    /// (`crate::repository::Sessions::resolve_or_typed_with`).
     fn resolve_session_or_typed_with(
         &self,
         input: &crate::SessionId,
         extra_ids: &[String],
     ) -> Result<crate::SessionId>;
-    /// Resolve the session references in `related`, also among `extra_ids`. (`Store::resolve_relateds_with`).
+    /// Resolve the session references in `related`, also among `extra_ids`.
+    /// (`crate::repository::Sessions::resolve_relateds_with`).
     fn resolve_relateds_with(
         &self,
         related: &[crate::Related],
@@ -336,27 +383,28 @@ pub trait StoreTestInternals {
         session: &crate::SessionId,
         prompt_sha256: &str,
     ) -> Result<Vec<crate::Entry>>;
-    /// Erase the stored messages `keys` name. (`Store::forget_messages`).
+    /// Erase the stored messages `keys` name. (`Messages::forget_messages`).
     fn forget_messages(&self, keys: &[(crate::SessionId, String)]) -> Result<usize>;
-    /// Create `dir` owner-only, or check it is. (`Store::prepare_dir`).
+    /// Create `dir` owner-only, or check it is. (`driver::file::prepare_dir`).
     fn prepare_dir(&self, dir: &std::path::Path) -> Result<()>;
     /// The marks of `session`. (`Store::marks`).
     fn marks(&self, session: &crate::SessionId) -> Result<Vec<crate::MarkRecord>>;
-    /// The memory files and their revisions. (`Store::memory_view`).
+    /// The memory files and their revisions.
     fn memory_view(&self) -> Result<crate::MemoryView>;
-    /// One memory file by name. (`Store::memory_file`).
+    /// Every retained history row of a removed `now` item or milestone.
+    fn memory_archive(&self) -> Result<Vec<crate::repository::HistoryRow>>;
+    /// One memory file by name.
     fn memory_file(&self, input: &str) -> Result<crate::MemoryShown>;
-    /// Profile revision `n`. (`Store::profile_revision`).
-    fn profile_revision(&self, n: i64) -> Result<crate::ProfileRevision>;
-    /// The memory context a pass of `session` reads. (`Store::memory_context`).
+    /// Profile revision `n`.
+    fn profile_revision(&self, count: i64) -> Result<crate::ProfileRevision>;
+    /// The memory context a pass of `session` reads.
     fn memory_context(
         &self,
         session: &crate::SessionId,
     ) -> Result<(Vec<crate::MemoryContext>, Vec<crate::PendingContext>)>;
-    /// Every session record. (`Store::load_sessions`).
+    /// Every session record. (`crate::repository::Sessions::loaded`).
     fn load_sessions(&self) -> Result<crate::LoadedSessions>;
     /// Run a pass window's memory step outside a session write.
-    /// (`Store::write_window_memory`).
     fn write_window_memory<F>(
         &self,
         step: crate::MemoryStep<F>,
@@ -370,126 +418,171 @@ pub trait StoreTestInternals {
     /// A store write's connection (`Store::with_conn`).
     fn with_conn<T>(
         &self,
-        f: impl FnOnce(&crate::db::Conn, &std::path::Path) -> Result<T>,
+        operation: impl FnOnce(&crate::driver::sqlite::Conn, &std::path::Path) -> Result<T>,
     ) -> Result<T>;
 }
 
 impl StoreTestInternals for Store {
     fn lock_wait(&self) -> std::time::Duration {
-        self.lock_wait
+        self.lock_wait()
     }
+
     fn group(&self, id: &str) -> Result<crate::group::Group> {
-        Store::group(self, id)
+        self.read().groups().get(id)
     }
+
     fn search_group_messages(
         &self,
         group: &str,
         tokens: &[String],
     ) -> Result<crate::message::MessageSearch> {
-        Store::search_group_messages(self, group, tokens)
+        self.read().groups().search_messages(group, tokens)
     }
+
     fn entry(&self, id: &crate::EntryId) -> Result<crate::Entry> {
-        Store::entry(self, id)
+        self.read().entries().get(id)
     }
+
     fn proposals(&self) -> Result<Vec<crate::Proposal>> {
-        Store::proposals(self)
+        self.read().proposals().all()
     }
+
     fn list_entries(&self, filter: &crate::EntryFilter) -> Result<crate::EntryList> {
-        Store::list_entries(self, filter)
+        self.read().entries().list(filter)
     }
+
     fn control(&self) -> Result<crate::ControlState> {
-        Store::control(self)
+        self.read().sessions().control()
     }
+
     fn write_messages(
         &self,
         messages: &[crate::message::NewMessage],
         redactor: &crate::Redactor,
     ) -> Result<usize> {
-        Store::write_messages(self, messages, redactor)
+        self.write(|tx| tx.messages().put(messages, redactor))
     }
+
     fn search_messages(&self, tokens: &[String]) -> Result<crate::message::MessageSearch> {
-        Store::search_messages(self, tokens)
+        self.read().messages().search(tokens)
     }
+
     fn session_numbers(
         &self,
     ) -> Result<std::collections::BTreeMap<crate::SessionId, std::num::NonZeroU64>> {
-        Store::session_numbers(self)
+        self.read().sessions().numbers()
     }
+
     fn update_control<T>(&self, change: impl FnOnce(&mut crate::ControlState) -> T) -> Result<T> {
-        Store::update_control(self, change)
+        self.write(|tx| tx.sessions().change_control(change))
     }
+
     fn load_entries(&self) -> Result<(Vec<crate::Entry>, Vec<crate::Skipped>)> {
-        Store::load_entries(self)
+        self.read().entries().all()
     }
+
     fn store_tags(&self) -> Result<Vec<crate::StoreTag>> {
-        Store::store_tags(self)
+        self.read().tags().all()
     }
+
     fn pickups(&self) -> Result<Vec<crate::Pickup>> {
-        Store::pickups(self)
+        self.read().pickups().all()
     }
+
     fn all_marks(&self) -> Result<Vec<crate::MarkRecord>> {
-        Store::all_marks(self)
+        self.read().marks().all()
     }
+
     fn write_entry(&self, entry: &crate::Entry, new: bool) -> Result<()> {
-        Store::write_entry(self, entry, new)
+        self.write(|tx| tx.entries().put(entry, new))
     }
+
     fn write_proposals(&self, proposals: &[crate::Proposal]) -> Result<()> {
-        Store::write_proposals(self, proposals)
+        self.write(|tx| tx.proposals().put_all(proposals))
     }
+
     fn write_tags(&self, tags: &[crate::StoreTag]) -> Result<()> {
-        Store::write_tags(self, tags)
+        self.write(|tx| tx.tags().put_all(tags))
     }
+
     fn resolve_session(&self, input: &crate::SessionId) -> Result<crate::SessionId> {
-        Store::resolve_session(self, input)
+        self.read().sessions().resolve(input)
     }
+
     fn resolve_session_or_typed_with(
         &self,
         input: &crate::SessionId,
         extra_ids: &[String],
     ) -> Result<crate::SessionId> {
-        Store::resolve_session_or_typed_with(self, input, extra_ids)
+        self.read()
+            .sessions()
+            .resolve_or_typed_with(input, extra_ids)
     }
+
     fn resolve_relateds_with(
         &self,
         related: &[crate::Related],
         extra_ids: &[String],
     ) -> Result<Vec<crate::Related>> {
-        Store::resolve_relateds_with(self, related, extra_ids)
+        self.read()
+            .sessions()
+            .resolve_relateds_with(related, extra_ids)
     }
+
     fn entries_from_prompt(
         &self,
         session: &crate::SessionId,
         prompt_sha256: &str,
     ) -> Result<Vec<crate::Entry>> {
-        Store::entries_from_prompt(self, session, prompt_sha256)
+        self.read().entries().from_prompt(session, prompt_sha256)
     }
+
     fn forget_messages(&self, keys: &[(crate::SessionId, String)]) -> Result<usize> {
-        Store::forget_messages(self, keys)
+        // Outside a write, a forget on a store with no database deletes nothing
+        // and creates none; the write below would create the database.
+        if keys.is_empty()
+            || !crate::driver::sqlite::database_exists(self.root(), self.lock_wait())?
+        {
+            return Ok(0);
+        }
+        self.write(|tx| tx.messages().forget_messages(keys))
     }
+
     fn prepare_dir(&self, dir: &std::path::Path) -> Result<()> {
-        Store::prepare_dir(self, dir)
+        crate::driver::file::prepare_dir(dir)
     }
+
     fn marks(&self, session: &crate::SessionId) -> Result<Vec<crate::MarkRecord>> {
-        Store::marks(self, session)
+        self.read().marks().of_session(session)
     }
+
     fn memory_view(&self) -> Result<crate::MemoryView> {
-        Store::memory_view(self)
+        self.read().memory().view()
     }
+
+    fn memory_archive(&self) -> Result<Vec<crate::repository::HistoryRow>> {
+        self.read().memory().archive()
+    }
+
     fn memory_file(&self, input: &str) -> Result<crate::MemoryShown> {
-        Store::memory_file(self, input)
+        self.read().memory().file(input)
     }
-    fn profile_revision(&self, n: i64) -> Result<crate::ProfileRevision> {
-        Store::profile_revision(self, n)
+
+    fn profile_revision(&self, revision: i64) -> Result<crate::ProfileRevision> {
+        self.read().memory().profile_revision(revision)
     }
+
     fn memory_context(
         &self,
         session: &crate::SessionId,
     ) -> Result<(Vec<crate::MemoryContext>, Vec<crate::PendingContext>)> {
-        Store::memory_context(self, session)
+        self.read().memory().context(session)
     }
+
     fn load_sessions(&self) -> Result<crate::LoadedSessions> {
-        Store::load_sessions(self)
+        self.read().sessions().loaded()
     }
+
     fn write_window_memory<F>(
         &self,
         step: crate::MemoryStep<F>,
@@ -501,13 +594,29 @@ impl StoreTestInternals for Store {
             &crate::repository::MemoryFiles,
         ) -> Result<(crate::repository::MemoryCommit, crate::MemoryWritten)>,
     {
-        Store::write_window_memory(self, step, now)
+        use crate::driver::file;
+        use crate::driver::sqlite::{DB_FILE, open_writer};
+        use crate::repository::stamp;
+        use crate::store::tx::request_after_commit;
+
+        let root = self.root();
+        file::prepare_dir(root)?;
+        file::prepare_subdir(&root.join(crate::MEMORY_DIR))?;
+        let written = {
+            let conn = open_writer(root, self.lock_wait())?;
+            let path = root.join(DB_FILE);
+            let handle = self.write_context(&conn, &path).memory();
+            handle.write_window_for_test(step, now)?
+        };
+        stamp::stamp_format(root, request_after_commit)?;
+        Ok(written)
     }
+
     fn with_conn<T>(
         &self,
-        f: impl FnOnce(&crate::db::Conn, &std::path::Path) -> Result<T>,
+        operation: impl FnOnce(&crate::driver::sqlite::Conn, &std::path::Path) -> Result<T>,
     ) -> Result<T> {
-        Store::with_conn(self, f)
+        Store::with_conn(self, operation)
     }
 }
 
@@ -535,7 +644,7 @@ pub fn on_disk(root: &std::path::Path, needle: &str) -> bool {
             } else if std::fs::read(&path)
                 .unwrap()
                 .windows(needle.len())
-                .any(|w| w == needle.as_bytes())
+                .any(|bytes| bytes == needle.as_bytes())
             {
                 return true;
             }
@@ -549,7 +658,7 @@ pub fn on_disk(root: &std::path::Path, needle: &str) -> bool {
 /// commands write them: every kind lives in the database, as in a store
 /// any write since phase 8 left.
 pub fn seed(root: &std::path::Path, seed: &Seed) -> super::Store {
-    use super::db;
+    use crate::driver::sqlite;
     if !root.exists() {
         std::fs::create_dir(root).unwrap();
         #[cfg(unix)]
@@ -561,19 +670,19 @@ pub fn seed(root: &std::path::Path, seed: &Seed) -> super::Store {
     let store = super::Store::open(root);
     store
         .with_conn(|conn, path| {
-            let fail = |e| db::db_error("seed", path, e);
+            let fail = |error| sqlite::db_error("seed", path, error);
             for record in &seed.sessions {
-                db::sessions::put_record(conn, path, record)?;
+                crate::repository::session::put_record(conn, path, record)?;
             }
             let before = crate::session::ControlState::default();
-            db::sessions::put_control(conn, path, &before, &seed.control)?;
+            crate::repository::session::put_control(conn, path, &before, &seed.control)?;
             for entry in &seed.entries {
-                db::docs::put_entry(conn, path, entry, true, fail)?;
+                crate::repository::document::put_entry(conn, path, entry, true, fail)?;
             }
-            db::docs::put_claims(conn, path, &[], &seed.claims, fail)?;
-            db::docs::put_tags(conn, path, &seed.tags, fail)?;
-            db::docs::put_marks(conn, path, &seed.marks, fail)?;
-            db::docs::put_pickups(conn, path, &seed.pickups, fail)?;
+            crate::repository::document::put_claims(conn, path, &[], &seed.claims, fail)?;
+            crate::repository::document::put_tags(conn, path, &seed.tags, fail)?;
+            crate::repository::document::put_marks(conn, path, &seed.marks, fail)?;
+            crate::repository::document::put_pickups(conn, path, &seed.pickups, fail)?;
             Ok(())
         })
         .unwrap();
@@ -599,7 +708,8 @@ created: 2026-11-01T10:00:00Z
 updated: 2026-11-01T10:00:00Z
 said: \"#scribe preferences: run the gate\"
 content_from: {{kind: instruction}}
-cite: {{session: s-1, message: null, at: 2026-11-01T10:00:00Z, prompt_sha256: \"{sha}\", line: 1, cwd: /work}}
+cite: {{session: s-1, message: null, at: 2026-11-01T10:00:00Z, \
+      prompt_sha256: \"{sha}\", line: 1, cwd: /work}}
 superseded_by: null
 review_after: null
 {extra}---

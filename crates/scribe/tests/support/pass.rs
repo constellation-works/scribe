@@ -1,5 +1,6 @@
 //! Drive the actual prepare/apply CLI or plugin tools with fixed activity
 //! results. The fixture joins per-window reports for assertions about a run.
+
 use serde_json::{Value, json};
 use std::process::{Command, Output};
 
@@ -223,8 +224,45 @@ pub fn fill_window(answer: &mut Value, request: &Value, force_new: bool) {
     }
 }
 
+/// The step output Orbit records for an agent activity that answered
+/// `answer`: the answer's keys merged with Orbit's own record of the
+/// invocation, `response_result_fields` naming the keys that are the
+/// answer's (orbit-engine `completion/projection.rs`).
+pub fn orbit_output(answer: &Value) -> Value {
+    let mut output = answer.as_object().unwrap().clone();
+    let fields: Vec<&String> = output.keys().collect();
+    let fields = json!(fields);
+    for (key, value) in [
+        ("response_result_fields", fields),
+        ("provider", json!("claude")),
+        (
+            "argv_redacted",
+            json!(["claude", "--print", "--output-format", "json"]),
+        ),
+        ("exit_code", json!(0)),
+        ("duration_ms", json!(4120)),
+        ("timed_out", json!(false)),
+        ("stalled", json!(false)),
+        ("build_budget_waits", json!([])),
+        ("final_message", json!("{\"schemaVersion\":1}")),
+        ("final_message_truncated", json!(false)),
+        ("response_envelope_required", json!(true)),
+        ("response_envelope_valid", json!(true)),
+        ("response_envelope_status", json!("success")),
+        ("response_envelope_error", Value::Null),
+    ] {
+        output.insert(key.to_owned(), value);
+    }
+    Value::Object(output)
+}
+
 pub fn header(answer: &Value) -> Value {
-    json!({"title": answer["title"], "summary": answer["summary"], "goals": answer["goals"], "next": answer["next"]})
+    json!({
+        "title": answer["title"],
+        "summary": answer["summary"],
+        "goals": answer["goals"],
+        "next": answer["next"],
+    })
 }
 
 /// The plugin config of a fixture whose transcripts are Claude Code's.
@@ -327,7 +365,7 @@ pub fn rebuild(
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|w| w.as_str().unwrap().to_owned())
+                .map(|warning| warning.as_str().unwrap().to_owned())
                 .collect();
             return Output {
                 status: std::os::unix::process::ExitStatusExt::from_raw(0),

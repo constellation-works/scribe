@@ -140,13 +140,13 @@ fn every_not_found_error_names_the_id_and_the_path_searched() {
             vec!["entry", "show", "decisions-99"],
             "entry_not_found",
             "decisions-99",
-            "entries/decisions/decisions-99.md",
+            "scribe.db",
         ),
         (
             vec!["entry", "show", "zzzz"],
             "entry_not_found",
             "zzzz",
-            "entries",
+            "scribe.db",
         ),
         (
             vec!["session", "show", "feedface"],
@@ -158,13 +158,13 @@ fn every_not_found_error_names_the_id_and_the_path_searched() {
             vec!["proposal", "update", "p-99"],
             "proposal_not_found",
             "p-99",
-            "proposals.json",
+            "scribe.db",
         ),
         (
             vec!["proposal", "update", "zzzz"],
             "proposal_not_found",
             "zzzz",
-            "proposals.json",
+            "scribe.db",
         ),
     ];
     for (mut args, code, id, place) in cases {
@@ -179,6 +179,12 @@ fn every_not_found_error_names_the_id_and_the_path_searched() {
             message.contains(&format!("{root}/{place}")),
             "{args:?}: {message}"
         );
+        if args[0] == "proposal" {
+            assert!(
+                message.contains("run 'scribe proposal list' with the same --root"),
+                "{args:?}: {message}"
+            );
+        }
     }
 }
 
@@ -241,7 +247,7 @@ fn the_table_detail_view_separates_a_long_label_from_its_value() {
     let shown = text(&out.stdout);
     let line = shown
         .lines()
-        .find(|l| l.starts_with("retirement_reason"))
+        .find(|line| line.starts_with("retirement_reason"))
         .unwrap_or_else(|| panic!("no retirement_reason line:\n{shown}"));
     assert_eq!(
         line.split_whitespace().collect::<Vec<_>>(),

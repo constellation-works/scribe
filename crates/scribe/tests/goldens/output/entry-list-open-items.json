@@ -65,7 +65,8 @@
         "closed": null
       },
       "state": "answered",
-      "removal_instruction": null
+      "removal_instruction": null,
+      "review_proposals": []
     },
     {
       "id": "open-item-2",
@@ -121,7 +122,8 @@
         "closed": null
       },
       "state": "open",
-      "removal_instruction": null
+      "removal_instruction": null,
+      "review_proposals": []
     }
   ],
   "total": 2,

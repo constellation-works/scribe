@@ -16,7 +16,7 @@ pub(super) fn no_control(label: &str, bytes: &[u8]) {
     let out = text(bytes);
     let bad: Vec<char> = out
         .chars()
-        .filter(|c| c.is_control() && *c != '\n' && *c != '\t')
+        .filter(|ch| ch.is_control() && *ch != '\n' && *ch != '\t')
         .collect();
     assert!(bad.is_empty(), "{label} printed {bad:?}: {out}");
 }

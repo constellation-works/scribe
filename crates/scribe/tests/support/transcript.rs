@@ -36,6 +36,8 @@ pub(crate) fn antigravity_input(step: u64, request: &str) -> serde_json::Value {
         "type": "USER_INPUT",
         "status": "DONE",
         "created_at": "2026-11-15T10:00:00Z",
-        "content": format!("<SKILL><USER_REQUEST>injectedorchid</USER_REQUEST></SKILL><USER_REQUEST>{request}</USER_REQUEST>")
+        "content": format!(
+            "<SKILL><USER_REQUEST>injectedorchid</USER_REQUEST></SKILL><USER_REQUEST>{request}</USER_REQUEST>",
+        )
     })
 }

@@ -29,7 +29,10 @@ impl UserName {
                 "user.name must be at most {USER_NAME_CHARS} characters"
             ));
         }
-        if name.chars().any(|c| c.is_control() || c == '{' || c == '}') {
+        if name
+            .chars()
+            .any(|ch| ch.is_control() || ch == '{' || ch == '}')
+        {
             return Err(String::from(
                 "user.name must contain no control characters or braces",
             ));

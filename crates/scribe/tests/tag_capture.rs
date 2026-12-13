@@ -1,5 +1,5 @@
 //! Per-tag capture rules through the built binary
-//! (docs/design/scribe/2_design.md §11.2): `scribe tag show` with each
+//! (docs/design/0-scribe/2_design.md §11.2): `scribe tag show` with each
 //! field's origin, config overrides field by field, the refusals, and the
 //! shipped tag set.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
@@ -32,8 +32,8 @@ fn with_no_capture_config_tag_show_prints_the_shipped_defaults() {
             "from": "user",
             "route": "propose",
             "triggers": SHIPPED_TRIGGERS,
-            "criteria": "A standing rule from the user that applies beyond the work at hand.",
-            "not": "A choice about one page or task; an acknowledgement; a one-off command.",
+            "criteria": support::PREFERENCE_CRITERIA,
+            "not": support::PREFERENCE_NOT,
             "max_open": 10,
             "origin": {"from": shipped, "route": shipped, "triggers": shipped,
                        "criteria": shipped, "not": shipped, "max_open": shipped}
@@ -69,7 +69,7 @@ fn with_no_capture_config_tag_show_prints_the_shipped_defaults() {
     // Plain: one `<field>\t<value>\t<origin>` line each.
     let plain = fx.check(&["show", "preferences"], Text);
     assert!(
-        plain.lines().any(|l| l == "route\tpropose\tshipped"),
+        plain.lines().any(|line| line == "route\tpropose\tshipped"),
         "{plain}"
     );
 }
@@ -98,7 +98,7 @@ fn overriding_one_field_changes_only_that_field_with_its_file_and_line() {
     assert_eq!(after, expected);
     let plain = fx.check(&["show", "preferences"], Text);
     assert!(
-        plain.lines().any(|l| l
+        plain.lines().any(|line| line
             == format!(
                 "criteria\tA rule Daniel states for every project.\tconfig {}:7",
                 file.display()
@@ -215,7 +215,12 @@ fn a_new_tag_takes_capture_rules_from_config_and_no_issue_tag_ships() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| (t["name"].as_str().unwrap().to_owned(), t["route"].clone()))
+        .map(|tool| {
+            (
+                tool["name"].as_str().unwrap().to_owned(),
+                tool["route"].clone(),
+            )
+        })
         .collect();
     assert!(routes.contains(&(String::from("rituals"), json!("propose"))));
     assert!(routes.contains(&(String::from("standard"), json!("propose"))));
@@ -234,7 +239,10 @@ fn declaring_a_new_tag_keeps_all_shipped_tags_and_their_defaults() {
 
     let listed = listed(&fx);
     let tags = listed["tags"].as_array().unwrap();
-    let names: Vec<&str> = tags.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    let names: Vec<&str> = tags
+        .iter()
+        .map(|tag| tag["name"].as_str().unwrap())
+        .collect();
     assert_eq!(
         names,
         [
@@ -248,7 +256,10 @@ fn declaring_a_new_tag_keeps_all_shipped_tags_and_their_defaults() {
         ]
     );
 
-    let prefs = tags.iter().find(|t| t["name"] == "preferences").unwrap();
+    let prefs = tags
+        .iter()
+        .find(|tag| tag["name"] == "preferences")
+        .unwrap();
     assert_eq!(prefs["stale_after_days"], 180);
     assert_eq!(prefs["aliases"], json!(["preference", "pref"]));
     assert_eq!(
@@ -260,7 +271,7 @@ fn declaring_a_new_tag_keeps_all_shipped_tags_and_their_defaults() {
     assert_eq!(prefs["route"], "propose");
     assert_eq!(prefs["action"], Value::Null);
 
-    let remind = tags.iter().find(|t| t["name"] == "remind").unwrap();
+    let remind = tags.iter().find(|tag| tag["name"] == "remind").unwrap();
     assert_eq!(
         remind["action"],
         json!({"mode": "free", "require_quote": false, "retired": 0, "rejected": 0})
@@ -337,7 +348,7 @@ fn a_config_claim_of_a_shipped_word_stays_readable_and_warns() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["name"] == "preferences")
+        .find(|tag| tag["name"] == "preferences")
         .unwrap();
     assert_eq!(prefs["aliases"], json!(["preference"]));
     assert_eq!(show(&fx, "pref")["tag"], "rituals");
@@ -379,7 +390,7 @@ fn the_mac_preferences_and_remind_config_reads_as_the_shipped_preferences_tag() 
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| t["name"].as_str().unwrap())
+        .map(|tag| tag["name"].as_str().unwrap())
         .collect();
     assert_eq!(
         names,
@@ -397,7 +408,7 @@ fn the_mac_preferences_and_remind_config_reads_as_the_shipped_preferences_tag() 
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["name"] == "preferences")
+        .find(|tag| tag["name"] == "preferences")
         .unwrap();
     assert_eq!(prefs["aliases"], json!(["preference", "pref"]));
     assert_eq!(prefs["stale_after_days"], 180);
@@ -413,4 +424,79 @@ fn the_mac_preferences_and_remind_config_reads_as_the_shipped_preferences_tag() 
     }
     assert_eq!(show(&fx, "pref")["tag"], "preferences");
     assert_eq!(show(&fx, "remind")["action"]["mode"], "free");
+}
+
+#[test]
+fn each_shipped_definition_keeps_its_aliases_description_and_settings() {
+    let fx = Fixture::new();
+    // Agent-written records: their aliases and wording, with no action and
+    // no capture rules.
+    for (tag, aliases, description) in [
+        (
+            "decision",
+            json!(["decisions", "dec"]),
+            "A decision that outlives its task.",
+        ),
+        (
+            "open-item",
+            json!(["open-items", "item"]),
+            "A question or action that waits for the user.",
+        ),
+        (
+            "handoff",
+            json!([]),
+            "An agent-written session handoff, recorded on the user's request.",
+        ),
+    ] {
+        let shown = show(&fx, tag);
+        assert_eq!(shown["tag"], tag);
+        assert_eq!(shown["aliases"], aliases, "{tag}");
+        assert_eq!(shown["description"], description, "{tag}");
+        assert_eq!(shown["stale_after_days"], Value::Null, "{tag}");
+        assert_eq!(shown["action"], Value::Null, "{tag}");
+        for field in ["from", "route", "triggers", "criteria", "not", "max_open"] {
+            assert_eq!(shown["capture"][field], Value::Null, "{tag} {field}");
+        }
+    }
+
+    // `standard` is an action tag: no aliases, a free mode that requires the
+    // user's quote, and the shipped capture rules.
+    let standard = show(&fx, "standard");
+    assert_eq!(standard["aliases"], json!([]));
+    assert_eq!(
+        standard["description"],
+        "A rule for how code or docs are written across the user's projects, in the user's words."
+    );
+    assert_eq!(standard["stale_after_days"], Value::Null);
+    assert_eq!(
+        standard["action"],
+        json!({"mode": "free", "require_quote": true})
+    );
+    assert_eq!(
+        standard["capture"]["criteria"],
+        "A rule for how code or docs are written across the user's projects."
+    );
+    assert_eq!(
+        standard["capture"]["not"],
+        "A rule for one repository or one change; a preference about how agents talk or work."
+    );
+
+    // `rule` keeps its `rules` alias and its own description, and it reads
+    // the standard capture rules field for field (`CaptureRules::shipped`).
+    let rule = show(&fx, "rule");
+    assert_eq!(rule["aliases"], json!(["rules"]));
+    assert_eq!(
+        rule["description"],
+        "An operating rule for agents across sessions and hosts, in the user's words: what to do or never do, where it applies, and its source. A rule for how code or docs are written is a standard."
+    );
+    assert_eq!(rule["stale_after_days"], Value::Null);
+    assert_eq!(rule["action"], Value::Null);
+    for field in ["from", "route", "triggers", "criteria", "not", "max_open"] {
+        assert_eq!(
+            rule["capture"][field], standard["capture"][field],
+            "{field}"
+        );
+    }
+    assert_eq!(rule["capture"]["origin"]["triggers"]["source"], "shipped");
+    assert_eq!(show(&fx, "rules")["tag"], "rule");
 }

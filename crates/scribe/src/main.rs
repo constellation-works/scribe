@@ -4,9 +4,10 @@
 //! `main` is wiring only: composition reads selected host, configuration and
 //! log values individually and captures the full process environment once;
 //! parsing probes help width from that snapshot; after parsing, the console
-//! probe, requested format and same snapshot determine the output mode. It resolves the context, runs
+//! probe, requested format and same snapshot determine the output mode. It resolves the context,
+//! runs
 //! the command through its app, renders, and settles the audit outcome. See ARCHITECTURE.md
-//! for the layers and docs/design/scribe/ for the design.
+//! for the layers and docs/design/0-scribe/ for the design.
 
 // Nothing in this crate uses `print!`: the output module writes to locked
 // handles so a closed pipe is an error value, not a panic (STD-01 R13).
@@ -15,7 +16,7 @@
 #![cfg_attr(test, allow(clippy::expect_used, clippy::unwrap_used))]
 
 mod cli;
-mod commands;
+mod command;
 mod error;
 mod help;
 mod output;
@@ -47,9 +48,9 @@ fn run() -> ExitCode {
             let ctx = ctx
                 .with_provider(explicit_provider.unwrap_or_default())
                 .with_caller_provider(explicit_provider);
-            let output = commands::run(cli.command, &ctx)?;
+            let output = command::run(cli.command, &ctx)?;
             let shorts = if console.shortens_ids() {
-                commands::short_ids(&output, &ctx)
+                command::short_ids(&output, &ctx)
             } else {
                 scribe_core::ShortIds::default()
             };

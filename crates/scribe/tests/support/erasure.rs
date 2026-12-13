@@ -57,7 +57,7 @@ impl Expectation for Concurrent {
 }
 
 pub(super) struct EntrySeed {
-    pub(super) n: usize,
+    pub(super) number: usize,
     pub(super) id: String,
     old: String,
     pub(super) edited: String,
@@ -65,13 +65,13 @@ pub(super) struct EntrySeed {
 }
 
 impl EntrySeed {
-    pub(super) fn new(n: usize) -> Self {
+    pub(super) fn new(count: usize) -> Self {
         Self {
-            n,
-            id: format!("preferences-{n}"),
-            old: format!("erase-original-entry-{n}-51d7e"),
-            edited: format!("erase-edited-entry-{n}-b16ee"),
-            quote: format!("erase-claim-quote-{n}-cf72a"),
+            number: count,
+            id: format!("preferences-{count}"),
+            old: format!("erase-original-entry-{count}-51d7e"),
+            edited: format!("erase-edited-entry-{count}-b16ee"),
+            quote: format!("erase-claim-quote-{count}-cf72a"),
         }
     }
 
@@ -129,9 +129,9 @@ pub(super) fn transcript(fx: &Fixture, instructions: &[String]) -> PathBuf {
     let lines: String = instructions
         .iter()
         .enumerate()
-        .map(|(n, words)| {
+        .map(|(count, words)| {
             let turn = json!({
-                "type": "user", "uuid": format!("u-{n}"), "timestamp": now,
+                "type": "user", "uuid": format!("u-{count}"), "timestamp": now,
                 "cwd": "/work/scribe", "entrypoint": "claude-desktop",
                 "message": {"role": "user", "content": words},
             });
@@ -180,14 +180,14 @@ pub(super) fn entry_forget_args<'a>(id: &'a str, instruction: &'a str) -> [&'a s
 
 /// Whether any record `scribe.db` archived holds `marker`.
 pub(super) fn archived_has(fx: &Fixture, marker: &str) -> bool {
-    let n: i64 = db(fx)
+    let count: i64 = db(fx)
         .query_row(
             "SELECT count(*) FROM archive_records WHERE instr(record, ?1) > 0",
             [marker],
             |row| row.get(0),
         )
         .unwrap();
-    n > 0
+    count > 0
 }
 
 pub(super) fn export(fx: &Fixture, dir: &Path, format: &str) {
@@ -215,8 +215,8 @@ pub(super) fn sweep(fx: &Fixture, markers: &[&str]) {
 }
 
 /// A format-31 entry an agent wrote, so `entry update` may change it.
-pub(super) fn agent_entry(n: usize, content: &str) -> String {
-    let text = support::entry_text(n, content);
+pub(super) fn agent_entry(count: usize, content: &str) -> String {
+    let text = support::entry_text(count, content);
     let mut out = Vec::new();
     for line in text.lines() {
         out.push(if line.starts_with("author:") {
@@ -240,7 +240,7 @@ pub(super) fn agent_entry(n: usize, content: &str) -> String {
 pub(super) fn seed_entries(fx: &Fixture, entries: &[EntrySeed]) {
     let texts: Vec<String> = entries
         .iter()
-        .map(|seed| agent_entry(seed.n, &seed.old))
+        .map(|seed| agent_entry(seed.number, &seed.old))
         .collect();
     let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
     seed_records(&fx.root(), &refs);
@@ -248,7 +248,7 @@ pub(super) fn seed_entries(fx: &Fixture, entries: &[EntrySeed]) {
     let archive = fx.root().join(ARCHIVE);
     let mut claims = Vec::new();
     let mut audit = String::new();
-    for (i, (seed, text)) in entries.iter().zip(&texts).enumerate() {
+    for (index, (seed, text)) in entries.iter().zip(&texts).enumerate() {
         // The archived body ends in a newline; the audit line's free text
         // holds the same words without it, and the forget still erases it.
         put(
@@ -257,7 +257,7 @@ pub(super) fn seed_entries(fx: &Fixture, entries: &[EntrySeed]) {
             text,
         );
         claims.push(json!({
-            "id": format!("p-{}", i + 1), "kind": "stale", "older": seed.id,
+            "id": format!("p-{}", index + 1), "kind": "stale", "older": seed.id,
             "reason": "An obsolete preference",
             "quotes": [{"entry": seed.id, "text": seed.quote}],
             "state": "open", "opened_at": "2026-11-02T20:00:00Z",

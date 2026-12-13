@@ -12,9 +12,9 @@ struct Counted {
 
 impl Read for Counted {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.file.read(buf)?;
-        self.bytes_read += n;
-        Ok(n)
+        let count = self.file.read(buf)?;
+        self.bytes_read += count;
+        Ok(count)
     }
 }
 

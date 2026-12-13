@@ -25,14 +25,22 @@ cw-base = { workspace = true }
 # Command dispatch, write-ahead audit, and the process environment snapshot.
 cw-app = { workspace = true }
 cw-fs = { workspace = true }
+# `scribe update`'s children (curl, npm, the new binary's init), each in its
+# own process group with a deadline, a sweep and capped output (STD-03 R11-R15).
+cw-supervise = { workspace = true }
 scribe-store = { workspace = true }
 scribe-tools = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-time = { workspace = true }
+# `local-offset`: the machine's UTC offset, read once per session pass for the
+# turn's local date (2_design.md §15.5).
+time = { workspace = true, features = ["local-offset"] }
 toml = { workspace = true }
 tracing = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32", default-features = false, features = ["user"] }
 
 [dev-dependencies]
 scribe-core = { path = ".", features = ["test-support"] }

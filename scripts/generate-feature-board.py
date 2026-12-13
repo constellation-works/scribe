@@ -18,7 +18,7 @@ def entry_fields(path):
     if not lines or lines[0] != "---" or "---" not in lines[1:]:
         raise ValueError(f"{path.name}: missing frontmatter")
     fields = {}
-    for line in lines[1:lines.index("---", 1)]:
+    for line in lines[1 : lines.index("---", 1)]:
         match = re.fullmatch(r"(owner|next|stage|title):\s*(\S.*)", line)
         if match:
             key, value = match.groups()
@@ -40,7 +40,9 @@ def entry_doc(directory):
         numbered = re.fullmatch(r"[0-9]+_.+", path.name)
         if path.is_file() and numbered and path.name not in PERMITTED:
             allowed = ", ".join(PERMITTED)
-            raise ValueError(f"{directory.name}/{path.name}: not a permitted numbered doc; allowed: {allowed}")
+            raise ValueError(
+                f"{directory.name}/{path.name}: not a permitted numbered doc; allowed: {allowed}"
+            )
     path = directory / ENTRY
     if not path.is_file():
         raise ValueError(f"{directory.name}: missing {ENTRY}, the feature's entry doc (STD-06 R5)")
@@ -65,9 +67,16 @@ def render():
     for stage in STAGES:
         if not features[stage]:
             continue
-        lines += [f"## {stage.capitalize()}", "", "| Feature | Owner | Next |", "| --- | --- | --- |"]
+        lines += [
+            f"## {stage.capitalize()}",
+            "",
+            "| Feature | Owner | Next |",
+            "| --- | --- | --- |",
+        ]
         for path, fields in features[stage]:
-            title, owner, step = (fields[key].replace("|", r"\|") for key in ("title", "owner", "next"))
+            title, owner, step = (
+                fields[key].replace("|", r"\|") for key in ("title", "owner", "next")
+            )
             lines.append(f"| [{title}]({path.as_posix()}) | {owner} | {step} |")
         lines.append("")
     return "\n".join(lines)
@@ -103,12 +112,14 @@ def existing(board):
     )
     if not match:
         return None
-    return text[match.end():], match.group(1), match.group(2)
+    return text[match.end() :], match.group(1), match.group(2)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="fail if the checked-in board is stale")
+    parser.add_argument(
+        "--check", action="store_true", help="fail if the checked-in board is stale"
+    )
     args = parser.parse_args()
     try:
         expected = render()

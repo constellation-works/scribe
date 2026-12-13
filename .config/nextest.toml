@@ -13,6 +13,9 @@ slow-timeout = { period = "60s", terminate-after = 2 }
 leak-timeout = { period = "500ms", result = "fail" }
 # No `retries`: a flaky test is fixed at its root cause, never retried into
 # passing (STD-04 R9). `make test` passes --no-tests=fail (STD-04 R10).
+# Name each skipped (ignored) test in the summary, so a quarantined or
+# environment-gated check is visible rather than counted as a pass (STD-04 R8).
+final-status-level = "skip"
 
 # No test mutates process-global state (environment, current directory): the
 # integration tests set the environment on each child command instead. If one

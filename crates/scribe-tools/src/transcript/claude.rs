@@ -40,7 +40,10 @@ pub(super) fn read_window(
     file.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();
     file.take(len - start).read_to_end(&mut bytes)?;
-    let delimited = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+    let delimited = bytes
+        .iter()
+        .rposition(|&byte| byte == b'\n')
+        .map_or(0, |index| index + 1);
     let trailing = &bytes[delimited..];
     // A complete final JSON value is readable before its newline arrives.
     // Leave partial JSON for the next hook to read from the same boundary.

@@ -139,7 +139,7 @@ fn narrow_terminal_wraps_under_the_shared_column() {
             panic!("continuation left column {column}: {line:?}");
         };
         assert!(
-            text.starts_with(|c: char| !c.is_whitespace()),
+            text.starts_with(|ch: char| !ch.is_whitespace()),
             "continuation is blank: {line:?}"
         );
         for word in text.split_whitespace() {

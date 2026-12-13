@@ -1,0 +1,103 @@
+{
+  "type": "object",
+  "properties": {
+    "window": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "no_reply": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "session": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "session",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "crew": {
+      "type": "string"
+    },
+    "answer": {
+      "type": "object",
+      "properties": {
+        "portrait": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "cites": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              }
+            },
+            "required": [
+              "text",
+              "cites"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "portrait",
+        "lines"
+      ],
+      "description": "The scribe_portrait_read step output: the model's portrait and lines beside Orbit's own record of the invocation (provider, argv_redacted, response_result_fields, ...). The tool keeps the keys response_result_fields lists and refuses an unknown one among them; the header's model is the record's model when it names one, else the crew."
+    },
+    "allow_retry": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "window",
+    "count",
+    "no_reply",
+    "refs",
+    "crew",
+    "answer"
+  ],
+  "additionalProperties": false
+}

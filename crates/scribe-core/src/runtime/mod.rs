@@ -1,4 +1,4 @@
-//! What every app runs against (docs/design/scribe/specs/architecture.md,
+//! What every app runs against (docs/design/0-scribe/specs/architecture.md,
 //! §Runtime): the context, id resolution, error mapping and the audit lines a
 //! use case owes, and no other subject.
 //!
@@ -9,13 +9,13 @@
 //! step 3).
 
 pub mod audit;
-pub mod errors;
+pub mod error;
 pub mod resolve;
 #[cfg(test)]
 mod tests;
 
 use std::path::{Path, PathBuf};
-use time::OffsetDateTime;
+use time::{OffsetDateTime, UtcOffset};
 
 #[cfg(unix)]
 use crate::ClaudeCapturePosition;
@@ -39,6 +39,8 @@ pub struct Ctx<'a, E> {
     pub transcripts: &'a dyn Transcripts<Error = E>,
     /// The redactor for a config, from the environment the CLI runs in.
     pub redaction: &'a dyn Redaction<Error = E>,
+    /// The user's known names and the machine's UTC offset.
+    pub locale: &'a dyn Locale,
 }
 
 /// A port's error: a stable code and a message, as the store's errors have.
@@ -56,6 +58,22 @@ pub trait Clock {
     /// check's 30-minute window reads it, as it always has; every other site
     /// reads [`Clock::now`].
     fn now_precise(&self) -> OffsetDateTime;
+
+    /// A seed for a random draw, fresh each run: the portrait's sample
+    /// (docs/design/portrait/2_design.md §1) is the one draw.
+    fn seed(&self) -> u64;
+}
+
+/// What the session pass's memory checks read from the host (2_design.md
+/// §15.5 checks 4 and 7), once per pass, so the checks stay pure.
+pub trait Locale {
+    /// The user's known names: `[user] name` from `config` when set, the OS
+    /// account's login and full name, and the git `user.name` of `cwd` (the
+    /// session's working directory), when each is known.
+    fn user_names(&self, config: &Config, cwd: Option<&Path>) -> Vec<String>;
+
+    /// The machine's UTC offset at `at`: UTC when it cannot be read.
+    fn local_offset(&self, at: OffsetDateTime) -> UtcOffset;
 }
 
 /// The redactor for a config ([`Redactor`]), built from the live values of
@@ -120,6 +138,18 @@ pub trait Transcripts {
         session: &SessionId,
     ) -> Result<Option<Vec<u8>>, Unreadable>;
 
+    /// Read a bounded tail of complete messages from a checked transcript.
+    ///
+    /// # Errors
+    ///
+    /// [`Unreadable`]. A missing file returns `Ok(None)`.
+    fn read_tail(
+        &self,
+        provider: Provider,
+        path: &Path,
+        session: &SessionId,
+    ) -> Result<Option<Vec<scribe_tools::transcript::Message>>, Unreadable>;
+
     /// [`Transcripts::read_checked`] without its Codex rollout check: the
     /// file's path, type, owner, mode and size are checked on one open handle
     /// and its bytes returned unparsed. It differs from `read_checked` only
@@ -164,6 +194,16 @@ pub trait Transcripts {
     /// When the transcripts tree cannot be listed.
     fn discovered(&self, provider: Provider) -> Result<Discovered, Self::Error>;
 
+    /// [`Transcripts::discovered`] in one walk that lists a session id named
+    /// by several transcripts in `ambiguous` instead of failing, so a batch
+    /// of sessions is checked from one listing.
+    ///
+    /// # Errors
+    ///
+    /// When the transcripts tree cannot be listed: this fails for every
+    /// session alike.
+    fn listed(&self, provider: Provider) -> Result<Discovered, Self::Error>;
+
     /// `session`'s own `provider` transcript, when there is one: another
     /// session's duplicate id elsewhere in the tree is not an error here, a
     /// duplicate of `session` itself still is.
@@ -206,5 +246,6 @@ pub trait AuditNotes {
 
 impl AuditNotes for () {
     fn session(&self, _: &str) {}
+
     fn message(&self, _: &str) {}
 }

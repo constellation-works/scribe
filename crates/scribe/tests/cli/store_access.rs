@@ -56,10 +56,10 @@ fn every_listed_id_is_accepted_back_by_show() {
             if noun == "session" {
                 // A list carries no log or handoffs; show adds them, and only them.
                 let log = shown.as_object_mut().unwrap().remove("log");
-                assert!(log.is_some_and(|l| l.is_array()), "{id}");
+                assert!(log.is_some_and(|log| log.is_array()), "{id}");
                 assert!(record.get("log").is_none(), "{id}");
                 let handoffs = shown.as_object_mut().unwrap().remove("handoffs");
-                assert!(handoffs.is_some_and(|h| h.is_array()), "{id}");
+                assert!(handoffs.is_some_and(|handoff| handoff.is_array()), "{id}");
                 assert!(record.get("handoffs").is_none(), "{id}");
             }
             assert_eq!(&shown, record);
@@ -73,7 +73,7 @@ fn every_listed_id_is_accepted_back_by_show() {
 
 #[test]
 fn a_corrupt_record_is_skipped_with_a_warning_naming_the_file() {
-    // docs/design/scribe/4_decisions.md, "One malformed record makes its
+    // docs/design/0-scribe/4_decisions.md, "One malformed record makes its
     // file corrupt": a list goes on without it; showing it fails.
     let fx = Fixture::seeded();
     // Hand-edited rows: an author that is no author, and Daniel's entry
@@ -282,7 +282,7 @@ fn an_inactive_session_is_listed_only_on_request_and_shown_by_id() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|s| s["id"].as_str().unwrap().to_owned())
+            .map(|session| session["id"].as_str().unwrap().to_owned())
             .collect()
     };
     let out = fx.check(&["session", "list", "--json"], Success);
@@ -347,4 +347,183 @@ fn a_format_three_session_a_migration_moved_reads_and_a_read_writes_nothing() {
     );
     assert_eq!(entry["author"]["kind"], "user");
     assert_eq!(support::snapshot(&fx.root()), before);
+}
+
+#[test]
+fn audited_commands_preflight_before_any_audit_effect() {
+    let supported_schema = {
+        let probe = Fixture::new();
+        probe.config("");
+        probe.check(
+            &[
+                "tag",
+                "add",
+                "probe",
+                "--author",
+                "opus",
+                "--description",
+                "probe",
+            ],
+            Success,
+        );
+        let conn = rusqlite::Connection::open(probe.root().join("scribe.db")).unwrap();
+        let version: u32 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert!(version > 0);
+        format!("supports through version {version}")
+    };
+    for newer in ["schema", "stamp", "unsettled"] {
+        for existing_log in [false, true] {
+            let fx = Fixture::seeded();
+            fx.config("");
+            if existing_log {
+                fx.check(
+                    &[
+                        "tag",
+                        "add",
+                        "prior",
+                        "--author",
+                        "opus",
+                        "--description",
+                        "prior",
+                    ],
+                    Success,
+                );
+            }
+            let root = fx.root();
+            let mut wal_writer = None;
+            match newer {
+                "schema" => support::sql(
+                    &root,
+                    "PRAGMA user_version = 999; PRAGMA wal_checkpoint(TRUNCATE);",
+                ),
+                "stamp" => {
+                    let path = root.join("control.json");
+                    let mut stamp = json(&std::fs::read(&path).unwrap());
+                    stamp["format"] = serde_json::json!(999);
+                    std::fs::write(path, stamp.to_string()).unwrap();
+                }
+                _ => {
+                    let conn = rusqlite::Connection::open(root.join("scribe.db")).unwrap();
+                    conn.execute_batch(
+                        "PRAGMA wal_checkpoint(TRUNCATE); PRAGMA user_version = 999;",
+                    )
+                    .unwrap();
+                    wal_writer = Some(conn);
+                }
+            }
+            let before = support::snapshot(&root);
+            let sidecars = ["scribe.db-wal", "scribe.db-shm"].map(|name| root.join(name).exists());
+            for args in [
+                &["store", "migrate", "--json"][..],
+                &[
+                    "tag",
+                    "update",
+                    "missing",
+                    "--author",
+                    "opus",
+                    "--description",
+                    "changed",
+                    "--json",
+                ][..],
+            ] {
+                let out = fx.check(args, Capture);
+                assert_eq!(
+                    out.status.code(),
+                    Some(1),
+                    "{newer} {args:?}: {}",
+                    text(&out.stderr)
+                );
+                let error = json(&out.stderr);
+                assert_eq!(error["code"], "store_too_new", "{newer} {args:?}: {error}");
+                if newer == "unsettled" {
+                    let message = error["error"].as_str().unwrap();
+                    for part in [
+                        "999",
+                        supported_schema.as_str(),
+                        "may not have taken effect",
+                        "wrote nothing",
+                    ] {
+                        assert!(message.contains(part), "{message}");
+                    }
+                }
+                assert!(
+                    support::snapshot(&root) == before,
+                    "store changed: {newer} {args:?}"
+                );
+                assert_eq!(
+                    ["scribe.db-wal", "scribe.db-shm"].map(|name| root.join(name).exists()),
+                    sidecars
+                );
+            }
+            drop(wal_writer);
+        }
+    }
+}
+
+#[test]
+fn preflight_preserves_audited_behavior_for_absent_and_compatible_stores() {
+    for state in ["absent", "sidecars", "no-sidecars"] {
+        let fx = if state == "absent" {
+            Fixture::new()
+        } else {
+            Fixture::seeded()
+        };
+        if state != "absent" {
+            fx.config("");
+        }
+        if state == "sidecars" {
+            fx.check(&["tag", "list"], Success);
+        } else if state == "no-sidecars" {
+            for name in ["scribe.db-wal", "scribe.db-shm"] {
+                let path = fx.root().join(name);
+                if path.exists() {
+                    std::fs::remove_file(path).unwrap();
+                }
+            }
+        }
+        fx.check(
+            &[
+                "tag",
+                "add",
+                "preflight-probe",
+                "--author",
+                "opus",
+                "--description",
+                "probe",
+            ],
+            Success,
+        );
+        assert!(fx.root().join("audit.jsonl").exists(), "{state}");
+    }
+}
+
+#[test]
+fn audit_free_reads_do_not_use_preflight() {
+    let fx = Fixture::seeded();
+    let journal = fx.root().join("scribe.db-journal");
+    std::fs::write(&journal, []).unwrap();
+    support::make_private(&journal);
+    fx.check(&["tag", "list", "--json"], Success);
+    let before = support::snapshot(&fx.root());
+    for args in [
+        &["store", "migrate", "--json"][..],
+        &[
+            "tag",
+            "update",
+            "missing",
+            "--author",
+            "opus",
+            "--description",
+            "changed",
+            "--json",
+        ][..],
+    ] {
+        let out = fx.check(args, Capture);
+        assert_eq!(out.status.code(), Some(1));
+        assert_ne!(json(&out.stderr)["code"], "store_too_new");
+        assert!(support::snapshot(&fx.root()) == before);
+    }
+    assert!(journal.exists());
 }

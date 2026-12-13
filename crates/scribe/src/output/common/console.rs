@@ -122,10 +122,10 @@ pub(crate) fn init_logging(log: Option<&OsStr>) {
     let log_name = LOG.name_for(APP);
     let default = || EnvFilter::new("warn");
     let filter = match log.map(OsStr::to_str) {
-        Some(Some(spec)) => EnvFilter::try_new(spec).unwrap_or_else(|e| {
+        Some(Some(spec)) => EnvFilter::try_new(spec).unwrap_or_else(|error| {
             let _ = writeln!(
                 stderr_lock(),
-                "warning: ignoring {log_name}={spec:?} ({e}); logging at warn"
+                "warning: ignoring {log_name}={spec:?} ({error}); logging at warn"
             );
             default()
         }),
@@ -160,10 +160,11 @@ pub(crate) fn finish<T: RenderOutput>(
         let mut sink = console.sink(output.sink_style());
         output
             .emit(&mut sink, &shorts, now)
-            .map_err(|e| CliError::Output(io_error(e)))?;
+            .map_err(|error| CliError::Output(io_error(error)))?;
         // A closed stdout is success; any other failed write is reported now
         // that the command is done. EPIPE also suppresses a later pass error.
-        sink.finish().map_err(|e| CliError::Output(io_error(e)))?;
+        sink.finish()
+            .map_err(|error| CliError::Output(io_error(error)))?;
         if sink.is_closed() {
             return Ok(());
         }
@@ -185,7 +186,7 @@ pub(crate) fn finish_parse_error(err: &clap::Error, args: &[OsString], terminal:
     if !err.use_stderr() {
         let written = stdout_lock().write_all(err.render().to_string().as_bytes());
         return match written {
-            Err(e) if e.kind() != io::ErrorKind::BrokenPipe => ExitCode::from(1),
+            Err(error) if error.kind() != io::ErrorKind::BrokenPipe => ExitCode::from(1),
             _ => ExitCode::from(code),
         };
     }

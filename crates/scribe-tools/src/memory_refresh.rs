@@ -1,5 +1,5 @@
 //! Pure memory-refresh request, answer, basis and Orbit apply shapes
-//! (docs/design/scribe/2_design.md §15.6, §19.3.5).
+//! (docs/design/0-scribe/2_design.md §15.6, §19.3.5).
 //!
 //! No I/O and no store writes (STD-02 R5).
 
@@ -24,12 +24,12 @@ mod cursor_serde {
         deserializer: D,
     ) -> Result<Option<(OffsetDateTime, String)>, D::Error> {
         let wire = Option::<RefreshCursor>::deserialize(deserializer)?;
-        Ok(wire.map(|c| (c.at, c.session)))
+        Ok(wire.map(|cursor| (cursor.at, cursor.session)))
     }
 }
 
 use scribe_store::record::nullable;
-use scribe_store::{MemoryContext, Stem};
+use scribe_store::{CloseOutcome, MemoryContext, Stem};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -118,6 +118,21 @@ pub struct Basis {
     pub now: Vec<Stem>,
 }
 
+/// A settled item and its recorded close outcome, if closed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PassedItem {
+    /// Its file stem.
+    pub stem: String,
+    /// Its date, `YYYY-MM-DD`.
+    pub date: String,
+    /// Its title.
+    pub title: String,
+    /// A close outcome, or `None` for an expired open item.
+    #[serde(default)]
+    pub outcome: Option<CloseOutcome>,
+}
+
 /// The bounded data passed to the `scribe_profile_refresh` activity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -132,15 +147,16 @@ pub struct PreparedProfileInputs {
     pub sessions: Vec<ProfileSession>,
     /// The `now` items still ahead or within 14 days.
     pub now: Vec<MemoryContext>,
-    /// The `now` items past their 14 days, which may become milestones.
-    pub passed: Vec<MemoryContext>,
+    /// Closed or expired `now` items to settle.
+    pub passed: Vec<PassedItem>,
     /// Every milestone.
     pub milestones: Vec<MemoryContext>,
     /// Active preference entries: id and what they say, for links.
     pub preferences: Vec<(String, String)>,
     /// How prompts name the user (`[user] name`, or `"the user"`).
     pub user_noun: String,
-    /// Optional `[instructions] profile` override from `config.toml`, with `{user}`/`{User}` filled.
+    /// Optional `[instructions] profile` override from `config.toml`, with
+    /// `{user}`/`{User}` filled.
     pub instructions: Option<String>,
 }
 
@@ -198,7 +214,10 @@ pub struct ApplyRefreshRequest {
     /// Stems of passed `now` items captured by `prepare`.
     #[serde(default)]
     pub passed_stems: Vec<Stem>,
-    /// The model's unchecked answer.
+    /// The model's unchecked answer: the activity's step output, whose
+    /// answer keys are told from Orbit's invocation record
+    /// ([`crate::activity_output`]).
+    #[serde(deserialize_with = "crate::activity_output::deserialize")]
     pub answer: ProfileAnswer,
     /// When true, a `profile_*` validation refusal returns `{status: "retry", correction}`
     /// instead of failing, so an Orbit job can run one conditional retry.

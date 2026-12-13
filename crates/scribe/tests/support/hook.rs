@@ -69,10 +69,13 @@ impl Claude {
                    "timestamp": now_rfc3339(),
                    "message": {"role": "user", "content": prompt}}),
             json!({"type": "assistant", "uuid": "a-1", "sessionId": SESSION,
-                   "timestamp": now_rfc3339(),
-                   "message": {"role": "assistant", "content": [{"type": "text", "text": "Noted."}]}}),
+            "timestamp": now_rfc3339(),
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Noted."}],
+            }}),
         ];
-        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
         std::fs::write(&self.transcript, text).unwrap();
         make_private(&self.transcript);
     }
@@ -198,10 +201,10 @@ pub(super) fn fake_claude(fx: &Fixture, body: &str) -> std::ffi::OsString {
 /// The argv of each call the fake `claude` received, oldest first.
 pub(super) fn claude_calls(fx: &Fixture) -> Vec<Vec<String>> {
     (0..)
-        .map(|n| fx.home().join(format!("claude-argv-{n}")))
-        .take_while(|p| p.exists())
-        .map(|p| {
-            std::fs::read_to_string(p)
+        .map(|count| fx.home().join(format!("claude-argv-{count}")))
+        .take_while(|path| path.exists())
+        .map(|path| {
+            std::fs::read_to_string(path)
                 .unwrap()
                 .lines()
                 .map(str::to_owned)
@@ -222,23 +225,24 @@ pub(super) fn prompt_payload(claude: &Claude, prompt: &str) -> Value {
 /// is `None`.
 pub(super) fn write_verbatim(
     fx: &Fixture,
-    n: usize,
+    count: usize,
     said: &str,
     prompt: &str,
     line: u32,
     message: Option<&str>,
 ) {
-    let content = said.split_once(": ").map_or(said, |(_, c)| c);
+    let content = said.split_once(": ").map_or(said, |(_, code)| code);
     let sha = scribe_core::capture::prompt_sha256(prompt);
-    let message = message.map_or_else(|| String::from("null"), |m| format!("\"{m}\""));
+    let message = message.map_or_else(|| String::from("null"), |message| format!("\"{message}\""));
     let text = format!(
-        "---\nformat: 32\nkind: entry\nid: preferences-{n}\ntag: preferences\nstatus: active\n\
+        "---\nformat: 33\nkind: entry\nid: preferences-{count}\ntag: preferences\nstatus: active\n\
          project: scribe\ntopics: []\nrelated: []\nprovider: claude-code\nhost: host\n\
          author: {{kind: user, name: user}}\nupdated_by: null\n\
          created: 2026-01-02T03:04:05Z\nupdated: 2026-01-02T03:04:05Z\ninactive_since: null\n\
          said: \"{said}\"\n\
          content_from: {{kind: instruction}}\n\
-         cite: {{session: {SESSION}, message: {message}, at: 2026-01-02T03:04:05Z, prompt_sha256: \"{sha}\", line: {line}, cwd: /work}}\n\
+         cite: {{session: {SESSION}, message: {message}, at: 2026-01-02T03:04:05Z, \
+         prompt_sha256: \"{sha}\", line: {line}, cwd: /work}}\n\
          retirement_reason: null\nsuperseded_by: null\nreview_after: null\nquote: null\n\
          window: null\nevidence: null\nas_of: null\napproved_by: null\ninstruction: null\n\
          removal_instruction: null\nstated_by: null\noutcome: null\n---\n{content}\n"
@@ -319,7 +323,7 @@ pub(super) fn write_session(
     let active = if active { "true" } else { "false" };
     let body = format!(
         "---
-format: 32
+format: 33
 kind: session
 id: {id}
 status: open
@@ -345,7 +349,9 @@ scribed_through: 9a1b2c3d-0000-4000-8000-0000000000aa
 passes: 1
 next_open: 0
 log:
-  - {{n: 1, heading: Continue the work, first_message: 9a1b2c3d-0000-4000-8000-000000000001, last_message: 9a1b2c3d-0000-4000-8000-000000000002, from: {started}, to: {updated}, state: open, windows: 1, origin: pass, topics: [], related: []}}
+  - {{n: 1, heading: Continue the work, first_message: 9a1b2c3d-0000-4000-8000-000000000001, \
+last_message: 9a1b2c3d-0000-4000-8000-000000000002, from: {started}, to: {updated}, \
+state: open, windows: 1, origin: pass, topics: [], related: []}}
 ---
 ## Summary
 Recorded work.
@@ -367,9 +373,11 @@ Recorded work.
 pub(super) fn write_switch_on(fx: &Fixture, session: &str) {
     let body = format!(
         r#"{{
-  "format": 32,
+  "format": 33,
   "sessions": {{
-    "{session}": {{"provider": "claude-code", "on": true, "since": "2026-11-16T12:00:00Z", "due": false, "final": false, "consecutive_failures": 0, "retry_after": null, "pending_links": [], "cataloged_by": null}}
+    "{session}": {{"provider": "claude-code", "on": true, "since": "2026-11-16T12:00:00Z",
+      "due": false, "final": false, "consecutive_failures": 0, "retry_after": null,
+      "pending_links": [], "cataloged_by": null}}
   }}
 }}
 "#
@@ -381,7 +389,7 @@ pub(super) fn write_open_proposal(fx: &Fixture) {
     support::seed_records(
         &fx.root(),
         &[r#"{
-  "format": 32,
+  "format": 33,
   "proposals": [
     {
       "id": "p-1",
@@ -449,9 +457,14 @@ pub(super) fn marked_turns(claude: &Claude, turns: &[(&str, &str)]) {
         lines.push(json!({"type": "user", "uuid": uuid, "sessionId": SESSION,
                           "timestamp": now_rfc3339(),
                           "message": {"role": "user", "content": prompt}}));
-        lines.push(json!({"type": "assistant", "uuid": format!("a-{uuid}"), "sessionId": SESSION,
-                          "timestamp": now_rfc3339(),
-                          "message": {"role": "assistant", "content": [{"type": "text", "text": "Noted."}]}}));
+        lines.push(
+            json!({"type": "assistant", "uuid": format!("a-{uuid}"), "sessionId": SESSION,
+            "timestamp": now_rfc3339(),
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Noted."}],
+            }}),
+        );
     }
     write_lines(claude, &lines);
 }
@@ -467,17 +480,22 @@ pub(super) fn marks_json(fx: &Fixture) -> Vec<Value> {
 }
 
 /// Run `hook session-start` as Claude Code starts a session from
-/// `entrypoint` (`cli` is interactive).
-pub(super) fn start_from(fx: &Fixture, entrypoint: &str, payload: &Value) -> Value {
-    let out = fx.check(
+/// `entrypoint` (`cli` is interactive), and return the whole run.
+pub(super) fn start_output_from(fx: &Fixture, entrypoint: &str, payload: &Value) -> Output {
+    fx.check(
         with_env(
             &["hook", "session-start"],
             "CLAUDE_CODE_ENTRYPOINT",
             entrypoint,
         ),
         Success.stdin(payload.to_string().as_bytes()),
-    );
-    reply(&out)
+    )
+}
+
+/// Run `hook session-start` as Claude Code starts a session from
+/// `entrypoint` (`cli` is interactive); the run must print one JSON line.
+pub(super) fn start_from(fx: &Fixture, entrypoint: &str, payload: &Value) -> Value {
+    reply(&start_output_from(fx, entrypoint, payload))
 }
 
 /// A Claude desktop transcript of a session that was never switched on: a
@@ -504,12 +522,18 @@ pub(super) fn typed_forms_transcript(claude: &Claude, slash: &str, queued: &str)
                 "<command-message>design</command-message>\n<command-name>/design</command-name>\n<command-args>{slash}</command-args>"
             )}})),
             desktop(json!({"type": "assistant", "uuid": "a-1",
-                "message": {"role": "assistant", "content": [{"type": "text", "text": "Working on it."}]}})),
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Working on it."}],
+            }})),
             desktop(json!({"type": "attachment", "uuid": "u-queued",
                 "attachment": {"type": "queued_command", "prompt": queued,
                     "commandMode": "prompt", "origin": {"kind": "human"}, "humanTurn": true}})),
             desktop(json!({"type": "assistant", "uuid": "a-2",
-                "message": {"role": "assistant", "content": [{"type": "text", "text": "Noted."}]}})),
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Noted."}],
+            }})),
         ],
     );
 }

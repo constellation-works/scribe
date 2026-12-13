@@ -1,4 +1,4 @@
-.PHONY: help build test goldens fmt fmt-check clippy deny structure readme-links feature-board-check feature-board standards-check ci-fast ci-lint ci install update-plugins clean
+.PHONY: help build test goldens fmt fmt-check clippy deny structure readme-links docs-index-check docs-index feature-board-check feature-board standards-check ci-fast ci-lint ci install update-plugins clean cleanup-branches
 
 CARGO ?= cargo
 # Every build uses the committed Cargo.lock as is; a stale lock fails instead
@@ -14,30 +14,44 @@ UPDATE ?=
 STANDARDS_STRICT ?=
 # GitHub Actions sets CI=true. There a missing gate tool fails the gate;
 # locally it warns and skips or falls back (STD-04 R10, decision in
-# docs/design/scribe/4_decisions.md).
+# docs/design/0-scribe/4_decisions.md).
 CI ?=
+# `make cleanup-branches CONFIRM=1` passes `--confirm` to remove selected
+# worktrees and branches; default is a dry run.
+CONFIRM ?=
 
-# $(call missing_tool,<tool>,<what it provides>): fail under CI, else warn.
+# The script formatters (STD-12 R3): ruff format for Python, shfmt for shell.
+# CI pins both (.github/workflows/ci.yml); set RUFF or SHFMT to another command.
+RUFF ?= ruff
+SHFMT ?= shfmt
+# The Python or shell sources, NUL-separated: tracked or untracked and not
+# ignored, outside docs/standards/ (scripts/check-script-style.py --list).
+SCRIPT_SOURCES = python3 scripts/check-script-style.py --list
+
+# $(call missing_tool,<tool>,<what it provides>[,<install command>]): fail
+# under CI, else warn.
 define missing_tool
 	if [ "$(CI)" = "true" ]; then \
 		echo "error: $(1) is not installed; CI requires it for $(2)." >&2; exit 1; \
 	fi; \
 	echo "warning: $(1) not installed; continuing without $(2) (CI requires it)." >&2; \
-	echo "         install: cargo install $(1) --locked" >&2
+	echo "         install: $(if $(3),$(3),cargo install $(1) --locked)" >&2
 endef
 
 help:
 	@echo "scribe make targets"
 	@echo ""
-	@echo "  make ci-fast          Pre-handoff gate: fmt, structure, readme-links, feature-board, standards-check (no scribe crate build; compiles Clippy and rustc fixtures, needs clippy)"
+	@echo "  make ci-fast          Pre-handoff gate: fmt (Rust, Python, shell), structure, readme-links, docs-index, feature-board, standards-check (no Scribe product crate build; compiles Clippy and rustc fixtures, needs clippy)"
 	@echo "  make ci-lint          clippy -D warnings (required) + cargo-deny (skipped locally if not installed)"
 	@echo "  make test             All tests (nextest when installed, else cargo test) + doctests"
 	@echo "  make goldens          Compare --help and output goldens with the built binary"
 	@echo "  make goldens UPDATE=1 Regenerate goldens after an intended surface change"
 	@echo "  make standards-check  Run the vendored standards check (docs/standards/check.sh)"
+	@echo "  make docs-index       Regenerate docs/INDEX.md"
 	@echo "  make feature-board    Regenerate docs/design/FEATURES.md"
 	@echo "  make ci               Everything above; what CI runs"
 	@echo "  make update-plugins   Refresh the installed Claude Code, Codex and Antigravity plugins from this checkout"
+	@echo "  make cleanup-branches  List every worktree and local branch except the primary and invoking checkouts, main, agent-main and their checked-out branches; CONFIRM=1 force-removes them; do not run on a host where an Orbit drain is in progress (DESTRUCTIVE)"
 	@echo "  make build | fmt | install | clean"
 
 build:
@@ -54,58 +68,80 @@ TEST_CASES := $(filter-out crates/scribe/tests/support/%,$(wildcard crates/scrib
 fmt:
 	$(CARGO) fmt --all
 	rustfmt $(TEST_CASES)
+	@if command -v $(firstword $(RUFF)) >/dev/null 2>&1; then \
+		sources=$$(mktemp) || exit $$?; \
+		trap 'rm -f "$$sources"' EXIT; \
+		$(SCRIPT_SOURCES) python >"$$sources" || exit $$?; \
+		xargs -0 $(RUFF) format <"$$sources"; \
+	else $(call missing_tool,ruff,the Python formatter,uv tool install ruff@0.17.6); fi
+	@if command -v $(firstword $(SHFMT)) >/dev/null 2>&1; then \
+		sources=$$(mktemp) || exit $$?; \
+		trap 'rm -f "$$sources"' EXIT; \
+		$(SCRIPT_SOURCES) shell >"$$sources" || exit $$?; \
+		xargs -0 $(SHFMT) -w <"$$sources"; \
+	else $(call missing_tool,shfmt,the shell formatter,go install mvdan.cc/sh/v3/cmd/shfmt@v3.15.0); fi
 
+# Rust, Python (ruff.toml) and shell (.editorconfig) formatting (STD-12 R3).
 fmt-check:
 	$(CARGO) fmt --all -- --check
 	rustfmt --check $(TEST_CASES)
+	@if command -v $(firstword $(RUFF)) >/dev/null 2>&1; then \
+		sources=$$(mktemp) || exit $$?; \
+		trap 'rm -f "$$sources"' EXIT; \
+		$(SCRIPT_SOURCES) python >"$$sources" || exit $$?; \
+		xargs -0 $(RUFF) format --check <"$$sources"; \
+	else $(call missing_tool,ruff,the Python format check,uv tool install ruff@0.17.6); fi
+	@if command -v $(firstword $(SHFMT)) >/dev/null 2>&1; then \
+		sources=$$(mktemp) || exit $$?; \
+		trap 'rm -f "$$sources"' EXIT; \
+		$(SCRIPT_SOURCES) shell >"$$sources" || exit $$?; \
+		xargs -0 $(SHFMT) -d <"$$sources"; \
+	else $(call missing_tool,shfmt,the shell format check,go install mvdan.cc/sh/v3/cmd/shfmt@v3.15.0); fi
 
 # Structure checks: the architecture map (STD-02 R43), the footprint
 # companions map, dependency direction (STD-02 R1-R6), unit-test module
 # reachability (STD-02 R19),
 # terminal/stream ownership (STD-01 R17), one-level parent paths (STD-12 R26),
-# current-format claims in the store spec against FORMAT, and the cases that
-# test those gates themselves
-# (STD-04 R2, R12). Two groups of cases in check-gates.sh compile fixtures, and
-# neither builds a Scribe crate. The Clippy cases build small fixture crates
-# with cargo clippy, so structure needs the clippy component and fails without
-# it (STD-04 R10). The Rust 2024 dependency-direction cases (the braced-enum
-# sibling, the standalone braced-variant declaration after a discriminant and
-# attribute, five bare function-pointer cases, three braced const generic
-# default cases, stringify, src/bin crate-root stringify, an inline-module
-# stringify export, comparison cases including a multi-argument turbofish
-# discriminant, and a braced-variant declaration after a turbofish
-# discriminant) compile their fixture files
-# with `rustc` for Rust 2024 metadata only and need no clippy. The
-# terminal-guard alias-scoping cases (the `self::`, `super::`
-# and `crate::` stream reexports, block-local, test-only and module-level
-# `std::io` aliases, and an absolute `::` extern path beside a same-named
-# local module) compile one fixture each the same way; the extern path also
-# passes `--extern`. A case outside a crate root compiles the module root
-# that declares it. Outside these compiled
-# cases, the checks read manifests (cargo metadata, no compile) and source files.
-# The install target's cases (scripts/tests/check-make-install.sh) compile too,
-# but only a one-file fixture crate named scribe, not a Scribe crate.
+# Python and shell names, blank lines and line width (STD-12 R2, R4, R5),
+# current-format claims in the store spec against FORMAT, shipped version
+# parity (RELEASING.md step 3), and the cases that test those gates themselves
+# (STD-04 R2, R12). The fixture groups in check-gate.sh are Clippy boundary
+# checks and terminal-guard alias-scoping checks. The Clippy fixtures use cargo
+# clippy and need the clippy component; the rustc fixtures use Rust 2024
+# metadata compilation and need only rustc. Neither group builds the Scribe
+# crate. See scripts/tests/check-gate.sh for individual cases. The install
+# target checks (scripts/tests/check-make-install.sh) also compile a one-file
+# fixture crate named scribe, not the Scribe crate.
 structure:
 	./scripts/check-architecture-map.sh
-	./scripts/check-footprint-companions.sh
-	python3 scripts/sync-skills.py --check
-	python3 scripts/sync-orbit-packages.py --check
+	./scripts/check-footprint-companion.sh
+	python3 scripts/sync-skill.py --check
+	python3 scripts/sync-orbit-package.py --check
 	./scripts/check-dependency-direction.sh
-	./scripts/check-test-modules.sh
+	./scripts/check-test-module.sh
 	./scripts/check-terminal-guard.sh
 	./scripts/check-source-style.sh
-	python3 scripts/check-store-format-claims.py
-	python3 scripts/check-session-id-outcomes.py
-	./scripts/tests/check-gates.sh
+	python3 scripts/check-script-style.py
+	python3 scripts/check-store-format-claim.py
+	python3 scripts/check-session-id-outcome.py
+	python3 scripts/check-release-version.py
+	./scripts/tests/check-gate.sh
 	./scripts/tests/check-release-promotion.sh
-	./scripts/tests/check-release-versions.sh
+	./scripts/tests/check-release-version.sh
 	./scripts/tests/check-make-install.sh
+	./scripts/tests/check-cleanup-branches.sh
 
-# STD-09 R12: every relative link, heading anchor and image path in README.md
-# resolves, in Markdown and in HTML href, src and srcset. External URLs are not
-# checked: the gate needs no network.
+# STD-09 R12, R17: every relative link, heading anchor and image path in README.md
+# and covered root and docs/ Markdown files resolves, in Markdown and in HTML
+# href, src and srcset. External URLs are not checked: the gate needs no network.
 readme-links:
-	python3 scripts/check-readme-links.py
+	python3 scripts/check-readme-link.py
+
+docs-index-check:
+	python3 scripts/generate-docs-index.py --check
+
+docs-index:
+	python3 scripts/generate-docs-index.py
 
 feature-board-check:
 	python3 scripts/generate-feature-board.py --check
@@ -161,20 +197,20 @@ goldens:
 		UPDATE_GOLDENS=$(if $(UPDATE),1,0) $(CARGO) test -p $(BINARY) --test goldens $(LOCKED); \
 	fi
 
-# The constellation standards this repo adopted are vendored under
-# docs/standards/ by operations/scripts/sync-standards.sh, which also writes
-# check.sh. Until then this warns and passes, so a fresh copy of the template
+# The constellation standards this repo adopts are declared in canon.toml and
+# vendored under docs/standards/ by `canon sync`, which also writes check.sh.
+# Until then this warns and passes, so a fresh copy of the template
 # builds; with STANDARDS_STRICT=1 (set in CI) a missing vendor fails.
 standards-check:
 	@if [ -f docs/standards/check.sh ]; then \
 		sh docs/standards/check.sh; \
 	elif [ "$(STANDARDS_STRICT)" = "1" ]; then \
 		echo "error: standards not vendored yet (no docs/standards/check.sh)." >&2; \
-		echo "       from the constellation root: operations/scripts/sync-standards.sh --adopt STD-01,STD-02,STD-03,STD-04,STD-05 <this repo>" >&2; \
+		echo "       canon adopt <STD-nn>... --canon-url https://github.com/constellation-works/constellation.git, then canon sync" >&2; \
 		exit 1; \
 	else \
 		echo "warning: standards not vendored yet (no docs/standards/check.sh); skipping." >&2; \
-		echo "         from the constellation root: operations/scripts/sync-standards.sh --adopt STD-01,STD-02,STD-03,STD-04,STD-05 <this repo>" >&2; \
+		echo "         canon adopt <STD-nn>... --canon-url https://github.com/constellation-works/constellation.git, then canon sync" >&2; \
 	fi
 
 # Pre-handoff gate for agents: every parity check CI runs that needs no build
@@ -182,7 +218,7 @@ standards-check:
 # the Scribe crates: the Clippy cases need cargo clippy, so the gate needs it,
 # and the rustc cases compile fixture files directly. Goldens need the binary, so
 # they are their own target.
-ci-fast: fmt-check structure readme-links feature-board-check standards-check
+ci-fast: fmt-check structure readme-links docs-index-check feature-board-check standards-check
 
 ci-lint: clippy deny
 
@@ -211,7 +247,7 @@ install:
 	install -m 755 "$$exe" $(INSTALL_BIN_DIR)/$(BINARY)
 
 # Refresh the plugin each harness installed from this checkout's `scribe-local`
-# marketplace (docs/guide.md). A harness that is not on PATH is skipped; a
+# marketplace (docs/guide/claude-code.md). A harness that is not on PATH is skipped; a
 # failing command stops the target. Restart the harness afterwards.
 update-plugins:
 	@if command -v claude >/dev/null 2>&1; then \
@@ -236,3 +272,11 @@ update-plugins:
 
 clean:
 	$(CARGO) clean
+
+# Destructive with CONFIRM=1: discards in-progress task branches and worktrees (uncommitted work and ignored files are saved first).
+cleanup-branches:
+ifeq ($(CONFIRM),1)
+	./scripts/cleanup-branches.sh --confirm
+else
+	./scripts/cleanup-branches.sh
+endif

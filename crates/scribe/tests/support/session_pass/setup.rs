@@ -50,12 +50,70 @@ impl Setup {
         setup
     }
 
+    /// A run's result as the in-process command reported it: the joined
+    /// payloads, and exit status 1 with a diagnostic when a pass failed.
+    pub(crate) fn reported(result: Result<Value, Output>, args: &[&str]) -> Output {
+        let result = match result {
+            Ok(result) => result,
+            Err(mut output) => {
+                if output.status.success() {
+                    // Plugin tool failures are encoded in the envelope.
+                    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+                    output.stderr = serde_json::to_vec(&reply["error"]).unwrap();
+                    output.stdout.clear();
+                    output.status = std::process::ExitStatus::from_raw(1 << 8);
+                }
+                return output;
+            }
+        };
+        let mut warnings = Vec::new();
+        let mut failures = Vec::new();
+        for payload in result["passes"].as_array().unwrap() {
+            warnings.extend(
+                payload["warnings"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|warning| warning.as_str().unwrap().to_owned()),
+            );
+            if let Some(code) = payload["error_code"].as_str() {
+                failures.push(format!(
+                    "{} {code}: {}",
+                    payload["session"].as_str().unwrap(),
+                    payload["error"].as_str().unwrap()
+                ));
+            }
+        }
+        if !failures.is_empty() {
+            let diagnostic = format!(
+                "{} session pass(es) failed: {}",
+                failures.len(),
+                failures.join(", ")
+            );
+            warnings.push(if args.contains(&"--json") {
+                json!({"code": "session_pass_failed", "error": diagnostic}).to_string()
+            } else {
+                format!("error: {diagnostic}")
+            });
+        }
+        Output {
+            status: std::process::ExitStatus::from_raw(i32::from(!failures.is_empty()) << 8),
+            stdout: serde_json::to_vec(&result).unwrap(),
+            stderr: warnings
+                .join(
+                    "
+",
+                )
+                .into_bytes(),
+        }
+    }
+
     pub(crate) fn transcript(&self, session: &str) -> PathBuf {
         self.project.join(format!("{session}.jsonl"))
     }
 
     pub(crate) fn write(&self, session: &str, lines: &[Value]) {
-        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
         let path = self.transcript(session);
         std::fs::write(&path, text).unwrap();
         make_private(&path);
@@ -63,7 +121,7 @@ impl Setup {
 
     pub(crate) fn append(&self, session: &str, lines: &[Value]) {
         let mut text = std::fs::read_to_string(self.transcript(session)).unwrap_or_default();
-        text.extend(lines.iter().map(|l| format!("{l}\n")));
+        text.extend(lines.iter().map(|line| format!("{line}\n")));
         let path = self.transcript(session);
         std::fs::write(&path, text).unwrap();
         make_private(&path);
@@ -84,9 +142,9 @@ impl Setup {
     /// Every prompt the fake `claude` received, oldest first.
     pub(crate) fn prompts(&self) -> Vec<String> {
         (0..)
-            .map(|n| self.fx.home().join(format!("claude-stdin-{n}")))
-            .take_while(|p| p.exists())
-            .map(|p| std::fs::read_to_string(p).unwrap())
+            .map(|count| self.fx.home().join(format!("claude-stdin-{count}")))
+            .take_while(|path| path.exists())
+            .map(|path| std::fs::read_to_string(path).unwrap())
             .collect()
     }
 
@@ -97,12 +155,12 @@ impl Setup {
         let mut script = String::from(
             "#!/bin/sh\nn=$(ls \"$HOME\" | grep -c '^claude-stdin')\ncat > \"$HOME/claude-stdin-$n\"\ncase $n in\n",
         );
-        for (n, answer) in answers.iter().enumerate() {
+        for (count, answer) in answers.iter().enumerate() {
             match answer {
                 Some(body) => {
-                    script.push_str(&format!("{n}) {} ;;\n", response(body)));
+                    script.push_str(&format!("{count}) {} ;;\n", response(body)));
                 }
-                None => script.push_str(&format!("{n}) exit 3 ;;\n")),
+                None => script.push_str(&format!("{count}) exit 3 ;;\n")),
             }
         }
         script.push_str("*) exit 4 ;;\nesac\n");
@@ -149,64 +207,6 @@ impl Setup {
             |request, header| self.fixed_response(request, header),
         );
         Self::reported(result, args)
-    }
-
-    /// A run's result as the in-process command reported it: the joined
-    /// payloads, and exit status 1 with a diagnostic when a pass failed.
-    pub(crate) fn reported(result: Result<Value, Output>, args: &[&str]) -> Output {
-        let result = match result {
-            Ok(result) => result,
-            Err(mut output) => {
-                if output.status.success() {
-                    // Plugin tool failures are encoded in the envelope.
-                    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
-                    output.stderr = serde_json::to_vec(&reply["error"]).unwrap();
-                    output.stdout.clear();
-                    output.status = std::process::ExitStatus::from_raw(1 << 8);
-                }
-                return output;
-            }
-        };
-        let mut warnings = Vec::new();
-        let mut failures = Vec::new();
-        for payload in result["passes"].as_array().unwrap() {
-            warnings.extend(
-                payload["warnings"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|w| w.as_str().unwrap().to_owned()),
-            );
-            if let Some(code) = payload["error_code"].as_str() {
-                failures.push(format!(
-                    "{} {code}: {}",
-                    payload["session"].as_str().unwrap(),
-                    payload["error"].as_str().unwrap()
-                ));
-            }
-        }
-        if !failures.is_empty() {
-            let diagnostic = format!(
-                "{} session pass(es) failed: {}",
-                failures.len(),
-                failures.join(", ")
-            );
-            warnings.push(if args.contains(&"--json") {
-                json!({"code": "session_pass_failed", "error": diagnostic}).to_string()
-            } else {
-                format!("error: {diagnostic}")
-            });
-        }
-        Output {
-            status: std::process::ExitStatus::from_raw(i32::from(!failures.is_empty()) << 8),
-            stdout: serde_json::to_vec(&result).unwrap(),
-            stderr: warnings
-                .join(
-                    "
-",
-                )
-                .into_bytes(),
-        }
     }
 
     pub(crate) fn fixed_response(
@@ -378,7 +378,7 @@ impl Setup {
             self.fx.root().join("scribe.db"),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )
-        .and_then(|c| c.query_row("SELECT count(*) FROM entries", [], |r| r.get(0)))
+        .and_then(|conn| conn.query_row("SELECT count(*) FROM entries", [], |row| row.get(0)))
         .unwrap_or(0)
     }
 
@@ -388,7 +388,11 @@ impl Setup {
             self.fx.root().join("scribe.db"),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         )
-        .and_then(|c| c.query_row("SELECT count(*) FROM rebuild_checkpoints", [], |r| r.get(0)))
+        .and_then(|conn| {
+            conn.query_row("SELECT count(*) FROM rebuild_checkpoints", [], |row| {
+                row.get(0)
+            })
+        })
         .expect("the store's scribe.db")
     }
 
@@ -427,7 +431,7 @@ impl Setup {
     pub(crate) fn audit_codes(&self) -> Vec<Value> {
         support::audit_lines(&self.fx.root())
             .iter()
-            .map(|l| l["error_code"].clone())
+            .map(|line| line["error_code"].clone())
             .collect()
     }
 
@@ -464,7 +468,7 @@ fn with_claim_contexts(body: &Value) -> Value {
             let said = candidate
                 .remove("statement")
                 .or_else(|| candidate.get("quote").cloned())
-                .and_then(|v| v.as_str().map(context_of))
+                .and_then(|value| value.as_str().map(context_of))
                 .unwrap_or_default();
             candidate.entry("context").or_insert(json!(said));
             candidate
@@ -480,9 +484,15 @@ pub(crate) fn response(body: &Value) -> String {
     let envelope = |body: &Value| {
         // Single-quoted in the fake's shell script: an apostrophe closes
         // the quote, escapes itself and reopens it.
-        json!({"type":"result", "subtype":"success", "is_error":false, "result":"", "structured_output":body})
-            .to_string()
-            .replace('\'', "'\\''")
+        json!({
+            "type":"result",
+            "subtype":"success",
+            "is_error":false,
+            "result":"",
+            "structured_output":body,
+        })
+        .to_string()
+        .replace('\'', "'\\''")
     };
     if body.get("new").is_some() {
         let header = json!({"title": body["title"], "summary": body["summary"],
@@ -503,9 +513,15 @@ fn session_response(body: &Value) -> String {
     let envelope = |body: &Value| {
         // Single-quoted in the fake's shell script: an apostrophe closes
         // the quote, escapes itself and reopens it.
-        json!({"type":"result", "subtype":"success", "is_error":false, "result":"", "structured_output":body})
-            .to_string()
-            .replace('\'', "'\\''")
+        json!({
+            "type":"result",
+            "subtype":"success",
+            "is_error":false,
+            "result":"",
+            "structured_output":body,
+        })
+        .to_string()
+        .replace('\'', "'\\''")
     };
     if body["new"][0]["starts_at"] == "__window_first__" {
         let mut open = body.clone();
@@ -529,7 +545,13 @@ pub(crate) fn answer() -> Value {
         "summary": "Daniel defined what level 4 means for crews.",
         "goals": "Name the crew levels.",
         "open": null,
-        "new": [{"starts_at": "__window_first__", "heading": "Crew levels", "text": "Level 4 is defined.", "topics": [], "related": []}],
+        "new": [{
+            "starts_at": "__window_first__",
+            "heading": "Crew levels",
+            "text": "Level 4 is defined.",
+            "topics": [],
+            "related": [],
+        }],
         "next": ["write it into the routing doc"],
         "topics": ["crew-routing"],
         "related": [],

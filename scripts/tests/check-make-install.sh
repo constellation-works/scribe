@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/tests/check-make-install.sh — cases for the install target (Makefile
-# `install`, README "Other ways to set it up"; ORB-30922). Each case builds a
+# `install`, README "Install without npm"; ORB-30922). Each case builds a
 # one-file fixture crate named scribe in a temporary directory and runs the
 # target against it, so the cases need no network and compile in seconds. The
 # relocated cases move Cargo's target directory with CARGO_TARGET_DIR, with the
@@ -29,7 +29,7 @@ if [[ ! -f "$MAKEFILE" ]]; then
 fi
 
 fail=0
-n=0
+case_count=0
 
 # fixture <dir>: a Cargo package named scribe whose binary prints its version.
 fixture() {
@@ -49,7 +49,7 @@ fixture() {
 install_case() {
   local want=$1 name=$2 naming=$3 got=pass version
   shift 3
-  n=$((n + 1))
+  case_count=$((case_count + 1))
   env "$@" make -C "$work/fx-$name" install INSTALL_BIN_DIR="$work/bin-$name" \
     >"$work/out" 2>&1 || got=fail
   if [[ "$got" == pass ]]; then
@@ -92,7 +92,7 @@ fixture "$work/fx-build-target"
 install_case fail build-target "$work/relocated-triple/release/scribe" \
   CARGO_TARGET_DIR="$work/relocated-triple" CARGO_BUILD_TARGET="$host"
 
-if (( fail != 0 )); then
+if ((fail != 0)); then
   exit 1
 fi
-echo "make-install: ok ($n cases)"
+echo "make-install: ok ($case_count cases)"

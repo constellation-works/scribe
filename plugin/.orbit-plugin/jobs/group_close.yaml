@@ -16,11 +16,14 @@ spec:
         action: plugin.tool_call
         config:
           tool: scribe.group-close-prepare
-          input:
-            group: "{{ input.group }}"
-            session: "{{ input.session }}"
-            provider: "{{ input.provider }}"
-            quote: "{{ input.quote }}"
+      # A tool step's templated input is its `default_input.input`; Orbit
+      # renders nothing under `config`.
+      default_input:
+        input:
+          group: "{{ input.group }}"
+          session: "{{ input.session }}"
+          provider: "{{ input.provider }}"
+          quote: "{{ input.quote }}"
     # An already closed group ends clean after prepare, as `group close`
     # returns it unchanged.
     - id: summarize
@@ -38,10 +41,11 @@ spec:
         action: plugin.tool_call
         config:
           tool: scribe.group-close-apply
-          input:
-            group: "{{ steps.prepare.output.id }}"
-            session: "{{ input.session }}"
-            provider: "{{ input.provider }}"
-            quote: "{{ input.quote }}"
-            summary: "{{ steps.summarize.output.summary }}"
-            evidence_sha256: "{{ steps.prepare.output.evidence_sha256 }}"
+      default_input:
+        input:
+          group: "{{ steps.prepare.output.id }}"
+          session: "{{ input.session }}"
+          provider: "{{ input.provider }}"
+          quote: "{{ input.quote }}"
+          summary: "{{ steps.summarize.output.summary }}"
+          evidence_sha256: "{{ steps.prepare.output.evidence_sha256 }}"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/check-dependency-direction.sh [root] — STD-02 R1–R6, R16, R17, R39 for this workspace.
 #
-# `root` defaults to the repository; scripts/tests/check-gates.sh points it at
+# `root` defaults to the repository; scripts/tests/check-gate.sh points it at
 # fixture trees.
 #
 # Three layers of checks, from manifests and Rust source files alone (no build,
@@ -19,8 +19,8 @@
 #      decision.
 #   2. Module edges inside a crate: source bans over non-test sources through
 #      scripts/direction_lex.py for what a crate edge and clippy.toml cannot
-#      express (`std::net`, one module's mechanism inside a crate, the app
-#      order, the core's root places). `std::fs`, `std::env`, `std::process`,
+#      express (one module's mechanism inside a crate, the app order, the
+#      core's root places). `std::fs`, `std::env`, `std::net`, `std::process`,
 #      `mpsc::channel` and `rusqlite::Connection::open*` are enforced by
 #      clippy.toml (STD-02 R6). A `super::` path counts as the `crate::` path it
 #      names, so a relative import meets the same rules.
@@ -33,7 +33,7 @@
 #
 # The crates, the declared layer orders and these guards are written down in
 # ARCHITECTURE.md, from the architecture spec's Guards section
-# (docs/design/scribe/specs/architecture.md); change them and this script in
+# (docs/design/0-scribe/specs/architecture.md); change them and this script in
 # the same commit (STD-02 R6).
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -41,7 +41,11 @@ cd "${1:-$SCRIPT_DIR/..}"
 
 PREFIX="scribe"
 fail=0
-err() { echo "dependency-direction: $*" >&2; fail=1; }
+
+err() {
+  echo "dependency-direction: $*" >&2
+  fail=1
+}
 
 for tool in cargo python3; do
   if ! command -v "$tool" >/dev/null 2>&1; then
@@ -66,20 +70,23 @@ policy() {
       # The only crate that touches the data root and scribe.db; uses rusqlite
       # only through cw-sqlite's re-export.
       ALLOWED=""
-      BANNED="clap tracing-subscriber anstream anstyle termcolor terminal_size crossterm owo-colors colored rusqlite"
+      BANNED="clap tracing-subscriber anstream anstyle termcolor terminal_size crossterm owo-colors
+        colored rusqlite"
       ;;
     scribe-tools)
       # Functions of host files, bytes and text. It depends on the store for
       # the capture position a window resumes from and the record shapes.
       ALLOWED="scribe-store"
-      BANNED="clap tracing-subscriber anstream anstyle termcolor terminal_size crossterm owo-colors colored rusqlite cw-sqlite tempfile"
+      BANNED="clap tracing-subscriber anstream anstyle termcolor terminal_size crossterm owo-colors
+        colored rusqlite cw-sqlite tempfile"
       ;;
     scribe-core)
       ALLOWED="scribe-store scribe-tools"
       # The use cases reach files and scribe.db only through the store. Its
       # tests may stage database states with rusqlite: dev-dependencies are
       # exempt (cargo metadata dependencies with kind == "dev" are skipped).
-      BANNED="clap tracing-subscriber anstream anstyle termcolor terminal_size crossterm owo-colors colored rusqlite cw-sqlite rustix tempfile"
+      BANNED="clap tracing-subscriber anstream anstyle termcolor terminal_size crossterm owo-colors
+        colored rusqlite cw-sqlite rustix tempfile"
       ;;
     scribe)
       # The CLI reaches scribe.db through scribe_core::Store; its tests may
@@ -101,10 +108,12 @@ contains() { # contains <word> <space-separated list>
 # Workspace crates and their non-dev dependency package identities come from
 # `cargo metadata --offline --no-deps --format-version 1`.
 current_crate=""
+current_manifest=""
 current_has_policy=0
 while IFS=$'\t' read -r record crate val; do
   if [[ "$record" == "CRATE" ]]; then
     current_crate="$crate"
+    current_manifest="$val"
     if policy "$crate"; then
       current_has_policy=1
     else
@@ -113,9 +122,10 @@ while IFS=$'\t' read -r record crate val; do
     fi
   elif [[ "$record" == "DEP" && "$current_has_policy" -eq 1 && "$crate" == "$current_crate" ]]; then
     if [[ "$val" == "$PREFIX" || "$val" == "$PREFIX"-* ]]; then
-      contains "$val" "$ALLOWED" || err "$crate must not depend on internal crate $val"
+      contains "$val" "$ALLOWED" ||
+        err "$crate must not depend on internal crate $val ($current_manifest)"
     elif contains "$val" "$BANNED"; then
-      err "$crate must not depend on $val (banned for this crate)"
+      err "$crate must not depend on $val (banned for this crate) ($current_manifest)"
     fi
   fi
 done < <(python3 -IB - <<'PY' 3<<<"$metadata"
@@ -130,7 +140,7 @@ packages = [
     pkg for pkg in meta["packages"]
     if not members or pkg["id"] in members
 ]
-packages.sort(key=lambda p: os.path.relpath(p["manifest_path"], root))
+packages.sort(key=lambda package: os.path.relpath(package["manifest_path"], root))
 
 for pkg in packages:
     rel_manifest = os.path.relpath(pkg["manifest_path"], root)
@@ -153,19 +163,21 @@ CLI=crates/scribe/src
 TOOLS=crates/scribe-tools/src
 
 # scribe-core's apps (ORB-27921 step 2; ARCHITECTURE.md, the architecture
-# spec §Apps): every directory under apps/ is in the order below, and an app
+# spec §Apps): every directory under app/ is in the order below, and an app
 # imports only apps earlier in it, and only through what that app's mod.rs
-# exports (`crate::apps::entry::Item`), never a flow file
-# (`crate::apps::entry::flow::…`). A new app fails until it is given a place.
-APP_ORDER='tag mark memory entry proposal session transcript group search brief consistency hook init store'
+# exports (`crate::app::entry::Item`), never a flow file
+# (`crate::app::entry::flow::…`). A new app fails until it is given a place.
+APP_ORDER='tag mark memory entry proposal session transcript group search brief consistency hook
+  init update store'
 for shared in common shared util; do
-  [[ -e "$CORE/apps/$shared" ]] && err "apps/$shared: code two apps need goes to the lower one, to runtime or to the tools"
+  [[ -e "$CORE/app/$shared" ]] &&
+    err "app/$shared: code two apps need goes to the lower one, to runtime or to the tools"
 done
 
 # The core's root modules are its places (ARCHITECTURE.md). lib.rs declares a
 # file module (`mod x;`, any visibility, not test-only) only for one of them,
 # so a new root module fails until it is given a place here and in the docs.
-ROOT_PLACES="apps composition config runtime"
+ROOT_PLACES="app composition config runtime"
 
 # Retired paths stay retired (R17). List a path here when you delete a module.
 for retired in \
@@ -179,8 +191,8 @@ for retired in \
   crates/scribe-core/src/query.rs \
   crates/scribe-core/src/tests/note.rs \
   crates/scribe-core/src/tests/query.rs \
-  crates/scribe/src/commands/note.rs \
-  crates/scribe/src/commands/tests/note.rs \
+  crates/scribe/src/command/note.rs \
+  crates/scribe/src/command/tests/note.rs \
   crates/scribe/src/models.rs \
   crates/scribe/src/models \
   crates/scribe/src/tests/models.rs \
@@ -199,8 +211,9 @@ for retired in \
   crates/scribe/src/commands/hook/codex.rs \
   crates/scribe-store/src/init.rs \
   crates/scribe-store/src/db.rs \
+  crates/scribe-store/src/db \
+  crates/scribe-store/src/seed.rs \
   crates/scribe-store/src/fsio.rs \
-  crates/scribe-store/src/db/fsio.rs \
   crates/scribe-store/src/tests/fsio.rs \
   crates/scribe-store/src/write.rs \
   crates/scribe-store/src/codec.rs \
@@ -216,7 +229,10 @@ for retired in \
   crates/scribe-store/src/pickups.rs \
   crates/scribe-store/src/candidates.rs \
   crates/scribe-store/src/audit.rs \
-  crates/scribe-store/src/db/groups/close.rs \
+  crates/scribe-store/src/repository/sessions.rs \
+  crates/scribe-store/src/repository/sessions/export.rs \
+  crates/scribe-store/src/repository/memory.rs \
+  crates/scribe-store/src/repository/groups.rs \
   crates/scribe/src/output/payload.rs \
   crates/scribe/src/output/payload \
   crates/scribe/src/output/render.rs \
@@ -237,21 +253,28 @@ for module in action activity annotation ask brief capture checks claim consiste
   provider record redact search session tag text transcript trigger verbatim voice \
   store testing; do
   for retired in "crates/scribe-core/src/$module.rs" "crates/scribe-core/src/$module"; do
-    [[ -e "$retired" ]] && err "retired path exists again: $retired (now in scribe-store, scribe-tools or an app)"
+    [[ -e "$retired" ]] &&
+      err "retired path exists again: $retired (now in scribe-store, scribe-tools or an app)"
   done
 done
 
-# Declared in-layer orders (STD-02 R39: layers with > ~10 units; apps/ is
-# enforced with its mod.rs-only reach-in check in section 2).
-DB_ORDER='archive files log scope codec locks memory messages groups sessions docs import write documents'
-CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message proposal'
-REPOSITORY_ORDER='sealed ids memory entries groups marks messages pickups proposals sessions tags'
-TOOLS_ORDER='fs host origin text voice markers project payload transcript window group_close memory_refresh session_distill'
-COMMANDS_ORDER='instruction store brief consistency entry export group hook init mark memory proposal search session tag transcript plugin'
-OUTPUT_ORDER='common entry export group hook init mark memory proposal search session store tag transcript brief consistency plugin'
+# Declared in-layer orders (STD-02 R39: layers with > ~10 units; app/ is
+# enforced with its mod.rs-only reach-in check in section 2). Each order, like
+# APP_ORDER and BANNED, is a whitespace-separated list that may span lines.
+STORE_ORDER='snapshot tx export seed'
+CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message
+  proposal'
+REPOSITORY_ORDER='sealed id tombstone stamp document message memory entry group mark pickup proposal
+  session tag'
+TOOLS_ORDER='activity_output fs host origin text voice marker project payload transcript window
+  group_close memory_refresh portrait session_distill'
+COMMANDS_ORDER='instruction store brief consistency entry export group hook init update mark memory
+  proposal search session tag transcript plugin'
+OUTPUT_ORDER='common entry export group hook init update mark memory proposal search session store
+  tag transcript brief consistency plugin'
 
 if ! APP_ORDER="$APP_ORDER" \
-  DB_ORDER="$DB_ORDER" \
+  STORE_ORDER="$STORE_ORDER" \
   CONTRACTS_ORDER="$CONTRACTS_ORDER" \
   REPOSITORY_ORDER="$REPOSITORY_ORDER" \
   TOOLS_ORDER="$TOOLS_ORDER" \
@@ -315,15 +338,10 @@ def read_nocomment(path):
     return _nocomment_cache[path]
 
 
-def read_scanned(path, base_mod=(), test_support=True, crate_exports_stringify=None):
-    key = (path, tuple(base_mod), test_support, crate_exports_stringify)
+def read_scanned(path, base_mod=(), test_support=True):
+    key = (path, tuple(base_mod), test_support)
     if key not in _scan_cache:
-        _scan_cache[key] = lex.scan_file(
-            read_raw(path),
-            base_mod,
-            test_support,
-            crate_exports_stringify=crate_exports_stringify,
-        )
+        _scan_cache[key] = lex.scan_file(read_raw(path), base_mod, test_support)
     return _scan_cache[key]
 
 
@@ -334,14 +352,14 @@ def iter_rs_files(path, exclude_tests=True):
         return
     if not os.path.isdir(path):
         return
-    for r, dirs, files in os.walk(path):
+    for directory, dirs, files in os.walk(path):
         if exclude_tests:
-            dirs[:] = sorted(d for d in dirs if d != "tests")
+            dirs[:] = sorted(subdir for subdir in dirs if subdir != "tests")
         else:
             dirs.sort()
-        for f in sorted(files):
-            if f.endswith(".rs"):
-                yield os.path.join(r, f)
+        for filename in sorted(files):
+            if filename.endswith(".rs"):
+                yield os.path.join(directory, filename)
 
 
 def file_mod_parts(src_dir, fp):
@@ -368,6 +386,58 @@ def ban(path, pattern, msg, keep_strings=False):
         err(msg)
 
 
+# SQL comments stay visible; quoted values and identifiers are not statements.
+# Match complete double-quoted identifiers first as a unit, so an apostrophe
+# inside one cannot start a single-quoted value. Doubled quotes escape delimiters.
+SQL_QUOTED_RX = re.compile(
+    r"--[^\n]*|/\*.*?\*/|('(?:[^']|'')*'|\"(?:[^\"]|\"\")*\")",
+    re.DOTALL,
+)
+
+
+def mask_sql_values(sql):
+    # Same length, so match offsets still locate the source line; NUL is neither
+    # whitespace nor an identifier character, so masked text joins no keyword.
+    return SQL_QUOTED_RX.sub(
+        lambda matched: "\0" * len(matched.group(0)) if matched.group(1) else matched.group(0), sql
+    )
+
+
+def ban_sql(path, pattern, msg):
+    # Match each literal's decoded SQL, not Rust escape spelling, comments or
+    # single-quoted SQL values.
+    rx = re.compile(pattern, re.IGNORECASE)
+    hits = []
+    for fp in iter_rs_files(path):
+        source = read_raw(fp)
+        raw_lines = source.splitlines()
+        for tok in lex.tokenize(source):
+            value = lex.unquote_rust_string(tok)
+            if value is None:
+                continue
+            value = mask_sql_values(value)
+            raw = lex.RAW_STR_PREFIX_RE.match(tok.text)
+            suffix = '"' + raw.group(1) if raw else '"'
+            for matched in rx.finditer(value):
+                lineno = tok.line
+                # Decode prefixes at source line boundaries to locate the SQL
+                # keyword even when earlier escapes change the value's length.
+                for boundary in (pos for pos, char in enumerate(tok.text) if char == "\n"):
+                    prefix = tok.text[:boundary]
+                    if not raw and prefix.endswith("\\"):
+                        prefix = prefix[:-1]
+                    decoded = lex.unquote_rust_string(tok._replace(text=prefix + suffix))
+                    if decoded is not None and len(decoded) <= matched.start():
+                        lineno += 1
+                    else:
+                        break
+                shown = raw_lines[lineno - 1]
+                hits.append(f"{fp}:{lineno}:{shown}")
+    if hits:
+        print("\n".join(hits), file=sys.stderr)
+        err(msg)
+
+
 def ban_crate(path, pattern, msg):
     rx = re.compile(pattern)
     hits = []
@@ -382,234 +452,22 @@ def ban_crate(path, pattern, msg):
         err(msg)
 
 
-# Cargo metadata kinds that are their own crate, matching the architecture map.
-# A bin target's source (`src/main.rs`, `src/bin/<name>.rs`, `src/bin/<name>/main.rs`,
-# or an explicit path) is a crate root. It is not a submodule of the library.
-_CRATE_ROOT_KINDS = ("lib", "rlib", "cdylib", "staticlib", "dylib", "proc-macro", "bin")
-
-
-def _path_within(parent, child):
-    parent_real = os.path.realpath(parent)
-    child_real = os.path.realpath(child)
-    if os.path.isdir(parent_real):
-        return child_real == parent_real or child_real.startswith(parent_real + os.sep)
-    return child_real == parent_real
-
-
-def cargo_crate_roots(scan_path):
-    """Absolute lib/bin target paths from cargo metadata that lie in `scan_path`."""
-    if not scan_path or not os.path.exists(scan_path):
-        return []
-    members = set(meta.get("workspace_members") or [])
-    roots = []
-    seen = set()
-    for pkg in meta.get("packages") or []:
-        if members and pkg.get("id") not in members:
-            continue
-        for target in pkg.get("targets") or []:
-            kinds = target.get("kind") or []
-            if not any(kind in _CRATE_ROOT_KINDS for kind in kinds):
-                continue
-            src = target.get("src_path")
-            if not src or not _path_within(scan_path, src):
-                continue
-            src_real = os.path.realpath(src)
-            if src_real not in seen:
-                seen.add(src_real)
-                roots.append(src_real)
-    return roots
-
-
-def _mod_directory(current_file, is_root=False):
-    """Directory in which `mod name;` from `current_file` looks up `name.rs`.
-
-    `lib.rs` and `main.rs` own their directory only as crate roots; as a
-    submodule `x/lib.rs` is the module `x::lib` and owns `x/lib/`.
-    """
-    directory = os.path.dirname(current_file)
-    stem = os.path.splitext(os.path.basename(current_file))[0]
-    if stem == "mod" or (is_root and stem in ("lib", "main")):
-        return directory
-    return os.path.join(directory, stem)
-
-
-def _resolve_mod_file(current_file, mod_name, inline_mods=(), is_root=False):
-    # `inline_mods` are the `mod name { ... }` blocks around the declaration;
-    # each one is a directory under the file's module directory.
-    base = os.path.join(_mod_directory(current_file, is_root), *inline_mods)
-    for cand in (
-        os.path.join(base, mod_name + ".rs"),
-        os.path.join(base, mod_name, "mod.rs"),
-    ):
-        if os.path.isfile(cand):
-            return os.path.realpath(cand)
-    return None
-
-
-def _files_in_target(root_file, other_roots, scan_path):
-    """Files of the crate rooted at `root_file`, via non-test `mod` declarations.
-
-    Another target's root is a different crate, even when it sits in the same
-    `src/` tree. `#[macro_export]` there is not visible at this crate's root.
-    """
-    seen = set()
-    ordered = []
-    root_real = os.path.realpath(root_file)
-    stack = [root_real]
-    while stack:
-        fp = stack.pop()
-        if fp in seen or not os.path.isfile(fp):
-            continue
-        seen.add(fp)
-        ordered.append(fp)
-        scanned = read_scanned(fp, (), test_support=False, crate_exports_stringify=False)
-        for fm in scanned.file_mods:
-            if fm.is_test_only:
-                continue
-            # A file behind an inline `mod outer { mod name; }` is still this
-            # crate's module; `fm.path[:-1]` names the inline blocks around it.
-            child = _resolve_mod_file(fp, fm.name, fm.path[:-1], is_root=fp == root_real)
-            if child is None or child in seen or child in other_roots:
-                continue
-            if os.path.isdir(scan_path) and not _path_within(scan_path, child):
-                continue
-            stack.append(child)
-    return ordered
-
-
-def _target_exports_stringify(root_file, other_roots, scan_path):
-    return any(
-        lex.has_exported_stringify_macro(read_raw(fp), test_support=False)
-        for fp in _files_in_target(root_file, other_roots, scan_path)
-    )
-
-
-def ban_std(path, modules, msg):
-    mod_set = set(modules)
-    hits = []
-    files = list(iter_rs_files(path))
-    is_dir = os.path.isdir(path)
-    root_list = cargo_crate_roots(path)
-    root_set = set(root_list)
-
-    def mod_parts_for(fp):
-        # Cargo's target path wins over the filename. `src/bin/tool.rs` is a
-        # crate root (module path []), not the submodule `bin::tool`.
-        if os.path.realpath(fp) in root_set:
-            return []
-        if is_dir:
-            return file_mod_parts(path, fp)
-        base = os.path.basename(fp)
-        return [] if base in ("lib.rs", "main.rs") else [base[:-3]]
-
-    file_mods_by_path = {fp: mod_parts_for(fp) for fp in files}
-    # A root module declared solely under #[cfg(test)] in a crate root
-    # (such as `#[cfg(test)] mod tests;` backed by `tests.rs`) is not compiled
-    # in production and cannot export macros to that crate's root.
-    # A root's top-level `mod name;` declares `name` in that root's module
-    # directory, so the test-only check is keyed by that directory. A binary's
-    # production `mod name;` must not make a library's `#[cfg(test)] mod name;`
-    # production (and the reverse).
-    root_dirs = sorted(
-        {
-            os.path.realpath(_mod_directory(fp, is_root=True))
-            for fp, parts in file_mods_by_path.items()
-            if not parts
-        },
-        key=len,
-        reverse=True,
-    )
-
-    def top_module_of(fp):
-        real = os.path.realpath(fp)
-        for directory in root_dirs:
-            if real.startswith(directory + os.sep):
-                head = os.path.relpath(real, directory).split(os.sep)[0]
-                return (directory, head[:-3] if head.endswith(".rs") else head)
-        return None
-
-    root_decls = collections.defaultdict(list)
-    for fp, parts in file_mods_by_path.items():
-        if not parts:
-            root_scanned = read_scanned(fp, (), test_support=False)
-            for fm in root_scanned.file_mods:
-                if fm.brace_depth == 0:
-                    key = (os.path.realpath(_mod_directory(fp, is_root=True)), fm.name)
-                    root_decls[key].append(fm.is_test_only)
-    test_only_root_mods = {
-        key for key, flags in root_decls.items() if flags and all(flags)
-    }
-
-    active_files = [
-        fp
-        for fp in files
-        if not (file_mods_by_path[fp] and top_module_of(fp) in test_only_root_mods)
-    ]
-    # One flag per Cargo target. A `#[macro_export]` in a binary is visible at
-    # that binary's root only, not in the library or in another binary.
-    export_by_root = {
-        root: _target_exports_stringify(root, root_set - {root}, path)
-        for root in root_list
-    }
-
-    def exports_for(fp, parts):
-        real = os.path.realpath(fp)
-        if real in export_by_root:
-            return export_by_root[real]
-        if not parts:
-            return _target_exports_stringify(fp, root_set, path)
-        return False
-
-    for fp in active_files:
-        # Cargo features can be enabled in production; only cfg(test) excludes sockets.
-        scanned = read_scanned(
-            fp,
-            base_mod=file_mods_by_path[fp],
-            test_support=False,
-            crate_exports_stringify=exports_for(fp, file_mods_by_path[fp]),
-        )
-        raw_lines = read_raw(fp).splitlines()
-        seen_lines = set()
-        for stmt in scanned.use_stmts:
-            if stmt.is_test_only:
-                continue
-            for segs, _alias in stmt.paths:
-                if len(segs) >= 2 and segs[0] == "std" and segs[1] in mod_set:
-                    if stmt.line not in seen_lines:
-                        seen_lines.add(stmt.line)
-                        shown = raw_lines[stmt.line - 1] if stmt.line <= len(raw_lines) else ""
-                        hits.append(f"{fp}:{stmt.line}:{shown}")
-                    break
-        for ip in scanned.inline_paths:
-            if ip.is_test_only:
-                continue
-            if len(ip.segments) >= 2 and ip.segments[0] == "std" and ip.segments[1] in mod_set:
-                if ip.line not in seen_lines:
-                    seen_lines.add(ip.line)
-                    shown = raw_lines[ip.line - 1] if ip.line <= len(raw_lines) else ""
-                    hits.append(f"{fp}:{ip.line}:{shown}")
-    if hits:
-        print("\n".join(hits), file=sys.stderr)
-        err(msg)
-
-
 # --- 2. module bans (through scripts/direction_lex.py) ----------------------
 
 # The crate edges keep the use cases out of scribe-store, and rusqlite out
-# of every crate but the store. std::fs, std::env and std::process are
-# enforced by clippy.toml; std::net stays as a source guard (STD-02 R6).
-ban_std(CORE, ["net"], "scribe-core opens no socket")
+# of every crate but the store. std::fs, std::env, std::net and std::process
+# are enforced by clippy.toml (STD-02 R6).
 
 # scribe-core's app order: an app imports only lower apps, through their mod.rs.
 app_order = os.environ["APP_ORDER"].split()
 app_rank = {name: idx for idx, name in enumerate(app_order)}
 app_hits = []
-apps_dir = os.path.join(CORE, "apps")
+apps_dir = os.path.join(CORE, "app")
 if os.path.isdir(apps_dir):
     for entry in sorted(os.listdir(apps_dir)):
         full = os.path.join(apps_dir, entry)
         if os.path.isdir(full) and entry not in app_rank:
-            app_hits.append(f"{CORE}/apps/{entry}: app {entry} has no place in the app order")
+            app_hits.append(f"{CORE}/app/{entry}: app {entry} has no place in the app order")
 
     for fp in iter_rs_files(apps_dir):
         rel = os.path.relpath(fp, apps_dir)
@@ -635,7 +493,7 @@ if os.path.isdir(apps_dir):
                 refs.append((res, ip.line))
         seen_app_refs = set()
         for res, line in refs:
-            if len(res) < 2 or res[0] != "apps":
+            if len(res) < 2 or res[0] != "app":
                 continue
             target = res[1]
             rest = res[2:]
@@ -665,72 +523,84 @@ if os.path.isdir(apps_dir):
 
 if app_hits:
     print("\n".join(app_hits), file=sys.stderr)
-    err("scribe-core's app order: an app imports only lower apps, through their mod.rs (ARCHITECTURE.md)")
+    err(
+        "scribe-core's app order: an app imports only lower apps, through their mod.rs (ARCHITECTURE.md)"
+    )
 
 # cases/ is retired.
-ban_crate(CORE, r"crate::cases(::|[^A-Za-z0-9_]|$)", "cases/ is retired: a use case lives in its app under apps/")
-ban(CLI, r"scribe_core::cases(::|[^A-Za-z0-9_]|$)", "cases/ is retired: call the app's exec through scribe_core::apps::<app>")
+ban_crate(
+    CORE,
+    r"crate::cases(::|[^A-Za-z0-9_]|$)",
+    "cases/ is retired: a use case lives in its app under app/",
+)
+ban(
+    CLI,
+    r"scribe_core::cases(::|[^A-Za-z0-9_]|$)",
+    "cases/ is retired: call the app's exec through scribe_core::app::<app>",
+)
 
-# scribe-tools: no socket, no scribe_core, no Store::write, no clock, no randomness.
-ban_std(TOOLS, ["net"], "scribe-tools opens no socket")
-ban(TOOLS, r"scribe_core(::|[^A-Za-z0-9_]|$)", "scribe-tools must not name scribe_core: the core calls the tools")
+# scribe-tools: no scribe_core, no Store::write, no clock, no randomness; the
+# socket ban is clippy.toml's.
+ban(
+    TOOLS,
+    r"scribe_core(::|[^A-Za-z0-9_]|$)",
+    "scribe-tools must not name scribe_core: the core calls the tools",
+)
 ban(TOOLS, r"Store::write|\.write\(\s*\|", "scribe-tools must not write the store")
 ban(TOOLS, CLOCK_RX, "scribe-tools must not read the clock: take the time as an argument")
-ban(TOOLS, r"(^|[^A-Za-z0-9_])(rand|fastrand|getrandom|uuid)::", "scribe-tools must not draw randomness")
+ban(
+    TOOLS,
+    r"(^|[^A-Za-z0-9_])(rand|fastrand|getrandom|uuid)::",
+    "scribe-tools must not draw randomness",
+)
 
-def reaches_db_files(segs):
-    """True when a flattened `use` path matches `(crate|self|super)* (super|db)::files`."""
-    idx = 0
-    while idx < len(segs) and segs[idx] in ("crate", "self", "super"):
-        if (
-            segs[idx] == "super"
-            and idx + 1 < len(segs)
-            and segs[idx + 1] == "files"
-        ):
-            return True
-        idx += 1
-    return idx + 1 < len(segs) and segs[idx] == "db" and segs[idx + 1] == "files"
-
-
-# Inside scribe-store: db/codec.rs does no file I/O.
-for shape, desc in (("db/codec", "converts bytes"),):
-    fp = os.path.join(STORE, f"{shape}.rs")
-    if os.path.isdir(STORE) and not os.path.isfile(fp):
-        err(f"{fp[len('crates/'):]} is missing: update this guard with the file")
-        continue
-    io_msg = f"store/{shape}.rs {desc}; it must not do I/O"
-    ban(fp, r"(^|[^A-Za-z0-9_])(super|db)::files([^A-Za-z0-9_]|$)", io_msg)
-    if os.path.isfile(fp):
-        scanned = read_scanned(fp, file_mod_parts(STORE, fp))
-        grouped_hits = []
-        for stmt in scanned.use_stmts:
-            if stmt.is_test_only:
-                continue
-            if any(reaches_db_files(segs) for segs, _alias in stmt.paths):
-                grouped_hits.append(f"{fp}:{stmt.line}: grouped import reaches db/files.rs")
-        if grouped_hits:
-            print("\n".join(grouped_hits), file=sys.stderr)
-            err(io_msg)
-    ban(fp, r"(^|[^A-Za-z0-9_])cw_fs([^A-Za-z0-9_]|$)", io_msg)
-    ban(fp, r"(^|[^A-Za-z0-9_])cw_sqlite([^A-Za-z0-9_]|$)", f"store/{shape}.rs {desc}; it must not open SQLite")
+# Inside scribe-store: codec/ converts bytes and does no I/O.
+codec_dir = os.path.join(STORE, "codec")
+if os.path.isdir(STORE) and not os.path.isfile(os.path.join(codec_dir, "mod.rs")):
+    err(f"{codec_dir[len('crates/'):]}/mod.rs is missing: update this guard with the file")
+codec_io_msg = "scribe-store/src/codec converts bytes; it must not do I/O"
+ban(codec_dir, r"(^|[^A-Za-z0-9_])cw_fs([^A-Za-z0-9_]|$)", codec_io_msg)
 
 # Composition builds the context the apps run against; it imports no app.
 ban_crate(
     os.path.join(CORE, "composition.rs"),
-    r"crate::apps(::|[^A-Za-z0-9_]|$)",
+    r"crate::app(::|[^A-Za-z0-9_]|$)",
     "composition.rs must not import the apps",
 )
 
-# Only scribe-store's db/ uses cw-sqlite and rusqlite, and no scribe source
-# configures or checkpoints SQLite directly.
-for fp in iter_rs_files(STORE):
-    rel = os.path.relpath(fp, STORE)
-    if rel.startswith("db" + os.sep):
+# The lower units cannot name Store, even without an import.
+ban(os.path.join(STORE, "repository"), r"\bStore\b", "repository/ does not name Store")
+ban(os.path.join(STORE, "legacy"), r"\bStore\b", "legacy/ does not name Store")
+
+# Only the SQLite driver names the SQLite libraries.
+for fp in iter_rs_files(STORE, exclude_tests=False):
+    if os.path.relpath(fp, STORE).startswith(os.path.join("driver", "sqlite") + os.sep):
         continue
     ban(
         fp,
-        r"(^|[^A-Za-z0-9_])(rusqlite|cw_sqlite)([^A-Za-z0-9_]|$)",
-        f"{fp[len('crates/'):]}: only scribe-store's db/ uses cw-sqlite and rusqlite",
+        r"\b(rusqlite|cw_sqlite)\b",
+        "only scribe-store's driver/sqlite/ uses cw-sqlite and rusqlite",
+    )
+
+# A statement that changes the schema appears only in a migration step under
+# driver/sqlite/schema/. Whitespace in the decoded SQL separates keywords;
+# Rust line continuations themselves remove the newline and indentation.
+SQL_GAP = r"\s+"
+SQL_START = r"(?<![A-Za-z0-9_])"
+SCHEMA_RX = (
+    SQL_START + r"(?:CREATE|ALTER|DROP)" + SQL_GAP
+    + r"(?:TEMP(?:ORARY)?" + SQL_GAP + r")?"
+    + r"(?:TABLE|INDEX|UNIQUE" + SQL_GAP + r"INDEX|TRIGGER|VIEW|VIRTUAL" + SQL_GAP + r"TABLE)"
+    + r"(?![A-Za-z0-9_])"
+)
+schema_dir = os.path.join(STORE, "driver", "sqlite", "schema")
+for fp in iter_rs_files(STORE):
+    if fp.startswith(schema_dir + os.sep):
+        continue
+    ban_sql(
+        fp,
+        SCHEMA_RX,
+        f"{fp[len('crates/') :]}: a statement that changes the schema belongs in a step under scribe-store's driver/sqlite/schema/",
     )
 
 ban(
@@ -740,10 +610,10 @@ ban(
     keep_strings=True,
 )
 
-# db/files.rs imports nothing of the store but its error.
-files_rs = os.path.join(STORE, "db", "files.rs")
+# driver/file.rs imports nothing of the store but its error.
+files_rs = os.path.join(STORE, "driver", "file.rs")
 if os.path.isfile(files_rs):
-    scanned = read_scanned(files_rs, ["db", "files"])
+    scanned = read_scanned(files_rs, ["driver", "file"])
     raw_lines = read_raw(files_rs).splitlines()
     files_hits = []
     seen_lines = set()
@@ -771,46 +641,32 @@ if os.path.isfile(files_rs):
                     files_hits.append(f"{files_rs}:{ip.line}:{shown}")
     if files_hits:
         print("\n".join(files_hits), file=sys.stderr)
-        err("scribe-store/src/db/files.rs: the cw-fs adapter imports nothing of the store but its error")
+        err(
+            "scribe-store/src/driver/file.rs: the cw-fs adapter imports nothing of the store but its error"
+        )
 
-# Only the store and the project scaffold (apps/init/install.rs) use cw-fs.
-install_rs = os.path.join(CORE, "apps", "init", "install.rs")
+# Only the store, project scaffold and updater use cw-fs.
+install_rs = os.path.join(CORE, "app", "init", "install.rs")
+update_rs = os.path.join(CORE, "app", "update", "flow.rs")
 for root_dir in (CORE, CLI, TOOLS):
     for fp in iter_rs_files(root_dir):
-        if fp == install_rs:
+        if fp in (install_rs, update_rs):
             continue
         ban(
             fp,
             r"(^|[^A-Za-z0-9_])cw_fs([^A-Za-z0-9_]|$)",
-            f"{fp[len('crates/'):]}: only the store and the project scaffold (apps/init/install.rs) use cw-fs",
+            f"{fp[len('crates/'):]}: only the store, project scaffold and updater use cw-fs",
         )
 
 for root_dir in (CORE, CLI, TOOLS):
-    ban(root_dir, r"(^|[^A-Za-z0-9_])cw_sqlite([^A-Za-z0-9_]|$)", "only scribe-store's db/ uses cw-sqlite")
+    ban(
+        root_dir,
+        r"(^|[^A-Za-z0-9_])cw_sqlite([^A-Za-z0-9_]|$)",
+        "only scribe-store's driver/sqlite/ uses cw-sqlite",
+    )
 
-# contracts/ holds record shapes only: no db/ or repository/, no check_*, no clock.
-contracts_dir = os.path.join(STORE, "contracts")
-ban(
-    contracts_dir,
-    r"(crate|super)::(db|repository)([^A-Za-z0-9_]|$)",
-    "scribe-store/src/contracts: contracts import nothing from db/ or repository/",
-)
-contracts_hits = []
-for fp in iter_rs_files(contracts_dir):
-    scanned = read_scanned(fp, file_mod_parts(STORE, fp))
-    raw_lines = read_raw(fp).splitlines()
-    for stmt in scanned.use_stmts:
-        if stmt.is_test_only:
-            continue
-        for segs, _alias in stmt.paths:
-            if len(segs) >= 2 and segs[0] in ("crate", "super") and segs[1] in ("db", "repository"):
-                shown = raw_lines[stmt.line - 1] if stmt.line <= len(raw_lines) else ""
-                contracts_hits.append(f"{fp}:{stmt.line}:{shown}")
-                break
-if contracts_hits:
-    print("\n".join(contracts_hits), file=sys.stderr)
-    err("scribe-store/src/contracts: contracts import nothing from db/ or repository/")
-
+# contract/ holds record shapes only: no check_* and no clock.
+contracts_dir = os.path.join(STORE, "contract")
 ban(
     contracts_dir,
     r"(^|[^A-Za-z0-9_])fn\s+check_",
@@ -819,7 +675,11 @@ ban(
 ban(contracts_dir, CLOCK_RX, "scribe-store/src/contracts: a contract reads no clock")
 
 # Rendering never reaches back up; the binary reaches core only through public surface.
-ban(os.path.join(CLI, "output"), r"crate::(app|cli|commands)", "output must not import app, cli or commands")
+ban(
+    os.path.join(CLI, "output"),
+    r"crate::(app|cli|command)",
+    "output must not import app, cli or command",
+)
 ban(
     CLI,
     r"(^|[^A-Za-z0-9_])scribe_(domain|store|tools)::",
@@ -841,204 +701,6 @@ ban(
 
 
 # --- 3a. Workspace crate dependency graph (from cargo metadata) -------------
-def _split_toml_keys(text):
-    """Split a TOML dotted key sequence into unquoted segments."""
-    parts = []
-    cur = []
-    quote = None
-    i = 0
-    n = len(text)
-    while i < n:
-        ch = text[i]
-        if quote is not None:
-            if quote == '"' and ch == "\\" and i + 1 < n:
-                cur.append(text[i + 1])
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-            else:
-                cur.append(ch)
-        else:
-            if ch in ('"', "'"):
-                quote = ch
-            elif ch == ".":
-                seg = "".join(cur).strip()
-                if seg:
-                    parts.append(seg)
-                cur = []
-            else:
-                cur.append(ch)
-        i += 1
-    seg = "".join(cur).strip()
-    if seg:
-        parts.append(seg)
-    return parts
-
-
-def _strip_toml_comment(line, ml_delim):
-    """Return (code_without_comment, updated_ml_delim) for diagnostic line lookup."""
-    out = []
-    i = 0
-    n = len(line)
-    quote = None
-    while i < n:
-        if ml_delim is not None:
-            if ml_delim == '"""' and line[i] == "\\":
-                i += 2
-                continue
-            if line.startswith(ml_delim, i):
-                i += 3
-                ml_delim = None
-                continue
-            i += 1
-            continue
-        ch = line[i]
-        if quote is None:
-            if ch == "#":
-                break
-            if line.startswith('"""', i) or line.startswith("'''", i):
-                ml_delim = line[i : i + 3]
-                out.append(ml_delim)
-                i += 3
-                continue
-            if ch in ('"', "'"):
-                quote = ch
-        else:
-            if quote == '"' and ch == "\\" and i + 1 < n:
-                out.append(line[i : i + 2])
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-        out.append(ch)
-        i += 1
-    return "".join(out).strip(), ml_delim
-
-
-def _bracket_delta(s):
-    """Count unquoted `[` as +1 and `]` as -1 for array-depth tracking."""
-    delta = 0
-    quote = None
-    i = 0
-    n = len(s)
-    while i < n:
-        ch = s[i]
-        if quote is not None:
-            if quote == '"' and ch == "\\" and i + 1 < n:
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-            i += 1
-            continue
-        if ch in ('"', "'"):
-            if s.startswith(ch * 3, i):
-                i += 3
-                continue
-            quote = ch
-            i += 1
-            continue
-        if ch == "[":
-            delta += 1
-        elif ch == "]":
-            delta -= 1
-        i += 1
-    return delta
-
-
-def find_dep_location(rel_manifest, dep):
-    """Locate the declaration line for a cargo-metadata dependency for diagnostics."""
-    key = dep.get("rename") or dep["name"]
-    want_kind = "build-dependencies" if dep.get("kind") == "build" else "dependencies"
-    want_target = dep.get("target")
-
-    cur_target = None
-    cur_kind = None
-    cur_subkey = None
-    top_level = True
-    ml_delim = None
-    array_depth = 0
-
-    try:
-        with open(rel_manifest, encoding="utf-8") as fh:
-            lines = fh.readlines()
-    except OSError:
-        return rel_manifest
-
-    for lineno, raw_line in enumerate(lines, 1):
-        line, ml_delim = _strip_toml_comment(raw_line, ml_delim)
-        # A multiline string may close before TOML syntax on the same line.
-        # Keep that suffix so array depth can account for a trailing `]`.
-        if ml_delim is not None or not line:
-            continue
-        if array_depth > 0:
-            array_depth += _bracket_delta(line)
-            if array_depth < 0:
-                array_depth = 0
-            continue
-        if line.startswith("[") and line.endswith("]") and not line.startswith("[["):
-            top_level = False
-            segs = _split_toml_keys(line[1:-1].strip())
-            cur_target = None
-            cur_kind = None
-            cur_subkey = None
-            if len(segs) >= 1 and segs[0] in ("dependencies", "build-dependencies"):
-                cur_kind = segs[0]
-                if len(segs) == 2:
-                    cur_subkey = segs[1]
-            elif (
-                len(segs) >= 3
-                and segs[0] == "target"
-                and segs[2] in ("dependencies", "build-dependencies")
-            ):
-                cur_target = segs[1]
-                cur_kind = segs[2]
-                if len(segs) == 4:
-                    cur_subkey = segs[3]
-            if cur_subkey == key and cur_kind == want_kind and cur_target == want_target:
-                return f"{rel_manifest}:{lineno}"
-            continue
-
-        if "=" not in line:
-            array_depth += _bracket_delta(line)
-            if array_depth < 0:
-                array_depth = 0
-            continue
-        lhs = line.split("=", 1)[0].strip()
-        lhs_keys = _split_toml_keys(lhs)
-        if not lhs_keys:
-            array_depth += _bracket_delta(line)
-            if array_depth < 0:
-                array_depth = 0
-            continue
-        if cur_kind == want_kind and cur_target == want_target and cur_subkey is None:
-            if lhs_keys[0] == key:
-                return f"{rel_manifest}:{lineno}"
-        elif top_level:
-            if (
-                want_target is None
-                and len(lhs_keys) >= 2
-                and lhs_keys[0] == want_kind
-                and lhs_keys[1] == key
-            ):
-                return f"{rel_manifest}:{lineno}"
-            if (
-                want_target is not None
-                and len(lhs_keys) >= 4
-                and lhs_keys[0] == "target"
-                and lhs_keys[1] == want_target
-                and lhs_keys[2] == want_kind
-                and lhs_keys[3] == key
-            ):
-                return f"{rel_manifest}:{lineno}"
-        array_depth += _bracket_delta(line)
-        if array_depth < 0:
-            array_depth = 0
-
-    return rel_manifest
-
-
 def workspace_dep_target(dep, member_by_instance):
     """Return the workspace member node a Cargo metadata dependency targets, or None."""
     if dep.get("source") is not None:
@@ -1055,7 +717,7 @@ members = set(meta.get("workspace_members") or [])
 workspace_packages = [
     pkg for pkg in meta["packages"] if not members or pkg["id"] in members
 ]
-workspace_packages.sort(key=lambda p: os.path.relpath(p["manifest_path"], ROOT))
+workspace_packages.sort(key=lambda package: os.path.relpath(package["manifest_path"], ROOT))
 
 workspace_nodes = []
 member_by_instance = {}
@@ -1077,7 +739,7 @@ for pkg in workspace_packages:
         dst_node = workspace_dep_target(dep, member_by_instance)
         if dst_node is not None:
             crate_edges[src_node].add(dst_node)
-            crate_edge_loc.setdefault((src_node, dst_node), find_dep_location(rel_manifest, dep))
+            crate_edge_loc.setdefault((src_node, dst_node), rel_manifest)
 
 
 def find_cycles(nodes, edges):
@@ -1089,31 +751,31 @@ def find_cycles(nodes, edges):
     sccs = []
     counter = [0]
 
-    def strongconnect(v):
-        index[v] = lowlink[v] = counter[0]
+    def strongconnect(node):
+        index[node] = lowlink[node] = counter[0]
         counter[0] += 1
-        stack.append(v)
-        on_stack.add(v)
-        for w in sorted(edges.get(v, ())):
-            if w not in index:
-                strongconnect(w)
-                lowlink[v] = min(lowlink[v], lowlink[w])
-            elif w in on_stack:
-                lowlink[v] = min(lowlink[v], index[w])
-        if lowlink[v] == index[v]:
+        stack.append(node)
+        on_stack.add(node)
+        for successor in sorted(edges.get(node, ())):
+            if successor not in index:
+                strongconnect(successor)
+                lowlink[node] = min(lowlink[node], lowlink[successor])
+            elif successor in on_stack:
+                lowlink[node] = min(lowlink[node], index[successor])
+        if lowlink[node] == index[node]:
             scc = []
             while True:
-                w = stack.pop()
-                on_stack.remove(w)
-                scc.append(w)
-                if w == v:
+                successor = stack.pop()
+                on_stack.remove(successor)
+                scc.append(successor)
+                if successor == node:
                     break
-            if len(scc) > 1 or (len(scc) == 1 and v in edges.get(v, ())):
+            if len(scc) > 1 or (len(scc) == 1 and node in edges.get(node, ())):
                 sccs.append(sorted(scc))
 
-    for v in sorted(nodes):
-        if v not in index:
-            strongconnect(v)
+    for node in sorted(nodes):
+        if node not in index:
+            strongconnect(node)
 
     cycles = []
     for scc in sorted(sccs):
@@ -1153,8 +815,8 @@ def find_cycles(nodes, edges):
 
 for cyc in find_cycles(workspace_nodes, crate_edges):
     locs = ", ".join(
-        crate_edge_loc.get((cyc[i], cyc[i + 1]), "")
-        for i in range(len(cyc) - 1)
+        crate_edge_loc.get((cyc[pos], cyc[pos + 1]), "")
+        for pos in range(len(cyc) - 1)
     )
     names = " -> ".join(node[0] for node in cyc)
     err(f"crate import cycle: {names} ({locs})")
@@ -1190,21 +852,31 @@ def collect_root_aliases(src_dir, top_units):
         for stmt in scanned.use_stmts:
             if stmt.is_test_only or stmt.brace_depth != 0:
                 continue
-            for segs, binding in stmt.paths:
+            for segs, binding in lex.flatten_use_tokens(
+                stmt.tree_toks, keep_absolute=True
+            ):
+                # Rust 2024 resolves a leading `::` from the extern prelude,
+                # never from a same-named root module.
+                if not segs or segs[0] == lex.ABSOLUTE_PATH_SEGMENT:
+                    continue
                 seg_list = list(segs)
-                if seg_list and seg_list[0] == "crate":
+                if seg_list[0] == "crate":
                     seg_list = seg_list[1:]
                 if len(seg_list) >= 2 and seg_list[0] in top_units and seg_list[-1] != "*":
-                    alias = binding or seg_list[-1]
-                    if alias not in top_units:
+                    alias = lex.bound_use_name(seg_list, binding)
+                    if alias is not None and alias not in top_units:
                         candidates[alias].add(tuple(seg_list))
-    return {k: list(next(iter(v))) for k, v in candidates.items() if len(v) == 1}
+    return {
+        alias: list(next(iter(targets)))
+        for alias, targets in candidates.items()
+        if len(targets) == 1
+    }
 
 
 def has_non_test_rs(directory):
     for _r, dirs, files in os.walk(directory):
-        dirs[:] = [d for d in dirs if d != "tests"]
-        if any(f.endswith(".rs") for f in files):
+        dirs[:] = [subdir for subdir in dirs if subdir != "tests"]
+        if any(filename.endswith(".rs") for filename in files):
             return True
     return False
 
@@ -1245,13 +917,13 @@ class RootFacades:
             if not os.path.isfile(fp):
                 continue
             scanned = read_scanned(fp, ())
-            for m in scanned.inline_mods:
-                if m.is_test_only or len(m.path) != 1:
+            for inline_mod in scanned.inline_mods:
+                if inline_mod.is_test_only or len(inline_mod.path) != 1:
                     continue
-                body_toks = scanned.code[m.body_tok_start : m.body_tok_end]
+                body_toks = scanned.code[inline_mod.body_tok_start : inline_mod.body_tok_end]
                 if not lex.is_facade_body(body_toks):
                     continue
-                self.table[m.path[0]] = self.reexports(scanned, m.path)
+                self.table[inline_mod.path[0]] = self.reexports(scanned, inline_mod.path)
 
     def reexports(self, scanned, facade_path):
         named, globs = {}, []
@@ -1262,8 +934,10 @@ class RootFacades:
                 res = lex.resolve_path(segs, facade_path)
                 if segs and segs[-1] == "*":
                     globs.append(res[:-1] if res else None)
-                elif segs:
-                    named[binding or segs[-1]] = res
+                else:
+                    name = lex.bound_use_name(segs, binding)
+                    if name is not None:
+                        named[name] = res
         return named, globs
 
     def module_scanned(self, parts):
@@ -1310,9 +984,9 @@ class RootFacades:
         return expand_alias(path, self.aliases)
 
     def locate(self, path, depth):
-        for k in range(len(path) - 1, 0, -1):
-            if self.is_module(path[:k]):
-                module, name, tail = path[:k], path[k], path[k + 1 :]
+        for split in range(len(path) - 1, 0, -1):
+            if self.is_module(path[:split]):
+                module, name, tail = path[:split], path[split], path[split + 1 :]
                 break
         else:
             return False, [path]
@@ -1328,7 +1002,7 @@ class RootFacades:
             for segs, binding in stmt.paths:
                 if segs and segs[-1] == "*":
                     globs.append(segs)
-                elif segs and (binding or segs[-1]) == name:
+                elif lex.bound_use_name(segs, binding) == name:
                     return True, self.follow(segs, module, tail, depth)
         found = []
         for segs in globs:
@@ -1342,7 +1016,9 @@ class RootFacades:
 
     def defines(self, module, name):
         scanned = self.module_scanned(module)
-        return scanned is not None and (name in scanned.item_defs or self.is_module(module + [name]))
+        return scanned is not None and (
+            name in scanned.item_defs or self.is_module(module + [name])
+        )
 
     def follow(self, segs, module, tail, depth):
         res = lex.resolve_path(segs, module)
@@ -1373,14 +1049,251 @@ def extract_resolved_refs(fp, src_dir, aliases, facades=None):
     return refs, scanned
 
 
+def resolve_impl_target(imp, scanned, file_mod, aliases, facades=None):
+    """Resolve an inherent `impl`'s target path to crate-relative segments."""
+    segs = imp.target_segments
+    if not segs:
+        return []
+    if segs[0] in ("crate", "super", "self"):
+        return resolve_to_crate(segs, imp.mod_path, aliases, facades)
+    ident = segs[0]
+    if len(segs) == 1 and ident in scanned.item_defs and imp.mod_path == file_mod:
+        return [list(imp.mod_path) + [ident]]
+    globs = []
+    for stmt in scanned.use_stmts:
+        if stmt.is_test_only:
+            continue
+        if stmt.mod_path != imp.mod_path and stmt.mod_path != imp.mod_path[: len(stmt.mod_path)]:
+            continue
+        for use_segs, binding in stmt.paths:
+            if not use_segs:
+                continue
+            if use_segs[-1] == "*":
+                globs.append((use_segs[:-1], stmt.mod_path))
+            elif lex.bound_use_name(use_segs, binding) == ident:
+                return [
+                    res + list(segs[1:])
+                    for res in resolve_to_crate(use_segs, stmt.mod_path, aliases, facades)
+                ]
+    if len(segs) == 1:
+        out = []
+        for glob_segs, mod_path in globs:
+            for res in resolve_to_crate(glob_segs, mod_path, aliases, facades):
+                out.append(res + [ident])
+        return out
+    return []
+
+
+def receiver_may_be_handle(code, idx, handle_names):
+    """False when the call at `code[idx]` is provably on a type other than the handle.
+
+    Only a type-named receiver can be ruled out without type inference: a
+    capitalised path segment before `.` or `::` (`Local.run()`, `Local::run()`).
+    Variables, call results, `Self` and constant-like names stay possible.
+    """
+    recv = code[idx - 2] if idx >= 2 else None
+    if recv is None or recv.kind not in ("IDENT", "RAW_IDENT"):
+        return True
+    name = lex.canonical_ident(recv.text)
+    if name in handle_names or name == "Self":
+        return True
+    return not (name[:1].isupper() and not name.isupper())
+
+
+def file_calls_any_method(scanned, methods, handle_names):
+    """True when non-test tokens invoke `.m(` or `::m(` for any name in `methods`.
+
+    A call whose receiver is a different named type does not reach the handle
+    (`handle_names` are the spellings the file may use for it).
+    """
+    if not methods:
+        return False
+    code = scanned.code
+    length = len(code)
+    for idx in range(1, length - 1):
+        if idx in scanned.test_only_code_indices:
+            continue
+        tok = code[idx]
+        if tok.kind not in ("IDENT", "RAW_IDENT"):
+            continue
+        if lex.canonical_ident(tok.text) not in methods:
+            continue
+        prev = code[idx - 1]
+        if prev.kind != "PUNCT" or prev.text not in (".", "::"):
+            continue
+        nxt = code[idx + 1]
+        if nxt.kind == "PUNCT" and (
+            nxt.text == "("
+            or (
+                nxt.text == "::"
+                and idx + 2 < length
+                and code[idx + 2].kind == "PUNCT"
+                and code[idx + 2].text == "<"
+            )
+        ):
+            if receiver_may_be_handle(code, idx, handle_names):
+                return True
+    return False
+
+
+def _type_alias_target(code, eq_idx, names):
+    """Alias target's last path segment when `code[eq_idx]` is `=` of `type X<...> = path;`."""
+    length = len(code)
+    probe = eq_idx + 1
+    last = None
+    while probe < length:
+        tok = code[probe]
+        if tok.kind == "PUNCT" and tok.text == "::":
+            probe += 1
+        elif tok.kind in ("IDENT", "RAW_IDENT"):
+            last = lex.canonical_ident(tok.text)
+            probe += 1
+            if probe < length and code[probe].kind == "PUNCT" and code[probe].text == "::":
+                continue
+            break
+        else:
+            return None
+    if last is None or last not in names or probe >= length:
+        return None
+    end = code[probe]
+    return last if end.kind == "PUNCT" and end.text in (";", "<") else None
+
+
+def _type_alias_eq(code, name_idx):
+    """Index of the `=` in `type NAME<...> = ...;`, or None when there is none.
+
+    Generic parameters may hold `=` (`A = super::ReadOnly`), `->`
+    (`F: Fn() -> u8`) and, inside a `{ ... }` const block, `>=` comparisons.
+    The scan tracks bracket depth, does not read the `>` of `->` as a closer,
+    and ignores `<` and `>` inside braces, where they are operators or balanced
+    turbofish. A `;` at depth 0, or a closer with nothing open, ends the scan
+    first: a trait's `type Item<'a>;` has no alias `=`.
+    """
+    depth = 0
+    braces = 0
+    for probe in range(name_idx + 1, len(code)):
+        tok = code[probe]
+        if tok.kind != "PUNCT":
+            continue
+        text = tok.text
+        if depth == 0 and text == "=":
+            return probe
+        if text == ">" and code[probe - 1].kind == "PUNCT" and code[probe - 1].text == "-":
+            continue
+        if braces and text in ("<", ">"):
+            continue
+        if text in ("<", "(", "[", "{"):
+            depth += 1
+            if text == "{":
+                braces += 1
+        elif text in (">", ")", "]", "}"):
+            depth -= 1
+            if text == "}":
+                braces -= 1
+            if depth < 0:
+                return None
+        elif text == ";" and depth == 0:
+            return None
+    return None
+
+
+def handle_spellings(scanned, type_name):
+    """Names a non-test file binds the parent-defined `type_name` to.
+
+    Itself, `use ... as` aliases and `type X<...> = path;` aliases, followed
+    through chains (`use super::T as A; use self::A as B;`, `type H = A;`) to a
+    fixpoint. Test-only items bind nothing the production code sees.
+    """
+    names = {type_name}
+    code = scanned.code
+    aliases = []
+    for stmt in scanned.use_stmts:
+        if stmt.is_test_only:
+            continue
+        for use_segs, binding in stmt.paths:
+            if use_segs and binding and binding != lex.ANONYMOUS_ALIAS:
+                aliases.append((use_segs[-1], binding))
+    type_alias_eqs = []
+    for idx in range(len(code) - 3):
+        if idx in scanned.test_only_code_indices:
+            continue
+        tok = code[idx]
+        if tok.kind != "IDENT" or tok.text != "type":
+            continue
+        name_tok = code[idx + 1]
+        if name_tok.kind not in ("IDENT", "RAW_IDENT"):
+            continue
+        eq_idx = _type_alias_eq(code, idx + 1)
+        if eq_idx is not None:
+            type_alias_eqs.append((lex.canonical_ident(name_tok.text), eq_idx))
+    changed = True
+    while changed:
+        changed = False
+        for source, binding in aliases:
+            if source in names and binding not in names:
+                names.add(binding)
+                changed = True
+        for binding, eq_idx in type_alias_eqs:
+            if binding not in names and _type_alias_target(code, eq_idx, names):
+                names.add(binding)
+                changed = True
+    return names
+
+
 DECLARED_ORDERS = {
-    ("scribe-store", ("db",)): os.environ["DB_ORDER"].split(),
-    ("scribe-store", ("contracts",)): os.environ["CONTRACTS_ORDER"].split(),
+    ("scribe-store", ("store",)): os.environ["STORE_ORDER"].split(),
+    ("scribe-store", ("contract",)): os.environ["CONTRACTS_ORDER"].split(),
     ("scribe-store", ("repository",)): os.environ["REPOSITORY_ORDER"].split(),
     ("scribe-tools", ()): os.environ["TOOLS_ORDER"].split(),
-    ("scribe", ("commands",)): os.environ["COMMANDS_ORDER"].split(),
+    ("scribe", ("command",)): os.environ["COMMANDS_ORDER"].split(),
     ("scribe", ("output",)): os.environ["OUTPUT_ORDER"].split(),
 }
+
+# Store layout spec (docs/design/0-scribe/specs/store-layout.md, Unit rules).
+# The crate-root re-exports resolve to their defining layer. Digest and
+# redaction share a level, so neither may depend on the other.
+STORE_LEVELS = (
+    "contract",
+    "error",
+    "digest redact",
+    "driver",
+    "codec",
+    "repository",
+    "legacy",
+    "store",
+)
+STORE_RANK = {
+    unit: rank for rank, level in enumerate(STORE_LEVELS) for unit in level.split()
+}
+STORE_UNIT_RULES = {
+    "driver": " (driver/ sets a storage mechanism up)",
+    "codec": " (codec/ converts bytes and does no I/O)",
+}
+
+
+def check_store_units(file_refs, src_dir):
+    for fp, refs in sorted(file_refs.items()):
+        mod_parts = file_mod_parts(src_dir, fp)
+        if not mod_parts or mod_parts[0] not in STORE_RANK:
+            continue
+        unit = mod_parts[0]
+        reported = set()
+        for _mp, res, lineno in refs:
+            if not res:
+                continue
+            # Store is also recognized in small fixtures without the root re-export.
+            target = "store" if res[0] == "Store" else res[0]
+            if target == unit or (lineno, target) in reported:
+                continue
+            above = target in STORE_RANK and STORE_RANK[target] >= STORE_RANK[unit]
+            codec_io = unit == "codec" and target == "driver"
+            if above or codec_io:
+                reported.add((lineno, target))
+                rule = STORE_UNIT_RULES.get(unit, "")
+                err(
+                    f"{fp}:{lineno}: {unit}/ cannot import {target}/ under the store unit rules{rule}"
+                )
+
 
 # --- 3c. Walk every crate and every module directory ------------------------
 for pkg in workspace_packages:
@@ -1393,29 +1306,36 @@ for pkg in workspace_packages:
     top_units = list_units(src_dir, is_crate_root=True)
     aliases = collect_root_aliases(src_dir, top_units)
     facades = RootFacades(src_dir, aliases)
-    if crate_name == "scribe-store" and "contracts" in top_units and "session" not in aliases:
-        aliases["session"] = ["contracts", "session"]
+    if crate_name == "scribe-store" and "contract" in top_units and "session" not in aliases:
+        aliases["session"] = ["contract", "session"]
 
     file_refs = {}
+    file_lines = {}
+    file_scanned = {}
     inline_units = collections.defaultdict(set)
-    for r, dirs, files in os.walk(src_dir):
-        dirs[:] = sorted(d for d in dirs if d not in ("tests", "bin"))
-        for f in sorted(files):
-            if f.endswith(".rs"):
-                fp = os.path.join(r, f)
+    for directory, dirs, files in os.walk(src_dir):
+        dirs[:] = sorted(subdir for subdir in dirs if subdir not in ("tests", "bin"))
+        for filename in sorted(files):
+            if filename.endswith(".rs"):
+                fp = os.path.join(directory, filename)
                 file_refs[fp], scanned = extract_resolved_refs(fp, src_dir, aliases, facades)
-                for m in scanned.inline_mods:
-                    if m.is_test_only:
+                file_scanned[fp] = scanned
+                file_lines[fp] = read_raw(fp).splitlines()
+                for inline_mod in scanned.inline_mods:
+                    if inline_mod.is_test_only:
                         continue
-                    body_toks = scanned.code[m.body_tok_start : m.body_tok_end]
-                    facade = len(m.path) == 1 and lex.is_facade_body(body_toks)
+                    body_toks = scanned.code[inline_mod.body_tok_start : inline_mod.body_tok_end]
+                    facade = len(inline_mod.path) == 1 and lex.is_facade_body(body_toks)
                     if not facade or (crate_name, ()) in DECLARED_ORDERS:
-                        inline_units[m.path[:-1]].add(m.path[-1])
+                        inline_units[inline_mod.path[:-1]].add(inline_mod.path[-1])
+
+    if crate_name == "scribe-store":
+        check_store_units(file_refs, src_dir)
 
     scopes = [()]
-    for r, dirs, _files in os.walk(src_dir):
-        dirs[:] = sorted(d for d in dirs if d not in ("tests", "bin"))
-        rel = os.path.relpath(r, src_dir)
+    for directory, dirs, _files in os.walk(src_dir):
+        dirs[:] = sorted(subdir for subdir in dirs if subdir not in ("tests", "bin"))
+        rel = os.path.relpath(directory, src_dir)
         if rel != ".":
             scopes.append(tuple(rel.split(os.sep)))
 
@@ -1427,11 +1347,11 @@ for pkg in workspace_packages:
         order = DECLARED_ORDERS.get((crate_name, prefix))
 
         if order is not None:
-            rank = {u: i for i, u in enumerate(order)}
-            for u in sorted(units):
-                if u not in rank:
+            rank = {unit: pos for pos, unit in enumerate(order)}
+            for unit in sorted(units):
+                if unit not in rank:
                     err(
-                        f"{scope_label}: module '{u}' has no place in the declared order (ARCHITECTURE.md)"
+                        f"{scope_label}: module '{unit}' has no place in the declared order (ARCHITECTURE.md)"
                     )
 
         if len(units) < 2 and order is None:
@@ -1440,6 +1360,87 @@ for pkg in workspace_packages:
         edges = collections.defaultdict(set)
         edge_loc = {}
         order_violations = []
+
+        parent_impl_types = set()
+        parent_reexports = collections.defaultdict(set)
+        # A child declared only under a test-only cfg is absent from the normal
+        # build, so an unqualified head of that name in the parent is not a
+        # module-relative path (it names an extern crate or other binding).
+        prod_children = set()
+        test_children = set()
+        sibling_impl_methods = collections.defaultdict(lambda: collections.defaultdict(set))
+        if prefix:
+            for fp, scanned in sorted(file_scanned.items()):
+                mp = tuple(file_mod_parts(src_dir, fp))
+                if mp == prefix:
+                    for fm in scanned.file_mods:
+                        if fm.brace_depth != 0:
+                            continue
+                        (test_children if fm.is_test_only else prod_children).add(fm.name)
+                    for stmt in scanned.use_stmts:
+                        if (
+                            stmt.is_test_only
+                            or stmt.mod_path != prefix
+                            # The lexer records brace depth within the file, so
+                            # a module-scope use is at depth zero regardless of
+                            # the module's path in the crate.
+                            or stmt.brace_depth != 0
+                        ):
+                            continue
+                        for segs, binding in lex.flatten_use_tokens(
+                            stmt.tree_toks, keep_absolute=True
+                        ):
+                            # Rust 2024 resolves a leading `::` from the extern
+                            # prelude, never from a same-named child module.
+                            # An anonymous import (`as _`) binds no parent name.
+                            alias_name = lex.bound_use_name(segs, binding)
+                            if (
+                                not segs
+                                or segs[0] == lex.ABSOLUTE_PATH_SEGMENT
+                                or alias_name is None
+                            ):
+                                continue
+                            # An unqualified head naming a child module is a
+                            # module-relative path, as in `pub use entries::Record;`
+                            # (Rust 2018 uniform paths): resolve it as `self::`.
+                            if (
+                                segs[0] in units
+                                and segs[0] not in ("crate", "self", "super")
+                                and not (
+                                    segs[0] in test_children and segs[0] not in prod_children
+                                )
+                            ):
+                                segs = ("self",) + tuple(segs)
+                            for res in resolve_to_crate(segs, prefix, aliases, facades):
+                                if (
+                                    len(res) > len(prefix)
+                                    and tuple(res[: len(prefix)]) == prefix
+                                    and res[len(prefix)] in units
+                                ):
+                                    parent_reexports[alias_name].add(res[len(prefix)])
+                for imp in scanned.inherent_impls:
+                    if imp.is_test_only:
+                        continue
+                    targets = resolve_impl_target(imp, scanned, mp, aliases, facades)
+                    if imp.mod_path == prefix:
+                        for res in targets:
+                            if len(res) == len(prefix) + 1 and tuple(res[: len(prefix)]) == prefix:
+                                parent_impl_types.add(res[len(prefix)])
+                    elif (
+                        len(imp.mod_path) > len(prefix)
+                        and tuple(imp.mod_path[: len(prefix)]) == prefix
+                    ):
+                        owner_u = imp.mod_path[len(prefix)]
+                        if owner_u in units:
+                            for res in targets:
+                                if (
+                                    len(res) == len(prefix) + 1
+                                    and tuple(res[: len(prefix)]) == prefix
+                                    and res[len(prefix)] not in units
+                                ):
+                                    sibling_impl_methods[res[len(prefix)]][owner_u].update(
+                                        imp.methods
+                                    )
 
         for fp, refs in sorted(file_refs.items()):
             for mp, res, lineno in refs:
@@ -1451,18 +1452,38 @@ for pkg in workspace_packages:
                 if len(res) <= len(prefix) or tuple(res[: len(prefix)]) != prefix:
                     continue
                 dst_u = res[len(prefix)]
-                if dst_u in units and dst_u != src_u:
-                    edges[src_u].add(dst_u)
-                    loc = f"{fp}:{lineno}"
-                    edge_loc.setdefault((src_u, dst_u), loc)
-                    if order is not None and src_u in rank and dst_u in rank:
-                        if rank[dst_u] >= rank[src_u]:
-                            order_violations.append((fp, lineno, src_u, dst_u))
+                if dst_u in units:
+                    target_units = [dst_u]
+                else:
+                    target_units = sorted(parent_reexports.get(dst_u, ()))
+                    if dst_u in sibling_impl_methods:
+                        for owner_u, methods in sorted(sibling_impl_methods[dst_u].items()):
+                            if dst_u not in parent_impl_types:
+                                if owner_u not in target_units:
+                                    target_units.append(owner_u)
+                            elif (
+                                (len(res) > len(prefix) + 1 and res[len(prefix) + 1] in methods)
+                                or file_calls_any_method(
+                                    file_scanned[fp],
+                                    methods,
+                                    handle_spellings(file_scanned[fp], dst_u),
+                                )
+                            ):
+                                if owner_u not in target_units:
+                                    target_units.append(owner_u)
+                for target_u in target_units:
+                    if target_u != src_u:
+                        edges[src_u].add(target_u)
+                        loc = f"{fp}:{lineno}"
+                        edge_loc.setdefault((src_u, target_u), loc)
+                        if order is not None and src_u in rank and target_u in rank:
+                            if rank[target_u] >= rank[src_u]:
+                                order_violations.append((fp, lineno, src_u, target_u))
 
         for cyc in find_cycles(units, edges):
             locs = ", ".join(
-                edge_loc.get((cyc[i], cyc[i + 1]), "")
-                for i in range(len(cyc) - 1)
+                edge_loc.get((cyc[pos], cyc[pos + 1]), "")
+                for pos in range(len(cyc) - 1)
             )
             err(f"{scope_label} import cycle: {' -> '.join(cyc)} ({locs})")
 
@@ -1486,9 +1507,13 @@ if os.path.isfile(lib_rs):
         if fm.brace_depth != 0 or fm.is_test_only or fm.name in places:
             continue
         undeclared = True
-        err(f"{lib_rs}:{fm.line}: lib.rs declares the root module {fm.name}, which is not one of the places")
+        err(
+            f"{lib_rs}:{fm.line}: lib.rs declares the root module {fm.name}, which is not one of the places"
+        )
     if undeclared:
-        err("scribe-core's root modules: a new root module needs a place (ROOT_PLACES here, ARCHITECTURE.md)")
+        err(
+            "scribe-core's root modules: a new root module needs a place (ROOT_PLACES here, ARCHITECTURE.md)"
+        )
 
 if errors:
     for msg in errors:

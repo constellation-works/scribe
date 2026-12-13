@@ -1,5 +1,5 @@
 //! Claude Code transcripts: the session's JSONL file, read into typed
-//! messages (docs/design/scribe/2_design.md §2).
+//! messages (docs/design/0-scribe/2_design.md §2).
 //!
 //! Each line of a transcript is one JSON object. The lines this module keeps
 //! are `type: "user"` and `type: "assistant"` with a `uuid`, a `timestamp`
@@ -28,14 +28,17 @@ use time::format_description::well_known::Rfc3339;
 
 use crate::control;
 use crate::entry::Speaker;
+use crate::marker::{PasteTag, next_paste_tag};
 use crate::origin;
 
-pub use crate::markers::slash_command_args;
+pub use crate::marker::slash_command_args;
 
 /// How far `first_prompt` and each preview turn are cut, in characters.
 pub const PROMPT_CHARS: usize = 300;
+
 /// Turns `transcript show` returns.
 pub const FIRST_TURNS: usize = 5;
+
 /// A transcript whose last message is at least this old has ended.
 pub const ENDED_AFTER: time::Duration = time::Duration::hours(24);
 
@@ -56,9 +59,6 @@ const SYNTHETIC: &[&str] = &[
     "<bash-stderr>",
     "<user-prompt-submit-hook>",
 ];
-
-const PASTED_OPEN: &str = "<pasted_content";
-const PASTED_CLOSE: &str = "</pasted_content>";
 
 /// One message of the conversation.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -129,13 +129,21 @@ struct RawAttachment<'a> {
     origin: Option<serde_json::Value>,
 }
 
-/// One of Daniel's turns: his own words, and the blocks pasted into it.
+/// One of Daniel's turns: the words he typed, and the blocks he pasted
+/// into it, kept apart for the session record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserTurn {
     /// Words he typed, pasted blocks removed.
     pub own: String,
+    /// Contiguous typed spans separated by removed pasted blocks,
+    /// non-whitespace-only spans in order.
+    pub own_segments: Vec<String>,
     /// Pasted blocks, in order, trimmed and without the tags.
     pub pasted: Vec<String>,
+    /// The whole turn as he sent it, pasted blocks in place without their
+    /// tags, outer blank lines removed with indentation kept. Text he
+    /// pastes is his: an instruction check reads this.
+    pub said: String,
 }
 
 impl UserTurn {
@@ -152,7 +160,7 @@ impl UserTurn {
     }
 }
 
-/// A model-free reading of a transcript (docs/design/scribe/2_design.md §5.8).
+/// A model-free reading of a transcript (docs/design/0-scribe/2_design.md §5.8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Survey {
     /// The first kept message, if the file has one.
@@ -188,14 +196,14 @@ where
     where
         D: serde::Deserializer<'de>,
     {
-        struct V<'a>(std::marker::PhantomData<&'a ()>);
-        impl<'de, 'a> Visitor<'de> for V<'a>
+        struct MaybeStrVisitor<'a>(std::marker::PhantomData<&'a ()>);
+        impl<'de, 'a> Visitor<'de> for MaybeStrVisitor<'a>
         where
             'de: 'a,
         {
             type Value = MaybeStr<'a>;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a string or any other JSON value")
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a string or any other JSON value")
             }
             fn visit_borrowed_str<E>(self, value: &'de str) -> Result<Self::Value, E> {
                 Ok(MaybeStr(Some(Cow::Borrowed(value))))
@@ -233,7 +241,7 @@ where
                 Ok(MaybeStr(None))
             }
         }
-        deserializer.deserialize_any(V(std::marker::PhantomData))
+        deserializer.deserialize_any(MaybeStrVisitor(std::marker::PhantomData))
     }
 }
 
@@ -246,11 +254,11 @@ impl<'de> Deserialize<'de> for LooseBool {
     where
         D: serde::Deserializer<'de>,
     {
-        struct V;
-        impl<'de> Visitor<'de> for V {
+        struct LooseBoolVisitor;
+        impl<'de> Visitor<'de> for LooseBoolVisitor {
             type Value = LooseBool;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a boolean or any other JSON value")
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a boolean or any other JSON value")
             }
             fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
                 Ok(LooseBool(value))
@@ -288,7 +296,7 @@ impl<'de> Deserialize<'de> for LooseBool {
                 Ok(LooseBool(false))
             }
         }
-        deserializer.deserialize_any(V)
+        deserializer.deserialize_any(LooseBoolVisitor)
     }
 }
 
@@ -324,14 +332,14 @@ where
     where
         D: serde::Deserializer<'de>,
     {
-        struct V<'a>(std::marker::PhantomData<&'a ()>);
-        impl<'de, 'a> Visitor<'de> for V<'a>
+        struct RawMessageVisitor<'a>(std::marker::PhantomData<&'a ()>);
+        impl<'de, 'a> Visitor<'de> for RawMessageVisitor<'a>
         where
             'de: 'a,
         {
             type Value = RawMessage<'a>;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a message object or any other JSON value")
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a message object or any other JSON value")
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
                 let mut content = None;
@@ -376,7 +384,7 @@ where
                 Ok(RawMessage { content: None })
             }
         }
-        deserializer.deserialize_any(V(std::marker::PhantomData))
+        deserializer.deserialize_any(RawMessageVisitor(std::marker::PhantomData))
     }
 }
 
@@ -394,14 +402,14 @@ where
     where
         D: serde::Deserializer<'de>,
     {
-        struct V<'a>(std::marker::PhantomData<&'a ()>);
-        impl<'de, 'a> Visitor<'de> for V<'a>
+        struct RawContentVisitor<'a>(std::marker::PhantomData<&'a ()>);
+        impl<'de, 'a> Visitor<'de> for RawContentVisitor<'a>
         where
             'de: 'a,
         {
             type Value = RawContent<'a>;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("message content")
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("message content")
             }
             fn visit_borrowed_str<E>(self, value: &'de str) -> Result<Self::Value, E> {
                 Ok(RawContent::Text(Cow::Borrowed(value)))
@@ -442,7 +450,7 @@ where
                 Ok(RawContent::Other)
             }
         }
-        deserializer.deserialize_any(V(std::marker::PhantomData))
+        deserializer.deserialize_any(RawContentVisitor(std::marker::PhantomData))
     }
 }
 
@@ -459,14 +467,14 @@ where
     where
         D: serde::Deserializer<'de>,
     {
-        struct V<'a>(std::marker::PhantomData<&'a ()>);
-        impl<'de, 'a> Visitor<'de> for V<'a>
+        struct RawBlockVisitor<'a>(std::marker::PhantomData<&'a ()>);
+        impl<'de, 'a> Visitor<'de> for RawBlockVisitor<'a>
         where
             'de: 'a,
         {
             type Value = RawBlock<'a>;
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a content block or any other JSON value")
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a content block or any other JSON value")
             }
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
                 let mut kind: Option<Cow<'_, str>> = None;
@@ -519,7 +527,7 @@ where
                 Ok(RawBlock::Other)
             }
         }
-        deserializer.deserialize_any(V(std::marker::PhantomData))
+        deserializer.deserialize_any(RawBlockVisitor(std::marker::PhantomData))
     }
 }
 
@@ -550,7 +558,7 @@ pub fn predecessors(header: &[u8]) -> Predecessors {
     }
     let mut clear = std::collections::BTreeSet::new();
     let mut launch = Vec::new();
-    for (index, line) in header.split(|b| *b == b'\n').enumerate() {
+    for (index, line) in header.split(|byte| *byte == b'\n').enumerate() {
         if line.is_empty() {
             break;
         }
@@ -633,7 +641,7 @@ fn analyze(bytes: &[u8], with_line_indices: bool, detect_provider: bool) -> Anal
     let mut line_indices = with_line_indices.then(Vec::new);
     let mut cwd: Option<String> = None;
     let mut decided = !detect_provider;
-    for (line_index, line) in bytes.split(|&b| b == b'\n').enumerate() {
+    for (line_index, line) in bytes.split(|&byte| byte == b'\n').enumerate() {
         let raw = match serde_json::from_slice::<RawLine<'_>>(line) {
             Ok(raw) => raw,
             Err(_) => {
@@ -813,14 +821,36 @@ pub fn user_turn(message: &Message) -> Option<UserTurn> {
             text.as_str()
         }
     };
-    let (own, pasted) = split_pasted(words);
-    (!own.is_empty() || !pasted.is_empty()).then_some(UserTurn { own, pasted })
+    let (own, own_segments, pasted) = split_pasted(words);
+    (!own.is_empty() || !pasted.is_empty()).then(|| UserTurn {
+        own,
+        own_segments,
+        pasted,
+        said: unwrap_pasted(words),
+    })
 }
 
 /// Daniel's turns, in transcript order.
 #[must_use]
 pub fn user_turns(messages: &[Message]) -> Vec<UserTurn> {
     messages.iter().filter_map(user_turn).collect()
+}
+
+/// The reply a typed turn answers: the message just before `uuid` in
+/// `messages`, when that message is the assistant's and has text
+/// (docs/design/portrait/2_design.md §1). `messages` is in the order
+/// [`parse`] returns, which keeps the lines that are neither sidechain nor
+/// meta, so a tool call and a tool result are not in it. A line whose text
+/// is empty or only whitespace (`parse` keeps it, since it has a text block)
+/// is no reply either. `None` when `uuid` is not there, is the first message,
+/// follows another message of the user's, or follows such a blank reply. It
+/// never looks further back than that one message.
+#[must_use]
+pub fn reply_before<'a>(messages: &'a [Message], uuid: &str) -> Option<&'a Message> {
+    let at = messages.iter().position(|message| message.uuid == uuid)?;
+    let before = at.checked_sub(1).and_then(|index| messages.get(index))?;
+    let has_text = !before.text().trim().is_empty();
+    (before.role == Speaker::Assistant && has_text).then_some(before)
 }
 
 /// Survey `bytes`. Times come from kept messages; turn counts use the pass's
@@ -838,8 +868,8 @@ fn survey_from(messages: &[Message], len: usize) -> Survey {
         .map(UserTurn::prompt)
         .collect();
     Survey {
-        started: messages.first().map(|m| m.at),
-        ended: messages.last().map(|m| m.at),
+        started: messages.first().map(|message| message.at),
+        ended: messages.last().map(|message| message.at),
         bytes: u64::try_from(len).unwrap_or(u64::MAX),
         user_turns: u32::try_from(turns.len()).unwrap_or(u32::MAX),
         first_prompt: first_turns.first().cloned().unwrap_or_default(),
@@ -864,27 +894,91 @@ fn flatten_cut(text: &str, limit: usize) -> String {
         .collect()
 }
 
-/// A user turn's own words and the blocks pasted into it. An unclosed block
-/// runs to the end of the turn.
-fn split_pasted(text: &str) -> (String, Vec<String>) {
-    let (own, pasted) = split_pasted_raw(text);
-    (own.trim().to_owned(), pasted)
+/// A user turn's own words, contiguous non-pasted spans, and the blocks
+/// pasted into it. An unclosed block runs to the end of the turn. Outer blank
+/// lines are removed, but the indentation of the first and last content lines
+/// is kept, so an indented `#scribe` example stays code for the marker check.
+fn split_pasted(text: &str) -> (String, Vec<String>, Vec<String>) {
+    let (own, own_segments, pasted) = split_pasted_raw(text);
+    (
+        trim_outer_blank_lines(&own).to_owned(),
+        own_segments,
+        pasted,
+    )
+}
+
+/// Outer blank lines removed, keeping the indentation of the first and
+/// last content lines. A global `trim()` would promote a leading indented
+/// `#scribe` example in a paste to column 0 and mark the whole turn, while
+/// [`crate::marker::marks`] excludes indented code.
+fn trim_outer_blank_lines(text: &str) -> &str {
+    let mut start = 0;
+    for line in text.split_inclusive('\n') {
+        if line.trim().is_empty() {
+            start += line.len();
+        } else {
+            break;
+        }
+    }
+    text[start..].trim_end()
+}
+
+/// `text` with each `<pasted_content …>` opening tag and the
+/// `</pasted_content …>` tag that closes its block cut away and the pasted
+/// text left in place, with outer blank lines removed (indentation kept).
+/// Any other text, a closing-looking literal with no block open included,
+/// stays as typed.
+fn unwrap_pasted(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    let mut inside = false;
+    while let Some((kind, range)) = next_paste_tag(rest, inside) {
+        out.push_str(&rest[..range.start]);
+        rest = &rest[range.end..];
+        inside = kind == PasteTag::Open;
+        // The harness puts each tag on its own line: drop the line break it
+        // leaves, so the pasted lines read as typed.
+        if out.ends_with('\n') {
+            rest = rest
+                .strip_prefix("\r\n")
+                .or_else(|| rest.strip_prefix('\n'))
+                .unwrap_or(rest);
+        }
+    }
+    out.push_str(rest);
+    trim_outer_blank_lines(&out).to_owned()
 }
 
 /// [`split_pasted`] with the own words left untrimmed.
-fn split_pasted_raw(text: &str) -> (String, Vec<String>) {
+fn split_pasted_raw(text: &str) -> (String, Vec<String>, Vec<String>) {
     let mut own = String::new();
+    let mut own_segments = Vec::new();
     let mut pasted = Vec::new();
     let mut rest = text;
-    while let Some(open) = rest.find(PASTED_OPEN) {
-        own.push_str(&rest[..open]);
-        let after = &rest[open..];
-        let body_start = after.find('>').map_or(after.len(), |i| i + 1);
-        let body = &after[body_start..];
-        match body.find(PASTED_CLOSE) {
+    let push_own = |slice: &str, own: &mut String, segments: &mut Vec<String>| {
+        own.push_str(slice);
+        if !slice.trim().is_empty() {
+            segments.push(slice.to_owned());
+        }
+    };
+    while let Some((_, open)) = next_paste_tag(rest, false) {
+        push_own(&rest[..open.start], &mut own, &mut own_segments);
+        let body = &rest[open.end..];
+        // A second opening tag inside the block is pasted text; the block
+        // runs to the first closing tag, or to the end of the turn.
+        let mut at = 0;
+        let mut close = None;
+        while let Some((kind, range)) = next_paste_tag(&body[at..], true) {
+            if kind == PasteTag::Close {
+                close = Some(at + range.start..at + range.end);
+                break;
+            }
+            at += range.end;
+        }
+        match close {
             Some(close) => {
-                pasted.push(body[..close].trim().to_owned());
-                rest = &body[close + PASTED_CLOSE.len()..];
+                pasted.push(body[..close.start].trim().to_owned());
+                rest = &body[close.end..];
             }
             None => {
                 pasted.push(body.trim().to_owned());
@@ -892,7 +986,7 @@ fn split_pasted_raw(text: &str) -> (String, Vec<String>) {
             }
         }
     }
-    own.push_str(rest);
-    pasted.retain(|p| !p.is_empty());
-    (own, pasted)
+    push_own(rest, &mut own, &mut own_segments);
+    pasted.retain(|pasted| !pasted.is_empty());
+    (own, own_segments, pasted)
 }

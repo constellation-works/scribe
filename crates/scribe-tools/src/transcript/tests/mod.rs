@@ -1,4 +1,4 @@
-//! Deterministic read accounting for the Claude capture window.
+//! Deterministic checks for transcript provenance and bounded reads.
 
 #![expect(
     clippy::disallowed_types,
@@ -7,3 +7,7 @@
 
 mod antigravity;
 mod claude;
+mod codex;
+mod listing;
+mod reply;
+mod tail;

@@ -84,7 +84,10 @@ pub fn relateds<E: PortError>(
     provider: Provider,
     related: &[Related],
 ) -> crate::Result<Vec<Related>> {
-    if !related.iter().any(|r| r.kind() == RelatedKind::Session) {
+    if !related
+        .iter()
+        .any(|related| related.kind() == RelatedKind::Session)
+    {
         return Ok(related.to_vec());
     }
     let extra = transcript_session_ids(ctx, provider);
@@ -137,7 +140,7 @@ pub fn short_ids<E: PortError>(
         shorts.set_aliases(
             numbers
                 .into_iter()
-                .map(|(id, n)| (id.to_string(), format!("s-{n}"))),
+                .map(|(id, number)| (id.to_string(), format!("s-{number}"))),
         );
     }
     shorts

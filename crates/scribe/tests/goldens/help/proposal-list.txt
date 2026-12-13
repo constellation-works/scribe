@@ -1,4 +1,4 @@
-List every proposal by id and its settlement state
+List proposals, newest first
 
 Usage: scribe proposal list [OPTIONS]
 

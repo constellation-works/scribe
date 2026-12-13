@@ -1,0 +1,340 @@
+//! Read-only store export to a new or empty directory.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use super::Store;
+use crate::codec;
+use crate::driver::{file, sqlite};
+use crate::error::{Error, Result, refusal};
+use crate::repository::{document as document_rows, session};
+use crate::{
+    CONTROL_FILE, ENTRIES_DIR, LEGACY_NOW_REASON, MARKS_FILE, PICKUPS_FILE, PROPOSALS_FILE,
+    RECORD_EXT, SESSIONS_DIR, TAGS_FILE, WriteRefusal,
+};
+
+/// Every session table `scribe export --as jsonl` writes (phase 6), with
+/// its row order.
+const SESSION_EXPORT_TABLES: &[(&str, &str)] = &[
+    ("sessions", "id"),
+    ("segments", "session, n"),
+    ("session_links", "session, position"),
+    ("session_terms", "session, position"),
+    ("codex_cursors", "session"),
+    ("rebuild_checkpoints", "session"),
+];
+
+/// Every document table `scribe export --as jsonl` writes (phase 7), with
+/// its row order.
+const DOC_EXPORT_TABLES: &[(&str, &str)] = &[
+    ("entries", "tag, n"),
+    ("claims", "n"),
+    ("agent_tags", "name"),
+    ("marks", "position"),
+    ("pickups", "position"),
+];
+
+/// The format of `scribe export`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportFormat {
+    /// One file per session, the shape of today's record files, and
+    /// `control.json`.
+    Markdown,
+    /// One line per row, one file per table.
+    Jsonl,
+}
+
+/// What `scribe export` wrote.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExportCounts {
+    /// The files written, relative to the target directory, in order.
+    pub files: Vec<String>,
+    /// Sessions written.
+    pub sessions: usize,
+    /// Entries written.
+    pub entries: usize,
+    /// Claims written.
+    pub claims: usize,
+    /// Audit lines written.
+    pub audit_lines: usize,
+    /// Records that did not read, so were not written.
+    pub skipped: Vec<PathBuf>,
+}
+
+#[derive(serde::Serialize)]
+struct ExportAudit<'a> {
+    format: u32,
+    author: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
+    #[serde(flatten)]
+    record: &'a cw_app::Record,
+}
+
+/// What `scribe export --as jsonl` read from `scribe.db`, with which record
+/// kinds already live there.
+#[derive(Default)]
+struct DbExport {
+    /// Whether the session tables live in `scribe.db`.
+    sessions_moved: bool,
+    /// Whether the document tables live in `scribe.db`.
+    docs_moved: bool,
+    /// Rows from whichever kinds live in `scribe.db`, in table then row order.
+    rows: Vec<(&'static str, serde_json::Value)>,
+}
+
+impl Store {
+    /// `scribe export`: write every record to `target`, a directory that is
+    /// missing or empty, created owner-only. Reads the store only: no lock,
+    /// no store write (STD-01 R31).
+    ///
+    /// # Errors
+    ///
+    /// `export_target_exists` for a directory with anything in it;
+    /// `store_corrupt` for a file store whose records never moved into
+    /// `scribe.db`; I/O and store failures.
+    pub fn export(&self, target: &Path, as_format: ExportFormat) -> Result<ExportCounts> {
+        let mut out = ExportCounts::default();
+        let rows = match as_format {
+            ExportFormat::Markdown => None,
+            ExportFormat::Jsonl if !file::inspect_root(&self.root)? => Some(Vec::new()),
+            ExportFormat::Jsonl => {
+                let db = read_export(&self.root, SESSION_EXPORT_TABLES, DOC_EXPORT_TABLES)?;
+                if !db.sessions_moved || !db.docs_moved {
+                    self.read().context().refuse_missing_database()?;
+                }
+                self.read().context().check_stamp()?;
+                Some(db.rows)
+            }
+        };
+        let audit = cw_app::AuditLog::new(self.audit_root()?);
+        let records = audit
+            .read(cw_app::Cap::bytes(1024 * 1024 * 1024))
+            .map_err(|error| Error::from_audit(&audit.path(), error))?;
+        let mut log = Vec::new();
+        for record in records {
+            let record = match record {
+                Ok(record) => record,
+                Err(cw_app::Error::Corrupt { path, line, .. }) => {
+                    let mut location = path.into_os_string();
+                    location.push(format!(":{line}"));
+                    out.skipped.push(location.into());
+                    continue;
+                }
+                Err(error) => return Err(Error::from_audit(&audit.path(), error)),
+            };
+            let row = ExportAudit {
+                format: cw_app::audit::FORMAT,
+                author: record.self_reported_actor.as_deref(),
+                reason: legacy_now_reason(&record),
+                record: &record,
+            };
+            serde_json::to_writer(&mut log, &row)
+                .map_err(|error| Error::corrupt(audit.path(), error))?;
+            log.push(b'\n');
+            out.audit_lines += 1;
+        }
+        prepare_target(target)?;
+        let mut files = Vec::new();
+        let mut write = |rel: String, bytes: &[u8]| -> Result<()> {
+            let path = target.join(&rel);
+            let mut dir = target.to_path_buf();
+            for part in Path::new(&rel)
+                .parent()
+                .into_iter()
+                .flat_map(Path::components)
+            {
+                dir.push(part);
+                if !cw_fs::inspect_dir(&dir)? {
+                    cw_fs::create_private_dir(&dir)?;
+                }
+            }
+            cw_fs::write_atomic(&path, bytes)?;
+            files.push(rel);
+            Ok(())
+        };
+        match rows {
+            Some(rows) => {
+                let mut tables: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
+                for (table, row) in rows {
+                    let line = tables.entry(table).or_default();
+                    serde_json::to_writer(&mut *line, &row).map_err(|error| {
+                        Error::corrupt(target, format!("a row does not encode: {error}"))
+                    })?;
+                    line.push(b'\n');
+                }
+                let lines = |name: &str| {
+                    tables.get(name).map_or(0, |bytes| {
+                        bytes.iter().filter(|count| **count == b'\n').count()
+                    })
+                };
+                out.sessions = lines("sessions");
+                out.entries = lines("entries");
+                out.claims = lines("claims");
+                for (table, bytes) in tables {
+                    write(format!("{table}.jsonl"), &bytes)?;
+                }
+            }
+            None => {
+                let loaded = self.read().sessions().loaded()?;
+                let mut records = loaded.records;
+                records.sort_by(|left, right| {
+                    left.started
+                        .cmp(&right.started)
+                        .then_with(|| left.id.cmp(&right.id))
+                });
+                for record in &records {
+                    let rel = format!(
+                        "{SESSIONS_DIR}/{:04}/{:02}/{}{RECORD_EXT}",
+                        record.started.year(),
+                        u8::from(record.started.month()),
+                        record.id
+                    );
+                    let bytes = codec::encode_session(&target.join(&rel), record)?;
+                    write(rel, &bytes)?;
+                }
+                let path = target.join(CONTROL_FILE);
+                write(
+                    CONTROL_FILE.to_owned(),
+                    &codec::encode_control(&path, &loaded.control)?,
+                )?;
+                out.sessions = records.len();
+                out.skipped
+                    .extend(loaded.skipped.into_iter().map(|(_, skipped)| skipped.path));
+                self.export_documents(target, &mut write, &mut out)?;
+            }
+        }
+        if as_format == ExportFormat::Markdown || !log.is_empty() {
+            write(cw_app::audit::FILE.to_owned(), &log)?;
+        }
+        out.files = files;
+        Ok(out)
+    }
+
+    /// `scribe export --as markdown` of the documents: one file per entry,
+    /// `proposals.json`, `tags.json`, `marks.json`, `pickups.json` and
+    /// `audit.jsonl`, at the current format: a copy to read and keep, which
+    /// no build reads back as a store.
+    fn export_documents(
+        &self,
+        target: &Path,
+        write: &mut dyn FnMut(String, &[u8]) -> Result<()>,
+        out: &mut ExportCounts,
+    ) -> Result<()> {
+        let read = self.read();
+        let (mut entries, skipped) = read.entries().all()?;
+        entries.sort_by(|left, right| left.id.cmp(&right.id));
+        for entry in &entries {
+            let rel = format!(
+                "{ENTRIES_DIR}/{}/{}{RECORD_EXT}",
+                entry.tag.as_str(),
+                entry.id
+            );
+            let bytes = codec::encode_entry(&target.join(&rel), entry)?;
+            write(rel, &bytes)?;
+        }
+        out.entries = entries.len();
+        out.skipped
+            .extend(skipped.into_iter().map(|skipped| skipped.path));
+        let proposals = read.proposals().all()?;
+        let path = target.join(PROPOSALS_FILE);
+        write(
+            PROPOSALS_FILE.to_owned(),
+            &codec::encode_proposals(&path, &proposals)?,
+        )?;
+        out.claims = proposals.len();
+        let path = target.join(TAGS_FILE);
+        write(
+            TAGS_FILE.to_owned(),
+            &codec::encode_tags(&path, &read.tags().all()?)?,
+        )?;
+        let path = target.join(MARKS_FILE);
+        write(
+            MARKS_FILE.to_owned(),
+            &codec::encode_marks(&path, &read.marks().all()?)?,
+        )?;
+        let path = target.join(PICKUPS_FILE);
+        write(
+            PICKUPS_FILE.to_owned(),
+            &codec::encode_pickups(&path, &read.pickups().all()?)?,
+        )?;
+        Ok(())
+    }
+}
+
+fn legacy_now_reason(record: &cw_app::Record) -> Option<&'static str> {
+    let code = record.target.as_deref()?.strip_prefix("store:memory:")?;
+    (record.command == "store migrate"
+        && record.status == cw_app::Status::Success
+        && code == LEGACY_NOW_REASON)
+        .then_some(LEGACY_NOW_REASON)
+}
+
+/// Create `target` owner-only, or accept it empty.
+///
+/// A non-empty or non-directory target is refused here
+/// (`export_target_exists`), not in the admin app: it is the precondition
+/// of the store's own filesystem write, and only the store touches the
+/// filesystem. It is one of the store's documented exceptions to holding
+/// no rule (ARCHITECTURE.md).
+fn prepare_target(target: &Path) -> Result<()> {
+    match file::symlink_metadata(target)? {
+        None => {
+            if let Some(parent) = target.parent().filter(|path| !path.as_os_str().is_empty()) {
+                file::create_dir_all(parent)?;
+            }
+            Ok(cw_fs::create_private_dir(target)?)
+        }
+        Some(meta) if meta.is_dir() => {
+            if file::dir_is_non_empty(target)? {
+                return Err(refusal(
+                    WriteRefusal::ExportTargetExists,
+                    format!(
+                        "{} is not empty; export into a new or empty directory",
+                        target.display()
+                    ),
+                ));
+            }
+            Ok(())
+        }
+        Some(_) => Err(refusal(
+            WriteRefusal::ExportTargetExists,
+            format!("{} exists and is not a directory", target.display()),
+        )),
+    }
+}
+
+/// Read every moved table's rows for `scribe export --as jsonl`, read-only.
+fn read_export(
+    root: &Path,
+    session_tables: &[(&'static str, &str)],
+    doc_tables: &[(&'static str, &str)],
+) -> Result<DbExport> {
+    let (found, _) = sqlite::read(root, |conn, version, path| {
+        let sessions_moved =
+            session::moved(conn, version).map_err(|error| sqlite::db_error("read", path, error))?;
+        let docs_moved = document_rows::moved(conn, version)
+            .map_err(|error| sqlite::db_error("read", path, error))?;
+        let mut rows = Vec::new();
+        if sessions_moved {
+            rows.extend(session::export_rows(conn, version, path, session_tables)?);
+        }
+        if docs_moved {
+            rows.extend(session::export_rows(conn, version, path, doc_tables)?);
+        }
+        if version >= 9 {
+            let tables = [
+                ("groups", "id"),
+                ("group_seats", "group_id, name"),
+                ("group_members", "position"),
+            ];
+            rows.extend(session::export_rows(conn, version, path, &tables)?);
+        }
+        Ok(DbExport {
+            sessions_moved,
+            docs_moved,
+            rows,
+        })
+    })?;
+    Ok(found)
+}

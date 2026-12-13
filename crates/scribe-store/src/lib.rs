@@ -1,40 +1,21 @@
 //! Persistence: the scribe store (`scribe.db` and the memory files) and
 //! everything that touches disk.
 //!
-//! The record shapes are this crate's `contracts/` (`entry`, `tag`,
+//! The record shapes are this crate's `contract/` (`entry`, `tag`,
 //! `session`, `proposal`, `record`, …), with no I/O, and the rules over
 //! them are scribe-core's apps; this crate is the only one
 //! that reads or writes the data root, so a second backend replaces this
 //! crate and nothing else. `scribe-core` re-exports it as its `store`
 //! module. It is split by responsibility:
 //!
-//! - this file, the [`Store`] facade: open the root, its layout and the
-//!   listing's skipped records;
-//! - `db/`: `scribe.db`, the SQLite database of every record kind
-//!   (2_design.md §15.7), opened, configured and migrated through `cw-sqlite`,
-//!   its row access, and the storage mechanism under it; the only user of
-//!   `cw-sqlite` and its re-exported `rusqlite`:
-//!   - `db/codec`: the current format's documents, as the export, the memory
-//!     files and rebuild checkpoints hold them, and the row checks;
-//!   - `db/import`: the file store's archives in `scribe.db`, imported once
-//!     and erased from by `forget` (phase 8);
-//!   - `db/write`: a store write as one `scribe.db` transaction, and the archive
-//!     import;
-//!   - `db/locks`: the session and Codex-ingestion locks and rebuild
-//!     checkpoints;
-//!   - `db/files`: the store's use of `cw-fs` (caps, the root link),
-//!     mechanism only;
-//!   - `db/documents`: the documents as a whole: whether they moved in, the
-//!     format stamps, the first write's import and their part of `scribe
-//!     export`;
-//! - `repository/`: one repository per record (entries, sessions,
-//!   proposals, tags, groups, memory, messages, marks, pickups), each
-//!   with the reads and writes under it, and `ids`, the id resolution they
-//!   share.
-//! - `contracts/`: the record shapes, with no database or repository
-//!   access (empty until step 5 moves them in).
+//! - `store/` holds the public facade, transaction coordination and export.
+//! - `legacy/` handles file-store import, refusal and archive erasure.
+//! - `repository/` holds the handles, queries and row mapping for each record.
+//! - `codec/` converts records and bytes.
+//! - `driver/` supplies the file and SQLite mechanisms.
+//! - `contract/` defines the record shapes.
 //!
-//! The layout (docs/design/scribe/2_design.md §3, §15.7):
+//! The layout (docs/design/0-scribe/2_design.md §3, §15.7):
 //!
 //! ```text
 //! <root>/config.toml                        read-only to scribe
@@ -62,277 +43,91 @@
 #![deny(clippy::print_stderr, clippy::print_stdout)]
 #![cfg_attr(test, allow(clippy::expect_used, clippy::unwrap_used))]
 
-mod contracts;
-mod db;
+mod codec;
+mod contract;
 pub mod digest;
+mod driver;
 pub mod error;
 #[cfg(any(test, feature = "test-support"))]
-pub mod fixtures;
+pub mod fixture;
+mod legacy;
 mod redact;
 pub mod repository;
-#[cfg(feature = "test-support")]
-mod seed;
+mod store;
 
 /// The session shapes (the store's contracts) and the log check the store
-/// applies to every record it reads or writes (`db/log.rs`), at one path:
+/// applies to every record it reads or writes (`codec/log.rs`), at one path:
 /// `scribe_store::session::SessionRecord`, `scribe_store::session::check_log`.
 pub mod session {
-    pub use crate::contracts::session::*;
-    pub use crate::db::log::{LogError, check_log};
+    pub use crate::codec::log::{LogError, check_log};
+    pub use crate::contract::session::*;
 }
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
-use std::path::{Path, PathBuf};
-use std::time::Duration;
-
-use contracts::tag;
-// The group shapes at the path the store's code names them by.
-use contracts::group;
-// The message shapes at the path the store's code names them by.
-use contracts::message;
-// The proposal shapes at the path the store's code names them by.
-use contracts::proposal;
-// The domain at the paths this code had as scribe-core's `store` module.
-#[cfg(test)]
-use crate as store;
-use crate::db::files;
-use crate::entry::{ContentFrom, EntryStatus, Instruction, Speaker};
-use crate::entry::{Entry, EntryFilter, EntryId};
-use crate::record::{Author, AuthorKind, Label, Project, Related, RelatedKind};
-use crate::session::{
-    ControlState, LinkType, SessionError, SessionId, SessionRecord, SessionStatus,
+pub use contract::action::Pickup;
+pub(crate) use contract::entry::{
+    ContentFrom, Entry, EntryFilter, EntryId, EntryStatus, Instruction, Speaker,
 };
-// The domain names the redaction tests (`tests/redact.rs`) and their
-// shared fixtures (`testing/redact.rs`) reach at the crate root, as they did
-// in the domain.
-#[cfg(any(test, feature = "test-support"))]
-use crate::entry::{AnswerIn, Decision, ItemAnswer, ItemClosure, OpenItem, Outcome, OutcomeState};
 #[cfg(test)]
-use crate::entry::{Window, WindowTurn};
-// The session tests (`contracts/tests/session.rs`) name it at the root, as
-// they did in the domain.
-#[cfg(any(test, feature = "test-support"))]
-use crate::record::AuthorName;
-#[cfg(test)]
-use crate::session::ShortIds;
-
-pub use contracts::action::Pickup;
-pub use contracts::group::number as group_number;
-pub use contracts::group::{ClaudeSeen, Group, LastGroup, NewGroup, Seat, SeatHold};
-pub use contracts::mark::{AGENT_HANDOFF, MAX_ATTEMPTS, MODEL_FAILED, MarkRecord, MarkState};
-pub use contracts::memory::{
-    MemoryContext, Milestone, MilestoneFront, NowFront, NowItem, NowKind, Pending, PendingContext,
-    ProfileView, Raised, Refusal, SLUG_CHARS, Stem, TEXT_CHARS, TITLE_CHARS,
+pub(crate) use contract::entry::{Window, WindowTurn};
+pub use contract::group::number as group_number;
+pub use contract::group::{ClaudeSeen, Group, LastGroup, NewGroup, Seat, SeatHold};
+pub use contract::mark::{AGENT_HANDOFF, MAX_ATTEMPTS, MODEL_FAILED, MarkRecord, MarkState};
+pub use contract::memory::{
+    CloseOutcome, MemoryContext, Milestone, MilestoneFront, NowClosed, NowFront, NowItem, NowKind,
+    Pending, PendingContext, ProfileView, Raised, Refusal, SLUG_CHARS, Stem, TEXT_CHARS,
+    TITLE_CHARS,
 };
-pub use contracts::message::{MessageMatch, MessageSearch, NewMessage};
-pub use contracts::proposal::{
+pub use contract::message::{MessageMatch, MessageSearch, NewMessage, StoredTurn};
+pub use contract::proposal::{
     Admitted, CONTEXT_CHARS, CONTEXT_SENTENCES, ClosedReason, EntryCandidate,
     INSTRUCTED_SAID_PREFIX, Proposal, ProposalError, ProposalId, ProposalKind, ProposalState,
     Quote, SUBJECT_CHARS,
 };
-pub use contracts::tag::{
+pub(crate) use contract::record::{Author, AuthorKind, Label, Project, Related, RelatedKind};
+#[cfg(test)]
+pub(crate) use contract::session::ShortIds;
+pub(crate) use contract::session::{
+    ControlState, LinkType, SessionError, SessionId, SessionRecord, SessionStatus,
+};
+pub use contract::tag::{
     ActionTag, CAPTURE_TEXT_CHARS, CaptureFrom, CaptureRoute, CaptureRules, FINDING_TAG, Rule,
     RuleOrigin, StoreTag, TagDef, TagError, TagTable,
 };
+pub(crate) use contract::{group, message, proposal, tag};
 pub(crate) use cw_app::audit::FILE as AUDIT_FILE;
-pub use db::documents::{ExportCounts, ExportFormat};
-pub use db::locks::SessionLock;
-pub use db::write::{ImportFacts, Imported};
-pub use db::{ClaudeCapturePosition, ClaudeGroupCapture, DB_FILE};
-pub use error::{Error, Result, WriteRefusal, forgotten_refusal, refusal};
+pub(crate) use driver::file::{
+    CONFIG_FILE, CONTROL_FILE, ENTRIES_DIR, MARKS_FILE, MEMORY_DIR, PICKUPS_FILE, PROPOSALS_FILE,
+    RECORD_EXT, SESSIONS_DIR, TAGS_FILE,
+};
+pub use driver::sqlite::DB_FILE;
+pub use error::{Error, Result, Skipped, WriteRefusal, forgotten_refusal, refusal};
+pub use legacy::import::{ImportFacts, Imported};
 pub use provider::Provider;
 pub use redact::{MIN_SECRET_CHARS, REDACTED_FIELDS, Redactor};
-pub use repository::entries::EntryList;
+pub use repository::entry::EntryList;
+pub use repository::group::{ClaudeCapturePosition, ClaudeGroupCapture};
 pub use repository::memory::{
-    MILESTONES_DIR, MemoryShown, MemoryStep, MemoryView, MemoryWritten, NOW_DIR, PROFILE_FILE,
-    ProfileRevision,
+    LEGACY_NOW_REASON, MILESTONES_DIR, MemoryShown, MemoryStep, MemoryView, MemoryWritten, NOW_DIR,
+    PORTRAIT_FILE, PROFILE_FILE, ProfileRevision,
 };
 pub use repository::memory::{bare, not_found};
-pub use repository::sessions::{LoadedSessions, SessionErasure, SessionForget, SessionRow};
-pub use repository::{Snapshot, Tx};
+pub use repository::session::{
+    LoadedSessions, SessionErasure, SessionForget, SessionLock, SessionRow,
+};
+pub use store::{ExportCounts, ExportFormat, Snapshot, Store, Tx};
 // The entry and handoff shapes, as modules: callers name them by path
 // (`scribe_store::entry::Entry`, `scribe_store::handoff::MAX_CHARS`).
-pub use contracts::{entry, handoff, provider, record};
+pub use contract::{entry, handoff, provider, record};
 
-/// The configuration file's name under the data directory.
-pub(crate) const CONFIG_FILE: &str = "config.toml";
-/// The entries directory's name under the data directory.
-pub(crate) const ENTRIES_DIR: &str = "entries";
-/// The session records directory's name under the data directory.
-pub(crate) const SESSIONS_DIR: &str = "sessions";
-/// The memory directory's name under the data directory.
-pub(crate) const MEMORY_DIR: &str = "memory";
-/// The control document's name under the data directory.
-pub(crate) const CONTROL_FILE: &str = "control.json";
-/// The proposals document's name under the data directory.
-pub(crate) const PROPOSALS_FILE: &str = "proposals.json";
-/// The store tags' stamp file.
-pub(crate) const TAGS_FILE: &str = "tags.json";
-/// Consumers' pickups of action entries, from format 8.
-pub(crate) const PICKUPS_FILE: &str = "pickups.json";
-/// Each `#scribe` annotation marker's outcome, from format 22
-/// (2_design.md §14.5).
-pub(crate) const MARKS_FILE: &str = "marks.json";
-
-/// The legacy issue records' directory: a file store kind removed in
-/// phase 2, refused like the rest of a file store.
-const ISSUES_DIR: &str = "issues";
-
-/// A record file's extension.
-const RECORD_EXT: &str = ".md";
-
-/// How long a writer waits for another writer before refusing (STD-03 R7):
-/// `cw-sqlite`'s lock wait on `scribe.db`, and the per-session locks' wait.
-pub(crate) const DEFAULT_LOCK_WAIT: Duration = Duration::from_secs(10);
-
-/// The shortest prefix accepted for id resolution, in characters.
-pub(crate) const MIN_PREFIX: usize = crate::session::MIN_ID_PREFIX;
-
-/// The most candidates an `id_ambiguous` refusal names.
-pub(crate) const MAX_CANDIDATES: usize = 10;
-
-/// A record file a listing left out because it did not parse.
-#[derive(Debug)]
-pub struct Skipped {
-    /// The file.
-    pub path: PathBuf,
-    /// Why: always [`Error::Corrupt`], which names the file.
-    pub error: Error,
-}
-
-/// A scribe store rooted at one data directory.
-#[derive(Clone, Debug)]
-pub struct Store {
-    root: PathBuf,
-    lock_wait: Duration,
-}
-
-impl Store {
-    /// The kit log shares the store root, including when the root itself is a link.
-    ///
-    /// # Errors
-    ///
-    /// Returns the I/O error if the root cannot be resolved.
-    pub fn audit_root(&self) -> Result<PathBuf> {
-        Ok(db::files::resolve_root(&self.root)?.unwrap_or_else(|| self.root.clone()))
-    }
-
-    /// A store at `root`. Performs no I/O. The caller resolves `root`
-    /// (STD-02 R3): this crate never reads the environment or the home
-    /// directory.
-    pub fn open(root: impl Into<PathBuf>) -> Self {
-        Self {
-            root: root.into(),
-            lock_wait: DEFAULT_LOCK_WAIT,
-        }
-    }
-
-    /// Override how long a writer waits for the lock.
-    #[must_use]
-    pub fn with_lock_wait(mut self, wait: Duration) -> Self {
-        self.lock_wait = wait;
-        self
-    }
-
-    /// The data directory.
-    #[must_use]
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    fn prepare_dir(&self, dir: &Path) -> Result<()> {
-        if !files::inspect_root(dir)? {
-            cw_fs::create_private_dir(dir)?;
-        }
-        Ok(())
-    }
-
-    fn prepare_subdir(&self, dir: &Path) -> Result<()> {
-        if !cw_fs::inspect_dir(dir)? {
-            cw_fs::create_private_dir(dir)?;
-        }
-        Ok(())
-    }
-
-    fn root_exists(&self) -> Result<bool> {
-        files::inspect_root(&self.root)
-    }
-}
-
-/// Names that can be records: not hidden. A writer stages its temporary file
-/// as a dot-file beside the target, and an editor leaves swap files the
-/// same way; neither is a record.
-fn visible(names: Vec<String>) -> impl Iterator<Item = String> {
-    names.into_iter().filter(|n| !n.starts_with('.'))
-}
-
-/// The index in `ids` of `input`: the id equal to it, else the one id it is
-/// a prefix of (at least [`MIN_PREFIX`] characters). `None` means nothing
-/// matched; the caller builds its noun's not-found error, which names the id
-/// and the place searched (STD-02 R26).
-///
-/// # Errors
-///
-/// `usage_error` when `input` is not an id and is shorter than
-/// [`MIN_PREFIX`] characters; `id_ambiguous` listing the candidates when
-/// several ids match.
-pub(crate) fn resolve_id_index(input: &str, ids: &[String]) -> Result<Option<usize>> {
-    if let Some(i) = ids.iter().position(|id| id == input) {
-        return Ok(Some(i));
-    }
-    if input.chars().count() < MIN_PREFIX {
-        return Err(refusal(
-            WriteRefusal::InvalidId,
-            format!(
-                "'{input}' is not an id and too short to be a prefix; give an id or a unique prefix of at least four characters"
-            ),
-        ));
-    }
-    let matches: Vec<usize> = ids
-        .iter()
-        .enumerate()
-        .filter(|(_, id)| id.starts_with(input))
-        .map(|(i, _)| i)
-        .collect();
-    match matches.as_slice() {
-        [i] => Ok(Some(*i)),
-        [] => Ok(None),
-        _ => Err(ambiguous_id(
-            input,
-            matches.iter().map(|i| ids[*i].as_str()),
-        )),
-    }
-}
-
-/// The id in `ids` that `input` names: exact, else a unique prefix of at
-/// least [`MIN_PREFIX`] characters. `None` when none does, so the caller can
-/// report its own noun's not-found with the place it searched.
-///
-/// # Errors
-///
-/// `usage_error` for an input shorter than [`MIN_PREFIX`] that is not an id;
-/// `id_ambiguous` when several ids match.
-pub(crate) fn resolve_prefix(input: &str, ids: &[String]) -> Result<Option<String>> {
-    Ok(resolve_id_index(input, ids)?.map(|i| ids[i].clone()))
-}
-
-fn ambiguous_id<'a>(input: &str, candidates: impl Iterator<Item = &'a str>) -> Error {
-    let mut candidates: Vec<&str> = candidates.collect();
-    candidates.sort_unstable();
-    let more = candidates.len().saturating_sub(MAX_CANDIDATES);
-    candidates.truncate(MAX_CANDIDATES);
-    let mut message = format!(
-        "id prefix '{input}' is ambiguous; candidates: {}",
-        candidates.join(", ")
-    );
-    if more > 0 {
-        message.push_str(&format!(" and {more} more"));
-    }
-    message.push_str("; give more characters of the id");
-    refusal(WriteRefusal::IdAmbiguous, message)
-}
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use contract::entry::{
+    AnswerIn, Decision, ItemAnswer, ItemClosure, OpenItem, Outcome, OutcomeState,
+};
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use contract::record::AuthorName;
 
 #[cfg(test)]
 mod tests;

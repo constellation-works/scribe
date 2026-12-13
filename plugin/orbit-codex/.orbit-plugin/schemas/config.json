@@ -26,6 +26,11 @@
       "minLength": 1,
       "description": "Orbit crew used to summarize a group."
     },
+    "portrait_crew": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Orbit crew that reads the portrait's sample. Defaults to sonnet."
+    },
     "profile_refresh_crew": {
       "type": "string",
       "minLength": 1,

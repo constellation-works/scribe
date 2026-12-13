@@ -1,6 +1,14 @@
+---
+type: guide
+summary: How to prepare, tag, verify, and promote a scribe release, publish @orbit-tools/scribe to npm, and handle hotfixes.
+created_date: 2026-11-29
+updated_date: 2026-12-10
+last_validated: 2026-12-10
+---
+
 # Releasing scribe
 
-How to cut a scribe release. Release preparation (steps 1–6) is ordinary work an authorized task can do. Tagging, publishing and promoting to `main` (steps 7–10) belong to Daniel alone; an agent never runs them.
+How to cut a scribe release. Release preparation (steps 1–6) is ordinary work an authorized task can do. Tagging, publishing and promoting to `main` (steps 7–10) and [publishing to npm](#publish-to-npm) belong to Daniel alone; an agent never runs them.
 
 ## Branches
 
@@ -10,13 +18,13 @@ How to cut a scribe release. Release preparation (steps 1–6) is ordinary work 
 
 ## Versioning
 
-Pre-1.0 semver, `0.<minor>.<patch>`. A breaking change bumps minor (`0.3.1 → 0.4.0`); anything else bumps patch (`0.3.0 → 0.3.1`). The first release is `0.3.0`, the version already in `Cargo.toml`.
+Pre-1.0 semver, `0.<minor>.<patch>`. A breaking change bumps minor (`0.3.1 → 0.4.0`); anything else bumps patch (`0.3.0 → 0.3.1`). The first release was `0.3.0`; the current workspace version is in `Cargo.toml`.
 
 **Breaking:**
 
 - Removing or renaming a CLI command, flag or possible value.
 - Changing a `--json` field, the list envelope, or the piped output shape: the tab-separated lines the default `--format auto` writes when stdout is not a terminal ([STD-01 §R9](docs/standards/STD-01-cli-surface/STD-01.md), and [§R10](docs/standards/STD-01-cli-surface/STD-01.md) for machine output).
-- A store format or SQLite migration that an older build cannot read (`FORMAT` in [db/codec.rs](crates/scribe-store/src/db/codec.rs), or a migration in [db/mod.rs](crates/scribe-store/src/db/mod.rs)).
+- A store format or SQLite migration that an older build cannot read (`FORMAT` in [codec/mod.rs](crates/scribe-store/src/codec/mod.rs), or a migration in [driver/sqlite/schema/](crates/scribe-store/src/driver/sqlite/schema/mod.rs)).
 - A change to the plugin hook payload, the Orbit plugin tool schemas under `plugin/`, or the CLI calls they make, that an installed older plugin cannot absorb.
 - Rejecting a `config.toml` key or value that was valid before.
 - Removing a shipped tag, skill or Orbit routine.
@@ -39,9 +47,9 @@ Use the last tag whose version files match it. Wait until in-flight feature work
 
 Task work never edits `CHANGELOG.md` ([AGENTS.md](AGENTS.md)). A release-preparation task Daniel authorizes (tagged `release`, titled `Prepare … v<X.Y.Z>`) compiles it:
 
-- Rename the content of `## Unreleased` into `## <X.Y.Z>` and keep an empty `## Unreleased` heading above it.
-- Under it, `### Breaking Changes` (minor bumps and the first release; one bullet each, with the migration as a phrase) and `### Highlights` (3 to 6 user-facing items).
-- It is a short consumer-facing note, not a commit log. Cite task IDs as pointers.
+- Rename the content of `## Unreleased` into `## <X.Y.Z> - <YYYY-MM-DD>` (the planned tag date) and keep an empty `## Unreleased` heading above it (STD-09 §R18).
+- Under it, `### Breaking` (minor bumps and the first release; one line each, ending in its migration as `X -> do Y`, STD-09 §R19) and `### Highlights` (3 to 6 user-facing items). Sections released before 0.4.0 keep their older headings.
+- It is a short consumer-facing note, not a commit log. Entries carry no tracker ids: the project site's build refuses a page that has one, so keep them out of headings, lists and prose.
 - Released sections are frozen; never reflow them.
 
 ### 3. Align versions
@@ -52,20 +60,23 @@ Task work never edits `CHANGELOG.md` ([AGENTS.md](AGENTS.md)). A release-prepara
 |---|---|
 | `Cargo.toml` | `[workspace.package].version` |
 | `Cargo.lock` | the four `scribe*` packages; run `cargo update --workspace`, which must move no third-party crate |
+| `npm/package.json` | `version`; it names the release tag the npm package downloads from |
 | `plugin/antigravity/plugin.json` | `version` |
 | `plugin/claude-code/.claude-plugin/plugin.json` | `version` |
 | `plugin/codex/plugin.json` | `version` |
 | `plugin/.claude-plugin/marketplace.json` | the plugin entry's `version` |
 | `plugin/.orbit-plugin/plugin.yaml` | `version` |
-| `plugin/orbit-codex/.orbit-plugin/plugin.yaml` | `version` (generated; see `scripts/sync-orbit-packages.py`) |
+| `plugin/orbit-codex/.orbit-plugin/plugin.yaml` | `version` (generated; see `scripts/sync-orbit-package.py`) |
 
 Check for drift before committing:
 
 ```sh
-python3 scripts/check-release-versions.py
+python3 scripts/check-release-version.py
 ```
 
-The gate compares each version in the Cargo.lock and manifest rows above with `[workspace.package].version` for exact equality. It prints `release-versions: ok` only when every one matches. A missing key, an unreadable file, a different value or a prefix match such as `0.3.01` fails, and the diagnostic names the file or lockfile package. Its regression cases are in `scripts/tests/check-release-versions.sh`.
+The gate compares each version in the Cargo.lock and manifest rows above with `[workspace.package].version` for exact equality. It prints `release-versions: ok` only when every one matches. A missing key, an unreadable file, a different value or a prefix match such as `0.3.01` fails, and the diagnostic names the file or lockfile package. Its regression cases are in `scripts/tests/check-release-version.sh`. `make ci-fast` runs both.
+
+`plugin/orbit-tool-sets.yaml` records the Orbit plugin's tool contract for each version: the tool names, each tool's declaration (every field but `name` and `description`; for `input_schema` and `output_schema`, the `$ref` and the SHA-256 of the parsed JSON schema it names) and the tool names its jobs and activities call. A task that changes that contract, including a tool's schema document, bumps the version in every file above and adds an entry for the new version; the plugin tests (`make test`) fail when the manifest's tool contract differs from the entry for its version. Before release, fetch all tags and run `cargo test --locked -p scribe --test plugin released_tool_sets_match_tagged_packages -- --ignored` (the test is ignored in a plain run, which reports it skipped); CI and the release build run this check against both packages in each release tag. Never edit the entry of a released version. Without the bump, an installed plugin of that version looks current while its routines call tools the updated binary no longer serves, or serves with another schema.
 
 Leave other `0.X.Y` strings alone.
 
@@ -156,9 +167,9 @@ Review and publish the draft release the tag workflow created. Do not create the
 
   The draft-state check and authenticated download ensure this inspects the unpublished release assets. Any missing pair, mismatch or difference from the tagged installer stops the check. After publishing, the verified README install path may be used as an optional smoke check for only the current machine's target; it does not replace the four-pair draft check.
 
-Replace the generated notes with the compiled `## <X.Y.Z>` section of `CHANGELOG.md`, then publish. The README Quick start installs from this release, so publish before announcing.
+Replace the generated notes with the compiled `## <X.Y.Z> - <YYYY-MM-DD>` section of `CHANGELOG.md`, then publish. The README Quick start installs from this release, so publish before announcing.
 
-The release carries only these binaries. An npm package and a Homebrew formula are deferred; until they ship, `install.sh` and `make install` are the install routes.
+The release carries only these binaries and the installer. The npm package downloads them from the published release; publish it afterwards, as in [Publish to npm](#publish-to-npm). A Homebrew formula is deferred.
 
 ### 9. Promote to `main` (Daniel only)
 
@@ -195,6 +206,103 @@ make install && make update-plugins
 ```
 
 Restart each harness afterwards.
+
+## Publish to npm
+
+`@orbit-tools/scribe` ([npm/](npm/README.md)) is a proxy: it carries no binary. Its postinstall downloads `scribe-<target>` and `scribe-<target>.sha256` from the GitHub Release whose tag is `v` plus the package version, and installs the binary only when the digest matches. A package version therefore installs that release and no other. Publication is Daniel's; no workflow publishes, and an agent never runs `npm publish`.
+
+You need publish rights on the `@orbit-tools` npm scope and its one-time password. The manifest sets `publishConfig.access` to `public`, which a scoped package needs. npm versions are immutable.
+
+Each step follows the previous one.
+
+### 1. Align versions on the reviewed commit
+
+Use a clean checkout of the release's tagged commit. It carries `npm/` and a workspace version equal to the release's; the tags from `v0.4.0` on do, and the `v0.3.0` tag predates `npm/`.
+
+```sh
+git status --short                        # prints nothing
+python3 scripts/check-release-version.py # includes npm/package.json
+```
+
+### 2. Verify the published release and its checksums
+
+The release for the package's exact version must be public, not a draft, with all four binaries and their sidecars. npm must never be ahead of its release. From the repository root:
+
+```sh
+(
+  set -eu
+  tag="v$(node -p 'require("./npm/package.json").version')"
+  assets_dir=$(mktemp -d)
+  trap 'rm -r "$assets_dir"' EXIT
+
+  draft=$(gh release view "$tag" --repo constellation-works/scribe --json isDraft --jq .isDraft)
+  test "$draft" = false
+  gh release download "$tag" --repo constellation-works/scribe --dir "$assets_dir"
+
+  if command -v sha256sum >/dev/null 2>&1; then
+    checksum() { sha256sum; }
+  else
+    checksum() { shasum -a 256; }
+  fi
+
+  for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+    binary="$assets_dir/scribe-$target"
+    test -s "$binary"
+    actual=$(checksum < "$binary")
+    test "${actual%% *}" = "$(cat "$binary.sha256")"
+    echo "verified scribe-$target"
+  done
+)
+```
+
+It must print four `verified` lines and exit 0.
+
+### 3. Run the local smoke
+
+None of this needs the npm package to exist in the registry:
+
+```sh
+npm test --prefix npm
+scripts/smoke-npm-install.sh --local-package-check
+cargo build --locked --release --bin scribe
+scripts/smoke-npm-install.sh --local-binary-check target/release/scribe
+(cd npm && npm publish --dry-run)
+```
+
+Each smoke mode ends with a `PASS:` line naming `@orbit-tools/scribe@<version>`:
+
+```text
+PASS: local package check (@orbit-tools/scribe@0.3.0)
+PASS: local binary check (<checkout>/target/release/scribe through @orbit-tools/scribe@0.3.0)
+```
+
+The dry run must list five files: `LICENSE`, `README.md`, `bin/scribe.js`, `package.json` and `scripts/install-binary.js`.
+
+### 4. Publish (Daniel only)
+
+```sh
+(cd npm && npm publish)
+```
+
+Supply the one-time password when prompted.
+
+### 5. Verify the published package
+
+Run Actions → `smoke npm install` → **Run workflow** with the version, or:
+
+```sh
+gh workflow run smoke-npm-install.yml --repo constellation-works/scribe --ref agent-main -f version=0.3.0
+```
+
+It installs the published package on macOS and Linux, arm64 and x86_64, and checks that the package holds no binary, that the downloaded binary matches the release's sidecar and reports the version, and that it runs. All four jobs must be green. Then check one machine by hand:
+
+```sh
+npm install -g --allow-scripts=@orbit-tools/scribe @orbit-tools/scribe@0.3.0
+command -v scribe   # the npm command, not an older install earlier on PATH
+scribe --version    # scribe 0.3.0
+```
+
+`scripts/smoke-npm-install.sh 0.3.0` runs the workflow's check on the current machine. Replace `0.3.0` with the version published. If a check fails, never republish the version: fix forward with a patch release and `npm deprecate` the broken one.
 
 ## Hotfixes
 

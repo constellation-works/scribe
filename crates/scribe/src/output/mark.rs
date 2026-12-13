@@ -25,7 +25,7 @@ pub(crate) fn list<O: Write, E: Write>(
     sink.emit(&json, |_| {
         let rows = items
             .iter()
-            .map(|m| mark_row(m, mode, now, table_shorts(mode, shorts)))
+            .map(|record| mark_row(record, mode, now, table_shorts(mode, shorts)))
             .collect();
         table(mode, mark_columns(), rows)
     })
@@ -44,18 +44,18 @@ fn mark_columns() -> Vec<Column> {
 }
 
 fn mark_row(
-    m: &scribe_core::annotation::MarkRecord,
+    record: &scribe_core::annotation::MarkRecord,
     mode: Mode,
     now: OffsetDateTime,
     shorts: Option<&ShortIds>,
 ) -> Vec<Cell> {
     vec![
-        Cell::plain(shown_id(m.session.as_str(), shorts)),
-        Cell::plain(m.message.clone()),
-        Cell::plain(m.marker.to_string()),
-        Cell::plain(m.outcome.as_str().to_owned()),
-        Cell::plain(m.code.clone().unwrap_or_else(|| String::from("-"))),
-        Cell::plain(m.attempts.to_string()),
-        Cell::plain(list_timestamp(m.at, mode, now)),
+        Cell::plain(shown_id(record.session.as_str(), shorts)),
+        Cell::plain(record.message.clone()),
+        Cell::plain(record.marker.to_string()),
+        Cell::plain(record.outcome.as_str().to_owned()),
+        Cell::plain(record.code.clone().unwrap_or_else(|| String::from("-"))),
+        Cell::plain(record.attempts.to_string()),
+        Cell::plain(list_timestamp(record.at, mode, now)),
     ]
 }

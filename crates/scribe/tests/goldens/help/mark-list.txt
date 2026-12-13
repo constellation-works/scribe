@@ -1,4 +1,4 @@
-List #scribe markers with no entry from scribe
+List #scribe markers with no entry from scribe, newest first
 
 Usage: scribe mark list [OPTIONS]
 

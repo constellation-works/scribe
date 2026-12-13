@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/check-terminal-guard.sh [root] — STD-01 R12/R17 and STD-02 R15, R3.
 #
-# `root` defaults to the repository; scripts/tests/check-gates.sh points it at
+# `root` defaults to the repository; scripts/tests/check-gate.sh points it at
 # fixture trees. Over the non-test Rust sources, three rules:
 #
 #   1. Terminal state (`cw_cli::Terminal` / `cw_cli::Probe`) belongs to the
@@ -84,7 +84,7 @@ scan() {
 
 # Parse Rust use trees with the shared lexer; the helper reports file and line.
 scan_stream_reexports() {
-  if ! python3 "$script_dir/check-terminal-reexports.py"; then
+  if ! python3 "$script_dir/check-terminal-reexport.py"; then
     echo "terminal-guard: cannot scan the Rust sources under crates/" >&2
     return 2
   fi
@@ -114,69 +114,53 @@ if [[ ! -d crates ]]; then
   echo "terminal-guard: cannot scan: crates/ is missing or not a directory" >&2
   exit 1
 fi
-if ! eligible_rs=$(find crates -type d -name tests -prune -o -type f -name '*.rs' -print -quit); then
+if ! eligible_rs=$(
+  find crates -type d -name tests -prune -o -type f -name '*.rs' -print -quit
+); then
   echo "terminal-guard: cannot scan: failed to enumerate Rust sources under crates/" >&2
   exit 1
 fi
 if [[ -z "$eligible_rs" ]]; then
-  echo "terminal-guard: cannot scan: no non-test Rust sources under crates/ (tests/ directories are excluded)" >&2
+  echo \
+    "terminal-guard: cannot scan: no non-test Rust sources under crates/ (tests/ directories are excluded)" \
+    >&2
   exit 1
 fi
 
 status=0
 
-if terminal_raw=$(scan "$TERMINAL"); then
-  :
-else
-  scan_rc=$?
-  echo "terminal-guard: cannot scan the Rust sources under crates/" >&2
-  exit "$scan_rc"
-fi
-filter_rc=0
-terminal_hits=$(filter_allowlist "$terminal_raw" "$OUTPUT_DIR/") || filter_rc=$?
-if [[ "$filter_rc" -ne 0 ]]; then
-  exit "$filter_rc"
-fi
-if [[ -n "$terminal_hits" ]]; then
-  echo "$terminal_hits" >&2
-  echo "terminal-guard: terminal state and probes belong to $OUTPUT_DIR only" >&2
-  status=1
-fi
+check_rule() {
+  local allow_prefix="$1" message="$2"
+  shift 2
+  local raw hits scan_rc filter_rc=0
+  if raw=$("$@"); then
+    :
+  else
+    scan_rc=$?
+    if [[ "$1" == scan ]]; then
+      echo "terminal-guard: cannot scan the Rust sources under crates/" >&2
+    fi
+    exit "$scan_rc"
+  fi
+  hits=$(filter_allowlist "$raw" "$allow_prefix") || filter_rc=$?
+  if [[ "$filter_rc" -ne 0 ]]; then
+    exit "$filter_rc"
+  fi
+  if [[ -n "$hits" ]]; then
+    echo "$hits" >&2
+    echo "$message" >&2
+    status=1
+  fi
+}
 
-if stream_raw=$(scan_stream_reexports); then
-  :
-else
-  scan_rc=$?
-  exit "$scan_rc"
-fi
-filter_rc=0
-stream_hits=$(filter_allowlist "$stream_raw" "$OUTPUT_DIR/") || filter_rc=$?
-if [[ "$filter_rc" -ne 0 ]]; then
-  exit "$filter_rc"
-fi
-if [[ -n "$stream_hits" ]]; then
-  echo "$stream_hits" >&2
-  echo "terminal-guard: public standard stream reexports belong to $OUTPUT_DIR only" >&2
-  status=1
-fi
-
-if env_raw=$(scan "$ENV_NAMES"); then
-  :
-else
-  scan_rc=$?
-  echo "terminal-guard: cannot scan the Rust sources under crates/" >&2
-  exit "$scan_rc"
-fi
-filter_rc=0
-env_hits=$(filter_allowlist "$env_raw" "$COMPOSITION:") || filter_rc=$?
-if [[ "$filter_rc" -ne 0 ]]; then
-  exit "$filter_rc"
-fi
-if [[ -n "$env_hits" ]]; then
-  echo "$env_hits" >&2
-  echo "terminal-guard: terminal and log environment names are captured by $COMPOSITION only" >&2
-  status=1
-fi
+check_rule "$OUTPUT_DIR/" "terminal-guard: terminal state and probes belong to $OUTPUT_DIR only" \
+  scan "$TERMINAL"
+check_rule "$OUTPUT_DIR/" \
+  "terminal-guard: public standard stream reexports belong to $OUTPUT_DIR only" \
+  scan_stream_reexports
+check_rule "$COMPOSITION:" \
+  "terminal-guard: terminal and log environment names are captured by $COMPOSITION only" scan \
+  "$ENV_NAMES"
 
 if [[ "$status" -ne 0 ]]; then
   exit 1

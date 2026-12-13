@@ -1,5 +1,5 @@
 //! End-to-end tests of S11's read surface through the built binary
-//! (docs/design/scribe/2_design.md §1.1, §6.8, §10 S11): `scribe search`
+//! (docs/design/0-scribe/2_design.md §1.1, §6.8, §10 S11): `scribe search`
 //! ranks without a model or an Orbit call and hides hidden records unless
 //! asked; `entry list`, `session list` and `proposal list` take the new
 //! filters, and a bad date is a usage error; every command taking an id
@@ -29,6 +29,59 @@ use support::command::with_env;
 use support::{Fixture, snapshot, text};
 
 #[test]
+fn public_lists_order_by_timestamp_before_limits_and_keep_cursor_batches() {
+    let fx = Fixture::seeded();
+    fx.check(Cli(&["entry", "list", "--json"]), Success);
+    support::sql(
+        &fx.root(),
+        "UPDATE entries SET created = CASE id
+             WHEN 'decisions-1' THEN '2026-12-03T00:00:00Z'
+             WHEN 'decisions-2' THEN '2026-12-01T00:00:00Z'
+             WHEN 'preferences-1' THEN '2026-12-03T00:00:00Z'
+             ELSE '2026-12-02T00:00:00Z' END;
+         UPDATE claims SET opened_at = CASE n WHEN 1 THEN '2026-12-03T00:00:00Z'
+             ELSE '2026-12-01T00:00:00Z' END;
+         CREATE TEMP TABLE copy_claim AS SELECT * FROM claims WHERE n = 2;
+         UPDATE copy_claim SET n = 3, opened_at = '2026-12-03T00:00:00Z';
+         INSERT INTO claims SELECT * FROM copy_claim;
+         INSERT INTO marks VALUES
+             (0, 'session-a', 'u-2', 'bb', 1, 'pending', NULL, NULL, 1, '2026-12-03T00:00:00Z'),
+             (1, 'session-a', 'u-1', 'aa', 1, 'pending', NULL, NULL, 1, '2026-12-03T00:00:00Z');",
+    );
+    let entries = ok_json(&fx, &["entry", "list", "--after", "2026-11-30T00:00:00Z"]);
+    assert_eq!(
+        ids(&entries, "entries", "id"),
+        ["decisions-1", "preferences-1", "rituals-1", "decisions-2"]
+    );
+    let limited = ok_json(
+        &fx,
+        &[
+            "entry",
+            "list",
+            "--after",
+            "2026-11-30T00:00:00Z",
+            "--limit",
+            "2",
+        ],
+    );
+    assert_eq!(
+        ids(&limited, "entries", "id"),
+        ["decisions-1", "preferences-1"]
+    );
+    assert_eq!(limited["total"], 4);
+    assert_eq!(limited["truncated"], true);
+    let next = ok_json(&fx, &["entry", "list", "--after", "2026-12-02T00:00:00Z"]);
+    assert_eq!(
+        ids(&next, "entries", "id"),
+        ["decisions-1", "preferences-1"]
+    );
+    let proposals = ok_json(&fx, &["proposal", "list"]);
+    assert_eq!(ids(&proposals, "proposals", "id"), ["p-1", "p-3", "p-2"]);
+    let marks = ok_json(&fx, &["mark", "list"]);
+    assert_eq!(ids(&marks, "marks", "message"), ["u-1", "u-2"]);
+}
+
+#[test]
 fn brief_reads_only_and_calls_no_model() {
     let fx = Fixture::seeded();
     let called = fx.elsewhere("claude-called");
@@ -52,12 +105,18 @@ fn brief_reads_only_and_calls_no_model() {
     let brief = json(&out.stdout);
     let sessions = brief["sessions"].as_array().unwrap();
     // The fixture's inactive session is left out.
-    let ids: Vec<&str> = sessions.iter().map(|s| s["id"].as_str().unwrap()).collect();
+    let ids: Vec<&str> = sessions
+        .iter()
+        .map(|session| session["id"].as_str().unwrap())
+        .collect();
     assert_eq!(ids, [SESSION, LEGACY]);
     assert!(!ids.contains(&INACTIVE));
-    let at: Vec<&str> = sessions.iter().map(|s| s["at"].as_str().unwrap()).collect();
+    let at: Vec<&str> = sessions
+        .iter()
+        .map(|session| session["at"].as_str().unwrap())
+        .collect();
     assert!(
-        at.windows(2).all(|w| w[0] >= w[1]),
+        at.windows(2).all(|items| items[0] >= items[1]),
         "not newest first: {at:?}"
     );
     // Only the open proposal is a claim; the rejected one is not.
@@ -88,9 +147,12 @@ fn search_ranks_the_store_reads_only_and_calls_nothing() {
     assert!(support::audit_lines(&fx.root()).is_empty());
     let hits = found["hits"].as_array().unwrap();
     assert!(!hits.is_empty());
-    let scores: Vec<f64> = hits.iter().map(|h| h["score"].as_f64().unwrap()).collect();
+    let scores: Vec<f64> = hits
+        .iter()
+        .map(|hit| hit["score"].as_f64().unwrap())
+        .collect();
     assert!(
-        scores.windows(2).all(|w| w[0] >= w[1]),
+        scores.windows(2).all(|pair| pair[0] >= pair[1]),
         "not best first: {scores:?}"
     );
     // Daniel's active entry outranks the session units saying the same.
@@ -106,7 +168,7 @@ fn search_ranks_the_store_reads_only_and_calls_nothing() {
     }
     let segment = hits
         .iter()
-        .find(|h| h["segment"].is_number())
+        .find(|hit| hit["segment"].is_number())
         .expect("a segment hit");
     assert_eq!(
         segment["cite"],
@@ -127,20 +189,26 @@ fn hidden_entries_and_inactive_sessions_appear_only_on_request() {
     let out = fx.check(&["search", "merge commit", "--json"], Success);
     let cites = ids(&json(&out.stdout), "hits", "cite");
     assert!(!cites.contains(&String::from("decisions-1")), "{cites:?}");
-    assert!(!cites.iter().any(|c| c.contains(INACTIVE)), "{cites:?}");
+    assert!(
+        !cites.iter().any(|cite| cite.contains(INACTIVE)),
+        "{cites:?}"
+    );
     assert!(text(&out.stderr).contains("--include-hidden"));
     let all = ok_json(&fx, &["search", "merge commit", "--include-hidden"]);
     let hidden: Vec<&Value> = all["hits"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|h| h["cite"] == "decisions-1" || h["id"] == INACTIVE)
+        .filter(|hook| hook["cite"] == "decisions-1" || hook["id"] == INACTIVE)
         .collect();
     assert!(hidden.len() >= 2, "{all}");
-    let entry = hidden.iter().find(|h| h["kind"] == "entry").unwrap();
+    let entry = hidden.iter().find(|hook| hook["kind"] == "entry").unwrap();
     assert_eq!(entry["status"], "superseded");
     assert_eq!(entry["active"], Value::Null);
-    let session = hidden.iter().find(|h| h["kind"] == "session").unwrap();
+    let session = hidden
+        .iter()
+        .find(|hook| hook["kind"] == "session")
+        .unwrap();
     assert_eq!(session["active"], false);
 }
 
@@ -149,9 +217,9 @@ fn search_filters_narrow_and_the_limit_cuts() {
     let fx = Fixture::seeded();
     let kinds = |args: &[&str]| -> Vec<String> { ids(&ok_json(&fx, args), "hits", "kind") };
     let entries = kinds(&["search", "merge", "--kind", "entry"]);
-    assert!(!entries.is_empty() && entries.iter().all(|k| k == "entry"));
+    assert!(!entries.is_empty() && entries.iter().all(|key| key == "entry"));
     let sessions = kinds(&["search", "merge", "--kind", "session"]);
-    assert!(!sessions.is_empty() && sessions.iter().all(|k| k == "session"));
+    assert!(!sessions.is_empty() && sessions.iter().all(|key| key == "session"));
     // The store-layout session ran in October.
     let october = ok_json(&fx, &["search", "store layout"]);
     assert!(ids(&october, "hits", "id").contains(&String::from(LEGACY)));
@@ -320,7 +388,7 @@ fn entry_list_filters_by_topics_related_dates_and_author() {
             "--related",
             "pr:constellation-works/scribe#7",
         ]),
-        ["decisions-1", "decisions-2"]
+        ["decisions-2", "decisions-1"]
     );
     assert_eq!(
         list(&[
@@ -331,7 +399,7 @@ fn entry_list_filters_by_topics_related_dates_and_author() {
             "--until",
             "2026-10-20"
         ]),
-        ["preferences-1", "decisions-1"]
+        ["decisions-1", "preferences-1"]
     );
     assert_eq!(list(&["entry", "list", "--author", "user"]).len(), 4);
     // The name before format 23 still selects the user's entries.
@@ -506,7 +574,7 @@ include!("read_surface/id_resolution.rs");
 
 #[test]
 fn a_search_table_cites_a_session_by_its_display_id_and_session_show_takes_it() {
-    // docs/design/scribe/specs/terminal-tables.md rule 5.
+    // docs/design/0-scribe/specs/terminal-tables.md rule 5.
     let fx = Fixture::seeded();
     let table = text(
         &fx.check(&["search", "merge agent PRs", "--format", "table"], Success)

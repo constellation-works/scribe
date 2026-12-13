@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::composition::{Env as AppEnv, resolve_root, transcripts_dir};
-use crate::runtime::errors::CommandError as CliError;
+use crate::runtime::error::CommandError as CliError;
 
 fn env(root: Option<&str>, home: Option<&str>) -> AppEnv {
     AppEnv {

@@ -20,8 +20,8 @@
 ## Pinned
 - Call me Daniel.
 ## Now
-- 2026-12-01-hackathon-deadline · due 2026-12-01 · Hackathon submission deadline
-- 2026-12-12-sisters-wedding · due 2026-12-12 · Sister's wedding
+- 2099-12-01-hackathon-deadline · due 2099-12-01 · Hackathon submission deadline
+- 2099-12-12-sisters-wedding · due 2099-12-12 · Sister's wedding
 ## Milestones
 - 2026-10-02-pulsar-decommissioned · 2026-10-02 · Pulsar decommissioned
 - 2026-06-14-married · 2026-06-14 · Married

@@ -1,6 +1,6 @@
 //! The root of the command tree: the program, its global flags and the
 //! parse entry point. Each noun's subcommands, flags and help live beside its
-//! handlers in `commands/` (STD-01 R25: declared once). `--help` is rendered
+//! handlers in `command/` (STD-01 R25: declared once). `--help` is rendered
 //! from these doc comments, so they are user-facing text: placeholders like
 //! `<id>`, never real ids or tracker numbers (STD-01 R23). The root page
 //! lists those nouns under headings (`help`).
@@ -11,7 +11,7 @@ use cw_cli::Format;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use crate::commands::Command;
+use crate::command::Command;
 
 /// Help heading for the flags every command accepts.
 const GLOBAL: &str = "Global options";
@@ -48,25 +48,6 @@ pub(crate) struct Cli {
     pub(crate) command: Command,
 }
 
-/// Flags accepted before or after any subcommand (STD-01 R4).
-#[derive(Debug, Args)]
-pub(crate) struct GlobalArgs {
-    /// Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
-    #[arg(long, global = true, value_name = "PROVIDER", help_heading = GLOBAL)]
-    pub(crate) provider: Option<scribe_core::Provider>,
-    /// Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
-    #[arg(long, global = true, value_name = "DIR", help_heading = GLOBAL)]
-    pub(crate) root: Option<PathBuf>,
-
-    /// Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $SCRIBE_FORMAT, else auto]
-    #[arg(long, global = true, value_enum, value_name = "FORMAT", help_heading = GLOBAL)]
-    pub(crate) format: Option<Format>,
-
-    /// Shorthand for --format json
-    #[arg(long, global = true, help_heading = GLOBAL)]
-    pub(crate) json: bool,
-}
-
 impl Cli {
     /// Parse a command line, including the checks clap cannot express.
     ///
@@ -84,17 +65,34 @@ impl Cli {
         let cmd = crate::help::install_root_help(Self::command(), help_width);
         let matches = cmd.try_get_matches_from(args)?;
         let cli = Self::from_arg_matches(&matches)?;
-        if cli.global.json && cli.global.format.is_some_and(|f| f != Format::Json) {
+        if cli.global.json
+            && cli
+                .global
+                .format
+                .is_some_and(|format| format != Format::Json)
+        {
             return Err(Self::command().error(
                 ErrorKind::ArgumentConflict,
                 "--json cannot be used with a --format other than json",
             ));
         }
-        if matches!(&cli.command, Command::Group(group) if group.lacks_close_summary()) {
-            return Err(Self::command().error(
-                ErrorKind::MissingRequiredArgument,
-                "group close requires --summary or --no-summary; draft with `scribe group evidence <id> --json` and --summary, or run `orbit job run scribe-group-close`",
-            ));
+        if let Command::Group(group) = &cli.command
+            && group.lacks_close_summary()
+        {
+            let message = if group.has_close_quote() {
+                "group close requires --summary or --no-summary; draft with \
+                 `scribe group evidence <id> --quote '<span>' --json` and --summary, or run \
+                 `orbit run job scribe-group-close --input group=<id> \
+                 --input session=<session-id> --input provider=<claude-code|codex> \
+                 --input quote='<span>'`"
+            } else {
+                "group close requires --summary or --no-summary; draft with \
+                 `scribe group evidence <id> --json` and --summary, or run \
+                 `orbit run job scribe-group-close --input group=<id> \
+                 --input session=<session-id> --input provider=<claude-code|codex>` \
+                 (add `--input quote='<span>'` when closing from a session with no seat)"
+            };
+            return Err(Self::command().error(ErrorKind::MissingRequiredArgument, message));
         }
         if matches!(cli.command, Command::Init(_)) && cli.global.provider.is_none() {
             return Err(Self::command().error(
@@ -104,6 +102,27 @@ impl Cli {
         }
         Ok(cli)
     }
+}
+
+/// Flags accepted before or after any subcommand (STD-01 R4).
+#[derive(Debug, Args)]
+pub(crate) struct GlobalArgs {
+    /// Transcript provider for hooks, discovery and catalog; antigravity is transcript-only
+    /// [default: claude-code; allowed: claude-code, codex, antigravity]
+    #[arg(long, global = true, value_name = "PROVIDER", help_heading = GLOBAL)]
+    pub(crate) provider: Option<scribe_core::Provider>,
+    /// Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
+    #[arg(long, global = true, value_name = "DIR", help_heading = GLOBAL)]
+    pub(crate) root: Option<PathBuf>,
+
+    /// Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one
+    /// JSON document [default: $SCRIBE_FORMAT, else auto]
+    #[arg(long, global = true, value_enum, value_name = "FORMAT", help_heading = GLOBAL)]
+    pub(crate) format: Option<Format>,
+
+    /// Shorthand for --format json
+    #[arg(long, global = true, help_heading = GLOBAL)]
+    pub(crate) json: bool,
 }
 
 impl GlobalArgs {

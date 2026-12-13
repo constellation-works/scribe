@@ -4,8 +4,15 @@
 //! not agent-callable. `orbit plugin test` runs the YAML goldens beside
 //! this file.
 
-use std::path::PathBuf;
+use sha2::Digest;
+use std::path::{Path, PathBuf};
 use yaml_serde::Value;
+
+/// The tools each definition file calls, keyed by its path.
+type Calls = std::collections::BTreeMap<String, Vec<String>>;
+
+/// A schema path and the document read in its place.
+type Replaced = (String, serde_json::Value);
 
 fn manifest() -> Value {
     let path =
@@ -32,8 +39,8 @@ fn no_tool_has_an_mcp_scope_other_than_none() {
     let advertised: Vec<&str> = tools(&manifest)
         .into_iter()
         // Orbit defaults an absent mcp_scope to `workspace`.
-        .filter(|t| field(t, "mcp_scope").unwrap_or("workspace") != "none")
-        .map(|t| field(t, "name").expect("a tool has a name"))
+        .filter(|tool| field(tool, "mcp_scope").unwrap_or("workspace") != "none")
+        .map(|tool| field(tool, "name").expect("a tool has a name"))
         .collect();
     assert_eq!(advertised, Vec::<&str>::new());
 }
@@ -44,7 +51,7 @@ fn the_routine_tools_are_not_agent_callable() {
     assert_eq!(manifest["metadata"]["name"].as_str(), Some("scribe"));
     for tool in tools(&manifest) {
         let name = field(tool, "name").expect("a tool has a name");
-        let kind = if name == "group-close-prepare" {
+        let kind = if matches!(name, "group-close-prepare" | "portrait-prepare") {
             "read_only"
         } else {
             "mutating"
@@ -66,12 +73,258 @@ fn yaml(relative: &str) -> Value {
     yaml_serde::from_str(&text).expect("a definition is YAML")
 }
 
+fn codex_yaml(relative: &str) -> Value {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugin/orbit-codex/.orbit-plugin")
+        .join(relative);
+    let text = std::fs::read_to_string(&path).expect("read a Codex plugin definition");
+    yaml_serde::from_str(&text).expect("a Codex plugin definition is YAML")
+}
+
+#[test]
+fn shipped_session_distill_surfaces_explain_now_milestone_and_close() {
+    let schema: serde_json::Value =
+        serde_json::from_str(&scribe_core::models::session_schema_with_memory()).unwrap();
+    let surfaces = [
+        ("Orbit", yaml("activities/session_distill.yaml")),
+        ("Codex", codex_yaml("activities/session_distill.yaml")),
+    ];
+
+    for (surface, activity) in surfaces {
+        let spec = &activity["spec"];
+        let output_schema = serde_json::to_value(&spec["output_schema_json"]).unwrap();
+        assert_eq!(output_schema, schema, "{surface} output schema");
+
+        let instruction = spec["instruction"].as_str().unwrap();
+        let normalized = instruction.split_whitespace().collect::<Vec<_>>().join(" ");
+        let lines: Vec<_> = instruction.lines().collect();
+        let schema_line = lines
+            .iter()
+            .position(|line| line.starts_with("{\"type\":"))
+            .unwrap();
+        let instruction_schema: serde_json::Value =
+            serde_json::from_str(lines[schema_line]).unwrap();
+        assert_eq!(instruction_schema, schema, "{surface} instruction schema");
+
+        let memory = &schema["properties"]["memory"]["items"];
+        assert_eq!(
+            memory["properties"]["kind"]["enum"],
+            serde_json::json!(["now", "milestone", "close"]),
+            "{surface} memory kinds"
+        );
+        assert_eq!(
+            memory["properties"]["outcome"]["enum"],
+            serde_json::json!(["happened", "cancelled", null]),
+            "{surface} close outcomes"
+        );
+
+        for rule in [
+            "Use the user's own words about a deadline, event or plan (kind now), or a dated event they call a milestone (kind milestone).",
+            "A milestone is separate from now and is not closed with kind close.",
+            "The Current now items list gives each open item's stem, date and title; use that exact stem in update to change the same item.",
+            "A later user turn that says a listed now item happened or was cancelled must use kind close, put that item's matching stem in update, set outcome to happened or cancelled to match, and quote the user's words verbatim with their message id.",
+            "For happened, close only on or after the item's date.",
+            "A changed or moved date remains kind now with the same stem in update and outcome null; never close it.",
+        ] {
+            assert!(
+                normalized.contains(rule),
+                "{surface} prompt is missing: {rule}"
+            );
+        }
+    }
+}
+
+// The schema and example are part of the instruction itself: Orbit does not
+// pass output_schema_json to the model. Keep them tied to both that schema
+// and the Rust answer types used at the apply boundary.
+#[test]
+fn model_answer_contracts_match_the_apply_types() {
+    use scribe_core::app::memory::ApplyRefreshRequest;
+    use scribe_core::app::session::{ActivityAnswer, ApplyInput};
+    use scribe_core::models::{ProfileAnswer, SessionAnswer, SessionHeader};
+
+    for name in [
+        "session_distill",
+        "session_header_compress",
+        "group_summarize",
+        "profile_refresh",
+    ] {
+        let activity = yaml(&format!("activities/{name}.yaml"));
+        let spec = &activity["spec"];
+        let instruction = spec["instruction"].as_str().unwrap();
+        let lines: Vec<_> = instruction.lines().collect();
+        let schema_line = lines
+            .iter()
+            .position(|line| line.starts_with("{\"type\":"))
+            .unwrap();
+        let schema: serde_json::Value = serde_json::from_str(lines[schema_line]).unwrap();
+        assert_eq!(
+            schema,
+            serde_json::to_value(&spec["output_schema_json"]).unwrap(),
+            "{name}"
+        );
+        let example: serde_json::Value = serde_json::from_str(lines[schema_line + 2]).unwrap();
+        assert_contract_fields(&schema, &example);
+        match name {
+            "session_distill" => {
+                let answer: SessionAnswer = serde_json::from_value(example.clone()).unwrap();
+                assert_eq!(serde_json::to_value(answer).unwrap(), example);
+                let fan_in = serde_json::json!([example.clone(), null]);
+                serde_json::from_value::<ActivityAnswer<SessionAnswer>>(fan_in).unwrap();
+                let input = serde_json::json!({
+                    "basis": null,
+                    "cursor": {"sessions": [], "next": 0, "remaining": 0,
+                        "tally": {"candidates": 0, "writes": 0, "memory": 0, "windows": 0}},
+                    "answer": [example.clone(), null]
+                });
+                serde_json::from_value::<ApplyInput>(input).unwrap();
+                // The fan-in holds the activity's step output: the answer
+                // beside Orbit's record of the invocation.
+                let recorded = super::support::pass::orbit_output(&example);
+                let fan_in = serde_json::json!([recorded.clone(), null]);
+                let parsed =
+                    serde_json::from_value::<ActivityAnswer<SessionAnswer>>(fan_in).unwrap();
+                let ActivityAnswer::FanIn(results) = parsed else {
+                    panic!("a fan-in is a list");
+                };
+                assert_eq!(serde_json::to_value(&results[0]).unwrap(), example);
+                assert!(results[1].is_none());
+                let input = serde_json::json!({
+                    "basis": null,
+                    "cursor": {"sessions": [], "next": 0, "remaining": 0,
+                        "tally": {"candidates": 0, "writes": 0, "memory": 0, "windows": 0}},
+                    "answer": [recorded, null],
+                    "retry_answer": [super::support::pass::orbit_output(&example), null]
+                });
+                serde_json::from_value::<ApplyInput>(input).unwrap();
+                let mut wrong = example.clone();
+                wrong.as_object_mut().unwrap().remove("new");
+                let err =
+                    serde_json::from_value::<ActivityAnswer<SessionAnswer>>(wrong).unwrap_err();
+                assert!(err.to_string().contains("missing field `new`"), "{err}");
+                let mut wrong = example.clone();
+                wrong["segments"] = serde_json::json!([]);
+                let err =
+                    serde_json::from_value::<ActivityAnswer<SessionAnswer>>(serde_json::json!([
+                        wrong.clone(),
+                        null
+                    ]))
+                    .unwrap_err();
+                assert!(
+                    err.to_string().contains("unknown field `segments`"),
+                    "{err}"
+                );
+                let setup = super::subject::Setup::new();
+                let reply = setup.reply(
+                    "scribe.session-pass-apply",
+                    serde_json::json!({
+                        "basis": null,
+                        "cursor": {"sessions": [], "next": 0, "remaining": 0,
+                            "tally": {"candidates": 0, "writes": 0, "memory": 0, "windows": 0}},
+                        "answer": [wrong, null]
+                    }),
+                    serde_json::json!({"root": setup.fx.root(),
+                        "transcripts": setup.fx.home().join(".claude/projects")}),
+                );
+                assert_eq!(reply["ok"], false, "{reply}");
+                assert!(
+                    reply["error"]["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("unknown field `segments`"),
+                    "{reply}"
+                );
+            }
+            "session_header_compress" => {
+                let answer: SessionHeader = serde_json::from_value(example.clone()).unwrap();
+                assert_eq!(serde_json::to_value(answer).unwrap(), example);
+                let recorded = super::support::pass::orbit_output(&example);
+                let fan_in = serde_json::json!([recorded, null]);
+                let parsed =
+                    serde_json::from_value::<ActivityAnswer<SessionHeader>>(fan_in).unwrap();
+                let ActivityAnswer::FanIn(results) = parsed else {
+                    panic!("a fan-in is a list");
+                };
+                assert_eq!(serde_json::to_value(&results[0]).unwrap(), example);
+            }
+            "profile_refresh" => {
+                let answer: ProfileAnswer = serde_json::from_value(example.clone()).unwrap();
+                assert_eq!(serde_json::to_value(answer).unwrap(), example);
+                let request = |answer: serde_json::Value| {
+                    serde_json::from_value::<ApplyRefreshRequest>(serde_json::json!({
+                        "basis": {"latest": null, "file": null, "cursor": null, "now": []},
+                        "answer": answer,
+                    }))
+                };
+                let recorded = super::support::pass::orbit_output(&example);
+                let parsed = request(recorded.clone()).unwrap();
+                assert_eq!(serde_json::to_value(parsed.answer).unwrap(), example);
+                let mut wrong = recorded;
+                wrong["response_result_fields"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push("segments".into());
+                wrong["segments"] = serde_json::json!([]);
+                let err = request(wrong).unwrap_err();
+                assert!(
+                    err.to_string().contains("unknown field `segments`"),
+                    "{err}"
+                );
+            }
+            "group_summarize" => assert!(example["summary"].is_string()),
+            _ => unreachable!(),
+        }
+    }
+}
+
+fn assert_contract_fields(schema: &serde_json::Value, example: &serde_json::Value) {
+    let matches_type = |kind: &str| match kind {
+        "object" => example.is_object(),
+        "array" => example.is_array(),
+        "string" => example.is_string(),
+        "integer" => example.as_i64().is_some() || example.as_u64().is_some(),
+        "null" => example.is_null(),
+        _ => false,
+    };
+    if let Some(kind) = schema.get("type") {
+        let matches = if let Some(kind) = kind.as_str() {
+            matches_type(kind)
+        } else {
+            kind.as_array()
+                .unwrap()
+                .iter()
+                .any(|kind| matches_type(kind.as_str().unwrap()))
+        };
+        assert!(matches, "example {example} does not match schema {schema}");
+    }
+    if let Some(choices) = schema.get("anyOf").and_then(|value| value.as_array()) {
+        let selected = choices
+            .iter()
+            .find(|choice| choice["type"] == if example.is_null() { "null" } else { "object" })
+            .unwrap();
+        assert_contract_fields(selected, example);
+    } else if let Some(properties) = schema.get("properties").and_then(|value| value.as_object()) {
+        let object = example.as_object().unwrap();
+        assert_eq!(
+            properties.keys().collect::<Vec<_>>(),
+            object.keys().collect::<Vec<_>>()
+        );
+        for (name, child) in properties {
+            assert_contract_fields(child, &object[name]);
+        }
+    } else if let Some(items) = schema.get("items") {
+        for item in example.as_array().unwrap() {
+            assert_contract_fields(items, item);
+        }
+    }
+}
+
 fn listed<'a>(manifest: &'a Value, kind: &str) -> Vec<&'a str> {
     manifest["spec"]["definitions"][kind]
         .as_sequence()
         .expect("spec.definitions lists it")
         .iter()
-        .map(|v| v.as_str().expect("a path"))
+        .map(|path| path.as_str().expect("a path"))
         .collect()
 }
 
@@ -88,31 +341,45 @@ fn the_routines_ship_disabled_and_target_their_jobs() {
         let job_name = target.strip_prefix("job:").expect("a job target");
         let job = jobs
             .iter()
-            .find(|j| j["metadata"]["name"].as_str() == Some(job_name))
+            .find(|job| job["metadata"]["name"].as_str() == Some(job_name))
             .unwrap_or_else(|| panic!("{name}: no job {job_name}"));
         let steps = job["spec"]["steps"].as_sequence().expect("steps");
         if job_name == "scribe-memory-refresh" {
             saw_memory_refresh = true;
-            assert_eq!(steps.len(), 5, "{name}");
+            assert_eq!(steps.len(), 2, "{name}");
             assert_eq!(
                 steps[0]["spec"]["config"]["tool"].as_str(),
                 Some("scribe.memory-refresh-prepare")
             );
+            // The steps that follow a refresh share one guard: a `when:` may
+            // read only the output of a step that always runs, so `apply`
+            // carries none of its own.
+            let block = &steps[1]["loop"]["steps"].as_sequence().unwrap();
+            let shape: Vec<(&str, Option<&str>, bool)> = block
+                .iter()
+                .map(|step| {
+                    (
+                        step["id"].as_str().unwrap(),
+                        step["target"]
+                            .as_str()
+                            .or_else(|| step["spec"]["config"]["tool"].as_str()),
+                        step["when"].is_null(),
+                    )
+                })
+                .collect();
             assert_eq!(
-                steps[1]["target"].as_str(),
-                Some("activity:scribe_profile_refresh")
-            );
-            assert_eq!(
-                steps[2]["spec"]["config"]["tool"].as_str(),
-                Some("scribe.memory-refresh-apply")
-            );
-            assert_eq!(
-                steps[3]["target"].as_str(),
-                Some("activity:scribe_profile_refresh")
-            );
-            assert_eq!(
-                steps[4]["spec"]["config"]["tool"].as_str(),
-                Some("scribe.memory-refresh-apply")
+                shape,
+                [
+                    ("refresh", Some("activity:scribe_profile_refresh"), true),
+                    ("apply", Some("scribe.memory-refresh-apply"), true),
+                    (
+                        "refresh_retry",
+                        Some("activity:scribe_profile_refresh"),
+                        false
+                    ),
+                    ("apply_retry", Some("scribe.memory-refresh-apply"), false),
+                ],
+                "{name}"
             );
             continue;
         }
@@ -135,7 +402,9 @@ fn the_routines_ship_disabled_and_target_their_jobs() {
                 } else {
                     let id = step["id"].as_str().unwrap();
                     assert!(
-                        step["timeout_seconds"].as_u64().is_some_and(|t| t > 0),
+                        step["timeout_seconds"]
+                            .as_u64()
+                            .is_some_and(|seconds| seconds > 0),
                         "{id} has no timeout_seconds"
                     );
                     assert!(
@@ -189,7 +458,7 @@ fn no_tool_settles_a_proposal_or_changes_an_entry_by_id() {
     let manifest = manifest();
     let names: Vec<&str> = tools(&manifest)
         .into_iter()
-        .map(|t| field(t, "name").expect("a tool has a name"))
+        .map(|tool| field(tool, "name").expect("a tool has a name"))
         .collect();
     assert_eq!(
         names,
@@ -204,6 +473,8 @@ fn no_tool_settles_a_proposal_or_changes_an_entry_by_id() {
             "consistency-scan",
             "memory-refresh-prepare",
             "memory-refresh-apply",
+            "portrait-prepare",
+            "portrait-apply",
             "group-close-prepare",
             "group-close-apply"
         ]
@@ -228,7 +499,7 @@ fn codex_package_keeps_the_tool_boundary_and_only_adds_narrow_runtime_writes() {
         .as_sequence()
         .unwrap()
         .iter()
-        .map(|v| v.as_str().unwrap())
+        .map(|path| path.as_str().unwrap())
         .collect();
     assert_eq!(
         writes,
@@ -242,7 +513,7 @@ fn codex_package_keeps_the_tool_boundary_and_only_adds_narrow_runtime_writes() {
         .as_sequence()
         .unwrap()
         .iter()
-        .map(|v| v.as_str().unwrap())
+        .map(|path| path.as_str().unwrap())
         .collect();
     assert_eq!(files, ["{{config.codex_installation_id}}"]);
     assert!(
@@ -335,18 +606,561 @@ fn the_codex_package_leaves_only_its_three_provider_paths_without_a_default() {
         .as_sequence()
         .unwrap()
         .iter()
-        .map(|v| v.as_str().unwrap())
+        .map(|path| path.as_str().unwrap())
         .collect();
     assert!(reads.contains(&"{{config.antigravity_home}}"));
     let writes: Vec<_> = codex["spec"]["permissions"]["fs"]["write"]
         .as_sequence()
         .unwrap()
         .iter()
-        .map(|v| v.as_str().unwrap())
+        .map(|path| path.as_str().unwrap())
         .collect();
     assert!(
         !writes
             .iter()
             .any(|entry| entry.contains("antigravity_home"))
+    );
+}
+
+/// Every string a `tool:` key holds anywhere in `value`.
+fn collect_tool_calls(value: &Value, found: &mut Vec<String>) {
+    match value {
+        Value::Mapping(map) => {
+            for (key, child) in map {
+                match (key.as_str(), child.as_str()) {
+                    (Some("tool"), Some(name)) => found.push(name.to_owned()),
+                    _ => collect_tool_calls(child, found),
+                }
+            }
+        }
+        Value::Sequence(items) => items
+            .iter()
+            .for_each(|item| collect_tool_calls(item, found)),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Tagged(_) => {}
+    }
+}
+
+/// Each string holding a template that sits under a `config:` key.
+fn templates_under_config(value: &Value, under_config: bool, found: &mut Vec<String>) {
+    match value {
+        Value::Mapping(map) => {
+            for (key, child) in map {
+                let config = under_config || key.as_str() == Some("config");
+                templates_under_config(child, config, found);
+            }
+        }
+        Value::Sequence(items) => items
+            .iter()
+            .for_each(|item| templates_under_config(item, under_config, found)),
+        Value::String(text) if under_config && text.contains("{{") => found.push(text.clone()),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Tagged(_) => {}
+    }
+}
+
+// Orbit renders a step's `default_input`, never its `config`: a template under
+// `config.input` reaches the tool as the literal text (`unknown variant
+// "{{ input.provider }}"`, `invalid type: string "{{ ... }}", expected usize`).
+#[test]
+fn no_job_puts_a_template_under_a_steps_config() {
+    let manifest = manifest();
+    for path in listed(&manifest, "jobs") {
+        let mut found = Vec::new();
+        templates_under_config(&yaml(path), false, &mut found);
+        assert_eq!(found, Vec::<String>::new(), "{path}");
+    }
+}
+
+/// The tool names each job and activity file calls, keyed by its path under
+/// `plugin/.orbit-plugin`, each sorted and without repeats. A file that calls
+/// no tool has no entry.
+pub fn definition_tool_calls() -> std::collections::BTreeMap<String, Vec<String>> {
+    let manifest = manifest();
+    let mut calls = std::collections::BTreeMap::new();
+    for kind in ["jobs", "activities"] {
+        for path in listed(&manifest, kind) {
+            let mut found = Vec::new();
+            collect_tool_calls(&yaml(path), &mut found);
+            found.sort();
+            found.dedup();
+            if !found.is_empty() {
+                calls.insert(path.to_owned(), found);
+            }
+        }
+    }
+    calls
+}
+
+/// The names in `spec.tools`, in manifest order.
+pub fn manifest_tool_names() -> Vec<String> {
+    let manifest = manifest();
+    tools(&manifest)
+        .into_iter()
+        .map(|tool| field(tool, "name").expect("a tool has a name").to_owned())
+        .collect()
+}
+
+/// The manifest's tool contract as the record `plugin/orbit-tool-sets.yaml`
+/// keeps it per version, from the manifest, a schema reader and the tools each
+/// definition calls. `tools` holds the declared names (bare; the calls carry
+/// the `scribe.` prefix), `declarations` each tool's contract, and
+/// `definitions` the tools its jobs and activities call.
+fn tool_set(
+    manifest: &Value,
+    schema: &dyn Fn(&str) -> serde_json::Value,
+    calls: &std::collections::BTreeMap<String, Vec<String>>,
+) -> Value {
+    let mut names: Vec<String> = tools(manifest)
+        .into_iter()
+        .map(|tool| field(tool, "name").expect("a tool has a name").to_owned())
+        .collect();
+    names.sort();
+    let mut declarations = yaml_serde::Mapping::new();
+    for tool in tools(manifest) {
+        let name = field(tool, "name").expect("a tool has a name");
+        declarations.insert(name.into(), tool_declaration(tool, schema));
+    }
+    let mut definitions = yaml_serde::Mapping::new();
+    for (path, calls) in calls {
+        definitions.insert(path.clone().into(), serde_names(calls));
+    }
+    let mut set = yaml_serde::Mapping::new();
+    set.insert("tools".into(), serde_names(&names));
+    set.insert("declarations".into(), sorted(declarations));
+    set.insert("definitions".into(), Value::Mapping(definitions));
+    Value::Mapping(set)
+}
+
+/// A tool's declaration, every field but `name` (the key) and `description`
+/// (prose): a field added later is part of the contract by default. The
+/// `input_schema` and `output_schema` fields keep their `$ref` and the
+/// SHA-256 of the referenced document, parsed so formatting never moves it;
+/// an inline schema keeps the digest of its own content.
+fn tool_declaration(tool: &Value, schema: &dyn Fn(&str) -> serde_json::Value) -> Value {
+    let mut declaration = yaml_serde::Mapping::new();
+    for (key, value) in tool.as_mapping().expect("a tool is a mapping") {
+        match key.as_str().expect("a tool key is a string") {
+            "name" | "description" => {}
+            "input_schema" | "output_schema" => {
+                let mut kept = yaml_serde::Mapping::new();
+                let document = match value.get("$ref").and_then(Value::as_str) {
+                    Some(reference) => {
+                        kept.insert("ref".into(), reference.into());
+                        schema(reference)
+                    }
+                    None => serde_json::to_value(value).expect("an inline schema is JSON"),
+                };
+                let text = serde_json::to_string(&document).expect("a schema serializes");
+                let digest: String = sha2::Sha256::digest(text.as_bytes())
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect();
+                kept.insert("sha256".into(), digest.into());
+                declaration.insert(key.clone(), Value::Mapping(kept));
+            }
+            _ => {
+                declaration.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    sorted(declaration)
+}
+
+/// The mapping with its keys in order, so a record compares and prints the same.
+fn sorted(map: yaml_serde::Mapping) -> Value {
+    let mut entries: Vec<_> = map.into_iter().collect();
+    entries.sort_by(|left, right| left.0.as_str().cmp(&right.0.as_str()));
+    Value::Mapping(entries.into_iter().collect())
+}
+
+fn read_schema(reference: &str) -> serde_json::Value {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugin/.orbit-plugin")
+        .join(reference);
+    let text = std::fs::read_to_string(&path).expect("read a tool schema");
+    serde_json::from_str(&text).expect("a tool schema is JSON")
+}
+
+fn current_tool_set() -> Value {
+    tool_set(&manifest(), &read_schema, &definition_tool_calls())
+}
+
+fn serde_names(names: &[String]) -> Value {
+    Value::Sequence(
+        names
+            .iter()
+            .map(|name| Value::String(name.clone()))
+            .collect(),
+    )
+}
+
+/// The recorded tool set for `version`, from `plugin/orbit-tool-sets.yaml`.
+fn recorded_tool_set(version: &str) -> Option<Value> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugin/orbit-tool-sets.yaml");
+    let record: Value =
+        yaml_serde::from_str(&std::fs::read_to_string(&path).expect("read orbit-tool-sets.yaml"))
+            .expect("orbit-tool-sets.yaml is YAML");
+    record["versions"].get(version).cloned()
+}
+
+// An installed plugin carries the manifest of the version it was installed
+// from, and Orbit only sees it as stale when the version moves. The binary
+// updates apart from the plugin, so a tool contract that changes under an
+// unchanged version leaves installed routines calling tools the binary no
+// longer serves, or calling a served tool with another schema (ORB-32662).
+// `plugin/orbit-tool-sets.yaml` records the tool contract of every version;
+// the current one must match its record.
+#[test]
+fn the_tool_set_changes_only_with_a_manifest_version_bump() {
+    let manifest = manifest();
+    let version = manifest["metadata"]["version"]
+        .as_str()
+        .expect("metadata.version");
+    let current = current_tool_set();
+    let current_text = yaml_serde::to_string(&current).expect("serialize the tool set");
+    let Some(recorded) = recorded_tool_set(version) else {
+        panic!(
+            "plugin version {version} has no entry in plugin/orbit-tool-sets.yaml. \
+             Record its tool set under versions.\"{version}\":\n{current_text}"
+        );
+    };
+    assert_eq!(
+        recorded, current,
+        "the manifest's tools, a tool's declaration (its schemas included) or its jobs' \
+         tool names changed under version {version}. An installed plugin of that version \
+         would call tools this binary no longer serves, or serves with another contract. \
+         Bump metadata.version in plugin/.orbit-plugin/plugin.yaml (every shipped \
+         version moves with it, RELEASING.md step 3) and record the new tool set under \
+         the new version in plugin/orbit-tool-sets.yaml:\n{current_text}"
+    );
+}
+
+/// The current tool set after `change` edits the manifest, the schema reader
+/// or the definitions' calls, at the version the record keeps.
+fn changed_tool_set(change: impl FnOnce(&mut Value, &mut Calls) -> Option<Replaced>) -> Value {
+    let mut manifest = manifest();
+    let mut calls = definition_tool_calls();
+    let replaced = change(&mut manifest, &mut calls);
+    let schema = |reference: &str| match &replaced {
+        Some((path, document)) if path == reference => document.clone(),
+        _ => read_schema(reference),
+    };
+    tool_set(&manifest, &schema, &calls)
+}
+
+fn declared_tool<'a>(manifest: &'a mut Value, name: &str) -> &'a mut Value {
+    manifest["spec"]["tools"]
+        .as_sequence_mut()
+        .expect("spec.tools is a list")
+        .iter_mut()
+        .find(|tool| field(tool, "name") == Some(name))
+        .expect("the tool is declared")
+}
+
+/// The tool contract at the pinned version stays equal to its record until
+/// something in it changes: each case edits one thing at a fixed version and
+/// must no longer match.
+#[test]
+fn a_tool_contract_change_at_a_fixed_version_no_longer_matches_its_record() {
+    let version = manifest()["metadata"]["version"]
+        .as_str()
+        .expect("metadata.version")
+        .to_owned();
+    let recorded = recorded_tool_set(&version).expect("the current version is recorded");
+    assert_eq!(changed_tool_set(|_, _| None), recorded, "the baseline");
+    let drifted = |change: &mut dyn FnMut(&mut Value, &mut Calls) -> Option<Replaced>| {
+        changed_tool_set(change) != recorded
+    };
+    // The same tool name, another schema document.
+    assert!(drifted(&mut |manifest, _| {
+        declared_tool(manifest, "session-pass-prepare")["input_schema"]["$ref"] =
+            "schemas/empty.input.json".into();
+        None
+    }));
+    assert!(drifted(&mut |manifest, _| {
+        declared_tool(manifest, "session-pass-prepare")["output_schema"]["$ref"] =
+            "schemas/routine.output.json".into();
+        None
+    }));
+    // The same reference, another document behind it.
+    assert!(drifted(&mut |_, _| Some((
+        "schemas/session-pass-prepare.input.json".to_owned(),
+        serde_json::json!({"type": "object"}),
+    ))));
+    // An inline schema in place of the reference.
+    assert!(drifted(&mut |manifest, _| {
+        declared_tool(manifest, "consistency-scan")["input_schema"] =
+            yaml_serde::from_str("{ type: object }").unwrap();
+        None
+    }));
+    // Any other field of a declaration, one the manifest does not use today too.
+    assert!(drifted(&mut |manifest, _| {
+        declared_tool(manifest, "session-pass-prepare")["execution_kind"] = "read_only".into();
+        None
+    }));
+    assert!(drifted(&mut |manifest, _| {
+        declared_tool(manifest, "session-pass-prepare")["timeout_ms"] = 1000.into();
+        None
+    }));
+    // The tool set and the names the definitions call.
+    assert!(drifted(&mut |manifest, _| {
+        declared_tool(manifest, "consistency-scan")["name"] = "consistency-scan-v2".into();
+        None
+    }));
+    assert!(drifted(&mut |manifest, _| {
+        manifest["spec"]["tools"].as_sequence_mut().unwrap().pop();
+        None
+    }));
+    assert!(drifted(&mut |manifest, _| {
+        let added = declared_tool(manifest, "consistency-scan").clone();
+        let mut added = added;
+        added["name"] = "consistency-extra".into();
+        manifest["spec"]["tools"]
+            .as_sequence_mut()
+            .unwrap()
+            .push(added);
+        None
+    }));
+    assert!(drifted(&mut |_, calls| {
+        calls
+            .get_mut("jobs/consistency.yaml")
+            .expect("the consistency job calls a tool")
+            .push("scribe.consistency-extra".to_owned());
+        None
+    }));
+    assert!(drifted(&mut |_, calls| {
+        calls.remove("jobs/consistency.yaml");
+        None
+    }));
+    // What the record leaves out does not move it: the description is prose.
+    assert!(!drifted(&mut |manifest, _| {
+        declared_tool(manifest, "session-pass-prepare")["description"] = "Reworded.".into();
+        None
+    }));
+}
+
+/// Read the package from a release tag, rather than trusting the working record.
+fn tagged_tool_set(repo: &Path, tag: &str, package: &str) -> Value {
+    let read = |path: &str| {
+        let spec = format!("{tag}:{package}/{path}");
+        let output = std::process::Command::new("git")
+            .args(["show", &spec])
+            .current_dir(repo)
+            .output()
+            .expect("git is required to check released tool contracts");
+        assert!(
+            output.status.success(),
+            "cannot read {spec}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).expect("tagged package is UTF-8")
+    };
+    let manifest: Value = yaml_serde::from_str(&read("plugin.yaml")).unwrap();
+    let mut calls = Calls::new();
+    for kind in ["jobs", "activities"] {
+        for path in listed(&manifest, kind) {
+            let definition: Value = yaml_serde::from_str(&read(path)).unwrap();
+            let mut found = Vec::new();
+            collect_tool_calls(&definition, &mut found);
+            found.sort();
+            found.dedup();
+            if !found.is_empty() {
+                calls.insert(path.to_owned(), found);
+            }
+        }
+    }
+    tool_set(
+        &manifest,
+        &|path| serde_json::from_str(&read(path)).unwrap(),
+        &calls,
+    )
+}
+
+fn release_tags(repo: &Path, revision: &str) -> Result<Vec<String>, String> {
+    let output = std::process::Command::new("git")
+        .args(["tag", "--merged", revision, "--list", "v[0-9]*"])
+        .current_dir(repo)
+        .output()
+        .map_err(|error| format!("cannot list release tags: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "cannot list release tags: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    let tags = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    Ok(tags)
+}
+
+fn check_release_tool_sets(
+    repo: &Path,
+    revision: &str,
+    mut recorded_tool_set: impl FnMut(&str) -> Option<Value>,
+    mut tagged_tool_set: impl FnMut(&str, &str) -> Value,
+) -> Result<(), String> {
+    let tags = release_tags(repo, revision)?;
+    if !tags.iter().any(|tag| tag == "v0.3.0") {
+        return Err("fetch complete release tag history".to_owned());
+    }
+    for tag in tags {
+        let version = tag
+            .strip_prefix('v')
+            .expect("the release tag pattern starts with v");
+        let recorded =
+            recorded_tool_set(version).ok_or_else(|| format!("missing tool set for {tag}"))?;
+        for package in ["plugin/.orbit-plugin", "plugin/orbit-codex/.orbit-plugin"] {
+            let tagged = tagged_tool_set(&tag, package);
+            if recorded != tagged {
+                return Err(format!("{tag} {package}: released tool contract changed"));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn release_tool_set_check_is_scoped_to_revision_and_checks_both_packages() {
+    use std::collections::BTreeMap;
+    use std::process::Command;
+
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(repo)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.email", "scribe-test@example.invalid"]);
+    git(&["config", "user.name", "Scribe test"]);
+    let commit_and_tag = |version: &str| {
+        std::fs::write(repo.join("release"), version).unwrap();
+        git(&["add", "release"]);
+        git(&["commit", "-q", "-m", version]);
+        git(&["tag", &format!("v{version}")]);
+    };
+    commit_and_tag("0.3.0");
+    commit_and_tag("0.3.1");
+    let old_revision = git(&["rev-parse", "HEAD"]);
+    commit_and_tag("0.3.2");
+    git(&["checkout", "-q", "--detach", &old_revision]);
+
+    let contract = |version: &str| Value::String(format!("{version} contract"));
+    let records = BTreeMap::from([
+        ("0.3.0".to_owned(), contract("0.3.0")),
+        ("0.3.1".to_owned(), contract("0.3.1")),
+    ]);
+    let mut packages = BTreeMap::new();
+    for version in ["0.3.0", "0.3.1", "0.3.2"] {
+        for package in ["plugin/.orbit-plugin", "plugin/orbit-codex/.orbit-plugin"] {
+            packages.insert(
+                (format!("v{version}"), package.to_owned()),
+                contract(version),
+            );
+        }
+    }
+    let check = |records: &BTreeMap<String, Value>,
+                 packages: &BTreeMap<(String, String), Value>| {
+        check_release_tool_sets(
+            repo,
+            "HEAD",
+            |version| records.get(version).cloned(),
+            |tag, package| {
+                packages
+                    .get(&(tag.to_owned(), package.to_owned()))
+                    .unwrap()
+                    .clone()
+            },
+        )
+    };
+
+    assert_eq!(release_tags(repo, "HEAD").unwrap(), ["v0.3.0", "v0.3.1"]);
+    assert_eq!(check(&records, &packages), Ok(()));
+
+    let mut missing_record = records.clone();
+    missing_record.remove("0.3.1");
+    assert_eq!(
+        check(&missing_record, &packages),
+        Err("missing tool set for v0.3.1".to_owned())
+    );
+
+    let mut changed_record = records.clone();
+    changed_record.insert(
+        "0.3.1".to_owned(),
+        Value::String("changed contract".to_owned()),
+    );
+    assert_eq!(
+        check(&changed_record, &packages),
+        Err("v0.3.1 plugin/.orbit-plugin: released tool contract changed".to_owned())
+    );
+
+    for package in ["plugin/.orbit-plugin", "plugin/orbit-codex/.orbit-plugin"] {
+        let mut changed_package = packages.clone();
+        changed_package.insert(
+            ("v0.3.1".to_owned(), package.to_owned()),
+            Value::String("changed package contract".to_owned()),
+        );
+        assert_eq!(
+            check(&records, &changed_package),
+            Err(format!("v0.3.1 {package}: released tool contract changed"))
+        );
+    }
+
+    // A revision that no release tag reaches cannot prove the released contract.
+    let untagged = git(&["commit-tree", &git(&["write-tree"]), "-m", "untagged"]);
+    assert_eq!(
+        check_release_tool_sets(
+            repo,
+            &untagged,
+            |_| None,
+            |_, _| unreachable!("no release tag reaches the untagged revision")
+        ),
+        Err("fetch complete release tag history".to_owned())
+    );
+}
+
+// Release validation needs tags reachable from the checkout, including v0.3.0,
+// and checks both packages independently. Source archives need no git data.
+// The test is ignored, so a plain run reports it skipped rather than passed
+// (STD-04 §R8). CI and the release build run it with `--ignored`, where a
+// missing tag or a mismatch in either package fails.
+#[test]
+#[ignore = "tagged-package check did not run: `git fetch --tags`, then \
+            `cargo test --locked -p scribe --test plugin \
+            released_tool_sets_match_tagged_packages -- --ignored`"]
+fn released_tool_sets_match_tagged_packages() {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    check_release_tool_sets(&repo, "HEAD", recorded_tool_set, |tag, package| {
+        tagged_tool_set(&repo, tag, package)
+    })
+    .unwrap_or_else(|error| panic!("{error}"));
+}
+
+#[test]
+fn the_observed_schema_change_requires_a_new_version() {
+    let released = recorded_tool_set("0.3.0").unwrap();
+    let changed = recorded_tool_set("0.3.1").unwrap();
+    let mut reconstructed = changed.clone();
+    reconstructed["declarations"]["memory-refresh-apply"]["input_schema"]["sha256"] =
+        released["declarations"]["memory-refresh-apply"]["input_schema"]["sha256"].clone();
+    assert_eq!(reconstructed, released, "the released contract is accepted");
+    assert_ne!(
+        changed, released,
+        "the observed schema drift is rejected at 0.3.0"
+    );
+    assert_eq!(
+        changed["declarations"]["memory-refresh-apply"]["input_schema"]["sha256"].as_str(),
+        Some("0d4fb5c0e3acb1ea64a3dd230bafa4c4e1e5d8bc5eca5306bc41c87ed595ab8e"),
+        "the new version records the changed schema"
     );
 }

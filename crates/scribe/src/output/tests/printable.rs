@@ -5,11 +5,11 @@ use crate::output::common::printable::Printable;
 fn through(chunks: &[&[u8]]) -> String {
     let mut out = Vec::new();
     {
-        let mut p = Printable::new(&mut out);
+        let mut printable = Printable::new(&mut out);
         for chunk in chunks {
-            p.write_all(chunk).unwrap();
+            printable.write_all(chunk).unwrap();
         }
-        p.flush().unwrap();
+        printable.flush().unwrap();
     }
     String::from_utf8(out).unwrap()
 }

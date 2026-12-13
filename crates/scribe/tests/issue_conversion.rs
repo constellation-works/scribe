@@ -63,11 +63,11 @@ fn a_pre_issue_archive_is_imported_as_is_and_makes_no_issue_entry() {
 
     // A later write imports nothing more.
     let before: i64 = conn
-        .query_row("SELECT count(*) FROM archive_records", [], |r| r.get(0))
+        .query_row("SELECT count(*) FROM archive_records", [], |row| row.get(0))
         .unwrap();
     a_write(&fx, "Prefer small pull requests.");
     let after: i64 = conn
-        .query_row("SELECT count(*) FROM archive_records", [], |r| r.get(0))
+        .query_row("SELECT count(*) FROM archive_records", [], |row| row.get(0))
         .unwrap();
     assert_eq!(after, before);
 }

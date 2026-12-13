@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-# The crates and why: docs/design/scribe/4_decisions.md. A new member needs a
+# The crates and why: docs/design/0-scribe/4_decisions.md. A new member needs a
 # policy entry in scripts/check-dependency-direction.sh and a row in
 # ARCHITECTURE.md.
 members = [
@@ -11,7 +11,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.5.0"
 edition = "2024"
 # 1.89 stabilized `File::try_lock`, which cw-fs's advisory lock uses; the kit
 # states the same floor.
@@ -23,12 +23,14 @@ repository = "https://github.com/constellation-works/scribe"
 # The cw-kit (https://github.com/constellation-works/satellites): file access
 # for a private data directory (cw-fs), SQLite open/configure/migrate
 # (cw-sqlite), the output sink (cw-cli), command execution and audit (cw-app),
-# and the shared command error type (cw-base). Pin all kit crates together.
-cw-base = { git = "https://github.com/constellation-works/satellites", rev = "bf57df2d9d1a35ac29d360eb64f34496e432d720" }
-cw-fs = { git = "https://github.com/constellation-works/satellites", rev = "bf57df2d9d1a35ac29d360eb64f34496e432d720" }
-cw-sqlite = { git = "https://github.com/constellation-works/satellites", rev = "bf57df2d9d1a35ac29d360eb64f34496e432d720" }
-cw-cli = { git = "https://github.com/constellation-works/satellites", rev = "bf57df2d9d1a35ac29d360eb64f34496e432d720" }
-cw-app = { git = "https://github.com/constellation-works/satellites", rev = "bf57df2d9d1a35ac29d360eb64f34496e432d720" }
+# the shared command error type (cw-base), and `scribe update`'s supervised
+# children (cw-supervise). Pin all kit crates together.
+cw-base = { git = "https://github.com/constellation-works/satellites", rev = "9d814d96f59e09462979c28992b3dce33aa5093c" }
+cw-fs = { git = "https://github.com/constellation-works/satellites", rev = "9d814d96f59e09462979c28992b3dce33aa5093c" }
+cw-sqlite = { git = "https://github.com/constellation-works/satellites", rev = "9d814d96f59e09462979c28992b3dce33aa5093c" }
+cw-cli = { git = "https://github.com/constellation-works/satellites", rev = "9d814d96f59e09462979c28992b3dce33aa5093c" }
+cw-app = { git = "https://github.com/constellation-works/satellites", rev = "9d814d96f59e09462979c28992b3dce33aa5093c" }
+cw-supervise = { git = "https://github.com/constellation-works/satellites", rev = "9d814d96f59e09462979c28992b3dce33aa5093c" }
 scribe-store = { path = "crates/scribe-store" }
 scribe-tools = { path = "crates/scribe-tools" }
 scribe-core = { path = "crates/scribe-core" }
@@ -45,7 +47,7 @@ rusqlite = { version = "0.43", default-features = false, features = ["bundled"] 
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# The cite's prompt_sha256 (docs/design/scribe/2_design.md §4.1). RustCrypto,
+# The cite's prompt_sha256 (docs/design/0-scribe/2_design.md §4.1). RustCrypto,
 # MIT or Apache-2.0; no default features beyond std.
 sha2 = "0.11"
 tempfile = "3"
@@ -54,14 +56,14 @@ time = { version = "0.3", features = ["formatting", "macros", "parsing", "serde"
 # config.toml is read, never written by scribe: the parser and serde only, no
 # writer and no `debug` feature (which would pull terminal crates).
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
-# NFC for the verbatim check (docs/design/scribe/2_design.md §6.4).
+# NFC for the verbatim check (docs/design/0-scribe/2_design.md §6.4).
 unicode-normalization = "0.1"
-# Display columns for table alignment and truncation (STD-01 R14, R15): a
-# wide CJK character or emoji takes two, a combining mark none. MIT or
-# Apache-2.0, no dependencies.
+# Test-only display-width checks for table alignment and truncation
+# (STD-01 R14, R15): a wide CJK character or emoji takes two, a combining
+# mark none. MIT or Apache-2.0, no dependencies.
 unicode-width = { version = "0.2", default-features = false }
 # Entry and session frontmatter. The YAML organization's maintained
-# continuation of serde_yaml; why this one: docs/design/scribe/4_decisions.md
+# continuation of serde_yaml; why this one: docs/design/0-scribe/4_decisions.md
 # ("Frontmatter is parsed by yaml_serde").
 yaml_serde = "0.10"
 tracing = "0.1"
@@ -92,9 +94,14 @@ unwrap_used = "warn"
 # Adoptable additions beyond the baseline (STD-02 "Adoptable additions").
 # STD-02 R51: at most seven parameters, including the receiver.
 too_many_arguments = "warn"
-# STD-12@4 §§R20, R23: source item and struct literal ordering.
+# STD-12@4 §§R15, R20, R23: glob imports, source item and struct literal ordering.
+wildcard_imports = "warn"
+enum_glob_use = "warn"
 arbitrary_source_item_ordering = "warn"
 inconsistent_struct_constructor = "warn"
+# STD-12 R2/R14: bindings are named for what they hold, never one letter
+# (allowed-idents-below-min-chars = [] in clippy.toml).
+min_ident_chars = "warn"
 # STD-02 R27: no wildcard arm on an enum match; a foreign enum that needs one
 # gets a scoped #[allow] with its reason.
 wildcard_enum_match_arm = "warn"

@@ -10,7 +10,7 @@ Options:
       --author <AUTHOR>              Agent name (always recorded as the agent channel; reserved names are refused)
       --project <PROJECT>            Project slug [default: global]
       --topic <TOPIC>                Topic, repeatable (at most five)
-      --related <RELATED>            Related reference, repeatable (task:, pr:, repo:, doc:, session:); name the source session for checked quotes or the writing session for action tags
+      --related <RELATED>            Related reference, repeatable (task:, pr:, repo:, doc:, session:, proposal:p-<n>); name the source session for checked quotes or the writing session for action tags
       --quote <QUOTE>                The user's verbatim words from a related session; required for a user decision and by quote tags except a verified self-refresh handoff
       --mode <MODE>                  Handoff refresh mode: continue or new
       --evidence <POINTER>           Evidence pointer (a path, task, run, experiment or commit); required under a require_evidence tag, refused under any other tag

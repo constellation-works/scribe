@@ -1,5 +1,5 @@
 //! End-to-end tests of agent-written session handoffs
-//! (docs/design/scribe/2_design.md §16): the shipped `handoff` tag,
+//! (docs/design/0-scribe/2_design.md §16): the shipped `handoff` tag,
 //! verbatim quote check against a human-typed turn in the target session,
 //! fixed six headings in order and size limit, off/unrecorded sessions,
 //! `session show` and `brief` rendering, `#scribe retire`, `search`
@@ -402,7 +402,8 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
         "UPDATE entries SET created = '2026-11-01T11:00:00Z', updated = '2026-11-01T11:00:00Z' WHERE id = 'handoff-2'",
     );
 
-    // `session show` works for the off session (by full id and unique prefix) and lists newest first.
+    // `session show` works for the off session (by full id and unique prefix) and lists newest
+    // first.
     let shown_off = json_of(&fx.check(Cli(&["session", "show", OFF_SESSION, "--json"]), Success));
     assert_eq!(shown_off["id"], OFF_SESSION);
     assert_eq!(shown_off["has_record"], false);
@@ -469,7 +470,13 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
         "summary": "Refactored brief builder.",
         "goals": "Surface handoffs in brief.",
         "open": null,
-        "new": [{"starts_at": "u-1", "heading": "Brief work", "text": "Refactored brief builder.", "topics": [], "related": []}],
+        "new": [{
+            "starts_at": "u-1",
+            "heading": "Brief work",
+            "text": "Refactored brief builder.",
+            "topics": [],
+            "related": [],
+        }],
         "next": ["Write tests."],
         "topics": ["brief"],
         "related": [],
@@ -518,14 +525,14 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
     let sessions = brief_json["sessions"].as_array().unwrap();
     let rec = sessions
         .iter()
-        .find(|s| s["id"] == ON_SESSION)
+        .find(|session| session["id"] == ON_SESSION)
         .expect("recorded session in brief");
     assert_eq!(rec["has_record"], true);
     assert_eq!(rec["handoff"], "handoff-3");
     assert_eq!(rec["handoffs"], 1);
     let off = sessions
         .iter()
-        .find(|s| s["id"] == OFF_SESSION)
+        .find(|session| session["id"] == OFF_SESSION)
         .expect("off session in brief");
     assert_eq!(off["has_record"], false);
     assert_eq!(off["handoff"], "handoff-2");
@@ -547,7 +554,8 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
     assert!(ctx.contains("[handoff: handoff-3]"), "{ctx}");
     assert!(ctx.contains("[handoff: handoff-2]"), "{ctx}");
 
-    // `#scribe retire handoff-2` removes the newest handoff from `session show` and updates `brief`.
+    // `#scribe retire handoff-2` removes the newest handoff from `session show` and updates
+    // `brief`.
     let retire_reply = off_tr.prompt(&fx, "#scribe retire handoff-2");
     assert!(
         retire_reply["systemMessage"]
@@ -565,7 +573,7 @@ fn session_show_brief_and_retire_handle_multiple_handoffs_on_recorded_and_off_se
             .as_array()
             .unwrap()
             .iter()
-            .any(|s| s["id"] == OFF_SESSION)
+            .any(|session| session["id"] == OFF_SESSION)
     );
 }
 
@@ -617,6 +625,8 @@ fn search_and_ask_treat_handoff_as_agent_note_never_users_words() {
     );
 }
 
-include!("handoff/session_references.rs");
+include!("handoff/session_reference.rs");
+
 include!("handoff/refresh.rs");
-include!("handoff/prefixes.rs");
+
+include!("handoff/prefix.rs");

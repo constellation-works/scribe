@@ -1,0 +1,124 @@
+{
+  "entries": [
+    {
+      "id": "open-item-1",
+      "tag": "open-item",
+      "status": "active",
+      "project": "scribe",
+      "topics": [],
+      "related": [
+        "task:ORB-42",
+        "proposal:p-1",
+        "proposal:p-9",
+        "proposal:p-1"
+      ],
+      "provider": "cli",
+      "host": "host",
+      "created": "2026-11-10T01:00:00Z",
+      "updated": "2026-11-10T01:00:00Z",
+      "said": "",
+      "content": "Which date format should future exports use?",
+      "content_from": {
+        "kind": "agent",
+        "role": null,
+        "message": null,
+        "at": null
+      },
+      "cite": null,
+      "superseded_by": null,
+      "review_after": null,
+      "author": {
+        "kind": "agent",
+        "name": "opus"
+      },
+      "updated_by": null,
+      "retirement_reason": null,
+      "quote": null,
+      "evidence": null,
+      "as_of": null,
+      "window_turns": null,
+      "window": null,
+      "action": null,
+      "admitted": null,
+      "approved_by": null,
+      "instruction": null,
+      "stated_by": null,
+      "outcome": null,
+      "handoff_mode": null,
+      "decision": null,
+      "item": {
+        "asked_by": "0-chief",
+        "options": [],
+        "recommended": null,
+        "why": null,
+        "blocked": "the export job",
+        "answer_in": "any",
+        "answer": null,
+        "closed": null
+      },
+      "state": "open",
+      "removal_instruction": null,
+      "review_proposals": [
+        "p-1"
+      ]
+    },
+    {
+      "id": "open-item-2",
+      "tag": "open-item",
+      "status": "active",
+      "project": "scribe",
+      "topics": [],
+      "related": [],
+      "provider": "cli",
+      "host": "host",
+      "created": "2026-11-10T01:00:00Z",
+      "updated": "2026-11-10T01:00:00Z",
+      "said": "",
+      "content": "Restart the dashboard",
+      "content_from": {
+        "kind": "agent",
+        "role": null,
+        "message": null,
+        "at": null
+      },
+      "cite": null,
+      "superseded_by": null,
+      "review_after": null,
+      "author": {
+        "kind": "agent",
+        "name": "opus"
+      },
+      "updated_by": null,
+      "retirement_reason": null,
+      "quote": null,
+      "evidence": null,
+      "as_of": null,
+      "window_turns": null,
+      "window": null,
+      "action": null,
+      "admitted": null,
+      "approved_by": null,
+      "instruction": null,
+      "stated_by": null,
+      "outcome": null,
+      "handoff_mode": null,
+      "decision": null,
+      "item": {
+        "asked_by": "0-chief",
+        "options": [],
+        "recommended": null,
+        "why": null,
+        "blocked": "the export job",
+        "answer_in": "any",
+        "answer": null,
+        "closed": null
+      },
+      "state": "open",
+      "removal_instruction": null,
+      "review_proposals": []
+    }
+  ],
+  "total": 2,
+  "truncated": false,
+  "warnings": []
+}

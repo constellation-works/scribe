@@ -92,7 +92,7 @@ pub(crate) fn list_shorts(mode: Mode, shorts: &ShortIds) -> Option<Cow<'_, Short
 
 /// A session id in its display form when `shorts` is set.
 pub(crate) fn shown_id(id: &str, shorts: Option<&ShortIds>) -> String {
-    shorts.map_or_else(|| id.to_owned(), |s| s.display(id).to_owned())
+    shorts.map_or_else(|| id.to_owned(), |short| short.display(id).to_owned())
 }
 
 /// Render a session citation without changing its segment suffix.
@@ -110,7 +110,7 @@ pub(crate) fn shown_cite(cite: &str, shorts: &ShortIds) -> String {
 /// flattened to one line by [`one_line`]; `--json` and `show` carry it
 /// verbatim.
 pub(crate) fn plain_line(cells: &[Cell]) -> String {
-    let texts: Vec<&str> = cells.iter().map(|c| c.text.as_str()).collect();
+    let texts: Vec<&str> = cells.iter().map(|cell| cell.text.as_str()).collect();
     texts.join("\t")
 }
 

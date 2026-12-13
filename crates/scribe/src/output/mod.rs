@@ -25,6 +25,7 @@ mod session;
 mod store;
 mod tag;
 mod transcript;
+mod update;
 
 use scribe_core::ShortIds;
 use std::io::Write;
@@ -49,7 +50,7 @@ pub(crate) use group::{GroupBackfill, GroupBackfillMember};
 pub(crate) use hook::HookReply;
 pub(crate) use memory::{
     MemoryBlockPayload, MemoryPayload, MemoryRulesPayload, RefreshPayload, RefreshRetryPayload,
-    RevisionPayload,
+    RevisionPayload, portrait_applied, portrait_prepared,
 };
 pub(crate) use plugin::{PluginError, PluginReply};
 pub(crate) use proposal::ProposalPayload;
@@ -92,15 +93,15 @@ pub(crate) enum Records {
 impl Records {
     pub(crate) fn len(&self) -> usize {
         match self {
-            Self::Groups(v) => v.len(),
-            Self::Entries(v) => v.len(),
+            Self::Groups(groups) => groups.len(),
+            Self::Entries(entry_payload_list) => entry_payload_list.len(),
             Self::Sessions { items, .. } => items.len(),
             Self::SessionTree { rows, .. } => rows.len(),
-            Self::Proposals(v) => v.len(),
-            Self::Tags(v) => v.len(),
-            Self::Hits(v) => v.len(),
-            Self::Transcripts(v) => v.len(),
-            Self::Marks(v) => v.len(),
+            Self::Proposals(proposal_payload_list) => proposal_payload_list.len(),
+            Self::Tags(tag_payload_list) => tag_payload_list.len(),
+            Self::Hits(hit_payload_list) => hit_payload_list.len(),
+            Self::Transcripts(payloads) => payloads.len(),
+            Self::Marks(records) => records.len(),
         }
     }
 }
@@ -126,7 +127,7 @@ pub(crate) enum Record {
     /// `memory refresh` or `memory apply` (written).
     MemoryRefresh(Box<RefreshPayload>),
     /// `memory prepare`.
-    MemoryPrepare(Box<scribe_core::apps::memory::PreparedRefresh>),
+    MemoryPrepare(Box<scribe_core::app::memory::PreparedRefresh>),
     /// `memory apply` returning a conditional retry refusal.
     MemoryRefreshRetry(Box<RefreshRetryPayload>),
     /// `store migrate`: the archives imported into `scribe.db`.
@@ -143,7 +144,9 @@ pub(crate) enum Record {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Output {
     /// Provider integration scaffold result.
-    Init(scribe_core::apps::init::InitReport),
+    Init(scribe_core::app::init::InitReport),
+    /// What `update` found and did.
+    Update(scribe_core::app::update::UpdateReport),
     /// A list result.
     List {
         /// The records returned, in order.
@@ -189,7 +192,7 @@ pub(crate) enum Output {
     AntigravityHook(HookReply),
     /// A session pass's report.
     Pass(PassReport),
-    /// A session pass prepare or apply result.
+    /// A session pass or portrait prepare or apply result.
     PassStep(serde_json::Value),
     /// A consistency scan's report.
     Scan(Box<ScanReport>),
@@ -223,6 +226,7 @@ impl RenderOutput for Output {
             Self::GroupEvidence(_) | Self::PassStep(_) => SinkStyle::MachinePrettyJson,
             Self::GroupBackfill(_) => SinkStyle::Compact,
             Self::Init(_)
+            | Self::Update(_)
             | Self::List { .. }
             | Self::Show { .. }
             | Self::Written { .. }
@@ -239,6 +243,7 @@ impl RenderOutput for Output {
     ) -> cw_cli::Result<()> {
         match self {
             Self::Init(report) => init::emit(sink, report),
+            Self::Update(report) => update::emit(sink, report),
             Self::List {
                 records,
                 total,
@@ -281,6 +286,7 @@ impl RenderOutput for Output {
         match self {
             Self::Pass(report) => report.failure().map_or(Ok(()), Err),
             Self::Init(_)
+            | Self::Update(_)
             | Self::List { .. }
             | Self::Show { .. }
             | Self::Written { .. }

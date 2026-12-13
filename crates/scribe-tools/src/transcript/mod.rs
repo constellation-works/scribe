@@ -1,6 +1,6 @@
 //! Provider transcripts on this host: discovery under the transcript roots,
 //! the provenance check, and reads through one checked handle
-//! (docs/design/scribe/2_design.md §4.1).
+//! (docs/design/0-scribe/2_design.md §4.1).
 //!
 //! A hook payload's `transcript_path` is a claim, not authority (STD-05 R1).
 //! Before scribe acts on a session it confirms the path is this user's
@@ -25,7 +25,7 @@ mod tests;
 use scribe_store::ClaudeCapturePosition;
 use scribe_store::Provider;
 use scribe_store::session::SessionId;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
 use crate::fs::{self, File, Metadata};
@@ -34,6 +34,12 @@ use crate::fs::{self, File, Metadata};
 // until ORB-27921 PR 5-12), at this module's path.
 pub use attribution::{attribute, mention_counts};
 pub use parse::*;
+
+const PASS_TAIL_BYTES: u64 = 256 * 1024;
+
+const CODEX_HEADER_BYTES: u64 = 64 * 1024;
+
+const MAX_CHECKED_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Where a provider's transcripts are, and which provider's they are.
 pub struct Scope<'a> {
@@ -145,6 +151,10 @@ pub struct Discovered {
     pub files: Vec<(SessionId, PathBuf)>,
     /// The entries named like a transcript whose file type is refused.
     pub refused: Vec<(SessionId, PathBuf)>,
+    /// The session ids named by more than one transcript, kept out of
+    /// `files`. Only [`listed_for`] fills it; the other listings refuse a
+    /// duplicate instead.
+    pub ambiguous: Vec<SessionId>,
 }
 
 /// When `path` was last modified, when the file system says.
@@ -170,7 +180,7 @@ pub fn claude_window(
         return Ok(None);
     };
     let window = match claude::read_window(&mut file, &meta, prior) {
-        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
             return Ok(Some(ClaudeRead::Retry));
         }
         result => result.map_err(Unreadable::Io)?,
@@ -200,7 +210,7 @@ fn check_shape(path: &Path, session: &SessionId, root: &Path) -> Result<(), Stri
     let inside = path.is_absolute()
         && !path
             .components()
-            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+            .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
         && path.starts_with(root);
     if !inside {
         return Err(format!(
@@ -210,13 +220,13 @@ fn check_shape(path: &Path, session: &SessionId, root: &Path) -> Result<(), Stri
     }
     let codex_name = path
         .file_stem()
-        .and_then(|s| s.to_str())
-        .is_some_and(|s| s.starts_with("rollout-") && s.ends_with(&format!("-{session}")));
-    let named = path.extension().is_some_and(|e| e == "jsonl")
+        .and_then(|text| text.to_str())
+        .is_some_and(|text| text.starts_with("rollout-") && text.ends_with(&format!("-{session}")));
+    let named = path.extension().is_some_and(|entry| entry == "jsonl")
         && path
             .file_stem()
             .is_some_and(|stem| stem == session.as_str())
-        || (path.extension().is_some_and(|e| e == "jsonl") && codex_name);
+        || (path.extension().is_some_and(|entry| entry == "jsonl") && codex_name);
     if !named {
         return Err(String::from(
             "the transcript is not named for the payload's session_id",
@@ -240,15 +250,18 @@ fn check_transcript(
     check_shape(path, session, root)?;
     let meta = match fs::symlink_metadata(path) {
         Ok(meta) => meta,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(TranscriptState::Missing),
-        Err(e) => return Err(format!("cannot inspect the transcript: {e}")),
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(TranscriptState::Missing);
+        }
+        Err(error) => return Err(format!("cannot inspect the transcript: {error}")),
     };
     if !meta.file_type().is_file() {
         return Err(String::from("the transcript is not a regular file"));
     }
-    let real_root =
-        fs::canonicalize(root).map_err(|e| format!("cannot resolve transcript root: {e}"))?;
-    let real = fs::canonicalize(path).map_err(|e| format!("cannot resolve transcript: {e}"))?;
+    let real_root = fs::canonicalize(root)
+        .map_err(|error| format!("cannot resolve transcript root: {error}"))?;
+    let real =
+        fs::canonicalize(path).map_err(|error| format!("cannot resolve transcript: {error}"))?;
     if !real.starts_with(&real_root) {
         return Err(String::from("transcript escapes its physical root"));
     }
@@ -299,24 +312,24 @@ pub fn check(
                     TranscriptState::Missing
                 }
             })
-            .map_err(|e| match e {
+            .map_err(|unreadable| match unreadable {
                 Unreadable::Refused(why) => why,
-                Unreadable::Io(e) => e.to_string(),
+                Unreadable::Io(error) => error.to_string(),
             });
     }
     let root = scope.root_for(path)?;
     let found = check_transcript(path, session, root)?;
     let codex_name = path
         .file_stem()
-        .and_then(|s| s.to_str())
-        .is_some_and(|s| s.starts_with("rollout-"));
+        .and_then(|text| text.to_str())
+        .is_some_and(|text| text.starts_with("rollout-"));
     if codex_name != (scope.provider == Provider::Codex) {
         return Err(String::from(
             "transcript provider does not match --provider",
         ));
     }
     if matches!(found, TranscriptState::Present) && scope.provider == Provider::Codex {
-        let bytes = read_for(scope, path).map_err(|e| e.to_string())?;
+        let bytes = read_for(scope, path).map_err(|error| error.to_string())?;
         let rollout = codex::parse(&bytes)?;
         if rollout.session != *session {
             return Err(String::from("Codex session_meta does not match session_id"));
@@ -353,6 +366,69 @@ pub fn read_checked(
     Ok(Some(bytes))
 }
 
+/// Read complete conversation records from a bounded tail of a checked
+/// transcript. Codex also checks its opening identity on the same handle.
+/// The caller must use a full checked read before preparing model input.
+///
+/// # Errors
+///
+/// [`Unreadable`]. A path that no longer exists returns `Ok(None)`.
+pub fn read_tail(
+    scope: &Scope<'_>,
+    path: &Path,
+    session: &SessionId,
+) -> Result<Option<Vec<Message>>, Unreadable> {
+    let Some((mut file, meta)) = open_checked(scope, path, session)? else {
+        return Ok(None);
+    };
+    if scope.provider != Provider::ClaudeCode && meta.len() > MAX_CHECKED_BYTES {
+        return Err(Unreadable::Refused(transcript_too_large(scope.provider)));
+    }
+    let mut header = Vec::new();
+    if scope.provider == Provider::Codex {
+        (&mut file)
+            .take(CODEX_HEADER_BYTES)
+            .read_to_end(&mut header)
+            .map_err(Unreadable::Io)?;
+    }
+    let start = meta.len().saturating_sub(PASS_TAIL_BYTES);
+    file.seek(SeekFrom::Start(start)).map_err(Unreadable::Io)?;
+    let mut bytes = Vec::new();
+    file.take(meta.len() - start)
+        .read_to_end(&mut bytes)
+        .map_err(Unreadable::Io)?;
+    if u64::try_from(bytes.len()).ok() != Some(meta.len() - start) {
+        return Err(Unreadable::Io(std::io::Error::from(
+            std::io::ErrorKind::UnexpectedEof,
+        )));
+    }
+
+    // Exclude the first (possibly cut) line and the provider's unfinished
+    // final line. Read only through the original snapshot's end.
+    let mut tail = bytes.as_slice();
+    if start > 0 {
+        tail = tail
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .map_or(&[], |at| &tail[at + 1..]);
+    }
+    let complete_end = tail
+        .iter()
+        .rposition(|&byte| byte == b'\n')
+        .map_or(0, |at| at + 1);
+    if complete_end < tail.len()
+        && serde_json::from_slice::<serde::de::IgnoredAny>(&tail[complete_end..]).is_err()
+    {
+        tail = &tail[..complete_end];
+    }
+    let messages = match scope.provider {
+        Provider::ClaudeCode => Ok(parse_claude(tail).0),
+        Provider::Codex => codex::tail_messages(&header, tail, session),
+        Provider::Antigravity => antigravity::parse(tail),
+    };
+    messages.map(Some).map_err(Unreadable::Refused)
+}
+
 /// [`read_checked`] without its Codex rollout check: the file's path,
 /// type, owner, mode and size are checked on the one open handle and its
 /// bytes returned unparsed, for a caller that classifies a Codex session
@@ -386,11 +462,11 @@ fn read_checked_with(
     };
     read_opened(scope, path, file, rollout)
         .map(Some)
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::InvalidInput {
-                Unreadable::Refused(e.to_string())
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::InvalidInput {
+                Unreadable::Refused(error.to_string())
             } else {
-                Unreadable::Io(e)
+                Unreadable::Io(error)
             }
         })
 }
@@ -418,19 +494,19 @@ pub fn open_checked(
         check_shape(path, session, root).map_err(Unreadable::Refused)?;
         let codex_name = path
             .file_stem()
-            .and_then(|s| s.to_str())
-            .is_some_and(|s| s.starts_with("rollout-"));
+            .and_then(|text| text.to_str())
+            .is_some_and(|text| text.starts_with("rollout-"));
         if codex_name != (scope.provider == Provider::Codex) {
             return Err(refused("transcript provider does not match --provider"));
         }
     }
     let file = match open_transcript(scope, path) {
         Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) if fs::is_link_refusal(&e) => {
+        Err(cause) if cause.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(source) if fs::is_link_refusal(&source) => {
             return Err(refused("the transcript is not a regular file"));
         }
-        Err(e) => return Err(Unreadable::Io(e)),
+        Err(error) => return Err(Unreadable::Io(error)),
     };
     let meta = file.metadata().map_err(Unreadable::Io)?;
     if !meta.is_file() {
@@ -465,7 +541,11 @@ fn open_transcript(scope: &Scope<'_>, path: &Path) -> std::io::Result<File> {
         .strip_prefix(root)
         .map_err(|_| invalid(String::from("the transcript escapes its configured root")))?;
     let parts: Vec<_> = relative.components().collect();
-    if parts.is_empty() || parts.iter().any(|p| !matches!(p, Component::Normal(_))) {
+    if parts.is_empty()
+        || parts
+            .iter()
+            .any(|component| !matches!(component, Component::Normal(_)))
+    {
         return Err(invalid(String::from("invalid transcript path")));
     }
     if scope.provider == Provider::Antigravity {
@@ -501,16 +581,12 @@ fn read_opened(
         file.read_to_end(&mut bytes)?;
         return Ok(bytes);
     }
-    const MAX: u64 = 64 * 1024 * 1024;
     let mut bytes = Vec::new();
-    (&mut file).take(MAX + 1).read_to_end(&mut bytes)?;
-    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX {
-        let name = if scope.provider == Provider::Antigravity {
-            "Antigravity"
-        } else {
-            "Codex"
-        };
-        return Err(invalid(format!("{name} transcript exceeds 64 MiB")));
+    (&mut file)
+        .take(MAX_CHECKED_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_CHECKED_BYTES {
+        return Err(invalid(transcript_too_large(scope.provider)));
     }
     if scope.provider == Provider::Antigravity {
         antigravity::parse(&bytes).map_err(invalid)?;
@@ -520,15 +596,27 @@ fn read_opened(
         return Ok(bytes);
     }
     let rollout = codex::parse(&bytes).map_err(invalid)?;
-    let named = path.file_stem().and_then(|s| s.to_str()).is_some_and(|s| {
-        s.starts_with("rollout-") && s.ends_with(&format!("-{}", rollout.session))
-    });
+    let named = path
+        .file_stem()
+        .and_then(|text| text.to_str())
+        .is_some_and(|text| {
+            text.starts_with("rollout-") && text.ends_with(&format!("-{}", rollout.session))
+        });
     if !named {
         return Err(invalid(String::from(
             "Codex transcript name and host session identity disagree",
         )));
     }
     Ok(bytes)
+}
+
+fn transcript_too_large(provider: Provider) -> String {
+    let name = if provider == Provider::Antigravity {
+        "Antigravity"
+    } else {
+        "Codex"
+    };
+    format!("{name} transcript exceeds 64 MiB")
 }
 
 /// The session id a directory entry is named for, if its name is a transcript's.
@@ -554,15 +642,17 @@ fn discover(
     dir: &Path,
     provider: Provider,
     only: Option<&SessionId>,
+    tolerant: bool,
 ) -> Result<Discovered, DiscoverError> {
     let mut pending = vec![(dir.to_path_buf(), 0usize)];
     let mut found = std::collections::BTreeMap::new();
     let mut refused = std::collections::BTreeSet::new();
+    let mut ambiguous = std::collections::BTreeSet::new();
     let mut count = 0usize;
     while let Some((parent, depth)) = pending.pop() {
         let entries = match fs::read_dir(&parent) {
-            Ok(e) => e,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Ok(dir) => dir,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(source) => {
                 return Err(DiscoverError::Read {
                     what: parent.display().to_string(),
@@ -600,16 +690,24 @@ fn discover(
                 refused.insert((id, entry.path()));
                 continue;
             }
-            if found.insert(id, entry.path()).is_some() {
-                return Err(DiscoverError::Refused(String::from(
-                    "ambiguous duplicate transcript session id",
-                )));
+            if ambiguous.contains(&id) {
+                continue;
+            }
+            if found.insert(id.clone(), entry.path()).is_some() {
+                if !tolerant {
+                    return Err(DiscoverError::Refused(String::from(
+                        "ambiguous duplicate transcript session id",
+                    )));
+                }
+                found.remove(&id);
+                ambiguous.insert(id);
             }
         }
     }
     Ok(Discovered {
         files: found.into_iter().collect(),
         refused: refused.into_iter().collect(),
+        ambiguous: ambiguous.into_iter().collect(),
     })
 }
 
@@ -620,33 +718,55 @@ pub fn files_for(scope: &Scope<'_>) -> Result<Vec<(SessionId, PathBuf)>, Discove
 
 /// [`files_for`], with the refused entries of every root.
 pub fn discovered_for(scope: &Scope<'_>) -> Result<Discovered, DiscoverError> {
-    discovered_only(scope, None)
+    discovered_only(scope, None, false)
+}
+
+/// [`discovered_for`] in one walk that reports a session id named twice in
+/// `ambiguous` instead of failing the whole listing, so a caller probing many
+/// sessions refuses only the ambiguous ones. Any other failure is still the
+/// listing's: a cap or a read error applies to every session alike.
+pub fn listed_for(scope: &Scope<'_>) -> Result<Discovered, DiscoverError> {
+    discovered_only(scope, None, true)
 }
 
 fn discovered_only(
     scope: &Scope<'_>,
     only: Option<&SessionId>,
+    tolerant: bool,
 ) -> Result<Discovered, DiscoverError> {
     let mut all = std::collections::BTreeMap::new();
     let mut refused = Vec::new();
+    let mut ambiguous = std::collections::BTreeSet::new();
     for root in scope.roots.iter().copied() {
         let found = match scope.provider {
             Provider::Antigravity => antigravity::discover(root, scope, only)?,
-            provider @ (Provider::ClaudeCode | Provider::Codex) => discover(root, provider, only)?,
+            provider @ (Provider::ClaudeCode | Provider::Codex) => {
+                discover(root, provider, only, tolerant)?
+            }
         };
+        ambiguous.extend(found.ambiguous);
         for (id, path) in found.files {
-            if all.insert(id, path).is_some() {
-                return Err(DiscoverError::Refused(String::from(
-                    if scope.provider == Provider::Antigravity {
-                        "session exists in multiple Antigravity transcript roots"
-                    } else {
-                        "session exists in both active and archived transcript roots"
-                    },
-                )));
+            if ambiguous.contains(&id) {
+                continue;
+            }
+            if all.insert(id.clone(), path).is_some() {
+                if !tolerant {
+                    return Err(DiscoverError::Refused(String::from(
+                        if scope.provider == Provider::Antigravity {
+                            "session exists in multiple Antigravity transcript roots"
+                        } else {
+                            "session exists in both active and archived transcript roots"
+                        },
+                    )));
+                }
+                all.remove(&id);
+                ambiguous.insert(id);
             }
         }
         refused.extend(found.refused);
     }
+    // A duplicate found in a later root also removes what an earlier one kept.
+    all.retain(|id, _| !ambiguous.contains(id));
     if scope.provider == Provider::Antigravity {
         for (id, _) in &refused {
             all.remove(id);
@@ -655,6 +775,7 @@ fn discovered_only(
     Ok(Discovered {
         files: all.into_iter().collect(),
         refused,
+        ambiguous: ambiguous.into_iter().collect(),
     })
 }
 
@@ -663,7 +784,7 @@ fn discovered_only(
 /// belonging to another session elsewhere in the tree is not an error here;
 /// a duplicate of `id` itself still is.
 pub fn locate_own(scope: &Scope<'_>, id: &SessionId) -> Result<Option<PathBuf>, DiscoverError> {
-    let found = discovered_only(scope, Some(id))?;
+    let found = discovered_only(scope, Some(id), false)?;
     let candidates = if scope.provider == Provider::Antigravity && !found.refused.is_empty() {
         found.refused
     } else {

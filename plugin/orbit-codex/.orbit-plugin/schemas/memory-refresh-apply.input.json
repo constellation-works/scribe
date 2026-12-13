@@ -128,7 +128,7 @@
         "profile",
         "milestones"
       ],
-      "additionalProperties": false
+      "description": "The scribe_profile_refresh step output: the model's profile and milestones beside Orbit's own record of the invocation (provider, argv_redacted, response_result_fields, ...). The tool keeps the keys response_result_fields lists and refuses an unknown one among them."
     },
     "allow_retry": {
       "type": "boolean"

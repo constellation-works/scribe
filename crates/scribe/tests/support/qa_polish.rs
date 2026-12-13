@@ -21,7 +21,7 @@ impl Fixture {
 }
 
 pub(super) fn json(bytes: &[u8]) -> Value {
-    serde_json::from_slice(bytes).unwrap_or_else(|e| panic!("{e}: {}", text(bytes)))
+    serde_json::from_slice(bytes).unwrap_or_else(|error| panic!("{error}: {}", text(bytes)))
 }
 
 /// Run `args` with `--json`, require `exit`, and return the error object.
@@ -49,5 +49,5 @@ pub(super) fn without_secret(fx: &Fixture, args: &[&str]) -> Value {
     // The refusal is logged on stderr before the error object, its last line.
     let stderr = text(&out.stderr);
     let last = stderr.lines().last().unwrap_or_default();
-    serde_json::from_str(last).unwrap_or_else(|e| panic!("{e}: {stderr}"))
+    serde_json::from_str(last).unwrap_or_else(|error| panic!("{error}: {stderr}"))
 }

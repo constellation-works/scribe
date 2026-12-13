@@ -1,0 +1,221 @@
+//! How the store uses `cw-fs`, the kit's file layer (durable writes, private
+//! modes, capped reads, the advisory lock; STD-03 R4–R7, STD-05 R7–R9).
+//!
+//! The mechanisms are the kit's; the store calls them by their own names.
+//! This module holds only what is scribe's own: the caps it states for a
+//! read, and the one place its data directory differs from the kit's rule,
+//! the root, which the operator may name through a symbolic link (the
+//! decision "Store directories and files are owner-only"). The kit refuses a
+//! link at the directory it is asked about, so the root is resolved first and
+//! the kit checks the directory it points to. Nothing inside the root is ever
+//! followed through a link.
+
+use cw_fs::Cap;
+use std::ffi::OsString;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+
+use crate::error::{Error, Result};
+
+/// The configuration file's name under the data directory.
+pub(crate) const CONFIG_FILE: &str = "config.toml";
+
+/// The entries directory's name under the data directory.
+pub(crate) const ENTRIES_DIR: &str = "entries";
+
+/// The session records directory's name under the data directory.
+pub(crate) const SESSIONS_DIR: &str = "sessions";
+
+/// The memory directory's name under the data directory.
+pub(crate) const MEMORY_DIR: &str = "memory";
+
+/// The control document's name under the data directory.
+pub(crate) const CONTROL_FILE: &str = "control.json";
+
+/// The proposals document's name under the data directory.
+pub(crate) const PROPOSALS_FILE: &str = "proposals.json";
+
+/// The store tags' stamp file.
+pub(crate) const TAGS_FILE: &str = "tags.json";
+
+/// Consumers' pickups of action entries, from format 8.
+pub(crate) const PICKUPS_FILE: &str = "pickups.json";
+
+/// Each `#scribe` annotation marker's outcome, from format 22
+/// (2_design.md §14.5).
+pub(crate) const MARKS_FILE: &str = "marks.json";
+
+/// A record file's extension.
+pub(crate) const RECORD_EXT: &str = ".md";
+
+/// The most bytes the store reads from one record, document, stamp, memory
+/// file or config. Far above anything the store writes;
+/// it bounds a file that grew without limit (STD-02 R31).
+const RECORD_CAP: Cap = Cap::bytes(64 * 1024 * 1024);
+
+/// The most bytes the store reads from one file of a legacy archive: a
+/// session transcript's record or a whole `audit.jsonl`, which grows with
+/// every command.
+const ARCHIVE_CAP: Cap = Cap::bytes(1024 * 1024 * 1024);
+
+/// Read a store file that `cw_fs::inspect_file` found, within [`RECORD_CAP`].
+pub(crate) fn read(path: &Path) -> Result<Vec<u8>> {
+    cw_fs::read(path, RECORD_CAP).map_err(Error::from)
+}
+
+/// Read a file of a legacy archive, within [`ARCHIVE_CAP`].
+pub(crate) fn read_archived(path: &Path) -> Result<Vec<u8>> {
+    cw_fs::read(path, ARCHIVE_CAP).map_err(Error::from)
+}
+
+/// `root` with a link at its own path resolved: the root may be one, and
+/// what is checked is the directory it names. `None` when there is nothing
+/// there yet.
+pub(crate) fn resolve_root(root: &Path) -> Result<Option<PathBuf>> {
+    #[expect(clippy::disallowed_methods, reason = "resolve the permitted root link")]
+    let resolved = std::fs::canonicalize(root);
+    match resolved {
+        Ok(real) => Ok(Some(real)),
+        Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(Error::io("inspect", root, error)),
+    }
+}
+
+/// Check the data directory; `Ok(false)` when it does not exist.
+pub(crate) fn inspect_root(root: &Path) -> Result<bool> {
+    match resolve_root(root)? {
+        Some(real) => cw_fs::inspect_dir(&real).map_err(Error::from),
+        None => Ok(false),
+    }
+}
+
+/// Create the data directory owner-only if it does not exist.
+pub(crate) fn prepare_dir(root: &Path) -> Result<()> {
+    if !inspect_root(root)? {
+        cw_fs::create_private_dir(root)?;
+    }
+    Ok(())
+}
+
+/// Create a directory inside the root owner-only if it does not exist.
+pub(crate) fn prepare_subdir(dir: &Path) -> Result<()> {
+    if !cw_fs::inspect_dir(dir)? {
+        cw_fs::create_private_dir(dir)?;
+    }
+    Ok(())
+}
+
+/// Names that can be records: not hidden. A writer stages its temporary file
+/// as a dot-file beside the target, and an editor leaves swap files the
+/// same way; neither is a record.
+pub(crate) fn visible(names: Vec<String>) -> impl Iterator<Item = String> {
+    names.into_iter().filter(|name| !name.starts_with('.'))
+}
+
+/// The names in the data directory, sorted; none when it does not exist.
+pub(crate) fn list_root(root: &Path) -> Result<Vec<String>> {
+    match resolve_root(root)? {
+        Some(real) => cw_fs::list(&real).map_err(Error::from),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// Every entry name in `dir`, including Finder metadata hidden by
+/// `cw_fs::list`.
+pub(crate) fn list_all(dir: &Path) -> Result<Vec<OsString>> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "archive cleanup must see Finder metadata hidden by cw_fs::list"
+    )]
+    let entries = std::fs::read_dir(dir);
+    let mut names = entries
+        .map_err(|error| Error::io("list", dir, error))?
+        .map(|entry| {
+            entry
+                .map(|entry| entry.file_name())
+                .map_err(|error| Error::io("list", dir, error))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    names.sort();
+    Ok(names)
+}
+
+/// Remove the store file at `path`, which lies under the data directory
+/// `root`, and flush its directory. Only a link at `root` itself is
+/// resolved. Every directory between the root and the file is checked
+/// before the kit acts: a link at any of them is refused (`store_symlink`),
+/// never followed, however high in the tree it sits, and a `..` is refused
+/// so the path cannot leave the root. A `path` outside `root` is not
+/// resolved at all.
+pub(crate) fn remove(root: &Path, path: &Path) -> Result<()> {
+    let Ok(rel) = path.strip_prefix(root) else {
+        return cw_fs::remove(path).map_err(Error::from);
+    };
+    let Some(real) = resolve_root(root)? else {
+        return Ok(());
+    };
+    let mut target = real;
+    let mut names = rel.components().peekable();
+    while let Some(component) = names.next() {
+        let Component::Normal(name) = component else {
+            let refusal = io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the path leaves the data directory",
+            );
+            return Err(Error::io("remove", path, refusal));
+        };
+        target.push(name);
+        if names.peek().is_none() {
+            break;
+        }
+        #[expect(clippy::disallowed_methods, reason = "refuse links inside the root")]
+        let metadata = std::fs::symlink_metadata(&target);
+        match metadata {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(Error::Symlink { path: target });
+            }
+            Ok(_) => {}
+            Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(Error::io("inspect", &target, error)),
+        }
+    }
+    cw_fs::remove(&target).map_err(Error::from)
+}
+
+/// Metadata of `path` without following a link, or `None` when missing.
+pub(crate) fn symlink_metadata(path: &Path) -> Result<Option<std::fs::Metadata>> {
+    #[expect(clippy::disallowed_methods, reason = "inspect without following links")]
+    let metadata = std::fs::symlink_metadata(path);
+    match metadata {
+        Ok(meta) => Ok(Some(meta)),
+        Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(Error::io("inspect", path, error)),
+    }
+}
+
+/// Remove an empty directory.
+pub(crate) fn remove_empty_dir(path: &Path) -> Result<()> {
+    #[expect(clippy::disallowed_methods, reason = "remove an empty store directory")]
+    let result = std::fs::remove_dir(path);
+    result.map_err(|error| Error::io("remove", path, error))
+}
+
+/// Create `path` and any missing parent directories.
+pub(crate) fn create_dir_all(path: &Path) -> Result<()> {
+    #[expect(clippy::disallowed_methods, reason = "create store directory parents")]
+    let result = std::fs::create_dir_all(path);
+    result.map_err(|error| Error::io("create", path, error))
+}
+
+/// Whether `dir` contains at least one entry.
+pub(crate) fn dir_is_non_empty(dir: &Path) -> Result<bool> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "inspect store directory contents"
+    )]
+    let entries = std::fs::read_dir(dir);
+    Ok(entries
+        .map_err(|error| Error::io("list", dir, error))?
+        .next()
+        .is_some())
+}

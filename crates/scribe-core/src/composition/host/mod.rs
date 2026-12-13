@@ -4,24 +4,32 @@
 
 #[cfg(test)]
 mod tests;
-pub(crate) mod transcripts;
+pub(crate) mod transcript;
 
+use scribe_tools::transcript::Message;
 use std::path::{Path, PathBuf};
-use time::OffsetDateTime;
+use time::{OffsetDateTime, UtcOffset};
 
 use super::Context;
 #[cfg(unix)]
 use crate::ClaudeCapturePosition;
 #[cfg(unix)]
 use crate::runtime::ClaudeRead;
-use crate::runtime::errors::CommandError;
+use crate::runtime::error::CommandError;
 use crate::runtime::{
-    AuditNotes, Clock, Ctx, Discovered, Redaction, TranscriptState, Transcripts, Unreadable,
+    AuditNotes, Clock, Ctx, Discovered, Locale, Redaction, TranscriptState, Transcripts, Unreadable,
 };
 use crate::{Config, Project, Provider, Redactor, SessionId};
-use transcripts as payload;
+use transcript as payload;
 
 impl Context {
+    /// Known names for scrubbing legacy memory. The store calls this only
+    /// when it has unverified text to move.
+    pub(crate) fn memory_user_names(&self) -> crate::Result<Vec<String>> {
+        let config = crate::config::load(self.store().read().tags().config_text()?)?;
+        Ok(self.user_names(&config, super::working_dir().as_deref()))
+    }
+
     /// The store and this context's ports, for a use case's `run`.
     pub(crate) fn core(&self) -> Ctx<'_, CommandError> {
         Ctx {
@@ -30,6 +38,7 @@ impl Context {
             clock: self,
             transcripts: self,
             redaction: self,
+            locale: self,
         }
     }
 
@@ -43,7 +52,7 @@ impl Context {
         }
     }
 
-    /// Display names for session ids, unique across the stored sessions,
+    /// Display names for session id, unique across the stored session,
     /// this provider's transcripts on disk and `extra` (the group members
     /// and openers the output names) ([`resolve::short_ids`](crate::runtime::resolve::short_ids)).
     #[must_use]
@@ -59,6 +68,33 @@ impl Clock for Context {
 
     fn now_precise(&self) -> OffsetDateTime {
         OffsetDateTime::now_utc()
+    }
+
+    /// The standard library's per-process random hash keys, mixed with the
+    /// time: no generator crate is needed for one draw a month.
+    fn seed(&self) -> u64 {
+        use std::hash::BuildHasher;
+        std::collections::hash_map::RandomState::new()
+            .hash_one(OffsetDateTime::now_utc().unix_timestamp_nanos())
+    }
+}
+
+impl Locale for Context {
+    fn user_names(&self, config: &Config, cwd: Option<&Path>) -> Vec<String> {
+        let mut names: Vec<String> = config.user.name().map(str::to_owned).into_iter().collect();
+        names.extend(account_names());
+        let home = super::read(&super::HOME).map(PathBuf::from);
+        names.extend(scribe_tools::project::git_user_name(cwd, home.as_deref()));
+        names
+    }
+
+    fn local_offset(&self, at: OffsetDateTime) -> UtcOffset {
+        // `time` reads the zone only while the process has one thread, and
+        // reports an error otherwise: the date is then read in UTC.
+        UtcOffset::local_offset_at(at).unwrap_or_else(|error| {
+            tracing::debug!(%error, "could not read the local UTC offset; using UTC");
+            UtcOffset::UTC
+        })
     }
 }
 
@@ -105,6 +141,15 @@ impl Transcripts for Context {
         payload::read_checked(&self.with_provider(provider), path, session)
     }
 
+    fn read_tail(
+        &self,
+        provider: Provider,
+        path: &Path,
+        session: &SessionId,
+    ) -> Result<Option<Vec<Message>>, Unreadable> {
+        payload::read_tail(&self.with_provider(provider), path, session)
+    }
+
     fn read_checked_unparsed(
         &self,
         provider: Provider,
@@ -143,6 +188,10 @@ impl Transcripts for Context {
         payload::discovered_for(&self.with_provider(provider))
     }
 
+    fn listed(&self, provider: Provider) -> Result<Discovered, CommandError> {
+        payload::listed_for(&self.with_provider(provider))
+    }
+
     #[cfg(unix)]
     fn claude_window(
         &self,
@@ -153,4 +202,25 @@ impl Transcripts for Context {
     ) -> Result<Option<ClaudeRead>, Unreadable> {
         payload::claude_window(&self.with_provider(provider), path, session, prior)
     }
+}
+
+fn account_names() -> Vec<String> {
+    #[cfg(unix)]
+    {
+        use nix::unistd::{User, geteuid};
+        match User::from_uid(geteuid()) {
+            Ok(Some(user)) => {
+                let full_name = user.gecos.to_string_lossy();
+                let name = full_name.split(',').next().unwrap_or_default();
+                vec![user.name, name.to_owned()]
+            }
+            Ok(None) => Vec::new(),
+            Err(error) => {
+                tracing::warn!(%error, "could not look up the account name for memory");
+                Vec::new()
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    Vec::new()
 }

@@ -1,6 +1,6 @@
-Show the session-start page: memory, open items, sessions, claims
+Show the session-start page: memory, open items and sessions
 
-Shows the session-start page the hook injects: the memory page, the open items across projects, the last sessions (this project's first) and every open claim grouped by tag with the id that settles it; model-free, writing nothing.
+Shows the session-start page the hook injects: the memory page, the open items across projects (an open question of this project names the open proposals it links), and the last sessions (this project's first); --json adds every open claim; model-free, writing nothing.
 
 Usage: scribe brief [OPTIONS]
 

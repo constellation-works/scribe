@@ -34,10 +34,10 @@ Options:
           Topic to remove, repeatable
 
       --add-related <ADD_RELATED>
-          Reference to add, repeatable
+          Reference to add, repeatable (including proposal:p-<n>)
 
       --remove-related <REMOVE_RELATED>
-          Reference to remove, repeatable
+          Reference to remove, repeatable (including proposal:p-<n>)
 
   -h, --help
           Print help (see a summary with '-h')

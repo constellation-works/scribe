@@ -5,7 +5,7 @@ Read a catcher's rules with `scribe tag show <tag>`. The
 (`from`), its triggers, and whether a catch is proposed for approval or
 written at once (`route`). `preferences`, `standard` and `rule` ship. Other
 catchers, such as `issue` for incidents, are configured separately.
-See `docs/design/scribe/specs/catchers.md` in the scribe source repository
+See `docs/design/0-scribe/specs/catchers.md` in the scribe source repository
 for the capture configuration.
 
 1. Before diagnosing a failure the human asks about, run

@@ -150,14 +150,17 @@ fn group_roster_matches_goldens() {
     support::sql(
         &fx.root(),
         r#"INSERT INTO groups (id, title, kind, project, opened, closed, opener, related, summary)
-            VALUES (1,'Release review','review','scribe','2026-11-22T09:00:00Z','2026-11-22T10:00:00Z','opener','["repo:scribe"]',
-            'Review complete.' || char(10) || 'For work missing from the handoffs, see repo:scribe.');
+            VALUES (1,'Release review','review','scribe','2026-11-22T09:00:00Z',
+                '2026-11-22T10:00:00Z','opener','["repo:scribe"]',
+                'Review complete.' || char(10)
+                    || 'For work missing from the handoffs, see repo:scribe.');
         INSERT INTO group_seats VALUES (1,'editor','reviewer');
         INSERT INTO group_members (position, group_id, seat, session, author, joined)
             VALUES (1,1,'editor','member','aide','2026-11-22T09:05:00Z');
         -- An open group has no summary and no closing time: its cells are `-` (STD-01 R14).
         INSERT INTO groups (id, title, kind, project, opened, closed, opener, related, summary)
-            VALUES (2,'Docs sweep','sweep','scribe','2026-11-22T11:00:00Z',NULL,'opener','[]',NULL);"#,
+            VALUES (2,'Docs sweep','sweep','scribe','2026-11-22T11:00:00Z',NULL,'opener','[]',
+                NULL);"#,
     );
     let mut failures = Vec::new();
     for (name, args) in [
@@ -196,10 +199,14 @@ fn mark_list_matches_goldens() {
     support::seed_records(&fx.root(), &[]);
     support::sql(
         &fx.root(),
-        r#"INSERT INTO marks (position, session, message, prompt_sha256, marker, outcome, entry, code, attempts, at) VALUES
-            (0,'5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f','u-1','aa',1,'refused',NULL,'model_failed',3,'2026-11-23T23:11:16Z'),
-            (1,'5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f','u-2','bb',1,'pending',NULL,NULL,1,'2026-11-23T23:12:00Z'),
-            (2,'5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f','u-3','cc',1,'none',NULL,NULL,1,'2026-11-23T23:13:00Z');"#,
+        r#"INSERT INTO marks (position, session, message, prompt_sha256, marker, outcome, entry,
+                code, attempts, at) VALUES
+            (0,'5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f','u-1','aa',1,'refused',NULL,'model_failed',3,
+                '2026-11-23T23:11:16Z'),
+            (1,'5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f','u-2','bb',1,'pending',NULL,NULL,1,
+                '2026-11-23T23:12:00Z'),
+            (2,'5d1c0b7e-2f4a-4c39-8e61-0a9b8c7d6e5f','u-3','cc',1,'none',NULL,NULL,1,
+                '2026-11-23T23:13:00Z');"#,
     );
     let mut failures = Vec::new();
     for (suffix, mode) in MODES {
@@ -360,7 +367,13 @@ fn message_search_hint_matches_goldens() {
         "summary": "Scribe keeps the release note out.",
         "goals": "Ship the release.",
         "open": null,
-        "new": [{"starts_at": "u-1", "heading": "Release", "text": "The note stays out.", "topics": [], "related": []}],
+        "new": [{
+            "starts_at": "u-1",
+            "heading": "Release",
+            "text": "The note stays out.",
+            "topics": [],
+            "related": [],
+        }],
         "next": [],
         "topics": [],
         "related": [],
@@ -431,7 +444,11 @@ fn transcript_list_and_show_match_goldens() {
                 "uuid": "u-1",
                 "timestamp": "2026-10-15T10:00:00Z",
                 "cwd": "/work/constellation",
-                "message": {"role": "user", "content": "Backfill the orbit work in codebases/orbit and again codebases/orbit."}
+                "message": {
+                    "role": "user",
+                    "content":
+                        "Backfill the orbit work in codebases/orbit and again codebases/orbit.",
+                }
             }),
             json!({
                 "type": "user",
@@ -478,26 +495,71 @@ fn transcript_list_and_show_match_goldens() {
 fn environment_table_matches_guide() {
     const START: &str = "<!-- env-table:start -->";
     const END: &str = "<!-- env-table:end -->";
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide.md");
-    let guide = std::fs::read_to_string(&path).expect("read docs/guide.md");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/settings.md");
+    let guide = std::fs::read_to_string(&path).expect("read docs/guide/settings.md");
     let start = guide
         .find(START)
-        .expect("docs/guide.md has no env-table start marker");
+        .expect("docs/guide/settings.md has no env-table start marker");
     let end = guide
         .find(END)
-        .expect("docs/guide.md has no env-table end marker");
+        .expect("docs/guide/settings.md has no env-table end marker");
     let table = scribe_core::composition::env_table();
     if updating() {
         let rewritten = format!("{}{START}\n{table}\n{}", &guide[..start], &guide[end..]);
-        std::fs::write(&path, rewritten).expect("write docs/guide.md");
+        std::fs::write(&path, rewritten).expect("write docs/guide/settings.md");
         return;
     }
     let current = guide[start + START.len()..end].trim();
     assert_eq!(
         current,
         table.trim(),
-        "docs/guide.md's environment table differs from scribe_core::composition::ENV_VARS.\n\nIf the change is intended: make goldens UPDATE=1, then review the diff."
+        "docs/guide/settings.md's environment table differs from scribe_core::composition::ENV_VARS.\n\nIf the change is intended: make goldens UPDATE=1, then review the diff."
     );
 }
 
-include!("golden_cases/entry_output.rs");
+/// `update --check --json` against a fake GitHub whose newest release is
+/// 9.9.9, for a project initialized for Claude Code. The running version,
+/// the executable and the project are machine paths and the build's
+/// version, so they are replaced by placeholders before the comparison.
+#[cfg(unix)]
+#[test]
+fn update_check_matches_golden() {
+    let fx = Fixture::new();
+    let assets = fx.elsewhere("assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(assets.join("latest.json"), r#"{"tag_name":"v9.9.9"}"#).unwrap();
+    fx.fake_program(
+        "curl",
+        &format!(
+            "#!/bin/sh\nfor last; do :; done\ncase \"$last\" in */releases/latest) cat '{}/latest.json' ;; *) exit 22 ;; esac\n",
+            assets.display()
+        ),
+    );
+    let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+    let project = fx.elsewhere("project");
+    fx.create_private_dir_all(&project);
+    let target = project.to_str().unwrap();
+    let mut init = fx.cmd(&["--provider", "claude-code", "init", "--target", target]);
+    init.env("PATH", &path);
+    fx.check(&mut init, Success);
+    let mut check = fx.cmd(&["update", "--check", "--target", target, "--json"]);
+    check.env("PATH", &path);
+    let out = text(&fx.check(&mut check, Success).stdout);
+    let project = std::fs::canonicalize(&project).unwrap();
+    let exe = std::fs::canonicalize(support::BIN).unwrap();
+    let normalized = out
+        .replace(exe.to_str().unwrap(), "<scribe>")
+        .replace(exe.parent().unwrap().to_str().unwrap(), "<install-dir>")
+        .replace(project.to_str().unwrap(), "<project>")
+        .replace(
+            &format!("\"running\": \"{}\"", env!("CARGO_PKG_VERSION")),
+            "\"running\": \"<running>\"",
+        );
+    report(
+        &compare_golden("output/update-check.json", &normalized)
+            .into_iter()
+            .collect::<Vec<_>>(),
+    );
+}
+
+include!("golden_case/entry_output.rs");

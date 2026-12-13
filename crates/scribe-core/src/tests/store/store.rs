@@ -187,7 +187,7 @@ mod cites {
             .entries_from_prompt(&session, &"a".repeat(64))
             .unwrap()
             .iter()
-            .map(|e| e.id.to_string())
+            .map(|entry| entry.id.to_string())
             .collect();
         found.sort();
         assert_eq!(found, ["preferences-1", "rituals-1"]);
@@ -211,7 +211,7 @@ mod cites {
     }
 }
 
-mod marks {
+mod mark {
     use crate::EntryVerbs;
     use crate::store::Store;
     use crate::store::tests::private_tempdir;
@@ -247,7 +247,7 @@ None.
             content: valid_body.to_owned(),
             project: "scribe".parse().unwrap(),
             topics: crate::Topics::default(),
-            related: related.iter().map(|s| s.parse().unwrap()).collect(),
+            related: related.iter().map(|text| text.parse().unwrap()).collect(),
             host: crate::Label::sanitized("test", "test"),
             quote: Some(String::from("Please write a handoff for this session.")),
             evidence: None,
@@ -359,12 +359,12 @@ fn put(root: &Path, rel: &str, text: &str) {
         made.push(dir.clone());
         dir = dir.parent().unwrap().to_path_buf();
     }
-    for d in made.iter().rev() {
-        fs::create_dir(d).unwrap();
+    for dir in made.iter().rev() {
+        fs::create_dir(dir).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(d, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
         }
     }
     fs::write(&path, text).unwrap();
@@ -416,8 +416,8 @@ fn a_corrupt_entry_is_skipped_in_a_list_and_refused_by_show() {
         dir.path(),
         &Seed {
             entries: vec![
-                scribe_store::fixtures::entry("preferences-1", at),
-                scribe_store::fixtures::entry("preferences-2", at),
+                scribe_store::fixture::entry("preferences-1", at),
+                scribe_store::fixture::entry("preferences-2", at),
             ],
             ..Seed::default()
         },
@@ -466,7 +466,7 @@ fn a_session_is_shown_with_its_switch() {
     seed(
         dir.path(),
         &Seed {
-            sessions: vec![scribe_store::fixtures::session("s-1", at)],
+            sessions: vec![scribe_store::fixture::session("s-1", at)],
             control,
             ..Seed::default()
         },
@@ -508,23 +508,23 @@ fn update_control_writes_only_a_change() {
     let dir = private_tempdir();
     let root = dir.path().join("root");
     let store = Store::open(&root);
-    let s: crate::session::SessionId = "s-1".parse().unwrap();
+    let id: crate::session::SessionId = "s-1".parse().unwrap();
     let t0 = time::macros::datetime!(2026-11-01 10:00 UTC);
 
     // Nothing changed: no switch is written.
     let off = store
-        .update_control(|state| control::switch(state, &s, &Switch::Off, t0))
+        .update_control(|state| control::switch(state, &id, &Switch::Off, t0))
         .unwrap();
     assert!(!off.changed());
-    assert!(store.control().unwrap().get(&s).is_none());
+    assert!(store.control().unwrap().get(&id).is_none());
 
     store
-        .update_control(|state| control::switch(state, &s, &Switch::On, t0))
+        .update_control(|state| control::switch(state, &id, &Switch::On, t0))
         .unwrap();
     let path = root.join("control.json");
     let written = fs::read(&path).unwrap();
     let on = store.control().unwrap();
-    assert!(on.get(&s).is_some_and(|c| c.on && c.due));
+    assert!(on.get(&id).is_some_and(|control| control.on && control.due));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -533,7 +533,7 @@ fn update_control_writes_only_a_change() {
     }
 
     store
-        .update_control(|state| control::switch(state, &s, &Switch::On, t0))
+        .update_control(|state| control::switch(state, &id, &Switch::On, t0))
         .unwrap();
     assert_eq!(
         fs::read(&path).unwrap(),
@@ -548,18 +548,18 @@ fn settle_pass_writes_the_record_and_clears_due_in_one_call() {
     let dir = private_tempdir();
     let root = dir.path().join("root");
     let store = Store::open(&root);
-    let s: crate::session::SessionId = "s-1".parse().unwrap();
+    let id: crate::session::SessionId = "s-1".parse().unwrap();
     let t0 = time::macros::datetime!(2026-11-01 10:00 UTC);
     store
-        .update_control(|state| control::switch(state, &s, &Switch::On, t0))
+        .update_control(|state| control::switch(state, &id, &Switch::On, t0))
         .unwrap();
 
-    let mut record = scribe_store::fixtures::session("s-1", t0);
+    let mut record = scribe_store::fixture::session("s-1", t0);
     record.summary = String::from("the token is s3cr3t-value-123 here");
     let redactor =
         crate::store::Redactor::new([(String::from("TOKEN"), String::from("s3cr3t-value-123"))]);
     let written = store
-        .settle_pass(&s, Some(record.clone()), false, None, &redactor)
+        .settle_pass(&id, Some(record.clone()), false, None, &redactor)
         .unwrap()
         .unwrap();
     assert_eq!(written.summary, "the token is [redacted:TOKEN] here");
@@ -568,7 +568,7 @@ fn settle_pass_writes_the_record_and_clears_due_in_one_call() {
         !root.join("sessions").exists(),
         "a record is a row, not a file"
     );
-    let view = store.session(&s).unwrap();
+    let view = store.session(&id).unwrap();
     assert_eq!(view.record, written);
     assert!(!view.control.unwrap().due);
     assert!(!root.join("entries").exists(), "a pass writes no entries");
@@ -591,7 +591,7 @@ fn a_link_is_kept_on_the_switch_until_the_first_record_then_on_the_record() {
     store
         .settle_pass(
             &parent,
-            Some(scribe_store::fixtures::session("p-1", t0)),
+            Some(scribe_store::fixture::session("p-1", t0)),
             false,
             None,
             &redactor,
@@ -613,7 +613,7 @@ fn a_link_is_kept_on_the_switch_until_the_first_record_then_on_the_record() {
     let written = store
         .settle_pass(
             &child,
-            Some(scribe_store::fixtures::session("c-1", t0)),
+            Some(scribe_store::fixture::session("c-1", t0)),
             false,
             None,
             &redactor,
@@ -682,7 +682,7 @@ fn ordinary_writes_refuse_any_change_to_a_sealed_segment() {
     let dir = private_tempdir();
     let store = Store::open(dir.path());
     let t0 = time::macros::datetime!(2026-11-01 10:00 UTC);
-    let mut record = scribe_store::fixtures::session("s-1", t0);
+    let mut record = scribe_store::fixture::session("s-1", t0);
     record.log[0].state = SegmentState::Sealed;
     let id = record.id.clone();
     let redactor = Redactor::new([]);
@@ -743,19 +743,19 @@ fn set_active_writes_only_the_activity_fields_and_only_on_a_change() {
     let dir = private_tempdir();
     let root = dir.path().join("root");
     let store = Store::open(&root);
-    let s: crate::session::SessionId = "s-1".parse().unwrap();
+    let id: crate::session::SessionId = "s-1".parse().unwrap();
     let t0 = time::macros::datetime!(2026-11-01 10:00 UTC);
     let none = crate::store::Redactor::new([]);
     store
         .settle_pass(
-            &s,
-            Some(scribe_store::fixtures::session("s-1", t0)),
+            &id,
+            Some(scribe_store::fixture::session("s-1", t0)),
             false,
             None,
             &none,
         )
         .unwrap();
-    let before = store.session(&s).unwrap().record;
+    let before = store.session(&id).unwrap().record;
 
     let redactor =
         crate::store::Redactor::new([(String::from("TOKEN"), String::from("s3cr3t-value-123"))]);
@@ -766,24 +766,24 @@ fn set_active_writes_only_the_activity_fields_and_only_on_a_change() {
         cite: None,
     };
     let later = t0 + time::Duration::days(2);
-    let (record, outcome) = store.set_active(&s, &off, later, &redactor).unwrap();
+    let (record, outcome) = store.set_active(&id, &off, later, &redactor).unwrap();
     assert_eq!(outcome, ActiveOutcome::Changed { unpinned: false });
     assert!(!record.active);
     assert_eq!(
         record.active_change.as_ref().unwrap().reason,
         "removed; token [redacted:TOKEN]"
     );
-    let on_disk = store.session(&s).unwrap().record;
+    let on_disk = store.session(&id).unwrap().record;
     assert_eq!(on_disk, record);
     let mut expected = before.clone();
     expected.active = false;
     expected.active_change.clone_from(&record.active_change);
     assert_eq!(on_disk, expected, "nothing else changes, updated included");
 
-    let bytes = stored(&store, &s);
-    let (_, again) = store.set_active(&s, &off, later, &redactor).unwrap();
+    let bytes = stored(&store, &id);
+    let (_, again) = store.set_active(&id, &off, later, &redactor).unwrap();
     assert_eq!(again, ActiveOutcome::Unchanged);
-    assert_eq!(stored(&store, &s), bytes, "a repeat writes nothing");
+    assert_eq!(stored(&store, &id), bytes, "a repeat writes nothing");
 
     let err = store
         .set_active(&"s-2".parse().unwrap(), &off, later, &redactor)
@@ -807,7 +807,7 @@ fn set_active_many_isolates_a_corrupt_record_and_continues() {
         store
             .settle_pass(
                 &id,
-                Some(scribe_store::fixtures::session(id.as_str(), now)),
+                Some(scribe_store::fixture::session(id.as_str(), now)),
                 false,
                 None,
                 &redactor,
@@ -868,7 +868,7 @@ fn a_pass_write_refuses_when_the_record_changed_since_it_was_loaded() {
     let store = Store::open(dir.path());
     let t0 = time::macros::datetime!(2026-11-01 10:00 UTC);
     let redactor = Redactor::new([]);
-    let record = scribe_store::fixtures::session("s-1", t0);
+    let record = scribe_store::fixture::session("s-1", t0);
     let id = record.id.clone();
     store
         .update_control(|state| control::switch(state, &id, &Switch::On, t0))
@@ -889,10 +889,10 @@ fn a_pass_write_refuses_when_the_record_changed_since_it_was_loaded() {
     store
         .checkpoint_rebuild(checkpoint.clone(), None, &redactor)
         .unwrap();
-    let crate::apps::session::Finished::Written(rebuilt) = store
+    let crate::app::session::Finished::Written(rebuilt) = store
         .finish_rebuild(
             rebuilt,
-            &crate::apps::session::Mark::of(&checkpoint),
+            &crate::app::session::Mark::of(&checkpoint),
             &redactor,
         )
         .unwrap()
@@ -976,22 +976,22 @@ fn close_retired_candidates_respects_config_shipped_and_store_tags() {
         )
         .unwrap();
 
-    let mk = |n: u64, tag: &str| Proposal {
-        id: format!("p-{n}").parse().unwrap(),
+    let mk = |count: u64, tag: &str| Proposal {
+        id: format!("p-{count}").parse().unwrap(),
         kind: ProposalKind::Candidate,
-        older: format!("{tag}-{n}").parse().unwrap(),
+        older: format!("{tag}-{count}").parse().unwrap(),
         newer: None,
         candidate: Some(EntryCandidate {
             tag: tag.parse().unwrap(),
             role: Speaker::User,
-            quote: format!("I always want item {n}."),
+            quote: format!("I always want item {count}."),
             context: None,
             statement: None,
             subject: None,
             evidence: None,
             cite: Cite {
                 session: "s-1".parse().unwrap(),
-                message: Some(format!("m-{n}")),
+                message: Some(format!("m-{count}")),
                 at: t0,
                 prompt_sha256: "0".repeat(64),
                 line: 1,
@@ -1002,7 +1002,7 @@ fn close_retired_candidates_respects_config_shipped_and_store_tags() {
             host: Label::sanitized("host", "host"),
             admitted: None,
         }),
-        reason: format!("candidate {n}"),
+        reason: format!("candidate {count}"),
         quotes: Vec::new(),
         state: ProposalState::Open,
         opened_at: t0,
@@ -1029,7 +1029,10 @@ fn close_retired_candidates_respects_config_shipped_and_store_tags() {
     assert_eq!(closed[0].state, ProposalState::Rejected);
     assert_eq!(closed[0].closed_reason, Some(ClosedReason::TagRetired));
     assert_eq!(
-        closed[0].settled_author.as_ref().map(|a| a.to_string()),
+        closed[0]
+            .settled_author
+            .as_ref()
+            .map(|author| author.to_string()),
         Some(String::from("scribe:tag-retired"))
     );
 
@@ -1107,7 +1110,7 @@ fn corrupt_or_unreadable_config_and_tags_close_no_candidate() {
         let err = store.close_retired_candidates(t0).unwrap_err();
         assert_eq!(err.code(), *code, "{rel}: {err}");
         assert_eq!(store.proposals().unwrap()[0].state, ProposalState::Open);
-        let record = scribe_store::fixtures::session("s-1", t0);
+        let record = scribe_store::fixture::session("s-1", t0);
         let err = store
             .open_pass_candidates(&record, &[], &Redactor::new([]))
             .unwrap_err();
@@ -1138,7 +1141,7 @@ fn corrupt_or_unreadable_config_and_tags_close_no_candidate() {
             let path = dir.path().join(rel);
             fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
             let scan_err = store.close_retired_candidates(t0).unwrap_err();
-            let record = scribe_store::fixtures::session("s-1", t0);
+            let record = scribe_store::fixture::session("s-1", t0);
             let pass_err = store
                 .open_pass_candidates(&record, &[], &Redactor::new([]))
                 .unwrap_err();
@@ -1172,7 +1175,7 @@ fn typed_forget_clears_instruction_quotes_on_disk_and_keeps_metadata() {
         quote: Some(String::from(secret_quote)),
     };
     // Daniel's typed approval of a pass claim, settled on an instruction.
-    let mut entry = scribe_store::fixtures::entry("preferences-1", t0);
+    let mut entry = scribe_store::fixture::entry("preferences-1", t0);
     entry.said = String::from("#scribe approve p-1");
     entry.content = String::from("I prefer secret phrase XYZ123");
     entry.content_from = crate::ContentFrom::Message {
@@ -1277,7 +1280,7 @@ fn typed_forget_clears_instruction_quotes_on_disk_and_keeps_metadata() {
 /// A trial `open-item` entry (no `item` object) as the 2026-11-23 trial
 /// wrote it, by an agent.
 fn trial_item(id: &str, retired: bool) -> crate::Entry {
-    let mut trial = scribe_store::fixtures::entry(id, scribe_store::fixtures::T0);
+    let mut trial = scribe_store::fixture::entry(id, scribe_store::fixture::T0);
     trial.content = String::from("Restart the dashboard");
     trial.author = crate::Author::agent("0-chief".parse().unwrap());
     trial.content_from = crate::ContentFrom::Agent;
@@ -1318,12 +1321,12 @@ fn trial_open_items_derive_their_state_and_take_answers_and_closes() {
             .listing
             .items
             .iter()
-            .map(|e| e.id.to_string())
+            .map(|entry| entry.id.to_string())
             .collect()
     };
     assert_eq!(by_state(vec![ItemState::Closed]), ["open-item-2"]);
 
-    let now = scribe_store::fixtures::T0 + time::Duration::hours(1);
+    let now = scribe_store::fixture::T0 + time::Duration::hours(1);
     let redactor = Redactor::default();
     let answer = ItemAnswer {
         words: String::from("done"),

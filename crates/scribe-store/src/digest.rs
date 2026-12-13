@@ -1,5 +1,4 @@
-//! The SHA-256 hashes a cite and a transcript boundary carry, lowercase hex
-//! (ORB-27921 ruling (h)). Pure functions; no I/O.
+//! SHA-256 helpers for prompt text and arbitrary bytes.
 
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;

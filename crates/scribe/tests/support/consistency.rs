@@ -112,22 +112,9 @@ impl Setup {
         );
     }
 
-    /// The fake `claude`: counts its calls and answers `body` as
-    /// `claude -p --output-format json` does.
-    fn answer(&self, body: &Value) {
-        let envelope = json!({"type": "result", "subtype": "success", "is_error": false,
-                              "result": "", "structured_output": body});
-        self.fx.fake_program(
-            "claude",
-            &format!(
-                "#!/bin/sh\necho call >> \"$HOME/claude-calls\"\ncat > /dev/null\necho '{envelope}'\n"
-            ),
-        );
-    }
-
     pub(super) fn calls(&self) -> usize {
         std::fs::read_to_string(self.fx.home().join("claude-calls"))
-            .map_or(0, |t| t.lines().count())
+            .map_or(0, |token| token.lines().count())
     }
 
     #[track_caller]
@@ -161,7 +148,7 @@ impl Setup {
             .as_array()
             .unwrap()
             .iter()
-            .find(|p| p["id"] == id)
+            .find(|payload| payload["id"] == id)
             .cloned()
             .unwrap_or_else(|| panic!("no {id} in {list}"))
     }
@@ -184,7 +171,7 @@ impl Setup {
             json!({"type": "user", "uuid": "u-1", "sessionId": SESSION, "timestamp": now,
                    "message": {"role": "user", "content": prompt}}),
         ];
-        let body: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let body: String = lines.iter().map(|line| format!("{line}\n")).collect();
         std::fs::write(&self.transcript, body).unwrap();
         make_private(&self.transcript);
         let payload = json!({"session_id": SESSION, "transcript_path": self.transcript,
@@ -210,16 +197,29 @@ impl Setup {
     pub(super) fn write_proposals(&self, proposals: &Value) {
         seed_proposals(&self.fx.root(), proposals);
     }
+
+    /// The fake `claude`: counts its calls and answers `body` as
+    /// `claude -p --output-format json` does.
+    fn answer(&self, body: &Value) {
+        let envelope = json!({"type": "result", "subtype": "success", "is_error": false,
+                              "result": "", "structured_output": body});
+        self.fx.fake_program(
+            "claude",
+            &format!(
+                "#!/bin/sh\necho call >> \"$HOME/claude-calls\"\ncat > /dev/null\necho '{envelope}'\n"
+            ),
+        );
+    }
 }
 
 impl Setup {
-    pub(super) fn session(&self, s: &SessionFile<'_>) {
-        let started = days_ago(s.days_ago);
+    pub(super) fn session(&self, file: &SessionFile<'_>) {
+        let started = days_ago(file.days_ago);
         let start = rfc3339(started);
         let last = rfc3339(started + time::Duration::hours(1));
         let text = format!(
             "---
-format: 32
+format: 33
 kind: session
 id: {id}
 status: final
@@ -245,7 +245,8 @@ scribed_through: m-2
 passes: 1
 next_open: 0
 log:
-  - {{n: 1, heading: Work, first_message: m-1, last_message: m-2, from: {start}, to: {last}, state: sealed, windows: 1, origin: pass, topics: [{topics}], related: []}}
+  - {{n: 1, heading: Work, first_message: m-1, last_message: m-2, from: {start}, to: {last}, \
+state: sealed, windows: 1, origin: pass, topics: [{topics}], related: []}}
 ---
 ## Summary
 Built the {title}.
@@ -259,12 +260,12 @@ Ship it.
 ### 1. Work
 {segment}
 ",
-            id = s.id,
-            keep = s.keep_active,
-            topics = s.topics,
-            title = s.title,
-            updated = rfc3339(days_ago(s.updated_ago)),
-            segment = s.segment,
+            id = file.id,
+            keep = file.keep_active,
+            topics = file.topics,
+            title = file.title,
+            updated = rfc3339(days_ago(file.updated_ago)),
+            segment = file.segment,
         );
         support::seed_records(&self.fx.root(), &[&text]);
     }
@@ -305,7 +306,7 @@ fn entry_file(
     let tag = id.rsplit_once('-').unwrap().0;
     format!(
         "---
-format: 32
+format: 33
 kind: entry
 id: {id}
 tag: {tag}
@@ -347,38 +348,39 @@ outcome: null
 /// null) to the store at `root`.
 fn seed_proposals(root: &Path, proposals: &Value) {
     let mut proposals = proposals.clone();
-    for p in proposals.as_array_mut().unwrap() {
-        if let Some(c) = p.get_mut("candidate").and_then(Value::as_object_mut) {
-            c.entry("context").or_insert(Value::Null);
-            c.entry("statement").or_insert(Value::Null);
-            c.entry("subject").or_insert(Value::Null);
+    for payload in proposals.as_array_mut().unwrap() {
+        if let Some(other_object) = payload.get_mut("candidate").and_then(Value::as_object_mut) {
+            other_object.entry("context").or_insert(Value::Null);
+            other_object.entry("statement").or_insert(Value::Null);
+            other_object.entry("subject").or_insert(Value::Null);
         }
-        let o = p.as_object_mut().unwrap();
-        o.entry("candidate").or_insert(Value::Null);
-        o.entry("instruction").or_insert(Value::Null);
-        o.entry("author")
+        let object = payload.as_object_mut().unwrap();
+        object.entry("candidate").or_insert(Value::Null);
+        object.entry("instruction").or_insert(Value::Null);
+        object
+            .entry("author")
             .or_insert(json!({"kind": "scribe", "name": "consistency"}));
         for field in ["updated_by", "settled_author", "closed_reason"] {
-            o.entry(field).or_insert(Value::Null);
+            object.entry(field).or_insert(Value::Null);
         }
     }
-    let body = json!({"format": 32, "proposals": proposals}).to_string();
+    let body = json!({"format": 33, "proposals": proposals}).to_string();
     support::seed_records(root, &[&body]);
 }
 
 /// Renames the `segments` table of `scribe.db` away so any later read of
 /// the sessions fails (`store_database`).
 /// [`mend_sessions`] puts it back so the records can be read.
-pub(super) fn break_sessions(s: &Setup) {
+pub(super) fn break_sessions(setup: &Setup) {
     support::sql(
-        &s.fx.root(),
+        &setup.fx.root(),
         "ALTER TABLE segments RENAME TO segments_gone;",
     );
 }
 
-pub(super) fn mend_sessions(s: &Setup) {
+pub(super) fn mend_sessions(setup: &Setup) {
     support::sql(
-        &s.fx.root(),
+        &setup.fx.root(),
         "ALTER TABLE segments_gone RENAME TO segments;",
     );
 }
@@ -391,18 +393,20 @@ pub(super) fn ids(list: &Value) -> Vec<String> {
     list.as_array()
         .unwrap()
         .iter()
-        .map(|p| p["id"].as_str().unwrap().to_owned())
+        .map(|payload| payload["id"].as_str().unwrap().to_owned())
         .collect()
 }
 
 /// Run `plugin call` for `tool` with `config`, without `SCRIBE_ROOT`.
-pub(super) fn plugin(s: &Setup, tool: &str, config: &Value) -> Value {
+pub(super) fn plugin(setup: &Setup, tool: &str, config: &Value) -> Value {
     let envelope = json!({"schema_version": 1, "tool": tool, "input": {},
         "context": {"config": config}});
-    let out = s.fx.check(
-        s.fx.cmd(&["plugin", "call"])
+    let out = setup.fx.check(
+        setup
+            .fx
+            .cmd(&["plugin", "call"])
             .env_remove("SCRIBE_ROOT")
-            .env("PATH", &s.path),
+            .env("PATH", &setup.path),
         Success.stdin(envelope.to_string().as_bytes()),
     );
     serde_json::from_slice(&out.stdout).unwrap()

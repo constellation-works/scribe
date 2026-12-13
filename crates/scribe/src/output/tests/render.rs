@@ -23,7 +23,13 @@ const LONG_PROJECT: &str = "constellation-works/scribe";
 const NOW: OffsetDateTime = datetime!(2026-11-23 12:00:00 UTC);
 
 const PROSE: &str = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike";
+
+/// A heart and its emoji selector: two display columns as a sequence, though
+/// the kit once counted each scalar alone and fitted too many on a line.
+const HEART: &str = "\u{2764}\u{FE0F}";
+
 const SESSION_A: &str = "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02";
+
 const SESSION_B: &str = "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01";
 
 /// One list with fixture-like data: its records, the shorts it renders with,
@@ -90,6 +96,7 @@ fn entry(id: &str, content: &str) -> EntryPayload {
         item: None,
         state: None,
         removal_instruction: None,
+        review_proposals: None,
     }
 }
 
@@ -101,7 +108,7 @@ fn sink_at(mode: Mode, width: Option<usize>) -> Sink<Vec<u8>, Vec<u8>> {
         Mode::Plain => Format::Auto,
         Mode::Json => Format::Json,
     };
-    let probe = width.map_or_else(Probe::piped, |w| Probe::terminal(Some(w)));
+    let probe = width.map_or_else(Probe::piped, |width| Probe::terminal(Some(width)));
     let terminal = Terminal::decide(
         &Env::from_vars([("NO_COLOR", "1")]),
         "scribe",
@@ -472,13 +479,13 @@ fn handoff_only_session_renders_switch_state_in_every_mode() {
     assert!(
         table
             .lines()
-            .any(|l| l.starts_with("on ") && l.contains("yes")),
+            .any(|line| line.starts_with("on ") && line.contains("yes")),
         "{table}"
     );
     assert!(
         table
             .lines()
-            .any(|l| l.starts_with("due ") && l.contains("yes")),
+            .any(|line| line.starts_with("due ") && line.contains("yes")),
         "{table}"
     );
 
@@ -574,24 +581,24 @@ fn the_group_plain_line_and_show_keep_every_field_and_dash_an_absent_summary() {
     shown_group.closed = Some(String::from("2026-11-22T10:00:00Z"));
     let shown = render_show(Mode::Table, &Record::Group(Box::new(shown_group)));
     for label in ["opener", "related", "seats", "summary"] {
-        assert!(shown.lines().any(|l| l.starts_with(label)), "{shown}");
+        assert!(shown.lines().any(|line| line.starts_with(label)), "{shown}");
     }
     assert!(
         shown
             .lines()
-            .any(|l| l.starts_with("opened") && l.ends_with("11-22 09:00")),
+            .any(|line| line.starts_with("opened") && line.ends_with("11-22 09:00")),
         "{shown}"
     );
     assert!(
         shown
             .lines()
-            .any(|l| l.starts_with("closed") && l.ends_with("11-22 10:00")),
+            .any(|line| line.starts_with("closed") && line.ends_with("11-22 10:00")),
         "{shown}"
     );
     assert!(shown.contains("first-session -> second-session"), "{shown}");
 }
 
-// Terminal tables (docs/design/scribe/specs/terminal-tables.md): every list
+// Terminal tables (docs/design/0-scribe/specs/terminal-tables.md): every list
 // fits the terminal, shares the width between its prose columns and leaves
 // out its optional columns in the order the spec's section 2 gives.
 
@@ -624,7 +631,7 @@ fn headers(stdout: &str) -> Vec<String> {
         .unwrap_or_default()
         .split("  ")
         .map(str::trim)
-        .filter(|h| !h.is_empty())
+        .filter(|heading| !heading.is_empty())
         .map(str::to_owned)
         .collect()
 }
@@ -648,7 +655,7 @@ fn session_payload(id: &str, title: &str, topics: &[&str]) -> SessionPayload {
         status: "open",
         forgotten: None,
         project: String::from(LONG_PROJECT),
-        topics: topics.iter().map(|t| (*t).to_owned()).collect(),
+        topics: topics.iter().map(|topic| (*topic).to_owned()).collect(),
         related: Vec::new(),
         links: Vec::new(),
         children: Vec::new(),
@@ -735,9 +742,11 @@ fn instructed_candidate(id: &str) -> ProposalPayload {
     let candidate: scribe_core::EntryCandidate = serde_json::from_value(serde_json::json!({
         "tag": "preferences",
         "role": "user",
-        "quote": "ok that makes sense. then let's keep the whole history in an append-only log, not one rewritten outcome.",
+        "quote":
+            "ok that makes sense. then let's keep the whole history in an append-only log, not one rewritten outcome.",
         "context": null,
-        "statement": "The user prefers that session records keep the whole session's history in an append-only log rather than one rewritten outcome.",
+        "statement":
+            "The user prefers that session records keep the whole session's history in an append-only log rather than one rewritten outcome.",
         "subject": null,
         "evidence": null,
         "cite": {
@@ -787,14 +796,14 @@ fn instruction_times_in_table_views_use_the_invocation_utc_day() {
             "2026-11-23",
         ),
     ] {
-        let mut p = instructed_candidate("p-1");
-        p.instruction.as_mut().unwrap().at = at;
-        let mut e = entry("preferences-1", "content");
-        e.approved_by = p.settled_author.clone();
-        e.instruction = p.instruction.clone();
-        let entry_record = Record::Entry(Box::new(e));
-        let proposal_record = Record::Proposal(Box::new(p.clone()));
-        let proposals = Records::Proposals(vec![p]);
+        let mut proposal_payload = instructed_candidate("p-1");
+        proposal_payload.instruction.as_mut().unwrap().at = at;
+        let mut payload = entry("preferences-1", "content");
+        payload.approved_by = proposal_payload.settled_author.clone();
+        payload.instruction = proposal_payload.instruction.clone();
+        let entry_record = Record::Entry(Box::new(payload));
+        let proposal_record = Record::Proposal(Box::new(proposal_payload.clone()));
+        let proposals = Records::Proposals(vec![proposal_payload]);
         for table in [
             render_show(Mode::Table, &entry_record),
             render_show(Mode::Table, &proposal_record),
@@ -1068,11 +1077,13 @@ fn every_list_leaves_out_its_optional_columns_in_the_stated_order() {
         for width in (1..=240).rev() {
             let (out, err) = at_width(width, &fit.records, &fit.shorts);
             assert!(
-                !left_out(&err).iter().any(|c| headers(&out).contains(c)),
+                !left_out(&err)
+                    .iter()
+                    .any(|code| headers(&out).contains(code)),
                 "{name} at {width}"
             );
             for column in left_out(&err) {
-                if !first_gone.iter().any(|(c, _)| *c == column) {
+                if !first_gone.iter().any(|(code, _)| *code == column) {
                     first_gone.push((column, width));
                 }
             }
@@ -1080,17 +1091,17 @@ fn every_list_leaves_out_its_optional_columns_in_the_stated_order() {
         let gone_at = |column: &str| {
             first_gone
                 .iter()
-                .find(|(c, _)| c == column)
+                .find(|(code, _)| code == column)
                 .map(|&(_, width)| width)
         };
         // Each optional column goes, and no later than the one before it.
         let widths: Vec<usize> = fit
             .optional
             .iter()
-            .map(|c| gone_at(c).unwrap_or_else(|| panic!("{name}: {c} never left out")))
+            .map(|code| gone_at(code).unwrap_or_else(|| panic!("{name}: {code} never left out")))
             .collect();
         assert!(
-            widths.windows(2).all(|w| w[0] >= w[1]),
+            widths.windows(2).all(|width| width[0] >= width[1]),
             "{name}: {first_gone:?}"
         );
         // A fixed column goes only once every optional one is gone.
@@ -1116,10 +1127,13 @@ fn entry_list_leaves_out_topics_then_project_then_author_at_every_width() {
     for width in 1..=200 {
         let (out, err) = at_width(width, &fit.records, &fit.shorts);
         assert_eq!(out.lines().count(), 3, "{width}: {out}");
-        assert!(out.lines().all(|l| l.width() <= width), "{width}: {out}");
+        assert!(
+            out.lines().all(|line| line.width() <= width),
+            "{width}: {out}"
+        );
         let gone: Vec<String> = left_out(&err)
             .into_iter()
-            .filter(|c| fit.optional.contains(&c.as_str()))
+            .filter(|code| fit.optional.contains(&code.as_str()))
             .collect();
         if !seen.contains(&gone) {
             seen.push(gone);
@@ -1127,7 +1141,7 @@ fn entry_list_leaves_out_topics_then_project_then_author_at_every_width() {
     }
     let sets: Vec<Vec<&str>> = seen
         .iter()
-        .map(|s| s.iter().map(String::as_str).collect())
+        .map(|set| set.iter().map(String::as_str).collect())
         .collect();
     assert_eq!(
         sets,
@@ -1268,7 +1282,7 @@ fn memory_rules_fits_80_columns_cutting_value_and_meaning_and_leaving_out_meanin
 
     for width in [80, 90, 110, 140] {
         let (out, _) = rules_at(width);
-        assert_eq!(out.lines().count(), 7, "{width}:\n{out}");
+        assert_eq!(out.lines().count(), 8, "{width}:\n{out}");
         for line in out.lines() {
             assert!(line.width() <= width, "{width}: {line:?}");
         }
@@ -1318,23 +1332,23 @@ fn shown_at(width: usize, record: &Record) -> (String, String) {
 fn assert_wrapped(out: &str, width: usize, label: &str, text: &str) {
     use unicode_width::UnicodeWidthStr;
 
-    assert!(out.lines().all(|l| l.width() <= width), "{out}");
+    assert!(out.lines().all(|line| line.width() <= width), "{out}");
     let indent = " ".repeat(12.max(label.len() + 1));
     let words: Vec<&str> = text.split_whitespace().collect();
     let line = out
         .lines()
-        .position(|l| l.starts_with(label))
+        .position(|line| line.starts_with(label))
         .unwrap_or_else(|| panic!("no {label} in {out}"));
     let mut read = Vec::new();
-    for (n, l) in out.lines().skip(line).enumerate() {
-        let l = if n == 0 {
-            l.strip_prefix(label).unwrap().trim()
-        } else if let Some(rest) = l.strip_prefix(&indent) {
+    for (count, other_line) in out.lines().skip(line).enumerate() {
+        let line = if count == 0 {
+            other_line.strip_prefix(label).unwrap().trim()
+        } else if let Some(rest) = other_line.strip_prefix(&indent) {
             rest.trim()
         } else {
             break;
         };
-        read.extend(l.split_whitespace());
+        read.extend(line.split_whitespace());
         if read.len() >= words.len() {
             break;
         }
@@ -1345,7 +1359,7 @@ fn assert_wrapped(out: &str, width: usize, label: &str, text: &str) {
         out.lines()
             .skip(line + 1)
             .take(1)
-            .all(|l| l.starts_with(&indent) && !l.starts_with(&format!("{indent} "))),
+            .all(|line| line.starts_with(&indent) && !line.starts_with(&format!("{indent} "))),
         "{first}\n{out}"
     );
 }
@@ -1376,6 +1390,26 @@ fn a_narrow_entry_show_places_values_below_labels() {
 }
 
 #[test]
+fn an_entry_show_fits_wide_emoji_sequences_and_keeps_every_one() {
+    use unicode_width::UnicodeWidthStr;
+
+    const COUNT: usize = 40;
+    let content = HEART.repeat(COUNT);
+    let record = Record::Entry(Box::new(entry("preferences-1", &content)));
+    for width in [18, 40] {
+        let (out, whole) = shown_at(width, &record);
+        assert!(out.lines().all(|line| line.width() <= width), "{out}");
+        assert_eq!(out.matches(HEART).count(), COUNT, "{out}");
+        assert_eq!(out.matches('\u{2764}').count(), COUNT, "{out}");
+        assert_eq!(out.matches('\u{FE0F}').count(), COUNT, "{out}");
+        assert!(
+            whole.contains(&format!("content     {content}\n")),
+            "{whole}"
+        );
+    }
+}
+
+#[test]
 fn a_group_show_wraps_its_summary_and_prints_one_seat_per_line() {
     let record = Record::Group(Box::new(group("g-1", Some(PROSE))));
     let (wrapped, whole) = shown_at(40, &record);
@@ -1386,12 +1420,12 @@ fn a_group_show_wraps_its_summary_and_prints_one_seat_per_line() {
     );
     let seats: Vec<&str> = wrapped
         .lines()
-        .skip_while(|l| !l.starts_with("seats"))
+        .skip_while(|line| !line.starts_with("seats"))
         .collect();
     assert!(
         seats
             .iter()
-            .any(|l| l.starts_with("            checker (reviewer):")),
+            .any(|line| line.starts_with("            checker (reviewer):")),
         "{wrapped}"
     );
     let (roomy, _) = shown_at(120, &record);
@@ -1448,10 +1482,10 @@ fn a_session_show_wraps_its_values_and_section_bodies() {
     assert_wrapped(&wrapped, 40, "title", PROSE);
     let body: Vec<&str> = wrapped
         .lines()
-        .skip_while(|l| *l != "## Summary")
+        .skip_while(|line| *line != "## Summary")
         .skip(1)
-        .take_while(|l| !l.starts_with("## Goals"))
-        .filter(|l| !l.is_empty())
+        .take_while(|line| !line.starts_with("## Goals"))
+        .filter(|line| !line.is_empty())
         .collect();
     assert_eq!(
         body,
@@ -1473,7 +1507,7 @@ fn a_proposal_show_wraps_its_reason() {
     let candidate = Record::Proposal(Box::new(instructed_candidate("p-2")));
     let (wrapped, _) = shown_at(40, &candidate);
     assert!(
-        wrapped.lines().all(|l| l.chars().count() <= 40),
+        wrapped.lines().all(|line| line.chars().count() <= 40),
         "{wrapped}"
     );
 }

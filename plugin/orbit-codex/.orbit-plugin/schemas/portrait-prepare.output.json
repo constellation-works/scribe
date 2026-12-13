@@ -1,0 +1,89 @@
+{
+  "type": "object",
+  "properties": {
+    "too_little": {
+      "type": "boolean"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "window": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
+    },
+    "eligible": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "too_short": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "no_reply": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sample": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "session": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "session",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "crew": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "too_little",
+    "summary",
+    "window",
+    "eligible",
+    "too_short",
+    "no_reply",
+    "count",
+    "sample",
+    "refs",
+    "crew"
+  ],
+  "additionalProperties": false
+}

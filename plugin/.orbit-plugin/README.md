@@ -12,9 +12,10 @@ It uses `scribe plugin call` as its exec backend. Every tool has
 | `scribe-consistency` | `scribe.consistency-scan` | Mondays at 06:00, disabled |
 | `scribe-memory-refresh` | `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply` | Sundays at 05:00, disabled |
 | `scribe-group-close` | `scribe.group-close-prepare`, `scribe.group-close-apply` | None |
+| `scribe-portrait` | `scribe.portrait-prepare`, `scribe.portrait-apply` | None; run by hand with `orbit run job scribe-portrait` |
 
 Settle proposals through typed `#scribe approve|reject` prompts.
-[Plugin design](../../docs/design/scribe/2_design.md#1-boundary-and-surfaces)
+[Plugin design](../../docs/design/0-scribe/2_design.md#1-boundary-and-surfaces)
 
 ## Install (operator)
 
@@ -25,13 +26,16 @@ upgrade commands below install from a copy made outside it. The copy keeps
 the `.orbit-plugin` directory name: Orbit reads a plugin only from a directory
 named `.orbit-plugin`, and refuses a copy under any other name. Orbit copies
 the installed tree into its global root, so the temporary copy can be removed
-after the command.
+after the command. The examples set `TMPDIR=/tmp` for `mktemp` because an
+inherited `TMPDIR` may point inside a checkout; if `/tmp` is itself inside a
+repository, pick another directory, and confirm
+`git -C "$(dirname "$PLUGIN_SRC")" rev-parse` fails there.
 
 ```sh
 make install                      # puts scribe on PATH
 scribe brief                      # the CLI works first
 orbit plugin validate plugin/.orbit-plugin --render
-PLUGIN_SRC="$(mktemp -d)/.orbit-plugin"   # outside the repository, same name
+PLUGIN_SRC="$(TMPDIR=/tmp mktemp -d)/.orbit-plugin"   # outside the repository, same name
 cp -R plugin/.orbit-plugin "$PLUGIN_SRC"
 orbit plugin add "$PLUGIN_SRC"
 orbit plugin enable scribe --grant fs
@@ -40,12 +44,37 @@ orbit plugin enable scribe --grant fs
 `orbit plugin enable` also seeds the routines into the workspace repository's
 `.orbit/routines/`, even when `HOME` is a scratch directory.
 
+**Host the routines in one workspace per host.** The seeds have fixed names
+(`scribe-session-pass`, `scribe-consistency`, `scribe-memory-refresh`), and
+`orbit plugin enable` seeds them into the workspace running the command. An
+upgrade seeds them there if the resulting plugin is enabled; an upgrade that
+leaves it disabled does not seed routines. If another workspace on the same
+host already loads any of those names, Orbit rejects every loaded definition
+of each colliding name across the host, including the original and the newly
+seeded copy. Only successfully loaded definitions collide: a seeded file that
+Orbit skips as inactive in its workspace (plugin disabled, removed, or
+switched off there), a retired definition, or a definition that fails to load
+(for example an unresolved target) does not collide with a loadable peer.
+Routines with unrelated, noncolliding names still load in either
+workspace. The routines belong to
+the workspace that holds the store's `[plugins.scribe]` config. Run the
+install, upgrade and `orbit routine` commands from that workspace only. Do
+not run them from a scribe repository checkout that is a separate workspace.
+If an upgrade already seeded a duplicate that Orbit reports as a collision
+(both copies load), remove the newly seeded
+`scribe-*.yaml` files from the workspace that did not host the routines; the
+originals keep their enablement and schedule. A duplicate seed that Orbit
+skips as inactive needs no removal. Orbit's seeding does not yet
+refuse or skip a clashing name, which is Orbit's to fix; scribe renames no
+routine, because an installed routine's name is the key of its schedule, its
+enablement and its breaker state.
+
 An install after a plugin change runs:
 
 ```sh
 claude plugin marketplace update scribe-local
 claude plugin update scribe@scribe-local
-PLUGIN_SRC="$(mktemp -d)/.orbit-plugin"   # a fresh copy of the current tree
+PLUGIN_SRC="$(TMPDIR=/tmp mktemp -d)/.orbit-plugin"   # a fresh copy of the current tree
 cp -R plugin/.orbit-plugin "$PLUGIN_SRC"
 orbit plugin upgrade scribe "$PLUGIN_SRC" --grant fs
 ```
@@ -66,8 +95,8 @@ session_header_crew = "haiku"
 ```
 
 ```sh
-orbit job run scribe-session-pass
-orbit job run scribe-session-pass --input 'sessions=["<id>"]'
+orbit run job scribe-session-pass
+orbit run job scribe-session-pass --input 'sessions=["<id>"]'
 ```
 
 Orbit keeps one active session-pass run at a time. Enable the five-minute
@@ -87,8 +116,8 @@ session bypasses backoff. `[instructions] session` and `session_header`
 override activity guidance before the fixed answer contract.
 
 ```sh
-orbit job run scribe-session-catalog --input '{"session":"<id>","author":"<name>"}'
-orbit job run scribe-session-rebuild --input '{"session":"<id>","author":"<name>","confirm":true}'
+orbit run job scribe-session-catalog --input session=<id> --input author=<name>
+orbit run job scribe-session-rebuild --input session=<id> --input author=<name> --input confirm=true
 ```
 
 The catalog job writes or resumes a past session's catalog switch, then runs
@@ -99,6 +128,19 @@ folded in on the next iteration. Each keeps one active run at a time, and a
 failed run keeps what it wrote: running the job again resumes it.
 `scribe session catalog` and `scribe session rebuild` make the same checks,
 write only the switch (catalog), and print these commands.
+
+```sh
+orbit run job scribe-portrait
+```
+
+The portrait job draws a random sample of the user's stored typed messages
+of 20 to 500 characters from the last 180 days, each with the tail of the
+reply its transcript puts before it, so it reads the transcript roots too.
+One model on the `portrait_crew` crew (default `sonnet`) reads it with no
+tools, and the job replaces `memory/portrait.md` once the citations check
+out; `scribe memory show portrait` prints it. With fewer than 200 such
+messages it writes nothing and says so.
+[Portrait design](../../docs/design/portrait/2_design.md)
 
 `scribe session pass` settles eligible sessions locally and prints the Orbit
 job command when new windows need distillation. `scribe session pass-prepare`

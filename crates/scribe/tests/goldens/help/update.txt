@@ -1,0 +1,40 @@
+Install a scribe release and converge the projects init scaffolded
+
+Installs the newest published release, or the one --version names, over the running scribe, then reruns the new binary's init for every project directory whose scribe init receipt it finds.
+
+The download is checked against the release's published checksum before anything is replaced. Where npm owns the binary, update runs npm install -g @orbit-tools/scribe@<version> instead, or names that command when npm is not on PATH. Projects converge as init converges them: your edits stop it with a conflict, and hooks are never trusted for you. Rerunning update is idempotent and finishes a run that did not.
+
+Usage: scribe update [OPTIONS]
+
+Options:
+      --version <VERSION>
+          Install this exact release (for example 0.3.0) instead of the newest published one
+
+      --check
+          Report the available release and the projects found without downloading, installing or converging anything
+
+      --target <DIR>
+          Project directory whose scribe init receipts are converged [default: the working directory]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Global options:
+      --provider <PROVIDER>
+          Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
+
+      --root <DIR>
+          Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
+
+      --format <FORMAT>
+          Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $SCRIBE_FORMAT, else auto]
+          
+          [possible values: auto, table, json]
+
+      --json
+          Shorthand for --format json
+
+Examples:
+  scribe update --check
+  scribe update
+  scribe update --version 0.3.0 --target /absolute/path/to/project

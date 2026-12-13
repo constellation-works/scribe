@@ -20,6 +20,12 @@ spec:
     required: [summary]
     additionalProperties: false
   instruction: |
+    The exact JSON Schema for the envelope result follows. Only the listed keys
+    are allowed; obey its required fields, types and limits:
+    {"type":"object","properties":{"summary":{"type":"string","minLength":1,"maxLength":4000}},"required":["summary"],"additionalProperties":false}
+    Example result (replace its values with the evidence):
+    {"summary":"Completed the work; review remains open."}
+
     Summarize the supplied group evidence in at most 4000 characters. State
     decisions, completed work, open items and blockers. Identify gaps without
     guessing. Apply the optional evidence.instructions as user guidance, before

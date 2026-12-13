@@ -8,8 +8,13 @@
 //! verbatim-quote rule, what is never kept, messages being data) is fixed
 //! here in code and always follows. Both halves name the person whose
 //! sessions scribe records as "the user", or by `[user] name` when the file
-//! sets one: `{user}` and `{User}` in any text stand for that noun, the
-//! second capitalised to open a sentence.
+//! sets one. `{user}` and `{User}` in the `session`, `session_header` and
+//! `profile` texts both preserve the configured name's casing. Without a
+//! configured name, they stand for `the user` and `The user`, respectively.
+//! For `[user] name = "sam"`, `{User} can help {user}.` becomes
+//! `sam can help sam.`; without a name, it becomes
+//! `The user can help the user.` `group_summary` text reaches its activity
+//! unexpanded.
 //!
 //! No I/O (STD-02 R5).
 
@@ -51,26 +56,6 @@ pub struct Instructions {
 }
 
 impl Instructions {
-    /// Set `model_use`'s text, checked: nonempty after trimming, at most
-    /// [`INSTRUCTION_CHARS`] characters, and no control characters other
-    /// than newlines and tabs.
-    ///
-    /// # Errors
-    ///
-    /// Why the text was refused.
-    pub fn set(&mut self, model_use: ModelUse, text: &str) -> Result<(), String> {
-        let text = check_instruction(model_use.key(), text)?;
-        self.texts.retain(|(u, _)| *u != model_use);
-        self.texts.push((model_use, text.to_owned()));
-        Ok(())
-    }
-
-    /// Set optional Orbit group summary guidance after validation.
-    pub fn set_group_summary(&mut self, text: &str) -> Result<(), String> {
-        self.group_summary = Some(check_instruction("group_summary", text)?.to_owned());
-        Ok(())
-    }
-
     /// The configured Orbit group summary guidance.
     #[must_use]
     pub fn group_summary(&self) -> Option<&str> {
@@ -82,8 +67,28 @@ impl Instructions {
     pub fn get(&self, model_use: ModelUse) -> Option<&str> {
         self.texts
             .iter()
-            .find(|(u, _)| *u == model_use)
+            .find(|(usage, _)| *usage == model_use)
             .map(|(_, text)| text.as_str())
+    }
+
+    /// Set `model_use`'s text, checked: nonempty after trimming, at most
+    /// [`INSTRUCTION_CHARS`] characters, and no control characters other
+    /// than newlines and tabs.
+    ///
+    /// # Errors
+    ///
+    /// Why the text was refused.
+    pub fn set(&mut self, model_use: ModelUse, text: &str) -> Result<(), String> {
+        let text = check_instruction(model_use.key(), text)?;
+        self.texts.retain(|(usage, _)| *usage != model_use);
+        self.texts.push((model_use, text.to_owned()));
+        Ok(())
+    }
+
+    /// Set optional Orbit group summary guidance after validation.
+    pub fn set_group_summary(&mut self, text: &str) -> Result<(), String> {
+        self.group_summary = Some(check_instruction("group_summary", text)?.to_owned());
+        Ok(())
     }
 }
 
@@ -102,7 +107,7 @@ pub fn check_instruction<'a>(key: &str, text: &'a str) -> Result<&'a str, String
     }
     if text
         .chars()
-        .any(|c| c.is_control() && c != '\n' && c != '\t')
+        .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
     {
         return Err(format!(
             "instructions.{key} must contain no control characters other than newlines and tabs"

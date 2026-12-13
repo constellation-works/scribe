@@ -3,10 +3,10 @@
 //!
 //! The user edits the file and scribe only reads it; a missing file means the
 //! defaults. A bad key or value is refused at load, naming it, never
-//! defaulted (STD-02 R28; docs/design/scribe/4_decisions.md, "Environment
+//! defaulted (STD-02 R28; docs/design/0-scribe/4_decisions.md, "Environment
 //! settings fall back rather than refuse"). This module parses text; the
 //! store reads the file (STD-02 R5) and [`load`] turns its text into a
-//! [`Config`]. The tag app merges the store tags in (`apps/tag`).
+//! [`Config`]. The tag app merges the store tags in (`app/tag`).
 //!
 //! ```toml
 //! [tags.preferences]
@@ -64,7 +64,7 @@
 //! paths = ["codebases/scribe"]
 //! ```
 
-mod tags;
+mod tag;
 pub mod voice;
 
 use cw_app::env::EnvVar;
@@ -74,13 +74,13 @@ use std::num::{NonZeroU32, NonZeroUsize};
 
 use crate::record::{Label, Project, is_kebab};
 use crate::tag::TagTable;
-use tags::RawTag;
+use tag::RawTag;
 
 pub use scribe_tools::window::{WINDOW_CHARS, WINDOW_MESSAGES, WindowLimits};
 
 /// Default windows before sealing an open segment.
 pub const SEGMENT_WINDOWS: std::num::NonZeroU32 = match std::num::NonZeroU32::new(3) {
-    Some(n) => n,
+    Some(count) => count,
     None => std::num::NonZeroU32::MIN,
 };
 
@@ -115,7 +115,8 @@ const DEFAULT_REDACT_ENV: [EnvVar; 3] =
 /// uses; it and every other value are refused (§12.5).
 pub const INTERACTIVE_ENTRYPOINTS: &[&str] = &["cli", "claude-desktop"];
 
-pub(crate) const ANTIGRAVITY_INIT_UNSUPPORTED: &str = "scribe init does not support antigravity; use the native Antigravity plugin (plugin/antigravity/)";
+pub(crate) const ANTIGRAVITY_INIT_UNSUPPORTED: &str = "scribe init does not support antigravity; \
+    use the native Antigravity plugin (plugin/antigravity/)";
 
 /// How often an opted-in session gets a pass: `[catalog]` in `config.toml`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,7 +139,7 @@ impl Default for Cadence {
 /// Why `config.toml` was refused: the parser's message and, when known, the
 /// line it points at.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{}{message}", line.map(|n| format!("line {n}: ")).unwrap_or_default())]
+#[error("{}{message}", line.map(|count| format!("line {count}: ")).unwrap_or_default())]
 pub struct ConfigError {
     /// The 1-based line of the offending key or value.
     pub line: Option<usize>,
@@ -147,7 +148,7 @@ pub struct ConfigError {
 }
 
 /// `[sessions]`: when the consistency routine deactivates a session by
-/// age (docs/design/scribe/2_design.md §5.7).
+/// age (docs/design/0-scribe/2_design.md §5.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionsConfig {
     /// Days since a session's last message after which the routine
@@ -158,7 +159,7 @@ pub struct SessionsConfig {
 impl SessionsConfig {
     /// The default age limit, in days.
     pub const DEFAULT_INACTIVE_AFTER_DAYS: NonZeroU32 = match NonZeroU32::new(120) {
-        Some(n) => n,
+        Some(count) => count,
         None => NonZeroU32::MIN,
     };
 }
@@ -191,7 +192,7 @@ pub struct Config {
     /// Explicit `[redact] env` names, required to be set for writes.
     pub redact_env: Vec<String>,
     /// Path fragments per project slug, for transcript attribution. None
-    /// by default (docs/design/scribe/2_design.md §5.8).
+    /// by default (docs/design/0-scribe/2_design.md §5.8).
     pub projects: BTreeMap<Project, Vec<String>>,
     /// `[user] name`: how prompts name the user; "the user" when unset.
     pub user: crate::voice::UserName,
@@ -199,46 +200,19 @@ pub struct Config {
     pub instructions: crate::voice::Instructions,
 }
 
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            tags: TagTable::defaults(),
-            tag_warnings: Vec::new(),
-            catalog: Cadence::default(),
-            catalog_window: WindowLimits::default(),
-            segment_windows: SEGMENT_WINDOWS,
-            sessions: SessionsConfig::default(),
-            redact_env: Vec::new(),
-            projects: BTreeMap::new(),
-            user: crate::voice::UserName::default(),
-            instructions: crate::voice::Instructions::default(),
-        }
-    }
-}
-
 impl Config {
-    /// What a request for `model_use` is voiced with: `[user] name` and
-    /// that use's `[instructions]` text, when the file sets them.
-    #[must_use]
-    pub fn voice(&self, model_use: crate::voice::ModelUse) -> crate::voice::Voice {
-        crate::voice::Voice {
-            user: self.user.clone(),
-            instructions: self.instructions.get(model_use).map(str::to_owned),
-        }
-    }
-
     /// Parse `config.toml`'s text. A missing table or key takes its default;
     /// an unknown key, a bad value or an ambiguous tag word is refused.
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
-        let raw: RawConfig = toml::from_str(text).map_err(|e| ConfigError {
-            line: e.span().map(|span| line_of(text, span.start)),
-            message: e.message().trim().to_owned(),
+        let raw: RawConfig = toml::from_str(text).map_err(|error| ConfigError {
+            line: error.span().map(|span| line_of(text, span.start)),
+            message: error.message().trim().to_owned(),
         })?;
         let unlocated = |message: String| ConfigError {
             line: None,
             message,
         };
-        let (tags, tag_warnings) = tags::resolve(raw.tags, text)?;
+        let (tags, tag_warnings) = tag::resolve(raw.tags, text)?;
         for name in &raw.redact.env {
             if !is_env_name(name) {
                 return Err(unlocated(format!(
@@ -276,6 +250,25 @@ impl Config {
         })
     }
 
+    /// What a request for `model_use` is voiced with: `[user] name` and
+    /// that use's `[instructions]` text, when the file sets them.
+    #[must_use]
+    pub fn voice(&self, model_use: crate::voice::ModelUse) -> crate::voice::Voice {
+        crate::voice::Voice {
+            user: self.user.clone(),
+            instructions: self.instructions.get(model_use).map(str::to_owned),
+        }
+    }
+
+    /// Build a redactor from the named variables using the supplied lookup.
+    pub fn redactor(&self, lookup: impl Fn(&str) -> Option<String>) -> crate::Redactor {
+        crate::Redactor::new(
+            self.secret_names()
+                .into_iter()
+                .filter_map(|name| lookup(&name).map(|value| (name, value))),
+        )
+    }
+
     /// Every environment variable whose value the redactor masks, each once.
     #[must_use]
     pub fn secret_names(&self) -> Vec<String> {
@@ -289,6 +282,23 @@ impl Config {
             }
         }
         names
+    }
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            tags: TagTable::defaults(),
+            tag_warnings: Vec::new(),
+            catalog: Cadence::default(),
+            catalog_window: WindowLimits::default(),
+            segment_windows: SEGMENT_WINDOWS,
+            sessions: SessionsConfig::default(),
+            redact_env: Vec::new(),
+            projects: BTreeMap::new(),
+            user: crate::voice::UserName::default(),
+            instructions: crate::voice::Instructions::default(),
+        }
     }
 }
 
@@ -393,25 +403,6 @@ struct RawProject {
     paths: Vec<String>,
 }
 
-/// The store's [`Redactor`](crate::Redactor) built from a [`Config`], at the
-/// call it had in the store (`Redactor::from_config`).
-pub trait RedactorFromConfig {
-    /// A redactor for the variables `config` names, their values looked up
-    /// with `lookup` (the process environment, in the CLI).
-    fn from_config(config: &Config, lookup: impl Fn(&str) -> Option<String>) -> Self;
-}
-
-impl RedactorFromConfig for crate::Redactor {
-    fn from_config(config: &Config, lookup: impl Fn(&str) -> Option<String>) -> Self {
-        Self::new(
-            config
-                .secret_names()
-                .into_iter()
-                .filter_map(|name| lookup(&name).map(|value| (name, value))),
-        )
-    }
-}
-
 fn line_of(text: &str, offset: usize) -> usize {
     text.get(..offset)
         .map_or(0, |before| before.matches('\n').count())
@@ -422,8 +413,8 @@ fn is_env_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     bytes
         .next()
-        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
 /// `[projects.<slug>]` with a kebab-case slug and at least one path.
@@ -441,8 +432,8 @@ fn projects_from(
                 Label::MAX_CHARS
             )));
         }
-        let project_id =
-            Project::try_from(slug.clone()).map_err(|e| err(format!("projects.{slug}: {e}")))?;
+        let project_id = Project::try_from(slug.clone())
+            .map_err(|error| err(format!("projects.{slug}: {error}")))?;
         let mut paths = Vec::new();
         for path in project.paths {
             let path = path.trim().to_owned();

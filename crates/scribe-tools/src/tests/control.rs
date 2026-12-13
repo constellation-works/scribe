@@ -63,13 +63,13 @@ fn link_commands_parse_with_a_target_and_an_optional_type() {
 
 #[test]
 fn group_add_names_a_slug_and_at_least_one_session() {
-    let a = "11111111-1111-4111-8111-111111111111";
-    let b = "22222222-2222-4222-8222-222222222222";
+    let arg = "11111111-1111-4111-8111-111111111111";
+    let body = "22222222-2222-4222-8222-222222222222";
     assert_eq!(
-        control::parse(&format!("/scribe GROUP Add water {a} {b}")),
+        control::parse(&format!("/scribe GROUP Add water {arg} {body}")),
         Some(Switch::GroupAdd {
             slug: "water".into(),
-            sessions: vec![a.parse().unwrap(), b.parse().unwrap()],
+            sessions: vec![arg.parse().unwrap(), body.parse().unwrap()],
         })
     );
     // Two words after `group` is still the slug form, even when it reads "add".
@@ -83,5 +83,25 @@ fn group_add_names_a_slug_and_at_least_one_session() {
             matches!(control::parse(line), Some(Switch::Unknown(_))),
             "{line}"
         );
+    }
+}
+
+#[test]
+fn antigravity_skill_mentions_normalize_only_valid_single_line_controls() {
+    for prefix in ["@[/scribe]", "@[/scribe:scribe]"] {
+        for args in ["on", "off", "status", "on --from s-1", "continue h-1"] {
+            assert_eq!(
+                control::command_text(&format!("{prefix} {args}")),
+                format!("/scribe {args}")
+            );
+        }
+    }
+    for input in [
+        "@[/scribe] bogus",
+        "@[/other] on",
+        "@[/scribe] on\nextra",
+        "@[/scribe] on\n",
+    ] {
+        assert_eq!(control::command_text(input), input);
     }
 }

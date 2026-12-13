@@ -107,7 +107,10 @@ fn decision_and_open_item_markers_are_refused_before_a_model_call() {
         "{message}"
     );
     assert!(!fx.home().join("claude-stdin-0").exists());
-    let codes: Vec<Value> = audit(&fx).iter().map(|l| l["error_code"].clone()).collect();
+    let codes: Vec<Value> = audit(&fx)
+        .iter()
+        .map(|line| line["error_code"].clone())
+        .collect();
     assert_eq!(codes, vec![json!("unknown_tag"); 6]);
     assert!(entries(&fx).is_empty());
 }
@@ -127,8 +130,10 @@ fn a_config_that_declares_decisions_makes_it_work_like_any_config_tag() {
     let reply_json = reply(&out);
     assert_eq!(
         reply_json["systemMessage"],
-        "scribe: #scribe in your message is the agent's to record — \"#scribe decisions: squash-merge agent PRs\"\n\
-         scribe: #scribe in your message is the agent's to record — \"#scribe dec: keep merge commits for releases\""
+        "scribe: #scribe in your message is the agent's to record — \
+         \"#scribe decisions: squash-merge agent PRs\"\n\
+         scribe: #scribe in your message is the agent's to record — \
+         \"#scribe dec: keep merge commits for releases\""
     );
     assert_eq!(
         reply_json["hookSpecificOutput"]["additionalContext"]
@@ -162,7 +167,7 @@ fn a_config_that_declares_decisions_makes_it_work_like_any_config_tag() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| t["name"].as_str().unwrap())
+        .map(|tag| tag["name"].as_str().unwrap())
         .collect();
     assert!(names.contains(&"decisions"), "{names:?}");
 }
@@ -181,7 +186,7 @@ fn entries_under_decisions_in_a_store_without_that_tag_stay_readable_and_settlea
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["name"] == "decisions")
+        .find(|tag| tag["name"] == "decisions")
         .unwrap();
     assert_eq!(row["entries"], 2, "{row}");
     assert_eq!(row["configured"], false, "{row}");
@@ -270,7 +275,10 @@ fn a_marker_inside_a_sentence_is_echoed_at_submit_and_writes_nothing() {
         .as_str()
         .unwrap();
     assert!(
-        context.contains("hands this #scribe marker to you with the command that records it; record nothing for it before then"),
+        context.contains(concat!(
+            "hands this #scribe marker to you with the command that records it; ",
+            "record nothing for it before then",
+        )),
         "{context}"
     );
     assert!(claude_calls(&fx).is_empty(), "no model call at submit");
@@ -363,20 +371,20 @@ fn a_fourth_marker_is_refused_too_many_marks() {
     hook_ok(&fx, "stop", &claude.payload("stop.json"));
     let marks = marks_json(&fx);
     assert_eq!(marks.len(), 4);
-    let fourth = marks.iter().find(|m| m["marker"] == 4).unwrap();
+    let fourth = marks.iter().find(|mark| mark["marker"] == 4).unwrap();
     assert_eq!(fourth["outcome"], "refused");
     assert_eq!(fourth["code"], "too_many_marks");
     assert!(
         marks
             .iter()
-            .filter(|m| m["marker"] != 4)
-            .all(|m| m["code"] == "agent_handoff"),
+            .filter(|mark| mark["marker"] != 4)
+            .all(|mark| mark["code"] == "agent_handoff"),
         "{marks:?}"
     );
     assert!(
         audit(&fx)
             .iter()
-            .any(|l| l["error_code"] == "too_many_marks")
+            .any(|line| line["error_code"] == "too_many_marks")
     );
 }
 
@@ -447,12 +455,9 @@ fn session_start_gives_an_interactive_agent_the_brief() {
         "{context}"
     );
     assert!(!context.contains(CURRENT), "{context}");
-    assert!(
-        context.contains(
-            "## Open claims\n- p-1 · 2026-11-16 12:00Z · rituals · \"run the full gate\"\n"
-        ),
-        "{context}"
-    );
+    // The routine claim queue stays out of the agent's context.
+    assert!(!context.contains("Open claims"), "{context}");
+    assert!(!context.contains("p-1"), "{context}");
     // The user's count stays beside it.
     assert_eq!(
         interactive["systemMessage"],
@@ -467,4 +472,463 @@ fn session_start_gives_an_interactive_agent_the_brief() {
         before,
         "session-start wrote the store"
     );
+}
+
+/// A `now` file as the store keeps it: dated `date`, sourced from `PREVIOUS`,
+/// and closed by `CURRENT` when `closed` is set. The file is never removed.
+fn write_now_item(fx: &Fixture, stem: &str, date: &str, closed: bool) -> std::path::PathBuf {
+    let dir = fx.root().join("memory/now");
+    fx.create_private_dir_all(&dir);
+    let closing = if closed {
+        format!(
+            "said: 'I have a deadline on {date}.'\nclosed: {{outcome: happened, at: '{date}T18:00:00Z', session: {CURRENT}}}\n"
+        )
+    } else {
+        String::new()
+    };
+    let file = dir.join(format!("{stem}.md"));
+    std::fs::write(
+        &file,
+        format!(
+            "---\ndate: {date}\nkind: event\nsources: [{PREVIOUS}]\nupdated: {date}T09:00:00Z\n{closing}---\n# Deadline\n\nThe user had a deadline.\n"
+        ),
+    )
+    .unwrap();
+    make_private(&file);
+    file
+}
+
+#[test]
+fn session_start_gives_no_brief_when_the_only_now_item_is_closed() {
+    let today = &now_rfc3339()[..10];
+
+    // No memory at all: the session starts with no brief.
+    let bare = Fixture::new();
+    let cwd = project_cwd(&bare);
+    let baseline =
+        text(&start_output_from(&bare, "cli", &start_payload(Some(&cwd), CURRENT)).stdout);
+    assert_eq!(baseline, "", "no memory, no group, session or claim");
+
+    // The same store with its only `now` item closed: the file stays, and the
+    // hook is as silent as it was with no memory.
+    let fx = Fixture::new();
+    let cwd = project_cwd(&fx);
+    let file = write_now_item(&fx, &format!("{today}-deadline"), today, true);
+    let closed = text(&start_output_from(&fx, "cli", &start_payload(Some(&cwd), CURRENT)).stdout);
+    assert_eq!(closed, baseline, "a closed item is not memory to brief");
+    assert!(file.exists(), "the closed file is kept in now/");
+
+    // Standalone memory display is unchanged: the closed item stays off the
+    // block, and the file is still on disk.
+    let shown = fx.check(Cli(&["memory", "show"]), Success);
+    assert!(
+        text(&shown.stdout).contains("## Now\n(none)\n"),
+        "{}",
+        text(&shown.stdout)
+    );
+    assert!(file.exists(), "memory show leaves the closed file");
+}
+
+#[test]
+fn session_start_gives_the_memory_block_when_a_now_item_is_open() {
+    let today = &now_rfc3339()[..10];
+    let fx = Fixture::new();
+    let cwd = project_cwd(&fx);
+    write_now_item(&fx, &format!("{today}-deadline"), today, false);
+
+    let started = start_from(&fx, "cli", &start_payload(Some(&cwd), CURRENT));
+    let context = started["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{started}"));
+    assert!(
+        context.contains(&format!("- {today}-deadline · due {today} · Deadline\n")),
+        "{context}"
+    );
+}
+
+fn parsed(bytes: &[u8]) -> Value {
+    serde_json::from_slice(bytes).unwrap()
+}
+
+/// An open question in `project` relating each of `related`.
+fn add_question(fx: &Fixture, project: &str, related: &[&str], question: &str) {
+    let project_arg = format!("--project={project}");
+    let mut args = vec![
+        "entry",
+        "add",
+        "--tag",
+        "open-item",
+        "--author",
+        "opus",
+        "--asked-by",
+        "0-chief",
+        "--blocked",
+        "nothing",
+        &project_arg,
+    ];
+    for reply in related {
+        args.extend(["--related", reply]);
+    }
+    args.push(question);
+    fx.check(Cli(&args), Success);
+}
+
+#[test]
+fn session_start_injects_no_context_for_claims_alone_and_still_counts_them_at_capacity() {
+    // The preferences tag at its cap (10), then the store at its cap (20).
+    for (extra, total) in [(0, 10), (10, 20)] {
+        let fx = Fixture::new();
+        let cwd = project_cwd(&fx);
+        support::seed_open_claims(&fx.root(), 1, 10, "preferences");
+        if extra > 0 {
+            support::seed_open_claims(&fx.root(), 11, extra, "decisions");
+        }
+        let reply = start_from(&fx, "cli", &start_payload(Some(&cwd), CURRENT));
+        assert_eq!(
+            reply["systemMessage"],
+            format!("scribe: {total} proposals to review — scribe proposal list")
+        );
+        assert_eq!(
+            reply["hookSpecificOutput"],
+            Value::Null,
+            "a claim alone adds no agent context: {reply}"
+        );
+        // The full queue and each claim stay available.
+        let list = fx.check(
+            Cli(&["proposal", "list", "--state", "open", "--json"]),
+            Success,
+        );
+        assert_eq!(parsed(&list.stdout)["total"], total);
+        fx.check(Cli(&["proposal", "show", "p-1"]), Success);
+    }
+}
+
+#[test]
+fn a_linked_open_question_here_cues_its_open_proposals_in_brief_hook_list_and_show() {
+    let fx = Fixture::new();
+    let cwd = project_cwd(&fx);
+    support::seed_open_claims(&fx.root(), 1, 2, "preferences");
+    // Repeated, missing and non-proposal references; another project's
+    // link; an unlinked legacy question.
+    add_question(
+        &fx,
+        "scribe",
+        &[
+            "proposal:p-2",
+            "task:ORB-1",
+            "proposal:p-1",
+            "proposal:p-2",
+            "proposal:p-9",
+        ],
+        "Which date format should future exports use?",
+    );
+    add_question(&fx, "orbit", &["proposal:p-1"], "Elsewhere?");
+    add_question(&fx, "scribe", &[], "Unlinked?");
+    let before = snapshot(&fx.root());
+
+    let reply = start_from(&fx, "cli", &start_payload(Some(&cwd), CURRENT));
+    let context = reply["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert!(
+        context.contains(
+            "· Which date format should future exports use? · Review p-2, p-1 · scribe proposal show <id>\n"
+        ),
+        "{context}"
+    );
+    assert!(context.contains("· Elsewhere?\n"), "{context}");
+    assert!(context.contains("· Unlinked?\n"), "{context}");
+    assert!(!context.contains("Open claims"), "{context}");
+    assert!(!context.contains("prefer option"), "{context}");
+    assert_eq!(
+        reply["systemMessage"],
+        "scribe: 2 proposals to review — scribe proposal list\nscribe: 3 open items for you"
+    );
+
+    // The brief: the same cue, one list per item; the full queue kept in JSON.
+    let cues = |project: &str| -> Vec<Value> {
+        let out = fx.check(Cli(&["brief", "--project", project, "--json"]), Success);
+        let brief = parsed(&out.stdout);
+        assert_eq!(brief["claim_count"], 2);
+        assert_eq!(brief["claims"][0]["claims"].as_array().unwrap().len(), 2);
+        brief["open_items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["review_proposals"].clone())
+            .collect()
+    };
+    assert_eq!(
+        cues("scribe"),
+        [json!(["p-2", "p-1"]), json!([]), json!([])]
+    );
+    assert_eq!(cues("orbit"), [json!([]), json!(["p-1"]), json!([])]);
+    let text_out = fx.check(Cli(&["brief", "--project", "scribe"]), Success);
+    assert!(
+        text(&text_out.stdout).contains("Review p-2, p-1 · scribe proposal show <id>"),
+        "{}",
+        text(&text_out.stdout)
+    );
+    assert!(!text(&text_out.stdout).contains("Open claims"));
+
+    // The expanded list, for the selected project.
+    let list = fx.check(
+        Cli(&[
+            "entry",
+            "list",
+            "--tag",
+            "open-item",
+            "--project",
+            "scribe",
+            "--json",
+        ]),
+        Success,
+    );
+    let listed: std::collections::BTreeMap<String, Value> = parsed(&list.stdout)["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            (
+                entry["id"].as_str().unwrap().to_owned(),
+                entry["review_proposals"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(listed["open-item-1"], json!(["p-2", "p-1"]));
+    assert_eq!(listed["open-item-3"], json!([]));
+    let plain = fx.check(
+        Cli(&["entry", "list", "--tag", "open-item", "--project", "scribe"]),
+        Success,
+    );
+    let rows = text(&plain.stdout);
+    assert!(
+        rows.lines().any(|line| line.ends_with("\topen\tp-2,p-1")),
+        "{rows}"
+    );
+    assert!(
+        rows.lines().any(|line| line.ends_with("\topen\t-")),
+        "{rows}"
+    );
+
+    // The expanded detail, from a directory of the item's project, and of another.
+    let show = |dir: &std::path::Path, mode: &[&str]| -> String {
+        let mut cmd = fx.cmd(&[&["entry", "show", "open-item-1"][..], mode].concat());
+        cmd.current_dir(dir);
+        text(
+            &fx.check(support::command::Input::Prepared(&mut cmd), Success)
+                .stdout,
+        )
+    };
+    let shown: Value = serde_json::from_str(&show(&cwd, &["--json"])).unwrap();
+    assert_eq!(shown["review_proposals"], json!(["p-2", "p-1"]));
+    assert!(
+        show(&cwd, &[]).contains("review_proposals\tReview p-2, p-1 · scribe proposal show <id>"),
+    );
+    let elsewhere = fx.elsewhere("work/orbit");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let git = elsewhere.join(".git");
+    std::fs::create_dir_all(&git).unwrap();
+    std::fs::write(
+        git.join("config"),
+        "[remote \"origin\"]\n\turl = https://example.com/orbit.git\n",
+    )
+    .unwrap();
+    let shown: Value = serde_json::from_str(&show(&elsewhere, &["--json"])).unwrap();
+    assert_eq!(shown["review_proposals"], json!([]));
+
+    assert_eq!(snapshot(&fx.root()), before, "selection wrote the store");
+}
+
+#[test]
+fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
+    let fx = Fixture::new();
+    let claude = Claude::new(&fx);
+    claude.write_transcript("Use ISO", "u-1");
+    support::seed_open_claims(&fx.root(), 1, 2, "preferences");
+    let review_dir = fx.elsewhere("work/review-project");
+    let other_dir = fx.elsewhere("work/other-project");
+    std::fs::create_dir_all(&review_dir).unwrap();
+    std::fs::create_dir_all(&other_dir).unwrap();
+
+    // Ten open questions in `other-project` (one linked to p-2), then an
+    // eleventh linked open question in `review-project` past row 10, plus a
+    // twelfth item answered in `other-project`.
+    add_question(&fx, "other-project", &["proposal:p-2"], "Other 1?");
+    for count in 2..=10 {
+        add_question(&fx, "other-project", &[], &format!("Other {count}?"));
+    }
+    add_question(&fx, "review-project", &["proposal:p-1"], "Review past ten?");
+    add_question(&fx, "other-project", &["proposal:p-2"], "Answered other?");
+    let session = format!("session:{SESSION}");
+    fx.check(
+        Cli(&[
+            "entry",
+            "answer",
+            "open-item-12",
+            "--author",
+            "opus",
+            "--quote",
+            "Use ISO",
+            "--related",
+            &session,
+        ]),
+        Success,
+    );
+    let before = snapshot(&fx.root());
+
+    // Run `brief --project review-project` from `other-project`.
+    let mut brief_cmd = fx.cmd(&["brief", "--project", "review-project"]);
+    brief_cmd.current_dir(&other_dir);
+    let brief_out = text(
+        &fx.check(support::command::Input::Prepared(&mut brief_cmd), Success)
+            .stdout,
+    );
+    let expected_cmd = concat!(
+        "scribe entry list --tag open-item --state open --state answered ",
+        "--review-project review-project",
+    );
+    assert!(
+        brief_out.contains(&format!("(+2 more: {expected_cmd})")),
+        "{brief_out}"
+    );
+    assert!(!brief_out.contains("Review p-2"), "{brief_out}");
+    assert!(!brief_out.contains("Review past ten?"), "{brief_out}");
+
+    // SessionStart in `review-project` advertises the exact same overflow route.
+    let hook_reply = start_from(&fx, "cli", &start_payload(Some(&review_dir), CURRENT));
+    let hook_context = hook_reply["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{hook_reply}"));
+    assert!(
+        hook_context.contains(&format!("(+2 more: {expected_cmd})")),
+        "{hook_context}"
+    );
+
+    // Follow the advertised overflow command from `other-project` (both JSON
+    // and plain text) without passing `--project` as a filter.
+    let overflow_line = brief_out
+        .lines()
+        .find(|line| line.starts_with("(+2 more: ") && line.ends_with(')'))
+        .unwrap_or_else(|| panic!("missing overflow line in:\n{brief_out}"));
+    let advertised = overflow_line
+        .strip_prefix("(+2 more: ")
+        .and_then(|text| text.strip_suffix(')'))
+        .unwrap();
+    let advertised_args: Vec<&str> = advertised.split_whitespace().skip(1).collect();
+    assert_eq!(advertised, expected_cmd);
+
+    let mut json_args = advertised_args.clone();
+    json_args.push("--json");
+    let mut list_json_cmd = fx.cmd(&json_args);
+    list_json_cmd.current_dir(&other_dir);
+    let list_json = parsed(
+        &fx.check(
+            support::command::Input::Prepared(&mut list_json_cmd),
+            Success,
+        )
+        .stdout,
+    );
+    let entries = list_json["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 12, "{list_json}");
+    let by_id: std::collections::BTreeMap<&str, &Value> = entries
+        .iter()
+        .map(|entry| (entry["id"].as_str().unwrap(), entry))
+        .collect();
+    assert_eq!(by_id["open-item-11"]["project"], "review-project");
+    assert_eq!(by_id["open-item-11"]["state"], "open");
+    assert_eq!(by_id["open-item-11"]["review_proposals"], json!(["p-1"]));
+    assert_eq!(by_id["open-item-1"]["project"], "other-project");
+    assert_eq!(by_id["open-item-1"]["state"], "open");
+    assert_eq!(by_id["open-item-1"]["review_proposals"], json!([]));
+    assert_eq!(by_id["open-item-12"]["project"], "other-project");
+    assert_eq!(by_id["open-item-12"]["state"], "answered");
+    assert_eq!(by_id["open-item-12"]["review_proposals"], json!([]));
+
+    let mut list_plain_cmd = fx.cmd(&advertised_args);
+    list_plain_cmd.current_dir(&other_dir);
+    let plain = text(
+        &fx.check(
+            support::command::Input::Prepared(&mut list_plain_cmd),
+            Success,
+        )
+        .stdout,
+    );
+    assert_eq!(plain.lines().count(), 12, "{plain}");
+    assert!(
+        plain
+            .lines()
+            .any(|line| line.starts_with("open-item-11\t") && line.ends_with("\topen\tp-1")),
+        "{plain}"
+    );
+    assert!(
+        plain
+            .lines()
+            .any(|line| line.starts_with("open-item-1\t") && line.ends_with("\topen\t-")),
+        "{plain}"
+    );
+    assert!(
+        plain
+            .lines()
+            .any(|line| line.starts_with("open-item-12\t") && line.ends_with("\tanswered\t-")),
+        "{plain}"
+    );
+
+    assert_eq!(
+        snapshot(&fx.root()),
+        before,
+        "overflow read wrote the store"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn brief_overflow_command_replays_shell_special_projects() {
+    for project in ["editor's-project", "a;echo_pwned", "-work"] {
+        let fx = Fixture::new();
+        support::seed_open_claims(&fx.root(), 1, 1, "preferences");
+        let other_dir = fx.elsewhere("other-project");
+        std::fs::create_dir_all(&other_dir).unwrap();
+        for count in 1..=10 {
+            add_question(&fx, "other-project", &[], &format!("Other {count}?"));
+        }
+        add_question(&fx, project, &["proposal:p-1"], "Selected?");
+        let project_arg = format!("--project={project}");
+        let mut brief = fx.cmd(&["brief", &project_arg]);
+        brief.current_dir(&other_dir);
+        let output = text(
+            &fx.check(support::command::Input::Prepared(&mut brief), Success)
+                .stdout,
+        );
+        let advertised = output
+            .lines()
+            .find_map(|line| line.strip_prefix("(+1 more: ")?.strip_suffix(')'))
+            .unwrap_or_else(|| panic!("missing overflow: {output}"));
+        let script = format!("scribe() {{ \"$SCRIBE_BIN\" \"$@\"; }}\n{advertised} --json");
+        let mut shell = std::process::Command::new("sh");
+        shell
+            .args(["-c", &script])
+            .env_clear()
+            .env("HOME", fx.home())
+            .env("SCRIBE_ROOT", fx.root())
+            .env("SCRIBE_BIN", support::BIN)
+            .current_dir(&other_dir);
+        let list = parsed(
+            &fx.check(support::command::Input::Prepared(&mut shell), Success)
+                .stdout,
+        );
+        let entries = list["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 11, "{project}: {list}");
+        let selected = entries
+            .iter()
+            .find(|entry| entry["project"] == project)
+            .unwrap();
+        assert_eq!(selected["review_proposals"], json!(["p-1"]));
+        assert!(
+            entries
+                .iter()
+                .filter(|entry| entry["project"] == "other-project")
+                .all(|entry| entry["review_proposals"] == json!([]))
+        );
+    }
 }

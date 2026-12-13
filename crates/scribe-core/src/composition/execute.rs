@@ -1,9 +1,10 @@
 //! Dispatch app operations through the kit and settle them after the surface renders.
+
 use std::marker::PhantomData;
 
 use super::Context;
 use crate::runtime::audit::{Admission, Audit, Audited, Mode};
-use crate::runtime::errors::CommandError;
+use crate::runtime::error::CommandError;
 
 struct Invocation<F> {
     audit: Option<Audit>,
@@ -25,8 +26,11 @@ where
     O: Audited,
 {
     type State = &'a Context;
+
     type Command = Invocation<F>;
+
     type Outcome = Completed<O>;
+
     type Error = CommandError;
 
     fn audit(command: &Self::Command) -> Option<cw_app::AuditMeta> {
@@ -122,7 +126,8 @@ where
 }
 
 thread_local! {
-    static PENDING: std::cell::RefCell<Option<Vec<cw_app::Pending>>> = const { std::cell::RefCell::new(None) };
+    static PENDING: std::cell::RefCell<Option<Vec<cw_app::Pending>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Restore the enclosing surface, including when rendering unwinds.
@@ -148,8 +153,22 @@ pub fn after_output<R>(render: impl FnOnce() -> R) -> R {
 
 fn settle(pending: cw_app::Pending) {
     if let Some(warning) = pending.settle() {
-        tracing::warn!(command = warning.command(), error = %warning.error(), "could not settle the audit log");
+        tracing::warn!(
+            command = warning.command(), error = %warning.error(), "could not settle the audit log"
+        );
     }
+}
+
+pub(crate) fn declare_audit(
+    ctx: &Context,
+    meta: Option<crate::runtime::audit::AuditMeta>,
+    subject: impl FnOnce() -> crate::runtime::audit::AuditSubject,
+) -> Result<Option<Audit>, CommandError> {
+    if meta.is_some() {
+        let root = ctx.store().audit_root()?;
+        scribe_store::Store::open(root).preflight()?;
+    }
+    Ok(Audit::declared(meta, subject))
 }
 
 pub(crate) fn execute<O: Audited>(
@@ -158,8 +177,13 @@ pub(crate) fn execute<O: Audited>(
     run: impl FnOnce(&Admission<'_>) -> Result<O, CommandError>,
 ) -> Result<O, CommandError> {
     let root = ctx.store().audit_root()?;
+    if audit.is_some() {
+        scribe_store::Store::open(&root).preflight()?;
+    }
     let runtime = cw_app::Runtime::new(root, ctx);
-    let actor = audit.as_ref().and_then(|a| a.subject.author.clone());
+    let actor = audit
+        .as_ref()
+        .and_then(|audit| audit.subject.author.clone());
     let origin = cw_app::Origin::new(ctx.surface(), actor);
     let finished = cw_app::exec::<Scribe<'_, _, O>>(&runtime, &origin, Invocation { audit, run });
     let (result, pending) = finished.into_parts();

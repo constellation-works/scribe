@@ -22,10 +22,11 @@ thiserror = { workspace = true }
 time = { workspace = true }
 unicode-normalization = { workspace = true }
 
-# Unix only: transcripts and git metadata are opened beneath their root
-# without following a link (`openat` with `O_NOFOLLOW`), a transcript's
-# owner is checked against the effective uid (STD-05 R9), and the host name
-# stamped on records is the node name (`uname`).
+# Unix only: transcripts are opened beneath their root without following a
+# link (`openat` with `O_NOFOLLOW`), git metadata is opened without following
+# a link (`O_NOFOLLOW`), a transcript's owner is checked against the effective
+# uid (STD-05 R9), and the host name stamped on records is the node name
+# (`uname`).
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["fs", "system"] }
 

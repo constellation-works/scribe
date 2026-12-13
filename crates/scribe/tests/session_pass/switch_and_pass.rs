@@ -1,10 +1,48 @@
 #[test]
+fn catch_up_reports_unavailable_transcripts_without_admitting_them() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.pass();
+    assert_eq!(setup.control()["due"], false);
+    let path = setup.transcript(ON);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o620)).unwrap();
+    let refused = setup.run(&["session", "pass-prepare"], b"{}");
+    assert!(refused.status.success(), "{}", text(&refused.stderr));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&refused.stdout).unwrap()["done"],
+        true
+    );
+    let warning = text(&refused.stderr);
+    assert!(
+        warning.contains(ON) && warning.contains("provenance_failed"),
+        "{warning}"
+    );
+
+    std::fs::remove_file(path).unwrap();
+    let missing = setup.run(&["session", "pass-prepare"], b"{}");
+    assert!(missing.status.success(), "{}", text(&missing.stderr));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&missing.stdout).unwrap()["done"],
+        true
+    );
+    let warning = text(&missing.stderr);
+    assert!(
+        warning.contains(ON) && warning.contains("transcript_missing"),
+        "{warning}"
+    );
+    assert_eq!(setup.control()["due"], false);
+    assert_eq!(setup.control()["retry_after"], Value::Null);
+}
+
+#[test]
 fn a_seeded_switch_is_read_without_writes_and_a_pass_writes_the_retry_state() {
     let setup = Setup::new();
     setup.config("");
     // The retired file-store decoders are gone: the switch is seeded as a
     // current-format control document, which is strict about every field.
-    let doc = json!({"format": 32, "codex_cursors": {}, "sessions": {ON: {
+    let doc = json!({"format": 33, "codex_cursors": {}, "sessions": {ON: {
         "provider": "claude-code", "on": true, "since": "2026-11-03T05:00:00Z",
         "due": true, "final": false, "consecutive_failures": 0,
         "retry_after": null, "pending_links": [], "cataloged_by": null}}});
@@ -15,7 +53,7 @@ fn a_seeded_switch_is_read_without_writes_and_a_pass_writes_the_retry_state() {
     assert_eq!(setup.control_bytes(), before, "a read writes nothing");
     setup.pass();
     let current = support::control(&setup.fx.root());
-    assert_eq!(current["format"], 32);
+    assert_eq!(current["format"], 33);
     assert_eq!(current["sessions"][ON]["consecutive_failures"], 0);
     assert_eq!(current["sessions"][ON]["retry_after"], Value::Null);
     assert_eq!(current["sessions"][ON]["pending_links"], json!([]));
@@ -102,11 +140,14 @@ fn scribe_catalog_in_a_typed_prompt_catalogs_a_past_session_as_daniel() {
     assert!(!support::has_control(&setup.fx.root()));
 
     // Typed by Daniel in another session: the switch is written as his,
-    // and no window runs in the hook.
+    // and no window runs in the hook. Claude Code omits `provider`.
     let reason = setup.scribe(&format!("/scribe catalog {NEVER}"));
-    assert!(
-        reason.starts_with(&format!("scribe: cataloging {NEVER} as yours")),
-        "{reason}"
+    let claude_job = format!("--input session={NEVER} --input author=<name>");
+    assert_eq!(
+        reason,
+        format!(
+            "scribe: cataloging {NEVER} as yours — its windows run at the next session pass, or now with `orbit run job scribe-session-catalog {claude_job}`; the record keeps cataloged_by user"
+        )
     );
     let switch = support::control(&setup.fx.root())["sessions"][NEVER].clone();
     assert_eq!(switch["on"], true);
@@ -116,10 +157,16 @@ fn scribe_catalog_in_a_typed_prompt_catalogs_a_past_session_as_daniel() {
     assert!(setup.record(NEVER).is_none());
     let audited = setup.audit_lines();
 
-    // Again: nothing changes and nothing is audited.
+    // Again: nothing changes and nothing is audited. The resume text stays
+    // the Claude Code sentence, still without `provider`.
     let before = setup.control_bytes();
     let reason = setup.scribe(&format!("/scribe catalog {NEVER}"));
-    assert!(reason.contains("already being cataloged"), "{reason}");
+    assert_eq!(
+        reason,
+        format!(
+            "scribe: {NEVER} is already being cataloged — nothing changed; its windows run at the next session pass, or now with `orbit run job scribe-session-catalog {claude_job}`"
+        )
+    );
     assert_eq!(setup.control_bytes(), before);
     assert_eq!(setup.audit_lines(), audited);
 
@@ -166,7 +213,7 @@ fn stop_marks_due_by_turns_and_minutes_and_session_end_marks_final_without_a_mod
     // By minutes: on since long ago, never passed, no new turns needed.
     let minutes = Setup::new();
     minutes.config("[catalog]\nevery_turns = 50\nevery_minutes = 5\n");
-    let control = json!({"format": 32, "codex_cursors": {}, "sessions": {ON: {
+    let control = json!({"format": 33, "codex_cursors": {}, "sessions": {ON: {
         "provider": "claude-code", "on": true, "since": "2026-01-01T00:00:00Z",
         "due": false, "final": false, "consecutive_failures": 0,
         "retry_after": null, "pending_links": [], "cataloged_by": null}}});
@@ -249,10 +296,10 @@ fn a_pass_writes_one_record_of_daniels_terms_and_never_reads_a_session_never_swi
             && setup.entry_count() == 0,
         "no entries"
     );
-    // The record is written at format 23: a header and one open segment
-    // holding this pass's segment text.
+    // The export uses the current format and includes one open segment
+    // with this pass's text.
     let file = setup.record_text();
-    assert!(file.starts_with("---\nformat: 32\n"), "{file}");
+    assert!(file.starts_with("---\nformat: 33\n"), "{file}");
     assert!(file.contains("\n## Log\n### 1. "), "{file}");
     assert!(!file.contains("## Outcome"), "{file}");
     assert_eq!(record["active"], true);
@@ -462,20 +509,25 @@ fn session_names_a_switched_on_session_whose_due_was_cleared_and_passes_it() {
     let setup = Setup::new();
     // A session stranded as an earlier give-up rule left it: on, not due,
     // no record.
-    let control = json!({"format": 32, "codex_cursors": {}, "sessions": {ON: {
+    let control = json!({"format": 33, "codex_cursors": {}, "sessions": {ON: {
         "provider": "claude-code", "on": true, "since": "2026-11-03T05:00:00Z",
         "due": false, "final": false, "consecutive_failures": 0,
         "retry_after": null, "pending_links": [], "cataloged_by": null}}});
     setup.config("");
     support::seed_records(&setup.fx.root(), &[&control.to_string()]);
-    assert_eq!(setup.pass()["passes"], json!([]), "nothing is due");
+    let preview = setup.run_any(&["session", "pass", "--json"], b"");
+    assert!(preview.status.success(), "{}", text(&preview.stderr));
+    let report: Value = serde_json::from_slice(&preview.stdout).unwrap();
+    assert_eq!(report, json!({"passes": [], "remaining": 1}));
+    assert!(text(&preview.stderr).contains("orbit run job scribe-session-pass"));
+    assert_eq!(setup.control()["due"], false);
     assert!(setup.prompts().is_empty());
 
     let queued = setup.run_any(&["session", "pass", "--session", ON, "--json"], b"");
     assert_eq!(queued.status.code(), Some(0));
     let settlement: Value = serde_json::from_slice(&queued.stdout).unwrap();
     assert_eq!(settlement, json!({"passes": [], "remaining": 1}));
-    assert!(text(&queued.stderr).contains("orbit job run scribe-session-pass"));
+    assert!(text(&queued.stderr).contains("orbit run job scribe-session-pass"));
     assert!(setup.record(ON).is_none());
 
     let out = setup.run(
@@ -519,7 +571,9 @@ fn session_names_a_switched_on_session_whose_due_was_cleared_and_passes_it() {
 #[test]
 fn the_plugin_failure_tool_records_backoff_and_keeps_the_session_due() {
     let setup = Setup::new();
-    setup.config("[instructions]\nsession = 'Keep decisions for {user}.'\nsession_header = 'Shorten this for {user}.'\n");
+    setup.config(
+        "[instructions]\nsession = 'Keep decisions for {user}.'\nsession_header = 'Shorten this for {user}.'\n",
+    );
     setup.scribe("/scribe on");
     let prepared = plugin_pass(&setup, "prepare", json!({}));
     assert_eq!(prepared["needs_model"], true);
@@ -677,4 +731,86 @@ fn a_continuation_prepare_refuses_a_catalog_run_whose_switch_is_not_a_catalog_sw
     next["sessions"] = json!([]);
     let (code, message) = plugin_pass_refusal(&setup, "prepare", next);
     assert_eq!(code, "invalid_input", "{message}");
+}
+
+/// Re-seal `basis` as the scribe that sealed no `memory_stems` did.
+fn earlier_sealed(basis: &Value) -> Value {
+    use sha2::{Digest, Sha256};
+
+    let fields = json!([
+        basis["session_id"],
+        basis["expected_updated"],
+        basis["expected_through"],
+        basis["switch"],
+        basis["window_end_uuid"],
+        basis["last_window"],
+        basis["digest"],
+        basis["catalog"],
+        basis["cursor_seal"],
+    ]);
+    let sealed = Sha256::digest(json!(["basis", fields]).to_string().as_bytes());
+    let mut earlier = basis.clone();
+    earlier.as_object_mut().unwrap().remove("memory_stems");
+    let hex: String = sealed.iter().map(|byte| format!("{byte:02x}")).collect();
+    earlier["seal"] = json!(hex);
+    earlier
+}
+
+fn basis_refusal(setup: &Setup, step: &str, input: Value) -> String {
+    let config = json!({
+        "root": setup.fx.root(), "transcripts": setup.fx.home().join(".claude/projects")
+    });
+    let out = pass::plugin_step(&setup.fx, &[], step, input, &config).unwrap_err();
+    let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(reply["error"]["code"], "invalid_input", "{reply}");
+    reply["error"]["message"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_basis_an_earlier_scribe_sealed_is_refused_with_the_prepare_again_route() {
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    let prepared = pass::cli_step(&setup.fx, &[], "prepare", json!({"sessions": [ON]})).unwrap();
+    let earlier = earlier_sealed(&prepared["basis"]);
+    let due = setup.control()["due"].clone();
+
+    let answer = setup
+        .fixed_response(&prepared["window_request"], false)
+        .unwrap();
+    let applied = basis_refusal(
+        &setup,
+        "apply",
+        json!({"basis": earlier, "cursor": prepared["cursor"], "answer": answer}),
+    );
+    assert!(applied.contains("earlier scribe version"), "{applied}");
+    assert!(applied.contains("run prepare again"), "{applied}");
+    let failed = basis_refusal(&setup, "fail", json!({"basis": earlier}));
+    assert!(failed.contains("run prepare again"), "{failed}");
+    assert!(setup.record(ON).is_none());
+    assert_eq!(setup.control()["due"], due);
+
+    // The old seal never vouches for a list: a basis that adds stems to it,
+    // or changes anything else, is the changed basis it always was.
+    let mut listed = earlier.clone();
+    listed["memory_stems"] = json!(["a-close"]);
+    let mut moved = earlier;
+    moved["digest"] = json!("0".repeat(64));
+    for basis in [listed, moved] {
+        let refusal = basis_refusal(&setup, "fail", json!({"basis": basis}));
+        assert!(refusal.contains("was changed"), "{refusal}");
+    }
+
+    // Preparing again issues a basis the apply accepts.
+    let again = pass::cli_step(&setup.fx, &[], "prepare", json!({"sessions": [ON]})).unwrap();
+    let answer = setup
+        .fixed_response(&again["window_request"], false)
+        .unwrap();
+    let reply = pass::cli_step(
+        &setup.fx,
+        &[],
+        "apply",
+        json!({"basis": again["basis"], "cursor": again["cursor"], "answer": answer}),
+    )
+    .unwrap();
+    assert_eq!(reply["status"], "written", "{reply}");
 }

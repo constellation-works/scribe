@@ -205,34 +205,48 @@ fn scan_columns() -> Vec<Column> {
 
 fn scan_rows(shorts: &ShortIds, report: &ScanReport) -> Vec<Vec<Cell>> {
     let mut rows: Vec<Vec<Cell>> = Vec::new();
-    for r in &report.reapplied {
+    for reapplied_payload in &report.reapplied {
         rows.push(vec![
             Cell::plain("reapplied"),
-            Cell::plain(r.proposal.clone()),
-            Cell::plain(r.status),
-            Cell::plain(r.entry.clone()),
+            Cell::plain(reapplied_payload.proposal.clone()),
+            Cell::plain(reapplied_payload.status),
+            Cell::plain(reapplied_payload.entry.clone()),
             Cell::plain("-"),
         ]);
     }
-    for p in &report.opened {
+    for other_payload in &report.opened {
         rows.push(vec![
             Cell {
                 text: String::from("opened"),
                 role: Role::Warn,
             },
-            Cell::plain(p.id.clone()),
-            Cell::plain(p.kind),
-            Cell::plain(p.older.clone()),
-            Cell::plain(p.newer.clone().unwrap_or_else(|| String::from("-"))),
+            Cell::plain(other_payload.id.clone()),
+            Cell::plain(other_payload.kind),
+            Cell::plain(other_payload.older.clone()),
+            Cell::plain(
+                other_payload
+                    .newer
+                    .clone()
+                    .unwrap_or_else(|| String::from("-")),
+            ),
         ]);
     }
-    for p in &report.closed {
+    for proposal_payload in &report.closed {
         rows.push(vec![
             Cell::plain("closed"),
-            Cell::plain(p.id.clone()),
-            Cell::plain(p.closed_reason.unwrap_or(p.kind)),
-            Cell::plain(p.older.clone()),
-            Cell::plain(p.newer.clone().unwrap_or_else(|| String::from("-"))),
+            Cell::plain(proposal_payload.id.clone()),
+            Cell::plain(
+                proposal_payload
+                    .closed_reason
+                    .unwrap_or(proposal_payload.kind),
+            ),
+            Cell::plain(proposal_payload.older.clone()),
+            Cell::plain(
+                proposal_payload
+                    .newer
+                    .clone()
+                    .unwrap_or_else(|| String::from("-")),
+            ),
         ]);
     }
     for item in &report.covered {
@@ -244,56 +258,61 @@ fn scan_rows(shorts: &ShortIds, report: &ScanReport) -> Vec<Vec<Cell>> {
             Cell::plain("-"),
         ]);
     }
-    for d in &report.deactivated {
+    for deactivated_payload in &report.deactivated {
         rows.push(vec![
             Cell {
                 text: String::from("deactivated"),
                 role: Role::Warn,
             },
-            Cell::plain(shown_id(&d.session, Some(shorts))),
-            Cell::plain(d.route),
-            Cell::plain(d.cite.clone().unwrap_or_else(|| String::from("-"))),
+            Cell::plain(shown_id(&deactivated_payload.session, Some(shorts))),
+            Cell::plain(deactivated_payload.route),
+            Cell::plain(
+                deactivated_payload
+                    .cite
+                    .clone()
+                    .unwrap_or_else(|| String::from("-")),
+            ),
             Cell::plain("-"),
         ]);
     }
-    for f in &report.failed_deactivations {
+    for deactivation_failure in &report.failed_deactivations {
         rows.push(vec![
             Cell {
                 text: String::from("failed"),
                 role: Role::Warn,
             },
-            Cell::plain(shown_id(&f.session, Some(shorts))),
-            Cell::plain(f.route),
-            Cell::plain(f.error_code),
+            Cell::plain(shown_id(&deactivation_failure.session, Some(shorts))),
+            Cell::plain(deactivation_failure.route),
+            Cell::plain(deactivation_failure.error_code),
             Cell::plain("-"),
         ]);
     }
     let memory = &report.memory;
-    for m in &memory.merged {
+    for merged_payload in &memory.merged {
         rows.push(vec![
             Cell::plain("merged"),
-            Cell::plain(m.item.clone()),
+            Cell::plain(merged_payload.item.clone()),
             Cell::plain("memory"),
-            Cell::plain(m.into.clone()),
-            Cell::plain(m.item.clone()),
+            Cell::plain(merged_payload.into.clone()),
+            Cell::plain(merged_payload.item.clone()),
         ]);
     }
-    for m in &memory.superseded {
+    for superseded_payload in &memory.superseded {
         rows.push(vec![
             Cell::plain("superseded"),
-            Cell::plain(m.item.clone()),
+            Cell::plain(superseded_payload.item.clone()),
             Cell::plain("memory"),
-            Cell::plain(m.item.clone()),
-            Cell::plain(m.by.clone()),
+            Cell::plain(superseded_payload.item.clone()),
+            Cell::plain(superseded_payload.by.clone()),
         ]);
     }
-    for m in &memory.promoted {
+    for payload in &memory.promoted {
         rows.push(vec![
             Cell::plain("promoted"),
-            Cell::plain(m.item.clone()),
-            Cell::plain(m.rule),
-            Cell::plain(m.item.clone()),
-            Cell::plain(m.to.clone()),
+            Cell::plain(payload.item.clone()),
+            Cell::plain(payload.rule),
+            Cell::plain(payload.item.clone()),
+            Cell::plain(payload.to.clone()),
         ]);
     }
     for id in &memory.completed {
@@ -305,14 +324,14 @@ fn scan_rows(shorts: &ShortIds, report: &ScanReport) -> Vec<Vec<Cell>> {
             Cell::plain("-"),
         ]);
     }
-    for f in &memory.failed_batches {
+    for failure in &memory.failed_batches {
         rows.push(vec![
             Cell {
                 text: String::from("failed"),
                 role: Role::Warn,
             },
-            Cell::plain(format!("memory-batch-{}", f.batch)),
-            Cell::plain(f.error_code),
+            Cell::plain(format!("memory-batch-{}", failure.batch)),
+            Cell::plain(failure.error_code),
             Cell::plain("-"),
             Cell::plain("-"),
         ]);

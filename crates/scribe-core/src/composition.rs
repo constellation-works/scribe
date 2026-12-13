@@ -7,7 +7,7 @@
 //! core reads an environment variable or uses `std::fs` (`clippy.toml`).
 //!
 //! [`Context`]'s ports and its own failures report a
-//! [`CommandError`](crate::runtime::errors::CommandError).
+//! [`CommandError`](crate::runtime::error::CommandError).
 
 mod execute;
 mod host;
@@ -20,14 +20,12 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
-use crate::config::{
-    ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY, RedactorFromConfig,
-};
-use crate::runtime::errors::CommandError;
+use crate::config::{ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY};
+use crate::runtime::error::CommandError;
 use crate::{Config, Label, Provider, Redactor, SessionId, Store, unresolved_redact_env};
 
 pub use execute::after_output;
-pub(crate) use execute::execute;
+pub(crate) use execute::{declare_audit, execute};
 
 /// Define an accessor of the context's state: public to the binary's tests
 /// (`test-support`), which read the store and the clock they run against,
@@ -78,7 +76,7 @@ pub const CLAUDE_CONFIG_DIR: EnvVar = EnvVar::global(
 /// runtime that is not executable on it.
 pub(crate) const PATH: EnvVar = EnvVar::global(
     "PATH",
-    "The directories searched for the `claude` or `codex` program. `init` refuses a runtime that is not executable on them.",
+    "The directories searched for the `claude` or `codex` program, and for `curl` and `npm` by `update`. `init` refuses a runtime that is not executable on them.",
 );
 
 /// `CODEX_HOME`: Codex's state directory, which Codex transcripts are read
@@ -233,6 +231,10 @@ impl CallerSessions {
         }
     }
 
+    fn session_id(value: &Option<OsString>) -> Option<SessionId> {
+        value.as_deref()?.to_str()?.parse().ok()
+    }
+
     fn resolve(&self, explicit_provider: Option<Provider>) -> (Provider, Option<SessionId>) {
         let provider = explicit_provider.unwrap_or_else(|| {
             if self.claude_code.as_ref().is_some_and(|id| !id.is_empty()) {
@@ -251,10 +253,6 @@ impl CallerSessions {
             Provider::Antigravity => Self::session_id(&self.antigravity),
         };
         (provider, session)
-    }
-
-    fn session_id(value: &Option<OsString>) -> Option<SessionId> {
-        value.as_deref()?.to_str()?.parse().ok()
     }
 }
 
@@ -278,16 +276,6 @@ pub struct Context {
 }
 
 impl Context {
-    /// Mark requests dispatched through the Orbit plugin.
-    pub fn for_plugin(mut self) -> Self {
-        self.surface = cw_app::Surface::new("orbit");
-        self
-    }
-
-    pub(crate) fn surface(&self) -> cw_app::Surface {
-        self.surface
-    }
-
     /// Resolve the context. Data directory precedence: `--root` >
     /// `SCRIBE_ROOT` > `$HOME/.scribe`.
     ///
@@ -307,14 +295,22 @@ impl Context {
                 .codex_home
                 .clone()
                 .map(PathBuf::from)
-                .or_else(|| env.home.clone().map(|h| PathBuf::from(h).join(".codex")))
-                .map(|d| d.join("sessions")),
+                .or_else(|| {
+                    env.home
+                        .clone()
+                        .map(|home| PathBuf::from(home).join(".codex"))
+                })
+                .map(|dir| dir.join("sessions")),
             codex_archived: env
                 .codex_home
                 .clone()
                 .map(PathBuf::from)
-                .or_else(|| env.home.clone().map(|h| PathBuf::from(h).join(".codex")))
-                .map(|d| d.join("archived_sessions")),
+                .or_else(|| {
+                    env.home
+                        .clone()
+                        .map(|home| PathBuf::from(home).join(".codex"))
+                })
+                .map(|dir| dir.join("archived_sessions")),
             antigravity_roots: antigravity_roots(env),
             provider: Provider::ClaudeCode,
             caller_sessions,
@@ -323,8 +319,8 @@ impl Context {
             interactive: env
                 .claude_entrypoint
                 .as_deref()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| crate::config::INTERACTIVE_ENTRYPOINTS.contains(&e)),
+                .and_then(|env| env.to_str())
+                .is_some_and(|env| crate::config::INTERACTIVE_ENTRYPOINTS.contains(&env)),
         })
     }
 
@@ -348,13 +344,6 @@ impl Context {
         }
     }
 
-    /// The calling session resolved for group commands, or `None` when its
-    /// provider's session ID is unavailable or invalid.
-    #[must_use]
-    pub fn caller(&self) -> Option<SessionId> {
-        self.caller_session.clone()
-    }
-
     /// Resolve the caller provider from an explicit selection or the captured
     /// host session IDs. An explicit provider never falls back to another
     /// provider's ID.
@@ -366,6 +355,45 @@ impl Context {
             caller_session,
             ..self.clone()
         }
+    }
+
+    /// A provider-scoped view sharing the same store.
+    #[must_use]
+    pub fn with_provider(&self, provider: Provider) -> Self {
+        let (caller_provider, caller_session) = self.caller_sessions.resolve(Some(provider));
+        Self {
+            provider,
+            caller_provider,
+            caller_session,
+            ..self.clone()
+        }
+    }
+
+    /// Explicit Codex state root for sandboxed plugin callers; no env fallback.
+    #[must_use]
+    pub fn with_codex_home(mut self, root: Option<PathBuf>) -> Self {
+        self.codex_transcripts = root.as_ref().map(|path| path.join("sessions"));
+        self.codex_archived = root.map(|path| path.join("archived_sessions"));
+        self
+    }
+
+    /// Explicit Antigravity application data root for plugin callers. `None`
+    /// clears the roots and never falls back to process environment values.
+    #[must_use]
+    pub fn with_antigravity_home(mut self, root: Option<PathBuf>) -> Self {
+        self.antigravity_roots = root.into_iter().collect();
+        self
+    }
+
+    pub(crate) fn surface(&self) -> cw_app::Surface {
+        self.surface
+    }
+
+    /// The calling session resolved for group commands, or `None` when its
+    /// provider's session ID is unavailable or invalid.
+    #[must_use]
+    pub fn caller(&self) -> Option<SessionId> {
+        self.caller_session.clone()
     }
 
     /// The caller identity used by group commands.
@@ -393,33 +421,6 @@ impl Context {
     #[must_use]
     pub fn root(&self) -> &Path {
         self.store.root()
-    }
-
-    /// A provider-scoped view sharing the same store.
-    #[must_use]
-    pub fn with_provider(&self, provider: Provider) -> Self {
-        let (caller_provider, caller_session) = self.caller_sessions.resolve(Some(provider));
-        Self {
-            provider,
-            caller_provider,
-            caller_session,
-            ..self.clone()
-        }
-    }
-    /// Explicit Codex state root for sandboxed plugin callers; no env fallback.
-    #[must_use]
-    pub fn with_codex_home(mut self, root: Option<PathBuf>) -> Self {
-        self.codex_transcripts = root.as_ref().map(|r| r.join("sessions"));
-        self.codex_archived = root.map(|r| r.join("archived_sessions"));
-        self
-    }
-
-    /// Explicit Antigravity application data root for plugin callers. `None`
-    /// clears the roots and never falls back to process environment values.
-    #[must_use]
-    pub fn with_antigravity_home(mut self, root: Option<PathBuf>) -> Self {
-        self.antigravity_roots = root.into_iter().collect();
-        self
     }
 
     /// All permitted transcript roots for this provider, including archives.
@@ -468,23 +469,7 @@ impl Context {
                     ));
                 }
             };
-            let found = read(&PATH).is_some_and(|path| {
-                std::env::split_paths(&path).any(|dir| {
-                    let path = dir.join(program);
-                    path_metadata(&path).is_ok_and(|m| {
-                        #[cfg(unix)]
-                        {
-                            use std::os::unix::fs::PermissionsExt;
-                            m.is_file() && m.permissions().mode() & 0o111 != 0
-                        }
-                        #[cfg(not(unix))]
-                        {
-                            m.is_file()
-                        }
-                    })
-                })
-            });
-            if !found {
+            if find_on_path(program).is_none() {
                 return Err(CommandError::Usage(format!(
                     "{program} is not executable on PATH; install the selected runtime and rerun scribe init"
                 )));
@@ -509,6 +494,31 @@ impl Context {
                 Provider::Antigravity => self.antigravity_roots.first().map(PathBuf::as_path),
             }
         }
+    }
+
+    /// The first executable file named `program` in a `PATH` directory, or
+    /// `None` when there is none: what `update` runs `curl` and `npm` from.
+    #[must_use]
+    pub(crate) fn find_program(&self, program: &str) -> Option<PathBuf> {
+        find_on_path(program)
+    }
+
+    /// The working directory, when it can be read: the project `update`
+    /// converges when no `--target` is given.
+    #[must_use]
+    pub(crate) fn cwd(&self) -> Option<PathBuf> {
+        working_dir()
+    }
+
+    /// The values of the variables in `names` that are set, for a child's
+    /// environment built from an explicit allowlist (STD-05 R10). The child
+    /// gets these and nothing else.
+    #[must_use]
+    pub(crate) fn child_env(&self, names: &[&str]) -> Vec<(OsString, OsString)> {
+        names
+            .iter()
+            .filter_map(|name| env_var_os(name).map(|value| (OsString::from(name), value)))
+            .collect()
     }
 
     /// This host's name as a record label, for the records it stamps.
@@ -537,7 +547,7 @@ impl Context {
                 );
                 return Err(CommandError::RedactEnvUnset(missing));
             }
-            Ok(Redactor::from_config(config, |name| {
+            Ok(config.redactor(|name| {
                 env_var(name)
             }))
         }
@@ -549,6 +559,12 @@ impl Context {
             let now = OffsetDateTime::now_utc();
             now.replace_nanosecond(0).unwrap_or(now)
         }
+    }
+
+    /// Mark requests dispatched through the Orbit plugin.
+    pub fn for_plugin(mut self) -> Self {
+        self.surface = cw_app::Surface::new("orbit");
+        self
     }
 }
 
@@ -641,7 +657,7 @@ pub(crate) fn current_exe() -> Result<PathBuf, CommandError> {
 
 /// The usage table of [`ENV_VARS`] as Markdown: a header, then one row per
 /// variable with its name, meaning, default and overriding flag (`—` when
-/// there is none). A `|` in a cell is escaped. `docs/guide.md` carries this
+/// there is none). A `|` in a cell is escaped. `docs/guide/settings.md` carries this
 /// table, and `make goldens` fails when the two differ.
 #[must_use]
 pub fn env_table() -> String {
@@ -709,6 +725,26 @@ fn working_dir() -> Option<PathBuf> {
     std::env::current_dir().ok()
 }
 
+/// The first executable regular file named `program` in a `PATH` directory.
+fn find_on_path(program: &str) -> Option<PathBuf> {
+    let path = read(&PATH)?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(program))
+        .find(|candidate| {
+            path_metadata(candidate).is_ok_and(|metadata| {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+                }
+                #[cfg(not(unix))]
+                {
+                    metadata.is_file()
+                }
+            })
+        })
+}
+
 /// Metadata for `path`, for checking that an executable is on `PATH`.
 #[expect(
     clippy::disallowed_methods,
@@ -721,7 +757,7 @@ fn path_metadata(path: &Path) -> std::io::Result<std::fs::Metadata> {
 /// The transcripts directory precedence, separated so tests can check it.
 #[must_use]
 pub fn transcripts_dir(env: &Env) -> Option<PathBuf> {
-    let non_empty = |v: &Option<OsString>| v.clone().filter(|s| !s.is_empty());
+    let non_empty = |value: &Option<OsString>| value.clone().filter(|text| !text.is_empty());
     non_empty(&env.claude_config_dir)
         .map(PathBuf::from)
         .or_else(|| non_empty(&env.home).map(|home| PathBuf::from(home).join(".claude")))
@@ -756,7 +792,7 @@ fn host_name() -> Option<String> {
 
 #[cfg(not(unix))]
 fn host_name() -> Option<String> {
-    env_var(COMPUTERNAME.name_for(APP)).filter(|n| !n.is_empty())
+    env_var(COMPUTERNAME.name_for(APP)).filter(|name| !name.is_empty())
 }
 
 /// The data-directory precedence, separated so tests can check it directly.
@@ -765,7 +801,7 @@ fn host_name() -> Option<String> {
 ///
 /// [`CommandError::NoDataDir`] when nothing names one.
 pub fn resolve_root(root_flag: Option<&Path>, env: &Env) -> Result<PathBuf, CommandError> {
-    let non_empty = |v: &Option<OsString>| v.clone().filter(|s| !s.is_empty());
+    let non_empty = |value: &Option<OsString>| value.clone().filter(|text| !text.is_empty());
     if let Some(flag) = root_flag {
         return Ok(flag.to_path_buf());
     }

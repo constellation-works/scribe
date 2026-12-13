@@ -55,5 +55,6 @@
     "closed": null
   },
   "state": "open",
-  "removal_instruction": null
+  "removal_instruction": null,
+  "review_proposals": []
 }

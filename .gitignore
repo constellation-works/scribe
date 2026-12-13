@@ -1,6 +1,9 @@
 /target
 __pycache__/
 *.pyc
+# npm proxy: the downloaded binary and local installs.
+/npm/binaries/
+/npm/node_modules/
 # Orbit per-user state — not a repository artifact.
 .orbit/
 .DS_Store

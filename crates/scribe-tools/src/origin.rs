@@ -1,4 +1,4 @@
-//! The origin guard (docs/design/scribe/2_design.md §4.1): whether a user
+//! The origin guard (docs/design/0-scribe/2_design.md §4.1): whether a user
 //! turn, or one Claude Code transcript line, was written by an agent or the
 //! harness rather than plainly typed by Daniel. Transcript parsing and
 //! `#scribe` capture both apply it; it is re-exported from
@@ -24,6 +24,9 @@ const PLAIN_SOURCES: &[&str] = &[
 /// Opening tags of agent- or system-written user turns. A prompt carrying
 /// one of these anywhere is not Daniel's typing, however a `#scribe` line
 /// sits inside it.
+/// The wrapper the harness puts around text he pastes into his own turn.
+const PASTED_OPEN: &str = "<pasted-content";
+
 const AGENT_WRAPPERS: &[&str] = &[
     "<agent-message",
     "<task-notification",
@@ -40,7 +43,7 @@ const AGENT_WRAPPERS: &[&str] = &[
 ];
 
 /// Origin claims read from a Claude Code transcript line or hook payload
-/// (docs/design/scribe/2_design.md §4.1).
+/// (docs/design/0-scribe/2_design.md §4.1).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OriginClaims {
     invalid: bool,
@@ -53,12 +56,53 @@ pub struct OriginClaims {
 }
 
 impl OriginClaims {
+    /// Whether the origin claims alone refuse the turn (unexpected shape,
+    /// non-plain origin value, or `promptSource: sdk` without a plain
+    /// `turnOrigin` or `origin.kind`).
+    #[must_use]
+    pub fn claims_agent_originated(&self) -> bool {
+        if self.invalid {
+            return true;
+        }
+        let desktop_plain = self.origin_kinds.iter().any(|key| is_explicitly_plain(key))
+            || self
+                .turn_origins
+                .iter()
+                .any(|text| is_explicitly_plain(text));
+        if self.other.iter().any(|text| !is_plain_or_empty(text))
+            || self
+                .turn_origins
+                .iter()
+                .any(|text| !is_plain_or_empty(text))
+            || self
+                .origin_kinds
+                .iter()
+                .any(|key| !is_explicitly_plain(key))
+        {
+            return true;
+        }
+        self.prompt_sources.iter().any(|text| {
+            let norm = normalize_origin(text);
+            if norm == "sdk" {
+                !desktop_plain
+            } else {
+                !norm.is_empty() && !PLAIN_SOURCES.contains(&norm.as_str())
+            }
+        })
+    }
+
+    /// Whether the claims or `prompt` text mark the turn as agent-originated.
+    #[must_use]
+    pub fn is_agent_originated(&self, prompt: &str) -> bool {
+        self.claims_agent_originated() || agent_originated(&[], prompt)
+    }
+
     /// Record an origin claim (`source`, `promptOrigin`/`prompt_origin`) that
     /// must be a string when present.
     pub fn push_claim(&mut self, value: Option<&serde_json::Value>) {
         let Some(value) = value else { return };
         match value.as_str() {
-            Some(s) => self.other.push(s.to_owned()),
+            Some(text) => self.other.push(text.to_owned()),
             None => self.invalid = true,
         }
     }
@@ -69,7 +113,7 @@ impl OriginClaims {
     pub fn push_prompt_source(&mut self, value: Option<&serde_json::Value>) {
         let Some(value) = value else { return };
         match value.as_str() {
-            Some(s) => self.prompt_sources.push(s.to_owned()),
+            Some(text) => self.prompt_sources.push(text.to_owned()),
             None => self.invalid = true,
         }
     }
@@ -79,7 +123,7 @@ impl OriginClaims {
     pub fn push_origin(&mut self, value: Option<&serde_json::Value>) {
         let Some(value) = value else { return };
         match value {
-            serde_json::Value::String(s) => self.other.push(s.clone()),
+            serde_json::Value::String(text) => self.other.push(text.clone()),
             serde_json::Value::Object(map) => {
                 match map.get("kind").and_then(serde_json::Value::as_str) {
                     Some(kind) if !kind.trim().is_empty() => {
@@ -99,41 +143,9 @@ impl OriginClaims {
     pub fn push_turn_origin(&mut self, value: Option<&serde_json::Value>) {
         let Some(value) = value else { return };
         match value.as_str() {
-            Some(s) => self.turn_origins.push(s.to_owned()),
+            Some(text) => self.turn_origins.push(text.to_owned()),
             None => self.invalid = true,
         }
-    }
-
-    /// Whether the origin claims alone refuse the turn (unexpected shape,
-    /// non-plain origin value, or `promptSource: sdk` without a plain
-    /// `turnOrigin` or `origin.kind`).
-    #[must_use]
-    pub fn claims_agent_originated(&self) -> bool {
-        if self.invalid {
-            return true;
-        }
-        let desktop_plain = self.origin_kinds.iter().any(|k| is_explicitly_plain(k))
-            || self.turn_origins.iter().any(|s| is_explicitly_plain(s));
-        if self.other.iter().any(|s| !is_plain_or_empty(s))
-            || self.turn_origins.iter().any(|s| !is_plain_or_empty(s))
-            || self.origin_kinds.iter().any(|k| !is_explicitly_plain(k))
-        {
-            return true;
-        }
-        self.prompt_sources.iter().any(|s| {
-            let norm = normalize_origin(s);
-            if norm == "sdk" {
-                !desktop_plain
-            } else {
-                !norm.is_empty() && !PLAIN_SOURCES.contains(&norm.as_str())
-            }
-        })
-    }
-
-    /// Whether the claims or `prompt` text mark the turn as agent-originated.
-    #[must_use]
-    pub fn is_agent_originated(&self, prompt: &str) -> bool {
-        self.claims_agent_originated() || agent_originated(&[], prompt)
     }
 }
 
@@ -213,7 +225,11 @@ impl LineMeta {
         origin.push_prompt_source(self.prompt_source.as_ref());
         origin.push_origin(self.origin.as_ref());
         if self.kind.as_deref() == Some("attachment") {
-            origin.push_origin(self.attachment.as_ref().and_then(|a| a.origin.as_ref()));
+            origin.push_origin(
+                self.attachment
+                    .as_ref()
+                    .and_then(|attachment| attachment.origin.as_ref()),
+            );
         }
         origin.push_claim(self.prompt_origin_camel.as_ref());
         origin.push_claim(self.prompt_origin.as_ref());
@@ -286,14 +302,15 @@ pub(crate) fn line_refused(line: &[u8]) -> bool {
     }
 }
 
-/// The origin guard (docs/design/scribe/2_design.md §4.1): whether a user
+/// The origin guard (docs/design/0-scribe/2_design.md §4.1): whether a user
 /// turn was written by an agent or the harness, not plainly typed by
 /// Daniel. `origins` are the turn's origin claims where the harness gives
 /// them (`source`, `prompt_source`, `origin`, `prompt_origin`, `turn_origin`);
 /// `prompt` is its text. A non-plain origin value, an agent wrapper anywhere in
 /// the prompt, or a prompt opening with a markup tag (a plainly typed prompt
-/// does not open that way) is not his. An accident guard (STD-05 R5): a
-/// process running as Daniel can still forge a plain turn.
+/// does not open that way) is not his. A prompt opening with the harness's
+/// `<pasted_content>` wrapper is: text he pastes is his. An accident guard
+/// (STD-05 R5): a process running as Daniel can still forge a plain turn.
 #[must_use]
 pub fn agent_originated(origins: &[&str], prompt: &str) -> bool {
     if origins.iter().any(|source| !is_plain_or_empty(source)) {
@@ -305,7 +322,12 @@ pub fn agent_originated(origins: &[&str], prompt: &str) -> bool {
         return true;
     }
     let trimmed = lower.trim_start_matches('\u{feff}').trim_start();
-    trimmed
-        .strip_prefix('<')
-        .is_some_and(|rest| rest.chars().next().is_some_and(|c| c.is_ascii_alphabetic()))
+    if trimmed.starts_with(PASTED_OPEN) {
+        return false;
+    }
+    trimmed.strip_prefix('<').is_some_and(|rest| {
+        rest.chars()
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic())
+    })
 }

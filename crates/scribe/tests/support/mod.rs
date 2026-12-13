@@ -12,6 +12,7 @@
 pub mod command;
 pub mod pass;
 pub mod replay;
+pub mod schema;
 
 use scribe_core::testing::StoreTestReads;
 use scribe_core::testing::ViewTestReads;
@@ -25,18 +26,36 @@ pub const CONTEXT_TAIL: &str = "The user and the agent discussed it in this sess
 /// The binary under test, exactly as cargo built it (STD-01 R24).
 pub const BIN: &str = env!("CARGO_BIN_EXE_scribe");
 
+/// The shipped `preferences` capture `criteria`
+/// (specs/preference-claim-review.md).
+pub const PREFERENCE_CRITERIA: &str = "Name the situation, future choice, and what is new in the \
+ supplied evidence. Retain a plausible preference of unclear scope and explicitly say \
+ whether its reach beyond this task or shift is uncertain. A changed default or \
+ narrower exception can qualify.";
+
+/// The shipped `preferences` capture `not`.
+pub const PREFERENCE_NOT: &str = "Exclude acknowledgements, no-choice remarks (like cleaner) \
+ and guidance explicitly limited to a task, shift or component. A shift alone is no limit; \
+ keep uncertain reach. Omit equivalents shown in evidence; bare references prove nothing. \
+ One duty's time bound does not limit another unless linked.";
+
 /// The `idea` catcher that shipped before phase 2 (2_design.md §15.9),
 /// now a config example: tests that catch ideas declare it.
-pub const IDEA_CATCHER: &str = r#"[tags.idea]
+pub const IDEA_CATCHER: &str = concat!(
+    r#"[tags.idea]
 action = true
 description = "a future consideration worth revisiting"
 [tags.idea.capture]
 from = "user"
 route = "write"
-triggers = ["have * an idea", "had an idea", "here's an idea", "what do you think about * idea", "what if we"]
-criteria = "The user proposes something that could be built, changed or tried, and the session does not carry it out."
-not = "A direction to act now; a preference; a question of fact; an idea the session goes on to carry out."
-"#;
+triggers = ["have * an idea", "had an idea", "here's an idea", "#,
+    r#""what do you think about * idea", "what if we"]
+criteria = "The user proposes something that could be built, changed or tried, "#,
+    r#"and the session does not carry it out."
+not = "A direction to act now; a preference; a question of fact; "#,
+    r#"an idea the session goes on to carry out."
+"#,
+);
 
 /// A temporary home and data root, deleted on drop.
 pub struct Fixture {
@@ -50,6 +69,13 @@ impl Fixture {
         Self { dir }
     }
 
+    /// A fresh fixture populated with the checked-in store.
+    pub fn seeded() -> Self {
+        let fixture = Self::new();
+        fixture.seed();
+        fixture
+    }
+
     /// [`Fixture::new`] with the temporary directory's name starting with
     /// `prefix`, so every path the test prints holds that literal text
     /// whatever `TMPDIR` is.
@@ -60,13 +86,6 @@ impl Fixture {
             .expect("create temp dir");
         std::fs::create_dir(dir.path().join("home")).expect("create fake home");
         Self { dir }
-    }
-
-    /// A fresh fixture populated with the checked-in store.
-    pub fn seeded() -> Self {
-        let fixture = Self::new();
-        fixture.seed();
-        fixture
     }
 
     /// The data directory the binary is pointed at.
@@ -256,8 +275,8 @@ pub fn control(root: &Path) -> serde_json::Value {
         .expect("read the switches");
     let format = std::fs::read(root.join("control.json"))
         .ok()
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-        .and_then(|v| v.get("format").cloned())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|value| value.get("format").cloned())
         .unwrap_or(serde_json::Value::Null);
     serde_json::json!({
         "format": format,
@@ -376,7 +395,7 @@ pub fn audit_lines(root: &Path) -> Vec<serde_json::Value> {
     exported(root, "audit.jsonl")
         .unwrap_or_default()
         .lines()
-        .map(|l| serde_json::from_str(l).expect("audit line JSON"))
+        .map(|line| serde_json::from_str(line).expect("audit line JSON"))
         .collect()
 }
 
@@ -406,12 +425,12 @@ pub fn make_private(path: &Path) {
 
 /// One valid current-format entry's Markdown, `preferences-<n>`, with
 /// `content` as its body, for [`seed_records`].
-pub fn entry_text(n: usize, content: &str) -> String {
+pub fn entry_text(count: usize, content: &str) -> String {
     format!(
         "---
-format: 32
+format: 33
 kind: entry
-id: preferences-{n}
+id: preferences-{count}
 tag: preferences
 status: active
 project: scribe
@@ -426,7 +445,8 @@ updated: 2026-01-02T03:04:05Z
 inactive_since: null
 said: \"#scribe preferences: {content}\"
 content_from: {{kind: instruction}}
-cite: {{session: s-1, message: null, at: 2026-01-02T03:04:05Z, prompt_sha256: \"{sha}\", line: 1, cwd: /work}}
+cite: {{session: s-1, message: null, at: 2026-01-02T03:04:05Z, \
+prompt_sha256: \"{sha}\", line: 1, cwd: /work}}
 retirement_reason: null
 superseded_by: null
 review_after: null
@@ -459,14 +479,50 @@ pub fn seed_records(root: &Path, records: &[&str]) {
         .expect("seed records");
 }
 
+/// Seed `count` open candidate claims under `tag`, numbered from `first`, as
+/// an older store holds them: a statement and subject but no context,
+/// evidence or admission.
+pub fn seed_open_claims(root: &Path, first: u64, count: u64, tag: &str) {
+    let sha = "0".repeat(64);
+    let proposals: Vec<serde_json::Value> = (first..first + count)
+        .map(|count| {
+            serde_json::json!({
+                "id": format!("p-{count}"), "kind": "candidate", "older": format!("{tag}-{count}"),
+                "newer": null,
+                "candidate": {
+                    "tag": tag, "role": "user", "quote": format!("prefer option {count}"),
+                    "statement": format!("The user prefers option {count}."), "context": null,
+                    "subject": format!("option {count}"), "evidence": null, "admitted": null,
+                    "cite": {"session": "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02",
+                        "message": format!("u-{count}"),
+                        "at": "2026-11-15T00:00:00Z", "prompt_sha256": sha, "line": 1,
+                        "cwd": "/work/scribe"},
+                    "project": "scribe", "provider": "claude-code", "host": "host"
+                },
+                "reason": format!("Unmarked {tag} statement"), "quotes": [],
+                "state": "open", "opened_at": "2026-11-15T00:06:00Z", "settled_at": null,
+                "settled_by": null, "author": {"kind": "scribe", "name": "session-pass"},
+                "settled_author": null, "updated_by": null, "closed_reason": null,
+                "instruction": null
+            })
+        })
+        .collect();
+    seed_records(
+        root,
+        &[&serde_json::json!({"format": 33, "proposals": proposals}).to_string()],
+    );
+}
+
 /// Write a store of `count` preference entries directly, for tests that
 /// need more data than the fixture holds.
 pub fn write_entries(root: &Path, count: usize) {
     let texts: Vec<String> = (1..=count)
-        .map(|n| {
+        .map(|count| {
             entry_text(
-                n,
-                &format!("decision number {n} with content long enough to fill the pipe quickly"),
+                count,
+                &format!(
+                    "decision number {count} with content long enough to fill the pipe quickly"
+                ),
             )
         })
         .collect();
