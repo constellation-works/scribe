@@ -42,6 +42,18 @@ pub enum Error {
         message: String,
     },
 
+    /// A provider message key or source position named contradictory turns.
+    #[error("conflicting provider message identity; reopen the verified transcript")]
+    MessageIdentity,
+    /// A message listing continuation no longer applies.
+    #[error("message cursor does not match the current listing; start from the first page")]
+    MessageCursor,
+    /// There was no readable stemmed catalog index.
+    #[error("the stemmed message index is unavailable; read a store with the current schema")]
+    MessageIndexUnavailable,
+    /// The provider coverage window is malformed.
+    #[error("invalid message coverage window")]
+    MessageCoverage,
     /// No entry has this id. The message names the place searched, so a
     /// mis-resolved data directory is visible (STD-02 R26).
     #[error("no entry {id} under {}", path.display())]
@@ -291,6 +303,10 @@ impl Error {
             Self::SessionNotFound { .. } => "session_not_found",
             Self::SealedSegmentChanged { .. } => "sealed_segment_changed",
             Self::RecordChanged { .. } => "record_changed",
+            Self::MessageIdentity => "message_identity",
+            Self::MessageCursor => "message_cursor",
+            Self::MessageIndexUnavailable => "message_index_unavailable",
+            Self::MessageCoverage => "message_coverage",
             Self::SessionBusy(_) => "session_busy",
             Self::Link(err) => err.code(),
             Self::Io { .. } => "io_error",

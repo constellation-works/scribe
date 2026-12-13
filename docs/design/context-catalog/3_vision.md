@@ -4,7 +4,9 @@ owner: codex
 created_date: 2026-12-12
 updated_date: 2026-12-13
 last_validated: 2026-12-13
-status: Draft
+status: Accepted
+stage: building
+next: Stage 1A store foundation (ORB-36611)
 feature: context-catalog
 doc_role: vision
 type: design
@@ -56,6 +58,6 @@ still there to read.
 
 ## Task References
 
-No implementation task has been commissioned.
+- [ORB-36611] adds the store foundation for message order, passages and stemmed search.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

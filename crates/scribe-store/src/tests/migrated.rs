@@ -96,6 +96,7 @@ fn phase_seven_store_loads_and_exports_unchanged() {
                     message: String::from("m-post-cw-sqlite"),
                     role: crate::entry::Speaker::User,
                     at: crate::fixture::T0,
+                    source_order: None,
                     text: String::from("post-migration message"),
                 }],
                 &crate::Redactor::default(),

@@ -117,6 +117,21 @@ WHERE position IN (
 /// Restore the schema-10 shape before exercising migrations from an older version.
 #[cfg(any(test, feature = "test-support"))]
 pub const REMOVE_GROUP_CAPTURE_SCHEMA: &str = "
+DROP TRIGGER catalog_session_au;
+DROP TRIGGER catalog_session_ai;
+DROP TRIGGER catalog_message_au;
+DROP TRIGGER catalog_message_ad;
+DROP TRIGGER catalog_message_ai;
+DROP TABLE messages_fts_stemmed;
+DROP VIEW catalog_messages;
+DROP INDEX catalog_messages_unknown_order;
+DROP INDEX messages_source_order;
+DROP TABLE message_coverage;
+DROP TABLE forgotten_messages;
+ALTER TABLE meta DROP COLUMN message_generation;
+ALTER TABLE messages DROP COLUMN fidelity;
+ALTER TABLE messages DROP COLUMN revision;
+ALTER TABLE messages DROP COLUMN source_order;
 DROP TABLE group_claude_seen;
 DROP TABLE group_claude_progress;
 DROP TABLE deferred_ancestry;

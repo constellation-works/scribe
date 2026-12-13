@@ -4,11 +4,13 @@ owner: codex
 created_date: 2026-12-12
 updated_date: 2026-12-13
 last_validated: 2026-12-13
-status: Draft
+status: Accepted
+stage: building
+next: Stage 1A store foundation (ORB-36611)
 feature: context-catalog
 doc_role: decisions
 type: design
-summary: Approval status of the proposed context catalog.
+summary: Operator-approved defaults for catalog evidence, discovery and search.
 tags: [context-catalog]
 paths: ["docs/design/context-catalog/**"]
 related_features: [0-scribe]
@@ -17,15 +19,87 @@ related_artifacts: []
 
 # Context catalog — Decisions
 
-No decisions have been approved. The [proposal](./2_design.md) replaces
-the earlier brief-writing experiment and was revised after two reviews
-of its first draft. The
-[overview](./1_overview.md#5-choices-awaiting-the-operator) lists the
-choices that need the operator. Changes to retention, historical
-processing and agent instructions require their own review.
+Daniel approved carrying out the design on 2026-12-13 at 21:22 UTC
+in `g-19` with “can you merge scribe#1156, create tasks and carry out the
+design”. PR #1156 landed as `0967bfbbc6b081cabdcd703073d5e61c7fe2fb11`.
+The approval adopts the [overview defaults](./1_overview.md#5-approved-choices).
+
+## Build the evidence layer first
+
+**Recorded:** 2026-12 · [ORB-36611]
+**Principles:** CP-5 over CP-4: measure how much context survives before investing in derived indexing.
+
+### Context
+
+The first design started with model extraction and an automatic graph
+walk. Its evaluation assumed an identifier real conversations lack.
+
+### Decision
+
+Build the inspectable record and passage search first. Add fixed-rule
+anchors second. Experiment with model interpretation only after it
+meets the [design gates](./2_design.md#6-prove-each-layer-before-building-the-next)
+against a searching agent. Those gates also govern any expansion of
+dialogue retention, live scheduling or changes to agent instructions.
+
+### Consequences
+
+**Cost:** Model interpretation arrives later and may never be needed.
+A reader may still encounter a reply whose preceding dialogue was
+excluded under current retention rules.
+
+## Return one hop and keep assertions dated
+
+**Recorded:** 2026-12 · [ORB-36611]
+**Principles:** CP-1 over CP-4: keep later evidence and let the reader decide which surrounding history matters.
+
+### Context
+
+An automatic second hop can open an arbitrary part of a busy subject.
+An answer that reports only the original assertion can hide a later
+qualification.
+
+### Decision
+
+Return one hop and a directory, then let the caller choose what to
+open. Carry the date, state and later mentions of each assertion.
+`--about` disambiguates a name across the reader's authorized material.
+A shared reference, an operator-declared link or a person's confirmation
+can identify two mentions as one subject. Within-project matching on
+exact proper names still needs evidence. The operator may name one file
+as a source of durable links.
+
+### Consequences
+
+**Cost:** The caller may need another read or choose the wrong line.
+The results carry more provenance. Some genuinely related subjects
+remain separate, and a declared-link file requires maintenance.
+
+## Keep a stemmed index for the current generation
+
+**Recorded:** 2026-12 · [ORB-36611]
+**Code anchors:** `crates/scribe-store/src/driver/sqlite/schema/message.rs::migrate_v26`
+**Principles:** CP-1 over CP-4: preserve existing search behavior and erase obsolete index state.
+
+### Context
+
+Replacing the existing tokenizer would change legacy prefix search.
+Replaying earlier generations would require retaining superseded
+material.
+
+### Decision
+
+Build a second FTS5 index for word forms using Porter stemming. Current
+catalog reads and continuations refer to the visible generation. Older
+generations have no replay.
+
+### Consequences
+
+**Cost:** The stemmed index takes storage and adds work to edits and
+erasure. Rebuilds invalidate earlier continuations.
 
 ## Task References
 
-No implementation task has been commissioned.
+- [ORB-36611] adds the store foundation for message order, passages and stemmed search.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

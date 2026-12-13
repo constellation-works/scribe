@@ -12,5 +12,6 @@
 mod codec;
 mod digest;
 mod file;
+mod message;
 mod migrated;
 mod redact;

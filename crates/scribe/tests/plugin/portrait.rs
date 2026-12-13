@@ -31,6 +31,7 @@ fn portrait_turns(setup: &Setup, count: usize, turns: &[(String, String, Option<
             message: id.clone(),
             role: scribe_core::Speaker::User,
             at: now - time::Duration::minutes(i64::try_from(1000 - index).unwrap()),
+            source_order: None,
             text: text.clone(),
         })
         .collect();

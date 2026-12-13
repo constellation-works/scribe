@@ -7,7 +7,7 @@ use super::{Sessions, checkpoint, row};
 use crate::codec::encode_checkpoint;
 use crate::driver::sqlite::{Conn, db_error, scope, write_error};
 use crate::error::forgotten_refusal;
-use crate::message::NewMessage;
+use crate::message::{MessageCoverage, NewMessage};
 use crate::repository::tombstone::is_forgotten;
 use crate::repository::{MemoryCommit, MemoryFiles, MemoryRows, ReadWrite, message};
 use crate::session::SessionField;
@@ -84,6 +84,7 @@ impl Sessions<'_, ReadWrite> {
         &self,
         record: Option<&SessionRecord>,
         messages: &[NewMessage],
+        coverage: Option<&MessageCoverage>,
         memory: MemoryStep<F>,
         redactor: &Redactor,
         change: impl FnOnce(&mut ControlState),
@@ -103,6 +104,12 @@ impl Sessions<'_, ReadWrite> {
         if let Some(record) = record {
             row::put_record(&tx, path, record)?;
             message::upsert_in(&tx, path, tx.started(), messages, redactor)?;
+            if let Some(coverage) = coverage {
+                if coverage.session != record.id {
+                    return Err(crate::Error::MessageCoverage);
+                }
+                message::put_coverage_in(&tx, path, coverage)?;
+            }
             if !memory_commit.is_empty()
                 && memory_handle.stage_window(&tx, tx.started(), &memory_commit, record.updated)?
             {

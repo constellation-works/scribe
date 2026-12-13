@@ -203,6 +203,7 @@ struct Conversation {
     messages: Vec<transcript::Message>,
     conversation: Vec<PassMessage>,
     cwd: String,
+    source_revision: String,
 }
 
 struct Window {
@@ -571,6 +572,7 @@ impl<E: PortError> Job<'_, E> {
             messages,
             conversation,
             cwd: transcript::cwd(&bytes).unwrap_or_default(),
+            source_revision: crate::text::bytes_sha256(&bytes),
         }))
     }
 
@@ -758,12 +760,28 @@ impl<E: PortError> Job<'_, E> {
         };
         // The window's messages commit in the transaction that
         // advances the record's cursor (2_design.md §15.7, phase 6).
-        let kept = crate::message::window(
-            &record.id,
-            &conversation[offset..end],
-            messages,
-            &candidates,
-        );
+        let processed = &conversation[offset..end];
+        let kept = crate::message::window(&record.id, processed, messages, &candidates);
+        let position = |uuid: &str| {
+            messages
+                .iter()
+                .position(|source| source.uuid == uuid)
+                .and_then(|index| i64::try_from(index).ok())
+        };
+        let first = processed.first().and_then(|turn| position(&turn.uuid));
+        let last = processed.last().and_then(|turn| position(&turn.uuid));
+        let coverage = first
+            .zip(last)
+            .map(|(start, last)| crate::store::MessageCoverage {
+                session: record.id.clone(),
+                start,
+                end: last + 1,
+                source_revision: data.source_revision.clone(),
+                order_unavailable: false,
+                // The pass keeps selected and transformed text. Its window
+                // cannot vouch for byte-for-byte provider coverage.
+                text_unavailable: true,
+            });
         let written = match super::write_window(
             self.ctx.store,
             record,
@@ -773,6 +791,7 @@ impl<E: PortError> Job<'_, E> {
                 candidates: &candidates,
                 memory: Some(&pass_memory),
                 messages: &kept,
+                coverage: coverage.as_ref(),
             },
             self.redactor,
             Some(self.switch),

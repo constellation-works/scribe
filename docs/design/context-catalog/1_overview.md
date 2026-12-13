@@ -4,9 +4,9 @@ owner: codex
 created_date: 2026-12-12
 updated_date: 2026-12-13
 last_validated: 2026-12-13
-status: Draft
-stage: designing
-next: Operator decides the choices in the overview before any implementation task is filed.
+status: Accepted
+stage: building
+next: Stage 1A store foundation (ORB-36611)
 feature: context-catalog
 doc_role: overview
 type: design
@@ -32,8 +32,16 @@ alone.** The connection is the reservation. The directory creates one,
 and taking a machine out of service can break one. Both conversations
 belong in the history of the same problem.
 
-This example is fictional. The catalog below is a proposal, revised
-after two reviews of its first draft.
+This example is fictional. The catalog design follows two reviews of its first draft.
+
+**Contents**
+
+- [1. Make the subject a way into the record](#1-make-the-subject-a-way-into-the-record)
+- [2. What a reader could get](#2-what-a-reader-could-get)
+- [3. When the brief contains only a name](#3-when-the-brief-contains-only-a-name)
+- [4. What to build first](#4-what-to-build-first)
+- [5. Approved choices](#5-approved-choices)
+- [Task References](#task-references)
 
 ## 1. Make the subject a way into the record
 
@@ -122,9 +130,10 @@ Test each step before building the next. The bar for every derived layer
 is an agent that simply searches, reads and searches again. The earlier
 proposal put the burden of discovery on whoever wrote the brief. That
 left every other reader with the same catalog gaps. This revision
-replaces that experiment. It changes no workflow or live store.
+replaces that experiment. Stage 1A adds the store foundation, and Stage 1B
+delivers the first CLI reads.
 
-## 5. Choices awaiting the operator
+## 5. Approved choices
 
 The first draft built a model-extracted graph and walked it two steps
 automatically. Two reviews found that its proof depended on an
@@ -132,7 +141,7 @@ identifier real conversations lack, that a changed responsibility could
 come back as current, and that a busy subject made the automatic walk
 arbitrary. The revision answers each, and these choices follow from it.
 
-| Choice | Proposed | Given up |
+| Choice | Approved default | Cost |
 | --- | --- | --- |
 | Build order | The record and passage search first, anchors second, model interpretation only after its gates | The graph arrives later, or never if a searching agent does as well |
 | The second step | Scribe returns one hop and a directory. The caller chooses what to open | A second call, and a miss when the caller opens the wrong line |
@@ -142,13 +151,17 @@ arbitrary. The revision answers each, and these choices follow from it.
 | Declared links | Scribe may read one file the operator names for durable facts | A new input, and a file to keep true |
 | Word forms | A second, stemmed index beside the existing one | More storage and one more place a forget must reach |
 | Old answers | No replay of an earlier index generation | An earlier result cannot be reproduced after a rebuild |
-| Retaining more dialogue | Decide after measuring how many retained turns stand on their own | Nothing yet |
+| Retaining more dialogue | Decide after measuring how many retained turns stand on their own | Readers may lack the preceding dialogue |
+
+Daniel approved carrying out the design on 2026-12-13 at 21:22 UTC.
+The [decision record](./4_decisions.md) records the defaults and the
+evaluation gates that still govern retention, scheduling and instructions.
 
 [Data model, reads and acceptance cases](./2_design.md) · [Open
 questions](./3_vision.md) · [Decisions](./4_decisions.md)
 
 ## Task References
 
-No implementation task has been commissioned.
+- [ORB-36611] adds the store foundation for message order, passages and stemmed search.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

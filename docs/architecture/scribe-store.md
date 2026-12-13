@@ -4,13 +4,20 @@ summary: Component architecture for scribe-store, covering SQLite persistence, r
 reader: a contributor changing persistence, a record shape, a migration, or legacy archive handling
 question: what does scribe-store own, how are its storage layers ordered, and what may each layer import?
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-13
 last_validated: 2026-12-13
 ---
 
 # `scribe-store`
 
 `scribe-store` is the sole owner of the data root and `scribe.db`, layered internally from pure record contracts up to `Store` with no internal workspace dependencies.
+
+**Contents**
+
+- [What it owns](#what-it-owns)
+- [Main modules](#main-modules)
+- [Dependencies](#dependencies)
+- [Entry points](#entry-points)
 
 ## What it owns
 
@@ -79,13 +86,32 @@ Calling apps enforce atomic product rules; the store enforces these six persiste
 | `Writer::scrub_journal` | `repository/memory/row.rs` | Scrubs erased sources from open memory journals. |
 | `export_target_exists` | `store/export.rs::prepare_target` | Refuses exporting into a non-empty or non-directory target. |
 
+### Message catalog
+
+`contract/message.rs` names message identities, stored byte revisions,
+fidelity, coverage and the listing cursor. `repository/message.rs`
+writes eligible messages through the existing pass and group paths.
+`repository/message/read.rs` checks passage boundaries against the
+retained revision and exposes catalog listing, context and stemmed
+search. A page shares one SQLite read snapshot with its generation
+check and binds continuation to the store, scope and filters.
+
+`driver/sqlite/schema/message.rs` appends V26 after the existing
+pass-failure migration. The external-content Porter index follows the
+catalog-eligible view through triggers. Session deactivation removes
+index entries and coverage; reactivation indexes eligible retained text
+again. Deletion paths optimize the indexes in the write transaction.
+Entry and memory erasure reserve message keys, and session erasure
+keeps the session tombstone. The legacy Unicode prefix index still
+serves existing search.
+
 ### Upgrade boundary
 
 Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `repository/`, `legacy/`, and `store/`, keeping a scoped STD-02 R44 deviation for live archive erasure in `legacy/forget.rs`.
 
 | Area | How it works |
 |---|---|
-| Schema migrations | `MIGRATIONS` in `driver/sqlite/schema/mod.rs` orders `cw-sqlite` steps across `meta.rs`, `memory.rs`, `session.rs`, `document.rs`, `group.rs`, and `archive.rs`. Writers apply pending steps on open; readers refuse newer versions. |
+| Schema migrations | `MIGRATIONS` in `driver/sqlite/schema/mod.rs` orders `cw-sqlite` steps across `meta.rs`, `memory.rs`, `session.rs`, `message.rs`, `document.rs`, `group.rs`, and `archive.rs`. Writers apply pending steps on open; readers refuse newer versions. |
 | Legacy detection | `legacy/refuse.rs` (`file_store_items`, `refuse_file_store`) checks for unmigrated file stores at write start (`import_at_write`) and via `Snapshot`'s `NoDatabase` port. |
 | Archive import | `legacy/import.rs` imports `pre-sqlite-*` and `pre-issue-*` directories into `legacy/archive.rs` tables and removes files via `after_commit`. |
 | Forget and core adapter | `Tx` coordinates live repository erasure with `legacy/forget.rs` archive erasure. `crates/scribe-core/src/app/store/migrate.rs` runs `check_migrate` and `Store::import_file_store` under lock; `scribe export` calls `Store::export`. |

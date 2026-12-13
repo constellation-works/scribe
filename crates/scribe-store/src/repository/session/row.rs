@@ -459,7 +459,19 @@ pub(crate) fn put_record(conn: &Conn, db: &Path, record: &SessionRecord) -> Resu
         .map(|(name, _)| quoted(name))
         .chain(BODY.iter().map(|name| quoted(name)))
         .collect();
+    let drop_indexed_text = !record.active
+        && conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM catalog_messages WHERE session = ?1)",
+                [record.id.as_str()],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(err)?;
     let count = upsert_session(conn, "has_record", &names, values).map_err(err)?;
+    if drop_indexed_text && let Some(root) = db.parent() {
+        crate::driver::sqlite::scope::Scope::truncate_later(root);
+    }
+
     for table in ["segments", "session_links", "session_terms"] {
         conn.execute(&format!("DELETE FROM {table} WHERE session = ?1"), [count])
             .map_err(err)?;

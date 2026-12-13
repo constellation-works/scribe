@@ -565,6 +565,7 @@ fn a_refresh_reads_kept_turns_but_not_turns_stored_only_for_a_group() {
         message: message.to_owned(),
         role: crate::entry::Speaker::User,
         at: T0,
+        source_order: None,
         text: text.to_owned(),
     };
     store

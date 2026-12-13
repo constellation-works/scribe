@@ -4,7 +4,9 @@ owner: codex
 created_date: 2026-12-12
 updated_date: 2026-12-13
 last_validated: 2026-12-13
-status: Draft
+status: Accepted
+stage: building
+next: Stage 1A store foundation (ORB-36611)
 feature: context-catalog
 doc_role: design
 type: design
@@ -17,14 +19,25 @@ related_artifacts: []
 
 # Context catalog — Design
 
-This is a proposed extension to Scribe. The command examples and data
-structures below describe the target behavior. Nothing here enables
-capture, changes an agent's instructions or schedules a job.
+The command examples and derived catalog layers describe the target
+behavior. Stage 1A implements the message store changes. Capture, agent
+instructions and scheduling remain subject to the evaluation gates in §6.
 
 Two reviews of the first draft changed its shape. The catalog is now
 three layers, each useful without the next. A read returns one hop and
 lets the caller choose the second. Every relationship is shown as of a
 date instead of as current.
+
+**Contents**
+
+- [1. Separate what happened from what it means](#1-separate-what-happened-from-what-it-means)
+- [2. Make each source addressable](#2-make-each-source-addressable)
+- [3. Catalog in three layers](#3-catalog-in-three-layers)
+- [4. Give readers two ways in](#4-give-readers-two-ways-in)
+- [5. Protect the record through change](#5-protect-the-record-through-change)
+- [6. Prove each layer before building the next](#6-prove-each-layer-before-building-the-next)
+- [7. Concerns & Honest Limitations](#7-concerns--honest-limitations)
+- [Task References](#task-references)
 
 ## 1. Separate what happened from what it means
 
@@ -34,7 +47,7 @@ new problem can discover related evidence, even when nobody filed an
 entry.
 
 Today the [message
-store](../../../crates/scribe-store/src/driver/sqlite/schema/meta.rs)
+store](../../../crates/scribe-store/src/driver/sqlite/schema/message.rs)
 already has stable session and message keys, speakers, timestamps,
 stored text and full-text search. The [message search
 rule](../../../crates/scribe-core/src/app/search/rule.rs) takes topics
@@ -157,11 +170,15 @@ after that measurement.
 
 In the existing write path, record source order and coverage with the
 eligible messages. Record what range was processed, the source revision
-and whether exact ordering or text is unavailable. Keep the existing
-session cursor intact. Track each derived layer separately so an
-unavailable model never blocks reading already stored turns. Entry
-creation, revision, retirement and citation resolution also dirty the
-affected references.
+and whether exact ordering or text is unavailable. Stage 1A stores the
+latest processed window per session as a half-open range of zero-based
+positions in the parsed provider conversation, tied to the SHA-256 of
+that transcript snapshot. The pass reports incomplete exact text
+coverage because it keeps selected, potentially transformed turns.
+The pass still advances the existing session cursor. Track each derived
+layer independently so an unavailable model never blocks reads of
+stored turns. Entry creation, revision, retirement and citation
+resolution also dirty the affected references.
 
 ### 3.2 Anchor by rule
 
@@ -338,6 +355,9 @@ approvals. List entries whose evidence cannot be resolved as gaps. A tag
 never spreads to neighboring turns and an inferred observation never
 creates a tag.
 
+Group by session id, then order by verified positions when the session's
+retained turns all have them. If any position is unknown, order the
+session by timestamp and message id and mark its order uncertain.
 Page in stable order with a cursor bound to filters, read scope and
 generation. Restart on revision or access changes. Adjacent turns are
 clearly marked context and independently checked. Report range covered,
@@ -559,6 +579,9 @@ Now vary one fact at a time.
   windows. Offer a dry inventory of eligible stored history, then a
   separately requested, resumable rebuild from selected stored records.
   No automatic transcript import. Report unknown historical coverage.
+  Stage 1A appends V26 after the V25 pass-failure migration and backfills
+  the stemmed index over eligible stored rows. Their source positions
+  and historical coverage are unknown.
   Build a replacement generation beside the visible one, check source
   revisions again and swap atomically. On failure retain valid rows and
   mark stale ranges partial. Every derived layer can be discarded
@@ -650,6 +673,6 @@ agent could have known.
 
 ## Task References
 
-No implementation task has been commissioned.
+- [ORB-36611] adds the store foundation for message order, passages and stemmed search.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.

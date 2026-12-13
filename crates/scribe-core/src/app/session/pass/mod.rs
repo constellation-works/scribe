@@ -234,6 +234,8 @@ pub struct PassWindow<'a> {
     pub memory: Option<&'a WindowMemory>,
     /// The window's messages, upserted with the record.
     pub messages: &'a [crate::message::NewMessage],
+    /// The provider window processed in the same write, when known.
+    pub coverage: Option<&'a crate::store::MessageCoverage>,
 }
 
 struct PassParts<'a> {
@@ -425,6 +427,7 @@ fn write_pass_candidates(
         let memory = tx.sessions().commit_window(
             record.as_ref(),
             window.map_or(&[][..], |window| window.messages),
+            window.and_then(|window| window.coverage),
             plan_window(
                 checked.as_ref().map(|(memory, _)| memory),
                 checked.as_ref().map_or(&[][..], |(_, sensitive)| sensitive),
