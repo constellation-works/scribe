@@ -23,7 +23,7 @@ use crate::support::command::Input::Cli;
 use crate::support::command::Text;
 use subject::*;
 use support::command::Exit::{Capture, Success};
-use support::{Fixture, make_private};
+use support::{Fixture, make_private, text};
 
 #[test]
 fn a_config_marked_action_tag_is_handed_over_read_and_picked_up() {
@@ -431,6 +431,77 @@ fn the_intake_reads_by_tag_and_cursor_with_the_window_only_on_request() {
     assert_eq!(after["total"], 0, "--after is strictly after the cursor");
     let bad = fx.check(&["list", "--after", "yesterday"], Capture);
     assert_eq!(bad.status.code(), Some(2), "not an RFC 3339 instant: usage");
+}
+
+#[test]
+fn entry_show_with_the_window_prints_its_turns_in_every_mode_or_says_it_has_none() {
+    let fx = Fixture::new();
+    seed_entry(
+        &fx,
+        "standard-1",
+        "standard",
+        "Every size names its unit.",
+        &[(
+            "window",
+            "{turns: [{role: user, message: u-1, at: 2026-01-02T03:04:05Z, text: \"every size needs its unit\", cut: false}, {role: assistant, message: a-1, at: 2026-01-02T03:05:06Z, text: \"noted\", cut: false}], truncated: false, omitted: 0}",
+        )],
+    );
+    seed_entry(&fx, "preferences-1", "preferences", "bytes for sizes", &[]);
+    let shown = |args: &[&str]| {
+        let mut all = vec!["entry", "show"];
+        all.extend_from_slice(args);
+        text(&fx.check(Cli(&all), Success).stdout)
+    };
+
+    // Piped output prints each turn on a `window` line, oldest first.
+    let piped = shown(&["standard-1", "--window"]);
+    let turns: Vec<&str> = piped
+        .lines()
+        .filter(|line| line.starts_with("window\t"))
+        .collect();
+    assert_eq!(turns.len(), 2, "{piped}");
+    assert!(
+        turns[0].ends_with("user: every size needs its unit"),
+        "{turns:?}"
+    );
+    assert!(turns[1].ends_with("assistant: noted"), "{turns:?}");
+    assert!(!shown(&["standard-1"]).contains("window\t"));
+
+    // An entry with no window says so, in piped and table output alike.
+    let none = "window\tnone (only a typed #scribe line under an action tag keeps one)";
+    assert!(
+        shown(&["preferences-1", "--window"])
+            .lines()
+            .any(|line| line == none),
+        "piped output names the missing window"
+    );
+    assert!(!shown(&["preferences-1"]).contains("window\t"));
+    let table = shown(&["standard-1", "--window", "--format", "table"]);
+    assert!(
+        table
+            .lines()
+            .any(|line| line.starts_with("window") && line.contains("every size needs its unit")),
+        "{table}"
+    );
+    let table = shown(&["preferences-1", "--window", "--format", "table"]);
+    assert!(
+        table
+            .lines()
+            .any(|line| line.starts_with("window") && line.contains("none (only")),
+        "{table}"
+    );
+
+    // The JSON shape is unchanged: `window` is null for an entry with none.
+    assert_eq!(
+        entry(&fx, "preferences-1", &["--window"])["window"],
+        Value::Null
+    );
+    assert_eq!(
+        entry(&fx, "standard-1", &["--window"])["window"]["turns"]
+            .as_array()
+            .map(Vec::len),
+        Some(2)
+    );
 }
 
 #[test]

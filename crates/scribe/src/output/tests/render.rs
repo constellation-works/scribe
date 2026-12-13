@@ -85,6 +85,7 @@ fn entry(id: &str, content: &str) -> EntryPayload {
         as_of: None,
         window_turns: None,
         window: None,
+        window_requested: false,
         action: None,
         admitted: None,
         approved_by: None,

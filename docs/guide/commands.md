@@ -35,6 +35,8 @@ scribe entry show <id> --json
 scribe entry show <id> --window
 ```
 
+`entry show <id> --window` prints the entry's transcript turns in every output mode, piped or table, one `window` line per turn. An entry with no window (only a typed `#scribe` line under an action tag keeps one) prints `window  none (…)` in its place, so the flag never looks ignored.
+
 Add an agent note, spoken preference, standard, decision, or open item (a question or task waiting for you):
 
 ```sh

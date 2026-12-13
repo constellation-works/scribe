@@ -19,6 +19,9 @@ use super::common::table::{
     shown_id, table, timestamp,
 };
 
+/// What `--window` shows for an entry with no window, in every output mode.
+const NO_WINDOW: &str = "none (only a typed #scribe line under an action tag keeps one)";
+
 /// Where an entry's content came from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct ContentFromPayload {
@@ -202,6 +205,10 @@ pub(crate) struct EntryPayload {
     pub(crate) window_turns: Option<usize>,
     /// The window itself, only with `--window`; otherwise `null`.
     pub(crate) window: Option<WindowPayload>,
+    /// Whether `--window` asked for the window, so a view of an entry with
+    /// none says so instead of printing nothing; not in JSON.
+    #[serde(skip)]
+    pub(crate) window_requested: bool,
     /// For an entry under an action tag, where it stands for an intake
     /// (`entry list`, `entry show`, `entry add`, `entry pickup`); `null`
     /// for any other entry and in other commands' output.
@@ -275,9 +282,11 @@ impl EntryPayload {
         self
     }
 
-    /// With the window included, for `--window`.
+    /// With the window included, for `--window`; an entry with none is
+    /// marked as asked, so its view can say so.
     pub(crate) fn with_window(mut self, entry: &Entry) -> Self {
         self.window = entry.window.as_ref().map(WindowPayload::from);
+        self.window_requested = true;
         self
     }
 }
@@ -309,6 +318,7 @@ impl From<&Entry> for EntryPayload {
             as_of: entry.as_of.map(date),
             window_turns: entry.window.as_ref().map(|window| window.turns.len()),
             window: None,
+            window_requested: false,
             action: None,
             admitted: None,
             approved_by: entry.approved_by.as_ref().map(AuthorPayload::from),
@@ -326,6 +336,25 @@ impl From<&Entry> for EntryPayload {
             review_proposals: None,
         }
     }
+}
+
+/// A window's lines: the cut count first when older turns were dropped, then
+/// one line per turn, oldest first, each time read by `time`.
+fn window_lines(window: &WindowPayload, time: impl Fn(OffsetDateTime) -> String) -> Vec<String> {
+    let mut lines = Vec::new();
+    if window.truncated {
+        lines.push(format!("({} older turns cut)", window.omitted));
+    }
+    for turn in &window.turns {
+        lines.push(format!(
+            "{} {}: {}{}",
+            time(turn.at),
+            turn.role,
+            one_line(&turn.text),
+            if turn.cut { " [… cut]" } else { "" }
+        ));
+    }
+    lines
 }
 
 /// Render an `entry list` result.
@@ -483,6 +512,15 @@ fn entry_plain(
             one_line(admitted.criteria.as_deref().unwrap_or("-"))
         )?;
     }
+    // The window goes last, as the detail view places it: one `window` line
+    // per turn, or the reason there is none.
+    if let Some(window) = &entry.window {
+        for line in window_lines(window, timestamp) {
+            writeln!(out, "window\t{line}")?;
+        }
+    } else if entry.window_requested {
+        writeln!(out, "window\t{NO_WINDOW}")?;
+    }
     Ok(())
 }
 
@@ -629,31 +667,17 @@ fn entry_metadata(out: &mut Detail, payload: &EntryPayload) -> fmt::Result {
             .collect();
         field(out, "pickups", &joined_lines(&pickups))?;
     }
-    match (&payload.window, payload.window_turns) {
-        (Some(window), _) => {
-            let mut lines = Vec::new();
-            if window.truncated {
-                lines.push(format!("({} older turns cut)", window.omitted));
-            }
-            for turn in &window.turns {
-                lines.push(format!(
-                    "{} {}: {}{}",
-                    clock.time(turn.at),
-                    turn.role,
-                    one_line(&turn.text),
-                    if turn.cut { " [… cut]" } else { "" }
-                ));
-            }
-            field(out, "window", &joined_lines(&lines))?;
-        }
-        (None, Some(turns)) => {
-            field(
-                out,
-                "window",
-                &format!("{turns} turns (show with --window)"),
-            )?;
-        }
-        (None, None) => {}
+    if let Some(window) = &payload.window {
+        let lines = window_lines(window, |at| clock.time(at));
+        field(out, "window", &joined_lines(&lines))?;
+    } else if payload.window_requested {
+        field(out, "window", NO_WINDOW)?;
+    } else if let Some(turns) = payload.window_turns {
+        field(
+            out,
+            "window",
+            &format!("{turns} turns (show with --window)"),
+        )?;
     }
     Ok(())
 }
