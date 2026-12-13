@@ -4,8 +4,8 @@ type: design
 summary: How feature design folders, frontmatter, decision entries, and task links are laid out under docs/design/.
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-09
-last_validated: 2026-12-08
+updated_date: 2026-12-13
+last_validated: 2026-12-13
 status: Accepted
 ---
 
@@ -15,9 +15,8 @@ How design docs under `docs/design/<feature>/` are laid out, condensed from
 Orbit's `docs/design/CONVENTIONS.md` (the source this template follows) and bound by
 [STD-06](../standards/STD-06-design-docs-and-feature-tracking/STD-06.md). Orbit's copy
 is not in this checkout, so a change to its conventions reaches this file only when
-someone syncs it by hand. Orbit's sections on archiving (`_archived/`), rollup decisions,
-the ownership table and the not-yet-built lints are not carried over: scribe has no
-archive.
+someone syncs it by hand. Orbit's sections on archiving (`_archived/`), rollup decisions
+and the not-yet-built lints are not carried over: scribe has no `_archived/` tree.
 
 ## 1. Folder layout
 
@@ -117,12 +116,15 @@ The Principles line binds new and changed entries; older entries are not scrubbe
 
 ## 4. Links and ids
 
-Relative links only (`./`, `../`). Task ids are plain bracketed text
-(`[ORB-NNNNN]`), never links, and always come with what the task did. To point at the
-decision a task recorded, name the task in plain text and link the decision by its
-title: `[ORB-NNNNN] (decision: [Title](./4_decisions.md#title))`, never
-`[ORB-NNNNN](./4_decisions.md#title)`. Design docs may cite tracker ids; user-facing
-text (help, output, errors) never does.
+Internal links use relative paths (`./`, `../`); external references may link to their
+source. Task ids are plain bracketed text (`[ORB-NNNNN]`), never link labels, and
+come with a verb phrase saying what the task did. To point at the decision a task
+recorded, leave the task id plain and link the decision by its title:
+`[ORB-NNNNN] (decision: [Title](./4_decisions.md#title))`, never
+`[ORB-NNNNN](./4_decisions.md#title)`. Design docs may cite tracker ids; keep them
+out of built-in help, output labels and error text. Runtime output can contain
+user-provided content.
 
-Section references from a sibling doc use the file name, as in `[2_design.md §6.3]`, not
-a bare `§6.3`.
+Section links into a sibling doc use a relative target that names the file. Include the
+file name in the visible label when the section number alone would be unclear, as in
+`[2_design.md §6.3]`.
