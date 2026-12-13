@@ -761,7 +761,8 @@ With several matches it is a header and one line per choice, six at most, then o
 when more matched:
 `scribe: possible recorded predecessors — type /scribe on --from <id> to choose one:`, then
 `- <selector> <title> (<role>, <group>)` per choice, then `- (+<n> more: scribe session list)`.
-`<selector>` is what `/scribe on --from` resolves: the session's `s-<n>` number, else its shortest
+`<selector>` is what `/scribe on --from` resolves: the session's `s-<n>` number (unless another record's
+literal id is that `s-<n>`, which resolves first), else its shortest
 unique id prefix, never shorter than eight characters (up to the whole id). If that short selector
 does not resolve to the displayed session, the full provider id is shown instead. `<title>` is the record's
 title on one line, with control characters and runs of whitespace turned into single spaces, cut to
@@ -1617,7 +1618,8 @@ seats summary`, with `seats` as `<name> (<role>): <session> -> <session>
 [handoff: <id or ->]` joined by `; `, and `-` for an empty `related`, `seats`
 or `summary`. Piped output, the brief and `group show` print `s-<n>` for
 cataloged session ids, otherwise their shortest unique prefix (at least eight
-characters); a terminal `group show` table does the same, while a terminal
+characters; also when the `s-<n>` is another known session's literal id, which
+resolves first); a terminal `group show` table does the same, while a terminal
 `session list` table prints prefixes only. `--json` and stored references
 retain full provider ids. This supersedes the earlier STD-01@2 §R15 reading for piped session ids; Daniel chose
 “Yes, s-<n> alias for open-item-7” (2_design.md, Ids).

@@ -36,4 +36,4 @@ them with or without `--group <id>`. Group
 turns are always the human's. Leaving removes turns held only on group consent.
 They feed no memory and make no catalog entry.
 
-Piped session IDs, the session-start brief and `group show` use `s-<n>` when cataloged, otherwise a unique prefix of at least eight characters. Both can be passed back; JSON and stored references retain the full provider ID.
+Piped session IDs, the session-start brief and `group show` use `s-<n>` when cataloged, otherwise a unique prefix of at least eight characters; a session whose `s-<n>` is also another record's literal ID prints as its prefix, because an exact ID outranks `s-<n>`. What is printed can be passed back; JSON and stored references retain the full provider ID.

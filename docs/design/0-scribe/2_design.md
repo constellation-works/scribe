@@ -294,7 +294,9 @@ Rules every verb keeps:
   Piped output, the session-start brief and `group show` print the stable
   `s-<n>` alias when a sessions row exists, otherwise the shortest unique
   prefix of at least eight characters (`ShortIds`), counting stored sessions,
-  group seats and local transcripts. These forms are accepted back. `--json`
+  group seats and local transcripts. An alias that is another known id's
+  literal id is not printed (an exact id outranks `s-<n>`), so that session
+  prints as its prefix. These forms are accepted back. `--json`
   retains full provider ids. This supersedes the earlier STD-01@2 §R15 reading
   for piped session ids: Daniel chose “Yes, s-<n> alias for open-item-7”.
 
@@ -2037,7 +2039,7 @@ session in that working directory's project was recorded within the last
 day. With one possible record the block is one line:
 `scribe: this may continue <selector> "<title>" (<role>, <group>) (recorded) — type /scribe on --from <selector> to keep recording`.
 With several it is a header and one line per choice, six at most, then `scribe session list` for the rest.
-Each line gives the selector `/scribe on --from` resolves (`s-<n>`, else a unique id prefix of at least
+Each line gives the selector `/scribe on --from` resolves (`s-<n>` unless another record's literal id is that `s-<n>`, else a unique id prefix of at least
 eight characters; the full provider id when the short selector resolves elsewhere) and the record's title,
 quoted, or `(untitled)` unquoted. When a group seat holds the
 session, its role (else its seat name) and group follow. The starting session's own open group seat sorts

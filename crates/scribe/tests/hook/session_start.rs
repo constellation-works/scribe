@@ -1164,7 +1164,9 @@ fn session_start_selector_avoids_an_exact_id_shadowing_the_alias() {
         .nth(1)
         .and_then(|tail| tail.split_whitespace().next())
         .unwrap_or_else(|| panic!("missing selector: {message}"));
-    assert_eq!(selector, PREVIOUS, "{message}");
+    // The numbered record's alias is the literal record's id, so the shown
+    // selector is its unique id prefix, which resolves to it.
+    assert_eq!(selector, &PREVIOUS[..8], "{message}");
     assert!(message.contains("Recent work"), "{message}");
     let reason = type_on_from(&fx, &cwd, CURRENT, selector);
     assert!(
@@ -1174,6 +1176,36 @@ fn session_start_selector_avoids_an_exact_id_shadowing_the_alias() {
     assert_eq!(
         support::control(&fx.root())["sessions"][CURRENT]["on"],
         true
+    );
+}
+
+#[test]
+fn session_start_brief_selector_avoids_an_exact_id_shadowing_the_alias() {
+    let fx = Fixture::new();
+    let cwd = project_cwd(&fx);
+    let now = now_rfc3339();
+    write_titled_session(&fx, PREVIOUS, "scribe", &now, &now, true, "Recent work");
+    write_titled_session(&fx, "s-1", "other", &now, &now, false, "Other work");
+
+    let start = start_from(&fx, "cli", &start_payload(Some(&cwd), CURRENT));
+    let context = start["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{start}"));
+    let line = context
+        .lines()
+        .skip_while(|line| *line != "## Recent sessions")
+        .find(|line| line.contains("Recent work"))
+        .unwrap_or_else(|| panic!("missing session line: {context}"));
+    let selector = line
+        .trim_start_matches("- ")
+        .split(" · ")
+        .next()
+        .unwrap_or_default();
+    assert_eq!(selector, &PREVIOUS[..8], "{line}");
+    let reason = type_on_from(&fx, &cwd, CURRENT, selector);
+    assert!(
+        reason.contains(&format!("spawned_from {PREVIOUS}")),
+        "{reason}"
     );
 }
 
