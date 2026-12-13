@@ -24,6 +24,8 @@ awk '/^git merge-base --is-ancestor "\$release" origin\/agent-main &&$/ { found=
 # Restore the AND chain between extracted commands.
 sed '$!s/$/ \&\&/' "$work/lines" >"$work/guard"
 test "$(wc -l <"$work/guard")" -ge 2
+# Bracing ${release} avoids zsh's :r history-modifier expansion in the refspec.
+grep -Fxq 'git push origin "${release}:refs/heads/promote/$tag"' "$root/RELEASING.md"
 
 # Extract the post-merge confirmation guard without `git fetch` or placeholder tag.
 awk '/^promoted=\$\(git rev-parse --verify '\''origin\/main\^2'\''\) &&$/ { found=1 }

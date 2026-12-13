@@ -121,10 +121,10 @@ jobs:
             echo "Tag $GITHUB_REF_NAME is not a valid release tag" >&2
             exit 1
           fi
-          python3 scripts/check-release-version.py
-          cargo_version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
-          if [[ "v$cargo_version" != "$GITHUB_REF_NAME" ]]; then
-            echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $cargo_version" >&2
+          version_gate=$(python3 scripts/check-release-version.py)
+          cargo_version=$(sed -n 's/^release-versions: ok: \([^ ]*\) in Cargo\.toml .*$/\1/p' <<< "$version_gate")
+          if [[ -z "$cargo_version" || "v$cargo_version" != "$GITHUB_REF_NAME" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match release-versions gate output: $version_gate" >&2
             exit 1
           fi
           notes_file=$(mktemp)

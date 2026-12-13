@@ -160,6 +160,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("github.repository == 'constellation-works/scribe'", publish_block)
         self.assertNotIn("--draft", publish_block)
         self.assertNotIn("--generate-notes", publish_block)
+        self.assertNotIn("tomllib", publish_block)
         self.assertIn("--verify-tag", publish_block)
         self.assertIn("--notes-file", publish_block)
 
