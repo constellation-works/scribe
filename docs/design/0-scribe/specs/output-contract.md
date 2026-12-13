@@ -763,7 +763,9 @@ when more matched:
 `- <selector> <title> (<role>, <group>)` per choice, then `- (+<n> more: scribe session list)`.
 `<selector>` is what `/scribe on --from` resolves: the session's `s-<n>` number (unless another record's
 literal id is that `s-<n>`, which resolves first), else its shortest
-unique id prefix, never shorter than eight characters (up to the whole id). If that short selector
+unique id prefix, never shorter than eight characters (up to the whole id). A unique prefix that
+parses as a numeric alias (`s-<n>`) is extended until it no longer parses as an alias, or the full
+provider id is reached, because row numbers resolve before prefixes. If that short selector
 does not resolve to the displayed session, the full provider id is shown instead. `<title>` is the record's
 title on one line, with control characters and runs of whitespace turned into single spaces, cut to
 60 characters ending in `…`, and quoted; it is `(untitled)`, unquoted, when the record has none. The
@@ -1622,9 +1624,11 @@ seats summary`, with `seats` as `<name> (<role>): <session> -> <session>
 or `summary`. Piped output, the brief and `group show` print `s-<n>` for
 cataloged session ids, otherwise their shortest unique prefix (at least eight
 characters; also when the `s-<n>` is another known session's literal id, which
-resolves first); a terminal `group show` table does the same, while a terminal
-`session list` table prints prefixes only. `--json` and stored references
-retain full provider ids. This supersedes the earlier STD-01@2 §R15 reading for piped session ids; Daniel chose
+resolves first). A unique prefix that parses as a numeric alias (`s-<n>`) is
+extended until it no longer parses as an alias, or the full provider id is
+reached, because row numbers resolve before prefixes; a terminal `group show`
+table does the same, while a terminal `session list` table prints prefixes only.
+`--json` and stored references retain full provider ids. This supersedes the earlier STD-01@2 §R15 reading for piped session ids; Daniel chose
 “Yes, s-<n> alias for open-item-7” (2_design.md, Ids).
 
 `group evidence <id> --json` returns the bounded snapshot used to draft a

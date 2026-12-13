@@ -297,7 +297,10 @@ Rules every verb keeps:
   Piped output, the session-start brief and `group show` print the stable
   `s-<n>` alias when a sessions row exists, otherwise the shortest unique
   prefix of at least eight characters (`ShortIds`), counting stored sessions,
-  group seats and local transcripts. An alias that is another known id's
+  group seats and local transcripts. A unique prefix that parses as a numeric
+  alias (`s-<n>`) is extended until it no longer parses as an alias, or the
+  full provider id is reached, because row numbers resolve before prefixes.
+  An alias that is another known id's
   literal id is not printed (an exact id outranks `s-<n>`), so that session
   prints as its prefix. These forms are accepted back. `--json`
   retains full provider ids. This supersedes the earlier STD-01@2 §R15 reading

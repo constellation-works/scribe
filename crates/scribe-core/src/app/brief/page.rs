@@ -132,7 +132,9 @@ fn short_ids<E: PortError>(ctx: &Ctx<'_, E>, provider: Provider, brief: &Brief) 
 
 /// The display names over every session the store knows, the `provider`
 /// transcripts on disk and `extra` ids: `s-<n>` for a numbered session, else
-/// its shortest unique prefix. Both forms resolve in `/scribe on --from`.
+/// its shortest unique prefix, extended while it parses as a numeric alias
+/// (`s-<n>`) until it no longer does or the full id is reached. Both forms
+/// resolve in `/scribe on --from`.
 fn shorts<E: PortError>(ctx: &Ctx<'_, E>, provider: Provider, extra: Vec<String>) -> ShortIds {
     shorts_with_resolver(ctx, provider, extra).0
 }
