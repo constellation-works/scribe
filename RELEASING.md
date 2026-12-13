@@ -114,7 +114,7 @@ On an upstream `v*` tag push, the workflow runs all gates before publication:
 
 - Checks released Orbit tool contracts (`released_tool_sets_match_tagged_packages`) and version parity (`scripts/check-release-version.py`).
 - Builds locked native binaries for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu`, confirms `scribe --version` matches the tag, and smoke-tests `install.sh` offline against each candidate binary and checksum.
-- Extracts the compiled `## <X.Y.Z>` section from `CHANGELOG.md` (`scripts/extract-release-note.py`), re-verifies all ten required assets (`install.sh`, `install.sh.sha256`, four binaries and four `.sha256` sidecars), confirms the tag still points to the built commit, and automatically publishes the public GitHub Release with those notes and assets.
+- Extracts the compiled `## <X.Y.Z>` section from `CHANGELOG.md` (`scripts/extract-release-note.py`), re-verifies all required assets (`install.sh`, `install.sh.sha256`, four binaries and four `.sha256` sidecars), writes `scribe-checksums.txt` (`sha256sum` lines for `install.sh` and the four binaries), signs it and verifies the signature against the committed public key (see [Release signing key](#release-signing-key)), confirms the tag still points to the built commit, and automatically publishes the public GitHub Release with those notes and all twelve assets.
 
 A failed build or verification check publishes nothing. A retry refuses if a release already exists for the tag or if the release lookup fails, so published assets are never overwritten. Fix any failure on `agent-main` and cut a new patch tag rather than moving a tag.
 
@@ -123,7 +123,8 @@ A failed build or verification check publishes nothing. A retry refuses if a rel
 After the tag workflow finishes green, verify the public release independently. Do not create or edit releases by hand. Check that it is public (`isDraft` is `false`) and holds:
 
 - `install.sh` and `install.sh.sha256`;
-- `scribe-<target>` and `scribe-<target>.sha256` for each of the four targets, ten files in all;
+- `scribe-<target>` and `scribe-<target>.sha256` for each of the four targets;
+- `scribe-checksums.txt` and `scribe-checksums.txt.sig`, twelve files in all;
 - compiled release notes matching the `## <X.Y.Z>` section of `CHANGELOG.md`;
 - checksums that match the installer and all four binaries:
 
@@ -153,6 +154,18 @@ After the tag workflow finishes green, verify the public release independently. 
   actual=$(checksum < "$assets_dir/install.sh")
   test "${actual%% *}" = "$(cat "$assets_dir/install.sh.sha256")"
   echo "verified install.sh"
+
+  # The signed list authenticates every payload digest below: verify its
+  # signature against the tagged public key before trusting it.
+  git show "$tag:release-signing.pub" > "$assets_dir/release-signing.pub"
+  test -s "$assets_dir/scribe-checksums.txt"
+  test -s "$assets_dir/scribe-checksums.txt.sig"
+  openssl dgst -sha256 -verify "$assets_dir/release-signing.pub" \
+    -signature "$assets_dir/scribe-checksums.txt.sig" \
+    "$assets_dir/scribe-checksums.txt"
+  (cd "$assets_dir" && \
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum --check --strict scribe-checksums.txt; else shasum -a 256 --check scribe-checksums.txt; fi)
+  echo "verified scribe-checksums.txt"
 
   for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
     asset="scribe-$target"
@@ -214,6 +227,36 @@ make install && make update-plugins
 ```
 
 Restart each harness afterwards.
+
+## Release signing key
+
+Every release publishes one signed checksum list, as Orbit does: `scribe-checksums.txt` (`sha256sum` lines for `install.sh` and the four `scribe-<target>` binaries; the per-file `.sha256` sidecars stay for existing consumers) and `scribe-checksums.txt.sig`, a detached RSA PKCS#1 v1.5 signature over SHA-256 (`openssl dgst -sha256 -sign`). The publish job verifies the signature against the committed public key before creating the release, and `install.sh` and `scribe update` verify it before trusting any digest in the list. A release whose signature does not verify is refused, never installed. Releases before this scheme carry no signed list, so the current installer and updater refuse them; install those by hand only from a tag you have checked yourself.
+
+- **Key ID:** `scribe-release-key-1` (a generation label, following Orbit's `orbit-release-key-N`).
+- **Public key:** [`release-signing.pub`](release-signing.pub) at the repository root. The same PEM is embedded in `install.sh` and compiled into `scribe update` from that file ([release.rs](crates/scribe-core/src/app/update/release.rs)); keep the `install.sh` copy byte-identical.
+- **Private key:** Actions secret `SCRIBE_RELEASE_SIGNING_KEY_PEM` on `constellation-works/scribe`, a PEM private key whose public half is `release-signing.pub`. One key per tool: Scribe's key signs only Scribe's releases, so a leaked secret signs nothing else's.
+- **Test override:** `install.sh` accepts `SCRIBE_RELEASE_PUBLIC_KEY_FILE` only together with `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1`. It replaces trust for that run and exists for the offline installer harness and key-transition drills, never for normal installs.
+
+### Set up the signing key (one-time, operator only)
+
+Generating the key pair and storing the private key as an Actions secret is the operator's act; no task or workflow does it. The current key was generated and stored this way on 2026-12-13.
+
+```sh
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out scribe-release-key-1.pem
+openssl pkey -in scribe-release-key-1.pem -pubout -out release-signing.pub
+gh secret set SCRIBE_RELEASE_SIGNING_KEY_PEM --repo constellation-works/scribe < scribe-release-key-1.pem
+# Commit release-signing.pub, keep the private key in operator custody
+# offline, and delete every working copy.
+```
+
+### Rotate or revoke the key
+
+Scribe trusts one key at a time, so rotation is a cutover, not an overlap:
+
+1. Generate the successor pair offline as above (`scribe-release-key-2`, and so on) and keep its private half in custody independent from the current key.
+2. Commit the successor as `release-signing.pub`, update the embedded copy in `install.sh` and `RELEASE_KEY_ID` in [release.rs](crates/scribe-core/src/app/update/release.rs), and set `SCRIBE_RELEASE_SIGNING_KEY_PEM` to the successor private key. These three change together: the workflow signs with the secret and verifies against the committed public key, so a mismatch fails the release instead of publishing it.
+3. Cut the first successor-signed release. Installers and updaters shipped before it trust only the old key and refuse that release (fail closed, nothing replaced); affected users reinstall with the new release's `install.sh`, which carries the successor key. Announce that in the release notes.
+4. Revocation is the same cutover done urgently: rotate, publish a patch signed by the successor, and announce the required reinstall. Already-installed binaries keep trusting the revoked key until replaced, which is why the announcement matters.
 
 ## Publish to npm
 

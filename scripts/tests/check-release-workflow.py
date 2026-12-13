@@ -158,6 +158,13 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("github.event_name == 'push'", publish_block)
         self.assertIn("startsWith(github.ref, 'refs/tags/v')", publish_block)
         self.assertIn("github.repository == 'constellation-works/scribe'", publish_block)
+        self.assertIn("scribe-checksums.txt", publish_block)
+        self.assertIn("scribe-checksums.txt.sig", publish_block)
+        self.assertIn("SCRIBE_RELEASE_SIGNING_KEY_PEM", publish_block)
+        self.assertIn("openssl dgst -sha256 -sign", publish_block)
+        self.assertIn(
+            "openssl dgst -sha256 -verify release-signing.pub", publish_block
+        )
         self.assertNotIn("--draft", publish_block)
         self.assertNotIn("--generate-notes", publish_block)
         self.assertNotIn("tomllib", publish_block)
@@ -226,6 +233,28 @@ class ReleaseWorkflowTests(unittest.TestCase):
             ),
             encoding="utf-8",
         )
+        # A throwaway signing pair: the publish script signs with the
+        # private half (passed as the Actions secret) and verifies against
+        # the committed public half.
+        key_dir = Path(tmp_dir) / "signing"
+        key_dir.mkdir()
+        private_key = key_dir / "private.pem"
+        subprocess.run(
+            [
+                "openssl", "genpkey", "-algorithm", "RSA",
+                "-pkeyopt", "rsa_keygen_bits:2048",
+                "-out", str(private_key),
+            ],
+            check=True, capture_output=True,
+        )
+        subprocess.run(
+            [
+                "openssl", "pkey", "-in", str(private_key),
+                "-pubout", "-out", str(root / "release-signing.pub"),
+            ],
+            check=True, capture_output=True,
+        )
+        self._signing_private = private_key
         for target in EXPECTED_TARGETS:
             payload = f"binary-{target}-{version}\n".encode("utf-8")
             (root / "dist" / f"scribe-{target}").write_bytes(payload)
@@ -295,6 +324,9 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 "STUB_LOOKUP_STATUS": "0",
                 "STUB_TAG_SHA": sha,
                 "STUB_COMMIT_STATUS": "0",
+                "SCRIBE_RELEASE_SIGNING_KEY_PEM": self._signing_private.read_text(
+                    encoding="utf-8"
+                ),
             }
         )
         if extra_env:
@@ -320,8 +352,25 @@ class ReleaseWorkflowTests(unittest.TestCase):
             self.assertIn("--prerelease=false", command)
             self.assertNotIn("--draft", command)
             self.assertIn("install.sh dist/install.sh.sha256", command)
+            self.assertIn(
+                "dist/scribe-checksums.txt dist/scribe-checksums.txt.sig", command
+            )
             for target in EXPECTED_TARGETS:
                 self.assertIn(f"dist/scribe-{target} dist/scribe-{target}.sha256", command)
+            checksums = (root / "dist/scribe-checksums.txt").read_text(encoding="utf-8")
+            self.assertIn("install.sh", checksums)
+            for target in EXPECTED_TARGETS:
+                self.assertIn(f"scribe-{target}", checksums)
+            verified = subprocess.run(
+                [
+                    "openssl", "dgst", "-sha256",
+                    "-verify", str(root / "release-signing.pub"),
+                    "-signature", str(root / "dist/scribe-checksums.txt.sig"),
+                    str(root / "dist/scribe-checksums.txt"),
+                ],
+                capture_output=True, check=False,
+            )
+            self.assertEqual(verified.returncode, 0, verified.stderr)
             notes = notes_out.read_text(encoding="utf-8")
             self.assertIn("Verified release notes for 0.5.0.", notes)
 
@@ -370,6 +419,38 @@ class ReleaseWorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root, stub_dir = self.prepare_fixture(tmp, version="0.5.0")
             result, writes, _ = self.run_publish(root, stub_dir, tag="v0.5.1")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(writes.exists())
+
+
+    def test_publish_refuses_missing_secret_and_wrong_public_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, stub_dir = self.prepare_fixture(tmp, version="0.5.0")
+            result, writes, _ = self.run_publish(
+                root, stub_dir, extra_env={"SCRIBE_RELEASE_SIGNING_KEY_PEM": ""}
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(writes.exists())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root, stub_dir = self.prepare_fixture(tmp, version="0.5.0")
+            other_private = Path(tmp) / "other.pem"
+            subprocess.run(
+                [
+                    "openssl", "genpkey", "-algorithm", "RSA",
+                    "-pkeyopt", "rsa_keygen_bits:2048",
+                    "-out", str(other_private),
+                ],
+                check=True, capture_output=True,
+            )
+            subprocess.run(
+                [
+                    "openssl", "pkey", "-in", str(other_private),
+                    "-pubout", "-out", str(root / "release-signing.pub"),
+                ],
+                check=True, capture_output=True,
+            )
+            result, writes, _ = self.run_publish(root, stub_dir)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(writes.exists())
 

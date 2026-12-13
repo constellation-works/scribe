@@ -84,6 +84,10 @@ pub(super) struct Request<'u> {
     pub(super) version: Option<Version>,
     pub(super) check: bool,
     pub(super) target: Option<&'u Path>,
+    /// The release-signing public key to trust, or `None` for the
+    /// committed key ([`release::RELEASE_SIGNING_PUB`]). Tests pin a
+    /// throwaway keypair here; production never overrides it.
+    pub(super) signing_pub: Option<&'u str>,
 }
 
 /// The executable that runs `update`: the path it ran as and the file it
@@ -205,7 +209,13 @@ pub(super) fn update(
     if !current {
         report.binary = match &owner {
             Owner::Installer { receipt, digest } => {
-                let binary = download(children, release, &executable.resolved, &target)?;
+                let binary = download(
+                    children,
+                    release,
+                    &executable.resolved,
+                    &target,
+                    request.signing_pub,
+                )?;
                 admit(release)?;
                 replace(
                     &executable.resolved,
@@ -352,19 +362,23 @@ fn newest(children: &dyn Children) -> Result<Version, CommandError> {
     release::parse_latest(&document).map_err(|message| failed(format!("{message}; {fallback}")))
 }
 
-/// Download `release` for this platform and verify it against its sidecar.
+/// Download `release` for this platform, verify the signed checksum list
+/// against `signing_pub` before trusting any digest in it, then verify the
+/// binary against that list.
 fn download(
     children: &dyn Children,
     release: Version,
     executable: &Path,
     target: &Path,
+    signing_pub: Option<&str>,
 ) -> Result<Vec<u8>, CommandError> {
     let platform = release::target().ok_or_else(|| {
         failed(String::from(
             "no scribe release is published for this platform; build from a checkout with make install",
         ))
     })?;
-    let (binary_url, sidecar_url) = release::asset_urls(release, platform);
+    let (binary_url, _sidecar_url) = release::asset_urls(release, platform);
+    let (checksums_url, signature_url) = release::checksums_urls(release);
     let fetch = |url: &str, cap| {
         children
             .fetch(&Fetch {
@@ -380,8 +394,20 @@ fn download(
                 ))
             })
     };
-    let sidecar = fetch(&sidecar_url, METADATA_CAP)?;
-    let expected = release::parse_checksum(&sidecar).map_err(failed)?;
+    let manifest = fetch(&checksums_url, METADATA_CAP)?;
+    let signature = fetch(&signature_url, METADATA_CAP)?;
+    let verified = match signing_pub {
+        Some(public_key_pem) => {
+            release::verify_checksum_signature_with_key(&manifest, &signature, public_key_pem)
+        }
+        None => release::verify_checksum_signature(&manifest, &signature),
+    };
+    verified.map_err(|message| CommandError::Update {
+        code: "checksum_signature_mismatch",
+        message: format!("{message}; nothing was replaced"),
+    })?;
+    let asset = format!("scribe-{platform}");
+    let expected = release::checksum_for_asset(&manifest, &asset).map_err(failed)?;
     let binary = fetch(&binary_url, BINARY_CAP)?;
     if crate::text::bytes_sha256(&binary) != expected {
         return Err(CommandError::Update {
