@@ -115,7 +115,7 @@ pub use repository::memory::{
 };
 pub use repository::memory::{bare, not_found};
 pub use repository::session::{
-    LoadedSessions, SessionErasure, SessionForget, SessionLock, SessionRow,
+    LoadedSessions, SessionErasure, SessionForget, SessionLock, SessionResolver, SessionRow,
 };
 pub use store::{ExportCounts, ExportFormat, Snapshot, Store, Tx};
 // The entry and handoff shapes, as modules: callers name them by path

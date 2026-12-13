@@ -1,5 +1,8 @@
 //! Session selectors and the id universe shared with handoffs and groups.
 
+use std::collections::BTreeMap;
+use std::num::NonZeroU64;
+
 use super::{LoadedSessions, Sessions};
 use crate::error::refusal;
 use crate::repository::Access;
@@ -49,6 +52,21 @@ impl<A: Access> Sessions<'_, A> {
     pub fn ids(&self) -> Result<Vec<String>> {
         let loaded = self.loaded()?;
         self.session_id_universe(&loaded, true, &[])
+    }
+
+    /// The session id universe loaded once, with the handoff ids and
+    /// `extra_ids` counted, for many selector checks. Reads only.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn resolver(&self, extra_ids: &[String]) -> Result<SessionResolver> {
+        let loaded = self.loaded()?;
+        let ids = self.session_id_universe(&loaded, true, extra_ids)?;
+        Ok(SessionResolver {
+            ids,
+            numbers: loaded.numbers,
+        })
     }
 
     /// `related` with a `session:` id prefix replaced by the full id, also
@@ -147,35 +165,72 @@ impl<A: Access> Sessions<'_, A> {
         extra_ids: &[String],
     ) -> Result<SessionId> {
         let loaded = self.loaded()?;
-        let not_found = || -> Result<SessionId> {
-            Err(Error::SessionNotFound {
+        let ids = self.session_id_universe(&loaded, include_handoffs, extra_ids)?;
+        match select(input, &ids, &loaded.numbers)? {
+            Some(id) => Ok(id),
+            None => Err(Error::SessionNotFound {
                 id: input.clone(),
                 path: self.place()?,
-            })
-        };
-        let ids = self.session_id_universe(&loaded, include_handoffs, extra_ids)?;
-        // An exact provider id first; then `s-<n>`, the row id (2_design.md
-        // §15.7), which a provider's UUID never looks like.
-        if !ids.iter().any(|id| id == input.as_str())
-            && let Some(count) = input
-                .as_str()
-                .strip_prefix("s-")
-                .and_then(|name| name.parse::<u64>().ok())
-        {
-            return match loaded
-                .numbers
-                .iter()
-                .find(|(_, value)| value.get() == count)
-            {
-                Some((id, _)) => Ok(id.clone()),
-                None => not_found(),
-            };
+            }),
         }
-        match resolve(input.as_str(), &ids)? {
-            Some(index) => ids[index]
-                .parse::<SessionId>()
-                .map_err(|error| refusal(WriteRefusal::InvalidId, error.to_string())),
-            None => not_found(),
-        }
+    }
+}
+
+/// A session id universe and the `s-<n>` numbers, loaded once
+/// ([`Sessions::resolver`]). It answers like [`Sessions::resolve_with`]
+/// without reading the store again.
+#[derive(Clone, Debug)]
+pub struct SessionResolver {
+    ids: Vec<String>,
+    numbers: BTreeMap<SessionId, NonZeroU64>,
+}
+
+impl SessionResolver {
+    /// Every id in the universe, sorted, without duplicates.
+    #[must_use]
+    pub fn ids(&self) -> &[String] {
+        &self.ids
+    }
+
+    /// Every session's `s-<n>`.
+    #[must_use]
+    pub const fn numbers(&self) -> &BTreeMap<SessionId, NonZeroU64> {
+        &self.numbers
+    }
+
+    /// The session `input` names, or `None` when it names none.
+    ///
+    /// # Errors
+    ///
+    /// `id_ambiguous`.
+    pub fn resolve(&self, input: &SessionId) -> Result<Option<SessionId>> {
+        select(input, &self.ids, &self.numbers)
+    }
+}
+
+/// An exact provider id first; then `s-<n>`, the row id (2_design.md
+/// §15.7), which a provider's UUID never looks like; then a unique prefix.
+fn select(
+    input: &SessionId,
+    ids: &[String],
+    numbers: &BTreeMap<SessionId, NonZeroU64>,
+) -> Result<Option<SessionId>> {
+    if !ids.iter().any(|id| id == input.as_str())
+        && let Some(count) = input
+            .as_str()
+            .strip_prefix("s-")
+            .and_then(|name| name.parse::<u64>().ok())
+    {
+        return Ok(numbers
+            .iter()
+            .find(|(_, value)| value.get() == count)
+            .map(|(id, _)| id.clone()));
+    }
+    match resolve(input.as_str(), ids)? {
+        Some(index) => ids[index]
+            .parse::<SessionId>()
+            .map(Some)
+            .map_err(|error| refusal(WriteRefusal::InvalidId, error.to_string())),
+        None => Ok(None),
     }
 }

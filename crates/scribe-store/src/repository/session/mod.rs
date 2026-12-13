@@ -25,6 +25,7 @@ pub use checkpoint::SessionLock;
 pub(crate) use checkpoint::{checkpoint_files, lock_codex_ingestion};
 pub(crate) use export_row::export_rows;
 pub use forget::SessionErasure;
+pub use resolve::SessionResolver;
 pub(crate) use row::{mark_moved, read_moved};
 
 #[cfg(feature = "test-support")]
