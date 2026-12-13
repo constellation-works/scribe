@@ -37,6 +37,9 @@ still there to read.
    Does semantic matching help enough to justify another local index?
 3. How can someone correct a mistaken connection once and keep that
    correction useful when the catalog is rebuilt or a subject splits?
+4. When does following a second relationship recover an important idea,
+   and when does it pull the reader into a superficially related project?
+   Can the same rules work across unfamiliar kinds of work?
 
 ## 3. References
 

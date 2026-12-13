@@ -6,7 +6,7 @@ updated_date: 2026-12-12
 last_validated: 2026-12-12
 status: Draft
 stage: designing
-next: Review the evidence model, subject links and retrieval tests before implementation.
+next: Review how the graph connects unfamiliar requests to evidence and where traversal stops.
 feature: context-catalog
 doc_role: overview
 type: design
@@ -71,7 +71,28 @@ The designer can examine the exchange, find a contradictory account or
 move on. The same history can inform a maintenance procedure, a support
 reply or a review of failed experiments. A directory design is one use.
 
-## 3. What to build first
+## 3. When the brief contains only a name
+
+Suppose a designer knows only the name of a new site, *Lantern*. A
+conversation about the site says it represents the workshop network.
+A separate, earlier exchange explains why the network set up a council
+to settle disputes between workshops. Neither exchange alone explains
+why the designer might want to know about that council.
+
+Scribe could follow two documented relationships from Lantern to the
+network to the council. The designer can then read the original dispute
+and decide whether visitors need help finding the right people. There
+is no evidence yet that the council belongs on the home page.
+
+This is a small **knowledge graph**. The names and concepts are its
+nodes. Each relationship has a direction, a meaning and a source. A
+reader can inspect every step. The graph can be rebuilt from the records.
+If the site has no known connection to the network, Scribe must leave
+that gap visible.
+
+[Follow the fictional example from cataloging to retrieval](./2_design.md#44-a-name-only-request).
+
+## 4. What to build first
 
 1. **Make the record inspectable.** List all eligible stored turns in
    order, identify speakers, resolve an entry to its sources and report

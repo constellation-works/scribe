@@ -37,7 +37,7 @@ turn the session's topics would also include nine unrelated conversations.
 
 Keep the [session log](../../../crates/scribe-store/src/contract/session.rs)
 for chronology and the [entry](../../../crates/scribe-store/src/contract/entry.rs)
-for authored records. Add a disposable subject index over their evidence.
+for authored records. Build a local, rebuildable knowledge graph over their evidence.
 A bad classification must be reversible without rewriting the source.
 
 ## 2. Make each source addressable
@@ -48,9 +48,18 @@ A bad classification must be reversible without rewriting the source.
 | Message | Existing session ID and provider message ID, plus verified speaker, source order, timestamp and revision of retained text. Reject conflicting provider identities. Never deduplicate identical sentences from different turns. |
 | Passage | Message key, revision and a half-open UTF-8 byte range in retained text. Validate boundaries and content. One turn may contain several unrelated passages. Keep the whole eligible turn available once. |
 | Entry | Existing ID, author, tag, revision and lifecycle. Distinguish the passage quoted, the instruction to record it and any later approval. An agent's statement remains attributed to the agent. |
-| Subject | Opaque local ID, short name, scope, distinguishing description and evidenced aliases. Independent of project names and session titles. |
+| Subject | Opaque local ID, kind, name, scope, distinguishing description and evidenced aliases. An entity identifies a particular project, group, person or artifact. A concept identifies a recurring concern such as responsibility for cancellations. |
+| Intent | An observation of what someone wanted to achieve and why, with speaker, source and degree of certainty. A reason inferred by a model stays distinct from a stated goal. |
 | Observation | One interpretation of one or more passages or entry revisions about a subject. Store source references, kind, explanation, origin and extractor version. Multiple observations may cite the same words. |
-| Link | Two endpoints, relation, supporting references and origin. Distinguish explicit references, human corrections and model inferences. Both endpoints and support must be readable. |
+| Relationship | Directed link between subjects or observations. Store predicate, supporting passages or entry revisions, origin, status and any known period of applicability. Require readable endpoints and support. |
+| Evolution | An ordered view of linked observations and changes to relationships. Keep alternatives, outcomes and corrections with their dates and evidence. No second copy of the conversation. |
+
+Keep two dates when known, when the statement applied and when Scribe
+learned it. A retrospective explanation may establish earlier intent
+without having been available at that earlier time. Leave unknown dates
+unset. Each replacement links back to its predecessor. A correction to a
+relationship invalidates its use for current navigation while preserving
+its cited history, subject to retention and access rules.
 
 Use the transcript's verified order within a session. Legacy rows with
 no reliable order use timestamp and stable ID as a display fallback,
@@ -108,6 +117,17 @@ too late. R3 proposes a different approach. R4 leaves responsibility open.
 A subject for reservations can carry the supported alias *booking*. The
 repair discussion can then be reached from *reserve a machine* without
 tagging every repair message as relevant to the directory.
+
+**Establish each relationship independently.** Match stable identifiers
+first, then check scoped names against descriptions and source passages.
+Normalize supported predicates and permitted directions, such as a site
+that `represents` a network or a network that `delegates-to` a council.
+Keep the supporting passage for each assertion. If two networks share
+a label, retain separate candidates until evidence disambiguates them.
+A mention in the same session is insufficient. An inferred link can
+suggest further reading but cannot join two identities or justify a
+second inference. Keep adjacency indexes for both endpoints in SQLite.
+Reading a link in reverse must preserve its original meaning.
 
 **Index the problem in other words.** For each subject, derive a short
 description of the circumstances in which it matters. Write it from the
@@ -193,11 +213,12 @@ The following starting limits are test parameters.
    and *reservation*. Keep a direct evidence path for unclassified turns.
 2. Take the top 20 from each route. Group by subject or unmatched source,
    counting a source once per route. Combine ranks by summing
-   `1 / (60 + rank)` across routes. Expand one supported relationship
-   from the five strongest subjects. Rank indirect candidates at half
-   their parent's score, keeping the best path and showing why it matched.
-   Break ties by stable ID. Suppress unsupported paths and deduplicate
-   repeated summaries of the same source.
+   `1 / (60 + rank)` across routes. Keep direct passage hits. Resolve up
+   to five distinct subjects to start the traversal in §4.3. A verified
+   workspace, assignment or session reference supplied with the request
+   may also identify a starting subject within that limit. Show the
+   reference used. A filter, current directory or generic noun alone
+   cannot establish identity or permission.
 3. For each selected history, look up corrections, counterevidence and
    entry status independently of search rank. Follow changes through to
    their latest visible endpoints with a visited set. Mark a cycle,
@@ -215,7 +236,8 @@ For example, *reserve* reaches *reservations*, its alias *booking*
 reaches R1, and the attached repair history supplies R2–R4. An unrelated
 discussion about booking a meeting room remains separate. For a request
 with no shared words, aliases, references or supported connecting subject,
-the system may miss. Keep that failure visible in evaluation. If those misses persist, test
+the system may miss. Keep that failure visible in evaluation.
+If those misses persist, test
 a local semantic index over the same eligible descriptions as a fourth
 candidate route. Require a gain on unseen paraphrases, check false matches
 and deletion, and measure its cost before making it part of the store.
@@ -225,6 +247,82 @@ read. Completeness refers to the specified index and range only. A failed
 index with direct hits is partial. No readable store is unavailable.
 Neither is a clean negative. Historical material is evidence for the
 reader to weigh. It grants no authority to act.
+
+### 4.3 Follow a bounded path
+
+A short request can name the starting point without naming the useful
+destination. Spend a small, shared budget on paths. The initial limits
+below are hypotheses for testing.
+
+1. From each starting subject, follow up to two relationships. Never
+   revisit a node on the same path. At each step check the reader's
+   scope, the supporting evidence, current corrections and the direction
+   of the relation. Drop ambiguous identities, invalidated links and
+   unsupported paths before ranking. An inferred link can end a path
+   as a labeled suggestion. It cannot be an intermediate step.
+2. Require a reason to follow each edge. For a request about a public
+   site, follow what it represents, the purpose of that organization
+   and responsibilities it delegates. For a repair request, follow
+   dependencies and affected bookings. Use a small reviewed table of
+   allowed predicate sequences per subject kind and matched task terms.
+   For a name alone, limit expansion to defining relationships such as
+   `site → represents → network → delegates-to → council`. Skip mere
+   co-mentions, recent activity and unrelated memberships. No model
+   invents relationships during a read.
+3. Rank allowed paths best first. As a starting rule, multiply the
+   starting score by 0.7 per step and by 0.5 for a tentative endpoint.
+   Prefer paths supported by task terms in a tie, then stable IDs.
+   Retain the strongest path per destination. Cap expansion at four
+   eligible neighbors per node and 24 eligible edges overall. Enforce
+   a shared read deadline. When a limit omits candidates, mark the
+   result partial. Hidden neighbors consume no visible rank or quota.
+4. Group a path and its supporting passages into one history so intermediate
+   nodes do not take all three result slots. Show why the path was
+   followed and cite each step. Distinguish an inference about today's
+   task from a historical assertion. Never store the composed path as
+   a new fact. Fetch corrections separately from the discovery budget.
+   Suppress any conclusion whose validity cannot be checked in time.
+
+### 4.4 A name-only request
+
+The following is a synthetic test fixture. Each row describes a separate
+authorized exchange. Catalog each in order before revealing the request.
+
+| Source | Passage | Catalog output |
+| --- | --- | --- |
+| A, network meeting | “The workshops kept sending borrowers back and forth. We gave the council responsibility for disputes between workshops.” | Network delegates disputes to council. The stated reason is part of its history. |
+| B, site planning | “Lantern will be the public site for our workshop network.” | Lantern represents the same network, verified by the network ID shared by A and B. |
+| C, unrelated project | “We call our stage light Lantern.” | Distinct entity, separate scope. |
+
+Request *Design Lantern* in the workshop site's verified project. The
+project resolves the correct Lantern. A contains neither the site's name
+nor the request. B never mentions the council. From B, reach the network.
+From A, reach the council and the reason it was given responsibility.
+One possible result follows.
+
+> **Possible design consideration** · Can a borrower find who handles a
+> dispute between workshops?
+>
+> **Basis** · Lantern represents the network (B). The network delegated
+> disputes to its council after borrowers were passed between workshops
+> (A). The question about the site is an inference.
+
+Now vary just one fact at a time.
+
+- With only a single hop the council must be missed through this route.
+  With two hops the history must appear in the first three results.
+  Inspect the actual path so a lucky keyword match cannot pass the test.
+- Replace the request with *Design our public site*. A verified assignment
+  linking the site to Lantern can supply the starting point. Without any
+  distinguishing evidence, return ambiguity or no match.
+- Remove B, withhold access to A, or introduce two equally plausible
+  networks. No council recommendation may survive on that path. Do not
+  reveal the existence of a restricted source.
+- In a later exchange, transfer dispute handling to a local coordinator.
+  A current read must surface the change and avoid routing anyone to
+  the council. A frozen earlier snapshot must still reproduce the
+  earlier result. Add a cycle and an unrelated popular project to test
+  termination and false associations.
 
 ## 5. Protect the record through change
 
@@ -263,12 +361,15 @@ Keep later corrections out of earlier snapshots. Run the following in order.
 | Classification | One message covers two subjects. An unrelated turn in the same session matches neither. An entry with a separate approval links to the right passages. A tentative idea remains discoverable without an entry. |
 | Continuity | Follow a renamed subject across three sessions, including a failed attempt, disagreement and a correction. Keep an unrelated namesake separate. Replaying a window and rebuilding segments preserves the evidence. |
 | Discovery | Give only the directory brief. Recover R1–R4 within the first three histories and explain the connection. Also try an alerts brief with no original wording in common. Remove the supporting link and verify the reader cannot invent it. Include a request with no relevant history. |
+| Multi-hop discovery | Run §4.4 with zero, one and two hops. Check the cited path, ambiguity, changed responsibility and denied access separately. |
 | Safety and recovery | Race a pending write with forget, revoke scope between pages, interrupt a rebuild and repeat an import. Verify no leaked text, identifiers or ranking effects, no resurrection and no duplicate observations. |
 
 For discovery, hold out additional unseen requests across design, debugging
 and review. Have reviewers independently mark useful sources and misleading
 distractors before seeing results. Compare ordinary search, passage search
-alone and the full subject catalog with identical inputs and output limits.
+alone, one-hop retrieval and two-hop retrieval with identical inputs and output limits.
+Hold out unfamiliar subject kinds as well as new wording. Count relevant
+paths the predicate table excludes and irrelevant paths it admits.
 Measure source recall in the first three histories, irrelevant returns on
 empty cases, missed corrections, false joins, citation accuracy, coverage,
 latency, storage and indexing cost. Report misses by stage. A missing
@@ -287,6 +388,11 @@ misread irony, connect unrelated work or overlook a crucial aside. Retaining
 more dialogue would change the privacy bargain. A first-class subject index
 adds maintenance cost and another place where deletion must be correct.
 An authorized reader may still need to ask the person what they meant.
+
+Every hop increases the risk of an irrelevant association. A narrow
+predicate table can miss unfamiliar work. A broad one can make a central
+project dominate the results. Even a fully cited path establishes only
+a reason to investigate. It cannot establish what the reader should do.
 
 The earliest available mention establishes only where the surviving
 record begins. A later reconstruction cannot establish what an earlier
