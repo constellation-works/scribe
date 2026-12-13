@@ -1546,7 +1546,7 @@ errors) and `crew` (the alternate) and returns `{retry, crew, error_code}`:
 `retry` is `true`, with `error_code` `model_timeout`, only when the first
 error is a wall-clock timeout and `crew` is not blank; it writes nothing.
 Apply takes `basis`, `cursor`, `answer` and optional `alternate_answer`,
-`crew` and `alternate_crew`, and returns `status`, `cursor`, `pass`, `error_code`,
+`crew`, `alternate_crew` and `header_crew` (the header attempt's crew), and returns `status`, `cursor`, `pass`, `error_code`,
 `correction`, `header_request`, `window_request`, `answered_by` (the crew
 whose answer it checked, or `null`) and `attempts`: one `{stage, crew,
 provider, duration_ms, outcome}` per model attempt it saw, `stage` `first`,
