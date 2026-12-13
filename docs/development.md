@@ -2,7 +2,7 @@
 type: guide
 summary: Repository layout, local and CI gate targets, formatter tools, npm package checks, and background for scribe contributors.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-13
 reader: a contributor making a change to scribe
 question: where are the files, what checks do I run, and what tools do those checks need?
 ---
@@ -103,6 +103,6 @@ Cleanup keeps a worktree whose other ignored files cannot be saved or exceed `CL
 
 ## Where this repository came from
 
-This repository was created from the constellation Rust CLI template, either via GitHub's "Use this template" on `constellation-works/rust-cli-template` followed by `scripts/rename-template.sh <name>`, or inside the constellation umbrella via `operations/scripts/new-rust-cli.sh`.
+This repository was created from the constellation Rust CLI template, either via GitHub's "Use this template" on `constellation-works/rust-cli-template` followed by `scripts/init.sh <name>`, or inside the constellation umbrella via `operations/scripts/new-rust-cli.sh`.
 
 The template's note example was replaced by scribe's domain. The structure, gates, and tests follow the adopted standards (STD-01 CLI surface, STD-02 Rust architecture, STD-03 concurrency and process safety, STD-04 testing and verification, STD-05 security boundaries), vendored under [docs/standards/](standards/README.md).

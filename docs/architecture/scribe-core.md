@@ -4,8 +4,8 @@ summary: Component architecture for scribe-core, covering subject apps, runtime 
 reader: a contributor adding or changing a subject app, runtime port, host setting, or config rule
 question: what does scribe-core own, how are apps and ports laid out, and which imports are allowed?
 created_date: 2026-12-09
-updated_date: 2026-12-10
-last_validated: 2026-12-10
+updated_date: 2026-12-13
+last_validated: 2026-12-13
 ---
 
 # `scribe-core`
@@ -23,7 +23,7 @@ last_validated: 2026-12-10
 
 An **app** is a folder under `app/` that owns one user-facing subject (`entry`, `group`, `session`, …). A **port** is a trait in `runtime/` that abstracts an external effect (clock, transcripts, redaction, locale, audit notes). **Composition** (`composition.rs`) wires real host inputs onto those ports.
 
-- **Subject apps (`app/<app>/`):** Implement `Command`, `Outcome`, `Error`, `exec`, and (for all apps except `init`, `update`, and `store`) a `pub(crate)` `run` helper.
+- **Subject apps (`app/<app>/`):** Implement `Command`, `Outcome`, `Error`, `exec`, and (for all apps except `init`, `update`, and `store`) a `run` helper: `pub(crate)`, except `transcript`'s, which stays private to its module.
 - **Shared runtime context and ports (`runtime/`):** Holds `Ctx`, port traits (`Clock`, `Transcripts`, `Redaction`, `Locale`, `AuditNotes`), id/session resolution, `CommandError`, and audit declarations.
 - **Host composition (`composition.rs`, `composition/`):** Owns `Env::from_process()`, `Context::resolve`, `Context::at`, `Context::redactor`, `cw_app::exec` dispatch (`composition/execute.rs`), and port implementations (`composition/host/`).
 - **Configuration (`config.rs`, `config/`):** Store configuration shapes and parsing, shipped-tag/capture merge, and voice prompt configuration.
@@ -57,8 +57,8 @@ The core's four root modules are its places: `app`, `composition`, `config`, and
 
 Each app's public surface is `Command`, `Outcome`, `Error`, and `pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError>` (`hook::exec` takes `Event` instead of `Command`).
 
-- **Load, plan, commit:** Each flow reads from one `store.read()` snapshot, plans with pure rules and `scribe-tools`, and commits in one `store.write(|tx| ...)`. Checks requiring atomicity re-run inside the closure.
-- **Context and `run`:** `composition::Context` holds the opened `Store`, Claude Code / Codex / Antigravity transcript roots, provider, caller session state, interactivity flag, and invocation surface. `exec` lends ports to `pub(crate)` `run` as `Ctx<'_, CommandError>` via `ctx.core()` (implemented in `composition/host/`).
+- **Load, plan, commit:** A write flow reads through `store.read()` snapshots, plans with pure rules and `scribe-tools`, and commits through `store.write(|tx| ...)` or `store.transaction`. A flow may take several snapshots, so checks requiring atomicity re-run inside the write closure. The read-only apps (`brief`, `search`, `consistency`, `transcript`) have no write calls.
+- **Context and `run`:** `composition::Context` holds the opened `Store`, Claude Code / Codex / Antigravity transcript roots, provider, caller session state, interactivity flag, and invocation surface. `exec` lends ports to the app's `run` as `Ctx<'_, CommandError>` via `ctx.core()` (implemented in `composition/host/`).
 - **`*Verbs` traits:** `EntryVerbs`, `PickupVerbs`, `GroupVerbs`, `MarkVerbs`, `MemoryVerbs`, `ProposalVerbs`, `RebuildVerbs`, `SessionVerbs`, `PassVerbs`, and `TagVerbs` stay private to their apps and are re-exported at the crate root under `test-support` only.
 
 ### Audit declarations
