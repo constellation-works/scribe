@@ -171,3 +171,21 @@ fn a_short_id_is_the_whole_id_when_it_is_short_unknown_or_a_prefix_of_another() 
     );
     assert_eq!(ShortIds::default().short("7c2b9d14-8e5f"), "7c2b9d14-8e5f");
 }
+
+#[test]
+fn an_alias_that_is_another_known_id_is_not_displayed() {
+    use crate::ShortIds;
+    let numbered = "7c2b9d14-8e5f-4a60-b1c2-d3e4f5a6b7c8";
+    let mut shorts = ShortIds::new([numbered, "s-1", "s-3"]);
+    shorts.set_aliases([
+        (numbered.to_owned(), "s-1".to_owned()),
+        ("s-3".to_owned(), "s-3".to_owned()),
+    ]);
+    // `s-1` resolves to the literal record, so the numbered one prints as its
+    // prefix; an alias equal to the session's own id is kept.
+    assert_eq!(shorts.display(numbered), "7c2b9d14");
+    assert_eq!(shorts.display("s-3"), "s-3");
+    let mut free = ShortIds::new([numbered]);
+    free.set_aliases([(numbered.to_owned(), "s-1".to_owned())]);
+    assert_eq!(free.display(numbered), "s-1");
+}

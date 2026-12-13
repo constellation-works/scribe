@@ -251,9 +251,21 @@ impl ShortIds {
         }
     }
 
-    /// Associate provider ids with their stable session aliases.
+    /// Associate provider ids with their stable session aliases. An alias
+    /// that is another known id is left out: resolution gives an exact id
+    /// precedence over `s-<n>`, so printing it would select the wrong
+    /// session, and the session prints as its prefix instead (STD-01 R32).
     pub fn set_aliases(&mut self, aliases: impl IntoIterator<Item = (String, String)>) {
-        self.aliases = aliases.into_iter().collect();
+        self.aliases = aliases
+            .into_iter()
+            .filter(|(id, alias)| {
+                id == alias
+                    || self
+                        .ids
+                        .binary_search_by(|known| known.as_str().cmp(alias))
+                        .is_err()
+            })
+            .collect();
     }
 }
 
