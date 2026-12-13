@@ -492,12 +492,13 @@ fn continuation_line<E: PortError>(
         let title = title_text(&choice.title);
         let mut notes: Vec<String> = Vec::new();
         if let Some(place) = &choice.place {
-            notes.push(if place.role.is_empty() {
-                place.seat.clone()
+            let role = one_line(&place.role);
+            notes.push(if role.is_empty() {
+                one_line(&place.seat)
             } else {
-                place.role.clone()
+                role
             });
-            notes.push(place.group.clone());
+            notes.push(one_line(&place.group));
         }
         if same_seat(choice) {
             notes.push(String::from("same seat"));
@@ -604,6 +605,19 @@ fn title_text(title: &str) -> String {
         return format!("\"{cut}\"");
     }
     format!("\"{line}\"")
+}
+
+/// A seat, role or group label on one line, without control characters.
+/// Control characters become spaces and whitespace runs collapse, so one
+/// choice stays one line. Empty stays empty and the caller falls back to
+/// the seat.
+fn one_line(text: &str) -> String {
+    text.chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Whether `updated` is within [`RECENT_SECS`] of `now`. A record stamped

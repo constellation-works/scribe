@@ -1240,3 +1240,27 @@ fn session_start_does_not_suggest_at_a_clear() {
         "a startup does"
     );
 }
+
+#[test]
+fn session_start_keeps_a_multiline_role_on_one_choice_line() {
+    let fx = Fixture::new();
+    let cwd = project_cwd(&fx);
+    let now = now_rfc3339();
+    write_titled_session(&fx, PREVIOUS, "scribe", &now, &now, true, "First work");
+    write_titled_session(&fx, NEWER, "scribe", &now, &now, true, "Second work");
+    seat_session(&fx, 2, None, "chief", "release\nreviewer", PREVIOUS);
+    seat_session(&fx, 2, None, "advisor", "lead\u{1b}review", NEWER);
+    let message = start_message(&fx, &start_payload(Some(&cwd), CURRENT));
+    let lines: Vec<&str> = message.lines().collect();
+    assert_eq!(lines.len(), 3, "{message}");
+    assert!(
+        message.contains("(release reviewer, g-2)"),
+        "a newline in the role stays on its choice line: {message}"
+    );
+    assert!(
+        message.contains("(lead review, g-2)"),
+        "a control character in the role stays on its choice line: {message}"
+    );
+    assert!(!message.contains("release\nreviewer"), "{message}");
+    assert!(!message.contains('\u{1b}'), "{message}");
+}
