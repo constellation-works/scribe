@@ -255,12 +255,14 @@ pub fn settle(
                 }
             }
         }
-        Settle::Forget(id) => forget(id, proposals, entries, now),
+        Settle::Forget(id) | Settle::ForgetEntryDotted(_, id) => {
+            forget(id, proposals, entries, now)
+        }
         // Sessions live in the store's database, not in these lists:
         // `ProposalVerbs::settle` applies it before it loads them.
-        Settle::ForgetSession(id) => Settled::Already(format!(
-            "{id} is a session; the store forgets it, not the proposal lists"
-        )),
+        Settle::ForgetSession(id) | Settle::ForgetSessionDotted(id, _) => Settled::Already(
+            format!("{id} is a session; the store forgets it, not the proposal lists"),
+        ),
     }
 }
 

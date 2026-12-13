@@ -6469,6 +6469,9 @@ with phase 4):
   using `s-<n>`, the full provider id or a unique prefix of it of at least
   four characters (the form a table prints). An ambiguous prefix is refused
   `id_ambiguous` and erases nothing; the echo names the full id erased. A
+  trailing dot is tried as part of a session selector first; only when it
+  matches no session is it treated as sentence punctuation. An ambiguous
+  dotted prefix is refused without falling back to the shorter selector.
   UUID or a prefix cut at a group boundary reads as a session, not an entry
   id, even when its last group is all digits. The existing typed-turn gate
   excludes peer, scheduled and harness content; a whole line pasted into

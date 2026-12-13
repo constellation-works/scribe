@@ -178,7 +178,13 @@ fn forget_issue_n_names_the_entry_an_issue_became_and_an_occurrence_is_refused()
 fn forget_takes_a_printed_session_prefix_before_an_entry_id() {
     let session = |id: &str| Settle::ForgetSession(id.parse().unwrap());
     // The first group of a UUID, as a table prints it, with a trailing stop.
-    assert_eq!(settles("#scribe forget 7c2b9d14."), [session("7c2b9d14")]);
+    assert_eq!(
+        settles("#scribe forget 7c2b9d14."),
+        [Settle::ForgetSessionDotted(
+            "7c2b9d14.".parse().unwrap(),
+            "7c2b9d14".parse().unwrap()
+        )]
+    );
     assert_eq!(settles("#scribe forget 7c2b"), [session("7c2b")]);
     // A longer prefix that ends in digits would read as an entry id.
     for prefix in [
@@ -237,7 +243,13 @@ fn forget_takes_a_session_as_s_n_or_its_uuid_before_an_entry_id() {
     assert_eq!(settles("#scribe forget s-12"), [session("s-12")]);
     // A UUID whose last group is all digits would read as an entry id.
     let uuid = "7c2b9d14-8e5f-4a3b-b1c6-202611220930";
-    assert_eq!(settles(&format!("#scribe forget {uuid}.")), [session(uuid)]);
+    assert_eq!(
+        settles(&format!("#scribe forget {uuid}.")),
+        [Settle::ForgetSessionDotted(
+            format!("{uuid}.").parse().unwrap(),
+            uuid.parse().unwrap()
+        )]
+    );
     assert_eq!(
         settles("#scribe forget preferences-4"),
         [Settle::Forget(
