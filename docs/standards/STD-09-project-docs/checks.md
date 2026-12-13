@@ -34,19 +34,19 @@ The gate that enforces each rule in [STD-09](STD-09.md), or `review-only`. Ship 
 | R28 | review-only. Optionally, a CI check over `docs/runbooks/` verifies each non-template file matches `^RB-[0-9]{2}-[a-z0-9-]+\.md$` and its frontmatter `id` matches the filename stem. |
 | R29 | review-only. Optionally, a CI frontmatter lint checks that every frontmatter block carries `created_date` and `updated_date` matching `^[0-9]{4}-[0-9]{2}-[0-9]{2}$` and rejects `created`, `updated` and `last_updated`. |
 | R30 | review-only. A frontmatter lint MAY validate `last_validated` as `YYYY-MM-DD` when present. |
-| R31 | The docs script: the start page exists and has links. Review: its groups are subjects. |
-| R32 | The docs script: each such folder's `README.md` links all its guides. Review: the grouping. |
-| R33 | The docs script follows links from the start page. Review: the heading over the records. |
-| R34 | The docs script: both keys are present, one line each. Review: the reader is a person in a situation, and not just "users". |
-| R35 | The docs script: there is text before the first `##`. Review: its first sentence answers the question. |
-| R36 | The docs script counts words as `wc -w` does, and compares the list with the headings. |
+| R31 | `checks/project-docs.py`: the start page exists and links a page. Review: its groups are subjects. |
+| R32 | `checks/project-docs.py`: each such folder's `README.md` links all its guides. Review: the grouping. |
+| R33 | `checks/project-docs.py`: the root README links the start page, and every guide is within three links of it. Review: the website's links, and the heading over the records. |
+| R34 | `checks/project-docs.py`: both keys are present. Review: the reader is a person in a situation, and not just "users". |
+| R35 | `checks/project-docs.py`: there is text before the first `##`. Review: its first sentence answers the question. |
+| R36 | `checks/project-docs.py` counts words as `wc -w` does, and compares the list with the headings. Run by hand, `scripts/write-contents.py <repository>` writes each record's list. |
 | R37 | review-only. Read as the page's `reader`, looking for the answer to its `question`, or use a cold read (below). |
 | R38 | review-only. Read as the page's `reader`, and list the terms they could not explain, or use a cold read (below). |
-| R39 | The docs script counts words. |
-| R40 | review-only. The docs script may print words per sentence before and after, since squeezing raises it. |
+| R39 | `checks/project-docs.py` counts words, and lists a page once, at the block furthest over its cap. |
+| R40 | review-only. Compare the words per sentence before and after, since squeezing raises it. |
 | R41 | review-only. Look for a run of sentences or list items that each give a case and what happens. |
-| R42 | The docs script warns about every page, and fails on what the change touched. |
+| R42 | review-only. Compare the change with §R34–R41. `checks/project-docs.py` warns about every page, whoever touched it. |
 
-**The docs script** is the check a repository keeps for §R31–R36, R39 and R42. No repository has one yet. It starts by warning, and fails a change once the repository turns that on.
+`checks/project-docs.py` is vendored with this standard, and `docs/standards/check.sh` runs it. It fails nothing, and prints one line for each rule it has warnings on. Run it with `--list` to see the pages.
 
 **A cold read** is an option for review, and nobody has tried it. A cheap model gets only the page and its `question`. If it cannot answer, or needs a term the page never explains, the page fails.

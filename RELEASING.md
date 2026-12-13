@@ -2,8 +2,8 @@
 type: guide
 summary: How to prepare, tag, verify, and promote a scribe release, publish @orbit-tools/scribe to npm, and handle hotfixes.
 created_date: 2026-11-29
-updated_date: 2026-12-10
-last_validated: 2026-12-10
+updated_date: 2026-12-12
+last_validated: 2026-12-12
 ---
 
 # Releasing scribe
@@ -91,13 +91,13 @@ sh docs/standards/check.sh
 
 ### 5. Merge the release-prep PR
 
-Open the release-prep PR against `agent-main`, merge it, and confirm `agent-main` CI is green on Ubuntu and macOS. Do not tag before it is.
+Open the release-prep PR against `agent-main`, merge it, and confirm all required checks (`ci (ubuntu-latest)` and `ci (macos-latest)`) pass on the exact merged commit on `agent-main`. Do not tag before they do.
 
 ### 6. Hand off to Daniel
 
 Report the proposed version, what ships and the breaking changes. Stop here; the rest is Daniel's.
 
-### 7. Tag (Daniel only)
+### 7. Tag and automatic publication (Daniel only)
 
 On the prepared `agent-main` commit:
 
@@ -108,25 +108,33 @@ git push origin v<X.Y.Z>
 
 Tags are annotated. Never force-push a release commit or move a tag.
 
-The tag push starts the `release binaries` workflow ([release.yml](.github/workflows/release.yml)). Wait for that run on the tag to finish green. It builds locked native binaries for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu`, checks that `scribe --version` matches the tag, and smoke-tests `install.sh` on each. A failed build creates no release; fix the cause on `agent-main` and cut a new patch tag rather than moving the tag.
+The tag push starts the `release binaries` workflow ([release.yml](.github/workflows/release.yml)). Wait for that run on the tag to finish green. Pull requests, manual `workflow_dispatch` runs and `main` merges never publish a release.
 
-### 8. Publish the GitHub Release (Daniel only)
+On an upstream `v*` tag push, the workflow runs all gates before publication:
 
-Review and publish the draft release the tag workflow created. Do not create the release by hand. Check that it holds:
+- Checks released Orbit tool contracts (`released_tool_sets_match_tagged_packages`) and version parity (`scripts/check-release-version.py`).
+- Builds locked native binaries for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu`, confirms `scribe --version` matches the tag, and smoke-tests `install.sh` offline against each candidate binary and checksum.
+- Extracts the compiled `## <X.Y.Z>` section from `CHANGELOG.md` (`scripts/extract-release-note.py`), re-verifies all ten required assets (`install.sh`, `install.sh.sha256`, four binaries and four `.sha256` sidecars), confirms the tag still points to the built commit, and automatically publishes the public GitHub Release with those notes and assets.
+
+A failed build or verification check publishes nothing. A retry refuses if a release already exists for the tag or if the release lookup fails, so published assets are never overwritten. Fix any failure on `agent-main` and cut a new patch tag rather than moving a tag.
+
+### 8. Verify the published GitHub Release (Daniel only)
+
+After the tag workflow finishes green, verify the public release independently. Do not create or edit releases by hand. Check that it is public (`isDraft` is `false`) and holds:
 
 - `install.sh` and `install.sh.sha256`;
-- `scribe-<target>` and `scribe-<target>.sha256` for each of the four targets, eight files in all;
-- checksums that match the installer and all four binaries before publishing. Sign in to GitHub CLI with an account that has push access to this repository, then download the authenticated draft assets and compare every pair:
+- `scribe-<target>` and `scribe-<target>.sha256` for each of the four targets, ten files in all;
+- compiled release notes matching the `## <X.Y.Z>` section of `CHANGELOG.md`;
+- checksums that match the installer and all four binaries:
 
   ```sh
   set -eu
-  tag=v0.3.0 # Replace with the draft release tag being checked.
+  tag=v0.5.0 # Replace with the published release tag being checked.
   assets_dir=$(mktemp -d)
   trap 'rm -r "$assets_dir"' EXIT
 
-  gh auth status --hostname github.com
   draft=$(gh release view "$tag" --repo constellation-works/scribe --json isDraft --jq .isDraft)
-  test "$draft" = true
+  test "$draft" = false
   gh release download "$tag" --repo constellation-works/scribe --dir "$assets_dir"
 
   if command -v sha256sum >/dev/null 2>&1; then
@@ -151,7 +159,7 @@ Review and publish the draft release the tag workflow created. Do not create the
     binary="$assets_dir/$asset"
     checksum_file="$binary.sha256"
     if [ ! -s "$binary" ] || [ ! -s "$checksum_file" ]; then
-      echo "missing draft asset pair for $asset" >&2
+      echo "missing release asset pair for $asset" >&2
       exit 1
     fi
     expected=$(cat "$checksum_file")
@@ -165,9 +173,7 @@ Review and publish the draft release the tag workflow created. Do not create the
   done
   ```
 
-  The draft-state check and authenticated download ensure this inspects the unpublished release assets. Any missing pair, mismatch or difference from the tagged installer stops the check. After publishing, the verified README install path may be used as an optional smoke check for only the current machine's target; it does not replace the four-pair draft check.
-
-Replace the generated notes with the compiled `## <X.Y.Z> - <YYYY-MM-DD>` section of `CHANGELOG.md`, then publish. The README Quick start installs from this release, so publish before announcing.
+  Any missing pair, mismatch or difference from the tagged installer stops the check. The README Quick start installs from this release.
 
 The release carries only these binaries and the installer. The npm package downloads them from the published release; publish it afterwards, as in [Publish to npm](#publish-to-npm). A Homebrew formula is deferred.
 
@@ -182,7 +188,7 @@ release=$(git rev-parse --verify "refs/tags/$tag^{commit}") &&
 git merge-base --is-ancestor "$release" origin/agent-main &&
 merge_tree=$(git merge-tree --write-tree origin/main "$release") &&
 test "$merge_tree" = "$(git rev-parse "$release^{tree}")" &&
-git push origin "$release:refs/heads/promote/$tag"
+git push origin "${release}:refs/heads/promote/$tag"
 ```
 
 Then `gh pr create --base main --head promote/v<X.Y.Z>` and merge it with **Create a merge commit**. The gate needs Git 2.38 or later. If it stops, nothing was pushed: a failed ancestor check means the tag is not on `agent-main`; a merge conflict must be resolved before promotion, and a clean tree mismatch means `main` holds content the release lacks, usually a hotfix to back-port first.
@@ -191,13 +197,15 @@ Confirm in the same session:
 
 ```sh
 git fetch origin &&
+tag=v<X.Y.Z> &&
 promoted=$(git rev-parse --verify 'origin/main^2') &&
+test "$promoted" = "$(git rev-parse --verify "refs/tags/$tag^{commit}")" &&
 git merge-base --is-ancestor "$promoted" origin/agent-main &&
 git diff --quiet "$promoted" origin/main &&
 echo "promoted $promoted"
 ```
 
-`promoted` must equal the tagged commit. Never force-push `main`.
+`promoted` must equal the tagged commit, and `origin/main` must hold its exact tree. Never force-push `main`, and never substitute a conflict-resolution commit for the tag.
 
 ### 10. Refresh operator machines (as needed)
 

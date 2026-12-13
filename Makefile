@@ -127,6 +127,7 @@ structure:
 	python3 scripts/check-release-version.py
 	./scripts/tests/check-gate.sh
 	./scripts/tests/check-release-promotion.sh
+	python3 scripts/tests/check-release-workflow.py
 	./scripts/tests/check-release-version.sh
 	./scripts/tests/check-make-install.sh
 	./scripts/tests/check-cleanup-branches.sh

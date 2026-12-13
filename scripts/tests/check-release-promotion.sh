@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Exercise the actual documented guard against local commit graphs.
+# Exercise the actual documented promotion preflight and post-merge guards
+# against local commit graphs (STD-16 R8, R9, R10).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$(mktemp -d)"
@@ -23,6 +24,14 @@ awk '/^git merge-base --is-ancestor "\$release" origin\/agent-main &&$/ { found=
 # Restore the AND chain between extracted commands.
 sed '$!s/$/ \&\&/' "$work/lines" >"$work/guard"
 test "$(wc -l <"$work/guard")" -ge 2
+# Bracing ${release} avoids zsh's :r history-modifier expansion in the refspec.
+grep -Fxq 'git push origin "${release}:refs/heads/promote/$tag"' "$root/RELEASING.md"
+
+# Extract the post-merge confirmation guard without `git fetch` or placeholder tag.
+awk '/^promoted=\$\(git rev-parse --verify '\''origin\/main\^2'\''\) &&$/ { found=1 }
+     found && /^```$/ { exit }
+     found { print }' "$root/RELEASING.md" >"$work/postcheck"
+test "$(wc -l <"$work/postcheck")" -ge 4
 
 git init -q "$work/repo"
 cd "$work/repo"
@@ -35,12 +44,14 @@ base=$(git rev-parse HEAD)
 printf 'release\n' >file
 git commit -qam release
 release=$(git rev-parse HEAD)
+git tag -a v0.9.0 -m 'scribe v0.9.0' "$release"
 export release
+export tag=v0.9.0
 git update-ref refs/remotes/origin/agent-main "$release"
 
 check() {
-  local expected=$1 label=$2 actual=pass
-  sh "$work/guard" >"$work/out" 2>&1 || actual=fail
+  local expected=$1 label=$2 script=$3 actual=pass
+  sh "$script" >"$work/out" 2>&1 || actual=fail
   if [[ "$actual" != "$expected" ]]; then
     echo "release promotion: $label expected $expected, got $actual" >&2
     cat "$work/out" >&2
@@ -48,19 +59,19 @@ check() {
   fi
 }
 
-# A clean fast-forward merge has exactly the release tree.
+# R9: A clean fast-forward merge has exactly the release tree.
 git update-ref refs/remotes/origin/main "$base"
-check pass 'clean equal tree'
+check pass 'clean equal tree' "$work/guard"
 
-# A clean merge that retains a main-only file has a different tree.
+# R9: A clean merge that retains a main-only file has a different tree.
 git checkout -q --detach "$base"
 printf 'main only\n' >main-only
 git add main-only
 git commit -qm 'main addition'
 git update-ref refs/remotes/origin/main HEAD
-check fail 'clean different tree'
+check fail 'clean different tree' "$work/guard"
 
-# A modify/delete conflict can still produce the release tree provisionally.
+# R9: A modify/delete conflict can still produce the release tree provisionally.
 git checkout -q --detach "$base"
 git rm -q file
 git commit -qm 'main deletion'
@@ -70,5 +81,49 @@ if merge_output=$(git merge-tree --write-tree origin/main "$release"); then
   exit 1
 fi
 test "${merge_output%%$'\n'*}" = "$(git rev-parse "$release^{tree}")"
-check fail 'conflict with equal provisional tree'
+check fail 'conflict with equal provisional tree' "$work/guard"
+
+# R8: A tag commit not on origin/agent-main must be rejected.
+git checkout -q --detach "$base"
+printf 'unmerged\n' >file
+git commit -qam 'off-branch release'
+off_branch=$(git rev-parse HEAD)
+git update-ref refs/remotes/origin/main "$base"
+release="$off_branch" check fail 'tag not on agent-main' "$work/guard"
+export release
+
+# R10: Post-merge confirmation passes for a merge commit whose second parent
+# is the exact tagged commit and whose tree matches the tag.
+git checkout -q --detach "$base"
+git merge -q --no-ff --no-edit "$release"
+git update-ref refs/remotes/origin/main HEAD
+check pass 'merge commit matches tag' "$work/postcheck"
+
+# R10: A squash or fast-forward commit on main has no second parent.
+git update-ref refs/remotes/origin/main "$release"
+check fail 'non-merge commit on main' "$work/postcheck"
+
+# R10: A merge commit whose second parent is not the tagged commit fails.
+git checkout -q --detach "$release"
+printf 'later\n' >extra
+git add extra
+git commit -qm 'later commit'
+later=$(git rev-parse HEAD)
+git update-ref refs/remotes/origin/agent-main "$later"
+git checkout -q --detach "$base"
+git merge -q --no-ff --no-edit "$later"
+git update-ref refs/remotes/origin/main HEAD
+check fail 'merge commit with wrong second parent' "$work/postcheck"
+
+# R10: A merge commit whose tree differs from the tag fails even when the
+# second parent equals the tagged commit.
+git update-ref refs/remotes/origin/agent-main "$release"
+git checkout -q --detach "$base"
+printf 'extra\n' >extra-on-main
+git add extra-on-main
+git commit -qm 'main drift'
+git merge -q --no-ff --no-edit "$release"
+git update-ref refs/remotes/origin/main HEAD
+check fail 'merge commit with differing tree' "$work/postcheck"
+
 echo 'release promotion: all cases passed'

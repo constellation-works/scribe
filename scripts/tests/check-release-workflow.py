@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+"""Verify .github/workflows/release.yml and release-note extraction (STD-16 R2-R7)."""
+
+import hashlib
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+import textwrap
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW_PATH = ROOT / ".github/workflows/release.yml"
+EXTRACTOR_PATH = ROOT / "scripts/extract-release-note.py"
+EXPECTED_TARGETS = (
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+)
+
+
+def extract_block(text, start_pattern, end_pattern=None):
+    """Return lines from the first line matching start_pattern until end_pattern."""
+    lines = text.splitlines()
+    start_index = None
+    for index, line in enumerate(lines):
+        if re.match(start_pattern, line):
+            start_index = index
+            break
+    if start_index is None:
+        raise AssertionError(f"missing block matching {start_pattern!r}")
+    end_index = len(lines)
+    if end_pattern is not None:
+        for index in range(start_index + 1, len(lines)):
+            if re.match(end_pattern, lines[index]):
+                end_index = index
+                break
+    return "\n".join(lines[start_index:end_index])
+
+
+def extract_publish_script(workflow_text):
+    """Extract the literal bash `run: |` script from the publish job."""
+    publish_block = extract_block(workflow_text, r"^  publish:\s*$")
+    lines = publish_block.splitlines()
+    run_index = None
+    for index, line in enumerate(lines):
+        if re.match(r"^\s+run:\s*\|\s*$", line):
+            run_index = index
+            break
+    if run_index is None:
+        raise AssertionError("publish job has no `run: |` block")
+    body = []
+    base_indent = None
+    for line in lines[run_index + 1 :]:
+        if not line.strip():
+            body.append("")
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if base_indent is None:
+            base_indent = indent
+        elif indent < base_indent:
+            break
+        body.append(line[base_indent:])
+    return "\n".join(body).strip() + "\n"
+
+
+def sha256_hex(content):
+    """Return the lowercase SHA-256 hex digest of bytes."""
+    return hashlib.sha256(content).hexdigest()
+
+
+class ExtractReleaseNoteTests(unittest.TestCase):
+    """Unit tests for scripts/extract-release-note.py (STD-16 R6)."""
+
+    def run_extractor(self, *args):
+        return subprocess.run(
+            ["python3", str(EXTRACTOR_PATH), *args],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    def test_extracts_dated_and_undated_sections_from_real_changelog(self):
+        dated = self.run_extractor("v0.5.0")
+        self.assertEqual(dated.returncode, 0, dated.stderr)
+        self.assertIn("### Breaking", dated.stdout)
+        self.assertIn("### Highlights", dated.stdout)
+        self.assertNotIn("## 0.5.0", dated.stdout)
+        self.assertNotIn("## 0.4.0", dated.stdout)
+
+        undated = self.run_extractor("0.3.0")
+        self.assertEqual(undated.returncode, 0, undated.stderr)
+        self.assertIn("First release.", undated.stdout)
+        self.assertNotIn("## 0.3.0", undated.stdout)
+
+    def test_refuses_missing_empty_duplicate_and_invalid_versions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            changelog = Path(tmp) / "CHANGELOG.md"
+            changelog.write_text(
+                textwrap.dedent(
+                    """\
+                    # Changelog
+
+                    ## Unreleased
+
+                    ## 0.9.0 - 2026-12-12
+
+                    ## 0.8.0 - 2026-12-11
+
+                    - First copy.
+
+                    ## 0.8.0 - 2026-12-10
+
+                    - Duplicate copy.
+                    """
+                ),
+                encoding="utf-8",
+            )
+            for arg in ("v9.9.9", "v0.9.0", "v0.8.0", "not-a-version"):
+                result = self.run_extractor(arg, "--changelog", str(changelog))
+                self.assertNotEqual(result.returncode, 0, f"expected refusal for {arg}")
+
+
+class ReleaseWorkflowTests(unittest.TestCase):
+    """Static and live-script checks for .github/workflows/release.yml (STD-16 R2-R7)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
+        cls.publish_script = extract_publish_script(cls.workflow)
+
+    def test_triggers_permissions_and_publish_gates(self):
+        trigger_block = extract_block(self.workflow, r"^on:\s*$", r"^permissions:\s*$")
+        self.assertNotIn("branches:", trigger_block, "branch pushes must never trigger release")
+        self.assertIn("tags:", trigger_block)
+        self.assertIn("'v*'", trigger_block)
+
+        top_permissions = extract_block(self.workflow, r"^permissions:\s*$", r"^concurrency:\s*$")
+        self.assertIn("contents: read", top_permissions)
+        self.assertNotIn("contents: write", top_permissions)
+
+        build_block = extract_block(self.workflow, r"^  build:\s*$", r"^  publish:\s*$")
+        for target in EXPECTED_TARGETS:
+            self.assertIn(f"target: {target}", build_block)
+        self.assertIn("released_tool_sets_match_tagged_packages", build_block)
+        self.assertIn("scripts/check-release-version.py", build_block)
+        self.assertIn("scripts/test-install.sh", build_block)
+
+        publish_block = extract_block(self.workflow, r"^  publish:\s*$")
+        self.assertIn("needs: build", publish_block)
+        self.assertIn("contents: write", publish_block)
+        self.assertIn("github.ref_type == 'tag'", publish_block)
+        self.assertIn("github.event_name == 'push'", publish_block)
+        self.assertIn("startsWith(github.ref, 'refs/tags/v')", publish_block)
+        self.assertIn("github.repository == 'constellation-works/scribe'", publish_block)
+        self.assertNotIn("--draft", publish_block)
+        self.assertNotIn("--generate-notes", publish_block)
+        self.assertNotIn("tomllib", publish_block)
+        self.assertIn("--verify-tag", publish_block)
+        self.assertIn("--notes-file", publish_block)
+
+    def prepare_fixture(self, tmp_dir, version="0.5.0"):
+        root = Path(tmp_dir) / "repo"
+        shutil.copytree(ROOT / "scripts", root / "scripts")
+        (root / "dist").mkdir(parents=True)
+        (root / "install.sh").write_text("#!/bin/sh\necho install\n", encoding="utf-8")
+        (root / "Cargo.toml").write_text(
+            f'[workspace.package]\nversion = "{version}"\n',
+            encoding="utf-8",
+        )
+        (root / "Cargo.lock").write_text(
+            "\n".join(
+                f'[[package]]\nname = "{pkg}"\nversion = "{version}"\n'
+                for pkg in ("scribe", "scribe-core", "scribe-store", "scribe-tools")
+            ),
+            encoding="utf-8",
+        )
+        (root / "npm").mkdir()
+        (root / "npm/package.json").write_text(
+            f'{{"name": "@orbit-tools/scribe", "version": "{version}"}}\n',
+            encoding="utf-8",
+        )
+        plugin_files = (
+            "plugin/antigravity/plugin.json",
+            "plugin/claude-code/.claude-plugin/plugin.json",
+            "plugin/codex/plugin.json",
+        )
+        for rel_path in plugin_files:
+            dest = root / rel_path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(f'{{"name": "scribe", "version": "{version}"}}\n', encoding="utf-8")
+        marketplace = root / "plugin/.claude-plugin/marketplace.json"
+        marketplace.parent.mkdir(parents=True, exist_ok=True)
+        marketplace.write_text(
+            f'{{"plugins": [{{"name": "scribe", "version": "{version}"}}]}}\n',
+            encoding="utf-8",
+        )
+        for rel_path in (
+            "plugin/.orbit-plugin/plugin.yaml",
+            "plugin/orbit-codex/.orbit-plugin/plugin.yaml",
+        ):
+            dest = root / rel_path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(
+                f"schemaVersion: 2\nkind: Plugin\nmetadata:\n  name: scribe\n  version: {version}\n",
+                encoding="utf-8",
+            )
+        (root / "CHANGELOG.md").write_text(
+            textwrap.dedent(
+                f"""\
+                # Changelog
+
+                ## Unreleased
+
+                ## {version} - 2026-12-12
+
+                ### Highlights
+
+                - Verified release notes for {version}.
+                """
+            ),
+            encoding="utf-8",
+        )
+        for target in EXPECTED_TARGETS:
+            payload = f"binary-{target}-{version}\n".encode("utf-8")
+            (root / "dist" / f"scribe-{target}").write_bytes(payload)
+            (root / "dist" / f"scribe-{target}.sha256").write_text(
+                sha256_hex(payload) + "\n",
+                encoding="utf-8",
+            )
+
+        stub_dir = Path(tmp_dir) / "bin"
+        stub_dir.mkdir()
+        gh_stub = stub_dir / "gh"
+        gh_stub.write_text(
+            textwrap.dedent(
+                """\
+                #!/bin/sh
+                set -eu
+                case "$1 $2" in
+                  "api --paginate")
+                    printf '%s\n' "${STUB_EXISTING_TAGS:-}"
+                    exit "${STUB_LOOKUP_STATUS:-0}"
+                    ;;
+                  "api repos/constellation-works/scribe/commits/"*)
+                    printf '%s\n' "${STUB_TAG_SHA:-deadbeef}"
+                    exit "${STUB_COMMIT_STATUS:-0}"
+                    ;;
+                  "release create")
+                    printf '%s\n' "$*" >> "$STUB_WRITES"
+                    while [ "$#" -gt 0 ]; do
+                      if [ "$1" = "--notes-file" ]; then
+                        cp "$2" "$STUB_CAPTURED_NOTES"
+                        shift 2
+                        continue
+                      fi
+                      shift
+                    done
+                    exit 0
+                    ;;
+                  *)
+                    echo "unexpected gh args: $*" >&2
+                    exit 99
+                    ;;
+                esac
+                """
+            ),
+            encoding="utf-8",
+        )
+        gh_stub.chmod(gh_stub.stat().st_mode | stat.S_IXUSR)
+        return root, stub_dir
+
+    def run_publish(self, root, stub_dir, tag="v0.5.0", sha="deadbeef", extra_env=None):
+        writes = root.parent / "writes.log"
+        notes_out = root.parent / "captured-notes.md"
+        for artifact in (writes, notes_out):
+            if artifact.exists():
+                artifact.unlink()
+        env = os.environ.copy()
+        env.update(
+            {
+                "PATH": f"{stub_dir}:{env['PATH']}",
+                "GH_TOKEN": "stub-token",
+                "GITHUB_REPOSITORY": "constellation-works/scribe",
+                "GITHUB_REF_NAME": tag,
+                "GITHUB_SHA": sha,
+                "STUB_WRITES": str(writes),
+                "STUB_CAPTURED_NOTES": str(notes_out),
+                "STUB_EXISTING_TAGS": "v0.4.0",
+                "STUB_LOOKUP_STATUS": "0",
+                "STUB_TAG_SHA": sha,
+                "STUB_COMMIT_STATUS": "0",
+            }
+        )
+        if extra_env:
+            env.update(extra_env)
+        result = subprocess.run(
+            ["bash", "-c", self.publish_script],
+            cwd=root,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        return result, writes, notes_out
+
+    def test_publish_succeeds_with_all_assets_and_compiled_notes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, stub_dir = self.prepare_fixture(tmp, version="0.5.0")
+            result, writes, notes_out = self.run_publish(root, stub_dir, tag="v0.5.0")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            command = writes.read_text(encoding="utf-8")
+            self.assertIn("release create v0.5.0 ", command)
+            self.assertIn("--verify-tag", command)
+            self.assertIn("--prerelease=false", command)
+            self.assertNotIn("--draft", command)
+            self.assertIn("install.sh dist/install.sh.sha256", command)
+            for target in EXPECTED_TARGETS:
+                self.assertIn(f"dist/scribe-{target} dist/scribe-{target}.sha256", command)
+            notes = notes_out.read_text(encoding="utf-8")
+            self.assertIn("Verified release notes for 0.5.0.", notes)
+
+    def test_publish_marks_prerelease_tags(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, stub_dir = self.prepare_fixture(tmp, version="0.6.0-rc.1")
+            result, writes, _ = self.run_publish(root, stub_dir, tag="v0.6.0-rc.1")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("--prerelease=true", writes.read_text(encoding="utf-8"))
+
+    def test_publish_refuses_retry_lookup_failure_and_tag_mismatch(self):
+        cases = (
+            ("existing release", {"STUB_EXISTING_TAGS": "v0.4.0\nv0.5.0"}),
+            ("lookup failure", {"STUB_EXISTING_TAGS": "", "STUB_LOOKUP_STATUS": "1"}),
+            ("moved tag sha", {"STUB_TAG_SHA": "cafebabe"}),
+        )
+        for label, overrides in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                root, stub_dir = self.prepare_fixture(tmp, version="0.5.0")
+                result, writes, _ = self.run_publish(root, stub_dir, extra_env=overrides)
+                self.assertNotEqual(result.returncode, 0, f"{label} should fail")
+                self.assertFalse(writes.exists(), f"{label} must not call gh release create")
+
+    def test_publish_refuses_missing_asset_bad_checksum_and_missing_notes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, stub_dir = self.prepare_fixture(tmp, version="0.5.0")
+            (root / "dist/scribe-x86_64-unknown-linux-gnu").unlink()
+            result, writes, _ = self.run_publish(root, stub_dir)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(writes.exists())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root, stub_dir = self.prepare_fixture(tmp, version="0.5.0")
+            (root / "dist/scribe-aarch64-apple-darwin.sha256").write_text("0" * 64 + "\n")
+            result, writes, _ = self.run_publish(root, stub_dir)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(writes.exists())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root, stub_dir = self.prepare_fixture(tmp, version="0.5.0")
+            (root / "CHANGELOG.md").write_text("# Changelog\n\n## Unreleased\n", encoding="utf-8")
+            result, writes, _ = self.run_publish(root, stub_dir)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(writes.exists())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root, stub_dir = self.prepare_fixture(tmp, version="0.5.0")
+            result, writes, _ = self.run_publish(root, stub_dir, tag="v0.5.1")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(writes.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

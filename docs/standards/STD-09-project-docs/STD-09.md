@@ -3,7 +3,7 @@ id: STD-09-project-docs
 title: Project docs — a shared structure for the README and common repository documentation
 summary: Normative rules for the README and common project documentation, including shared frontmatter, an index, links, changelog, architecture, runbooks, contributing and security.
 tags: [standard, docs]
-version: 7
+version: 8
 status: active
 concern: "Can a reader outside the project use the repository's documents?"
 created_date: 2026-11-21
