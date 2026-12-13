@@ -767,9 +767,8 @@ unique id prefix, never shorter than eight characters (up to the whole id). If t
 does not resolve to the displayed session, the full provider id is shown instead. `<title>` is the record's
 title on one line, with control characters and runs of whitespace turned into single spaces, cut to
 60 characters ending in `…`, and quoted; it is `(untitled)`, unquoted, when the record has none. The
-`(<role>, <group>)` note appears only when a group seat's transcripts hold the session: the seat's
-role, else its seat name, then the group id. It is left out otherwise. A choice is annotated against
-the starting session's own open seat: one in the same group seat ends its note with `, same seat`;
+`(<role>, <group>)` note appears only when a seat chain holds the session: the historical seat's
+role, else its historical seat name, then the group id; the label stays when the candidate was replaced on its seat and when its group is closed. It is left out otherwise. Ranking needs the starting session to hold a current open seat, and a choice is annotated against that open seat: one in the same group seat ends its note with `, same seat`;
 otherwise one whose seat role equals the starting seat's non-empty role ends it with `, same role`.
 Choices sort with the same seat first, then the same role, then newest first.
 The block only suggests: the session stays off until the typed `/scribe on --from` runs, a `clear` start

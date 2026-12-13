@@ -2081,7 +2081,7 @@ continue-handoff path and §17 group seat inheritance across a clear,
 child's `continues` link and inherited switch, and inheriting a group seat
 appends the child to the predecessor's open seat; both audit their writes.
 **Further refined by ORB-27153 and ORB-27176:** An eligible start whose transcript is not yet written records an audited deferred ancestry check; the first unblocked typed prompt once the transcript is readable (or once the session already has a continuation link or seat) consumes it and performs the same restoration and seat inheritance. Blocked `/scribe` prompts and prompts while the transcript is still missing keep the check pending.
-**Refined by ORB-36096:** the same-project reminder shows each choice's title and seat role or group, and lists several choices under a header, with an overflow line past six (see Decision).
+**Refined by ORB-36096:** the same-project reminder shows each choice's title and historical seat role or group, and lists several choices under a header, with an overflow line past six (see Decision).
 **Code anchors:** `crates/scribe-core/src/app/hook/session_start.rs`,
 `crates/scribe-core/src/app/hook/continuation.rs` (the restoration)
 
@@ -2103,9 +2103,12 @@ replies with a message and additional context:
   at most one continuation block. On a start that is not `clear`, that block is
   the same-project reminder: one line for one possible record, or a header with
   one line per choice (six at most, then an overflow line) for several. Each
-  choice shows its title, or `(untitled)`, and when a group seat holds it, its
-  seat role (else its seat name) and group. The starting session's own open seat
-  puts same-seat choices first, then same-role ones, then the rest by recency.
+  choice shows its title, or `(untitled)`, and when a seat chain holds it, its
+  historical seat role (else its historical seat name) and group. The label names
+  seat-chain membership, not current occupancy: it stays when the candidate was
+  replaced on its seat and when its group is closed. Ranking needs the starting
+  session to hold a current open seat; that open seat puts same-seat choices
+  first, then same-role ones, then the rest by recency.
   In an interactive Claude Code session whose transcript names a cleared
   predecessor, the restoration gives the line instead: an ambiguity note when
   several are named, or a failure note when the restore fails.

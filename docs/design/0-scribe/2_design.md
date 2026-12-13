@@ -2042,8 +2042,8 @@ day. With one possible record the block is one line:
 With several it is a header and one line per choice, six at most, then `scribe session list` for the rest.
 Each line gives the selector `/scribe on --from` resolves (`s-<n>` unless another record's literal id is that `s-<n>`, else a unique id prefix of at least
 eight characters; the full provider id when the short selector resolves elsewhere) and the record's title,
-quoted, or `(untitled)` unquoted. When a group seat holds the
-session, its role (else its seat name) and group follow. The starting session's own open group seat sorts
+quoted, or `(untitled)` unquoted. When a seat chain holds the
+session, its historical role (else its historical seat name) and group follow; the label stays when the candidate was replaced on its seat and when its group is closed. Ranking needs the starting session to hold a current open seat: that open group seat sorts
 first (`same seat`), then a choice with the same seat role (`same role`), then the rest by recency. The
 exact lines are in [the output contract](./specs/output-contract.md#hook-replies). This reminder does not
 write the link ([§5.4](#54-session-links)). There is no such block when this session is
