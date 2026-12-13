@@ -3,7 +3,7 @@ type: architecture
 summary: Slim architecture overview holding scribe's layering rules, component dependency table, cross-crate guard rules, and links to per-component pages.
 created_date: 2026-11-02
 updated_date: 2026-12-10
-last_validated: 2026-12-10
+last_validated: 2026-12-13
 ---
 
 # Architecture
