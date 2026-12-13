@@ -161,16 +161,24 @@ An agent's own notes have no typed-turn citation. `scribe entry show` labels the
 
 ## Ids and prefixes
 
-Anywhere a command or a typed `#scribe` or `/scribe` line takes a session id, you can give a unique prefix of at least four characters (such as `session show 7c2b`, `--related session:7c2b`, or `#scribe forget 7c2b`). A cataloged session's `s-<n>` alias (such as `s-3`) is also accepted back as a session id.
+Anywhere a command or a typed `#scribe` or `/scribe` line takes a session id, you can give a unique
+prefix of at least four characters (such as `session show 7c2b`, `--related session:7c2b`, or
+`#scribe forget 7c2b`). A cataloged session's `s-<n>` alias (such as `s-3`) is also accepted back
+as a session id unless it equals another known session's literal id; exact ids take precedence over
+aliases.
 
 How scribe prints session ids depends on the command and output mode:
 
 | Output | Printed session id |
 | --- | --- |
 | Terminal `session list` (flat or `--tree`) and `transcript list` | Shortest unique prefix across the store, at least eight characters (the first group of a Claude Code UUID); accepted back on input. |
-| Terminal `group show` and `mark list` | The cataloged session's `s-<n>` alias, or its shortest prefix when it has no alias. |
-| Piped output (every listing) | The `s-<n>` alias, or its shortest prefix when it has no alias. |
+| Terminal `group show` and `mark list` | The cataloged session's `s-<n>` alias when unshadowed; otherwise its shortest unique prefix (at least eight characters). |
+| Piped output (every listing) | The cataloged session's `s-<n>` alias when unshadowed; otherwise its shortest unique prefix (at least eight characters). |
 | `--json` | The full provider id. |
+
+Exact ids take precedence over `s-<n>` aliases. When an alias equals another known session's literal
+id, output uses the aliased session's shortest unique prefix (at least eight characters), which is
+accepted back on input.
 
 A prefix that matches several sessions is refused with `id_ambiguous` and the matching ids, and nothing changes. A record written from a prefix stores the full id, and a command that changes something names that full id.
 
