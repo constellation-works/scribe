@@ -91,8 +91,15 @@ transcripts = "/home/<user>/.claude/projects"   # optional when codex_home or an
 codex_home = "/home/<user>/.codex"             # optional Codex active and archived transcripts
 antigravity_home = "/home/<user>/.gemini/antigravity-cli"  # optional; one app-data directory, read-only
 session_distill_crew = "haiku"
+session_distill_crews = []      # optional weighted pool, e.g. ["haiku:50", "luna:50"]
 session_header_crew = "haiku"
 ```
+
+A non-empty `session_distill_crews` pool replaces `session_distill_crew` for
+window distillation: each window draws one crew by weight, and a window whose
+attempt times out (300 s) is tried once on another crew of the pool before the
+session backs off. `scribe session list` and `show` report a failing session's
+last error and retry time.
 
 ```sh
 orbit run job scribe-session-pass

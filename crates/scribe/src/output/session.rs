@@ -2,6 +2,7 @@
 //! pass reports).
 
 use cw_cli::{Column, Mode, Role};
+use scribe_core::PassFailure as LastFailure;
 use scribe_core::activity::{ActiveChange, CatalogedBy};
 use scribe_core::{
     Child, Entry, Segment, SessionControl, SessionId, SessionRecord, ShortIds, Term,
@@ -317,6 +318,19 @@ pub(crate) struct SessionPayload {
     pub(crate) on: bool,
     /// Whether a pass is due and not yet run.
     pub(crate) due: bool,
+    /// Failed passes since the last one that succeeded; `0` when the
+    /// latest pass succeeded or none has failed.
+    pub(crate) failures: u32,
+    /// The latest failed pass's code (`model_timeout`, ...) while
+    /// `failures` is above 0; `null` otherwise.
+    pub(crate) last_error: Option<String>,
+    /// When that pass failed; `null` with `last_error`.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub(crate) last_failed: Option<Timestamp>,
+    /// When the next automatic pass may start while failures defer it;
+    /// `null` otherwise.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub(crate) retry_after: Option<Timestamp>,
     /// Whether the record still describes something current.
     pub(crate) active: bool,
     /// Exempt from automatic deactivation.
@@ -381,6 +395,10 @@ impl SessionPayload {
             next: record.next.clone(),
             on: control.is_some_and(|control| control.on),
             due: control.is_some_and(|control| control.due),
+            failures: control.map_or(0, |control| control.consecutive_failures),
+            last_error: None,
+            last_failed: None,
+            retry_after: control.and_then(|control| control.retry_after),
             active: record.active,
             keep_active: record.keep_active,
             active_change: record.active_change.as_ref().map(ActiveChangePayload::from),
@@ -398,6 +416,15 @@ impl SessionPayload {
         handoffs: impl IntoIterator<Item = &'a Entry>,
     ) -> Self {
         self.handoffs = Some(handoffs.into_iter().map(HandoffPayload::from).collect());
+        self
+    }
+
+    /// With its latest failed pass, shown while its switch counts failures.
+    pub(crate) fn with_pass_failure(mut self, failure: Option<&LastFailure>) -> Self {
+        if let Some(failure) = failure.filter(|_| self.failures > 0) {
+            self.last_error = Some(failure.code.clone());
+            self.last_failed = Some(failure.at);
+        }
         self
     }
 
@@ -850,6 +877,20 @@ fn session_detail(out: &mut Detail, session_payload: &SessionPayload) -> fmt::Re
         yes_no(session_payload.due),
         due_role(session_payload.due),
     )?;
+    if session_payload.failures > 0 {
+        let last = match (&session_payload.last_error, session_payload.last_failed) {
+            (Some(code), Some(at)) => format!(", last {code} at {}", clock.time(at)),
+            _ => String::new(),
+        };
+        field(
+            out,
+            "failures",
+            &format!("{}{last}", session_payload.failures),
+        )?;
+        if let Some(at) = session_payload.retry_after {
+            field(out, "retry after", &clock.time(at))?;
+        }
+    }
     field(out, "project", &session_payload.project)?;
     field(out, "topics", &joined(&session_payload.topics))?;
     field(out, "related", &joined(&session_payload.related))?;

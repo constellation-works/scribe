@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "properties": {
+    "retry": {
+      "type": "boolean"
+    },
+    "crew": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "error_code": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "retry",
+    "crew",
+    "error_code"
+  ],
+  "additionalProperties": false
+}

@@ -97,7 +97,7 @@ impl Step {
         let value = match exec(ctx, command)? {
             Outcome::PassPrepared(prepared) => serde_json::to_value(prepared),
             Outcome::PassApplied(applied) => serde_json::to_value(applied),
-            Outcome::PassFailed(pass) => Ok(serde_json::json!({"pass": pass})),
+            Outcome::PassFailed(report) => Ok(serde_json::json!(report)),
             Outcome::CatalogBegun(begun) => serde_json::to_value(begun),
             Outcome::RebuildPrepared(prepared) => serde_json::to_value(prepared),
             Outcome::RebuildApplied(applied) => serde_json::to_value(applied),

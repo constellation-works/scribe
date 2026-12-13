@@ -210,6 +210,16 @@ impl<A: Access> Sessions<'_, A> {
         row::read_pass_scan(self.read_context().root)
     }
 
+    /// Each session's latest failed pass (schema 25); empty for an older
+    /// database or a store with none. Reads only.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn pass_failures(&self) -> Result<BTreeMap<SessionId, crate::session::PassFailure>> {
+        row::read_pass_failures(self.read_context().root)
+    }
+
     /// Whether `#scribe forget` erased `id`. Reads only.
     pub fn is_forgotten(&self, id: &SessionId) -> Result<bool> {
         row::read_is_forgotten(self.read_context().root, id)

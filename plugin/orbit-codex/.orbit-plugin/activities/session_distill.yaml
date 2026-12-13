@@ -89,4 +89,4 @@ spec:
   tools: []
   tool_disallow_list: [orbit.task.add, orbit.task.update, orbit.task.artifact:put, orbit.friction:add, orbit.friction:update, orbit.command.exec, orbit.pipeline.invoke, orbit.routine.control, orbit.workflow:auto, orbit.workflow:land, orbit.workflow:ship, orbit.workflow:refresh, orbit.run:resume, proc.spawn]
   on_denial: terminate
-  wall_clock_timeout_seconds: 120
+  wall_clock_timeout_seconds: 300

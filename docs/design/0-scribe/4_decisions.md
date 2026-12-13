@@ -1966,6 +1966,10 @@ bound workspace, or the plugin's `task_workspaces`. A failure is logged and
 > the workflow cursor's `start_by` field (`crates/scribe-core/src/app/session/pass/run/workflow.rs`);
 > the unused `RunLimits` type was deleted.
 
+> **Updated (2026-12-13, [ORB-36443]):** The session jobs' model steps are 360 s around
+> 300-second activities and `scribe-session-pass` has `timeout_minutes: 35`; see
+> [Session windows get 300-second attempts and one alternate-crew retry](#session-windows-get-300-second-attempts-and-one-alternate-crew-retry).
+
 ### Context
 
 [2_design.md §1](./2_design.md#1-boundary-and-surfaces) sizes the backend at
@@ -7504,3 +7508,69 @@ existing decision anchor, `kind`, and `scope`.
   preparation compiles `CHANGELOG.md`; [ORB-34214] cleared the `STD-12` debt
   entries, and `canon status` will flag any debt whose `until` target closes
   without removing the entry from `canon.toml`.
+
+## Session windows get 300-second attempts and one alternate-crew retry
+
+**Recorded:** 2026-12-13 · [ORB-36443] · **Overridable by Daniel**
+**Code anchors:** `plugin/.orbit-plugin/jobs/session_pass.yaml` (`failover`, `distill_alternate`); `crates/scribe-core/src/app/session/pass/run/workflow.rs::failover`; `crates/scribe-core/src/app/session/pass/run/workflow/crew.rs::CrewPool`; `crates/scribe-store/src/driver/sqlite/schema/session.rs` (V25 `pass_failures`)
+**Principles:** accuracy over speed and cost: keep the model and effort, give the attempt time.
+
+### Context
+
+On mac-mini-1, `distill_window` attempts ran past the 120-second activity
+wall clock. One due session reached ten consecutive failures with an
+unchanged cursor and a 60-minute backoff, while each run reported success:
+the fallback recorded the failure, but nothing an operator reads showed the
+error or the retry time. Daniel chose accuracy over speed and cost: keep
+`xhigh` effort and full extraction, trial a 300-second activity timeout, and
+split distillation evenly between Haiku and Luna, both at `xhigh`, retrying a
+timed-out window once on the other model before backing off.
+
+### Decision
+
+- Session distillation and header compression activities get 300 s of wall
+  clock per attempt; their job steps allow 360 s. The pass and catalog loops
+  hold at most a first attempt, one alternate attempt and one correction or
+  header attempt per window, and `scribe-session-pass` has
+  `timeout_minutes: 35` (90 s gate plus a 31-minute worst-case window). A
+  conformance test keeps these budgets nested.
+- A new `session_distill_crews` plugin setting takes an Orbit-style weighted
+  pool. Prepare draws each window's crew from its sealed basis and names a
+  different alternate. The source default is `[]`, which keeps the single
+  `session_distill_crew`, so an installed single-crew setting is unchanged.
+  The intended Mac setting is `["haiku:50", "luna:50"]`.
+- A read-only `session-pass-failover` tool retries the same window once on
+  the alternate crew only after a wall-clock timeout. Other failures back off
+  as before. Both attempts share one basis, so the window commits at most
+  once and a late duplicate is refused as `record_changed`.
+- Apply and fail report `attempts` (stage, crew, provider, duration and
+  outcome per model attempt) and `answered_by`, so each crew's latency and
+  completion are measured separately. Every failure stores the session's
+  last error code and time (V25 `pass_failures`). `session list` and `show`
+  report `failures`, `last_error`, `last_failed` and `retry_after`, and the
+  model-free `session pass` preview names due sessions held by backoff.
+- The job still completes when a window fails, so one session never stops
+  the others; the failure is visible in the pass output, the session status
+  and the preview.
+
+### Alternatives
+
+- **Lower effort or a smaller window to fit 120 s.** Rejected: Daniel chose
+  accuracy over speed.
+- **Retry the same crew after a timeout.** Rejected: a second crew gives an
+  independent chance when the first provider is slow, at the same cost.
+- **Fail the job run when a window fails.** Rejected: it would hide the
+  sessions behind the failing one and break per-session isolation.
+
+### Consequences
+
+- A stalled window costs up to about 18 minutes of model time in one run
+  before it backs off, and the routine can run for 35 minutes, during which
+  `overlap: forbid` skips later ticks.
+- The 300-second timeout and the 50/50 weights are a trial: compare each
+  crew's output against the same reference and its recorded latency and
+  completion before changing the weights. Installing the plugin on the Mac
+  (`orbit plugin upgrade`), setting the pool there and the live latency check
+  are operator steps after landing.
+- Cost: a session whose first record never committed has no `session list`
+  row; its failure shows in the pass output and the preview notice only.

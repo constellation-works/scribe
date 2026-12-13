@@ -155,6 +155,29 @@ impl Sessions<'_, ReadWrite> {
         Ok(out)
     }
 
+    /// Record `code` at `at` as `id`'s latest failed pass, replacing an
+    /// earlier one. Only the code and the time: never a reason's text.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn record_pass_failure(
+        &self,
+        id: &SessionId,
+        code: &str,
+        at: OffsetDateTime,
+    ) -> Result<()> {
+        self.sessions_tx(|tx, path| {
+            tx.execute(
+                "INSERT INTO pass_failures (session, code, at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (session) DO UPDATE SET code = excluded.code, at = excluded.at",
+                (id.as_str(), code, crate::driver::sqlite::stamp(at)),
+            )
+            .map_err(|error| write_error("write sessions to", path, tx.started(), error))?;
+            Ok(())
+        })
+    }
+
     /// Remember the end of this batch when the scan position is still current.
     ///
     /// # Errors

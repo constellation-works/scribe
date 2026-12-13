@@ -699,6 +699,17 @@ pub struct SessionControl {
     pub cataloged_by: Option<CatalogedBy>,
 }
 
+/// A session's latest failed pass: its stable error code and when it
+/// failed (`pass_failures`, schema 25). Read beside the switch, which says
+/// whether it still applies: only while `consecutive_failures` is above 0.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PassFailure {
+    /// The failure's stable code, such as `model_timeout`.
+    pub code: String,
+    /// When the pass failed.
+    pub at: OffsetDateTime,
+}
+
 /// Every session's switch, keyed by session id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ControlState {

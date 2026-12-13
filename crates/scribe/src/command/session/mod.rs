@@ -292,6 +292,7 @@ fn listed(listed: app::Listed, args: Option<&ListArgs>, ctx: &Context) -> Output
         )
         .with_number(found.numbers.get(&session_record.id).copied())
         .with_forgotten(found.forgotten.get(&session_record.id).copied())
+        .with_pass_failure(found.pass_failures.get(&session_record.id))
     };
     let items = &found.listing.items;
     let active_column = filter.include_inactive;
@@ -388,6 +389,7 @@ fn shown(shown: Shown, log: bool, segment: Option<NonZeroU32>) -> Output {
     )
     .with_number(view.number)
     .with_forgotten(view.forgotten)
+    .with_pass_failure(view.pass_failure.as_ref())
     .with_handoffs(&handoffs);
     let mut payload = match segment {
         // The case refused a segment the log does not have.

@@ -34,6 +34,12 @@
     },
     "session_header_crew": {
       "type": "string"
+    },
+    "session_distill_alternate_crew": {
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [
@@ -44,7 +50,8 @@
     "basis",
     "window_request",
     "session_distill_crew",
-    "session_header_crew"
+    "session_header_crew",
+    "session_distill_alternate_crew"
   ],
   "additionalProperties": false
 }

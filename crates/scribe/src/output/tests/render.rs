@@ -677,6 +677,10 @@ fn session_payload(id: &str, title: &str, topics: &[&str]) -> SessionPayload {
         next: String::new(),
         on: true,
         due: true,
+        failures: 0,
+        last_error: None,
+        last_failed: None,
+        retry_after: None,
         active: true,
         keep_active: false,
         active_change: None,
@@ -1496,6 +1500,36 @@ fn a_session_show_wraps_its_values_and_section_bodies() {
     );
     assert!(whole.contains(&format!("## Summary\n{PROSE}\n")), "{whole}");
     assert!(whole.contains("handoffs-1"), "{whole}");
+}
+
+#[test]
+fn a_failing_session_show_names_its_last_error_and_retry_time() {
+    let mut session = session_payload(SESSION_A, "Widget plan", &["widgets"]);
+    session.failures = 3;
+    session.last_error = Some(String::from("model_timeout"));
+    session.last_failed = Some(datetime!(2026-11-02 19:40:00 UTC));
+    session.retry_after = Some(datetime!(2026-11-02 20:00:00 UTC));
+    let (_, whole) = shown_at(100, &Record::Session(Box::new(session.clone())));
+    let failures = whole
+        .lines()
+        .find(|line| line.starts_with("failures"))
+        .unwrap_or_else(|| panic!("{whole}"));
+    assert!(
+        failures.ends_with("3, last model_timeout at 11-02 19:40"),
+        "{failures}"
+    );
+    let retry = whole
+        .lines()
+        .find(|line| line.starts_with("retry after"))
+        .unwrap_or_else(|| panic!("{whole}"));
+    assert!(retry.ends_with("11-02 20:00"), "{retry}");
+    session.failures = 0;
+    session.last_error = None;
+    session.last_failed = None;
+    session.retry_after = None;
+    let (_, passing) = shown_at(100, &Record::Session(Box::new(session)));
+    assert!(!passing.contains("failures"), "{passing}");
+    assert!(!passing.contains("retry after"), "{passing}");
 }
 
 #[test]

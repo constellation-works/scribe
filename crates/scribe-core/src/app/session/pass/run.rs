@@ -18,8 +18,9 @@ use crate::{
 };
 
 pub use workflow::{
-    ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, CatalogSelection, FailInput,
-    PASS_START_BY_SECONDS, PrepareInput, Prepared, SessionPassInput,
+    ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, CatalogSelection, CrewDraw, CrewPool,
+    FailInput, FailReport, FailoverInput, FailoverOutput, Invocation, ModelAttempt,
+    PASS_START_BY_SECONDS, PrepareInput, Prepared, SessionPassInput, failover,
 };
 pub(crate) use workflow::{
     RetryDecision, RetryRequest, apply, fail, masked_input, model_code, prepare, retry_decision,
@@ -87,6 +88,13 @@ pub struct PassPayload {
     /// A redacted, bounded explanation for a failure; absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// When the next automatic attempt may start, for a failure that backed
+    /// the session off; absent otherwise.
+    #[serde(
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub retry_after: Option<time::OffsetDateTime>,
     /// Deterministic repairs in successfully persisted windows, in order.
     pub warnings: Vec<String>,
     /// `now` and milestone files written in persisted windows (2_design.md
@@ -129,6 +137,7 @@ impl PassPayload {
             author: None,
             gave_up: false,
             error: None,
+            retry_after: None,
             warnings: Vec::new(),
             memory_written: 0,
             memory_promoted: 0,

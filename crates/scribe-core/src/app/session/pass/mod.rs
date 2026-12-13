@@ -20,8 +20,9 @@ use crate::{
 
 pub use run::{
     ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, CATALOG_COMMAND, CatalogSelection,
-    FailInput, PASS_COMMAND, PASS_START_BY_SECONDS, PassError, PassPayload, PassReport,
-    PassRunError, PrepareInput, Prepared, SessionPassInput, short_reason,
+    CrewDraw, CrewPool, FailInput, FailReport, FailoverInput, FailoverOutput, Invocation,
+    ModelAttempt, PASS_COMMAND, PASS_START_BY_SECONDS, PassError, PassPayload, PassReport,
+    PassRunError, PrepareInput, Prepared, SessionPassInput, failover, short_reason,
 };
 pub(crate) use run::{
     RetryDecision, RetryRequest, apply, fail, masked_input, model_code, prepare, retry_decision,
