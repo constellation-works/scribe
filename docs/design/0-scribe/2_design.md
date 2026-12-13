@@ -290,7 +290,9 @@ Rules every verb keeps:
   and stored references keep the full provider id. A terminal `session list`
   table prints an id as its shortest prefix that no other session in the store
   shares, at least eight characters (`ShortIds`), so a printed prefix is
-  accepted back. When a group is shown in a terminal table, its seat ids also
+  accepted back. A prefix that parses as `s-<n>` extends past the numeric
+  form (or to the whole id), since row numbers take precedence over prefixes.
+  When a group is shown in a terminal table, its seat ids also
   count when a unique prefix is needed, even when they are not cataloged.
   Piped output, the session-start brief and `group show` print the stable
   `s-<n>` alias when a sessions row exists, otherwise the shortest unique
