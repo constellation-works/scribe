@@ -824,7 +824,11 @@ fn a_legacy_candidate_backed_by_an_admissible_turn_is_still_completed() {
 /// A session whose pass may close the wedding item: `ON` has said it is
 /// called off.
 fn close_setup() -> Setup {
-    let setup = memory_setup();
+    close_setup_dated("2026-12-12")
+}
+
+fn close_setup_dated(wedding_date: &str) -> Setup {
+    let setup = memory_setup_dated(wedding_date);
     setup.append(
         ON,
         &[line(
@@ -844,12 +848,18 @@ fn plugin_call(setup: &Setup, tool: &str, input: Value) -> Value {
 
 /// Another session writes the wedding `now` item.
 fn another_session_writes_the_item(setup: &Setup) {
+    another_session_writes_the_item_dated(setup, "2026-12-12");
+}
+
+fn another_session_writes_the_item_dated(setup: &Setup, wedding_date: &str) {
+    let quote = WEDDING_QUOTE.replace("2026-12-12", wedding_date);
+    let stem = format!("{wedding_date}-sister-s-wedding");
     setup.write(
         CHILD,
         &[line(
             "user",
             "u-w",
-            &format!("{WEDDING_QUOTE} and I'm still on the seating."),
+            &format!("{quote} and I'm still on the seating."),
         )],
     );
     setup.scribe_in(CHILD, "/scribe on");
@@ -859,13 +869,17 @@ fn another_session_writes_the_item(setup: &Setup) {
         setup
             .fx
             .root()
-            .join(format!("memory/now/{WEDDING_STEM}.md"))
+            .join(format!("memory/now/{stem}.md"))
             .exists()
     );
 }
 
 /// Apply a close of the wedding item to the prepared window.
 fn apply_close(setup: &Setup, prepared: &Value) -> Value {
+    apply_close_for(setup, prepared, WEDDING_STEM)
+}
+
+fn apply_close_for(setup: &Setup, prepared: &Value, stem: &str) -> Value {
     let mut answer = setup
         .fixed_response(&prepared["window_request"], false)
         .unwrap();
@@ -875,7 +889,7 @@ fn apply_close(setup: &Setup, prepared: &Value) -> Value {
         "The wedding is called off",
         "u-c",
     );
-    close["update"] = json!(WEDDING_STEM);
+    close["update"] = json!(stem);
     close["outcome"] = json!("cancelled");
     answer["memory"] = json!([close]);
     plugin_call(
@@ -941,10 +955,11 @@ fn a_prepared_refresh_with_a_settled_item_satisfies_both_shipped_output_schemas(
 }
 
 fn item_is_closed(setup: &Setup) -> bool {
-    let file = setup
-        .fx
-        .root()
-        .join(format!("memory/now/{WEDDING_STEM}.md"));
+    item_is_closed_for(setup, WEDDING_STEM)
+}
+
+fn item_is_closed_for(setup: &Setup, stem: &str) -> bool {
+    let file = setup.fx.root().join(format!("memory/now/{stem}.md"));
     std::fs::read_to_string(file).is_ok_and(|text| text.contains("\nclosed:\n"))
 }
 
@@ -1102,27 +1117,30 @@ fn memory_search_reports_a_read_only_copy() {
 
 #[test]
 fn a_closed_item_leaves_the_brief_at_once_is_settled_by_the_next_refresh_and_stays_searchable() {
-    let case = close_setup();
-    another_session_writes_the_item(&case);
-    let wedding = (WEDDING_STEM.to_owned(), String::from("open"));
+    let wedding_date =
+        (time::OffsetDateTime::now_utc().date() + time::Duration::days(1)).to_string();
+    let wedding_stem = format!("{wedding_date}-sister-s-wedding");
+    let case = close_setup_dated(&wedding_date);
+    another_session_writes_the_item_dated(&case, &wedding_date);
+    let wedding = (wedding_stem.clone(), String::from("open"));
     assert_eq!(search_ids(&case, "wedding"), [wedding]);
-    assert!(text(&case.run(&["brief"], b"").stdout).contains(WEDDING_STEM));
+    assert!(text(&case.run(&["brief"], b"").stdout).contains(&wedding_stem));
 
     let prepared = plugin_call(&case, "session-pass-prepare", json!({"sessions": [ON]}));
-    let applied = apply_close(&case, &prepared);
+    let applied = apply_close_for(&case, &prepared, &wedding_stem);
     assert_eq!(applied["status"], "written", "{applied}");
-    assert!(item_is_closed(&case), "{applied}");
+    assert!(item_is_closed_for(&case, &wedding_stem), "{applied}");
 
     // Closed: off the page and the block, still in now/ and in search.
-    assert!(!text(&case.run(&["brief"], b"").stdout).contains(WEDDING_STEM));
+    assert!(!text(&case.run(&["brief"], b"").stdout).contains(&wedding_stem));
     let block = memory_json(&case, &["show"]);
     assert_eq!(block["now"], json!([]), "{block}");
-    let closed = (WEDDING_STEM.to_owned(), String::from("cancelled"));
+    let closed = (wedding_stem.clone(), String::from("cancelled"));
     assert_eq!(search_ids(&case, "wedding"), [closed]);
     assert!(
         case.fx
             .root()
-            .join(format!("memory/now/{WEDDING_STEM}.md"))
+            .join(format!("memory/now/{wedding_stem}.md"))
             .exists()
     );
 
@@ -1131,17 +1149,17 @@ fn a_closed_item_leaves_the_brief_at_once_is_settled_by_the_next_refresh_and_sta
     let prepared = memory_json(&case, &["prepare"]);
     assert_eq!(
         prepared["passed_stems"],
-        json!([WEDDING_STEM]),
+        json!([wedding_stem]),
         "{prepared}"
     );
     assert_eq!(
-        prepared["inputs"]["passed"][0]["stem"], WEDDING_STEM,
+        prepared["inputs"]["passed"][0]["stem"], wedding_stem,
         "{prepared}"
     );
     assert_eq!(prepared["inputs"]["now"], json!([]), "{prepared}");
     let mut answer = profile_answer("orbit.");
     answer["milestones"] = json!([{
-        "now": WEDDING_STEM, "date": "2026-12-12",
+        "now": wedding_stem, "date": wedding_date,
         "title": "Sister's wedding", "text": "The user's sister married."
     }]);
     let request = |answer: &Value| {
@@ -1164,15 +1182,15 @@ fn a_closed_item_leaves_the_brief_at_once_is_settled_by_the_next_refresh_and_sta
         request(&profile_answer("orbit.")).as_bytes(),
     );
     let written: Value = serde_json::from_slice(&written.stdout).unwrap();
-    assert_eq!(written["removed"], json!([WEDDING_STEM]), "{written}");
+    assert_eq!(written["removed"], json!([wedding_stem]), "{written}");
     assert!(
         !case
             .fx
             .root()
-            .join(format!("memory/now/{WEDDING_STEM}.md"))
+            .join(format!("memory/now/{wedding_stem}.md"))
             .exists()
     );
-    let history = (WEDDING_STEM.to_owned(), String::from("history"));
+    let history = (wedding_stem, String::from("history"));
     assert_eq!(search_ids(&case, "wedding"), [history]);
     assert_eq!(memory_json(&case, &["prepare"])["nothing_new"], true);
 }
