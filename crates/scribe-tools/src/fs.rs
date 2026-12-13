@@ -345,7 +345,14 @@ pub fn open_no_follow(path: &Path) -> io::Result<File> {
 ///
 /// When the path cannot be inspected for a reason other than its absence.
 pub fn inspect_owned(path: &Path, directory: bool) -> io::Result<Owned> {
-    let meta = match symlink_metadata(path) {
+    // `symlink_metadata("link/")` follows the final link on Unix. Rebuild the
+    // path from its components so trailing separators and `.` cannot change
+    // this no-follow check into a followed stat.
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        normalized.push(component.as_os_str());
+    }
+    let meta = match symlink_metadata(&normalized) {
         Ok(metadata) => metadata,
         Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(Owned::Missing),
         Err(error) => return Err(error),
