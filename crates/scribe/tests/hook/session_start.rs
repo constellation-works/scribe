@@ -1151,6 +1151,33 @@ fn session_start_replaced_starter_gets_no_seat_priority() {
 }
 
 #[test]
+fn session_start_selector_avoids_an_exact_id_shadowing_the_alias() {
+    let fx = Fixture::new();
+    let cwd = project_cwd(&fx);
+    let now = now_rfc3339();
+    write_titled_session(&fx, PREVIOUS, "scribe", &now, &now, true, "Recent work");
+    write_titled_session(&fx, "s-1", "other", &now, &now, false, "Other work");
+
+    let message = start_message(&fx, &start_payload(Some(&cwd), CURRENT));
+    let selector = message
+        .split(" — type /scribe on --from ")
+        .nth(1)
+        .and_then(|tail| tail.split_whitespace().next())
+        .unwrap_or_else(|| panic!("missing selector: {message}"));
+    assert_eq!(selector, PREVIOUS, "{message}");
+    assert!(message.contains("Recent work"), "{message}");
+    let reason = type_on_from(&fx, &cwd, CURRENT, selector);
+    assert!(
+        reason.contains(&format!("spawned_from {PREVIOUS}")),
+        "{reason}"
+    );
+    assert_eq!(
+        support::control(&fx.root())["sessions"][CURRENT]["on"],
+        true
+    );
+}
+
+#[test]
 fn session_start_selector_falls_back_to_a_unique_prefix_that_resolves() {
     let fx = Fixture::new();
     let cwd = project_cwd(&fx);

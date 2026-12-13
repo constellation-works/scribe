@@ -381,8 +381,8 @@ pub fn seat_at_start<E>(
 /// opted in. Each choice carries its title and, when the group records know
 /// it, its seat role; the starting session's own open seat, when it holds
 /// one, puts the same seat and role first. The selector shown is the one
-/// `/scribe on --from` resolves: `s-<n>` for a numbered session, else the
-/// shortest unique id prefix. The line only suggests; it enables nothing.
+/// `/scribe on --from` resolves: a short name when it resolves to the choice,
+/// otherwise the full provider id. The line only suggests; it enables nothing.
 /// No `cwd`, no such record, or a store that cannot be listed: nothing.
 fn continuation_line<E: PortError>(
     ctx: &Ctx<'_, E>,
@@ -468,8 +468,27 @@ fn continuation_line<E: PortError>(
         provider,
         choices.iter().map(|choice| choice.id.to_string()).collect(),
     );
+    let transcripts: Vec<String> = ctx
+        .transcripts
+        .files(provider)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(id, _)| id.to_string())
+        .collect();
     let describe = |choice: &Choice| {
-        let id = shorts.display(choice.id.as_str());
+        let short = shorts.display(choice.id.as_str());
+        let id = short
+            .parse::<SessionId>()
+            .ok()
+            .and_then(|selector| {
+                ctx.store
+                    .read()
+                    .sessions()
+                    .resolve_with(&selector, &transcripts)
+                    .ok()
+            })
+            .filter(|resolved| resolved == &choice.id)
+            .map_or(choice.id.as_str(), |_| short);
         let title = title_text(&choice.title);
         let mut notes: Vec<String> = Vec::new();
         if let Some(place) = &choice.place {

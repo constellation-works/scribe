@@ -2038,7 +2038,8 @@ day. With one possible record the block is one line:
 `scribe: this may continue <selector> "<title>" (<role>, <group>) (recorded) — type /scribe on --from <selector> to keep recording`.
 With several it is a header and one line per choice, six at most, then `scribe session list` for the rest.
 Each line gives the selector `/scribe on --from` resolves (`s-<n>`, else a unique id prefix of at least
-eight characters) and the record's title, quoted, or `(untitled)` unquoted. When a group seat holds the
+eight characters; the full provider id when the short selector resolves elsewhere) and the record's title,
+quoted, or `(untitled)` unquoted. When a group seat holds the
 session, its role (else its seat name) and group follow. The starting session's own open group seat sorts
 first (`same seat`), then a choice with the same seat role (`same role`), then the rest by recency. The
 exact lines are in [the output contract](./specs/output-contract.md#hook-replies). This reminder does not
