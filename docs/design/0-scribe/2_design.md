@@ -158,10 +158,11 @@ ordered by the starting session's own seat, then role, then recency; an untitled
 ([§5.4](#54-session-links), [§7](#7-consistency-routine); [output contract](./specs/output-contract.md#hook-replies)). It prints nothing
 otherwise. Restoring a continue handoff (§16.7) and inheriting a group seat across a clear (§17) are the hook’s write paths. It does not create `config.toml`
 ([§3](#3-storage)).
-(Proposed, not built: it also gives the agent the memory page as
-`additionalContext` in interactive sessions,
-[§13.6](#136-reading-back). Recurring dates computed into its `now` part,
-[§13.14](#1314-recurring-dates), are parked.)
+In interactive Claude Code sessions (`cli` or `claude-desktop`), `SessionStart`
+gives the agent the brief as `additionalContext`; its top block is the memory
+page ([§15.4](#154-the-brief-one-session-start-page)). This is shipped
+(ORB-26642). Recurring dates computed into the page's `now` part remain parked
+([§13.14](#1314-recurring-dates)).
 
 Explicit entry writes reach the binary through the hooks or the CLI
 ([§1.1](#11-the-cli-agent-surface)). Orbit jobs can also write inferred
