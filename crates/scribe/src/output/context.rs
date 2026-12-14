@@ -14,6 +14,15 @@ pub(super) fn emit<O: Write, E: Write>(
     result: &Outcome,
 ) -> cw_cli::Result<()> {
     emit_detail(sink, now, result, |out, _| match result {
+        Outcome::Rebuilt {
+            layer,
+            generation,
+            sources,
+            resumed,
+        } => writeln!(
+            out,
+            "{layer} generation {generation}  {sources} sources  resumed {resumed}"
+        ),
         Outcome::Inventory(report) => {
             if !report.available {
                 writeln!(out, "Store unavailable")?;
@@ -29,7 +38,11 @@ pub(super) fn emit<O: Write, E: Write>(
             )
         }
         Outcome::Discovery(found) => {
-            writeln!(out, "Record layer  {}", found.status)?;
+            if found.layers.contains(&"anchors") {
+                writeln!(out, "Record and anchor layers  {}", found.status)?;
+            } else {
+                writeln!(out, "Record layer  {}", found.status)?;
+            }
             for warning in &found.warnings {
                 writeln!(out, "Unavailable route  {warning}")?;
             }
@@ -47,6 +60,58 @@ pub(super) fn emit<O: Write, E: Write>(
                     item.routes.keys().copied().collect::<Vec<_>>().join(", ")
                 )?;
                 writeln!(out, "{}", item.text)?;
+                if let Some(pointer) = &item.tentative {
+                    writeln!(out, "Tentative  {pointer}")?;
+                }
+                if let Some(id) = &item.subject_id {
+                    writeln!(
+                        out,
+                        "{id}  as of {}",
+                        item.as_of.as_deref().unwrap_or_default()
+                    )?;
+                }
+                if let Some(page) = &item.directory {
+                    writeln!(
+                        out,
+                        "{}:{}  {} sources  {}",
+                        page.subject.kind,
+                        page.subject.value,
+                        page.source_count,
+                        page.citations.join(", ")
+                    )?;
+                    if let Some(manifest) = &page.manifest {
+                        writeln!(out, "Declared by {manifest}")?;
+                    }
+                    writeln!(out, "Directory  {} of {}", page.shown, page.total)?;
+                    for line in &page.lines {
+                        writeln!(
+                            out,
+                            "{}  {}  {} as of {}  {} evidence  {}",
+                            line.slot,
+                            line.value,
+                            line.state,
+                            line.as_of,
+                            line.evidence_count,
+                            line.cite
+                        )?;
+                        if let Some(id) = &line.subject_id {
+                            writeln!(out, "  {id}")?;
+                        }
+                        if let Some(later) = &line.later_mentions {
+                            writeln!(
+                                out,
+                                "  {}{} {}  {}",
+                                later.count,
+                                if later.truncated { "+" } else { "" },
+                                later.label,
+                                later.citations.join(", ")
+                            )?;
+                        }
+                    }
+                    if let Some(cursor) = &page.next_cursor {
+                        writeln!(out, "Cursor  {cursor}")?;
+                    }
+                }
             }
             if found.truncated {
                 writeln!(

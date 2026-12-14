@@ -10,7 +10,7 @@ Options:
       --project <PROJECT>  Only this project
       --cursor <CURSOR>    Continuation from the same listing
       --limit <LIMIT>      Maximum number of turns [default: 20]
-      --anchor <ANCHOR>    Anchor filter (layer unavailable)
+      --anchor <ANCHOR>    Exact normalized kind:value from the last anchor rebuild
       --subject <SUBJECT>  Subject filter (layer unavailable)
   -h, --help               Print help
   -V, --version            Print version

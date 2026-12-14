@@ -1,0 +1,18 @@
+Rebuild derived anchors from eligible retained records
+
+Usage: scribe context rebuild [OPTIONS] --layer <LAYER>
+
+Options:
+      --layer <LAYER>        Catalog layer to replace [possible values: anchors]
+      --manifest <MANIFEST>  Read only this declared JSON manifest, overriding catalog.manifest
+  -h, --help                 Print help
+  -V, --version              Print version
+
+Global options:
+      --provider <PROVIDER>  Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
+      --root <DIR>           Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>      Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $SCRIBE_FORMAT, else auto] [possible values: auto, table, json]
+      --json                 Shorthand for --format json
+
+Examples:
+  scribe context rebuild --layer anchors --json

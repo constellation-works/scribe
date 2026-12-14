@@ -1952,8 +1952,8 @@ are built in S12.
 
 `scribe message list` and `scribe message show` inspect retained evidence.
 `scribe context` ranks sources and `scribe context inventory` measures the
-retained sample. These read-only apps share catalog eligibility and leave
-search independent. See the [catalog design](../context-catalog/2_design.md#41-enumerate-and-inspect).
+retained sample. These reads share catalog eligibility and leave
+search independent. Only `context rebuild --layer anchors` writes the derived index. See the [catalog design](../context-catalog/2_design.md#41-enumerate-and-inspect).
 
 ### 6.8 `scribe search`
 
@@ -8412,6 +8412,6 @@ Cites, group turns and the pass cadence work as under Claude Code.
 
 
 The context catalog's rule-based anchor layer stores derived generations through
-`scribe-store` and extracts references through `scribe-tools`. It does not add
-CLI commands or model calls. See [the catalog design](../context-catalog/2_design.md)
+`scribe-store` and extracts references through `scribe-tools`. Use `message list --anchor` and
+`context --expand` to inspect published evidence without model calls. See [the catalog design](../context-catalog/2_design.md)
 for its manifest format, revision checks and deletion contract.

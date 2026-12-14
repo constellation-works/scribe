@@ -20,6 +20,15 @@ pub(crate) struct ContextArgs {
     /// Restrict results to this project
     #[arg(long)]
     project: Option<Project>,
+    /// Open one hop from a returned subject ID
+    #[arg(long, conflicts_with_all=["stdin","terms","about"])]
+    expand: Option<String>,
+    /// Restrict expansion to one exact slot
+    #[arg(long, requires = "expand")]
+    slot: Option<String>,
+    /// Continue the same directory and scope
+    #[arg(long, requires = "expand")]
+    cursor: Option<String>,
     /// Read the task from standard input (up to 64 KiB)
     #[arg(long, conflicts_with = "terms")]
     stdin: bool,
@@ -32,11 +41,31 @@ enum Action {
     /// Estimate self-contained turns by kind without writing records
     #[command(after_help = "Examples:\n  scribe context inventory --json")]
     Inventory,
+    /// Rebuild derived anchors from eligible retained records
+    #[command(after_help = "Examples:\n  scribe context rebuild --layer anchors --json")]
+    Rebuild {
+        /// Catalog layer to replace
+        #[arg(long,value_parser=["anchors"])]
+        layer: String,
+        /// Read only this declared JSON manifest, overriding catalog.manifest
+        #[arg(long)]
+        manifest: Option<std::path::PathBuf>,
+    },
 }
 
 pub(super) fn run(args: ContextArgs, ctx: &Context) -> Result<Output, CliError> {
-    let command = if let Some(Action::Inventory) = args.action {
-        Command::Inventory
+    let command = if let Some(action) = args.action {
+        match action {
+            Action::Inventory => Command::Inventory,
+            Action::Rebuild { manifest, .. } => Command::Rebuild(manifest),
+        }
+    } else if let Some(id) = args.expand {
+        Command::Expand(context::Expansion {
+            id,
+            slot: args.slot,
+            cursor: args.cursor,
+            project: args.project,
+        })
     } else {
         let terms = if args.stdin {
             let raw = read_stdin_bounded(65536).map_err(|error| match error {
