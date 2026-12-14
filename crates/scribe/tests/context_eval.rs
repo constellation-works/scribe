@@ -285,16 +285,14 @@ fn manifest(fixture: &Fixture) -> String {
 fn span_check(dossier: &Value, obs: &mut Observation, manifest_cite: &str) {
     if let Some(span) = dossier.get("passage") {
         let id = span["message"].as_str().unwrap();
-        let source = CORPUS.iter().find(|item| item.0 == id);
-        let valid = source.is_some_and(|(_, _, text)| {
+        let source = CORPUS.iter().enumerate().find(|(_, item)| item.0 == id);
+        let valid = source.is_some_and(|(index, (_, _, text))| {
             let start = usize::try_from(span["start"].as_u64().unwrap()).unwrap();
             let end = usize::try_from(span["end"].as_u64().unwrap()).unwrap();
-            text.get(start..end) == dossier["text"].as_str()
-                && span["revision"]
-                    .as_i64()
-                    .is_some_and(|revision| revision > 0)
-                && span["session"].as_str()
-                    == Some(session(CORPUS.iter().position(|item| item.0 == id).unwrap()).as_str())
+            start < end
+                && text.get(start..end) == dossier["text"].as_str()
+                && span["revision"].as_i64() == Some(1)
+                && span["session"].as_str() == Some(session(index).as_str())
         });
         obs.citations += 1;
         obs.invalid_cites += usize::from(!valid);
@@ -349,6 +347,46 @@ fn span_check(dossier: &Value, obs: &mut Observation, manifest_cite: &str) {
             }
         }
     }
+}
+
+#[test]
+fn passage_citations_require_exact_revision_and_nonempty_unicode_span() {
+    let message = "unicode";
+    let (index, (_, _, message_text)) = CORPUS
+        .iter()
+        .enumerate()
+        .find(|(_, item)| item.0 == message)
+        .unwrap();
+    let passage_text = "Café";
+    let end = passage_text.len();
+    let exact = json!({
+        "passage": {
+            "message": message,
+            "start": 0,
+            "end": end,
+            "revision": 1,
+            "session": session(index),
+        },
+        "text": passage_text,
+    });
+    assert_eq!(message_text.get(0..end), Some(passage_text));
+
+    let mut outcome = Observation::default();
+    span_check(&exact, &mut outcome, "");
+    assert_eq!(outcome.invalid_cites, 0, "exact Unicode passage: {exact}");
+
+    let mut stale = exact.clone();
+    stale["passage"]["revision"] = json!(2);
+    let mut outcome = Observation::default();
+    span_check(&stale, &mut outcome, "");
+    assert_eq!(outcome.invalid_cites, 1, "stale revision: {stale}");
+
+    let mut empty = exact;
+    empty["passage"]["end"] = json!(0);
+    empty["text"] = json!("");
+    let mut outcome = Observation::default();
+    span_check(&empty, &mut outcome, "");
+    assert_eq!(outcome.invalid_cites, 1, "empty span: {empty}");
 }
 
 // Count all string values actually returned, including metadata, snippets and
