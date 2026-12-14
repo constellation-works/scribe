@@ -195,6 +195,11 @@ fn supervise(
             program.display(),
             quoted(&outcome.stderr.bytes)
         ))),
+        End::Interrupted(signal) => Err(ChildError::Failed(format!(
+            "{} was interrupted by {}",
+            program.display(),
+            signal.name()
+        ))),
         End::TimedOut => Err(ChildError::Failed(format!(
             "{} did not finish within {}s and was stopped",
             program.display(),
