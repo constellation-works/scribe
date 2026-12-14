@@ -210,7 +210,7 @@ function fetchAttempt(url, maxBytes, redirectsLeft) {
   });
 }
 
-// The sidecar is the bare lowercase digest, as `install.sh` reads it, and nothing else.
+// The sidecar is the bare lowercase digest, and nothing else.
 function parseChecksum(text, asset) {
   const digest = text.replace(/\n+$/, '');
 
