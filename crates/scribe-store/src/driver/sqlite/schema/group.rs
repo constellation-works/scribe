@@ -117,6 +117,22 @@ WHERE position IN (
 /// Restore the schema-10 shape before exercising migrations from an older version.
 #[cfg(any(test, feature = "test-support"))]
 pub const REMOVE_GROUP_CAPTURE_SCHEMA: &str = "
+DROP TRIGGER anchors_message_update;
+DROP TRIGGER anchors_message_delete;
+DROP TRIGGER anchors_message_insert;
+DROP TRIGGER anchors_entry_update;
+DROP TRIGGER anchors_entry_delete;
+DROP TRIGGER anchors_entry_insert;
+DROP TRIGGER anchors_session_update;
+DROP TRIGGER anchors_session_delete;
+DROP TRIGGER anchors_session_insert;
+DROP VIEW anchor_sources;
+DROP TABLE anchors;
+DROP TABLE declared_facts;
+DROP TABLE declared_anchors;
+DROP TABLE catalog_checkpoints;
+DROP TABLE catalog_tombstones;
+DROP TABLE catalog_generations;
 DROP TRIGGER catalog_session_au;
 DROP TRIGGER catalog_session_ai;
 DROP TRIGGER catalog_message_au;

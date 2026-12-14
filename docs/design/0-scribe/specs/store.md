@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: store — layout, scribe.db (phase 4: messages with FTS5, WAL, read-only copies; phase 5: the memory journal and pass signals; phase 6: sessions, switches, Codex cursors and rebuild checkpoints as rows, s-<n> ids, store migrate and export; phase 8: the file store's archives imported into archive tables, no file decoder), memory files (profile, now items, milestones), record files with YAML frontmatter (format 31: decisions and open items; format 30: withdrawn claims and deleted source markers; format 25: memory files migrated from memory items; format 24: a claim's context paragraph; format 23: the user author channel; format 22: marks.json and the annotation entry; format 21: a working item's preference_proposal; format 20: memory consolidation and promotion; format 19: memory items; format 18: entry removal_instruction apart from the approval instruction; format 17: issue records; format 16: entry outcome on a pass-written idea; format 15: instructed approval said and closed_reason covered; format 14: candidate statement and subject, entry stated_by; format 13: entry approved_by and instruction, proposal instruction, closed_reason instructed; format 12: entry inactive_since; format 11: proposal admitted and closed_reason; format 10: entry evidence and as_of, candidate role; format 9: proposal candidate; format 8: action entries' quote and transcript window, pickups.json; format 7: agent provenance, write metadata and the rebuilding author; session header and append-only log, active flag, authors), JSON documents, the tags store, config, private modes, links, format versioning, corrupt records, redaction, locking and the audit log"
 created_date: 2026-11-02
-updated_date: 2026-12-13
+updated_date: 2026-12-14
 last_validated: 2026-11-26
 ---
 
@@ -276,7 +276,7 @@ a time, never model or transcript text, is omitted from exports, and
 `#scribe forget` deletes it. Reads of an older database report no last
 error.
 
-### Tables (version 26)
+### Tables (version 27)
 
 | Table | Columns (type, constraint) | Written by |
 |---|---|---|
@@ -291,6 +291,12 @@ error.
 | `messages_fts_stemmed` | FTS5 over the `catalog_messages` external-content view using `porter unicode61 remove_diacritics 2`, keyed by `messages.id`. The view excludes group-only, inactive-session and forgotten-session turns. | Version 26 backfills the view. Message and session triggers maintain the index and the catalog generation in the same write. |
 | `message_coverage` | `session TEXT PRIMARY KEY`; `start INTEGER` and `end INTEGER`, a nonempty half-open range of source positions; `source_revision TEXT`, the 64-character transcript digest; `order_unavailable INTEGER` and `text_unavailable INTEGER`, booleans (version 26) | The pass commits its latest processed range beside the existing cursor. Edits, deactivation and erasure invalidate affected coverage. |
 | `forgotten_messages` | `PRIMARY KEY (session, message)` over provider identifiers (version 26), with no message text | Entry and memory forget reserve erased message keys. Session forget replaces these reservations with the session tombstone. |
+| `catalog_generations` | Singleton `id = 1`; integer `visible`, nullable `staged` and `staged_epoch`, monotonic mutation `epoch` and `next_generation` (version 27) | The catalog writer stages replacements, checks source mutations again and atomically swaps visibility. Only visible and pending rows survive. |
+| `anchors` | Generation, kind, normalized value, scope, source kind, session/message key, source revision, half-open byte start/end and window ID. Composite primary key deduplicates each reference/span; indexes support source invalidation and scoped anchor lookup (version 27). | The catalog writer; message, entry and session mutation triggers remove affected anchors within the source write. |
+| `declared_anchors` | Named manifest path and SHA-256 revision, entity ID, exact name and scope; names are unique within a scope (version 27). | Complete replacement of the operator-named manifest set. Omitted manifests lose all declarations and matches. |
+| `declared_facts` | Manifest path/revision, entity ID, scope, slot, value and effective date; one slot per entity and manifest (version 27). | The same protected manifest replacement. |
+| `catalog_checkpoints` | Source kind, session/message key, revision and `complete`/`partial` status (version 27). | Generation publication and source invalidation. Independent of session ingestion/rebuild cursors. |
+| `catalog_tombstones` | Source kind and session/message key, without source text (version 27). | Eligible passage deletion and entry forget; retained across derived-data discard to reject stale workers. Group-only capture cleanup does not reserve durable source identities. |
 | `now_pending` | `id INTEGER PRIMARY KEY`; `session TEXT NOT NULL`, 1–128 characters; `message TEXT NOT NULL`, non-empty; `subject TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `created TEXT NOT NULL`; `UNIQUE (session, subject)`; a `BEFORE INSERT` trigger aborts a sixth row for one session | the session pass; dropped by the session's final pass or when a dated element completes one |
 | `memory_history` | `id INTEGER PRIMARY KEY`; `item TEXT NOT NULL`, non-empty (the removed item's id or file stem); `kind TEXT NOT NULL`, non-empty; `text TEXT NOT NULL`; `sources TEXT NOT NULL`, a JSON array; `removed_at TEXT NOT NULL`; nullable `reason TEXT` (version 22) | the format-33 upgrade (`legacy_unverified`), the `m-<n>` migration (before phase 8), `memory refresh` (a passed `now` item it does not promote); `memory forget` deletes an item's rows, including those of a file already retired |
 | `profile_revisions` | `n INTEGER PRIMARY KEY AUTOINCREMENT` (the revision); `created TEXT NOT NULL`; `content TEXT NOT NULL`; `file_sha256 TEXT`, `NULL` until the journal closes, else 64 hex characters | `memory refresh` and `memory restore` |

@@ -58,6 +58,12 @@ impl<'s> Snapshot<'s> {
         self.read.sessions()
     }
 
+    /// Derived anchors and their replacement generations.
+    #[must_use]
+    pub fn catalog(&self) -> crate::repository::Catalog<'s, ReadOnly> {
+        crate::repository::Catalog::new(self.read)
+    }
+
     /// Stored session messages.
     #[must_use]
     pub fn messages(&self) -> Messages<'s, ReadOnly> {

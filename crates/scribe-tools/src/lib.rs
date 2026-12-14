@@ -13,6 +13,7 @@
 //! - [`portrait`]: the portrait's sample, checks and file, pure;
 //! - [`activity_output`]: the model's answer inside an Orbit agent activity's
 //!   step output;
+//! - [`anchor`]: fixed-rule passage spans and explicitly named structural manifests;
 //! - [`fs`]: the crate's file-system access, the only module naming
 //!   `std::fs`.
 //!
@@ -26,6 +27,7 @@
 #![cfg_attr(test, allow(clippy::expect_used, clippy::unwrap_used))]
 
 pub mod activity_output;
+pub mod anchor;
 pub mod fs;
 pub mod group_close;
 pub mod host;

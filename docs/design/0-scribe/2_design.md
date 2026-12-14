@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-12
+updated_date: 2026-12-14
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
@@ -8400,3 +8400,9 @@ asks for another. `Stop` never prints `injectSteps`, which its parser rejects
 missing transcript, a failed provenance check, a marker echo or a replayed
 control answer) is not printed, and the agent is not asked to continue.
 Cites, group turns and the pass cadence work as under Claude Code.
+
+
+The context catalog's rule-based anchor layer stores derived generations through
+`scribe-store` and extracts references through `scribe-tools`. It does not add
+CLI commands or model calls. See [the catalog design](../context-catalog/2_design.md)
+for its manifest format, revision checks and deletion contract.
