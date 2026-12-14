@@ -5920,6 +5920,16 @@ What stays in scribe, per the cw-kit design:
   directory with a non-empty `-wal` that cannot be recovered read-only, the read
   is refused instead of falling back to `immutable=1` and silently omitting
   committed WAL pages; in a writable directory `immutable=1` is never used.
+- **Sidecar-free snapshot reads for `session list` and `session show` (`cw-sqlite 0.1.1`, `ORB-37013`):**
+  `Store::read_snapshot` uses `cw_sqlite::Db::read_snapshot`, which keeps the
+  strict WAL route under a shared main-file lock when live sidecars exist,
+  copies a writable checkpointed main file into memory under an exclusive
+  SQLite lock when sidecars are absent and `-wal` is empty (creating neither
+  `-wal` nor `-shm` and never assuming a writable database is immutable),
+  refuses an ambiguous non-empty `-wal` without `-shm`, and falls back to
+  `Db::read_strict` on read-only files/filesystems where read-write/exclusive
+  acquisition cannot run. File checks (`cw-fs`) and newer-schema refusal remain
+  enforced on every path.
 - **Neutral lock holder and busy classification:** `Error::Locked` from SQLite
   now reports the neutral holder `"another scribe.db connection"` across open,
   migration, checkpoint, and write contention (previously writes said

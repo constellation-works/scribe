@@ -242,9 +242,9 @@ dependencies = [
 
 [[package]]
 name = "cw-sqlite"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc3b9dfd19e75f71c00be9705093a732412a69b5acd3d5409f412c45a51793d3"
+checksum = "c24227da9155229032c601a4a7a023da1d3d591f42e1797d128f5e967fccf433"
 dependencies = [
  "cw-base",
  "cw-fs",

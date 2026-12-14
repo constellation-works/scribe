@@ -153,6 +153,7 @@ pub struct ReadContext<'s> {
     root: &'s Path,
     lock_wait: Duration,
     missing: NoDatabase,
+    snapshot: bool,
 }
 
 impl<'s> ReadContext<'s> {
@@ -161,6 +162,16 @@ impl<'s> ReadContext<'s> {
             root,
             lock_wait,
             missing,
+            snapshot: false,
+        }
+    }
+
+    pub(crate) fn new_snapshot(root: &'s Path, lock_wait: Duration, missing: NoDatabase) -> Self {
+        Self {
+            root,
+            lock_wait,
+            missing,
+            snapshot: true,
         }
     }
 
@@ -172,6 +183,20 @@ impl<'s> ReadContext<'s> {
         operation: impl FnOnce(&Conn, u32, &Path) -> Result<T>,
     ) -> Result<(T, bool)> {
         sqlite::read(root, operation)
+    }
+
+    /// Run `operation` on `scribe.db` under `self.root` using the context's
+    /// reader mode: `cw-sqlite`'s sidecar-free snapshot reader when opened via
+    /// [`crate::Store::read_snapshot`], or the standard reader otherwise.
+    pub(crate) fn read_with<T: Default>(
+        &self,
+        operation: impl FnOnce(&Conn, u32, &Path) -> Result<T>,
+    ) -> Result<(T, bool)> {
+        if self.snapshot {
+            sqlite::read_snapshot(self.root, self.lock_wait, operation)
+        } else {
+            sqlite::read(self.root, operation)
+        }
     }
 
     pub(crate) fn root_exists(&self) -> Result<bool> {
@@ -187,7 +212,7 @@ impl<'s> ReadContext<'s> {
         if !self.root_exists()? {
             return Ok(None);
         }
-        let found = document::read(self.root, operation)?;
+        let found = document::read_with(*self, operation)?;
         if found.is_some() {
             self.check_stamp()?;
         }

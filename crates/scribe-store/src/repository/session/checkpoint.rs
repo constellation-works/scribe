@@ -75,8 +75,8 @@ pub(crate) fn checkpoint_files(root: &Path) -> Result<Vec<(SessionId, PathBuf)>>
 
 /// The rebuild checkpoint of `id`, read-only; `None` when the sessions are
 /// still files or there is none.
-pub(crate) fn read_checkpoint(root: &Path, id: &SessionId) -> Result<Option<String>> {
-    let (found, _) = ReadContext::read_database(root, |conn, version, path| {
+pub(crate) fn read_checkpoint(context: ReadContext<'_>, id: &SessionId) -> Result<Option<String>> {
+    let (found, _) = context.read_with(|conn, version, path| {
         if !super::moved(conn, version).map_err(|error| db_error("read", path, error))? {
             return Ok(None);
         }
