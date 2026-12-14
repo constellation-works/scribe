@@ -50,6 +50,10 @@ serde_json = "1"
 # The cite's prompt_sha256 (docs/design/0-scribe/2_design.md §4.1). RustCrypto,
 # MIT or Apache-2.0; no default features beyond std.
 sha2 = "0.11"
+# Release checksum signature verification in `scribe update`: RSA PKCS#1 v1.5
+# over SHA-256, the scheme the release workflow signs with (RELEASING.md).
+# RustCrypto, MIT or Apache-2.0.
+rsa = { version = "0.10.0", features = ["pkcs1v15"] }
 tempfile = "3"
 thiserror = "2"
 time = { version = "0.3", features = ["formatting", "macros", "parsing", "serde"] }

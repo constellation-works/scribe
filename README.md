@@ -57,7 +57,7 @@ To mark a sentence or catalog a session in chat, install the Claude Code, Codex 
 <details>
 <summary>Install without npm</summary>
 
-The checksum installer requires `curl`, Perl, and either `sha256sum` or `shasum` (`shasum -a 256`).
+The checksum installer requires `curl`, `openssl`, Perl, and either `sha256sum` or `shasum` (`shasum -a 256`).
 
 ```sh
 (
@@ -82,7 +82,7 @@ The checksum installer requires `curl`, Perl, and either `sha256sum` or `shasum`
 
 Replace `vX.Y.Z` with a tag from [releases](https://github.com/constellation-works/scribe/releases) and run the block, then continue with `scribe init` above. Later releases install with `scribe update`. The block stages the installer and checksum in a private temporary directory and removes it on exit, leaving your current directory untouched.
 
-The checksum comes from the same release as the installer: it detects corruption but does not independently authenticate a compromised release. The [installer](install.sh) checks the binary's SHA-256 before replacing anything, then installs `scribe` to `~/.cargo/bin` (or `SCRIBE_INSTALL_DIR`, put on `PATH`). Both keep a persistent `.scribe-install.lock` beside the install receipt, so that directory must be writable by you; its parent need not be ([update guide](docs/guide/update.md#checksum-installer-and-locks)).
+The checksum comes from the same release as the installer: it detects corruption but does not independently authenticate a compromised release. The [installer](install.sh) verifies the release's signed checksum list (`scribe-checksums.txt.sig`, key `release-signing.pub`) with `openssl` before trusting the binary's SHA-256, and checks that digest before replacing anything, then installs `scribe` to `~/.cargo/bin` (or `SCRIBE_INSTALL_DIR`, put on `PATH`). Both keep a persistent `.scribe-install.lock` beside the install receipt, so that directory must be writable by you; its parent need not be ([update guide](docs/guide/update.md#checksum-installer-and-locks)).
 
 To build from a checkout instead, run `make install` with Rust at or above `rust-version` in [Cargo.toml](Cargo.toml). It copies `scribe` to `~/.cargo/bin`. `scribe update` does not replace a binary `make install` built: it prints the commands to install a release instead.
 

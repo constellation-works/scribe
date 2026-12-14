@@ -19,6 +19,21 @@ fixture=$(cd "$fixture" && pwd -P)
 mkdir "$fixture/bin" "$fixture/assets"
 cp "$artifact" "$artifact.sha256" "$fixture/assets/"
 
+# A throwaway signing pair for the signed checksum list: the installer
+# trusts this public half through its acknowledged override, and the fake
+# release below is signed with the private half.
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
+  -out "$fixture/signing-private.pem" 2>/dev/null
+openssl pkey -in "$fixture/signing-private.pem" -pubout \
+  -out "$fixture/signing-public.pem"
+printf '%s  %s\n' "$(cat "$artifact.sha256")" "$asset" \
+  >"$fixture/assets/scribe-checksums.txt"
+openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
+  -out "$fixture/assets/scribe-checksums.txt.sig" \
+  "$fixture/assets/scribe-checksums.txt"
+export SCRIBE_RELEASE_PUBLIC_KEY_FILE="$fixture/signing-public.pem"
+export SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1
+
 cat >"$fixture/bin/curl" <<'FETCH'
 #!/bin/sh
 set -eu
@@ -35,6 +50,9 @@ case "$url" in
             kill -TERM "$PPID"
             exit 0
         fi
+        cp "$FIXTURE_ASSETS/${url##*/}" "$output"
+        ;;
+    "$release/scribe-checksums.txt" | "$release/scribe-checksums.txt.sig")
         cp "$FIXTURE_ASSETS/${url##*/}" "$output"
         ;;
     *)
@@ -293,6 +311,19 @@ if PATH="$fixture/no-checksum-bin" /bin/sh install.sh "$version" \
 fi
 grep -F 'sha256sum or shasum is required' "$fixture/missing-checksum-error"
 cmp "$artifact" "$installed"
+
+# A checksum list whose signature does not verify must be refused before
+# replacing the previously installed binary.
+cp "$fixture/assets/scribe-checksums.txt.sig" "$fixture/saved-signature"
+printf 'X' | dd of="$fixture/assets/scribe-checksums.txt.sig" bs=1 seek=0 \
+  count=1 conv=notrunc 2>/dev/null
+if sh install.sh "$version" >"$fixture/signature-error" 2>&1; then
+  printf 'Installer accepted an invalid checksum signature\n' >&2
+  exit 1
+fi
+grep -F 'release checksum signature verification failed' "$fixture/signature-error"
+cmp "$artifact" "$installed"
+cp "$fixture/saved-signature" "$fixture/assets/scribe-checksums.txt.sig"
 
 # A bad download must fail before replacing the previously installed binary.
 printf 'damaged\n' >>"$fixture/assets/$asset"

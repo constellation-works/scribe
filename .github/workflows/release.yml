@@ -18,6 +18,7 @@ on:
       - 'install.sh'
       - 'README.md'
       - 'scripts/test-install.sh'
+      - 'release-signing.pub'
   workflow_dispatch:
   push:
     tags:
@@ -115,6 +116,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          SCRIBE_RELEASE_SIGNING_KEY_PEM: ${{ secrets.SCRIBE_RELEASE_SIGNING_KEY_PEM }}
         run: |
           set -euo pipefail
           if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
@@ -162,6 +164,30 @@ jobs:
             fi
             assets+=("$binary" "$checksum_file")
           done
+          # One signed checksum list for every payload asset, as Orbit
+          # publishes: sha256sum lines for install.sh and the four binaries.
+          # The per-file .sha256 sidecars above stay for existing consumers.
+          {
+            printf '%s  %s\n' "$(checksum_sha256 < install.sh)" "install.sh"
+            for target in "${targets[@]}"; do
+              printf '%s  %s\n' "$(checksum_sha256 < "dist/scribe-$target")" "scribe-$target"
+            done
+          } > dist/scribe-checksums.txt
+          test -s dist/scribe-checksums.txt
+          if [ -z "${SCRIBE_RELEASE_SIGNING_KEY_PEM:-}" ]; then
+            echo "SCRIBE_RELEASE_SIGNING_KEY_PEM must contain the private key matching release-signing.pub" >&2
+            exit 1
+          fi
+          test -s release-signing.pub
+          signing_key=$(mktemp)
+          trap 'rm -f "$notes_file" "$signing_key"' EXIT
+          printf '%s\n' "$SCRIBE_RELEASE_SIGNING_KEY_PEM" > "$signing_key"
+          chmod 600 "$signing_key"
+          openssl dgst -sha256 -sign "$signing_key" -out dist/scribe-checksums.txt.sig dist/scribe-checksums.txt
+          openssl dgst -sha256 -verify release-signing.pub -signature dist/scribe-checksums.txt.sig dist/scribe-checksums.txt
+          rm -f "$signing_key"
+          trap 'rm -f "$notes_file"' EXIT
+          assets+=(dist/scribe-checksums.txt dist/scribe-checksums.txt.sig)
           # Creation only. Never update a release or replace existing assets.
           tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
           if grep -Fxq "$GITHUB_REF_NAME" <<< "$tags"; then

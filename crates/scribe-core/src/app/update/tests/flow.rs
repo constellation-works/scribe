@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use super::signing::{TEST_SIGNING_PUB, sign_checksums};
 use crate::Provider;
 use crate::app::update::child::Supervised;
 use crate::app::update::flow::{
@@ -50,6 +51,8 @@ struct Fake {
     /// executable while the release downloads would.
     tamper: Option<PathBuf>,
     init_reply: Option<Result<String, String>>,
+    /// Serve a signature that does not verify over the checksum list.
+    sign_bad: bool,
     calls: RefCell<Vec<String>>,
 }
 
@@ -59,7 +62,7 @@ impl Fake {
     }
 
     /// Serve `binary` as the newest release for this platform, with a
-    /// sidecar holding `digest` or its real SHA-256.
+    /// signed checksum list holding `digest` or its real SHA-256.
     fn publish(mut self, binary: &[u8], digest: Option<&str>) -> Self {
         let asset = format!("scribe-{}", release::target().unwrap_or("none"));
         let digest = digest.map_or_else(|| crate::text::bytes_sha256(binary), str::to_owned);
@@ -71,6 +74,15 @@ impl Fake {
             format!("{asset}.sha256"),
             format!("{digest}\n").into_bytes(),
         );
+        let manifest = format!("{digest}  {asset}\n").into_bytes();
+        let mut signature = sign_checksums(&manifest);
+        if self.sign_bad && !signature.is_empty() {
+            signature[0] ^= 0xff;
+        }
+        self.files
+            .insert(String::from("scribe-checksums.txt"), manifest);
+        self.files
+            .insert(String::from("scribe-checksums.txt.sig"), signature);
         self.files.insert(asset, binary.to_vec());
         self
     }
@@ -83,6 +95,8 @@ impl Children for Fake {
         if let Some(path) = &self.tamper
             && !name.ends_with(".sha256")
             && name.starts_with("scribe-")
+            && name != "scribe-checksums.txt"
+            && name != "scribe-checksums.txt.sig"
         {
             std::fs::write(path, b"swapped binary").unwrap_or_else(|error| panic!("{error}"));
         }
@@ -268,6 +282,7 @@ fn run(
             version,
             check,
             target: Some(target),
+            signing_pub: Some(TEST_SIGNING_PUB),
         },
         |_| Ok(()),
     )
@@ -365,6 +380,31 @@ fn a_checksum_mismatch_replaces_nothing_and_converges_nothing() {
     );
 
     assert_eq!(code, "checksum_mismatch");
+    assert_eq!(
+        std::fs::read(&exe.resolved).ok(),
+        Some(b"old binary".to_vec())
+    );
+    assert!(!fake.calls().iter().any(|code| code.starts_with("init")));
+}
+
+#[test]
+fn a_bad_checksum_signature_replaces_nothing_and_converges_nothing() {
+    let host = Host::new();
+    let exe = host.installed("bin/scribe");
+    let project = host.project();
+    let fake = Fake {
+        sign_bad: true,
+        ..Fake::default()
+    }
+    .publish(b"new binary", None);
+
+    let (_, code) = message(
+        run(&host, &fake, &exe, Some(NEWEST), false, &project)
+            .err()
+            .unwrap_or_else(|| panic!("ran")),
+    );
+
+    assert_eq!(code, "checksum_signature_mismatch");
     assert_eq!(
         std::fs::read(&exe.resolved).ok(),
         Some(b"old binary".to_vec())

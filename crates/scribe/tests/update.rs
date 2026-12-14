@@ -26,6 +26,52 @@ use support::{BIN, Fixture, text};
 /// The release the fake GitHub serves as the newest.
 const NEWEST: &str = "9.9.9";
 
+/// A throwaway 2048-bit RSA keypair for release-signing integration tests only.
+/// Signs nothing real: `publish` signs the fake checksum list with the private
+/// half and `run` tells the test binary to trust the public half via the
+/// acknowledged override.
+const TEST_SIGNING_PUB: &str = "-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo+RE7esE+MXoqxkFRYDx
+39sNlXGjklqe3K7XoTTliOlidXsQqq5I5qKEAEGmX1yKgCJ1Xc05x7AQUji+hTYz
+/ZOxj15OuD5+0PjKmbgcQ+K7UbScBAHLqL0DD/D2gMqjBNfeMy0U7yPqfc8pIX3v
+mNCFYJyNK1agPVaxct+K/hBfGGs2m1QV9T1QzSWZvEO3ZdQJ8jIoS0WrwYbD59OI
+Wz3jRjxb6HuTTuDE5f0dcn2iGM17N/NWjmrZsAROdzdZz4CwyUKnzbKqH5viFm7N
+JezbIkJUPrzhBIx5p7r7d5t/gOUiLSgEeai3En4bpqTzq1+DbwyxjcIQ5Mu+qrmj
+LQIDAQAB
+-----END PUBLIC KEY-----
+";
+
+/// Private half of [`TEST_SIGNING_PUB`]. Test-only; never a release key.
+const TEST_SIGNING_KEY: &str = "-----BEGIN PRIVATE KEY-----
+MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCj5ETt6wT4xeir
+GQVFgPHf2w2VcaOSWp7crtehNOWI6WJ1exCqrkjmooQAQaZfXIqAInVdzTnHsBBS
+OL6FNjP9k7GPXk64Pn7Q+MqZuBxD4rtRtJwEAcuovQMP8PaAyqME194zLRTvI+p9
+zykhfe+Y0IVgnI0rVqA9VrFy34r+EF8YazabVBX1PVDNJZm8Q7dl1AnyMihLRavB
+hsPn04hbPeNGPFvoe5NO4MTl/R1yfaIYzXs381aOatmwBE53N1nPgLDJQqfNsqof
+m+IWbs0l7NsiQlQ+vOEEjHmnuvt3m3+A5SItKAR5qLcSfhumpPOrX4NvDLGNwhDk
+y76quaMtAgMBAAECggEAF72p5IMOcdENbreNpW9T2lcbhSH0jW9WIuaq8r28YFRa
+gGUm2WqswcgZ8gWQibDYmU4kjUV80Lnm61ov8xESf/Gkn32MTrEy4qefhZv/cDAI
+bYIJtaTi8RsMNgN0WdzAt6Njmys1JJ0hyz62mRTqn8rY/1E+O+BtDuWfh+Hs+vd9
+ccwGKbpASM/9jyK9/y1GGTcKmsj2SbaoXIoY3WTQopeI1Ff7Idg16q0swbr0c1xF
+yn8cWtpfTKH1MhwmX3OGd4Vzu3RGQBu5C9I++H6M1j8s7SbS9MPbtWnm9DIrvGbQ
+iG8rHJlTv7VJih2+H3nltfqFm0G+s4GUH4ZshpQpiwKBgQDk0TEEbcQA7exPKVYY
+fuzMuuT7txl87SiQEwZy8+tWqgNFfsW75+HPUtv/R9wt31dN2QT+aN4833KGae78
+dWngs5AM4DijnT0wLjc02KpEtPcy4+LwpOulN7bTgBWhzX312OiLMOj4ufKGUQNv
+q6QZUtrXEy58gobnWdKNC4yPOwKBgQC3XI7iHBPq7ueq+1jTH52q5NNd1q/1i73I
+LTpsZAaqKiOd2ZADlA3RxFvVOFBBh2ZsOl2czgnB0LKD8fsmhZ1CqfUp5+7v6gZf
+fQA8Ep8wmwakGHcknqmmAtuLbdkZeG3zmSL1/gAt34fGjbJ8DmsNgNbgU/UhGItv
+n82hEknAtwKBgQC5bspxk17vfeEu+gnayimvdJqTX3xZYHyp3bExQXlr/1WtYSJv
+uGioMrc095B44HGJFiHU5zmLTW4rfff+Qkzum7ZWqPNdrNTkkd+NhTTff2SBqmrE
+qHKLr04LstZVDQpSTVmPS7DRuSfRMCA/xHK1Tw8ok1Pt9X3MSV+3jC959wKBgBPm
+ptdhpsPD5D8Jgq1/a/RlW49+wqBK53E3f3TOMm77ndv/BgNtaUaQIkt1Djjegj5S
+42AmeKahiQ6LD/AxZk0a9zHyK1u8sa5hecoLV13GJaVfxmaiFdWfz8ZFSN/b00sy
+HrpGNCzGaw0gyfNu+S2BA1Fbq2pJKLEXzhCiVIDnAoGAeQNW9+RItuqOVrTle8iT
+WvR1DZoLkGnzDMn8x/dblpfpMdHRUTpQk/EJ3etgNJWmiRiwx3PwOBtQHFwpYGTK
+KnxzG5WRztYfX0kbvbw6+CaGXCDWpzv46JQTY+xYZdC9MWd3D7GMuTbHaJPGSbuP
+XL8QkDg4zwr0WBqXj98rqAc=
+-----END PRIVATE KEY-----
+";
+
 /// The release target of the platform the tests run on.
 fn target() -> &'static str {
     match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -46,6 +92,8 @@ fn sha256(bytes: &[u8]) -> String {
 fn fake_github(fx: &Fixture) -> OsString {
     let assets = fx.elsewhere("assets");
     std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(fx.elsewhere("signing-public.pem"), TEST_SIGNING_PUB).unwrap();
+    std::fs::write(fx.elsewhere("signing-private.pem"), TEST_SIGNING_KEY).unwrap();
     std::fs::write(
         assets.join("latest.json"),
         format!(r#"{{"tag_name":"v{NEWEST}"}}"#),
@@ -65,7 +113,8 @@ fn fake_github(fx: &Fixture) -> OsString {
 }
 
 /// Publish `binary` as the newest release's asset for this platform, with a
-/// sidecar holding `digest`, or its real SHA-256.
+/// signed `scribe-checksums.txt` + `scribe-checksums.txt.sig` holding `digest`
+/// (or its real SHA-256).
 fn publish(fx: &Fixture, binary: &[u8], digest: Option<&str>) {
     let assets = fx.elsewhere("assets");
     let asset = format!("scribe-{}", target());
@@ -76,6 +125,18 @@ fn publish(fx: &Fixture, binary: &[u8], digest: Option<&str>) {
         format!("{digest}\n"),
     )
     .unwrap();
+    let manifest_path = assets.join("scribe-checksums.txt");
+    let sig_path = assets.join("scribe-checksums.txt.sig");
+    std::fs::write(&manifest_path, format!("{digest}  {asset}\n")).unwrap();
+    let status = Command::new("openssl")
+        .args(["dgst", "-sha256", "-sign"])
+        .arg(fx.elsewhere("signing-private.pem"))
+        .arg("-out")
+        .arg(&sig_path)
+        .arg(&manifest_path)
+        .status()
+        .expect("openssl is required to sign the fixture checksum list");
+    assert!(status.success(), "openssl failed to sign checksum list");
 }
 
 /// A copy of the built binary at `path`, so an update replaces the copy;
@@ -106,15 +167,24 @@ fn project(fx: &Fixture) -> PathBuf {
 /// Run `exe` with `args` in the fixture's hermetic environment, plus a
 /// credential and a scribe override that no child may see.
 fn run(fx: &Fixture, exe: &Path, args: &[&str], path: &OsString) -> Output {
-    Command::new(exe)
+    let mut command = Command::new(exe);
+    command
         .args(args)
         .env_clear()
         .env("HOME", fx.home())
         .env("SCRIBE_ROOT", fx.root())
         .env("PATH", path)
-        .env("ANTHROPIC_API_KEY", "sk-must-not-reach-a-child")
-        .output()
-        .unwrap()
+        .env("ANTHROPIC_API_KEY", "sk-must-not-reach-a-child");
+    let signing_pub = fx.elsewhere("signing-public.pem");
+    if signing_pub.exists() {
+        command
+            .env("SCRIBE_RELEASE_PUBLIC_KEY_FILE", &signing_pub)
+            .env(
+                "SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE",
+                "1",
+            );
+    }
+    command.output().unwrap()
 }
 
 fn json(out: &Output) -> Value {
@@ -172,8 +242,8 @@ fn update_replaces_an_installer_binary_with_the_verified_release_and_converges_t
     let log = std::fs::read_to_string(fx.elsewhere("curl.log")).unwrap();
     assert_eq!(
         log.lines().count(),
-        3,
-        "one lookup, the sidecar, the binary:\n{log}"
+        4,
+        "one lookup, the checksum list, its signature, the binary:\n{log}"
     );
     for line in log.lines() {
         assert!(
@@ -184,7 +254,9 @@ fn update_replaces_an_installer_binary_with_the_verified_release_and_converges_t
     }
     let env = std::fs::read_to_string(fx.elsewhere("curl.env")).unwrap();
     assert!(
-        !env.contains("ANTHROPIC_API_KEY") && !env.contains("SCRIBE_ROOT"),
+        !env.contains("ANTHROPIC_API_KEY")
+            && !env.contains("SCRIBE_ROOT")
+            && !env.contains("SCRIBE_RELEASE_PUBLIC_KEY_FILE"),
         "a credential or scribe override reached curl:\n{env}"
     );
     let mut left: Vec<_> = std::fs::read_dir(exe.parent().unwrap())
@@ -217,6 +289,64 @@ fn a_checksum_mismatch_replaces_nothing() {
     assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
     assert!(
         text(&out.stderr).contains("does not match its published SHA-256"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
+}
+
+#[test]
+fn a_bad_checksum_signature_replaces_nothing() {
+    let fx = Fixture::new();
+    let path = fake_github(&fx);
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let project = project(&fx);
+    publish(&fx, b"#!/bin/sh\nexit 0\n", None);
+    let sig_path = fx.elsewhere("assets/scribe-checksums.txt.sig");
+    let mut sig = std::fs::read(&sig_path).unwrap();
+    sig[0] ^= 0xff;
+    std::fs::write(&sig_path, sig).unwrap();
+
+    let out = run(
+        &fx,
+        &exe,
+        &["update", "--target", project.to_str().unwrap()],
+        &path,
+    );
+
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    assert!(
+        text(&out.stderr).contains("signature"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
+}
+
+#[test]
+fn a_release_key_override_without_acknowledgement_is_refused() {
+    let fx = Fixture::new();
+    let path = fake_github(&fx);
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let project = project(&fx);
+    publish(&fx, b"#!/bin/sh\nexit 0\n", None);
+
+    let out = Command::new(&exe)
+        .args(["update", "--target", project.to_str().unwrap()])
+        .env_clear()
+        .env("HOME", fx.home())
+        .env("SCRIBE_ROOT", fx.root())
+        .env("PATH", &path)
+        .env(
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE",
+            fx.elsewhere("signing-public.pem"),
+        )
+        .output()
+        .unwrap();
+
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    assert!(
+        text(&out.stderr).contains("SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1"),
         "{}",
         text(&out.stderr)
     );
