@@ -643,3 +643,151 @@ fn a_version_that_is_not_a_release_is_a_usage_error() {
     let fx = Fixture::new();
     fx.check(&["--version", "latest"], support::command::Exit::Code(2));
 }
+
+fn first_code_span(text: &str) -> &str {
+    let start = text.find('`').unwrap();
+    let rest = &text[start..];
+    let fence_len = rest.bytes().take_while(|byte| *byte == b'`').count();
+    let fence = &rest[..fence_len];
+    let after_open = &rest[fence_len..];
+    let close = after_open.find(fence).unwrap();
+    let inner = &after_open[..close];
+    if fence_len > 1 {
+        inner
+            .strip_prefix(' ')
+            .and_then(|trimmed| trimmed.strip_suffix(' '))
+            .unwrap_or(inner)
+    } else {
+        inner
+    }
+}
+
+#[test]
+fn init_convergence_failure_quotes_awkward_executable_and_target_paths() {
+    let fx = Fixture::new();
+    let marker = fx.elsewhere("side-effect");
+    let exe = install_copy(&fx.elsewhere("install's dir/scribe"), true);
+    let project_name = format!(
+        "it's \"proj\" $(touch {}) `touch {}`; | cat",
+        marker.display(),
+        marker.display()
+    );
+    let project = fx.elsewhere(&project_name);
+    fx.create_private_dir_all(&project.join(".claude"));
+    std::fs::write(project.join(".claude/scribe-init.json"), "{}").unwrap();
+    let canonical_project = std::fs::canonicalize(&project).unwrap();
+    let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+
+    let out = run(
+        &fx,
+        &exe,
+        &[
+            "update",
+            "--version",
+            env!("CARGO_PKG_VERSION"),
+            "--target",
+            project.to_str().unwrap(),
+        ],
+        &path,
+    );
+
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let stderr = text(&out.stderr);
+    assert!(stderr.contains("invalid installation receipt"), "{stderr}");
+    assert!(
+        !stderr.contains(&format!("--target {} ", canonical_project.display()))
+            && !stderr.contains(&format!("--target {}`", canonical_project.display())),
+        "unquoted target path appeared in stderr: {stderr}"
+    );
+    assert!(!marker.exists(), "update triggered shell punctuation");
+
+    let rerun = first_code_span(&stderr);
+    let argv_log = fx.elsewhere("rerun-argv.bin");
+    std::fs::write(
+        &exe,
+        format!(
+            "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\0' \"$arg\"; done > '{}'\n",
+            argv_log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    for shell in ["/bin/sh", "/bin/dash"]
+        .into_iter()
+        .filter(|path| Path::new(path).is_file())
+    {
+        let _ = std::fs::remove_file(&argv_log);
+        let shell_out = Command::new(shell)
+            .args(["-c", rerun])
+            .env("HOME", fx.home())
+            .output()
+            .unwrap();
+        assert!(
+            shell_out.status.success(),
+            "{shell} rerun command failed: {rerun}\n{}",
+            text(&shell_out.stderr)
+        );
+        let recorded = std::fs::read(&argv_log).unwrap();
+        let args: Vec<&str> = recorded
+            .split(|byte| *byte == 0)
+            .filter(|slice| !slice.is_empty())
+            .map(|slice| std::str::from_utf8(slice).unwrap())
+            .collect();
+        assert_eq!(
+            args,
+            vec![
+                "--provider",
+                "claude-code",
+                "init",
+                "--target",
+                canonical_project.to_str().unwrap(),
+            ],
+            "{shell} rerun command did not keep target path literal: {rerun}"
+        );
+    }
+    assert!(
+        !marker.exists(),
+        "rerun command triggered shell punctuation"
+    );
+}
+
+#[test]
+fn init_convergence_failure_avoids_runnable_command_for_control_character_paths() {
+    let fx = Fixture::new();
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let project = fx.elsewhere("line1\nline2");
+    fx.create_private_dir_all(&project.join(".claude"));
+    std::fs::write(project.join(".claude/scribe-init.json"), "{}").unwrap();
+    let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+
+    let out = run(
+        &fx,
+        &exe,
+        &[
+            "update",
+            "--version",
+            env!("CARGO_PKG_VERSION"),
+            "--target",
+            project.to_str().unwrap(),
+        ],
+        &path,
+    );
+
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let stderr = text(&out.stderr);
+    assert!(stderr.contains("invalid installation receipt"), "{stderr}");
+    assert_eq!(
+        first_code_span(&stderr),
+        "scribe --provider claude-code init --target .",
+        "expected safe directory-relative guidance as the only runnable command: {stderr}"
+    );
+    assert!(
+        !stderr.contains("$'") && !stderr.contains("line1\nline2"),
+        "raw control-character path or non-POSIX quoting leaked into stderr: {stderr}"
+    );
+    assert!(
+        !stderr.contains("--target /") && !stderr.contains("--target '"),
+        "control-character target path was rendered into a runnable command: {stderr}"
+    );
+}

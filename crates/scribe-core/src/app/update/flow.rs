@@ -517,20 +517,59 @@ pub(super) fn replace_after_check(
     })
 }
 
-/// `path` as one shell word: as is when it holds only characters a shell never
-/// splits or expands, otherwise in single quotes with each `'` closed, escaped
-/// and reopened.
-fn shell_word(path: &Path) -> String {
-    let text = path.to_string_lossy();
+/// `path` as one portable POSIX shell word when it is valid UTF-8 and free of
+/// control characters: as is when it holds only characters a shell never splits
+/// or expands, or in POSIX single quotes otherwise, with each `'` closed,
+/// escaped and reopened. Returns `None` for non-UTF-8 paths or paths containing
+/// control characters so callers fall back to non-runnable guidance instead of
+/// emitting shell-specific quoting such as ANSI-C `$'...'`.
+pub(super) fn shell_word(path: &Path) -> Option<String> {
+    let text = path.to_str()?;
+    if text.chars().any(char::is_control) {
+        return None;
+    }
     let plain = !text.is_empty()
         && text
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch));
     if plain {
-        text.into_owned()
-    } else {
-        format!("'{}'", text.replace('\'', "'\\''"))
+        return Some(text.to_owned());
     }
+    Some(format!("'{}'", text.replace('\'', "'\\''")))
+}
+
+/// The follow-up `scribe update` step for `target`: a copy-pasteable command
+/// when `target` can be quoted portably in POSIX `sh`, or directory-relative
+/// guidance otherwise.
+fn rerun_update_step(release: Version, target: &Path) -> String {
+    match shell_word(target) {
+        Some(target_word) => code_span(&format!(
+            "scribe update --version {release} --target {target_word}"
+        )),
+        None => format!(
+            "change to the project directory and run `scribe update --version {release} --target .`"
+        ),
+    }
+}
+
+/// Wrap a rendered shell command in backticks, choosing a longer fence when the
+/// command itself contains a backtick so the span stays intact.
+fn code_span(command: &str) -> String {
+    if !command.contains('`') {
+        return format!("`{command}`");
+    }
+    let mut longest = 0_usize;
+    let mut current = 0_usize;
+    for byte in command.bytes() {
+        if byte == b'`' {
+            current += 1;
+            longest = longest.max(current);
+        } else {
+            current = 0;
+        }
+    }
+    let fence = "`".repeat(longest + 1);
+    format!("{fence} {command} {fence}")
 }
 
 /// The command that upgrades the npm package to `release`.
@@ -571,22 +610,19 @@ fn npm_upgrade(
     target: &Path,
 ) -> Result<(), CommandError> {
     let command = npm_command(release);
-    let then = format!(
-        "scribe update --version {release} --target {}",
-        shell_word(target)
-    );
+    let then = rerun_update_step(release, target);
     children
         .npm_install(&format!("{NPM_PACKAGE}@{release}"))
         .map_err(|error| match error {
             ChildError::Missing(_) => CommandError::Update {
                 code: "npm_required",
                 message: format!(
-                    "npm owns {}, and npm is not executable on PATH; run `{command}`, then `{then}`",
+                    "npm owns {}, and npm is not executable on PATH; run `{command}`, then {then}",
                     executable.display()
                 ),
             },
             ChildError::Failed(_) => failed(format!(
-                "`{command}` {}; run it yourself, then `{then}`",
+                "`{command}` {}; run it yourself, then {then}",
                 error.said()
             )),
         })?;
@@ -601,7 +637,7 @@ fn npm_upgrade(
             return Err(CommandError::Update {
                 code: "npm_binary_unusable",
                 message: format!(
-                    "`{command}` upgraded the package to {release}, but the native binary at {} cannot be read as a regular file and is unusable; no projects were converged. Repair or reinstall the npm package, then `{then}`",
+                    "`{command}` upgraded the package to {release}, but the native binary at {} cannot be read as a regular file and is unusable; no projects were converged. Repair or reinstall the npm package, then {then}",
                     executable.display()
                 ),
             });
@@ -620,20 +656,35 @@ fn npm_upgrade(
         if let Some(error) = non_utf8_npm_recovery(package_dir, target, release) {
             return Err(error);
         }
-        let shim = shell_word(&package_dir.join("bin").join("scribe.js"));
-        let via_shim = format!(
-            "{NPM_RECOVERY_ENV} node {shim} update --version {release} --target {}",
-            shell_word(target)
-        );
-        let then = format!(
-            "{} update --version {release} --target {}",
+        let (via_shim_step, then_step) = match (
+            shell_word(&package_dir.join("bin").join("scribe.js")),
             shell_word(executable),
-            shell_word(target)
-        );
+            shell_word(target),
+        ) {
+            (Some(shim), Some(exe_word), Some(target_word)) => (
+                format!(
+                    "Run {}",
+                    code_span(&format!(
+                        "{NPM_RECOVERY_ENV} node {shim} update --version {release} --target {target_word}"
+                    ))
+                ),
+                code_span(&format!(
+                    "{exe_word} update --version {release} --target {target_word}"
+                )),
+            ),
+            _ => (
+                format!(
+                    "Change to the project directory and run `{NPM_RECOVERY_ENV} node <package-dir>/bin/scribe.js update --version {release} --target .`"
+                ),
+                format!(
+                    "change to the project directory and run `<scribe-binary> update --version {release} --target .`"
+                ),
+            ),
+        };
         return Err(CommandError::Update {
             code: "npm_binary_missing",
             message: format!(
-                "`{command}` upgraded the package at {} to {release}, but npm did not run its postinstall (npm 12 blocks install scripts unless approved, and `ignore-scripts` skips them), so there is no native binary at {} and no project hook can run it yet. Run `{via_shim}`: this package's own `scribe` command downloads and verifies the binary on its first run, then converges the projects, and npm's script policy stays as it is; the `env -u` prefix clears the wrapper's `SCRIBE_BINARY` and `SCRIBE_SKIP_DOWNLOAD` for this command only, since a nonempty `SCRIBE_BINARY` would otherwise run another binary and `SCRIBE_SKIP_DOWNLOAD=1` would otherwise skip the download. Approve the postinstall instead only when `npm config get ignore-scripts` prints `false`: while `ignore-scripts` is set, npm overrides `allow-scripts` and the approval runs nothing, without a warning. Then run `npm install -g --allow-scripts={NPM_PACKAGE} {NPM_PACKAGE}@{release}`, then `{then}`",
+                "`{command}` upgraded the package at {} to {release}, but npm did not run its postinstall (npm 12 blocks install scripts unless approved, and `ignore-scripts` skips them), so there is no native binary at {} and no project hook can run it yet. {via_shim_step}: this package's own `scribe` command downloads and verifies the binary on its first run, then converges the projects, and npm's script policy stays as it is; the `env -u` prefix clears the wrapper's `SCRIBE_BINARY` and `SCRIBE_SKIP_DOWNLOAD` for this command only, since a nonempty `SCRIBE_BINARY` would otherwise run another binary and `SCRIBE_SKIP_DOWNLOAD=1` would otherwise skip the download. Approve the postinstall instead only when `npm config get ignore-scripts` prints `false`: while `ignore-scripts` is set, npm overrides `allow-scripts` and the approval runs nothing, without a warning. Then run `npm install -g --allow-scripts={NPM_PACKAGE} {NPM_PACKAGE}@{release}`, then {then_step}",
                 package_dir.display(),
                 executable.display()
             ),
@@ -643,7 +694,7 @@ fn npm_upgrade(
         return Err(CommandError::Update {
             code: "npm_not_upgraded",
             message: format!(
-                "`{command}` ran, but the package at {} was not upgraded to {release}: the npm on PATH installs into another prefix (another Node version, or a project-local or npx copy of scribe ran). Run `{command}` with the npm of the Node that installed {}, then `{then}`",
+                "`{command}` ran, but the package at {} was not upgraded to {release}: the npm on PATH installs into another prefix (another Node version, or a project-local or npx copy of scribe ran). Run `{command}` with the npm of the Node that installed {}, then {then}",
                 package
                     .manifest
                     .parent()
@@ -664,26 +715,45 @@ fn converge(
     executable: &Path,
     project: &Project,
 ) -> Result<bool, CommandError> {
-    let command = format!(
-        "{} --provider {} init --target {}",
-        executable.display(),
-        project.provider,
-        project.target.display()
-    );
+    let command = match (shell_word(executable), shell_word(&project.target)) {
+        (Some(exe_word), Some(target_word)) => Some(code_span(&format!(
+            "{exe_word} --provider {} init --target {target_word}",
+            project.provider
+        ))),
+        _ => None,
+    };
     let stdout = children
         .init(executable, project.provider, &project.target)
-        .map_err(|error| {
-            failed(format!(
-                "`{command}` {}; resolve it, then rerun it or scribe update",
+        .map_err(|error| match &command {
+            Some(command) => failed(format!(
+                "{command} {}; resolve it, then rerun it or scribe update",
                 error.said()
-            ))
+            )),
+            None => failed(format!(
+                "{} init for the target project {}; resolve it, then change to the project directory and rerun `scribe --provider {} init --target .` (or `scribe update`) with the updated binary",
+                project.provider,
+                error.said(),
+                project.provider
+            )),
         })?;
-    let report: serde_json::Value = serde_json::from_slice(&stdout)
-        .map_err(|_| failed(format!("`{command}` did not print its JSON report")))?;
+    let report: serde_json::Value =
+        serde_json::from_slice(&stdout).map_err(|_| match &command {
+            Some(command) => failed(format!("{command} did not print its JSON report")),
+            None => failed(format!(
+                "{} init for the target project did not print its JSON report",
+                project.provider
+            )),
+        })?;
     report
         .get("changed")
         .and_then(serde_json::Value::as_bool)
-        .ok_or_else(|| failed(format!("`{command}` printed no `changed` in its report")))
+        .ok_or_else(|| match &command {
+            Some(command) => failed(format!("{command} printed no `changed` in its report")),
+            None => failed(format!(
+                "{} init for the target project printed no `changed` in its report",
+                project.provider
+            )),
+        })
 }
 
 /// The commands that install `release` over `executable` by hand, for when
@@ -692,11 +762,14 @@ fn converge(
 fn by_hand(release: Version, executable: &Path, target: &Path) -> String {
     let dir = executable
         .parent()
-        .map_or_else(|| String::from("<dir>"), shell_word);
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .and_then(shell_word)
+        .unwrap_or_else(|| String::from("<dir>"));
+    let tag = release.tag();
+    let install = code_span(&format!("SCRIBE_INSTALL_DIR={dir} sh install.sh {tag}"));
+    let rerun = rerun_update_step(release, target);
     format!(
-        "To install it by hand, download install.sh and install.sh.sha256 from https://github.com/constellation-works/scribe/releases/tag/{tag}, check the SHA-256 and run `SCRIBE_INSTALL_DIR={dir} sh install.sh {tag}` (or `npm install -g {NPM_PACKAGE}@{release}`), then `scribe update --version {release} --target {}`.",
-        shell_word(target),
-        tag = release.tag(),
+        "To install it by hand, download install.sh and install.sh.sha256 from https://github.com/constellation-works/scribe/releases/tag/{tag}, check the SHA-256 and run {install} (or `npm install -g {NPM_PACKAGE}@{release}`), then {rerun}."
     )
 }
 

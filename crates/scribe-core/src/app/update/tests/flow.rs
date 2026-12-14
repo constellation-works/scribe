@@ -16,7 +16,8 @@ use super::signing::{TEST_SIGNING_PUB, sign_checksums};
 use crate::Provider;
 use crate::app::update::child::Supervised;
 use crate::app::update::flow::{
-    ChildError, Children, Executable, Fetch, Request, replace_after_check, take_legacy_lock, update,
+    ChildError, Children, Executable, Fetch, Request, replace_after_check, shell_word,
+    take_legacy_lock, update,
 };
 use crate::app::update::release::{self, Version};
 use crate::app::update::{BinaryStatus, Channel, ProjectStatus};
@@ -244,20 +245,6 @@ impl Host {
 
     fn ctx(&self) -> Context {
         Context::at(self.path("root"), None)
-    }
-}
-
-/// `path` as one POSIX shell word, quoted as the recovery message quotes it.
-fn shell_word(path: &Path) -> String {
-    let text = path.to_string_lossy();
-    let plain = !text.is_empty()
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch));
-    if plain {
-        text.into_owned()
-    } else {
-        format!("'{}'", text.replace('\'', "'\\''"))
     }
 }
 
@@ -519,8 +506,8 @@ fn assert_npm_block_reports_the_shim_recovery(host: &Host) {
     assert!(text.contains("postinstall"), "{text}");
     assert!(!text.contains("another prefix"), "{text}");
     let package = std::fs::canonicalize(host.path(NPM_PACKAGE_DIR)).unwrap();
-    let shim = shell_word(&package.join("bin/scribe.js"));
-    let target = shell_word(&project);
+    let shim = shell_word(&package.join("bin/scribe.js")).unwrap();
+    let target = shell_word(&project).unwrap();
     assert!(
         text.contains(&format!(
             "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node {shim} update --version {NEWEST} --target {target}`"
@@ -1084,7 +1071,7 @@ fn without_npm_the_exact_commands_are_reported() {
     assert!(
         text.contains(&format!(
             "`scribe update --version {NEWEST} --target {}`",
-            shell_word(&project)
+            shell_word(&project).unwrap()
         )),
         "{text}"
     );
@@ -1173,4 +1160,409 @@ fn the_real_adapter_refuses_to_run_a_test_harness_as_the_new_binary() {
         Err(ChildError::Missing(program)) => panic!("missing {program}"),
         Ok(_) => panic!("the harness ran"),
     }
+}
+
+/// Extract the first inline backtick code span from `text`, handling both
+/// single-backtick spans and multi-backtick padded spans.
+fn first_code_span(text: &str) -> &str {
+    let start = text.find('`').unwrap();
+    let rest = &text[start..];
+    let fence_len = rest.bytes().take_while(|byte| *byte == b'`').count();
+    let fence = &rest[..fence_len];
+    let after_open = &rest[fence_len..];
+    let close = after_open.find(fence).unwrap();
+    let inner = &after_open[..close];
+    if fence_len > 1 {
+        inner
+            .strip_prefix(' ')
+            .and_then(|trimmed| trimmed.strip_suffix(' '))
+            .unwrap_or(inner)
+    } else {
+        inner
+    }
+}
+
+#[cfg(unix)]
+fn posix_shells() -> Vec<&'static str> {
+    ["/bin/sh", "/bin/dash"]
+        .into_iter()
+        .filter(|shell| Path::new(shell).is_file())
+        .collect()
+}
+
+#[test]
+fn shell_word_keeps_normal_and_punctuated_paths_literal() {
+    let host = Host::new();
+    let marker = host.path("side-effect");
+    let plain = "/usr/local/bin/scribe_0.5-1.0";
+    assert_eq!(shell_word(Path::new(plain)).as_deref(), Some(plain));
+    assert_eq!(shell_word(Path::new("")).as_deref(), Some("''"));
+
+    let printable_cases = [
+        String::from("/tmp/my project/dir"),
+        String::from("/tmp/it's a dir"),
+        String::from("/tmp/project \"quoted\""),
+        format!("/tmp/$(touch {})", marker.display()),
+        format!("/tmp/`touch {}`", marker.display()),
+        format!("/tmp/a; touch {} | cat & echo done", marker.display()),
+        String::from("/tmp/back\\slash and ~tilde $HOME *glob"),
+    ];
+    for raw in &printable_cases {
+        let rendered = shell_word(Path::new(raw))
+            .unwrap_or_else(|| panic!("expected portable shell word for {raw:?}"));
+        assert!(
+            !rendered.chars().any(char::is_control),
+            "control char leaked into shell word for {raw:?}: {rendered:?}"
+        );
+        assert!(
+            !rendered.contains("$'"),
+            "non-POSIX ANSI-C quoting used for {raw:?}: {rendered:?}"
+        );
+        #[cfg(unix)]
+        for shell in posix_shells() {
+            let script = format!("printf '%s' {rendered}");
+            let output = std::process::Command::new(shell)
+                .args(["-c", &script])
+                .env("HOME", host.dir.path())
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{shell} failed for {raw:?} -> {rendered:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(
+                String::from_utf8(output.stdout).unwrap(),
+                *raw,
+                "{shell} did not round-trip literally: {rendered:?}"
+            );
+        }
+    }
+
+    let control_cases = [
+        String::from("/tmp/line1\nline2"),
+        String::from("/tmp/line1\r\tline2"),
+        String::from("/tmp/esc\x1b[31mred\x1b7"),
+        format!("/tmp/line1\n'$(touch {})'\r`echo hi`", marker.display()),
+        String::from("'\n'"),
+    ];
+    for raw in &control_cases {
+        assert_eq!(
+            shell_word(Path::new(raw)),
+            None,
+            "control-character path must not render as a shell word: {raw:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let non_utf8 = Path::new(OsStr::from_bytes(b"/tmp/non-utf8-\xff-dir"));
+        assert_eq!(shell_word(non_utf8), None);
+    }
+
+    assert!(!marker.exists(), "shell punctuation triggered a command");
+}
+
+#[test]
+fn converge_failures_quote_executable_and_target_paths_literally() {
+    let host = Host::new();
+    let marker = host.path("marker");
+    let exe_rel = "bin dir's \"v1\"/scribe";
+    let exe = host.installed(exe_rel);
+    let running = env!("CARGO_PKG_VERSION");
+
+    let target_names = [
+        String::from("my project"),
+        String::from("it's a project"),
+        String::from("project \"quoted\""),
+        format!("dir $(touch {}); echo extra | cat &", marker.display()),
+        format!("dir `touch {}`", marker.display()),
+    ];
+
+    for (index, name) in target_names.iter().enumerate() {
+        let project_dir = host.path(&format!("cases/{index}/{name}"));
+        std::fs::create_dir_all(project_dir.join(".claude")).unwrap();
+        std::fs::write(project_dir.join(".claude/scribe-init.json"), b"{}").unwrap();
+        let canonical_target = std::fs::canonicalize(&project_dir).unwrap();
+
+        let replies = [
+            Err(String::from("invalid installation receipt")),
+            Ok(String::from("not json")),
+            Ok(String::from("{}")),
+        ];
+        for reply in replies {
+            let fake = Fake {
+                init_reply: Some(reply),
+                ..Fake::default()
+            };
+            let (text, code) = message(
+                run(&host, &fake, &exe, Some(running), false, &canonical_target)
+                    .err()
+                    .unwrap_or_else(|| panic!("expected converge error")),
+            );
+            assert_eq!(code, "update_failed");
+            let expected_cmd = format!(
+                "{} --provider claude-code init --target {}",
+                shell_word(&exe.invoked).unwrap(),
+                shell_word(&canonical_target).unwrap()
+            );
+            assert_eq!(
+                first_code_span(&text),
+                expected_cmd,
+                "rendered command did not match quoted form: {text}"
+            );
+            assert!(
+                !first_code_span(&text).chars().any(char::is_control),
+                "control character appeared inside rendered command: {text}"
+            );
+            assert!(
+                !text.contains("$'"),
+                "non-POSIX quoting appeared in rendered guidance: {text}"
+            );
+            assert!(
+                !text.contains(&format!("--target {} ", canonical_target.display()))
+                    && !text.contains(&format!("--target {}`", canonical_target.display())),
+                "unquoted target appeared in rendered guidance: {text}"
+            );
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+
+            let fake = Fake {
+                init_reply: Some(Err(String::from("invalid installation receipt"))),
+                ..Fake::default()
+            };
+            let (text, _) = message(
+                run(&host, &fake, &exe, Some(running), false, &canonical_target)
+                    .err()
+                    .unwrap_or_else(|| panic!("expected converge error")),
+            );
+            let rerun = first_code_span(&text);
+            let argv_log = host.path(&format!("argv-{index}.bin"));
+            std::fs::write(
+                &exe.invoked,
+                format!(
+                    "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\0' \"$arg\"; done > '{}'\n",
+                    argv_log.display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&exe.invoked, std::fs::Permissions::from_mode(0o755)).unwrap();
+            for shell in posix_shells() {
+                let _ = std::fs::remove_file(&argv_log);
+                let output = std::process::Command::new(shell)
+                    .args(["-c", rerun])
+                    .env("HOME", host.dir.path())
+                    .output()
+                    .unwrap();
+                assert!(
+                    output.status.success(),
+                    "{shell} rerun failed for {name:?}: {rerun}\n{}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                let recorded = std::fs::read(&argv_log).unwrap();
+                let args: Vec<&str> = recorded
+                    .split(|byte| *byte == 0)
+                    .filter(|slice| !slice.is_empty())
+                    .map(|slice| std::str::from_utf8(slice).unwrap())
+                    .collect();
+                assert_eq!(
+                    args,
+                    vec![
+                        "--provider",
+                        "claude-code",
+                        "init",
+                        "--target",
+                        canonical_target.to_str().unwrap(),
+                    ],
+                    "{shell} rerun command did not preserve literal argv for {name:?}: {rerun}"
+                );
+            }
+        }
+    }
+    assert!(
+        !marker.exists(),
+        "rerun commands executed shell punctuation"
+    );
+}
+
+#[test]
+fn converge_failures_omit_path_commands_for_control_character_paths() {
+    let host = Host::new();
+    let exe = host.installed("bin/scribe");
+    let running = env!("CARGO_PKG_VERSION");
+    let project_dir = host.path("control/line1\nline2");
+    std::fs::create_dir_all(project_dir.join(".claude")).unwrap();
+    std::fs::write(project_dir.join(".claude/scribe-init.json"), b"{}").unwrap();
+    let canonical_target = std::fs::canonicalize(&project_dir).unwrap();
+
+    for reply in [
+        Err(String::from("invalid installation receipt")),
+        Ok(String::from("not json")),
+        Ok(String::from("{}")),
+    ] {
+        let fake = Fake {
+            init_reply: Some(reply),
+            ..Fake::default()
+        };
+        let (text, code) = message(
+            run(&host, &fake, &exe, Some(running), false, &canonical_target)
+                .err()
+                .unwrap_or_else(|| panic!("expected converge error")),
+        );
+        assert_eq!(code, "update_failed");
+        assert!(
+            !text.contains("$'"),
+            "non-POSIX ANSI-C quoting appeared for control-char path: {text}"
+        );
+        assert!(
+            !text.contains("line1\nline2") && !text.contains("line1\\nline2"),
+            "control-character path was embedded in guidance: {text}"
+        );
+        assert!(
+            text.contains("claude-code init for the target project"),
+            "expected safe non-path guidance: {text}"
+        );
+    }
+
+    let fake = Fake {
+        init_reply: Some(Err(String::from("invalid installation receipt"))),
+        ..Fake::default()
+    };
+    let (text, _) = message(
+        run(&host, &fake, &exe, Some(running), false, &canonical_target)
+            .err()
+            .unwrap(),
+    );
+    assert!(
+        text.contains("`scribe --provider claude-code init --target .`"),
+        "expected directory-relative fallback command: {text}"
+    );
+}
+
+#[test]
+fn unowned_manual_guidance_quotes_executable_dir_and_target_paths() {
+    let host = Host::new();
+    let bin_path = host.write("dir's `tick` $(echo x)/scribe", b"custom build");
+    let exe = Host::executable(bin_path);
+    let target_dir = host.path("proj's `tick` ; | $(echo y)");
+    std::fs::create_dir_all(target_dir.join(".claude")).unwrap();
+    std::fs::write(target_dir.join(".claude/scribe-init.json"), b"{}").unwrap();
+    let canonical_target = std::fs::canonicalize(&target_dir).unwrap();
+    let canonical_bin_dir = exe.resolved.parent().unwrap();
+
+    let (text, code) = message(
+        run(
+            &host,
+            &Fake::default(),
+            &exe,
+            Some(NEWEST),
+            false,
+            &canonical_target,
+        )
+        .err()
+        .unwrap_or_else(|| panic!("expected binary_unowned")),
+    );
+
+    assert_eq!(code, "binary_unowned");
+    let expected_install = format!(
+        "`` SCRIBE_INSTALL_DIR={} sh install.sh v{NEWEST} ``",
+        shell_word(canonical_bin_dir).unwrap()
+    );
+    let expected_rerun = format!(
+        "`` scribe update --version {NEWEST} --target {} ``",
+        shell_word(&canonical_target).unwrap()
+    );
+    assert!(
+        text.contains(&expected_install),
+        "install command was not safely quoted and fenced: {text}"
+    );
+    assert!(
+        text.contains(&expected_rerun),
+        "rerun command was not safely quoted and fenced: {text}"
+    );
+    assert!(!text.contains("$'"), "non-POSIX quoting leaked: {text}");
+}
+
+#[test]
+fn unowned_manual_guidance_falls_back_for_control_character_paths() {
+    let host = Host::new();
+    let bin_path = host.write("dir\nbin/scribe", b"custom build");
+    let exe = Host::executable(bin_path);
+    let target_dir = host.path("proj\nend");
+    std::fs::create_dir_all(target_dir.join(".claude")).unwrap();
+    std::fs::write(target_dir.join(".claude/scribe-init.json"), b"{}").unwrap();
+    let canonical_target = std::fs::canonicalize(&target_dir).unwrap();
+
+    let (text, code) = message(
+        run(
+            &host,
+            &Fake::default(),
+            &exe,
+            Some(NEWEST),
+            false,
+            &canonical_target,
+        )
+        .err()
+        .unwrap_or_else(|| panic!("expected binary_unowned")),
+    );
+
+    assert_eq!(code, "binary_unowned");
+    assert!(
+        text.contains(&format!(
+            "`SCRIBE_INSTALL_DIR=<dir> sh install.sh v{NEWEST}`"
+        )),
+        "expected placeholder install dir for control-char bin path: {text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "change to the project directory and run `scribe update --version {NEWEST} --target .`"
+        )),
+        "expected directory-relative fallback rerun for control-char target: {text}"
+    );
+    assert!(!text.contains("$'"), "non-POSIX quoting leaked: {text}");
+}
+
+#[test]
+fn npm_missing_binary_guidance_falls_back_for_control_character_target() {
+    let host = Host::new();
+    let package = NPM_PACKAGE_DIR;
+    host.write(
+        &format!("{package}/package.json"),
+        br#"{"name":"@orbit-tools/scribe","version":"0.3.0"}"#,
+    );
+    let exe = Host::executable(host.write(&format!("{package}/binaries/scribe"), b"old binary"));
+    let project = host.path("ctrl\nproject");
+    std::fs::create_dir_all(project.join(".claude")).unwrap();
+    std::fs::write(project.join(".claude/scribe-init.json"), b"{}").unwrap();
+    let fake = Fake {
+        npm_blocks_scripts: Some(host.path(package)),
+        ..Fake::default()
+    };
+
+    let (text, code) = message(
+        run(&host, &fake, &exe, Some(NEWEST), false, &project)
+            .err()
+            .unwrap_or_else(|| panic!("expected npm_binary_missing")),
+    );
+
+    assert_eq!(code, "npm_binary_missing");
+    assert!(
+        text.contains(&format!(
+            "`env -u SCRIBE_BINARY -u SCRIBE_SKIP_DOWNLOAD node <package-dir>/bin/scribe.js update --version {NEWEST} --target .`"
+        )),
+        "expected safe directory-relative shim guidance: {text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "`<scribe-binary> update --version {NEWEST} --target .`"
+        )),
+        "expected safe directory-relative follow-up guidance: {text}"
+    );
+    assert!(!text.contains("$'"), "non-POSIX quoting leaked: {text}");
 }
