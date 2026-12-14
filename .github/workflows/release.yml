@@ -2,12 +2,11 @@ name: release binaries
 
 on:
   pull_request:
-    # The paths cover every input the binary, installer and release publisher depend on.
+    types: [opened, synchronize, reopened, closed]
+    # CI handles ordinary source changes. Build all targets for packaging and release inputs.
     paths:
       - '.github/workflows/release.yml'
       - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'crates/**'
       # Compiled into the binary with include_str! and include_dir!.
       - 'skills/**'
       - 'plugin/**'
@@ -16,7 +15,6 @@ on:
       - 'scripts/extract-release-note.py'
       - 'scripts/tests/check-release-workflow.py'
       - 'install.sh'
-      - 'README.md'
       - 'scripts/test-install.sh'
       - 'release-signing.pub'
   workflow_dispatch:
@@ -36,6 +34,7 @@ concurrency:
 # verify and upload artifacts; only an upstream version tag push publishes.
 jobs:
   build:
+    if: github.event.action != 'closed'
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
