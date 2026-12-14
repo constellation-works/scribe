@@ -1,6 +1,7 @@
 //! The release rules `update` decides by, with no I/O: versions, where a
-//! release's files are, the checksum sidecar, and whether npm owns the
-//! running executable.
+//! release's files are, the signed checksum list and its signature that
+//! `update` verifies before trusting any digest, the checksum sidecar, and
+//! whether npm owns the running executable.
 
 use std::fmt;
 use std::path::Path;
