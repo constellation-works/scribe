@@ -296,3 +296,53 @@ fn metadata_only_session_updates_preserve_valid_anchors_and_pending_work() {
     assert!(store.write(|tx| tx.catalog().publish(staged)).unwrap());
     assert_eq!(store.read().catalog().anchors().unwrap(), before);
 }
+
+#[test]
+fn unknown_project_sources_get_isolated_scopes() {
+    let directory = private_tempdir();
+    let store = Store::open(directory.path());
+    let mut recorded = session("s-1", T0);
+    recorded.project = crate::record::Project::sanitized("");
+    let mut known = session("s-2", T0);
+    known.project = "scribe".parse().unwrap();
+    let mut global = entry("e-1", T0);
+    global.project = crate::record::Project::sanitized("");
+    let local = entry("e-2", T0);
+    store
+        .write(|tx| {
+            tx.sessions().put(&recorded)?;
+            tx.sessions().put(&known)?;
+            tx.entries().put(&global, true)?;
+            tx.entries().put(&local, true)
+        })
+        .unwrap();
+    put_message(&store, "one", "#12");
+    store
+        .write(|tx| {
+            tx.messages().put(
+                &[NewMessage {
+                    session: "s-2".parse().unwrap(),
+                    message: "two".to_owned(),
+                    role: Speaker::User,
+                    at: T0,
+                    source_order: None,
+                    text: "#12".to_owned(),
+                }],
+                &Redactor::default(),
+            )
+        })
+        .unwrap();
+    let scopes = store
+        .read()
+        .catalog()
+        .inventory()
+        .unwrap()
+        .sources
+        .into_iter()
+        .map(|source| (source.id, source.scope))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    assert_eq!(scopes["one"], "session:s-1");
+    assert_eq!(scopes["two"], "scribe");
+    assert_eq!(scopes["e-1"], "entry:e-1");
+    assert_eq!(scopes["e-2"], "scribe");
+}

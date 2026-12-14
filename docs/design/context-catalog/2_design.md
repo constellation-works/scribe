@@ -233,8 +233,11 @@ and URL paths preserve case. Explicit dot-relative, absolute or multi-component
 paths are paths; a bare two-component slash token without a filename extension is
 a repository slug. Bare repository names require an explicit declared entity:
 ordinary words are not inferred identities. Each key includes the supplied scope.
-A source without a known project uses its session ID as an isolated scope, so
-unknown projects cannot accidentally share local path or PR identities.
+A source without a known project uses an isolated scope, so unknown projects
+cannot accidentally share local path or PR identities. The store records an
+unknown project as `global`, so that value counts as unknown: a message from a
+session without a project (or without a session row) uses `session:<session ID>`
+and a `#scribe/global` entry uses `entry:<entry ID>`.
 Byte ranges always address original retained UTF-8 text. A stable subject ID hashes
 length-prefixed kind, normalized value and scope; matching keys link their cited
 passages without a separately persisted link table.
