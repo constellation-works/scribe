@@ -261,7 +261,7 @@ fn group_only_cleanup_does_not_tombstone_a_later_consented_turn() {
     put_message(&store, "one", "ORB-1");
     let inventory = store.read().catalog().inventory().unwrap();
     assert_eq!(inventory.sources.len(), 1);
-    assert_eq!(inventory.sources[0].scope, "session:s-1");
+    assert_eq!(inventory.sources[0].scope, "session s-1");
     assert_eq!(count(&store, "catalog_tombstones"), 0);
     rebuild(&store);
     assert_eq!(store.read().catalog().anchors().unwrap().len(), 1);
@@ -346,10 +346,49 @@ fn unknown_project_sources_get_isolated_scopes() {
         .into_iter()
         .map(|source| (source.id, source.scope))
         .collect::<std::collections::BTreeMap<_, _>>();
-    assert_eq!(scopes["one"], "session:s-1");
+    assert_eq!(scopes["one"], "session s-1");
     assert_eq!(scopes["two"], "scribe");
-    assert_eq!(scopes["e-1"], "entry:e-1");
+    assert_eq!(scopes["e-1"], "entry e-1");
     assert_eq!(scopes["e-2"], "scribe");
+}
+
+#[test]
+fn isolated_scopes_are_not_spellable_as_project_labels() {
+    let directory = private_tempdir();
+    let store = Store::open(directory.path());
+    let mut recorded = session("s-1", T0);
+    recorded.project = crate::record::Project::sanitized("");
+    let mut lookalike = session("s-2", T0);
+    lookalike.project = "session:s-1".parse().unwrap();
+    let mut global = entry("e-1", T0);
+    global.project = crate::record::Project::sanitized("");
+    let mut named = entry("e-2", T0);
+    named.project = "entry:e-1".parse().unwrap();
+    store
+        .write(|tx| {
+            tx.sessions().put(&recorded)?;
+            tx.sessions().put(&lookalike)?;
+            tx.entries().put(&global, true)?;
+            tx.entries().put(&named, true)
+        })
+        .unwrap();
+    put_message(&store, "one", "#12");
+    let scopes = store
+        .read()
+        .catalog()
+        .inventory()
+        .unwrap()
+        .sources
+        .into_iter()
+        .map(|source| (source.id, source.scope))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    assert_eq!(scopes["e-1"], "entry e-1");
+    assert_eq!(scopes["e-2"], "entry:e-1");
+    assert_ne!(scopes["e-1"], scopes["e-2"]);
+    assert_eq!(scopes["one"], "session s-1");
+    for generated in [&scopes["e-1"], &scopes["one"]] {
+        assert!(generated.parse::<crate::record::Project>().is_err());
+    }
 }
 
 fn manifest(path: &str, entities: &[(&str, &[&str])]) -> crate::catalog::DeclaredManifest {

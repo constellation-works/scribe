@@ -59,4 +59,5 @@ pub(super) const MIGRATIONS: &[Step] = &[
     Step::function(migrate_v26),
     Step::function(catalog::migrate_v27),
     Step::function(catalog::migrate_v28),
+    Step::function(catalog::migrate_v29),
 ];
