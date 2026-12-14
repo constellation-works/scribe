@@ -3,19 +3,15 @@ name: release binaries
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
-    # CI handles ordinary source changes. Build all targets for packaging and release inputs.
+    # Run these release checks only for release-pipeline changes. Ordinary code,
+    # plugin, skill and README changes are covered by ci.yml.
     paths:
       - '.github/workflows/release.yml'
-      - 'Cargo.toml'
-      # Compiled into the binary with include_str! and include_dir!.
-      - 'skills/**'
-      - 'plugin/**'
-      - 'scripts/session-id-outcomes.json'
+      - 'install.sh'
+      - 'scripts/test-install.sh'
       - 'scripts/check-release-version.py'
       - 'scripts/extract-release-note.py'
       - 'scripts/tests/check-release-workflow.py'
-      - 'install.sh'
-      - 'scripts/test-install.sh'
       - 'release-signing.pub'
   workflow_dispatch:
   push:
