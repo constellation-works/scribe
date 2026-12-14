@@ -2,6 +2,7 @@
 
 Version history of [STD-04](STD-04.md). Adopting repos pin the `version:` in its frontmatter as `STD-04@<version>`; a version changes only when a rule is added, removed or changed in meaning.
 
+- **v4 (2026-12-14):** Require distinct coverage and cost evidence for test changes and report CI test time (F2026-12-027).
 - **Editorial (2026-12-09, version unchanged):** R17 gate cell cites Orbit's scripts at their folders since orbit#13718 (7b5cdf5dcd); no rule changed (ORB-34370).
 - **Editorial (2026-12-09, version unchanged):** R24 gate cell cites Orbit's scripts at their folders since orbit#13718 (7b5cdf5dcd); no rule changed (ORB-34370).
 - **Editorial (2026-12-09, version unchanged):** R2 gate cell cites Orbit's scripts at their folders since orbit#13718 (7b5cdf5dcd); no rule changed (ORB-34370).

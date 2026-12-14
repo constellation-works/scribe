@@ -14,6 +14,7 @@
 - R23 · review · Behaviour MUST be tested at a stable boundary by default:
 - R24 · review · Every golden or snapshot diff in a change MUST be explained by that change.
 - R25 · review · A unit test MAY be retired when a boundary test or golden now covers its behaviour, or when it fails §R23's admission c…
+- R31 · review · Every pull request or equivalent change record MUST report test cases added, retired or consolidated and changes to exp…
 
 ### Hermeticity and isolation
 
