@@ -420,6 +420,23 @@ fn discovery_cites_the_selected_anchor_when_routes_hit_distant_offsets() {
 }
 
 #[test]
+fn discovery_keeps_lexical_hit_excerpt_when_only_an_unrelated_anchor_exists() {
+    let fixture = Fixture::seeded();
+    let text = format!("ORB-99 {} marigold", "filler ".repeat(1250));
+    put(&fixture, &[&text]);
+    read(&fixture, REBUILD);
+
+    let found = read(&fixture, &["context", "marigold"]);
+    let dossier = &found["dossiers"][0];
+    let start: usize = serde_json::from_value(dossier["passage"]["start"].clone()).unwrap();
+    let end: usize = serde_json::from_value(dossier["passage"]["end"].clone()).unwrap();
+    assert_eq!(dossier["text"], &text[start..end]);
+    assert!(text[start..end].contains("marigold"), "{found}");
+    assert_eq!(dossier["routes"]["exact"], 1);
+    assert_eq!(dossier["routes"]["stemmed"], 1);
+}
+
+#[test]
 fn exact_spans_and_tentative_names_survive_manifest_removal() {
     let fixture = Fixture::seeded();
     put(
