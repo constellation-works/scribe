@@ -620,7 +620,9 @@ impl Context {
         fn redactor(&self, config: &Config) -> Result<Redactor, CommandError> {
             let missing = unresolved_redact_env(config, |name| env_var(name));
             if !missing.is_empty() {
-                tracing::warn!(
+                // Below the default filter: the returned error is the one report
+                // a reader sees (STD-01 R19, STD-08 R10).
+                tracing::debug!(
                     names = %missing.join(","),
                     "refusing to write: a configured [redact] env name has no value in this environment"
                 );
