@@ -29,6 +29,7 @@ EXPECTED_PULL_REQUEST_PATHS = (
     "scripts/check-release-version.py",
     "scripts/extract-release-note.py",
     "scripts/tests/check-release-workflow.py",
+    "release-signing.pub",
 )
 ORDINARY_PULL_REQUEST_PATHS = (
     "Cargo.toml",

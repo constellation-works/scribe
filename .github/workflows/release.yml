@@ -2,6 +2,7 @@ name: release binaries
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     # Run these release checks only for release-pipeline changes. Ordinary code,
     # plugin, skill and README changes are covered by ci.yml.
     paths:
@@ -11,6 +12,7 @@ on:
       - 'scripts/check-release-version.py'
       - 'scripts/extract-release-note.py'
       - 'scripts/tests/check-release-workflow.py'
+      - 'release-signing.pub'
   workflow_dispatch:
   push:
     tags:
@@ -28,6 +30,7 @@ concurrency:
 # verify and upload artifacts; only an upstream version tag push publishes.
 jobs:
   build:
+    if: github.event.action != 'closed'
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
