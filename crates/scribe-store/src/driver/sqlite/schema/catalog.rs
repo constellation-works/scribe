@@ -373,8 +373,14 @@ UPDATE catalog_generations SET visible = 1, next_generation = 2;",
         {
             let previous = cw_sqlite::Db::new(directory.path().join(DB_FILE), &MIGRATIONS[..27]);
             let writer = previous.open_writer().unwrap();
+            // ATTACH refuses a link anywhere in the name it is given (the connection
+            // opens with SQLITE_OPEN_NOFOLLOW), and macOS temp dirs sit under the
+            // `/var` link, so name the resolved source directory.
+            let source_root = crate::driver::file::resolve_root(source.path())
+                .unwrap()
+                .unwrap();
             writer
-                .execute_batch(&legacy_v27(&source.path().join(DB_FILE)))
+                .execute_batch(&legacy_v27(&source_root.join(DB_FILE)))
                 .unwrap();
             assert_eq!(writer.version(), 27);
             let shared: i64 = writer
