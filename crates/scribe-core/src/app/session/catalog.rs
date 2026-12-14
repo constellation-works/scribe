@@ -97,19 +97,6 @@ impl<E> From<crate::Error> for CatalogError<E> {
     }
 }
 
-/// A catalog begun: its switch, whether this run wrote it, and the
-/// transcript's bytes.
-pub struct Begun {
-    /// The session's full id.
-    pub id: SessionId,
-    /// Its catalog switch.
-    pub switch: SessionControl,
-    /// Whether this run switched it on.
-    pub wrote_switch: bool,
-    /// The transcript, as checked and read.
-    pub bytes: Vec<u8>,
-}
-
 /// `session catalog`'s errors, each the variant it was before the flow moved.
 impl From<CatalogError<crate::runtime::error::CommandError>>
     for crate::runtime::error::CommandError
@@ -127,6 +114,19 @@ impl From<CatalogError<crate::runtime::error::CommandError>>
             CatalogError::Usage(message) => Self::Usage(message),
         }
     }
+}
+
+/// A catalog begun: its switch, whether this run wrote it, and the
+/// transcript's bytes.
+pub struct Begun {
+    /// The session's full id.
+    pub id: SessionId,
+    /// Its catalog switch.
+    pub switch: SessionControl,
+    /// Whether this run switched it on.
+    pub wrote_switch: bool,
+    /// The transcript, as checked and read.
+    pub bytes: Vec<u8>,
 }
 
 /// The job input flags the notice prints. Claude Code keeps the

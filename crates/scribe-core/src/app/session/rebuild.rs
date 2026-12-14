@@ -228,6 +228,38 @@ impl<E> From<crate::Error> for RebuildError<E> {
     }
 }
 
+/// `session rebuild`'s errors, each the variant it was before the flow moved.
+impl From<RebuildError<crate::runtime::error::CommandError>>
+    for crate::runtime::error::CommandError
+{
+    fn from(err: RebuildError<crate::runtime::error::CommandError>) -> Self {
+        match err {
+            RebuildError::Core(other_error) => Self::Core(other_error),
+            RebuildError::Port(cause) => cause,
+            RebuildError::Usage(message) => Self::Usage(message),
+            RebuildError::ConfirmRequired {
+                id,
+                segments,
+                passes,
+            } => Self::ConfirmRequired {
+                id,
+                segments,
+                passes,
+            },
+            RebuildError::TranscriptMissing(id) => Self::TranscriptMissing(id),
+            RebuildError::TranscriptRefused { id, reason } => {
+                Self::TranscriptRefused { id, reason }
+            }
+            RebuildError::Read { what, source } => Self::Read { what, source },
+            RebuildError::Input(message) => Self::Usage(message.to_owned()),
+            RebuildError::Step(error) => Self::SessionPassStep {
+                code: error.code,
+                message: error.message,
+            },
+        }
+    }
+}
+
 /// The job's input, as each prepare receives it.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -711,38 +743,6 @@ struct Window {
     through: String,
     final_window: bool,
     digest: String,
-}
-
-/// `session rebuild`'s errors, each the variant it was before the flow moved.
-impl From<RebuildError<crate::runtime::error::CommandError>>
-    for crate::runtime::error::CommandError
-{
-    fn from(err: RebuildError<crate::runtime::error::CommandError>) -> Self {
-        match err {
-            RebuildError::Core(other_error) => Self::Core(other_error),
-            RebuildError::Port(cause) => cause,
-            RebuildError::Usage(message) => Self::Usage(message),
-            RebuildError::ConfirmRequired {
-                id,
-                segments,
-                passes,
-            } => Self::ConfirmRequired {
-                id,
-                segments,
-                passes,
-            },
-            RebuildError::TranscriptMissing(id) => Self::TranscriptMissing(id),
-            RebuildError::TranscriptRefused { id, reason } => {
-                Self::TranscriptRefused { id, reason }
-            }
-            RebuildError::Read { what, source } => Self::Read { what, source },
-            RebuildError::Input(message) => Self::Usage(message.to_owned()),
-            RebuildError::Step(error) => Self::SessionPassStep {
-                code: error.code,
-                message: error.message,
-            },
-        }
-    }
 }
 
 fn admit<E: PortError>(

@@ -3,7 +3,7 @@ id: STD-04-testing-and-verification
 title: Testing and verification — test design, hermetic tests, honest gates, docs as contracts, and evidence-based verification conduct
 summary: Normative rules for how a change is tested and verified — boundary-first tests with unit tests only by admission, regression tests that drive the real entry point and fail before the fix, no weakened guards, behaviour-only and hermetic tests, visible skips, root-caused flakes, gates that cannot pass vacuously, regenerated artifacts, docs claims and examples as contracts, and the evidence whoever makes the change (human or agent) must produce before calling it done; follow it in any project with tests, CI or docs.
 tags: [standard, docs]
-version: 4
+version: 5
 status: active
 concern: "Do the tests, and the verification the author states, prove what the change claims?"
 created_date: 2026-09-26
@@ -80,6 +80,7 @@ This standard is a directory. This file holds the binding text: the rules, where
 - **R10.** A gate that ran zero tests or asserted nothing MUST fail. Every test selection in a gate (a filter, a named group, an ignored-only leg) MUST select at least one test. A tool the gate depends on MUST be present, or the gate fails. A missing tool never degrades to empty, "clean" output.
 - **R11.** Generated and derived artifacts MUST be regenerated in the same change as their source. These include goldens, snapshots, mirrored or vendored copies, generated indexes and lockfiles.
 - **R12.** The fast local gate an author runs before handoff MUST include every parity and drift check that CI runs: the cheap `--check` modes of generators, mirrors and indexes. Only checks that need a full build MAY be CI-only.
+- **R32.** For each platform-specific CI job, document the behavior that requires that platform. Keep general checks on every change. A selective native check MUST report a skip explicitly and run when scope is uncertain. Cancel superseded pull request checks and coalesce redundant branch checks without displacing required candidate runs. Before release, verify the exact integrated revision on every required platform. Track runner minutes and queue delay separately by repository and platform.
 
 ### Docs as contracts
 
@@ -107,7 +108,7 @@ This standard is a directory. This file holds the binding text: the rules, where
 
 ## Applies to
 
-- `universal`: R1 to R31. Any project with tests, CI or documentation, of any size or language, and any author of a change, human or agent.
+- `universal`: R1 to R32. Any project with tests, CI or documentation, of any size or language, and any author of a change, human or agent.
 - `rust`: the nextest, `#[ignore]`, `cargo test --doc` and `--include-ignored` gates in [`checks.md`](checks.md). Rust projects also follow STD-02 §R19 to §R21 for test layout.
 - `cli`: R13 and R14 bind on help text and documented command lines, alongside STD-01 §R22 and §R24.
 - `stateful`: R19 to R22 bind hardest where the state is shared: trackers, remotes and repositories with more than one actor.

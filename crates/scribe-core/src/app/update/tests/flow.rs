@@ -183,6 +183,14 @@ impl Host {
         }
     }
 
+    fn executable(path: PathBuf) -> Executable {
+        let resolved = std::fs::canonicalize(&path).unwrap_or_else(|error| panic!("{error}"));
+        Executable {
+            invoked: path,
+            resolved,
+        }
+    }
+
     /// A temporary directory whose name starts with `prefix`, so a test can put
     /// characters a shell must quote into every path under it.
     fn with_prefix(prefix: &str) -> Self {
@@ -191,14 +199,6 @@ impl Host {
                 .prefix(prefix)
                 .tempdir()
                 .unwrap_or_else(|error| panic!("{error}")),
-        }
-    }
-
-    fn executable(path: PathBuf) -> Executable {
-        let resolved = std::fs::canonicalize(&path).unwrap_or_else(|error| panic!("{error}"));
-        Executable {
-            invoked: path,
-            resolved,
         }
     }
 

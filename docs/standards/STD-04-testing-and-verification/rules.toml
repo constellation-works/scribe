@@ -135,6 +135,14 @@ origin = "unrecorded"
 check = "local"
 partial = true
 
+[R32]
+state = "live"
+cluster = "Gates and CI"
+added = { version = 5, date = "2026-12-14" }
+origin = "incident"
+refs = ["F2026-12-028"]
+check = "review"
+
 [R13]
 state = "live"
 cluster = "Docs as contracts"

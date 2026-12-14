@@ -28,6 +28,7 @@
 - R10 · local · A gate that ran zero tests or asserted nothing MUST fail.
 - R11 · local · Generated and derived artifacts MUST be regenerated in the same change as their source.
 - R12 · local · The fast local gate an author runs before handoff MUST include every parity and drift check that CI runs: the cheap `--…
+- R32 · review · For each platform-specific CI job, document the behavior that requires that platform.
 
 ### Docs as contracts
 

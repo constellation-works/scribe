@@ -264,12 +264,6 @@ impl From<ReadError<CommandError>> for CommandError {
     }
 }
 
-impl super::PortError for CommandError {
-    fn code(&self) -> &'static str {
-        CommandError::code(self)
-    }
-}
-
 impl From<CommandError> for cw_base::Error {
     fn from(err: CommandError) -> Self {
         if let CommandError::Kit(error) = err {
@@ -289,6 +283,12 @@ impl From<CommandError> for cw_base::Error {
             _ => cw_base::Kind::Refused,
         };
         Self::new(kind, code, err)
+    }
+}
+
+impl super::PortError for CommandError {
+    fn code(&self) -> &'static str {
+        CommandError::code(self)
     }
 }
 

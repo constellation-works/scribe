@@ -121,3 +121,5 @@ R1 already puts regression tests at the production entry point. R23 extends the 
 
 **R31.** A smaller function count can hide the same repeated work. One table can keep every edge case, and reusing a command result can remove a process without changing a single test count (F2026-12-027).
 
+**R32.** Obsolete runs can occupy scarce native runners while current changes and releases wait. A skipped check supplies no evidence about a platform. Separate measures show whether to reduce execution cost or remove queue pressure (F2026-12-028).
+

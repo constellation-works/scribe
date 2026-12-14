@@ -111,16 +111,16 @@ impl fmt::Display for AnswerIn {
     }
 }
 
-/// An invalid open-item answer location.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("expected any, hand, or session:<id> for --answer-in")]
-pub struct InvalidAnswerIn;
-
 impl From<AnswerIn> for String {
     fn from(value: AnswerIn) -> Self {
         value.to_string()
     }
 }
+
+/// An invalid open-item answer location.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("expected any, hand, or session:<id> for --answer-in")]
+pub struct InvalidAnswerIn;
 
 /// A question or an action that waits for the user.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
