@@ -282,8 +282,8 @@ fn run(
             version,
             check,
             target: Some(target),
-            signing_pub: Some(TEST_SIGNING_PUB),
         },
+        || Ok(Some(TEST_SIGNING_PUB.to_owned())),
         |_| Ok(()),
     )
 }

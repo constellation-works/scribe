@@ -168,24 +168,21 @@ pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError
                 version,
                 check,
                 target,
-            } => {
-                let signing_pub = ctx.release_signing_pub()?;
-                Outcome::Updated(Box::new(flow::update(
-                    ctx,
-                    &child::Supervised::new(ctx),
-                    &flow::Executable::current()?,
-                    flow::Request {
-                        version,
-                        check,
-                        target,
-                        signing_pub: signing_pub.as_deref(),
-                    },
-                    |release| {
-                        handle.admit([cw_app::Item::wrote(Some(release.to_string()))])?;
-                        Ok(())
-                    },
-                )?))
-            }
+            } => Outcome::Updated(Box::new(flow::update(
+                ctx,
+                &child::Supervised::new(ctx),
+                &flow::Executable::current()?,
+                flow::Request {
+                    version,
+                    check,
+                    target,
+                },
+                || ctx.release_signing_pub(),
+                |release| {
+                    handle.admit([cw_app::Item::wrote(Some(release.to_string()))])?;
+                    Ok(())
+                },
+            )?)),
         })
     })
 }
