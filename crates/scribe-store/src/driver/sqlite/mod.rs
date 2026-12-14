@@ -119,8 +119,8 @@ pub(crate) fn from_sqlite_error(error: cw_sqlite::Error, started: Instant) -> Er
             path,
             source: format!("journal_mode stayed {mode}").into(),
         },
-        // Only a strict read refuses this way, and scribe makes none: an
-        // ordinary read or write creates or rebuilds the log files.
+        // Snapshot and strict reads refuse missing sidecars or an ambiguous
+        // WAL rather than creating sidecars or silently omitting WAL frames.
         cw_sqlite::Error::WalUnavailable {
             path,
             missing,
@@ -177,6 +177,85 @@ pub(crate) fn read<T: Default>(
         operation(&reader, reader.version(), &path)?,
         reader.immutable(),
     ))
+}
+
+/// Read `operation` from the database under `root` through `cw-sqlite`'s
+/// snapshot reader without creating missing `-wal` or `-shm` sidecars.
+///
+/// In a read-only directory the kit's ordinary reader can also open a
+/// checkpointed copy without sidecars. In writable directories, use the
+/// snapshot reader even if the database file itself is read-only.
+/// Where `Db::read_snapshot` cannot open
+/// the main file read-write or take its exclusive lock, falls back to
+/// `Db::read_strict`, which reads live sidecars read-only without creating any
+/// file. A missing or empty database reads as `T::default()`.
+pub(crate) fn read_snapshot<T: Default>(
+    root: &Path,
+    wait: Duration,
+    operation: impl FnOnce(&Connection, u32, &Path) -> Result<T>,
+) -> Result<(T, bool)> {
+    let path = root.join(DB_FILE);
+    // Inside a store write on this thread, read what it has written so far.
+    if let Some(writer) = scope::active(root) {
+        return Ok((operation(&writer, writer.version(), &path)?, false));
+    }
+    let started = Instant::now();
+    let db = database(root, wait);
+    // On Linux an exclusive lock on a read-only descriptor can fail with
+    // SQLITE_IOERR_LOCK. Avoid attempting that lock on a read-only copy
+    // instead of treating general I/O errors as permission failures.
+    let opened = if read_only_directory(root) {
+        db.read()
+    } else {
+        db.read_snapshot()
+    };
+    let reader = match opened {
+        Ok(reader) => reader,
+        Err(cw_sqlite::Error::Missing { .. }) => return Ok((T::default(), false)),
+        Err(error) if is_readonly_snapshot_open(&error) => match db.read_strict() {
+            Ok(reader) => reader,
+            Err(cw_sqlite::Error::Missing { .. }) => return Ok((T::default(), false)),
+            Err(strict_error) => return Err(from_sqlite_error(strict_error, started)),
+        },
+        Err(error) => return Err(from_sqlite_error(error, started)),
+    };
+    Ok((
+        operation(&reader, reader.version(), &path)?,
+        reader.immutable(),
+    ))
+}
+
+// Mirror the kit's effective-access check. An inconclusive probe stays on
+// the sidecar-free snapshot path. The kit checks the resolved path itself.
+#[cfg(unix)]
+fn read_only_directory(root: &Path) -> bool {
+    use rustix::fs::{Access, AtFlags, CWD, accessat};
+    use rustix::io::Errno;
+    matches!(
+        accessat(CWD, root, Access::WRITE_OK, AtFlags::EACCESS),
+        Err(Errno::ACCESS | Errno::ROFS)
+    )
+}
+
+#[cfg(not(unix))]
+fn read_only_directory(root: &Path) -> bool {
+    root.metadata()
+        .is_ok_and(|meta| meta.permissions().readonly())
+}
+
+/// Whether `Db::read_snapshot` failed because the main file or filesystem is
+/// read-only and cannot be opened read-write or exclusively locked.
+fn is_readonly_snapshot_open(error: &cw_sqlite::Error) -> bool {
+    matches!(
+        error,
+        cw_sqlite::Error::Sqlite {
+            source: rusqlite::Error::SqliteFailure(failure, _),
+            ..
+        } if matches!(
+            failure.code,
+            SqlErrorCode::ReadOnly | SqlErrorCode::CannotOpen | SqlErrorCode::PermissionDenied
+        )
+    )
 }
 
 /// A read-write connection opened and migrated through `cw-sqlite`. Inside a

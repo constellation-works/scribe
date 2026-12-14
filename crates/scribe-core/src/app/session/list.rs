@@ -36,20 +36,22 @@ pub fn list<E: crate::runtime::PortError>(
     ctx: &crate::runtime::Ctx<'_, E>,
     input: ListInput,
 ) -> std::result::Result<Listed, crate::runtime::error::ReadError<E>> {
-    // Refuse a newer store before the first reader opens, so a refusal leaves
-    // no `-wal` or `-shm` behind.
+    // Refuse a newer store before the first reader opens, then read through
+    // `read_snapshot` so supported checkpointed stores create no `-wal`/`-shm`.
     ctx.store.preflight()?;
+    let read = ctx.store.read_snapshot();
     let mut filter = input.filter;
-    filter.related = crate::runtime::resolve::relateds(ctx, input.provider, &filter.related)?;
+    filter.related =
+        crate::runtime::resolve::relateds_in(&read, ctx, input.provider, &filter.related)?;
     filter.dates = crate::DateRange::checked(input.since, input.until)
         .map_err(crate::runtime::error::ReadError::Usage)?;
     let group = input
         .group
         .as_deref()
-        .map(|id| ctx.store.read().groups().get(id))
+        .map(|id| read.groups().get(id))
         .transpose()?;
     let members = group.as_ref().map(crate::group::Group::members);
-    let found = super::list_sessions(&ctx.store.read(), &filter, members.as_ref())?;
+    let found = super::list_sessions(&read, &filter, members.as_ref())?;
     Ok(Listed {
         found,
         filter,

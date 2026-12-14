@@ -317,7 +317,9 @@ fn refused_store_exports_leave_missing_targets_and_parents_untouched() {
 #[test]
 fn export_writes_every_session_and_writes_nothing_to_the_store() {
     let fx = Fixture::seeded();
-    fx.check(Cli(&["session", "list", "--json"]), Success); // the first open creates the WAL
+    // Prime the WAL with an ordinary reader. Session reads leave sidecars absent.
+    fx.check(Cli(&["tag", "list"]), Success);
+    assert!(fx.root().join("scribe.db-wal").is_file());
     let before = support::snapshot(&fx.root());
     let target = fx.elsewhere("export");
     let out = json(&fx.check(

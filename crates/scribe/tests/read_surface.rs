@@ -91,7 +91,9 @@ fn brief_reads_only_and_calls_no_model() {
         "claude",
         &format!("#!/bin/sh\ntouch '{}'\nexit 1\n", called.display()),
     );
-    fx.check(Cli(&["session", "list", "--json"]), Success); // the first open creates the WAL
+    // Prime the WAL with an ordinary reader. Session reads leave sidecars absent.
+    fx.check(Cli(&["tag", "list"]), Success);
+    assert!(fx.root().join("scribe.db-wal").is_file());
     let before = snapshot(&fx.root());
     let out = fx.check(
         with_env(
@@ -142,7 +144,9 @@ fn brief_sessions_out_of_range_is_a_usage_error() {
 #[test]
 fn search_ranks_the_store_reads_only_and_calls_nothing() {
     let fx = Fixture::seeded();
-    fx.check(Cli(&["session", "list", "--json"]), Success); // the first open creates the WAL
+    // Prime the WAL with an ordinary reader. Session reads leave sidecars absent.
+    fx.check(Cli(&["tag", "list"]), Success);
+    assert!(fx.root().join("scribe.db-wal").is_file());
     let before = snapshot(&fx.root());
     let found = ok_json(&fx, &["search", "merge agent PRs"]);
     assert_eq!(snapshot(&fx.root()), before, "search wrote to the store");

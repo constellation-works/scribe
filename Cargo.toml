@@ -27,7 +27,7 @@ repository = "https://github.com/constellation-works/scribe"
 # children (cw-supervise). Pin all kit crates together.
 cw-base = "=0.1.0"
 cw-fs = "=0.1.0"
-cw-sqlite = "=0.1.0"
+cw-sqlite = "=0.1.1"
 cw-cli = "=0.1.0"
 cw-app = "=0.1.0"
 cw-supervise = "=0.1.0"

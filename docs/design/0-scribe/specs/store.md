@@ -214,14 +214,29 @@ files and the kit audit log.
   falls back to `file:<path>?immutable=1` and the output says `read-only copy`
   (when a non-empty `-wal` exists in a non-writable directory, the read is
   refused rather than silently omitting committed WAL pages).
+  For `session list` and `session show`, `Store::read_snapshot` opens through
+  `cw-sqlite` (`Db::read_snapshot`) so supported checkpointed stores in
+  writable directories leave no `-wal` or `-shm` sidecars behind: when both
+  sidecars exist it delegates to `Db::read_strict` under a shared main-file
+  lock (preserving committed WAL visibility and concurrent snapshot safety);
+  when sidecars are absent and `-wal` has no bytes it briefly acquires an
+  exclusive SQLite lock on the main file and copies the database into memory
+  without creating sidecars or assuming a writable file is immutable; when
+  `-wal` holds frames without `-shm` it refuses with `WalUnavailable`; and on
+  read-only files or filesystems where read-write/exclusive open cannot run
+  it falls back to `Db::read_strict` without creating files.
+  When the directory itself denies writes, use the kit's ordinary `Db::read`
+  from the start. It rechecks directory access and can read a checkpointed
+  copy without sidecars while refusing to discard committed WAL content.
 - **Schema.** `cw-sqlite` tracks `PRAGMA user_version` and runs `MIGRATIONS`
   as an append-only list of `Step`s, each in its own `BEGIN IMMEDIATE`
   transaction that re-reads the version under the write lock, so racing
   writers run each step once. A version above this build's is `store_too_new`
   for readers and writers (checked before a writer alters the database). `session list`
   and `session show` run the no-write compatibility preflight (schema version and
-  `control.json` stamp) before their first reader opens, so a refusal creates no `-wal`
-  or `-shm`. Version 1
+  `control.json` stamp) before their first reader opens and read through
+  `Store::read_snapshot` (`Db::read_snapshot`), so neither refusals nor
+  supported checkpointed reads create `-wal` or `-shm`. Version 1
   is phase 4's; version 2 (phase 5) adds `memory_journal`,
   `memory_messages` and `pass_signals`; version 3 (phase 6) adds
   `sessions`, `segments`, `session_links`, `session_terms`,

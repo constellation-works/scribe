@@ -234,6 +234,119 @@ fn session_list_and_show_still_read_a_supported_store() {
 }
 
 #[test]
+fn session_list_and_show_read_writable_checkpointed_stores_without_creating_sidecars() {
+    let id = "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01";
+    for mode in ["no-sidecars", "empty-wal-only"] {
+        for command in ["list", "show"] {
+            let fx = Fixture::seeded();
+            let root = fx.root();
+            support::sql(&root, "PRAGMA wal_checkpoint(TRUNCATE);");
+            for name in ["scribe.db-wal", "scribe.db-shm"] {
+                let sidecar = root.join(name);
+                if sidecar.exists() {
+                    assert_eq!(std::fs::metadata(&sidecar).unwrap().len(), 0, "{name}");
+                    if mode == "no-sidecars" || name == "scribe.db-shm" {
+                        std::fs::remove_file(&sidecar).unwrap();
+                    }
+                }
+            }
+            assert!(!root.join("scribe.db-shm").exists());
+            if mode == "no-sidecars" {
+                assert!(!root.join("scribe.db-wal").exists());
+            }
+            let before = tree(&root);
+            match command {
+                "list" => {
+                    let listed = json(&fx.check(&["session", "list", "--json"], Success).stdout);
+                    assert_eq!(listed["total"], 2, "{mode}");
+                }
+                _ => {
+                    let shown = json(&fx.check(&["session", "show", id, "--json"], Success).stdout);
+                    assert_eq!(shown["id"], id, "{mode}");
+                }
+            }
+            assert!(tree(&root) == before, "store changed: {mode} {command}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn session_list_and_show_preserve_readonly_sidecars_and_refuse_ambiguous_wal() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let id = "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01";
+    // Read-only main file and root with live sidecars: exclusive lock cannot
+    // open read-write, so snapshot reads fall back to read_strict cleanly.
+    {
+        let fx = Fixture::seeded();
+        let root = fx.root();
+        // Ensure live sidecars exist.
+        fx.check(&["tag", "list"], Success);
+        assert!(root.join("scribe.db-wal").exists());
+        assert!(root.join("scribe.db-shm").exists());
+        let db = root.join("scribe.db");
+        std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o400)).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let listed = fx.check(&["session", "list", "--json"], Capture);
+        let shown = fx.check(&["session", "show", id, "--json"], Capture);
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(
+            listed.status.code(),
+            Some(0),
+            "readonly list failed: {}",
+            text(&listed.stderr)
+        );
+        assert_eq!(json(&listed.stdout)["total"], 2);
+        assert_eq!(
+            shown.status.code(),
+            Some(0),
+            "readonly show failed: {}",
+            text(&shown.stderr)
+        );
+        assert_eq!(json(&shown.stdout)["id"], id);
+    }
+
+    // Writable store with a non-empty -wal and missing -shm: refuse rather than
+    // silently omitting committed WAL pages or creating -shm.
+    {
+        let fx = Fixture::seeded();
+        let root = fx.root();
+        let wal = root.join("scribe.db-wal");
+        let shm = root.join("scribe.db-shm");
+        // Capture committed WAL frames before closing the writer, then remove
+        // -shm and restore the uncheckpointed -wal to simulate a crashed writer.
+        let conn = rusqlite::Connection::open(root.join("scribe.db")).unwrap();
+        conn.execute_batch(
+            "PRAGMA wal_autocheckpoint = 0; \
+             UPDATE sessions SET title = 'uncheckpointed wal title' \
+             WHERE provider_session = '0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01';",
+        )
+        .unwrap();
+        let wal_bytes = std::fs::read(&wal).unwrap();
+        assert!(!wal_bytes.is_empty(), "expected committed WAL frames");
+        drop(conn);
+        if shm.exists() {
+            std::fs::remove_file(&shm).unwrap();
+        }
+        std::fs::write(&wal, &wal_bytes).unwrap();
+        assert!(wal.exists() && std::fs::metadata(&wal).unwrap().len() > 0);
+        assert!(!shm.exists());
+        let before = tree(&root);
+        for args in [
+            &["session", "list", "--json"][..],
+            &["session", "show", id, "--json"][..],
+        ] {
+            let out = fx.check(args, Capture);
+            assert_eq!(out.status.code(), Some(1), "{args:?}");
+            assert!(!shm.exists(), "must not create -shm: {args:?}");
+            assert!(tree(&root) == before, "store changed: {args:?}");
+        }
+    }
+}
+
+#[test]
 fn an_invalid_config_is_refused_naming_the_file_and_line() {
     let fx = Fixture::seeded();
     std::fs::write(

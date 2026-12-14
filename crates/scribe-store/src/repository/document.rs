@@ -317,6 +317,20 @@ pub(crate) fn read<T>(
     Ok(found)
 }
 
+/// [`read`] using `context`'s reader mode (standard or sidecar-free snapshot).
+pub(crate) fn read_with<T>(
+    context: ReadContext<'_>,
+    operation: impl FnOnce(&Connection, u32, &Path) -> Result<T>,
+) -> Result<Option<T>> {
+    let (found, _) = context.read_with(|conn, version, path| {
+        if !moved(conn, version).map_err(|error| db_error("read", path, error))? {
+            return Ok(None);
+        }
+        operation(conn, version, path).map(Some)
+    })?;
+    Ok(found)
+}
+
 /// Every entry, by id; a row that does not decode is a [`BadEntry`].
 pub(crate) fn entries(
     conn: &Connection,

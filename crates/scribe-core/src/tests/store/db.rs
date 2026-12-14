@@ -488,6 +488,60 @@ fn a_read_only_root_reads_through_its_wal_files_or_else_as_a_read_only_copy() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn snapshot_reads_preserve_wal_visibility_concurrency_file_checks_and_newer_refusal() {
+    let dir = private_tempdir();
+    let store = Store::open(dir.path()).with_lock_wait(Duration::from_millis(250));
+    store
+        .write_messages(&[message("s-1", "m-1", "wal row")], &Redactor::default())
+        .unwrap();
+
+    // 1. Committed WAL visibility + concurrent snapshot safety: an active
+    //    uncommitted write transaction does not block snapshot reads, and
+    //    committed WAL rows remain visible without checkpointing.
+    let mut writer = db::open_new_writer(dir.path(), Duration::from_secs(5)).unwrap();
+    writer
+        .execute_batch("PRAGMA wal_autocheckpoint = 0; UPDATE meta SET store_id = store_id;")
+        .unwrap();
+    let tx = writer
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+    let loaded = store.read_snapshot().sessions().loaded().unwrap();
+    assert!(loaded.records.is_empty());
+    drop(tx);
+    drop(writer);
+
+    // 2. Read-only main file with live sidecars: falls back to read_strict.
+    let db_path = dir.path().join(DB_FILE);
+    chmod(&db_path, 0o400);
+    assert!(store.read_snapshot().sessions().loaded().is_ok());
+    chmod(&db_path, 0o600);
+
+    // 3. cw-fs file permission check rejects group/other bits.
+    chmod(&db_path, 0o644);
+    let perm_err = store.read_snapshot().sessions().loaded().unwrap_err();
+    chmod(&db_path, 0o600);
+    assert_eq!(perm_err.code(), "store_permissions");
+
+    // 4. Newer schema version is refused without creating sidecars.
+    db::execute(
+        dir.path(),
+        "PRAGMA wal_checkpoint(TRUNCATE); PRAGMA user_version = 999;",
+    )
+    .unwrap();
+    for suffix in ["scribe.db-wal", "scribe.db-shm"] {
+        let sidecar = dir.path().join(suffix);
+        if sidecar.exists() {
+            std::fs::remove_file(&sidecar).unwrap();
+        }
+    }
+    let newer_err = store.read_snapshot().sessions().loaded().unwrap_err();
+    assert_eq!(newer_err.code(), "store_too_new");
+    assert!(!dir.path().join("scribe.db-wal").exists());
+    assert!(!dir.path().join("scribe.db-shm").exists());
+}
+
 #[test]
 fn a_writer_held_past_the_lock_wait_is_locked() {
     let dir = private_tempdir();

@@ -7,7 +7,7 @@ mod roster;
 
 use std::path::Path;
 
-use super::{Access, ReadContext, ReadOnly, ReadWrite, message};
+use super::{Access, ReadOnly, ReadWrite, message};
 use crate::contract::group::number;
 use crate::driver::sqlite::{Conn, OptionalExtension, SqlResult, db_error};
 use crate::error::{Error, Result, WriteRefusal, refusal};
@@ -266,7 +266,7 @@ impl<A: Access> Groups<'_, A> {
             return Ok(T::default());
         }
         read.check_stamp()?;
-        let (result, _) = ReadContext::read_database(read.root, |conn, version, path| {
+        let (result, _) = read.read_with(|conn, version, path| {
             if version < 9 {
                 Ok(T::default())
             } else {

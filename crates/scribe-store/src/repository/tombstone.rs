@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
 use crate::driver::sqlite::{Conn, SqlResult, db_error, read};
+use crate::repository::ReadContext;
 use crate::{Error, Result, SessionId};
 
 /// A forgotten row's short id and forget time, for archive cleanup.
@@ -47,6 +48,19 @@ pub(crate) fn moved(conn: &Conn, version: u32) -> SqlResult<bool> {
 /// `None` means sessions have not moved into the database yet.
 pub(crate) fn read_forgotten(root: &Path) -> Result<Option<BTreeMap<SessionId, Tombstone>>> {
     let (found, _) = read(root, |conn, version, path| {
+        if !moved(conn, version).map_err(|error| db_error("read", path, error))? {
+            return Ok(None);
+        }
+        forgotten(conn, version, path).map(Some)
+    })?;
+    Ok(found)
+}
+
+/// [`read_forgotten`] using `context`'s reader mode (standard or snapshot).
+pub(crate) fn read_forgotten_with(
+    context: ReadContext<'_>,
+) -> Result<Option<BTreeMap<SessionId, Tombstone>>> {
+    let (found, _) = context.read_with(|conn, version, path| {
         if !moved(conn, version).map_err(|error| db_error("read", path, error))? {
             return Ok(None);
         }

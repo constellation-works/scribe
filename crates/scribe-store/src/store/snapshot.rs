@@ -16,6 +16,16 @@ impl Store {
             read: ReadContext::new(&self.root, self.lock_wait, refuse::refuse_file_store),
         }
     }
+
+    /// A read-only view of the store that opens `scribe.db` through
+    /// `cw-sqlite`'s snapshot reader without creating missing `-wal` or `-shm`
+    /// sidecars.
+    #[must_use]
+    pub fn read_snapshot(&self) -> Snapshot<'_> {
+        Snapshot {
+            read: ReadContext::new_snapshot(&self.root, self.lock_wait, refuse::refuse_file_store),
+        }
+    }
 }
 
 /// A read of the store ([`Store::read`]).
