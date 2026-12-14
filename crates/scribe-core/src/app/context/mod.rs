@@ -6,6 +6,8 @@ mod index;
 mod inventory;
 mod rank;
 mod rebuild;
+#[cfg(test)]
+mod tests;
 
 use serde::Serialize;
 
