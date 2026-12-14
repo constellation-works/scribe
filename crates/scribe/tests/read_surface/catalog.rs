@@ -577,6 +577,93 @@ fn hub_pages_follow_dates_and_reject_replaced_generations() {
 }
 
 #[test]
+fn oversized_declared_value_is_paged_within_the_evidence_budget() {
+    let fixture = Fixture::seeded();
+    put(&fixture, &["Northside network", "Ask the council later."]);
+    let words: Vec<String> = (0..2_500).map(|num| format!("w{num}")).collect();
+    let value = words.join(" ");
+    let path = manifest(
+        &fixture,
+        json!([{"scope":PROJECT,"id":"network","names":["Northside network"],"facts":[
+            {"slot":"charter","value":value,"as_of":"2025-02-01"},
+            {"slot":"tools","value":"steward","as_of":"2025-01-01"}
+        ]}]),
+    );
+    fixture.config(&format!("[catalog]\nmanifest = {path:?}\n"));
+    read(&fixture, REBUILD);
+    let found = read(
+        &fixture,
+        &["context", "Northside network", "--project", PROJECT],
+    );
+    let id = found["dossiers"][0]["subject_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut cursor: Option<String> = None;
+    let mut rebuilt = Vec::new();
+    let mut tools = 0;
+    for _ in 0..8 {
+        let mut args = vec!["context", "--project", PROJECT, "--expand", &id];
+        if let Some(token) = &cursor {
+            args.extend(["--cursor", token]);
+        }
+        let page = read(&fixture, &args);
+        assert!(page["words"].as_u64().unwrap() <= 1200, "{page}");
+        let directory = &page["dossiers"][0]["directory"];
+        for line in directory["lines"].as_array().unwrap() {
+            if line["slot"] == "charter" {
+                let from = usize::try_from(line["value_from"].as_u64().unwrap_or(0)).unwrap();
+                assert_eq!(from, rebuilt.len(), "{line}");
+                rebuilt.extend(
+                    line["value"]
+                        .as_str()
+                        .unwrap()
+                        .split(' ')
+                        .map(str::to_owned),
+                );
+                let more = line["value_truncated"].as_bool().unwrap_or(false);
+                assert_eq!(
+                    more,
+                    directory["next_cursor"]
+                        .as_str()
+                        .is_some_and(|token| token.contains(':'))
+                );
+            } else if line["slot"] == "tools" {
+                tools += 1;
+            }
+        }
+        match directory["next_cursor"].as_str() {
+            Some(next) => {
+                assert_ne!(cursor.as_deref(), Some(next));
+                assert_eq!(page["truncated"], true);
+                cursor = Some(next.to_owned());
+            }
+            None => break,
+        }
+    }
+    assert_eq!(rebuilt, words);
+    assert_eq!(tools, 1);
+    assert!(cursor.is_some());
+    let forged = read_fail(&fixture, &id, "0:99999.00");
+    assert!(forged.contains("directory cursor"), "{forged}");
+}
+
+fn read_fail(fixture: &Fixture, id: &str, cursor: &str) -> String {
+    let out = Capture.observe(&mut fixture.cmd(&[
+        "context",
+        "--project",
+        PROJECT,
+        "--expand",
+        id,
+        "--cursor",
+        cursor,
+        "--json",
+    ]));
+    assert!(!out.status.success());
+    support::text(&out.stderr)
+}
+
+#[test]
 fn two_expansions_follow_only_visible_links_even_with_cycles_and_busy_namesakes() {
     let fixture = Fixture::seeded();
     put(&fixture, &["Lantern is the public site."]);
