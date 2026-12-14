@@ -84,10 +84,6 @@ pub(super) struct Request<'u> {
     pub(super) version: Option<Version>,
     pub(super) check: bool,
     pub(super) target: Option<&'u Path>,
-    /// The release-signing public key to trust, or `None` for the
-    /// committed key ([`release::RELEASE_SIGNING_PUB`]). Tests pin a
-    /// throwaway keypair here; production never overrides it.
-    pub(super) signing_pub: Option<&'u str>,
 }
 
 /// The executable that runs `update`: the path it ran as and the file it
@@ -160,6 +156,7 @@ pub(super) fn update(
     children: &dyn Children,
     executable: &Executable,
     request: Request<'_>,
+    signing_pub: impl FnOnce() -> Result<Option<String>, CommandError>,
     admit: impl FnOnce(Version) -> Result<(), cw_base::Error>,
 ) -> Result<UpdateReport, CommandError> {
     let target = project_dir(ctx, request.target)?;
@@ -209,12 +206,13 @@ pub(super) fn update(
     if !current {
         report.binary = match &owner {
             Owner::Installer { receipt, digest } => {
+                let signing_pub = signing_pub()?;
                 let binary = download(
                     children,
                     release,
                     &executable.resolved,
                     &target,
-                    request.signing_pub,
+                    signing_pub.as_deref(),
                 )?;
                 admit(release)?;
                 replace(

@@ -187,6 +187,21 @@ fn run(fx: &Fixture, exe: &Path, args: &[&str], path: &OsString) -> Output {
     command.output().unwrap()
 }
 
+fn run_with_bad_override(fx: &Fixture, exe: &Path, args: &[&str], path: &OsString) -> Output {
+    Command::new(exe)
+        .args(args)
+        .env_clear()
+        .env("HOME", fx.home())
+        .env("SCRIBE_ROOT", fx.root())
+        .env("PATH", path)
+        .env(
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE",
+            fx.elsewhere("missing-key"),
+        )
+        .output()
+        .unwrap()
+}
+
 fn json(out: &Output) -> Value {
     assert!(
         out.status.success(),
@@ -351,6 +366,30 @@ fn a_release_key_override_without_acknowledgement_is_refused() {
         text(&out.stderr)
     );
     assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
+
+    let out = Command::new(&exe)
+        .args(["update", "--target", project.to_str().unwrap()])
+        .env_clear()
+        .env("HOME", fx.home())
+        .env("SCRIBE_ROOT", fx.root())
+        .env("PATH", &path)
+        .env(
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE",
+            fx.elsewhere("missing-key"),
+        )
+        .env(
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE",
+            "1",
+        )
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    assert!(
+        text(&out.stderr).contains("could not read SCRIBE_RELEASE_PUBLIC_KEY_FILE"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
 }
 
 #[test]
@@ -395,7 +434,7 @@ fn check_changes_nothing() {
     let project = project(&fx);
     publish(&fx, b"#!/bin/sh\nexit 0\n", None);
 
-    let report = json(&run(
+    let report = json(&run_with_bad_override(
         &fx,
         &exe,
         &[
@@ -445,7 +484,7 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
         ),
     );
 
-    let report = json(&run(
+    let report = json(&run_with_bad_override(
         &fx,
         &exe,
         &[
@@ -465,6 +504,30 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
         std::fs::read_to_string(&log).unwrap(),
         format!("install -g @orbit-tools/scribe@{NEWEST}\n")
     );
+}
+
+#[test]
+fn a_current_installer_ignores_an_unused_bad_override() {
+    let fx = Fixture::new();
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let empty = fx.elsewhere("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let path = empty.clone().into_os_string();
+    let report = json(&run_with_bad_override(
+        &fx,
+        &exe,
+        &[
+            "--json",
+            "update",
+            "--version",
+            env!("CARGO_PKG_VERSION"),
+            "--target",
+            empty.to_str().unwrap(),
+        ],
+        &path,
+    ));
+    assert_eq!(report["binary"], "current");
+    assert_eq!(report["changed"], false);
 }
 
 #[test]
