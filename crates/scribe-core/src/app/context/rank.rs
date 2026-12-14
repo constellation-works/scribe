@@ -191,15 +191,20 @@ pub(super) fn discover(
     let mut sources = Vec::new();
     for (pos, mut item) in passages {
         let source = &index.sources[pos];
-        result.truncated |= item
-            .passage
-            .as_ref()
-            .is_some_and(|span| span.start > 0 || span.end < source.text.len());
         let key = source
             .keys
             .keys()
             .min_by_key(|candidate| (!keys.contains(*candidate), candidate.kind != "declared"));
         if let Some(key) = key {
+            if item.passage.is_some() {
+                let excerpt = index.dossier(pos, source.keys[key]);
+                item.text = excerpt.text;
+                item.passage = excerpt.passage;
+            }
+            result.truncated |= item
+                .passage
+                .as_ref()
+                .is_some_and(|span| span.start > 0 || span.end < source.text.len());
             let id = subject_id(key);
             item.subject_id = Some(id.clone());
             item.as_of = Some(source.date.clone());
@@ -215,6 +220,10 @@ pub(super) fn discover(
                     .or_insert(rank);
             }
         } else {
+            result.truncated |= item
+                .passage
+                .as_ref()
+                .is_some_and(|span| span.start > 0 || span.end < source.text.len());
             if index.generation.is_some() {
                 item.tentative = index.tentative(pos);
             }
