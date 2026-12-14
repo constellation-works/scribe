@@ -176,6 +176,7 @@ pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError
                     version,
                     check,
                     target,
+                    signing_pub: None,
                 },
                 |release| {
                     handle.admit([cw_app::Item::wrote(Some(release.to_string()))])?;

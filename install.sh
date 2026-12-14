@@ -45,6 +45,8 @@ else
 fi
 
 command -v curl >/dev/null 2>&1 || fail "curl is required"
+command -v openssl >/dev/null 2>&1 ||
+  fail "openssl is required to verify the release checksum signature"
 command -v perl >/dev/null 2>&1 || fail "perl is required to lock the installation"
 install_dir=${SCRIBE_INSTALL_DIR:-"${HOME:?HOME is not set}/.cargo/bin"}
 case "$install_dir" in
@@ -76,8 +78,52 @@ download() {
 
 asset="scribe-$target"
 release_url="https://github.com/constellation-works/scribe/releases/download/$version"
-download "$release_url/$asset.sha256" "$scratch/checksum"
-expected=$(cat "$scratch/checksum")
+# Verify the signed checksum list before trusting any digest in it
+# (scribe-release-key-1; the public half is release-signing.pub at the repo
+# root). The test/operations override replaces that trust only with an
+# explicit acknowledgement, as Orbit's installer does.
+signing_pub="$scratch/release-signing.pub"
+if [ -n "${SCRIBE_RELEASE_PUBLIC_KEY_FILE:-}" ]; then
+  [ "${SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE:-}" = "1" ] ||
+    fail "set SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1 to trust it"
+  [ -f "$SCRIBE_RELEASE_PUBLIC_KEY_FILE" ] ||
+    fail "SCRIBE_RELEASE_PUBLIC_KEY_FILE does not exist: $SCRIBE_RELEASE_PUBLIC_KEY_FILE"
+  cat "$SCRIBE_RELEASE_PUBLIC_KEY_FILE" >"$signing_pub"
+else
+  cat >"$signing_pub" <<'SIGNING_PUB'
+-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxgoIPjO/4SMppEhx1aVp
+k9CxxWBH87BNFeQxlfAEHred5wfUO3DzyOKVLuQBBb9HY/7nISIdNgdGLiLTZTVY
+vR7cbLNlnUbmV3ZJXkVwT06x2+Qku+GcaR7ZslV+H1I1as3wyWeMv/xaGrBWV8kU
+PebBxH4gydiyQcmDRnz15SjXFgY0RgFZVtDiCRuPpMBTSwDrnydgT/tz69QJUrsP
+IOQVPa71ukP9kTHTjwcukScH0K4PzTmWZop6GPFqVw69iNhfH/kyPwNHp7QOKPuo
+YVn6lpyewjEJyI/XKd/ZsaglkITmfYCwiT61lgTsl0BJ4lj4fpOhm3zaOLhU3qai
+Fqt8leyfP02CoSxwcG5si0xSrxuhyCUgFrPTy+sd3hPOFe+N9bF/R3XcHYKqpY9i
+FQ4s+bTySLEG92SufLtkqQh/iy/itraURbxrPrSjuIlAvPdODmSwazuSTmD/ArHk
+WoPdwL+k4gAw1EmSjGt7+OoI6K0k2PxOqruvVuqt8UtPAgMBAAE=
+-----END PUBLIC KEY-----
+SIGNING_PUB
+fi
+download "$release_url/scribe-checksums.txt" "$scratch/scribe-checksums.txt"
+download "$release_url/scribe-checksums.txt.sig" "$scratch/scribe-checksums.txt.sig"
+openssl dgst -sha256 -verify "$signing_pub" \
+  -signature "$scratch/scribe-checksums.txt.sig" \
+  "$scratch/scribe-checksums.txt" >/dev/null 2>&1 ||
+  fail "release checksum signature verification failed for scribe-checksums.txt"
+expected=
+while read -r entry_digest entry_name entry_extra; do
+  [ -n "$entry_digest" ] || continue
+  entry_clean=${entry_name#\*}
+  entry_clean=${entry_clean#./}
+  case "$entry_clean" in
+    */*) entry_clean=${entry_clean##*/} ;;
+  esac
+  if [ "$entry_clean" = "$asset" ]; then
+    expected=$entry_digest
+    break
+  fi
+done <"$scratch/scribe-checksums.txt"
+[ -n "$expected" ] || fail "no checksum for $asset in scribe-checksums.txt"
 case "$expected" in
   '' | *[!0-9a-f]*) fail "invalid SHA-256 for $asset" ;;
 esac

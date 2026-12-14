@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use super::signing::{TEST_SIGNING_PUB, sign_checksums};
 use crate::app::update::release::*;
 
 #[test]
@@ -105,4 +106,51 @@ fn the_npm_version_is_read_only_from_scribes_manifest() {
     );
     assert_eq!(npm_version(br#"{"name":"other","version":"0.4.0"}"#), None);
     assert_eq!(npm_version(br#"{"name":"@orbit-tools/scribe"}"#), None);
+}
+
+#[test]
+fn checksums_urls_name_the_tag_and_signed_list() {
+    let version: Version = "0.3.0".parse().unwrap_or_else(|entry| panic!("{entry}"));
+    let (checksums, signature) = checksums_urls(version);
+    assert_eq!(
+        checksums,
+        "https://github.com/constellation-works/scribe/releases/download/v0.3.0/scribe-checksums.txt"
+    );
+    assert_eq!(signature, format!("{checksums}.sig"));
+}
+
+#[test]
+fn checksum_for_asset_matches_bare_and_path_qualified_names() {
+    let digest = "b".repeat(64);
+    let manifest = format!("{digest}  scribe-x86_64-unknown-linux-gnu\n").into_bytes();
+    assert_eq!(
+        checksum_for_asset(&manifest, "scribe-x86_64-unknown-linux-gnu"),
+        Ok(digest.clone())
+    );
+    let qualified = format!("{digest} *./dist/scribe-y\n").into_bytes();
+    assert_eq!(checksum_for_asset(&qualified, "scribe-y"), Ok(digest));
+    assert!(checksum_for_asset(b"", "scribe-y").is_err());
+}
+
+#[test]
+fn a_signature_verifies_only_over_its_own_list_and_key() {
+    let manifest = b"abc  scribe-x\n";
+    let signature = sign_checksums(manifest);
+    assert_eq!(
+        verify_checksum_signature_with_key(manifest, &signature, TEST_SIGNING_PUB),
+        Ok(())
+    );
+    assert!(
+        verify_checksum_signature_with_key(b"tampered\n", &signature, TEST_SIGNING_PUB).is_err()
+    );
+    assert!(verify_checksum_signature_with_key(manifest, &signature, RELEASE_SIGNING_PUB).is_err());
+    assert!(verify_checksum_signature(manifest, &signature).is_err());
+}
+
+#[test]
+fn the_trusted_key_is_the_committed_public_key() {
+    assert!(RELEASE_SIGNING_PUB.starts_with("-----BEGIN PUBLIC KEY-----"));
+    assert_eq!(RELEASE_KEY_ID, "scribe-release-key-1");
+    assert_eq!(CHECKSUMS_FILE, "scribe-checksums.txt");
+    assert_eq!(CHECKSUMS_SIGNATURE_FILE, "scribe-checksums.txt.sig");
 }

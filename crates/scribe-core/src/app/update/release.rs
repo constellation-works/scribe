@@ -19,6 +19,24 @@ pub(super) const NPM_PACKAGE: &str = "@orbit-tools/scribe";
 /// (STD-03 R29).
 pub(super) const INSTALL_RECEIPT: &str = ".scribe-installed.sha256";
 
+/// The signed checksum list every release publishes, in `sha256sum`
+/// format, and its detached signature (RELEASING.md, release signing).
+pub(super) const CHECKSUMS_FILE: &str = "scribe-checksums.txt";
+
+/// The detached RSA PKCS#1 v1.5 signature over [`CHECKSUMS_FILE`].
+pub(super) const CHECKSUMS_SIGNATURE_FILE: &str = "scribe-checksums.txt.sig";
+
+/// The generation label of the trusted release signing key, following
+/// Orbit's `orbit-release-key-N` labels. The public half is the committed
+/// `release-signing.pub` at the repository root, embedded below so an
+/// installed binary trusts exactly the key its release was signed under.
+pub(super) const RELEASE_KEY_ID: &str = "scribe-release-key-1";
+
+/// The trusted release-signing public key (`scribe-release-key-1`), the
+/// committed `release-signing.pub`. Keep any copy in `install.sh`
+/// byte-identical to that file.
+pub(super) const RELEASE_SIGNING_PUB: &str = include_str!("../../../../../release-signing.pub");
+
 /// A release version, `MAJOR.MINOR.PATCH`. A release's tag is the version
 /// with a leading `v`, and the npm package's version is the version itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -126,6 +144,91 @@ pub(super) fn asset_urls(version: Version, target: &str) -> (String, String) {
     );
     let sidecar = format!("{base}.sha256");
     (base, sidecar)
+}
+
+/// The signed checksum list for `version` and its detached signature.
+#[must_use]
+pub(super) fn checksums_urls(version: Version) -> (String, String) {
+    let base = format!(
+        "https://github.com/{REPO}/releases/download/{}",
+        version.tag()
+    );
+    (
+        format!("{base}/{CHECKSUMS_FILE}"),
+        format!("{base}/{CHECKSUMS_SIGNATURE_FILE}"),
+    )
+}
+
+/// The digest `manifest` (a verified `scribe-checksums.txt`) records for
+/// `asset`. Entries may carry a `*` binary marker, a `./` prefix or a
+/// directory, as `sha256sum` writes them in different working directories;
+/// they match on file name.
+///
+/// # Errors
+///
+/// When no entry names `asset`, or its digest is not a SHA-256.
+pub(super) fn checksum_for_asset(manifest: &[u8], asset: &str) -> Result<String, String> {
+    let text = std::str::from_utf8(manifest)
+        .map_err(|_| String::from("the release checksum list is not UTF-8"))?;
+    for line in text.lines() {
+        let mut fields = line.split_whitespace();
+        let (Some(digest), Some(name)) = (fields.next(), fields.next()) else {
+            continue;
+        };
+        let name = name.strip_prefix('*').unwrap_or(name);
+        let name = name.strip_prefix("./").unwrap_or(name);
+        let base = name.rsplit('/').next().unwrap_or(name);
+        if base == asset {
+            return parse_checksum(format!("{digest}\n").as_bytes());
+        }
+    }
+    Err(format!(
+        "the release checksum list names no checksum for {asset}"
+    ))
+}
+
+/// Verify the detached signature over `manifest` against one public key:
+/// RSA PKCS#1 v1.5 over SHA-256, the scheme the release workflow signs
+/// with. Exposed separately from [`verify_checksum_signature`] so tests
+/// can pin a throwaway keypair without mutating the trusted key.
+///
+/// # Errors
+///
+/// When the key cannot be loaded or the signature does not verify.
+pub(super) fn verify_checksum_signature_with_key(
+    manifest: &[u8],
+    signature: &[u8],
+    public_key_pem: &str,
+) -> Result<(), String> {
+    use rsa::pkcs1v15::{Signature as RsaSignature, VerifyingKey};
+    use rsa::pkcs8::DecodePublicKey;
+    use rsa::signature::Verifier;
+    use sha2::Sha256;
+
+    let public_key = rsa::PublicKey::from_public_key_pem(public_key_pem)
+        .map_err(|error| format!("failed to load trusted release checksum signing key: {error}"))?;
+    let signature = RsaSignature::try_from(signature).map_err(|error| {
+        format!("release checksum signature verification failed for {CHECKSUMS_FILE}: {error}")
+    })?;
+    VerifyingKey::<Sha256>::new(public_key)
+        .verify(manifest, &signature)
+        .map_err(|error| {
+            format!("release checksum signature verification failed for {CHECKSUMS_FILE}: {error}")
+        })
+}
+
+/// Verify the detached signature over `manifest` against the trusted
+/// release signing key ([`RELEASE_SIGNING_PUB`], [`RELEASE_KEY_ID`]).
+///
+/// # Errors
+///
+/// When the signature does not verify under the trusted key.
+pub(super) fn verify_checksum_signature(manifest: &[u8], signature: &[u8]) -> Result<(), String> {
+    verify_checksum_signature_with_key(manifest, signature, RELEASE_SIGNING_PUB).map_err(|_| {
+        format!(
+            "release checksum signature verification failed for {CHECKSUMS_FILE}: no trusted release signing key matched ({RELEASE_KEY_ID})"
+        )
+    })
 }
 
 /// The version named by the GitHub API's newest-release document

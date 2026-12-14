@@ -41,13 +41,13 @@ Each `init` follows the rules in [project init](project-init.md): your edits sto
 
 | Install channel | How `update` proves ownership | What `update` does |
 | --- | --- | --- |
-| Checksum installer (`install.sh`) | `.scribe-installed.sha256` beside the binary matches its digest | Downloads, checks the `.sha256` sidecar, replaces in place, and rewrites the receipt. |
+| Checksum installer (`install.sh`) | `.scribe-installed.sha256` beside the binary matches its digest | Downloads the signed checksum list, verifies its signature, checks the binary against it, replaces in place, and rewrites the receipt. |
 | npm package (`@orbit-tools/scribe`) | Binary sits inside the package with its manifest | Runs `npm install -g @orbit-tools/scribe@<version>` and checks the package and binary changed. |
 | Anything else | `make install`, a copy, or a binary modified since install | Never replaces it; prints the manual install commands and changes nothing. |
 
 ### Checksum installer and locks
 
-`install.sh` writes `.scribe-installed.sha256` beside the binary. When that receipt matches the binary, `update` downloads the release, verifies it against its `.sha256` sidecar (the published checksum file), stages it beside the old binary, renames it over, and rewrites the receipt.
+`install.sh` writes `.scribe-installed.sha256` beside the binary. When that receipt matches the binary, `update` downloads the release's `scribe-checksums.txt` and `scribe-checksums.txt.sig`, verifies the detached RSA signature against the release-signing public key compiled into the binary (`release-signing.pub`, key `scribe-release-key-1`) before trusting any digest in the list, checks the binary against the verified list, stages it beside the old binary, renames it over, and rewrites the receipt. A signature that does not verify, or a binary that does not match the verified list, replaces nothing. `install.sh` does the same check with the public key embedded in it, so a release is trusted only when the operator's signing key produced its checksum list.
 
 If the binary changed since installation, including while the release downloaded, `update` leaves it untouched and prints the manual install commands.
 
