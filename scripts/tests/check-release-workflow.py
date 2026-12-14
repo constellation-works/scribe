@@ -83,9 +83,7 @@ def extract_mapping_child(text, parent_key, child_key):
     )
     child_pattern = re.compile(rf"^  {re.escape(child_key)}:\s*(?:#.*)?$")
     child_indexes = [
-        index
-        for index in range(parent_start + 1, parent_end)
-        if child_pattern.match(lines[index])
+        index for index in range(parent_start + 1, parent_end) if child_pattern.match(lines[index])
     ]
     if len(child_indexes) != 1:
         raise AssertionError(
@@ -95,11 +93,7 @@ def extract_mapping_child(text, parent_key, child_key):
     child_start = child_indexes[0]
     sibling_key = re.compile(r"^  [A-Za-z_][A-Za-z0-9_-]*:\s*(?:#.*)?$")
     child_end = next(
-        (
-            index
-            for index in range(child_start + 1, parent_end)
-            if sibling_key.match(lines[index])
-        ),
+        (index for index in range(child_start + 1, parent_end) if sibling_key.match(lines[index])),
         parent_end,
     )
     return "\n".join(lines[child_start:child_end])
@@ -318,9 +312,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
             "run-name: |\n"
             "  pull_request:\n"
             "    paths:\n"
-            + "".join(
-                f"      - '{path}'\n" for path in EXPECTED_PULL_REQUEST_PATHS
-            )
+            + "".join(f"      - '{path}'\n" for path in EXPECTED_PULL_REQUEST_PATHS)
             + "  workflow_dispatch:\n"
         )
         mutated = self.workflow.replace(
