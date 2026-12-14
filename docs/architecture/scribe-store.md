@@ -116,7 +116,8 @@ published. Old generations are deleted, never retained for replay. Checkpoints
 are independent of capture cursors. Reads do not advance either cursor.
 
 `driver/sqlite/schema/catalog.rs` appends V27 because V26 already belongs to
-the message foundation. Triggers invalidate affected source anchors within the
+the message foundation, and V28 to replace the `anchor_sources` view in stores that
+already hold V27 with the isolated-scope view and to discard anchors derived from the old one. Triggers invalidate affected source anchors within the
 original write transaction and retain deletion tombstones. Source edits and
 eligibility or scope changes increment an epoch, rejecting stale workers even after an
 edit is reverted. Manifest replacement removes old declared matches and facts.

@@ -218,8 +218,10 @@ it carried.
 
 #### Stage 2A storage and extraction contract
 
-The anchor migration is V27: V26 was already delivered by Stage 1A. No existing
-migration or exported document shape changes. The store exposes source inventory,
+The anchor migration is V27: V26 was already delivered by Stage 1A. V28 corrects the
+`anchor_sources` scopes for stores that already hold V27: it replaces the view and
+deletes derived anchors, checkpoints and the visible generation, so the next rebuild
+derives them again. No exported document shape changes. The store exposes source inventory,
 full-generation staging and publication separately, so extraction runs outside a
 write transaction. The inventory includes an epoch and retained revisions; both
 staging and publication reject stale work. Source mutation triggers delete affected
