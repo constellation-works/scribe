@@ -67,7 +67,10 @@ human's `/scribe on` and trusted native hooks still control recording. The
 `session_distill_crew` and `session_header_crew` settings select the Orbit
 activities' crews, with `haiku` as both defaults; an optional
 `session_distill_crews` pool (for example `["haiku:50", "luna:50"]`) draws the
-distillation crew per window and retries a timed-out window once on another crew. Neither manifest exposes an
+distillation crew per window and retries a timed-out window once on another crew
+with a positive weight when the pool names one. A pool with a single eligible
+crew names no alternate. The retry runs in the pass and catalog jobs; the
+rebuild job draws its crew from the pool but has no failover step. Neither manifest exposes an
 agent-callable MCP tool.
 
 Run `python3 scripts/sync-orbit-package.py` after changing the canonical Orbit

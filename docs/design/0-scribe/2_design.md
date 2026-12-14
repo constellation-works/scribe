@@ -2169,11 +2169,16 @@ written as Orbit writes crew pools: bare names drawn with equal weight
 not mixed; weights 0 to 1,000,000, at least one positive, unique names, at most
 16 entries. Prepare draws each window's crew deterministically from the
 window's sealed basis, so the same window always draws the same crew, and names
-a second crew from the rest of the pool as `session_distill_alternate_crew`.
-An empty or absent pool keeps the single `session_distill_crew` (installed
-single-crew settings keep working) and names no alternate; a malformed pool is
-refused as `not_configured` before any window is prepared. The window's
-correction retry runs on the crew whose answer apply used (`answered_by`).
+a second crew with a positive weight from the rest of the pool as
+`session_distill_alternate_crew`, or `null` when the pool leaves a single
+eligible crew (for example `["haiku:1", "luna:0"]`, whose zero weight is never
+drawn). Zero-weight entries are never drawn for either crew. An empty or absent
+pool keeps the single `session_distill_crew` (installed single-crew settings
+keep working) and names no alternate; a malformed pool is refused as
+`not_configured` before any window is prepared. The alternate retry runs in the
+pass and catalog jobs only; the rebuild job draws its crew from the same pool
+but names no alternate and has no failover step. The window's correction retry
+runs on the crew whose answer apply used (`answered_by`).
 
 | Use | Plugin config key | Default | Job and activity | Activity limit |
 |---|---|---|---|---|
@@ -2301,8 +2306,10 @@ none.
 - **Cataloging requires host opt-in.** The routine ships disabled. Enable
   it on the host or run `orbit run job scribe-session-pass`. Automatic
   retries can wait up to an hour. A job input explicitly naming sessions
-  bypasses backoff. `scribe session list` shows which sessions are due and,
-  for a failing session, its failure count, last error code and retry time.
+  bypasses backoff. `scribe session list` shows which sessions are due, and the
+  `session list` JSON plus the `session show` detail report a failing session's
+  failure count, last error code and retry time (the human `session list` table
+  carries no failure fields).
 - **A guessed referent is still an entry.** When Haiku fails, the fallback
   records the previous assistant message; the echo says so, but an
   unattended guess stays until Daniel retires it with `#scribe retire`.
@@ -8036,7 +8043,7 @@ The `scribe-session-pass` routine (`*/5 * * * *`, seeded `enabled: false`, `poli
    - **Targeted retry (`when` on `retry_header` / `retry_window`)**:
      - `compress` (`when: "{{ steps.apply.output.status }} == retry_header"`, `agent_loop`: `scribe_session_header_compress`) or `distill_retry` (`when: "{{ steps.apply.output.status }} == retry_window"`, `agent_loop`: `scribe_session_distill` with `correction`).
      - `apply_retry` carries the cursor or checks the targeted retry through `scribe.session-pass-apply` with `repair: true`: validates the retried answer, applies deterministic `pass::repair` if only repairable bounds/start misses remain, and commits. If still invalid, it records backoff, audits the failure code, and returns `{status: "failed", error_code}`.
-2. **Failure / interruption handling**: if the window's model attempts all fail (provider timeout or capacity error, including a timed-out alternate), a fallback deterministic step calls `scribe.session-pass-fail` with both fan-ins' worker `errors` and both crews to record backoff against the active basis and report the failure with its code (`model_timeout` for a wall-clock timeout, `model_unavailable` for a provider unavailable, capacity or limit marker, else `model_failed`; the last attempt's error decides). Its output names each attempt and the pass's `retry_after`. Every failure (here, in apply or in prepare) also stores the session's last error code and time (`pass_failures`), which `scribe session list` and `show` report as `failures`, `last_error`, `last_failed` and `retry_after`. When due sessions wait out their backoff, the model-free `scribe session pass` preview names up to five with their code, failure count and retry time. The job itself still completes so one session's failure never stops the others; a failure is visible in the pass output, the session status and the preview, not as a failed run. `apply` without an answer then moves the cursor to the next session, so one provider failure does not end the run. Interrupted passes retain their committed windows, and future catch-up scans use the advanced cursor. Every deterministic step and activity worker sets `timeout_seconds`.
+2. **Failure / interruption handling**: if the window's model attempts all fail (provider timeout or capacity error, including a timed-out alternate), a fallback deterministic step calls `scribe.session-pass-fail` with both fan-ins' worker `errors` and both crews to record backoff against the active basis and report the failure with its code (`model_timeout` for a wall-clock timeout, `model_unavailable` for a provider unavailable, capacity or limit marker, else `model_failed`; the last attempt's error decides). Its output is `{pass, attempts}`: one `{stage, crew, provider, duration_ms, outcome}` per failed model attempt and the pass's `retry_after`; unlike apply it reports no `answered_by`. Every failure (here, in apply or in prepare) also stores the session's last error code and time (`pass_failures`), which the `session list` JSON and the `session show` detail report as `failures`, `last_error`, `last_failed` and `retry_after` (the human `session list` table carries no failure fields). When due sessions wait out their backoff, the model-free `scribe session pass` preview names up to five with their code, failure count and retry time. The job itself still completes so one session's failure never stops the others; a failure is visible in the pass output, the session status and the preview, not as a failed run. `apply` without an answer then moves the cursor to the next session, so one provider failure does not end the run. Interrupted passes retain their committed windows, and future catch-up scans use the advanced cursor. Every deterministic step and activity worker sets `timeout_seconds`.
 
 #### 19.3.3 `session catalog` (`scribe-session-catalog` job and CLI switch)
 
