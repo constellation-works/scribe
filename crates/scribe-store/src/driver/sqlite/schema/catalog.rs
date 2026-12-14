@@ -1,5 +1,5 @@
-//! Additive V27 anchor storage, generations and transactional invalidation, and the V28 scope
-//! correction for stores that already hold V27.
+//! Additive V27 anchor storage, generations and transactional invalidation, the V28 scope
+//! correction for stores that already hold V27, and the V29 isolated-scope spelling.
 
 /// V26 belongs to the message foundation; anchors append a new step.
 const V27: &str = "
@@ -170,6 +170,30 @@ UPDATE catalog_generations SET visible = 0, staged = NULL, staged_epoch = NULL,
     epoch = epoch + 1;
 ";
 
+/// V28 spelled the generated scopes `session:<id>` and `entry:<id>`, but a project label may
+/// contain a colon, so a project named `entry:e-1` shared a scope with the global entry `e-1`.
+/// A label never contains whitespace, so the generated scopes now use a space (`session <id>`,
+/// `entry <id>`), which no valid project label can spell. Derived rows are dropped as in V28.
+const V29: &str = "
+DROP VIEW IF EXISTS anchor_sources;
+CREATE VIEW anchor_sources AS
+    SELECT 'message' AS kind, session, message, cast(revision AS TEXT) AS revision,
+           text, coalesce((SELECT CASE WHEN project IN ('', 'global') THEN NULL ELSE project END
+                  FROM sessions WHERE provider_session = session), 'session ' || session) AS scope
+    FROM catalog_messages
+    WHERE NOT EXISTS (SELECT 1 FROM forgotten_messages f
+                      WHERE f.session = catalog_messages.session
+                        AND f.message = catalog_messages.message)
+    UNION ALL
+    SELECT 'entry', '', id, updated, content,
+           CASE WHEN project IN ('', 'global') THEN 'entry ' || id ELSE project END
+    FROM entries WHERE status = 'active';
+DELETE FROM anchors;
+DELETE FROM catalog_checkpoints;
+UPDATE catalog_generations SET visible = 0, staged = NULL, staged_epoch = NULL,
+    epoch = epoch + 1;
+";
+
 /// Append anchors without replaying a fixture's already-installed tables.
 pub(super) fn migrate_v27(
     tx: &cw_sqlite::rusqlite::Transaction<'_>,
@@ -190,6 +214,13 @@ pub(super) fn migrate_v28(
     tx: &cw_sqlite::rusqlite::Transaction<'_>,
 ) -> cw_sqlite::rusqlite::Result<()> {
     tx.execute_batch(V28)
+}
+
+/// Respell the isolated scopes so no valid project label equals one, and invalidate anchors.
+pub(super) fn migrate_v29(
+    tx: &cw_sqlite::rusqlite::Transaction<'_>,
+) -> cw_sqlite::rusqlite::Result<()> {
+    tx.execute_batch(V29)
 }
 
 #[cfg(test)]
@@ -220,7 +251,7 @@ mod tests {
             .unwrap();
         drop(writer);
         let writer = sqlite::open_new_writer(directory.path(), sqlite::DEFAULT_LOCK_WAIT).unwrap();
-        assert_eq!(writer.version(), 28);
+        assert_eq!(writer.version(), 29);
         let retained: String = writer
             .query_row(
                 "SELECT text FROM messages WHERE message = 'one'",
@@ -359,8 +390,8 @@ UPDATE catalog_generations SET visible = 1, next_generation = 2;",
         let fresh = Store::open(fresh_directory.path());
         populate(&fresh);
         let expected = rebuild(&fresh);
-        assert_eq!(scopes(&fresh)["one"], "session:s-1");
-        assert_eq!(scopes(&fresh)["e-1"], "entry:e-1");
+        assert_eq!(scopes(&fresh)["one"], "session s-1");
+        assert_eq!(scopes(&fresh)["e-1"], "entry e-1");
 
         // A store from the preceding build: V27 with the shared-scope view and anchors
         // derived through it.

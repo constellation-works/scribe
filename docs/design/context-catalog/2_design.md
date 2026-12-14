@@ -221,7 +221,7 @@ it carried.
 The anchor migration is V27: V26 was already delivered by Stage 1A. V28 corrects the
 `anchor_sources` scopes for stores that already hold V27: it replaces the view and
 deletes derived anchors, checkpoints and the visible generation, so the next rebuild
-derives them again. No exported document shape changes. The store exposes source inventory,
+derives them again. V29 respells the isolated scopes (below) the same way. No exported document shape changes. The store exposes source inventory,
 full-generation staging and publication separately, so extraction runs outside a
 write transaction. The inventory includes an epoch and retained revisions; both
 staging and publication reject stale work. Source mutation triggers delete affected
@@ -238,8 +238,12 @@ ordinary words are not inferred identities. Each key includes the supplied scope
 A source without a known project uses an isolated scope, so unknown projects
 cannot accidentally share local path or PR identities. The store records an
 unknown project as `global`, so that value counts as unknown: a message from a
-session without a project (or without a session row) uses `session:<session ID>`
-and a `#scribe/global` entry uses `entry:<entry ID>`.
+session without a project (or without a session row) uses `session <session ID>`
+and a `#scribe/global` entry uses `entry <entry ID>`, each with one space. A project
+label may contain a colon but never whitespace, so no known project can spell an
+isolated scope and a project named `entry:<entry ID>` stays a different scope from
+that global entry. Known projects keep their label as scope and still share anchors
+and manifest declarations.
 Byte ranges always address original retained UTF-8 text. A stable subject ID hashes
 length-prefixed kind, normalized value and scope; matching keys link their cited
 passages without a separately persisted link table.
