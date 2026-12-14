@@ -61,6 +61,44 @@ def extract_block(text, start_pattern, end_pattern=None):
     return "\n".join(lines[start_index:end_index])
 
 
+def extract_mapping_child(text, parent_key, child_key):
+    """Return one child mapping from a top-level mapping, scoped by indentation."""
+    lines = text.splitlines()
+    parent_pattern = re.compile(rf"^{re.escape(parent_key)}:\s*(?:#.*)?$")
+    parent_indexes = [index for index, line in enumerate(lines) if parent_pattern.match(line)]
+    if len(parent_indexes) != 1:
+        raise AssertionError(
+            f"expected one top-level {parent_key!r} mapping, found {len(parent_indexes)}"
+        )
+
+    parent_start = parent_indexes[0]
+    top_level_key = re.compile(r"^[^\s#][^:]*:\s*.*$")
+    parent_end = next(
+        (
+            index
+            for index in range(parent_start + 1, len(lines))
+            if top_level_key.match(lines[index])
+        ),
+        len(lines),
+    )
+    child_pattern = re.compile(rf"^  {re.escape(child_key)}:\s*(?:#.*)?$")
+    child_indexes = [
+        index for index in range(parent_start + 1, parent_end) if child_pattern.match(lines[index])
+    ]
+    if len(child_indexes) != 1:
+        raise AssertionError(
+            f"expected one {child_key!r} mapping under {parent_key!r}, found {len(child_indexes)}"
+        )
+
+    child_start = child_indexes[0]
+    sibling_key = re.compile(r"^  [A-Za-z_][A-Za-z0-9_-]*:\s*(?:#.*)?$")
+    child_end = next(
+        (index for index in range(child_start + 1, parent_end) if sibling_key.match(lines[index])),
+        parent_end,
+    )
+    return "\n".join(lines[child_start:child_end])
+
+
 def extract_publish_script(workflow_text):
     """Extract the literal bash `run: |` script from the publish job."""
     publish_block = extract_block(workflow_text, r"^  publish:\s*$")
@@ -108,7 +146,7 @@ def pull_request_paths(workflow_text):
     Every line of the sequence must be an item this guard reads; an unreadable
     line fails instead of being skipped, so no valid entry can go unchecked.
     """
-    block = extract_block(workflow_text, r"^  pull_request:\s*$", r"^  workflow_dispatch:\s*$")
+    block = extract_mapping_child(workflow_text, "on", "pull_request")
     lines = block.splitlines()
     key_indexes = [
         index for index, line in enumerate(lines) if re.match(r"^\s*paths:\s*(?:#.*)?$", line)
@@ -268,6 +306,31 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 mutated = self.workflow.replace(anchor, anchor + item, 1)
                 with self.assertRaises(AssertionError):
                     check_pull_request_filter(mutated)
+
+    def test_pull_request_filter_reads_the_on_mapping_after_multiline_run_name(self):
+        sample = (
+            "run-name: |\n"
+            "  pull_request:\n"
+            "    paths:\n"
+            + "".join(f"      - '{path}'\n" for path in EXPECTED_PULL_REQUEST_PATHS)
+            + "  workflow_dispatch:\n"
+        )
+        mutated = self.workflow.replace(
+            "name: release binaries\n",
+            "name: release binaries\n" + sample,
+            1,
+        )
+        check_pull_request_filter(mutated)
+        anchor = "      - 'release-signing.pub'\n"
+        self.assertIn(anchor, mutated)
+        anchor_index = mutated.rfind(anchor)
+        mutated = (
+            mutated[: anchor_index + len(anchor)]
+            + "      - Cargo.toml\n"
+            + mutated[anchor_index + len(anchor) :]
+        )
+        with self.assertRaisesRegex(AssertionError, "Cargo.toml"):
+            check_pull_request_filter(mutated)
 
     def prepare_fixture(self, tmp_dir, version="0.5.0"):
         root = Path(tmp_dir) / "repo"
