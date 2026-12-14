@@ -218,7 +218,10 @@ files and the kit audit log.
   as an append-only list of `Step`s, each in its own `BEGIN IMMEDIATE`
   transaction that re-reads the version under the write lock, so racing
   writers run each step once. A version above this build's is `store_too_new`
-  for readers and writers (checked before a writer alters the database). Version 1
+  for readers and writers (checked before a writer alters the database). `session list`
+  and `session show` run the no-write compatibility preflight (schema version and
+  `control.json` stamp) before their first reader opens, so a refusal creates no `-wal`
+  or `-shm`. Version 1
   is phase 4's; version 2 (phase 5) adds `memory_journal`,
   `memory_messages` and `pass_signals`; version 3 (phase 6) adds
   `sessions`, `segments`, `session_links`, `session_terms`,

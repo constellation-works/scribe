@@ -160,6 +160,79 @@ fn a_record_from_a_newer_build_is_refused_whole_and_left_alone() {
     assert_eq!(std::fs::read(&db).unwrap(), before, "not rewritten");
 }
 
+/// Every entry under `root` with its bytes, the shared-memory index included,
+/// so a refusal that leaves a `-wal` or `-shm` behind shows.
+fn tree(root: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for item in std::fs::read_dir(&dir).unwrap() {
+            let path = item.unwrap().path();
+            if path.is_dir() {
+                out.insert(path.clone(), Vec::new());
+                stack.push(path);
+            } else {
+                out.insert(path.clone(), std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn session_list_and_show_refuse_a_newer_store_before_creating_sidecars() {
+    let id = "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01";
+    let commands: [&[&str]; 2] = [
+        &["session", "list", "--json"],
+        &["session", "show", id, "--json"],
+    ];
+    for newer in ["stamp", "schema"] {
+        for args in commands {
+            let fx = Fixture::seeded();
+            let root = fx.root();
+            match newer {
+                "stamp" => {
+                    let path = root.join("control.json");
+                    let original = std::fs::read_to_string(&path).unwrap();
+                    let changed = original.replacen("\"format\": 32", "\"format\": 999", 1);
+                    assert_ne!(changed, original);
+                    std::fs::write(&path, changed).unwrap();
+                }
+                _ => support::sql(
+                    &root,
+                    "PRAGMA wal_checkpoint(TRUNCATE); PRAGMA user_version = 999;",
+                ),
+            }
+            for name in ["scribe.db-wal", "scribe.db-shm"] {
+                let sidecar = root.join(name);
+                if sidecar.exists() {
+                    assert_eq!(std::fs::metadata(&sidecar).unwrap().len(), 0, "{name}");
+                    std::fs::remove_file(&sidecar).unwrap();
+                }
+            }
+            let before = tree(&root);
+            let out = fx.check(args, Capture);
+            assert_eq!(out.status.code(), Some(1), "{newer} {args:?}");
+            assert_eq!(
+                json(&out.stderr)["code"],
+                "store_too_new",
+                "{newer} {args:?}"
+            );
+            assert!(tree(&root) == before, "store changed: {newer} {args:?}");
+        }
+    }
+}
+
+#[test]
+fn session_list_and_show_still_read_a_supported_store() {
+    let id = "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01";
+    let fx = Fixture::seeded();
+    let listed = json(&fx.check(&["session", "list", "--json"], Success).stdout);
+    assert_eq!(listed["total"], 2);
+    let shown = json(&fx.check(&["session", "show", id, "--json"], Success).stdout);
+    assert_eq!(shown["id"], id);
+}
+
 #[test]
 fn an_invalid_config_is_refused_naming_the_file_and_line() {
     let fx = Fixture::seeded();
