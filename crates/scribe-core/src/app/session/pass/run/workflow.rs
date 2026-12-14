@@ -365,6 +365,9 @@ pub struct ApplyInput {
     /// Header compression result.
     #[serde(default)]
     pub header: Option<ActivityAnswer<SessionHeader>>,
+    /// The crew the header compression ran on, for the attempt report.
+    #[serde(default)]
+    pub header_crew: Option<String>,
     /// Whole-window retry result.
     #[serde(default)]
     pub retry_answer: Option<ActivityAnswer<SessionAnswer>>,
@@ -1312,6 +1315,7 @@ pub(crate) fn apply<E: PortError>(
         crew,
         alternate_crew,
         header,
+        header_crew,
         retry_answer,
         repair,
         previous_status,
@@ -1357,7 +1361,7 @@ pub(crate) fn apply<E: PortError>(
         )),
         Some(ApplyStatus::RetryHeader) if repair => Some(ModelAttempt::new(
             "header",
-            None,
+            header_crew.as_deref(),
             header.as_ref().map(|(_, invocation)| invocation),
         )),
         _ => None,

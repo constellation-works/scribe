@@ -197,6 +197,7 @@ spec:
                     alternate_crew: "{{ steps.failover.output.crew }}"
                     retry_answer: "{{ steps.distill_retry.output }}"
                     header: "{{ steps.compress.output }}"
+                    header_crew: "{{ steps.prepare.output.session_header_crew }}"
                     correction: "{{ steps.apply.output.correction }}"
                     repair: true
                     previous_status: "{{ steps.apply.output.status }}"

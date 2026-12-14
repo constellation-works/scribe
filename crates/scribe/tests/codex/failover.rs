@@ -242,6 +242,7 @@ fn job_with_draw(
         last["cursor"] = apply["cursor"].clone();
         last["retry_answer"] = retry;
         last["header"] = header;
+        last["header_crew"] = prepare["session_header_crew"].clone();
         last["correction"] = apply["correction"].clone();
         last["repair"] = json!(true);
         last["previous_status"] = apply["status"].clone();
@@ -774,6 +775,71 @@ fn slow_answers_past_the_old_budget_commit_on_the_primary_correction_and_deadlin
     );
     let all: Vec<&Iteration> = first_run.iter().chain(&rest).collect();
     assert_complete_and_matches_reference(&fixture, &ids, &all, ID);
+}
+
+/// A header-only refusal and the carry that settles it, as the job runs
+/// `compress` and `carry`: the answer is `header` after `ms`, or none.
+fn header_retry(header: Option<u64>) -> (Value, Value) {
+    let fixture = Fixture::new();
+    small_windows(&fixture);
+    history(&fixture, ID, "s", 6);
+    let mut config = config(&fixture, &["haiku:50", "luna:50"]);
+    config["session_header_crew"] = json!("sonnet");
+    let prepare = tool(&fixture, &config, "session-pass-prepare", json!({}));
+    let crews = [
+        prepare["session_distill_crew"].clone(),
+        prepare["session_distill_alternate_crew"].clone(),
+    ];
+    assert!(
+        !crews.contains(&json!("sonnet")),
+        "the header crew is distinct"
+    );
+    assert_eq!(prepare["session_header_crew"], "sonnet");
+    let answer = reference(&prepare["window_request"]);
+    let mut over = answer.clone();
+    over["summary"] = json!("s".repeat(1201));
+    let mut input = json!({
+        "basis": prepare["basis"], "cursor": prepare["cursor"],
+        "answer": [support::pass::orbit_output(&over), null],
+        "crew": prepare["session_distill_crew"], "alternate_crew": Value::Null,
+    });
+    let first = tool(&fixture, &config, "session-pass-apply", input.clone());
+    assert_eq!(first["status"], "retry_header", "{first}");
+    let mut output = json!(null);
+    if let Some(ms) = header {
+        output = support::pass::orbit_output(&support::pass::header(&answer));
+        output["provider"] = json!("codex");
+        output["duration_ms"] = json!(ms);
+    }
+    input["header"] = json!([output, null]);
+    // The job's carry forwards the configured header crew, not a distillation crew.
+    input["header_crew"] = prepare["session_header_crew"].clone();
+    input["cursor"] = first["cursor"].clone();
+    input["correction"] = first["correction"].clone();
+    input["repair"] = json!(true);
+    input["previous_status"] = first["status"].clone();
+    let carry = tool(&fixture, &config, "session-pass-apply", input);
+    (first, carry)
+}
+
+#[test]
+fn the_header_attempt_names_its_configured_crew_on_success_and_on_no_answer() {
+    let (first, carry) = header_retry(Some(3_000));
+    assert_eq!(carry["status"], "written", "{carry}");
+    // The first apply settles no header attempt; the carry reports it once.
+    assert_eq!(first["attempts"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        carry["attempts"],
+        json!([{"stage": "header", "crew": "sonnet", "provider": "codex",
+            "duration_ms": 3_000, "outcome": "written"}])
+    );
+    let (_, carry) = header_retry(None);
+    assert_eq!(
+        carry["attempts"],
+        json!([{"stage": "header", "crew": "sonnet", "provider": null,
+            "duration_ms": null, "outcome": "no_answer"}]),
+        "{carry}"
+    );
 }
 
 #[test]

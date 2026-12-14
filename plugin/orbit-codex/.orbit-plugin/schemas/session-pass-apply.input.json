@@ -64,6 +64,12 @@
         ]
       }
     },
+    "header_crew": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "retry_answer": {
       "type": [
         "object",
