@@ -1,0 +1,30 @@
+name: Test evidence
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+permissions: {}
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # Only read event metadata. Never execute PR content or check out the branch.
+      - name: Require test evidence before review
+        if: github.event.pull_request.draft == false
+        shell: python3 {0}
+        run: |
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+          body = event["pull_request"].get("body") or ""
+          lines = re.sub(r"<!--.*?(?:-->|\Z)", "", body, flags=re.S).splitlines()
+          required = {"cases", "coverage", "cost", "validation"}
+          for line in lines:
+              key, _, value = line.partition(":")
+              if value.strip().lower() not in {"", "-", "tbd", "todo", "..."}:
+                  required.discard(key.strip().lower())
+          if required:
+              raise SystemExit("Complete the PR test evidence fields: " + ", ".join(sorted(required)))

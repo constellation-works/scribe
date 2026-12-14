@@ -36,7 +36,7 @@ jobs:
         # >=0.9.144 fixes the macOS capture-pipe FD_CLOEXEC race across concurrent spawns (nextest#3553).
         # shfmt formats the shell scripts and uv runs ruff, the Python formatter (STD-12 R3).
         with: { tool: "cargo-nextest@0.9.152,cargo-deny@0.19.9,shfmt@3.15.0,uv@0.13.12" }
-      - run: make ci
+      - run: bash .github/test-cost.sh
         # ruff is not an install-action tool; uv fetches this exact version from PyPI.
         env: { RUFF: "uvx ruff@0.17.6" }
       # `make ci` runs the default selection, which reports the tagged-package
