@@ -365,6 +365,32 @@ fn manifest(fixture: &Fixture, entities: Value) -> String {
 }
 
 #[test]
+fn rebuild_keeps_a_stage_after_publication_failure_and_audits_both_outcomes() {
+    let fixture = Fixture::seeded();
+    put(&fixture, &["ORB-42"]);
+    let path = manifest(&fixture, json!([]));
+    let mut args = REBUILD.to_vec();
+    args.extend(["--manifest", &path]);
+    sql(
+        &fixture.root(),
+        "CREATE TRIGGER interrupt_publication BEFORE UPDATE OF visible ON catalog_generations
+         BEGIN SELECT RAISE(ABORT, 'interrupted'); END;",
+    );
+    let failed = Capture.observe(fixture.cmd(&args).arg("--json"));
+    assert!(!failed.status.success());
+    sql(&fixture.root(), "DROP TRIGGER interrupt_publication;");
+    let resumed = read(&fixture, &args);
+    assert_eq!(resumed["resumed"], true, "{resumed}");
+    let audit: Vec<_> = support::audit_lines(&fixture.root())
+        .into_iter()
+        .filter(|line| line["command"] == "context rebuild")
+        .collect();
+    assert_eq!(audit.len(), 2, "{audit:?}");
+    assert_eq!(audit[0]["status"], "failure");
+    assert_eq!(audit[1]["status"], "success");
+}
+
+#[test]
 fn discovery_cites_the_selected_anchor_when_routes_hit_distant_offsets() {
     let fixture = Fixture::seeded();
     let text = format!("🦀 ORB-99 {} ORB-7", "filler ".repeat(1250));
