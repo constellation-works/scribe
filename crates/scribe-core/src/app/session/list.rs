@@ -36,6 +36,9 @@ pub fn list<E: crate::runtime::PortError>(
     ctx: &crate::runtime::Ctx<'_, E>,
     input: ListInput,
 ) -> std::result::Result<Listed, crate::runtime::error::ReadError<E>> {
+    // Refuse a newer store before the first reader opens, so a refusal leaves
+    // no `-wal` or `-shm` behind.
+    ctx.store.preflight()?;
     let mut filter = input.filter;
     filter.related = crate::runtime::resolve::relateds(ctx, input.provider, &filter.related)?;
     filter.dates = crate::DateRange::checked(input.since, input.until)

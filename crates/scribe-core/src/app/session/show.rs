@@ -37,6 +37,9 @@ pub fn show<E>(
     segment: Option<std::num::NonZeroU32>,
 ) -> std::result::Result<Shown, crate::runtime::error::ReadError<E>> {
     use crate::runtime::error::ReadError;
+    // Refuse a newer store before the first reader opens, so a refusal leaves
+    // no `-wal` or `-shm` behind.
+    ctx.store.preflight()?;
     let id = ctx.store.read().sessions().resolve_or_handoff(id)?;
     let handoffs = crate::app::entry::handoffs_for_session(&ctx.store.read(), &id)?;
     let view = match super::session_view(&ctx.store.read(), &id) {
