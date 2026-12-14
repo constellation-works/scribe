@@ -5,7 +5,7 @@ tool = "canon 0.1.0"
 [canon]
 url = "https://github.com/constellation-works/constellation-hub.git"
 name = "constellation"
-commit = "99e9bcaf1ad46cc3b8ae7a1620766b1ebfc5c7cc"
+commit = "da99a5eaf3efbe0be7eecdf0127dd45665f2b52e"
 
 [principles]
 version = 1
@@ -54,8 +54,8 @@ tree = "0a7122b48d3a532d56279d6f5486e7a2c274ccb8"
 
 [[standard]]
 id = "STD-04"
-version = 3
-tree = "3cff0ea7129dd1d589b56be245e88d59ba2575fd"
+version = 4
+tree = "0c0b97839fb653584adaec348f2f3f913bee0a93"
 
 [[standard]]
 id = "STD-05"
