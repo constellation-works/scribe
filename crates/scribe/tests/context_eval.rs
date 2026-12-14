@@ -351,28 +351,20 @@ fn span_check(dossier: &Value, obs: &mut Observation, manifest_cite: &str) {
 
 #[test]
 fn passage_citations_require_exact_revision_and_nonempty_unicode_span() {
-    let message = "unicode";
-    let (index, (_, _, message_text)) = CORPUS
+    let fixture = corpus();
+    read(&fixture, &["context", "rebuild", "--layer", "anchors"]);
+    let result = read(&fixture, &["context", "Café volunteers exhibit"]);
+    let exact = result["dossiers"]
+        .as_array()
+        .unwrap()
         .iter()
-        .enumerate()
-        .find(|(_, item)| item.0 == message)
+        .find(|dossier| dossier["passage"]["message"] == "unicode")
         .unwrap();
-    let passage_text = "Café";
-    let end = passage_text.len();
-    let exact = json!({
-        "passage": {
-            "message": message,
-            "start": 0,
-            "end": end,
-            "revision": 1,
-            "session": session(index),
-        },
-        "text": passage_text,
-    });
-    assert_eq!(message_text.get(0..end), Some(passage_text));
+    assert!(exact["text"].as_str().unwrap().contains("Café"));
 
     let mut outcome = Observation::default();
-    span_check(&exact, &mut outcome, "");
+    span_check(exact, &mut outcome, "");
+    assert_eq!(outcome.citations, 1);
     assert_eq!(outcome.invalid_cites, 0, "exact Unicode passage: {exact}");
 
     let mut stale = exact.clone();
@@ -381,8 +373,8 @@ fn passage_citations_require_exact_revision_and_nonempty_unicode_span() {
     span_check(&stale, &mut outcome, "");
     assert_eq!(outcome.invalid_cites, 1, "stale revision: {stale}");
 
-    let mut empty = exact;
-    empty["passage"]["end"] = json!(0);
+    let mut empty = exact.clone();
+    empty["passage"]["end"] = empty["passage"]["start"].clone();
     empty["text"] = json!("");
     let mut outcome = Observation::default();
     span_check(&empty, &mut outcome, "");
