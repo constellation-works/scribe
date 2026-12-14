@@ -47,20 +47,23 @@ fn round_trip(record: &SessionRecord) -> SessionRecord {
 #[test]
 fn outcome_heading_is_refused_in_each_header_section() {
     for name in HEADER_SECTIONS {
-        let record = with_header(name, "first line\n## Outcome\nlast line");
         let message = format!("## {name} holds a line that would read as a section heading");
-        assert_eq!(refusal(encode_session(path(), &record)), message);
-        assert_eq!(refusal(encode_checkpoint(path(), &record)), message);
-    }
-}
-
-#[test]
-fn outcome_heading_terminated_by_lone_cr_is_refused_in_each_header_section() {
-    for name in HEADER_SECTIONS {
-        let record = with_header(name, "first line\n## Outcome\r");
-        let message = format!("## {name} holds a line that would read as a section heading");
-        assert_eq!(refusal(encode_session(path(), &record)), message);
-        assert_eq!(refusal(encode_checkpoint(path(), &record)), message);
+        for text in [
+            "first line\n## Outcome\nlast line",
+            "first line\n## Outcome\r",
+        ] {
+            let record = with_header(name, text);
+            assert_eq!(
+                refusal(encode_session(path(), &record)),
+                message,
+                "{name}: {text:?}"
+            );
+            assert_eq!(
+                refusal(encode_checkpoint(path(), &record)),
+                message,
+                "{name}: {text:?}"
+            );
+        }
     }
 }
 
@@ -76,11 +79,5 @@ fn an_inline_outcome_mention_is_written_and_read_back() {
 fn an_outcome_line_in_a_log_segment_is_segment_text() {
     let mut record = session("s-1", T0);
     record.log[0].text = String::from("worked it out\n## Outcome\nthen stopped");
-    assert_eq!(round_trip(&record), record);
-}
-
-#[test]
-fn a_valid_record_round_trips() {
-    let record = session("s-1", T0);
     assert_eq!(round_trip(&record), record);
 }
