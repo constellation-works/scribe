@@ -365,6 +365,35 @@ fn manifest(fixture: &Fixture, entities: Value) -> String {
 }
 
 #[test]
+fn discovery_cites_the_selected_anchor_when_routes_hit_distant_offsets() {
+    let fixture = Fixture::seeded();
+    let text = format!("🦀 ORB-99 {} ORB-7", "filler ".repeat(1250));
+    put(&fixture, &[&text]);
+    read(&fixture, REBUILD);
+
+    let found = read(&fixture, &["context", "ORB-7"]);
+    let dossier = &found["dossiers"][0];
+    let start: usize = serde_json::from_value(dossier["passage"]["start"].clone()).unwrap();
+    let end: usize = serde_json::from_value(dossier["passage"]["end"].clone()).unwrap();
+    assert_eq!(dossier["text"], &text[start..end]);
+    assert!(text[start..end].contains("ORB-7"), "{found}");
+    assert_eq!(dossier["routes"]["name"], 1);
+    assert_eq!(dossier["routes"]["anchor"], 1);
+    let id = dossier["subject_id"].as_str().unwrap();
+    let expanded = read(&fixture, &["context", "--expand", id]);
+    assert_eq!(
+        expanded["dossiers"][0]["directory"]["subject"]["value"],
+        "ORB-7"
+    );
+    assert!(
+        expanded["dossiers"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("ORB-7")
+    );
+}
+
+#[test]
 fn exact_spans_and_tentative_names_survive_manifest_removal() {
     let fixture = Fixture::seeded();
     put(
