@@ -435,6 +435,70 @@ fn passage_rank(fixture: &Fixture, query: &str, id: &str) -> Option<usize> {
         .map(|rank| rank + 1)
 }
 
+// Arms 1 and 3 call `search`; arm 3 also reads the first hit of each round to
+// form the next query. `call` runs one CLI command, so a test can script the
+// responses and count the calls the loop makes.
+fn search_arm(
+    first_query: &str,
+    iterative: bool,
+    call: &mut dyn FnMut(&[&str]) -> Value,
+) -> Observation {
+    let mut outcome = Observation::default();
+    let mut query = first_query.to_string();
+    for round in 0..if iterative { 3 } else { 1 } {
+        if outcome.spent() {
+            break;
+        }
+        let limit = (3 - outcome.units).to_string();
+        let hits = if iterative {
+            call(&["search", &query, "--limit", &limit, "--kind", "message"])
+        } else {
+            call(&["search", &query, "--limit", &limit])
+        };
+        outcome.calls += 1;
+        if !outcome.admit(&hits) {
+            break;
+        }
+        let mut next = None;
+        for hit in hits["hits"].as_array().unwrap() {
+            if outcome.units >= 3 {
+                break;
+            }
+            outcome.units += 1;
+            if let Some(id) = hit["message"].as_str() {
+                outcome.add(id);
+                // The shared budget forbids a read whose query no round can use.
+                if iterative
+                    && round < 2
+                    && next.is_none()
+                    && !outcome.spent()
+                    && let Some(index) = CORPUS.iter().position(|item| item.0 == id)
+                {
+                    let full = call(&["message", "show", &session(index), id]);
+                    outcome.calls += 1;
+                    if outcome.admit(&full) {
+                        let text = full["messages"][0]["text"].as_str().unwrap();
+                        next = Some(
+                            text.split_whitespace()
+                                .take(8)
+                                .collect::<Vec<_>>()
+                                .join(" "),
+                        );
+                    }
+                }
+            }
+        }
+        if let Some(next_query) =
+            next.filter(|candidate| !candidate.is_empty() && *candidate != query)
+        {
+            query = next_query;
+        } else {
+            break;
+        }
+    }
+    outcome
+}
+
 fn run(fixture: &Fixture, case: &Case, arm: usize, manifest_cite: &str) -> Observation {
     let start = Instant::now();
     let mut outcome = Observation::default();
@@ -529,61 +593,7 @@ fn run(fixture: &Fixture, case: &Case, arm: usize, manifest_cite: &str) -> Obser
             outcome.add(id);
         }
     } else {
-        let mut query = case.query.to_string();
-        for round in 0..if arm == 3 { 3 } else { 1 } {
-            if outcome.spent() {
-                break;
-            }
-            let limit = (3 - outcome.units).to_string();
-            let hits = if arm == 3 {
-                read(
-                    fixture,
-                    &["search", &query, "--limit", &limit, "--kind", "message"],
-                )
-            } else {
-                read(fixture, &["search", &query, "--limit", &limit])
-            };
-            outcome.calls += 1;
-            if !outcome.admit(&hits) {
-                break;
-            }
-            let mut next = None;
-            for hit in hits["hits"].as_array().unwrap() {
-                if outcome.units >= 3 {
-                    break;
-                }
-                outcome.units += 1;
-                if let Some(id) = hit["message"].as_str() {
-                    outcome.add(id);
-                    if arm == 3
-                        && round < 2
-                        && next.is_none()
-                        && !outcome.exhausted
-                        && outcome.words < WORDS
-                        && let Some(index) = CORPUS.iter().position(|item| item.0 == id)
-                    {
-                        let full = read(fixture, &["message", "show", &session(index), id]);
-                        outcome.calls += 1;
-                        if outcome.admit(&full) {
-                            let text = full["messages"][0]["text"].as_str().unwrap();
-                            next = Some(
-                                text.split_whitespace()
-                                    .take(8)
-                                    .collect::<Vec<_>>()
-                                    .join(" "),
-                            );
-                        }
-                    }
-                }
-            }
-            if let Some(next_query) =
-                next.filter(|candidate| !candidate.is_empty() && *candidate != query)
-            {
-                query = next_query;
-            } else {
-                break;
-            }
-        }
+        outcome = search_arm(case.query, arm == 3, &mut |args| read(fixture, args));
     }
     outcome.elapsed_us = start.elapsed().as_micros();
     outcome
@@ -1066,4 +1076,58 @@ fn budget_refuses_overrun_and_misses_are_attributed_by_stage() {
     ] {
         assert_eq!(attribute(retained, seen, rank, other), stage);
     }
+}
+
+// Two hits in round one and one in round two fill the three units. The third
+// hit may not trigger a read for a round that cannot run, and the reported
+// calls and words equal what was actually issued.
+#[test]
+fn iterative_search_stops_reading_once_the_third_unit_is_spent() {
+    let mut issued: Vec<String> = Vec::new();
+    let mut searches = 0;
+    let mut charged = 0;
+    let mut call = |args: &[&str]| {
+        issued.push(args[..2].join(" "));
+        let value = if args[0] == "search" {
+            searches += 1;
+            if searches == 1 {
+                assert_eq!(args[2..], ["--limit", "3", "--kind", "message"]);
+                json!({"hits": [{"message": "r1"}, {"message": "r3"}]})
+            } else {
+                assert_eq!(args[2..], ["--limit", "1", "--kind", "message"]);
+                json!({"hits": [{"message": "r4"}]})
+            }
+        } else {
+            let id = args[3];
+            let text = CORPUS.iter().find(|item| item.0 == id).unwrap().2;
+            json!({"messages": [{"text": text}]})
+        };
+        charged += response_words(&value);
+        value
+    };
+    let outcome = search_arm("booked", true, &mut call);
+    assert_eq!(
+        issued
+            .iter()
+            .filter(|entry| entry.starts_with("search"))
+            .count(),
+        2
+    );
+    assert_eq!(
+        issued
+            .iter()
+            .filter(|entry| *entry == "message show")
+            .count(),
+        1,
+        "no read after unit three: {issued:?}"
+    );
+    assert_eq!(issued.len(), 3, "{issued:?}");
+    assert_eq!(
+        issued.last().map(String::as_str),
+        Some("search What if someone has already booked it?")
+    );
+    assert_eq!(outcome.calls, issued.len());
+    assert_eq!(outcome.words, charged);
+    assert_eq!(outcome.units, 3);
+    assert_eq!(outcome.ids, ["r1", "r3", "r4"]);
 }
