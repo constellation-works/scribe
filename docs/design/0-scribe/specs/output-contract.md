@@ -819,6 +819,10 @@ recommendation. A seat-lookup failure appears in `systemMessage`;
 `additionalContext` also recommends the command. A typed
 `/scribe continue <handoff-id>` supplies the same body in the prompt’s
 `hookSpecificOutput.additionalContext` and lets that turn reach the agent.
+Any existing parent or child switch must belong to the hook's transcript
+provider. A child without a switch inherits its parent's on/off state, while
+an existing child switch keeps its state; the continues link retains that
+provider.
 It
 exits 0 whenever the payload parsed, including when every line was refused
 or the store could not be used, so the prompt is never blocked; a payload

@@ -166,7 +166,7 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &SessionStartInput<'_>) -> Hoo
     } else {
         None
     };
-    let refresh = continuation::at_start(ctx, &session, &predecessor);
+    let refresh = continuation::at_start(ctx, &session, &predecessor, provider);
     let (continuation, handoff, mut outcomes) = match refresh {
         Some(reply) => (reply.message, reply.context, reply.outcomes),
         None => {

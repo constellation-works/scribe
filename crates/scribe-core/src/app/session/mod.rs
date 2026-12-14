@@ -565,8 +565,9 @@ pub(crate) fn continue_handoff(
     child: &SessionId,
     selection: HandoffSelection<'_>,
     now: OffsetDateTime,
+    provider: Provider,
 ) -> crate::Result<Option<(String, bool)>> {
-    verb::SessionVerbs::continue_handoff(store, child, selection, now)
+    verb::SessionVerbs::continue_handoff(store, child, selection, now, provider)
 }
 
 /// Set one metadata field of a session's record, for `/scribe session`.

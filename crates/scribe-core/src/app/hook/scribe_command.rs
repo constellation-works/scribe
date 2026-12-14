@@ -107,7 +107,13 @@ pub fn run<E: HookPortError>(ctx: &Ctx<'_, E>, input: &ScribeCommandInput<'_>) -
                 }],
             );
         }
-        return continuation::restore(ctx, EVENT, session, session::HandoffSelection::Named(id));
+        return continuation::restore(
+            ctx,
+            EVENT,
+            session,
+            session::HandoffSelection::Named(id),
+            provider,
+        );
     }
     let change = match switch {
         Switch::Link { .. }
