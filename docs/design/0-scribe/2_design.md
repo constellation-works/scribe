@@ -1172,7 +1172,9 @@ tag it asks first. Three guards sit in the CLI and store:
 **The read surface.** An intake reads `entry list --tag <tag> --after
 <cursor> --json`: `--after` is an RFC 3339 instant, strictly after; the
 window is left out unless `--window` is given (`window_turns` always says
-its size). Results are newest first. An intake consumes all matches, including
+its size). `entry show <id> --window` prints the turns in every output mode,
+plain and table alike; an entry with none says so rather than printing
+nothing. Results are newest first. An intake consumes all matches, including
 all records at a shared timestamp, before advancing its cursor; a truncated
 `--limit` result cannot safely advance it. Each action entry's `action` object reports its age, cancel
 window and pickups. `ask` leaves action entries out unless the question's
