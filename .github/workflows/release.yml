@@ -2,23 +2,15 @@ name: release binaries
 
 on:
   pull_request:
-    # The paths cover every input the binary, installer and release publisher depend on.
+    # Run these release checks only for release-pipeline changes. Ordinary code,
+    # plugin, skill and README changes are covered by ci.yml.
     paths:
       - '.github/workflows/release.yml'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'crates/**'
-      # Compiled into the binary with include_str! and include_dir!.
-      - 'skills/**'
-      - 'plugin/**'
-      - 'scripts/session-id-outcomes.json'
+      - 'install.sh'
+      - 'scripts/test-install.sh'
       - 'scripts/check-release-version.py'
       - 'scripts/extract-release-note.py'
       - 'scripts/tests/check-release-workflow.py'
-      - 'install.sh'
-      - 'README.md'
-      - 'scripts/test-install.sh'
-      - 'release-signing.pub'
   workflow_dispatch:
   push:
     tags:

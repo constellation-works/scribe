@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify .github/workflows/release.yml and release-note extraction (STD-16 R2-R7)."""
 
+import fnmatch
 import hashlib
 import os
 from pathlib import Path
@@ -20,6 +21,23 @@ EXPECTED_TARGETS = (
     "x86_64-apple-darwin",
     "aarch64-unknown-linux-gnu",
     "x86_64-unknown-linux-gnu",
+)
+EXPECTED_PULL_REQUEST_PATHS = (
+    ".github/workflows/release.yml",
+    "install.sh",
+    "scripts/test-install.sh",
+    "scripts/check-release-version.py",
+    "scripts/extract-release-note.py",
+    "scripts/tests/check-release-workflow.py",
+)
+ORDINARY_PULL_REQUEST_PATHS = (
+    "Cargo.toml",
+    "Cargo.lock",
+    "crates/scribe/src/main.rs",
+    "skills/scribe/SKILL.md",
+    "plugin/codex/plugin.json",
+    "scripts/session-id-outcomes.json",
+    "README.md",
 )
 
 
@@ -168,6 +186,26 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertNotIn("tomllib", publish_block)
         self.assertIn("--verify-tag", publish_block)
         self.assertIn("--notes-file", publish_block)
+
+    def test_pull_request_filter_excludes_ordinary_code_and_metadata(self):
+        pull_request_block = extract_block(
+            self.workflow,
+            r"^  pull_request:\s*$",
+            r"^  workflow_dispatch:\s*$",
+        )
+        paths = tuple(
+            match.group(2)
+            for line in pull_request_block.splitlines()
+            if (match := re.match(r"^\s+-\s+(['\"])(.*?)\1\s*$", line))
+        )
+        self.assertEqual(paths, EXPECTED_PULL_REQUEST_PATHS)
+
+        for path in ORDINARY_PULL_REQUEST_PATHS:
+            with self.subTest(path=path):
+                self.assertFalse(
+                    any(fnmatch.fnmatchcase(path, pattern) for pattern in paths),
+                    f"ordinary pull request path {path!r} must not trigger release binaries",
+                )
 
     def prepare_fixture(self, tmp_dir, version="0.5.0"):
         root = Path(tmp_dir) / "repo"
