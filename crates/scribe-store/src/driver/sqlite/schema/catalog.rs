@@ -63,15 +63,16 @@ CREATE TABLE catalog_tombstones (
 ) STRICT;
 CREATE VIEW anchor_sources AS
     SELECT 'message' AS kind, session, message, cast(revision AS TEXT) AS revision,
-           text, coalesce((SELECT nullif(project, '') FROM sessions
-                  WHERE provider_session = session), 'session:' || session) AS scope
+           text, coalesce((SELECT CASE WHEN project IN ('', 'global') THEN NULL ELSE project END
+                  FROM sessions WHERE provider_session = session), 'session:' || session) AS scope
     FROM catalog_messages
     WHERE NOT EXISTS (SELECT 1 FROM forgotten_messages f
                       WHERE f.session = catalog_messages.session
                         AND f.message = catalog_messages.message)
     UNION ALL
-    SELECT 'entry', '', id, updated, content, project FROM entries
-    WHERE status = 'active';
+    SELECT 'entry', '', id, updated, content,
+           CASE WHEN project IN ('', 'global') THEN 'entry:' || id ELSE project END
+    FROM entries WHERE status = 'active';
 
 CREATE TRIGGER anchors_message_update AFTER UPDATE ON messages
 BEGIN
