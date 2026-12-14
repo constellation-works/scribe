@@ -1,6 +1,6 @@
 ---
 type: guide
-summary: How to prepare, tag, verify, and promote a scribe release, publish @orbit-tools/scribe to npm, and handle hotfixes.
+summary: How to prepare a scribe release, check its security review coverage, tag, verify and promote it, publish @orbit-tools/scribe to npm, and handle hotfixes.
 created_date: 2026-11-29
 updated_date: 2026-12-13
 last_validated: 2026-12-13
@@ -8,7 +8,7 @@ last_validated: 2026-12-13
 
 # Releasing scribe
 
-How to cut a scribe release. Release preparation (steps 1–6) is ordinary work an authorized task can do. Tagging, publishing and promoting to `main` (steps 7–10) and [publishing to npm](#publish-to-npm) belong to Daniel alone; an agent never runs them.
+How to cut a scribe release. Release preparation (steps 1–7) is ordinary work an authorized task can do. Tagging, publishing and promoting to `main` (steps 8–11) and [publishing to npm](#publish-to-npm) belong to Daniel alone; an agent never runs them.
 
 ## Branches
 
@@ -108,16 +108,78 @@ gh workflow run ci.yml --ref "$tag"
 
 Wait for that CI run and verify its commit SHA matches `$sha` and `ci (macos-latest)` completed successfully. Remove the temporary tag after recording the result with `git push origin --delete "$tag"` and `git tag -d "$tag"`. A raw SHA or the current `agent-main` ref is not a substitute for the pinned tag when the branch has moved.
 
-### 6. Hand off to Daniel
+### 6. Check security review coverage
 
-Report the proposed version, what ships and the breaking changes. Stop here; the rest is Daniel's.
+Tag only a candidate that completed security reviews cover without a gap from a verified baseline. Green CI, delivery code reviews and QA sweeps are not security coverage. An independent scan is recorded on its own and fills no gap.
 
-### 7. Tag and automatic publication (Daniel only)
+- **Candidate:** the full merged commit SHA from step 5. The check covers that commit and no other.
+- **Verified baseline:** the candidate of the previous release whose check passed, as recorded on its release-preparation task. When there is none, or it is not an ancestor of the candidate, only a full review covers the candidate: one security review of its whole tree.
+- **Ledger:** one line per completed security review, `<from-exclusive> <through-inclusive> <review>`, or `full <commit> <review>` for a full review, which covers that commit and its history. A review counts only when it records its exact base and head, the trust boundaries the changes touch, evidence or an explicit gap for each applicable guarantee, and its decision. Scribe's boundaries are those [SECURITY.md](SECURITY.md) scopes: store authority and privacy, redaction, filesystem containment, installer and update provenance, commands the CLI renders for a user to run, and model-derived context that hooks inject into later sessions. Leave out a skipped, failed, unfinished or superseded review; its commits stay unreviewed.
+- **Scope:** every commit counts, whether it landed by pull request, by direct commit or from an advisory's private fork, whose merge skips pull-request review and CI. Every changed path counts, including `install.sh`, `npm/`, `plugin/`, `skills/`, `scripts/` and `.github/`, not only `crates/`.
+- **Privacy:** keep the ledger as an artifact on the release-preparation task, never in the repository, a pull request or a CI log. A review can cite a finding that is not yet disclosed. The guard prints only commit IDs.
 
-On the prepared `agent-main` commit:
+Set the inputs:
 
 ```sh
-git tag -a v<X.Y.Z> -m "scribe v<X.Y.Z>"
+set -eu
+candidate=0123456789abcdef0123456789abcdef01234567 # the full merged commit SHA from step 5
+baseline= # the verified baseline commit; leave empty when there is none
+ledger=/path/to/coverage.txt # the ledger, kept outside the checkout
+```
+
+Then the guard. Run both blocks together as one script with `sh`, not in an interactive shell, since the guard exits on failure:
+
+```sh
+work=$(mktemp -d)
+trap 'rm -r "$work"' EXIT
+while read -r from through _; do
+  [ -n "$from" ] || continue
+  if ! git merge-base --is-ancestor "$through" "$candidate"; then
+    echo "not counted: review head $through is not on the candidate" >&2
+    continue
+  fi
+  if [ "$from" = full ]; then
+    git rev-list "$through"
+  else
+    git merge-base --is-ancestor "$from" "$through" ||
+      { echo "review base $from is not an ancestor of $through" >&2; exit 1; }
+    git rev-list "$from..$through"
+  fi
+done <"$ledger" >"$work/reviewed"
+if [ -n "$baseline" ] && git merge-base --is-ancestor "$baseline" "$candidate"; then
+  range="$baseline..$candidate"
+else
+  echo "no verified baseline on the candidate's history: only a full review covers it" >&2
+  range=$candidate
+fi
+git rev-list "$range" >"$work/range"
+sort "$work/range" >"$work/expected"
+sort -u "$work/reviewed" >"$work/covered"
+comm -23 "$work/expected" "$work/covered" >"$work/missing"
+if [ -s "$work/missing" ]; then
+  echo "security review coverage incomplete; unreviewed commits:" >&2
+  cat "$work/missing" >&2
+  exit 1
+fi
+echo "security review coverage complete: $range"
+```
+
+It prints `security review coverage complete` only when a reviewed range on the candidate's history holds every commit in the range. Otherwise it names the unreviewed commits: have them reviewed, add their lines and run it again. Then confirm on the task that no release-blocking finding from these reviews is still open. Record the verdict, the baseline, the candidate and the ledger on the release-preparation task; once tagged, the candidate is the next release's verified baseline.
+
+**An advanced head reopens the check.** The verdict holds only for `$candidate`. When the commit to tag changes, because the release gains a commit or `agent-main` moves and the release should include it, repeat step 5 for the new commit and this step with it as the candidate. The commits after the old candidate need their own reviewed ranges. The guard does not count a reviewed range whose head is not on the candidate's history, such as one that reaches past it: a later fix can hide the state the tag ships.
+
+`scripts/tests/check-release-promotion.sh` runs this guard on local fixture graphs.
+
+### 7. Hand off to Daniel
+
+Report the proposed version, what ships, the breaking changes and the coverage verdict with its candidate SHA. Stop here; the rest is Daniel's.
+
+### 8. Tag and automatic publication (Daniel only)
+
+Tag the candidate whose coverage check passed in step 6, by its full SHA. Tagging any other commit reopens step 6.
+
+```sh
+git tag -a v<X.Y.Z> -m "scribe v<X.Y.Z>" <candidate>
 git push origin v<X.Y.Z>
 ```
 
@@ -133,7 +195,7 @@ On an upstream `v*` tag push, the workflow runs all gates before publication:
 
 A failed build or verification check publishes nothing. A retry refuses if a release already exists for the tag or if the release lookup fails, so published assets are never overwritten. The pull-request trigger in [release.yml](.github/workflows/release.yml) filters for packaging and release inputs and does not include ordinary `crates/**` or `Cargo.lock` changes; those changes may first exercise the four-target build matrix on the release tag. Fix any failure on `agent-main` and cut a new patch tag rather than moving a tag.
 
-### 8. Verify the published GitHub Release (Daniel only)
+### 9. Verify the published GitHub Release (Daniel only)
 
 After the tag workflow finishes green, verify the public release independently. Do not create or edit releases by hand. Check that it is public (`isDraft` is `false`) and holds:
 
@@ -205,7 +267,7 @@ After the tag workflow finishes green, verify the public release independently. 
 
 The release carries only these binaries and the installer. The npm package downloads them from the published release; publish it afterwards, as in [Publish to npm](#publish-to-npm). A Homebrew formula is deferred.
 
-### 9. Promote to `main` (Daniel only)
+### 10. Promote to `main` (Daniel only)
 
 Promote the tagged commit, never the `agent-main` tip:
 
@@ -235,7 +297,7 @@ echo "promoted $promoted"
 
 `promoted` must equal the tagged commit, and `origin/main` must hold its exact tree. Never force-push `main`, and never substitute a conflict-resolution commit for the tag.
 
-### 10. Refresh operator machines (as needed)
+### 11. Refresh operator machines (as needed)
 
 ```sh
 make install && make update-plugins

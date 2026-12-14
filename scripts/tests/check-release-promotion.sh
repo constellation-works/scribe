@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Exercise the actual documented promotion preflight and post-merge guards
-# against local commit graphs (STD-16 R8, R9, R10).
+# Exercise the actual documented pre-tag coverage guard and the promotion
+# preflight and post-merge guards against local commit graphs (STD-16 R8, R9,
+# R10; RELEASING.md step 6).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$(mktemp -d)"
@@ -32,6 +33,13 @@ awk '/^promoted=\$\(git rev-parse --verify '\''origin\/main\^2'\''\) &&$/ { foun
      found && /^```$/ { exit }
      found { print }' "$root/RELEASING.md" >"$work/postcheck"
 test "$(wc -l <"$work/postcheck")" -ge 4
+
+# Extract the pre-tag security review coverage guard (step 6) as documented.
+printf 'set -eu\n' >"$work/coverage"
+awk '/^work=\$\(mktemp -d\)$/ { found=1 }
+     found && /^```$/ { exit }
+     found { print }' "$root/RELEASING.md" >>"$work/coverage"
+grep -Fxq 'echo "security review coverage complete: $range"' "$work/coverage"
 
 git init -q "$work/repo"
 cd "$work/repo"
@@ -125,5 +133,57 @@ git commit -qm 'main drift'
 git merge -q --no-ff --no-edit "$release"
 git update-ref refs/remotes/origin/main HEAD
 check fail 'merge commit with differing tree' "$work/postcheck"
+
+# Step 6: security review coverage from a verified baseline to the exact
+# candidate. The graph is base - c1 - merge(c2, side) - c3 - c4, where side is
+# a manual landing outside any pull request and c4 advances past the candidate.
+git checkout -q --detach "$base"
+for name in c1 side c2 c3 c4; do
+  if [[ "$name" == side ]]; then
+    git checkout -q --detach "$c1"
+  elif [[ "$name" == c2 ]]; then
+    git checkout -q --detach "$c1"
+    git merge -q --no-ff --no-edit -m 'manual landing' "$side"
+    c2=$(git rev-parse HEAD)
+    continue
+  fi
+  printf '%s\n' "$name" >"$name"
+  git add "$name"
+  git commit -qm "$name"
+  printf -v "$name" '%s' "$(git rev-parse HEAD)"
+done
+git checkout -q --detach "$c2"
+printf 'unrelated\n' >unrelated
+git add unrelated
+git commit -qm 'off the candidate'
+off=$(git rev-parse HEAD)
+export candidate baseline ledger
+ledger="$work/ledger"
+
+cover() {
+  local expected=$1 label=$2
+  shift 2
+  printf '%s\n' "$@" >"$ledger"
+  check "$expected" "coverage: $label" "$work/coverage"
+}
+
+candidate=$c3 baseline=$base cover pass 'contiguous ranges' \
+  "$base $c1 ORB-1" "$c1 $c3 ORB-2"
+candidate=$c3 baseline=$base cover fail 'gap at the manual landing' \
+  "$base $c1 ORB-1" "$c2 $c3 ORB-2"
+candidate=$c3 baseline=$base cover fail 'unfinished review left out' \
+  "$base $c2 ORB-1"
+candidate=$c3 baseline='' cover fail 'no baseline with ranges only' \
+  "$base $c3 ORB-1"
+candidate=$c3 baseline='' cover pass 'no baseline with a full review' \
+  "full $c3 ORB-1"
+candidate=$c3 baseline=$off cover fail 'baseline off the candidate' \
+  "$c2 $c3 ORB-1"
+candidate=$c3 baseline=$base cover fail 'review head past the candidate' \
+  "$base $c4 ORB-1"
+candidate=$c4 baseline=$base cover fail 'advanced head reopens the check' \
+  "$base $c3 ORB-1"
+candidate=$c4 baseline=$base cover pass 'advanced head reviewed again' \
+  "$base $c3 ORB-1" "$c3 $c4 ORB-2"
 
 echo 'release promotion: all cases passed'
