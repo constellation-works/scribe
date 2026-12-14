@@ -56,7 +56,7 @@ pub(super) fn rebuild(store: &Store, path: Option<PathBuf>) -> Result<Outcome, C
 
 #[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Checkpoint {
+pub(super) enum Checkpoint {
     Prepared,
     Staged,
 }
@@ -68,6 +68,13 @@ type CheckpointAction = Option<(Checkpoint, Box<dyn FnOnce()>)>;
 thread_local! {
     static CHECKPOINT: std::cell::RefCell<CheckpointAction> =
         std::cell::RefCell::new(None);
+}
+
+#[cfg(test)]
+pub(super) fn on_checkpoint(point: Checkpoint, action: impl FnOnce() + 'static) {
+    CHECKPOINT.with_borrow_mut(|slot| {
+        *slot = Some((point, Box::new(action)));
+    });
 }
 
 #[cfg(test)]
@@ -84,71 +91,5 @@ fn checkpoint(point: Checkpoint) {
     });
     if let Some(action) = action {
         action();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{CHECKPOINT, Checkpoint};
-    use crate::app::context::{Command, Outcome, exec};
-    use crate::composition::Context;
-    use crate::message::NewMessage;
-    use crate::{Redactor, Speaker, Store};
-
-    fn put(root: &std::path::Path, text: &str) {
-        Store::open(root)
-            .write(|tx| {
-                tx.messages().put(
-                    &[NewMessage {
-                        session: "s-1".parse().unwrap(),
-                        message: "one".to_owned(),
-                        role: Speaker::User,
-                        at: time::OffsetDateTime::UNIX_EPOCH,
-                        source_order: None,
-                        text: text.to_owned(),
-                    }],
-                    &Redactor::default(),
-                )
-            })
-            .unwrap();
-    }
-
-    #[test]
-    fn interrupted_stage_resumes_and_changed_sources_are_refused() {
-        for point in [Checkpoint::Prepared, Checkpoint::Staged] {
-            let dir = crate::testing::private_tempdir();
-            let root = dir.path().to_path_buf();
-            put(&root, "ORB-1");
-            let ctx = Context::at(root.clone(), None);
-            CHECKPOINT.with_borrow_mut(|slot| {
-                *slot = Some((
-                    point,
-                    Box::new(move || {
-                        std::thread::spawn(move || put(&root, "ORB-2"))
-                            .join()
-                            .unwrap()
-                    }),
-                ));
-            });
-            let error = exec(&ctx, Command::Rebuild(None)).unwrap_err();
-            assert_eq!(error.code(), "catalog_input");
-        }
-
-        let dir = crate::testing::private_tempdir();
-        let root = dir.path().to_path_buf();
-        put(&root, "ORB-1");
-        let ctx = Context::at(root.clone(), None);
-        CHECKPOINT.with_borrow_mut(|slot| {
-            *slot = Some((Checkpoint::Staged, Box::new(|| panic!("interrupted"))));
-        });
-        let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            exec(&ctx, Command::Rebuild(None))
-        }));
-        assert!(interrupted.is_err());
-        let ctx = Context::at(root, None);
-        assert!(matches!(
-            exec(&ctx, Command::Rebuild(None)).unwrap(),
-            Outcome::Rebuilt { resumed: true, .. }
-        ));
     }
 }
