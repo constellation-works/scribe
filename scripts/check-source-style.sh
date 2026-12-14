@@ -362,7 +362,7 @@ def impl_header(tokens, item):
     return trait, target
 
 
-def impl_target(tokens, item, std_names):
+def impl_target(tokens, item, std_names, types):
     parts = impl_header(tokens, item)
     if parts is None:
         return None
@@ -377,9 +377,14 @@ def impl_target(tokens, item, std_names):
             break
         if word != "::":
             names.append(word)
-    if not names or (len(names) > 1 and names[0] != "self"):
+    if not names:
         return None
     name = canonical_ident(names[-1])
+    if name not in types or (len(names) > 1 and names[0] != "self"):
+        # A conversion into a foreign type belongs to its local source type.
+        if trait[:2] != ["From", "<"] or len(trait) < 4 or trait[3] not in ("<", ">"):
+            return None
+        name = canonical_ident(trait[2])
     trait_names = [word for word in trait if word not in ("::", "!")]
     if not trait:
         category = 0
@@ -413,7 +418,7 @@ def check_type_impl_order(tokens, items):
             std_names.discard(canonical_ident(tokens[item.head + 1].text))
     groups = {}
     for index, item in enumerate(items):
-        target = impl_target(tokens, item, std_names)
+        target = impl_target(tokens, item, std_names, types)
         if target and target[0] in types:
             groups.setdefault(target[0], []).append((index, target[1]))
     for name, impls in groups.items():

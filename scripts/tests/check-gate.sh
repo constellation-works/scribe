@@ -570,6 +570,8 @@ impl<T> Record<T> {}
 
 impl<T> fmt::Display for Record<T> {}
 
+impl<T> From<Record<T>> for foreign::Value {}
+
 impl<T> project::Trait for Record<T> {}
 
 struct Other;
