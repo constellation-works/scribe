@@ -5930,6 +5930,9 @@ What stays in scribe, per the cw-kit design:
   `Db::read_strict` on read-only files/filesystems where read-write/exclusive
   acquisition cannot run. File checks (`cw-fs`) and newer-schema refusal remain
   enforced on every path.
+  When the directory itself denies writes, use the kit's ordinary `Db::read`
+  from the start. It rechecks directory access and can read a checkpointed
+  copy without sidecars while refusing to discard committed WAL content.
 - **Neutral lock holder and busy classification:** `Error::Locked` from SQLite
   now reports the neutral holder `"another scribe.db connection"` across open,
   migration, checkpoint, and write contention (previously writes said

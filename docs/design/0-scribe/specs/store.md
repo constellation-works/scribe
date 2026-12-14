@@ -225,6 +225,9 @@ files and the kit audit log.
   `-wal` holds frames without `-shm` it refuses with `WalUnavailable`; and on
   read-only files or filesystems where read-write/exclusive open cannot run
   it falls back to `Db::read_strict` without creating files.
+  When the directory itself denies writes, use the kit's ordinary `Db::read`
+  from the start. It rechecks directory access and can read a checkpointed
+  copy without sidecars while refusing to discard committed WAL content.
 - **Schema.** `cw-sqlite` tracks `PRAGMA user_version` and runs `MIGRATIONS`
   as an append-only list of `Step`s, each in its own `BEGIN IMMEDIATE`
   transaction that re-reads the version under the write lock, so racing

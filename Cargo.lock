@@ -705,6 +705,7 @@ dependencies = [
  "cw-base",
  "cw-fs",
  "cw-sqlite",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

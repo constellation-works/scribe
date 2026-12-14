@@ -182,7 +182,10 @@ pub(crate) fn read<T: Default>(
 /// Read `operation` from the database under `root` through `cw-sqlite`'s
 /// snapshot reader without creating missing `-wal` or `-shm` sidecars.
 ///
-/// On a read-only database or filesystem where `Db::read_snapshot` cannot open
+/// In a read-only directory the kit's ordinary reader can also open a
+/// checkpointed copy without sidecars. In writable directories, use the
+/// snapshot reader even if the database file itself is read-only.
+/// Where `Db::read_snapshot` cannot open
 /// the main file read-write or take its exclusive lock, falls back to
 /// `Db::read_strict`, which reads live sidecars read-only without creating any
 /// file. A missing or empty database reads as `T::default()`.
@@ -198,7 +201,15 @@ pub(crate) fn read_snapshot<T: Default>(
     }
     let started = Instant::now();
     let db = database(root, wait);
-    let reader = match db.read_snapshot() {
+    // On Linux an exclusive lock on a read-only descriptor can fail with
+    // SQLITE_IOERR_LOCK. Avoid attempting that lock on a read-only copy
+    // instead of treating general I/O errors as permission failures.
+    let opened = if read_only_directory(root) {
+        db.read()
+    } else {
+        db.read_snapshot()
+    };
+    let reader = match opened {
         Ok(reader) => reader,
         Err(cw_sqlite::Error::Missing { .. }) => return Ok((T::default(), false)),
         Err(error) if is_readonly_snapshot_open(&error) => match db.read_strict() {
@@ -212,6 +223,24 @@ pub(crate) fn read_snapshot<T: Default>(
         operation(&reader, reader.version(), &path)?,
         reader.immutable(),
     ))
+}
+
+// Mirror the kit's effective-access check. An inconclusive probe stays on
+// the sidecar-free snapshot path. The kit checks the resolved path itself.
+#[cfg(unix)]
+fn read_only_directory(root: &Path) -> bool {
+    use rustix::fs::{Access, AtFlags, CWD, accessat};
+    use rustix::io::Errno;
+    matches!(
+        accessat(CWD, root, Access::WRITE_OK, AtFlags::EACCESS),
+        Err(Errno::ACCESS | Errno::ROFS)
+    )
+}
+
+#[cfg(not(unix))]
+fn read_only_directory(root: &Path) -> bool {
+    root.metadata()
+        .is_ok_and(|meta| meta.permissions().readonly())
 }
 
 /// Whether `Db::read_snapshot` failed because the main file or filesystem is

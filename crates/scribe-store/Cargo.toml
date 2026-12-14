@@ -37,6 +37,9 @@ time = { workspace = true }
 tracing = { workspace = true }
 yaml_serde = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
+
 [dev-dependencies]
 tempfile = { workspace = true }
 time = { workspace = true, features = ["macros"] }
