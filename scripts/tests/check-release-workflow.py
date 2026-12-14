@@ -87,6 +87,71 @@ def extract_publish_script(workflow_text):
     return "\n".join(body).strip() + "\n"
 
 
+def parse_yaml_scalar(text):
+    """Return the value of one sequence item; refuse any form this guard does not read."""
+    text = text.strip()
+    single = re.match(r"^'((?:[^']|'')*)'(?:\s+#.*)?$", text)
+    if single:
+        return single.group(1).replace("''", "'")
+    double = re.match(r'^"([^"\\]*)"(?:\s+#.*)?$', text)
+    if double:
+        return double.group(1)
+    plain = re.match(r"^([^\s'\"#\[\]{}&*!|>%@`,?:-][^\s#]*)(?:\s+#.*)?$", text)
+    if plain:
+        return plain.group(1)
+    raise AssertionError(f"unreadable pull_request paths scalar: {text!r}")
+
+
+def pull_request_paths(workflow_text):
+    """Return the items of the pull_request `paths:` sequence, in file order.
+
+    Every line of the sequence must be an item this guard reads; an unreadable
+    line fails instead of being skipped, so no valid entry can go unchecked.
+    """
+    block = extract_block(workflow_text, r"^  pull_request:\s*$", r"^  workflow_dispatch:\s*$")
+    lines = block.splitlines()
+    key_indexes = [
+        index for index, line in enumerate(lines) if re.match(r"^\s*paths:\s*(?:#.*)?$", line)
+    ]
+    if len(key_indexes) != 1:
+        raise AssertionError(f"expected one pull_request paths key, found {len(key_indexes)}")
+    key_index = key_indexes[0]
+    key_indent = len(lines[key_index]) - len(lines[key_index].lstrip(" "))
+    paths = []
+    for line in lines[key_index + 1 :]:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if indent < key_indent or (indent == key_indent and not stripped.startswith("-")):
+            break
+        item = re.match(r"^\s*-\s+(.*)$", line)
+        if item is None:
+            raise AssertionError(f"unreadable pull_request paths entry: {line!r}")
+        paths.append(parse_yaml_scalar(item.group(1)))
+    if not paths:
+        raise AssertionError("pull_request paths sequence is empty")
+    return tuple(paths)
+
+
+def check_pull_request_filter(workflow_text):
+    """Raise AssertionError unless pull_request.paths is exactly the pinned allowlist."""
+    paths = pull_request_paths(workflow_text)
+    if paths != EXPECTED_PULL_REQUEST_PATHS:
+        raise AssertionError(
+            f"pull_request.paths {paths!r} != pinned {EXPECTED_PULL_REQUEST_PATHS!r}"
+        )
+    leaked = [
+        path
+        for path in ORDINARY_PULL_REQUEST_PATHS
+        if any(fnmatch.fnmatchcase(path, pattern) for pattern in paths)
+    ]
+    if leaked:
+        raise AssertionError(
+            f"ordinary pull request paths must not trigger release binaries: {leaked!r}"
+        )
+
+
 def sha256_hex(content):
     """Return the lowercase SHA-256 hex digest of bytes."""
     return hashlib.sha256(content).hexdigest()
@@ -189,24 +254,20 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("--notes-file", publish_block)
 
     def test_pull_request_filter_excludes_ordinary_code_and_metadata(self):
-        pull_request_block = extract_block(
-            self.workflow,
-            r"^  pull_request:\s*$",
-            r"^  workflow_dispatch:\s*$",
-        )
-        paths = tuple(
-            match.group(2)
-            for line in pull_request_block.splitlines()
-            if (match := re.match(r"^\s+-\s+(['\"])(.*?)\1\s*$", line))
-        )
-        self.assertEqual(paths, EXPECTED_PULL_REQUEST_PATHS)
+        check_pull_request_filter(self.workflow)
 
-        for path in ORDINARY_PULL_REQUEST_PATHS:
-            with self.subTest(path=path):
-                self.assertFalse(
-                    any(fnmatch.fnmatchcase(path, pattern) for pattern in paths),
-                    f"ordinary pull request path {path!r} must not trigger release binaries",
-                )
+    def test_pull_request_filter_fails_on_added_plain_or_commented_path(self):
+        anchor = "      - 'release-signing.pub'\n"
+        self.assertIn(anchor, self.workflow)
+        for item in (
+            "      - Cargo.toml\n",
+            "      - 'Cargo.toml' # ordinary code\n",
+            '      - "Cargo.toml"   # ordinary code\n',
+        ):
+            with self.subTest(item=item):
+                mutated = self.workflow.replace(anchor, anchor + item, 1)
+                with self.assertRaises(AssertionError):
+                    check_pull_request_filter(mutated)
 
     def prepare_fixture(self, tmp_dir, version="0.5.0"):
         root = Path(tmp_dir) / "repo"
