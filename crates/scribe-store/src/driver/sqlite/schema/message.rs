@@ -137,7 +137,6 @@ pub(super) fn migrate_v26(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 mod tests {
     use std::num::NonZeroU32;
 
-    use super::CATALOG_VERSION;
     use crate::driver::sqlite::schema::MIGRATIONS;
     use crate::driver::sqlite::{self, DB_FILE};
     use crate::testing::private_tempdir;
@@ -183,7 +182,7 @@ mod tests {
         ));
 
         let writer = sqlite::open_new_writer(dir.path(), sqlite::DEFAULT_LOCK_WAIT).unwrap();
-        assert_eq!(writer.version(), CATALOG_VERSION);
+        assert_eq!(writer.version(), sqlite::schema());
         assert_eq!(list().messages[0].source_order, None);
         assert_eq!(list().messages[0].revision, 1);
         assert_eq!(

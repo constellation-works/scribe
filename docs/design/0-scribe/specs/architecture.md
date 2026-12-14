@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
-updated_date: 2026-12-10
+updated_date: 2026-12-14
 last_validated: 2026-12-09
 ---
 
@@ -388,6 +388,7 @@ module or import from scribe-store as needed. instead of creating logics
 spread across multiple places".
 
 ```
+anchor.rs                        deterministic reference spans and explicit read-only manifests
 activity_output.rs               the model's answer inside an Orbit agent activity's step output
 fs.rs                            the crate's only file access
 host.rs                          host-file reads the transcript and project tools share
@@ -712,3 +713,13 @@ A departure from the crates, from "one repository per record", from
 "contracts hold shapes only" or from the tools' limits (a tool that
 writes takes the caller's `Tx`; tools never name `scribe-core`) goes back to Daniel
 through the captain.
+
+
+### Anchor catalog ownership
+
+The stateless `scribe-tools` anchor module reads only an explicitly named
+manifest through its file adapter. Its in-layer position is immediately after
+`fs`, before `host`. The store owns source inventories, generation staging and
+publication, declared provenance, checkpoints and transactional invalidation.
+The catalog contract precedes provider contracts; its repository follows the
+sealed capability module. No core dependency or new crate edge is introduced.

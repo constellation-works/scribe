@@ -54,6 +54,9 @@ pub enum Error {
     /// The provider coverage window is malformed.
     #[error("invalid message coverage window")]
     MessageCoverage,
+    /// An anchor rebuild payload violates its source or identity contract.
+    #[error("invalid anchor catalog input: {0}")]
+    CatalogInput(&'static str),
     /// No entry has this id. The message names the place searched, so a
     /// mis-resolved data directory is visible (STD-02 R26).
     #[error("no entry {id} under {}", path.display())]
@@ -307,6 +310,7 @@ impl Error {
             Self::MessageCursor => "message_cursor",
             Self::MessageIndexUnavailable => "message_index_unavailable",
             Self::MessageCoverage => "message_coverage",
+            Self::CatalogInput(_) => "catalog_input",
             Self::SessionBusy(_) => "session_busy",
             Self::Link(err) => err.code(),
             Self::Io { .. } => "io_error",

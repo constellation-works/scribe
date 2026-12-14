@@ -2288,6 +2288,20 @@ if ! grep -Fq "scribe::output: module 'extra' has no place in the declared order
   fail=1
 fi
 
+# Anchor contracts and repositories are declared units, including their order.
+anchor_store=$(store_tree anchor-store-order)
+mkdir -p "$anchor_store/crates/scribe-store/src/contract"
+printf '//! anchor contracts\n' >"$anchor_store/crates/scribe-store/src/contract/catalog.rs"
+printf '//! anchor repository\nuse crate::contract::catalog;\n' \
+  >"$anchor_store/crates/scribe-store/src/repository/catalog.rs"
+expect pass check-dependency-direction.sh "$anchor_store" \
+  "anchor repository imports its lower contract"
+printf '//! anchor repository\nuse super::message;\n' \
+  >"$anchor_store/crates/scribe-store/src/repository/catalog.rs"
+printf '//! message repository\n' >"$anchor_store/crates/scribe-store/src/repository/message.rs"
+expect fail check-dependency-direction.sh "$anchor_store" \
+  "anchor repository cannot import the higher message repository"
+
 cyc_store_ok=$(store_tree cycle-store-clean)
 printf '//! tx\n' >"$cyc_store_ok/crates/scribe-store/src/store/tx.rs"
 printf '//! export\nuse super::tx;\n' >"$cyc_store_ok/crates/scribe-store/src/store/export.rs"

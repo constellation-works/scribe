@@ -504,6 +504,12 @@ impl<'s> Tx<'s> {
         self.write.sessions()
     }
 
+    /// Derived anchors and their replacement generations.
+    #[must_use]
+    pub fn catalog(&self) -> crate::repository::Catalog<'s, ReadWrite> {
+        crate::repository::Catalog::new(self.write)
+    }
+
     /// Stored session messages.
     #[must_use]
     pub fn messages(&self) -> Messages<'s, ReadWrite> {

@@ -4,6 +4,7 @@
 //! changes the schema appears only here (scripts/check-dependency-direction.sh).
 
 mod archive;
+mod catalog;
 mod document;
 pub(crate) mod group;
 mod memory;
@@ -56,4 +57,5 @@ pub(super) const MIGRATIONS: &[Step] = &[
     Step::sql(session::V24),
     Step::sql(V25),
     Step::function(migrate_v26),
+    Step::function(catalog::migrate_v27),
 ];

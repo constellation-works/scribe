@@ -2,7 +2,7 @@
 title: Context catalog — Design
 owner: codex
 created_date: 2026-12-12
-updated_date: 2026-12-13
+updated_date: 2026-12-14
 last_validated: 2026-12-13
 status: Accepted
 stage: building
@@ -215,6 +215,44 @@ named.
 This layer needs no model. It rebuilds from the record to the same
 result every time, and a forgotten passage removes exactly the anchors
 it carried.
+
+#### Stage 2A storage and extraction contract
+
+The anchor migration is V27: V26 was already delivered by Stage 1A. No existing
+migration or exported document shape changes. The store exposes source inventory,
+full-generation staging and publication separately, so extraction runs outside a
+write transaction. The inventory includes an epoch and retained revisions; both
+staging and publication reject stale work. Source mutation triggers delete affected
+anchors in the same protected transaction, while unaffected visible anchors remain.
+Changed retained sources have partial checkpoints until rebuilt. Deleted sources
+leave tombstones and no progress rows. Generations are replaced, never replayed.
+
+Fixed rules recognize decimal entry/task/PR IDs, two-component repository slugs,
+file paths and HTTP(S) URLs. Repository slugs and URL hosts fold ASCII case; paths
+and URL paths preserve case. Explicit dot-relative, absolute or multi-component
+paths are paths; a bare two-component slash token without a filename extension is
+a repository slug. Bare repository names require an explicit declared entity:
+ordinary words are not inferred identities. Each key includes the supplied scope.
+A source without a known project uses its session ID as an isolated scope, so
+unknown projects cannot accidentally share local path or PR identities.
+Byte ranges always address original retained UTF-8 text. A stable subject ID hashes
+length-prefixed kind, normalized value and scope; matching keys link their cited
+passages without a separately persisted link table.
+
+The operator-named manifest is JSON, at most 1 MiB, with unknown fields rejected:
+
+```json
+{"version":1,"entities":[{"id":"network","names":["Northside network"],"scope":"scribe","facts":[{"slot":"site","value":"Lantern","as_of":"2026-12-13"}]}]}
+```
+
+Entity IDs are stable within a scope. Names match exactly at word boundaries,
+without case folding or inferred aliases. Names must be unambiguous within a
+scope; slots are unique per entity and dates are valid calendar dates. The parser
+reads exactly the supplied regular file without following a final symlink and
+records its path and SHA-256 over the original bytes. It never follows includes
+or discovers files. Replacing the named manifest set removes omitted declarations,
+facts and prior declared matches; a fresh inventory is required to rebuild them.
+The library exposes these primitives; CLI wiring belongs to Stage 2B.
 
 ### 3.3 Interpret an exchange
 

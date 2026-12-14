@@ -4,13 +4,13 @@ summary: Component architecture for scribe-tools, covering host transcript disco
 reader: a contributor adding or changing a transcript, marker, payload, activity, or text utility
 question: what does scribe-tools own, how are its modules ordered, and what rules keep it stateless?
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-14
 last_validated: 2026-12-13
 ---
 
 # `scribe-tools`
 
-`scribe-tools` holds the stateless host-file, transcript, marker, window, payload, project, Orbit activity-shape, and text utilities shared by hooks and routines, ordered strictly across 15 modules and depending only on `scribe-store`.
+`scribe-tools` holds the stateless host-file, transcript, marker, window, payload, project, Orbit activity-shape, and text utilities shared by hooks and routines, ordered strictly across 16 modules and depending only on `scribe-store`.
 
 ## What it owns
 
@@ -20,6 +20,7 @@ A **tool** here is a pure or read-only host helper that decides no product polic
 - **Provider transcripts (`transcript/`):** Discovery, provenance-checked reading, provider parsing, and project attribution.
 - **Turn and hook parsing (`window.rs`, `marker.rs`, `marker/control.rs`, `origin.rs`, `payload.rs`, `project.rs`):** Pass window slicing, `#scribe` markers and `/scribe` control lines, user-origin checks, hook payload decoding, and git-based project lookup.
 - **Orbit activity shapes (`group_close.rs`, `memory_refresh.rs`, `portrait.rs`, `session_distill.rs`, `session_distill/check.rs`, `activity_output.rs`, `voice.rs`):** Pure request/answer contracts and validation for Orbit agent activities, including the portrait's seeded draw and its file.
+- **Anchors (`anchor.rs`):** Deterministic reference spans and stable subject IDs, plus read-only JSON manifests opened only at the caller-named path through `fs.rs`. No repository discovery.
 - **Text primitives (`text/`):** Tokens, normalization, verbatim matching, claims, and triggers.
 
 ## Main modules
@@ -27,6 +28,7 @@ A **tool** here is a pure or read-only host helper that decides no product polic
 ```text
 lib.rs                           crate root declarations and compatibility imports
 fs.rs                            the crate's only file access
+anchor.rs                        fixed-rule anchors and explicitly named structural manifests
 activity_output.rs               the model's answer inside an Orbit agent activity's step output
 host.rs                          the host's name and the host-file reads the tools share
 transcript/                      discovery, provenance-checked reads, provider parsing and project attribution
@@ -46,10 +48,10 @@ text/                            tokens, normalization, verbatim comparison, cla
 
 ### In-layer module order
 
-The 15 top-level modules import only strictly earlier modules in this declared order so utilities stay acyclic (STD-02 R39):
+The 16 top-level modules import only strictly earlier modules in this declared order so utilities stay acyclic (STD-02 R39):
 
 ```text
-activity_output < fs < host < origin < text < voice < marker < project < payload < transcript < window < group_close < memory_refresh < portrait < session_distill
+activity_output < fs < anchor < host < origin < text < voice < marker < project < payload < transcript < window < group_close < memory_refresh < portrait < session_distill
 ```
 
 ## Dependencies
@@ -74,6 +76,6 @@ activity_output < fs < host < origin < text < voice < marker < project < payload
 
 ## Entry points
 
-- `crates/scribe-tools/src/lib.rs`: exports all 15 tool modules (`activity_output`, `fs`, `group_close`, `host`, `marker`, `memory_refresh`, `origin`, `payload`, `portrait`, `project`, `session_distill`, `text`, `transcript`, `voice`, `window`).
+- `crates/scribe-tools/src/lib.rs`: exports all 16 tool modules (`activity_output`, `anchor`, `fs`, `group_close`, `host`, `marker`, `memory_refresh`, `origin`, `payload`, `portrait`, `project`, `session_distill`, `text`, `transcript`, `voice`, `window`).
 
 For design intent, see [the architecture spec](../design/0-scribe/specs/architecture.md) and [the catchers spec](../design/0-scribe/specs/catchers.md).
