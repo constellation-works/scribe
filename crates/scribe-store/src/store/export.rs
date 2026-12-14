@@ -107,50 +107,11 @@ impl Store {
                 Some(db.rows)
             }
         };
-        let audit = cw_app::AuditLog::new(self.audit_root()?);
-        let records = audit
-            .read(cw_app::Cap::bytes(1024 * 1024 * 1024))
-            .map_err(|error| Error::from_audit(&audit.path(), error))?;
-        let mut log = Vec::new();
-        for record in records {
-            let record = match record {
-                Ok(record) => record,
-                Err(cw_app::Error::Corrupt { path, line, .. }) => {
-                    let mut location = path.into_os_string();
-                    location.push(format!(":{line}"));
-                    out.skipped.push(location.into());
-                    continue;
-                }
-                Err(error) => return Err(Error::from_audit(&audit.path(), error)),
-            };
-            let row = ExportAudit {
-                format: cw_app::audit::FORMAT,
-                author: record.self_reported_actor.as_deref(),
-                reason: legacy_now_reason(&record),
-                record: &record,
-            };
-            serde_json::to_writer(&mut log, &row)
-                .map_err(|error| Error::corrupt(audit.path(), error))?;
-            log.push(b'\n');
-            out.audit_lines += 1;
-        }
-        prepare_target(target)?;
-        let mut files = Vec::new();
+        // Finish reading and encoding the whole store before creating the target.
+        // A refused store must not leave an empty directory or partial export.
+        let mut pending = Vec::new();
         let mut write = |rel: String, bytes: &[u8]| -> Result<()> {
-            let path = target.join(&rel);
-            let mut dir = target.to_path_buf();
-            for part in Path::new(&rel)
-                .parent()
-                .into_iter()
-                .flat_map(Path::components)
-            {
-                dir.push(part);
-                if !cw_fs::inspect_dir(&dir)? {
-                    cw_fs::create_private_dir(&dir)?;
-                }
-            }
-            cw_fs::write_atomic(&path, bytes)?;
-            files.push(rel);
+            pending.push((rel, bytes.to_vec()));
             Ok(())
         };
         match rows {
@@ -204,10 +165,55 @@ impl Store {
                 self.export_documents(target, &mut write, &mut out)?;
             }
         }
+        let audit = cw_app::AuditLog::new(self.audit_root()?);
+        let records = audit
+            .read(cw_app::Cap::bytes(1024 * 1024 * 1024))
+            .map_err(|error| Error::from_audit(&audit.path(), error))?;
+        let mut log = Vec::new();
+        let mut audit_skipped = Vec::new();
+        for record in records {
+            let record = match record {
+                Ok(record) => record,
+                Err(cw_app::Error::Corrupt { path, line, .. }) => {
+                    let mut location = path.into_os_string();
+                    location.push(format!(":{line}"));
+                    audit_skipped.push(location.into());
+                    continue;
+                }
+                Err(error) => return Err(Error::from_audit(&audit.path(), error)),
+            };
+            let row = ExportAudit {
+                format: cw_app::audit::FORMAT,
+                author: record.self_reported_actor.as_deref(),
+                reason: legacy_now_reason(&record),
+                record: &record,
+            };
+            serde_json::to_writer(&mut log, &row)
+                .map_err(|error| Error::corrupt(audit.path(), error))?;
+            log.push(b'\n');
+            out.audit_lines += 1;
+        }
+        out.skipped.splice(0..0, audit_skipped);
         if as_format == ExportFormat::Markdown || !log.is_empty() {
             write(cw_app::audit::FILE.to_owned(), &log)?;
         }
-        out.files = files;
+        prepare_target(target)?;
+        for (rel, bytes) in pending {
+            let path = target.join(&rel);
+            let mut dir = target.to_path_buf();
+            for part in Path::new(&rel)
+                .parent()
+                .into_iter()
+                .flat_map(Path::components)
+            {
+                dir.push(part);
+                if !cw_fs::inspect_dir(&dir)? {
+                    cw_fs::create_private_dir(&dir)?;
+                }
+            }
+            cw_fs::write_atomic(&path, &bytes)?;
+            out.files.push(rel);
+        }
         Ok(out)
     }
 

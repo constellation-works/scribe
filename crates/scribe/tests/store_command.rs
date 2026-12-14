@@ -263,6 +263,58 @@ fn migrate_and_its_success_audit_commit_or_roll_back_together() {
 }
 
 #[test]
+#[cfg(unix)]
+fn refused_store_exports_leave_missing_targets_and_parents_untouched() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    for refusal in ["store_too_new", "store_symlink", "store_permissions"] {
+        let fx = Fixture::seeded();
+        let db = fx.root().join("scribe.db");
+        match refusal {
+            "store_too_new" => {
+                let control = fx.root().join("control.json");
+                let mut value: Value =
+                    serde_json::from_slice(&std::fs::read(&control).unwrap()).unwrap();
+                value["format"] = 999.into();
+                std::fs::write(control, serde_json::to_vec(&value).unwrap()).unwrap();
+            }
+            "store_symlink" => {
+                let original = fx.elsewhere("database");
+                std::fs::rename(&db, &original).unwrap();
+                symlink(original, &db).unwrap();
+            }
+            "store_permissions" => {
+                std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o644)).unwrap();
+            }
+            _ => unreachable!(),
+        }
+        for format in ["markdown", "jsonl"] {
+            let parent = fx.elsewhere(format);
+            let target = parent.join("missing/export");
+            let args = if format == "markdown" {
+                vec!["export", target.to_str().unwrap(), "--json"]
+            } else {
+                vec![
+                    "export",
+                    "--as",
+                    "jsonl",
+                    target.to_str().unwrap(),
+                    "--json",
+                ]
+            };
+            let out = fx.check(Cli(&args), Code(1));
+            let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+            assert_eq!(error["code"], refusal, "{format}: {error}");
+            assert!(
+                !parent.exists(),
+                "{format}: {} was created",
+                parent.display()
+            );
+        }
+    }
+}
+
+#[test]
 fn export_writes_every_session_and_writes_nothing_to_the_store() {
     let fx = Fixture::seeded();
     fx.check(Cli(&["session", "list", "--json"]), Success); // the first open creates the WAL
