@@ -6757,10 +6757,15 @@ exception; the socket ban and the `std::net` lints stay as they are.
   signature that does not verify replaces nothing. The trusted key is the
   compiled `scribe-release-key-1` (`release-signing.pub`). With
   `SCRIBE_RELEASE_PUBLIC_KEY_FILE` set, `update` trusts the PEM it names for
-  that run instead, and it fails before any download unless
-  `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1` is also set. That
-  is the override `install.sh` honors too; it exists for the offline installer
-  harness and key-transition drills, never a normal install. Releases before
+  that run instead, but reads the override only when an installer-owned
+  binary needs replacement. On that path, a missing
+  `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1` or unreadable
+  key is refused before the checksum list or binary is fetched; without
+  `--version`, latest-release metadata may already have been fetched. `--check`,
+  an already-current install, npm-owned updates, and unowned binaries do not
+  read the override. That is the override `install.sh` honors too; it exists
+  for the offline installer harness and key-transition drills, never a normal
+  install. Releases before
   the signed list carry none, so `update` refuses them. The per-file
   `.sha256` sidecar stays published for existing consumers, and `update` does
   not fetch it.
