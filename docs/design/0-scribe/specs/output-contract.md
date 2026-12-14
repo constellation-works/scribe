@@ -1542,9 +1542,13 @@ the plugin in the step payloads below.
 `done`, `needs_model`, `settled`, `cursor`, `basis` and `window_request`. The
 plugin also returns the crew names (`session_distill_crew`, drawn for the
 window from `session_distill_crews` when that pool is set, and
-`session_header_crew`) and `session_distill_alternate_crew` (another crew of
-the pool, or `null` without one). A `session_distill_crews` value that is not
+`session_header_crew`) and `session_distill_alternate_crew` (another crew with
+a positive weight from the pool, or `null` when the pool leaves a single
+eligible crew, as with `["haiku:1", "luna:0"]` whose zero weight is never
+drawn). A `session_distill_crews` value that is not
 an array of strings or not a valid pool is refused as `not_configured`.
+`session-rebuild-prepare` draws `session_distill_crew` from the same pool but
+names no alternate: the rebuild job has no failover step.
 `scribe.session-pass-failover` takes `errors` (the first attempt's fan-in
 errors) and `crew` (the alternate) and returns `{retry, crew, error_code}`:
 `retry` is `true`, with `error_code` `model_timeout`, only when the first
@@ -1582,7 +1586,7 @@ deadline so only `deadline_epoch_s` can stop it starting. The CLI's
 directly. The failure tool receives the prepared `basis`, optional
 `error_code`, `reason`, the fan-in's `errors`, and the alternate attempt's
 `alternate_errors`, `crew` and `alternate_crew`; the last attempt's error
-chooses the code. It returns `attempts` as apply does. It records backoff only when
+chooses the code. It returns `attempts` with the same shape as apply's, in `{pass, attempts}` with no `answered_by` (only apply reports which crew's answer it checked). It records backoff only when
 the basis still names a switched-on, unforgotten session whose record revision
 is unchanged; a null `basis` (no activity was pending) or a stale basis (the
 switch or record moved on) writes no backoff and returns `{"pass": null, "attempts": [...]}`.
@@ -1613,7 +1617,9 @@ window loop).
 **Session-rebuild steps.** `scribe.session-rebuild-prepare` takes `session`,
 `author`, `confirm` and optional `progress`, and returns `needs_model`,
 `ready_to_finish`, `expected_updated`, `basis`, `cursor`, `window_request`
-and the configured `session_distill_crew` and `session_header_crew`.
+and `session_distill_crew` (drawn from `session_distill_crews` when that pool
+is set) and `session_header_crew`. It names no
+`session_distill_alternate_crew`: the rebuild job has no failover step.
 `scribe.session-rebuild-apply` takes `basis` and `cursor`, with optional
 `answer`, `errors`, `header`, `header_errors`, `retry_answer`,
 `retry_errors`, `repair`, `previous_status` and `correction`, and returns

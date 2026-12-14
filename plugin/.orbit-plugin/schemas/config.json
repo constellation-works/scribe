@@ -47,7 +47,7 @@
         "minLength": 1,
         "maxLength": 72
       },
-      "description": "Weighted Orbit crew pool for session window distillation, as [\"haiku:50\", \"luna:50\"] or bare crew names (equal weights). Each window draws its first crew by weight; after a first-attempt timeout it retries once on another crew from the pool. Empty uses session_distill_crew alone."
+      "description": "Weighted Orbit crew pool for session window distillation, as [\"haiku:50\", \"luna:50\"] or bare crew names (equal weights). Each window draws its first crew by weight; after a first-attempt timeout it retries once on another crew with a positive weight when the pool names one. A pool with a single eligible crew names no alternate. Empty uses session_distill_crew alone."
     },
     "session_header_crew": {
       "type": "string",

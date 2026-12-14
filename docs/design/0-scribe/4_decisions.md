@@ -6534,6 +6534,7 @@ binaries have to be proved equal to the release assets.
 - [ORB-33350] — recorded scribe's format-2 Canon profile, the `STD-07@20` decline, `STD-08@4` and `STD-09@6` adoption, and reconciled `canon.toml` deviations.
 - [ORB-34213] — resolved the `STD-09@6` documentation conformance debt (`§R8`, `§R16`, `§R17`, `§R21`, `§R23`, `§R25`, `§R26`, `§R29`, and `§R15` for all covered root and `docs/` files), leaving only `CHANGELOG.md`'s `§R15` debt for release preparation.
 - [ORB-34214] — cleared the deferred `STD-12@4 §R2` and `STD-12@9 §R3`–`§R5` debt: `clippy::min_ident_chars` with no allowed names, ruff and shfmt in `make fmt-check`, and `scripts/check-script-style.py` in `make structure`.
+- [ORB-36443] — gave session windows 300-second attempts with one alternate-crew retry, the `session_distill_crews` pool, the `session-pass-failover` tool, per-attempt reporting and the `pass_failures` failure visibility.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
@@ -7540,15 +7541,22 @@ timed-out window once on the other model before backing off.
   `session_distill_crew`, so an installed single-crew setting is unchanged.
   The intended Mac setting is `["haiku:50", "luna:50"]`.
 - A read-only `session-pass-failover` tool retries the same window once on
-  the alternate crew only after a wall-clock timeout. Other failures back off
-  as before. Both attempts share one basis, so the window commits at most
-  once and a late duplicate is refused as `record_changed`.
-- Apply and fail report `attempts` (stage, crew, provider, duration and
-  outcome per model attempt) and `answered_by`, so each crew's latency and
-  completion are measured separately. Every failure stores the session's
-  last error code and time (V25 `pass_failures`). `session list` and `show`
-  report `failures`, `last_error`, `last_failed` and `retry_after`, and the
-  model-free `session pass` preview names due sessions held by backoff.
+  the alternate crew only after a wall-clock timeout, when the pool names an
+  alternate crew with a positive weight. A pool with a single eligible crew
+  (for example `["haiku:1", "luna:0"]`, whose zero weight is never drawn)
+  names no alternate, and other failures back off as before. Both attempts
+  share one basis, so the window commits at most once and a late duplicate is
+  refused as `record_changed`. The pass and catalog jobs retry this way; the
+  rebuild job draws its crew from the same pool but has no failover step.
+- Apply reports `attempts` (stage, crew, provider, duration and outcome per
+  model attempt) and `answered_by` (the crew whose answer it checked, or
+  `null`), so each crew's latency and completion are measured separately. Fail
+  reports `{pass, attempts}` with the same attempt shape and no `answered_by`.
+  Every failure stores the session's last error code and time (V25
+  `pass_failures`). The `session list` JSON and the `session show` detail
+  report `failures`, `last_error`, `last_failed` and `retry_after` (the human
+  `session list` table carries no failure fields), and the model-free `session
+  pass` preview names due sessions held by backoff.
 - The job still completes when a window fails, so one session never stops
   the others; the failure is visible in the pass output, the session status
   and the preview.
