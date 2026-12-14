@@ -43,6 +43,12 @@ Each Makefile target covers one slice of CI:
 
 `make fmt-check` also checks Python and shell scripts (STD-12 R3): `ruff format --check` with [ruff.toml](../ruff.toml) and `shfmt -d` with [.editorconfig](../.editorconfig). CI uses `uvx ruff@0.17.6` and `shfmt` 3.15.0. `make fmt` rewrites the files. Set `RUFF` or `SHFMT` to use another command.
 
+## GitHub CI behavior
+
+The pull-request `changes` job in [ci.yml](../.github/workflows/ci.yml) can classify a change as portable. When every changed file matches its portable rules, the PR intentionally skips `ci (macos-latest)`; other changes run both native CI jobs. On pushes to `main` and `agent-main`, macOS runs in a concurrency group for the branch ref. That group allows one run in progress and one pending, and a newer push replaces the pending run ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). Linux remains per commit, but a merged commit may have no completed macOS result if its pending run was replaced.
+
+For a release, use the exact-commit procedure in [RELEASING.md](../RELEASING.md#5-merge-the-release-prep-pr) to dispatch CI on a temporary tag when the merged commit lacks a completed macOS result. The release-binary pull-request workflow also filters for packaging inputs rather than ordinary `crates/**` or `Cargo.lock` changes, so those source-only changes may first run its four-target build matrix at tag time.
+
 ## Repository layout
 
 [ARCHITECTURE.md](../ARCHITECTURE.md) gives the crate layers and dependency rules. The top of the tree holds:

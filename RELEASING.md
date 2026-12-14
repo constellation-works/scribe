@@ -91,7 +91,22 @@ sh docs/standards/check.sh
 
 ### 5. Merge the release-prep PR
 
-Open the release-prep PR against `agent-main`, merge it, and confirm all required checks (`ci (ubuntu-latest)` and `ci (macos-latest)`) pass on the exact merged commit on `agent-main`. Do not tag before they do.
+Open the release-prep PR against `agent-main` and merge it. Confirm `ci (ubuntu-latest)` and `ci (macos-latest)` pass on the exact merged commit on `agent-main`; do not tag before both results are complete and green.
+
+The PR workflow may intentionally skip `ci (macos-latest)` when its `changes` job classifies every changed file as portable. After merge, the macOS job runs for branch pushes, but its `native-ci-<ref>` concurrency group keeps only one run in progress and one pending. A newer push can replace and cancel the pending run, so neither a portable PR nor a later green branch run proves macOS passed for this commit ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
+
+If no completed macOS result exists for the merged SHA, dispatch CI against a temporary tag pointing to that SHA. `workflow_dispatch` uses the commit at its selected branch or tag ref ([GitHub event reference](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)), so the tag pins the requested commit even if `agent-main` has advanced:
+
+```sh
+set -eu
+sha=0123456789abcdef0123456789abcdef01234567 # replace with the full merged commit SHA
+tag="ci-exact-${sha}"
+git tag "$tag" "$sha"
+git push origin "refs/tags/$tag"
+gh workflow run ci.yml --ref "$tag"
+```
+
+Wait for that CI run and verify its commit SHA matches `$sha` and `ci (macos-latest)` completed successfully. Remove the temporary tag after recording the result with `git push origin --delete "$tag"` and `git tag -d "$tag"`. A raw SHA or the current `agent-main` ref is not a substitute for the pinned tag when the branch has moved.
 
 ### 6. Hand off to Daniel
 
@@ -116,7 +131,7 @@ On an upstream `v*` tag push, the workflow runs all gates before publication:
 - Builds locked native binaries for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu`, confirms `scribe --version` matches the tag, and smoke-tests `install.sh` offline against each candidate binary and checksum.
 - Extracts the compiled `## <X.Y.Z>` section from `CHANGELOG.md` (`scripts/extract-release-note.py`), re-verifies all required assets (`install.sh`, `install.sh.sha256`, four binaries and four `.sha256` sidecars), writes `scribe-checksums.txt` (`sha256sum` lines for `install.sh` and the four binaries), signs it and verifies the signature against the committed public key (see [Release signing key](#release-signing-key)), confirms the tag still points to the built commit, and automatically publishes the public GitHub Release with those notes and all twelve assets.
 
-A failed build or verification check publishes nothing. A retry refuses if a release already exists for the tag or if the release lookup fails, so published assets are never overwritten. Fix any failure on `agent-main` and cut a new patch tag rather than moving a tag.
+A failed build or verification check publishes nothing. A retry refuses if a release already exists for the tag or if the release lookup fails, so published assets are never overwritten. The pull-request trigger in [release.yml](.github/workflows/release.yml) filters for packaging and release inputs and does not include ordinary `crates/**` or `Cargo.lock` changes; those changes may first exercise the four-target build matrix on the release tag. Fix any failure on `agent-main` and cut a new patch tag rather than moving a tag.
 
 ### 8. Verify the published GitHub Release (Daniel only)
 
