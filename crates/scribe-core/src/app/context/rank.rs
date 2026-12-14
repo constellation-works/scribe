@@ -196,7 +196,7 @@ pub(super) fn discover(
             .keys()
             .min_by_key(|candidate| (!keys.contains(*candidate), candidate.kind != "declared"));
         if let Some(key) = key {
-            if item.passage.is_some() {
+            if item.passage.is_some() && keys.contains(key) {
                 let excerpt = index.dossier(pos, source.keys[key]);
                 item.text = excerpt.text;
                 item.passage = excerpt.passage;
