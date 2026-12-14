@@ -250,7 +250,7 @@ Every release publishes one signed checksum list, as Orbit does: `scribe-checksu
 - **Key ID:** `scribe-release-key-1` (a generation label, following Orbit's `orbit-release-key-N`).
 - **Public key:** [`release-signing.pub`](release-signing.pub) at the repository root. The same PEM is embedded in `install.sh` and compiled into `scribe update` from that file ([release.rs](crates/scribe-core/src/app/update/release.rs)); keep the `install.sh` copy byte-identical.
 - **Private key:** Actions secret `SCRIBE_RELEASE_SIGNING_KEY_PEM` on `constellation-works/scribe`, a PEM private key whose public half is `release-signing.pub`. One key per tool: Scribe's key signs only Scribe's releases, so a leaked secret signs nothing else's.
-- **Test override:** `install.sh` accepts `SCRIBE_RELEASE_PUBLIC_KEY_FILE` only together with `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1`. It replaces trust for that run and exists for the offline installer harness and key-transition drills, never for normal installs.
+- **Test override:** `install.sh` and `scribe update` accept `SCRIBE_RELEASE_PUBLIC_KEY_FILE` only together with `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1`. Either one replaces the key that verifies `scribe-checksums.txt.sig` for that run; `scribe update` fails before any download when the variable is set without the acknowledgement. The override exists for the offline installer harness and key-transition drills, never for normal installs.
 
 ### Set up the signing key (one-time, operator only)
 

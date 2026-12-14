@@ -2,7 +2,7 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-12
+updated_date: 2026-12-13
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
@@ -6749,11 +6749,26 @@ exception; the socket ban and the `std::net` lints stay as they are.
   that tag (STD-03@2 §R27).
 - **Explicit only.** Nothing checks for or installs a release unless the user
   runs `scribe update`; `--check` only reports (STD-05@1 §R20).
+- **Signed list decides trust.** Every release publishes `scribe-checksums.txt`
+  (`sha256sum` lines for `install.sh` and each binary) and a detached RSA
+  PKCS#1 v1.5 signature over it, `scribe-checksums.txt.sig`. `update` fetches
+  both and verifies the signature against one trusted key before it reads any
+  digest, then takes the binary's digest only from that verified list. A
+  signature that does not verify replaces nothing. The trusted key is the
+  compiled `scribe-release-key-1` (`release-signing.pub`). With
+  `SCRIBE_RELEASE_PUBLIC_KEY_FILE` set, `update` trusts the PEM it names for
+  that run instead, and it fails before any download unless
+  `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1` is also set. That
+  is the override `install.sh` honors too; it exists for the offline installer
+  harness and key-transition drills, never a normal install. Releases before
+  the signed list carry none, so `update` refuses them. The per-file
+  `.sha256` sidecar stays published for existing consumers, and `update` does
+  not fetch it.
 - **Provenance decides ownership** (STD-03@2 §R29). `install.sh` writes
   `.scribe-installed.sha256` beside the binary it installs. When that receipt
-  matches the running binary, `update` downloads the binary and its `.sha256`
-  sidecar into memory, checks the SHA-256 in-process, stages a `0755` file
-  beside the executable, renames it over, and rewrites the receipt. A binary
+  matches the running binary, `update` downloads the binary into memory, checks
+  it against the verified signed list, stages a `0755` file beside the
+  executable, renames it over, and rewrites the receipt. A binary
   inside an `@orbit-tools/scribe` package (its `package.json` names the
   package) is npm's: `update` runs npm and never writes the file, then
   requires the manifest to name the release and the binary's digest to have
