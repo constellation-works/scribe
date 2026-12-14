@@ -351,3 +351,66 @@ fn unknown_project_sources_get_isolated_scopes() {
     assert_eq!(scopes["e-1"], "entry:e-1");
     assert_eq!(scopes["e-2"], "scribe");
 }
+
+fn manifest(path: &str, entities: &[(&str, &[&str])]) -> crate::catalog::DeclaredManifest {
+    crate::catalog::DeclaredManifest {
+        path: path.to_owned(),
+        revision: "a".repeat(64),
+        entities: entities
+            .iter()
+            .map(|(id, names)| crate::catalog::DeclaredEntity {
+                id: (*id).to_owned(),
+                names: names.iter().map(|name| (*name).to_owned()).collect(),
+                scope: "team".to_owned(),
+                facts: Vec::new(),
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn refused_manifest_sets_are_catalog_input_and_keep_previous_declarations() {
+    let directory = private_tempdir();
+    let store = Store::open(directory.path());
+    let original = manifest("a.toml", &[("alpha", &["Alpha"])]);
+    store
+        .write(|tx| {
+            tx.catalog()
+                .replace_manifests(std::slice::from_ref(&original))
+        })
+        .unwrap();
+    let declarations = store.read().catalog().declarations().unwrap();
+    assert_eq!(declarations.len(), 1);
+
+    for (reason, set) in [
+        (
+            "duplicate manifest path",
+            vec![original.clone(), manifest("a.toml", &[("beta", &["Beta"])])],
+        ),
+        (
+            "entity declared in multiple manifests",
+            vec![
+                manifest("a.toml", &[("beta", &["Beta"])]),
+                manifest("b.toml", &[("beta", &["Gamma"])]),
+            ],
+        ),
+        (
+            "exact name declared in multiple manifests",
+            vec![
+                manifest("a.toml", &[("beta", &["Shared"])]),
+                manifest("b.toml", &[("gamma", &["Shared"])]),
+            ],
+        ),
+    ] {
+        let error = store
+            .write(|tx| tx.catalog().replace_manifests(&set))
+            .unwrap_err();
+        assert_eq!(error.code(), "catalog_input", "{reason}");
+        assert!(error.to_string().contains(reason), "{reason}: {error}");
+        assert_eq!(
+            store.read().catalog().declarations().unwrap(),
+            declarations,
+            "{reason}"
+        );
+    }
+}

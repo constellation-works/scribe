@@ -324,7 +324,9 @@ impl Catalog<'_, ReadWrite> {
     /// A fresh source inventory is required after any declaration change.
     ///
     /// # Errors
-    /// Duplicate or malformed declarations, and store write errors.
+    /// `catalog_input` for a duplicate manifest path, an entity declared in several
+    /// manifests, an exact name declared twice in one scope, or a malformed
+    /// declaration; the previous declarations then remain. Store write errors.
     pub fn replace_manifests(&self, manifests: &[DeclaredManifest]) -> Result<()> {
         self.context
             .step("replace declared anchors in", |conn, path| {
@@ -341,6 +343,7 @@ impl Catalog<'_, ReadWrite> {
                     .map_err(fail)?;
                 let mut paths = BTreeSet::new();
                 let mut identities = BTreeSet::new();
+                let mut names = BTreeSet::new();
                 for manifest in manifests {
                     if !paths.insert(&manifest.path) {
                         return Err(Error::CatalogInput("duplicate manifest path"));
@@ -353,6 +356,11 @@ impl Catalog<'_, ReadWrite> {
                             ));
                         }
                         for name in &entity.names {
+                            if !names.insert((&entity.scope, name)) {
+                                return Err(Error::CatalogInput(
+                                    "exact name declared in multiple manifests",
+                                ));
+                            }
                             conn.execute(
                                 "INSERT INTO declared_anchors VALUES (?1, ?2, ?3, ?4, ?5)",
                                 (
