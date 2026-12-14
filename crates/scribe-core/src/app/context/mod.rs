@@ -55,7 +55,7 @@ impl Command {
         match self {
             Self::Rebuild(_) => Some(AuditMeta {
                 command: "context rebuild",
-                mode: Mode::Single,
+                mode: Mode::Independent,
             }),
             Self::Discover(..) | Self::Inventory | Self::Expand(_) => None,
         }
