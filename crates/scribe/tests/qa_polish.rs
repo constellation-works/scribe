@@ -509,3 +509,39 @@ fn a_bad_argument_is_reported_before_an_unset_redact_name() {
     );
     assert_eq!(list["total"], 1, "no entry was written");
 }
+
+#[test]
+fn an_unset_redact_name_is_reported_once_on_stderr_in_each_output_mode() {
+    let fx = support::Fixture::seeded();
+    let add = [
+        "entry",
+        "add",
+        "--tag",
+        "preferences",
+        "--author",
+        "opus",
+        "x",
+    ];
+
+    let mut json_args = add.to_vec();
+    json_args.push("--json");
+    let out = fx.check(
+        support::command::Input::Cli(&json_args),
+        support::command::Exit::Capture,
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    assert!(out.stdout.is_empty(), "stdout is payload only");
+    let stderr = text(&out.stderr);
+    assert_eq!(stderr.lines().count(), 1, "one stderr line: {stderr}");
+    assert_eq!(json(&out.stderr)["code"], "redact_env_unset", "{stderr}");
+
+    let out = fx.check(
+        support::command::Input::Cli(&add),
+        support::command::Exit::Capture,
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let stderr = text(&out.stderr);
+    assert_eq!(stderr.lines().count(), 1, "one stderr line: {stderr}");
+    assert!(stderr.starts_with("error: "), "{stderr}");
+    assert!(stderr.contains("GITHUB_TOKEN"), "{stderr}");
+}

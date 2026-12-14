@@ -46,8 +46,6 @@ pub(super) fn without_secret(fx: &Fixture, args: &[&str]) -> Value {
     all.push("--json");
     let out = fx.check(Cli(&all), Capture);
     assert!(out.stdout.is_empty(), "{args:?}: {}", text(&out.stdout));
-    // The refusal is logged on stderr before the error object, its last line.
-    let stderr = text(&out.stderr);
-    let last = stderr.lines().last().unwrap_or_default();
-    serde_json::from_str(last).unwrap_or_else(|error| panic!("{error}: {stderr}"))
+    // The whole of stderr is the one error object, with nothing logged before it.
+    json(&out.stderr)
 }
