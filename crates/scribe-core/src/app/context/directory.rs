@@ -22,28 +22,35 @@ impl Index<'_> {
         let mut all = self.lines(key);
         all.retain(|line| slot.is_none_or(|record| record == line.slot));
         let total = all.len();
-        let token = |offset| {
+        let token = |offset: &str| {
             crate::text::prompt_sha256(&format!("{}:{id}:{slot:?}:{offset}", self.binding))
         };
         let invalid = || CommandError::Usage("stale or invalid directory cursor".into());
-        let start = if let Some(raw) = cursor {
-            let (index, check) = raw.split_once('.').ok_or_else(invalid)?;
+        // A cursor names a line and, inside an oversized value, a word offset.
+        let (start, skip) = if let Some(raw) = cursor {
+            let (position, check) = raw.split_once('.').ok_or_else(invalid)?;
+            let (index, words) = position.split_once(':').unwrap_or((position, "0"));
             let offset = index.parse::<usize>().map_err(|_| invalid())?;
-            if offset >= total || token(offset) != check {
+            let skip = words.parse::<usize>().map_err(|_| invalid())?;
+            if offset >= total
+                || token(position) != check
+                || skip >= all[offset].value.split_whitespace().count().max(1)
+            {
                 return Err(invalid());
             }
-            offset
+            (offset, skip)
         } else {
-            0
+            (0, 0)
         };
         let mut lines = Vec::new();
         let mut words = 0;
-        for mut line in all.into_iter().skip(start).take(12) {
+        let mut resume = None;
+        for (turn, mut line) in all.into_iter().enumerate().skip(start).take(12) {
             if line.state == "declared" {
                 line.later_mentions = Some(self.later(key, &line));
             }
-            let cost = line.slot.split_whitespace().count()
-                + line.value.split_whitespace().count()
+            let from = if turn == start { skip } else { 0 };
+            let fixed = line.slot.split_whitespace().count()
                 + line.cite.split_whitespace().count()
                 + 3
                 + line.later_mentions.as_ref().map_or(0, |message| {
@@ -53,13 +60,36 @@ impl Index<'_> {
                         .map(|letter| letter.split_whitespace().count())
                         .sum::<usize>()
                 });
-            if words + cost > budget && (words > 0 || budget < WORD_BUDGET) {
+            let begin = word_end(&line.value, from);
+            let size = line.value[begin..].split_whitespace().count();
+            if words + fixed + size > budget {
+                if words > 0 || budget < WORD_BUDGET {
+                    break;
+                }
+                // The first line alone exceeds a full page: show a bounded
+                // run of its value and resume after it. At least one word
+                // keeps every cursor moving forward.
+                let keep = budget.saturating_sub(fixed).clamp(1, size);
+                let stop = begin + word_end(&line.value[begin..], keep);
+                line.value = line.value[begin..stop].trim_end().to_owned();
+                line.value_from = from;
+                line.value_truncated = keep < size;
+                words += fixed + keep;
+                if line.value_truncated {
+                    resume = Some(format!("{turn}:{}", from + keep));
+                }
+                lines.push(line);
                 break;
             }
-            words += cost;
+            if from > 0 {
+                line.value = line.value[begin..].to_owned();
+                line.value_from = from;
+            }
+            words += fixed + size;
             lines.push(line);
         }
-        let end = start + lines.len();
+        let end = start + lines.len() - usize::from(resume.is_some());
+        let next = resume.or_else(|| (end < total).then(|| end.to_string()));
         let mut citations = Vec::new();
         for &pos in self.subjects[key].iter().take(3) {
             let source = &self.sources[pos];
@@ -82,7 +112,7 @@ impl Index<'_> {
             shown: lines.len(),
             total,
             lines,
-            next_cursor: (end < total).then(|| format!("{end}.{}", token(end))),
+            next_cursor: next.map(|position| format!("{position}.{}", token(&position))),
             words,
         })
     }
@@ -175,6 +205,8 @@ impl Index<'_> {
             lines.push(Line {
                 slot: fact.slot.clone(),
                 value: fact.value.clone(),
+                value_from: 0,
+                value_truncated: false,
                 state: "declared",
                 as_of: fact.as_of.clone(),
                 cite: format!("{}@{}", record.path, record.revision),
@@ -188,6 +220,8 @@ impl Index<'_> {
                 lines.push(Line {
                     slot: other.kind.clone(),
                     value: other.value.clone(),
+                    value_from: 0,
+                    value_truncated: false,
                     state: "co-mentioned",
                     as_of: latest.date.clone(),
                     cite: latest.citation.clone(),

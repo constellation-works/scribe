@@ -291,6 +291,11 @@ Use the returned `subject_id` with `--expand`. For the next page repeat
 the project and slot filters and pass `directory.next_cursor` as `--cursor`.
 A rebuild or source change invalidates the cursor. Pages show up to 12
 lines. The dossier includes the source count and up to three citations.
+A page and its source excerpt stay within the 1,200-word evidence budget.
+A declared value too long for one page appears as a bounded run of words
+with `value_truncated`, and `next_cursor` resumes inside it. The next page
+repeats the line with `value_from`, the count of words already shown. Follow
+the cursor until the value ends and the cursor moves to the next line.
 
 Each displayed declaration checks the first 512 eligible passages dated
 after its effective day for its exact names or value. The result counts

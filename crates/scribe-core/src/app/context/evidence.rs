@@ -107,8 +107,15 @@ pub struct Directory {
 pub struct Line {
     /// Exact slot.
     pub slot: String,
-    /// Declared value or normalized reference.
+    /// Declared value or normalized reference. An oversized value continues
+    /// on the page named by the directory cursor.
     pub value: String,
+    /// Words of the declared value before this run, nonzero when resumed.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub value_from: usize,
+    /// More of the declared value follows through `next_cursor`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub value_truncated: bool,
     /// Origin, never a claim of currency.
     pub state: &'static str,
     /// Calendar date.
@@ -135,6 +142,10 @@ pub struct Mentions {
     pub citations: Vec<String>,
     /// More eligible passages existed beyond the window.
     pub truncated: bool,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 pub(super) fn word_end(text: &str, words: usize) -> usize {

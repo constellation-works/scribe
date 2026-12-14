@@ -94,6 +94,18 @@ pub(super) fn emit<O: Write, E: Write>(
                             line.evidence_count,
                             line.cite
                         )?;
+                        if line.value_from > 0 || line.value_truncated {
+                            writeln!(
+                                out,
+                                "  value from word {}{}",
+                                line.value_from,
+                                if line.value_truncated {
+                                    ", continues at the cursor"
+                                } else {
+                                    ""
+                                }
+                            )?;
+                        }
                         if let Some(id) = &line.subject_id {
                             writeln!(out, "  {id}")?;
                         }
