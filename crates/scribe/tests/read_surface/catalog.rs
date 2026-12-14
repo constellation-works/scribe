@@ -13,16 +13,22 @@ const SESSION: &str = "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b02";
 
 const PROJECT: &str = "constellation-works/scribe";
 
+const REBUILD: &[&str] = &["context", "rebuild", "--layer", "anchors"];
+
 fn read(fixture: &Fixture, args: &[&str]) -> Value {
     Json.observe(fixture.cmd(args).arg("--json"))
 }
 
 fn put(fixture: &Fixture, lines: &[&str]) {
+    put_session(fixture, SESSION, lines);
+}
+
+fn put_session(fixture: &Fixture, session: &str, lines: &[&str]) {
     let messages: Vec<_> = lines
         .iter()
         .enumerate()
         .map(|(index, line)| NewMessage {
-            session: SESSION.parse().unwrap(),
+            session: session.parse().unwrap(),
             message: format!("turn-{index}"),
             role: Speaker::User,
             at: datetime!(2026-01-02 03:04:05 UTC),
@@ -349,4 +355,249 @@ fn forgotten_turn_is_neither_a_match_a_neighbor_nor_a_gap() {
     assert!(!stale.status.success());
     assert!(support::text(&stale.stderr).contains("message_cursor"));
     assert_eq!(read(&fixture, &["context", "inventory"])["total"], 2);
+}
+
+fn manifest(fixture: &Fixture, entities: Value) -> String {
+    let path = fixture.root().join("anchors.json");
+    std::fs::write(&path, json!({"version":1,"entities":entities}).to_string()).unwrap();
+    support::make_private(&path);
+    path.to_str().unwrap().to_owned()
+}
+
+#[test]
+fn exact_spans_and_tentative_names_survive_manifest_removal() {
+    let fixture = Fixture::seeded();
+    put(
+        &fixture,
+        &[
+            "Lantern represents the Northside network.",
+            "Northside network chose the council.",
+            "🦀 ORB-007 ORB-7",
+            "ORB-77",
+            "ORB-7",
+        ],
+    );
+    let path = manifest(
+        &fixture,
+        json!([{"scope":PROJECT,"id":"network","names":["Northside network"],
+        "facts":[
+            {"slot":"disputes","value":"council","as_of":"2025-01-01"}
+        ]}]),
+    );
+    let mut args = REBUILD.to_vec();
+    args.extend(["--manifest", &path]);
+    read(&fixture, &args);
+    let listed = read(&fixture, &["message", "list", "--anchor", "task:ORB-7"]);
+    assert_eq!(listed["total"], 2, "{listed}");
+    assert_eq!(listed["messages"][0]["passages"][0]["passage"]["start"], 5);
+    assert_eq!(listed["messages"][0]["passages"][1]["passage"]["end"], 18);
+    let declared = || {
+        read(
+            &fixture,
+            &["message", "list", "--anchor", "declared:network"],
+        )
+    };
+    assert_eq!(declared()["total"], 2);
+    let discover = || read(&fixture, &["context", "Lantern"]);
+    let anchored = discover();
+    assert_eq!(
+        anchored["dossiers"][0]["directory"]["lines"][0]["value"], "council",
+        "{anchored}"
+    );
+    read(&fixture, REBUILD);
+    assert_eq!(declared()["total"], 0);
+    let tentative = discover();
+    assert_eq!(
+        tentative["dossiers"][0]["tentative"],
+        "possibly the same Northside network"
+    );
+    assert!(tentative["dossiers"][0].get("directory").is_none());
+    assert!(!tentative.to_string().contains("council"));
+    let generic = Fixture::seeded();
+    put(
+        &generic,
+        &[
+            "Lantern represents the workshops.",
+            "The workshops chose the council.",
+        ],
+    );
+    read(&generic, REBUILD);
+    assert!(
+        read(&generic, &["context", "Lantern"])["dossiers"][0]
+            .get("tentative")
+            .is_none()
+    );
+}
+
+#[test]
+fn hub_pages_follow_dates_and_reject_replaced_generations() {
+    let fixture = Fixture::seeded();
+    put(&fixture, &["Northside network", "Ask the council later."]);
+    let mut facts: Vec<_> = (0..30)
+        .map(|num| {
+            let date = if num == 29 {
+                "2025-12-01"
+            } else {
+                "2025-02-01"
+            };
+            json!({"slot":format!("role-{num:02}"),"value":"steward","as_of":date})
+        })
+        .collect();
+    facts.push(json!({"slot":"z-disputes","value":"council","as_of":"2025-01-01"}));
+    let path = manifest(
+        &fixture,
+        json!([{"scope":PROJECT,"id":"network","names":["Northside network"],"facts":facts}]),
+    );
+    fixture.config(&format!("[catalog]\nmanifest = {path:?}\n"));
+    read(&fixture, REBUILD);
+    let found = read(
+        &fixture,
+        &["context", "Northside network", "--project", PROJECT],
+    );
+    let item = &found["dossiers"][0];
+    let id = item["subject_id"].as_str().unwrap();
+    let page = &item["directory"];
+    assert_eq!(page["shown"], 12, "{found}");
+    assert_eq!(page["total"], 31);
+    assert_eq!(page["lines"][0]["slot"], "role-29");
+    let cursor = page["next_cursor"].as_str().unwrap();
+    let next = |token: &str| {
+        read(
+            &fixture,
+            &[
+                "context",
+                "--project",
+                PROJECT,
+                "--expand",
+                id,
+                "--cursor",
+                token,
+            ],
+        )
+    };
+    let second = next(cursor);
+    let last = next(
+        second["dossiers"][0]["directory"]["next_cursor"]
+            .as_str()
+            .unwrap(),
+    );
+    let target = &last["dossiers"][0]["directory"]["lines"][6];
+    assert_eq!(target["value"], "council");
+    assert_eq!(target["later_mentions"]["count"], 2);
+    assert!(target["cite"].as_str().unwrap().starts_with(&path));
+    let exact = read(
+        &fixture,
+        &["context", "--expand", id, "--slot", "z-disputes"],
+    );
+    assert_eq!(exact["dossiers"][0]["directory"]["lines"][0], *target);
+    read(&fixture, REBUILD);
+    let stale = Capture.observe(&mut fixture.cmd(&[
+        "context",
+        "--project",
+        PROJECT,
+        "--expand",
+        id,
+        "--cursor",
+        cursor,
+        "--json",
+    ]));
+    assert!(!stale.status.success());
+}
+
+#[test]
+fn two_expansions_follow_only_visible_links_even_with_cycles_and_busy_namesakes() {
+    let fixture = Fixture::seeded();
+    put(&fixture, &["Lantern is the public site."]);
+    let network = "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b03";
+    let other = "7c2b9d14-8e5f-4a3b-b1c6-2f9e8d7a6b04";
+    for (session, project) in [(network, "network"), (other, "lighting")] {
+        crate::subject::copy_session(&fixture, session);
+        sql(
+            &fixture.root(),
+            &format!("UPDATE sessions SET project='{project}' WHERE provider_session='{session}'"),
+        );
+    }
+    put_session(
+        &fixture,
+        network,
+        &[
+            "Northside network",
+            "Workshop committee",
+            "Ask the council.",
+        ],
+    );
+    put_session(&fixture, other, &["Lantern Lantern Lantern"; 25]);
+    let path = manifest(
+        &fixture,
+        json!([
+            {"scope":PROJECT,"id":"site","names":["Lantern"],
+                "facts":[
+                    {"slot":"represents","value":"Northside network","as_of":"2025-04-01"}
+                ]},
+            {"scope":"network","id":"network","names":["Northside network"],
+                "facts":[
+                    {"slot":"governance","value":"Workshop committee","as_of":"2025-03-01"}
+                ]},
+            {"scope":"network","id":"committee","names":["Workshop committee"],
+                "facts":[
+                    {"slot":"disputes","value":"council","as_of":"2025-02-01"},
+                    {"slot":"cycle","value":"Northside network","as_of":"2025-01-01"}
+                ]}
+        ]),
+    );
+    fixture.config(&format!("[catalog]\nmanifest = {path:?}\n"));
+    read(&fixture, REBUILD);
+    let discover = || {
+        let result = Success
+            .stdin(b"Design Lantern")
+            .observe(&mut fixture.cmd(&["context", "--about", PROJECT, "--stdin", "--json"]));
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    let found = discover();
+    assert_eq!(found["layers"], json!(["record", "anchors"]));
+    assert_eq!(found["dossiers"][0]["project"], PROJECT, "{found}");
+    assert_eq!(found["dossiers"][0]["routes"]["anchor"], 1);
+    assert_eq!(found["dossiers"][0]["routes"]["name"], 1);
+    assert!(found["words"].as_u64().unwrap() <= 1200);
+    assert!(!found.to_string().contains("committee"));
+    let link = |page: &Value| {
+        page["dossiers"][0]["directory"]["lines"][0]["subject_id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let network_id = link(&found);
+    let before = support::snapshot(&fixture.root());
+    let first = read(&fixture, &["context", "--expand", &network_id]);
+    assert!(!first.to_string().contains("council"));
+    let second = read(&fixture, &["context", "--expand", &link(&first)]);
+    let lines = &second["dossiers"][0]["directory"]["lines"];
+    assert_eq!(lines[0]["value"], "council");
+    assert_eq!(lines[1]["subject_id"], network_id);
+    assert_eq!(support::snapshot(&fixture.root()), before);
+    let site = read(
+        &fixture,
+        &[
+            "context",
+            "Lantern",
+            "--about",
+            PROJECT,
+            "--project",
+            PROJECT,
+        ],
+    );
+    assert_eq!(site["dossiers"][0]["directory"]["total"], 0);
+    sql(
+        &fixture.root(),
+        &format!("UPDATE sessions SET active=0 WHERE provider_session='{network}'"),
+    );
+    let hidden = discover();
+    assert_eq!(hidden["dossiers"][0]["directory"]["total"], 0);
+    assert!(!hidden.to_string().contains("Northside"));
+    assert!(
+        !Capture
+            .observe(&mut fixture.cmd(&["context", "--expand", &network_id, "--json"]))
+            .status
+            .success()
+    );
 }

@@ -13,6 +13,29 @@ use crate::driver::sqlite::{Conn, SqlFailure, db_error};
 use crate::{Error, Result};
 
 impl<Mode: Access> Catalog<'_, Mode> {
+    /// Visible generation and invalidation epoch, absent before V27 or first publication.
+    ///
+    /// # Errors
+    /// Propagates database read failures.
+    pub fn generation(&self) -> Result<Option<(i64, i64)>> {
+        Ok(Mode::read_context(&self.context)
+            .read_db(|conn, version, path| {
+                if version < 27 {
+                    return Ok(None);
+                }
+                conn.query_row(
+                    "SELECT visible, epoch FROM catalog_generations",
+                    [],
+                    |row| {
+                        let visible = row.get::<_, i64>(0)?;
+                        Ok((visible != 0).then_some((visible, row.get(1)?)))
+                    },
+                )
+                .map_err(|error| db_error("read anchor generation in", path, error))
+            })?
+            .flatten())
+    }
+
     /// Inventory eligible stored sources in one read snapshot, with no writes.
     ///
     /// # Errors
@@ -140,6 +163,46 @@ impl<Mode: Access> Catalog<'_, Mode> {
 }
 
 impl Catalog<'_, ReadWrite> {
+    /// Synchronize the single named manifest and recover a complete unpublished
+    /// stage only while its source epoch and manifest bytes still match.
+    ///
+    /// # Errors
+    /// Invalid declarations or database failures.
+    pub fn prepare_rebuild(
+        &self,
+        manifest: Option<&DeclaredManifest>,
+    ) -> Result<(CatalogInventory, Option<i64>)> {
+        let same =
+            self.context
+                .step("check declared manifest in", |conn, path| {
+                    let named = manifest.filter(|file| !file.entities.is_empty());
+                    conn.query_row(
+                "SELECT CASE WHEN ?1 IS NULL THEN NOT EXISTS (SELECT 1 FROM declared_anchors)
+                 ELSE EXISTS (SELECT 1 FROM declared_anchors) AND NOT EXISTS
+                 (SELECT 1 FROM declared_anchors WHERE manifest_path <> ?1
+                  OR manifest_revision <> ?2) END",
+                (named.map(|file| &file.path), named.map(|file| &file.revision)),
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(|error| db_error("check declared manifest in", path, error))
+                })?;
+        if !same {
+            self.replace_manifests(manifest.map_or(&[], std::slice::from_ref))?;
+        }
+        self.context
+            .step("prepare anchor rebuild in", |conn, path| {
+                let staged = conn
+                    .query_row(
+                        "SELECT CASE WHEN staged_epoch = epoch THEN staged END
+                     FROM catalog_generations",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .map_err(|error| db_error("read anchor stage in", path, error))?;
+                Ok((inventory(conn, path)?, staged))
+            })
+    }
+
     /// Stage a full inventory's anchors beside the visible generation. Pass one
     /// passage for every inventoried source, including sources with no anchors.
     /// Returns None if the inventory became stale; an existing staged worker is

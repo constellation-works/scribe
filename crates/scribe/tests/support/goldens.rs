@@ -71,6 +71,7 @@ pub(super) const HELP: &[(&str, &[&str])] = &[
     ("message-show", &["message", "show", "--help"]),
     ("context", &["context", "--help"]),
     ("context-inventory", &["context", "inventory", "--help"]),
+    ("context-rebuild", &["context", "rebuild", "--help"]),
     ("transcript", &["transcript", "--help"]),
     ("transcript-list", &["transcript", "list", "--help"]),
     ("transcript-show", &["transcript", "show", "--help"]),

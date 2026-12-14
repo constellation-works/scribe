@@ -181,6 +181,8 @@ pub struct Config {
     /// they are not errors, and an empty list means the merge changed nothing
     /// a shipped tag already held.
     pub tag_warnings: Vec<String>,
+    /// Only read on explicit anchor rebuild.
+    pub anchor_manifest: Option<std::path::PathBuf>,
     /// How often an opted-in session gets a pass.
     pub catalog: Cadence,
     /// Per-call message bounds, also configured under `[catalog]`.
@@ -225,6 +227,7 @@ impl Config {
         Ok(Self {
             tags,
             tag_warnings,
+            anchor_manifest: raw.catalog.manifest,
             catalog: Cadence {
                 every_minutes: raw.catalog.every_minutes.unwrap_or(cadence.every_minutes),
                 every_turns: raw.catalog.every_turns.unwrap_or(cadence.every_turns),
@@ -290,6 +293,7 @@ impl Default for Config {
         Self {
             tags: TagTable::defaults(),
             tag_warnings: Vec::new(),
+            anchor_manifest: None,
             catalog: Cadence::default(),
             catalog_window: WindowLimits::default(),
             segment_windows: SEGMENT_WINDOWS,
@@ -376,6 +380,7 @@ impl RawInstructions {
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawCatalog {
+    manifest: Option<std::path::PathBuf>,
     every_minutes: Option<NonZeroU32>,
     every_turns: Option<NonZeroU32>,
     window_messages: Option<NonZeroUsize>,

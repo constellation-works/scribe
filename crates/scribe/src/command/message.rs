@@ -52,7 +52,7 @@ pub(crate) struct List {
     /// Maximum number of turns
     #[arg(long, default_value = "20")]
     limit: NonZeroUsize,
-    /// Anchor filter (layer unavailable)
+    /// Exact normalized kind:value from the last anchor rebuild
     #[arg(long)]
     anchor: Option<String>,
     /// Subject filter (layer unavailable)

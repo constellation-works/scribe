@@ -293,6 +293,11 @@ fn metadata_only_session_updates_preserve_valid_anchors_and_pending_work() {
         })
         .unwrap();
     assert_eq!(store.read().catalog().anchors().unwrap(), before);
+    let (recovered, pending) = store
+        .write(|tx| tx.catalog().prepare_rebuild(None))
+        .unwrap();
+    assert_eq!(recovered, inventory);
+    assert_eq!(pending, Some(staged));
     assert!(store.write(|tx| tx.catalog().publish(staged)).unwrap());
     assert_eq!(store.read().catalog().anchors().unwrap(), before);
 }

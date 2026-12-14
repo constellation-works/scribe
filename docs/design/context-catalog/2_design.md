@@ -252,7 +252,46 @@ reads exactly the supplied regular file without following a final symlink and
 records its path and SHA-256 over the original bytes. It never follows includes
 or discovers files. Replacing the named manifest set removes omitted declarations,
 facts and prior declared matches; a fresh inventory is required to rebuild them.
-The library exposes these primitives; CLI wiring belongs to Stage 2B.
+#### Stage 2B rebuild and inspection
+
+Run `scribe context rebuild --layer anchors --json` to index all eligible
+stored messages and active entries. This audited command never imports
+transcripts. Pass `--manifest /path/to/anchors.json` for this rebuild or set
+`manifest = "/path/to/anchors.json"` under `[catalog]` in `config.toml`.
+The flag takes precedence. Rebuilding with neither removes the previous
+declarations, even if their file still exists. Reads use the published
+index and never open the manifest.
+
+Rerun the command after interruption. A complete staged generation with
+unchanged source epoch and manifest resumes at publication (`resumed: true`).
+Earlier interruptions restart extraction. A changed manifest invalidates
+its old matches immediately. A racing edit can refuse publication. Retry
+from the new inventory in that case.
+
+Before first publication, discovery uses the record layer alone. Afterwards
+`layers` includes `anchors`. Exact capitalized task words and declared names
+form the name route. Normalized references and exact declared aliases form
+the anchor route. Each route contributes its best rank per subject. An
+unmatched turn can carry a tentative pointer for a repeated proper name.
+The pointer never supplies facts. A generic phrase such as *the workshops*
+does not establish a name.
+
+The directory distinguishes declared slots from co-mentioned anchors.
+It quotes manifest values with their effective dates and file revisions.
+It does not interpret prose as a slot. A fact whose value exactly names
+another entity links to that subject in the same scope, or across scopes
+when the declaration is unique. Both subjects require visible source
+support. Ambiguous external targets and inaccessible links are omitted.
+Use the returned `subject_id` with `--expand`. For the next page repeat
+the project and slot filters and pass `directory.next_cursor` as `--cursor`.
+A rebuild or source change invalidates the cursor. Pages show up to 12
+lines. The dossier includes the source count and up to three citations.
+
+Each displayed declaration checks the first 512 eligible passages dated
+after its effective day for its exact names or value. The result counts
+matching passages once each and cites the nearest three. A truncated
+check reports only matches in that window. No state changes follow from
+a mention. Expansion and discovery never write a chosen path.
 
 ### 3.3 Interpret an exchange
 
@@ -395,8 +434,10 @@ Stage 1B accepts full session IDs. Combine `--session`, `--speaker`,
 `next_cursor` back as `--cursor` with the same filters. The zero-based
 `range` excludes its end. Coverage reports due or failed passes and
 unknown or incomplete windows by visible session. Only verified entry
-passages currently carry topics. Anchor and subject filters return an
-unavailable-layer warning and no turns.
+passages currently carry topics. After an anchor rebuild, use
+`--anchor task:ORB-7` or `--anchor declared:network` to see each visible
+turn once with exact byte spans. The anchor filter before publication and
+the interpretation layer's subject filter report an unavailable layer.
 
 No search words required. A subject history also lists its observations,
 assertions, their source references and related subjects, with IDs
