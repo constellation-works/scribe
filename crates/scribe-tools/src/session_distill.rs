@@ -921,9 +921,10 @@ pub struct NewSegmentAnswer {
     pub related: Vec<String>,
 }
 
-/// The session answer's schema with the `memory` and `signal` properties:
-/// sent only when a request asks for memory, so a request that asks for
-/// none (a rebuild) sends [`SESSION_SCHEMA`] unchanged.
+/// The session-answer schema used by the shared `scribe_session_distill`
+/// activity, which always defines optional `memory` and `signal` properties.
+/// A request with `memory: false` asks the model to omit `signal` and return
+/// an empty `memory` array or omit `memory`; it does not change the schema.
 #[must_use]
 pub fn session_schema_with_memory() -> String {
     let marker =
