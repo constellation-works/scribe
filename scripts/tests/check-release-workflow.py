@@ -100,29 +100,14 @@ def extract_mapping_child(text, parent_key, child_key):
 
 
 def extract_publish_script(workflow_text):
-    """Extract the literal bash `run: |` script from the publish job."""
-    publish_block = extract_block(workflow_text, r"^  publish:\s*$")
-    lines = publish_block.splitlines()
-    run_index = None
-    for index, line in enumerate(lines):
-        if re.match(r"^\s+run:\s*\|\s*$", line):
-            run_index = index
-            break
-    if run_index is None:
-        raise AssertionError("publish job has no `run: |` block")
-    body = []
-    base_indent = None
-    for line in lines[run_index + 1 :]:
-        if not line.strip():
-            body.append("")
-            continue
-        indent = len(line) - len(line.lstrip(" "))
-        if base_indent is None:
-            base_indent = indent
-        elif indent < base_indent:
-            break
-        body.append(line[base_indent:])
-    return "\n".join(body).strip() + "\n"
+    """Run the three release phases in independent shells, as Actions does."""
+    publish = extract_block(workflow_text, r"^  publish:\s*$")
+    steps = re.split(r"^      - name: ", publish, flags=re.MULTILINE)[1:]
+    phases = []
+    for step in steps:
+        header, body = step.split("        run: |\n", 1)
+        phases.append((header, textwrap.dedent(body)))
+    return phases
 
 
 def parse_yaml_scalar(text):
@@ -282,7 +267,12 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("github.repository == 'constellation-works/scribe'", publish_block)
         self.assertIn("scribe-checksums.txt", publish_block)
         self.assertIn("scribe-checksums.txt.sig", publish_block)
-        self.assertIn("SCRIBE_RELEASE_SIGNING_KEY_PEM", publish_block)
+        secret = "secrets.SCRIBE_RELEASE_SIGNING_KEY_PEM"
+        self.assertEqual(self.workflow.count(secret), 1)
+        sign_step = extract_block(
+            publish_block, r"^      - name: Sign release checksums$", r"^      - name:"
+        )
+        self.assertIn(secret, sign_step)
         self.assertIn("openssl dgst -sha256 -sign", publish_block)
         self.assertIn("openssl dgst -sha256 -verify release-signing.pub", publish_block)
         self.assertNotIn("--draft", publish_block)
@@ -438,12 +428,24 @@ class ReleaseWorkflowTests(unittest.TestCase):
 
         stub_dir = Path(tmp_dir) / "bin"
         stub_dir.mkdir()
+        # Child processes must never inherit even the synthetic signing secret.
+        for program in ("python3", "openssl", "sha256sum", "shasum", "npm"):
+            executable = shutil.which(program)
+            if executable:
+                wrapper = stub_dir / program
+                wrapper.write_text(
+                    '#!/bin/sh\n[ -z "${SCRIBE_RELEASE_SIGNING_KEY_PEM+x}" ] || exit 96\n'
+                    f'exec "{executable}" "$@"\n',
+                    encoding="utf-8",
+                )
+                wrapper.chmod(0o700)
         gh_stub = stub_dir / "gh"
         gh_stub.write_text(
             textwrap.dedent(
                 """\
                 #!/bin/sh
                 set -eu
+                [ -z "${SCRIBE_RELEASE_SIGNING_KEY_PEM+x}" ] || exit 96
                 case "$1 $2" in
                   "api --paginate")
                     printf '%s\n' "${STUB_EXISTING_TAGS:-}"
@@ -477,7 +479,9 @@ class ReleaseWorkflowTests(unittest.TestCase):
         gh_stub.chmod(gh_stub.stat().st_mode | stat.S_IXUSR)
         return root, stub_dir
 
-    def run_publish(self, root, stub_dir, tag="v0.5.0", sha="deadbeef", extra_env=None):
+    def run_publish(
+        self, root, stub_dir, tag="v0.5.0", sha="deadbeef", extra_env=None, after_phase=None
+    ):
         writes = root.parent / "writes.log"
         notes_out = root.parent / "captured-notes.md"
         for artifact in (writes, notes_out):
@@ -503,15 +507,30 @@ class ReleaseWorkflowTests(unittest.TestCase):
         )
         if extra_env:
             env.update(extra_env)
+        key = env.pop("SCRIBE_RELEASE_SIGNING_KEY_PEM")
+        token = env.pop("GH_TOKEN")
         env["RUNNER_TEMP"] = str(root.parent)
-        result = subprocess.run(
-            ["bash", "-c", self.publish_script],
-            cwd=root,
-            env=env,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
+        self.assertEqual(len(self.publish_script), 3)
+        for index, (header, script) in enumerate(self.publish_script):
+            phase = env.copy()
+            self.assertEqual("SCRIBE_RELEASE_SIGNING_KEY_PEM" in header, index == 1)
+            self.assertEqual("GH_TOKEN" in header, index == 2)
+            if index == 1:
+                phase["SCRIBE_RELEASE_SIGNING_KEY_PEM"] = key
+            if index == 2:
+                phase["GH_TOKEN"] = token
+            result = subprocess.run(
+                ["bash", "-c", script],
+                cwd=root,
+                env=phase,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            if result.returncode:
+                break
+            if after_phase:
+                after_phase(index, root)
         return result, writes, notes_out
 
     def test_publish_succeeds_with_all_assets_and_compiled_notes(self):
@@ -604,6 +623,26 @@ class ReleaseWorkflowTests(unittest.TestCase):
             result, writes, _ = self.run_publish(root, stub_dir, tag="v0.5.1")
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(writes.exists())
+
+    def test_publish_rechecks_signed_identity_and_staged_payloads(self):
+        def change_tag(index, root):
+            if index == 0:
+                path = root / "dist/scribe-checksums.txt"
+                path.write_bytes(
+                    path.read_bytes().replace(b"scribe-release v0.5.0", b"scribe-release v0.4.0")
+                )
+
+        def change_archive(index, root):
+            if index == 1:
+                (root / "dist/scribe-npm-0.5.0.tgz").write_bytes(b"changed")
+
+        for change in (change_tag, change_archive):
+            with self.subTest(change=change.__name__), tempfile.TemporaryDirectory() as tmp:
+                root, stub_dir = self.prepare_fixture(tmp, version="0.5.0")
+                result, writes, _ = self.run_publish(root, stub_dir, after_phase=change)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Verified OK", result.stdout)
+                self.assertFalse(writes.exists())
 
     def test_publish_refuses_missing_secret_and_wrong_public_key(self):
         with tempfile.TemporaryDirectory() as tmp:

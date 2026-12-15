@@ -107,11 +107,8 @@ jobs:
           pattern: binary-*
           path: dist
           merge-multiple: true
-      - name: Verify and publish GitHub release
+      - name: Prepare verified release assets
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SCRIBE_RELEASE_SIGNING_KEY_PEM: ${{ secrets.SCRIBE_RELEASE_SIGNING_KEY_PEM }}
         run: |
           set -euo pipefail
           if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
@@ -124,8 +121,7 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match release-versions gate output: $version_gate" >&2
             exit 1
           fi
-          notes_file=$(mktemp)
-          trap 'rm -f "$notes_file"' EXIT
+          notes_file="$RUNNER_TEMP/scribe-notes.md"
           python3 scripts/extract-release-note.py "$GITHUB_REF_NAME" --output "$notes_file"
           test -s "$notes_file"
           test -s install.sh
@@ -171,19 +167,26 @@ jobs:
             printf '# scribe-release %s\n' "$GITHUB_REF_NAME"
           } > dist/scribe-checksums.txt
           test -s dist/scribe-checksums.txt
-          if [ -z "${SCRIBE_RELEASE_SIGNING_KEY_PEM:-}" ]; then
-            echo "SCRIBE_RELEASE_SIGNING_KEY_PEM must contain the private key matching release-signing.pub" >&2
-            exit 1
-          fi
+      - name: Sign release checksums
+        shell: bash
+        env:
+          SCRIBE_RELEASE_SIGNING_KEY_PEM: ${{ secrets.SCRIBE_RELEASE_SIGNING_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          export -n SCRIBE_RELEASE_SIGNING_KEY_PEM
+          : "${SCRIBE_RELEASE_SIGNING_KEY_PEM:?Missing release signing key}"
+          openssl dgst -sha256 -sign /dev/stdin -out dist/scribe-checksums.txt.sig \
+            dist/scribe-checksums.txt <<< "$SCRIBE_RELEASE_SIGNING_KEY_PEM"
+          unset SCRIBE_RELEASE_SIGNING_KEY_PEM
+      - name: Verify and publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
           test -s release-signing.pub
-          signing_key=$(mktemp)
-          trap 'rm -f "$notes_file" "$signing_key"' EXIT
-          printf '%s\n' "$SCRIBE_RELEASE_SIGNING_KEY_PEM" > "$signing_key"
-          chmod 600 "$signing_key"
-          openssl dgst -sha256 -sign "$signing_key" -out dist/scribe-checksums.txt.sig dist/scribe-checksums.txt
           openssl dgst -sha256 -verify release-signing.pub -signature dist/scribe-checksums.txt.sig dist/scribe-checksums.txt
-          rm -f "$signing_key"
-          trap 'rm -f "$notes_file"' EXIT
+          notes_file="$RUNNER_TEMP/scribe-notes.md"
           # Rebuild the exact expected list from the files about to be published.
           package="scribe-npm-${GITHUB_REF_NAME#v}.tgz"
           assets=(install.sh dist/install.sh.sha256 "dist/$package")
