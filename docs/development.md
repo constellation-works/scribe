@@ -2,7 +2,7 @@
 type: guide
 summary: Repository layout, local and CI gate targets, formatter tools, npm package checks, and background for scribe contributors.
 created_date: 2026-12-09
-updated_date: 2026-12-13
+updated_date: 2026-12-15
 reader: a contributor making a change to scribe
 question: where are the files, what checks do I run, and what tools do those checks need?
 ---
@@ -45,7 +45,9 @@ Each Makefile target covers one slice of CI:
 
 ## GitHub CI behavior
 
-The pull-request `changes` job in [ci.yml](../.github/workflows/ci.yml) can classify a change as portable. When every changed file matches its portable rules, the PR intentionally skips `ci (macos-latest)`; other changes run both native CI jobs. On pushes to `main` and `agent-main`, macOS runs in a concurrency group for the branch ref. That group allows one run in progress and one pending, and a newer push replaces the pending run ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). Linux remains per commit, but a merged commit may have no completed macOS result if its pending run was replaced.
+On a pull request or an `agent-main` push, the Linux CI job runs documentation and standards checks without compiling when the entire diff qualifies under [the prose allowlist](../.github/ci_docs.py). Examples include design notes and the documentation index. The check inspects both sides of moves and rejects binary files, symlinks and executable modes. A push also needs a successful push run of the same workflow at the previous branch tip. Missing evidence keeps the full push checks. Documentation runs skip native builds and any minimum Rust version job. Manual runs keep full coverage. Before tagging, verify both platforms on the exact candidate, dispatching full CI if necessary. The README, user guides and tested design inputs keep their Rust checks.
+
+The pull-request `changes` job in [ci.yml](../.github/workflows/ci.yml) can classify a change as portable. When every changed file matches its portable rules, the PR intentionally skips `ci (macos-latest)`; other changes run both native CI jobs. On pushes that require it, macOS runs in a concurrency group for the branch ref. That group allows one run in progress and one pending, and a newer push replaces the pending run ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). Linux remains per commit, but a merged commit may have no completed macOS result if its pending run was replaced.
 
 For a release, use the exact-commit procedure in [RELEASING.md](../RELEASING.md#5-merge-the-release-prep-pr) to dispatch CI on a temporary tag when the merged commit lacks a completed macOS result. The release-binary pull-request workflow also filters for packaging inputs rather than ordinary `crates/**` or `Cargo.lock` changes, so those source-only changes may first run its four-target build matrix at tag time.
 

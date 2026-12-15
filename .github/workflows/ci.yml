@@ -12,15 +12,38 @@ concurrency:
 jobs:
   # Inspect both sides of the merge diff. Any uncertainty keeps native CI.
   changes:
-    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    if: github.event.action != 'closed' && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/agent-main'))
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      portable: ${{ steps.detect.outputs.portable }}
+      docs: ${{ steps.scope.outputs.docs }}
+      portable: ${{ steps.scope.outputs.docs == 'true' || steps.detect.outputs.portable == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { fetch-depth: 0, persist-credentials: false }
+      - name: Check previous push coverage
+        id: previous
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.before }}
+        run: |
+          # A superseded or failed push must not be hidden by a docs change.
+          if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] &&
+             gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=agent-main&head_sha=$BASE&per_page=1" \
+               --jq '.workflow_runs[0] | [.head_sha, .conclusion] | @tsv' | grep -Fxq "$BASE"$'\t'success; then
+            echo 'covered=true' >> "$GITHUB_OUTPUT"
+          fi
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          COVERED: ${{ steps.previous.outputs.covered }}
+        run: python3 -I .github/ci_docs.py
       - id: detect
+        if: github.event_name == 'pull_request' && steps.scope.outputs.docs != 'true'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -66,12 +89,14 @@ jobs:
           PY
   linux:
     name: ci (ubuntu-latest)
-    if: github.event.action != 'closed'
+    needs: changes
+    if: ${{ !cancelled() && github.event.action != 'closed' }}
     runs-on: ubuntu-latest
     # A hard wall-clock bound outside the process (STD-03 R22); nextest's
     # per-test timeouts are the inner bound.
     timeout-minutes: 30
     env:
+      DOCS_ONLY: ${{ needs.changes.result == 'success' && needs.changes.outputs.docs == 'true' }}
       # In CI a missing docs/standards/ vendor is a failure, not a warning.
       # (GitHub also sets CI=true, which makes a missing gate tool fail.)
       STANDARDS_STRICT: "1"
@@ -82,20 +107,28 @@ jobs:
     steps: &checks
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
+      - name: Check documentation and policies (skip compilation and tests)
+        if: env.DOCS_ONLY == 'true'
+        run: make readme-links docs-index-check feature-board-check standards-check
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        if: env.DOCS_ONLY != 'true'
         with: { toolchain: "1.96.0", components: "rustfmt, clippy" }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.DOCS_ONLY != 'true'
       - uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
+        if: env.DOCS_ONLY != 'true'
         # >=0.9.144 fixes the macOS capture-pipe FD_CLOEXEC race across concurrent spawns (nextest#3553).
         # shfmt formats the shell scripts and uv runs ruff, the Python formatter (STD-12 R3).
         with: { tool: "cargo-nextest@0.9.152,cargo-deny@0.19.9,shfmt@3.15.0,uv@0.13.12" }
       - run: bash .github/test-cost.sh
+        if: env.DOCS_ONLY != 'true'
         # ruff is not an install-action tool; uv fetches this exact version from PyPI.
         env: { RUFF: "uvx ruff@0.17.6" }
       # `make ci` runs the default selection, which reports the tagged-package
       # check as ignored. This leg runs it, and a selection that matches no test
       # fails (STD-04 §R8, §R10).
       - run: cargo nextest run --locked -p scribe --test plugin --run-ignored only -E 'test(released_tool_sets_match_tagged_packages)' --no-tests=fail
+        if: env.DOCS_ONLY != 'true'
   macos:
     # Native file handling and process behavior differ from Linux.
     name: ci (macos-latest)
