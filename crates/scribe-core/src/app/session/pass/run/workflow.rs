@@ -397,6 +397,7 @@ pub struct ActivityAnswer<T> {
 impl<T> ActivityAnswer<T> {
     /// Every position's record of its invocation, `None` for a failed or
     /// skipped worker; empty for a CLI answer.
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn invocations(&self) -> Vec<Option<&Invocation>> {
         self.results
@@ -406,6 +407,7 @@ impl<T> ActivityAnswer<T> {
     }
 
     /// Every position's answer, `None` for a failed or skipped worker.
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn into_results(self) -> Vec<Option<T>> {
         self.results

@@ -740,6 +740,7 @@ pub(crate) fn current_exe() -> Result<PathBuf, CommandError> {
 /// variable with its name, meaning, default and overriding flag (`—` when
 /// there is none). A `|` in a cell is escaped. `docs/guide/settings.md` carries this
 /// table, and `make goldens` fails when the two differ.
+#[cfg(any(test, feature = "test-support"))]
 #[must_use]
 pub fn env_table() -> String {
     let header = "| Variable | Meaning | Default | Flag |\n|---|---|---|---|";
@@ -760,6 +761,7 @@ pub fn env_table() -> String {
 }
 
 /// `text` safe inside a table cell: a `|` escaped.
+#[cfg(any(test, feature = "test-support"))]
 fn cell(text: &str) -> String {
     text.replace('|', "\\|")
 }
