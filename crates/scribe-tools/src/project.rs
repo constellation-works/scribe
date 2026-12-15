@@ -10,14 +10,14 @@
 //! The hooks run this synchronously, and the metadata is local and
 //! workspace-controlled, so each file is read only when it is a regular file
 //! no larger than [`MAX_METADATA_BYTES`] and is not itself a link
-//! ([`fs::open_no_follow`]). Anything
-//! else gives no name, and the basename answers.
+//! ([`fs::read_no_follow`]). Anything else gives no name, and the basename
+//! answers.
 
 use scribe_store::record::Project;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::fs::{self, File};
+use crate::fs;
 
 /// The largest Git metadata file read for a project name. A real config or
 /// pointer is far smaller; a larger file is refused rather than read.
@@ -104,23 +104,7 @@ fn remote_name(cwd: &Path) -> Option<String> {
 /// [`MAX_METADATA_BYTES`] bytes, opened without following a link at its own
 /// name and without waiting on a pipe or device. Any other file is an error.
 fn read_metadata(path: &Path) -> io::Result<String> {
-    let mut file: File = fs::open_no_follow(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "the Git metadata file is not a regular file",
-        ));
-    }
-    let mut bytes = Vec::new();
-    file.by_ref()
-        .take(MAX_METADATA_BYTES + 1)
-        .read_to_end(&mut bytes)?;
-    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_METADATA_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "the Git metadata file is larger than the limit",
-        ));
-    }
+    let bytes = fs::read_no_follow(path, MAX_METADATA_BYTES)?;
     String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 

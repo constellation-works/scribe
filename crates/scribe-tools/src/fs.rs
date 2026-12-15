@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 
 pub use std::fs::Metadata;
 
-/// A host file handle opened through [`open_beneath`] or [`open_no_follow`].
+/// A host file handle opened through [`open_beneath`].
 #[derive(Debug)]
 pub struct File(
     #[expect(
@@ -298,7 +298,7 @@ fn unsupported_transcripts() -> io::Error {
 ///
 /// When `path` is missing, is a link, or cannot be opened.
 #[cfg(unix)]
-pub fn open_no_follow(path: &Path) -> io::Result<File> {
+fn open_no_follow(path: &Path) -> io::Result<File> {
     use rustix::fs::{Mode, OFlags, open};
     let fd = open(
         path,
@@ -319,7 +319,7 @@ pub fn open_no_follow(path: &Path) -> io::Result<File> {
 ///
 /// When `path` is missing, is a link, or cannot be opened.
 #[cfg(not(unix))]
-pub fn open_no_follow(path: &Path) -> io::Result<File> {
+fn open_no_follow(path: &Path) -> io::Result<File> {
     if symlink_metadata(path)?.file_type().is_symlink() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -387,7 +387,6 @@ pub fn inspect_owned(path: &Path, directory: bool) -> io::Result<Owned> {
 /// the checks above, or it cannot be read.
 #[cfg(unix)]
 pub fn read_bounded_beneath(root: &Path, path: &Path, limit: u64) -> io::Result<Option<Vec<u8>>> {
-    use std::io::Read as _;
     use std::os::unix::fs::MetadataExt;
     let relative = path.strip_prefix(root).map_err(io::Error::other)?;
     let parts: Vec<_> = relative.components().collect();
@@ -411,12 +410,7 @@ pub fn read_bounded_beneath(root: &Path, path: &Path, limit: u64) -> io::Result<
             "opened file is foreign-owned, writable by others or not regular",
         ));
     }
-    let mut bytes = Vec::new();
-    file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
-    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
-        return Err(io::Error::other(format!("file exceeds {limit} bytes")));
-    }
-    Ok(Some(bytes))
+    read_bounded(file, limit).map(Some)
 }
 
 /// [`read_bounded_beneath`] off Unix: project initialization needs it.
@@ -449,6 +443,10 @@ pub fn read_no_follow(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("not a regular file"));
     }
+    read_bounded(file, limit)
+}
+
+fn read_bounded(file: File, limit: u64) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
