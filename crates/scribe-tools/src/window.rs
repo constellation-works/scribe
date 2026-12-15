@@ -127,14 +127,6 @@ pub fn start_after(conversation: &[PassMessage], through: Option<&str>) -> usize
         .map_or(0, |index| index + 1)
 }
 
-/// The messages after `through` (the record's `scribed_through`; all of
-/// them when it is `None` or no longer in the transcript), oldest first,
-/// with the default message count and at most `max_chars` characters.
-#[must_use]
-pub fn window(conversation: &[PassMessage], through: Option<&str>, max_chars: usize) -> Window {
-    next_window(conversation, through, WINDOW_MESSAGES, max_chars)
-}
-
 /// The next oldest window. No message is skipped; an individually oversized
 /// message is cut with a marker, including that marker in the character bound.
 #[must_use]
