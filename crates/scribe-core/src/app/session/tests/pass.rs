@@ -80,15 +80,22 @@ fn plain(uuid: &str, chars: usize) -> PassMessage {
 }
 
 /// The window a session pass reads: the default message count and at most
-/// `max_chars` characters, through the bounded `window_with_limits`.
+/// `max_chars` characters, through the bounded `window_with_limits`. A zero
+/// character budget yields an empty window.
 fn bounded_window(
     conversation: &[PassMessage],
     through: Option<&str>,
     max_chars: usize,
 ) -> pass::Window {
+    let Some(chars) = NonZeroUsize::new(max_chars) else {
+        return pass::Window {
+            messages: Vec::new(),
+            dropped: 0,
+        };
+    };
     let limits = pass::WindowLimits {
         messages: NonZeroUsize::new(pass::WINDOW_MESSAGES).unwrap_or(NonZeroUsize::MIN),
-        chars: NonZeroUsize::new(max_chars).unwrap_or(NonZeroUsize::MIN),
+        chars,
     };
     pass::window_with_limits(conversation, through, limits)
 }
@@ -96,6 +103,10 @@ fn bounded_window(
 #[test]
 fn the_window_starts_after_scribed_through_and_keeps_the_oldest_first() {
     let conversation = vec![plain("m-1", 10), plain("m-2", 60), plain("m-3", 60)];
+    let zero = bounded_window(&conversation, None, 0);
+    assert!(zero.messages.is_empty());
+    assert_eq!(zero.dropped, 0);
+
     let all = bounded_window(&conversation, None, 1_000);
     assert_eq!(all.messages.len(), 3);
     assert_eq!(all.dropped, 0);
