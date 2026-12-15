@@ -640,6 +640,34 @@ RS
 expect pass check-source-style.sh "$style_r21" \
   "a trait impl with a return-arrow argument after its inherent impl"
 
+# A comparison inside a function pointer's array length is not an opening
+# generic delimiter: the trait impl stays adjacent to its target, and a
+# separated one still draws R21.
+cat >"$r21_file" <<'RS'
+trait Trait<T> {}
+
+struct Foo;
+
+impl Trait<fn([u8; (0 < 1) as usize]) -> i32> for Foo {}
+RS
+expect pass check-source-style.sh "$style_r21" \
+  "a trait impl with an array-length comparison adjacent to its type"
+cat >"$r21_file" <<'RS'
+trait Trait<T> {}
+
+struct Foo;
+
+struct Other;
+
+impl Trait<fn([u8; (0 < 1) as usize]) -> i32> for Foo {}
+RS
+expect fail check-source-style.sh "$style_r21" \
+  "a trait impl with an array-length comparison separated from its type"
+if ! grep -Fq "STD-12 R21" "$work/out"; then
+  echo "check-gate: FAIL: source-style R21 array-length fixture lacks its diagnostic" >&2
+  fail=1
+fi
+
 # --- check-source-style.sh: STD-12 R22 ----------------------------------
 # R22 orders an inherent impl: associated consts and types; receiverless
 # functions, constructors first; `with_*` methods; `&self`; `&mut self`;
@@ -788,6 +816,30 @@ impl Trait<dyn Fn() -> i32> for Foo {
 RS
 expect pass check-source-style.sh "$style_r22_arrow_trait" \
   "a return-arrow trait impl skipped by R22 rather than an inherent impl"
+
+# An array-length comparison in trait arguments likewise keeps the impl a
+# trait impl, so R22 skips the constructor after an `&self` method.
+style_r22_array_trait="$work/style-r22-array-trait"
+mkdir -p "$style_r22_array_trait/crates/example/src"
+cat >"$style_r22_array_trait/crates/example/src/lib.rs" <<'RS'
+trait Trait<T> {
+    fn len(&self);
+
+    fn new() -> Self;
+}
+
+struct Foo;
+
+impl Trait<fn([u8; (0 < 1) as usize]) -> i32> for Foo {
+    fn len(&self) {}
+
+    fn new() -> Self {
+        Foo
+    }
+}
+RS
+expect pass check-source-style.sh "$style_r22_array_trait" \
+  "an array-length comparison trait impl skipped by R22 rather than an inherent impl"
 
 reject_r22() {
   local what="$1"
