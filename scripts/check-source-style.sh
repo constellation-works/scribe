@@ -320,6 +320,30 @@ ToString AsRawFd FromRawFd IntoRawFd Serialize Deserialize""".split()
 ) - {"Serialize", "Deserialize"}
 
 
+def scan_angles(words):
+    """Yield (index, word, angle depth, nesting) before each word of an impl header.
+
+    Angle brackets inside `[...]` or inside a `{...}` const block within
+    generics are expression operators, such as the `<` of `[u8; (0 < 1) as usize]`,
+    so they do not change the depth. A return arrow's `>` is not a closing
+    delimiter either.
+    """
+    depth = 0
+    nest = 0
+    for index, word in enumerate(words):
+        yield index, word, depth, nest
+        if word == "[" or (word == "{" and (depth or nest)):
+            nest += 1
+        elif word in ("]", "}") and nest:
+            nest -= 1
+        elif nest:
+            continue
+        elif word == "<":
+            depth += 1
+        elif word == ">" and (index == 0 or words[index - 1] != "-"):
+            depth -= 1
+
+
 def impl_header(tokens, item):
     """Return (trait words, target words) of an impl item, or None for a non-impl."""
     head = item.head
@@ -328,37 +352,22 @@ def impl_header(tokens, item):
     if tokens[head].text != "impl":
         return None
     header = []
-    depth = 0
-    previous = ""
-    for token in tokens[head + 1:item.end]:
-        if token.text == "{" and depth == 0:
+    words = [token.text for token in tokens[head + 1:item.end]]
+    for _, word, depth, nest in scan_angles(words):
+        if word == "{" and depth == 0 and nest == 0:
             break
-        if token.text == "<":
-            depth += 1
-        elif token.text == ">" and previous != "-":
-            depth -= 1
-        header.append(token.text)
-        previous = token.text
+        header.append(word)
     # Discard impl generic parameters; `for` inside them is not a trait impl.
     if header and header[0] == "<":
-        depth = 0
-        for index, word in enumerate(header):
-            depth += (word == "<") - (
-                word == ">" and (index == 0 or header[index - 1] != "-")
-            )
-            if depth == 0:
-                header = header[index + 1:]
+        for index, _, depth, nest in scan_angles(header):
+            if index and depth == 0 and nest == 0:
+                header = header[index:]
                 break
-    depth = 0
     split = None
-    for index, word in enumerate(header):
-        if word == "<":
-            depth += 1
-        elif word == ">" and (index == 0 or header[index - 1] != "-"):
-            depth -= 1
-        elif word == "where" and depth == 0:
+    for index, word, depth, nest in scan_angles(header):
+        if word == "where" and depth == 0 and nest == 0:
             break
-        elif word == "for" and depth == 0:
+        if word == "for" and depth == 0 and nest == 0:
             split = index
             break
     trait = header[:split] if split is not None else []
