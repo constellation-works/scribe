@@ -59,6 +59,25 @@ impl<E> From<crate::Error> for PassRunError<E> {
     }
 }
 
+/// `session pass`'s errors, each the variant it was before the flow moved to
+/// the session app (ORB-27707 step 3).
+impl From<PassRunError<crate::runtime::error::CommandError>>
+    for crate::runtime::error::CommandError
+{
+    fn from(err: PassRunError<crate::runtime::error::CommandError>) -> Self {
+        match err {
+            PassRunError::Core(cause) => Self::Core(cause),
+            PassRunError::SessionNotOn(id) => Self::SessionNotOn(id),
+            PassRunError::Port(source) => source,
+            PassRunError::Input(message) => Self::Usage(message.to_owned()),
+            PassRunError::Step(error) => Self::SessionPassStep {
+                code: error.code,
+                message: error.message,
+            },
+        }
+    }
+}
+
 /// What a session pass did for one session.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PassPayload {
@@ -950,25 +969,6 @@ impl PassError {
     /// A store write's error, with the store's code.
     fn write(err: crate::Error) -> Self {
         Self::new(err.code(), err.to_string())
-    }
-}
-
-/// `session pass`'s errors, each the variant it was before the flow moved to
-/// the session app (ORB-27707 step 3).
-impl From<PassRunError<crate::runtime::error::CommandError>>
-    for crate::runtime::error::CommandError
-{
-    fn from(err: PassRunError<crate::runtime::error::CommandError>) -> Self {
-        match err {
-            PassRunError::Core(cause) => Self::Core(cause),
-            PassRunError::SessionNotOn(id) => Self::SessionNotOn(id),
-            PassRunError::Port(source) => source,
-            PassRunError::Input(message) => Self::Usage(message.to_owned()),
-            PassRunError::Step(error) => Self::SessionPassStep {
-                code: error.code,
-                message: error.message,
-            },
-        }
     }
 }
 

@@ -185,7 +185,7 @@ impl Host {
 
     /// A temporary directory whose name starts with `prefix`, so a test can put
     /// characters a shell must quote into every path under it.
-    fn with_prefix(prefix: &str) -> Self {
+    fn new_with_prefix(prefix: &str) -> Self {
         Self {
             dir: tempfile::Builder::new()
                 .prefix(prefix)
@@ -485,7 +485,7 @@ fn an_npm_that_blocks_install_scripts_reports_how_to_download_the_binary() {
 
 #[test]
 fn an_npm_that_blocks_install_scripts_in_a_quoted_root_reports_how_to_download_the_binary() {
-    assert_npm_block_reports_the_shim_recovery(&Host::with_prefix("awk ward's "));
+    assert_npm_block_reports_the_shim_recovery(&Host::new_with_prefix("awk ward's "));
 }
 
 fn assert_npm_block_reports_the_shim_recovery(host: &Host) {
