@@ -283,6 +283,11 @@ pub(crate) enum PasteTag {
     Close,
 }
 
+enum ScannedLine<'a> {
+    Plain(u32, Cow<'a, str>),
+    PasteTagOnly(u32),
+}
+
 /// Every settling line of `prompt` (form 4), in order, parsed. A `#scribe`
 /// line that does not open with a settling verb is a marker, not a command,
 /// and is not here (`crate::annotation::marks` has it).
@@ -321,11 +326,41 @@ pub fn lines(prompt: &str) -> Vec<(u32, Cow<'_, str>)> {
 #[must_use]
 pub fn plain_lines(prompt: &str) -> Vec<(u32, Cow<'_, str>)> {
     let mut found = Vec::new();
+    scan_lines(prompt, |line| {
+        if let ScannedLine::Plain(number, line) = line {
+            found.push((number, line));
+        }
+    });
+    found
+}
+
+/// The 1-based numbers of the lines of `prompt` that [`plain_lines`] drops
+/// only because they hold nothing but harness paste tags: the tags cut away
+/// to blank, with no fence or blockquote markup left on the line. A tag-only
+/// line inside a code fence stays fence content and is not listed. A span
+/// reader bridges these lines so pasted text stays in its span, while every
+/// other dropped line (a fence or a blockquote) still splits spans.
+#[must_use]
+pub fn paste_tag_only_lines(prompt: &str) -> Vec<u32> {
+    let mut dropped = Vec::new();
+    scan_lines(prompt, |line| {
+        if let ScannedLine::PasteTagOnly(number) = line {
+            dropped.push(number);
+        }
+    });
+    dropped
+}
+
+fn scan_lines<'a>(prompt: &'a str, mut visit: impl FnMut(ScannedLine<'a>)) {
     let mut fence: Option<(char, usize)> = None;
     let mut pasting = false;
     for (index, raw) in prompt.split('\n').enumerate() {
         let Some(line) = without_paste_tags(raw.strip_suffix('\r').unwrap_or(raw), &mut pasting)
         else {
+            if fence.is_none() {
+                let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
+                visit(ScannedLine::PasteTagOnly(number));
+            }
             continue;
         };
         let trimmed = line.trim_start();
@@ -345,49 +380,8 @@ pub fn plain_lines(prompt: &str) -> Vec<(u32, Cow<'_, str>)> {
             continue;
         }
         let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
-        found.push((number, line));
+        visit(ScannedLine::Plain(number, line));
     }
-    found
-}
-
-/// The 1-based numbers of the lines of `prompt` that [`plain_lines`] drops
-/// only because they hold nothing but harness paste tags: the tags cut away
-/// to blank, with no fence or blockquote markup left on the line. A tag-only
-/// line inside a code fence stays fence content and is not listed. A span
-/// reader bridges these lines so pasted text stays in its span, while every
-/// other dropped line (a fence or a blockquote) still splits spans.
-#[must_use]
-pub fn paste_tag_only_lines(prompt: &str) -> Vec<u32> {
-    let mut dropped = Vec::new();
-    let mut fence: Option<(char, usize)> = None;
-    let mut pasting = false;
-    for (index, raw) in prompt.split('\n').enumerate() {
-        let Some(line) = without_paste_tags(raw.strip_suffix('\r').unwrap_or(raw), &mut pasting)
-        else {
-            if fence.is_none() {
-                let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
-                dropped.push(number);
-            }
-            continue;
-        };
-        let trimmed = line.trim_start();
-        if let Some((mark, len)) = fence {
-            if fence_marker(trimmed).is_some_and(|(ch, other_len)| ch == mark && other_len >= len)
-                && trimmed.trim_start_matches(mark).trim().is_empty()
-            {
-                fence = None;
-            }
-            continue;
-        }
-        if let Some(open) = fence_marker(trimmed) {
-            fence = Some(open);
-            continue;
-        }
-        if trimmed.starts_with('>') {
-            continue;
-        }
-    }
-    dropped
 }
 
 /// The first harness paste wrapper in `text`: its kind and the byte range of

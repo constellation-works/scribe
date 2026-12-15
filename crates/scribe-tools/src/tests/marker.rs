@@ -410,6 +410,17 @@ fn only_the_harness_paste_wrappers_are_cut_and_typed_look_alikes_stay() {
 }
 
 #[test]
+fn paste_tag_only_lines_match_plain_line_fence_filtering() {
+    let prompt = concat!(
+        "before\n<pasted_content>\noutside\n</pasted_content>\n",
+        "```\n<pasted_content>\ninside\n</pasted_content>\n```\nafter"
+    );
+
+    assert_eq!(plain(prompt), ["before", "outside", "after"]);
+    assert_eq!(capture::paste_tag_only_lines(prompt), [2, 4]);
+}
+
+#[test]
 fn a_mixed_inline_wrapper_leaves_no_markup_and_its_marker_marks() {
     let text = "keep <pasted_content>#scribe idea: x</pasted_content> going";
     assert_eq!(plain(text), ["keep #scribe idea: x going"]);
