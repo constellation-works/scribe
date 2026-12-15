@@ -261,17 +261,6 @@ pub struct SessionWindowInput {
 }
 
 impl SessionWindowInput {
-    /// The answer schema this request is sent with: [`SESSION_SCHEMA`], or
-    /// with the `memory` and `signal` properties when memory is requested.
-    #[must_use]
-    pub fn schema(&self) -> std::borrow::Cow<'static, str> {
-        if !self.memory {
-            std::borrow::Cow::Borrowed(SESSION_SCHEMA)
-        } else {
-            std::borrow::Cow::Owned(session_schema_with_memory())
-        }
-    }
-
     /// The prompt the model reads on stdin.
     #[must_use]
     pub fn prompt(&self) -> String {
