@@ -329,19 +329,23 @@ def impl_header(tokens, item):
         return None
     header = []
     depth = 0
+    previous = ""
     for token in tokens[head + 1:item.end]:
         if token.text == "{" and depth == 0:
             break
         if token.text == "<":
             depth += 1
-        elif token.text == ">":
+        elif token.text == ">" and previous != "-":
             depth -= 1
         header.append(token.text)
+        previous = token.text
     # Discard impl generic parameters; `for` inside them is not a trait impl.
     if header and header[0] == "<":
         depth = 0
         for index, word in enumerate(header):
-            depth += (word == "<") - (word == ">")
+            depth += (word == "<") - (
+                word == ">" and (index == 0 or header[index - 1] != "-")
+            )
             if depth == 0:
                 header = header[index + 1:]
                 break
@@ -350,7 +354,7 @@ def impl_header(tokens, item):
     for index, word in enumerate(header):
         if word == "<":
             depth += 1
-        elif word == ">":
+        elif word == ">" and (index == 0 or header[index - 1] != "-"):
             depth -= 1
         elif word == "where" and depth == 0:
             break

@@ -608,6 +608,38 @@ if ! grep -Fq "STD-12 R21" "$work/out"; then
   fail=1
 fi
 
+# A return arrow inside generic bounds is not a closing delimiter: the bound
+# `Fn() -> i32` keeps `Foo` as the impl target and keeps `for` at depth zero.
+cat >"$r21_file" <<'RS'
+struct Foo;
+
+impl<F: Fn() -> i32> Foo<F> {}
+RS
+expect pass check-source-style.sh "$style_r21" \
+  "an inherent impl with a return-arrow bound adjacent to its type"
+cat >"$r21_file" <<'RS'
+struct Foo;
+
+struct Other;
+
+impl<F: Fn() -> i32> Foo<F> {}
+RS
+expect fail check-source-style.sh "$style_r21" \
+  "an impl with a return-arrow bound separated from its type"
+if ! grep -Fq "STD-12 R21" "$work/out"; then
+  echo "check-gate: FAIL: source-style R21 return-arrow fixture lacks its diagnostic" >&2
+  fail=1
+fi
+cat >"$r21_file" <<'RS'
+struct Foo;
+
+impl Foo {}
+
+impl Trait<dyn Fn() -> i32> for Foo {}
+RS
+expect pass check-source-style.sh "$style_r21" \
+  "a trait impl with a return-arrow argument after its inherent impl"
+
 # --- check-source-style.sh: STD-12 R22 ----------------------------------
 # R22 orders an inherent impl: associated consts and types; receiverless
 # functions, constructors first; `with_*` methods; `&self`; `&mut self`;
@@ -738,6 +770,24 @@ impl Record {
 RS
 expect pass check-source-style.sh "$style_r22_explicit_receiver" \
   "&mut self, then an explicit &'a mut Self receiver, then a self method"
+
+# A return arrow in trait arguments does not turn the trait impl into an
+# inherent one: R22 skips the disordered trait body instead of flagging it.
+style_r22_arrow_trait="$work/style-r22-arrow-trait"
+mkdir -p "$style_r22_arrow_trait/crates/example/src"
+cat >"$style_r22_arrow_trait/crates/example/src/lib.rs" <<'RS'
+struct Foo;
+
+impl Trait<dyn Fn() -> i32> for Foo {
+    fn len(&self) {}
+
+    fn new() -> Self {
+        Foo
+    }
+}
+RS
+expect pass check-source-style.sh "$style_r22_arrow_trait" \
+  "a return-arrow trait impl skipped by R22 rather than an inherent impl"
 
 reject_r22() {
   local what="$1"
