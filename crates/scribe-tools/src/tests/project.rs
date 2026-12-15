@@ -54,6 +54,22 @@ fn a_worktree_finds_the_shared_config_and_a_plain_directory_its_basename() {
     assert_eq!(of(&plain).as_str(), "plain-dir");
 }
 
+#[test]
+fn a_missing_common_dir_uses_the_gitdir_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let gitdir = dir.path().join("gitdir");
+    std::fs::create_dir_all(&gitdir).unwrap();
+    std::fs::write(gitdir.join("config"), ORIGIN).unwrap();
+    let worktree = dir.path().join("worktree");
+    std::fs::create_dir_all(&worktree).unwrap();
+    std::fs::write(
+        worktree.join(".git"),
+        format!("gitdir: {}\n", gitdir.display()),
+    )
+    .unwrap();
+    assert_eq!(of(&worktree).as_str(), "the-repo");
+}
+
 /// A checkout at `root` whose `.git` directory holds `config`.
 fn checkout(root: &Path, config: &str) -> PathBuf {
     std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -186,4 +202,30 @@ fn a_linked_config_is_refused_rather_than_followed() {
     std::fs::write(&real, ORIGIN).unwrap();
     std::os::unix::fs::symlink(&real, root.join(".git/config")).unwrap();
     assert_eq!(of(&root).as_str(), "linked");
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_worktree_pointers_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let gitdir = dir.path().join("gitdir");
+    std::fs::create_dir_all(&gitdir).unwrap();
+    std::fs::write(gitdir.join("config"), ORIGIN).unwrap();
+    let worktree = dir.path().join("worktree");
+    std::fs::create_dir_all(&worktree).unwrap();
+    let pointer = dir.path().join("pointer");
+    std::fs::write(&pointer, format!("gitdir: {}\n", gitdir.display())).unwrap();
+    std::os::unix::fs::symlink(&pointer, worktree.join(".git")).unwrap();
+    assert_eq!(of(&worktree).as_str(), "worktree");
+
+    std::fs::remove_file(worktree.join(".git")).unwrap();
+    std::fs::write(
+        worktree.join(".git"),
+        format!("gitdir: {}\n", gitdir.display()),
+    )
+    .unwrap();
+    let common = dir.path().join("common");
+    std::fs::write(&common, ".\n").unwrap();
+    std::os::unix::fs::symlink(&common, gitdir.join("commondir")).unwrap();
+    assert_eq!(of(&worktree).as_str(), "worktree");
 }
