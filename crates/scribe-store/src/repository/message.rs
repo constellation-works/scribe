@@ -121,9 +121,10 @@ enum MessageConflict {
     KeepExisting,
 }
 
-enum MatchScope<'a> {
+enum MatchScope {
     Legacy(Option<i64>),
-    Stemmed(Option<&'a SessionId>),
+    #[cfg(test)]
+    Stemmed(Option<SessionId>),
 }
 
 /// Merge both FTS5 indexes after a forget removes messages.
@@ -466,7 +467,7 @@ fn read_matches(
     version: u32,
     path: &Path,
     query: &str,
-    scope: MatchScope<'_>,
+    scope: MatchScope,
 ) -> Result<Vec<MessageMatch>> {
     let (index, source, group_project, membership, argument, rank) = match scope {
         MatchScope::Legacy(group) => {
@@ -494,6 +495,7 @@ fn read_matches(
                 "bm25(messages_fts)",
             )
         }
+        #[cfg(test)]
         MatchScope::Stemmed(session) => {
             let (membership, rank) = if session.is_some() {
                 // Ranking within this scope cannot depend on text in other sessions.
