@@ -167,10 +167,13 @@ pub(super) fn checksums_urls(version: Version) -> (String, String) {
 ///
 /// # Errors
 ///
-/// When no entry names `asset`, or its digest is not a SHA-256.
+/// When no entry names `asset`, when more than one does (even with the same
+/// digest, and however the names are spelled), or when its digest is not a
+/// SHA-256.
 pub(super) fn checksum_for_asset(manifest: &[u8], asset: &str) -> Result<String, String> {
     let text = std::str::from_utf8(manifest)
         .map_err(|_| String::from("the release checksum list is not UTF-8"))?;
+    let mut found: Option<&str> = None;
     for line in text.lines() {
         let mut fields = line.split_whitespace();
         let (Some(digest), Some(name)) = (fields.next(), fields.next()) else {
@@ -180,12 +183,17 @@ pub(super) fn checksum_for_asset(manifest: &[u8], asset: &str) -> Result<String,
         let name = name.strip_prefix("./").unwrap_or(name);
         let base = name.rsplit('/').next().unwrap_or(name);
         if base == asset {
-            return parse_checksum(format!("{digest}\n").as_bytes());
+            if found.is_some() {
+                return Err(format!(
+                    "the release checksum list names more than one checksum for {asset}"
+                ));
+            }
+            found = Some(digest);
         }
     }
-    Err(format!(
-        "the release checksum list names no checksum for {asset}"
-    ))
+    let digest =
+        found.ok_or_else(|| format!("the release checksum list names no checksum for {asset}"))?;
+    parse_checksum(format!("{digest}\n").as_bytes())
 }
 
 /// Verify the detached signature over `manifest` against one public key:

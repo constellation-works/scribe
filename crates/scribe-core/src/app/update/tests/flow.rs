@@ -54,6 +54,8 @@ struct Fake {
     init_reply: Option<Result<String, String>>,
     /// Serve a signature that does not verify over the checksum list.
     sign_bad: bool,
+    /// Rows appended to the signed checksum list after the real one.
+    extra_rows: Vec<String>,
     calls: RefCell<Vec<String>>,
 }
 
@@ -75,7 +77,12 @@ impl Fake {
             format!("{asset}.sha256"),
             format!("{digest}\n").into_bytes(),
         );
-        let manifest = format!("{digest}  {asset}\n").into_bytes();
+        let mut manifest = format!("{digest}  {asset}\n");
+        for row in &self.extra_rows {
+            manifest.push_str(&row.replace("{asset}", &asset));
+            manifest.push('\n');
+        }
+        let manifest = manifest.into_bytes();
         let mut signature = sign_checksums(&manifest);
         if self.sign_bad && !signature.is_empty() {
             signature[0] ^= 0xff;
@@ -372,6 +379,41 @@ fn a_checksum_mismatch_replaces_nothing_and_converges_nothing() {
         Some(b"old binary".to_vec())
     );
     assert!(!fake.calls().iter().any(|code| code.starts_with("init")));
+}
+
+#[test]
+fn a_duplicate_asset_row_replaces_nothing_and_converges_nothing() {
+    let binary = b"new binary";
+    let real = crate::text::bytes_sha256(binary);
+    let other = "0".repeat(64);
+    for row in [
+        format!("{real}  {{asset}}"),
+        format!("{other}  {{asset}}"),
+        format!("{real} *./dist/{{asset}}"),
+    ] {
+        let host = Host::new();
+        let exe = host.installed("bin/scribe");
+        let project = host.project();
+        let fake = Fake {
+            extra_rows: vec![row],
+            ..Fake::default()
+        }
+        .publish(binary, None);
+
+        let (message, code) = message(
+            run(&host, &fake, &exe, Some(NEWEST), false, &project)
+                .err()
+                .unwrap_or_else(|| panic!("ran")),
+        );
+
+        assert_eq!(code, "update_failed", "{message}");
+        assert!(message.contains("more than one checksum"), "{message}");
+        assert_eq!(
+            std::fs::read(&exe.resolved).ok(),
+            Some(b"old binary".to_vec())
+        );
+        assert!(!fake.calls().iter().any(|code| code.starts_with("init")));
+    }
 }
 
 #[test]
