@@ -25,7 +25,7 @@ mod tests;
 use scribe_store::ClaudeCapturePosition;
 use scribe_store::Provider;
 use scribe_store::session::SessionId;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
 use crate::fs::{self, File, Metadata};
@@ -40,6 +40,16 @@ const PASS_TAIL_BYTES: u64 = 256 * 1024;
 const CODEX_HEADER_BYTES: u64 = 64 * 1024;
 
 const MAX_CHECKED_BYTES: u64 = 64 * 1024 * 1024;
+
+const ANTIGRAVITY_TOO_LARGE: &str = "Antigravity transcript exceeds 64 MiB";
+
+/// A Codex rollout longer than [`MAX_CHECKED_BYTES`] is streamed: one record,
+/// and the conversation records kept, are each bounded by the same 64 MiB a
+/// whole rollout was, so no record a whole read accepted is refused.
+const CODEX_STREAM: codex::Bounds = codex::Bounds {
+    record: MAX_CHECKED_BYTES,
+    kept: MAX_CHECKED_BYTES,
+};
 
 /// Where a provider's transcripts are, and which provider's they are.
 pub struct Scope<'a> {
@@ -381,8 +391,11 @@ pub fn read_tail(
     let Some((mut file, meta)) = open_checked(scope, path, session)? else {
         return Ok(None);
     };
-    if scope.provider != Provider::ClaudeCode && meta.len() > MAX_CHECKED_BYTES {
-        return Err(Unreadable::Refused(transcript_too_large(scope.provider)));
+    // The tail is bounded whatever the file's length, and a full Codex read
+    // streams a rollout of any length (`read_codex`), so only Antigravity
+    // keeps its whole-file bound here.
+    if scope.provider == Provider::Antigravity && meta.len() > MAX_CHECKED_BYTES {
+        return Err(Unreadable::Refused(String::from(ANTIGRAVITY_TOO_LARGE)));
     }
     let mut header = Vec::new();
     if scope.provider == Provider::Codex {
@@ -556,8 +569,9 @@ fn open_transcript(scope: &Scope<'_>, path: &Path) -> std::io::Result<File> {
 }
 
 /// Validate the open `file` and read its bytes. The owner and write-bit check
-/// runs on the handle before any byte is read, for every provider. A Codex
-/// rollout is also bounded and must name the session its own metadata does.
+/// runs on the handle before any byte is read, for every provider. An
+/// Antigravity log is bounded at 64 MiB. A Codex rollout is read through
+/// [`read_codex`] and must name the session its own metadata does.
 fn read_opened(
     scope: &Scope<'_>,
     path: &Path,
@@ -581,17 +595,18 @@ fn read_opened(
         file.read_to_end(&mut bytes)?;
         return Ok(bytes);
     }
-    let mut bytes = Vec::new();
-    (&mut file)
-        .take(MAX_CHECKED_BYTES + 1)
-        .read_to_end(&mut bytes)?;
-    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_CHECKED_BYTES {
-        return Err(invalid(transcript_too_large(scope.provider)));
-    }
     if scope.provider == Provider::Antigravity {
+        let mut bytes = Vec::new();
+        (&mut file)
+            .take(MAX_CHECKED_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_CHECKED_BYTES {
+            return Err(invalid(String::from(ANTIGRAVITY_TOO_LARGE)));
+        }
         antigravity::parse(&bytes).map_err(invalid)?;
         return Ok(bytes);
     }
+    let bytes = read_codex(&mut file, meta.len())?;
     if rollout == Rollout::Unparsed {
         return Ok(bytes);
     }
@@ -610,13 +625,25 @@ fn read_opened(
     Ok(bytes)
 }
 
-fn transcript_too_large(provider: Provider) -> String {
-    let name = if provider == Provider::Antigravity {
-        "Antigravity"
-    } else {
-        "Codex"
-    };
-    format!("{name} transcript exceeds 64 MiB")
+/// Read an opened Codex rollout from its start. One up to
+/// [`MAX_CHECKED_BYTES`] is read whole, as before. A longer one, or one that
+/// grew past that during the read, is streamed from its start keeping only
+/// the records [`codex::parse`] reads ([`codex::conversation_records`]), so
+/// its length bounds neither the memory the read takes nor whether it is
+/// read, and a partial final record waits for the next read.
+fn read_codex(file: &mut File, len: u64) -> std::io::Result<Vec<u8>> {
+    if len <= MAX_CHECKED_BYTES {
+        let mut bytes = Vec::new();
+        (&mut *file)
+            .take(MAX_CHECKED_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if u64::try_from(bytes.len()).unwrap_or(u64::MAX) <= MAX_CHECKED_BYTES {
+            return Ok(bytes);
+        }
+        drop(bytes);
+        file.seek(SeekFrom::Start(0))?;
+    }
+    codex::conversation_records(BufReader::new(file), CODEX_STREAM)
 }
 
 /// The session id a directory entry is named for, if its name is a transcript's.

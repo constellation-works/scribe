@@ -175,6 +175,25 @@ fn checked_reads_require_the_exact_owned_log_under_an_explicit_root() {
     refused(&scope, &path, &id);
     assert!(transcript::read_for(&scope, &path).is_err());
 
+    // A log past 64 MiB stays refused, whole and by its tail: only a Codex
+    // rollout streams past that bound.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(64 * 1024 * 1024 + 1)
+        .unwrap();
+    let too_large = |read: Result<_, Unreadable>| {
+        matches!(read, Err(Unreadable::Refused(why))
+            if why == "Antigravity transcript exceeds 64 MiB")
+    };
+    assert!(too_large(
+        transcript::read_checked(&scope, &path, &id).map(|_| ())
+    ));
+    assert!(too_large(
+        transcript::read_tail(&scope, &path, &id).map(|_| ())
+    ));
+
     std::fs::remove_file(&path).unwrap();
     symlink(&outside_path, &path).unwrap();
     refused(&scope, &path, &id);

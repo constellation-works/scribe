@@ -8255,6 +8255,8 @@ Daniel approved §19 on 2026-11-25 with these four answers ("Approve"); its `age
   later similar tasks from broader applicability to other kinds of work,
   evaluated the recorded `f02` and existing fixture datasets, and set the
   pre-change bounded evaluation protocol without modifying `SHIPPED_CAPTURE`.
+- [ORB-37612] — kept Codex rollouts past 64 MiB recorded and passed by
+  streaming the records the rollout parser reads, within fixed bounds.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
@@ -8302,7 +8304,21 @@ apply the hook's silent exclusion. When the identity check fails (a missing,
 unparsable, or mismatched `id`, or a contradictory `session_id` alias), the
 ingestion event instead returns a nonblocking, audited `provenance_failed`
 refusal; unsupported or missing metadata does the same. Descriptor-rooted
-no-follow reads validate the opened file before parsing, bounded at 64 MiB.
+no-follow reads validate the opened file before parsing. A rollout up to
+64 MiB is read whole. A longer one, which hooks refused as "Codex transcript
+exceeds 64 MiB" before [ORB-37612], is streamed from its start one record at a
+time, and only the records the rollout parser reads (`session_meta` and
+`response_item` messages) are kept, unchanged and in order. One record and the
+kept records are each bounded at 64 MiB, so memory does not grow with the
+file. Hooks, checked reads, the catch-up tail probe and the session pass read
+such a rollout like a short one, and the id-only ingestion cursor resumes after
+its last recorded turn. A complete record that is not JSON, a record past
+64 MiB, or kept records past 64 MiB refuse the read with that reason, and the
+cursor stays where it was. A final record with no newline that is not yet JSON
+is one the host is still writing: the read stops before it, and a later hook
+records it. For a rollout read this way, `transcript list` and
+`transcript show` count `bytes` and `project_mentions` over the kept records,
+not the tool output left out. Antigravity logs keep their 64 MiB bound.
 `archived_sessions` remains discoverable for post-archive final passes.
 
 Provider-tagged controls route transcript reads for passes and rebuilds.
