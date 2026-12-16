@@ -568,6 +568,9 @@ as unknown commands, `scribe search --kind issue` exits 2, and the codes
 <count>}`), `cwd`, `started`, `ended` (the last message's time), `bytes`,
 `user_turns`, `first_prompt` (at most 300 characters); `transcript show`
 adds `user_first_turns` (up to five strings of at most 300 characters).
+`bytes` is the transcript's length, except for a Codex rollout past 64 MiB:
+that one is streamed, and `bytes` and `project_mentions` cover the records
+kept (2_design.md, Codex integration).
 
 **Write verbs** (S12 built; S10 separately): `entry add`, `entry update`, `entry
 retire`, `entry pickup` (format 8; prints the entry it noted), `entry answer`,
