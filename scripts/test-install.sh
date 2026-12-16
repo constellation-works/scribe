@@ -325,6 +325,35 @@ grep -F 'release checksum signature verification failed' "$fixture/signature-err
 cmp "$artifact" "$installed"
 cp "$fixture/saved-signature" "$fixture/assets/scribe-checksums.txt.sig"
 
+# A signed list with a second row for the asset is ambiguous and must be
+# refused before replacing the installed binary, whether the rows agree or
+# conflict and however the names are spelled. A unique row still installs.
+cp "$fixture/assets/scribe-checksums.txt" "$fixture/saved-checksums"
+cp "$fixture/assets/scribe-checksums.txt.sig" "$fixture/saved-signature"
+real_digest=$(cat "$artifact.sha256")
+for duplicate in \
+  "$real_digest  $asset" \
+  "$(printf '%064d' 0)  $asset" \
+  "$real_digest *./dist/$asset"; do
+  {
+    cat "$fixture/saved-checksums"
+    printf '%s\n' "$duplicate"
+  } >"$fixture/assets/scribe-checksums.txt"
+  openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
+    -out "$fixture/assets/scribe-checksums.txt.sig" \
+    "$fixture/assets/scribe-checksums.txt"
+  if sh install.sh "$version" >"$fixture/duplicate-error" 2>&1; then
+    printf 'Installer accepted a duplicate checksum row\n' >&2
+    exit 1
+  fi
+  grep -F 'more than one checksum' "$fixture/duplicate-error"
+  cmp "$artifact" "$installed"
+done
+cp "$fixture/saved-checksums" "$fixture/assets/scribe-checksums.txt"
+cp "$fixture/saved-signature" "$fixture/assets/scribe-checksums.txt.sig"
+sh install.sh "$version" >/dev/null
+cmp "$artifact" "$installed"
+
 # A bad download must fail before replacing the previously installed binary.
 printf 'damaged\n' >>"$fixture/assets/$asset"
 if sh install.sh "$version" >"$fixture/error" 2>&1; then

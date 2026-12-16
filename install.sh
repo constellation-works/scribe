@@ -119,8 +119,9 @@ while read -r entry_digest entry_name entry_extra; do
     */*) entry_clean=${entry_clean##*/} ;;
   esac
   if [ "$entry_clean" = "$asset" ]; then
+    [ -z "$expected" ] ||
+      fail "scribe-checksums.txt names more than one checksum for $asset"
     expected=$entry_digest
-    break
   fi
 done <"$scratch/scribe-checksums.txt"
 [ -n "$expected" ] || fail "no checksum for $asset in scribe-checksums.txt"

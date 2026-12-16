@@ -133,6 +133,28 @@ fn checksum_for_asset_matches_bare_and_path_qualified_names() {
 }
 
 #[test]
+fn checksum_for_asset_rejects_a_second_row_for_the_asset() {
+    let first = "a".repeat(64);
+    let second = "b".repeat(64);
+    let other = "c".repeat(64);
+    // A unique row among others is still accepted.
+    let unique = format!("{other}  scribe-z\n{first}  scribe-y\n").into_bytes();
+    assert_eq!(checksum_for_asset(&unique, "scribe-y"), Ok(first.clone()));
+    // Matching and conflicting duplicates, and names that normalize alike.
+    for rows in [
+        format!("{first}  scribe-y\n{first}  scribe-y\n"),
+        format!("{first}  scribe-y\n{second}  scribe-y\n"),
+        format!("{first}  scribe-y\n{first} *./dist/scribe-y\n"),
+        format!("{first} *scribe-y\n{second}  ./scribe-y\n"),
+    ] {
+        let error = checksum_for_asset(rows.as_bytes(), "scribe-y")
+            .err()
+            .unwrap_or_else(|| panic!("accepted {rows:?}"));
+        assert!(error.contains("more than one checksum"), "{error}");
+    }
+}
+
+#[test]
 fn a_signature_verifies_only_over_its_own_list_and_key() {
     let manifest = b"abc  scribe-x\n";
     let signature = sign_checksums(manifest);
