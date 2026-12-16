@@ -5,14 +5,19 @@ use std::path::Path;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::{MatchScope, read_matches};
+#[cfg(test)]
+use super::MatchScope;
+#[cfg(test)]
+use super::read_matches;
+#[cfg(test)]
+use crate::MessageSearch;
 use crate::driver::sqlite::schema::CATALOG_VERSION;
 use crate::driver::sqlite::{Conn, OptionalExtension, SqlRow, db_error};
 use crate::repository::{Access, Messages, ReadContext};
 use crate::{
     Error, MessageAround, MessageCoverage, MessageFidelity, MessageListFilter, MessagePage,
-    MessagePageCursor, MessageReadScope, MessageRecord, MessageSearch, OrderCertainty, PassageSpan,
-    Result, SessionId, Speaker,
+    MessagePageCursor, MessageReadScope, MessageRecord, OrderCertainty, PassageSpan, Result,
+    SessionId, Speaker,
 };
 
 /// UTC timestamps use a variable-width fractional part, so compare the
@@ -190,6 +195,7 @@ impl<A: Access> Messages<'_, A> {
     /// # Errors
     ///
     /// The store's read errors.
+    #[cfg(test)]
     pub fn search_stemmed(
         &self,
         tokens: &[String],
@@ -214,7 +220,7 @@ impl<A: Access> Messages<'_, A> {
                     version,
                     path,
                     &query,
-                    MatchScope::Stemmed(scoped_session(scope)),
+                    MatchScope::Stemmed(scoped_session(scope).cloned()),
                 )
                 .map(Some)
             })?;
