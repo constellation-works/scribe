@@ -93,9 +93,10 @@ Calling apps enforce atomic product rules; the store enforces these persistence 
 fidelity, coverage and the listing cursor. `repository/message.rs`
 writes eligible messages through the existing pass and group paths.
 `repository/message/read.rs` checks passage boundaries against the
-retained revision and exposes catalog listing, context and stemmed
-search. A page shares one SQLite read snapshot with its generation
-check and binds continuation to the store, scope and filters.
+retained revision and exposes catalog listing and context. The stemmed
+FTS index is maintained, but stemmed search is currently test-only. A
+page shares one SQLite read snapshot with its generation check and binds
+continuation to the store, scope and filters.
 
 `driver/sqlite/schema/message.rs` appends V26 after the existing
 pass-failure migration. The external-content Porter index follows the
