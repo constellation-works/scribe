@@ -5,6 +5,20 @@ import re
 import subprocess
 from pathlib import Path
 
+# Documents that a gate outside the documentation targets reads as input: the
+# store spec (check-store-format-claim.py), the provider-enumerating documents
+# (sync-skill.py --check) and the entry template (a fixture in check-gate.sh).
+TESTED = frozenset(
+    {
+        "docs/README.md",
+        "docs/design/0-scribe/2_design.md",
+        "docs/design/0-scribe/references/glossary.md",
+        "docs/design/0-scribe/specs/catchers.md",
+        "docs/design/0-scribe/specs/store.md",
+        "docs/design/_templates/1_overview.md",
+    }
+)
+
 
 def git(*args):
     return subprocess.check_output(["git", *args], timeout=30)
@@ -17,7 +31,7 @@ def prose(header, filename):
     path = filename.decode()
     if not re.fullmatch(r"docs/(?:design/[\w./-]+|INDEX|README|development)\.md", path):
         return False
-    if path in {"docs/design/0-scribe/2_design.md", "docs/design/0-scribe/specs/catchers.md"}:
+    if path in TESTED:
         return False
     for oid in (old, new):
         if oid.strip(b"0"):
