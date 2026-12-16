@@ -7,8 +7,8 @@ use scribe_store::record::{Related, Topic, Topics};
 use scribe_store::session::{SEGMENT_HEADING_CHARS, Term};
 
 use super::{
-    Budgets, NewSegmentAnswer, PassMessage, SegmentAnswer, SessionAnswer, SessionHeader,
-    SessionHeaderRequest, SessionWindowInput,
+    Budgets, NewSegmentAnswer, OpenSegment, PassMessage, SegmentAnswer, SessionAnswer,
+    SessionHeader, SessionHeaderRequest, SessionWindowInput, TermAnswer,
 };
 use crate::text::verbatim;
 use crate::voice::Voice;
@@ -117,6 +117,16 @@ pub struct CheckedSegment {
     pub related: Vec<Related>,
 }
 
+/// Which rules a check applies.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rules {
+    /// Every limit refuses the answer.
+    Strict,
+    /// Only the eligibility pass of a repair: segment text length, window
+    /// starts and the open segment's last message are left to the repair.
+    Repairable,
+}
+
 /// Check `answer` against the budgets and shape, and keep each term only
 /// when its `said` is a verbatim span of one of Daniel's own turns in
 /// `conversation` (never an assistant turn or a pasted block). A bad
@@ -184,7 +194,7 @@ fn check_with_budgets(
     request: &SessionWindowInput,
     budgets: Budgets,
 ) -> Result<Distilled, Invalid> {
-    check_with_rules(answer, conversation, request, budgets, false)
+    check_with_rules(answer, conversation, request, budgets, Rules::Strict)
 }
 
 /// Relax only the rules the deterministic repair owns, checking the original
@@ -194,7 +204,7 @@ fn check_with_rules(
     conversation: &[PassMessage],
     request: &SessionWindowInput,
     budgets: Budgets,
-    repairable: bool,
+    rules: Rules,
 ) -> Result<Distilled, Invalid> {
     let title = answer.title.trim().to_owned();
     if title.is_empty() || title.contains(['\n', '\r']) {
@@ -210,22 +220,82 @@ fn check_with_rules(
         .previous
         .as_ref()
         .and_then(|previous| previous.open.as_ref());
-    let open = match (expected, answer.open) {
-        (Some(previous), None) => Some(CheckedSegment {
+    let open = resolve_open(expected, answer.open, &mut answer.new, request, rules)?;
+    if answer.new.len() > 3 {
+        return Err(Invalid::Segment(String::from(
+            "new must hold at most 3 segments",
+        )));
+    }
+    let new = check_new_segments(answer.new, expected, conversation, request, rules)?;
+    let items = next_items(&answer.next);
+    let next = items
+        .iter()
+        .map(|item| format!("- {item}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    within("next", &next, budgets.next)?;
+
+    let topics = checked_topics(answer.topics.iter().map(|raw| raw.trim()))?;
+    let related = checked_related(answer.related);
+    let (terms, dropped_terms) = verified_terms(answer.terms, conversation);
+
+    // Only as many as the request asked for; none when it asked for none.
+    let memory = answer
+        .memory
+        .into_iter()
+        .take(request.memory_limit)
+        .collect();
+    // The signal only when asked, clamped to 0-3 (2_design.md §15.6).
+    let signal = answer
+        .signal
+        .filter(|_| request.memory)
+        .map(|signal| signal.min(3));
+    Ok(Distilled {
+        candidates: answer.candidates,
+        memory,
+        signal,
+        title,
+        summary,
+        goals,
+        open,
+        new,
+        next,
+        next_open: u32::try_from(items.len()).unwrap_or(u32::MAX),
+        topics,
+        related,
+        terms,
+        dropped_terms,
+        repairs: Vec::new(),
+        seal_open: false,
+    })
+}
+
+/// The open segment after the pass: the previous one when the answer omits it,
+/// the answer's when one is expected, and none otherwise. An unexpected open
+/// becomes the first new segment, starting at the window's first message.
+fn resolve_open(
+    expected: Option<&OpenSegment>,
+    open: Option<SegmentAnswer>,
+    new: &mut Vec<NewSegmentAnswer>,
+    request: &SessionWindowInput,
+    rules: Rules,
+) -> Result<Option<CheckedSegment>, Invalid> {
+    match (expected, open) {
+        (Some(previous), None) => Ok(Some(CheckedSegment {
             heading: previous.heading.clone(),
             text: previous.text.clone(),
             topics: previous.topics.clone(),
             related: previous.related.clone(),
-        }),
-        (Some(_), Some(open)) => Some(check_segment(open, repairable)?),
-        (None, None) => None,
+        })),
+        (Some(_), Some(open)) => Ok(Some(check_segment(open, rules)?)),
+        (None, None) => Ok(None),
         (None, Some(open)) => {
             let first = request.messages.first().ok_or_else(|| {
                 Invalid::Segment(String::from(
                     "unexpected open cannot start a new segment in an empty window",
                 ))
             })?;
-            answer.new.insert(
+            new.insert(
                 0,
                 NewSegmentAnswer {
                     starts_at: first.uuid.clone(),
@@ -235,18 +305,25 @@ fn check_with_rules(
                     related: open.related,
                 },
             );
-            None
+            Ok(None)
         }
-    };
-    if answer.new.len() > 3 {
-        return Err(Invalid::Segment(String::from(
-            "new must hold at most 3 segments",
-        )));
     }
+}
+
+/// Check each new segment's window start, transcript order and content, and
+/// that without an open segment the first starts the window.
+fn check_new_segments(
+    segments: Vec<NewSegmentAnswer>,
+    expected: Option<&OpenSegment>,
+    conversation: &[PassMessage],
+    request: &SessionWindowInput,
+    rules: Rules,
+) -> Result<Vec<(usize, CheckedSegment)>, Invalid> {
+    let repairable = rules == Rules::Repairable;
     let mut new = Vec::new();
     let mut last_start = None;
     let mut seen_starts = std::collections::BTreeSet::new();
-    for segment in answer.new {
+    for segment in segments {
         let start = request
             .messages
             .iter()
@@ -287,7 +364,7 @@ fn check_with_rules(
                 topics: segment.topics,
                 related: segment.related,
             },
-            repairable,
+            rules,
         )?;
         // This sentinel is used only in the discarded repair eligibility check.
         new.push((start.unwrap_or(usize::MAX), checked));
@@ -301,40 +378,15 @@ fn check_with_rules(
             "without an open segment, new must start at the window's first message",
         )));
     }
-    let items = next_items(&answer.next);
-    let next = items
-        .iter()
-        .map(|item| format!("- {item}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    within("next", &next, budgets.next)?;
+    Ok(new)
+}
 
-    let mut topics: Vec<Topic> = Vec::new();
-    for raw in &answer.topics {
-        let topic: Topic =
-            raw.trim()
-                .parse()
-                .map_err(|error: scribe_store::record::RecordError| {
-                    Invalid::Topics(error.to_string())
-                })?;
-        if !topics.contains(&topic) {
-            topics.push(topic);
-        }
-    }
-    let topics = Topics::try_from(topics).map_err(|error| Invalid::Topics(error.to_string()))?;
-
-    let mut related: Vec<Related> = Vec::new();
-    for raw in answer.related {
-        if let Ok(other_related) = Related::try_from(raw.trim().to_owned())
-            && !related.contains(&other_related)
-        {
-            related.push(other_related);
-        }
-    }
-
-    let mut terms: Vec<Term> = Vec::new();
-    let mut dropped_terms = 0;
-    for term_answer in answer.terms {
+/// Each term whose `said` is verbatim from the named turn of Daniel, without
+/// repeats, and how many were dropped.
+fn verified_terms(terms: Vec<TermAnswer>, conversation: &[PassMessage]) -> (Vec<Term>, usize) {
+    let mut kept: Vec<Term> = Vec::new();
+    let mut dropped = 0;
+    for term_answer in terms {
         match verified_term(
             &term_answer.term,
             &term_answer.said,
@@ -342,49 +394,20 @@ fn check_with_rules(
             conversation,
         ) {
             Some(term)
-                if !terms
+                if !kept
                     .iter()
                     .any(|other_term| same_term(&other_term.term, &term.term)) =>
             {
-                terms.push(term);
+                kept.push(term);
             }
             Some(_) => {}
-            None => dropped_terms += 1,
+            None => dropped += 1,
         }
     }
-
-    // Only as many as the request asked for; none when it asked for none.
-    let memory = answer
-        .memory
-        .into_iter()
-        .take(request.memory_limit)
-        .collect();
-    // The signal only when asked, clamped to 0-3 (2_design.md §15.6).
-    let signal = answer
-        .signal
-        .filter(|_| request.memory)
-        .map(|signal| signal.min(3));
-    Ok(Distilled {
-        candidates: answer.candidates,
-        memory,
-        signal,
-        title,
-        summary,
-        goals,
-        open,
-        new,
-        next,
-        next_open: u32::try_from(items.len()).unwrap_or(u32::MAX),
-        topics,
-        related,
-        terms,
-        dropped_terms,
-        repairs: Vec::new(),
-        seal_open: false,
-    })
+    (kept, dropped)
 }
 
-fn check_segment(answer: SegmentAnswer, repairable: bool) -> Result<CheckedSegment, Invalid> {
+fn check_segment(answer: SegmentAnswer, rules: Rules) -> Result<CheckedSegment, Invalid> {
     let heading = answer.heading.trim().to_owned();
     within("segment heading", &heading, SEGMENT_HEADING_CHARS)?;
     if heading.is_empty() || heading.contains(['\n', '\r']) {
@@ -393,7 +416,7 @@ fn check_segment(answer: SegmentAnswer, repairable: bool) -> Result<CheckedSegme
         )));
     }
     let text = answer.text.trim().to_owned();
-    if !repairable && text.chars().count() > SEGMENT_CHARS {
+    if rules == Rules::Strict && text.chars().count() > SEGMENT_CHARS {
         return Err(Invalid::Segment(format!(
             "segment text has {} characters; the budget is {SEGMENT_CHARS}; seal it and start a new segment",
             text.chars().count()
@@ -404,8 +427,21 @@ fn check_segment(answer: SegmentAnswer, repairable: bool) -> Result<CheckedSegme
             "segment text must have 1-900 characters and no # heading line",
         )));
     }
-    let mut topics = Vec::new();
-    for raw in answer.topics {
+    // Segment topics are parsed as written; only the session's are trimmed.
+    let topics = checked_topics(answer.topics.iter().map(String::as_str))?;
+    let related = checked_related(answer.related);
+    Ok(CheckedSegment {
+        heading,
+        text,
+        topics,
+        related,
+    })
+}
+
+/// Parse topic labels, dropping repeats; a bad label or count refuses.
+fn checked_topics<'a>(raws: impl Iterator<Item = &'a str>) -> Result<Topics, Invalid> {
+    let mut topics: Vec<Topic> = Vec::new();
+    for raw in raws {
         let topic: Topic = raw
             .parse()
             .map_err(|error: scribe_store::record::RecordError| {
@@ -415,21 +451,20 @@ fn check_segment(answer: SegmentAnswer, repairable: bool) -> Result<CheckedSegme
             topics.push(topic);
         }
     }
-    let topics = Topics::try_from(topics).map_err(|error| Invalid::Topics(error.to_string()))?;
-    let mut related = Vec::new();
-    for raw in answer.related {
+    Topics::try_from(topics).map_err(|error| Invalid::Topics(error.to_string()))
+}
+
+/// Parse references, dropping repeats and any that do not parse.
+fn checked_related(raws: Vec<String>) -> Vec<Related> {
+    let mut related: Vec<Related> = Vec::new();
+    for raw in raws {
         if let Ok(other_related) = Related::try_from(raw.trim().to_owned())
             && !related.contains(&other_related)
         {
             related.push(other_related);
         }
     }
-    Ok(CheckedSegment {
-        heading,
-        text,
-        topics,
-        related,
-    })
+    related
 }
 
 fn within(field: &'static str, text: &str, max: usize) -> Result<(), Invalid> {
