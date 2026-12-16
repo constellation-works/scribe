@@ -126,6 +126,29 @@ def item_end(tokens, matching, start, stop, brace_ends_item):
     return stop
 
 
+def impl_body(tokens, matching, head, stop):
+    """Return the index of an impl's body `{`, or None when the header has none.
+
+    A brace group inside the header's angle brackets, such as the const argument
+    of `impl Trait<{ 1 + 1 }> for Foo`, belongs to the header, not the body.
+    """
+    depth = 0
+    index = head
+    while index < stop:
+        text = tokens[index].text
+        if text == "{" and depth == 0:
+            return index
+        if index in matching:
+            index = matching[index] + 1
+            continue
+        if text == "<":
+            depth += 1
+        elif text == ">" and tokens[index - 1].text != "-":
+            depth = max(depth - 1, 0)
+        index += 1
+    return None
+
+
 def test_support_cfg(tokens, matching, start, end):
     attr = tokens[start:end]
     if not is_test_cfg_attr(attr):
@@ -193,7 +216,16 @@ def module_items(tokens, matching, start, stop):
             index = item_end(tokens, matching, head + 1, stop, brace_ends_item=False)
             yield Item("use", first, index, head, vis is not None, test_support)
         else:
-            index = item_end(tokens, matching, head, stop, brace_ends_item=True)
+            impl_head = head + (keyword == "unsafe")
+            body = (
+                impl_body(tokens, matching, impl_head + 1, stop)
+                if tokens[impl_head].text == "impl"
+                else None
+            )
+            if body is not None:
+                index = matching[body] + 1
+            else:
+                index = item_end(tokens, matching, head, stop, brace_ends_item=True)
             # `pub(self)` is private; every other `pub` form reaches outside the module.
             visible = vis is not None and [
                 token.text for token in tokens[vis_start:head]
@@ -563,10 +595,8 @@ def check_layout(source):
         head = item.head + (tokens[item.head].text == "unsafe")
         if tokens[head].text != "impl":
             return
-        body = head + 1
-        while body < item.end and tokens[body].text != "{":
-            body = matching[body] + 1 if body in matching else body + 1
-        if body >= item.end:
+        body = impl_body(tokens, matching, head + 1, item.end)
+        if body is None:
             return
         members = list(module_items(tokens, matching, body + 1, matching[body]))
         for previous, member in zip(members, members[1:]):
@@ -581,10 +611,8 @@ def check_layout(source):
         names = [word for word in parts[1] if word != "::"]
         owner = canonical_ident(names[0] if names[0] not in ("<", "&") else "")
         head = item.head + (tokens[item.head].text == "unsafe")
-        body = head + 1
-        while body < item.end and tokens[body].text != "{":
-            body = matching[body] + 1 if body in matching else body + 1
-        if body >= item.end:
+        body = impl_body(tokens, matching, head + 1, item.end)
+        if body is None:
             return
         previous = None
         for member in module_items(tokens, matching, body + 1, matching[body]):

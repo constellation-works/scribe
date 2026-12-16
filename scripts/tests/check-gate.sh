@@ -668,6 +668,73 @@ if ! grep -Fq "STD-12 R21" "$work/out"; then
   fail=1
 fi
 
+# A braced const argument in trait arguments belongs to the impl header, not
+# its body: the impl stays one item adjacent to its target, a separated one
+# still draws R21, and member checks read the real body.
+cat >"$r21_file" <<'RS'
+trait Trait<const N: usize> {}
+
+struct Foo;
+
+impl Trait<{ 1 + 1 }> for Foo {}
+RS
+expect pass check-source-style.sh "$style_r21" \
+  "a trait impl with a braced const argument adjacent to its type"
+cat >"$r21_file" <<'RS'
+trait Trait<const N: usize> {}
+
+struct Foo;
+
+struct Other;
+
+impl Trait<{ 1 + 1 }> for Foo {}
+RS
+expect fail check-source-style.sh "$style_r21" \
+  "a trait impl with a braced const argument separated from its type"
+if ! grep -Fq "STD-12 R21" "$work/out" || grep -Fq "STD-12 R12" "$work/out"; then
+  echo "check-gate: FAIL: source-style braced const fixture lacks R21 or reports a spurious R12" >&2
+  fail=1
+fi
+cat >"$r21_file" <<'RS'
+trait Trait<const N: usize> {
+    fn first(&self);
+
+    fn second(&self);
+}
+
+struct Foo;
+
+impl Trait<{ 1 + 1 }> for Foo {
+    fn first(&self) {}
+    fn second(&self) {}
+}
+RS
+expect fail check-source-style.sh "$style_r21" \
+  "a braced const trait impl body with no blank line between methods"
+if ! grep -Fq "lib.rs:11:" "$work/out" || ! grep -Fq "STD-12 R12" "$work/out"; then
+  echo "check-gate: FAIL: source-style braced const body fixture lacks its R12 diagnostic" >&2
+  fail=1
+fi
+cat >"$r21_file" <<'RS'
+struct Foo<const N: usize>;
+
+impl Foo<{ 1 + 1 }> {
+    pub fn len(&self) -> usize {
+        0
+    }
+
+    pub fn new() -> Self {
+        Self
+    }
+}
+RS
+expect fail check-source-style.sh "$style_r21" \
+  "a braced const inherent impl body ordered against R22"
+if ! grep -Fq "STD-12 R22" "$work/out"; then
+  echo "check-gate: FAIL: source-style braced const body fixture lacks its R22 diagnostic" >&2
+  fail=1
+fi
+
 # --- check-source-style.sh: STD-12 R22 ----------------------------------
 # R22 orders an inherent impl: associated consts and types; receiverless
 # functions, constructors first; `with_*` methods; `&self`; `&mut self`;
