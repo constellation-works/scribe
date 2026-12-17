@@ -34,6 +34,72 @@ fn now_file(fx: &Fixture, stem: &str, extra: &str, body: &str) -> std::path::Pat
 }
 
 #[test]
+fn unmigrated_file_store_refusal_preserves_the_database_for_an_older_build() {
+    for existing_db in [false, true] {
+        for args in [
+            &["store", "migrate", "--json"][..],
+            &[
+                "entry",
+                "add",
+                "--tag",
+                "preferences",
+                "--author",
+                "opus",
+                "text",
+                "--json",
+            ][..],
+        ] {
+            let fx = Fixture::new();
+            let entries = fx.root().join("entries/preferences");
+            let sessions = fx.root().join("sessions/2026/11");
+            fx.create_private_dir_all(&entries);
+            fx.create_private_dir_all(&sessions);
+            let entry = entries.join("preferences-1.md");
+            let session = sessions.join("s-1.md");
+            let control = fx.root().join("control.json");
+            for (path, contents) in [
+                (
+                    &entry,
+                    "---\nid: preferences-1\ntag: preferences\n---\nKeep outputs concise.\n",
+                ),
+                (&session, "---\nid: s-1\n---\nLegacy session body.\n"),
+                (
+                    &control,
+                    "{\"format\":25,\"sessions\":{\"s-1\":{\"on\":false}}}",
+                ),
+            ] {
+                std::fs::write(path, contents).unwrap();
+                support::make_private(path);
+            }
+            let db = fx.root().join("scribe.db");
+            if existing_db {
+                let conn = rusqlite::Connection::open(&db).unwrap();
+                conn.execute_batch(
+                    "PRAGMA journal_mode = WAL;
+                     CREATE TABLE legacy (value TEXT); INSERT INTO legacy VALUES ('preserved');
+                     PRAGMA user_version = 2;",
+                )
+                .unwrap();
+                drop(conn);
+                support::make_private(&db);
+            }
+            let before = existing_db.then(|| std::fs::read(&db).unwrap());
+            let out = fx.check(Cli(args), Code(1));
+            let err: Value = serde_json::from_slice(&out.stderr).unwrap();
+            assert_eq!(err["code"], "store_corrupt", "{args:?}: {err}");
+            assert!(
+                std::fs::read(&db).ok() == before,
+                "{args:?}, existing={existing_db}"
+            );
+            for sidecar in ["scribe.db-wal", "scribe.db-shm"] {
+                assert!(!fx.root().join(sidecar).exists(), "{args:?}: {sidecar}");
+            }
+            assert!(entry.exists() && session.exists() && control.exists());
+        }
+    }
+}
+
+#[test]
 fn migrate_archives_unverified_now_once_and_leaves_verified_files_byte_for_byte() {
     let fx = Fixture::seeded();
     let cwd = fx.elsewhere("project");
