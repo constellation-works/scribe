@@ -163,19 +163,26 @@ pub(super) fn checksums_urls(version: Version) -> (String, String) {
 /// The digest `manifest` (a verified `scribe-checksums.txt`) records for
 /// `asset`. Entries may carry a `*` binary marker, a `./` prefix or a
 /// directory, as `sha256sum` writes them in different working directories;
-/// they match on file name.
+/// they match on file name. Fields split on spaces and tabs only, and a
+/// carriage return anywhere refuses the list, so `install.sh` (whose `read`
+/// splits on IFS) reaches the same verdict on every list.
 ///
 /// # Errors
 ///
-/// When no entry names `asset`, when more than one does (even with the same
-/// digest, and however the names are spelled), or when its digest is not a
-/// SHA-256.
+/// When the list holds a carriage return, when no entry names `asset`, when
+/// more than one does (even with the same digest, and however the names are
+/// spelled), or when its digest is not a SHA-256.
 pub(super) fn checksum_for_asset(manifest: &[u8], asset: &str) -> Result<String, String> {
     let text = std::str::from_utf8(manifest)
         .map_err(|_| String::from("the release checksum list is not UTF-8"))?;
+    if text.contains('\r') {
+        return Err(String::from(
+            "the release checksum list holds a carriage return",
+        ));
+    }
     let mut found: Option<&str> = None;
     for line in text.lines() {
-        let mut fields = line.split_whitespace();
+        let mut fields = line.split([' ', '\t']).filter(|field| !field.is_empty());
         let (Some(digest), Some(name)) = (fields.next(), fields.next()) else {
             continue;
         };
