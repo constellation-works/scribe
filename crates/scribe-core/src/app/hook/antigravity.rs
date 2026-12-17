@@ -249,13 +249,16 @@ pub fn run<E: HookPortError>(
         };
         for (index, turn) in typed.iter().enumerate().skip(start) {
             let text = turn.text();
-            if applies(&text) {
+            // Antigravity surrounds USER_REQUEST content with newlines. Strip
+            // that outer whitespace for control parsing, keeping inner lines.
+            let prompt = text.trim();
+            if applies(prompt) {
                 let typed_source = Value::from("typed");
                 let claims = PromptClaims {
                     source: Some(&typed_source),
                     ..PromptClaims::default()
                 };
-                let command = command_text(&text);
+                let command = command_text(prompt);
                 let reply = user_prompt_submit::run(
                     ctx,
                     &PromptInput {
