@@ -180,16 +180,29 @@ fn tree(root: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf
 }
 
 #[test]
-fn session_list_and_show_refuse_a_newer_store_before_creating_sidecars() {
+fn reads_refuse_a_newer_store_before_creating_sidecars() {
     let id = "0f8e7a52-3c1d-4b6e-9a2f-5d4c3b2a1e01";
-    let commands: [&[&str]; 2] = [
-        &["session", "list", "--json"],
-        &["session", "show", id, "--json"],
-    ];
     for newer in ["stamp", "schema"] {
-        for args in commands {
+        for command in [
+            "session-list",
+            "session-show",
+            "export",
+            "jsonl",
+            "entry",
+            "proposal",
+        ] {
             let fx = Fixture::seeded();
             let root = fx.root();
+            let target = fx.elsewhere("export");
+            let target = target.to_str().unwrap();
+            let args: &[&str] = match command {
+                "session-list" => &["session", "list", "--json"],
+                "session-show" => &["session", "show", id, "--json"],
+                "export" => &["export", target, "--json"],
+                "jsonl" => &["export", "--as", "jsonl", target, "--json"],
+                "entry" => &["entry", "list", "--json"],
+                _ => &["proposal", "list", "--json"],
+            };
             match newer {
                 "stamp" => {
                     let path = root.join("control.json");

@@ -109,6 +109,8 @@ pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError
     if matches!(command, Command::Migrate) {
         ctx.store().preflight_write()?;
         rule::check_migrate_pending(ctx.store().migration_pending()?)?;
+    } else {
+        ctx.store().preflight()?;
     }
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |_handle| {
