@@ -351,12 +351,13 @@ fn hints(mark: &Mark, turn: &Turn, tags: &TagTable) -> String {
     );
     // The project comes from the remote or directory name, which someone else
     // may choose: it goes into the command as one quoted shell word.
-    let project = if mark.global {
-        String::from("global")
+    let name = if mark.global {
+        "global"
     } else {
-        shell_word(turn.project.as_str())
+        turn.project.as_str()
     };
-    let separator = if project.starts_with('-') { '=' } else { ' ' };
+    let separator = if name.starts_with('-') { '=' } else { ' ' };
+    let project = shell_word(name);
     out.push_str(&format!(" --project{separator}{project}"));
     for topic in mark.topics.as_slice() {
         out.push_str(&format!(" --topic {topic}"));
