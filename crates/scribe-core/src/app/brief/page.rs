@@ -25,6 +25,8 @@ pub struct BriefInput<'i> {
     pub sessions: usize,
     /// The provider whose transcripts name sessions for short ids.
     pub provider: Provider,
+    /// The calling session to exclude from recent history, if known.
+    pub caller: Option<&'i SessionId>,
 }
 
 /// What `brief` read: the brief, the memory view its block came from, and
@@ -53,7 +55,7 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &BriefInput<'_>) -> crate::Res
         ctx,
         Some(memory_app::text(&view, today)),
         input.project,
-        None,
+        input.caller,
         input.sessions,
     )?;
     let ids = short_ids(ctx, input.provider, &brief);
