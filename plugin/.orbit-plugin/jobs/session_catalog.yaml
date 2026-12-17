@@ -73,7 +73,8 @@ spec:
               max_workers: 1
               worker:
                 id: distill_window
-                timeout_seconds: 300
+                # The activity's 300-second wall clock plus start-up headroom.
+                timeout_seconds: 360
                 when: "{{ item }} == true && {{ steps.prepare.output.needs_model }} == true"
                 target: activity:scribe_session_distill
                 default_input:
@@ -82,16 +83,48 @@ spec:
             fan_in:
               join: { mode: any }
               errors: distill_errors
+          # A first attempt that timed out is retried once, on the same
+          # window, with the other crew prepare drew; any other failure, or
+          # no alternate crew, backs off as before.
+          - id: failover
+            timeout_seconds: 60
+            spec:
+              type: deterministic
+              action: plugin.tool_call
+              config:
+                tool: scribe.session-pass-failover
+            default_input:
+              input:
+                errors: "{{ steps.distill_errors.output }}"
+                crew: "{{ steps.prepare.output.session_distill_alternate_crew }}"
+          - id: distill_alternate
+            fan_out:
+              items: "[true, false]"
+              max_workers: 1
+              worker:
+                id: distill_alternate_window
+                timeout_seconds: 360
+                when: "{{ item }} == true && {{ steps.failover.output.retry }} == true"
+                target: activity:scribe_session_distill
+                default_input:
+                  request: "{{ steps.prepare.output.window_request }}"
+                  crew: "{{ steps.failover.output.crew }}"
+            fan_in:
+              join: { mode: any }
+              errors: distill_alternate_errors
           # Record the failure's code and backoff; apply then moves the run
           # on to the next session.
           - id: fail_distill
-            when: "{{ steps.prepare.output.needs_model }} == true && {{ steps.distill.output }} == [null,null]"
+            when: "{{ steps.prepare.output.needs_model }} == true && {{ steps.distill.output }} == [null,null] && {{ steps.distill_alternate.output }} == [null,null]"
             timeout_seconds: 60
             target: activity:scribe_session_pass_fail
             default_input:
               input:
                 basis: "{{ steps.prepare.output.basis }}"
                 errors: "{{ steps.distill_errors.output }}"
+                alternate_errors: "{{ steps.distill_alternate_errors.output }}"
+                crew: "{{ steps.prepare.output.session_distill_crew }}"
+                alternate_crew: "{{ steps.failover.output.crew }}"
           - id: apply
             timeout_seconds: 60
             spec:
@@ -104,13 +137,16 @@ spec:
                 basis: "{{ steps.prepare.output.basis }}"
                 cursor: "{{ steps.prepare.output.cursor }}"
                 answer: "{{ steps.distill.output }}"
+                alternate_answer: "{{ steps.distill_alternate.output }}"
+                crew: "{{ steps.prepare.output.session_distill_crew }}"
+                alternate_crew: "{{ steps.failover.output.crew }}"
           - id: compress
             fan_out:
               items: "[true, false]"
               max_workers: 1
               worker:
                 id: compress_header
-                timeout_seconds: 300
+                timeout_seconds: 360
                 when: "{{ item }} == true && {{ steps.apply.output.status }} == retry_header"
                 target: activity:scribe_session_header_compress
                 default_input:
@@ -125,12 +161,13 @@ spec:
               max_workers: 1
               worker:
                 id: distill_corrected_window
-                timeout_seconds: 300
+                timeout_seconds: 360
                 when: "{{ item }} == true && {{ steps.apply.output.status }} == retry_window"
                 target: activity:scribe_session_distill
                 default_input:
                   request: "{{ steps.apply.output.window_request }}"
-                  crew: "{{ steps.prepare.output.session_distill_crew }}"
+                  # The correction goes to the crew whose answer it corrects.
+                  crew: "{{ steps.apply.output.answered_by }}"
             fan_in:
               join: { mode: any }
               errors: distill_retry_errors
@@ -166,8 +203,12 @@ spec:
                     basis: "{{ steps.prepare.output.basis }}"
                     cursor: "{{ steps.apply.output.cursor }}"
                     answer: "{{ steps.distill.output }}"
+                    alternate_answer: "{{ steps.distill_alternate.output }}"
+                    crew: "{{ steps.prepare.output.session_distill_crew }}"
+                    alternate_crew: "{{ steps.failover.output.crew }}"
                     retry_answer: "{{ steps.distill_retry.output }}"
                     header: "{{ steps.compress.output }}"
+                    header_crew: "{{ steps.prepare.output.session_header_crew }}"
                     correction: "{{ steps.apply.output.correction }}"
                     repair: true
                     previous_status: "{{ steps.apply.output.status }}"

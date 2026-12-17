@@ -42,8 +42,10 @@ The prefix clears these settings for this command only: a nonempty
 If either path is not UTF-8, it prints a separate native installer recovery,
 not a Node command.
 
-Relay the full emitted instructions: download `install.sh` and
-`install.sh.sha256`, then verify the script's SHA-256. Install into a chosen
+Relay the full emitted instructions: follow the trusted README bootstrap.
+Verify the checksum list signature with an independently trusted release key
+and require exactly one matching signed release tag. Match the script digest
+to a single bare `install.sh` entry. Stop on any failure. Install into a chosen
 UTF-8 directory with `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh
 install.sh <release-tag>`.
 

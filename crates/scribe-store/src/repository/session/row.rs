@@ -137,8 +137,8 @@ pub(crate) fn mark_moved(
 
 /// The sessions, read-only, when they live in the database; `None` when
 /// they are still files (or there is no database).
-pub(crate) fn read_sessions(root: &Path) -> Result<Option<Sessions>> {
-    let (found, _) = ReadContext::read_database(root, |conn, version, path| {
+pub(crate) fn read_sessions(context: ReadContext<'_>) -> Result<Option<Sessions>> {
+    let (found, _) = context.read_with(|conn, version, path| {
         if !moved(conn, version).map_err(|error| db_error("read", path, error))? {
             return Ok(None);
         }
@@ -149,8 +149,8 @@ pub(crate) fn read_sessions(root: &Path) -> Result<Option<Sessions>> {
 
 /// The switches and cursors, read-only, when the sessions live in the
 /// database; `None` when they are still files.
-pub(crate) fn read_control(root: &Path) -> Result<Option<ControlState>> {
-    let (found, _) = ReadContext::read_database(root, |conn, version, path| {
+pub(crate) fn read_control(context: ReadContext<'_>) -> Result<Option<ControlState>> {
+    let (found, _) = context.read_with(|conn, version, path| {
         if !moved(conn, version).map_err(|error| db_error("read", path, error))? {
             return Ok(None);
         }
@@ -160,8 +160,8 @@ pub(crate) fn read_control(root: &Path) -> Result<Option<ControlState>> {
 }
 
 /// The catch-up scan's last checked session number from a capped batch.
-pub(crate) fn read_pass_scan(root: &Path) -> Result<Option<NonZeroI64>> {
-    let (found, _) = ReadContext::read_database(root, |conn, version, path| {
+pub(crate) fn read_pass_scan(context: ReadContext<'_>) -> Result<Option<NonZeroI64>> {
+    let (found, _) = context.read_with(|conn, version, path| {
         if version < 23 {
             return Ok(None);
         }
@@ -173,9 +173,52 @@ pub(crate) fn read_pass_scan(root: &Path) -> Result<Option<NonZeroI64>> {
     Ok(found)
 }
 
+/// Each session's latest failed pass, read-only; empty before schema 25.
+pub(crate) fn read_pass_failures(
+    context: ReadContext<'_>,
+) -> Result<BTreeMap<SessionId, crate::session::PassFailure>> {
+    let (found, _) = context.read_with(|conn, version, path| {
+        let mut found = BTreeMap::new();
+        if version < 25 {
+            return Ok(found);
+        }
+        let err = |source| db_error("read pass failures from", path, source);
+        let mut select = conn
+            .prepare("SELECT session, code, at FROM pass_failures ORDER BY session")
+            .map_err(err)?;
+        let rows = select
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(err)?;
+        for row in rows {
+            let (session, code, at) = row.map_err(err)?;
+            let session = SessionId::try_from(session)
+                .map_err(|error| Error::corrupt(path, format!("pass_failures: {error}")))?;
+            let at = OffsetDateTime::parse(&at, &time::format_description::well_known::Rfc3339)
+                .map_err(|error| Error::corrupt(path, format!("pass_failures: {error}")))?;
+            found.insert(session, crate::session::PassFailure { code, at });
+        }
+        Ok(found)
+    })?;
+    Ok(found)
+}
+
 /// Whether the sessions live in the database, read-only.
 pub(crate) fn read_moved(root: &Path) -> Result<bool> {
     let (found, _) = ReadContext::read_database(root, |conn, version, path| {
+        moved(conn, version).map_err(|error| db_error("read", path, error))
+    })?;
+    Ok(found)
+}
+
+/// [`read_moved`] using `context`'s reader mode (standard or snapshot).
+pub(crate) fn read_moved_with(context: ReadContext<'_>) -> Result<bool> {
+    let (found, _) = context.read_with(|conn, version, path| {
         moved(conn, version).map_err(|error| db_error("read", path, error))
     })?;
     Ok(found)
@@ -424,7 +467,19 @@ pub(crate) fn put_record(conn: &Conn, db: &Path, record: &SessionRecord) -> Resu
         .map(|(name, _)| quoted(name))
         .chain(BODY.iter().map(|name| quoted(name)))
         .collect();
+    let drop_indexed_text = !record.active
+        && conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM catalog_messages WHERE session = ?1)",
+                [record.id.as_str()],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(err)?;
     let count = upsert_session(conn, "has_record", &names, values).map_err(err)?;
+    if drop_indexed_text && let Some(root) = db.parent() {
+        crate::driver::sqlite::scope::Scope::truncate_later(root);
+    }
+
     for table in ["segments", "session_links", "session_terms"] {
         conn.execute(&format!("DELETE FROM {table} WHERE session = ?1"), [count])
             .map_err(err)?;
@@ -576,8 +631,8 @@ pub(crate) fn put_control(
 }
 
 /// Check the tombstone without decoding any session record or switch.
-pub(crate) fn read_is_forgotten(root: &Path, id: &SessionId) -> Result<bool> {
-    let (found, _) = ReadContext::read_database(root, |conn, version, path| {
+pub(crate) fn read_is_forgotten(context: ReadContext<'_>, id: &SessionId) -> Result<bool> {
+    let (found, _) = context.read_with(|conn, version, path| {
         if version < 4 {
             return Ok(false);
         }

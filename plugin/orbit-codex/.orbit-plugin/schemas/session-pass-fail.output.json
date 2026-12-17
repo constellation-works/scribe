@@ -6,10 +6,57 @@
         "object",
         "null"
       ]
+    },
+    "attempts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "enum": [
+              "first",
+              "alternate",
+              "correction",
+              "header"
+            ]
+          },
+          "crew": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "crew",
+          "provider",
+          "duration_ms",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
-    "pass"
+    "pass",
+    "attempts"
   ],
   "additionalProperties": false
 }

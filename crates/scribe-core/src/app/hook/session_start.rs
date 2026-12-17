@@ -28,6 +28,13 @@ const EVENT: &str = "SessionStart";
 /// next-morning continuation, and stays quiet about older work.
 const RECENT_SECS: i64 = 24 * 60 * 60;
 
+/// The most predecessors the continuation line names; the rest stay behind
+/// `scribe session list`.
+const MAX_CHOICES: usize = 6;
+
+/// The longest title the continuation line shows, in characters.
+const TITLE_CHARS: usize = 60;
+
 /// What `SessionStart` runs on: its parsed payload.
 pub struct SessionStartInput<'i> {
     /// The session.
@@ -53,6 +60,25 @@ pub struct SeatReply {
     pub message: Option<String>,
     /// For the audit log.
     pub outcomes: Vec<HookOutcome>,
+}
+
+/// Where a recorded session sat in a group: its seat, role and group.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Place {
+    /// Group id (`g-<n>`).
+    group: String,
+    /// Seat name within the group.
+    seat: String,
+    /// The seat's role label, possibly empty.
+    role: String,
+}
+
+/// One recorded session the new one may continue.
+struct Choice {
+    id: SessionId,
+    title: String,
+    updated: OffsetDateTime,
+    place: Option<Place>,
 }
 
 /// Run the hook on its parsed payload. The reply's context is the
@@ -140,12 +166,12 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &SessionStartInput<'_>) -> Hoo
     } else {
         None
     };
-    let refresh = continuation::at_start(ctx, &session, &predecessor);
+    let refresh = continuation::at_start(ctx, &session, &predecessor, provider);
     let (continuation, handoff, mut outcomes) = match refresh {
         Some(reply) => (reply.message, reply.context, reply.outcomes),
         None => {
             let reminder = (source != Some("clear"))
-                .then(|| continuation_line(ctx, &session, cwd))
+                .then(|| continuation_line(ctx, &session, cwd, provider))
                 .flatten();
             (reminder, None, Vec::new())
         }
@@ -350,14 +376,19 @@ pub fn seat_at_start<E>(
 
 /// The continuation line, or `None` when this session should not be reminded.
 ///
-/// Only a single active record in the project within [`RECENT_SECS`] is
-/// suggested; several candidates are named for the user to choose. A session
-/// whose switch is on, or that already has a record, is already opted in.
+/// Only active records in the project within [`RECENT_SECS`] are suggested.
+/// A session whose switch is on, or that already has a record, is already
+/// opted in. Each choice carries its title and, when the group records know
+/// it, its seat role; the starting session's own open seat, when it holds
+/// one, puts the same seat and role first. The selector shown is the one
+/// `/scribe on --from` resolves: a short name when it resolves to the choice,
+/// otherwise the full provider id. The line only suggests; it enables nothing.
 /// No `cwd`, no such record, or a store that cannot be listed: nothing.
-fn continuation_line<E: PortError>(
+pub(super) fn continuation_line<E: PortError>(
     ctx: &Ctx<'_, E>,
     session: &SessionId,
     cwd: Option<&str>,
+    provider: Provider,
 ) -> Option<String> {
     let cwd = cwd.map(str::trim).filter(|cwd| !cwd.is_empty())?;
     let project = ctx.transcripts.project_of(Path::new(cwd));
@@ -388,30 +419,192 @@ fn continuation_line<E: PortError>(
         return None;
     }
     let now = ctx.clock.now();
-    let ids: Vec<_> = listed
+    let places = places(ctx);
+    let own = current_open_place(ctx, session);
+    let mut choices: Vec<Choice> = listed
         .listing
         .items
         .into_iter()
         .filter(|record| record.active && record.project == project && recent(now, record.updated))
-        .map(|record| record.id)
+        .map(|record| {
+            let place = places.get(&record.id).cloned();
+            Choice {
+                id: record.id,
+                title: record.title,
+                updated: record.updated,
+                place,
+            }
+        })
         .collect();
-    let id = match ids.as_slice() {
-        [] => return None,
-        [id] => id,
-        _ => {
-            let ids = ids
-                .iter()
-                .map(SessionId::as_str)
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Some(format!(
-                "scribe: possible recorded predecessors {ids} — type /scribe on --from <id> to choose one"
-            ));
+    if choices.is_empty() {
+        return None;
+    }
+    let same_seat = |choice: &Choice| {
+        own.as_ref().is_some_and(|own| {
+            choice
+                .place
+                .as_ref()
+                .is_some_and(|place| place.group == own.group && place.seat == own.seat)
+        })
+    };
+    let same_role = |choice: &Choice| {
+        own.as_ref().is_some_and(|own| {
+            !own.role.is_empty()
+                && choice
+                    .place
+                    .as_ref()
+                    .is_some_and(|place| place.role == own.role)
+        })
+    };
+    choices.sort_by_key(|choice| {
+        (
+            !same_seat(choice),
+            !same_role(choice),
+            std::cmp::Reverse(choice.updated),
+        )
+    });
+    let (shorts, resolver) = crate::app::brief::shorts_with_resolver(
+        ctx,
+        provider,
+        choices.iter().map(|choice| choice.id.to_string()).collect(),
+    );
+    let describe = |choice: &Choice| {
+        let short = shorts.display(choice.id.as_str());
+        let id = short
+            .parse::<SessionId>()
+            .ok()
+            .and_then(|selector| resolver.as_ref()?.resolve(&selector).ok().flatten())
+            .filter(|resolved| resolved == &choice.id)
+            .map_or(choice.id.as_str(), |_| short);
+        let title = title_text(&choice.title);
+        let mut notes: Vec<String> = Vec::new();
+        if let Some(place) = &choice.place {
+            let role = one_line(&place.role);
+            notes.push(if role.is_empty() {
+                one_line(&place.seat)
+            } else {
+                role
+            });
+            notes.push(one_line(&place.group));
+        }
+        if same_seat(choice) {
+            notes.push(String::from("same seat"));
+        } else if same_role(choice) {
+            notes.push(String::from("same role"));
+        }
+        let notes = if notes.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", notes.join(", "))
+        };
+        (id.to_owned(), format!("{id} {title}{notes}"))
+    };
+    if let [choice] = choices.as_slice() {
+        let (id, text) = describe(choice);
+        return Some(format!(
+            "scribe: this may continue {text} (recorded) — type /scribe on --from {id} to keep recording"
+        ));
+    }
+    let total = choices.len();
+    let mut out = String::from(
+        "scribe: possible recorded predecessors — type /scribe on --from <id> to choose one:",
+    );
+    for choice in choices.iter().take(MAX_CHOICES) {
+        out.push_str("\n- ");
+        out.push_str(&describe(choice).1);
+    }
+    if total > MAX_CHOICES {
+        out.push_str(&format!(
+            "\n- (+{} more: scribe session list)",
+            total - MAX_CHOICES
+        ));
+    }
+    Some(out)
+}
+
+/// The open seat the starting session holds now, if any. A replaced member
+/// keeps its chain row but holds nothing, so its old seat gives no priority.
+/// The authoritative rule is the newest chain position (the open-seat holder
+/// check the seat notice uses); the candidate labels in `places` stay
+/// historical.
+fn current_open_place<E: PortError>(ctx: &Ctx<'_, E>, session: &SessionId) -> Option<Place> {
+    match ctx
+        .store
+        .read()
+        .groups()
+        .read_rows(|rows| rows.newest_open_seat(session))
+    {
+        Ok(Some((group, seat, role, _))) => Some(Place {
+            group: format!("g-{group}"),
+            seat,
+            role,
+        }),
+        Ok(None) => None,
+        Err(err) => {
+            tracing::warn!(%err, "cannot read the held seat; suggesting without seat priority");
+            None
+        }
+    }
+}
+
+/// The seat each grouped session sat in, open groups first. Labels stay
+/// historical so a replaced member still names its old seat and role; ranking
+/// uses `current_open_place`, not this map. A store that cannot be read
+/// names no roles; the suggestion still stands.
+fn places<E: PortError>(ctx: &Ctx<'_, E>) -> BTreeMap<SessionId, Place> {
+    let mut groups = match ctx.store.read().groups().all() {
+        Ok(groups) => groups,
+        Err(err) => {
+            tracing::warn!(%err, "cannot read the groups; naming no roles");
+            return BTreeMap::new();
         }
     };
-    Some(format!(
-        "scribe: this may continue {id} (recorded) — type /scribe on --from {id} to keep recording"
-    ))
+    groups.sort_by_key(|group| group.closed.is_some());
+    let mut places = BTreeMap::new();
+    for group in groups {
+        for seat in &group.seats {
+            for transcript in &seat.transcripts {
+                places.entry(transcript.clone()).or_insert_with(|| Place {
+                    group: group.id.clone(),
+                    seat: seat.name.clone(),
+                    role: seat.role.clone(),
+                });
+            }
+        }
+    }
+    places
+}
+
+/// A record's title on one line, without control characters and cut at
+/// [`TITLE_CHARS`] with `…` last, quoted; `(untitled)` when it has none.
+fn title_text(title: &str) -> String {
+    let line = title
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect::<String>();
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.is_empty() {
+        return String::from("(untitled)");
+    }
+    if line.chars().count() > TITLE_CHARS {
+        let mut cut: String = line.chars().take(TITLE_CHARS - 1).collect();
+        cut.push('…');
+        return format!("\"{cut}\"");
+    }
+    format!("\"{line}\"")
+}
+
+/// A seat, role or group label on one line, without control characters.
+/// Control characters become spaces and whitespace runs collapse, so one
+/// choice stays one line. Empty stays empty and the caller falls back to
+/// the seat.
+fn one_line(text: &str) -> String {
+    text.chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Whether `updated` is within [`RECENT_SECS`] of `now`. A record stamped

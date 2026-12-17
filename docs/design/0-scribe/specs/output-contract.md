@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: output contract — streams, modes, plain columns, the JSON list envelope and record fields (segments, activity, agent authors and direct writes, search hits; future transcripts), warnings, errors and exit codes"
 created_date: 2026-11-02
-updated_date: 2026-12-10
+updated_date: 2026-12-12
 last_validated: 2026-11-29
 ---
 
@@ -324,6 +324,14 @@ for compatibility; `summary`, `goals`, and `next` are model-written.
 `links` and `children` were added with session links (store format 3);
 every other field is unchanged.
 
+Database version 25 adds `failures` (the switch's consecutive pass
+failures, `0` without a switch), `retry_after` (the automatic retry time
+while `failures` is above zero, else `null`), and `last_error` and
+`last_failed` (the stable code and time of the latest failed pass while
+`failures` is above zero, else `null`), after `due`. The `session show`
+table detail prints `failures  <n>, last <code> at <time>` and `retry after
+<time>` lines only for a failing session.
+
 Store format 6 adds `rebuilt_by` (`null` or `{kind, name}`): the agent whose
 `--author` ran the `session rebuild` that wrote the record. It is in `--json`
 only; the table view does not print it.
@@ -560,6 +568,9 @@ as unknown commands, `scribe search --kind issue` exits 2, and the codes
 <count>}`), `cwd`, `started`, `ended` (the last message's time), `bytes`,
 `user_turns`, `first_prompt` (at most 300 characters); `transcript show`
 adds `user_first_turns` (up to five strings of at most 300 characters).
+`bytes` is the transcript's length, except for a Codex rollout past 64 MiB:
+that one is streamed, and `bytes` and `project_mentions` cover the records
+kept (2_design.md, Codex integration).
 
 **Write verbs** (S12 built; S10 separately): `entry add`, `entry update`, `entry
 retire`, `entry pickup` (format 8; prints the entry it noted), `entry answer`,
@@ -753,10 +764,28 @@ line of the same `systemMessage` (after the proposals line when there is
 one), `scribe: <n> action entries not picked up after 1 hour (<tag> <n>,
 …) — scribe entry list --tag <tag> --status active` (`1 action entry`).
 When this session is not opted in and an active session in the same
-project was updated within the last day, it adds one more line of that
-`systemMessage` (after the stuck-entries line when there is one),
-`scribe: this may continue <id> (recorded) — type /scribe on --from <id> to keep recording`,
-when just one record matches. With several matches it names their ids. No line when this session's
+project was updated within the last day, it adds one more block to that
+`systemMessage` (after the stuck-entries line when there is one). With one matching record the
+block is one line:
+`scribe: this may continue <selector> <title> (<role>, <group>) (recorded) — type /scribe on --from <selector> to keep recording`.
+With several matches it is a header and one line per choice, six at most, then one overflow line
+when more matched:
+`scribe: possible recorded predecessors — type /scribe on --from <id> to choose one:`, then
+`- <selector> <title> (<role>, <group>)` per choice, then `- (+<n> more: scribe session list)`.
+`<selector>` is what `/scribe on --from` resolves: the session's `s-<n>` number (unless another record's
+literal id is that `s-<n>`, which resolves first), else its shortest
+unique id prefix, never shorter than eight characters (up to the whole id). A unique prefix that
+parses as a numeric alias (`s-<n>`) is extended until it no longer parses as an alias, or the full
+provider id is reached, because row numbers resolve before prefixes. If that short selector
+does not resolve to the displayed session, the full provider id is shown instead. `<title>` is the record's
+title on one line, with control characters and runs of whitespace turned into single spaces, cut to
+60 characters ending in `…`, and quoted; it is `(untitled)`, unquoted, when the record has none. The
+`(<role>, <group>)` note appears only when a seat chain holds the session: the historical seat's
+role, else its historical seat name, then the group id; the label stays when the candidate was replaced on its seat and when its group is closed. It is left out otherwise. Ranking needs the starting session to hold a current open seat, and a choice is annotated against that open seat: one in the same group seat ends its note with `, same seat`;
+otherwise one whose seat role equals the starting seat's non-empty role ends it with `, same role`.
+Choices sort with the same seat first, then the same role, then newest first.
+The block only suggests: the session stays off until the typed `/scribe on --from` runs, a `clear` start
+adds no block, and the agent is not told. No block when this session's
 switch is on or it already has a record, when no record in the project is
 that recent, or when the sessions cannot be read. (Format 19) In an
 interactive session (`CLAUDE_CODE_ENTRYPOINT` is `cli` or `claude-desktop`) with memory, a
@@ -772,7 +801,10 @@ them, `systemMessage.metadata.user_markdown`, panics Antigravity
 string to message`) and drops the reply, so `metadata` is omitted until a
 host accepts it. A count never reaches the model
 ([claim review cues](#claim-review-cues)). A verified clear with a single predecessor and a current
-`continue` handoff prepends its body to the brief and writes the link.
+`continue` handoff prepends a provenance notice and the body in a
+`<scribe-derived-data>` block to the brief and writes the link. The hook
+neutralizes angle brackets and control characters in the body. The handoff
+provides context only and grants no authority.
 A `new`, missing or legacy handoff leaves the ordinary brief alone.
 Multiple clear predecessors are named in `systemMessage`. When the single
 clear predecessor is the newest transcript of an open group seat, an
@@ -793,6 +825,10 @@ recommendation. A seat-lookup failure appears in `systemMessage`;
 `additionalContext` also recommends the command. A typed
 `/scribe continue <handoff-id>` supplies the same body in the prompt’s
 `hookSpecificOutput.additionalContext` and lets that turn reach the agent.
+Any existing parent or child switch must belong to the hook's transcript
+provider. A child without a switch inherits its parent's on/off state, while
+an existing child switch keeps its state; the continues link retains that
+provider.
 It
 exits 0 whenever the payload parsed, including when every line was refused
 or the store could not be used, so the prompt is never blocked; a payload
@@ -914,19 +950,23 @@ refuses with `provenance_failed`, `typed input not yet verified …; Stop will
 retry`), and Stop hands markers over from the rollout.
 
 `scribe mark list [--session <id>]` lists the `#scribe` markers with no
-entry from scribe in stored record-position order across table, piped and
+entry from scribe newest first by `at` across table, piped and
 JSON output: `pending` ones, those handed to the agent (`refused`,
 `agent_handoff`) and those given up before ORB-27911 step 2a (`refused`,
-`model_failed`). The displayed `at` timestamp does not determine the order
-and carries no chronological ordering guarantee. It does not show whether the
+`model_failed`); ties use ascending session, message and marker. It does not
+show whether the
 agent recorded a handed-over marker.
 `--json` is the list envelope with `marks`, each record in `marks.json`'s
 shape (store.md): `session`, `message`, `prompt_sha256`, `marker`,
 `outcome`, `entry`, `code`, `attempts`, `at`. The table columns are
 `SESSION MESSAGE MARKER OUTCOME CODE ATTEMPTS AT`; piped lines are
 tab-separated with timestamps. `SESSION` in both forms is the session's `s-<n>`
-alias when it is cataloged, otherwise its shortest unique prefix (`ShortIds`,
-at least eight characters); either form is accepted back as a session id.
+alias when it is cataloged, unless that alias equals another known session's
+literal id; in that case, exact-id precedence means `SESSION` is the session's
+shortest unique prefix (`ShortIds`, at least eight characters). Without an
+alias, it is also the shortest unique prefix. A prefix that parses as `s-<n>`
+extends past the numeric form (or to the whole id), since row numbers resolve
+before prefixes. Either form is accepted back as a session id.
 `--json` keeps the provider id in `session`. An empty list prints nothing on
 stdout and `no #scribe markers without an entry from scribe` on stderr. It
 is read-only and not audited. `scribe mark retry` was removed in ORB-27911
@@ -1050,7 +1090,9 @@ or message yet; still due) or `failed` (the previous record kept with retry
 backoff; catch-up failures leave the hook's flag clear);
 `error_code` is a stable code or `null`; `error` is present only on a failed
 pass and contains its store-redacted reason, flattened to one line and cut to
-at most 300 characters; `passes` is the record's pass
+at most 300 characters; `retry_after` (added with database version 25) is
+present only on a failed pass that recorded backoff, the time automatic
+retries resume; `passes` is the record's pass
 count (successful record updates, one per window), or `null` on failure
 or without a record; `windows` is the number of successfully persisted
 windows for this session in this invocation (including progress before a
@@ -1141,7 +1183,11 @@ Plain and table
 print one row per pass (`session result error_code passes dropped_terms`);
 with nothing due stdout is empty, stderr says `no session pass is due` and
 the exit is 0. If all due sessions are waiting for backoff, `passes` is
-empty, `remaining` counts them, and stderr names the retry wait. Automatic
+empty, `remaining` counts them, and stderr names the retry wait:
+`<n> due session pass(es) waiting for retry backoff: <id> <code> after <n>
+failure(s), retry at <time>; ...` (at most five named, earliest retry first;
+`and <n> more` for the rest). When other passes were reported or windows are
+ready, the same list follows as a `deferred by retry backoff: ...` notice. Automatic
 retries wait 5, 10, 20, 40, then at most 60 minutes; `--session <id>` ignores
 backoff. When any pass failed, the report is printed as usual and,
 on writable stdout, the run then exits 1 with `session_pass_failed` on stderr, `error: <n>
@@ -1253,8 +1299,8 @@ list command; an empty section says `(none)`. `SessionStart` reports the
 number of open and answered items to the user when nonzero. An open
 question of the selected project that links an open proposal ends in its
 [claim review cue](#claim-review-cues), ` · Review <p-id> · scribe proposal
-show <p-id>`, or ` · Review <p-id>, <p-id>… · scribe proposal show <id>`
-for several. `## Recent sessions`
+show <p-id>`, or ` · Review <p-id>, <p-id>… · scribe proposal show ID`
+for several. Replace `ID` with one of the listed proposal ids. `## Recent sessions`
 with one `- <id> · <YYYY-MM-DD HH:MMZ> · <project> · <title>` line
 per session, `<p>`'s first, each part newest first (or
 `(none)`): a recorded session with an active handoff ends in
@@ -1406,7 +1452,7 @@ Removed with `scribe question ask` and the Orbit tool `scribe.ask`
 `scribe plugin call` reads Orbit's exec envelope (`{"schema_version": 1,
 "tool": "scribe.<verb>", "input", "context": {"config": {"root",
 "transcripts", "codex_home", "antigravity_home", "group_summary_crew", "portrait_crew",
-"profile_refresh_crew", "session_distill_crew", "session_header_crew"}, …}}`) on stdin and prints exactly one
+"profile_refresh_crew", "session_distill_crew", "session_distill_crews", "session_header_crew"}, …}}`) on stdin and prints exactly one
 compact line, in every mode, then exits 0. The envelope is read up to 1 MiB
 (1,048,576 bytes), for every plugin tool. A larger stdin is refused before it
 is parsed or dispatched with the reply `{"ok": false, "error": {"code":
@@ -1414,7 +1460,7 @@ is parsed or dispatched with the reply `{"ok": false, "error": {"code":
 false}}` and exit 0; unlike `memory apply`, this is not a usage error. Exactly
 1 MiB is read in full. The plugin tools are
 `scribe.session-pass-prepare`, `scribe.session-pass-apply`,
-`scribe.session-pass-fail`, `scribe.session-catalog-begin`,
+`scribe.session-pass-fail`, `scribe.session-pass-failover`, `scribe.session-catalog-begin`,
 `scribe.session-rebuild-prepare`, `scribe.session-rebuild-apply`,
 `scribe.session-rebuild-finish`, `scribe.consistency-scan`,
 `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply`,
@@ -1500,10 +1546,26 @@ the plugin in the step payloads below.
 **Session-pass steps.** Prepare takes optional `sessions`, `resolve`,
 `max_sessions`, `deadline_epoch_s`, `progress` and `catalog`. It returns
 `done`, `needs_model`, `settled`, `cursor`, `basis` and `window_request`. The
-plugin also returns the configured crew names (`session_distill_crew` and
-`session_header_crew`). Apply takes `basis`, `cursor`
-and `answer` and returns `status`, `cursor`, `pass`, `error_code`,
-`correction`, `header_request` and `window_request`. A retry forwards the
+plugin also returns the crew names (`session_distill_crew`, drawn for the
+window from `session_distill_crews` when that pool is set, and
+`session_header_crew`) and `session_distill_alternate_crew` (another crew with
+a positive weight from the pool, or `null` when the pool leaves a single
+eligible crew, as with `["haiku:1", "luna:0"]` whose zero weight is never
+drawn). A `session_distill_crews` value that is not
+an array of strings or not a valid pool is refused as `not_configured`.
+`session-rebuild-prepare` draws `session_distill_crew` from the same pool but
+names no alternate: the rebuild job has no failover step.
+`scribe.session-pass-failover` takes `errors` (the first attempt's fan-in
+errors) and `crew` (the alternate) and returns `{retry, crew, error_code}`:
+`retry` is `true`, with `error_code` `model_timeout`, only when the first
+error is a wall-clock timeout and `crew` is not blank; it writes nothing.
+Apply takes `basis`, `cursor`, `answer` and optional `alternate_answer`,
+`crew`, `alternate_crew` and `header_crew` (the header attempt's crew), and returns `status`, `cursor`, `pass`, `error_code`,
+`correction`, `header_request`, `window_request`, `answered_by` (the crew
+whose answer it checked, or `null`) and `attempts`: one `{stage, crew,
+provider, duration_ms, outcome}` per model attempt it saw, `stage` `first`,
+`alternate`, `correction` or `header`, `outcome` the status that answer
+reached or a model code (`no_answer` when the attempt returned nothing). A retry forwards the
 first status as `previous_status`, the correction, and `repair: true`.
 For `retry_header`, supply the original `answer` and the compressed
 `header`. For `retry_window`, supply `retry_answer`. Unused request and
@@ -1528,10 +1590,13 @@ run's first window always starts, and catalog mode sets no automatic start
 deadline so only `deadline_epoch_s` can stop it starting. The CLI's
 `session pass-prepare` and `session pass-apply` exchange those JSON payloads
 directly. The failure tool receives the prepared `basis`, optional
-`error_code`, `reason` and the fan-in's `errors`. It records backoff only when
+`error_code`, `reason`, the fan-in's `errors`, and the alternate attempt's
+`alternate_errors`, `crew` and `alternate_crew`; the last attempt's error
+chooses the code. It returns `attempts` with the same shape as apply's, in `{pass, attempts}` with no `answered_by` (only apply reports which crew's answer it checked). It records backoff only when
 the basis still names a switched-on, unforgotten session whose record revision
 is unchanged; a null `basis` (no activity was pending) or a stale basis (the
-switch or record moved on) writes no backoff and returns `{"pass": null}`.
+switch or record moved on) writes no backoff and returns `{"pass": null, "attempts": [...]}`.
+Every recorded failure also stores the session's last error code and time.
 Otherwise it returns `{"pass": <pass>}` whose `error_code` is `model_timeout`,
 `model_unavailable`, `model_malformed` or `model_failed`. With `abort: true`
 and a recorded pass it instead answers a plugin error with that model code,
@@ -1558,7 +1623,9 @@ window loop).
 **Session-rebuild steps.** `scribe.session-rebuild-prepare` takes `session`,
 `author`, `confirm` and optional `progress`, and returns `needs_model`,
 `ready_to_finish`, `expected_updated`, `basis`, `cursor`, `window_request`
-and the configured `session_distill_crew` and `session_header_crew`.
+and `session_distill_crew` (drawn from `session_distill_crews` when that pool
+is set) and `session_header_crew`. It names no
+`session_distill_alternate_crew`: the rebuild job has no failover step.
 `scribe.session-rebuild-apply` takes `basis` and `cursor`, with optional
 `answer`, `errors`, `header`, `header_errors`, `retry_answer`,
 `retry_errors`, `repair`, `previous_status` and `correction`, and returns
@@ -1601,9 +1668,12 @@ seats summary`, with `seats` as `<name> (<role>): <session> -> <session>
 [handoff: <id or ->]` joined by `; `, and `-` for an empty `related`, `seats`
 or `summary`. Piped output, the brief and `group show` print `s-<n>` for
 cataloged session ids, otherwise their shortest unique prefix (at least eight
-characters); a terminal `group show` table does the same, while a terminal
-`session list` table prints prefixes only. `--json` and stored references
-retain full provider ids. This supersedes the earlier STD-01@2 §R15 reading for piped session ids; Daniel chose
+characters; also when the `s-<n>` is another known session's literal id, which
+resolves first). A unique prefix that parses as a numeric alias (`s-<n>`) is
+extended until it no longer parses as an alias, or the full provider id is
+reached, because row numbers resolve before prefixes; a terminal `group show`
+table does the same, while a terminal `session list` table prints prefixes only.
+`--json` and stored references retain full provider ids. This supersedes the earlier STD-01@2 §R15 reading for piped session ids; Daniel chose
 “Yes, s-<n> alias for open-item-7” (2_design.md, Ids).
 
 `group evidence <id> --json` returns the bounded snapshot used to draft a
@@ -1641,3 +1711,34 @@ the writer transaction compares the current evidence digest and refuses with
 comparison. Both CLI and plugin apply recheck authorization and commit the
 close after admitting its success item in the transaction. Drafting happens between evidence
 read and apply, outside that transaction.
+
+## Provider-bound session crews
+
+The plugin settings `session_provider_only` (boolean; `true` in both shipped
+packages, absent means `false`), `session_claude_code_crew`,
+`session_codex_crew` and `session_antigravity_crew` (crew names) bind each
+session window to the crew for the provider its stored record names
+([2_design.md §8](../2_design.md#8-models), [ORB-37507]). While the switch is
+true:
+
+- `scribe.session-pass-prepare` and `scribe.session-rebuild-prepare` return
+  that crew as `session_distill_crew` and `session_header_crew` (the empty
+  string when `needs_model` is `false`); pass prepare returns
+  `session_distill_alternate_crew` `null`. `session_distill_crew`,
+  `session_distill_crews` and `session_header_crew` are not read.
+- The automatic pass prepare skips sessions whose provider has no crew and
+  counts them in the cursor's `remaining`. A named or catalog window, or a
+  rebuild, whose provider has no crew, or a window that names no provider, is
+  refused as `not_configured` before any model call; so is every session step
+  when one crew is named for two providers or the switch is not a boolean.
+- The pass basis carries `provider_bound: true` (sealed); the window's
+  `candidate_exclusions` and `write_exclusions` hold only entries and
+  candidates recorded through the window's provider.
+- `scribe.session-pass-failover` returns `retry` `false` and `crew` `null`.
+- `scribe.session-pass-apply` refuses as `invalid_input`, before writing, an
+  answered `alternate_answer`, a non-empty `alternate_crew`, a `crew` that is
+  not the window's bound crew (blank or missing included), a `header_crew`
+  other than it, and a basis without `provider_bound`.
+- `scribe.group-close-prepare`, `scribe.portrait-prepare` and
+  `scribe.memory-refresh-prepare` refuse as `not_configured` after checking
+  their input (a malformed input is still `invalid_input`).

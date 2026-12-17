@@ -2,7 +2,7 @@
 type: guide
 summary: Repository layout, local and CI gate targets, formatter tools, npm package checks, and background for scribe contributors.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-15
 reader: a contributor making a change to scribe
 question: where are the files, what checks do I run, and what tools do those checks need?
 ---
@@ -42,6 +42,14 @@ Each Makefile target covers one slice of CI:
 `cargo-deny`, `cargo-nextest`, `ruff`, and `shfmt` are optional locally: the Makefile warns and skips or falls back. CI installs them at pinned versions; it runs Ruff through `uvx` and installs `shfmt`. A missing tool fails in CI.
 
 `make fmt-check` also checks Python and shell scripts (STD-12 R3): `ruff format --check` with [ruff.toml](../ruff.toml) and `shfmt -d` with [.editorconfig](../.editorconfig). CI uses `uvx ruff@0.17.6` and `shfmt` 3.15.0. `make fmt` rewrites the files. Set `RUFF` or `SHFMT` to use another command.
+
+## GitHub CI behavior
+
+On a pull request or an `agent-main` push, the Linux CI job runs documentation and standards checks without compiling when the entire diff qualifies under [the prose allowlist](../.github/ci_docs.py). Examples include design notes and the documentation index. The check inspects both sides of moves and rejects binary files, symlinks and executable modes. A push also needs a successful push run of the same workflow at the previous branch tip. Missing evidence keeps the full push checks. Documentation runs skip native builds and any minimum Rust version job. Manual runs keep full coverage. Before tagging, verify both platforms on the exact candidate, dispatching full CI if necessary. The README, user guides and tested design inputs keep their Rust checks. So do the documents that a structure gate reads: the store spec (store-format markers), `docs/README.md` and the glossary (provider names), and the design entry template (a `check-gate.sh` fixture). A change to any of them runs `make ci`.
+
+The pull-request `changes` job in [ci.yml](../.github/workflows/ci.yml) can classify a change as portable. When every changed file matches its portable rules, the PR intentionally skips `ci (macos-latest)`; other changes run both native CI jobs. On pushes that require it, macOS runs in a concurrency group for the branch ref. That group allows one run in progress and one pending, and a newer push replaces the pending run ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)). Linux remains per commit, but a merged commit may have no completed macOS result if its pending run was replaced.
+
+For a release, use the exact-commit procedure in [RELEASING.md](../RELEASING.md#5-merge-the-release-prep-pr) to dispatch CI on a temporary tag when the merged commit lacks a completed macOS result. The release-binary pull-request workflow also filters for packaging inputs rather than ordinary `crates/**` or `Cargo.lock` changes, so those source-only changes may first run its four-target build matrix at tag time.
 
 ## Repository layout
 
@@ -103,6 +111,6 @@ Cleanup keeps a worktree whose other ignored files cannot be saved or exceed `CL
 
 ## Where this repository came from
 
-This repository was created from the constellation Rust CLI template, either via GitHub's "Use this template" on `constellation-works/rust-cli-template` followed by `scripts/rename-template.sh <name>`, or inside the constellation umbrella via `operations/scripts/new-rust-cli.sh`.
+This repository was created from the constellation Rust CLI template, either via GitHub's "Use this template" on `constellation-works/rust-cli-template` followed by `scripts/init.sh <name>`, or inside the constellation umbrella via `operations/scripts/new-rust-cli.sh`.
 
 The template's note example was replaced by scribe's domain. The structure, gates, and tests follow the adopted standards (STD-01 CLI surface, STD-02 Rust architecture, STD-03 concurrency and process safety, STD-04 testing and verification, STD-05 security boundaries), vendored under [docs/standards/](standards/README.md).

@@ -2,7 +2,7 @@
 type: design
 summary: "Spec (built; all ten slices complete): scribe-store's db/ is split into driver/, codec/, repository/, legacy/ and store/, following the store layout of rust-cli-template; each record's SQL joins its handle and the methods of Store behind it fold in, leaving Store, Snapshot and Tx; the file-by-file mapping, the import order and the ten slices"
 created_date: 2026-12-05
-updated_date: 2026-12-09
+updated_date: 2026-12-14
 last_validated: 2026-12-05
 ---
 
@@ -21,6 +21,19 @@ record formats to `codec/` and the file store's leftovers to `legacy/`. Each rec
 joins its handle in `repository/`, and the methods of `Store` behind that handle fold into
 it. What is left of `Store` is `store/`: `Store`, `Snapshot`, `Tx` and the export. No
 persisted byte changes.
+
+**Contents**
+
+- [Why This Exists](#why-this-exists)
+- [Target tree](#target-tree)
+- [Unit rules](#unit-rules)
+- [Where each current file goes](#where-each-current-file-goes)
+- [Slices](#slices)
+- [What this does not do](#what-this-does-not-do)
+- [Decisions this supersedes](#decisions-this-supersedes)
+- [Checks before a slice is filed](#checks-before-a-slice-is-filed)
+- [Choices for the operator](#choices-for-the-operator)
+- [Task References](#task-references)
 
 ## Why This Exists
 
@@ -205,6 +218,11 @@ at once, so the files are per family, not per table.
 | `schema/document.rs` | `V5`, `V7`, `V14`, `V17`, and step 21 (today an unnamed string) as `V21` |
 | `schema/group.rs` | `V9`, `V11`, `V12`, `V13`, `V15`, `V18`, `V19`, `REMOVE_GROUP_CAPTURE_SCHEMA` |
 | `schema/archive.rs` | `V6`, `V16`, `V20` |
+
+The later message catalog step lives in
+`schema/message.rs` (`migrate_v26`); the anchor generation step appends
+`schema/catalog.rs` (`migrate_v27`, `migrate_v28`, `migrate_v29`). The [store schema](./store.md#tables-version-29)
+lists the current tables and their owners.
 
 ## Slices
 

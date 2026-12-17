@@ -90,9 +90,52 @@ root = "/home/<user>/.scribe"     # absolute; every tool answers not_configured 
 transcripts = "/home/<user>/.claude/projects"   # optional when codex_home or antigravity_home is set
 codex_home = "/home/<user>/.codex"             # optional Codex active and archived transcripts
 antigravity_home = "/home/<user>/.gemini/antigravity-cli"  # optional; one app-data directory, read-only
+session_provider_only = true    # the default; each window stays with its transcript's provider
+session_claude_code_crew = "haiku"
+session_codex_crew = "luna"
+session_antigravity_crew = ""   # set it before Antigravity windows can run
+```
+
+With `session_provider_only` on (the default), every model call for a
+session window (distillation, header compression and the one correction)
+runs on the crew named for the provider that wrote the window's transcript,
+as the store records it. There is no alternate crew and no retry on another
+crew, and the window's "already recorded" lists hold only what was recorded
+through the same provider. The automatic pass skips sessions whose provider
+has no crew until one is set; a named session or catalog of that provider, a
+window naming no provider, and one crew named for two providers are refused
+before any model call. The
+group close, portrait and memory refresh jobs send several sessions' text to
+one model, so their prepare tools answer `not_configured`; leave the
+`scribe-memory-refresh` routine disabled. Capture, the consistency scan and
+the other model-free tools are unchanged.
+
+Scribe binds crew *names*. Orbit resolves a name to a provider and does not
+yet check that the provider matches, so keep each crew on its own provider
+in Orbit's crew settings; a crew remapped to another provider still runs.
+Upgrade the `scribe` binary before the plugin: an older binary ignores
+`session_provider_only` and routes by the crew settings below.
+
+Setting `session_provider_only = false` routes by these settings instead:
+
+```toml
+[plugins.scribe]
+session_provider_only = false
 session_distill_crew = "haiku"
+session_distill_crews = []      # optional weighted pool, e.g. ["haiku:50", "luna:50"]
 session_header_crew = "haiku"
 ```
+
+A non-empty `session_distill_crews` pool replaces `session_distill_crew` for
+window distillation: each window draws one crew by weight, and a window whose
+attempt times out (300 s) is tried once on another crew with a positive weight
+when the pool names one. A pool with a single eligible crew (for example
+`["haiku:1", "luna:0"]`, whose zero weight is never drawn) names no alternate
+and the window backs off. The alternate retry runs in the `scribe-session-pass`
+and `scribe-session-catalog` jobs; `scribe-session-rebuild` draws its crew from
+the pool but has no failover step. The `session list` JSON and the `session
+show` detail report a failing session's last error and retry time; the human
+`session list` table does not carry those fields.
 
 ```sh
 orbit run job scribe-session-pass

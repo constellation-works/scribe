@@ -16,7 +16,7 @@
 //! parsed here, a whole line, model-free:
 //!
 //! 4. `#scribe approve|reject <p-id>` · `#scribe retire|forget <entry-id>` ·
-//!    `#scribe forget <session-id>` (`s-<n>`, or the provider's UUID; §15.7)
+//!    `#scribe forget <session-id>` (`s-<n>`, or a provider-id prefix; §15.7)
 //!
 //! It parses to a [`Settling`] (scribe-core's `consistency::settle` applies it).
 //! A settling verb with the wrong kind of id is refused,
@@ -182,6 +182,10 @@ pub enum Settle {
     /// (2_design.md §15.7). The store applies it
     /// (`ProposalVerbs::settle` in scribe-core).
     ForgetSession(SessionId),
+    /// Try the literal dotted selector first, then its punctuation-free form.
+    ForgetSessionDotted(SessionId, SessionId),
+    /// A dotted session selector that could also be a punctuated entry id.
+    ForgetEntryDotted(SessionId, EntryId),
 }
 
 impl Settle {
@@ -191,7 +195,8 @@ impl Settle {
         match self {
             Self::Approve(id) | Self::Reject(id) => id.to_string(),
             Self::Retire(id) | Self::Forget(id) => id.to_string(),
-            Self::ForgetSession(id) => id.to_string(),
+            Self::ForgetSession(id) | Self::ForgetSessionDotted(id, _) => id.to_string(),
+            Self::ForgetEntryDotted(id, _) => id.to_string(),
         }
     }
 }
@@ -278,6 +283,11 @@ pub(crate) enum PasteTag {
     Close,
 }
 
+enum ScannedLine<'a> {
+    Plain(u32, Cow<'a, str>),
+    PasteTagOnly(u32),
+}
+
 /// Every settling line of `prompt` (form 4), in order, parsed. A `#scribe`
 /// line that does not open with a settling verb is a marker, not a command,
 /// and is not here (`crate::annotation::marks` has it).
@@ -316,11 +326,41 @@ pub fn lines(prompt: &str) -> Vec<(u32, Cow<'_, str>)> {
 #[must_use]
 pub fn plain_lines(prompt: &str) -> Vec<(u32, Cow<'_, str>)> {
     let mut found = Vec::new();
+    scan_lines(prompt, |line| {
+        if let ScannedLine::Plain(number, line) = line {
+            found.push((number, line));
+        }
+    });
+    found
+}
+
+/// The 1-based numbers of the lines of `prompt` that [`plain_lines`] drops
+/// only because they hold nothing but harness paste tags: the tags cut away
+/// to blank, with no fence or blockquote markup left on the line. A tag-only
+/// line inside a code fence stays fence content and is not listed. A span
+/// reader bridges these lines so pasted text stays in its span, while every
+/// other dropped line (a fence or a blockquote) still splits spans.
+#[must_use]
+pub fn paste_tag_only_lines(prompt: &str) -> Vec<u32> {
+    let mut dropped = Vec::new();
+    scan_lines(prompt, |line| {
+        if let ScannedLine::PasteTagOnly(number) = line {
+            dropped.push(number);
+        }
+    });
+    dropped
+}
+
+fn scan_lines<'a>(prompt: &'a str, mut visit: impl FnMut(ScannedLine<'a>)) {
     let mut fence: Option<(char, usize)> = None;
     let mut pasting = false;
     for (index, raw) in prompt.split('\n').enumerate() {
         let Some(line) = without_paste_tags(raw.strip_suffix('\r').unwrap_or(raw), &mut pasting)
         else {
+            if fence.is_none() {
+                let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
+                visit(ScannedLine::PasteTagOnly(number));
+            }
             continue;
         };
         let trimmed = line.trim_start();
@@ -340,49 +380,8 @@ pub fn plain_lines(prompt: &str) -> Vec<(u32, Cow<'_, str>)> {
             continue;
         }
         let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
-        found.push((number, line));
+        visit(ScannedLine::Plain(number, line));
     }
-    found
-}
-
-/// The 1-based numbers of the lines of `prompt` that [`plain_lines`] drops
-/// only because they hold nothing but harness paste tags: the tags cut away
-/// to blank, with no fence or blockquote markup left on the line. A tag-only
-/// line inside a code fence stays fence content and is not listed. A span
-/// reader bridges these lines so pasted text stays in its span, while every
-/// other dropped line (a fence or a blockquote) still splits spans.
-#[must_use]
-pub fn paste_tag_only_lines(prompt: &str) -> Vec<u32> {
-    let mut dropped = Vec::new();
-    let mut fence: Option<(char, usize)> = None;
-    let mut pasting = false;
-    for (index, raw) in prompt.split('\n').enumerate() {
-        let Some(line) = without_paste_tags(raw.strip_suffix('\r').unwrap_or(raw), &mut pasting)
-        else {
-            if fence.is_none() {
-                let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
-                dropped.push(number);
-            }
-            continue;
-        };
-        let trimmed = line.trim_start();
-        if let Some((mark, len)) = fence {
-            if fence_marker(trimmed).is_some_and(|(ch, other_len)| ch == mark && other_len >= len)
-                && trimmed.trim_start_matches(mark).trim().is_empty()
-            {
-                fence = None;
-            }
-            continue;
-        }
-        if let Some(open) = fence_marker(trimmed) {
-            fence = Some(open);
-            continue;
-        }
-        if trimmed.starts_with('>') {
-            continue;
-        }
-    }
-    dropped
 }
 
 /// The first harness paste wrapper in `text`: its kind and the byte range of
@@ -498,10 +497,11 @@ fn parse(line: u32, said: &str) -> Option<Parsed> {
         return refuse(Refusal::MarkerNotOnEntry);
     }
     let verb = first.to_lowercase();
-    let id = match body.as_slice() {
-        [_, id] => id.trim_end_matches(['.', '!', ',', ';']),
+    let raw_id = match body.as_slice() {
+        [_, id] => id.trim_end_matches(['!', ',', ';']),
         _ => "",
     };
+    let id = raw_id.trim_end_matches('.');
     let action = match verb.as_str() {
         "approve" | "reject" => id.parse::<ProposalId>().ok().map(|id| {
             if verb == "approve" {
@@ -510,7 +510,32 @@ fn parse(line: u32, said: &str) -> Option<Parsed> {
                 Settle::Reject(id)
             }
         }),
-        "forget" if session_id(id).is_some() => session_id(id).map(Settle::ForgetSession),
+        "forget" if session_id(id).is_some() => session_id(id).map(|short| {
+            if raw_id != id
+                && let Ok(literal) = raw_id.parse()
+            {
+                return Settle::ForgetSessionDotted(literal, short);
+            }
+            Settle::ForgetSession(short)
+        }),
+        "forget"
+            if raw_id != id
+                && is_numeric_prefixed_session_prefix(raw_id)
+                && id.parse::<EntryId>().is_ok() =>
+        {
+            raw_id
+                .parse()
+                .ok()
+                .zip(id.parse().ok())
+                .map(|(session, entry)| Settle::ForgetEntryDotted(session, entry))
+        }
+        "forget"
+            if raw_id != id
+                && is_numeric_prefixed_session_prefix(raw_id)
+                && id.parse::<EntryId>().is_err() =>
+        {
+            raw_id.parse().ok().map(Settle::ForgetSession)
+        }
         _ => id.parse::<EntryId>().ok().map(|id| {
             if verb == "retire" {
                 Settle::Retire(id)
@@ -540,20 +565,38 @@ fn parse(line: u32, said: &str) -> Option<Parsed> {
 
 /// The session a forget names: `s-<n>` (no leading zero), a provider
 /// session id in UUID form, or a prefix of one (at least
-/// [`crate::session::MIN_ID_PREFIX`] characters, as a table prints it). A UUID or
-/// its prefix is read as a session before an entry id, which it could
-/// otherwise swallow when its last group is all digits. The store resolves a
-/// prefix, refusing an ambiguous one. Anything else is an entry id or
-/// nothing.
+/// [`crate::session::MIN_ID_PREFIX`] characters, as a table prints it). A UUID
+/// or its prefix is read as a session before an entry id, which it could
+/// otherwise swallow when its last group is all digits. Numeric-prefixed
+/// provider ids also need a prefix after `s-<n>`; preserve entry ids when the
+/// same text has their shape. The store resolves a prefix, refusing an
+/// ambiguous one. Anything else is an entry id or nothing.
 fn session_id(id: &str) -> Option<SessionId> {
     let numbered = id.strip_prefix("s-").is_some_and(|numbered| {
         !numbered.is_empty()
             && !numbered.starts_with('0')
             && numbered.bytes().all(|byte| byte.is_ascii_digit())
     });
-    (numbered || is_uuid_prefix(id))
+    (numbered || is_numeric_prefixed_session_prefix(id) || is_uuid_prefix(id))
         .then(|| id.parse().ok())
         .flatten()
+}
+
+/// Whether `id` extends a numeric `s-<n>` alias as a provider-id prefix.
+/// Entry-shaped ids keep their existing meaning when the two grammars overlap.
+fn is_numeric_prefixed_session_prefix(id: &str) -> bool {
+    if id.parse::<EntryId>().is_ok() {
+        return false;
+    }
+    let Some(rest) = id.strip_prefix("s-") else {
+        return false;
+    };
+    let digits_len = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits_len == 0 {
+        return false;
+    }
+    let digits = &rest[..digits_len];
+    !rest[digits_len..].is_empty() || digits.parse::<u64>().is_err()
 }
 
 /// Whether `id` is a UUID, whole or cut anywhere after its first

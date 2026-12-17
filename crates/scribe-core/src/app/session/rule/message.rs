@@ -22,11 +22,21 @@ pub fn window(
     transcript: &[transcript::Message],
     claims: &[PassClaim],
 ) -> Vec<NewMessage> {
-    let line = |uuid: &str| transcript.iter().find(|message| message.uuid == uuid);
+    let line = |uuid: &str| {
+        transcript
+            .iter()
+            .enumerate()
+            .find(|(_, message)| message.uuid == uuid)
+    };
     let mut kept: Vec<NewMessage> = window
         .iter()
         .filter(|message| message.role == Speaker::User)
-        .filter_map(|message| typed_turn(session, line(&message.uuid)?, &message.text))
+        .filter_map(|message| {
+            let (position, source) = line(&message.uuid)?;
+            let mut kept = typed_turn(session, source, &message.text)?;
+            kept.source_order = i64::try_from(position).ok();
+            Some(kept)
+        })
         .collect();
     for claim in claims {
         let candidate = &claim.candidate;
@@ -39,7 +49,9 @@ pub fn window(
         if kept.iter().any(|message| message.message == uuid) {
             continue;
         }
-        let Some(other_message) = line(uuid) else {
+        let Some((position, other_message)) =
+            line(uuid).filter(|(_, source)| source.role == Speaker::Assistant)
+        else {
             continue;
         };
         let text = other_message.text().trim().to_owned();
@@ -49,6 +61,7 @@ pub fn window(
                 message: uuid.to_owned(),
                 role: Speaker::Assistant,
                 at: other_message.at,
+                source_order: i64::try_from(position).ok(),
                 text,
             });
         }

@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-12
+updated_date: 2026-12-14
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
@@ -152,14 +152,17 @@ prints `scribe: <n> proposals to review — scribe proposal list` as a
 counting action entries left unpicked for over an hour
 ([§4.6](#46-action-tags)), and, when this session is not opted in and a
 session in the same project was recorded within the last day, adds
-`scribe: this may continue <id> (recorded) — type /scribe on --from <id> to keep recording`
-([§5.4](#54-session-links), [§7](#7-consistency-routine)). It prints nothing
+`scribe: this may continue <selector> "<title>" (<role>, <group>) (recorded) — type /scribe on --from <selector> to keep recording`
+for one record, or a header and one line per choice (six at most, then an overflow line) for several,
+ordered by the starting session's own seat, then role, then recency; an untitled record reads `(untitled)`
+([§5.4](#54-session-links), [§7](#7-consistency-routine); [output contract](./specs/output-contract.md#hook-replies)). It prints nothing
 otherwise. Restoring a continue handoff (§16.7) and inheriting a group seat across a clear (§17) are the hook’s write paths. It does not create `config.toml`
 ([§3](#3-storage)).
-(Proposed, not built: it also gives the agent the memory page as
-`additionalContext` in interactive sessions,
-[§13.6](#136-reading-back). Recurring dates computed into its `now` part,
-[§13.14](#1314-recurring-dates), are parked.)
+In interactive Claude Code sessions (`cli` or `claude-desktop`), `SessionStart`
+gives the agent the brief as `additionalContext`; its top block is the memory
+page ([§15.4](#154-the-brief-one-session-start-page)). This is shipped
+(ORB-26642). Recurring dates computed into the page's `now` part remain parked
+([§13.14](#1314-recurring-dates)).
 
 Explicit entry writes reach the binary through the hooks or the CLI
 ([§1.1](#11-the-cli-agent-surface)). Orbit jobs can also write inferred
@@ -287,12 +290,19 @@ Rules every verb keeps:
   and stored references keep the full provider id. A terminal `session list`
   table prints an id as its shortest prefix that no other session in the store
   shares, at least eight characters (`ShortIds`), so a printed prefix is
-  accepted back. When a group is shown in a terminal table, its seat ids also
+  accepted back. A prefix that parses as `s-<n>` extends past the numeric
+  form (or to the whole id), since row numbers take precedence over prefixes.
+  When a group is shown in a terminal table, its seat ids also
   count when a unique prefix is needed, even when they are not cataloged.
   Piped output, the session-start brief and `group show` print the stable
   `s-<n>` alias when a sessions row exists, otherwise the shortest unique
   prefix of at least eight characters (`ShortIds`), counting stored sessions,
-  group seats and local transcripts. These forms are accepted back. `--json`
+  group seats and local transcripts. A unique prefix that parses as a numeric
+  alias (`s-<n>`) is extended until it no longer parses as an alias, or the
+  full provider id is reached, because row numbers resolve before prefixes.
+  An alias that is another known id's
+  literal id is not printed (an exact id outranks `s-<n>`), so that session
+  prints as its prefix. These forms are accepted back. `--json`
   retains full provider ids. This supersedes the earlier STD-01@2 §R15 reading
   for piped session ids: Daniel chose “Yes, s-<n> alias for open-item-7”.
 
@@ -1162,7 +1172,9 @@ tag it asks first. Three guards sit in the CLI and store:
 **The read surface.** An intake reads `entry list --tag <tag> --after
 <cursor> --json`: `--after` is an RFC 3339 instant, strictly after; the
 window is left out unless `--window` is given (`window_turns` always says
-its size). Results are newest first. An intake consumes all matches, including
+its size). `entry show <id> --window` prints the turns in every output mode,
+plain and table alike; an entry with none says so rather than printing
+nothing. Results are newest first. An intake consumes all matches, including
 all records at a shared timestamp, before advancing its cursor; a truncated
 `--limit` result cannot safely advance it. Each action entry's `action` object reports its age, cancel
 window and pickups. `ask` leaves action entries out unless the question's
@@ -1284,7 +1296,9 @@ disabled for each host to review. Once enabled with `orbit routine enable`,
 it runs every 5 minutes (`*/5 * * * *`) through the `scribe-session-pass`
 Orbit job. The job takes at most five due sessions per run, including
 sessions discovered by the [catch-up scan](#1932-session-pass-scribe-session-pass-job-and-routine).
-Each model activity has a 120-second budget. Daniel reversed the manual-only choice on
+Each model activity attempt has a 300-second budget, and a window whose first
+attempt times out is tried once more on the crew pool's other crew before the
+session backs off ([decision](./4_decisions.md#session-windows-get-300-second-attempts-and-one-alternate-crew-retry)). Daniel reversed the manual-only choice on
 2026-11-10: "perhaps routine was not a bad idea then? let's add that back"
 ([4_decisions.md](./4_decisions.md#consecutive-windows-and-bounded-retries-keep-session-passes-cheap)).
 Failures delay automatic retries by 5, 10, 20, 40, then at most 60 minutes.
@@ -1805,12 +1819,18 @@ turns, each cut to 300 characters.
 Project. Most sessions start from the constellation root (463 of 947
 transcripts on the Mac), so the cwd alone does not say which project a
 session was about. `project_mentions` counts, per configured project, how
-many times the transcript's text mentions any of that project's
+many times the transcript mentions any of that project's
 `[projects.<slug>] paths` (for example `codebases/orbit`,
-`codebases/scribe`, `constellation-site`), and `project` is the slug with
-the highest count, else the cwd's slug, as today. `--project` filters on
-that attribution. The paths are Daniel's config; scribe knows no project
-names of its own.
+`codebases/scribe`, `constellation-site`). `project` is the slug with the
+highest count, else the cwd's slug, as today; `--project` filters on that
+attribution. For a Codex rollout over 64 MiB, mentions are counted only in
+the retained `session_meta` and `response_item` records: a path mentioned
+only in discarded tool output contributes zero. Project selection and
+`--project` filtering for that rollout use those retained-record counts, with
+`project` falling back to the cwd's slug when they are all zero. See [Codex
+integration](#codex-integration-and-portable-skill) for the oversized-rollout
+read contract. The paths are Daniel's config; scribe knows no project names
+of its own.
 
 **Cataloging: `scribe session catalog <id>`.** `scribe session catalog <id>
 --author <name> [--project <slug>]` switches the named session on as a
@@ -1934,6 +1954,13 @@ are built in S12.
   1.0×, like session units. A hit labels an agent entry `agent note
   (<name>)`, never `Daniel`.
 
+### Retained evidence and context
+
+`scribe message list` and `scribe message show` inspect retained evidence.
+`scribe context` ranks sources and `scribe context inventory` measures the
+retained sample. These reads share catalog eligibility and leave
+search independent. Only `context rebuild --layer anchors` writes the derived index. See the [catalog design](../context-catalog/2_design.md#41-enumerate-and-inspect).
+
 ### 6.8 `scribe search`
 
 `scribe search "<terms>" [--kind entry|session|message|memory] [--tag <tag>]
@@ -2030,11 +2057,18 @@ settleable.
 
 Daniel sees open proposals at session start (the `SessionStart` hook returns
 `scribe: 3 proposals to review — scribe proposal list`). The same hook adds
-one further line when the session starting is not opted in and an active
+a continuation block when the session starting is not opted in and an active
 session in that working directory's project was recorded within the last
-day: `scribe: this may continue <id> (recorded) — type /scribe on --from <id> to keep recording`,
-when there is one possible record. With several it names their ids. This reminder does not write the link
-([§5.4](#54-session-links)). There is no such line when this session is
+day. With one possible record the block is one line:
+`scribe: this may continue <selector> "<title>" (<role>, <group>) (recorded) — type /scribe on --from <selector> to keep recording`.
+With several it is a header and one line per choice, six at most, then `scribe session list` for the rest.
+Each line gives the selector `/scribe on --from` resolves (`s-<n>` unless another record's literal id is that `s-<n>`, else a unique id prefix of at least
+eight characters; the full provider id when the short selector resolves elsewhere) and the record's title,
+quoted, or `(untitled)` unquoted. When a seat chain holds the
+session, its historical role (else its historical seat name) and group follow; the label stays when the candidate was replaced on its seat and when its group is closed. Ranking needs the starting session to hold a current open seat: that open group seat sorts
+first (`same seat`), then a choice with the same seat role (`same role`), then the rest by recency. The
+exact lines are in [the output contract](./specs/output-contract.md#hook-replies). This reminder does not
+write the link ([§5.4](#54-session-links)). There is no such block when this session is
 already opted in (its switch is on, or it already has a record), when no
 active record in the project was updated that recently, or when the
 sessions cannot be read; a read error is logged and the session still
@@ -2137,10 +2171,77 @@ crew in its output; the job passes that crew to the activity as `crew`. A key
 that is unset or blank falls back to its default in the table below in the
 prepare tool.
 
+`session_distill_crews` is an optional weighted pool for window distillation,
+written as Orbit writes crew pools: bare names drawn with equal weight
+(`["haiku", "luna"]`) or `name:weight` entries (`["haiku:50", "luna:50"]`),
+not mixed; weights 0 to 1,000,000, at least one positive, unique names, at most
+16 entries. Prepare draws each window's crew deterministically from the
+window's sealed basis, so the same window always draws the same crew, and names
+a second crew with a positive weight from the rest of the pool as
+`session_distill_alternate_crew`, or `null` when the pool leaves a single
+eligible crew (for example `["haiku:1", "luna:0"]`, whose zero weight is never
+drawn). Zero-weight entries are never drawn for either crew. An empty or absent
+pool keeps the single `session_distill_crew` (installed single-crew settings
+keep working) and names no alternate; a malformed pool is refused as
+`not_configured` before any window is prepared. The alternate retry runs in the
+pass and catalog jobs only; the rebuild job draws its crew from the same pool
+but names no alternate and has no failover step. The window's correction retry
+runs on the crew whose answer apply used (`answered_by`).
+
+**Provider-bound session crews** ([ORB-37507]; [decision](4_decisions.md#session-windows-stay-with-their-transcripts-provider)).
+`session_provider_only`, true by default, binds every model call of a session
+window (distillation, header compression and the correction) to the crew named
+for the provider that wrote its transcript: `session_claude_code_crew`
+(default `haiku`), `session_codex_crew` (default `luna`) or
+`session_antigravity_crew` (empty by default). The provider is the stored one:
+the switch sealed into a pass or catalog window's basis, or the session
+record's provider for a rebuild, never the routine's default provider or the
+caller's input, so a queue holding several providers' sessions routes each
+window apart. While it is on:
+
+- prepare returns the bound crew as both `session_distill_crew` and
+  `session_header_crew`, and `session_distill_alternate_crew` `null`;
+  `session_distill_crew`, `session_distill_crews` and `session_header_crew`
+  are not read;
+- `scribe.session-pass-failover` always returns `retry` `false`, `crew`
+  `null`, so a timed-out window backs off instead of trying another crew;
+- `scribe.session-pass-apply` refuses, as `invalid_input` and before it
+  writes, an alternate answer or crew, a blank or missing first crew, a first
+  or header crew other than the window's bound crew, and a basis prepared
+  unbound, so the correction (which runs on `answered_by`) stays with the
+  provider and never falls back to Orbit's run crew;
+- the window's capture exclusions (the already-recorded statements and the
+  `write` tags' recorded entries the model is asked to leave out) keep only
+  entries and candidates recorded through the window's own provider; the
+  store's lexical duplicate check still sees every entry, so the cost is an
+  occasional reworded duplicate across providers;
+- the automatic pass skips the sessions of a provider with no crew: they stay
+  due, count as `remaining`, record no failure and hold back no other session,
+  and run once the crew is set. A named session, a catalog or a rebuild of such
+  a provider is refused as `not_configured` before any model call, as is a
+  window that names no provider; one crew named for two providers, or a
+  non-boolean switch, refuses every session step; a model-free step names the
+  empty crew and is never refused for a missing one;
+- `scribe.group-close-prepare`, `scribe.portrait-prepare` and
+  `scribe.memory-refresh-prepare` answer `not_configured` before reading the
+  store, since each request carries several sessions' verbatim text to one
+  model. Capture, the catalog and rebuild switches, the consistency scan and
+  the apply tools run as before.
+
+Scribe binds crew names only. Orbit resolves an explicit activity crew to a
+provider without checking which provider it is, so a crew remapped in Orbit to
+another provider still runs until Orbit checks it ([ORB-37945]). An older
+`scribe` binary ignores the setting and routes by the unbound crew settings:
+upgrade the binary before the plugin. A window's request still carries the
+titles and summaries of linked sessions, the store's topic and term names and
+the titles of open `now` memory items, which are model-derived and may come
+from another provider's sessions; no other session's transcript text or
+recorded statement is sent. `false` restores the unbound routing below.
+
 | Use | Plugin config key | Default | Job and activity | Activity limit |
 |---|---|---|---|---|
-| Session window distillation (`session pass`, `session catalog`, `session rebuild`) | `session_distill_crew` | `haiku` | `scribe-session-pass`, `scribe-session-catalog`, `scribe-session-rebuild`: `scribe_session_distill` | 120 s wall clock per attempt; the job step allows 300 s |
-| Session header compression (the same three jobs) | `session_header_crew` | `haiku` | `scribe_session_header_compress` | 120 s wall clock; step 300 s |
+| Session window distillation (`session pass`, `session catalog`, `session rebuild`) | `session_distill_crew`, or the `session_distill_crews` pool when set | `haiku` (pool `[]`) | `scribe-session-pass`, `scribe-session-catalog`, `scribe-session-rebuild`: `scribe_session_distill` | 300 s wall clock per attempt; the job step allows 360 s |
+| Session header compression (the same three jobs) | `session_header_crew` | `haiku` | `scribe_session_header_compress` | 300 s wall clock; step 360 s |
 | Memory profile refresh (`memory refresh`) | `profile_refresh_crew` | `haiku` | `scribe-memory-refresh`: `scribe_profile_refresh` (and `refresh_retry`) | 120 s wall clock; step 300 s |
 | Group close summary | `group_summary_crew` | `haiku` | `scribe-group-close`: `scribe_group_summarize` | 120 s wall clock; step 300 s |
 | Portrait read ([portrait design](../portrait/2_design.md)) | `portrait_crew` | `sonnet` | `scribe-portrait`: `scribe_portrait_read` (and `read_retry`) | 600 s wall clock; step 600 s |
@@ -2257,12 +2358,16 @@ none.
   bounds the cost, but an old unrelated pair can keep a newer one waiting.
 - **Passes can span runs.** Each job starts at most 25 iterations. A
   90-second loop budget gates the start of each iteration so a window can
-  finish its two 120-second activity attempts within the routine timeout.
+  finish its first, alternate-crew and correction attempts (300 s each,
+  360 s steps) within the routine's 35-minute timeout.
   Eligible sessions and unprocessed windows wait for the next run.
 - **Cataloging requires host opt-in.** The routine ships disabled. Enable
   it on the host or run `orbit run job scribe-session-pass`. Automatic
   retries can wait up to an hour. A job input explicitly naming sessions
-  bypasses backoff. `scribe session list` shows which sessions are due.
+  bypasses backoff. `scribe session list` shows which sessions are due, and the
+  `session list` JSON plus the `session show` detail report a failing session's
+  failure count, last error code and retry time (the human `session list` table
+  carries no failure fields).
 - **A guessed referent is still an entry.** When Haiku fails, the fallback
   records the previous assistant message; the echo says so, but an
   unattended guess stays until Daniel retires it with `#scribe retire`.
@@ -6436,6 +6541,9 @@ with phase 4):
   using `s-<n>`, the full provider id or a unique prefix of it of at least
   four characters (the form a table prints). An ambiguous prefix is refused
   `id_ambiguous` and erases nothing; the echo names the full id erased. A
+  trailing dot is tried as part of a session selector first; only when it
+  matches no session is it treated as sentence punctuation. An ambiguous
+  dotted prefix is refused without falling back to the shorter selector.
   UUID or a prefix cut at a group boundary reads as a session, not an entry
   id, even when its last group is all digits. The existing typed-turn gate
   excludes peer, scheduled and harness content; a whole line pasted into
@@ -7981,8 +8089,10 @@ The `scribe-session-pass` routine (`*/5 * * * *`, seeded `enabled: false`, `poli
      - When there are more than 64 candidates, prepare saves the last checked short session number and the next run continues after it, wrapping around. A missing or unreadable transcript produces a warning with its session id and code and does not qualify. Each Claude or Codex batch lists the transcripts in one walk: a session id named by several transcripts is skipped as ambiguous without blocking the others, and a listing failure (a read error or the 100,000-entry cap) skips that provider with one warning instead of repeating the walk for each candidate. Across hook-marked and discovered sessions, the least recently recorded goes first, using switch-on time before the first record and the session id to break ties. A growing live session moves back after making progress. The model-free `session pass` CLI previews this selection without advancing the scan position. [Decision](4_decisions.md#session-passes-catch-up-after-hooks-miss-turns).
      - **Model-free short-circuits**: a hook-marked or named session with no transcript or messages yet can still return `waiting`, and one with nothing after `scribed_through` can settle as `unchanged` or finalize. A catch-up hit must still contain new conversation on the normal full read before it starts an `agent_loop`. The probe does not set the due flag.
      - Otherwise returns `{done: false, needs_model: true, basis, window_request, cursor}`. The basis records the session id, control switch, record revision, window endpoint, transcript digest and the stems of the `now` items the request listed (§15.5): apply keeps only those, so a close may name only an item the model was shown, and an item another session added since prepare is not closable by that answer. The cursor carries admission, remaining claim and memory slots, and a catalog run's selection (author and project). Both are sealed: prepare refuses a continuation whose cursor no longer matches its seal, names more sessions than the selection admits, or is paired with a `catalog` selection other than the one the cursor carries (and re-checks a catalog run's author, single named session and catalog switch on every continuation). The failure tool refuses a changed basis. When apply proceeds with a basis, it refuses a changed basis and checks that the basis matches its cursor. When apply reaches basis validation, it and the failure tool refuse a basis an earlier scribe sealed before listing the `now` items as `invalid_input` with `the prepared basis came from an earlier scribe version; run prepare again for this session`; such a basis carries no list a close could be checked against, so it is never accepted. On a final retry with `previous_status` of `retry_header` or `retry_window`, it recomputes the first answer's result and refuses a status mismatch as `invalid_input`. A repair carry with `previous_status` of `idle`, `written` or `failed` returns `idle` with the checked cursor before matching the basis to that cursor; it can carry an advanced cursor and does not require the first answer. The failure tool takes neither a cursor nor a previous status, so it checks the basis alone.
-   - **`distill`** dispatches `scribe_session_distill` only when `needs_model` is true and collects its `SessionAnswer`. The job uses fan-in to carry structured outputs and to reach the failure tool when a provider step fails. A fan-in holds the activity's step output, which is the answer beside Orbit's own record of the invocation (`provider`, `argv_redacted`, `exit_code`, `final_message` and the like); `response_result_fields` names the keys that are the model's. Every apply tool that takes an activity output (`session-pass-apply`, `session-rebuild-apply`, `memory-refresh-apply`) keeps those keys and parses only them, so `SessionAnswer`, `SessionHeader` and `ProfileAnswer` still refuse a field the model itself adds. An output without the list is the answer as it stands (the CLI's `pass-apply`).
-   - **`apply` (`plugin.tool_call`: `scribe.session-pass-apply`)**: a model-free iteration carries its cursor forward. With an answer:
+   - **`distill`** dispatches `scribe_session_distill` on prepare's `session_distill_crew` only when `needs_model` is true and collects its `SessionAnswer`. The job uses fan-in to carry structured outputs and to reach the failure tool when a provider step fails. A fan-in holds the activity's step output, which is the answer beside Orbit's own record of the invocation (`provider`, `argv_redacted`, `exit_code`, `final_message` and the like); `response_result_fields` names the keys that are the model's. Every apply tool that takes an activity output (`session-pass-apply`, `session-rebuild-apply`, `memory-refresh-apply`) keeps those keys and parses only them, so `SessionAnswer`, `SessionHeader` and `ProfileAnswer` still refuse a field the model itself adds. An output without the list is the answer as it stands (the CLI's `pass-apply`).
+   - **`failover` (`plugin.tool_call`: `scribe.session-pass-failover`, read-only)** always runs and decides from `distill`'s worker errors and prepare's `session_distill_alternate_crew` whether to try the window once more: `{retry: true, crew, error_code: "model_timeout"}` only when the first attempt failed with a wall-clock timeout and the pool named an alternate crew. Any other failure, or no alternate, returns `retry: false`.
+   - **`distill_alternate`** dispatches `scribe_session_distill` on that alternate crew with the same window (same `window_request`, same sealed basis) when `failover` says retry. The alternate answer can commit the window only through the same apply and the same basis check, so a late duplicate of either attempt is refused as `record_changed` and a window commits at most once.
+   - **`apply` (`plugin.tool_call`: `scribe.session-pass-apply`)**: a model-free iteration carries its cursor forward. It takes `answer`, `alternate_answer`, `crew`, `alternate_crew` and, on the carry, `header_crew` (the configured `session_header_crew`, which the `header` attempt reports), checks the first answer when there is one and the alternate otherwise, and returns `answered_by` (the crew whose answer it checked) and `attempts`: one `{stage, crew, provider, duration_ms, outcome}` per model attempt (`first`, `alternate`, `correction` or `header`), so each crew's latency and completion are separate in the run record. With an answer:
      - Runs `pass::check` against the re-read transcript slice up to `window_end_uuid` and the `window_request`.
      - **Valid**: validates candidates, memory elements, redaction, `current.updated == expected_updated`, and sealed segments; commits `write_pass_window` (and `control::settle` when `last_window` is `true`); admits `session pass` audit items; returns `{status: "written", ...}`. Intermediate catch-up windows advance the cursor without setting `due`. Hook-marked and named passes keep their existing checkpoint behavior.
      - **Header-only budget overrun**: returns `{status: "retry_header", header_request}` without touching `scribe.db`.
@@ -7991,7 +8101,7 @@ The `scribe-session-pass` routine (`*/5 * * * *`, seeded `enabled: false`, `poli
    - **Targeted retry (`when` on `retry_header` / `retry_window`)**:
      - `compress` (`when: "{{ steps.apply.output.status }} == retry_header"`, `agent_loop`: `scribe_session_header_compress`) or `distill_retry` (`when: "{{ steps.apply.output.status }} == retry_window"`, `agent_loop`: `scribe_session_distill` with `correction`).
      - `apply_retry` carries the cursor or checks the targeted retry through `scribe.session-pass-apply` with `repair: true`: validates the retried answer, applies deterministic `pass::repair` if only repairable bounds/start misses remain, and commits. If still invalid, it records backoff, audits the failure code, and returns `{status: "failed", error_code}`.
-2. **Failure / interruption handling**: if an `agent_loop` step fails (provider timeout or capacity error), a fallback deterministic activity calls `scribe.session-pass-fail` with the fan-in's worker `errors` to record backoff against the active basis and report the failure with its code (`model_timeout` for a wall-clock timeout, `model_unavailable` for a provider unavailable, capacity or limit marker, else `model_failed`). `apply` without an answer then moves the cursor to the next session, so one provider failure does not end the run. Interrupted passes retain their committed windows, and future catch-up scans use the advanced cursor. Every deterministic step and activity worker sets `timeout_seconds`.
+2. **Failure / interruption handling**: if the window's model attempts all fail (provider timeout or capacity error, including a timed-out alternate), a fallback deterministic step calls `scribe.session-pass-fail` with both fan-ins' worker `errors` and both crews to record backoff against the active basis and report the failure with its code (`model_timeout` for a wall-clock timeout, `model_unavailable` for a provider unavailable, capacity or limit marker, else `model_failed`; the last attempt's error decides). Its output is `{pass, attempts}`: one `{stage, crew, provider, duration_ms, outcome}` per failed model attempt and the pass's `retry_after`; unlike apply it reports no `answered_by`. Every failure (here, in apply or in prepare) also stores the session's last error code and time (`pass_failures`), which the `session list` JSON and the `session show` detail report as `failures`, `last_error`, `last_failed` and `retry_after` (the human `session list` table carries no failure fields). When due sessions wait out their backoff, the model-free `scribe session pass` preview names up to five with their code, failure count and retry time. The job itself still completes so one session's failure never stops the others; a failure is visible in the pass output, the session status and the preview, not as a failed run. `apply` without an answer then moves the cursor to the next session, so one provider failure does not end the run. Interrupted passes retain their committed windows, and future catch-up scans use the advanced cursor. Every deterministic step and activity worker sets `timeout_seconds`.
 
 #### 19.3.3 `session catalog` (`scribe-session-catalog` job and CLI switch)
 
@@ -8002,7 +8112,7 @@ The `scribe-session-pass` routine (`*/5 * * * *`, seeded `enabled: false`, `poli
 - **Orbit job `scribe-session-catalog` (`input: {session, author, project?, provider?}`, `max_active_runs: 1`)**:
   - Starts with `begin` (`plugin.tool_call`: `scribe.session-catalog-begin`, idempotent when resuming a catalog switch), then runs the same `loop` (`prepare` -> `scribe_session_distill` -> `apply` with optional header/window retry) in catalog mode (`origin: catalog`, no 5-session cap, `ended` from the 24-hour rule -> `CatalogFinal` on the last window).
 
-As built ([ORB-28143]): `scribe session catalog` keeps its checks (author, transcript resolution, `session_forgotten`, `session_cataloged`, provenance, redactor) and writes the switch in one audited step, then prints the job command; it starts no model. The printed input omits `provider` for Claude Code and includes the selected provider for any other provider the CLI catalogs. The job's `begin` step runs the same `catalog::begin`, so it writes the switch or resumes one a failed or interrupted catalog left, and writes a `session catalog` success line only when it wrote the switch. The loop reuses `scribe.session-pass-prepare`, `-apply` and `-fail`: prepare's `catalog: {author, project?}` selects catalog mode, which takes exactly the one named session, requires its switch to carry `cataloged_by`, applies no 50-second start cutoff, and seals the selection into the basis. Apply and fail read the mode from the sealed basis, use `--project` for the first record as the in-process catalog did, and audit under `session catalog` with the author; their lines keep their own targets (the session, and each closure and entry a window persisted). A failed window records `control::fail` as the pass does; running the job again resumes from the switch.
+As built ([ORB-28143]): `scribe session catalog` keeps its checks (author, transcript resolution, `session_forgotten`, `session_cataloged`, provenance, redactor) and writes the switch in one audited step, then prints the job command; it starts no model. The printed input omits `provider` for Claude Code and includes the selected provider for any other provider the CLI catalogs. The job's `begin` step runs the same `catalog::begin`, so it writes the switch or resumes one a failed or interrupted catalog left, and writes a `session catalog` success line only when it wrote the switch. The loop reuses `scribe.session-pass-prepare`, `-failover`, `-apply` and `-fail`, including the alternate-crew retry after a timeout: prepare's `catalog: {author, project?}` selects catalog mode, which takes exactly the one named session, requires its switch to carry `cataloged_by`, applies no 50-second start cutoff, and seals the selection into the basis. Apply and fail read the mode from the sealed basis, use `--project` for the first record as the in-process catalog did, and audit under `session catalog` with the author; their lines keep their own targets (the session, and each closure and entry a window persisted). A failed window records `control::fail` as the pass does; running the job again resumes from the switch.
 
 #### 19.3.4 `session rebuild` (`scribe-session-rebuild` job)
 
@@ -8011,7 +8121,7 @@ As built ([ORB-28143]): `scribe session catalog` keeps its checks (author, trans
 1. **`prepare` loop (`plugin.tool_call`: `scribe.session-rebuild-prepare`)**:
    - Enforces `confirm: true` (`confirm_required`) and `!session_busy` (`on && due`), checks transcript provenance, reads or resumes the private rebuild checkpoint (`rebuild_checkpoint` in `scribe.db`), captures `expected_updated` from the visible record, and emits the next window (`memory: false`, `candidate_limit: 0`, `write_limit: 0`, `origin: rebuild`) — or `{ready_to_finish: true, expected_updated}` once `offset == conversation.len()`.
 2. **`distill` -> `apply` (`plugin.tool_call`: `scribe.session-rebuild-apply`)**:
-   - Runs `scribe_session_distill` (plus optional 1-round retry and `pass::repair`) and commits each window to the rebuild checkpoint without touching the visible record or control switch.
+   - Runs `scribe_session_distill` on the crew prepare draws (plus optional 1-round retry and `pass::repair`; no alternate-crew failover) and commits each window to the rebuild checkpoint without touching the visible record or control switch.
 3. **`finish` (`plugin.tool_call`: `scribe.session-rebuild-finish`)**:
    - Under one `scribe.db` write transaction, checks `current.updated == expected_updated` and `!session_busy`, preserves `started`, `created`, `links`, `active`, `keep_active`, `active_change`, and `cataloged_by`, stamps `rebuilt_by`, promotes the checkpoint (`put_from_checkpoint`), and audits `session rebuild`.
    - If `current.updated` advanced while the job was running, `finish` returns `{finished: false, next_expected}` so the outer loop folds in the newer messages and tries `finish` again — preserving the current `rebuild.rs` race guarantee without holding an OS file lock across subprocesses.
@@ -8201,6 +8311,8 @@ Daniel approved §19 on 2026-11-25 with these four answers ("Approve"); its `age
   later similar tasks from broader applicability to other kinds of work,
   evaluated the recorded `f02` and existing fixture datasets, and set the
   pre-change bounded evaluation protocol without modifying `SHIPPED_CAPTURE`.
+- [ORB-37612] — kept Codex rollouts past 64 MiB recorded and passed by
+  streaming the records the rollout parser reads, within fixed bounds.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
@@ -8248,7 +8360,21 @@ apply the hook's silent exclusion. When the identity check fails (a missing,
 unparsable, or mismatched `id`, or a contradictory `session_id` alias), the
 ingestion event instead returns a nonblocking, audited `provenance_failed`
 refusal; unsupported or missing metadata does the same. Descriptor-rooted
-no-follow reads validate the opened file before parsing, bounded at 64 MiB.
+no-follow reads validate the opened file before parsing. A rollout up to
+64 MiB is read whole. A longer one, which hooks refused as "Codex transcript
+exceeds 64 MiB" before [ORB-37612], is streamed from its start one record at a
+time, and only the records the rollout parser reads (`session_meta` and
+`response_item` messages) are kept, unchanged and in order. One record and the
+kept records are each bounded at 64 MiB, so memory does not grow with the
+file. Hooks, checked reads, the catch-up tail probe and the session pass read
+such a rollout like a short one, and the id-only ingestion cursor resumes after
+its last recorded turn. A complete record that is not JSON, a record past
+64 MiB, or kept records past 64 MiB refuse the read with that reason, and the
+cursor stays where it was. A final record with no newline that is not yet JSON
+is one the host is still writing: the read stops before it, and a later hook
+records it. For a rollout read this way, `transcript list` and
+`transcript show` count `bytes` and `project_mentions` over the kept records,
+not the tool output left out. Antigravity logs keep their 64 MiB bound.
 `archived_sessions` remains discoverable for post-archive final passes.
 
 Provider-tagged controls route transcript reads for passes and rebuilds.
@@ -8341,7 +8467,10 @@ A `/scribe` control line (or a blocked reply) answers as an
 `terminationBehavior: "terminate"`, which `agy` shows before any model
 call; markers and settling lines do not terminate, and only their
 agent-facing note is injected as a system message. `/scribe continue`
-restores its handoff as that system message.
+restores its handoff as that system message. Continuation requires any
+existing parent or child switch to belong to Antigravity. A child without a
+switch inherits the parent's on/off state; an existing child switch keeps
+its state. The new continues link retains the Antigravity provider.
 
 `Stop` replays the typed turns after the cursor through the prompt hook,
 then runs the Stop hook. Its marker hand-over becomes
@@ -8352,3 +8481,9 @@ asks for another. `Stop` never prints `injectSteps`, which its parser rejects
 missing transcript, a failed provenance check, a marker echo or a replayed
 control answer) is not printed, and the agent is not asked to continue.
 Cites, group turns and the pass cadence work as under Claude Code.
+
+
+The context catalog's rule-based anchor layer stores derived generations through
+`scribe-store` and extracts references through `scribe-tools`. Use `message list --anchor` and
+`context --expand` to inspect published evidence without model calls. See [the catalog design](../context-catalog/2_design.md)
+for its manifest format, revision checks and deletion contract.

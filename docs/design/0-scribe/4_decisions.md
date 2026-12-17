@@ -2,7 +2,7 @@
 title: scribe — Decisions
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-10
+updated_date: 2026-12-13
 last_validated: 2026-11-02
 status: Draft
 feature: 0-scribe
@@ -1966,6 +1966,10 @@ bound workspace, or the plugin's `task_workspaces`. A failure is logged and
 > the workflow cursor's `start_by` field (`crates/scribe-core/src/app/session/pass/run/workflow.rs`);
 > the unused `RunLimits` type was deleted.
 
+> **Updated (2026-12-13, [ORB-36443]):** The session jobs' model steps are 360 s around
+> 300-second activities and `scribe-session-pass` has `timeout_minutes: 35`; see
+> [Session windows get 300-second attempts and one alternate-crew retry](#session-windows-get-300-second-attempts-and-one-alternate-crew-retry).
+
 ### Context
 
 [2_design.md §1](./2_design.md#1-boundary-and-surfaces) sizes the backend at
@@ -2081,6 +2085,7 @@ continue-handoff path and §17 group seat inheritance across a clear,
 child's `continues` link and inherited switch, and inheriting a group seat
 appends the child to the predecessor's open seat; both audit their writes.
 **Further refined by ORB-27153 and ORB-27176:** An eligible start whose transcript is not yet written records an audited deferred ancestry check; the first unblocked typed prompt once the transcript is readable (or once the session already has a continuation link or seat) consumes it and performs the same restoration and seat inheritance. Blocked `/scribe` prompts and prompts while the transcript is still missing keep the check pending.
+**Refined by ORB-36096:** the same-project reminder shows each choice's title and historical seat role or group, and lists several choices under a header, with an overflow line past six (see Decision).
 **Code anchors:** `crates/scribe-core/src/app/hook/session_start.rs`,
 `crates/scribe-core/src/app/hook/continuation.rs` (the restoration)
 
@@ -2099,12 +2104,18 @@ replies with a message and additional context:
 
 - The message is the open-proposal count (`scribe: N proposals to review`),
   the stuck-action line for action entries with no pickup after an hour, and
-  at most one continuation line. On a start that is not `clear`, that line is
-  the same-project reminder (or the list of possible predecessors when
-  several qualify). In an interactive Claude Code session whose transcript
-  names a cleared predecessor, the restoration gives the line instead: an
-  ambiguity note when several are named, or a failure note when the restore
-  fails.
+  at most one continuation block. On a start that is not `clear`, that block is
+  the same-project reminder: one line for one possible record, or a header with
+  one line per choice (six at most, then an overflow line) for several. Each
+  choice shows its title, or `(untitled)`, and when a seat chain holds it, its
+  historical seat role (else its historical seat name) and group. The label names
+  seat-chain membership, not current occupancy: it stays when the candidate was
+  replaced on its seat and when its group is closed. Ranking needs the starting
+  session to hold a current open seat; that open seat puts same-seat choices
+  first, then same-role ones, then the rest by recency.
+  In an interactive Claude Code session whose transcript names a cleared
+  predecessor, the restoration gives the line instead: an ambiguity note when
+  several are named, or a failure note when the restore fails.
 - The context is a restored continue handoff's body, any group-seat status,
   then, in an interactive session, the brief for this project with its memory
   page. Seat inheritance and ancestry lookup run only for interactive Claude
@@ -5336,7 +5347,7 @@ chat.
 
 **Code anchors:** `crates/scribe-store/src/contract/session.rs` (`set_aliases`); `docs/design/0-scribe/specs/output-contract.md` (group and session ids)
 
-Daniel chose “Yes, s-<n> alias for open-item-7” after asking “can we only show first n letters of the session_id column?”. Piped session ids, the session-start brief and group show use the stable `s-<n>` where a sessions row exists; otherwise they use the shortest unique prefix of at least eight characters. JSON and stored references retain the full provider id. This supersedes our earlier reading of STD-01@2 §R15 for piped session ids: the accepted alias is a complete, stable identifier, and keeps agent output concise.
+Daniel chose “Yes, s-<n> alias for open-item-7” after asking “can we only show first n letters of the session_id column?”. Piped session ids, the session-start brief and group show use the stable `s-<n>` where a sessions row exists; otherwise they use the shortest unique prefix of at least eight characters, extended when it parses as a numeric alias (`s-<n>`) until it no longer parses as an alias, or the full provider id is reached, because row numbers resolve before prefixes. JSON and stored references retain the full provider id. This supersedes our earlier reading of STD-01@2 §R15 for piped session ids: the accepted alias is a complete, stable identifier, and keeps agent output concise.
 
 Alternative: show the first n letters of the provider id, which is what Daniel
 first asked. Not chosen: Daniel accepted the `s-<n>` alias instead.
@@ -5909,6 +5920,19 @@ What stays in scribe, per the cw-kit design:
   directory with a non-empty `-wal` that cannot be recovered read-only, the read
   is refused instead of falling back to `immutable=1` and silently omitting
   committed WAL pages; in a writable directory `immutable=1` is never used.
+- **Sidecar-free snapshot reads for `session list` and `session show` (`cw-sqlite 0.1.1`, `ORB-37013`):**
+  `Store::read_snapshot` uses `cw_sqlite::Db::read_snapshot`, which keeps the
+  strict WAL route under a shared main-file lock when live sidecars exist,
+  copies a writable checkpointed main file into memory under an exclusive
+  SQLite lock when sidecars are absent and `-wal` is empty (creating neither
+  `-wal` nor `-shm` and never assuming a writable database is immutable),
+  refuses an ambiguous non-empty `-wal` without `-shm`, and falls back to
+  `Db::read_strict` on read-only files/filesystems where read-write/exclusive
+  acquisition cannot run. File checks (`cw-fs`) and newer-schema refusal remain
+  enforced on every path.
+  When the directory itself denies writes, use the kit's ordinary `Db::read`
+  from the start. It rechecks directory access and can read a checkpointed
+  copy without sidecars while refusing to discard committed WAL content.
 - **Neutral lock holder and busy classification:** `Error::Locked` from SQLite
   now reports the neutral holder `"another scribe.db connection"` across open,
   migration, checkpoint, and write contention (previously writes said
@@ -6523,6 +6547,7 @@ binaries have to be proved equal to the release assets.
 - [ORB-33350] — recorded scribe's format-2 Canon profile, the `STD-07@20` decline, `STD-08@4` and `STD-09@6` adoption, and reconciled `canon.toml` deviations.
 - [ORB-34213] — resolved the `STD-09@6` documentation conformance debt (`§R8`, `§R16`, `§R17`, `§R21`, `§R23`, `§R25`, `§R26`, `§R29`, and `§R15` for all covered root and `docs/` files), leaving only `CHANGELOG.md`'s `§R15` debt for release preparation.
 - [ORB-34214] — cleared the deferred `STD-12@4 §R2` and `STD-12@9 §R3`–`§R5` debt: `clippy::min_ident_chars` with no allowed names, ruff and shfmt in `make fmt-check`, and `scripts/check-script-style.py` in `make structure`.
+- [ORB-36443] — gave session windows 300-second attempts with one alternate-crew retry, the `session_distill_crews` pool, the `session-pass-failover` tool, per-attempt reporting and the `pass_failures` failure visibility.
 
 > Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
 
@@ -6714,7 +6739,7 @@ exception; the socket ban and the `std::net` lints stay as they are.
 - **One boundary.** The update app owns a port, `flow::Children`, with three
   operations. Its one production adapter, `apps/update/child.rs` in
   scribe-core, runs exactly three fixed argument shapes and never a shell:
-  `curl <fixed flags> <url>`, `npm install -g @orbit-tools/scribe@<version>`,
+  `curl <fixed flags> <url>`, `npm install -g --offline --no-audit <verified-archive.tgz>`,
   and `<new binary> --root <root> --provider <p> --json init --target <dir>`.
   The CLI crate runs nothing (STD-02@11 §§R7, R42). `clippy.toml` bans
   `cw_supervise`'s `Run::run`, and one statement-scoped `#[expect]` in
@@ -6737,11 +6762,32 @@ exception; the socket ban and the `std::net` lints stay as they are.
   that tag (STD-03@2 §R27).
 - **Explicit only.** Nothing checks for or installs a release unless the user
   runs `scribe update`; `--check` only reports (STD-05@1 §R20).
+- **Signed list decides trust.** Every release publishes `scribe-checksums.txt`
+  (`sha256sum` lines for `install.sh`, the versioned npm archive and each
+  binary) and a detached RSA
+  PKCS#1 v1.5 signature over it, `scribe-checksums.txt.sig`. `update` fetches
+  both and verifies the signature against one trusted key before it reads any
+  digest, then takes the binary's digest only from that verified list. A
+  signature that does not verify replaces nothing. The trusted key is the
+  compiled `scribe-release-key-1` (`release-signing.pub`). With
+  `SCRIBE_RELEASE_PUBLIC_KEY_FILE` set, `update` trusts the PEM it names for
+  that run instead, but reads the override when an installer-owned or npm-owned
+  installation needs a new release. On that path, a missing
+  `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1` or unreadable
+  key is refused before the checksum list or binary is fetched; without
+  `--version`, latest-release metadata may already have been fetched. `--check`,
+  an already-current install and unowned binaries do not
+  read the override. That is the override `install.sh` honors too; it exists
+  for the offline installer harness and key-transition drills, never a normal
+  install. Releases before
+  the signed list carry none, so `update` refuses them. The per-file
+  `.sha256` sidecar stays published for existing consumers, and `update` does
+  not fetch it.
 - **Provenance decides ownership** (STD-03@2 §R29). `install.sh` writes
   `.scribe-installed.sha256` beside the binary it installs. When that receipt
-  matches the running binary, `update` downloads the binary and its `.sha256`
-  sidecar into memory, checks the SHA-256 in-process, stages a `0755` file
-  beside the executable, renames it over, and rewrites the receipt. A binary
+  matches the running binary, `update` downloads the binary into memory, checks
+  it against the verified signed list, stages a `0755` file beside the
+  executable, renames it over, and rewrites the receipt. A binary
   inside an `@orbit-tools/scribe` package (its `package.json` names the
   package) is npm's: `update` runs npm and never writes the file, then
   requires the manifest to name the release and the binary's digest to have
@@ -7497,3 +7543,147 @@ existing decision anchor, `kind`, and `scope`.
   preparation compiles `CHANGELOG.md`; [ORB-34214] cleared the `STD-12` debt
   entries, and `canon status` will flag any debt whose `until` target closes
   without removing the entry from `canon.toml`.
+
+## Session windows get 300-second attempts and one alternate-crew retry
+
+**Recorded:** 2026-12-13 · [ORB-36443] · **Overridable by Daniel**
+**Code anchors:** `plugin/.orbit-plugin/jobs/session_pass.yaml` (`failover`, `distill_alternate`); `crates/scribe-core/src/app/session/pass/run/workflow.rs::failover`; `crates/scribe-core/src/app/session/pass/run/workflow/crew.rs::CrewPool`; `crates/scribe-store/src/driver/sqlite/schema/session.rs` (V25 `pass_failures`)
+**Principles:** accuracy over speed and cost: keep the model and effort, give the attempt time.
+
+### Context
+
+On mac-mini-1, `distill_window` attempts ran past the 120-second activity
+wall clock. One due session reached ten consecutive failures with an
+unchanged cursor and a 60-minute backoff, while each run reported success:
+the fallback recorded the failure, but nothing an operator reads showed the
+error or the retry time. Daniel chose accuracy over speed and cost: keep
+`xhigh` effort and full extraction, trial a 300-second activity timeout, and
+split distillation evenly between Haiku and Luna, both at `xhigh`, retrying a
+timed-out window once on the other model before backing off.
+
+### Decision
+
+- Session distillation and header compression activities get 300 s of wall
+  clock per attempt; their job steps allow 360 s. The pass and catalog loops
+  hold at most a first attempt, one alternate attempt and one correction or
+  header attempt per window, and `scribe-session-pass` has
+  `timeout_minutes: 35` (90 s gate plus a 31-minute worst-case window). A
+  conformance test keeps these budgets nested.
+- A new `session_distill_crews` plugin setting takes an Orbit-style weighted
+  pool. Prepare draws each window's crew from its sealed basis and names a
+  different alternate. The source default is `[]`, which keeps the single
+  `session_distill_crew`, so an installed single-crew setting is unchanged.
+  The intended Mac setting is `["haiku:50", "luna:50"]`.
+- A read-only `session-pass-failover` tool retries the same window once on
+  the alternate crew only after a wall-clock timeout, when the pool names an
+  alternate crew with a positive weight. A pool with a single eligible crew
+  (for example `["haiku:1", "luna:0"]`, whose zero weight is never drawn)
+  names no alternate, and other failures back off as before. Both attempts
+  share one basis, so the window commits at most once and a late duplicate is
+  refused as `record_changed`. The pass and catalog jobs retry this way; the
+  rebuild job draws its crew from the same pool but has no failover step.
+- Apply reports `attempts` (stage, crew, provider, duration and outcome per
+  model attempt) and `answered_by` (the crew whose answer it checked, or
+  `null`), so each crew's latency and completion are measured separately. Fail
+  reports `{pass, attempts}` with the same attempt shape and no `answered_by`.
+  Every failure stores the session's last error code and time (V25
+  `pass_failures`). The `session list` JSON and the `session show` detail
+  report `failures`, `last_error`, `last_failed` and `retry_after` (the human
+  `session list` table carries no failure fields), and the model-free `session
+  pass` preview names due sessions held by backoff.
+- The job still completes when a window fails, so one session never stops
+  the others; the failure is visible in the pass output, the session status
+  and the preview.
+
+### Alternatives
+
+- **Lower effort or a smaller window to fit 120 s.** Rejected: Daniel chose
+  accuracy over speed.
+- **Retry the same crew after a timeout.** Rejected: a second crew gives an
+  independent chance when the first provider is slow, at the same cost.
+- **Fail the job run when a window fails.** Rejected: it would hide the
+  sessions behind the failing one and break per-session isolation.
+
+### Consequences
+
+- A stalled window costs up to about 18 minutes of model time in one run
+  before it backs off, and the routine can run for 35 minutes, during which
+  `overlap: forbid` skips later ticks.
+- The 300-second timeout and the 50/50 weights are a trial: compare each
+  crew's output against the same reference and its recorded latency and
+  completion before changing the weights. Installing the plugin on the Mac
+  (`orbit plugin upgrade`), setting the pool there and the live latency check
+  are operator steps after landing.
+- Cost: a session whose first record never committed has no `session list`
+  row; its failure shows in the pass output and the preview notice only.
+
+## Session windows stay with their transcript's provider
+
+**Recorded:** 2026-12-17 · [ORB-37507] · **Overridable by Daniel**
+**Amends:** [Session windows get 300-second attempts and one alternate-crew retry](#session-windows-get-300-second-attempts-and-one-alternate-crew-retry): while bound, a window has one crew and no alternate retry.
+**Code anchors:** `crates/scribe/src/command/plugin.rs::ProviderBinding`; `crates/scribe-core/src/app/session/pass/run/workflow.rs::Basis::provider`; `crates/scribe-core/src/app/session/rebuild.rs::RebuildPrepared`; `plugin/.orbit-plugin/plugin.yaml` (`session_provider_only`)
+**Principles:** a user's transcript goes to the model provider that already holds it, and nowhere else.
+
+### Context
+
+Daniel asked for provider-only Scribe: a Claude Code session's text is read
+by a Claude model, a Codex session's by a Codex model, an Antigravity
+session's by Gemini at its lowest setting. The plugin chose crews from
+settings that ignore where a transcript came from, the [ORB-36443] pool sent
+any window to either crew, and the group close, portrait and memory refresh
+requests carry several sessions' text to one model. A local package on the
+Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
+
+### Decision
+
+- `session_provider_only`, true by default in both packages, binds each
+  session window to `session_claude_code_crew` (`haiku`), `session_codex_crew`
+  (`luna`) or `session_antigravity_crew` (empty), chosen by the provider the
+  store recorded for it: the switch sealed into the pass basis, or the
+  record's provider for a rebuild. The first, header and correction calls use
+  that crew; there is no alternate crew and the failover never retries.
+- Apply refuses a blank, missing or foreign first crew, a foreign header crew,
+  any alternate, and a basis prepared unbound, before writing, because the
+  correction runs on the crew apply reports as `answered_by` and Orbit runs a
+  blank crew as the run's crew.
+- A window's capture exclusions keep only entries and candidates recorded
+  through its own provider, since they quote the user's words.
+- The automatic pass skips sessions whose provider has no crew; they stay due
+  and run once it is set. A named session, catalog or rebuild of such a
+  provider, a window with no provider, one crew named for two providers and a
+  non-boolean switch are refused as `not_configured` before any model call.
+  Steps that need no model run unchanged.
+- The group close, portrait and memory refresh prepares refuse while bound:
+  no per-provider split of their inputs exists yet.
+- An absent setting means off in the binary, so a direct `plugin call` or an
+  older plugin's config routes as before; the manifest default turns it on
+  for every installed package that upgrades.
+
+### Alternatives
+
+- **Keep the local package and its hard-coded crews.** Rejected: it bundled
+  its own binary and could not be upgraded with the release; crew names belong
+  in configuration.
+- **Route the mixed-source jobs to the provider of the session that closes
+  the group.** Rejected for now: the other members' evidence would still reach
+  that provider. Splitting the inputs by provider is a separate design.
+- **Fall back to the unbound crews when a provider has no crew.** Rejected: a
+  fallback is the cross-provider send this prevents.
+
+### Consequences
+
+- Scribe binds crew names; Orbit maps a name to a provider without checking
+  it, so a crew remapped in Orbit to another provider still runs until Orbit
+  checks the provider an activity requires ([ORB-37945]). Keep each crew on
+  its own provider.
+- An older `scribe` binary ignores the setting: upgrade the binary before the
+  plugin. The Mac's local package must be replaced by the released one, with
+  `session_antigravity_crew` set to its Gemini crew.
+- Group summaries, the portrait and the weekly memory refresh do not run while
+  bound; keep the `scribe-memory-refresh` routine disabled.
+- A window's request still carries linked sessions' titles and summaries, the
+  store's topic and term names and the titles of open `now` memory items,
+  which are model-derived and may come from another provider's sessions.
+- Cost: across providers the model no longer sees what is already recorded,
+  so it may propose a reworded duplicate the lexical check does not catch; and
+  an uncrewed provider's sessions wait silently, visible only as `remaining`.

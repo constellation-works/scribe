@@ -1,10 +1,11 @@
 ---
 codebase: scribe
 owner: daniel
+tier: tertiary
 type: reference
 summary: A standalone Orbit plugin that keeps the user's explicitly marked preferences, catalogs the sessions they turn on, lets agents search and read those records through the CLI, and provides the routines that keep them current.
 created_date: 2026-11-02
-updated_date: 2026-12-09
+updated_date: 2026-12-12
 status: active
 stack: Rust
 gate: direct

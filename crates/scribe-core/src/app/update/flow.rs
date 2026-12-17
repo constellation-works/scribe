@@ -67,7 +67,7 @@ pub(super) trait Children {
     fn fetch(&self, fetch: &Fetch<'_>) -> Result<Vec<u8>, ChildError>;
 
     /// Run `npm install -g <package>`.
-    fn npm_install(&self, package: &str) -> Result<(), ChildError>;
+    fn npm_install(&self, archive: &[u8]) -> Result<(), ChildError>;
 
     /// Run `executable`'s `init` for `provider` in `target`, returning its
     /// JSON report.
@@ -156,6 +156,7 @@ pub(super) fn update(
     children: &dyn Children,
     executable: &Executable,
     request: Request<'_>,
+    signing_pub: impl FnOnce() -> Result<Option<String>, CommandError>,
     admit: impl FnOnce(Version) -> Result<(), cw_base::Error>,
 ) -> Result<UpdateReport, CommandError> {
     let target = project_dir(ctx, request.target)?;
@@ -187,7 +188,7 @@ pub(super) fn update(
         if !current {
             report.next.push(match &owner {
                 Owner::Npm { .. } => format!(
-                    "Run scribe update to install {release}; it runs {}.",
+                    "Run scribe update to install {release}. It verifies the signed package before running {}.",
                     npm_command(release)
                 ),
                 Owner::Installer { .. } => format!("Run scribe update to install {release}."),
@@ -205,7 +206,14 @@ pub(super) fn update(
     if !current {
         report.binary = match &owner {
             Owner::Installer { receipt, digest } => {
-                let binary = download(children, release, &executable.resolved, &target)?;
+                let signing_pub = signing_pub()?;
+                let binary = download(
+                    children,
+                    release,
+                    &executable.resolved,
+                    &target,
+                    signing_pub.as_deref(),
+                )?;
                 admit(release)?;
                 replace(
                     &executable.resolved,
@@ -218,9 +226,16 @@ pub(super) fn update(
                 BinaryStatus::Replaced
             }
             Owner::Npm { manifest, digest } => {
+                let archive = verified_asset(
+                    children,
+                    release,
+                    &format!("npm-{release}.tgz"),
+                    signing_pub()?.as_deref(),
+                )?;
                 admit(release)?;
                 npm_upgrade(
                     children,
+                    &archive,
                     &executable.resolved,
                     Npm {
                         manifest,
@@ -352,19 +367,43 @@ fn newest(children: &dyn Children) -> Result<Version, CommandError> {
     release::parse_latest(&document).map_err(|message| failed(format!("{message}; {fallback}")))
 }
 
-/// Download `release` for this platform and verify it against its sidecar.
+/// Download `release` for this platform, verify the signed checksum list
+/// against `signing_pub` before trusting any digest in it, then verify the
+/// binary against that list.
 fn download(
     children: &dyn Children,
     release: Version,
     executable: &Path,
     target: &Path,
+    signing_pub: Option<&str>,
 ) -> Result<Vec<u8>, CommandError> {
     let platform = release::target().ok_or_else(|| {
         failed(String::from(
             "no scribe release is published for this platform; build from a checkout with make install",
         ))
     })?;
-    let (binary_url, sidecar_url) = release::asset_urls(release, platform);
+    verified_asset(children, release, platform, signing_pub).map_err(|mut error| {
+        if let CommandError::Update {
+            code: "update_failed",
+            message,
+        } = &mut error
+        {
+            message.push(' ');
+            message.push_str(&by_hand(release, executable, target));
+        }
+        error
+    })
+}
+
+/// Verify the exact named asset before handing its bytes to an installer.
+fn verified_asset(
+    children: &dyn Children,
+    release: Version,
+    platform: &str,
+    signing_pub: Option<&str>,
+) -> Result<Vec<u8>, CommandError> {
+    let (binary_url, _sidecar_url) = release::asset_urls(release, platform);
+    let (checksums_url, signature_url) = release::checksums_urls(release);
     let fetch = |url: &str, cap| {
         children
             .fetch(&Fetch {
@@ -374,14 +413,34 @@ fn download(
             })
             .map_err(|error| {
                 failed(format!(
-                    "the download of {url} {}; nothing was replaced. {}",
-                    error.said(),
-                    by_hand(release, executable, target)
+                    "the download of {url} {}; nothing was replaced.",
+                    error.said()
                 ))
             })
     };
-    let sidecar = fetch(&sidecar_url, METADATA_CAP)?;
-    let expected = release::parse_checksum(&sidecar).map_err(failed)?;
+    let manifest = fetch(&checksums_url, METADATA_CAP)?;
+    let signature = fetch(&signature_url, METADATA_CAP)?;
+    let verified = match signing_pub {
+        Some(public_key_pem) => {
+            release::verify_checksum_signature_with_key(&manifest, &signature, public_key_pem)
+        }
+        None => release::verify_checksum_signature(&manifest, &signature),
+    };
+    verified.map_err(|message| CommandError::Update {
+        code: "checksum_signature_mismatch",
+        message: format!("{message}; nothing was replaced"),
+    })?;
+    let tag = format!("# scribe-release {}", release.tag());
+    let mut identities = manifest
+        .split(|&byte| byte == b'\n')
+        .filter(|line| line.starts_with(b"# scribe-release "));
+    if identities.next() != Some(tag.as_bytes()) || identities.next().is_some() {
+        return Err(failed(String::from(
+            "signed release tag mismatch or missing tag in an older list. Nothing was replaced.",
+        )));
+    }
+    let asset = format!("scribe-{platform}");
+    let expected = release::checksum_for_asset(&manifest, &asset).map_err(failed)?;
     let binary = fetch(&binary_url, BINARY_CAP)?;
     if crate::text::bytes_sha256(&binary) != expected {
         return Err(CommandError::Update {
@@ -493,25 +552,64 @@ pub(super) fn replace_after_check(
     })
 }
 
-/// `path` as one shell word: as is when it holds only characters a shell never
-/// splits or expands, otherwise in single quotes with each `'` closed, escaped
-/// and reopened.
-fn shell_word(path: &Path) -> String {
-    let text = path.to_string_lossy();
+/// `path` as one portable POSIX shell word when it is valid UTF-8 and free of
+/// control characters: as is when it holds only characters a shell never splits
+/// or expands, or in POSIX single quotes otherwise, with each `'` closed,
+/// escaped and reopened. Returns `None` for non-UTF-8 paths or paths containing
+/// control characters so callers fall back to non-runnable guidance instead of
+/// emitting shell-specific quoting such as ANSI-C `$'...'`.
+pub(super) fn shell_word(path: &Path) -> Option<String> {
+    let text = path.to_str()?;
+    if text.chars().any(char::is_control) {
+        return None;
+    }
     let plain = !text.is_empty()
         && text
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch));
     if plain {
-        text.into_owned()
-    } else {
-        format!("'{}'", text.replace('\'', "'\\''"))
+        return Some(text.to_owned());
     }
+    Some(format!("'{}'", text.replace('\'', "'\\''")))
+}
+
+/// The follow-up `scribe update` step for `target`: a copy-pasteable command
+/// when `target` can be quoted portably in POSIX `sh`, or directory-relative
+/// guidance otherwise.
+fn rerun_update_step(release: Version, target: &Path) -> String {
+    match shell_word(target) {
+        Some(target_word) => code_span(&format!(
+            "scribe update --version {release} --target {target_word}"
+        )),
+        None => format!(
+            "change to the project directory and run `scribe update --version {release} --target .`"
+        ),
+    }
+}
+
+/// Wrap a rendered shell command in backticks, choosing a longer fence when the
+/// command itself contains a backtick so the span stays intact.
+fn code_span(command: &str) -> String {
+    if !command.contains('`') {
+        return format!("`{command}`");
+    }
+    let mut longest = 0_usize;
+    let mut current = 0_usize;
+    for byte in command.bytes() {
+        if byte == b'`' {
+            current += 1;
+            longest = longest.max(current);
+        } else {
+            current = 0;
+        }
+    }
+    let fence = "`".repeat(longest + 1);
+    format!("{fence} {command} {fence}")
 }
 
 /// The command that upgrades the npm package to `release`.
 fn npm_command(release: Version) -> String {
-    format!("npm install -g {NPM_PACKAGE}@{release}")
+    format!("npm install -g --offline ./scribe-npm-{release}.tgz")
 }
 
 pub(super) fn non_utf8_npm_recovery(
@@ -526,7 +624,7 @@ pub(super) fn non_utf8_npm_recovery(
     Some(CommandError::Update {
         code: "npm_binary_missing",
         message: format!(
-            "`{command}` upgraded the npm package, but its native binary is missing because postinstall did not run; no projects were converged. The package or project path is not UTF-8, so the Node shim cannot reliably recover it. To recover without passing those paths through Node, download install.sh and install.sh.sha256 from https://github.com/constellation-works/scribe/releases/tag/{tag}, check the SHA-256, and run `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh install.sh {tag}` with a directory you choose. In your shell, change to the original project directory using its native path (for example, shell completion), then run `<absolute-UTF-8-directory>/scribe update --version {release} --target .` with that same install directory. This installs a separate native binary and updates the project hooks to use it; the original npm package still needs repair or removal.",
+            "`{command}` upgraded the npm package, but its native binary is missing because postinstall did not run; no projects were converged. The package or project path is not UTF-8, so the Node shim cannot reliably recover it. To recover without passing those paths through Node, download install.sh, scribe-checksums.txt and its .sig from https://github.com/constellation-works/scribe/releases/tag/{tag}, verify the list signature with an independently trusted release-signing.pub, require exactly one signed tag matching {tag}, and match the installer SHA-256 to its signed entry (stop on failure), and run `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh install.sh {tag}` with a directory you choose. In your shell, change to the original project directory using its native path (for example, shell completion), then run `<absolute-UTF-8-directory>/scribe update --version {release} --target .` with that same install directory. This installs a separate native binary and updates the project hooks to use it; the original npm package still needs repair or removal.",
             tag = release.tag()
         ),
     })
@@ -541,31 +639,27 @@ pub(super) fn non_utf8_npm_recovery(
 /// binary at all; that is reported with the way to download it.
 fn npm_upgrade(
     children: &dyn Children,
+    archive: &[u8],
     executable: &Path,
     package: Npm<'_>,
     release: Version,
     target: &Path,
 ) -> Result<(), CommandError> {
     let command = npm_command(release);
-    let then = format!(
-        "scribe update --version {release} --target {}",
-        shell_word(target)
-    );
-    children
-        .npm_install(&format!("{NPM_PACKAGE}@{release}"))
-        .map_err(|error| match error {
-            ChildError::Missing(_) => CommandError::Update {
-                code: "npm_required",
-                message: format!(
-                    "npm owns {}, and npm is not executable on PATH; run `{command}`, then `{then}`",
-                    executable.display()
-                ),
-            },
-            ChildError::Failed(_) => failed(format!(
-                "`{command}` {}; run it yourself, then `{then}`",
-                error.said()
-            )),
-        })?;
+    let then = rerun_update_step(release, target);
+    children.npm_install(archive).map_err(|error| match error {
+        ChildError::Missing(_) => CommandError::Update {
+            code: "npm_required",
+            message: format!(
+                "npm owns {}, and npm is not executable on PATH. Restore npm and retry the update. For manual installation, verify the signed release archive as documented before running `{command}`, then {then}",
+                executable.display()
+            ),
+        },
+        ChildError::Failed(_) => failed(format!(
+            "`{command}` {}; repair npm and retry the update, then {then}",
+            error.said()
+        )),
+    })?;
     let installed = scribe_tools::fs::read_no_follow(package.manifest, METADATA_CAP as u64)
         .ok()
         .and_then(|document| release::npm_version(&document));
@@ -577,7 +671,7 @@ fn npm_upgrade(
             return Err(CommandError::Update {
                 code: "npm_binary_unusable",
                 message: format!(
-                    "`{command}` upgraded the package to {release}, but the native binary at {} cannot be read as a regular file and is unusable; no projects were converged. Repair or reinstall the npm package, then `{then}`",
+                    "`{command}` upgraded the package to {release}, but the native binary at {} cannot be read as a regular file and is unusable; no projects were converged. Repair or reinstall the npm package, then {then}",
                     executable.display()
                 ),
             });
@@ -596,20 +690,35 @@ fn npm_upgrade(
         if let Some(error) = non_utf8_npm_recovery(package_dir, target, release) {
             return Err(error);
         }
-        let shim = shell_word(&package_dir.join("bin").join("scribe.js"));
-        let via_shim = format!(
-            "{NPM_RECOVERY_ENV} node {shim} update --version {release} --target {}",
-            shell_word(target)
-        );
-        let then = format!(
-            "{} update --version {release} --target {}",
+        let (via_shim_step, then_step) = match (
+            shell_word(&package_dir.join("bin").join("scribe.js")),
             shell_word(executable),
-            shell_word(target)
-        );
+            shell_word(target),
+        ) {
+            (Some(shim), Some(exe_word), Some(target_word)) => (
+                format!(
+                    "Run {}",
+                    code_span(&format!(
+                        "{NPM_RECOVERY_ENV} node {shim} update --version {release} --target {target_word}"
+                    ))
+                ),
+                code_span(&format!(
+                    "{exe_word} update --version {release} --target {target_word}"
+                )),
+            ),
+            _ => (
+                format!(
+                    "Change to the project directory and run `{NPM_RECOVERY_ENV} node <package-dir>/bin/scribe.js update --version {release} --target .`"
+                ),
+                format!(
+                    "change to the project directory and run `<scribe-binary> update --version {release} --target .`"
+                ),
+            ),
+        };
         return Err(CommandError::Update {
             code: "npm_binary_missing",
             message: format!(
-                "`{command}` upgraded the package at {} to {release}, but npm did not run its postinstall (npm 12 blocks install scripts unless approved, and `ignore-scripts` skips them), so there is no native binary at {} and no project hook can run it yet. Run `{via_shim}`: this package's own `scribe` command downloads and verifies the binary on its first run, then converges the projects, and npm's script policy stays as it is; the `env -u` prefix clears the wrapper's `SCRIBE_BINARY` and `SCRIBE_SKIP_DOWNLOAD` for this command only, since a nonempty `SCRIBE_BINARY` would otherwise run another binary and `SCRIBE_SKIP_DOWNLOAD=1` would otherwise skip the download. Approve the postinstall instead only when `npm config get ignore-scripts` prints `false`: while `ignore-scripts` is set, npm overrides `allow-scripts` and the approval runs nothing, without a warning. Then run `npm install -g --allow-scripts={NPM_PACKAGE} {NPM_PACKAGE}@{release}`, then `{then}`",
+                "`{command}` upgraded the package at {} to {release}, but npm did not run its postinstall (npm 12 blocks install scripts unless approved, and `ignore-scripts` skips them), so there is no native binary at {} and no project hook can run it yet. {via_shim_step}: this package's own `scribe` command downloads and verifies the binary on its first run, then converges the projects, and npm's script policy stays as it is; the `env -u` prefix clears the wrapper's `SCRIBE_BINARY` and `SCRIBE_SKIP_DOWNLOAD` for this command only, since a nonempty `SCRIBE_BINARY` would otherwise run another binary and `SCRIBE_SKIP_DOWNLOAD=1` would otherwise skip the download. Approve the postinstall instead only when `npm config get ignore-scripts` prints `false`: while `ignore-scripts` is set, npm overrides `allow-scripts` and the approval runs nothing, without a warning. Verify the signed {NPM_PACKAGE} release archive as documented, then from its directory run `npm install -g --offline --allow-scripts=\"$PWD/scribe-npm-{release}.tgz\" ./scribe-npm-{release}.tgz`, then {then_step}",
                 package_dir.display(),
                 executable.display()
             ),
@@ -619,7 +728,7 @@ fn npm_upgrade(
         return Err(CommandError::Update {
             code: "npm_not_upgraded",
             message: format!(
-                "`{command}` ran, but the package at {} was not upgraded to {release}: the npm on PATH installs into another prefix (another Node version, or a project-local or npx copy of scribe ran). Run `{command}` with the npm of the Node that installed {}, then `{then}`",
+                "`{command}` ran, but the package at {} was not upgraded to {release}: the npm on PATH installs into another prefix (another Node version, or a project-local or npx copy of scribe ran). Verify the signed {NPM_PACKAGE} release archive as documented, then from its directory run `{command}` with the npm of the Node that installed {}, then {then}",
                 package
                     .manifest
                     .parent()
@@ -640,26 +749,45 @@ fn converge(
     executable: &Path,
     project: &Project,
 ) -> Result<bool, CommandError> {
-    let command = format!(
-        "{} --provider {} init --target {}",
-        executable.display(),
-        project.provider,
-        project.target.display()
-    );
+    let command = match (shell_word(executable), shell_word(&project.target)) {
+        (Some(exe_word), Some(target_word)) => Some(code_span(&format!(
+            "{exe_word} --provider {} init --target {target_word}",
+            project.provider
+        ))),
+        _ => None,
+    };
     let stdout = children
         .init(executable, project.provider, &project.target)
-        .map_err(|error| {
-            failed(format!(
-                "`{command}` {}; resolve it, then rerun it or scribe update",
+        .map_err(|error| match &command {
+            Some(command) => failed(format!(
+                "{command} {}; resolve it, then rerun it or scribe update",
                 error.said()
-            ))
+            )),
+            None => failed(format!(
+                "{} init for the target project {}; resolve it, then change to the project directory and rerun `scribe --provider {} init --target .` (or `scribe update`) with the updated binary",
+                project.provider,
+                error.said(),
+                project.provider
+            )),
         })?;
-    let report: serde_json::Value = serde_json::from_slice(&stdout)
-        .map_err(|_| failed(format!("`{command}` did not print its JSON report")))?;
+    let report: serde_json::Value =
+        serde_json::from_slice(&stdout).map_err(|_| match &command {
+            Some(command) => failed(format!("{command} did not print its JSON report")),
+            None => failed(format!(
+                "{} init for the target project did not print its JSON report",
+                project.provider
+            )),
+        })?;
     report
         .get("changed")
         .and_then(serde_json::Value::as_bool)
-        .ok_or_else(|| failed(format!("`{command}` printed no `changed` in its report")))
+        .ok_or_else(|| match &command {
+            Some(command) => failed(format!("{command} printed no `changed` in its report")),
+            None => failed(format!(
+                "{} init for the target project printed no `changed` in its report",
+                project.provider
+            )),
+        })
 }
 
 /// The commands that install `release` over `executable` by hand, for when
@@ -668,11 +796,14 @@ fn converge(
 fn by_hand(release: Version, executable: &Path, target: &Path) -> String {
     let dir = executable
         .parent()
-        .map_or_else(|| String::from("<dir>"), shell_word);
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .and_then(shell_word)
+        .unwrap_or_else(|| String::from("<dir>"));
+    let tag = release.tag();
+    let install = code_span(&format!("SCRIBE_INSTALL_DIR={dir} sh install.sh {tag}"));
+    let rerun = rerun_update_step(release, target);
     format!(
-        "To install it by hand, download install.sh and install.sh.sha256 from https://github.com/constellation-works/scribe/releases/tag/{tag}, check the SHA-256 and run `SCRIBE_INSTALL_DIR={dir} sh install.sh {tag}` (or `npm install -g {NPM_PACKAGE}@{release}`), then `scribe update --version {release} --target {}`.",
-        shell_word(target),
-        tag = release.tag(),
+        "To install it by hand, download install.sh, scribe-checksums.txt and its .sig from https://github.com/constellation-works/scribe/releases/tag/{tag}, verify the list signature with an independently trusted release-signing.pub, require exactly one signed tag matching {tag}, and match the installer SHA-256 to its signed entry (stop on failure) and run {install}, then {rerun}."
     )
 }
 

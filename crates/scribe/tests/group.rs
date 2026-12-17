@@ -273,6 +273,7 @@ fn leaving_preserves_a_turn_independently_written_by_a_pass() {
                 message: "kept".into(),
                 role: scribe_core::Speaker::User,
                 at: time::macros::datetime!(2090-11-20 1:00 UTC),
+                source_order: None,
                 text: "preserve copperlilac".into(),
             }],
             &scribe_core::Redactor::default(),

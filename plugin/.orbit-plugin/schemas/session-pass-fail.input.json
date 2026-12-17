@@ -28,6 +28,27 @@
           "null"
         ]
       }
+    },
+    "alternate_errors": {
+      "type": "array",
+      "items": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "crew": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "alternate_crew": {
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [

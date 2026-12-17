@@ -570,6 +570,8 @@ impl<T> Record<T> {}
 
 impl<T> fmt::Display for Record<T> {}
 
+impl<T> From<Record<T>> for foreign::Value {}
+
 impl<T> project::Trait for Record<T> {}
 
 struct Other;
@@ -603,6 +605,133 @@ RS
 expect fail check-source-style.sh "$style_r21" "impl categories in reverse order"
 if ! grep -Fq "STD-12 R21" "$work/out"; then
   echo "check-gate: FAIL: source-style R21 order fixture lacks its diagnostic" >&2
+  fail=1
+fi
+
+# A return arrow inside generic bounds is not a closing delimiter: the bound
+# `Fn() -> i32` keeps `Foo` as the impl target and keeps `for` at depth zero.
+cat >"$r21_file" <<'RS'
+struct Foo;
+
+impl<F: Fn() -> i32> Foo<F> {}
+RS
+expect pass check-source-style.sh "$style_r21" \
+  "an inherent impl with a return-arrow bound adjacent to its type"
+cat >"$r21_file" <<'RS'
+struct Foo;
+
+struct Other;
+
+impl<F: Fn() -> i32> Foo<F> {}
+RS
+expect fail check-source-style.sh "$style_r21" \
+  "an impl with a return-arrow bound separated from its type"
+if ! grep -Fq "STD-12 R21" "$work/out"; then
+  echo "check-gate: FAIL: source-style R21 return-arrow fixture lacks its diagnostic" >&2
+  fail=1
+fi
+cat >"$r21_file" <<'RS'
+struct Foo;
+
+impl Foo {}
+
+impl Trait<dyn Fn() -> i32> for Foo {}
+RS
+expect pass check-source-style.sh "$style_r21" \
+  "a trait impl with a return-arrow argument after its inherent impl"
+
+# A comparison inside a function pointer's array length is not an opening
+# generic delimiter: the trait impl stays adjacent to its target, and a
+# separated one still draws R21.
+cat >"$r21_file" <<'RS'
+trait Trait<T> {}
+
+struct Foo;
+
+impl Trait<fn([u8; (0 < 1) as usize]) -> i32> for Foo {}
+RS
+expect pass check-source-style.sh "$style_r21" \
+  "a trait impl with an array-length comparison adjacent to its type"
+cat >"$r21_file" <<'RS'
+trait Trait<T> {}
+
+struct Foo;
+
+struct Other;
+
+impl Trait<fn([u8; (0 < 1) as usize]) -> i32> for Foo {}
+RS
+expect fail check-source-style.sh "$style_r21" \
+  "a trait impl with an array-length comparison separated from its type"
+if ! grep -Fq "STD-12 R21" "$work/out"; then
+  echo "check-gate: FAIL: source-style R21 array-length fixture lacks its diagnostic" >&2
+  fail=1
+fi
+
+# A braced const argument in trait arguments belongs to the impl header, not
+# its body: the impl stays one item adjacent to its target, a separated one
+# still draws R21, and member checks read the real body.
+cat >"$r21_file" <<'RS'
+trait Trait<const N: usize> {}
+
+struct Foo;
+
+impl Trait<{ 1 + 1 }> for Foo {}
+RS
+expect pass check-source-style.sh "$style_r21" \
+  "a trait impl with a braced const argument adjacent to its type"
+cat >"$r21_file" <<'RS'
+trait Trait<const N: usize> {}
+
+struct Foo;
+
+struct Other;
+
+impl Trait<{ 1 + 1 }> for Foo {}
+RS
+expect fail check-source-style.sh "$style_r21" \
+  "a trait impl with a braced const argument separated from its type"
+if ! grep -Fq "STD-12 R21" "$work/out" || grep -Fq "STD-12 R12" "$work/out"; then
+  echo "check-gate: FAIL: source-style braced const fixture lacks R21 or reports a spurious R12" >&2
+  fail=1
+fi
+cat >"$r21_file" <<'RS'
+trait Trait<const N: usize> {
+    fn first(&self);
+
+    fn second(&self);
+}
+
+struct Foo;
+
+impl Trait<{ 1 + 1 }> for Foo {
+    fn first(&self) {}
+    fn second(&self) {}
+}
+RS
+expect fail check-source-style.sh "$style_r21" \
+  "a braced const trait impl body with no blank line between methods"
+if ! grep -Fq "lib.rs:11:" "$work/out" || ! grep -Fq "STD-12 R12" "$work/out"; then
+  echo "check-gate: FAIL: source-style braced const body fixture lacks its R12 diagnostic" >&2
+  fail=1
+fi
+cat >"$r21_file" <<'RS'
+struct Foo<const N: usize>;
+
+impl Foo<{ 1 + 1 }> {
+    pub fn len(&self) -> usize {
+        0
+    }
+
+    pub fn new() -> Self {
+        Self
+    }
+}
+RS
+expect fail check-source-style.sh "$style_r21" \
+  "a braced const inherent impl body ordered against R22"
+if ! grep -Fq "STD-12 R22" "$work/out"; then
+  echo "check-gate: FAIL: source-style braced const body fixture lacks its R22 diagnostic" >&2
   fail=1
 fi
 
@@ -736,6 +865,48 @@ impl Record {
 RS
 expect pass check-source-style.sh "$style_r22_explicit_receiver" \
   "&mut self, then an explicit &'a mut Self receiver, then a self method"
+
+# A return arrow in trait arguments does not turn the trait impl into an
+# inherent one: R22 skips the disordered trait body instead of flagging it.
+style_r22_arrow_trait="$work/style-r22-arrow-trait"
+mkdir -p "$style_r22_arrow_trait/crates/example/src"
+cat >"$style_r22_arrow_trait/crates/example/src/lib.rs" <<'RS'
+struct Foo;
+
+impl Trait<dyn Fn() -> i32> for Foo {
+    fn len(&self) {}
+
+    fn new() -> Self {
+        Foo
+    }
+}
+RS
+expect pass check-source-style.sh "$style_r22_arrow_trait" \
+  "a return-arrow trait impl skipped by R22 rather than an inherent impl"
+
+# An array-length comparison in trait arguments likewise keeps the impl a
+# trait impl, so R22 skips the constructor after an `&self` method.
+style_r22_array_trait="$work/style-r22-array-trait"
+mkdir -p "$style_r22_array_trait/crates/example/src"
+cat >"$style_r22_array_trait/crates/example/src/lib.rs" <<'RS'
+trait Trait<T> {
+    fn len(&self);
+
+    fn new() -> Self;
+}
+
+struct Foo;
+
+impl Trait<fn([u8; (0 < 1) as usize]) -> i32> for Foo {
+    fn len(&self) {}
+
+    fn new() -> Self {
+        Foo
+    }
+}
+RS
+expect pass check-source-style.sh "$style_r22_array_trait" \
+  "an array-length comparison trait impl skipped by R22 rather than an inherent impl"
 
 reject_r22() {
   local what="$1"
@@ -1127,6 +1298,7 @@ expect pass check-dependency-direction.sh "$rel" \
   "legal relative imports within an app, and the root places"
 
 for spec in \
+  'app/message/mod.rs|use super::context::Command;' \
   'app/entry/mod.rs|use super::session::Entry;' \
   'app/entry/flow.rs|use super::super::session::Entry;' \
   'app/entry/mod.rs|use super::{session::Entry};' \
@@ -1162,6 +1334,7 @@ done
 
 # The downward twins of the grouped and relative spellings above are legal.
 for spec in \
+  'app/context/mod.rs|use super::message::Command;' \
   'app/entry/mod.rs|use super::tag::Command;' \
   'app/entry/mod.rs|use super::tag::helper;' \
   'app/entry/mod.rs|use super::tag::{helper, Other};' \
@@ -2285,6 +2458,20 @@ if ! grep -Fq "scribe::output: module 'extra' has no place in the declared order
   echo "check-gate: FAIL: missing scribe::output unlisted-module diagnostic" >&2
   fail=1
 fi
+
+# Anchor contracts and repositories are declared units, including their order.
+anchor_store=$(store_tree anchor-store-order)
+mkdir -p "$anchor_store/crates/scribe-store/src/contract"
+printf '//! anchor contracts\n' >"$anchor_store/crates/scribe-store/src/contract/catalog.rs"
+printf '//! anchor repository\nuse crate::contract::catalog;\n' \
+  >"$anchor_store/crates/scribe-store/src/repository/catalog.rs"
+expect pass check-dependency-direction.sh "$anchor_store" \
+  "anchor repository imports its lower contract"
+printf '//! anchor repository\nuse super::message;\n' \
+  >"$anchor_store/crates/scribe-store/src/repository/catalog.rs"
+printf '//! message repository\n' >"$anchor_store/crates/scribe-store/src/repository/message.rs"
+expect fail check-dependency-direction.sh "$anchor_store" \
+  "anchor repository cannot import the higher message repository"
 
 cyc_store_ok=$(store_tree cycle-store-clean)
 printf '//! tx\n' >"$cyc_store_ok/crates/scribe-store/src/store/tx.rs"
@@ -4847,7 +5034,7 @@ cp "$REPO_ROOT/crates/scribe-store/src/driver/file.rs" "$store_clippy/src/driver
 {
   printf \
     '[workspace]\nresolver = "3"\n\n[package]\nname = "store-files-fixture"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n'
-  grep -E '^cw-(fs|sqlite) = ' "$REPO_ROOT/Cargo.toml"
+  grep -E '^(cw-(fs|sqlite)|tempfile) = ' "$REPO_ROOT/Cargo.toml"
   printf '\n[lints]\nworkspace = true\n\n%s\n' "$clippy_lints"
 } >"$store_clippy/Cargo.toml"
 cp "$REPO_ROOT/Cargo.lock" "$store_clippy/Cargo.lock"

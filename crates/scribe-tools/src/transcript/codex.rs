@@ -3,8 +3,11 @@
 //! Host content metadata, rather than a role or hook payload claim, identifies
 //! typed user text. Same-user file forgery remains outside this accident guard.
 
+use serde::Deserialize;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::io::{BufRead, Read};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -42,6 +45,32 @@ pub struct Rollout {
     pub typed: Vec<TypedTurn>,
     /// Typed inputs and assistant text; never tools, system or skills.
     pub messages: Vec<Message>,
+}
+
+/// What a streamed rollout read holds at once: one record, and the records it
+/// keeps. Neither depends on the file's length.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Bounds {
+    /// The longest record read, its newline excluded.
+    pub(super) record: u64,
+    /// The most bytes the kept records, newlines included, may take.
+    pub(super) kept: u64,
+}
+
+/// The `type` of a record and of its `payload`, read without building the
+/// record: every other field is skipped and only syntax-checked.
+#[derive(Deserialize)]
+struct Head<'a> {
+    #[serde(rename = "type", default, borrow)]
+    kind: Option<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    payload: Option<PayloadHead<'a>>,
+}
+
+#[derive(Deserialize)]
+struct PayloadHead<'a> {
+    #[serde(rename = "type", default, borrow)]
+    kind: Option<Cow<'a, str>>,
 }
 
 /// Whether a well-formed rollout explicitly identifies an excluded thread.
@@ -129,18 +158,130 @@ pub(super) fn tail_messages(
     conversation(&rows).map(|(messages, _)| messages)
 }
 
+/// Whether [`parse`] and [`excluded_thread`] read a record of these types:
+/// the session metadata and the conversation messages. Tool calls, their
+/// output, reasoning and event mirrors are not read by either.
+fn is_read(kind: Option<&str>, payload: Option<&str>) -> bool {
+    match kind {
+        Some("session_meta") => true,
+        Some("response_item") => payload == Some("message"),
+        _ => false,
+    }
+}
+
+/// Stream a rollout record by record and keep the records [`parse`] reads
+/// (session metadata and messages), unchanged and in file order, so the kept
+/// bytes parse to the same [`Rollout`] as the whole file; each kept record
+/// ends in a newline. Memory holds one record and the kept records, each
+/// within `bounds`, whatever the file's length.
+///
+/// Every complete record must be JSON, as [`parse`] requires. A final record
+/// with no newline that is not JSON is one the host is still writing: the
+/// read stops before it, so a later read takes it whole. A record longer
+/// than `bounds.record`, or kept records past `bounds.kept`, refuse the read
+/// rather than drop what they hold.
+///
+/// # Errors
+///
+/// [`std::io::ErrorKind::InvalidInput`] with the reason for a malformed or
+/// oversized record or too much conversation; otherwise the reader's error.
+pub(super) fn conversation_records<R: BufRead>(
+    mut reader: R,
+    bounds: Bounds,
+) -> std::io::Result<Vec<u8>> {
+    let refuse = |why: String| std::io::Error::new(std::io::ErrorKind::InvalidInput, why);
+    let mut kept = Vec::new();
+    let mut line = Vec::new();
+    let mut through = 0u64;
+    loop {
+        line.clear();
+        let read = reader
+            .by_ref()
+            .take(bounds.record.saturating_add(1))
+            .read_until(b'\n', &mut line)?;
+        if read == 0 {
+            break;
+        }
+        let terminated = line.last() == Some(&b'\n');
+        let record = if terminated {
+            &line[..line.len() - 1]
+        } else {
+            &line[..]
+        };
+        if u64::try_from(record.len()).unwrap_or(u64::MAX) > bounds.record {
+            return Err(refuse(format!(
+                "Codex transcript record at byte {through} exceeds {}; nothing after it is read",
+                size(bounds.record)
+            )));
+        }
+        if !record.is_empty() {
+            let keep = match serde_json::from_slice::<Head<'_>>(record) {
+                Ok(head) => {
+                    let keep = is_read(
+                        head.kind.as_deref(),
+                        head.payload
+                            .as_ref()
+                            .and_then(|payload| payload.kind.as_deref()),
+                    );
+                    // `Head` skips every other field without decoding it,
+                    // so a record it classifies can still be one `parse`
+                    // refuses (invalid UTF-8 or an unpaired surrogate in a
+                    // skipped field). Judge each record as `parse` judges it.
+                    if serde_json::from_slice::<Value>(record).is_err() {
+                        None
+                    } else {
+                        Some(keep)
+                    }
+                }
+                // A shape the head does not take (a duplicate key, a
+                // non-string type) is judged as `parse` judges it.
+                Err(_) => serde_json::from_slice::<Value>(record)
+                    .ok()
+                    .map(|row| is_read(row["type"].as_str(), row["payload"]["type"].as_str())),
+            };
+            match keep {
+                Some(true) => {
+                    let len = u64::try_from(kept.len() + record.len() + 1).unwrap_or(u64::MAX);
+                    if len > bounds.kept {
+                        return Err(refuse(format!(
+                            "Codex transcript conversation exceeds {}",
+                            size(bounds.kept)
+                        )));
+                    }
+                    kept.extend_from_slice(record);
+                    kept.push(b'\n');
+                }
+                Some(false) => {}
+                None if terminated => return Err(refuse(malformed())),
+                None => break,
+            }
+        }
+        through = through.saturating_add(u64::try_from(read).unwrap_or(u64::MAX));
+    }
+    Ok(kept)
+}
+
+fn size(bytes: u64) -> String {
+    const MIB: u64 = 1024 * 1024;
+    if bytes >= MIB && bytes.is_multiple_of(MIB) {
+        format!("{} MiB", bytes / MIB)
+    } else {
+        format!("{bytes} bytes")
+    }
+}
+
+fn malformed() -> String {
+    String::from(
+        "unsupported Codex transcript: malformed JSONL; \
+         retry after the host finishes writing",
+    )
+}
+
 fn rows(bytes: &[u8]) -> impl Iterator<Item = Result<Value, String>> {
     bytes
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty())
-        .map(|line| {
-            serde_json::from_slice(line).map_err(|_| {
-                String::from(
-                    "unsupported Codex transcript: malformed JSONL; \
-                 retry after the host finishes writing",
-                )
-            })
-        })
+        .map(|line| serde_json::from_slice(line).map_err(|_| malformed()))
 }
 
 fn main_thread(meta: &Value) -> Result<(SessionId, &str), String> {

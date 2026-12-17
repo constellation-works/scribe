@@ -4,12 +4,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// The search path the stub `cargo` is prepended to. A harness read, not a
-/// variable the shipped program reads.
+/// The test harness prepends its stub `cargo` to this inherited path.
 const PATH_ENV: &str = "PATH";
 
-/// Records argv, stdin and whether the key is in its environment, then
-/// succeeds.
+/// Records argv, stdin and `SCRIBE_REDACT_KEY` as seen by the child, then succeeds.
 const STUB_CARGO: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > "$STUB_OUT/argv"
 cat > "$STUB_OUT/stdin"

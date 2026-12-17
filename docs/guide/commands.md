@@ -35,6 +35,8 @@ scribe entry show <id> --json
 scribe entry show <id> --window
 ```
 
+`entry show <id> --window` prints the entry's transcript turns in every output mode, piped or table, one `window` line per turn. An entry with no window (only a typed `#scribe` line under an action tag keeps one) prints `window  none (…)` in its place, so the flag never looks ignored.
+
 Add an agent note, spoken preference, standard, decision, or open item (a question or task waiting for you):
 
 ```sh
@@ -157,20 +159,31 @@ These lines match what `scribe --help` and each subcommand's `--help` document. 
 
 `--author` names the agent on a write. Six names are reserved and refused: `user`, `daniel` (the retired name for the user, still refused), `scribe`, `consistency`, `session-pass`, and `tag-retired`.
 
-An agent's own notes have no typed-turn citation. `scribe entry show` labels their `from` and `cite` as `agent note (<name>)`; `scribe search` titles them `<id> (<tag>)` and, in `--json`, gives the author as `{"kind": "agent", "name": "<name>"}`. Repeating an unchanged write prints the record with `nothing changed` on stderr and writes no [audit event](data.md#the-audit-log).
+An agent's own notes have no typed-turn citation. `scribe entry show` labels their `from` and `cite` as `agent note (<name>)`; `scribe search` titles them `<id> (<tag>)` and, in `--json`, gives the author as `{"kind": "agent", "name": "<name>"}`. Repeating `entry add` with text an active entry already covers is refused with exit 1 (`already_covered`: `error: already covered by <id>; nothing written`) and an [audit event](data.md#the-audit-log) carrying that code. Repeating `entry update` with no effective change, or repeating `entry retire` / `entry forget`, prints the record with `nothing changed` on stderr, exits 0, and writes no audit event.
 
 ## Ids and prefixes
 
-Anywhere a command or a typed `#scribe` or `/scribe` line takes a session id, you can give a unique prefix of at least four characters (such as `session show 7c2b`, `--related session:7c2b`, or `#scribe forget 7c2b`). A cataloged session's `s-<n>` alias (such as `s-3`) is also accepted back as a session id.
+Anywhere a command or a typed `#scribe` or `/scribe` line takes a session id, you can give a unique
+prefix of at least four characters (such as `session show 7c2b`, `--related session:7c2b`, or
+`#scribe forget 7c2b`). A cataloged session's `s-<n>` alias (such as `s-3`) is also accepted back
+as a session id unless it equals another known session's literal id; exact ids take precedence over
+aliases.
 
 How scribe prints session ids depends on the command and output mode:
 
 | Output | Printed session id |
 | --- | --- |
-| Terminal `session list` (flat or `--tree`) and `transcript list` | Shortest unique prefix across the store, at least eight characters (the first group of a Claude Code UUID); accepted back on input. |
-| Terminal `group show` and `mark list` | The cataloged session's `s-<n>` alias, or its shortest prefix when it has no alias. |
-| Piped output (every listing) | The `s-<n>` alias, or its shortest prefix when it has no alias. |
+| Terminal `session list` (flat or `--tree`) and `transcript list` | Shortest unique prefix across the store, at least eight characters (the first group of a Claude Code UUID), extended past any numeric `s-<n>` form up to the full id; accepted back on input. |
+| Terminal `group show` and `mark list` | The cataloged session's `s-<n>` alias when unshadowed; otherwise its shortest unique prefix (at least eight characters), extended past any numeric `s-<n>` form up to the full id. |
+| Piped output (every listing) | The cataloged session's `s-<n>` alias when unshadowed; otherwise its shortest unique prefix (at least eight characters), extended past any numeric `s-<n>` form up to the full id. |
 | `--json` | The full provider id. |
+
+Exact ids take precedence over `s-<n>` aliases. When an alias equals another known session's literal
+id, output uses the aliased session's shortest unique prefix (at least eight characters), which is
+accepted back on input.
+
+A unique prefix that parses as a numeric alias (`s-<n>`) is extended until it no longer parses as
+an alias, or the full provider id is reached, because row numbers resolve before prefixes.
 
 A prefix that matches several sessions is refused with `id_ambiguous` and the matching ids, and nothing changes. A record written from a prefix stores the full id, and a command that changes something names that full id.
 

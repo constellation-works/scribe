@@ -125,6 +125,21 @@ pub const COMPUTERNAME: EnvVar = EnvVar::global(
     "The host name on Windows, which records carry as their host label.",
 );
 
+/// `SCRIBE_RELEASE_PUBLIC_KEY_FILE`: path to a PEM public key file replacing
+/// the compiled release-signing key for `scribe update`, matching `install.sh`.
+/// Honored only when `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1`.
+pub const RELEASE_PUBLIC_KEY_FILE: EnvVar = EnvVar::app(
+    "RELEASE_PUBLIC_KEY_FILE",
+    "Path to a PEM public key file replacing the compiled release-signing key for `scribe update` (requires `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1`).",
+);
+
+/// `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE`: explicit opt-in
+/// (`1`) required before `SCRIBE_RELEASE_PUBLIC_KEY_FILE` is honored.
+pub const RELEASE_PUBLIC_KEY_FILE_ACK: EnvVar = EnvVar::app(
+    "RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE",
+    "Set to `1` to acknowledge trusting the key named by `SCRIBE_RELEASE_PUBLIC_KEY_FILE`.",
+);
+
 /// Every variable scribe reads, in the order the usage table lists them. The
 /// kit's declarations supply the rows for the root, color, width and home
 /// variables.
@@ -149,6 +164,8 @@ pub const ENV_VARS: &[EnvVar] = &[
     ANTHROPIC_API_KEY,
     OPENAI_API_KEY,
     COMPUTERNAME,
+    RELEASE_PUBLIC_KEY_FILE,
+    RELEASE_PUBLIC_KEY_FILE_ACK,
 ];
 
 /// The host label used when the host name cannot be read or is not a label.
@@ -184,6 +201,11 @@ pub struct Env {
     pub antigravity_conversation_id: Option<OsString>,
     /// `SCRIBE_LOG`, the log filter the binary's tracing reads, as set.
     pub log: Option<OsString>,
+    /// `SCRIBE_RELEASE_PUBLIC_KEY_FILE`, optional PEM public key path for
+    /// `scribe update` when explicitly acknowledged.
+    pub release_public_key_file: Option<OsString>,
+    /// `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE`.
+    pub release_public_key_file_ack: Option<OsString>,
     /// The whole process environment, for the binary's one terminal decision
     /// (color, width and format, `cw-cli`). A snapshot the binary passes to
     /// its output layer; the core never consults it.
@@ -207,6 +229,8 @@ impl Env {
             codex_thread_id: read(&CODEX_THREAD_ID),
             antigravity_conversation_id: read(&ANTIGRAVITY_CONVERSATION_ID),
             log: read(&LOG),
+            release_public_key_file: read(&RELEASE_PUBLIC_KEY_FILE),
+            release_public_key_file_ack: read(&RELEASE_PUBLIC_KEY_FILE_ACK),
             terminal: capture_process(),
         }
     }
@@ -273,6 +297,10 @@ pub struct Context {
     /// (`cli` or `claude-desktop`): only then does `SessionStart` inject
     /// the memory page (2_design.md §13.6).
     interactive: bool,
+    /// Optional release-signing key override path captured from the environment.
+    release_public_key_file: Option<PathBuf>,
+    /// Whether the trust-change acknowledgement was explicitly set to `"1"`.
+    release_public_key_file_ack: bool,
 }
 
 impl Context {
@@ -321,6 +349,15 @@ impl Context {
                 .as_deref()
                 .and_then(|env| env.to_str())
                 .is_some_and(|env| crate::config::INTERACTIVE_ENTRYPOINTS.contains(&env)),
+            release_public_key_file: env
+                .release_public_key_file
+                .as_deref()
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from),
+            release_public_key_file_ack: env
+                .release_public_key_file_ack
+                .as_deref()
+                .is_some_and(|value| value == "1"),
         })
     }
 
@@ -341,6 +378,8 @@ impl Context {
             caller_provider: Provider::ClaudeCode,
             caller_session: None,
             interactive: false,
+            release_public_key_file: None,
+            release_public_key_file_ack: false,
         }
     }
 
@@ -510,6 +549,46 @@ impl Context {
         working_dir()
     }
 
+    /// The acknowledged release-signing public key override for `update`, or
+    /// `None` to trust the compiled release key.
+    ///
+    /// # Errors
+    ///
+    /// [`CommandError::Update`] when `SCRIBE_RELEASE_PUBLIC_KEY_FILE` is set
+    /// without `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1`, or
+    /// when the override file cannot be read safely as UTF-8 PEM within 64 KiB.
+    pub(crate) fn release_signing_pub(&self) -> Result<Option<String>, CommandError> {
+        const MAX_PEM_BYTES: u64 = 64 * 1024;
+        let Some(path) = self.release_public_key_file.as_deref() else {
+            return Ok(None);
+        };
+        if !self.release_public_key_file_ack {
+            return Err(CommandError::Update {
+                code: "update_failed",
+                message: String::from(
+                    "SCRIBE_RELEASE_PUBLIC_KEY_FILE requires SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1 to trust it",
+                ),
+            });
+        }
+        let bytes = scribe_tools::fs::read_no_follow(path, MAX_PEM_BYTES).map_err(|source| {
+            CommandError::Update {
+                code: "update_failed",
+                message: format!(
+                    "could not read SCRIBE_RELEASE_PUBLIC_KEY_FILE {}: {source}",
+                    path.display()
+                ),
+            }
+        })?;
+        let pem = String::from_utf8(bytes).map_err(|_| CommandError::Update {
+            code: "update_failed",
+            message: format!(
+                "SCRIBE_RELEASE_PUBLIC_KEY_FILE {} is not valid UTF-8 PEM",
+                path.display()
+            ),
+        })?;
+        Ok(Some(pem))
+    }
+
     /// The values of the variables in `names` that are set, for a child's
     /// environment built from an explicit allowlist (STD-05 R10). The child
     /// gets these and nothing else.
@@ -541,7 +620,9 @@ impl Context {
         fn redactor(&self, config: &Config) -> Result<Redactor, CommandError> {
             let missing = unresolved_redact_env(config, |name| env_var(name));
             if !missing.is_empty() {
-                tracing::warn!(
+                // Below the default filter: the returned error is the one report
+                // a reader sees (STD-01 R19, STD-08 R10).
+                tracing::debug!(
                     names = %missing.join(","),
                     "refusing to write: a configured [redact] env name has no value in this environment"
                 );
@@ -659,6 +740,7 @@ pub(crate) fn current_exe() -> Result<PathBuf, CommandError> {
 /// variable with its name, meaning, default and overriding flag (`—` when
 /// there is none). A `|` in a cell is escaped. `docs/guide/settings.md` carries this
 /// table, and `make goldens` fails when the two differ.
+#[cfg(any(test, feature = "test-support"))]
 #[must_use]
 pub fn env_table() -> String {
     let header = "| Variable | Meaning | Default | Flag |\n|---|---|---|---|";
@@ -679,6 +761,7 @@ pub fn env_table() -> String {
 }
 
 /// `text` safe inside a table cell: a `|` escaped.
+#[cfg(any(test, feature = "test-support"))]
 fn cell(text: &str) -> String {
     text.replace('|', "\\|")
 }

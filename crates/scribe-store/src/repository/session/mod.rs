@@ -25,6 +25,7 @@ pub use checkpoint::SessionLock;
 pub(crate) use checkpoint::{checkpoint_files, lock_codex_ingestion};
 pub(crate) use export_row::export_rows;
 pub use forget::SessionErasure;
+pub use resolve::SessionResolver;
 pub(crate) use row::{mark_moved, read_moved};
 
 #[cfg(feature = "test-support")]
@@ -51,7 +52,7 @@ impl<A: Access> Sessions<'_, A> {
         if !read.root_exists()? {
             return Ok(LoadedSessions::default());
         }
-        let Some(found) = row::read_sessions(read.root)? else {
+        let Some(found) = row::read_sessions(read)? else {
             read.refuse_missing_database()?;
             return Ok(LoadedSessions::default());
         };
@@ -87,7 +88,7 @@ impl<A: Access> Sessions<'_, A> {
     /// The store's read errors.
     pub fn place(&self) -> Result<std::path::PathBuf> {
         let read = self.read_context();
-        Ok(if read.root_exists()? && row::read_moved(read.root)? {
+        Ok(if read.root_exists()? && row::read_moved_with(read)? {
             read.root.join(DB_FILE)
         } else {
             read.root.join(SESSIONS_DIR)
@@ -106,8 +107,7 @@ impl<A: Access> Sessions<'_, A> {
     ///
     /// The store's read errors.
     pub fn checkpoint(&self, original: &SessionRecord) -> Result<Option<SessionRecord>> {
-        let Some(text) = checkpoint::read_checkpoint(self.read_context().root, &original.id)?
-        else {
+        let Some(text) = checkpoint::read_checkpoint(self.read_context(), &original.id)? else {
             return Ok(None);
         };
         let path = self.db_path();
@@ -120,7 +120,7 @@ impl<A: Access> Sessions<'_, A> {
     ///
     /// The store's read errors.
     pub fn forgotten_ids(&self) -> Result<Vec<SessionId>> {
-        Ok(super::tombstone::read_forgotten(self.read_context().root)?
+        Ok(super::tombstone::read_forgotten_with(self.read_context())?
             .map(|forgotten| forgotten.into_keys().collect())
             .unwrap_or_default())
     }
@@ -131,13 +131,12 @@ impl<A: Access> Sessions<'_, A> {
     ///
     /// The store's errors.
     pub fn has_group_membership(&self, id: &SessionId) -> Result<bool> {
-        let (found, _) =
-            ReadContext::read_database(self.read_context().root, |conn, version, path| {
-                if version < 9 {
-                    return Ok(false);
-                }
-                row::has_group_membership(conn, path, id)
-            })?;
+        let (found, _) = self.read_context().read_with(|conn, version, path| {
+            if version < 9 {
+                return Ok(false);
+            }
+            row::has_group_membership(conn, path, id)
+        })?;
         Ok(found)
     }
 
@@ -191,7 +190,7 @@ impl<A: Access> Sessions<'_, A> {
         if !read.root_exists()? {
             return Ok(ControlState::default());
         }
-        match row::read_control(read.root)? {
+        match row::read_control(read)? {
             Some(state) => read.check_stamp().map(|()| state),
             None => {
                 read.refuse_missing_database()?;
@@ -206,12 +205,22 @@ impl<A: Access> Sessions<'_, A> {
     ///
     /// The store's read errors.
     pub fn pass_scan_after(&self) -> Result<Option<NonZeroI64>> {
-        row::read_pass_scan(self.read_context().root)
+        row::read_pass_scan(self.read_context())
+    }
+
+    /// Each session's latest failed pass (schema 25); empty for an older
+    /// database or a store with none. Reads only.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn pass_failures(&self) -> Result<BTreeMap<SessionId, crate::session::PassFailure>> {
+        row::read_pass_failures(self.read_context())
     }
 
     /// Whether `#scribe forget` erased `id`. Reads only.
     pub fn is_forgotten(&self, id: &SessionId) -> Result<bool> {
-        row::read_is_forgotten(self.read_context().root, id)
+        row::read_is_forgotten(self.read_context(), id)
     }
 
     fn read_context(&self) -> ReadContext<'_> {

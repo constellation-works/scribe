@@ -167,8 +167,8 @@ TOOLS=crates/scribe-tools/src
 # imports only apps earlier in it, and only through what that app's mod.rs
 # exports (`crate::app::entry::Item`), never a flow file
 # (`crate::app::entry::flow::…`). A new app fails until it is given a place.
-APP_ORDER='tag mark memory entry proposal session transcript group search brief consistency hook
-  init update store'
+APP_ORDER='tag mark memory entry proposal session transcript group search message context
+  brief consistency hook init update store'
 for shared in common shared util; do
   [[ -e "$CORE/app/$shared" ]] &&
     err "app/$shared: code two apps need goes to the lower one, to runtime or to the tools"
@@ -262,16 +262,16 @@ done
 # enforced with its mod.rs-only reach-in check in section 2). Each order, like
 # APP_ORDER and BANNED, is a whitespace-separated list that may span lines.
 STORE_ORDER='snapshot tx export seed'
-CONTRACTS_ORDER='provider record session entry handoff tag action group mark memory message
+CONTRACTS_ORDER='catalog provider record session entry handoff tag action group mark memory message
   proposal'
-REPOSITORY_ORDER='sealed id tombstone stamp document message memory entry group mark pickup proposal
-  session tag'
-TOOLS_ORDER='activity_output fs host origin text voice marker project payload transcript window
-  group_close memory_refresh portrait session_distill'
+REPOSITORY_ORDER='sealed catalog id tombstone stamp document message memory entry group mark
+  pickup proposal session tag'
+TOOLS_ORDER='activity_output fs anchor host origin text voice marker project payload transcript
+  window group_close memory_refresh portrait session_distill'
 COMMANDS_ORDER='instruction store brief consistency entry export group hook init update mark memory
-  proposal search session tag transcript plugin'
-OUTPUT_ORDER='common entry export group hook init update mark memory proposal search session store
-  tag transcript brief consistency plugin'
+  proposal search message context session tag transcript plugin'
+OUTPUT_ORDER='common entry export group hook init update mark memory proposal search message
+  context session store tag transcript brief consistency plugin'
 
 if ! APP_ORDER="$APP_ORDER" \
   STORE_ORDER="$STORE_ORDER" \

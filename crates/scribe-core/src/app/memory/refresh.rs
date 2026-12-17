@@ -114,6 +114,32 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
     })
 }
 
+/// A `memory apply` request parse failure with credential values masked
+/// (STD-05 R13): the redactor over the store config's secret names and
+/// credential shapes, as `entry add` masks the same values before they reach
+/// output. `serde` type-mismatch errors quote the offending value, so the
+/// raw error must never reach stderr or a plugin reply. When the redactor
+/// cannot be built (an unreadable config or an unset `[redact] env` name),
+/// fail closed to line and column only.
+#[must_use]
+pub fn masked_parse_error(ctx: &crate::composition::Context, err: &serde_json::Error) -> String {
+    match ctx
+        .store()
+        .read()
+        .tags()
+        .config()
+        .ok()
+        .and_then(|config| ctx.redactor(&config).ok())
+    {
+        Some(redactor) => redactor.mask(&err.to_string()),
+        None => format!(
+            "invalid JSON at line {} column {}",
+            err.line(),
+            err.column()
+        ),
+    }
+}
+
 /// Validate and commit a rebuilt profile answer against its prepared [`Basis`]
 /// (2_design.md §19.3.5).
 ///

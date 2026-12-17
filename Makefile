@@ -113,6 +113,7 @@ fmt-check:
 # target checks (scripts/tests/check-make-install.sh) also compile a one-file
 # fixture crate named scribe, not the Scribe crate.
 structure:
+	python3 -I .github/test_ci_docs.py
 	./scripts/check-architecture-map.sh
 	./scripts/check-footprint-companion.sh
 	python3 scripts/sync-skill.py --check
@@ -127,6 +128,7 @@ structure:
 	python3 scripts/check-release-version.py
 	./scripts/tests/check-gate.sh
 	./scripts/tests/check-release-promotion.sh
+	python3 scripts/tests/check-release-workflow.py
 	./scripts/tests/check-release-version.sh
 	./scripts/tests/check-make-install.sh
 	./scripts/tests/check-cleanup-branches.sh

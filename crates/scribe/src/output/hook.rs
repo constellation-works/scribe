@@ -106,9 +106,10 @@ pub(crate) fn emit<O: Write, E: Write>(sink: &mut Sink<O, E>, reply: &HookReply)
 /// An Antigravity hook's reply: one line of its hook JSON, always printed.
 ///
 /// - `SessionStart` injects the brief (the reply's context) as the system
-///   message. The start lines (the proposal count and the other notices) are
-///   user-only text with no channel that Antigravity accepts, so they are
-///   not printed: `{}` when there is no brief.
+///   message, preserving the brief's provenance framing around derived
+///   observational blocks. The start lines (the proposal count and the other
+///   notices) are user-only text with no channel that Antigravity accepts, so
+///   they are not printed: `{}` when there is no brief.
 /// - `PreInvocation` (the `UserPromptSubmit` reply) answers a blocked reply
 ///   (`block` is set: `/scribe` controls other than a successful `continue`,
 ///   and refused `/scribe continue` attempts) to the user as an

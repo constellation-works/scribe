@@ -368,6 +368,7 @@ fn a_pass_window_commits_its_record_and_memory_together_then_applies_the_journal
                 candidates: &[],
                 memory: Some(&memory(vec![draft("Sister's wedding")])),
                 messages: &[],
+                coverage: None,
             },
             &redactor,
         )
@@ -390,6 +391,7 @@ fn a_pass_window_commits_its_record_and_memory_together_then_applies_the_journal
                 candidates: &[],
                 memory: Some(&memory(Vec::new())),
                 messages: &[],
+                coverage: None,
             },
             &redactor,
         )
@@ -425,6 +427,7 @@ fn a_pass_window_that_fails_inside_its_transaction_writes_nothing() {
                 candidates: &[],
                 memory: Some(&memory(vec![draft("Sister's wedding")])),
                 messages: &[],
+                coverage: None,
             },
             &redactor,
         )
@@ -468,6 +471,7 @@ fn session_forget_retires_single_source_memory_and_keeps_other_occurrences() {
                     candidates: &[],
                     memory: Some(&memory(drafts)),
                     messages: &[],
+                    coverage: None,
                 },
                 &redactor,
             )
@@ -673,12 +677,13 @@ fn jsonl_export_omits_a_preexisting_forgotten_checkpoint_until_upgrade_erases_it
                 message: String::from("m-unrelated"),
                 role: Speaker::User,
                 at: T0,
+                source_order: None,
                 text: String::from("an unrelated note"),
             }],
             &Redactor::default(),
         )
         .unwrap();
-    assert_eq!(user_version(&root), 24);
+    assert_eq!(user_version(&root), 29);
     assert_eq!(checkpoint_record(&root, "s-1"), None);
     assert!(
         checkpoint_record(&root, "s-2")
@@ -759,6 +764,7 @@ fn schema_eight_cleanup_retries_after_a_reader_releases_the_wal() {
                 message: String::from("retry"),
                 role: Speaker::User,
                 at: T0,
+                source_order: None,
                 text: String::from("unrelated"),
             }],
             &Redactor::default(),
@@ -820,6 +826,7 @@ fn schema_nine_retries_cleanup_left_by_an_older_writer() {
                 message: String::from("retry"),
                 role: Speaker::User,
                 at: T0,
+                source_order: None,
                 text: String::from("unrelated"),
             }],
             &Redactor::default(),
@@ -833,7 +840,7 @@ fn schema_nine_retries_cleanup_left_by_an_older_writer() {
     reader.execute_batch("ROLLBACK").unwrap();
     drop(reader);
     write().unwrap();
-    assert_eq!(user_version(&root), 24);
+    assert_eq!(user_version(&root), 29);
     assert!(!on_disk(&root, STALE_CHECKPOINT));
     assert!(
         checkpoint_record(&root, "s-2")

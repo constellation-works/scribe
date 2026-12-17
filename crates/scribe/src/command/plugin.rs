@@ -22,6 +22,7 @@
 //! call writes is known only once the envelope is read (4_decisions.md).
 
 use clap::{Args, Subcommand};
+use scribe_core::app::session::{CrewDraw, CrewPool, FailoverInput, failover};
 use scribe_core::composition::{self, Context};
 use serde::Deserialize;
 use serde_json::Value;
@@ -55,10 +56,11 @@ const MAX_ENVELOPE: u64 = 1024 * 1024;
 /// The verbs `call` serves, in the manifest's order. Keep it in step with the
 /// `match` in [`call`]; a test calls each one and the plugin tests compare it
 /// with `plugin.yaml` and every job's tool names.
-const SERVED_VERBS: [&str; 14] = [
+const SERVED_VERBS: [&str; 15] = [
     "session-pass-prepare",
     "session-pass-apply",
     "session-pass-fail",
+    "session-pass-failover",
     "session-catalog-begin",
     "session-rebuild-prepare",
     "session-rebuild-apply",
@@ -84,6 +86,14 @@ const ROOT_UNSET: &str = "/var/tmp";
 /// The `transcripts` default: empty (a read grant may name the install
 /// tree).
 const TRANSCRIPTS_UNSET: &str = "";
+
+/// The prepare tools whose model request mixes several sessions' text:
+/// refused while transcripts are bound to their provider.
+const MIXED_SOURCE_PREPARES: [&str; 3] = [
+    "group-close-prepare",
+    "memory-refresh-prepare",
+    "portrait-prepare",
+];
 
 /// Verbs on the `plugin` noun.
 #[derive(Debug, Subcommand)]
@@ -146,6 +156,142 @@ enum Transcripts {
     CodexFallback,
 }
 
+/// Transcript-provider binding (`session_provider_only`): each session
+/// window's model calls go to the crew configured for the provider that
+/// wrote the transcript, as the store records it.
+#[derive(Debug)]
+struct ProviderBinding {
+    claude_code: String,
+    codex: String,
+    antigravity: String,
+}
+
+impl ProviderBinding {
+    /// The binding the settings turn on, `None` when `session_provider_only`
+    /// is absent or false, or the reply refusing malformed settings: a
+    /// non-boolean switch, a non-string crew, or one crew named for two
+    /// providers (it cannot run as both).
+    fn from_config(config: &Value) -> Result<Option<Self>, PluginReply> {
+        match config.get("session_provider_only") {
+            None | Some(Value::Bool(false)) => return Ok(None),
+            Some(Value::Bool(true)) => {}
+            Some(_) => {
+                return Err(failure(
+                    "not_configured",
+                    "set [plugins.scribe] session_provider_only to true or false",
+                    false,
+                ));
+            }
+        }
+        let crew = |provider: scribe_core::Provider| -> Result<String, PluginReply> {
+            let key = Self::key(provider);
+            match config.get(key) {
+                None | Some(Value::Null) => Ok(String::new()),
+                Some(Value::String(crew)) => Ok(crew.trim().to_owned()),
+                Some(_) => Err(failure(
+                    "not_configured",
+                    format!("set [plugins.scribe] {key} to an Orbit crew name"),
+                    false,
+                )),
+            }
+        };
+        let binding = Self {
+            claude_code: crew(scribe_core::Provider::ClaudeCode)?,
+            codex: crew(scribe_core::Provider::Codex)?,
+            antigravity: crew(scribe_core::Provider::Antigravity)?,
+        };
+        let named = [&binding.claude_code, &binding.codex, &binding.antigravity];
+        for (index, crew) in named.iter().enumerate() {
+            if !crew.is_empty() && named[index + 1..].contains(crew) {
+                return Err(failure(
+                    "not_configured",
+                    format!(
+                        "[plugins.scribe] names crew {crew} for two transcript providers; \
+                         session_provider_only needs a separate crew for each"
+                    ),
+                    false,
+                ));
+            }
+        }
+        Ok(Some(binding))
+    }
+
+    /// The setting naming `provider`'s crew.
+    fn key(provider: scribe_core::Provider) -> &'static str {
+        match provider {
+            scribe_core::Provider::ClaudeCode => "session_claude_code_crew",
+            scribe_core::Provider::Codex => "session_codex_crew",
+            scribe_core::Provider::Antigravity => "session_antigravity_crew",
+        }
+    }
+
+    /// The crew for `provider`'s windows, or the reply refusing a window
+    /// whose provider has no crew.
+    fn crew(&self, provider: scribe_core::Provider) -> Result<&str, PluginReply> {
+        let crew = match provider {
+            scribe_core::Provider::ClaudeCode => &self.claude_code,
+            scribe_core::Provider::Codex => &self.codex,
+            scribe_core::Provider::Antigravity => &self.antigravity,
+        };
+        if crew.is_empty() {
+            return Err(failure(
+                "not_configured",
+                format!(
+                    "set [plugins.scribe] {} to the Orbit crew for {provider} transcripts",
+                    Self::key(provider)
+                ),
+                false,
+            ));
+        }
+        Ok(crew)
+    }
+
+    /// The providers that have a crew: the only ones whose sessions an
+    /// automatic pass selects.
+    fn providers(&self) -> Vec<scribe_core::Provider> {
+        scribe_core::Provider::ALL
+            .into_iter()
+            .filter(|provider| self.crew(*provider).is_ok())
+            .collect()
+    }
+
+    /// Refuse an apply step whose crews are not its window provider's crew:
+    /// the correction and header calls go to the crew the answer names, so a
+    /// crew from another provider, or a blank one that Orbit would replace
+    /// with the run's crew, would carry the window elsewhere. A window
+    /// prepared unbound is refused too. A model-free step names no crew.
+    fn check_apply(&self, routing: &session::pass::ApplyRouting<'_>) -> Result<(), PluginReply> {
+        let refuse = |reason: &str| {
+            Err(failure(
+                "invalid_input",
+                format!("session-pass-apply: {reason}"),
+                false,
+            ))
+        };
+        let [first, header, alternate] = routing.crews;
+        if routing.alternate_answer || alternate.is_some_and(|crew| !crew.is_empty()) {
+            return refuse("session_provider_only allows no alternate crew");
+        }
+        let Some(provider) = routing.provider else {
+            return if [first, header].into_iter().flatten().all(str::is_empty) {
+                Ok(())
+            } else {
+                refuse("a model-free step names no crew")
+            };
+        };
+        if !routing.bound {
+            return refuse(
+                "the window was prepared without session_provider_only; prepare it again",
+            );
+        }
+        let bound = self.crew(provider)?;
+        if first != Some(bound) || header.is_some_and(|crew| crew != bound) {
+            return refuse("the crew is not the one bound to this window's transcript provider");
+        }
+        Ok(())
+    }
+}
+
 /// Run one `plugin` verb.
 pub(super) fn run(command: PluginCommand) -> Result<Output, CliError> {
     match command {
@@ -204,6 +350,31 @@ fn call(raw: &[u8]) -> PluginReply {
         .strip_prefix(NAMESPACE)
         .and_then(|rest| rest.strip_prefix('.'))
         .unwrap_or_default();
+    let binding = match ProviderBinding::from_config(&envelope.context.config) {
+        Ok(binding) => binding,
+        Err(reply) => return reply,
+    };
+    if binding.is_some() && MIXED_SOURCE_PREPARES.contains(&verb) {
+        // A malformed input is still answered as one.
+        let checked = if verb == "group-close-prepare" {
+            serde_json::from_value::<GroupCloseRequest>(envelope.input.clone())
+                .map(drop)
+                .map_err(|err| failure("invalid_input", format!("group close input: {err}"), false))
+        } else {
+            routine_input(&envelope.tool, &envelope.input)
+        };
+        if let Err(reply) = checked {
+            return reply;
+        }
+        return failure(
+            "not_configured",
+            format!(
+                "scribe.{verb} sends several sessions' text to one model; \
+                 [plugins.scribe] session_provider_only is true, which refuses it"
+            ),
+            false,
+        );
+    }
     match verb {
         "group-close-prepare" => group_close(&envelope.input, &envelope.context.config, false),
         "group-close-apply" => group_close(&envelope.input, &envelope.context.config, true),
@@ -213,7 +384,13 @@ fn call(raw: &[u8]) -> PluginReply {
         | "session-catalog-begin"
         | "session-rebuild-prepare"
         | "session-rebuild-apply"
-        | "session-rebuild-finish" => session_pass(verb, envelope.input, &envelope.context.config),
+        | "session-rebuild-finish" => session_pass(
+            verb,
+            envelope.input,
+            &envelope.context.config,
+            binding.as_ref(),
+        ),
+        "session-pass-failover" => session_pass_failover(envelope.input, binding.is_some()),
         "consistency-scan" => consistency_scan(&envelope.input, &envelope.context.config),
         "memory-refresh-prepare" => {
             memory_refresh_prepare(&envelope.input, &envelope.context.config)
@@ -379,7 +556,69 @@ fn crew_or<'a>(config: &'a Value, key: &str, default: &'a str) -> &'a str {
         .unwrap_or(default)
 }
 
-fn session_pass(verb: &str, input: Value, config: &Value) -> PluginReply {
+/// The `session_distill_crews` pool, or `None` when it is unset or empty
+/// and the single `session_distill_crew` distills every window.
+fn distill_pool(config: &Value) -> Result<Option<CrewPool>, PluginReply> {
+    let refuse = |reason: &str| {
+        failure(
+            "not_configured",
+            format!(
+                "set [plugins.scribe] session_distill_crews to [] or a crew pool such as [\"haiku:50\", \"luna:50\"]: {reason}"
+            ),
+            false,
+        )
+    };
+    let entries = match config.get("session_distill_crews") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Array(entries)) => entries
+            .iter()
+            .map(|entry| entry.as_str().map(str::to_owned))
+            .collect::<Option<Vec<String>>>()
+            .ok_or_else(|| refuse("each entry is a string"))?,
+        Some(_) => return Err(refuse("the setting is a list of strings")),
+    };
+    CrewPool::parse(&entries).map_err(|reason| refuse(&reason))
+}
+
+/// Whether a window whose first attempt failed retries once on the
+/// alternate crew: a pure decision, no store access. A bound window never
+/// does: its only crew is its own provider's.
+fn session_pass_failover(input: Value, bound: bool) -> PluginReply {
+    let input = if input.is_null() {
+        serde_json::json!({})
+    } else {
+        input
+    };
+    match serde_json::from_value::<FailoverInput>(input) {
+        Ok(mut input) => {
+            if bound {
+                input.crew = None;
+            }
+            PluginReply::Data(serde_json::json!(failover(input)))
+        }
+        Err(error) => failure(
+            "invalid_input",
+            format!("session-pass-failover input: {error}"),
+            false,
+        ),
+    }
+}
+
+fn session_pass(
+    verb: &str,
+    input: Value,
+    config: &Value,
+    binding: Option<&ProviderBinding>,
+) -> PluginReply {
+    let prepare = verb == "session-pass-prepare" || verb == "session-rebuild-prepare";
+    let pool = if prepare && binding.is_none() {
+        match distill_pool(config) {
+            Ok(pool) => pool,
+            Err(reply) => return reply,
+        }
+    } else {
+        None
+    };
     let mut input = if input.is_null() {
         serde_json::json!({})
     } else {
@@ -403,16 +642,24 @@ fn session_pass(verb: &str, input: Value, config: &Value) -> PluginReply {
     } else {
         false
     };
-    let step = match session::pass::Step::parse(verb, input) {
+    let mut step = match session::pass::Step::parse(verb, input) {
         Ok(step) => step,
         Err(err) => return failure("invalid_input", message_of(&err), false),
     };
+    if let (Some(binding), Some(routing)) = (binding, step.apply_routing())
+        && let Err(reply) = binding.check_apply(&routing)
+    {
+        return reply;
+    }
+    if let Some(binding) = binding {
+        step.bind_providers(binding.providers());
+    }
     let routine = match routine_context(config, Transcripts::CodexFallback) {
         Ok(routine) => routine,
         Err(reply) => return reply,
     };
     match step.run(&routine) {
-        Ok(value) if abort => {
+        Ok((value, _)) if abort => {
             let message = value["pass"]["session"].as_str().map_or_else(
                 || "the session distillation activity failed".to_owned(),
                 |id| format!("the distillation activity failed for session {id}"),
@@ -425,10 +672,47 @@ fn session_pass(verb: &str, input: Value, config: &Value) -> PluginReply {
             };
             failure(code, message, false)
         }
-        Ok(mut value) => {
-            if verb == "session-pass-prepare" || verb == "session-rebuild-prepare" {
-                for key in ["session_distill_crew", "session_header_crew"] {
-                    value[key] = Value::String(crew_setting(config, key).to_owned());
+        Ok((mut value, provider)) => {
+            if prepare && let Some(binding) = binding {
+                // The window's stored provider picks its one crew; a window
+                // needing a model with no provider, or one whose provider has
+                // no crew, is refused before any model call. An empty crew
+                // would let Orbit fall back to the run's crew, so it is
+                // written only when no model runs.
+                let crew = match (value["needs_model"] == true, provider) {
+                    (false, _) => "",
+                    (true, Some(provider)) => match binding.crew(provider) {
+                        Ok(crew) => crew,
+                        Err(reply) => return reply,
+                    },
+                    (true, None) => {
+                        return failure(
+                            "not_configured",
+                            "the prepared window names no transcript provider",
+                            false,
+                        );
+                    }
+                };
+                value["session_distill_crew"] = Value::String(crew.to_owned());
+                value["session_header_crew"] = Value::String(crew.to_owned());
+                if verb == "session-pass-prepare" {
+                    value["session_distill_alternate_crew"] = Value::Null;
+                }
+            } else if prepare {
+                // Each window draws from the pool on its own sealed basis, so
+                // a replayed prepare draws the same crews.
+                let draw = pool.as_ref().map_or_else(
+                    || CrewDraw {
+                        first: crew_setting(config, "session_distill_crew").to_owned(),
+                        alternate: None,
+                    },
+                    |pool| pool.draw(&value["basis"].to_string()),
+                );
+                value["session_distill_crew"] = Value::String(draw.first);
+                value["session_header_crew"] =
+                    Value::String(crew_setting(config, "session_header_crew").to_owned());
+                if verb == "session-pass-prepare" {
+                    value["session_distill_alternate_crew"] = serde_json::json!(draw.alternate);
                 }
             }
             PluginReply::Data(value)
@@ -543,21 +827,24 @@ fn memory_refresh_prepare(input: &Value, config: &Value) -> PluginReply {
 
 fn memory_refresh_apply(input: &Value, config: &Value) -> PluginReply {
     use scribe_core::app::memory::{
-        self, ApplyRefreshOutcome, ApplyRefreshRequest, Command, Outcome,
+        self, ApplyRefreshOutcome, ApplyRefreshRequest, Command, Outcome, masked_parse_error,
+    };
+    let routine = match routine_context(config, Transcripts::Fixed(None)) {
+        Ok(routine) => routine,
+        Err(reply) => return reply,
     };
     let request: ApplyRefreshRequest = match serde_json::from_value(input.clone()) {
         Ok(value) => value,
         Err(err) => {
             return failure(
                 "invalid_input",
-                format!("scribe.memory-refresh-apply input: {err}"),
+                format!(
+                    "scribe.memory-refresh-apply input: {}",
+                    masked_parse_error(&routine, &err)
+                ),
                 false,
             );
         }
-    };
-    let routine = match routine_context(config, Transcripts::Fixed(None)) {
-        Ok(routine) => routine,
-        Err(reply) => return reply,
     };
     let command = Command::Apply {
         request: Box::new(request),

@@ -196,9 +196,11 @@ partial = true
 state = "live"
 cluster = "The page"
 added = { version = 7, date = "2026-12-10" }
+changed = { version = 8, date = "2026-12-10" }
 origin = "direction"
 refs = ["ORB-34975"]
-check = "local"
+check = "portable"
+script = "checks/project-docs.py"
 
 [R37]
 state = "live"
@@ -220,9 +222,11 @@ check = "review"
 state = "live"
 cluster = "The writing"
 added = { version = 7, date = "2026-12-10" }
+changed = { version = 8, date = "2026-12-10" }
 origin = "direction"
 refs = ["ORB-34975"]
-check = "local"
+check = "portable"
+script = "checks/project-docs.py"
 
 [R40]
 state = "live"
@@ -244,10 +248,10 @@ check = "review"
 state = "live"
 cluster = "The writing"
 added = { version = 7, date = "2026-12-10" }
+changed = { version = 8, date = "2026-12-10" }
 origin = "direction"
 refs = ["ORB-34975"]
-check = "local"
-partial = true
+check = "review"
 
 [R18]
 state = "live"

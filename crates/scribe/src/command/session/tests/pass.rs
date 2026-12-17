@@ -256,14 +256,17 @@ fn drive(
                     error_code: Some(code.into()),
                     reason: Some(reason.into()),
                     errors: Vec::new(),
+                    alternate_errors: Vec::new(),
+                    crew: None,
+                    alternate_crew: None,
                 };
-                let Outcome::PassFailed(Some(payload)) =
+                let Outcome::PassFailed(report) =
                     session::exec_unaudited(ctx, Command::PassFail(Box::new(failure), ctx.host()))
                         .unwrap()
                 else {
                     panic!("failure backoff");
                 };
-                *payload
+                report.pass.expect("failure backoff")
             };
             let answer = match answered {
                 Ok(answer) => answer,
@@ -1456,14 +1459,18 @@ fn a_failed_activity_moves_the_run_on_with_the_failure_code() {
             )),
             None,
         ],
+        alternate_errors: Vec::new(),
+        crew: None,
+        alternate_crew: None,
     };
-    let Outcome::PassFailed(Some(payload)) = session::exec_unaudited(
+    let Outcome::PassFailed(report) = session::exec_unaudited(
         &setup.ctx,
         Command::PassFail(Box::new(failure), setup.ctx.host()),
     )
     .unwrap() else {
         panic!("failure backoff");
     };
+    let payload = report.pass.expect("failure backoff");
     assert_eq!(payload.error_code, Some("model_timeout"));
     assert_eq!(switch_of(&setup).consecutive_failures, 1);
 
@@ -1518,14 +1525,18 @@ fn a_failed_activity_moves_the_run_on_with_the_failure_code() {
                 "[provider_unavailable] provider=claude not logged in",
             )),
         ],
+        alternate_errors: Vec::new(),
+        crew: None,
+        alternate_crew: None,
     };
-    let Outcome::PassFailed(Some(payload)) = session::exec_unaudited(
+    let Outcome::PassFailed(report) = session::exec_unaudited(
         &setup.ctx,
         Command::PassFail(Box::new(failure), setup.ctx.host()),
     )
     .unwrap() else {
         panic!("failure backoff");
     };
+    let payload = report.pass.expect("failure backoff");
     assert_eq!(payload.error_code, Some("model_unavailable"));
 }
 

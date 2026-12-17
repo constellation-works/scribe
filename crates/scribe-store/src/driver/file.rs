@@ -219,3 +219,16 @@ pub(crate) fn dir_is_non_empty(dir: &Path) -> Result<bool> {
         .next()
         .is_some())
 }
+
+/// Pass a private, complete archive to the installer and remove it on return.
+///
+/// # Errors
+///
+/// Returns the staging error before invoking the installer if writing fails.
+pub fn with_package_archive<T>(bytes: &[u8], install: impl FnOnce(&Path) -> T) -> io::Result<T> {
+    use std::io::Write as _;
+    let mut file = tempfile::Builder::new().suffix(".tgz").tempfile()?;
+    file.write_all(bytes)?;
+    let archive = file.into_temp_path();
+    Ok(install(archive.as_ref()))
+}

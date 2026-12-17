@@ -51,7 +51,10 @@ fn the_routine_tools_are_not_agent_callable() {
     assert_eq!(manifest["metadata"]["name"].as_str(), Some("scribe"));
     for tool in tools(&manifest) {
         let name = field(tool, "name").expect("a tool has a name");
-        let kind = if matches!(name, "group-close-prepare" | "portrait-prepare") {
+        let kind = if matches!(
+            name,
+            "group-close-prepare" | "portrait-prepare" | "session-pass-failover"
+        ) {
             "read_only"
         } else {
             "mutating"
@@ -184,9 +187,10 @@ fn model_answer_contracts_match_the_apply_types() {
                 let fan_in = serde_json::json!([recorded.clone(), null]);
                 let parsed =
                     serde_json::from_value::<ActivityAnswer<SessionAnswer>>(fan_in).unwrap();
-                let ActivityAnswer::FanIn(results) = parsed else {
-                    panic!("a fan-in is a list");
-                };
+                let invocation = parsed.invocations()[0].cloned().unwrap();
+                assert_eq!(invocation.provider.as_deref(), Some("claude"));
+                assert_eq!(invocation.duration_ms, Some(4120));
+                let results = parsed.into_results();
                 assert_eq!(serde_json::to_value(&results[0]).unwrap(), example);
                 assert!(results[1].is_none());
                 let input = serde_json::json!({
@@ -242,9 +246,7 @@ fn model_answer_contracts_match_the_apply_types() {
                 let fan_in = serde_json::json!([recorded, null]);
                 let parsed =
                     serde_json::from_value::<ActivityAnswer<SessionHeader>>(fan_in).unwrap();
-                let ActivityAnswer::FanIn(results) = parsed else {
-                    panic!("a fan-in is a list");
-                };
+                let results = parsed.into_results();
                 assert_eq!(serde_json::to_value(&results[0]).unwrap(), example);
             }
             "profile_refresh" => {
@@ -466,6 +468,7 @@ fn no_tool_settles_a_proposal_or_changes_an_entry_by_id() {
             "session-pass-prepare",
             "session-pass-apply",
             "session-pass-fail",
+            "session-pass-failover",
             "session-catalog-begin",
             "session-rebuild-prepare",
             "session-rebuild-apply",
@@ -1163,4 +1166,134 @@ fn the_observed_schema_change_requires_a_new_version() {
         Some("0d4fb5c0e3acb1ea64a3dd230bafa4c4e1e5d8bc5eca5306bc41c87ed595ab8e"),
         "the new version records the changed schema"
     );
+}
+
+// A session model attempt runs up to its activity's 300-second wall clock
+// (2_design.md §19.3.2). No enclosing timeout may cut one short: each
+// worker that runs a session model activity leaves start-up headroom over
+// it, and the session-pass routine covers the job's loop gate plus one
+// window that uses every step at its limit, which includes three model
+// attempts (first crew, alternate crew after a timeout, and correction).
+#[test]
+fn session_model_budgets_nest_without_truncating_an_attempt() {
+    const HEADROOM: u64 = 60;
+    let wall_clock = |name: &str| {
+        yaml(&format!("activities/{name}.yaml"))["spec"]["wall_clock_timeout_seconds"]
+            .as_u64()
+            .expect("an activity wall clock")
+    };
+    let model = [
+        (
+            "activity:scribe_session_distill",
+            wall_clock("session_distill"),
+        ),
+        (
+            "activity:scribe_session_header_compress",
+            wall_clock("session_header_compress"),
+        ),
+    ];
+    assert_eq!(model[0].1, 300);
+    assert_eq!(model[1].1, 300);
+    for job in [
+        "jobs/session_pass.yaml",
+        "jobs/session_catalog.yaml",
+        "jobs/session_rebuild.yaml",
+    ] {
+        let definition = yaml(job);
+        let windows = definition["spec"]["steps"]
+            .as_sequence()
+            .expect("steps")
+            .iter()
+            .find(|step| step["id"].as_str() == Some("windows"))
+            .expect("the windows loop");
+        let mut iteration = 0;
+        let mut attempts = 0;
+        for step in windows["loop"]["steps"].as_sequence().expect("loop steps") {
+            let worker = &step["fan_out"]["worker"];
+            let runs = if worker.is_mapping() { worker } else { step };
+            let timeout = runs["timeout_seconds"]
+                .as_u64()
+                .unwrap_or_else(|| panic!("{job}: {:?} has a timeout", step["id"]));
+            if let Some((_, wall)) = model
+                .iter()
+                .find(|(target, _)| runs["target"].as_str() == Some(target))
+            {
+                assert!(
+                    timeout >= wall + HEADROOM,
+                    "{job}: {:?} gives a {wall}-second attempt only {timeout} seconds",
+                    step["id"]
+                );
+                attempts += 1;
+            }
+            iteration += timeout;
+        }
+        let expected = if job == "jobs/session_rebuild.yaml" {
+            3
+        } else {
+            4
+        };
+        assert_eq!(attempts, expected, "{job}: model steps");
+        if job == "jobs/session_pass.yaml" {
+            let gate: u64 = windows["loop"]["timeout_seconds"]
+                .as_str()
+                .expect("the loop gate")
+                .parse()
+                .expect("seconds");
+            let routine = yaml("routines/session_pass.yaml")["policy"]["timeout_minutes"]
+                .as_u64()
+                .expect("the routine timeout");
+            assert!(
+                routine * 60 >= gate + iteration,
+                "the routine's {routine} minutes do not cover the {gate}-second gate and a \
+                 {iteration}-second window"
+            );
+        }
+    }
+}
+
+// Both packages ship transcripts bound to their provider (ORB-37507): an
+// upgrade that sets nothing turns the binding on, with a crew for Claude
+// Code and Codex and none for Antigravity, and each setting is in the
+// package's config schema.
+#[test]
+fn both_packages_default_to_provider_bound_session_crews() {
+    for package in ["plugin/.orbit-plugin", "plugin/orbit-codex/.orbit-plugin"] {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(package);
+        let manifest: Value =
+            yaml_serde::from_str(&std::fs::read_to_string(dir.join("plugin.yaml")).unwrap())
+                .unwrap();
+        let defaults = &manifest["spec"]["config"]["defaults"];
+        assert_eq!(
+            defaults["session_provider_only"].as_bool(),
+            Some(true),
+            "{package}"
+        );
+        for (key, crew) in [
+            ("session_claude_code_crew", "haiku"),
+            ("session_codex_crew", "luna"),
+            ("session_antigravity_crew", ""),
+        ] {
+            assert_eq!(defaults[key].as_str(), Some(crew), "{package}: {key}");
+        }
+        let schema: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("schemas/config.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            schema["properties"]["session_provider_only"]["type"], "boolean",
+            "{package}"
+        );
+        for key in [
+            "session_claude_code_crew",
+            "session_codex_crew",
+            "session_antigravity_crew",
+        ] {
+            assert_eq!(
+                schema["properties"][key]["type"], "string",
+                "{package}: {key}"
+            );
+        }
+    }
 }

@@ -1,5 +1,8 @@
 //! The message repository: stored session messages and their search.
 
+mod discovery;
+mod read;
+
 use std::path::Path;
 use std::time::{Duration, Instant};
 use time::OffsetDateTime;
@@ -10,11 +13,11 @@ use crate::Redactor;
 use crate::driver::sqlite::scope::{self, Tx};
 use crate::driver::sqlite::{
     Conn as Connection, DB_FILE, SqlResult, SqliteError, database, db_error, from_sqlite_error,
-    open_writer, params, stamp, truncate_wal, write_error,
+    open_writer, params, stamp, truncate_wal, truncate_wal_of, write_error,
 };
 use crate::entry::Speaker;
 use crate::error::{Error, Result};
-use crate::message::{MessageMatch, MessageSearch, NewMessage, StoredTurn};
+use crate::message::{MessageCoverage, MessageMatch, MessageSearch, NewMessage, StoredTurn};
 use crate::repository::tombstone::is_forgotten;
 use crate::session::SessionId;
 
@@ -118,13 +121,86 @@ enum MessageConflict {
     KeepExisting,
 }
 
-/// Merge the FTS5 index after a forget removes messages.
+enum MatchScope {
+    Legacy(Option<i64>),
+    #[cfg(test)]
+    Stemmed(Option<SessionId>),
+}
+
+/// Merge both FTS5 indexes after a forget removes messages.
 pub(crate) fn optimize_fts(conn: &Connection) -> SqlResult<()> {
     conn.execute(
         "INSERT INTO messages_fts (messages_fts) VALUES ('optimize')",
         [],
+    )?;
+    optimize_stemmed(conn)
+}
+
+fn optimize_stemmed(conn: &Connection) -> SqlResult<()> {
+    conn.execute(
+        "INSERT INTO messages_fts_stemmed (messages_fts_stemmed) VALUES ('optimize')",
+        [],
     )
-    .map(|_| ())
+    .map(drop)
+}
+
+/// Record the processed range alongside the messages, leaving the pass cursor alone.
+pub(crate) fn put_coverage_in(
+    conn: &Connection,
+    path: &Path,
+    coverage: &MessageCoverage,
+) -> Result<()> {
+    if coverage.end <= coverage.start
+        || coverage.start < 0
+        || coverage.source_revision.len() != 64
+        || !coverage
+            .source_revision
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(Error::MessageCoverage);
+    }
+    let fail = |error| db_error("write message coverage to", path, error);
+    if is_forgotten(conn, &coverage.session).map_err(fail)? {
+        return Err(crate::forgotten_refusal(
+            &coverage.session,
+            "nothing is written to it",
+        ));
+    }
+    let changed = conn
+        .execute(
+            "INSERT INTO message_coverage
+                 (session, start, end, source_revision, order_unavailable, text_unavailable)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM sessions WHERE provider_session = ?1 AND active = 0
+             )
+             ON CONFLICT (session) DO UPDATE SET
+                 start = excluded.start, end = excluded.end,
+                 source_revision = excluded.source_revision,
+                 order_unavailable = excluded.order_unavailable,
+                 text_unavailable = excluded.text_unavailable
+             WHERE (start, end, source_revision, order_unavailable, text_unavailable)
+                IS NOT (excluded.start, excluded.end, excluded.source_revision,
+                    excluded.order_unavailable, excluded.text_unavailable)",
+            (
+                coverage.session.as_str(),
+                coverage.start,
+                coverage.end,
+                &coverage.source_revision,
+                coverage.order_unavailable,
+                coverage.text_unavailable,
+            ),
+        )
+        .map_err(fail)?;
+    if changed > 0 {
+        conn.execute(
+            "UPDATE meta SET message_generation = message_generation + 1",
+            [],
+        )
+        .map_err(fail)?;
+    }
+    Ok(())
 }
 
 /// Upsert `messages` on (session, message) in one immediate transaction,
@@ -193,49 +269,104 @@ fn write_messages<'a>(
     on_conflict: MessageConflict,
 ) -> Result<usize> {
     let group_only = matches!(on_conflict, MessageConflict::KeepExisting);
-    let insert = "INSERT INTO messages (session, message, role, at, text, sha256, group_only)
-                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
+    let fail = |error| write_error("write messages to", path, started, error);
+    let insert = "INSERT INTO messages (session, message, role, at, text, sha256, group_only,
+                               source_order, fidelity)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
     let conflict = match on_conflict {
         MessageConflict::KeepExisting => "ON CONFLICT (session, message) DO NOTHING",
         MessageConflict::Replace => {
             "ON CONFLICT (session, message) DO UPDATE SET
                  group_only = 0,
-                 role = excluded.role, at = excluded.at,
-                 text = excluded.text, sha256 = excluded.sha256
-             WHERE messages.sha256 <> excluded.sha256
-                OR messages.role <> excluded.role
-                OR messages.at <> excluded.at
+                 revision = messages.revision + (messages.text <> excluded.text),
+                 text = excluded.text, sha256 = excluded.sha256,
+                 source_order = coalesce(excluded.source_order, messages.source_order),
+                 fidelity = excluded.fidelity
+             WHERE messages.text <> excluded.text
+                OR (messages.source_order IS NULL AND excluded.source_order IS NOT NULL)
+                OR messages.fidelity <> excluded.fidelity
                 OR messages.group_only = 1"
         }
     };
     let mut insert = conn
         .prepare(&format!("{insert} {conflict}"))
-        .map_err(|error| db_error("write messages to", path, error))?;
+        .map_err(fail)?;
+    let mut check_message = conn
+        .prepare(
+            "SELECT EXISTS (SELECT 1 FROM forgotten_messages WHERE session = ?1 AND message = ?2),
+                    EXISTS (
+                        SELECT 1 FROM messages WHERE session = ?1 AND message = ?2
+                          AND (role <> ?3 OR at <> ?4 OR source_order <> ?5)
+                    ) OR EXISTS (
+                        SELECT 1 FROM messages WHERE session = ?1 AND source_order = ?5
+                          AND message <> ?2
+                    ),
+                    EXISTS (
+                        SELECT 1 FROM catalog_messages
+                        WHERE session = ?1 AND message = ?2 AND text <> ?6
+                    )",
+        )
+        .map_err(fail)?;
     let mut changed = 0;
+    let mut replaced = false;
     let mut checked = std::collections::BTreeSet::new();
     for message in messages {
-        if checked.insert(&message.session)
-            && is_forgotten(conn, &message.session)
-                .map_err(|error| db_error("write messages to", path, error))?
-        {
+        if checked.insert(&message.session) && is_forgotten(conn, &message.session).map_err(fail)? {
             return Err(crate::forgotten_refusal(
                 &message.session,
                 "nothing is written to it",
             ));
         }
+        if message.source_order.is_some_and(|order| order < 0) {
+            return Err(Error::MessageIdentity);
+        }
         let text = redactor.message(&message.text);
         let sha256 = crate::digest::prompt_sha256(&text);
+        let fidelity = if text == message.text {
+            "stored"
+        } else {
+            "masked"
+        };
+        let at = stamp(message.at);
+        let (forgotten, conflicting, previous_text): (bool, bool, bool) = check_message
+            .query_row(
+                (
+                    message.session.as_str(),
+                    &message.message,
+                    message.role.as_str(),
+                    &at,
+                    message.source_order,
+                    &text,
+                ),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .map_err(fail)?;
+        if forgotten {
+            continue;
+        }
+        if conflicting {
+            return Err(Error::MessageIdentity);
+        }
         changed += insert
             .execute((
                 message.session.as_str(),
                 &message.message,
                 message.role.as_str(),
-                stamp(message.at),
+                at,
                 &text,
                 &sha256,
                 group_only,
+                message.source_order,
+                fidelity,
             ))
-            .map_err(|error| write_error("write messages to", path, started, error))?;
+            .map_err(fail)?;
+        replaced |= !group_only && previous_text;
+    }
+    if replaced {
+        optimize_stemmed(conn).map_err(fail)?;
+        if let Some(root) = path.parent() {
+            truncate_wal_of(root, Duration::ZERO)?;
+        }
     }
     Ok(changed)
 }
@@ -267,10 +398,33 @@ pub(crate) fn delete_messages(
     let started = tx.started();
     let mut deleted = 0;
     {
+        let mut tombstone = tx
+            .prepare(
+                "INSERT INTO forgotten_messages (session, message)
+                 SELECT ?1, ?2 WHERE NOT EXISTS (
+                     SELECT 1 FROM sessions WHERE provider_session = ?1 AND forgotten IS NOT NULL
+                 )
+                 ON CONFLICT DO NOTHING",
+            )
+            .map_err(|error| db_error("forget messages in", &path, error))?;
+        let mut clear_coverage = tx
+            .prepare("DELETE FROM message_coverage WHERE session = ?1")
+            .map_err(|error| db_error("forget messages in", &path, error))?;
         let mut delete = tx
             .prepare("DELETE FROM messages WHERE session = ?1 AND message = ?2")
             .map_err(|error| db_error("forget messages in", &path, error))?;
         for (session, message) in keys {
+            let fail = |error| write_error("forget messages in", &path, started, error);
+            tombstone
+                .execute((session.as_str(), message))
+                .map_err(fail)?;
+            if clear_coverage.execute([session.as_str()]).map_err(fail)? > 0 {
+                tx.execute(
+                    "UPDATE meta SET message_generation = message_generation + 1",
+                    [],
+                )
+                .map_err(fail)?;
+            }
             deleted += delete
                 .execute((session.as_str(), message))
                 .map_err(|error| write_error("forget messages in", &path, started, error))?;
@@ -300,7 +454,7 @@ pub(crate) fn search_messages(
     }
     let query = fts_query(tokens);
     let (matches, read_only_copy) = ReadContext::read_database(root, |conn, version, path| {
-        read_matches(conn, version, path, &query, group)
+        read_matches(conn, version, path, &query, MatchScope::Legacy(group))
     })?;
     Ok(MessageSearch {
         matches,
@@ -313,43 +467,76 @@ fn read_matches(
     version: u32,
     path: &Path,
     query: &str,
-    group: Option<i64>,
+    scope: MatchScope,
 ) -> Result<Vec<MessageMatch>> {
-    if version == 0 || (version < 9 && group.is_some()) {
-        return Ok(Vec::new());
-    }
-    let group_project = if version >= 11 {
-        "(SELECT g.project FROM groups g JOIN group_members gm ON gm.group_id = g.id
-          WHERE gm.session = m.session AND m.group_only = 1)"
-    } else {
-        "NULL"
-    };
-    let membership = if group.is_some() {
-        "AND EXISTS (SELECT 1 FROM group_members gm WHERE gm.session = m.session AND gm.group_id = ?2)"
-    } else {
-        ""
+    let (index, source, group_project, membership, argument, rank) = match scope {
+        MatchScope::Legacy(group) => {
+            if version == 0 || (version < 9 && group.is_some()) {
+                return Ok(Vec::new());
+            }
+            let project = if version >= 11 {
+                "(SELECT g.project FROM groups g JOIN group_members gm ON gm.group_id = g.id
+                  WHERE gm.session = m.session AND m.group_only = 1)"
+            } else {
+                "NULL"
+            };
+            let membership = if group.is_some() {
+                "AND EXISTS (SELECT 1 FROM group_members gm
+                    WHERE gm.session = m.session AND gm.group_id = ?2)"
+            } else {
+                ""
+            };
+            (
+                "messages_fts",
+                "messages",
+                project,
+                membership,
+                group.map(crate::driver::sqlite::SqlValue::Integer),
+                "bm25(messages_fts)",
+            )
+        }
+        #[cfg(test)]
+        MatchScope::Stemmed(session) => {
+            let (membership, rank) = if session.is_some() {
+                // Ranking within this scope cannot depend on text in other sessions.
+                ("AND m.session = ?2", "0.0")
+            } else {
+                ("", "bm25(messages_fts_stemmed)")
+            };
+            (
+                "messages_fts_stemmed",
+                "catalog_messages",
+                "NULL",
+                membership,
+                session.map(|id| crate::driver::sqlite::SqlValue::Text(id.as_str().to_owned())),
+                rank,
+            )
+        }
     };
     let mut select = conn
         .prepare(&format!(
-            "SELECT m.session, m.message, m.role, m.at, m.text, bm25(messages_fts), {group_project}
-             FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid
-             WHERE messages_fts MATCH ?1 {membership}
-             ORDER BY bm25(messages_fts), m.at, m.id"
+            "SELECT m.session, m.message, m.role, m.at, m.text, {rank} AS score, {group_project}
+             FROM {index} JOIN {source} m ON m.id = {index}.rowid
+             WHERE {index} MATCH ?1 {membership}
+             ORDER BY score, m.at, m.id"
         ))
         .map_err(|error| db_error("read", path, error))?;
-    let params = params![query, group];
+    let parameters = params![query, argument];
     let rows = select
-        .query_map(&params[..if group.is_some() { 2 } else { 1 }], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, f64>(5)?,
-                row.get::<_, Option<String>>(6)?,
-            ))
-        })
+        .query_map(
+            &parameters[..if argument.is_some() { 2 } else { 1 }],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, f64>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                ))
+            },
+        )
         .map_err(|error| db_error("read", path, error))?;
     let mut matches = Vec::new();
     for row in rows {

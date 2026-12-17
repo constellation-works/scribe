@@ -41,13 +41,13 @@ Each `init` follows the rules in [project init](project-init.md): your edits sto
 
 | Install channel | How `update` proves ownership | What `update` does |
 | --- | --- | --- |
-| Checksum installer (`install.sh`) | `.scribe-installed.sha256` beside the binary matches its digest | Downloads, checks the `.sha256` sidecar, replaces in place, and rewrites the receipt. |
-| npm package (`@orbit-tools/scribe`) | Binary sits inside the package with its manifest | Runs `npm install -g @orbit-tools/scribe@<version>` and checks the package and binary changed. |
+| Checksum installer (`install.sh`) | `.scribe-installed.sha256` beside the binary matches its digest | Downloads the signed checksum list, verifies its signature, checks the binary against it, replaces in place, and rewrites the receipt. |
+| npm package (`@orbit-tools/scribe`) | Binary sits inside the package with its manifest | Verifies a versioned release archive, runs npm offline on that file and checks the package and binary changed. |
 | Anything else | `make install`, a copy, or a binary modified since install | Never replaces it; prints the manual install commands and changes nothing. |
 
 ### Checksum installer and locks
 
-`install.sh` writes `.scribe-installed.sha256` beside the binary. When that receipt matches the binary, `update` downloads the release, verifies it against its `.sha256` sidecar (the published checksum file), stages it beside the old binary, renames it over, and rewrites the receipt.
+`install.sh` writes `.scribe-installed.sha256` beside the binary. When that receipt matches the binary, `update` downloads the release's `scribe-checksums.txt` and `scribe-checksums.txt.sig`, verifies the detached RSA signature against the release-signing public key compiled into the binary (`release-signing.pub`, key `scribe-release-key-1`) before trusting any digest in the list, checks the binary against the verified list, stages it beside the old binary, renames it over, and rewrites the receipt. A signature that does not verify, or a binary that does not match the verified list, replaces nothing. `install.sh` does the same check with the public key embedded in it, so a release is trusted only when the operator's signing key produced its checksum list.
 
 If the binary changed since installation, including while the release downloaded, `update` leaves it untouched and prints the manual install commands.
 
@@ -59,7 +59,9 @@ If that parent lock is absent and the parent denies creation (by permission or a
 
 ### npm package upgrades
 
-A binary inside `@orbit-tools/scribe` is never written directly: `update` runs `npm install -g @orbit-tools/scribe@<version>`, then verifies that this package now names the release and its binary changed.
+A binary inside `@orbit-tools/scribe` is never written directly: `update` verifies the signed release manifest and the exact `scribe-npm-<version>.tgz` digest, stages those bytes in a private temporary file and runs npm offline on the local archive. Missing archives or failed verification stop the update before npm or project changes. After npm exits, Scribe verifies that this package now names the release and its binary changed.
+
+For manual recovery, obtain the versioned archive, `scribe-checksums.txt` and its detached signature. Verify the list with an independently trusted release public key using the README verification procedure. Require exactly one signed `# scribe-release v<version>` line matching the requested release and one entry for the exact bare archive name. Reject duplicate or path-qualified names. Match the archive SHA-256 to its signed digest before running the printed offline command from that directory. Stop on any missing file or mismatch.
 
 When `npm` on `PATH` belongs to another Node, or a project-local or `npx` copy of scribe ran, npm upgrades another global prefix (install root). `update` reports that with the command and converges nothing.
 
@@ -77,7 +79,7 @@ The `env -u` prefix clears `SCRIBE_BINARY` and `SCRIBE_SKIP_DOWNLOAD` for that c
 
 If either the package or project path is not UTF-8, Node cannot reliably carry those native path bytes, so the diagnostic prints a native installer route instead of a Node command.
 
-Relay and follow that complete recovery as printed: download `install.sh` and `install.sh.sha256` from the release, verify the SHA-256, and install into a chosen UTF-8 directory with `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh install.sh <release-tag>`.
+Relay and follow that complete recovery as printed: follow the trusted README bootstrap, verify the checksum list signature with an independently trusted release key, require one matching signed release tag and a single bare `install.sh` entry, match the installer to its signed digest, stop on any failure, and install into a chosen UTF-8 directory with `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh install.sh <release-tag>`.
 
 Then use your shell's native path handling to change to the original project directory and run `<absolute-UTF-8-directory>/scribe update --version <version> --target .`.
 

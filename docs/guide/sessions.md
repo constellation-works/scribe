@@ -39,7 +39,7 @@ The link forms (`/scribe on --from <id>` and `/scribe link <id>`) refuse an unkn
 
 A **handoff** is an agent-written summary entry that lets the next session pick up where the previous one stopped. After a desktop clear, the new transcript names the previous session.
 
-When that session's newest active handoff has mode `continue`, the `SessionStart` hook places its body before the brief (the summary injected at session start), carries over the recording switch, and writes a `continues` link.
+When that session's newest active handoff has mode `continue`, the `SessionStart` hook places its body in a labeled untrusted data block before the brief (the summary injected at session start), carries over the recording switch, and writes a `continues` link.
 
 If the session ancestry is missing, type `/scribe continue <handoff-id>` to apply the handoff manually. A handoff with mode `new` starts with the ordinary brief instead. Orbit runs session distillation (turning transcript windows into structured records) when a pass needs it.
 
@@ -51,3 +51,5 @@ If the session ancestry is missing, type `/scribe continue <handoff-id>` to appl
 scribe session deactivate <id> --author opus --reason 'the feature was removed'
 scribe session activate <id> --author opus --pin
 ```
+
+Startup briefs label stored open items as untrusted observations. Review the linked proposals explicitly. The JSON view preserves the original question text.

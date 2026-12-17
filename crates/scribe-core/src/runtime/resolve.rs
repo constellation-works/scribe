@@ -84,6 +84,21 @@ pub fn relateds<E: PortError>(
     provider: Provider,
     related: &[Related],
 ) -> crate::Result<Vec<Related>> {
+    relateds_in(&ctx.store.read(), ctx, provider, related)
+}
+
+/// [`relateds`] using an existing store [`crate::Snapshot`], so callers using
+/// [`Store::read_snapshot`] keep their sidecar-free reader mode.
+///
+/// # Errors
+///
+/// An ambiguous prefix, or a store read error.
+pub fn relateds_in<E: PortError>(
+    read: &crate::Snapshot<'_>,
+    ctx: &Ctx<'_, E>,
+    provider: Provider,
+    related: &[Related],
+) -> crate::Result<Vec<Related>> {
     if !related
         .iter()
         .any(|related| related.kind() == RelatedKind::Session)
@@ -91,10 +106,7 @@ pub fn relateds<E: PortError>(
         return Ok(related.to_vec());
     }
     let extra = transcript_session_ids(ctx, provider);
-    ctx.store
-        .read()
-        .sessions()
-        .resolve_relateds_with(related, &extra)
+    read.sessions().resolve_relateds_with(related, &extra)
 }
 
 /// [`relateds`] keeping each reference as given too. Existing entries can

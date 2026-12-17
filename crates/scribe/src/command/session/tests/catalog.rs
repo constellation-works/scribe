@@ -303,8 +303,8 @@ impl Setup {
                     )) else {
                         panic!("a failed window");
                     };
-                    if let Some(failed) = failed {
-                        merge(&failed);
+                    if let Some(failed) = &failed.pass {
+                        merge(failed);
                     }
                     apply(json!({"basis": basis, "cursor": cursor}))
                 }

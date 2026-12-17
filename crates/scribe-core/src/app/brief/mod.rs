@@ -12,8 +12,9 @@ use crate::composition::Context;
 use crate::runtime::error::CommandError;
 use crate::runtime::{Ctx, PortError};
 
-pub(crate) use page::at_start;
 pub use page::{BriefInput, BriefPage};
+pub(crate) use page::{at_start, shorts_with_resolver};
+pub(crate) use rule::write_derived_block;
 
 /// A `brief` command.
 pub enum Command<'i> {

@@ -183,6 +183,7 @@ impl From<SessionId> for String {
 
 /// The short forms of session ids, git-style: each id prints as its shortest
 /// prefix that no other known id shares, at least [`SHORT_ID_MIN`] characters.
+/// Numeric `s-<n>` prefixes extend to avoid being read as row aliases.
 /// The universe is every id the store resolves, not only the rows shown, so a
 /// printed prefix is accepted back (STD-01 R32). A caller that prints other
 /// ids, such as a group's seat sessions the store does not catalog, adds them
@@ -228,7 +229,8 @@ impl ShortIds {
     /// The short form of `id`: its shortest unique prefix, at least
     /// [`SHORT_ID_MIN`] characters, or the whole id when it is shorter, is
     /// not a known id, or is itself a prefix of another id (an exact id wins
-    /// over a prefix, so the whole id is accepted).
+    /// over a prefix, so the whole id is accepted). Numeric `s-<n>` prefixes
+    /// extend until they no longer parse as an alias, or reach the whole id.
     #[must_use]
     pub fn short<'a>(&self, id: &'a str) -> &'a str {
         let Ok(at) = self.ids.binary_search_by(|known| known.as_str().cmp(id)) else {
@@ -245,15 +247,33 @@ impl ShortIds {
         let before = shared(at.checked_sub(1).and_then(|index| self.ids.get(index)));
         let after = shared(self.ids.get(at.saturating_add(1)));
         let want = before.max(after).saturating_add(1).max(SHORT_ID_MIN);
-        match id.char_indices().nth(want) {
-            Some((end, _)) => &id[..end],
-            None => id,
+        for (end, _) in id.char_indices().skip(want) {
+            let prefix = &id[..end];
+            let is_number = prefix
+                .strip_prefix("s-")
+                .is_some_and(|number| number.parse::<u64>().is_ok());
+            if !is_number {
+                return prefix;
+            }
         }
+        id
     }
 
-    /// Associate provider ids with their stable session aliases.
+    /// Associate provider ids with their stable session aliases. An alias
+    /// that is another known id is left out: resolution gives an exact id
+    /// precedence over `s-<n>`, so printing it would select the wrong
+    /// session, and the session prints as its prefix instead (STD-01 R32).
     pub fn set_aliases(&mut self, aliases: impl IntoIterator<Item = (String, String)>) {
-        self.aliases = aliases.into_iter().collect();
+        self.aliases = aliases
+            .into_iter()
+            .filter(|(id, alias)| {
+                id == alias
+                    || self
+                        .ids
+                        .binary_search_by(|known| known.as_str().cmp(alias))
+                        .is_err()
+            })
+            .collect();
     }
 }
 
@@ -677,6 +697,17 @@ pub struct SessionControl {
     /// onto its record; `null` for a `/scribe on` switch.
     #[serde(deserialize_with = "nullable")]
     pub cataloged_by: Option<CatalogedBy>,
+}
+
+/// A session's latest failed pass: its stable error code and when it
+/// failed (`pass_failures`, schema 25). Read beside the switch, which says
+/// whether it still applies: only while `consecutive_failures` is above 0.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PassFailure {
+    /// The failure's stable code, such as `model_timeout`.
+    pub code: String,
+    /// When the pass failed.
+    pub at: OffsetDateTime,
 }
 
 /// Every session's switch, keyed by session id.

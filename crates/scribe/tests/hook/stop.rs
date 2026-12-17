@@ -410,7 +410,7 @@ fn session_start_suggests_a_single_record_and_names_both_when_ambiguous() {
     let alone_reply = reply(&alone);
     assert_eq!(
         alone_reply["systemMessage"].as_str(),
-        Some(continuation_line(PREVIOUS).as_str())
+        Some(continuation_line("s-1").as_str())
     );
     assert!(
         alone_reply.get("hookSpecificOutput").is_none(),
@@ -423,9 +423,7 @@ fn session_start_suggests_a_single_record_and_names_both_when_ambiguous() {
     let message = start_message(&fx, &start_payload(Some(&cwd), CURRENT));
     assert_eq!(
         message,
-        format!(
-            "scribe: 1 proposal to review — scribe proposal list\nscribe: possible recorded predecessors {PREVIOUS}, {NEWER} — type /scribe on --from <id> to choose one"
-        )
+        "scribe: 1 proposal to review — scribe proposal list\nscribe: possible recorded predecessors — type /scribe on --from <id> to choose one:\n- s-2 \"Continue the work\"\n- s-1 \"Continue the work\""
     );
     let out = hook_ok(&fx, "session-start", &start_payload(Some(&cwd), CURRENT));
     let parsed = reply(&out);

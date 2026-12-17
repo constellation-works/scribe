@@ -19,6 +19,22 @@ fixture=$(cd "$fixture" && pwd -P)
 mkdir "$fixture/bin" "$fixture/assets"
 cp "$artifact" "$artifact.sha256" "$fixture/assets/"
 
+# A throwaway signing pair for the signed checksum list: the installer
+# trusts this public half through its acknowledged override, and the fake
+# release below is signed with the private half.
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
+  -out "$fixture/signing-private.pem" 2>/dev/null
+openssl pkey -in "$fixture/signing-private.pem" -pubout \
+  -out "$fixture/signing-public.pem"
+printf '%s  %s\n' "$(cat "$artifact.sha256")" "$asset" \
+  >"$fixture/assets/scribe-checksums.txt"
+printf '# scribe-release %s\n' "$version" >>"$fixture/assets/scribe-checksums.txt"
+openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
+  -out "$fixture/assets/scribe-checksums.txt.sig" \
+  "$fixture/assets/scribe-checksums.txt"
+export SCRIBE_RELEASE_PUBLIC_KEY_FILE="$fixture/signing-public.pem"
+export SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1
+
 cat >"$fixture/bin/curl" <<'FETCH'
 #!/bin/sh
 set -eu
@@ -35,6 +51,9 @@ case "$url" in
             kill -TERM "$PPID"
             exit 0
         fi
+        cp "$FIXTURE_ASSETS/${url##*/}" "$output"
+        ;;
+    "$release/scribe-checksums.txt" | "$release/scribe-checksums.txt.sig")
         cp "$FIXTURE_ASSETS/${url##*/}" "$output"
         ;;
     *)
@@ -62,6 +81,13 @@ awk \
   README.md >"$fixture/bootstrap.sh"
 printf '#!/bin/sh\nexit 0\n' >"$fixture/bin/scribe"
 chmod +x "$fixture/bin/scribe"
+export SCRIBE_BOOTSTRAP_KEY="$fixture/signing-public.pem"
+mv "$fixture/assets/scribe-checksums.txt" "$fixture/binary-list"
+mv "$fixture/assets/scribe-checksums.txt.sig" "$fixture/binary-sig"
+printf '%s  install.sh\n# scribe-release vX.Y.Z\n' "$(cat "$fixture/assets/install.sh.sha256")" \
+  >"$fixture/assets/scribe-checksums.txt"
+openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
+  -out "$fixture/assets/scribe-checksums.txt.sig" "$fixture/assets/scribe-checksums.txt"
 export BOOTSTRAP_MARKER="$fixture/bootstrap/ran"
 export HOME="$fixture/home"
 export PATH="$fixture/bin:$PATH"
@@ -69,6 +95,44 @@ export EXPECTED_TAG=vX.Y.Z EXPECTED_ASSET=install.sh FIXTURE_ASSETS="$fixture/as
 (cd "$fixture/bootstrap" &&
   TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh "$fixture/bootstrap.sh")
 test -f "$BOOTSTRAP_MARKER"
+mv "$fixture/assets/scribe-checksums.txt.sig" "$fixture/good.sig"
+mv "$fixture/assets/scribe-checksums.txt" "$fixture/good.list"
+sed 's/^# scribe-release .*/# scribe-release v0.0.1/' "$fixture/good.list" \
+  >"$fixture/assets/scribe-checksums.txt"
+openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
+  -out "$fixture/assets/scribe-checksums.txt.sig" "$fixture/assets/scribe-checksums.txt"
+mv "$BOOTSTRAP_MARKER" "$fixture/first-run"
+if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download \
+  sh "$fixture/bootstrap.sh") >"$fixture/tag-error" 2>&1; then
+  exit 1
+fi
+grep -F 'Missing or mismatched signed release tag' "$fixture/tag-error"
+test ! -e "$BOOTSTRAP_MARKER"
+cat "$fixture/good.list" >"$fixture/assets/scribe-checksums.txt"
+head -n 1 "$fixture/good.list" >>"$fixture/assets/scribe-checksums.txt"
+openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
+  -out "$fixture/assets/scribe-checksums.txt.sig" "$fixture/assets/scribe-checksums.txt"
+if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download \
+  sh "$fixture/bootstrap.sh") >"$fixture/row-error" 2>&1; then
+  exit 1
+fi
+grep -F 'Invalid signed installer identity' "$fixture/row-error"
+test ! -e "$BOOTSTRAP_MARKER"
+mv "$fixture/first-run" "$BOOTSTRAP_MARKER"
+mv "$fixture/good.list" "$fixture/assets/scribe-checksums.txt"
+mv "$fixture/assets/scribe-checksums.txt.sig" "$fixture/old.sig"
+for state in missing invalid; do
+  if [ "$state" = invalid ]; then printf invalid >"$fixture/assets/scribe-checksums.txt.sig"; fi
+  printf untouched >"$BOOTSTRAP_MARKER"
+  if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" \
+    sh "$fixture/bootstrap.sh") >"$fixture/auth-error" 2>&1; then
+    echo "Expected refusal with $state signature" >&2
+    exit 1
+  fi
+  test "$(cat "$BOOTSTRAP_MARKER")" = untouched
+done
+mv "$fixture/good.sig" "$fixture/assets/scribe-checksums.txt.sig"
+printf ran >"$BOOTSTRAP_MARKER"
 test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
 
 check_caller_files() {
@@ -100,6 +164,18 @@ grep -F 'Installer SHA-256 mismatch' "$fixture/bootstrap-error"
 test "$(cat "$BOOTSTRAP_MARKER")" = ran
 test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
 check_caller_files
+# A matching sidecar still needs an authenticated entry for these exact bytes.
+openssl dgst -sha256 -r "$fixture/assets/install.sh" | cut -d ' ' -f 1 \
+  >"$fixture/assets/install.sh.sha256"
+if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh \
+  "$fixture/bootstrap.sh") >"$fixture/bootstrap-error" 2>&1; then
+  echo 'Expected refusal for a digest outside the signed list' >&2
+  exit 1
+fi
+grep -F 'Installer signed digest mismatch' "$fixture/bootstrap-error"
+test "$(cat "$BOOTSTRAP_MARKER")" = ran
+test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
+check_caller_files
 mv "$fixture/assets/install.sh.sha256" "$fixture/assets/saved-checksum"
 if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh \
   "$fixture/bootstrap.sh") >"$fixture/bootstrap-error" 2>&1; then
@@ -111,6 +187,8 @@ test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
 check_caller_files
 
 export PATH="$fixture/bin:$PATH"
+mv "$fixture/binary-list" "$fixture/assets/scribe-checksums.txt"
+mv "$fixture/binary-sig" "$fixture/assets/scribe-checksums.txt.sig"
 export EXPECTED_TAG="$version" EXPECTED_ASSET="$asset" FIXTURE_ASSETS="$fixture/assets"
 export SCRIBE_INSTALL_DIR="$fixture/install"
 
@@ -292,6 +370,115 @@ if PATH="$fixture/no-checksum-bin" /bin/sh install.sh "$version" \
   exit 1
 fi
 grep -F 'sha256sum or shasum is required' "$fixture/missing-checksum-error"
+cmp "$artifact" "$installed"
+
+# The same signed list cannot authorize a different requested version.
+if EXPECTED_TAG=v999.998.997 sh install.sh v999.998.997 >"$fixture/tag-error" 2>&1; then
+  echo "Expected refusal of a different signed release" >&2
+  exit 1
+fi
+grep -F 'signed release tag mismatch' "$fixture/tag-error"
+cmp "$artifact" "$installed"
+
+# An entry must be a digest, two spaces and the bare file name.
+cp "$fixture/assets/scribe-checksums.txt" "$fixture/valid-list"
+cp "$fixture/assets/scribe-checksums.txt.sig" "$fixture/valid-sig"
+for row in "  dist/$asset" " *$asset" "  $asset extra"; do
+  {
+    printf '%s%s\n' "$(cat "$artifact.sha256")" "$row"
+    printf '# scribe-release %s\n' "$version"
+  } >"$fixture/assets/scribe-checksums.txt"
+  openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
+    -out "$fixture/assets/scribe-checksums.txt.sig" "$fixture/assets/scribe-checksums.txt"
+  if sh install.sh "$version" >"$fixture/identity-error" 2>&1; then
+    printf 'Installer accepted a malformed checksum row\n' >&2
+    exit 1
+  fi
+  grep -F 'missing or ambiguous signed checksum' "$fixture/identity-error"
+  cmp "$artifact" "$installed"
+done
+mv "$fixture/valid-list" "$fixture/assets/scribe-checksums.txt"
+mv "$fixture/valid-sig" "$fixture/assets/scribe-checksums.txt.sig"
+
+# A checksum list whose signature does not verify must be refused before
+# replacing the previously installed binary.
+cp "$fixture/assets/scribe-checksums.txt.sig" "$fixture/saved-signature"
+printf 'X' | dd of="$fixture/assets/scribe-checksums.txt.sig" bs=1 seek=0 \
+  count=1 conv=notrunc 2>/dev/null
+if sh install.sh "$version" >"$fixture/signature-error" 2>&1; then
+  printf 'Installer accepted an invalid checksum signature\n' >&2
+  exit 1
+fi
+grep -F 'release checksum signature verification failed' "$fixture/signature-error"
+cmp "$artifact" "$installed"
+cp "$fixture/saved-signature" "$fixture/assets/scribe-checksums.txt.sig"
+
+# A signed list with a second row for the asset is ambiguous and must be
+# refused before replacing the installed binary, whether the rows agree or
+# conflict and however the names are spelled. A unique row still installs.
+cp "$fixture/assets/scribe-checksums.txt" "$fixture/saved-checksums"
+cp "$fixture/assets/scribe-checksums.txt.sig" "$fixture/saved-signature"
+real_digest=$(cat "$artifact.sha256")
+for duplicate in \
+  "$real_digest  $asset" \
+  "$(printf '%064d' 0)  $asset" \
+  "$real_digest *./dist/$asset"; do
+  {
+    cat "$fixture/saved-checksums"
+    printf '%s\n' "$duplicate"
+  } >"$fixture/assets/scribe-checksums.txt"
+  openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
+    -out "$fixture/assets/scribe-checksums.txt.sig" \
+    "$fixture/assets/scribe-checksums.txt"
+  if sh install.sh "$version" >"$fixture/duplicate-error" 2>&1; then
+    printf 'Installer accepted a duplicate checksum row\n' >&2
+    exit 1
+  fi
+  grep -F 'more than one checksum' "$fixture/duplicate-error"
+  cmp "$artifact" "$installed"
+done
+
+# The same duplicate as an unterminated last row must be refused too, and a
+# signed list in CRLF form is refused whole, so install.sh and `scribe update`
+# agree on it. An unterminated sole row still installs.
+sign_checksums() {
+  openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
+    -out "$fixture/assets/scribe-checksums.txt.sig" \
+    "$fixture/assets/scribe-checksums.txt"
+}
+{
+  cat "$fixture/saved-checksums"
+  printf '%s  %s' "$(printf '%064d' 0)" "$asset"
+} >"$fixture/assets/scribe-checksums.txt"
+sign_checksums
+if sh install.sh "$version" >"$fixture/duplicate-error" 2>&1; then
+  printf 'Installer accepted an unterminated duplicate checksum row\n' >&2
+  exit 1
+fi
+grep -F 'more than one checksum' "$fixture/duplicate-error"
+cmp "$artifact" "$installed"
+printf '# scribe-release %s\n%s  %s' "$version" "$real_digest" "$asset" \
+  >"$fixture/assets/scribe-checksums.txt"
+sign_checksums
+sh install.sh "$version" >/dev/null
+cmp "$artifact" "$installed"
+for crlf_list in \
+  "$(printf '%s  %s\r\n' "$real_digest" "$asset")" \
+  "$(printf '%s  %s\r\n%s  %s\r\n' "$real_digest" "$asset" "$real_digest" "$asset")"; do
+  printf '# scribe-release %s\n%s\n' "$version" "$crlf_list" \
+    >"$fixture/assets/scribe-checksums.txt"
+  sign_checksums
+  if sh install.sh "$version" >"$fixture/crlf-error" 2>&1; then
+    printf 'Installer accepted a CRLF checksum list\n' >&2
+    exit 1
+  fi
+  grep -F 'carriage return' "$fixture/crlf-error"
+  cmp "$artifact" "$installed"
+done
+
+cp "$fixture/saved-checksums" "$fixture/assets/scribe-checksums.txt"
+cp "$fixture/saved-signature" "$fixture/assets/scribe-checksums.txt.sig"
+sh install.sh "$version" >/dev/null
 cmp "$artifact" "$installed"
 
 # A bad download must fail before replacing the previously installed binary.

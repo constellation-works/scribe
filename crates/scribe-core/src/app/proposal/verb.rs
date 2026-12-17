@@ -362,8 +362,24 @@ impl ProposalVerbs for Store {
 
     fn settle(&self, action: &Settle, cite: &Cite, now: time::OffsetDateTime) -> Result<Settled> {
         self.write(|tx| {
-            if let Settle::ForgetSession(id) = action {
-                return Ok(match forget_session(tx, id, now)? {
+            let session = match action {
+                Settle::ForgetSession(id) => Some(forget_session(tx, id, now)),
+                Settle::ForgetSessionDotted(literal, without_dot) => {
+                    Some(match forget_session(tx, literal, now) {
+                        Err(Error::SessionNotFound { .. }) => forget_session(tx, without_dot, now),
+                        result => result,
+                    })
+                }
+                Settle::ForgetEntryDotted(literal, _) => match forget_session(tx, literal, now) {
+                    Err(Error::SessionNotFound { .. }) => None,
+                    result => Some(result),
+                },
+                Settle::Approve(_) | Settle::Reject(_) | Settle::Retire(_) | Settle::Forget(_) => {
+                    None
+                }
+            };
+            if let Some(session) = session {
+                return Ok(match session? {
                     SessionForgetOutcome::Forgotten(forgot) => Settled::SessionForgotten(forgot),
                     SessionForgetOutcome::Already {
                         id: resolved,
@@ -385,7 +401,8 @@ impl ProposalVerbs for Store {
             let before_proposals = proposals.clone();
             let before_entries = entries.clone();
             let mut settled = consistency::settle(action, &mut proposals, &mut entries, cite, now);
-            if let (Settle::Forget(id), Settled::Forgotten(_)) = (action, &settled)
+            if let (Settle::Forget(id) | Settle::ForgetEntryDotted(_, id), Settled::Forgotten(_)) =
+                (action, &settled)
                 && let Some(entry) = before_entries.iter().find(|entry| &entry.id == id)
             {
                 // The stored messages first (2_design.md §15.7): they hold the

@@ -178,7 +178,13 @@ fn forget_issue_n_names_the_entry_an_issue_became_and_an_occurrence_is_refused()
 fn forget_takes_a_printed_session_prefix_before_an_entry_id() {
     let session = |id: &str| Settle::ForgetSession(id.parse().unwrap());
     // The first group of a UUID, as a table prints it, with a trailing stop.
-    assert_eq!(settles("#scribe forget 7c2b9d14."), [session("7c2b9d14")]);
+    assert_eq!(
+        settles("#scribe forget 7c2b9d14."),
+        [Settle::ForgetSessionDotted(
+            "7c2b9d14.".parse().unwrap(),
+            "7c2b9d14".parse().unwrap()
+        )]
+    );
     assert_eq!(settles("#scribe forget 7c2b"), [session("7c2b")]);
     // A longer prefix that ends in digits would read as an entry id.
     for prefix in [
@@ -221,17 +227,40 @@ fn forget_takes_a_printed_session_prefix_before_an_entry_id() {
 }
 
 #[test]
+fn forget_takes_the_table_prefix_of_a_numeric_prefixed_session_id() {
+    // The store's ShortIds regression proves this provider id displays as
+    // this selector; the typed marker must preserve it as a session id.
+    let selector = "s-100000-";
+    assert_eq!(
+        settles(&format!("#scribe forget {selector}")),
+        [Settle::ForgetSession(selector.parse().unwrap())]
+    );
+}
+
+#[test]
 fn forget_takes_a_session_as_s_n_or_its_uuid_before_an_entry_id() {
     let session = |id: &str| Settle::ForgetSession(id.parse().unwrap());
     assert_eq!(settles("#scribe forget s-12"), [session("s-12")]);
     // A UUID whose last group is all digits would read as an entry id.
     let uuid = "7c2b9d14-8e5f-4a3b-b1c6-202611220930";
-    assert_eq!(settles(&format!("#scribe forget {uuid}.")), [session(uuid)]);
+    assert_eq!(
+        settles(&format!("#scribe forget {uuid}.")),
+        [Settle::ForgetSessionDotted(
+            format!("{uuid}.").parse().unwrap(),
+            uuid.parse().unwrap()
+        )]
+    );
     assert_eq!(
         settles("#scribe forget preferences-4"),
         [Settle::Forget(
             EntryId::try_from(String::from("preferences-4")).unwrap()
         )]
+    );
+    // Numeric-prefixed entry ids retain their meaning when they overlap the
+    // shape of a provider session id.
+    assert_eq!(
+        settles("#scribe forget s-100-1"),
+        [Settle::Forget(entry("s-100-1"))]
     );
     // Retire takes entries only, and `s-012` does not round-trip.
     assert_eq!(
@@ -378,6 +407,17 @@ fn only_the_harness_paste_wrappers_are_cut_and_typed_look_alikes_stay() {
     );
     // A block left open runs on; a closing look-alike after it closes it.
     assert_eq!(plain("<pasted_content>\ntwo\nthree"), ["two", "three"]);
+}
+
+#[test]
+fn paste_tag_only_lines_match_plain_line_fence_filtering() {
+    let prompt = concat!(
+        "before\n<pasted_content>\noutside\n</pasted_content>\n",
+        "```\n<pasted_content>\ninside\n</pasted_content>\n```\nafter"
+    );
+
+    assert_eq!(plain(prompt), ["before", "outside", "after"]);
+    assert_eq!(capture::paste_tag_only_lines(prompt), [2, 4]);
 }
 
 #[test]

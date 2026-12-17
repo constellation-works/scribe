@@ -1,6 +1,7 @@
 //! The release rules `update` decides by, with no I/O: versions, where a
-//! release's files are, the checksum sidecar, and whether npm owns the
-//! running executable.
+//! release's files are, the signed checksum list and its signature that
+//! `update` verifies before trusting any digest, the checksum sidecar, and
+//! whether npm owns the running executable.
 
 use std::fmt;
 use std::path::Path;
@@ -18,6 +19,24 @@ pub(super) const NPM_PACKAGE: &str = "@orbit-tools/scribe";
 /// the installer (or a later `update`) wrote, so `update` may replace it
 /// (STD-03 R29).
 pub(super) const INSTALL_RECEIPT: &str = ".scribe-installed.sha256";
+
+/// The signed checksum list every release publishes, in `sha256sum`
+/// format, and its detached signature (RELEASING.md, release signing).
+pub(super) const CHECKSUMS_FILE: &str = "scribe-checksums.txt";
+
+/// The detached RSA PKCS#1 v1.5 signature over [`CHECKSUMS_FILE`].
+pub(super) const CHECKSUMS_SIGNATURE_FILE: &str = "scribe-checksums.txt.sig";
+
+/// The generation label of the trusted release signing key, following
+/// Orbit's `orbit-release-key-N` labels. The public half is the committed
+/// `release-signing.pub` at the repository root, embedded below so an
+/// installed binary trusts exactly the key its release was signed under.
+pub(super) const RELEASE_KEY_ID: &str = "scribe-release-key-1";
+
+/// The trusted release-signing public key (`scribe-release-key-1`), the
+/// committed `release-signing.pub`. Keep any copy in `install.sh`
+/// byte-identical to that file.
+pub(super) const RELEASE_SIGNING_PUB: &str = include_str!("../../../../../release-signing.pub");
 
 /// A release version, `MAJOR.MINOR.PATCH`. A release's tag is the version
 /// with a leading `v`, and the npm package's version is the version itself.
@@ -126,6 +145,118 @@ pub(super) fn asset_urls(version: Version, target: &str) -> (String, String) {
     );
     let sidecar = format!("{base}.sha256");
     (base, sidecar)
+}
+
+/// The signed checksum list for `version` and its detached signature.
+#[must_use]
+pub(super) fn checksums_urls(version: Version) -> (String, String) {
+    let base = format!(
+        "https://github.com/{REPO}/releases/download/{}",
+        version.tag()
+    );
+    (
+        format!("{base}/{CHECKSUMS_FILE}"),
+        format!("{base}/{CHECKSUMS_SIGNATURE_FILE}"),
+    )
+}
+
+/// The digest `manifest` (a verified `scribe-checksums.txt`) records for
+/// `asset`. Every entry is a lowercase SHA-256, two spaces and a bare file
+/// name; the signed release line is skipped. Fields split on spaces and tabs
+/// only, and a carriage return anywhere refuses the list, so `install.sh`
+/// reaches the same verdict on every list.
+///
+/// # Errors
+///
+/// When the list holds a carriage return, when an entry has any other form,
+/// when two entries name the same file (even with the same digest, and however
+/// the second name is spelled), or when no entry names `asset`.
+pub(super) fn checksum_for_asset(manifest: &[u8], asset: &str) -> Result<String, String> {
+    let text = std::str::from_utf8(manifest)
+        .map_err(|_| String::from("the release checksum list is not UTF-8"))?;
+    if text.contains('\r') {
+        return Err(String::from(
+            "the release checksum list holds a carriage return",
+        ));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut expected = None;
+    for line in text.lines() {
+        if line.starts_with("# scribe-release ") {
+            continue;
+        }
+        let invalid = || String::from("the release checksum list has an invalid entry");
+        let mut fields = line.split([' ', '\t']).filter(|field| !field.is_empty());
+        let (Some(digest), Some(name)) = (fields.next(), fields.next()) else {
+            return Err(invalid());
+        };
+        let name = name.strip_prefix('*').unwrap_or(name);
+        let name = name.rsplit('/').next().unwrap_or(name);
+        if seen.contains(name) {
+            return Err(format!(
+                "the release checksum list names more than one checksum for {name}"
+            ));
+        }
+        if line != format!("{digest}  {name}")
+            || digest.len() != 64
+            || name.is_empty()
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-._".contains(&byte))
+        {
+            return Err(invalid());
+        }
+        seen.insert(name);
+        let digest = parse_checksum(digest.as_bytes())?;
+        if name == asset {
+            expected = Some(digest);
+        }
+    }
+    expected.ok_or_else(|| format!("the release checksum list names no checksum for {asset}"))
+}
+
+/// Verify the detached signature over `manifest` against one public key:
+/// RSA PKCS#1 v1.5 over SHA-256, the scheme the release workflow signs
+/// with. Exposed separately from [`verify_checksum_signature`] so tests
+/// can pin a throwaway keypair without mutating the trusted key.
+///
+/// # Errors
+///
+/// When the key cannot be loaded or the signature does not verify.
+pub(super) fn verify_checksum_signature_with_key(
+    manifest: &[u8],
+    signature: &[u8],
+    public_key_pem: &str,
+) -> Result<(), String> {
+    use rsa::pkcs1v15::{Signature as RsaSignature, VerifyingKey};
+    use rsa::pkcs8::DecodePublicKey;
+    use rsa::signature::Verifier;
+    use sha2::Sha256;
+
+    let public_key = rsa::PublicKey::from_public_key_pem(public_key_pem)
+        .map_err(|error| format!("failed to load trusted release checksum signing key: {error}"))?;
+    let signature = RsaSignature::try_from(signature).map_err(|error| {
+        format!("release checksum signature verification failed for {CHECKSUMS_FILE}: {error}")
+    })?;
+    VerifyingKey::<Sha256>::new(public_key)
+        .verify(manifest, &signature)
+        .map_err(|error| {
+            format!("release checksum signature verification failed for {CHECKSUMS_FILE}: {error}")
+        })
+}
+
+/// Verify the detached signature over `manifest` against the trusted
+/// release signing key ([`RELEASE_SIGNING_PUB`], [`RELEASE_KEY_ID`]).
+///
+/// # Errors
+///
+/// When the signature does not verify under the trusted key.
+pub(super) fn verify_checksum_signature(manifest: &[u8], signature: &[u8]) -> Result<(), String> {
+    verify_checksum_signature_with_key(manifest, signature, RELEASE_SIGNING_PUB).map_err(|_| {
+        format!(
+            "release checksum signature verification failed for {CHECKSUMS_FILE}: no trusted release signing key matched ({RELEASE_KEY_ID})"
+        )
+    })
 }
 
 /// The version named by the GitHub API's newest-release document

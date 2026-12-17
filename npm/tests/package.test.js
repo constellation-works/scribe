@@ -17,6 +17,7 @@ const PACKED_FILES = [
   'bin/scribe.js',
   'package.json',
   'scripts/install-binary.js',
+  'scripts/release-signing.pub',
 ];
 // The first bytes of ELF and Mach-O (thin and universal) executables.
 const NATIVE_MAGIC = ['7f454c46', 'cffaedfe', 'cefaedfe', 'feedfacf', 'feedface', 'cafebabe'];
@@ -117,4 +118,9 @@ test('the packed archive holds no native binary and exposes the command', (conte
   const command = path.join(unpacked, 'package', pkg.bin.scribe);
   assert.ok(fs.statSync(command).mode & 0o100, 'the packed command must be executable');
   assert.ok(fs.readFileSync(command, 'utf8').startsWith('#!/usr/bin/env node\n'));
+});
+
+test('the packaged verification key matches the release key', () => {
+  assert.deepEqual(fs.readFileSync(path.join(NPM_ROOT, 'scripts/release-signing.pub')),
+    fs.readFileSync(path.join(REPO_ROOT, 'release-signing.pub')));
 });

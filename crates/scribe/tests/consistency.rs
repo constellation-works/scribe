@@ -125,6 +125,145 @@ fn a_scan_proposes_a_stale_entry_once() {
 }
 
 #[test]
+fn a_numeric_prefixed_table_selector_forgets_its_session_from_a_typed_prompt() {
+    let setup = Setup::new();
+    setup.session(&SessionFile {
+        id: "s-100000-tail",
+        days_ago: 2,
+        updated_ago: 2,
+        title: "numeric provider id",
+        topics: "numeric-prefix",
+        keep_active: false,
+        segment: "A numeric-prefixed provider session.",
+    });
+
+    let listed = setup.run(&["session", "list", "--format", "table"], b"");
+    assert_eq!(listed.status.code(), Some(0), "{}", text(&listed.stderr));
+    let table = text(&listed.stdout);
+    assert!(table.contains("s-100000-"), "{table}");
+
+    let reply = setup.type_prompt("#scribe forget s-100000-");
+    assert!(reply.contains("forgot s-1 (s-100000-tail)"), "{reply}");
+}
+
+#[test]
+fn dotted_table_selector_keeps_the_shorter_session_and_its_sources() {
+    let setup = Setup::new();
+    for (id, title) in [("s-1234x", "shorter"), ("s-1234x.tail", "longer")] {
+        setup.session(&SessionFile {
+            id,
+            days_ago: 2,
+            updated_ago: 2,
+            title,
+            topics: "dots",
+            keep_active: false,
+            segment: "source segment",
+        });
+    }
+    support::sql(
+        &setup.fx.root(),
+        "INSERT INTO messages (session, message, role, at, text, sha256) VALUES ('s-1234x', 'm1', 'user', '2026-01-01T00:00:00Z', 'shorter source', printf('%064d', 0)), ('s-1234x.tail', 'm1', 'user', '2026-01-01T00:00:00Z', 'longer source', printf('%064d', 0))",
+    );
+    let listed = setup.run(&["session", "list", "--format", "table"], b"");
+    assert!(listed.status.success(), "{}", text(&listed.stderr));
+    let table = text(&listed.stdout);
+    let selector = table
+        .lines()
+        .find(|line| line.contains("longer"))
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap();
+    assert_eq!(selector, "s-1234x.");
+    let reply = setup.type_prompt(&format!("#scribe forget {selector}"));
+    assert!(reply.contains("s-1234x.tail"), "{reply}");
+    assert_eq!(setup.session_json("s-1234x")["title"], "shorter");
+    let db = rusqlite::Connection::open(setup.fx.root().join("scribe.db")).unwrap();
+    let sources: Vec<(String, String)> = db
+        .prepare("SELECT session, text FROM messages ORDER BY session")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        sources,
+        [("s-1234x".to_owned(), "shorter source".to_owned())]
+    );
+}
+
+#[test]
+fn dotted_session_selectors_refuse_ambiguity_and_allow_sentence_stops() {
+    let setup = Setup::new();
+    for id in [
+        "s-1234x",
+        "s-1234x.one",
+        "s-1234x.two",
+        "s-5678x.",
+        "s-9999x",
+    ] {
+        setup.session(&SessionFile {
+            id,
+            days_ago: 2,
+            updated_ago: 2,
+            title: id,
+            topics: "dots",
+            keep_active: false,
+            segment: "source segment",
+        });
+    }
+    let reply = setup.type_prompt("#scribe forget s-1234x.");
+    assert!(reply.contains("ambiguous"), "{reply}");
+    for id in ["s-1234x", "s-1234x.one", "s-1234x.two"] {
+        assert_eq!(setup.session_json(id)["title"], id);
+    }
+    assert!(
+        setup
+            .type_prompt("#scribe forget s-5678x.")
+            .contains("s-5678x.")
+    );
+    assert!(
+        setup
+            .type_prompt("#scribe forget s-9999x.")
+            .contains("s-9999x")
+    );
+}
+
+#[test]
+fn dotted_session_selector_wins_over_punctuated_entry_shape() {
+    let setup = Setup::new();
+    setup.entry(
+        "s-100-1",
+        "2026-01-02T03:04:05Z",
+        "keep this entry",
+        "active",
+        None,
+    );
+    setup.entry(
+        "s-200-1",
+        "2026-01-02T03:04:05Z",
+        "forget this entry",
+        "active",
+        None,
+    );
+    setup.session(&SessionFile {
+        id: "s-100-1.tail",
+        days_ago: 2,
+        updated_ago: 2,
+        title: "dotted entry shape",
+        topics: "dots",
+        keep_active: false,
+        segment: "source segment",
+    });
+    let reply = setup.type_prompt("#scribe forget s-100-1.");
+    assert!(reply.contains("s-100-1.tail"), "{reply}");
+    assert_eq!(setup.entry_json("s-100-1")["content"], "keep this entry");
+    let reply = setup.type_prompt("#scribe forget s-200-1.");
+    assert!(reply.contains("forgot"), "{reply}");
+    assert_eq!(setup.entry_json("s-200-1")["content"], "");
+}
+
+#[test]
 fn settling_from_a_prompt_approves_rejects_retires_and_forgets() {
     let setup = Setup::new();
     // A supersession opened before the scan stopped judging pairs.

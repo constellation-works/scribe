@@ -42,9 +42,10 @@ pub use catalog::{
 pub(crate) use continuation::{ClearedPredecessor, cleared_predecessor, try_cleared_predecessor};
 pub use list::{ListInput, Listed};
 pub use pass::{
-    ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, CATALOG_COMMAND, CatalogSelection,
-    FailInput, PASS_COMMAND, PASS_START_BY_SECONDS, PassPayload, PassReport, PassRunError,
-    PrepareInput, Prepared, SessionPassInput,
+    ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, Basis, CATALOG_COMMAND, CatalogSelection,
+    CrewDraw, CrewPool, FailInput, FailReport, FailoverInput, FailoverOutput, Invocation,
+    ModelAttempt, PASS_COMMAND, PASS_START_BY_SECONDS, PassPayload, PassReport, PassRunError,
+    PrepareInput, Prepared, SessionPassInput, failover,
 };
 pub use rebuild::{
     REBUILD_COMMAND, RebuildApplied, RebuildApplyInput, RebuildBasis, RebuildCursor, RebuildError,
@@ -256,7 +257,7 @@ pub enum Outcome {
     /// A rebuild's finish.
     RebuildFinished(Box<RebuildFinished>),
     /// Backoff for the active session, if its basis is still current.
-    PassFailed(Option<Box<PassPayload>>),
+    PassFailed(Box<FailReport>),
     /// The record an `activate` or `deactivate` left.
     Activity(Box<ActivityWritten>),
 }
@@ -286,7 +287,8 @@ impl Audited for Outcome {
                 )
                 .collect(),
             Self::PassFailed(failure) => failure
-                .as_deref()
+                .pass
+                .as_ref()
                 .map(pass_payload_lines)
                 .unwrap_or_default(),
             // A switch written is one line; a resumed one writes nothing.
@@ -454,7 +456,7 @@ pub(crate) fn run<E: PortError>(
             Outcome::PassApplied(Box::new(pass::apply(ctx, &host, *input)?))
         }
         Command::PassFail(input, host) => {
-            Outcome::PassFailed(pass::fail(ctx, &host, *input)?.map(Box::new))
+            Outcome::PassFailed(Box::new(pass::fail(ctx, &host, *input)?))
         }
         Command::Catalog(input) => Outcome::Passed(Box::new(catalog::run(ctx, input)?)),
         Command::CatalogBegin(input, provider) => {
@@ -563,8 +565,9 @@ pub(crate) fn continue_handoff(
     child: &SessionId,
     selection: HandoffSelection<'_>,
     now: OffsetDateTime,
+    provider: Provider,
 ) -> crate::Result<Option<(String, bool)>> {
-    verb::SessionVerbs::continue_handoff(store, child, selection, now)
+    verb::SessionVerbs::continue_handoff(store, child, selection, now, provider)
 }
 
 /// Set one metadata field of a session's record, for `/scribe session`.

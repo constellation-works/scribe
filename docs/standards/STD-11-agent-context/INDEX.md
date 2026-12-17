@@ -1,4 +1,4 @@
-<!-- canon index generator 1: written by canon from STD-11.md, its subgroups and rules.toml; do not edit -->
+<!-- canon index generator 4: written by canon from STD-11.md, its subgroups and rules.toml; do not edit -->
 
 # STD-11 index
 
@@ -35,10 +35,12 @@
 - R15 · review · A step that writes outside the working tree, deletes, sends, publishes or spends MUST be marked as such, with the confi…
 - R26 · review · No quoted people in published context. A published context file (a skill, bundled reference or brief, or instruction fi…
 - R27 · review · Every sentence carries an instruction. Every sentence of a context file outside code fences MUST carry a rule, a condit…
+- R30 · review · A context MUST state each fact once.
 
 ### Size
 
 - R16 · portable · Every context file MUST have a size budget, and CI MUST check it.
+- R29 · local · Context an agent rereads (a prompt, a wake brief, a digest, a tool result) MUST have a fixed upper size that does not g…
 
 ### Staying true
 

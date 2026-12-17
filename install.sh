@@ -45,6 +45,8 @@ else
 fi
 
 command -v curl >/dev/null 2>&1 || fail "curl is required"
+command -v openssl >/dev/null 2>&1 ||
+  fail "openssl is required to verify the release checksum signature"
 command -v perl >/dev/null 2>&1 || fail "perl is required to lock the installation"
 install_dir=${SCRIBE_INSTALL_DIR:-"${HOME:?HOME is not set}/.cargo/bin"}
 case "$install_dir" in
@@ -76,12 +78,67 @@ download() {
 
 asset="scribe-$target"
 release_url="https://github.com/constellation-works/scribe/releases/download/$version"
-download "$release_url/$asset.sha256" "$scratch/checksum"
-expected=$(cat "$scratch/checksum")
-case "$expected" in
-  '' | *[!0-9a-f]*) fail "invalid SHA-256 for $asset" ;;
+# Verify the signed checksum list before trusting any digest in it
+# (scribe-release-key-1; the public half is release-signing.pub at the repo
+# root). The test/operations override replaces that trust only with an
+# explicit acknowledgement, as Orbit's installer does.
+signing_pub="$scratch/release-signing.pub"
+if [ -n "${SCRIBE_RELEASE_PUBLIC_KEY_FILE:-}" ]; then
+  [ "${SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE:-}" = "1" ] ||
+    fail "set SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1 to trust it"
+  [ -f "$SCRIBE_RELEASE_PUBLIC_KEY_FILE" ] ||
+    fail "SCRIBE_RELEASE_PUBLIC_KEY_FILE does not exist: $SCRIBE_RELEASE_PUBLIC_KEY_FILE"
+  cat "$SCRIBE_RELEASE_PUBLIC_KEY_FILE" >"$signing_pub"
+else
+  cat >"$signing_pub" <<'SIGNING_PUB'
+-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxgoIPjO/4SMppEhx1aVp
+k9CxxWBH87BNFeQxlfAEHred5wfUO3DzyOKVLuQBBb9HY/7nISIdNgdGLiLTZTVY
+vR7cbLNlnUbmV3ZJXkVwT06x2+Qku+GcaR7ZslV+H1I1as3wyWeMv/xaGrBWV8kU
+PebBxH4gydiyQcmDRnz15SjXFgY0RgFZVtDiCRuPpMBTSwDrnydgT/tz69QJUrsP
+IOQVPa71ukP9kTHTjwcukScH0K4PzTmWZop6GPFqVw69iNhfH/kyPwNHp7QOKPuo
+YVn6lpyewjEJyI/XKd/ZsaglkITmfYCwiT61lgTsl0BJ4lj4fpOhm3zaOLhU3qai
+Fqt8leyfP02CoSxwcG5si0xSrxuhyCUgFrPTy+sd3hPOFe+N9bF/R3XcHYKqpY9i
+FQ4s+bTySLEG92SufLtkqQh/iy/itraURbxrPrSjuIlAvPdODmSwazuSTmD/ArHk
+WoPdwL+k4gAw1EmSjGt7+OoI6K0k2PxOqruvVuqt8UtPAgMBAAE=
+-----END PUBLIC KEY-----
+SIGNING_PUB
+fi
+download "$release_url/scribe-checksums.txt" "$scratch/scribe-checksums.txt"
+download "$release_url/scribe-checksums.txt.sig" "$scratch/scribe-checksums.txt.sig"
+openssl dgst -sha256 -verify "$signing_pub" \
+  -signature "$scratch/scribe-checksums.txt.sig" \
+  "$scratch/scribe-checksums.txt" >/dev/null 2>&1 ||
+  fail "release checksum signature verification failed for scribe-checksums.txt"
+awk -v tag="$version" '
+  /^# scribe-release / { count++; valid = ($0 == "# scribe-release " tag) }
+  END { exit !(count == 1 && valid) }
+' "$scratch/scribe-checksums.txt" ||
+  fail "signed release tag mismatch or missing tag in an older list. Nothing was replaced."
+expected=$(awk -v asset="$asset" '
+  /\r/ { carriage_return = 1; exit }
+  /^# scribe-release / { next }
+  {
+    name = $2
+    sub(/^\*/, "", name)
+    sub(/.*\//, "", name)
+    if (name in seen) { duplicate = 1; exit }
+    seen[name] = 1
+  }
+  NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ ||
+    $2 !~ /^[A-Za-z0-9._-]+$/ || $0 != ($1 "  " $2) { bad = 1 }
+  $2 == asset { digest = $1 }
+  END {
+    if (carriage_return) exit 4
+    if (duplicate) exit 3
+    if (bad || digest == "") exit 1
+    print digest
+  }
+' "$scratch/scribe-checksums.txt") || case $? in
+  3) fail "scribe-checksums.txt names more than one checksum for a file. Nothing was replaced." ;;
+  4) fail "scribe-checksums.txt holds a carriage return. Nothing was replaced." ;;
+  *) fail "missing or ambiguous signed checksum for $asset. Nothing was replaced." ;;
 esac
-[ "${#expected}" -eq 64 ] || fail "invalid SHA-256 length for $asset"
 
 download "$release_url/$asset" "$scratch/scribe"
 actual=$(checksum <"$scratch/scribe")

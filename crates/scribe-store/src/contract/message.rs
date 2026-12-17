@@ -19,6 +19,8 @@ pub struct NewMessage {
     pub role: Speaker,
     /// When the provider wrote it.
     pub at: OffsetDateTime,
+    /// Verified zero-based position in the parsed source conversation, if available.
+    pub source_order: Option<i64>,
     /// Its text: a user turn's own typed words, or a cited assistant turn.
     pub text: String,
 }
@@ -65,4 +67,132 @@ pub struct StoredTurn {
     pub at: OffsetDateTime,
     /// Its stored text.
     pub text: String,
+}
+
+/// A range in one revision of retained message text, in UTF-8 bytes.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PassageSpan {
+    /// Session that owns the message.
+    pub session: SessionId,
+    /// Provider message id.
+    pub message: String,
+    /// Revision of the retained bytes.
+    pub revision: i64,
+    /// Included byte offset.
+    pub start: usize,
+    /// Excluded byte offset.
+    pub end: usize,
+}
+
+/// How the retained bytes relate to the text supplied for storage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageFidelity {
+    /// Stored as supplied to the store.
+    Stored,
+    /// The redactor changed the supplied text.
+    Masked,
+    /// The relationship to the supplied text is unknown.
+    Unknown,
+}
+
+/// Whether the listed order is backed by positions in the provider source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderCertainty {
+    /// The session's retained turns have verified positions.
+    Verified,
+    /// The session is ordered by timestamp and message id.
+    Uncertain,
+}
+
+/// One visible message and the information needed to cite its bytes.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct MessageRecord {
+    /// Session that owns the message.
+    pub session: SessionId,
+    /// Provider message id.
+    pub message: String,
+    /// Whose words they are.
+    #[serde(rename = "speaker")]
+    pub role: Speaker,
+    /// When they were written.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// Retained text after redaction.
+    pub text: String,
+    /// Zero-based position in the parsed provider conversation, when known.
+    pub source_order: Option<i64>,
+    /// Increments when the retained bytes change.
+    pub revision: i64,
+    /// Whether the store masked the supplied text.
+    pub fidelity: MessageFidelity,
+    /// How runs of messages from this session are ordered.
+    pub order: OrderCertainty,
+}
+
+/// Observed coverage of the last processed window for one session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MessageCoverage {
+    /// Session that was processed.
+    pub session: SessionId,
+    /// First processed position, inclusive.
+    pub start: i64,
+    /// Last processed position, exclusive.
+    pub end: i64,
+    /// SHA-256 of the provider snapshot that supplied the window.
+    pub source_revision: String,
+    /// Exact source order could not be established.
+    pub order_unavailable: bool,
+    /// The whole processed range cannot be read as exact provider text.
+    pub text_unavailable: bool,
+}
+
+/// Filters applied together when listing eligible messages.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MessageListFilter {
+    /// Select a session within the already authorized scope.
+    pub session: Option<SessionId>,
+    /// Select a speaker within the already authorized scope.
+    pub speaker: Option<Speaker>,
+}
+
+/// The catalog scope authorized by the caller.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum MessageReadScope {
+    /// All catalog-eligible sessions.
+    Catalog,
+    /// The given catalog-eligible session only.
+    Session(SessionId),
+}
+
+/// Opaque continuation for a particular listing and catalog generation.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MessagePageCursor {
+    pub(crate) filter: MessageListFilter,
+    pub(crate) scope: MessageReadScope,
+    pub(crate) store_id: String,
+    pub(crate) schema: u32,
+    pub(crate) generation: i64,
+    pub(crate) offset: i64,
+}
+
+/// One page of eligible stored turns.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MessagePage {
+    /// Turns in a stable order.
+    pub messages: Vec<MessageRecord>,
+    /// Continuation when another page exists.
+    pub next: Option<MessagePageCursor>,
+}
+
+/// One requested turn and the visible retained turns around it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MessageAround {
+    /// Context preceding the requested message, in order.
+    pub before: Vec<MessageRecord>,
+    /// The requested message.
+    pub message: MessageRecord,
+    /// Context following the requested message, in order.
+    pub after: Vec<MessageRecord>,
 }

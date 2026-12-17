@@ -228,6 +228,38 @@ impl<E> From<crate::Error> for RebuildError<E> {
     }
 }
 
+/// `session rebuild`'s errors, each the variant it was before the flow moved.
+impl From<RebuildError<crate::runtime::error::CommandError>>
+    for crate::runtime::error::CommandError
+{
+    fn from(err: RebuildError<crate::runtime::error::CommandError>) -> Self {
+        match err {
+            RebuildError::Core(other_error) => Self::Core(other_error),
+            RebuildError::Port(cause) => cause,
+            RebuildError::Usage(message) => Self::Usage(message),
+            RebuildError::ConfirmRequired {
+                id,
+                segments,
+                passes,
+            } => Self::ConfirmRequired {
+                id,
+                segments,
+                passes,
+            },
+            RebuildError::TranscriptMissing(id) => Self::TranscriptMissing(id),
+            RebuildError::TranscriptRefused { id, reason } => {
+                Self::TranscriptRefused { id, reason }
+            }
+            RebuildError::Read { what, source } => Self::Read { what, source },
+            RebuildError::Input(message) => Self::Usage(message.to_owned()),
+            RebuildError::Step(error) => Self::SessionPassStep {
+                code: error.code,
+                message: error.message,
+            },
+        }
+    }
+}
+
 /// The job's input, as each prepare receives it.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -432,6 +464,11 @@ impl RebuildBasis {
 /// The next window, or that the checkpoint is ready to finish.
 #[derive(Debug, Serialize)]
 pub struct RebuildPrepared {
+    /// The transcript provider the session's stored record names, which
+    /// routes the window's model calls; the plugin backend reads it and it
+    /// is not part of the output.
+    #[serde(skip)]
+    pub provider: Provider,
     /// Exactly one window for distillation when true.
     pub needs_model: bool,
     /// Every message is in the checkpoint: finish runs.
@@ -713,38 +750,6 @@ struct Window {
     digest: String,
 }
 
-/// `session rebuild`'s errors, each the variant it was before the flow moved.
-impl From<RebuildError<crate::runtime::error::CommandError>>
-    for crate::runtime::error::CommandError
-{
-    fn from(err: RebuildError<crate::runtime::error::CommandError>) -> Self {
-        match err {
-            RebuildError::Core(other_error) => Self::Core(other_error),
-            RebuildError::Port(cause) => cause,
-            RebuildError::Usage(message) => Self::Usage(message),
-            RebuildError::ConfirmRequired {
-                id,
-                segments,
-                passes,
-            } => Self::ConfirmRequired {
-                id,
-                segments,
-                passes,
-            },
-            RebuildError::TranscriptMissing(id) => Self::TranscriptMissing(id),
-            RebuildError::TranscriptRefused { id, reason } => {
-                Self::TranscriptRefused { id, reason }
-            }
-            RebuildError::Read { what, source } => Self::Read { what, source },
-            RebuildError::Input(message) => Self::Usage(message.to_owned()),
-            RebuildError::Step(error) => Self::SessionPassStep {
-                code: error.code,
-                message: error.message,
-            },
-        }
-    }
-}
-
 fn admit<E: PortError>(
     ctx: &Ctx<'_, E>,
     input: &SessionId,
@@ -897,6 +902,7 @@ pub(crate) fn prepare<E: PortError>(
         window_request = Some(masked_input(&window.request, &admitted.redactor));
     }
     Ok(RebuildPrepared {
+        provider: admitted.provider,
         needs_model: !basis.ready,
         ready_to_finish: basis.ready,
         expected_updated: expected,

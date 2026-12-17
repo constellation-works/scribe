@@ -324,6 +324,7 @@ pub(super) fn write_turn(store: &Store, marker: &str, message: &str) {
                     message: message.to_owned(),
                     role: Speaker::User,
                     at: AT,
+                    source_order: None,
                     text: marker.to_owned(),
                 }],
                 &Redactor::default()

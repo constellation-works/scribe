@@ -33,6 +33,8 @@ pub struct SessionList {
     pub numbers: BTreeMap<SessionId, NonZeroU64>,
     /// When each forgotten session was forgotten.
     pub forgotten: BTreeMap<SessionId, time::OffsetDateTime>,
+    /// Each session's latest failed pass: its code and time.
+    pub pass_failures: BTreeMap<SessionId, session_mod::PassFailure>,
 }
 
 /// One session record with its switch.
@@ -50,6 +52,8 @@ pub struct SessionView {
     pub number: Option<NonZeroU64>,
     /// When `#scribe forget` erased it, if it did.
     pub forgotten: Option<time::OffsetDateTime>,
+    /// Its latest failed pass, if any.
+    pub pass_failure: Option<session_mod::PassFailure>,
 }
 
 /// Session records matching `filter`, oldest first, with the on/off state
@@ -85,6 +89,7 @@ pub fn list_sessions(
         .collect();
     let numbers = loaded.numbers;
     let forgotten = loaded.forgotten;
+    let pass_failures = read.sessions().pass_failures()?;
     let inactive_hidden = if filter.include_inactive {
         0
     } else {
@@ -113,6 +118,7 @@ pub fn list_sessions(
         skipped_sessions,
         numbers,
         forgotten,
+        pass_failures,
     })
 }
 
@@ -140,6 +146,7 @@ pub fn session_view(read: &Snapshot<'_>, id: &SessionId) -> Result<SessionView> 
     let children = session_mod::children(&others)
         .remove(id)
         .unwrap_or_default();
+    let pass_failure = read.sessions().pass_failures()?.remove(id);
     Ok(SessionView {
         record,
         control,
@@ -147,5 +154,6 @@ pub fn session_view(read: &Snapshot<'_>, id: &SessionId) -> Result<SessionView> 
         linked_titles,
         number,
         forgotten,
+        pass_failure,
     })
 }

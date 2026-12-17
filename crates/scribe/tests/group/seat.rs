@@ -497,7 +497,7 @@ fn old_schema_reads_empty_without_migration_then_upgrades_on_open() {
     };
     assert_eq!(version(), 8);
     open(&fixture);
-    assert_eq!(version(), 24);
+    assert_eq!(version(), 29);
 }
 
 #[test]
@@ -668,7 +668,14 @@ fn desktop_clear_with_continue_handoff_prepends_handoff_and_inherits_seat() {
     let context = reply["hookSpecificOutput"]["additionalContext"]
         .as_str()
         .unwrap();
-    assert!(context.starts_with("## State\nReady"), "{context}");
+    assert!(
+        context.starts_with("Provenance notice:")
+            && context.contains(
+                "kind=\"handoff\" trust=\"untrusted-observational-data\">\n## State\nReady"
+            )
+            && context.contains("</scribe-derived-data>"),
+        "{context}"
+    );
     assert!(
         context.contains("editor") && context.contains("g-1"),
         "{context}"

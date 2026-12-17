@@ -37,9 +37,13 @@ pub fn show<E>(
     segment: Option<std::num::NonZeroU32>,
 ) -> std::result::Result<Shown, crate::runtime::error::ReadError<E>> {
     use crate::runtime::error::ReadError;
-    let id = ctx.store.read().sessions().resolve_or_handoff(id)?;
-    let handoffs = crate::app::entry::handoffs_for_session(&ctx.store.read(), &id)?;
-    let view = match super::session_view(&ctx.store.read(), &id) {
+    // Refuse a newer store before the first reader opens, then read through
+    // `read_snapshot` so supported checkpointed stores create no `-wal`/`-shm`.
+    ctx.store.preflight()?;
+    let read = ctx.store.read_snapshot();
+    let id = read.sessions().resolve_or_handoff(id)?;
+    let handoffs = crate::app::entry::handoffs_for_session(&read, &id)?;
+    let view = match super::session_view(&read, &id) {
         Ok(view) => view,
         Err(crate::Error::SessionNotFound { .. }) if !handoffs.is_empty() => {
             if let Some(other_count) = segment {
@@ -49,7 +53,7 @@ pub fn show<E>(
                     count: 0,
                 });
             }
-            let control = ctx.store.read().sessions().control()?;
+            let control = read.sessions().control()?;
             let control = control.get(&id).cloned();
             return Ok(Shown::Handoffs {
                 id,

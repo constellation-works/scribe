@@ -24,6 +24,32 @@
         ]
       }
     },
+    "alternate_answer": {
+      "type": [
+        "object",
+        "array",
+        "null"
+      ],
+      "maxItems": 2,
+      "items": {
+        "type": [
+          "object",
+          "null"
+        ]
+      }
+    },
+    "crew": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "alternate_crew": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "header": {
       "type": [
         "object",
@@ -37,6 +63,12 @@
           "null"
         ]
       }
+    },
+    "header_crew": {
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "retry_answer": {
       "type": [

@@ -1,4 +1,5 @@
 use scribe_store::fixture::{T0, session};
+use std::num::NonZeroUsize;
 use time::Duration;
 
 use crate::entry::Speaker;
@@ -78,14 +79,39 @@ fn plain(uuid: &str, chars: usize) -> PassMessage {
     }
 }
 
+/// The window a session pass reads: the default message count and at most
+/// `max_chars` characters, through the bounded `window_with_limits`. A zero
+/// character budget yields an empty window.
+fn bounded_window(
+    conversation: &[PassMessage],
+    through: Option<&str>,
+    max_chars: usize,
+) -> pass::Window {
+    let Some(chars) = NonZeroUsize::new(max_chars) else {
+        return pass::Window {
+            messages: Vec::new(),
+            dropped: 0,
+        };
+    };
+    let limits = pass::WindowLimits {
+        messages: NonZeroUsize::new(pass::WINDOW_MESSAGES).unwrap_or(NonZeroUsize::MIN),
+        chars,
+    };
+    pass::window_with_limits(conversation, through, limits)
+}
+
 #[test]
 fn the_window_starts_after_scribed_through_and_keeps_the_oldest_first() {
     let conversation = vec![plain("m-1", 10), plain("m-2", 60), plain("m-3", 60)];
-    let all = pass::window(&conversation, None, 1_000);
+    let zero = bounded_window(&conversation, None, 0);
+    assert!(zero.messages.is_empty());
+    assert_eq!(zero.dropped, 0);
+
+    let all = bounded_window(&conversation, None, 1_000);
     assert_eq!(all.messages.len(), 3);
     assert_eq!(all.dropped, 0);
 
-    let after = pass::window(&conversation, Some("m-1"), 1_000);
+    let after = bounded_window(&conversation, Some("m-1"), 1_000);
     let ids: Vec<&str> = after
         .messages
         .iter()
@@ -93,12 +119,12 @@ fn the_window_starts_after_scribed_through_and_keeps_the_oldest_first() {
         .collect();
     assert_eq!(ids, ["m-2", "m-3"]);
     assert!(
-        pass::window(&conversation, Some("m-3"), 1_000)
+        bounded_window(&conversation, Some("m-3"), 1_000)
             .messages
             .is_empty()
     );
 
-    let tight = pass::window(&conversation, None, 100);
+    let tight = bounded_window(&conversation, None, 100);
     let ids: Vec<&str> = tight
         .messages
         .iter()
@@ -108,7 +134,7 @@ fn the_window_starts_after_scribed_through_and_keeps_the_oldest_first() {
     assert_eq!(tight.dropped, 0);
 
     let huge = vec![plain("m-1", WINDOW_CHARS + 10)];
-    let cut = pass::window(&huge, None, WINDOW_CHARS);
+    let cut = bounded_window(&huge, None, WINDOW_CHARS);
     assert!(cut.messages[0].text.ends_with(crate::models::CUT_MARK));
     assert_eq!(cut.messages[0].text.chars().count(), WINDOW_CHARS);
 
@@ -120,7 +146,7 @@ fn the_window_starts_after_scribed_through_and_keeps_the_oldest_first() {
         ..plain("pasted", 0)
     }];
     for max in [1, 32, 50, 80] {
-        let bounded = pass::window(&pasted, None, max);
+        let bounded = bounded_window(&pasted, None, max);
         let message = &bounded.messages[0];
         assert_eq!(message.chars(), max);
         assert!(!message.text.contains("pasted"));
@@ -158,7 +184,7 @@ fn check(answer: SessionAnswer, conversation: &[PassMessage]) -> Result<pass::Di
     let request = pass::request(pass::RequestInput {
         previous: previous.as_ref(),
         linked: Vec::new(),
-        window: pass::window(conversation, None, WINDOW_CHARS),
+        window: bounded_window(conversation, None, WINDOW_CHARS),
         topics: Vec::new(),
         terms: Vec::new(),
         final_pass: false,
@@ -388,7 +414,7 @@ fn passes_grow_the_open_segment_and_the_last_one_seals_it() {
 fn the_request_carries_the_previous_record_the_window_and_what_to_reuse() {
     let conversation = pass::conversation(&transcript());
     let previous = session("s-1", T0);
-    let window = pass::window(&conversation, Some("a-1"), WINDOW_CHARS);
+    let window = bounded_window(&conversation, Some("a-1"), WINDOW_CHARS);
     let request = pass::request(pass::RequestInput {
         previous: Some(&previous),
         linked: Vec::new(),
@@ -597,7 +623,7 @@ fn a_claim_needs_a_subject_and_a_context_within_their_bounds() {
     let mut request = pass::request(pass::RequestInput {
         previous: None,
         linked: Vec::new(),
-        window: pass::window(&conversation, None, WINDOW_CHARS),
+        window: bounded_window(&conversation, None, WINDOW_CHARS),
         topics: Vec::new(),
         terms: Vec::new(),
         final_pass: false,

@@ -1,14 +1,14 @@
 ---
 type: guide
-summary: How to prepare, tag, verify, and promote a scribe release, publish @orbit-tools/scribe to npm, and handle hotfixes.
+summary: How to prepare a scribe release, check its security review coverage, tag, verify and promote it, publish @orbit-tools/scribe to npm, and handle hotfixes.
 created_date: 2026-11-29
-updated_date: 2026-12-10
-last_validated: 2026-12-10
+updated_date: 2026-12-13
+last_validated: 2026-12-13
 ---
 
 # Releasing scribe
 
-How to cut a scribe release. Release preparation (steps 1–6) is ordinary work an authorized task can do. Tagging, publishing and promoting to `main` (steps 7–10) and [publishing to npm](#publish-to-npm) belong to Daniel alone; an agent never runs them.
+How to cut a scribe release. Release preparation (steps 1–7) is ordinary work an authorized task can do. Tagging, publishing and promoting to `main` (steps 8–11) and [publishing to npm](#publish-to-npm) belong to Daniel alone; an agent never runs them.
 
 ## Branches
 
@@ -91,42 +91,128 @@ sh docs/standards/check.sh
 
 ### 5. Merge the release-prep PR
 
-Open the release-prep PR against `agent-main`, merge it, and confirm `agent-main` CI is green on Ubuntu and macOS. Do not tag before it is.
+Open the release-prep PR against `agent-main` and merge it. Confirm `ci (ubuntu-latest)` and `ci (macos-latest)` pass on the exact merged commit on `agent-main`; do not tag before both results are complete and green.
 
-### 6. Hand off to Daniel
+The PR workflow may intentionally skip `ci (macos-latest)` when its `changes` job classifies every changed file as portable. After merge, the macOS job runs for branch pushes outside the prose allowlist, but its `native-ci-<ref>` concurrency group keeps only one run in progress and one pending. A newer push can replace and cancel the pending run, so neither a portable PR nor a later green branch run proves macOS passed for this commit ([GitHub concurrency behavior](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
 
-Report the proposed version, what ships and the breaking changes. Stop here; the rest is Daniel's.
-
-### 7. Tag (Daniel only)
-
-On the prepared `agent-main` commit:
+If no completed macOS result exists for the merged SHA, dispatch CI against a temporary tag pointing to that SHA. `workflow_dispatch` uses the commit at its selected branch or tag ref ([GitHub event reference](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)), so the tag pins the requested commit even if `agent-main` has advanced:
 
 ```sh
-git tag -a v<X.Y.Z> -m "scribe v<X.Y.Z>"
+set -eu
+sha=0123456789abcdef0123456789abcdef01234567 # replace with the full merged commit SHA
+tag="ci-exact-${sha}"
+git tag "$tag" "$sha"
+git push origin "refs/tags/$tag"
+gh workflow run ci.yml --ref "$tag"
+```
+
+Wait for that CI run and verify its commit SHA matches `$sha` and `ci (macos-latest)` completed successfully. Remove the temporary tag after recording the result with `git push origin --delete "$tag"` and `git tag -d "$tag"`. A raw SHA or the current `agent-main` ref is not a substitute for the pinned tag when the branch has moved.
+
+### 6. Check security review coverage
+
+Tag only a candidate that completed security reviews cover without a gap from a verified baseline. Green CI, delivery code reviews and QA sweeps are not security coverage. An independent scan is recorded on its own and fills no gap.
+
+- **Candidate:** the full merged commit SHA from step 5. The check covers that commit and no other.
+- **Verified baseline:** the candidate of the previous release whose check passed, as recorded on its release-preparation task. When there is none, or it is not an ancestor of the candidate, only a full review covers the candidate: one security review of its whole tree.
+- **Ledger:** one line per completed security review, `<from-exclusive> <through-inclusive> <review>`, or `full <commit> <review>` for a full review, which covers that commit and its history. A review counts only when it records its exact base and head, the trust boundaries the changes touch, evidence or an explicit gap for each applicable guarantee, and its decision. Scribe's boundaries are those [SECURITY.md](SECURITY.md) scopes: store authority and privacy, redaction, filesystem containment, installer and update provenance, commands the CLI renders for a user to run, and model-derived context that hooks inject into later sessions. Leave out a skipped, failed, unfinished or superseded review; its commits stay unreviewed.
+- **Scope:** every commit counts, whether it landed by pull request, by direct commit or from an advisory's private fork, whose merge skips pull-request review and CI. Every changed path counts, including `install.sh`, `npm/`, `plugin/`, `skills/`, `scripts/` and `.github/`, not only `crates/`.
+- **Privacy:** keep the ledger as an artifact on the release-preparation task, never in the repository, a pull request or a CI log. A review can cite a finding that is not yet disclosed. The guard prints only commit IDs.
+
+Set the inputs:
+
+```sh
+set -eu
+candidate=0123456789abcdef0123456789abcdef01234567 # the full merged commit SHA from step 5
+baseline= # the verified baseline commit; leave empty when there is none
+ledger=/path/to/coverage.txt # the ledger, kept outside the checkout
+```
+
+Then the guard. Run both blocks together as one script with `sh`, not in an interactive shell, since the guard exits on failure:
+
+```sh
+work=$(mktemp -d)
+trap 'rm -r "$work"' EXIT
+while read -r from through _; do
+  [ -n "$from" ] || continue
+  if ! git merge-base --is-ancestor "$through" "$candidate"; then
+    echo "not counted: review head $through is not on the candidate" >&2
+    continue
+  fi
+  if [ "$from" = full ]; then
+    git rev-list "$through"
+  else
+    git merge-base --is-ancestor "$from" "$through" ||
+      { echo "review base $from is not an ancestor of $through" >&2; exit 1; }
+    git rev-list "$from..$through"
+  fi
+done <"$ledger" >"$work/reviewed"
+if [ -n "$baseline" ] && git merge-base --is-ancestor "$baseline" "$candidate"; then
+  range="$baseline..$candidate"
+else
+  echo "no verified baseline on the candidate's history: only a full review covers it" >&2
+  range=$candidate
+fi
+git rev-list "$range" >"$work/range"
+sort "$work/range" >"$work/expected"
+sort -u "$work/reviewed" >"$work/covered"
+comm -23 "$work/expected" "$work/covered" >"$work/missing"
+if [ -s "$work/missing" ]; then
+  echo "security review coverage incomplete; unreviewed commits:" >&2
+  cat "$work/missing" >&2
+  exit 1
+fi
+echo "security review coverage complete: $range"
+```
+
+It prints `security review coverage complete` only when a reviewed range on the candidate's history holds every commit in the range. Otherwise it names the unreviewed commits: have them reviewed, add their lines and run it again. Then confirm on the task that no release-blocking finding from these reviews is still open. Record the verdict, the baseline, the candidate and the ledger on the release-preparation task; once tagged, the candidate is the next release's verified baseline.
+
+**An advanced head reopens the check.** The verdict holds only for `$candidate`. When the commit to tag changes, because the release gains a commit or `agent-main` moves and the release should include it, repeat step 5 for the new commit and this step with it as the candidate. The commits after the old candidate need their own reviewed ranges. The guard does not count a reviewed range whose head is not on the candidate's history, such as one that reaches past it: a later fix can hide the state the tag ships.
+
+`scripts/tests/check-release-promotion.sh` runs this guard on local fixture graphs.
+
+### 7. Hand off to Daniel
+
+Report the proposed version, what ships, the breaking changes and the coverage verdict with its candidate SHA. Stop here; the rest is Daniel's.
+
+### 8. Tag and automatic publication (Daniel only)
+
+Tag the candidate whose coverage check passed in step 6, by its full SHA. Tagging any other commit reopens step 6.
+
+```sh
+git tag -a v<X.Y.Z> -m "scribe v<X.Y.Z>" <candidate>
 git push origin v<X.Y.Z>
 ```
 
 Tags are annotated. Never force-push a release commit or move a tag.
 
-The tag push starts the `release binaries` workflow ([release.yml](.github/workflows/release.yml)). Wait for that run on the tag to finish green. It builds locked native binaries for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu`, checks that `scribe --version` matches the tag, and smoke-tests `install.sh` on each. A failed build creates no release; fix the cause on `agent-main` and cut a new patch tag rather than moving the tag.
+The tag push starts the `release binaries` workflow ([release.yml](.github/workflows/release.yml)). Wait for that run on the tag to finish green. Pull requests, manual `workflow_dispatch` runs and `main` merges never publish a release.
 
-### 8. Publish the GitHub Release (Daniel only)
+On an upstream `v*` tag push, the workflow runs all gates before publication:
 
-Review and publish the draft release the tag workflow created. Do not create the release by hand. Check that it holds:
+- Checks released Orbit tool contracts (`released_tool_sets_match_tagged_packages`) and version parity (`scripts/check-release-version.py`).
+- Builds locked native binaries for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu`, confirms `scribe --version` matches the tag, and smoke-tests `install.sh` offline against each candidate binary and checksum.
+- Extracts the compiled `## <X.Y.Z>` section from `CHANGELOG.md` (`scripts/extract-release-note.py`), re-verifies all required assets (`install.sh`, `install.sh.sha256`, the versioned npm archive, four binaries and four `.sha256` sidecars), writes `scribe-checksums.txt` (`sha256sum` lines for `install.sh`, `scribe-npm-<version>.tgz` and the four binaries followed by one `# scribe-release <tag>` line), signs it and verifies the signature against the committed public key (see [Release signing key](#release-signing-key)), confirms the tag still points to the built commit, and automatically publishes the public GitHub Release with those notes and all thirteen assets.
+
+A failed build or verification check publishes nothing. A retry refuses if a release already exists for the tag or if the release lookup fails, so published assets are never overwritten. The pull-request trigger in [release.yml](.github/workflows/release.yml) filters for packaging and release inputs and does not include ordinary `crates/**` or `Cargo.lock` changes; those changes may first exercise the four-target build matrix on the release tag. Fix any failure on `agent-main` and cut a new patch tag rather than moving a tag.
+
+### 9. Verify the published GitHub Release (Daniel only)
+
+After the tag workflow finishes green, verify the public release independently. Do not create or edit releases by hand. Check that it is public (`isDraft` is `false`) and holds:
 
 - `install.sh` and `install.sh.sha256`;
-- `scribe-<target>` and `scribe-<target>.sha256` for each of the four targets, eight files in all;
-- checksums that match the installer and all four binaries before publishing. Sign in to GitHub CLI with an account that has push access to this repository, then download the authenticated draft assets and compare every pair:
+- `scribe-<target>` and `scribe-<target>.sha256` for each of the four targets;
+- `scribe-npm-<version>.tgz`, `scribe-checksums.txt` and `scribe-checksums.txt.sig`, thirteen files in all;
+- compiled release notes matching the `## <X.Y.Z>` section of `CHANGELOG.md`;
+- checksums that match the installer, npm archive and all four binaries:
 
   ```sh
   set -eu
-  tag=v0.3.0 # Replace with the draft release tag being checked.
+  tag=vX.Y.Z # Replace with the exact published release tag.
   assets_dir=$(mktemp -d)
   trap 'rm -r "$assets_dir"' EXIT
 
-  gh auth status --hostname github.com
   draft=$(gh release view "$tag" --repo constellation-works/scribe --json isDraft --jq .isDraft)
-  test "$draft" = true
+  test "$draft" = false
   gh release download "$tag" --repo constellation-works/scribe --dir "$assets_dir"
 
   if command -v sha256sum >/dev/null 2>&1; then
@@ -146,12 +232,48 @@ Review and publish the draft release the tag workflow created. Do not create the
   test "${actual%% *}" = "$(cat "$assets_dir/install.sh.sha256")"
   echo "verified install.sh"
 
+  # The signed list authenticates every payload digest below: verify its
+  # signature against the tagged public key before trusting it.
+  git show "$tag:release-signing.pub" > "$assets_dir/release-signing.pub"
+  test -s "$assets_dir/scribe-checksums.txt"
+  test -s "$assets_dir/scribe-checksums.txt.sig"
+  openssl dgst -sha256 -verify "$assets_dir/release-signing.pub" \
+    -signature "$assets_dir/scribe-checksums.txt.sig" \
+    "$assets_dir/scribe-checksums.txt"
+  # Require exactly one signed release tag. Older lists without a tag cannot
+  # be used by these installers or updaters. Stop if the tag check fails.
+  # Keep the signed original intact. macOS strict mode rejects comments.
+  (
+    cd "$assets_dir"
+    awk -v tag="$tag" -v archive="scribe-npm-${tag#v}.tgz" '
+      BEGIN {
+        need[archive] = need["install.sh"] = 1
+        need["scribe-aarch64-apple-darwin"] = need["scribe-x86_64-apple-darwin"] = 1
+        need["scribe-aarch64-unknown-linux-gnu"] = need["scribe-x86_64-unknown-linux-gnu"] = 1
+      }
+      /^# scribe-release / { count++; valid = ($0 == "# scribe-release " tag); next }
+      NF != 2 || !need[$2] || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ ||
+        $0 != ($1 "  " $2) { bad = 1; next }
+      { need[$2] = 0; checked++; print }
+      END { exit !(count == 1 && valid && !bad && checked == 6) }
+    ' scribe-checksums.txt > payload-checksums.txt || exit 1
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum --check --strict payload-checksums.txt
+    else
+      shasum -a 256 --check payload-checksums.txt
+    fi
+  )
+  archive="scribe-npm-${tag#v}.tgz"
+  test -s "$assets_dir/$archive"
+  awk -v file="$archive" '$2 == file { n++ } END { exit n != 1 }' "$assets_dir/scribe-checksums.txt"
+  echo "verified scribe-checksums.txt"
+
   for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
     asset="scribe-$target"
     binary="$assets_dir/$asset"
     checksum_file="$binary.sha256"
     if [ ! -s "$binary" ] || [ ! -s "$checksum_file" ]; then
-      echo "missing draft asset pair for $asset" >&2
+      echo "missing release asset pair for $asset" >&2
       exit 1
     fi
     expected=$(cat "$checksum_file")
@@ -165,13 +287,11 @@ Review and publish the draft release the tag workflow created. Do not create the
   done
   ```
 
-  The draft-state check and authenticated download ensure this inspects the unpublished release assets. Any missing pair, mismatch or difference from the tagged installer stops the check. After publishing, the verified README install path may be used as an optional smoke check for only the current machine's target; it does not replace the four-pair draft check.
+  Any missing pair, mismatch or difference from the tagged installer stops the check. The README's "Install without npm" block installs from this release; its Quick start installs through npm, which downloads this release's binary.
 
-Replace the generated notes with the compiled `## <X.Y.Z> - <YYYY-MM-DD>` section of `CHANGELOG.md`, then publish. The README Quick start installs from this release, so publish before announcing.
+The release also carries `scribe-npm-<version>.tgz`. Verify its SHA-256 against the signed list before testing npm-owned upgrades. The npm package downloads them from the published release; publish it afterwards, as in [Publish to npm](#publish-to-npm). A Homebrew formula is deferred.
 
-The release carries only these binaries and the installer. The npm package downloads them from the published release; publish it afterwards, as in [Publish to npm](#publish-to-npm). A Homebrew formula is deferred.
-
-### 9. Promote to `main` (Daniel only)
+### 10. Promote to `main` (Daniel only)
 
 Promote the tagged commit, never the `agent-main` tip:
 
@@ -182,7 +302,7 @@ release=$(git rev-parse --verify "refs/tags/$tag^{commit}") &&
 git merge-base --is-ancestor "$release" origin/agent-main &&
 merge_tree=$(git merge-tree --write-tree origin/main "$release") &&
 test "$merge_tree" = "$(git rev-parse "$release^{tree}")" &&
-git push origin "$release:refs/heads/promote/$tag"
+git push origin "${release}:refs/heads/promote/$tag"
 ```
 
 Then `gh pr create --base main --head promote/v<X.Y.Z>` and merge it with **Create a merge commit**. The gate needs Git 2.38 or later. If it stops, nothing was pushed: a failed ancestor check means the tag is not on `agent-main`; a merge conflict must be resolved before promotion, and a clean tree mismatch means `main` holds content the release lacks, usually a hotfix to back-port first.
@@ -191,15 +311,17 @@ Confirm in the same session:
 
 ```sh
 git fetch origin &&
+tag=v<X.Y.Z> &&
 promoted=$(git rev-parse --verify 'origin/main^2') &&
+test "$promoted" = "$(git rev-parse --verify "refs/tags/$tag^{commit}")" &&
 git merge-base --is-ancestor "$promoted" origin/agent-main &&
 git diff --quiet "$promoted" origin/main &&
 echo "promoted $promoted"
 ```
 
-`promoted` must equal the tagged commit. Never force-push `main`.
+`promoted` must equal the tagged commit, and `origin/main` must hold its exact tree. Never force-push `main`, and never substitute a conflict-resolution commit for the tag.
 
-### 10. Refresh operator machines (as needed)
+### 11. Refresh operator machines (as needed)
 
 ```sh
 make install && make update-plugins
@@ -207,9 +329,49 @@ make install && make update-plugins
 
 Restart each harness afterwards.
 
+## Release signing key
+
+Every release publishes one signed checksum list, as Orbit does: `scribe-checksums.txt` (`sha256sum` lines for `install.sh`, `scribe-npm-<version>.tgz` and the four `scribe-<target>` binaries; the per-file `.sha256` sidecars stay for existing consumers) and `scribe-checksums.txt.sig`, a detached RSA PKCS#1 v1.5 signature over SHA-256 (`openssl dgst -sha256 -sign`). The publish job verifies the signature against the committed public key before creating the release, and `install.sh` and `scribe update` verify it before trusting any digest in the list. A release whose signature does not verify is refused, never installed. Releases before this scheme carry no signed list, so the current installer and updater refuse them; install those by hand only from a tag you have checked yourself.
+
+- **Key ID:** `scribe-release-key-1` (a generation label, following Orbit's `orbit-release-key-N`).
+- **Public key:** [`release-signing.pub`](release-signing.pub) at the repository root. The same PEM is embedded in `install.sh` and compiled into `scribe update` from that file ([release.rs](crates/scribe-core/src/app/update/release.rs)); keep the `install.sh` copy byte-identical.
+- **Private key:** Actions secret `SCRIBE_RELEASE_SIGNING_KEY_PEM` on `constellation-works/scribe`, a PEM private key whose public half is `release-signing.pub`. Only the signing step receives it. Bash passes it to OpenSSL on standard input and removes it from the exported environment before running any child process. One key per tool: Scribe's key signs only Scribe's releases, so a leaked secret signs nothing else's.
+- **Test override:** `install.sh` and `scribe update` can use
+  `SCRIBE_RELEASE_PUBLIC_KEY_FILE` with
+  `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1` to replace the
+  key that verifies `scribe-checksums.txt.sig` for that run. `scribe update`
+  reads the override for installer-owned and npm-owned updates that need
+  a new release. On that path, a missing acknowledgement or unreadable key is
+  refused before the checksum list or binary is fetched; when `--version` is
+  omitted, latest-release metadata may already have been fetched. `--check`,
+  an already-current install and unowned binaries do not
+  read the override. It exists for the offline installer harness and
+  key-transition drills, never for normal installs.
+
+### Set up the signing key (one-time, operator only)
+
+Generating the key pair and storing the private key as an Actions secret is the operator's act; no task or workflow does it. The current key was generated and stored this way on 2026-12-13.
+
+```sh
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out scribe-release-key-1.pem
+openssl pkey -in scribe-release-key-1.pem -pubout -out release-signing.pub
+gh secret set SCRIBE_RELEASE_SIGNING_KEY_PEM --repo constellation-works/scribe < scribe-release-key-1.pem
+# Commit release-signing.pub, keep the private key in operator custody
+# offline, and delete every working copy.
+```
+
+### Rotate or revoke the key
+
+Scribe trusts one key at a time, so rotation is a cutover, not an overlap:
+
+1. Generate the successor pair offline as above (`scribe-release-key-2`, and so on) and keep its private half in custody independent from the current key.
+2. Commit the successor as `release-signing.pub`, update the embedded copy in `install.sh` and `RELEASE_KEY_ID` in [release.rs](crates/scribe-core/src/app/update/release.rs), and set `SCRIBE_RELEASE_SIGNING_KEY_PEM` to the successor private key. These three change together: the workflow signs with the secret and verifies against the committed public key, so a mismatch fails the release instead of publishing it.
+3. Cut the first successor-signed release. Installers and updaters shipped before it trust only the old key and refuse that release (fail closed, nothing replaced); affected users reinstall with the new release's `install.sh`, which carries the successor key. Announce that in the release notes.
+4. Revocation is the same cutover done urgently: rotate, publish a patch signed by the successor, and announce the required reinstall. Already-installed binaries keep trusting the revoked key until replaced, which is why the announcement matters.
+
 ## Publish to npm
 
-`@orbit-tools/scribe` ([npm/](npm/README.md)) is a proxy: it carries no binary. Its postinstall downloads `scribe-<target>` and `scribe-<target>.sha256` from the GitHub Release whose tag is `v` plus the package version, and installs the binary only when the digest matches. A package version therefore installs that release and no other. Publication is Daniel's; no workflow publishes, and an agent never runs `npm publish`.
+`@orbit-tools/scribe` ([npm/](npm/README.md)) is a proxy: it carries no binary. Publish only with the matching installer that verifies the signed checksum list using the packaged public key. Its postinstall requires a signed tag matching `v` plus the package version and a signed digest matching the platform sidecar. It verifies the downloaded binary against that digest before installation. Publication is Daniel's; no workflow publishes, and an agent never runs `npm publish`.
 
 You need publish rights on the `@orbit-tools` npm scope and its one-time password. The manifest sets `publishConfig.access` to `public`, which a scoped package needs. npm versions are immutable.
 
@@ -226,7 +388,7 @@ python3 scripts/check-release-version.py # includes npm/package.json
 
 ### 2. Verify the published release and its checksums
 
-The release for the package's exact version must be public, not a draft, with all four binaries and their sidecars. npm must never be ahead of its release. From the repository root:
+The release for the package's exact version must be public, not a draft, with the signed list, signature, versioned npm archive, all four binaries and their sidecars. npm must never be ahead of its release. From the repository root:
 
 ```sh
 (

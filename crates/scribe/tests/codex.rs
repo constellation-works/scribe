@@ -7,6 +7,10 @@
     reason = "integration tests stage files, databases, environment and child processes directly"
 )]
 
+#[path = "codex/failover.rs"]
+mod failover;
+#[path = "codex/oversized.rs"]
+mod oversized;
 #[path = "support/codex.rs"]
 mod subject;
 mod support;

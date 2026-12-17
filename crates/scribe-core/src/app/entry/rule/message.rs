@@ -39,6 +39,7 @@ pub fn typed_turn(
         message: message.uuid.clone(),
         role: Speaker::User,
         at: message.at,
+        source_order: None,
         text,
     })
 }

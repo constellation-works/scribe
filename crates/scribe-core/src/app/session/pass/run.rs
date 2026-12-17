@@ -18,8 +18,9 @@ use crate::{
 };
 
 pub use workflow::{
-    ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, CatalogSelection, FailInput,
-    PASS_START_BY_SECONDS, PrepareInput, Prepared, SessionPassInput,
+    ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, Basis, CatalogSelection, CrewDraw,
+    CrewPool, FailInput, FailReport, FailoverInput, FailoverOutput, Invocation, ModelAttempt,
+    PASS_START_BY_SECONDS, PrepareInput, Prepared, SessionPassInput, failover,
 };
 pub(crate) use workflow::{
     RetryDecision, RetryRequest, apply, fail, masked_input, model_code, prepare, retry_decision,
@@ -58,6 +59,25 @@ impl<E> From<crate::Error> for PassRunError<E> {
     }
 }
 
+/// `session pass`'s errors, each the variant it was before the flow moved to
+/// the session app (ORB-27707 step 3).
+impl From<PassRunError<crate::runtime::error::CommandError>>
+    for crate::runtime::error::CommandError
+{
+    fn from(err: PassRunError<crate::runtime::error::CommandError>) -> Self {
+        match err {
+            PassRunError::Core(cause) => Self::Core(cause),
+            PassRunError::SessionNotOn(id) => Self::SessionNotOn(id),
+            PassRunError::Port(source) => source,
+            PassRunError::Input(message) => Self::Usage(message.to_owned()),
+            PassRunError::Step(error) => Self::SessionPassStep {
+                code: error.code,
+                message: error.message,
+            },
+        }
+    }
+}
+
 /// What a session pass did for one session.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PassPayload {
@@ -87,6 +107,13 @@ pub struct PassPayload {
     /// A redacted, bounded explanation for a failure; absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// When the next automatic attempt may start, for a failure that backed
+    /// the session off; absent otherwise.
+    #[serde(
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub retry_after: Option<time::OffsetDateTime>,
     /// Deterministic repairs in successfully persisted windows, in order.
     pub warnings: Vec<String>,
     /// `now` and milestone files written in persisted windows (2_design.md
@@ -129,6 +156,7 @@ impl PassPayload {
             author: None,
             gave_up: false,
             error: None,
+            retry_after: None,
             warnings: Vec::new(),
             memory_written: 0,
             memory_promoted: 0,
@@ -194,6 +222,7 @@ struct Conversation {
     messages: Vec<transcript::Message>,
     conversation: Vec<PassMessage>,
     cwd: String,
+    source_revision: String,
 }
 
 struct Window {
@@ -232,6 +261,10 @@ struct Job<'a, E> {
     catalog: Option<CatalogRun>,
     /// The catalog job's `--project`, used in place of the attribution.
     catalog_project: Option<Project>,
+    /// Bound to the transcript's provider: the capture exclusions keep only
+    /// entries and candidates recorded through this session's provider, so no
+    /// other provider's quoted words reach this window's model.
+    provider_bound: bool,
     /// Open candidate proposals closed because their tag is no longer in the
     /// tag table, and entries the pass wrote itself under `write` tags, for
     /// audit logging.
@@ -386,10 +419,30 @@ impl<E: PortError> Job<'_, E> {
         {
             request.candidate_limit = 0;
         }
-        request.candidate_exclusions =
-            pass::candidate_exclusions(&entries.listing.items, &proposals, &request);
-        request.write_exclusions =
-            pass::write_exclusions(&entries.listing.items, &project, &request);
+        let (entries, proposals) = if self.provider_bound {
+            let own = self.provider.as_str();
+            (
+                entries
+                    .listing
+                    .items
+                    .into_iter()
+                    .filter(|entry| entry.provider.as_str() == own)
+                    .collect(),
+                proposals
+                    .into_iter()
+                    .filter(|proposal| {
+                        proposal
+                            .candidate
+                            .as_ref()
+                            .is_some_and(|candidate| candidate.provider.as_str() == own)
+                    })
+                    .collect(),
+            )
+        } else {
+            (entries.listing.items, proposals)
+        };
+        request.candidate_exclusions = pass::candidate_exclusions(&entries, &proposals, &request);
+        request.write_exclusions = pass::write_exclusions(&entries, &project, &request);
         // Memory (2_design.md §15.5): only from a session switched on,
         // as every pass's is, within the invocation's slots; the signal
         // (§15.6) is asked of every window.
@@ -562,6 +615,7 @@ impl<E: PortError> Job<'_, E> {
             messages,
             conversation,
             cwd: transcript::cwd(&bytes).unwrap_or_default(),
+            source_revision: crate::text::bytes_sha256(&bytes),
         }))
     }
 
@@ -749,12 +803,28 @@ impl<E: PortError> Job<'_, E> {
         };
         // The window's messages commit in the transaction that
         // advances the record's cursor (2_design.md §15.7, phase 6).
-        let kept = crate::message::window(
-            &record.id,
-            &conversation[offset..end],
-            messages,
-            &candidates,
-        );
+        let processed = &conversation[offset..end];
+        let kept = crate::message::window(&record.id, processed, messages, &candidates);
+        let position = |uuid: &str| {
+            messages
+                .iter()
+                .position(|source| source.uuid == uuid)
+                .and_then(|index| i64::try_from(index).ok())
+        };
+        let first = processed.first().and_then(|turn| position(&turn.uuid));
+        let last = processed.last().and_then(|turn| position(&turn.uuid));
+        let coverage = first
+            .zip(last)
+            .map(|(start, last)| crate::store::MessageCoverage {
+                session: record.id.clone(),
+                start,
+                end: last + 1,
+                source_revision: data.source_revision.clone(),
+                order_unavailable: false,
+                // The pass keeps selected and transformed text. Its window
+                // cannot vouch for byte-for-byte provider coverage.
+                text_unavailable: true,
+            });
         let written = match super::write_window(
             self.ctx.store,
             record,
@@ -764,6 +834,7 @@ impl<E: PortError> Job<'_, E> {
                 candidates: &candidates,
                 memory: Some(&pass_memory),
                 messages: &kept,
+                coverage: coverage.as_ref(),
             },
             self.redactor,
             Some(self.switch),
@@ -922,25 +993,6 @@ impl PassError {
     /// A store write's error, with the store's code.
     fn write(err: crate::Error) -> Self {
         Self::new(err.code(), err.to_string())
-    }
-}
-
-/// `session pass`'s errors, each the variant it was before the flow moved to
-/// the session app (ORB-27707 step 3).
-impl From<PassRunError<crate::runtime::error::CommandError>>
-    for crate::runtime::error::CommandError
-{
-    fn from(err: PassRunError<crate::runtime::error::CommandError>) -> Self {
-        match err {
-            PassRunError::Core(cause) => Self::Core(cause),
-            PassRunError::SessionNotOn(id) => Self::SessionNotOn(id),
-            PassRunError::Port(source) => source,
-            PassRunError::Input(message) => Self::Usage(message.to_owned()),
-            PassRunError::Step(error) => Self::SessionPassStep {
-                code: error.code,
-                message: error.message,
-            },
-        }
     }
 }
 

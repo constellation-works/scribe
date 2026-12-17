@@ -103,14 +103,18 @@ assert_no_native_binary() {
 pack_candidate() {
   assert_equal "package version equals workspace version" "$(workspace_version)" "$PKG_VERSION"
   mkdir -p "$SCRATCH/pack"
-  (cd "$ROOT" && npm pack ./npm --ignore-scripts --offline --loglevel=error \
+  cp -R "$ROOT/npm" "$SCRATCH/npm"
+  openssl genrsa -out "$SCRATCH/test.pem" 2048 2>/dev/null
+  openssl rsa -in "$SCRATCH/test.pem" -pubout \
+    -out "$SCRATCH/npm/scripts/release-signing.pub" 2>/dev/null
+  (cd "$SCRATCH" && npm pack ./npm --ignore-scripts --offline --loglevel=error \
     --pack-destination "$SCRATCH/pack" >/dev/null)
   TARBALL="$SCRATCH/pack/$(echo "$NPM_PKG" | sed -e 's/^@//' -e 's#/#-#')-$PKG_VERSION.tgz"
   [[ -f "$TARBALL" ]] || fail "npm pack did not produce $TARBALL"
   local listing
   listing="$(tar -tzf "$TARBALL" | LC_ALL=C sort | tr '\n' ' ')"
   assert_equal "packed files" \
-    "package/LICENSE package/README.md package/bin/scribe.js package/package.json package/scripts/install-binary.js " \
+    "package/LICENSE package/README.md package/bin/scribe.js package/package.json package/scripts/install-binary.js package/scripts/release-signing.pub " \
     "$listing"
   assert_no_native_binary "$TARBALL"
 }
@@ -127,6 +131,10 @@ make_offline_release() {
   mkdir -p "$ASSETS"
   cp "$binary" "$ASSETS/$ASSET"
   digest_of "$ASSETS/$ASSET" >"$ASSETS/$ASSET.sha256"
+  printf '%s  %s\n' "$(digest_of "$binary")" "$ASSET" >"$ASSETS/scribe-checksums.txt"
+  printf '# scribe-release v%s\n' "$PKG_VERSION" >>"$ASSETS/scribe-checksums.txt"
+  openssl dgst -sha256 -sign "$SCRATCH/test.pem" \
+    -out "$ASSETS/scribe-checksums.txt.sig" "$ASSETS/scribe-checksums.txt"
   cat >"$SCRATCH/offline-release.cjs" <<'PRELOAD'
 'use strict';
 const fs = require('node:fs');
@@ -160,11 +168,15 @@ offline() {
     "$@"
 }
 
-# Install the candidate globally into prefix $1, running its postinstall (npm 12
-# runs it only when allowed by name; older versions run it anyway).
+# Exercise the recovery command with the verified archive's absolute path.
 install_candidate() {
-  offline npm install --global --prefix "$1" --offline --no-audit --no-fund \
-    --foreground-scripts --allow-scripts="$TARBALL" --loglevel=error "$TARBALL"
+  cp "$TARBALL" "$SCRATCH/scribe-npm-$PKG_VERSION.tgz"
+  (
+    cd "$SCRATCH"
+    export npm_config_prefix="$1"
+    offline npm install -g --offline --allow-scripts="$PWD/scribe-npm-$PKG_VERSION.tgz" \
+      "./scribe-npm-$PKG_VERSION.tgz"
+  )
 }
 
 # The installed command and binary of prefix $1.
@@ -181,7 +193,9 @@ check_postinstall() {
   locate_install "$prefix"
   [[ -x "$INSTALLED" ]] || fail "postinstall did not install an executable binary"
   assert_equal "postinstall requests the v$PKG_VERSION release assets" \
-    "$(printf '%s\n%s' "$RELEASE_URL/$ASSET.sha256" "$RELEASE_URL/$ASSET")" \
+    "$(printf '%s\n' "$RELEASE_URL/$ASSET.sha256" \
+      "$RELEASE_URL/scribe-checksums.txt" "$RELEASE_URL/scribe-checksums.txt.sig" \
+      "$RELEASE_URL/$ASSET")" \
     "$(cat "$REQUEST_LOG")"
   assert_equal "installed binary SHA-256 equals the sidecar" \
     "$(cat "$ASSETS/$ASSET.sha256")" "$(digest_of "$INSTALLED")"

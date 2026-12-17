@@ -278,3 +278,30 @@ fn init_refuses_missing_runtime_unknown_provider_and_symlinked_artifacts() {
     assert_eq!(denied.status.code(), Some(1));
     assert!(std::fs::read_dir(&outside).unwrap().next().is_none());
 }
+
+#[test]
+fn init_refuses_symlinked_targets_with_trailing_separators() {
+    let fixture = Fixture::new();
+    let path = fixture.fake_program("claude", "#!/bin/sh\nexit 0\n");
+    for (spelling, suffix) in [
+        ("bare", ""),
+        ("slash", "/"),
+        ("dot", "/."),
+        ("double-slash", "//"),
+    ] {
+        let destination = fixture.elsewhere(&format!("destination-{spelling}"));
+        fixture.create_private_dir_all(&destination);
+        let link = fixture.elsewhere(&format!("link-{spelling}"));
+        std::os::unix::fs::symlink(&destination, &link).unwrap();
+        let target = std::path::PathBuf::from(format!("{}{suffix}", link.display()));
+
+        let denied = install(&fixture, "claude-code", &target, &path, true);
+        assert_eq!(denied.status.code(), Some(1), "{spelling}");
+        let stderr = text(&denied.stderr);
+        assert!(stderr.contains("init_conflict"), "{spelling}: {stderr}");
+        assert!(
+            std::fs::read_dir(&destination).unwrap().next().is_none(),
+            "{spelling} wrote into the symlink destination"
+        );
+    }
+}

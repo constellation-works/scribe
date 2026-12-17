@@ -1,4 +1,4 @@
-<!-- canon index generator 1: written by canon from STD-06.md, its subgroups and rules.toml; do not edit -->
+<!-- canon index generator 4: written by canon from STD-06.md, its subgroups and rules.toml; do not edit -->
 
 # STD-06 index
 
@@ -28,6 +28,7 @@
 - R11 · review · A decision entry is addressed by its unique `##` title.
 - R15 · review · A design doc tracked in a public repository MUST NOT quote a person's chat words.
 - R16 · review · Each `4_decisions.md` entry MUST carry a `**Principles:**` line naming, as `CP-n`, the canon principles (`docs/standard…
+- R17 · review · A new prompt, brief, record, comment, report or tool output MUST state, in its task or design doc before it ships: who…
 
 ### Tasks and progress
 

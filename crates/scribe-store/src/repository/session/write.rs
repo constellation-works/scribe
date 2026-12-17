@@ -7,7 +7,7 @@ use super::{Sessions, checkpoint, row};
 use crate::codec::encode_checkpoint;
 use crate::driver::sqlite::{Conn, db_error, scope, write_error};
 use crate::error::forgotten_refusal;
-use crate::message::NewMessage;
+use crate::message::{MessageCoverage, NewMessage};
 use crate::repository::tombstone::is_forgotten;
 use crate::repository::{MemoryCommit, MemoryFiles, MemoryRows, ReadWrite, message};
 use crate::session::SessionField;
@@ -84,6 +84,7 @@ impl Sessions<'_, ReadWrite> {
         &self,
         record: Option<&SessionRecord>,
         messages: &[NewMessage],
+        coverage: Option<&MessageCoverage>,
         memory: MemoryStep<F>,
         redactor: &Redactor,
         change: impl FnOnce(&mut ControlState),
@@ -103,6 +104,12 @@ impl Sessions<'_, ReadWrite> {
         if let Some(record) = record {
             row::put_record(&tx, path, record)?;
             message::upsert_in(&tx, path, tx.started(), messages, redactor)?;
+            if let Some(coverage) = coverage {
+                if coverage.session != record.id {
+                    return Err(crate::Error::MessageCoverage);
+                }
+                message::put_coverage_in(&tx, path, coverage)?;
+            }
             if !memory_commit.is_empty()
                 && memory_handle.stage_window(&tx, tx.started(), &memory_commit, record.updated)?
             {
@@ -153,6 +160,29 @@ impl Sessions<'_, ReadWrite> {
             self.sessions_tx(|tx, path| row::put_control(tx, path, &before, &state))?;
         }
         Ok(out)
+    }
+
+    /// Record `code` at `at` as `id`'s latest failed pass, replacing an
+    /// earlier one. Only the code and the time: never a reason's text.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn record_pass_failure(
+        &self,
+        id: &SessionId,
+        code: &str,
+        at: OffsetDateTime,
+    ) -> Result<()> {
+        self.sessions_tx(|tx, path| {
+            tx.execute(
+                "INSERT INTO pass_failures (session, code, at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (session) DO UPDATE SET code = excluded.code, at = excluded.at",
+                (id.as_str(), code, crate::driver::sqlite::stamp(at)),
+            )
+            .map_err(|error| write_error("write sessions to", path, tx.started(), error))?;
+            Ok(())
+        })
     }
 
     /// Remember the end of this batch when the scan position is still current.

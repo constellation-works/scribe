@@ -5,7 +5,7 @@ reader: a contributor changing a CLI command, flag, help page, or output format
 question: what does the scribe binary own, where does each command or renderer live, and what may it depend on?
 created_date: 2026-12-09
 updated_date: 2026-12-10
-last_validated: 2026-12-10
+last_validated: 2026-12-13
 ---
 
 # `scribe` (binary)
@@ -56,6 +56,8 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 | `memory` | `memory` |
 | `tag` | `tag` |
 | `search` | `search` |
+| `message` | `message` |
+| `context` | `context` |
 | `brief` | `brief` |
 | `consistency` | `consistency` |
 | `hook` | `hook` |
@@ -81,16 +83,16 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 
 Both `command/` and `output/` declare a strict one-way import order so sibling modules cannot form cycles (STD-02 R39). Each module may import only modules earlier in its list.
 
-`command/` (18 modules):
+`command/` (20 modules):
 
 ```text
-instruction < store < brief < consistency < entry < export < group < hook < init < update < mark < memory < proposal < search < session < tag < transcript < plugin
+instruction < store < brief < consistency < entry < export < group < hook < init < update < mark < memory < proposal < search < message < context < session < tag < transcript < plugin
 ```
 
-`output/` (18 modules: `common/` plus one file per top-level command, STD-02 R48):
+`output/` (20 modules: `common/` plus one file per top-level command, STD-02 R48):
 
 ```text
-common < entry < export < group < hook < init < update < mark < memory < proposal < search < session < store < tag < transcript < brief < consistency < plugin
+common < entry < export < group < hook < init < update < mark < memory < proposal < search < message < context < session < store < tag < transcript < brief < consistency < plugin
 ```
 
 ## Dependencies

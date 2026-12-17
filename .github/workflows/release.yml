@@ -2,19 +2,17 @@ name: release binaries
 
 on:
   pull_request:
-    # The paths cover every input the binary and the installer are built from.
+    types: [opened, synchronize, reopened, closed]
+    # Run these release checks only for release-pipeline changes. Ordinary code,
+    # plugin, skill and README changes are covered by ci.yml.
     paths:
       - '.github/workflows/release.yml'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'crates/**'
-      # Compiled into the binary with include_str! and include_dir!.
-      - 'skills/**'
-      - 'plugin/**'
-      - 'scripts/session-id-outcomes.json'
       - 'install.sh'
-      - 'README.md'
       - 'scripts/test-install.sh'
+      - 'scripts/check-release-version.py'
+      - 'scripts/extract-release-note.py'
+      - 'scripts/tests/check-release-workflow.py'
+      - 'release-signing.pub'
   workflow_dispatch:
   push:
     tags:
@@ -28,10 +26,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Every input is pinned to an immutable id (STD-05 R23): actions by full commit
-# SHA and the toolchain by version. Pull request and manual runs only upload
-# artifacts; the draft job runs for a tag pushed to the upstream repository.
+# SHA and the toolchain by version. Pull request and manual runs only build,
+# verify and upload artifacts; only an upstream version tag push publishes.
 jobs:
   build:
+    if: github.event.action != 'closed'
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -64,12 +63,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 scripts/check-release-version.py
           cargo build --locked --release --bin scribe --target "$RELEASE_TARGET"
           binary="target/$RELEASE_TARGET/release/scribe"
           version=$("$binary" --version)
-          if [[ "$GITHUB_REF_TYPE" == tag && "v${version#scribe }" != "$GITHUB_REF_NAME" ]]; then
-            echo "Tag $GITHUB_REF_NAME does not match $version" >&2
-            exit 1
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "Tag $GITHUB_REF_NAME is not a valid release tag" >&2
+              exit 1
+            fi
+            if [[ "v${version#scribe }" != "$GITHUB_REF_NAME" ]]; then
+              echo "Tag $GITHUB_REF_NAME does not match $version" >&2
+              exit 1
+            fi
           fi
           mkdir dist
           asset="scribe-$RELEASE_TARGET"
@@ -82,9 +88,9 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  draft:
-    name: Draft GitHub release
-    if: github.ref_type == 'tag' && github.event_name == 'push' && github.repository == 'constellation-works/scribe'
+  publish:
+    name: Publish GitHub release
+    if: github.ref_type == 'tag' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'constellation-works/scribe'
     needs: build
     runs-on: ubuntu-22.04
     timeout-minutes: 10
@@ -95,24 +101,127 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: binary-*
           path: dist
           merge-multiple: true
-      - name: Attach the installer and verified binaries
+      - name: Prepare verified release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Tag $GITHUB_REF_NAME is not a valid release tag" >&2
+            exit 1
+          fi
+          version_gate=$(python3 scripts/check-release-version.py)
+          cargo_version=$(sed -n 's/^release-versions: ok: \([^ ]*\) in Cargo\.toml .*$/\1/p' <<< "$version_gate")
+          if [[ -z "$cargo_version" || "v$cargo_version" != "$GITHUB_REF_NAME" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match release-versions gate output: $version_gate" >&2
+            exit 1
+          fi
+          notes_file="$RUNNER_TEMP/scribe-notes.md"
+          python3 scripts/extract-release-note.py "$GITHUB_REF_NAME" --output "$notes_file"
+          test -s "$notes_file"
+          test -s install.sh
+          if command -v sha256sum >/dev/null 2>&1; then
+            checksum_sha256() { sha256sum | cut -d ' ' -f 1; }
+          else
+            checksum_sha256() { shasum -a 256 | cut -d ' ' -f 1; }
+          fi
+          install_digest=$(checksum_sha256 < install.sh)
+          printf '%s\n' "$install_digest" > dist/install.sh.sha256
+          test -s dist/install.sh.sha256
+          test "$(checksum_sha256 < install.sh)" = "$(cat dist/install.sh.sha256)"
+          package="scribe-npm-$cargo_version.tgz"
+          env -u GH_TOKEN -u SCRIBE_RELEASE_SIGNING_KEY_PEM npm pack ./npm --ignore-scripts --offline --pack-destination dist
+          mv "dist/orbit-tools-scribe-$cargo_version.tgz" "dist/$package"
+          targets=(
+            aarch64-apple-darwin
+            x86_64-apple-darwin
+            aarch64-unknown-linux-gnu
+            x86_64-unknown-linux-gnu
+          )
+          for target in "${targets[@]}"; do
+            binary="dist/scribe-$target"
+            checksum_file="$binary.sha256"
+            if [[ ! -s "$binary" || ! -s "$checksum_file" ]]; then
+              echo "Missing release asset pair for scribe-$target" >&2
+              exit 1
+            fi
+            digest=$(checksum_sha256 < "$binary")
+            if [[ "$digest" != "$(cat "$checksum_file")" ]]; then
+              echo "SHA-256 mismatch for scribe-$target" >&2
+              exit 1
+            fi
+          done
+          # Sign the archive, installer, four target binaries and exact tag.
+          # The per-file .sha256 sidecars above stay for existing consumers.
+          {
+            printf '%s  %s\n' "$(checksum_sha256 < "dist/$package")" "$package"
+            printf '%s  %s\n' "$(checksum_sha256 < install.sh)" "install.sh"
+            for target in "${targets[@]}"; do
+              printf '%s  %s\n' "$(checksum_sha256 < "dist/scribe-$target")" "scribe-$target"
+            done
+            printf '# scribe-release %s\n' "$GITHUB_REF_NAME"
+          } > dist/scribe-checksums.txt
+          test -s dist/scribe-checksums.txt
+      - name: Sign release checksums
+        shell: bash
+        env:
+          SCRIBE_RELEASE_SIGNING_KEY_PEM: ${{ secrets.SCRIBE_RELEASE_SIGNING_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          export -n SCRIBE_RELEASE_SIGNING_KEY_PEM
+          : "${SCRIBE_RELEASE_SIGNING_KEY_PEM:?Missing release signing key}"
+          openssl dgst -sha256 -sign /dev/stdin -out dist/scribe-checksums.txt.sig \
+            dist/scribe-checksums.txt <<< "$SCRIBE_RELEASE_SIGNING_KEY_PEM"
+          unset SCRIBE_RELEASE_SIGNING_KEY_PEM
+      - name: Verify and publish GitHub release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          sha256sum < install.sh | cut -d ' ' -f 1 > dist/install.sh.sha256
-          assets=(install.sh dist/install.sh.sha256)
-          for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
-            binary="dist/scribe-$target"
-            digest=$(sha256sum < "$binary" | cut -d ' ' -f 1)
-            test "$digest" = "$(cat "$binary.sha256")"
-            assets+=("$binary" "$binary.sha256")
-          done
-          gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --draft \
-            --title "Scribe $GITHUB_REF_NAME" --generate-notes
+          test -s release-signing.pub
+          openssl dgst -sha256 -verify release-signing.pub -signature dist/scribe-checksums.txt.sig dist/scribe-checksums.txt
+          notes_file="$RUNNER_TEMP/scribe-notes.md"
+          # Rebuild the exact expected list from the files about to be published.
+          package="scribe-npm-${GITHUB_REF_NAME#v}.tgz"
+          assets=(install.sh dist/install.sh.sha256 "dist/$package")
+          expected="$RUNNER_TEMP/expected-checksums.txt"
+          digest() { openssl dgst -sha256 -r < "$1" | cut -d ' ' -f 1; }
+          {
+            printf '%s  %s\n' "$(digest "dist/$package")" "$package"
+            printf '%s  install.sh\n' "$(digest install.sh)"
+            test "$(digest install.sh)" = "$(cat dist/install.sh.sha256)"
+            for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+              binary="dist/scribe-$target"
+              actual=$(digest "$binary")
+              test "$actual" = "$(cat "$binary.sha256")"
+              printf '%s  scribe-%s\n' "$actual" "$target"
+              assets+=("$binary" "$binary.sha256")
+            done
+            printf '# scribe-release %s\n' "$GITHUB_REF_NAME"
+          } > "$expected"
+          cmp "$expected" dist/scribe-checksums.txt
+          assets+=(dist/scribe-checksums.txt dist/scribe-checksums.txt.sig)
+          # Creation only. Never update a release or replace existing assets.
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq "$GITHUB_REF_NAME" <<< "$tags"; then
+            echo "Release already exists for $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            prerelease=true
+          else
+            prerelease=false
+          fi
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "Scribe $GITHUB_REF_NAME" \
+            --notes-file "$notes_file" \
+            --prerelease="$prerelease"

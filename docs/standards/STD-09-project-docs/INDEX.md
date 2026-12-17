@@ -1,4 +1,4 @@
-<!-- canon index generator 1: written by canon from STD-09.md, its subgroups and rules.toml; do not edit -->
+<!-- canon index generator 4: written by canon from STD-09.md, its subgroups and rules.toml; do not edit -->
 
 # STD-09 index
 
@@ -49,16 +49,16 @@
 
 - R34 · local · A guide MUST name its reader and the question it answers, in the frontmatter keys `reader` and `question`.
 - R35 · local · The first sentence of a guide, after its title, MUST answer its question.
-- R36 · local · A guide or a record longer than 1,200 words MUST have a contents list before its first section, with a link to each `##…
+- R36 · portable · A guide or a record longer than 1,200 words MUST have a contents list before its first section, with a link to each `##…
 - R37 · review · A guide MUST put what most of its readers came for first.
 
 ### The writing
 
 - R38 · review · A guide MUST explain or link each term its reader may not know, where the term first appears.
-- R39 · local · In a guide, a paragraph MUST be at most 80 words, a list item 60 and a table cell 40.
+- R39 · portable · In a guide, a paragraph MUST be at most 80 words, a list item 60 and a table cell 40.
 - R40 · review · Text over a cap MUST be split, or moved under a heading of its own.
 - R41 · review · In a guide, three or more cases that share a form MUST be a table, one case to a row.
-- R42 · local · A new guide MUST meet §R34–R41.
+- R42 · review · A new guide MUST meet §R34–R41.
 
 ### Changelog
 

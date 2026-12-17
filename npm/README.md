@@ -2,7 +2,7 @@
 
 npm proxy for the [Scribe](https://github.com/constellation-works/scribe) CLI.
 
-The package holds no native binary. On install, it downloads the `scribe-<target>` binary from the GitHub Release whose tag is `v` plus this package's version, checks it against the release's `scribe-<target>.sha256` sidecar and exposes it as the `scribe` command. A missing asset, an invalid sidecar, a digest mismatch or an unsupported platform fails the install and installs no binary. The sidecar comes from the same release as the binary: it detects corruption but does not independently authenticate a compromised release.
+The package downloads the matching native binary on install or first use. Before downloading it, the installer verifies the release checksum list with the public key shipped in this package and requires exactly one signed tag matching the package version and one matching digest for the platform. It verifies the downloaded bytes before replacing the executable. Missing or invalid verification data stops installation. The package itself must come from a trusted source.
 
 ## Usage
 
@@ -15,7 +15,7 @@ scribe brief
 
 `scribe init` scaffolds the skill and hooks into an existing project (`--provider codex` for Codex); it grants no hook trust.
 
-To upgrade, run `scribe update`: it runs `npm install -g @orbit-tools/scribe@<version>` for you and then converges the project's skill and hooks. It never overwrites the binary inside this package.
+To upgrade, run `scribe update`: it authenticates the versioned release archive against the signed checksum list, installs the verified local file with npm offline and then converges the project's skill and hooks. It never overwrites the binary inside this package.
 
 All arguments, standard streams, the exit status and a terminating signal pass through to the native binary. The package version always equals the Scribe release it installs, so `npm install -g @orbit-tools/scribe@0.3.0` installs Scribe `v0.3.0`.
 

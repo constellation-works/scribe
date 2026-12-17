@@ -26,6 +26,52 @@ use support::{BIN, Fixture, text};
 /// The release the fake GitHub serves as the newest.
 const NEWEST: &str = "9.9.9";
 
+/// A throwaway 2048-bit RSA keypair for release-signing integration tests only.
+/// Signs nothing real: `publish` signs the fake checksum list with the private
+/// half and `run` tells the test binary to trust the public half via the
+/// acknowledged override.
+const TEST_SIGNING_PUB: &str = "-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo+RE7esE+MXoqxkFRYDx
+39sNlXGjklqe3K7XoTTliOlidXsQqq5I5qKEAEGmX1yKgCJ1Xc05x7AQUji+hTYz
+/ZOxj15OuD5+0PjKmbgcQ+K7UbScBAHLqL0DD/D2gMqjBNfeMy0U7yPqfc8pIX3v
+mNCFYJyNK1agPVaxct+K/hBfGGs2m1QV9T1QzSWZvEO3ZdQJ8jIoS0WrwYbD59OI
+Wz3jRjxb6HuTTuDE5f0dcn2iGM17N/NWjmrZsAROdzdZz4CwyUKnzbKqH5viFm7N
+JezbIkJUPrzhBIx5p7r7d5t/gOUiLSgEeai3En4bpqTzq1+DbwyxjcIQ5Mu+qrmj
+LQIDAQAB
+-----END PUBLIC KEY-----
+";
+
+/// Private half of [`TEST_SIGNING_PUB`]. Test-only; never a release key.
+const TEST_SIGNING_KEY: &str = "-----BEGIN PRIVATE KEY-----
+MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCj5ETt6wT4xeir
+GQVFgPHf2w2VcaOSWp7crtehNOWI6WJ1exCqrkjmooQAQaZfXIqAInVdzTnHsBBS
+OL6FNjP9k7GPXk64Pn7Q+MqZuBxD4rtRtJwEAcuovQMP8PaAyqME194zLRTvI+p9
+zykhfe+Y0IVgnI0rVqA9VrFy34r+EF8YazabVBX1PVDNJZm8Q7dl1AnyMihLRavB
+hsPn04hbPeNGPFvoe5NO4MTl/R1yfaIYzXs381aOatmwBE53N1nPgLDJQqfNsqof
+m+IWbs0l7NsiQlQ+vOEEjHmnuvt3m3+A5SItKAR5qLcSfhumpPOrX4NvDLGNwhDk
+y76quaMtAgMBAAECggEAF72p5IMOcdENbreNpW9T2lcbhSH0jW9WIuaq8r28YFRa
+gGUm2WqswcgZ8gWQibDYmU4kjUV80Lnm61ov8xESf/Gkn32MTrEy4qefhZv/cDAI
+bYIJtaTi8RsMNgN0WdzAt6Njmys1JJ0hyz62mRTqn8rY/1E+O+BtDuWfh+Hs+vd9
+ccwGKbpASM/9jyK9/y1GGTcKmsj2SbaoXIoY3WTQopeI1Ff7Idg16q0swbr0c1xF
+yn8cWtpfTKH1MhwmX3OGd4Vzu3RGQBu5C9I++H6M1j8s7SbS9MPbtWnm9DIrvGbQ
+iG8rHJlTv7VJih2+H3nltfqFm0G+s4GUH4ZshpQpiwKBgQDk0TEEbcQA7exPKVYY
+fuzMuuT7txl87SiQEwZy8+tWqgNFfsW75+HPUtv/R9wt31dN2QT+aN4833KGae78
+dWngs5AM4DijnT0wLjc02KpEtPcy4+LwpOulN7bTgBWhzX312OiLMOj4ufKGUQNv
+q6QZUtrXEy58gobnWdKNC4yPOwKBgQC3XI7iHBPq7ueq+1jTH52q5NNd1q/1i73I
+LTpsZAaqKiOd2ZADlA3RxFvVOFBBh2ZsOl2czgnB0LKD8fsmhZ1CqfUp5+7v6gZf
+fQA8Ep8wmwakGHcknqmmAtuLbdkZeG3zmSL1/gAt34fGjbJ8DmsNgNbgU/UhGItv
+n82hEknAtwKBgQC5bspxk17vfeEu+gnayimvdJqTX3xZYHyp3bExQXlr/1WtYSJv
+uGioMrc095B44HGJFiHU5zmLTW4rfff+Qkzum7ZWqPNdrNTkkd+NhTTff2SBqmrE
+qHKLr04LstZVDQpSTVmPS7DRuSfRMCA/xHK1Tw8ok1Pt9X3MSV+3jC959wKBgBPm
+ptdhpsPD5D8Jgq1/a/RlW49+wqBK53E3f3TOMm77ndv/BgNtaUaQIkt1Djjegj5S
+42AmeKahiQ6LD/AxZk0a9zHyK1u8sa5hecoLV13GJaVfxmaiFdWfz8ZFSN/b00sy
+HrpGNCzGaw0gyfNu+S2BA1Fbq2pJKLEXzhCiVIDnAoGAeQNW9+RItuqOVrTle8iT
+WvR1DZoLkGnzDMn8x/dblpfpMdHRUTpQk/EJ3etgNJWmiRiwx3PwOBtQHFwpYGTK
+KnxzG5WRztYfX0kbvbw6+CaGXCDWpzv46JQTY+xYZdC9MWd3D7GMuTbHaJPGSbuP
+XL8QkDg4zwr0WBqXj98rqAc=
+-----END PRIVATE KEY-----
+";
+
 /// The release target of the platform the tests run on.
 fn target() -> &'static str {
     match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -46,6 +92,8 @@ fn sha256(bytes: &[u8]) -> String {
 fn fake_github(fx: &Fixture) -> OsString {
     let assets = fx.elsewhere("assets");
     std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(fx.elsewhere("signing-public.pem"), TEST_SIGNING_PUB).unwrap();
+    std::fs::write(fx.elsewhere("signing-private.pem"), TEST_SIGNING_KEY).unwrap();
     std::fs::write(
         assets.join("latest.json"),
         format!(r#"{{"tag_name":"v{NEWEST}"}}"#),
@@ -65,7 +113,8 @@ fn fake_github(fx: &Fixture) -> OsString {
 }
 
 /// Publish `binary` as the newest release's asset for this platform, with a
-/// sidecar holding `digest`, or its real SHA-256.
+/// signed `scribe-checksums.txt` + `scribe-checksums.txt.sig` holding `digest`
+/// (or its real SHA-256).
 fn publish(fx: &Fixture, binary: &[u8], digest: Option<&str>) {
     let assets = fx.elsewhere("assets");
     let asset = format!("scribe-{}", target());
@@ -76,6 +125,30 @@ fn publish(fx: &Fixture, binary: &[u8], digest: Option<&str>) {
         format!("{digest}\n"),
     )
     .unwrap();
+    let manifest_path = assets.join("scribe-checksums.txt");
+    let sig_path = assets.join("scribe-checksums.txt.sig");
+    let archive = format!("scribe-npm-{NEWEST}.tgz");
+    std::fs::write(assets.join(&archive), b"verified package").unwrap();
+    std::fs::write(
+        &manifest_path,
+        format!(
+            "{digest}  {asset}\n{}  {archive}\n",
+            sha256(b"verified package")
+        ),
+    )
+    .unwrap();
+    let mut signed = std::fs::read(&manifest_path).unwrap();
+    signed.extend_from_slice(format!("# scribe-release v{NEWEST}\n").as_bytes());
+    std::fs::write(&manifest_path, signed).unwrap();
+    let status = Command::new("openssl")
+        .args(["dgst", "-sha256", "-sign"])
+        .arg(fx.elsewhere("signing-private.pem"))
+        .arg("-out")
+        .arg(&sig_path)
+        .arg(&manifest_path)
+        .status()
+        .expect("openssl is required to sign the fixture checksum list");
+    assert!(status.success(), "openssl failed to sign checksum list");
 }
 
 /// A copy of the built binary at `path`, so an update replaces the copy;
@@ -106,13 +179,37 @@ fn project(fx: &Fixture) -> PathBuf {
 /// Run `exe` with `args` in the fixture's hermetic environment, plus a
 /// credential and a scribe override that no child may see.
 fn run(fx: &Fixture, exe: &Path, args: &[&str], path: &OsString) -> Output {
+    let mut command = Command::new(exe);
+    command
+        .args(args)
+        .env_clear()
+        .env("HOME", fx.home())
+        .env("SCRIBE_ROOT", fx.root())
+        .env("PATH", path)
+        .env("ANTHROPIC_API_KEY", "sk-must-not-reach-a-child");
+    let signing_pub = fx.elsewhere("signing-public.pem");
+    if signing_pub.exists() {
+        command
+            .env("SCRIBE_RELEASE_PUBLIC_KEY_FILE", &signing_pub)
+            .env(
+                "SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE",
+                "1",
+            );
+    }
+    command.output().unwrap()
+}
+
+fn run_with_bad_override(fx: &Fixture, exe: &Path, args: &[&str], path: &OsString) -> Output {
     Command::new(exe)
         .args(args)
         .env_clear()
         .env("HOME", fx.home())
         .env("SCRIBE_ROOT", fx.root())
         .env("PATH", path)
-        .env("ANTHROPIC_API_KEY", "sk-must-not-reach-a-child")
+        .env(
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE",
+            fx.elsewhere("missing-key"),
+        )
         .output()
         .unwrap()
 }
@@ -172,8 +269,8 @@ fn update_replaces_an_installer_binary_with_the_verified_release_and_converges_t
     let log = std::fs::read_to_string(fx.elsewhere("curl.log")).unwrap();
     assert_eq!(
         log.lines().count(),
-        3,
-        "one lookup, the sidecar, the binary:\n{log}"
+        4,
+        "one lookup, the checksum list, its signature, the binary:\n{log}"
     );
     for line in log.lines() {
         assert!(
@@ -184,7 +281,9 @@ fn update_replaces_an_installer_binary_with_the_verified_release_and_converges_t
     }
     let env = std::fs::read_to_string(fx.elsewhere("curl.env")).unwrap();
     assert!(
-        !env.contains("ANTHROPIC_API_KEY") && !env.contains("SCRIBE_ROOT"),
+        !env.contains("ANTHROPIC_API_KEY")
+            && !env.contains("SCRIBE_ROOT")
+            && !env.contains("SCRIBE_RELEASE_PUBLIC_KEY_FILE"),
         "a credential or scribe override reached curl:\n{env}"
     );
     let mut left: Vec<_> = std::fs::read_dir(exe.parent().unwrap())
@@ -224,6 +323,119 @@ fn a_checksum_mismatch_replaces_nothing() {
 }
 
 #[test]
+fn a_signed_list_for_another_release_is_refused_before_download() {
+    let fx = Fixture::new();
+    let path = fake_github(&fx);
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let target = project(&fx);
+    publish(&fx, b"fixture", None);
+    let out = run(
+        &fx,
+        &exe,
+        &[
+            "update",
+            "--version",
+            "9.9.8",
+            "--target",
+            target.to_str().unwrap(),
+        ],
+        &path,
+    );
+    assert!(!out.status.success());
+    assert!(text(&out.stderr).contains("signed release tag mismatch"));
+    assert_eq!(
+        std::fs::read_to_string(fx.elsewhere("curl.log"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+    assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
+}
+
+#[test]
+fn a_bad_checksum_signature_replaces_nothing() {
+    let fx = Fixture::new();
+    let path = fake_github(&fx);
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let project = project(&fx);
+    publish(&fx, b"#!/bin/sh\nexit 0\n", None);
+    let sig_path = fx.elsewhere("assets/scribe-checksums.txt.sig");
+    let mut sig = std::fs::read(&sig_path).unwrap();
+    sig[0] ^= 0xff;
+    std::fs::write(&sig_path, sig).unwrap();
+
+    let out = run(
+        &fx,
+        &exe,
+        &["update", "--target", project.to_str().unwrap()],
+        &path,
+    );
+
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    assert!(
+        text(&out.stderr).contains("signature"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
+}
+
+#[test]
+fn a_release_key_override_without_acknowledgement_is_refused() {
+    let fx = Fixture::new();
+    let path = fake_github(&fx);
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let project = project(&fx);
+    publish(&fx, b"#!/bin/sh\nexit 0\n", None);
+
+    let out = Command::new(&exe)
+        .args(["update", "--target", project.to_str().unwrap()])
+        .env_clear()
+        .env("HOME", fx.home())
+        .env("SCRIBE_ROOT", fx.root())
+        .env("PATH", &path)
+        .env(
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE",
+            fx.elsewhere("signing-public.pem"),
+        )
+        .output()
+        .unwrap();
+
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    assert!(
+        text(&out.stderr).contains("SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
+
+    let out = Command::new(&exe)
+        .args(["update", "--target", project.to_str().unwrap()])
+        .env_clear()
+        .env("HOME", fx.home())
+        .env("SCRIBE_ROOT", fx.root())
+        .env("PATH", &path)
+        .env(
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE",
+            fx.elsewhere("missing-key"),
+        )
+        .env(
+            "SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE",
+            "1",
+        )
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    assert!(
+        text(&out.stderr).contains("could not read SCRIBE_RELEASE_PUBLIC_KEY_FILE"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
+}
+
+#[test]
 fn a_binary_no_installer_recorded_is_reported_with_the_commands_never_replaced() {
     let fx = Fixture::new();
     let path = fake_github(&fx);
@@ -245,7 +457,8 @@ fn a_binary_no_installer_recorded_is_reported_with_the_commands_never_replaced()
         "{stderr}"
     );
     assert!(
-        stderr.contains(&format!("npm install -g @orbit-tools/scribe@{NEWEST}")),
+        stderr.contains(&format!("exactly one signed tag matching v{NEWEST}"))
+            && !stderr.contains("npm install -g"),
         "{stderr}"
     );
     assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
@@ -265,7 +478,7 @@ fn check_changes_nothing() {
     let project = project(&fx);
     publish(&fx, b"#!/bin/sh\nexit 0\n", None);
 
-    let report = json(&run(
+    let report = json(&run_with_bad_override(
         &fx,
         &exe,
         &[
@@ -293,6 +506,8 @@ fn check_changes_nothing() {
 #[test]
 fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
     let fx = Fixture::new();
+    fake_github(&fx);
+    publish(&fx, b"binary", None);
     let package = fx.elsewhere("prefix/lib/node_modules/@orbit-tools/scribe");
     let exe = install_copy(&package.join("binaries/scribe"), false);
     std::fs::write(
@@ -309,11 +524,31 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
     let path = fx.fake_program(
         "npm",
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" > '{log}'\nprintf '%s' '{{\"name\":\"@orbit-tools/scribe\",\"version\":\"{NEWEST}\"}}' > '{pkg}/package.json'\nprintf '#!/bin/sh\\necho {{\"changed\":false}}\\n' > '{pkg}/binaries/scribe.new'\nmv '{pkg}/binaries/scribe.new' '{pkg}/binaries/scribe'\n",
+            "#!/bin/sh\ncat \"$5\" > '{log}'\nprintf '%s' '{{\"name\":\"@orbit-tools/scribe\",\"version\":\"{NEWEST}\"}}' > '{pkg}/package.json'\nprintf '#!/bin/sh\\necho {{\"changed\":false}}\\n' > '{pkg}/binaries/scribe.new'\nmv '{pkg}/binaries/scribe.new' '{pkg}/binaries/scribe'\n",
             log = log.display(),
             pkg = package.display()
         ),
     );
+
+    let refused = run_with_bad_override(
+        &fx,
+        &exe,
+        &[
+            "update",
+            "--version",
+            NEWEST,
+            "--target",
+            empty.to_str().unwrap(),
+        ],
+        &path,
+    );
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused.stderr).contains("SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1")
+    );
+    assert!(!log.exists());
+    assert!(!fx.elsewhere("curl.log").exists());
+    assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
 
     let report = json(&run(
         &fx,
@@ -331,15 +566,38 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
 
     assert_eq!(report["channel"], "npm");
     assert_eq!(report["binary"], "upgraded");
-    assert_eq!(
-        std::fs::read_to_string(&log).unwrap(),
-        format!("install -g @orbit-tools/scribe@{NEWEST}\n")
-    );
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "verified package");
+}
+
+#[test]
+fn a_current_installer_ignores_an_unused_bad_override() {
+    let fx = Fixture::new();
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let empty = fx.elsewhere("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let path = empty.clone().into_os_string();
+    let report = json(&run_with_bad_override(
+        &fx,
+        &exe,
+        &[
+            "--json",
+            "update",
+            "--version",
+            env!("CARGO_PKG_VERSION"),
+            "--target",
+            empty.to_str().unwrap(),
+        ],
+        &path,
+    ));
+    assert_eq!(report["binary"], "current");
+    assert_eq!(report["changed"], false);
 }
 
 #[test]
 fn an_npm_that_skips_the_postinstall_reports_the_download_and_converges_nothing() {
     let fx = Fixture::new();
+    fake_github(&fx);
+    publish(&fx, b"binary", None);
     let package = fx.elsewhere("prefix/lib/node_modules/@orbit-tools/scribe");
     let exe = install_copy(&package.join("binaries/scribe"), false);
     std::fs::write(
@@ -391,7 +649,7 @@ fn an_npm_that_skips_the_postinstall_reports_the_download_and_converges_nothing(
     // overrides `allow-scripts`, so the approval runs nothing while it is set.
     let approval = stderr
         .find(&format!(
-            "npm install -g --allow-scripts=@orbit-tools/scribe @orbit-tools/scribe@{NEWEST}"
+            "npm install -g --offline --allow-scripts=\"$PWD/scribe-npm-{NEWEST}.tgz\" ./scribe-npm-{NEWEST}.tgz"
         ))
         .unwrap_or_else(|| panic!("the approval command is missing: {stderr}"));
     let condition = stderr
@@ -413,6 +671,8 @@ fn an_npm_that_skips_the_postinstall_reports_the_download_and_converges_nothing(
 #[test]
 fn without_npm_the_npm_command_is_reported_and_nothing_changes() {
     let fx = Fixture::new();
+    fake_github(&fx);
+    publish(&fx, b"binary", None);
     let package = fx.elsewhere("prefix/lib/node_modules/@orbit-tools/scribe");
     let exe = install_copy(&package.join("binaries/scribe"), false);
     std::fs::write(
@@ -423,6 +683,14 @@ fn without_npm_the_npm_command_is_reported_and_nothing_changes() {
     let empty = fx.elsewhere("empty-bin");
     std::fs::create_dir_all(&empty).unwrap();
 
+    for name in ["curl", "env", "cat"] {
+        let source = if name == "curl" {
+            fx.elsewhere("bin/curl")
+        } else {
+            std::path::Path::new(if name == "cat" { "/bin" } else { "/usr/bin" }).join(name)
+        };
+        std::os::unix::fs::symlink(source, empty.join(name)).unwrap();
+    }
     let out = run(
         &fx,
         &exe,
@@ -438,7 +706,9 @@ fn without_npm_the_npm_command_is_reported_and_nothing_changes() {
 
     assert_eq!(out.status.code(), Some(1));
     assert!(
-        text(&out.stderr).contains(&format!("npm install -g @orbit-tools/scribe@{NEWEST}")),
+        text(&out.stderr).contains(&format!(
+            "npm install -g --offline ./scribe-npm-{NEWEST}.tgz"
+        )),
         "{}",
         text(&out.stderr)
     );
@@ -449,4 +719,152 @@ fn without_npm_the_npm_command_is_reported_and_nothing_changes() {
 fn a_version_that_is_not_a_release_is_a_usage_error() {
     let fx = Fixture::new();
     fx.check(&["--version", "latest"], support::command::Exit::Code(2));
+}
+
+fn first_code_span(text: &str) -> &str {
+    let start = text.find('`').unwrap();
+    let rest = &text[start..];
+    let fence_len = rest.bytes().take_while(|byte| *byte == b'`').count();
+    let fence = &rest[..fence_len];
+    let after_open = &rest[fence_len..];
+    let close = after_open.find(fence).unwrap();
+    let inner = &after_open[..close];
+    if fence_len > 1 {
+        inner
+            .strip_prefix(' ')
+            .and_then(|trimmed| trimmed.strip_suffix(' '))
+            .unwrap_or(inner)
+    } else {
+        inner
+    }
+}
+
+#[test]
+fn init_convergence_failure_quotes_awkward_executable_and_target_paths() {
+    let fx = Fixture::new();
+    let marker = fx.elsewhere("side-effect");
+    let exe = install_copy(&fx.elsewhere("install's dir/scribe"), true);
+    let project_name = format!(
+        "it's \"proj\" $(touch {}) `touch {}`; | cat",
+        marker.display(),
+        marker.display()
+    );
+    let project = fx.elsewhere(&project_name);
+    fx.create_private_dir_all(&project.join(".claude"));
+    std::fs::write(project.join(".claude/scribe-init.json"), "{}").unwrap();
+    let canonical_project = std::fs::canonicalize(&project).unwrap();
+    let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+
+    let out = run(
+        &fx,
+        &exe,
+        &[
+            "update",
+            "--version",
+            env!("CARGO_PKG_VERSION"),
+            "--target",
+            project.to_str().unwrap(),
+        ],
+        &path,
+    );
+
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let stderr = text(&out.stderr);
+    assert!(stderr.contains("invalid installation receipt"), "{stderr}");
+    assert!(
+        !stderr.contains(&format!("--target {} ", canonical_project.display()))
+            && !stderr.contains(&format!("--target {}`", canonical_project.display())),
+        "unquoted target path appeared in stderr: {stderr}"
+    );
+    assert!(!marker.exists(), "update triggered shell punctuation");
+
+    let rerun = first_code_span(&stderr);
+    let argv_log = fx.elsewhere("rerun-argv.bin");
+    std::fs::write(
+        &exe,
+        format!(
+            "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\0' \"$arg\"; done > '{}'\n",
+            argv_log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    for shell in ["/bin/sh", "/bin/dash"]
+        .into_iter()
+        .filter(|path| Path::new(path).is_file())
+    {
+        let _ = std::fs::remove_file(&argv_log);
+        let shell_out = Command::new(shell)
+            .args(["-c", rerun])
+            .env("HOME", fx.home())
+            .output()
+            .unwrap();
+        assert!(
+            shell_out.status.success(),
+            "{shell} rerun command failed: {rerun}\n{}",
+            text(&shell_out.stderr)
+        );
+        let recorded = std::fs::read(&argv_log).unwrap();
+        let args: Vec<&str> = recorded
+            .split(|byte| *byte == 0)
+            .filter(|slice| !slice.is_empty())
+            .map(|slice| std::str::from_utf8(slice).unwrap())
+            .collect();
+        assert_eq!(
+            args,
+            vec![
+                "--provider",
+                "claude-code",
+                "init",
+                "--target",
+                canonical_project.to_str().unwrap(),
+            ],
+            "{shell} rerun command did not keep target path literal: {rerun}"
+        );
+    }
+    assert!(
+        !marker.exists(),
+        "rerun command triggered shell punctuation"
+    );
+}
+
+#[test]
+fn init_convergence_failure_avoids_runnable_command_for_control_character_paths() {
+    let fx = Fixture::new();
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let project = fx.elsewhere("line1\nline2");
+    fx.create_private_dir_all(&project.join(".claude"));
+    std::fs::write(project.join(".claude/scribe-init.json"), "{}").unwrap();
+    let path = fx.fake_program("claude", "#!/bin/sh\nexit 0\n");
+
+    let out = run(
+        &fx,
+        &exe,
+        &[
+            "update",
+            "--version",
+            env!("CARGO_PKG_VERSION"),
+            "--target",
+            project.to_str().unwrap(),
+        ],
+        &path,
+    );
+
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let stderr = text(&out.stderr);
+    assert!(stderr.contains("invalid installation receipt"), "{stderr}");
+    assert_eq!(
+        first_code_span(&stderr),
+        "scribe --provider claude-code init --target .",
+        "expected safe directory-relative guidance as the only runnable command: {stderr}"
+    );
+    assert!(
+        !stderr.contains("$'") && !stderr.contains("line1\nline2"),
+        "raw control-character path or non-POSIX quoting leaked into stderr: {stderr}"
+    );
+    assert!(
+        !stderr.contains("--target /") && !stderr.contains("--target '"),
+        "control-character target path was rendered into a runnable command: {stderr}"
+    );
 }

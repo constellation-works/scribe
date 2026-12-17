@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use super::signing::{TEST_SIGNING_PUB, sign_checksums};
 use crate::app::update::release::*;
 
 #[test]
@@ -105,4 +106,135 @@ fn the_npm_version_is_read_only_from_scribes_manifest() {
     );
     assert_eq!(npm_version(br#"{"name":"other","version":"0.4.0"}"#), None);
     assert_eq!(npm_version(br#"{"name":"@orbit-tools/scribe"}"#), None);
+}
+
+#[test]
+fn checksums_urls_name_the_tag_and_signed_list() {
+    let version: Version = "0.3.0".parse().unwrap_or_else(|entry| panic!("{entry}"));
+    let (checksums, signature) = checksums_urls(version);
+    assert_eq!(
+        checksums,
+        "https://github.com/constellation-works/scribe/releases/download/v0.3.0/scribe-checksums.txt"
+    );
+    assert_eq!(signature, format!("{checksums}.sig"));
+}
+
+#[test]
+fn checksum_for_asset_requires_one_exact_name() {
+    let digest = "b".repeat(64);
+    let manifest = format!("{digest}  scribe-x86_64-unknown-linux-gnu\n").into_bytes();
+    assert_eq!(
+        checksum_for_asset(&manifest, "scribe-x86_64-unknown-linux-gnu"),
+        Ok(digest.clone())
+    );
+    for asset in ["scribe-y", "scribe-npm-1.2.3.tgz"] {
+        let row = format!("{digest}  {asset}\n");
+        for invalid in [
+            String::new(),
+            format!("{row}{row}"),
+            format!("{digest}  dist/{asset}\n"),
+            format!("{row}{digest} *./{asset}\n"),
+            format!("{digest}  {asset} extra\n"),
+        ] {
+            assert!(checksum_for_asset(invalid.as_bytes(), asset).is_err());
+        }
+    }
+}
+
+#[test]
+fn checksum_for_asset_rejects_a_second_row_for_the_asset() {
+    let first = "a".repeat(64);
+    let second = "b".repeat(64);
+    let other = "c".repeat(64);
+    // A unique row among others is still accepted.
+    let unique = format!("{other}  scribe-z\n{first}  scribe-y\n").into_bytes();
+    assert_eq!(checksum_for_asset(&unique, "scribe-y"), Ok(first.clone()));
+    // Matching and conflicting duplicates, and names that normalize alike.
+    for rows in [
+        format!("{first}  scribe-y\n{first}  scribe-y\n"),
+        format!("{first}  scribe-y\n{second}  scribe-y\n"),
+        format!("{first}  scribe-y\n{first} *./dist/scribe-y\n"),
+        format!("{first}  scribe-y\n{second}  ./scribe-y\n"),
+    ] {
+        let error = checksum_for_asset(rows.as_bytes(), "scribe-y")
+            .err()
+            .unwrap_or_else(|| panic!("accepted {rows:?}"));
+        assert!(error.contains("more than one checksum"), "{error}");
+    }
+}
+
+#[test]
+fn checksum_for_asset_reads_an_unterminated_last_row() {
+    let first = "a".repeat(64);
+    let second = "b".repeat(64);
+    let sole = format!("{first}  scribe-y");
+    assert_eq!(
+        checksum_for_asset(sole.as_bytes(), "scribe-y"),
+        Ok(first.clone())
+    );
+    let duplicate = format!("{first}  scribe-y\n{second}  scribe-y");
+    let error = checksum_for_asset(duplicate.as_bytes(), "scribe-y")
+        .err()
+        .unwrap_or_else(|| panic!("accepted {duplicate:?}"));
+    assert!(error.contains("more than one checksum"), "{error}");
+}
+
+#[test]
+fn checksum_for_asset_refuses_a_list_with_a_carriage_return() {
+    let digest = "a".repeat(64);
+    // `install.sh` cannot split on a carriage return, so neither verifier
+    // accepts one: a CRLF list, a lone `\r` row and a bare `\r` all refuse.
+    for list in [
+        format!("{digest}  scribe-y\r\n"),
+        format!("{digest}  scribe-y\r\n{digest}  scribe-y\r\n"),
+        format!("{digest}  scribe-y\n{digest}  scribe-y\r"),
+        format!("{digest}  scribe-y\n\r\n"),
+    ] {
+        let error = checksum_for_asset(list.as_bytes(), "scribe-y")
+            .err()
+            .unwrap_or_else(|| panic!("accepted {list:?}"));
+        assert!(error.contains("carriage return"), "{error}");
+    }
+}
+
+#[test]
+fn checksum_for_asset_splits_fields_on_spaces_and_tabs_only() {
+    let digest = "a".repeat(64);
+    // A tab separates fields, so it cannot hide a second row for the asset,
+    // but an entry written with one is refused.
+    let tabbed = format!("{digest}\tscribe-y\n");
+    assert!(checksum_for_asset(tabbed.as_bytes(), "scribe-y").is_err());
+    let duplicate = format!("{digest}  scribe-y\n{tabbed}");
+    let error = checksum_for_asset(duplicate.as_bytes(), "scribe-y")
+        .err()
+        .unwrap_or_else(|| panic!("accepted {duplicate:?}"));
+    assert!(error.contains("more than one checksum"), "{error}");
+    // A no-break space is part of the name, as it is for the shell `read`.
+    let nbsp = format!("{digest}\u{a0}scribe-y\n");
+    assert!(checksum_for_asset(nbsp.as_bytes(), "scribe-y").is_err());
+    let suffixed = format!("{digest}  scribe-y\u{a0}\n");
+    assert!(checksum_for_asset(suffixed.as_bytes(), "scribe-y").is_err());
+}
+
+#[test]
+fn a_signature_verifies_only_over_its_own_list_and_key() {
+    let manifest = b"abc  scribe-x\n";
+    let signature = sign_checksums(manifest);
+    assert_eq!(
+        verify_checksum_signature_with_key(manifest, &signature, TEST_SIGNING_PUB),
+        Ok(())
+    );
+    assert!(
+        verify_checksum_signature_with_key(b"tampered\n", &signature, TEST_SIGNING_PUB).is_err()
+    );
+    assert!(verify_checksum_signature_with_key(manifest, &signature, RELEASE_SIGNING_PUB).is_err());
+    assert!(verify_checksum_signature(manifest, &signature).is_err());
+}
+
+#[test]
+fn the_trusted_key_is_the_committed_public_key() {
+    assert!(RELEASE_SIGNING_PUB.starts_with("-----BEGIN PUBLIC KEY-----"));
+    assert_eq!(RELEASE_KEY_ID, "scribe-release-key-1");
+    assert_eq!(CHECKSUMS_FILE, "scribe-checksums.txt");
+    assert_eq!(CHECKSUMS_SIGNATURE_FILE, "scribe-checksums.txt.sig");
 }
