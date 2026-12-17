@@ -329,6 +329,48 @@ fn migrate_and_its_success_audit_commit_or_roll_back_together() {
 }
 
 #[test]
+fn newer_stamp_without_database_refuses_exports_and_reads() {
+    let fx = Fixture::new();
+    fx.create_private_dir_all(&fx.root());
+    let control = fx.root().join("control.json");
+    std::fs::write(&control, b"{\"format\":999}\n").unwrap();
+    support::make_private(&control);
+    assert!(!fx.root().join("scribe.db").exists());
+
+    for format in ["markdown", "jsonl"] {
+        let parent = fx.elsewhere(format);
+        let target = parent.join("missing/export");
+        let args = if format == "markdown" {
+            vec!["export", target.to_str().unwrap(), "--json"]
+        } else {
+            vec![
+                "export",
+                "--as",
+                "jsonl",
+                target.to_str().unwrap(),
+                "--json",
+            ]
+        };
+        let out = fx.check(Cli(&args), Code(1));
+        let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(error["code"], "store_too_new", "{format}: {error}");
+        assert!(!parent.exists(), "{format} created a target parent");
+    }
+
+    for args in [
+        &["entry", "list", "--json"][..],
+        &["proposal", "list", "--json"],
+        &["tag", "list", "--json"],
+        &["session", "list", "--json"],
+    ] {
+        let out = fx.check(Cli(args), Code(1));
+        let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(error["code"], "store_too_new", "{args:?}: {error}");
+    }
+    assert!(!fx.root().join("scribe.db").exists());
+}
+
+#[test]
 #[cfg(unix)]
 fn refused_store_exports_leave_missing_targets_and_parents_untouched() {
     use std::os::unix::fs::{PermissionsExt, symlink};

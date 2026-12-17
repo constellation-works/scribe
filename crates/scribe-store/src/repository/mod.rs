@@ -213,9 +213,7 @@ impl<'s> ReadContext<'s> {
             return Ok(None);
         }
         let found = document::read_with(*self, operation)?;
-        if found.is_some() {
-            self.check_stamp()?;
-        }
+        self.check_stamp()?;
         Ok(found)
     }
 
