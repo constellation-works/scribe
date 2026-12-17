@@ -2,7 +2,7 @@
 type: guide
 summary: List scribe's command lines, and explain how ids and prefixes work and what an id that matches nothing does.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-17
 reader: someone who runs scribe by hand or from an agent and wants the exact commands
 question: which commands does scribe have, how do I name an entry or session by id, and what happens when an id matches nothing?
 ---
@@ -35,7 +35,7 @@ scribe entry show <id> --json
 scribe entry show <id> --window
 ```
 
-`entry show <id> --window` prints the entry's transcript turns in every output mode, piped or table, one `window` line per turn. An entry with no window (only a typed `#scribe` line under an action tag keeps one) prints `window  none (…)` in its place, so the flag never looks ignored.
+`entry show <id> --window` prints one `window` line per transcript turn in piped output. Table output uses a single `window` field, with later turns on indented continuation lines. An entry with no window (only a typed `#scribe` line under an action tag keeps one) prints `window  none (…)` in its place, so the flag never looks ignored.
 
 Add an agent note, spoken preference, standard, decision, or open item (a question or task waiting for you):
 
