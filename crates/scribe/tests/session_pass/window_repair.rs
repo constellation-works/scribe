@@ -482,6 +482,60 @@ fn starts_at_repairs_warn_in_plain_output_and_preserve_sealed_segments() {
 }
 
 #[test]
+fn continuation_repair_keeps_the_first_five_distinct_topics_past_repeated_open_labels() {
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    let mut initial = answer();
+    initial["new"] = json!([
+        {
+            "starts_at": "u-1",
+            "heading": "Sealed",
+            "text": "Sealed history.",
+            "topics": [],
+            "related": [],
+        },
+        {
+            "starts_at": "a-1",
+            "heading": "Open",
+            "text": "Open history.",
+            "topics": ["alpha"],
+            "related": [],
+        }
+    ]);
+    setup.answer(&initial);
+    setup.pass();
+    setup.append(ON, &[line("user", "u-2", "More.")]);
+    let mut bad = answer();
+    bad["open"] = json!({
+        "heading": "Open",
+        "text": "Open history.",
+        "topics": ["alpha", "alpha", "alpha", "alpha", "alpha"],
+        "related": [],
+    });
+    bad["new"][0]["starts_at"] = json!("a-1");
+    bad["new"][0]["text"] = json!("Continued history.");
+    bad["new"][0]["topics"] = json!(["beta", "gamma", "delta", "epsilon", "zeta"]);
+    setup.answer(&bad);
+
+    let out = setup.run(&["session", "pass", "--session", ON], b"");
+
+    assert!(text(&out.stderr).contains("window 1: repaired new segment 1 starts_at"));
+    assert_eq!(setup.prompts().len(), 3, "one model retry, then the repair");
+    let record = setup.record(ON).unwrap();
+    assert_eq!(record["log"].as_array().unwrap().len(), 2);
+    assert_eq!(record["log"][1]["heading"], "Open");
+    assert_eq!(
+        record["log"][1]["text"],
+        "Open history.\n\nContinued history."
+    );
+    assert_eq!(
+        record["log"][1]["topics"],
+        json!(["alpha", "beta", "gamma", "delta", "epsilon"])
+    );
+    assert_eq!(record["scribed_through"], "u-2");
+}
+
+#[test]
 fn header_length_retries_cover_every_prose_field_and_recheck_the_result() {
     for (field, value) in [
         ("title", json!("t".repeat(121))),
