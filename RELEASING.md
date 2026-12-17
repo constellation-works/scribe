@@ -388,7 +388,7 @@ python3 scripts/check-release-version.py # includes npm/package.json
 
 ### 2. Verify the published release and its checksums
 
-The release for the package's exact version must be public, not a draft, with the signed list, signature, versioned npm archive, all four binaries and their sidecars. npm must never be ahead of its release. From the repository root:
+The release for the package's exact version must be public, not a draft, with the signed list, signature, versioned npm archive, all four binaries and their sidecars. npm must never be ahead of its release. This is the same signed-asset verification as [step 9](#9-verify-the-published-github-release-daniel-only): the installer and updater trust only digests in the signed list (`npm/scripts/install-binary.js` refuses an unsigned or mismatched list, and `scribe update` upgrades npm-owned installs only from the authenticated archive), so the four sidecar comparisons at the end of the script below alone are never sufficient. Run this full check for the same tag and stop on any failure. From the repository root:
 
 ```sh
 (
@@ -403,21 +403,78 @@ The release for the package's exact version must be public, not a draft, with th
 
   if command -v sha256sum >/dev/null 2>&1; then
     checksum() { sha256sum; }
-  else
+  elif command -v shasum >/dev/null 2>&1; then
     checksum() { shasum -a 256; }
+  else
+    echo "sha256sum or shasum is required" >&2
+    exit 1
   fi
 
+  # Match both the checksum and the installer in the tagged source tree.
+  git show "$tag:install.sh" > "$assets_dir/tagged-install.sh"
+  cmp "$assets_dir/tagged-install.sh" "$assets_dir/install.sh"
+  test -s "$assets_dir/install.sh.sha256"
+  actual=$(checksum < "$assets_dir/install.sh")
+  test "${actual%% *}" = "$(cat "$assets_dir/install.sh.sha256")"
+  echo "verified install.sh"
+
+  # The signed list authenticates every payload digest below: verify its
+  # signature against the tagged public key before trusting it.
+  git show "$tag:release-signing.pub" > "$assets_dir/release-signing.pub"
+  test -s "$assets_dir/scribe-checksums.txt"
+  test -s "$assets_dir/scribe-checksums.txt.sig"
+  openssl dgst -sha256 -verify "$assets_dir/release-signing.pub" \
+    -signature "$assets_dir/scribe-checksums.txt.sig" \
+    "$assets_dir/scribe-checksums.txt"
+  # Require exactly one signed release tag. Older lists without a tag cannot
+  # be used by these installers or updaters. Stop if the tag check fails.
+  # Keep the signed original intact. macOS strict mode rejects comments.
+  (
+    cd "$assets_dir"
+    awk -v tag="$tag" -v archive="scribe-npm-${tag#v}.tgz" '
+      BEGIN {
+        need[archive] = need["install.sh"] = 1
+        need["scribe-aarch64-apple-darwin"] = need["scribe-x86_64-apple-darwin"] = 1
+        need["scribe-aarch64-unknown-linux-gnu"] = need["scribe-x86_64-unknown-linux-gnu"] = 1
+      }
+      /^# scribe-release / { count++; valid = ($0 == "# scribe-release " tag); next }
+      NF != 2 || !need[$2] || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ ||
+        $0 != ($1 "  " $2) { bad = 1; next }
+      { need[$2] = 0; checked++; print }
+      END { exit !(count == 1 && valid && !bad && checked == 6) }
+    ' scribe-checksums.txt > payload-checksums.txt || exit 1
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum --check --strict payload-checksums.txt
+    else
+      shasum -a 256 --check payload-checksums.txt
+    fi
+  )
+  archive="scribe-npm-${tag#v}.tgz"
+  test -s "$assets_dir/$archive"
+  awk -v file="$archive" '$2 == file { n++ } END { exit n != 1 }' "$assets_dir/scribe-checksums.txt"
+  echo "verified scribe-checksums.txt"
+
   for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
-    binary="$assets_dir/scribe-$target"
-    test -s "$binary"
+    asset="scribe-$target"
+    binary="$assets_dir/$asset"
+    checksum_file="$binary.sha256"
+    if [ ! -s "$binary" ] || [ ! -s "$checksum_file" ]; then
+      echo "missing release asset pair for $asset" >&2
+      exit 1
+    fi
+    expected=$(cat "$checksum_file")
     actual=$(checksum < "$binary")
-    test "${actual%% *}" = "$(cat "$binary.sha256")"
-    echo "verified scribe-$target"
+    actual=${actual%% *}
+    test "$actual" = "$expected" || {
+      echo "SHA-256 mismatch: $asset" >&2
+      exit 1
+    }
+    echo "verified $asset"
   done
 )
 ```
 
-It must print four `verified` lines and exit 0.
+It must print `verified install.sh`, `verified scribe-checksums.txt`, and four `verified scribe-<target>` lines and exit 0. A missing or mismatched archive, signature, or signed tag, or any digest mismatch, stops publication: do not run `npm publish`.
 
 ### 3. Run the local smoke
 
