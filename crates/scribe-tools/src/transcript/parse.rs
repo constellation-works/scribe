@@ -7,9 +7,9 @@
 //! is kept: tool calls, tool results, thinking and images are dropped, and a
 //! line left with no text (a tool result) is not a message. Sidechain lines
 //! (a subagent's) and meta lines (`isMeta`, the harness's own) are not the
-//! conversation and are dropped too. The typed forms, a slash command's args
-//! and a queued message Daniel typed mid-turn, are kept only when the origin
-//! guard passes them (§4.1). A line that does not parse, or has a
+//! conversation and are dropped too. Every user line, a slash command's args
+//! and a queued message Daniel typed mid-turn included, is kept only when
+//! the origin guard passes it (§4.1). A line that does not parse, or has a
 //! shape this build does not know, is skipped: the file is Claude Code's,
 //! and a new line type must not break capture. A uuid names one message:
 //! Claude Code rewrites earlier lines into the file again (with their uuid,
@@ -60,6 +60,17 @@ const SYNTHETIC: &[&str] = &[
     "<user-prompt-submit-hook>",
 ];
 
+/// Blocks the harness puts before Daniel's typed words in his own turn: the
+/// page he is viewing, his editor selection or open file, and a reminder. A
+/// leading run of them is cut from the turn before the origin guard reads
+/// it, and none of their text is his.
+const CONTEXT_BLOCKS: &[&str] = &[
+    "artifact-view-context",
+    "ide_selection",
+    "ide_opened_file",
+    "system-reminder",
+];
+
 /// One message of the conversation.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Message {
@@ -93,7 +104,7 @@ pub struct Predecessors {
 
 struct Analysis {
     messages: Vec<Message>,
-    /// Uuids of refused typed forms, first copies only, in file order.
+    /// Uuids of refused user lines, first copies only, in file order.
     refused: Vec<String>,
     line_indices: Option<Vec<usize>>,
     cwd: Option<String>,
@@ -314,6 +325,8 @@ struct RawLine<'a> {
     is_sidechain: LooseBool,
     #[serde(rename = "isMeta", default)]
     is_meta: LooseBool,
+    #[serde(rename = "isCompactSummary", default)]
+    is_compact_summary: LooseBool,
     #[serde(default, borrow)]
     cwd: MaybeStr<'a>,
     #[serde(default, borrow)]
@@ -600,7 +613,7 @@ pub fn parse(bytes: &[u8]) -> Vec<Message> {
 
 /// A Claude suffix does not have a provider prelude. The caller has already
 /// checked its provider, so the first record cannot reinterpret the batch.
-/// Also returns the uuids of the refused typed forms in the batch, first
+/// Also returns the uuids of the refused user lines in the batch, first
 /// copies only: they are not messages, but group capture still needs their
 /// verdict to survive into the next batch.
 #[must_use]
@@ -694,10 +707,11 @@ fn analyze(bytes: &[u8], with_line_indices: bool, detect_provider: bool) -> Anal
                     .filter(|value| !value.is_empty())
                     .map(str::to_owned);
             }
-            // A typed form the origin guard refuses is not conversation. Its
+            // A user line the origin guard refuses is not conversation. Its
             // uuid is still used up, so a replay of it stays refused, and it is
             // reported so group capture keeps the verdict across batches.
-            let is_refused = refused_typed_form(line, &raw, &message);
+            let mut message = message;
+            let is_refused = refused_user_line(line, &raw, &mut message);
             if seen.insert(message.uuid.clone()) {
                 if is_refused {
                     refused.push(message.uuid);
@@ -783,22 +797,83 @@ pub fn queued_message(line: &[u8]) -> Option<Message> {
     })
 }
 
-/// Whether the origin guard (§4.1) refuses a typed form on `line`: a slash
-/// command's args, or a queued message. Either is Daniel's only when no origin
-/// claim on the line refuses it and its words are not an agent or harness
-/// wrapper, the test the instruction check applies. A session pass reads this
-/// same parse, so a refused form is not a turn there either.
-fn refused_typed_form(line: &[u8], raw: &RawLine<'_>, message: &Message) -> bool {
+/// Whether the origin guard (§4.1) refuses a user line. A line is refused
+/// when an origin claim on it refuses it or Claude Code wrote it as a
+/// compaction summary. Otherwise its words are judged as the instruction
+/// check judges a prompt, after any leading [`CONTEXT_BLOCKS`] are cut (the
+/// rest replaces the message's text, so no block's contents count as his):
+/// a slash command's args, a queued message's prompt, or else the rest. A line opening with a
+/// synthetic tag is not judged by its words: [`user_turn`] drops it. Every
+/// consumer of this parse (quotes, session passes, memory drafts, proposal
+/// candidates) reads the same verdict.
+fn refused_user_line(line: &[u8], raw: &RawLine<'_>, message: &mut Message) -> bool {
     if message.role != Speaker::User {
         return false;
     }
+    if raw.is_compact_summary.0 || origin::line_refused(line) {
+        return true;
+    }
     let text = message.text();
-    let words = match slash_command_args(&text) {
-        Some(args) => args,
-        None if raw.kind.as_deref() == Some("attachment") => text.as_str(),
-        None => return false,
-    };
-    origin::agent_originated(&[], words) || origin::line_refused(line)
+    let words = after_context(&text);
+    if words.len() != text.len() {
+        message.blocks = vec![words.to_owned()];
+    }
+    if let Some(args) = slash_command_args(words) {
+        return origin::agent_originated(&[], args);
+    }
+    if raw.kind.as_deref() == Some("attachment") {
+        return origin::agent_originated(&[], words);
+    }
+    if SYNTHETIC.iter().any(|tag| words.starts_with(tag)) {
+        return false;
+    }
+    origin::agent_originated(&[], words)
+}
+
+/// `text` after its leading run of [`CONTEXT_BLOCKS`], trimmed at the start.
+/// A block is cut through the last closing tag of its name, since its contents
+/// (a selection, a page) may hold that tag themselves: words of his after such
+/// a tag are dropped rather than a block's text admitted. Where the cut could
+/// have ended inside another block, the line has no words of his (empty): the
+/// cut text holds another context block's tag. So has any line whose remaining
+/// text holds a context closing tag, cut or not: a block after his words is
+/// the host's too. A block with no closing tag is not cut, so the opening
+/// markup refuses the line.
+fn after_context(text: &str) -> &str {
+    let mut rest = text.trim_start();
+    'blocks: loop {
+        for name in CONTEXT_BLOCKS {
+            let Some(open) = rest
+                .strip_prefix('<')
+                .and_then(|tail| tail.strip_prefix(name))
+            else {
+                continue;
+            };
+            if !open.starts_with(|ch: char| ch == '>' || ch.is_whitespace()) {
+                continue;
+            }
+            let close = format!("</{name}>");
+            let Some(at) = open.rfind(&close) else {
+                continue;
+            };
+            let inside = &open[..at];
+            if CONTEXT_BLOCKS
+                .iter()
+                .filter(|other| *other != name)
+                .any(|other| {
+                    inside.contains(&format!("<{other}")) || inside.contains(&format!("</{other}"))
+                })
+            {
+                return "";
+            }
+            rest = open[at + close.len()..].trim_start();
+            continue 'blocks;
+        }
+        let unclosed = CONTEXT_BLOCKS
+            .iter()
+            .any(|name| rest.contains(&format!("</{name}>")));
+        return if unclosed { "" } else { rest };
+    }
 }
 
 /// Daniel's turn, or `None` when `message` is not one: an assistant line,
@@ -844,7 +919,9 @@ pub fn user_turns(messages: &[Message]) -> Vec<UserTurn> {
 /// is empty or only whitespace (`parse` keeps it, since it has a text block)
 /// is no reply either. `None` when `uuid` is not there, is the first message,
 /// follows another message of the user's, or follows such a blank reply. It
-/// never looks further back than that one message.
+/// never looks further back than that one message. A user line the origin
+/// guard refuses is not in `messages`, so a turn after one is read as
+/// answering the assistant message before it.
 #[must_use]
 pub fn reply_before<'a>(messages: &'a [Message], uuid: &str) -> Option<&'a Message> {
     let at = messages.iter().position(|message| message.uuid == uuid)?;
