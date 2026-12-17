@@ -2223,12 +2223,13 @@ window apart. While it is on:
   provider and never falls back to Orbit's run crew;
 - the window's capture exclusions (the already-recorded statements and the
   `write` tags' recorded entries the model is asked to leave out) keep only
-  entries and candidates recorded through the window's own provider; the
-  store's lexical duplicate check still sees every entry, so the cost is an
-  occasional reworded duplicate across providers;
+  entries and candidates recorded through the window's own provider, and
+  `cli` entries whose `session:` references all name that provider's
+  sessions; the store's lexical duplicate check still sees every entry, so
+  the cost is an occasional reworded duplicate across providers;
 - the automatic pass skips the sessions of a provider with no crew: they stay
-  due, count as `remaining`, record no failure and hold back no other session,
-  and run once the crew is set. A named session, a catalog or a rebuild of such
+  due, count as `remaining` once due (not while caught up), record no failure
+  and hold back no other session, and run once the crew is set. A named session, a catalog or a rebuild of such
   a provider is refused as `not_configured` before any model call, as is a
   window that names no provider; one crew named for two providers, or a
   non-boolean switch, refuses every session step; a model-free step names the

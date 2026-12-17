@@ -1729,13 +1729,15 @@ true:
   `session_distill_alternate_crew` `null`. `session_distill_crew`,
   `session_distill_crews` and `session_header_crew` are not read.
 - The automatic pass prepare skips sessions whose provider has no crew and
-  counts them in the cursor's `remaining`. A named or catalog window, or a
+  counts the due ones (a switch marked due, or an unscribed transcript tail)
+  in the cursor's `remaining`; one that is caught up is not counted. A named or catalog window, or a
   rebuild, whose provider has no crew, or a window that names no provider, is
   refused as `not_configured` before any model call; so is every session step
   when one crew is named for two providers or the switch is not a boolean.
 - The pass basis carries `provider_bound: true` (sealed); the window's
   `candidate_exclusions` and `write_exclusions` hold only entries and
-  candidates recorded through the window's provider.
+  candidates recorded through the window's provider, plus `cli` entries whose
+  `session:` references all name sessions of that provider.
 - `scribe.session-pass-failover` returns `retry` `false` and `crew` `null`.
 - `scribe.session-pass-apply` refuses as `invalid_input`, before writing, an
   answered `alternate_answer`, a non-empty `alternate_crew`, a `crew` that is

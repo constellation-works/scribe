@@ -13,8 +13,8 @@ use crate::models::SessionWindowInput;
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState};
 use crate::{
-    Config, Label, Project, Provider, Redactor, SessionControl, SessionId, SessionRecord, Speaker,
-    memory, pass, transcript,
+    Config, Entry, Label, Project, Provider, Redactor, SessionControl, SessionId, SessionRecord,
+    Speaker, memory, pass, transcript,
 };
 
 pub use workflow::{
@@ -262,7 +262,8 @@ struct Job<'a, E> {
     /// The catalog job's `--project`, used in place of the attribution.
     catalog_project: Option<Project>,
     /// Bound to the transcript's provider: the capture exclusions keep only
-    /// entries and candidates recorded through this session's provider, so no
+    /// entries and candidates recorded through this session's provider (and
+    /// CLI entries naming only its sessions), so no
     /// other provider's quoted words reach this window's model.
     provider_bound: bool,
     /// Open candidate proposals closed because their tag is no longer in the
@@ -421,12 +422,35 @@ impl<E: PortError> Job<'_, E> {
         }
         let (entries, proposals) = if self.provider_bound {
             let own = self.provider.as_str();
+            let control = self
+                .ctx
+                .store
+                .read()
+                .sessions()
+                .loaded()
+                .map_err(|err| PassError::new(err.code(), err.to_string()))?
+                .control;
+            // `scribe entry add` stamps `cli`, so a hand-recorded entry
+            // belongs to the provider of the sessions it names, and to none
+            // when it names no session or any session of another provider.
+            let from_own_session = |entry: &Entry| {
+                let sessions = entry.session_ids();
+                !sessions.is_empty()
+                    && sessions.iter().all(|id| {
+                        control
+                            .get(id)
+                            .is_some_and(|switch| switch.provider == self.provider)
+                    })
+            };
             (
                 entries
                     .listing
                     .items
                     .into_iter()
-                    .filter(|entry| entry.provider.as_str() == own)
+                    .filter(|entry| {
+                        entry.provider.as_str() == own
+                            || (entry.provider.as_str() == "cli" && from_own_session(entry))
+                    })
                     .collect(),
                 proposals
                     .into_iter()

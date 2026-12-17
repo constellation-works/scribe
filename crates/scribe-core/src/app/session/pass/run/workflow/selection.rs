@@ -49,6 +49,8 @@ pub(super) fn automatic<E: PortError>(
     };
     let mut ready = Vec::new();
     let mut probes = Vec::new();
+    // Sessions of a provider with no crew: counted only when due.
+    let mut waiting = Vec::new();
     for (id, switch) in &loaded.control.sessions {
         if !switch.on || loaded.forgotten.contains_key(id) {
             continue;
@@ -58,14 +60,15 @@ pub(super) fn automatic<E: PortError>(
             continue;
         }
         // Bound to providers: a session whose provider has no crew waits,
-        // counted as remaining, and never holds the others back.
-        if bound.is_some_and(|providers| !providers.contains(&switch.provider)) {
+        // counted as remaining only when due, and never holds the others back.
+        let uncrewed = bound.is_some_and(|providers| !providers.contains(&switch.provider));
+        if uncrewed && switch.due {
             cursor.remaining += 1;
             continue;
         }
-        if switch.retry_after.is_some_and(|at| now < at) {
+        if !uncrewed && switch.retry_after.is_some_and(|at| now < at) {
             cursor.remaining += 1;
-        } else if switch.due {
+        } else if !uncrewed && switch.due {
             ready.push(priority(id, switch, record));
         } else if max != 0 {
             if skipped.contains(id) {
@@ -78,12 +81,17 @@ pub(super) fn automatic<E: PortError>(
                 .and_then(|number| i64::try_from(number.get()).ok())
                 .and_then(NonZeroI64::new)
             {
-                probes.push(Probe {
+                let probe = Probe {
                     id,
                     switch,
                     record,
                     number,
-                });
+                };
+                if uncrewed {
+                    waiting.push(probe);
+                } else {
+                    probes.push(probe);
+                }
             }
         }
     }
@@ -107,6 +115,12 @@ pub(super) fn automatic<E: PortError>(
         ctx.store
             .write(|tx| tx.sessions().advance_pass_scan(previous, through))?;
     }
+
+    // The uncrewed sessions are probed apart, so they never use the crewed
+    // sessions' probe budget or move their scan cursor.
+    waiting.sort_unstable_by_key(|probe| probe.number);
+    waiting.truncate(MAX_TAIL_PROBES);
+    cursor.remaining += probe_due(ctx, &waiting).len();
 
     ready.sort_unstable();
     cursor.remaining += ready.len().saturating_sub(max);
