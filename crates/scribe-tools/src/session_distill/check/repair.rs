@@ -317,15 +317,21 @@ fn place_after_open(
     Placed::Opened(at, segment)
 }
 
-/// Append a new segment's content to the open segment. Each input's topics
-/// passed validation; keep their order and the first five distinct labels.
+/// Append a new segment's content to the open segment. The open answer may
+/// repeat a label, which the final check dedups, so count only distinct labels
+/// against the cap: keep the first five distinct topics in input order.
 fn merge_into(open: &mut SegmentAnswer, segment: NewSegmentAnswer, text: String) {
     open.text = text;
-    for topic in segment.topics {
-        if !open.topics.contains(&topic) && open.topics.len() < 5 {
-            open.topics.push(topic);
+    let mut topics: Vec<String> = Vec::new();
+    for topic in std::mem::take(&mut open.topics)
+        .into_iter()
+        .chain(segment.topics)
+    {
+        if !topics.contains(&topic) && topics.len() < 5 {
+            topics.push(topic);
         }
     }
+    open.topics = topics;
     for related in segment.related {
         if !open.related.contains(&related) {
             open.related.push(related);
