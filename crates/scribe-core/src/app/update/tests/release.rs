@@ -120,16 +120,25 @@ fn checksums_urls_name_the_tag_and_signed_list() {
 }
 
 #[test]
-fn checksum_for_asset_matches_bare_and_path_qualified_names() {
+fn checksum_for_asset_requires_one_exact_name() {
     let digest = "b".repeat(64);
     let manifest = format!("{digest}  scribe-x86_64-unknown-linux-gnu\n").into_bytes();
     assert_eq!(
         checksum_for_asset(&manifest, "scribe-x86_64-unknown-linux-gnu"),
         Ok(digest.clone())
     );
-    let qualified = format!("{digest} *./dist/scribe-y\n").into_bytes();
-    assert_eq!(checksum_for_asset(&qualified, "scribe-y"), Ok(digest));
-    assert!(checksum_for_asset(b"", "scribe-y").is_err());
+    for asset in ["scribe-y", "scribe-npm-1.2.3.tgz"] {
+        let row = format!("{digest}  {asset}\n");
+        for invalid in [
+            String::new(),
+            format!("{row}{row}"),
+            format!("{digest}  dist/{asset}\n"),
+            format!("{row}{digest} *./{asset}\n"),
+            format!("{digest}  {asset} extra\n"),
+        ] {
+            assert!(checksum_for_asset(invalid.as_bytes(), asset).is_err());
+        }
+    }
 }
 
 #[test]
@@ -145,7 +154,7 @@ fn checksum_for_asset_rejects_a_second_row_for_the_asset() {
         format!("{first}  scribe-y\n{first}  scribe-y\n"),
         format!("{first}  scribe-y\n{second}  scribe-y\n"),
         format!("{first}  scribe-y\n{first} *./dist/scribe-y\n"),
-        format!("{first} *scribe-y\n{second}  ./scribe-y\n"),
+        format!("{first}  scribe-y\n{second}  ./scribe-y\n"),
     ] {
         let error = checksum_for_asset(rows.as_bytes(), "scribe-y")
             .err()
@@ -191,11 +200,15 @@ fn checksum_for_asset_refuses_a_list_with_a_carriage_return() {
 #[test]
 fn checksum_for_asset_splits_fields_on_spaces_and_tabs_only() {
     let digest = "a".repeat(64);
+    // A tab separates fields, so it cannot hide a second row for the asset,
+    // but an entry written with one is refused.
     let tabbed = format!("{digest}\tscribe-y\n");
-    assert_eq!(
-        checksum_for_asset(tabbed.as_bytes(), "scribe-y"),
-        Ok(digest.clone())
-    );
+    assert!(checksum_for_asset(tabbed.as_bytes(), "scribe-y").is_err());
+    let duplicate = format!("{digest}  scribe-y\n{tabbed}");
+    let error = checksum_for_asset(duplicate.as_bytes(), "scribe-y")
+        .err()
+        .unwrap_or_else(|| panic!("accepted {duplicate:?}"));
+    assert!(error.contains("more than one checksum"), "{error}");
     // A no-break space is part of the name, as it is for the shell `read`.
     let nbsp = format!("{digest}\u{a0}scribe-y\n");
     assert!(checksum_for_asset(nbsp.as_bytes(), "scribe-y").is_err());

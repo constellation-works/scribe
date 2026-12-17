@@ -28,6 +28,7 @@ openssl pkey -in "$fixture/signing-private.pem" -pubout \
   -out "$fixture/signing-public.pem"
 printf '%s  %s\n' "$(cat "$artifact.sha256")" "$asset" \
   >"$fixture/assets/scribe-checksums.txt"
+printf '# scribe-release %s\n' "$version" >>"$fixture/assets/scribe-checksums.txt"
 openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
   -out "$fixture/assets/scribe-checksums.txt.sig" \
   "$fixture/assets/scribe-checksums.txt"
@@ -312,6 +313,34 @@ fi
 grep -F 'sha256sum or shasum is required' "$fixture/missing-checksum-error"
 cmp "$artifact" "$installed"
 
+# The same signed list cannot authorize a different requested version.
+if EXPECTED_TAG=v999.998.997 sh install.sh v999.998.997 >"$fixture/tag-error" 2>&1; then
+  echo "Expected refusal of a different signed release" >&2
+  exit 1
+fi
+grep -F 'signed release tag mismatch' "$fixture/tag-error"
+cmp "$artifact" "$installed"
+
+# An entry must be a digest, two spaces and the bare file name.
+cp "$fixture/assets/scribe-checksums.txt" "$fixture/valid-list"
+cp "$fixture/assets/scribe-checksums.txt.sig" "$fixture/valid-sig"
+for row in "  dist/$asset" " *$asset" "  $asset extra"; do
+  {
+    printf '%s%s\n' "$(cat "$artifact.sha256")" "$row"
+    printf '# scribe-release %s\n' "$version"
+  } >"$fixture/assets/scribe-checksums.txt"
+  openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
+    -out "$fixture/assets/scribe-checksums.txt.sig" "$fixture/assets/scribe-checksums.txt"
+  if sh install.sh "$version" >"$fixture/identity-error" 2>&1; then
+    printf 'Installer accepted a malformed checksum row\n' >&2
+    exit 1
+  fi
+  grep -F 'missing or ambiguous signed checksum' "$fixture/identity-error"
+  cmp "$artifact" "$installed"
+done
+mv "$fixture/valid-list" "$fixture/assets/scribe-checksums.txt"
+mv "$fixture/valid-sig" "$fixture/assets/scribe-checksums.txt.sig"
+
 # A checksum list whose signature does not verify must be refused before
 # replacing the previously installed binary.
 cp "$fixture/assets/scribe-checksums.txt.sig" "$fixture/saved-signature"
@@ -369,14 +398,16 @@ if sh install.sh "$version" >"$fixture/duplicate-error" 2>&1; then
 fi
 grep -F 'more than one checksum' "$fixture/duplicate-error"
 cmp "$artifact" "$installed"
-printf '%s  %s' "$real_digest" "$asset" >"$fixture/assets/scribe-checksums.txt"
+printf '# scribe-release %s\n%s  %s' "$version" "$real_digest" "$asset" \
+  >"$fixture/assets/scribe-checksums.txt"
 sign_checksums
 sh install.sh "$version" >/dev/null
 cmp "$artifact" "$installed"
 for crlf_list in \
   "$(printf '%s  %s\r\n' "$real_digest" "$asset")" \
   "$(printf '%s  %s\r\n%s  %s\r\n' "$real_digest" "$asset" "$real_digest" "$asset")"; do
-  printf '%s\n' "$crlf_list" >"$fixture/assets/scribe-checksums.txt"
+  printf '# scribe-release %s\n%s\n' "$version" "$crlf_list" \
+    >"$fixture/assets/scribe-checksums.txt"
   sign_checksums
   if sh install.sh "$version" >"$fixture/crlf-error" 2>&1; then
     printf 'Installer accepted a CRLF checksum list\n' >&2

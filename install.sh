@@ -110,34 +110,35 @@ openssl dgst -sha256 -verify "$signing_pub" \
   -signature "$scratch/scribe-checksums.txt.sig" \
   "$scratch/scribe-checksums.txt" >/dev/null 2>&1 ||
   fail "release checksum signature verification failed for scribe-checksums.txt"
-expected=
-carriage_return=$(printf '\r')
-# `read` fails on a final line without a newline but still fills the fields;
-# `scribe update` reads that line too. Both refuse a carriage return, so a
-# CRLF list gets one verdict from both verifiers.
-while read -r entry_digest entry_name entry_extra || [ -n "$entry_digest" ]; do
-  case "$entry_digest$entry_name$entry_extra" in
-    *"$carriage_return"*)
-      fail "scribe-checksums.txt holds a carriage return"
-      ;;
-  esac
-  [ -n "$entry_digest" ] || continue
-  entry_clean=${entry_name#\*}
-  entry_clean=${entry_clean#./}
-  case "$entry_clean" in
-    */*) entry_clean=${entry_clean##*/} ;;
-  esac
-  if [ "$entry_clean" = "$asset" ]; then
-    [ -z "$expected" ] ||
-      fail "scribe-checksums.txt names more than one checksum for $asset"
-    expected=$entry_digest
-  fi
-done <"$scratch/scribe-checksums.txt"
-[ -n "$expected" ] || fail "no checksum for $asset in scribe-checksums.txt"
-case "$expected" in
-  '' | *[!0-9a-f]*) fail "invalid SHA-256 for $asset" ;;
+awk -v tag="$version" '
+  /^# scribe-release / { count++; valid = ($0 == "# scribe-release " tag) }
+  END { exit !(count == 1 && valid) }
+' "$scratch/scribe-checksums.txt" ||
+  fail "signed release tag mismatch or missing tag in an older list. Nothing was replaced."
+expected=$(awk -v asset="$asset" '
+  /\r/ { carriage_return = 1; exit }
+  /^# scribe-release / { next }
+  {
+    name = $2
+    sub(/^\*/, "", name)
+    sub(/.*\//, "", name)
+    if (name in seen) { duplicate = 1; exit }
+    seen[name] = 1
+  }
+  NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ ||
+    $2 !~ /^[A-Za-z0-9._-]+$/ || $0 != ($1 "  " $2) { bad = 1 }
+  $2 == asset { digest = $1 }
+  END {
+    if (carriage_return) exit 4
+    if (duplicate) exit 3
+    if (bad || digest == "") exit 1
+    print digest
+  }
+' "$scratch/scribe-checksums.txt") || case $? in
+  3) fail "scribe-checksums.txt names more than one checksum for a file. Nothing was replaced." ;;
+  4) fail "scribe-checksums.txt holds a carriage return. Nothing was replaced." ;;
+  *) fail "missing or ambiguous signed checksum for $asset. Nothing was replaced." ;;
 esac
-[ "${#expected}" -eq 64 ] || fail "invalid SHA-256 length for $asset"
 
 download "$release_url/$asset" "$scratch/scribe"
 actual=$(checksum <"$scratch/scribe")

@@ -161,17 +161,16 @@ pub(super) fn checksums_urls(version: Version) -> (String, String) {
 }
 
 /// The digest `manifest` (a verified `scribe-checksums.txt`) records for
-/// `asset`. Entries may carry a `*` binary marker, a `./` prefix or a
-/// directory, as `sha256sum` writes them in different working directories;
-/// they match on file name. Fields split on spaces and tabs only, and a
-/// carriage return anywhere refuses the list, so `install.sh` (whose `read`
-/// splits on IFS) reaches the same verdict on every list.
+/// `asset`. Every entry is a lowercase SHA-256, two spaces and a bare file
+/// name; the signed release line is skipped. Fields split on spaces and tabs
+/// only, and a carriage return anywhere refuses the list, so `install.sh`
+/// reaches the same verdict on every list.
 ///
 /// # Errors
 ///
-/// When the list holds a carriage return, when no entry names `asset`, when
-/// more than one does (even with the same digest, and however the names are
-/// spelled), or when its digest is not a SHA-256.
+/// When the list holds a carriage return, when an entry has any other form,
+/// when two entries name the same file (even with the same digest, and however
+/// the second name is spelled), or when no entry names `asset`.
 pub(super) fn checksum_for_asset(manifest: &[u8], asset: &str) -> Result<String, String> {
     let text = std::str::from_utf8(manifest)
         .map_err(|_| String::from("the release checksum list is not UTF-8"))?;
@@ -180,27 +179,40 @@ pub(super) fn checksum_for_asset(manifest: &[u8], asset: &str) -> Result<String,
             "the release checksum list holds a carriage return",
         ));
     }
-    let mut found: Option<&str> = None;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut expected = None;
     for line in text.lines() {
+        if line.starts_with("# scribe-release ") {
+            continue;
+        }
+        let invalid = || String::from("the release checksum list has an invalid entry");
         let mut fields = line.split([' ', '\t']).filter(|field| !field.is_empty());
         let (Some(digest), Some(name)) = (fields.next(), fields.next()) else {
-            continue;
+            return Err(invalid());
         };
         let name = name.strip_prefix('*').unwrap_or(name);
-        let name = name.strip_prefix("./").unwrap_or(name);
-        let base = name.rsplit('/').next().unwrap_or(name);
-        if base == asset {
-            if found.is_some() {
-                return Err(format!(
-                    "the release checksum list names more than one checksum for {asset}"
-                ));
-            }
-            found = Some(digest);
+        let name = name.rsplit('/').next().unwrap_or(name);
+        if seen.contains(name) {
+            return Err(format!(
+                "the release checksum list names more than one checksum for {name}"
+            ));
+        }
+        if line != format!("{digest}  {name}")
+            || digest.len() != 64
+            || name.is_empty()
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-._".contains(&byte))
+        {
+            return Err(invalid());
+        }
+        seen.insert(name);
+        let digest = parse_checksum(digest.as_bytes())?;
+        if name == asset {
+            expected = Some(digest);
         }
     }
-    let digest =
-        found.ok_or_else(|| format!("the release checksum list names no checksum for {asset}"))?;
-    parse_checksum(format!("{digest}\n").as_bytes())
+    expected.ok_or_else(|| format!("the release checksum list names no checksum for {asset}"))
 }
 
 /// Verify the detached signature over `manifest` against one public key:
