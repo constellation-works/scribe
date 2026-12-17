@@ -463,3 +463,81 @@ fn a_streamed_rollout_takes_memory_bounded_by_its_bounds_not_its_length() {
 fn streamed_from(reader: &mut Generated, bounds: codex::Bounds) -> std::io::Result<Vec<u8>> {
     codex::conversation_records(std::io::BufReader::new(reader), bounds)
 }
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "stage checked Codex rollouts for unit tests"
+)]
+fn checked_codex_reads_reuse_the_verified_session_identity() {
+    use crate::transcript::{TranscriptState, check, read_checked, read_checked_bytes, read_for};
+
+    let id: SessionId = "9a1b2c3d-0000-4000-8000-000000000020".parse().unwrap();
+    let other: SessionId = "9a1b2c3d-0000-4000-8000-000000000021".parse().unwrap();
+    let meta = json!({
+        "type": "session_meta",
+        "payload": {"id": id, "cwd": "/work", "source": "vscode", "thread_source": "user"},
+    });
+    let body = to_jsonl(&[meta, assistant_message("a-1", "Hi.")]);
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join(format!("rollout-2026-12-11-{id}.jsonl"));
+    std::fs::write(&path, &body).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let scope = Scope::new(vec![root.path()], scribe_store::Provider::Codex);
+
+    assert_eq!(check(&scope, &path, &id), Ok(TranscriptState::Present));
+    assert_eq!(read_checked(&scope, &path, &id).unwrap().unwrap(), body);
+    assert_eq!(
+        read_checked_bytes(&scope, &path, &id).unwrap().unwrap(),
+        body
+    );
+    assert_eq!(read_for(&scope, &path).unwrap(), body);
+
+    let missing = root
+        .path()
+        .join(format!("rollout-2026-12-11-{other}.jsonl"));
+    assert_eq!(
+        check(&scope, &missing, &other),
+        Ok(TranscriptState::Missing)
+    );
+    assert!(read_checked(&scope, &missing, &other).unwrap().is_none());
+    assert!(
+        read_checked_bytes(&scope, &missing, &other)
+            .unwrap()
+            .is_none()
+    );
+
+    let bad_meta = json!({
+        "type": "session_meta",
+        "payload": {"id": other, "cwd": "/work", "source": "vscode", "thread_source": "user"},
+    });
+    let bad_body = to_jsonl(&[bad_meta, assistant_message("a-1", "Hi.")]);
+    std::fs::write(&path, &bad_body).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let refused = "Codex transcript name and host session identity disagree";
+    let check_err = check(&scope, &path, &id).unwrap_err();
+    assert!(check_err.contains(refused), "{check_err}");
+    match read_checked(&scope, &path, &id) {
+        Err(Unreadable::Refused(why)) => assert!(why.contains(refused), "{why}"),
+        other => panic!("expected a name/host refusal, got {other:?}"),
+    }
+    assert!(
+        read_for(&scope, &path).is_err(),
+        "read_for still verifies the file name and host identity"
+    );
+    assert_eq!(
+        read_checked_bytes(&scope, &path, &id).unwrap().unwrap(),
+        bad_body,
+        "the unparsed path stays available for later classification"
+    );
+
+    std::fs::write(&path, &body).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let shape = "the transcript is not named for the payload's session_id";
+    assert_eq!(check(&scope, &path, &other).unwrap_err(), shape);
+    match read_checked(&scope, &path, &other) {
+        Err(Unreadable::Refused(why)) => assert_eq!(why, shape),
+        other => panic!("expected a requested-session refusal, got {other:?}"),
+    }
+}
