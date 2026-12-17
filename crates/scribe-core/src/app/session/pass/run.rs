@@ -13,8 +13,8 @@ use crate::models::SessionWindowInput;
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState};
 use crate::{
-    Config, Entry, Label, Project, Provider, Redactor, SessionControl, SessionId, SessionRecord,
-    Speaker, memory, pass, transcript,
+    Config, Entry, Label, Project, Provider, Redactor, RelatedKind, SessionControl, SessionId,
+    SessionRecord, Speaker, memory, pass, transcript,
 };
 
 pub use workflow::{
@@ -434,12 +434,22 @@ impl<E: PortError> Job<'_, E> {
             // belongs to the provider of the sessions it names, and to none
             // when it names no session or any session of another provider.
             let from_own_session = |entry: &Entry| {
-                let sessions = entry.session_ids();
-                !sessions.is_empty()
-                    && sessions.iter().all(|id| {
-                        control
-                            .get(id)
-                            .is_some_and(|switch| switch.provider == self.provider)
+                let mut sessions = entry
+                    .related
+                    .iter()
+                    .filter(|related| related.kind() == RelatedKind::Session)
+                    .peekable();
+                sessions.peek().is_some()
+                    && sessions.all(|related| {
+                        related
+                            .target()
+                            .parse::<SessionId>()
+                            .ok()
+                            .is_some_and(|id| {
+                                control
+                                    .get(&id)
+                                    .is_some_and(|switch| switch.provider == self.provider)
+                            })
                     })
             };
             (

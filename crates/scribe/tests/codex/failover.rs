@@ -1405,22 +1405,59 @@ fn a_provider_without_a_crew_waits_without_holding_back_the_others() {
 #[test]
 fn a_bound_window_keeps_cli_entries_recorded_from_its_own_providers_sessions() {
     const CLAUDE: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
-    const OWN: &str = "Decision 0: keep widget-0 compact, per the codexcompanion rule.";
-    const OTHER: &str = "Decision 0: keep widget-0 compact, per the claudecompanion rule.";
-    const UNTIED: &str = "Decision 0: keep widget-0 compact, per the untiedcompanion rule.";
     let fixture = Fixture::new();
     small_windows(&fixture);
+    let path = fixture.root().join("config.toml");
+    let base = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        format!(
+            "{base}\n[tags.preferences.capture]\nroute = \"write\"\ntriggers = [\"Decision\"]\n"
+        ),
+    )
+    .unwrap();
+    support::make_private(&path);
     claude_said(&fixture, CLAUDE, "Decision 0: keep widget-0 compact.");
     history(&fixture, ID, "s", 6);
-    // Hand-recorded entries are stamped `cli`: one from each provider's
-    // session, and one naming no session at all.
-    for (content, related) in [(OWN, Some(ID)), (OTHER, Some(CLAUDE)), (UNTIED, None)] {
-        let session = related.map(|id| format!("session:{id}"));
-        let mut args = vec!["entry", "add", "--tag", "preferences", "--author", "opus"];
-        if let Some(session) = &session {
-            args.extend(["--related", session]);
+    let own = format!("session:{ID}");
+    let other = format!("session:{CLAUDE}");
+    let cases = [
+        ("codexcompanion", vec![own.as_str()], true),
+        (
+            "non_session_companion",
+            vec![own.as_str(), "task:ORB-1"],
+            true,
+        ),
+        ("claudecompanion", vec![other.as_str()], false),
+        ("untiedcompanion", vec![], false),
+        ("mixedcompanion", vec![own.as_str(), other.as_str()], false),
+        (
+            "unknowncompanion",
+            vec![own.as_str(), "session:unknown-session"],
+            false,
+        ),
+        (
+            "invalidcompanion",
+            vec![own.as_str(), "session:other/source"],
+            false,
+        ),
+    ];
+    for (marker, related, _) in &cases {
+        let content = format!("Decision 0: keep widget-0 compact, per the {marker} rule.");
+        let mut args = vec![
+            "entry",
+            "add",
+            "--tag",
+            "preferences",
+            "--author",
+            "opus",
+            "--project",
+            "home",
+        ];
+        for reference in related {
+            args.extend(["--related", reference]);
         }
-        args.push(content);
+        args.push(&content);
         fixture.check(Cli(&args), Success);
     }
     let window = |config: &Value| {
@@ -1431,22 +1468,26 @@ fn a_bound_window_keeps_cli_entries_recorded_from_its_own_providers_sessions() {
             json!({"sessions": [ID]}),
         );
         assert_eq!(prepare["needs_model"], true, "{prepare}");
-        prepare["window_request"].to_string()
+        prepare["window_request"].clone()
     };
     // Unbound, the window lists every recorded entry so the model leaves
     // them out.
     let mut unbound = bound(&fixture);
     unbound["session_provider_only"] = json!(false);
     let all = window(&unbound);
-    for marker in ["codexcompanion", "claudecompanion", "untiedcompanion"] {
-        assert!(all.contains(marker), "{marker}");
-    }
-    // Bound, the Codex window keeps its own session's CLI entry and drops the
-    // other provider's and the one that names no session.
     let bound_window = window(&bound(&fixture));
-    assert!(bound_window.contains("codexcompanion"), "{bound_window}");
-    assert!(!bound_window.contains("claudecompanion"), "{bound_window}");
-    assert!(!bound_window.contains("untiedcompanion"), "{bound_window}");
+    for field in ["write_exclusions", "candidate_exclusions"] {
+        let unbound_list = all[field].to_string();
+        let bound_list = bound_window[field].to_string();
+        for (marker, _, expected) in &cases {
+            assert!(unbound_list.contains(marker), "{field}: {marker}: {all}");
+            assert_eq!(
+                bound_list.contains(marker),
+                *expected,
+                "{field}: {marker}: {bound_window}"
+            );
+        }
+    }
 }
 
 #[test]
