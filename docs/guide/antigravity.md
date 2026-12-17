@@ -89,4 +89,4 @@ Orbit jobs run in a sandbox and do not search `$HOME`. Set `antigravity_home` in
 
 The grant is read-only and defaults to empty, leaving Antigravity transcripts out of the plugin.
 
-Antigravity windows run on `session_antigravity_crew`, which is empty by default: until it names an Orbit crew on the Gemini provider, a pass refuses an Antigravity window before any model call. Each window stays on that crew, with no alternate (`session_provider_only`, on by default). Config loading rejects the retired `[models]` and `[codex.models]` tables.
+Antigravity windows run on `session_antigravity_crew`, which is empty by default: until it names an Orbit crew on the Gemini provider, the automatic pass leaves Antigravity sessions waiting, and a named one is refused before any model call. Each window stays on that crew, with no alternate (`session_provider_only`, on by default). Config loading rejects the retired `[models]` and `[codex.models]` tables.

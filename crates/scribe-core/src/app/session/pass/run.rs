@@ -261,6 +261,10 @@ struct Job<'a, E> {
     catalog: Option<CatalogRun>,
     /// The catalog job's `--project`, used in place of the attribution.
     catalog_project: Option<Project>,
+    /// Bound to the transcript's provider: the capture exclusions keep only
+    /// entries and candidates recorded through this session's provider, so no
+    /// other provider's quoted words reach this window's model.
+    provider_bound: bool,
     /// Open candidate proposals closed because their tag is no longer in the
     /// tag table, and entries the pass wrote itself under `write` tags, for
     /// audit logging.
@@ -415,10 +419,30 @@ impl<E: PortError> Job<'_, E> {
         {
             request.candidate_limit = 0;
         }
-        request.candidate_exclusions =
-            pass::candidate_exclusions(&entries.listing.items, &proposals, &request);
-        request.write_exclusions =
-            pass::write_exclusions(&entries.listing.items, &project, &request);
+        let (entries, proposals) = if self.provider_bound {
+            let own = self.provider.as_str();
+            (
+                entries
+                    .listing
+                    .items
+                    .into_iter()
+                    .filter(|entry| entry.provider.as_str() == own)
+                    .collect(),
+                proposals
+                    .into_iter()
+                    .filter(|proposal| {
+                        proposal
+                            .candidate
+                            .as_ref()
+                            .is_some_and(|candidate| candidate.provider.as_str() == own)
+                    })
+                    .collect(),
+            )
+        } else {
+            (entries.listing.items, proposals)
+        };
+        request.candidate_exclusions = pass::candidate_exclusions(&entries, &proposals, &request);
+        request.write_exclusions = pass::write_exclusions(&entries, &project, &request);
         // Memory (2_design.md §15.5): only from a session switched on,
         // as every pass's is, within the invocation's slots; the signal
         // (§15.6) is asked of every window.

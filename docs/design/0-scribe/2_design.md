@@ -2200,13 +2200,22 @@ window apart. While it is on:
 - `scribe.session-pass-failover` always returns `retry` `false`, `crew`
   `null`, so a timed-out window backs off instead of trying another crew;
 - `scribe.session-pass-apply` refuses, as `invalid_input` and before it
-  writes, an alternate answer or crew and a first or header crew other than
-  the window's bound crew, so the correction (which runs on `answered_by`)
-  stays with the provider;
-- a window that needs a model is refused as `not_configured`, before any model
-  call, when its provider's crew is empty or it names no provider; one crew
-  named for two providers, or a non-boolean switch, refuses every session step;
-  a model-free step names the empty crew and is never refused for a missing one;
+  writes, an alternate answer or crew, a blank or missing first crew, a first
+  or header crew other than the window's bound crew, and a basis prepared
+  unbound, so the correction (which runs on `answered_by`) stays with the
+  provider and never falls back to Orbit's run crew;
+- the window's capture exclusions (the already-recorded statements and the
+  `write` tags' recorded entries the model is asked to leave out) keep only
+  entries and candidates recorded through the window's own provider; the
+  store's lexical duplicate check still sees every entry, so the cost is an
+  occasional reworded duplicate across providers;
+- the automatic pass skips the sessions of a provider with no crew: they stay
+  due, count as `remaining`, record no failure and hold back no other session,
+  and run once the crew is set. A named session, a catalog or a rebuild of such
+  a provider is refused as `not_configured` before any model call, as is a
+  window that names no provider; one crew named for two providers, or a
+  non-boolean switch, refuses every session step; a model-free step names the
+  empty crew and is never refused for a missing one;
 - `scribe.group-close-prepare`, `scribe.portrait-prepare` and
   `scribe.memory-refresh-prepare` answer `not_configured` before reading the
   store, since each request carries several sessions' verbatim text to one
@@ -2218,11 +2227,10 @@ provider without checking which provider it is, so a crew remapped in Orbit to
 another provider still runs until Orbit checks it ([ORB-37945]). An older
 `scribe` binary ignores the setting and routes by the unbound crew settings:
 upgrade the binary before the plugin. A window's request still carries the
-titles and summaries of linked sessions and the store's topic and term names,
-which are model-derived and may come from another provider's sessions; no
-transcript text from another session is sent. A pass refused for a missing
-crew stops that job run, which leaves later sessions in the queue for the next
-run once the crew is set. `false` restores the unbound routing below.
+titles and summaries of linked sessions, the store's topic and term names and
+the titles of open `now` memory items, which are model-derived and may come
+from another provider's sessions; no other session's transcript text or
+recorded statement is sent. `false` restores the unbound routing below.
 
 | Use | Plugin config key | Default | Job and activity | Activity limit |
 |---|---|---|---|---|

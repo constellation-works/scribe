@@ -246,32 +246,47 @@ impl ProviderBinding {
         Ok(crew)
     }
 
+    /// The providers that have a crew: the only ones whose sessions an
+    /// automatic pass selects.
+    fn providers(&self) -> Vec<scribe_core::Provider> {
+        scribe_core::Provider::ALL
+            .into_iter()
+            .filter(|provider| self.crew(*provider).is_ok())
+            .collect()
+    }
+
     /// Refuse an apply step whose crews are not its window provider's crew:
-    /// the correction and header calls go to the crew the answer names, so
-    /// a crew from another provider would carry the window there. A
-    /// model-free step names no crew.
+    /// the correction and header calls go to the crew the answer names, so a
+    /// crew from another provider, or a blank one that Orbit would replace
+    /// with the run's crew, would carry the window elsewhere. A window
+    /// prepared unbound is refused too. A model-free step names no crew.
     fn check_apply(&self, routing: &session::pass::ApplyRouting<'_>) -> Result<(), PluginReply> {
-        let refuse = |reason: String| Err(failure("invalid_input", reason, false));
+        let refuse = |reason: &str| {
+            Err(failure(
+                "invalid_input",
+                format!("session-pass-apply: {reason}"),
+                false,
+            ))
+        };
         let [first, header, alternate] = routing.crews;
         if routing.alternate_answer || alternate.is_some_and(|crew| !crew.is_empty()) {
-            return refuse(String::from(
-                "session-pass-apply: session_provider_only allows no alternate crew",
-            ));
+            return refuse("session_provider_only allows no alternate crew");
         }
-        for crew in [first, header].into_iter().flatten() {
-            if crew.is_empty() {
-                continue;
-            }
-            let bound = match routing.provider {
-                Some(provider) => self.crew(provider)?,
-                None => "",
+        let Some(provider) = routing.provider else {
+            return if [first, header].into_iter().flatten().all(str::is_empty) {
+                Ok(())
+            } else {
+                refuse("a model-free step names no crew")
             };
-            if crew != bound {
-                return refuse(format!(
-                    "session-pass-apply: crew {crew} is not the crew bound to this window's \
-                     transcript provider"
-                ));
-            }
+        };
+        if !routing.bound {
+            return refuse(
+                "the window was prepared without session_provider_only; prepare it again",
+            );
+        }
+        let bound = self.crew(provider)?;
+        if first != Some(bound) || header.is_some_and(|crew| crew != bound) {
+            return refuse("the crew is not the one bound to this window's transcript provider");
         }
         Ok(())
     }
@@ -627,7 +642,7 @@ fn session_pass(
     } else {
         false
     };
-    let step = match session::pass::Step::parse(verb, input) {
+    let mut step = match session::pass::Step::parse(verb, input) {
         Ok(step) => step,
         Err(err) => return failure("invalid_input", message_of(&err), false),
     };
@@ -635,6 +650,9 @@ fn session_pass(
         && let Err(reply) = binding.check_apply(&routing)
     {
         return reply;
+    }
+    if let Some(binding) = binding {
+        step.bind_providers(binding.providers());
     }
     let routine = match routine_context(config, Transcripts::CodexFallback) {
         Ok(routine) => routine,

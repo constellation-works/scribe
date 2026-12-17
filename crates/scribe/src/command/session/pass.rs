@@ -92,6 +92,7 @@ impl Step {
         };
         Some(ApplyRouting {
             provider: input.basis.as_ref().map(Basis::provider),
+            bound: input.basis.as_ref().is_some_and(Basis::provider_bound),
             crews: [
                 input.crew.as_deref(),
                 input.header_crew.as_deref(),
@@ -102,6 +103,16 @@ impl Step {
                 .as_ref()
                 .is_some_and(ActivityAnswer::is_answered),
         })
+    }
+
+    /// Bind a pass prepare to `providers` (`session_provider_only`): its
+    /// automatic selection skips other providers' sessions and its window's
+    /// exclusions keep the window's own provider's records. Other steps are
+    /// unchanged.
+    pub(in crate::command) fn bind_providers(&mut self, providers: Vec<Provider>) {
+        if let Self::Prepare(input) = self {
+            input.selection.bound_providers = Some(providers);
+        }
     }
 
     /// Run the step: its JSON output, and for a prepare step the transcript
@@ -156,6 +167,8 @@ impl Step {
 pub(in crate::command) struct ApplyRouting<'a> {
     /// The sealed basis's transcript provider; `None` for a model-free step.
     pub(in crate::command) provider: Option<Provider>,
+    /// Whether the basis was prepared bound to its provider.
+    pub(in crate::command) bound: bool,
     /// The first, header and alternate crews, as the job passed them.
     pub(in crate::command) crews: [Option<&'a str>; 3],
     /// Whether the job passed an alternate model's answer (a skipped

@@ -100,8 +100,11 @@ With `session_provider_only` on (the default), every model call for a
 session window (distillation, header compression and the one correction)
 runs on the crew named for the provider that wrote the window's transcript,
 as the store records it. There is no alternate crew and no retry on another
-crew. A window whose provider has no crew, a window naming no provider, and
-one crew named for two providers are refused before any model call. The
+crew, and the window's "already recorded" lists hold only what was recorded
+through the same provider. The automatic pass skips sessions whose provider
+has no crew until one is set; a named session or catalog of that provider, a
+window naming no provider, and one crew named for two providers are refused
+before any model call. The
 group close, portrait and memory refresh jobs send several sessions' text to
 one model, so their prepare tools answer `not_configured`; leave the
 `scribe-memory-refresh` routine disabled. Capture, the consistency scan and

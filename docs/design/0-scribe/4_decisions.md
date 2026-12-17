@@ -7641,12 +7641,17 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
   store recorded for it: the switch sealed into the pass basis, or the
   record's provider for a rebuild. The first, header and correction calls use
   that crew; there is no alternate crew and the failover never retries.
-- Apply refuses a first or header crew other than the bound one, or any
-  alternate, before writing, because the correction runs on the crew apply
-  reports as `answered_by`.
-- A window needing a model with an empty crew or no provider, one crew named
-  for two providers, and a non-boolean switch are refused as `not_configured`
-  before any model call. Steps that need no model run unchanged.
+- Apply refuses a blank, missing or foreign first crew, a foreign header crew,
+  any alternate, and a basis prepared unbound, before writing, because the
+  correction runs on the crew apply reports as `answered_by` and Orbit runs a
+  blank crew as the run's crew.
+- A window's capture exclusions keep only entries and candidates recorded
+  through its own provider, since they quote the user's words.
+- The automatic pass skips sessions whose provider has no crew; they stay due
+  and run once it is set. A named session, catalog or rebuild of such a
+  provider, a window with no provider, one crew named for two providers and a
+  non-boolean switch are refused as `not_configured` before any model call.
+  Steps that need no model run unchanged.
 - The group close, portrait and memory refresh prepares refuse while bound:
   no per-provider split of their inputs exists yet.
 - An absent setting means off in the binary, so a direct `plugin call` or an
@@ -7675,8 +7680,9 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
   `session_antigravity_crew` set to its Gemini crew.
 - Group summaries, the portrait and the weekly memory refresh do not run while
   bound; keep the `scribe-memory-refresh` routine disabled.
-- A window's request still carries linked sessions' titles and summaries and
-  the store's topic and term names, which are model-derived and may come from
-  another provider's sessions.
-- Cost: a due session whose provider has no crew fails each pass run until a
-  crew is set, which also holds back the sessions after it in that run.
+- A window's request still carries linked sessions' titles and summaries, the
+  store's topic and term names and the titles of open `now` memory items,
+  which are model-derived and may come from another provider's sessions.
+- Cost: across providers the model no longer sees what is already recorded,
+  so it may propose a reworded duplicate the lexical check does not catch; and
+  an uncrewed provider's sessions wait silently, visible only as `remaining`.

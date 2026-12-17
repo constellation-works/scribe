@@ -46,6 +46,13 @@ pub struct SessionPassInput {
     /// The `scribe-session-catalog` job's mode: one named session with a
     /// catalog switch, no start cutoff, audited as `session catalog`.
     pub catalog: Option<CatalogSelection>,
+    /// Set by the plugin backend while session windows are bound to their
+    /// transcript's provider (`session_provider_only`): the providers that
+    /// have a crew. Automatic selection skips the other providers' sessions,
+    /// and each window's capture exclusions keep only its own provider's
+    /// entries and candidates. Never read from the job's input.
+    #[serde(skip)]
+    pub bound_providers: Option<Vec<Provider>>,
 }
 
 /// What the `scribe-session-catalog` job passes to each prepare, from its
@@ -224,6 +231,10 @@ pub struct Basis {
     /// This window was discovered without a hook's due flag.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     catch_up: bool,
+    /// Prepared while bound to the transcript's provider: apply rebuilds the
+    /// window's exclusions from that provider's records only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    provider_bound: bool,
     #[serde(default)]
     cursor_seal: String,
     #[serde(default)]
@@ -236,6 +247,12 @@ impl Basis {
     #[must_use]
     pub fn provider(&self) -> Provider {
         self.switch.provider
+    }
+
+    /// Whether this window was prepared bound to its transcript's provider.
+    #[must_use]
+    pub fn provider_bound(&self) -> bool {
+        self.provider_bound
     }
 
     /// The catalog job's selection this window was prepared under.
@@ -292,6 +309,10 @@ impl Basis {
             fields.push(json!(self.memory_stems));
         }
         fields.push(json!(self.catalog));
+        // Sealed only when set, so an unbound basis keeps its seal.
+        if self.provider_bound {
+            fields.push(json!("provider_bound"));
+        }
         fields.push(json!(self.cursor_seal));
         Value::Array(fields)
     }
@@ -969,7 +990,13 @@ fn select<E: PortError>(
         ..Cursor::default()
     };
     if named.is_empty() && input.catalog.is_none() {
-        selection::automatic(ctx, max, probes, &mut cursor)?;
+        selection::automatic(
+            ctx,
+            max,
+            probes,
+            input.bound_providers.as_deref(),
+            &mut cursor,
+        )?;
     } else {
         let state = ctx.store.read().sessions().control()?;
         if let Some(catalog) = &input.catalog {
@@ -1190,6 +1217,7 @@ fn prepare_one<E: PortError>(
         .catalog
         .as_ref()
         .and_then(|catalog| catalog.project.clone());
+    job.provider_bound = selection.bound_providers.is_some();
     let data = match corrupt {
         Some((_, skipped)) => Err(PassError::new("store_corrupt", skipped.error.to_string())),
         None => job.read_transcript(),
@@ -1264,6 +1292,7 @@ fn prepare_one<E: PortError>(
                 .collect(),
             catalog: selection.catalog.clone(),
             catch_up,
+            provider_bound: selection.bound_providers.is_some(),
             cursor_seal: result.cursor.seal_of(),
             seal: String::new(),
         }
@@ -1508,6 +1537,7 @@ fn apply_routed<E: PortError>(
         .catalog
         .as_ref()
         .and_then(|catalog| catalog.project.clone());
+    job.provider_bound = basis.provider_bound;
 
     // The activity failed: its fallback recorded backoff (this records it
     // when nothing did), and the run moves on to the next session.
@@ -1876,6 +1906,7 @@ fn new_job<'a, E>(
         warnings: Vec::new(),
         catalog: None,
         catalog_project: None,
+        provider_bound: false,
         persisted_targets: Vec::new(),
         guard: tally.guard.clone(),
     }

@@ -1723,14 +1723,19 @@ true:
   string when `needs_model` is `false`); pass prepare returns
   `session_distill_alternate_crew` `null`. `session_distill_crew`,
   `session_distill_crews` and `session_header_crew` are not read.
-- A window that needs a model and whose provider has no crew, or that names no
-  provider, is refused as `not_configured` before any model call; so is every
-  session step when one crew is named for two providers or the switch is not a
-  boolean.
+- The automatic pass prepare skips sessions whose provider has no crew and
+  counts them in the cursor's `remaining`. A named or catalog window, or a
+  rebuild, whose provider has no crew, or a window that names no provider, is
+  refused as `not_configured` before any model call; so is every session step
+  when one crew is named for two providers or the switch is not a boolean.
+- The pass basis carries `provider_bound: true` (sealed); the window's
+  `candidate_exclusions` and `write_exclusions` hold only entries and
+  candidates recorded through the window's provider.
 - `scribe.session-pass-failover` returns `retry` `false` and `crew` `null`.
 - `scribe.session-pass-apply` refuses as `invalid_input`, before writing, an
-  answered `alternate_answer`, a non-empty `alternate_crew`, and a `crew` or
-  `header_crew` other than the window's bound crew.
+  answered `alternate_answer`, a non-empty `alternate_crew`, a `crew` that is
+  not the window's bound crew (blank or missing included), a `header_crew`
+  other than it, and a basis without `provider_bound`.
 - `scribe.group-close-prepare`, `scribe.portrait-prepare` and
   `scribe.memory-refresh-prepare` refuse as `not_configured` after checking
   their input (a malformed input is still `invalid_input`).

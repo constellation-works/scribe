@@ -20,6 +20,21 @@ const HEALTHY: &str = "22222222-3333-4444-8555-666666666666";
 /// What Orbit reports for an agent activity that ran out of its wall clock.
 const TIMEOUT: &str = "cli subprocess exceeded 300s wall-clock timeout";
 
+/// An opt-in `write` tag that catches "what if we ..." ideas.
+const IDEA_TAG: &str = concat!(
+    r#"[tags.idea]
+action = true
+description = "a future consideration worth revisiting"
+[tags.idea.capture]
+from = "user"
+route = "write"
+triggers = ["what if we"]
+criteria = "The user proposes something that could be built, changed or tried, "#,
+    r#"and the session does not carry it out."
+not = "A direction to act now; a preference; a question of fact."
+"#,
+);
+
 /// How one model attempt ends.
 enum Reply {
     /// A valid answer after this many milliseconds.
@@ -1170,12 +1185,15 @@ fn a_bound_apply_refuses_another_providers_crew_before_writing() {
     });
     let before = support::snapshot(&fixture.root());
     for (key, crew) in [
-        ("crew", "haiku"),
-        ("alternate_crew", "haiku"),
-        ("header_crew", "sonnet"),
+        ("crew", json!("haiku")),
+        ("crew", json!("")),
+        ("crew", Value::Null),
+        ("alternate_crew", json!("haiku")),
+        ("header_crew", json!("sonnet")),
+        ("header_crew", json!("")),
     ] {
         let mut foreign = input.clone();
-        foreign[key] = json!(crew);
+        foreign[key] = crew;
         let refused =
             support::pass::plugin_tool(&fixture, &[], "session-pass-apply", foreign, &config)
                 .unwrap_err();
@@ -1196,18 +1214,25 @@ fn an_unbound_provider_or_misbound_crews_stop_before_any_model_call() {
     let refused = |change: &dyn Fn(&mut Value)| {
         let mut config = bound(&fixture);
         change(&mut config);
-        let out =
-            support::pass::plugin_tool(&fixture, &[], "session-pass-prepare", json!({}), &config)
-                .unwrap_err();
+        let named = json!({"sessions": [ID]});
+        let out = support::pass::plugin_tool(&fixture, &[], "session-pass-prepare", named, &config)
+            .unwrap_err();
         let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert!(reply.get("output").is_none(), "{reply}");
         reply["error"]["code"].as_str().unwrap().to_owned()
     };
-    // No crew for the window's provider.
+    // No crew for a named session's provider.
     assert_eq!(
         refused(&|config| config["session_codex_crew"] = json!("")),
         "not_configured"
     );
+    // The automatic pass leaves that session waiting instead.
+    let mut uncrewed = bound(&fixture);
+    uncrewed["session_codex_crew"] = json!("");
+    let waiting = tool(&fixture, &uncrewed, "session-pass-prepare", json!({}));
+    assert_eq!(waiting["done"], true, "{waiting}");
+    assert_eq!(waiting["needs_model"], false, "{waiting}");
+    assert_eq!(waiting["cursor"]["remaining"], 1, "{waiting}");
     // One crew named for two providers cannot run as both.
     assert_eq!(
         refused(&|config| config["session_claude_code_crew"] = json!("luna")),
@@ -1225,4 +1250,154 @@ fn an_unbound_provider_or_misbound_crews_stop_before_any_model_call() {
     assert_eq!(prepare["needs_model"], true);
     assert_eq!(prepare["session_header_crew"], "sonnet");
     assert!(["haiku", "sonnet"].contains(&prepare["session_distill_crew"].as_str().unwrap()));
+}
+
+/// One Claude Code session whose single user turn is `said`, switched on
+/// with `/scribe on`.
+fn claude_said(fixture: &Fixture, id: &str, said: &str) {
+    let path = fixture
+        .home()
+        .join(format!(".claude/projects/-synthetic/{id}.jsonl"));
+    fixture.create_private_dir_all(path.parent().unwrap());
+    let row = |kind: &str, uuid: &str, content: Value| {
+        json!({
+            "type": kind, "uuid": uuid, "timestamp": "2026-11-12T00:00:00Z",
+            "cwd": "/synthetic", "sessionId": id,
+            "message": {"role": kind, "content": content},
+        })
+        .to_string()
+    };
+    let rows = [
+        row("user", "c-on", json!("/scribe on")),
+        row("user", "c-u00", json!(said)),
+        row(
+            "assistant",
+            "c-a00",
+            json!([{"type": "text", "text": "Noted."}]),
+        ),
+    ];
+    std::fs::write(&path, rows.join("\n") + "\n").unwrap();
+    support::make_private(&path);
+    fixture.check(
+        Cli(&["hook", "user-prompt-submit"]),
+        Success.stdin(
+            json!({"session_id": id, "transcript_path": path, "cwd": "/synthetic",
+                "prompt": "/scribe on"})
+            .to_string()
+            .as_bytes(),
+        ),
+    );
+}
+
+#[test]
+fn a_bound_window_carries_no_words_recorded_through_another_provider() {
+    const CLAUDE: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    const IDEA: &str = "What if we sharded widget-0 storage by month?";
+    let fixture = Fixture::new();
+    small_windows(&fixture);
+    let path = fixture.root().join("config.toml");
+    let base = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, format!("{base}\n{IDEA_TAG}")).unwrap();
+    support::make_private(&path);
+    // The Claude Code session records the idea, in the user's words.
+    claude_said(&fixture, CLAUDE, IDEA);
+    let config = bound(&fixture);
+    job(
+        &fixture,
+        &config,
+        json!({"sessions": [CLAUDE]}),
+        |crew, request| {
+            assert_eq!(crew, "haiku");
+            let mut answer = reference(request);
+            answer["candidates"] = json!([{"quote": IDEA, "message": "c-u00", "tag": "idea",
+            "context": concat!("The user and the agent were planning widget storage. ",
+                "The user suggested sharding it by month."),
+            "subject": "widget storage", "outcome": "open"}]);
+            Reply::Answer(answer, 4_000)
+        },
+    );
+    let listed = fixture.check(Cli(&["entry", "list", "--json"]), Json);
+    assert_eq!(listed["entries"][0]["quote"], IDEA, "{listed}");
+    // A Codex session in the same project raises a similar idea.
+    let mut codex = Codex::new(&fixture);
+    codex.rows[0]["payload"]["cwd"] = json!("/synthetic");
+    codex.typed("s-on", "t", "/scribe on");
+    codex.typed(
+        "s-u00",
+        "t",
+        "What if we kept widget-0 storage on one disk?",
+    );
+    codex.reply("s-a00", "Noted.");
+    codex.write();
+    let mut payload = codex.payload("Stop", "t", "");
+    payload["session_id"] = json!(ID);
+    fixture.check(
+        Cli(&["--provider", "codex", "hook", "stop"]),
+        Success.stdin(payload.to_string().as_bytes()),
+    );
+    let window = |config: &Value| {
+        let prepare = tool(
+            &fixture,
+            config,
+            "session-pass-prepare",
+            json!({"sessions": [ID]}),
+        );
+        assert_eq!(prepare["needs_model"], true, "{prepare}");
+        prepare["window_request"].to_string()
+    };
+    // Unbound, the Codex window lists the recorded idea so the model leaves
+    // it out; bound, the Claude session's words never reach the Codex crew.
+    let mut unbound = config.clone();
+    unbound["session_provider_only"] = json!(false);
+    assert!(window(&unbound).contains(IDEA));
+    assert!(!window(&config).contains(IDEA));
+}
+
+#[test]
+fn a_provider_without_a_crew_waits_without_holding_back_the_others() {
+    const CLAUDE: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    let fixture = Fixture::new();
+    small_windows(&fixture);
+    claude_said(&fixture, CLAUDE, "Decision 0: keep widget-0 compact.");
+    let claude = fixture
+        .home()
+        .join(format!(".claude/projects/-synthetic/{CLAUDE}.jsonl"));
+    fixture.check(
+        Cli(&["hook", "stop"]),
+        Success.stdin(
+            json!({"session_id": CLAUDE, "cwd": "/synthetic", "transcript_path": claude})
+                .to_string()
+                .as_bytes(),
+        ),
+    );
+    let ids = history(&fixture, ID, "s", 6);
+    let mut config = bound(&fixture);
+    config["session_claude_code_crew"] = json!("");
+    // The automatic pass skips the uncrewed Claude session, run after run,
+    // and the Codex session behind it is written.
+    for _ in 0..2 {
+        let run = job(&fixture, &config, json!({}), |crew, request| {
+            assert_eq!(crew, "luna");
+            Reply::Answer(reference(request), 4_000)
+        });
+        assert!(run.iter().all(|it| it.session() != Some(CLAUDE)));
+    }
+    assert_eq!(
+        show(&fixture, ID)["scribed_through"],
+        json!(ids.last().unwrap())
+    );
+    // It is still due, with no failure or backoff recorded, and runs once its
+    // provider has a crew.
+    let switch = &support::control(&fixture.root())["sessions"][CLAUDE];
+    assert_eq!(switch["on"], true, "{switch}");
+    assert!(switch["retry_after"].is_null(), "{switch}");
+    config["session_claude_code_crew"] = json!("haiku");
+    let run = job(&fixture, &config, json!({}), |crew, request| {
+        assert_eq!(crew, "haiku");
+        Reply::Answer(reference(request), 4_000)
+    });
+    assert!(
+        run.iter()
+            .any(|it| it.session() == Some(CLAUDE) && it.written())
+    );
 }
