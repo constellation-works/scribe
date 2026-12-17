@@ -109,10 +109,24 @@ metadata record nothing. Before the host persists a prompt, recording may be pen
 Stop verifies it. Relay the hook's actual status. These checks prevent
 accidents. They do not authenticate a process running as the same OS user.
 
-Orbit runs session-pass, catalog and rebuild activities using the
-`session_distill_crew` (or the optional `session_distill_crews` pool) and
-`session_header_crew` plugin settings. `scribe session show <id>` names a
-failing session's last error and retry time.
+Both shipped Orbit plugin manifests default to `[plugins.scribe]
+session_provider_only = true`. Each session-pass, catalog or rebuild window
+uses the crew for its stored transcript provider for distillation, header and
+correction, with no alternate: `session_claude_code_crew` defaults to `haiku`,
+`session_codex_crew` to `luna`, and `session_antigravity_crew` is empty.
+
+Keep each crew on its own provider. An Antigravity window needing a model is
+refused until its crew is configured; automatic passes leave it waiting.
+
+With provider binding, `session_distill_crew`, the optional
+`session_distill_crews` pool and `session_header_crew` do not route windows.
+Only when `session_provider_only` is false or absent does legacy routing use
+those settings.
+
+Provider binding also refuses the mixed-session group close,
+portrait and memory refresh Orbit jobs with `not_configured`; see
+[session groups](session-groups.md) and [memory](memory.md) for available paths.
+`scribe session show <id>` names a failing session's last error and retry time.
 `[instructions] session` and `session_header` supply local guidance.
 
 Stop and SessionEnd mark opted-in sessions due. The routine also checks

@@ -19,9 +19,16 @@ for `scribe memory show`.
   this session: `scribe memory ack <id> --session <this session id>
   --author <name>`.
 - **Milestones.** Raise one only when the conversation goes there.
-- **The profile** is rebuilt weekly by the `scribe-memory-refresh` Orbit job
-  (`orbit run job scribe-memory-refresh`, or via `scribe memory prepare --json`
-  and `scribe memory apply`). Orbit runs the configured `profile_refresh_crew`.
+- **The profile.** The weekly `scribe-memory-refresh` Orbit job refuses with
+  `not_configured` under the shipped `session_provider_only = true` default,
+  because it combines sessions. When binding is disabled, the job uses
+  `profile_refresh_crew` (default `haiku`).
+
+  An interactive refresh can use
+  `scribe memory prepare --json` and `scribe memory apply` with a supplied
+  answer; these CLI steps do not call a model. Treat the prepared mixed-session
+  evidence as private and use it only in an authorized context.
+
   `[instructions] profile` supplies local guidance in the prepared inputs.
   When the human says something in it is wrong,
   tell them to edit `memory/profile.md`: the next refresh takes the edit as
@@ -34,9 +41,12 @@ for `scribe memory show`.
 - **Reading it.** `scribe memory show portrait --json`; with none yet it fails
   with `memory_not_found`. The human does not edit it; what they want kept
   goes in the profile's `## Pinned`.
-- **Making it.** Run `orbit run job scribe-portrait` by hand; no routine runs
-  it. With fewer than 200 messages of 20 to 500 characters it writes nothing.
-  `portrait_crew` (default `sonnet`) reads the sample with no tools.
+- **Making it.** No routine runs `scribe-portrait`. Its Orbit job refuses with
+  `not_configured` under the shipped provider binding because it samples across
+  sessions; there is no corresponding portrait prepare/apply CLI path. When
+  binding is disabled, `orbit run job scribe-portrait` uses `portrait_crew`
+  (default `sonnet`) to read the sample with no tools. With fewer than 200
+  messages of 20 to 500 characters it writes nothing.
 - **Its checks.** The job replaces the file only when every citation is a
   sampled message and every line cites at least three. It retries a refusal
   once with the reason; a second refusal changes nothing.
