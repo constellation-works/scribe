@@ -126,7 +126,7 @@ those settings.
 Provider binding also refuses the mixed-session group close,
 portrait and memory refresh Orbit jobs with `not_configured`; see
 [session groups](session-groups.md) and [memory](memory.md) for available paths.
-`scribe session show <id>` names a failing session's last error and retry time.
+`scribe session show <id> --json` reports a failing session's `last_error` and `retry_after` (both `null` when the session has no failures).
 `[instructions] session` and `session_header` supply local guidance.
 
 Stop and SessionEnd mark opted-in sessions due. The routine also checks
