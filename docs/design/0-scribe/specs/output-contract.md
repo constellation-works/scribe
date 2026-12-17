@@ -1322,6 +1322,10 @@ per session, `<p>`'s first, each part newest first (or
 when its newest handoff has a mode. An off session with a handoff and no
 session record appears as `- <id> · <YYYY-MM-DD HH:MMZ> · <project> · no
 session record [handoff: <entry-id>]`, or with the same mode suffix when set.
+Both text and JSON exclude the calling session before the cap when its
+provider supplies a valid caller id; without one no caller is excluded.
+The hook uses the session-start payload id. Explicit `session show <id>`
+continues to retrieve the caller's record.
 The text has no open-claims part (ORB-33239): `scribe proposal list --state
 open` and `scribe proposal show <id>` give the queue. JSON:
 

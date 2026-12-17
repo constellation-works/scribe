@@ -5886,6 +5886,11 @@ injected into every interactive session.
 
 For example, one linked proposal yields `Review p-7 · scribe proposal show p-7`; several yield `Review p-2, p-1 · scribe proposal show ID`. In the multi-proposal cue, replace `ID` with one listed identifier, such as `p-2`, to open that proposal.
 
+The standalone brief excludes the caller before applying the session cap when
+the selected or inferred provider supplies a valid caller id. Without one it
+cannot exclude the caller. `session show <id>` still retrieves that record.
+The hook uses its session-start payload's id for the same exclusion.
+
 - **Ids.** A `now` or milestone id is its file stem, the `<date>-<slug>` of
   §15.5. `scribe memory show <id>` prints that file, and `scribe memory ack
   <id>` marks it raised. A session id is `s-<n>` (§15.7), and the provider

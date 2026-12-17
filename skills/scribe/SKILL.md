@@ -105,8 +105,9 @@ answer it first and do this right after.
        list's `author` is who filed the entry and can be someone else; for a
        trial item with `item: null`, use `author.name`, the fallback the brief
        uses for that record;
-   - `## Recent sessions`: the last five, this project's first and without this
-     session's own, each a dated title with its id.
+   - `## Recent sessions`: the last five, this project's first and excluding
+     the calling session when its provider supplies a valid session id, each a
+     dated title with its id. Without a caller id, the brief cannot exclude it.
 
    The brief does not list the open claim queue. Its JSON still carries
    `claims` and `claim_count` for other consumers; don't present them or
@@ -117,7 +118,7 @@ answer it first and do this right after.
 
    A handoff is marked `[handoff: <entry-id>]`.
    An off session appears only through its handoff as `no session record`.
-4. For the last session in this project, run `scribe session show <id>
+4. For the first listed session in this project, run `scribe session show <id>
    --json`. Read its newest handoff first (`handoffs[0]`, if present), then
    scribe's `summary`, `goals` and `next` (a session that was not switched
    on has `has_record: false` and holds only `handoffs`);

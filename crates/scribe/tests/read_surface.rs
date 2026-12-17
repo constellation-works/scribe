@@ -135,6 +135,79 @@ fn brief_reads_only_and_calls_no_model() {
 }
 
 #[test]
+fn startup_brief_excludes_the_caller_before_selecting_five_sessions() {
+    let fx = Fixture::seeded();
+    let caller = "caller-session";
+    let older = [
+        "previous-1",
+        "previous-2",
+        "previous-3",
+        "previous-4",
+        "previous-5",
+    ];
+    for id in older.iter().chain([&caller]) {
+        copy_session(&fx, id);
+    }
+    for (index, id) in older.iter().chain([&caller]).enumerate() {
+        let date = format!("2026-12-{:02}T00:00:00Z", index + 1);
+        support::sql(
+            &fx.root(),
+            &format!(
+                "UPDATE sessions SET project = 'scribe', updated = '{date}'
+             WHERE provider_session = '{id}';
+             UPDATE segments SET \"to\" = '{date}' WHERE session =
+                 (SELECT id FROM sessions WHERE provider_session = '{id}');"
+            ),
+        );
+    }
+    let args = [
+        "--provider",
+        "codex",
+        "brief",
+        "--project",
+        "scribe",
+        "--json",
+    ];
+    let brief = json(
+        &fx.check(with_env(&args, "CODEX_THREAD_ID", caller), Success)
+            .stdout,
+    );
+    assert_eq!(
+        ids(&brief, "sessions", "id"),
+        older
+            .iter()
+            .rev()
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+    );
+    let first = brief["sessions"][0]["id"].as_str().unwrap();
+    let previous = json(
+        &fx.check(
+            with_env(
+                &["--provider", "codex", "session", "show", first, "--json"],
+                "CODEX_THREAD_ID",
+                caller,
+            ),
+            Success,
+        )
+        .stdout,
+    );
+    assert_eq!(previous["id"], "previous-5");
+    let own = json(
+        &fx.check(
+            with_env(
+                &["--provider", "codex", "session", "show", caller, "--json"],
+                "CODEX_THREAD_ID",
+                caller,
+            ),
+            Success,
+        )
+        .stdout,
+    );
+    assert_eq!(own["id"], caller);
+}
+
+#[test]
 fn brief_sessions_out_of_range_is_a_usage_error() {
     let fx = Fixture::new();
     let error = usage_error(&fx, &["brief", "--sessions", "21"]);
