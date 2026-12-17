@@ -426,10 +426,10 @@ fn echo(
             // The agent gets the line whole, as typed: its quote must match the
             // user's words character for character. Only the user's echo above
             // is flattened and cut.
-            let provider = if provider == Provider::Antigravity {
-                " --provider antigravity"
-            } else {
-                ""
+            let provider = match provider {
+                Provider::Antigravity => " --provider antigravity",
+                Provider::Codex => " --provider codex",
+                Provider::ClaudeCode => "",
             };
             let context = if evidence {
                 if quote_required {
