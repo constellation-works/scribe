@@ -1909,8 +1909,11 @@ Removed with `ask`.
 
 0. Filter by frontmatter first: the search's filters (`--kind`, `--tag`,
    `--project`, `--topic`, `--since`, `--until`) restrict the candidate
-   units before ranking. A project or topic the terms name narrows the
-   store's records only when one of them still matches a query word.
+   units before ranking. Only these explicit filters remove records. A
+   project or topic a query word equals (a project's slug or its last path
+   segment) is a ranking signal: records of that project or carrying that
+   topic get a 1.5× weight, once however many match, and no record of another
+   project or topic leaves the results.
 1. Load every entry (never a forgotten one) and every session record.
 2. Tokenize: lowercase, split on non-alphanumerics, drop stopwords and
    tokens under three characters, light suffix stripping: `-ing`, `-ed`,
@@ -1989,7 +1992,7 @@ reads only and writes no audit line.
 
 As built (S11): `scribe_core::search` (`app/search/rule.rs`) builds the units with
 `store_docs` and ranks them with `rank` (the named-tag boost and the §6.2
-step 0 narrowing included); until ORB-27911 `ask` shared both. `--kind` takes
+step 0 project and topic boost included); until ORB-27911 `ask` shared both. `--kind` takes
 `entry`, `session`, `message` and `memory`; there is no `discussion` kind, since
 discussions were never built. `--kind message` ranks the stored turns in
 `scribe.db` with FTS5 and cannot be combined with `--tag`. `--group <id>` (an id,
