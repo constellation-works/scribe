@@ -40,6 +40,7 @@ use crate::app::group::HookError;
 use crate::app::group::refusal;
 use crate::app::mark;
 use crate::app::mark::{MarkChange, MarkKey, MarkResult};
+use crate::app::session::shell_word;
 use crate::app::tag::ConfigReads;
 use crate::capture::{self, Turn};
 use crate::control::is_control;
@@ -348,12 +349,15 @@ fn hints(mark: &Mark, turn: &Turn, tags: &TagTable) -> String {
         mark.hint(tags)
             .map_or_else(|| String::from("<tag>"), ToString::to_string)
     );
+    // The project comes from the remote or directory name, which someone else
+    // may choose: it goes into the command as one quoted shell word.
     let project = if mark.global {
         String::from("global")
     } else {
-        turn.project.to_string()
+        shell_word(turn.project.as_str())
     };
-    out.push_str(&format!(" --project {project}"));
+    let separator = if project.starts_with('-') { '=' } else { ' ' };
+    out.push_str(&format!(" --project{separator}{project}"));
     for topic in mark.topics.as_slice() {
         out.push_str(&format!(" --topic {topic}"));
     }

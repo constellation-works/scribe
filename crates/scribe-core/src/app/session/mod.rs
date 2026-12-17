@@ -52,6 +52,7 @@ pub use rebuild::{
     RebuildFinishInput, RebuildFinished, RebuildInput, RebuildPrepareInput, RebuildPrepared,
     RebuildStatus,
 };
+pub(crate) use rule::shell_word;
 pub use show::Shown;
 pub use verb::HandoffSelection;
 pub use view::{SessionList, SessionView, list_sessions, session_view};

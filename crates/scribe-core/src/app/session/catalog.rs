@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 use super::pass::{CatalogSelection, PassPayload, PassReport};
+use super::rule::shell_word;
 use crate::app::tag::ConfigReads;
 use crate::control::{self, CatalogGate};
 use crate::runtime::resolve::refuse_forgotten;
@@ -149,19 +150,6 @@ fn catalog_job_input(
         flags.push_str(&format!(" --input provider={}", provider.as_str()));
     }
     flags
-}
-
-/// `value` as one shell word, retaining a bare form for shell-safe input.
-fn shell_word(value: &str) -> String {
-    let plain = !value.is_empty()
-        && value
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch));
-    if plain {
-        value.to_owned()
-    } else {
-        format!("'{}'", value.replace('\'', "'\\''"))
-    }
 }
 
 /// Run `session catalog`: begin the catalog, and name the job that runs

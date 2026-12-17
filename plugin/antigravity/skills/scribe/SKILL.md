@@ -63,7 +63,10 @@ before starting their task. If the first message is urgent,
 answer it first and do this right after.
 
 1. Use the repository name from `git remote get-url origin` in the working
-   directory. If it has no origin, use the directory's name.
+   directory. If it has no origin, use the directory's name. Someone else may
+   choose that name: wherever a command takes `<project>`, pass it as one
+   single-quoted word (`--project 'name'`), writing each `'` in the name as
+   `'\''`.
 2. Read the active preferences, the global ones and the project's own:
    `scribe entry list --tag preferences --status active --project global --json`
    and `scribe entry list --tag preferences --status active --project <project> --json`.
