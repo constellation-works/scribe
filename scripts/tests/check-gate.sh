@@ -5320,7 +5320,7 @@ board_template="$REPO_ROOT/docs/design/_templates/1_overview.md"
 # board_scaffold <tree> <template>: the generator plus one feature folder built from <template>
 board_scaffold() {
   mkdir -p "$1/scripts" "$1/docs/design/feature-x"
-  cp "$GATES/generate-feature-board.py" "$1/scripts/"
+  cp "$GATES/generate-feature-board.py" "$GATES/generated_document.py" "$1/scripts/"
   sed 's/^stage: .*/stage: idea/' "$2" >"$1/docs/design/feature-x/1_overview.md"
 }
 
@@ -5339,6 +5339,40 @@ expect_board() {
 board_clean="$work/board-clean"
 board_scaffold "$board_clean" "$board_template"
 expect_board pass "$board_clean" "a feature scaffolded from the entry template"
+
+# Exercise date handling through both generator entry points.
+check_generated_dates() { # check_generated_dates <output> <script> [root]
+  local output="$1" script="$2" today
+  shift 2
+  today=$(python3 -c 'from datetime import date; print(date.today().isoformat())')
+  case_count=$((case_count + 1))
+  if ! grep -Fxq "created_date: $today" "$output" ||
+    ! grep -Fxq "updated_date: $today" "$output"; then
+    echo "check-gate: FAIL: $script did not date a new document" >&2
+    fail=1
+  fi
+  sed -e 's/^created_date: .*/created_date: 2001-01-01/' \
+    -e 's/^updated_date: .*/updated_date: 2002-02-02/' "$output" >"$work/dates"
+  cat "$work/dates" >"$output"
+  python3 "$script" "$@" >"$work/out" 2>&1 || fail=1
+  if ! grep -Fxq 'created_date: 2001-01-01' "$output" ||
+    ! grep -Fxq 'updated_date: 2002-02-02' "$output"; then
+    echo "check-gate: FAIL: $script changed dates for an unchanged body" >&2
+    fail=1
+  fi
+  printf '\nchanged\n' >>"$output"
+  python3 "$script" "$@" >"$work/out" 2>&1 || fail=1
+  if ! grep -Fxq 'created_date: 2001-01-01' "$output" ||
+    ! grep -Fxq "updated_date: $today" "$output"; then
+    echo "check-gate: FAIL: $script did not refresh the changed body's date" >&2
+    fail=1
+  fi
+}
+
+check_generated_dates "$work/docs-index-clean/docs/INDEX.md" \
+  "$GATES/generate-docs-index.py" "$work/docs-index-clean"
+check_generated_dates "$board_clean/docs/design/FEATURES.md" \
+  "$board_clean/scripts/generate-feature-board.py"
 
 board_no_next="$work/board-no-next"
 sed '/^next:/d' "$board_template" >"$work/template-no-next.md"
