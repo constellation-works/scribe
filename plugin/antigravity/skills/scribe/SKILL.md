@@ -63,27 +63,22 @@ human's preferences and present the brief and the project's last sessions
 before starting their task. If the first message is urgent,
 answer it first and do this right after.
 
-1. Run `scribe brief --json` and use its `project` field as `<project>`.
-   This is the project key hook discovery uses, including when Git config
-   includes or multiple remotes would make Git choose a different remote.
-   Join `<project>` to each flag as a single-quoted shell word
-   (`--project='<project>'`), writing each `'` in the value as `'\''`.
-   This also works for names beginning with `-`, such as
-   `--project='-demo!'`. Apply the same quoting and joining to
-   `--review-project`.
-2. Read the active preferences, the global ones and the project's own:
+1. Read the active preferences, the global ones and the current project's:
    `scribe entry list --tag preferences --status active --project global --json`
-   and `scribe entry list --tag preferences --status active --project='<project>' --json`.
-   For `--tag` use the name `scribe tag list` prints. Follow these preferences
-   for the whole session and give the project preference precedence.
+   and `scribe entry list --tag preferences --status active --current-project --json`.
+   The latter discovers the same project as SessionStart independently of the
+   brief, including Git config ordering and multiple remotes.
+
+   Follow these preferences for the whole session and give the project preference precedence.
+   For `--tag` use the name `scribe tag list` prints.
 
    Find work decisions with `orbit search` or on their Orbit task, with the
    human's words quoted. Find design decisions in the feature's
    `4_decisions.md`. Leave preferences and action-tag entries out of the brief.
-3. Read the brief. In an interactive Claude Code or Antigravity session the
+2. Read the brief. In an interactive Claude Code or Antigravity session the
    `SessionStart` hook gives it to you as context, the block that starts `# scribe brief`.
-   In Codex, or when it is missing, use the JSON brief from step 1; if you
-   need to refresh it, run `scribe brief --project='<project>' --json`.
+   In Codex, or when it is missing, run `scribe brief --json`. If it fails, retain the preferences already
+   read and report that the brief is unavailable.
 
    Read these parts:
    - the memory block;
@@ -98,7 +93,8 @@ answer it first and do this right after.
      `, `); in JSON it is the item's `review_proposals`, `[]` for none;
      - if the text brief shows an overflow line, run it with `--json`: `scribe
        entry list --tag open-item --state open --state answered --json` (keep
-       `--review-project='<project>'` when listed); reorder those newest-first
+       `--review-project='<project>'` when listed, quoting each embedded `'`
+       as `'\''`); reorder those newest-first
        results open first, then oldest, to match the brief; `review_proposals`
        uses `--review-project`, else `--project`, else the working directory's;
      - take each structured item's asker from `item.asked_by`, because the
@@ -118,7 +114,7 @@ answer it first and do this right after.
 
    A handoff is marked `[handoff: <entry-id>]`.
    An off session appears only through its handoff as `no session record`.
-4. For the first listed session in this project, run `scribe session show <id>
+3. For the first listed session in this project, run `scribe session show <id>
    --json`. Read its newest handoff first (`handoffs[0]`, if present), then
    scribe's `summary`, `goals` and `next` (a session that was not switched
    on has `has_record: false` and holds only `handoffs`);

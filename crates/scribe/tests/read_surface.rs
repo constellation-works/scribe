@@ -135,6 +135,72 @@ fn brief_reads_only_and_calls_no_model() {
 }
 
 #[test]
+fn startup_preferences_survive_a_brief_memory_error() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fx = Fixture::seeded();
+    fx.check(Cli(&["entry", "list"]), Success);
+    support::sql(
+        &fx.root(),
+        "UPDATE entries SET project = 'chosen' WHERE id = 'preferences-1';
+        CREATE TEMP TABLE preference_copy AS SELECT * FROM entries WHERE id = 'preferences-1';
+        UPDATE preference_copy SET id = 'preferences-2', n = 2, project = 'global';
+        INSERT INTO entries SELECT * FROM preference_copy;",
+    );
+    let cwd = fx.elsewhere("work/repo");
+    std::fs::create_dir_all(cwd.join(".git")).unwrap();
+    std::fs::write(
+        cwd.join(".git/config"),
+        concat!(
+            "[remote \"z-last\"]\n url = https://example.com/chosen.git\n",
+            "[remote \"a-first\"]\n url = https://example.com/wrong.git\n",
+        ),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let mut cmd = fx.cmd(args);
+        cmd.current_dir(&cwd);
+        fx.check(support::command::Input::Prepared(&mut cmd), Capture)
+    };
+    let healthy = run(&["brief", "--json"]);
+    assert!(healthy.status.success(), "{}", text(&healthy.stderr));
+    assert_eq!(json(&healthy.stdout)["project"], "chosen");
+    let memory = fx.root().join("memory");
+    fx.create_private_dir_all(&memory);
+    let profile = memory.join("profile.md");
+    std::fs::write(&profile, "profile").unwrap();
+    std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let failed = run(&["brief", "--json"]);
+    assert!(!failed.status.success());
+    assert!(text(&failed.stderr).contains("store_permissions"));
+    for (scope, expected) in [
+        ("--current-project", "preferences-1"),
+        ("--project=global", "preferences-2"),
+    ] {
+        let out = run(&[
+            "entry",
+            "list",
+            "--tag",
+            "preferences",
+            "--status",
+            "active",
+            scope,
+            "--json",
+        ]);
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        assert_eq!(ids(&json(&out.stdout), "entries", "id"), [expected]);
+    }
+    let conflict = run(&[
+        "entry",
+        "list",
+        "--current-project",
+        "--project=global",
+        "--json",
+    ]);
+    assert_eq!(conflict.status.code(), Some(2));
+}
+
+#[test]
 fn startup_brief_excludes_the_caller_before_selecting_five_sessions() {
     let fx = Fixture::seeded();
     let caller = "caller-session";

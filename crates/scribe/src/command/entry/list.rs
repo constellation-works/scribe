@@ -39,6 +39,10 @@ pub(crate) struct ListArgs {
     #[arg(long, value_name = "PROJECT")]
     pub(crate) project: Option<Project>,
 
+    /// Only entries in the current directory's discovered project
+    #[arg(long, conflicts_with = "project")]
+    pub(crate) current_project: bool,
+
     /// Select this project (a repository slug, or global) for open-item review cues without
     /// filtering entries [default: --project, else the current directory's project]
     #[arg(long, value_name = "PROJECT")]
@@ -93,7 +97,14 @@ pub(crate) struct ListArgs {
 }
 
 pub(super) fn run(args: ListArgs, ctx: &Context) -> Result<Output, CliError> {
-    let input = list_input(&args, ctx);
+    let project = if args.current_project {
+        Some(ctx.cwd_project().ok_or_else(|| {
+            CliError::Usage("cannot discover the current directory's project".into())
+        })?)
+    } else {
+        args.project.clone()
+    };
+    let input = list_input(&args, ctx, project);
     let outcome = exec(ctx, Command::List(Box::new(input)))?;
     let display = output::ListDisplay {
         related: &args.related,
@@ -105,12 +116,12 @@ pub(super) fn run(args: ListArgs, ctx: &Context) -> Result<Output, CliError> {
     Ok(output::output(outcome, false, Some(display), ctx))
 }
 
-fn list_input(args: &ListArgs, ctx: &Context) -> entry::ListInput {
+fn list_input(args: &ListArgs, ctx: &Context, project: Option<Project>) -> entry::ListInput {
     entry::ListInput {
         filter: EntryFilter {
             tag: args.tag.clone(),
             status: args.status,
-            project: args.project.clone(),
+            project: project.clone(),
             topics: args.topic.clone(),
             related: args.related.clone(),
             dates: scribe_core::DateRange::default(),
@@ -126,7 +137,7 @@ fn list_input(args: &ListArgs, ctx: &Context) -> entry::ListInput {
         cue_project: args
             .review_project
             .clone()
-            .or_else(|| args.project.clone())
+            .or(project)
             .or_else(|| ctx.cwd_project()),
         provider: ctx.provider(),
     }

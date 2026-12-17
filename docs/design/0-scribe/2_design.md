@@ -240,6 +240,8 @@ No tool is advertised over MCP. Agents with a shell use the CLI, and one skill t
 | A proposal | `scribe proposal add --kind supersedes\|stale --older <id> [--newer <id>] --reason <text> --author <name>`; `scribe proposal update <p-id> --author <name> --reason <text>`; `scribe proposal settle <p-id> --approve\|--reject --author <name> [--reason <text>]` | none |
 | A session's relevance | `scribe session deactivate <id> --author <name> --reason <text> [--cite <ref>]`; `scribe session activate <id> --author <name> [--pin\|--unpin] [--reason <text>]` ([§5.7](#57-active-and-inactive-sessions)) | none |
 
+`entry list --current-project` filters to the working directory’s discovered project using the same discovery as SessionStart; it conflicts with `--project` and refuses when the working directory cannot be read. Startup reads global and current-project preferences before the brief, so a brief read error does not hide preferences.
+
 Rules every verb keeps:
 
 - **Ids.** Every command that takes an id takes a unique prefix of it (at
