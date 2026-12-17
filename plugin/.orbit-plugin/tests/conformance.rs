@@ -8,6 +8,15 @@ use sha2::Digest;
 use std::path::{Path, PathBuf};
 use yaml_serde::Value;
 
+const CODEX_ROLLBACK_UPGRADE_COMMAND: &str =
+    "orbit plugin upgrade scribe \"$SCRIBE_SRC\" --grant fs";
+
+const CODEX_ROLLBACK_INVARIANT: &str = concat!(
+    "rollback safety: remove Codex-only keys before upgrading to the default package because its ",
+    "schema rejects them; retaining either key leaves the plugin inactive/refused ",
+    "(ORB-38196 rollback incident)"
+);
+
 /// The tools each definition file calls, keyed by its path.
 type Calls = std::collections::BTreeMap<String, Vec<String>>;
 
@@ -526,6 +535,79 @@ fn codex_package_keeps_the_tool_boundary_and_only_adds_narrow_runtime_writes() {
     );
 }
 
+fn last_rollback_action_before(text: &str, position: usize) -> Option<&'static str> {
+    let prefix = text[..position].to_ascii_lowercase();
+    let mut latest = None;
+
+    for action in ["remove", "delete", "retain", "keep", "preserve", "leave"] {
+        for (index, _) in prefix.match_indices(action) {
+            let starts_word = index == 0
+                || !prefix[..index]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|character| character.is_ascii_alphabetic());
+            let ends_word = !prefix[index + action.len()..]
+                .chars()
+                .next()
+                .is_some_and(|character| character.is_ascii_alphabetic());
+            if starts_word
+                && ends_word
+                && latest.is_none_or(|(latest_index, _)| index > latest_index)
+            {
+                latest = Some((index, action));
+            }
+        }
+    }
+
+    latest.map(|(_, action)| action)
+}
+
+fn codex_rollback_cleanup_precedes_default_upgrade(readme: &str) -> Result<(), String> {
+    let Some(upgrade) = readme.find(CODEX_ROLLBACK_UPGRADE_COMMAND) else {
+        return Err(format!(
+            "{CODEX_ROLLBACK_INVARIANT}: default-package upgrade command is missing"
+        ));
+    };
+    let before_upgrade = &readme[..upgrade];
+    let cleanup = before_upgrade.split("\n\n").find(|paragraph| {
+        paragraph.contains(".orbit/config.toml")
+            && paragraph.contains("`[plugins.scribe]`")
+            && ["codex_runtime_tmp", "codex_installation_id"]
+                .iter()
+                .all(|key| paragraph.contains(&format!("`{key}`")))
+    });
+    let Some(cleanup) = cleanup else {
+        return Err(format!(
+            "{CODEX_ROLLBACK_INVARIANT}: cleanup instructions must precede the default-package upgrade"
+        ));
+    };
+
+    for key in ["codex_runtime_tmp", "codex_installation_id"] {
+        let Some(key_at) = cleanup.find(&format!("`{key}`")) else {
+            return Err(format!(
+                "{CODEX_ROLLBACK_INVARIANT}: cleanup instruction for `{key}` is missing"
+            ));
+        };
+        if !matches!(
+            last_rollback_action_before(cleanup, key_at),
+            Some("remove" | "delete")
+        ) {
+            return Err(format!(
+                "{CODEX_ROLLBACK_INVARIANT}: `{key}` must be removed before the default-package upgrade"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn rollback_failure_explains_incident(readme: &str) -> bool {
+    matches!(
+        codex_rollback_cleanup_precedes_default_upgrade(readme),
+        Err(message) if message.contains(CODEX_ROLLBACK_INVARIANT)
+    )
+}
+
 #[test]
 fn codex_rollback_steps_remove_only_settings_the_default_schema_rejects() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -541,26 +623,84 @@ fn codex_rollback_steps_remove_only_settings_the_default_schema_rejects() {
 
     assert_eq!(
         default_schema["additionalProperties"].as_bool(),
-        Some(false)
+        Some(false),
+        "{CODEX_ROLLBACK_INVARIANT}"
     );
-    assert!(default_schema["properties"].get("codex_home").is_some());
+    assert!(
+        default_schema["properties"].get("codex_home").is_some()
+            && codex_schema["properties"].get("codex_home").is_some(),
+        "both package schemas must keep shared codex_home available; {CODEX_ROLLBACK_INVARIANT}"
+    );
     for key in ["codex_runtime_tmp", "codex_installation_id"] {
-        assert!(default_schema["properties"].get(key).is_none(), "{key}");
-        assert!(codex_schema["properties"].get(key).is_some(), "{key}");
+        assert!(
+            default_schema["properties"].get(key).is_none(),
+            "the default schema must reject Codex-only key {key}; {CODEX_ROLLBACK_INVARIANT}"
+        );
+        assert!(
+            codex_schema["properties"].get(key).is_some(),
+            "the Codex schema must retain Codex-only key {key}; {CODEX_ROLLBACK_INVARIANT}"
+        );
     }
 
     let readme = std::fs::read_to_string(root.join("plugin/orbit-codex/README.md")).unwrap();
-    let cleanup = readme.find("Before installing it").unwrap();
-    let upgrade = readme[cleanup..]
-        .find("orbit plugin upgrade scribe \"$SCRIBE_SRC\" --grant fs")
-        .map(|offset| cleanup + offset)
-        .unwrap();
-    let cleanup_steps = &readme[cleanup..upgrade];
-    assert!(cleanup_steps.contains("`.orbit/config.toml`"));
-    assert!(cleanup_steps.contains("`[plugins.scribe]`"));
-    assert!(cleanup_steps.contains("`codex_runtime_tmp`"));
-    assert!(cleanup_steps.contains("`codex_installation_id`"));
-    assert!(cleanup_steps.contains("`codex_home`"));
+    assert!(
+        codex_rollback_cleanup_precedes_default_upgrade(&readme).is_ok(),
+        "{}",
+        codex_rollback_cleanup_precedes_default_upgrade(&readme)
+            .expect_err("the README must explain safe rollback")
+    );
+
+    let equivalent_intro = readme.replace(
+        "Before installing it",
+        "Before reinstalling the default package",
+    );
+    assert_ne!(
+        equivalent_intro, readme,
+        "the regression input must change only the introduction; {CODEX_ROLLBACK_INVARIANT}"
+    );
+    assert!(
+        codex_rollback_cleanup_precedes_default_upgrade(&equivalent_intro).is_ok(),
+        "equivalent rollback wording must keep the structural check valid; {CODEX_ROLLBACK_INVARIANT}"
+    );
+
+    let retains_runtime_tmp = readme.replace(
+        "remove `codex_runtime_tmp` and `codex_installation_id`",
+        "retain `codex_runtime_tmp` and remove `codex_installation_id`",
+    );
+    assert!(
+        rollback_failure_explains_incident(&retains_runtime_tmp),
+        "the guard must reject retaining codex_runtime_tmp; {CODEX_ROLLBACK_INVARIANT}"
+    );
+
+    let retains_installation_id = readme.replace(
+        "remove `codex_runtime_tmp` and `codex_installation_id`",
+        "remove `codex_runtime_tmp` and retain `codex_installation_id`",
+    );
+    assert!(
+        rollback_failure_explains_incident(&retains_installation_id),
+        "the guard must reject retaining codex_installation_id; {CODEX_ROLLBACK_INVARIANT}"
+    );
+
+    let cleanup_paragraph = readme
+        .split("\n\n")
+        .find(|paragraph| {
+            paragraph.contains(".orbit/config.toml")
+                && paragraph.contains("`[plugins.scribe]`")
+                && ["codex_runtime_tmp", "codex_installation_id"]
+                    .iter()
+                    .all(|key| paragraph.contains(&format!("`{key}`")))
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "{CODEX_ROLLBACK_INVARIANT}: cleanup paragraph is needed for the regression input"
+            )
+        });
+    let without_cleanup = readme.replacen(cleanup_paragraph, "", 1);
+    let deferred_cleanup = format!("{without_cleanup}\n\n{cleanup_paragraph}");
+    assert!(
+        rollback_failure_explains_incident(&deferred_cleanup),
+        "the guard must reject cleanup deferred until after the default-package upgrade; {CODEX_ROLLBACK_INVARIANT}"
+    );
 }
 
 /// Each `{{config.<key>}}` a manifest's `permissions.fs` lists names, in order.
