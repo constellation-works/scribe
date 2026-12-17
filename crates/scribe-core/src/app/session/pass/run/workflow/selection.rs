@@ -118,9 +118,18 @@ pub(super) fn automatic<E: PortError>(
 
     // The uncrewed sessions are probed apart, so they never use the crewed
     // sessions' probe budget or move their scan cursor.
-    waiting.sort_unstable_by_key(|probe| probe.number);
-    waiting.truncate(MAX_TAIL_PROBES);
+    let mut waiting_advance = None;
+    if waiting.len() > MAX_TAIL_PROBES {
+        let previous = ctx.store.read().sessions().pass_waiting_scan_after()?;
+        waiting.sort_unstable_by_key(|probe| (Some(probe.number) <= previous, probe.number));
+        waiting.truncate(MAX_TAIL_PROBES);
+        waiting_advance = waiting.last().map(|probe| (previous, probe.number));
+    }
     cursor.remaining += probe_due(ctx, &waiting).len();
+    if let (ProbeMode::Advance, Some((previous, through))) = (mode, waiting_advance) {
+        ctx.store
+            .write(|tx| tx.sessions().advance_pass_waiting_scan(previous, through))?;
+    }
 
     ready.sort_unstable();
     cursor.remaining += ready.len().saturating_sub(max);
