@@ -242,8 +242,8 @@ pub(crate) struct EntryPayload {
     /// `answered`, `closed` or `withdrawn` (2_design.md §18.4); `null`
     /// for every other entry.
     pub(crate) state: Option<&'static str>,
-    /// The user's checked instruction that retired or forgot this entry;
-    /// `null` otherwise.
+    /// The user's checked instruction that retired, superseded, or forgot
+    /// this entry; `null` otherwise.
     pub(crate) removal_instruction: Option<InstructionPayload>,
     /// For an entry under `open-item` in `entry list` and `entry show`, the
     /// open proposals an open question of the selected project links, once
