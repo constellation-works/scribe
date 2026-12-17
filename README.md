@@ -1,4 +1,4 @@
-<p align="center"><a href="https://scribe.constellation-works.com"><img src="assets/logo.svg" alt="scribe" width="96" height="96" /></a></p>
+<p align="center"><a href="https://scribe.constellation-works.com"><img src="docs/assets/logo.svg" alt="scribe" width="96" height="96" /></a></p>
 
 <h1 align="center"><a href="https://scribe.constellation-works.com">scribe</a></h1>
 
