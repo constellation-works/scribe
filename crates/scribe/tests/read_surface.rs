@@ -246,6 +246,26 @@ fn startup_brief_excludes_the_caller_before_selecting_five_sessions() {
             .map(|id| id.to_string())
             .collect::<Vec<_>>()
     );
+    // A Codex process can inherit a Claude Code caller ID. Explicitly select
+    // the running host so that the inherited ID does not hide prior work.
+    let mut mixed = fx.cmd(&args);
+    mixed
+        .env("CODEX_THREAD_ID", caller)
+        .env("CLAUDE_CODE_SESSION_ID", "previous-5");
+    let mixed_brief = json(&fx.check(&mut mixed, Success).stdout);
+    assert_eq!(
+        ids(&mixed_brief, "sessions", "id"),
+        ids(&brief, "sessions", "id")
+    );
+
+    let mut inferred = fx.cmd(&["brief", "--project", "scribe", "--json"]);
+    inferred
+        .env("CODEX_THREAD_ID", caller)
+        .env("CLAUDE_CODE_SESSION_ID", "previous-5");
+    let inferred_brief = json(&fx.check(&mut inferred, Success).stdout);
+    let inferred_ids = ids(&inferred_brief, "sessions", "id");
+    assert!(inferred_ids.contains(&caller.to_string()));
+    assert!(!inferred_ids.contains(&"previous-5".to_string()));
     let first = brief["sessions"][0]["id"].as_str().unwrap();
     let previous = json(
         &fx.check(
