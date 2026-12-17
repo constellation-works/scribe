@@ -476,7 +476,8 @@ fn a_binary_without_matching_provenance_is_reported_never_replaced() {
         );
         assert_eq!(code, "binary_unowned");
         assert!(
-            text.contains(&format!("npm install -g @orbit-tools/scribe@{NEWEST}")),
+            text.contains(&format!("exactly one signed tag matching v{NEWEST}"))
+                && !text.contains("npm install -g"),
             "{text}"
         );
         assert_eq!(

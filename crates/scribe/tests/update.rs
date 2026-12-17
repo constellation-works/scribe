@@ -457,7 +457,8 @@ fn a_binary_no_installer_recorded_is_reported_with_the_commands_never_replaced()
         "{stderr}"
     );
     assert!(
-        stderr.contains(&format!("npm install -g @orbit-tools/scribe@{NEWEST}")),
+        stderr.contains(&format!("exactly one signed tag matching v{NEWEST}"))
+            && !stderr.contains("npm install -g"),
         "{stderr}"
     );
     assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());

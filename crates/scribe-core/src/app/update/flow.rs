@@ -624,7 +624,7 @@ pub(super) fn non_utf8_npm_recovery(
     Some(CommandError::Update {
         code: "npm_binary_missing",
         message: format!(
-            "`{command}` upgraded the npm package, but its native binary is missing because postinstall did not run; no projects were converged. The package or project path is not UTF-8, so the Node shim cannot reliably recover it. To recover without passing those paths through Node, download install.sh and install.sh.sha256 from https://github.com/constellation-works/scribe/releases/tag/{tag}, check the SHA-256, and run `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh install.sh {tag}` with a directory you choose. In your shell, change to the original project directory using its native path (for example, shell completion), then run `<absolute-UTF-8-directory>/scribe update --version {release} --target .` with that same install directory. This installs a separate native binary and updates the project hooks to use it; the original npm package still needs repair or removal.",
+            "`{command}` upgraded the npm package, but its native binary is missing because postinstall did not run; no projects were converged. The package or project path is not UTF-8, so the Node shim cannot reliably recover it. To recover without passing those paths through Node, download install.sh, scribe-checksums.txt and its .sig from https://github.com/constellation-works/scribe/releases/tag/{tag}, verify the list signature with an independently trusted release-signing.pub, require exactly one signed tag matching {tag}, and match the installer SHA-256 to its signed entry (stop on failure), and run `SCRIBE_INSTALL_DIR=<absolute-UTF-8-directory> sh install.sh {tag}` with a directory you choose. In your shell, change to the original project directory using its native path (for example, shell completion), then run `<absolute-UTF-8-directory>/scribe update --version {release} --target .` with that same install directory. This installs a separate native binary and updates the project hooks to use it; the original npm package still needs repair or removal.",
             tag = release.tag()
         ),
     })
@@ -803,7 +803,7 @@ fn by_hand(release: Version, executable: &Path, target: &Path) -> String {
     let install = code_span(&format!("SCRIBE_INSTALL_DIR={dir} sh install.sh {tag}"));
     let rerun = rerun_update_step(release, target);
     format!(
-        "To install it by hand, download install.sh and install.sh.sha256 from https://github.com/constellation-works/scribe/releases/tag/{tag}, check the SHA-256 and run {install} (or `npm install -g {NPM_PACKAGE}@{release}`), then {rerun}."
+        "To install it by hand, download install.sh, scribe-checksums.txt and its .sig from https://github.com/constellation-works/scribe/releases/tag/{tag}, verify the list signature with an independently trusted release-signing.pub, require exactly one signed tag matching {tag}, and match the installer SHA-256 to its signed entry (stop on failure) and run {install}, then {rerun}."
     )
 }
 

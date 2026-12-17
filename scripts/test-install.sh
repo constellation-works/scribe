@@ -81,6 +81,13 @@ awk \
   README.md >"$fixture/bootstrap.sh"
 printf '#!/bin/sh\nexit 0\n' >"$fixture/bin/scribe"
 chmod +x "$fixture/bin/scribe"
+export SCRIBE_BOOTSTRAP_KEY="$fixture/signing-public.pem"
+mv "$fixture/assets/scribe-checksums.txt" "$fixture/binary-list"
+mv "$fixture/assets/scribe-checksums.txt.sig" "$fixture/binary-sig"
+printf '%s  install.sh\n# scribe-release vX.Y.Z\n' "$(cat "$fixture/assets/install.sh.sha256")" \
+  >"$fixture/assets/scribe-checksums.txt"
+openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
+  -out "$fixture/assets/scribe-checksums.txt.sig" "$fixture/assets/scribe-checksums.txt"
 export BOOTSTRAP_MARKER="$fixture/bootstrap/ran"
 export HOME="$fixture/home"
 export PATH="$fixture/bin:$PATH"
@@ -88,6 +95,44 @@ export EXPECTED_TAG=vX.Y.Z EXPECTED_ASSET=install.sh FIXTURE_ASSETS="$fixture/as
 (cd "$fixture/bootstrap" &&
   TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh "$fixture/bootstrap.sh")
 test -f "$BOOTSTRAP_MARKER"
+mv "$fixture/assets/scribe-checksums.txt.sig" "$fixture/good.sig"
+mv "$fixture/assets/scribe-checksums.txt" "$fixture/good.list"
+sed 's/^# scribe-release .*/# scribe-release v0.0.1/' "$fixture/good.list" \
+  >"$fixture/assets/scribe-checksums.txt"
+openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
+  -out "$fixture/assets/scribe-checksums.txt.sig" "$fixture/assets/scribe-checksums.txt"
+mv "$BOOTSTRAP_MARKER" "$fixture/first-run"
+if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download \
+  sh "$fixture/bootstrap.sh") >"$fixture/tag-error" 2>&1; then
+  exit 1
+fi
+grep -F 'Missing or mismatched signed release tag' "$fixture/tag-error"
+test ! -e "$BOOTSTRAP_MARKER"
+cat "$fixture/good.list" >"$fixture/assets/scribe-checksums.txt"
+head -n 1 "$fixture/good.list" >>"$fixture/assets/scribe-checksums.txt"
+openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
+  -out "$fixture/assets/scribe-checksums.txt.sig" "$fixture/assets/scribe-checksums.txt"
+if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download \
+  sh "$fixture/bootstrap.sh") >"$fixture/row-error" 2>&1; then
+  exit 1
+fi
+grep -F 'Invalid signed installer identity' "$fixture/row-error"
+test ! -e "$BOOTSTRAP_MARKER"
+mv "$fixture/first-run" "$BOOTSTRAP_MARKER"
+mv "$fixture/good.list" "$fixture/assets/scribe-checksums.txt"
+mv "$fixture/assets/scribe-checksums.txt.sig" "$fixture/old.sig"
+for state in missing invalid; do
+  if [ "$state" = invalid ]; then printf invalid >"$fixture/assets/scribe-checksums.txt.sig"; fi
+  printf untouched >"$BOOTSTRAP_MARKER"
+  if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" \
+    sh "$fixture/bootstrap.sh") >"$fixture/auth-error" 2>&1; then
+    echo "Expected refusal with $state signature" >&2
+    exit 1
+  fi
+  test "$(cat "$BOOTSTRAP_MARKER")" = untouched
+done
+mv "$fixture/good.sig" "$fixture/assets/scribe-checksums.txt.sig"
+printf ran >"$BOOTSTRAP_MARKER"
 test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
 
 check_caller_files() {
@@ -119,6 +164,18 @@ grep -F 'Installer SHA-256 mismatch' "$fixture/bootstrap-error"
 test "$(cat "$BOOTSTRAP_MARKER")" = ran
 test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
 check_caller_files
+# A matching sidecar still needs an authenticated entry for these exact bytes.
+openssl dgst -sha256 -r "$fixture/assets/install.sh" | cut -d ' ' -f 1 \
+  >"$fixture/assets/install.sh.sha256"
+if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh \
+  "$fixture/bootstrap.sh") >"$fixture/bootstrap-error" 2>&1; then
+  echo 'Expected refusal for a digest outside the signed list' >&2
+  exit 1
+fi
+grep -F 'Installer signed digest mismatch' "$fixture/bootstrap-error"
+test "$(cat "$BOOTSTRAP_MARKER")" = ran
+test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
+check_caller_files
 mv "$fixture/assets/install.sh.sha256" "$fixture/assets/saved-checksum"
 if (cd "$fixture/bootstrap" && TMPDIR="$fixture/bootstrap-tmp" CURL_MODE=download sh \
   "$fixture/bootstrap.sh") >"$fixture/bootstrap-error" 2>&1; then
@@ -130,6 +187,8 @@ test -z "$(find "$fixture/bootstrap-tmp" -mindepth 1 -print -quit)"
 check_caller_files
 
 export PATH="$fixture/bin:$PATH"
+mv "$fixture/binary-list" "$fixture/assets/scribe-checksums.txt"
+mv "$fixture/binary-sig" "$fixture/assets/scribe-checksums.txt.sig"
 export EXPECTED_TAG="$version" EXPECTED_ASSET="$asset" FIXTURE_ASSETS="$fixture/assets"
 export SCRIBE_INSTALL_DIR="$fixture/install"
 

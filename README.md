@@ -57,11 +57,14 @@ To mark a sentence or catalog a session in chat, install the Claude Code, Codex 
 <details>
 <summary>Install without npm</summary>
 
+Start with an independently trusted checkout of Scribe. Set `SCRIBE_BOOTSTRAP_KEY` to the absolute path of its `release-signing.pub`. Use the block below from that trusted checkout. Stop if you cannot establish trust in the key. Choose a release with a signed tag in its checksum list. Older lists without a tag are refused.
+
 The checksum installer requires `curl`, `openssl`, Perl, and either `sha256sum` or `shasum` (`shasum -a 256`).
 
 ```sh
 (
   set -eu
+  : "${SCRIBE_BOOTSTRAP_KEY:?Set the path to an independently trusted release key}"
   tag=vX.Y.Z
   url="https://github.com/constellation-works/scribe/releases/download/$tag"
   work=$(mktemp -d "${TMPDIR:-/tmp}/scribe-install.XXXXXX")
@@ -76,13 +79,29 @@ The checksum installer requires `curl`, `openssl`, Perl, and either `sha256sum` 
   fi
   expected=$(cat "$work/install.sh.sha256")
   [ "${actual%% *}" = "$expected" ] || { echo 'Installer SHA-256 mismatch' >&2; exit 1; }
+  for file in scribe-checksums.txt scribe-checksums.txt.sig; do
+    curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$work/$file" "$url/$file"
+  done
+  openssl dgst -sha256 -verify "$SCRIBE_BOOTSTRAP_KEY" -signature "$work/scribe-checksums.txt.sig" "$work/scribe-checksums.txt"
+  awk -v tag="$tag" '
+    /^# scribe-release / { count++; valid = ($0 == "# scribe-release " tag) }
+    END { exit !(count == 1 && valid) }
+  ' "$work/scribe-checksums.txt" || { echo 'Missing or mismatched signed release tag' >&2; exit 1; }
+  signed=$(awk -v asset=install.sh '
+    /^# scribe-release / { next }
+    NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ ||
+      $2 !~ /^[A-Za-z0-9._-]+$/ || $0 != ($1 "  " $2) || seen[$2]++ { bad = 1 }
+    $2 == asset { digest = $1 }
+    END { if (bad || digest == "") exit 1; print digest }
+  ' "$work/scribe-checksums.txt") || { echo 'Invalid signed installer identity' >&2; exit 1; }
+  [ "${actual%% *}" = "$signed" ] || { echo 'Installer signed digest mismatch' >&2; exit 1; }
   sh "$work/install.sh" "$tag"
 )
 ```
 
 Replace `vX.Y.Z` with a tag from [releases](https://github.com/constellation-works/scribe/releases) and run the block, then continue with `scribe init` above. Later releases install with `scribe update`. The block stages the installer and checksum in a private temporary directory and removes it on exit, leaving your current directory untouched.
 
-The checksum comes from the same release as the installer: it detects corruption but does not independently authenticate a compromised release. The [installer](install.sh) verifies the release's signed checksum list (`scribe-checksums.txt.sig`, key `release-signing.pub`) with `openssl` before trusting the binary's SHA-256, and checks that digest before replacing anything, then installs `scribe` to `~/.cargo/bin` (or `SCRIBE_INSTALL_DIR`, put on `PATH`). Both keep a persistent `.scribe-install.lock` beside the install receipt, so that directory must be writable by you; its parent need not be ([update guide](docs/guide/update.md#checksum-installer-and-locks)).
+The bootstrap checks the installer against the signed list before execution. It requires exactly one signed tag matching the requested release. The [installer](install.sh) verifies the release's signed checksum list (`scribe-checksums.txt.sig`, key `release-signing.pub`) with `openssl` before trusting the binary's SHA-256, and checks that digest before replacing anything, then installs `scribe` to `~/.cargo/bin` (or `SCRIBE_INSTALL_DIR`, put on `PATH`). Both keep a persistent `.scribe-install.lock` beside the install receipt, so that directory must be writable by you; its parent need not be ([update guide](docs/guide/update.md#checksum-installer-and-locks)).
 
 To build from a checkout instead, run `make install` with Rust at or above `rust-version` in [Cargo.toml](Cargo.toml). It copies `scribe` to `~/.cargo/bin`. `scribe update` does not replace a binary `make install` built: it prints the commands to install a release instead.
 
