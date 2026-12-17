@@ -164,12 +164,16 @@ fn an_empty_default_search_names_the_stored_messages_that_match() {
     );
     assert_eq!(
         text(&other.stderr),
-        "no records match \"quartzlark\" --project orbit\n"
+        "no records match \"quartzlark\" --project orbit\nweak match: no returned hit covers at least half of the searchable query terms\n"
     );
 
-    // With no matching message, the output and the JSON are unchanged.
+    // With no matching message, the output and the JSON are unchanged
+    // apart from the weak-match notice that every empty search reports.
     let none = setup.fx.check(Cli(&["search", "zzznomatch"]), Success);
-    assert_eq!(text(&none.stderr), "no records match \"zzznomatch\"\n");
+    assert_eq!(
+        text(&none.stderr),
+        "no records match \"zzznomatch\"\nweak match: no returned hit covers at least half of the searchable query terms\n"
+    );
     let none_json = json(
         &setup
             .fx
