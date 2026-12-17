@@ -998,6 +998,76 @@ fn prepare_bounds_the_profile_it_hands_the_model() {
     assert_eq!(inputs.profile, format!("{cut}{}", crate::models::CUT_MARK));
 }
 
+/// A preference approved from a typed claim keeps `#scribe approve p-<n>` as
+/// its `said`; the refresh hands the model its statement, which the profile
+/// links by id (ORB-38133).
+#[test]
+fn an_approved_preference_reaches_the_refresh_by_its_statement() {
+    use crate::consistency::{Settle, Settled};
+    use crate::entry::{Cite, Speaker};
+    use crate::proposal::{EntryCandidate, Proposal, ProposalKind, ProposalState};
+    use crate::record::{Author, Label, Project};
+
+    const STATEMENT: &str =
+        "The user asked for shorter agent updates. They want replies without filler.";
+    let dir = private_tempdir();
+    let store = seed(&dir.path().join("store"), &Seed::default());
+    sessions(&store, 1, T0);
+    let at = T0 + Duration::days(1);
+    let cite = |message: &str| Cite {
+        session: id(1),
+        message: Some(String::from(message)),
+        at,
+        prompt_sha256: "0".repeat(64),
+        line: 1,
+        cwd: String::from("/work"),
+    };
+    let claim = Proposal {
+        id: "p-1".parse().unwrap(),
+        kind: ProposalKind::Candidate,
+        older: "preferences-1".parse().unwrap(),
+        newer: None,
+        candidate: Some(EntryCandidate {
+            tag: "preferences".parse().unwrap(),
+            role: Speaker::User,
+            quote: String::from("keep it short, no fluff"),
+            context: Some(String::from(STATEMENT)),
+            statement: None,
+            subject: Some(String::from("agent update length")),
+            evidence: None,
+            cite: cite("m-1"),
+            project: Project::sanitized("scribe"),
+            provider: Label::sanitized("claude-code", "claude-code"),
+            host: Label::sanitized("host", "host"),
+            admitted: None,
+        }),
+        reason: String::from("a preference"),
+        quotes: Vec::new(),
+        state: ProposalState::Open,
+        opened_at: at,
+        settled_at: None,
+        settled_by: None,
+        author: Author::session_pass(),
+        updated_by: None,
+        settled_author: None,
+        closed_reason: None,
+        instruction: None,
+    };
+    store.write_proposals(std::slice::from_ref(&claim)).unwrap();
+    let settled = store
+        .settle(&Settle::Approve("p-1".parse().unwrap()), &cite("m-2"), at)
+        .unwrap();
+    assert!(matches!(settled, Settled::Recorded { .. }), "{settled:?}");
+    let approved = store.entry(&"preferences-1".parse().unwrap()).unwrap();
+    assert_eq!(approved.said, "#scribe approve p-1");
+
+    let inputs = prepare_at(&store, at + Duration::days(9)).inputs.unwrap();
+    assert_eq!(
+        inputs.preferences,
+        [(String::from("preferences-1"), String::from(STATEMENT))],
+    );
+}
+
 #[test]
 fn closing_is_journaled_cited_and_excluded_from_context() {
     let dir = private_tempdir();
