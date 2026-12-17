@@ -221,9 +221,10 @@ on Daniel's instruction (format 15) has `approved_by` and `instruction` set
 and `said` the command it ran, `scribe proposal settle p-<n> --approve
 --author <name> --session <id> --instruction '<his words>'`. Store format 18
 adds `removal_instruction` (`{session, message, at, quote}` or `null`, last
-in the object): the instruction an agent retired or forgot the entry on,
-kept apart from `instruction`, which is then only the approval's and never
-replaced by a later retirement or forgetting. (ORB-26246) For an entry an agent approved on his instruction, `entry show` prints `approved by <agent> on your instruction "<quote>"` with `(<session>, <time>)` in table detail, where `<time>` is short UTC (`HH:MM` on the same UTC day as the invocation, else `MM-DD HH:MM`), or `(<session>, <date>)` in plain output, where `<date>` is the instruction record calendar date (the quote left out once forgotten): as an `approved` field under `cite` in the table detail, and plain as an `approved\t<line>` line after any `stated_by` line; an entry he approved by typing prints neither. Store format 14 adds
+in the object): the instruction an agent retired, superseded, or forgot
+the entry on, kept apart from `instruction`, which is then only the
+approval's and never replaced by a later retirement, supersession, or
+forgetting. (ORB-26246) For an entry an agent approved on his instruction, `entry show` prints `approved by <agent> on your instruction "<quote>"` with `(<session>, <time>)` in table detail, where `<time>` is short UTC (`HH:MM` on the same UTC day as the invocation, else `MM-DD HH:MM`), or `(<session>, <date>)` in plain output, where `<date>` is the instruction record calendar date (the quote left out once forgotten): as an `approved` field under `cite` in the table detail, and plain as an `approved\t<line>` line after any `stated_by` line; an entry he approved by typing prints neither. Store format 14 adds
 `stated_by` (`{kind, name}`, `{kind: "scribe", name: "session-pass"}` when
 `content` is scribe's statement of Daniel's turn and `quote` his verbatim
 words, else `null`). The table detail prints `stated_by
@@ -578,10 +579,13 @@ that one is streamed, and `bytes` and `project_mentions` cover the records
 kept (2_design.md, Codex integration).
 
 **Write verbs** (S12 built; S10 separately): `entry add`, `entry update`, `entry
-retire`, `entry pickup` (format 8; prints the entry it noted), `entry answer`,
-`entry close`, `tag add`, `tag update`, `proposal add`, `proposal update`,
-`proposal settle`, `session activate` and `session deactivate` print the
-record they wrote in its `show` shape (`--json`: the record object). A
+retire`, `entry supersede`, `entry pickup` (format 8; prints the entry it noted),
+`entry answer`, `entry close`, `tag add`, `tag update`, `proposal add`,
+`proposal update`, `proposal settle`, `session activate` and `session
+deactivate` print the record they wrote in its `show` shape (`--json`: the
+record object). `entry supersede` prints the superseded entry in its `show`
+shape when it applies directly, and a `proposal` in the proposal-list item
+shape when it opens a `supersedes` proposal instead. A
 write that changed nothing prints the record unchanged and `nothing
 changed` on stderr. `session rebuild` and `session catalog` are preflights;
 neither runs a window or calls a model. A successful catalog preflight
