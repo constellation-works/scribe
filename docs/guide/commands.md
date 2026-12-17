@@ -35,7 +35,7 @@ scribe entry show <id> --json
 scribe entry show <id> --window
 ```
 
-`entry show <id> --window` prints one `window` line per transcript turn in piped output. Table output uses a single `window` field; when the label leaves at least eight columns for the value, later turns continue on indented lines, while narrower terminals put the label on its own line and wrap values from the left edge. An entry with no window (only a typed `#scribe` line under an action tag keeps one) shows `none (…)` for the `window` field, on a separate value line at narrow table widths, so the flag never looks ignored.
+`entry show <id> --window` prints one `window` line per transcript turn in piped output. Table output uses a single `window` field; when the label leaves at least eight columns for the value, later turns continue on indented lines, while narrower terminals put the label on its own line and wrap values from the left edge. An entry with no window (no new entry keeps one: a typed `#scribe` line under an action tag is handed to the agent at Stop and recorded with `entry add`, which stores none; only already-stored entries still show one) shows `none (no new entry keeps a transcript window)` for the `window` field, on a separate value line at narrow table widths, so the flag never looks ignored.
 
 Add an agent note, spoken preference, standard, decision, or open item (a question or task waiting for you):
 
