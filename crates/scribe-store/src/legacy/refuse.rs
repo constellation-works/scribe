@@ -1,8 +1,9 @@
 //! Refuse roots that still contain a file store.
 
 use std::path::Path;
+use std::time::Duration;
 
-use crate::driver::file;
+use crate::driver::{file, sqlite};
 use crate::error::{Error, Result};
 use crate::repository::{document, session};
 use crate::{
@@ -74,6 +75,23 @@ pub(crate) fn refuse_file_store(root: &Path) -> Result<()> {
         return Ok(());
     }
     Err(file_store_error(root))
+}
+
+/// Check a write without creating SQLite sidecars before deciding whether to refuse.
+pub(crate) fn refuse_before_write(root: &Path, wait: Duration) -> Result<()> {
+    if file_store_items(root)?.is_empty() {
+        return Ok(());
+    }
+    let (moved, _) = sqlite::read_snapshot(root, wait, |conn, version, path| {
+        let error = |source| crate::driver::sqlite::db_error("read", path, source);
+        Ok(session::moved(conn, version).map_err(error)?
+            && document::moved(conn, version).map_err(error)?)
+    })?;
+    if moved {
+        Ok(())
+    } else {
+        Err(file_store_error(root))
+    }
 }
 
 pub(crate) fn file_store_error(root: &Path) -> Error {

@@ -107,7 +107,7 @@ pub type Error = crate::Error;
 /// the store's export errors for `export`.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
     if matches!(command, Command::Migrate) {
-        ctx.store().preflight()?;
+        ctx.store().preflight_write()?;
         rule::check_migrate_pending(ctx.store().migration_pending()?)?;
     }
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;

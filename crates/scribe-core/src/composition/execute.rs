@@ -169,7 +169,7 @@ pub(crate) fn declare_audit(
 ) -> Result<Option<Audit>, CommandError> {
     if meta.is_some() {
         let root = ctx.store().audit_root()?;
-        scribe_store::Store::open(root).preflight()?;
+        scribe_store::Store::open(root).preflight_write()?;
     }
     Ok(Audit::declared(meta, subject))
 }
@@ -181,7 +181,7 @@ pub(crate) fn execute<O: Audited>(
 ) -> Result<O, CommandError> {
     let root = ctx.store().audit_root()?;
     if audit.is_some() {
-        scribe_store::Store::open(&root).preflight()?;
+        scribe_store::Store::open(&root).preflight_write()?;
     }
     let runtime = cw_app::Runtime::new(root, ctx);
     let actor = audit
