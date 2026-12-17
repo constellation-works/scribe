@@ -82,8 +82,11 @@ and read its transcript for quote checks.
 - **Scoped reads.** Limit reads to member sessions with `--group <id>` on
   `search`, `entry list` and `session list`.
 
+  Start message searches with at most five hits. After reviewing them, raise
+  `--limit` for a broader search while keeping the same `--group <id>` filter.
+
   ```sh
-  scribe search "<words>" --kind message --group <id> --json
+  scribe search "<words>" --kind message --group <id> --limit 5 --json
   ```
 - **Citing.** Cite a group as `g-<n>`. Its closing summary is an account the
   closer drafted from evidence, not the human's words. Quote the human only from a
