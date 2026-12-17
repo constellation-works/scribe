@@ -1819,12 +1819,18 @@ turns, each cut to 300 characters.
 Project. Most sessions start from the constellation root (463 of 947
 transcripts on the Mac), so the cwd alone does not say which project a
 session was about. `project_mentions` counts, per configured project, how
-many times the transcript's text mentions any of that project's
+many times the transcript mentions any of that project's
 `[projects.<slug>] paths` (for example `codebases/orbit`,
-`codebases/scribe`, `constellation-site`), and `project` is the slug with
-the highest count, else the cwd's slug, as today. `--project` filters on
-that attribution. The paths are Daniel's config; scribe knows no project
-names of its own.
+`codebases/scribe`, `constellation-site`). `project` is the slug with the
+highest count, else the cwd's slug, as today; `--project` filters on that
+attribution. For a Codex rollout over 64 MiB, mentions are counted only in
+the retained `session_meta` and `response_item` records: a path mentioned
+only in discarded tool output contributes zero. Project selection and
+`--project` filtering for that rollout use those retained-record counts, with
+`project` falling back to the cwd's slug when they are all zero. See [Codex
+integration](#codex-integration-and-portable-skill) for the oversized-rollout
+read contract. The paths are Daniel's config; scribe knows no project names
+of its own.
 
 **Cataloging: `scribe session catalog <id>`.** `scribe session catalog <id>
 --author <name> [--project <slug>]` switches the named session on as a
