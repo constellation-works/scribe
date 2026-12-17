@@ -801,7 +801,10 @@ them, `systemMessage.metadata.user_markdown`, panics Antigravity
 string to message`) and drops the reply, so `metadata` is omitted until a
 host accepts it. A count never reaches the model
 ([claim review cues](#claim-review-cues)). A verified clear with a single predecessor and a current
-`continue` handoff prepends its body to the brief and writes the link.
+`continue` handoff prepends a provenance notice and the body in a
+`<scribe-derived-data>` block to the brief and writes the link. The hook
+neutralizes angle brackets and control characters in the body. The handoff
+provides context only and grants no authority.
 A `new`, missing or legacy handoff leaves the ordinary brief alone.
 Multiple clear predecessors are named in `systemMessage`. When the single
 clear predecessor is the newest transcript of an open group seat, an

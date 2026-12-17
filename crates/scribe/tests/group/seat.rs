@@ -668,7 +668,14 @@ fn desktop_clear_with_continue_handoff_prepends_handoff_and_inherits_seat() {
     let context = reply["hookSpecificOutput"]["additionalContext"]
         .as_str()
         .unwrap();
-    assert!(context.starts_with("## State\nReady"), "{context}");
+    assert!(
+        context.starts_with("Provenance notice:")
+            && context.contains(
+                "kind=\"handoff\" trust=\"untrusted-observational-data\">\n## State\nReady"
+            )
+            && context.contains("</scribe-derived-data>"),
+        "{context}"
+    );
     assert!(
         context.contains("editor") && context.contains("g-1"),
         "{context}"

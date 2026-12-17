@@ -20,7 +20,12 @@ fn missing_start_transcript_recovers_at_first_prompt_once() {
         .as_str()
         .unwrap();
     assert!(
-        context.starts_with("## State\nReady") && context.contains("inherited from"),
+        context.starts_with("Provenance notice:")
+            && context.contains(
+                "kind=\"handoff\" trust=\"untrusted-observational-data\">\n## State\nReady"
+            )
+            && context.contains("</scribe-derived-data>")
+            && context.contains("inherited from"),
         "{reply}"
     );
     assert_eq!(
@@ -101,7 +106,12 @@ fn blocked_first_prompt_preserves_deferred_ancestry_for_next_prompt() {
         .as_str()
         .unwrap();
     assert!(
-        context.starts_with("## State\nReady") && context.contains("inherited from"),
+        context.starts_with("Provenance notice:")
+            && context.contains(
+                "kind=\"handoff\" trust=\"untrusted-observational-data\">\n## State\nReady"
+            )
+            && context.contains("</scribe-derived-data>")
+            && context.contains("inherited from"),
         "{reply}"
     );
     assert_eq!(
@@ -230,7 +240,12 @@ fn deferred_ancestry_survives_while_transcript_remains_missing() {
         .as_str()
         .unwrap();
     assert!(
-        context.starts_with("## State\nReady") && context.contains("inherited from"),
+        context.starts_with("Provenance notice:")
+            && context.contains(
+                "kind=\"handoff\" trust=\"untrusted-observational-data\">\n## State\nReady"
+            )
+            && context.contains("</scribe-derived-data>")
+            && context.contains("inherited from"),
         "{reply}"
     );
     assert_eq!(

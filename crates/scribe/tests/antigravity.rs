@@ -301,6 +301,8 @@ fn successful_continue_injects_system_message_without_terminating() {
         "{reply}"
     );
 
+    assert!(injected_system(&reply).contains("kind=\"handoff\""));
+    assert!(injected_system(&reply).contains("</scribe-derived-data>"));
     let again = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 2));
     assert_eq!(again, json!({}));
 }

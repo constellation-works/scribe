@@ -639,7 +639,7 @@ fn neutralize_derived_block(text: &str) -> String {
 }
 
 /// Append a provenance-fenced derived observational data block.
-fn write_derived_block(out: &mut String, kind: &str, body: &str) {
+pub(crate) fn write_derived_block(out: &mut String, kind: &str, body: &str) {
     let body = neutralize_derived_block(body);
     let body = body.trim_end_matches('\n');
     out.push_str(&format!(
