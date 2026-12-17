@@ -2,7 +2,7 @@
 type: guide
 summary: Install the Claude Code package for scribe and see what its four hooks do.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-17
 reader: someone who uses Claude Code and wants scribe in it
 question: how do I install scribe for Claude Code, and what do its hooks do?
 ---
@@ -56,7 +56,7 @@ When nonzero, `SessionStart` tells you how many [proposals](marks.md#settle-a-pr
 
 In an interactive session, it also gives the agent the brief (`scribe brief`): memory, the selected project's most recently opened [group](groups.md) when one exists, `## Open items` across projects, and the last [sessions](sessions.md). Plain output omits `Last group` and JSON omits `last_group` when that project has no group. JSON adds `open_items` and every open claim grouped by tag.
 
-An open question in the selected project that links an open proposal (`--related proposal:p-<n>`) ends with a review cue: `Review p-<n> · scribe proposal show p-<n>` (or a comma-separated list with `scribe proposal show <id>` when several match). Settled proposals and missing targets produce no cue. Other claims stay off the brief and in `scribe proposal list`, and an open claim alone gives the agent nothing.
+An open question in the selected project that links an open proposal (`--related proposal:p-<n>`) ends with a review cue. With one linked proposal, it reads `Review p-7 · scribe proposal show p-7`. With several, it lists their IDs and ends with the literal `scribe proposal show ID`, for example `Review p-2, p-1 · scribe proposal show ID`; replace `ID` with one of the listed proposal identifiers to open that proposal. Settled proposals and missing targets produce no cue. Other claims stay off the brief and in `scribe proposal list`, and an open claim alone gives the agent nothing.
 
 ### UserPromptSubmit: markers and settling
 
