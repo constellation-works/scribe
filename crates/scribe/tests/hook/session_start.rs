@@ -55,6 +55,14 @@ fn session_start_skips_the_reminder_when_no_recent_session_matches() {
         "",
         "no cwd, no project to match"
     );
+    assert_eq!(
+        start_message(
+            &fx,
+            &start_payload(Some(std::path::Path::new(" \t ")), CURRENT),
+        ),
+        "",
+        "a blank cwd has no project to match"
+    );
 }
 
 #[cfg(unix)]
@@ -414,6 +422,10 @@ fn session_start_and_current_project_agree_on_checkout_paths() {
     let fx = Fixture::new();
     let spaced = fx.elsewhere("work/repo ");
     let ordinary = fx.elsewhere("work/repo");
+    let spaced_at = (time::OffsetDateTime::now_utc() - time::Duration::hours(1))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
+    let ordinary_at = now_rfc3339();
     for (cwd, config) in [
         (
             &spaced,
@@ -427,22 +439,8 @@ fn session_start_and_current_project_agree_on_checkout_paths() {
         std::fs::create_dir_all(cwd.join(".git")).unwrap();
         std::fs::write(cwd.join(".git/config"), config).unwrap();
     }
-    write_session(
-        &fx,
-        PREVIOUS,
-        "spaced",
-        "2026-11-16T10:00:00Z",
-        "2026-11-16T11:00:00Z",
-        true,
-    );
-    write_session(
-        &fx,
-        NEWER,
-        "ordinary",
-        "2026-11-17T10:00:00Z",
-        "2026-11-17T11:00:00Z",
-        true,
-    );
+    write_session(&fx, PREVIOUS, "spaced", &spaced_at, &spaced_at, true);
+    write_session(&fx, NEWER, "ordinary", &ordinary_at, &ordinary_at, true);
     for project in ["spaced", "ordinary"] {
         fx.check(
             Cli(&[
@@ -484,7 +482,43 @@ fn session_start_and_current_project_agree_on_checkout_paths() {
         let expected_pos = context.find(&format!(" · {expected} · ")).unwrap();
         let other_pos = context.find(&format!(" · {other} · ")).unwrap();
         assert!(expected_pos < other_pos, "{context}");
+
+        let message = start_message(&fx, &start_payload(Some(cwd), CURRENT));
+        let (expected_selector, other_selector) = if expected == "spaced" {
+            ("s-1", "s-2")
+        } else {
+            ("s-2", "s-1")
+        };
+        assert!(
+            message.contains(&continuation_line(expected_selector)),
+            "{message}"
+        );
+        assert!(
+            !message.contains(&continuation_line(other_selector)),
+            "{message}"
+        );
     }
+}
+
+#[test]
+fn session_start_does_not_suggest_a_sibling_checkout_predecessor() {
+    let fx = Fixture::new();
+    let spaced = fx.elsewhere("work/repo ");
+    let ordinary = fx.elsewhere("work/repo");
+    for (cwd, project) in [(&spaced, "spaced"), (&ordinary, "ordinary")] {
+        std::fs::create_dir_all(cwd.join(".git")).unwrap();
+        std::fs::write(
+            cwd.join(".git/config"),
+            format!("[remote \"origin\"]\n url = https://example.com/{project}.git\n"),
+        )
+        .unwrap();
+    }
+
+    let now = now_rfc3339();
+    write_session(&fx, PREVIOUS, "ordinary", &now, &now, true);
+
+    let message = start_message(&fx, &start_payload(Some(&spaced), CURRENT));
+    assert!(!message.contains("scribe: this may continue"), "{message}");
 }
 
 #[test]
