@@ -204,8 +204,7 @@ pub(crate) fn at_start<E: PortError>(
     cwd: Option<&str>,
 ) -> Option<String> {
     let project = cwd
-        .map(str::trim)
-        .filter(|cwd| !cwd.is_empty())
+        .filter(|cwd| !cwd.trim().is_empty())
         .map(|cwd| ctx.transcripts.project_of(Path::new(cwd)));
     let memory = memory_text(ctx);
     match build(

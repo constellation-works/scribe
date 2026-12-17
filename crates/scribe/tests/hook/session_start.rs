@@ -410,6 +410,84 @@ fn a_mention_or_an_agent_turn_is_never_cataloged() {
 }
 
 #[test]
+fn session_start_and_current_project_agree_on_checkout_paths() {
+    let fx = Fixture::new();
+    let spaced = fx.elsewhere("work/repo ");
+    let ordinary = fx.elsewhere("work/repo");
+    for (cwd, config) in [
+        (
+            &spaced,
+            "[remote \"origin\"]\n url = https://example.com/spaced.git\n",
+        ),
+        (
+            &ordinary,
+            "[remote \"z-first\"]\n url = https://example.com/ordinary.git\n[remote \"a-second\"]\n url = https://example.com/wrong.git\n",
+        ),
+    ] {
+        std::fs::create_dir_all(cwd.join(".git")).unwrap();
+        std::fs::write(cwd.join(".git/config"), config).unwrap();
+    }
+    write_session(
+        &fx,
+        PREVIOUS,
+        "spaced",
+        "2026-11-16T10:00:00Z",
+        "2026-11-16T11:00:00Z",
+        true,
+    );
+    write_session(
+        &fx,
+        NEWER,
+        "ordinary",
+        "2026-11-17T10:00:00Z",
+        "2026-11-17T11:00:00Z",
+        true,
+    );
+    for project in ["spaced", "ordinary"] {
+        fx.check(
+            Cli(&[
+                "entry",
+                "add",
+                "--tag",
+                "preferences",
+                "--project",
+                project,
+                "--author",
+                "agent",
+                project,
+            ]),
+            Success,
+        );
+    }
+    for (cwd, expected, other) in [
+        (&spaced, "spaced", "ordinary"),
+        (&ordinary, "ordinary", "spaced"),
+    ] {
+        let mut cmd = fx.cmd(&[
+            "entry",
+            "list",
+            "--tag",
+            "preferences",
+            "--current-project",
+            "--json",
+        ]);
+        cmd.current_dir(cwd);
+        let out = fx.check(support::command::Input::Prepared(&mut cmd), Success);
+        let listed: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let entries = listed["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 1, "{listed}");
+        assert_eq!(entries[0]["project"], expected);
+        let started = start_from(&fx, "cli", &start_payload(Some(cwd), CURRENT));
+        let context = started["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap();
+        let expected_pos = context.find(&format!(" · {expected} · ")).unwrap();
+        let other_pos = context.find(&format!(" · {other} · ")).unwrap();
+        assert!(expected_pos < other_pos, "{context}");
+    }
+}
+
+#[test]
 fn session_start_gives_an_interactive_agent_the_brief() {
     let fx = Fixture::new();
     let cwd = project_cwd(&fx);
