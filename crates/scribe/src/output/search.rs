@@ -28,6 +28,8 @@ pub(crate) struct HitPayload {
     pub(crate) segment: Option<u32>,
     /// A stored message's provider id; `null` for any other kind.
     pub(crate) message: Option<String>,
+    /// Other matching segments in the same session.
+    pub(crate) other_matching_segments: usize,
     /// The BM25 score times the unit's weight, to three decimals.
     pub(crate) score: serde_json::Number,
     /// Share of distinct searchable query tokens covered by this unit.
@@ -60,6 +62,7 @@ impl From<&scribe_core::search::Hit> for HitPayload {
             id: hit.id.clone(),
             segment: hit.segment,
             message: hit.message.clone(),
+            other_matching_segments: hit.other_matching_segments,
             score: serde_json::Number::from_f64(hit.score)
                 .unwrap_or_else(|| serde_json::Number::from(0)),
             term_coverage: serde_json::Number::from_f64(hit.term_coverage)
@@ -132,7 +135,15 @@ fn hit_row(payload: &HitPayload, mode: Mode, now: OffsetDateTime, shorts: &Short
         Cell::plain(payload.kind),
         Cell::plain(format!("{:.3}", payload.score.as_f64().unwrap_or_default())),
         Cell::plain(list_timestamp(payload.updated, mode, now)),
-        Cell::plain(one_line(&payload.title)),
+        Cell::plain(if payload.kind == "session" {
+            format!(
+                "{} (+{} matching segments)",
+                one_line(&payload.title),
+                payload.other_matching_segments
+            )
+        } else {
+            one_line(&payload.title)
+        }),
         Cell::plain(one_line(&payload.snippet)),
     ]
 }

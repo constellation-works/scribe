@@ -190,6 +190,34 @@ fn search_ranks_the_store_reads_only_and_calls_nothing() {
 }
 
 #[test]
+fn search_collapses_sessions_before_the_limit_and_reports_segment_count() {
+    let fx = Fixture::seeded();
+    support::sql(
+        &fx.root(),
+        &format!(
+            r#"
+        UPDATE sessions SET title = 'quartz', summary = 'quartz', goals = '', next = ''
+          WHERE provider_session = '{SESSION}';
+        UPDATE segments SET heading = 'quartz', text = 'quartz quartz quartz'
+          WHERE session = (SELECT id FROM sessions WHERE provider_session = '{SESSION}');
+    "#
+        ),
+    );
+    let found = ok_json(
+        &fx,
+        &["search", "quartz", "--kind", "session", "--limit", "1"],
+    );
+    assert_eq!(found["total"], 1, "{found}");
+    let hit = &found["hits"][0];
+    assert!(
+        hit["other_matching_segments"].as_u64().unwrap() >= 1,
+        "{found}"
+    );
+    let out = fx.check(&["search", "quartz", "--kind", "session"], Success);
+    assert!(text(&out.stdout).contains("matching segments"));
+}
+
+#[test]
 fn search_reports_query_coverage_and_weak_matches() {
     let fx = Fixture::seeded();
     for (terms, weak, coverage) in [

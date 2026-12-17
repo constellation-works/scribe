@@ -47,6 +47,9 @@ const LEAD_CHARS: usize = 60;
 /// Entries are the user's explicit words, so they outrank summaries (§6.2).
 const ENTRY_WEIGHT: f64 = 1.5;
 
+/// Session summaries carry less weight than equally matching entries.
+const SESSION_WEIGHT: f64 = 0.5;
+
 /// An entry in a tag the question names ranks higher again.
 const TAG_BOOST: f64 = 1.5;
 
@@ -109,6 +112,8 @@ pub struct Hit {
     pub segment: Option<u32>,
     /// The provider's message id, for a stored message.
     pub message: Option<String>,
+    /// Other matching segments in this session, after filtering.
+    pub other_matching_segments: usize,
     /// The BM25 score times the unit's weight, to three decimals.
     pub score: f64,
     /// Share of distinct searchable query tokens present in the ranked unit.
@@ -267,11 +272,28 @@ pub fn search(query: &SearchQuery, corpus: Corpus<'_>) -> Result<Found, SearchEr
         hidden_records(&ranked)
     };
     ranked.retain(|(_, doc)| query.include_hidden || !doc.hidden);
+    let mut segment_counts = BTreeMap::new();
+    for (_, doc) in &ranked {
+        if matches!(doc.origin, Origin::Segment(..)) {
+            *segment_counts.entry(doc.record.clone()).or_insert(0_usize) += 1;
+        }
+    }
+    let mut seen_sessions = BTreeSet::new();
+    ranked.retain(|(_, doc)| match doc.origin {
+        Origin::Entry(_) => true,
+        Origin::Header(_) | Origin::Segment(..) => seen_sessions.insert(doc.record.clone()),
+    });
     let total = ranked.len();
     let hits = ranked
         .iter()
         .take(query.limit.get())
-        .filter_map(|(score, doc)| hit(*score, doc, corpus, &wanted))
+        .filter_map(|(score, doc)| {
+            let mut result = hit(*score, doc, corpus, &wanted)?;
+            let segments = segment_counts.get(&doc.record).copied().unwrap_or(0);
+            result.other_matching_segments =
+                segments.saturating_sub(usize::from(result.segment.is_some()));
+            Some(result)
+        })
         .collect();
     Ok(Found {
         hits,
@@ -339,6 +361,7 @@ pub fn messages(
             id: matched.session.to_string(),
             segment: None,
             message: Some(matched.message.clone()),
+            other_matching_segments: 0,
             score: (matched.score * 1000.0).round() / 1000.0,
             term_coverage: coverage(&wanted, &tokens(&matched.text), true),
             title: format!(
@@ -487,6 +510,7 @@ fn hit(score: f64, doc: &Doc, corpus: Corpus<'_>, wanted: &BTreeSet<String>) -> 
                 id: entry.id.to_string(),
                 segment: None,
                 message: None,
+                other_matching_segments: 0,
                 score,
                 term_coverage: coverage(wanted, &doc.tokens, false),
                 title: if let Some(decision) = &entry.decision {
@@ -526,6 +550,7 @@ fn hit(score: f64, doc: &Doc, corpus: Corpus<'_>, wanted: &BTreeSet<String>) -> 
                 id: record.id.to_string(),
                 segment: None,
                 message: None,
+                other_matching_segments: 0,
                 score,
                 term_coverage: coverage(wanted, &doc.tokens, false),
                 title: record.title.clone(),
@@ -555,6 +580,7 @@ fn hit(score: f64, doc: &Doc, corpus: Corpus<'_>, wanted: &BTreeSet<String>) -> 
                 id: record.id.to_string(),
                 segment: Some(other_segment.number.get()),
                 message: None,
+                other_matching_segments: 0,
                 score,
                 term_coverage: coverage(wanted, &doc.tokens, false),
                 title: other_segment.heading.clone(),
@@ -702,7 +728,7 @@ pub(crate) fn store_docs(
                     "{} {} {} {}",
                     record.title, record.summary, record.goals, record.next
                 )),
-                weight: 1.0,
+                weight: SESSION_WEIGHT,
                 order: 1,
                 at: record.updated,
                 hidden: !record.active,
@@ -717,7 +743,7 @@ pub(crate) fn store_docs(
                 record: key.clone(),
                 item: segment_item(record, segment),
                 tokens: tokens(&format!("{} {}", segment.heading, segment.text)),
-                weight: 1.0,
+                weight: SESSION_WEIGHT,
                 order: 1,
                 at: segment.to,
                 hidden: !record.active,
