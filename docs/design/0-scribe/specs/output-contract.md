@@ -435,8 +435,10 @@ for config tags, even though a store tag is also routable.
 header or a message, `session:<id>#<n>` for a segment; *(S7)* a discussion
 slug), `id` (the entry's or session's id), `segment` (integer or `null`),
 (phase 4) `message` (a stored message's provider id, `null` for any other
-kind), `score` (a
-number, three decimals), `term_coverage` (number from 0 to 1, the fraction of
+kind), `other_matching_segments` (integer, the number of other matching
+segments in the same session after filtering; zero for other kinds and
+excluding the selected segment), `score` (a number, three decimals),
+`term_coverage` (number from 0 to 1, the fraction of
 distinct searchable query tokens present in the full ranked unit; message
 prefix coverage approximates FTS5), `title` (a session's title, a segment's heading,
 or for an entry `<id> (<tag>)`), `snippet` (see below: one fragment of up to 240 characters on one
@@ -476,7 +478,8 @@ suffix is metadata, not a third fragment):
 
 ```json
 {"hits": [{"kind": "entry", "cite": "preferences-2", "id": "preferences-2",
-  "segment": null, "message": null, "score": 8.216, "term_coverage": 1.0,
+  "segment": null, "message": null, "other_matching_segments": 0,
+  "score": 8.216, "term_coverage": 1.0,
   "title": "preferences-2 (preferences)",
   "snippet": "scribe's statement of the user's turn: The user prefers that session records keep the whole session's history in an append-only log rather than one rewritten outcome. | The user's words: \"ok that makes sense. then let's keep the whole history in an append-only log, not one rewritten outcome.\" | approved by opus on your instruction \"approve p-5, that is how session records should work\" (9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c03, 2026-11-15)",
   "project": "constellation-works/scribe", "topics": [],
