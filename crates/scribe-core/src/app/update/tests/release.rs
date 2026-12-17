@@ -155,6 +155,55 @@ fn checksum_for_asset_rejects_a_second_row_for_the_asset() {
 }
 
 #[test]
+fn checksum_for_asset_reads_an_unterminated_last_row() {
+    let first = "a".repeat(64);
+    let second = "b".repeat(64);
+    let sole = format!("{first}  scribe-y");
+    assert_eq!(
+        checksum_for_asset(sole.as_bytes(), "scribe-y"),
+        Ok(first.clone())
+    );
+    let duplicate = format!("{first}  scribe-y\n{second}  scribe-y");
+    let error = checksum_for_asset(duplicate.as_bytes(), "scribe-y")
+        .err()
+        .unwrap_or_else(|| panic!("accepted {duplicate:?}"));
+    assert!(error.contains("more than one checksum"), "{error}");
+}
+
+#[test]
+fn checksum_for_asset_refuses_a_list_with_a_carriage_return() {
+    let digest = "a".repeat(64);
+    // `install.sh` cannot split on a carriage return, so neither verifier
+    // accepts one: a CRLF list, a lone `\r` row and a bare `\r` all refuse.
+    for list in [
+        format!("{digest}  scribe-y\r\n"),
+        format!("{digest}  scribe-y\r\n{digest}  scribe-y\r\n"),
+        format!("{digest}  scribe-y\n{digest}  scribe-y\r"),
+        format!("{digest}  scribe-y\n\r\n"),
+    ] {
+        let error = checksum_for_asset(list.as_bytes(), "scribe-y")
+            .err()
+            .unwrap_or_else(|| panic!("accepted {list:?}"));
+        assert!(error.contains("carriage return"), "{error}");
+    }
+}
+
+#[test]
+fn checksum_for_asset_splits_fields_on_spaces_and_tabs_only() {
+    let digest = "a".repeat(64);
+    let tabbed = format!("{digest}\tscribe-y\n");
+    assert_eq!(
+        checksum_for_asset(tabbed.as_bytes(), "scribe-y"),
+        Ok(digest.clone())
+    );
+    // A no-break space is part of the name, as it is for the shell `read`.
+    let nbsp = format!("{digest}\u{a0}scribe-y\n");
+    assert!(checksum_for_asset(nbsp.as_bytes(), "scribe-y").is_err());
+    let suffixed = format!("{digest}  scribe-y\u{a0}\n");
+    assert!(checksum_for_asset(suffixed.as_bytes(), "scribe-y").is_err());
+}
+
+#[test]
 fn a_signature_verifies_only_over_its_own_list_and_key() {
     let manifest = b"abc  scribe-x\n";
     let signature = sign_checksums(manifest);

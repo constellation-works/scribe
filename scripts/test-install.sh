@@ -349,6 +349,43 @@ for duplicate in \
   grep -F 'more than one checksum' "$fixture/duplicate-error"
   cmp "$artifact" "$installed"
 done
+
+# The same duplicate as an unterminated last row must be refused too, and a
+# signed list in CRLF form is refused whole, so install.sh and `scribe update`
+# agree on it. An unterminated sole row still installs.
+sign_checksums() {
+  openssl dgst -sha256 -sign "$fixture/signing-private.pem" \
+    -out "$fixture/assets/scribe-checksums.txt.sig" \
+    "$fixture/assets/scribe-checksums.txt"
+}
+{
+  cat "$fixture/saved-checksums"
+  printf '%s  %s' "$(printf '%064d' 0)" "$asset"
+} >"$fixture/assets/scribe-checksums.txt"
+sign_checksums
+if sh install.sh "$version" >"$fixture/duplicate-error" 2>&1; then
+  printf 'Installer accepted an unterminated duplicate checksum row\n' >&2
+  exit 1
+fi
+grep -F 'more than one checksum' "$fixture/duplicate-error"
+cmp "$artifact" "$installed"
+printf '%s  %s' "$real_digest" "$asset" >"$fixture/assets/scribe-checksums.txt"
+sign_checksums
+sh install.sh "$version" >/dev/null
+cmp "$artifact" "$installed"
+for crlf_list in \
+  "$(printf '%s  %s\r\n' "$real_digest" "$asset")" \
+  "$(printf '%s  %s\r\n%s  %s\r\n' "$real_digest" "$asset" "$real_digest" "$asset")"; do
+  printf '%s\n' "$crlf_list" >"$fixture/assets/scribe-checksums.txt"
+  sign_checksums
+  if sh install.sh "$version" >"$fixture/crlf-error" 2>&1; then
+    printf 'Installer accepted a CRLF checksum list\n' >&2
+    exit 1
+  fi
+  grep -F 'carriage return' "$fixture/crlf-error"
+  cmp "$artifact" "$installed"
+done
+
 cp "$fixture/saved-checksums" "$fixture/assets/scribe-checksums.txt"
 cp "$fixture/saved-signature" "$fixture/assets/scribe-checksums.txt.sig"
 sh install.sh "$version" >/dev/null

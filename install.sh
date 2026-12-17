@@ -111,7 +111,16 @@ openssl dgst -sha256 -verify "$signing_pub" \
   "$scratch/scribe-checksums.txt" >/dev/null 2>&1 ||
   fail "release checksum signature verification failed for scribe-checksums.txt"
 expected=
-while read -r entry_digest entry_name entry_extra; do
+carriage_return=$(printf '\r')
+# `read` fails on a final line without a newline but still fills the fields;
+# `scribe update` reads that line too. Both refuse a carriage return, so a
+# CRLF list gets one verdict from both verifiers.
+while read -r entry_digest entry_name entry_extra || [ -n "$entry_digest" ]; do
+  case "$entry_digest$entry_name$entry_extra" in
+    *"$carriage_return"*)
+      fail "scribe-checksums.txt holds a carriage return"
+      ;;
+  esac
   [ -n "$entry_digest" ] || continue
   entry_clean=${entry_name#\*}
   entry_clean=${entry_clean#./}
