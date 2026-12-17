@@ -818,7 +818,7 @@ Format 17 adds `removal_instruction` (`{session, message, at, quote}` or
 `null`): the checked instruction that retired or forgot the entry, its quote
 redacted, `null` once forgotten. `instruction` is from format 18 only the
 instruction `approved_by` approved on: an `instruction` without `approved_by`,
-a `removal_instruction` on an entry that is not `retired` or `forgotten`, and
+a `removal_instruction` on an entry that is not `retired`, `superseded` or `forgotten`, and
 a blank `message` or quote in either are `store_corrupt`. The step 17→18
 moves a format-13 to format-17 entry's `instruction` to `removal_instruction`
 when it has no `approved_by`; through format 17 a retirement on instruction

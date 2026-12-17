@@ -602,3 +602,131 @@ fn a_single_write_stays_audited_when_post_commit_archive_cleanup_fails() {
 include!("agent_write/proposal.rs");
 
 include!("agent_write/authorship_and_finding.rs");
+
+#[test]
+fn supersede_links_agent_entries_and_refuses_bad_replacements() {
+    for retire_first in [false, true] {
+        let fx = Fixture::new();
+        for content in [
+            "The old distinctive policy",
+            "The revised distinctive policy",
+        ] {
+            fx.check(
+                &["add", "--tag", "pref", "--author", "opus", content],
+                Success,
+            );
+        }
+        if retire_first {
+            fx.check(
+                &[
+                    "retire",
+                    "preferences-1",
+                    "--author",
+                    "opus",
+                    "--reason",
+                    "old",
+                ],
+                Success,
+            );
+        }
+        let out = fx.check(
+            &[
+                "supersede",
+                "preferences-1",
+                "--by",
+                "preferences-2",
+                "--author",
+                "opus",
+                "--reason",
+                "revised",
+                "--json",
+            ],
+            Success,
+        );
+        let entry = json(&out.stdout);
+        assert_eq!(entry["status"], "superseded");
+        assert_eq!(entry["superseded_by"], "preferences-2");
+        assert!(support::audit_text(&fx.root()).contains("entry supersede"));
+        let active = json(
+            &fx.check(&["list", "--status", "active", "--json"], Success)
+                .stdout,
+        );
+        assert!(!active.to_string().contains("preferences-1"));
+        let search = fx.check(Cli(&["search", "distinctive", "--json"]), Success);
+        assert!(!text(&search.stdout).contains("preferences-1"));
+        let same = fx.check(
+            &[
+                "supersede",
+                "preferences-2",
+                "--by",
+                "preferences-2",
+                "--author",
+                "opus",
+                "--reason",
+                "same",
+            ],
+            Code(1),
+        );
+        assert!(text(&same.stderr).contains("must differ"));
+        let inactive = fx.check(
+            &[
+                "supersede",
+                "preferences-2",
+                "--by",
+                "preferences-1",
+                "--author",
+                "opus",
+                "--reason",
+                "inactive",
+            ],
+            Code(1),
+        );
+        assert!(text(&inactive.stderr).contains("must be active"));
+    }
+}
+
+#[test]
+fn supersede_user_entry_opens_a_proposal() {
+    let fx = Fixture::seeded();
+    let config = fx.root().join("config.toml");
+    let config_text = std::fs::read_to_string(&config)
+        .unwrap()
+        .replace("env = [\"GITHUB_TOKEN\"]", "env = []");
+    std::fs::write(config, config_text).unwrap();
+    let before = support::exported(&fx.root(), "entries/decisions/decisions-2.md").unwrap();
+    fx.check(
+        &[
+            "add",
+            "--tag",
+            "pref",
+            "--author",
+            "opus",
+            "replacement policy",
+        ],
+        Success,
+    );
+    let proposal = json(
+        &fx.check(
+            &[
+                "supersede",
+                "decisions-2",
+                "--by",
+                "preferences-1",
+                "--author",
+                "opus",
+                "--reason",
+                "replaced",
+                "--json",
+            ],
+            Success,
+        )
+        .stdout,
+    );
+    assert_eq!(proposal["kind"], "supersedes");
+    assert_eq!(proposal["older"], "decisions-2");
+    assert_eq!(proposal["newer"], "preferences-1");
+    assert_eq!(
+        support::exported(&fx.root(), "entries/decisions/decisions-2.md").unwrap(),
+        before
+    );
+}

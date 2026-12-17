@@ -1,0 +1,21 @@
+Supersede an entry with an existing replacement
+
+Usage: scribe entry supersede [OPTIONS] --by <BY> --author <AUTHOR> --reason <REASON> <ID>
+
+Arguments:
+  <ID>  Older entry id or unique prefix
+
+Options:
+      --by <BY>              Active replacement entry id or unique prefix
+      --author <AUTHOR>      Agent name
+      --reason <REASON>      Why the entry is superseded
+      --session <ID>         The session you run in, whose transcript holds the user's instruction (an id or a unique prefix of it); requires --instruction
+      --instruction <WORDS>  The user's instruction, word for word from one of their last three typed turns of --session within 30 minutes, naming the id (or answering your reply that names it) and the act; requires --session
+  -h, --help                 Print help
+  -V, --version              Print version
+
+Global options:
+      --provider <PROVIDER>  Transcript provider for hooks, discovery and catalog; antigravity is transcript-only [default: claude-code; allowed: claude-code, codex, antigravity]
+      --root <DIR>           Data directory [default: $SCRIBE_ROOT, else ~/.scribe]
+      --format <FORMAT>      Output format; auto is a table on a terminal, tab-separated lines otherwise, and json is one JSON document [default: $SCRIBE_FORMAT, else auto] [possible values: auto, table, json]
+      --json                 Shorthand for --format json

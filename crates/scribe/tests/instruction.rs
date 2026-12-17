@@ -659,3 +659,30 @@ fn an_instruction_does_not_let_entry_update_change_daniels_content() {
 include!("instruction/approval.rs");
 
 include!("instruction/session_resolution.rs");
+
+#[test]
+fn instructed_supersede_user_entry_requires_both_entries() {
+    let fx = Fixture::seeded();
+    let words = "replace preferences-1 with decisions-2";
+    claude(&fx, Some("cli"), &[("u-1", "user", words, 1)]);
+    let args = [
+        "entry",
+        "supersede",
+        "preferences-1",
+        "--by",
+        "decisions-2",
+        "--author",
+        "opus",
+        "--reason",
+        "requested",
+        "--session",
+        SESSION,
+        "--instruction",
+        words,
+        "--json",
+    ];
+    let result: Value = serde_json::from_slice(&fx.check(&args, Success).stdout).unwrap();
+    assert_eq!(result["status"], "superseded");
+    assert_eq!(result["superseded_by"], "decisions-2");
+    assert_eq!(result["removal_instruction"]["quote"], words);
+}

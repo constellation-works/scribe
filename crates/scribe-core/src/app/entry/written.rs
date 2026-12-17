@@ -54,7 +54,7 @@ pub struct EntryWritten {
     pub notices: Vec<String>,
 }
 
-pub(super) fn written<E>(
+pub(crate) fn written<E>(
     ctx: &Ctx<'_, E>,
     entry: Entry,
     changed: bool,

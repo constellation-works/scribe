@@ -39,15 +39,7 @@ pub(super) fn output(
     ctx: &Context,
 ) -> Output {
     match outcome {
-        Outcome::Written(written) => {
-            let written = *written;
-            let payload = EntryPayload::from(&written.entry).with_action(written.action.as_ref());
-            let mut output = Output::written(Record::Entry(Box::new(payload)), written.changed);
-            if let Output::Written { notices, .. } = &mut output {
-                notices.extend(written.notices);
-            }
-            output
-        }
+        Outcome::Written(written) => written_output(*written),
         Outcome::Shown(shown) => {
             let shown = *shown;
             let actions = Actions(shown.actions);
@@ -146,4 +138,17 @@ fn criteria_with_related(filter: &EntryFilter, related: &[scribe_core::Related])
         criteria.push(format!("--state {state}"));
     }
     criteria
+}
+
+pub(super) fn written(written: entry::EntryWritten) -> Output {
+    written_output(written)
+}
+
+fn written_output(written: entry::EntryWritten) -> Output {
+    let payload = EntryPayload::from(&written.entry).with_action(written.action.as_ref());
+    let mut output = Output::written(Record::Entry(Box::new(payload)), written.changed);
+    if let Output::Written { notices, .. } = &mut output {
+        notices.extend(written.notices);
+    }
+    output
 }

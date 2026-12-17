@@ -235,7 +235,7 @@ No tool is advertised over MCP. Agents with a shell use the CLI, and one skill t
 | Records by metadata | `entry list` and `session list` with `--since <date>`, `--until <date>`, `--status <status>`, repeated `--topic <t>` (every one must match) and repeated `--related <kind:target>` (any may match); `entry list` also `--author <name>` and `--author-kind user\|agent\|scribe`; `session list` also `--include-inactive`; `proposal list` with `--state`, `--since`, `--until`, `--entry <id>` and `--author-kind user\|agent\|scribe` | none |
 | One record | `entry show <id>`, `session show <id> [--log] [--segment <n>]`; `session show session:<id>#<n>` shows one segment | none |
 | Record a note | `scribe entry add --tag <tag> --author <name> [--topic <t>]… [--related <r>]… [--project <p>] <content>` | none |
-| Change a note | `scribe entry update <id> --author <name> [--content <text>] [--add-topic <t>]… [--remove-topic <t>]… [--add-related <r>]… [--remove-related <r>]…`; `scribe entry retire <id> --author <name> --reason <text>` | none |
+| Change a note | `scribe entry update <id> --author <name> [--content <text>] [--add-topic <t>]… [--remove-topic <t>]… [--add-related <r>]… [--remove-related <r>]…`; `scribe entry retire <id> --author <name> --reason <text>`; `scribe entry supersede <older> --by <newer> --author <name> --reason <text>` | none |
 | A tag | `scribe tag add <name> --author <name> --description <text> [--alias <a>]… [--stale-after-days <n>]`; `scribe tag update <name> --author <name> [--description <text>] [--add-alias <a>]… [--remove-alias <a>]… [--stale-after-days <n>]` | none |
 | A proposal | `scribe proposal add --kind supersedes\|stale --older <id> [--newer <id>] --reason <text> --author <name>`; `scribe proposal update <p-id> --author <name> --reason <text>`; `scribe proposal settle <p-id> --approve\|--reject --author <name> [--reason <text>]` | none |
 | A session's relevance | `scribe session deactivate <id> --author <name> --reason <text> [--cite <ref>]`; `scribe session activate <id> --author <name> [--pin\|--unpin] [--reason <text>]` ([§5.7](#57-active-and-inactive-sessions)) | none |
@@ -3565,6 +3565,8 @@ Not built until seen:
   occurrences or compaction of old ones.
 
 ## 12. Settling and deleting on Daniel's instruction (proposed)
+
+`entry supersede` links an active agent entry, or an agent-retired entry, to a distinct active replacement. It sets `superseded` and `superseded_by`, retaining the reason and auditing the change. A checked instruction is recorded in `removal_instruction`. For a user entry it opens a supersedes proposal unless a checked `--session` and `--instruction` name the act and both entries; then it applies the link directly. Superseded entries leave active listings and default search.
 
 [ORB-26204] records the proposal of 2026-11-21. The built notes below
 record the implementation. The plan sequenced the work after

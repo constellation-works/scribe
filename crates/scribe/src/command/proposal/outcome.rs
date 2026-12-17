@@ -8,6 +8,11 @@ use crate::output::{Output, ProposalPayload, Record, Records};
 /// The output of `outcome`; a list echoes `dates` as criteria.
 pub(super) fn output(outcome: Outcome, dates: Option<&DateArgs>, ctx: &Context) -> Output {
     match outcome {
+        Outcome::EntryWritten(written) => {
+            let payload = crate::output::EntryPayload::from(&written.entry)
+                .with_action(written.action.as_ref());
+            Output::written(Record::Entry(Box::new(payload)), written.changed)
+        }
         Outcome::Listed { filter, proposals } => list(&filter, &proposals, dates, ctx),
         Outcome::Shown(proposal) => Output::Show {
             record: Record::Proposal(Box::new(ProposalPayload::from(&*proposal))),

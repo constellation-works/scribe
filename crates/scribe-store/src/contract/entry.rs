@@ -471,10 +471,10 @@ pub struct Entry {
     /// otherwise.
     #[serde(deserialize_with = "nullable")]
     pub instruction: Option<Instruction>,
-    /// The checked instruction that retired or forgot this entry (format
+    /// The checked instruction that retired, superseded or forgot this entry (format
     /// 16), kept apart from the approval's `instruction` so a removal never
     /// reads as evidence for an approval; `null` for an active entry and for
-    /// one retired or forgotten without his instruction.
+    /// one retired, superseded or forgotten without his instruction.
     #[serde(deserialize_with = "nullable")]
     pub removal_instruction: Option<Instruction>,
     /// Whose words `content` is when it is a statement of a quoted turn:

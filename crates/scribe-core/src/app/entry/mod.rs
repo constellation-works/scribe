@@ -23,7 +23,7 @@ mod tests;
 mod update;
 mod verb;
 mod verify;
-mod written;
+pub(crate) mod written;
 
 use crate::composition::{Context, execute};
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};

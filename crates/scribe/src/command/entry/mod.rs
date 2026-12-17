@@ -10,6 +10,7 @@ mod pickup;
 mod record;
 mod retire;
 mod show;
+mod supersede;
 mod update;
 
 use clap::Subcommand;
@@ -54,6 +55,8 @@ pub(crate) enum EntryCommand {
     /// Retires an agent note, or the user's entry on their instruction.
     #[command(after_help = retire::RETIRE_EXAMPLES)]
     Retire(RetireArgs),
+    /// Supersede an entry with an existing replacement
+    Supersede(supersede::SupersedeArgs),
     /// Forget an entry for good on the user's instruction
     ///
     /// Blanks the entry's text and keeps its id.
@@ -100,6 +103,7 @@ pub(super) fn run(command: EntryCommand, ctx: &Context) -> Result<Output, CliErr
         EntryCommand::Add(args) => add::run(args, ctx),
         EntryCommand::Update(args) => update::run(args, ctx),
         EntryCommand::Retire(args) => retire::run(args, ctx),
+        EntryCommand::Supersede(args) => supersede::run(args, ctx),
         EntryCommand::Forget(args) => forget::run(args, ctx),
         EntryCommand::List(args) => list::run(args, ctx),
         EntryCommand::Show(args) => show::run(args, ctx),

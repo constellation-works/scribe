@@ -154,8 +154,14 @@ fn same_subject(proposal: &Proposal, draft: &Draft) -> bool {
 /// that replaced it.
 #[must_use]
 pub fn approved_status(proposal: &Proposal) -> (EntryStatus, Option<EntryId>) {
-    match proposal.kind {
-        ProposalKind::Supersedes => (EntryStatus::Superseded, proposal.newer.clone()),
+    status_for(proposal.kind, proposal.newer.clone())
+}
+
+/// The entry effect of a proposal kind and replacement.
+#[must_use]
+pub fn status_for(kind: ProposalKind, newer: Option<EntryId>) -> (EntryStatus, Option<EntryId>) {
+    match kind {
+        ProposalKind::Supersedes => (EntryStatus::Superseded, newer),
         ProposalKind::Stale => (EntryStatus::Retired, None),
         ProposalKind::Candidate => (EntryStatus::Active, None),
     }

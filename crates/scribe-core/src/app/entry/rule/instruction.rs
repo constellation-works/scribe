@@ -61,6 +61,8 @@ pub enum Act {
     Reject,
     /// `entry retire`.
     Retire,
+    /// `entry supersede`.
+    Supersede,
     /// `entry forget`.
     Forget,
 }
@@ -73,6 +75,7 @@ impl Act {
             Self::Approve => "approve",
             Self::Reject => "reject",
             Self::Retire => "retire",
+            Self::Supersede => "supersede",
             Self::Forget => "forget",
         }
     }
@@ -86,6 +89,7 @@ impl Act {
             Self::Approve => &["approve", "accept", "keep"],
             Self::Reject => &["reject", "decline", "drop", "discard", "delete", "remove"],
             Self::Retire => &["retire", "delete", "remove", "hide", "drop"],
+            Self::Supersede => &["supersede", "replace"],
             Self::Forget => &["forget", "erase", "purge", "permanently", "for good"],
         }
     }

@@ -117,12 +117,14 @@ pub(crate) fn validate_entry(
     if entry.removal_instruction.is_some()
         && !matches!(
             entry.status,
-            crate::EntryStatus::Retired | crate::EntryStatus::Forgotten
+            crate::EntryStatus::Retired
+                | crate::EntryStatus::Forgotten
+                | crate::EntryStatus::Superseded
         )
     {
         return Err(shape(
             path,
-            "entry removal_instruction requires a retired or forgotten entry",
+            "entry removal_instruction requires a retired, superseded or forgotten entry",
         ));
     }
     for (key, inst) in [
