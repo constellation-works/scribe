@@ -1522,3 +1522,25 @@ fn an_uncrewed_provider_counts_only_its_due_sessions_as_remaining() {
     let waiting = tool(&fixture, &config, "session-pass-prepare", json!({}));
     assert_eq!(waiting["cursor"]["remaining"], 1, "{waiting}");
 }
+
+#[test]
+fn uncrewed_tail_scan_rotates_without_displacing_crewed_work() {
+    const CLAUDE: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    let fixture = Fixture::new();
+    small_windows(&fixture);
+    for index in 0..65 {
+        let id = format!("{index:08x}-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+        history(&fixture, &id, "s", usize::from(index == 64));
+        support::set_switch(&fixture.root(), &id, "due", "0");
+    }
+    claude_said(&fixture, CLAUDE, "Decision 0: keep widget-0 compact.");
+    support::set_switch(&fixture.root(), CLAUDE, "due", "0");
+    let mut config = bound(&fixture);
+    config["session_codex_crew"] = json!("");
+    for expected in [0, 1, 1] {
+        let prepare = tool(&fixture, &config, "session-pass-prepare", json!({}));
+        assert_eq!(prepare["basis"]["session_id"], CLAUDE, "{prepare}");
+        assert_eq!(prepare["session_distill_crew"], "haiku", "{prepare}");
+        assert_eq!(prepare["cursor"]["remaining"], expected, "{prepare}");
+    }
+}

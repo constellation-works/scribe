@@ -210,6 +210,15 @@ impl<A: Access> Sessions<'_, A> {
         row::read_pass_scan(self.read_context())
     }
 
+    /// Last session number checked in a capped uncrewed catch-up scan.
+    ///
+    /// # Errors
+    ///
+    /// The store's read errors.
+    pub fn pass_waiting_scan_after(&self) -> Result<Option<NonZeroI64>> {
+        row::read_pass_waiting_scan(self.read_context())
+    }
+
     /// Each session's latest failed pass (schema 25); empty for an older
     /// database or a store with none. Reads only.
     ///

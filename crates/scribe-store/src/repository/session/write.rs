@@ -205,6 +205,26 @@ impl Sessions<'_, ReadWrite> {
         })
     }
 
+    /// Advance the uncrewed scan only if its position is still current.
+    ///
+    /// # Errors
+    ///
+    /// The store's write errors.
+    pub fn advance_pass_waiting_scan(
+        &self,
+        previous: Option<NonZeroI64>,
+        through: NonZeroI64,
+    ) -> Result<()> {
+        self.sessions_tx(|tx, path| {
+            tx.execute(
+                "UPDATE meta SET pass_waiting_scan_after = ?1 WHERE id = 1 AND pass_waiting_scan_after IS ?2",
+                (through, previous),
+            )
+            .map_err(|error| write_error("write sessions to", path, tx.started(), error))?;
+            Ok(())
+        })
+    }
+
     fn sessions_tx<T>(
         &self,
         operation: impl FnOnce(&scope::Tx<'_>, &std::path::Path) -> Result<T>,

@@ -130,3 +130,20 @@ pub(super) fn migrate_v23(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     }
     Ok(())
 }
+
+/// Independent rotation for uncrewed automatic-pass probes. A replay after a
+/// schema-version reset preserves the position.
+pub(super) fn migrate_v30(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    let exists = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('meta') WHERE name = 'pass_waiting_scan_after')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !exists {
+        tx.execute_batch(
+            "ALTER TABLE meta ADD COLUMN pass_waiting_scan_after INTEGER
+             CHECK (pass_waiting_scan_after > 0);",
+        )?;
+    }
+    Ok(())
+}
