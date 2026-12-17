@@ -905,7 +905,7 @@ and every character kept, never cut): `scribe: the user marked a line
 with #scribe for you to record — "<line>". If it marks something to keep,
 record it as theirs with their exact words: scribe entry add --tag <tag>
 --project <project> [--topic <topic>]... --author <name> --related
-session:<id> --quote '<their words>' --spoken '<statement>'. If it marks
+session:<id> [--provider <provider>] --quote '<their words>' --spoken '<statement>'. If it marks
 nothing, record nothing.` `--tag` is the marker's tag hint when it names a
 known tag, else `<tag>`; `--project` is `global` for `#scribe/global`, else
 the turn's project as one POSIX shell word: bare when every character is
@@ -914,19 +914,19 @@ with `-`; each hashtag on the line is a `--topic`. When the hint
 is an action tag or `handoff`, which refuse `--spoken` (`not_memory_tag`),
 the command ends `--quote '<their words>' '<statement>'` instead. When the hint
 is a `require_evidence` tag, the Stop context includes the evidence pointer.
-For an Antigravity transcript, each generated `entry add` command also passes
-`--provider antigravity` after `--related session:<id>`, so quote verification
-reads the provider that supplied the marker.
+For an Antigravity or Codex transcript, each generated `entry add` command also passes
+`--provider antigravity` or `--provider codex` respectively after `--related session:<id>`,
+so quote verification reads the provider that supplied the marker.
 For an evidence-only tag, it says to record a result as the agent's finding
 with a nonempty pointer (a path, task, run, experiment or commit), using
 `scribe entry add --tag <tag> --project <project> [--topic <topic>]...
---author <name> --related session:<id> --evidence '<pointer>' '<statement>'`.
+--author <name> --related session:<id> [--provider <provider>] --evidence '<pointer>' '<statement>'`.
 This command has no `--quote` or `--spoken`: `entry add` refuses a quote under
 a tag without `require_quote` (`not_action_tag`) and refuses `--spoken` under
 a `require_evidence` tag (`not_memory_tag`). If the tag also sets
 `require_quote = true`, the context instead includes both required values:
 `scribe entry add --tag <tag> --project <project> [--topic <topic>]...
---author <name> --related session:<id> --quote '<their words>' --evidence
+--author <name> --related session:<id> [--provider <provider>] --quote '<their words>' --evidence
 '<pointer>' '<statement>'`. The quote must be the user's exact words, and the
 pointer must be nonempty; this command also has no `--spoken`. The marker is
 recorded final as `refused` with code `agent_handoff`, so it is handed over
