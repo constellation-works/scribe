@@ -390,7 +390,7 @@ pub(super) fn continuation_line<E: PortError>(
     cwd: Option<&str>,
     provider: Provider,
 ) -> Option<String> {
-    let cwd = cwd.map(str::trim).filter(|cwd| !cwd.is_empty())?;
+    let cwd = cwd.filter(|cwd| !cwd.trim().is_empty())?;
     let project = ctx.transcripts.project_of(Path::new(cwd));
     let listed = match crate::app::session::list_sessions(
         &ctx.store.read(),
