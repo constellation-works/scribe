@@ -216,12 +216,23 @@ pub(super) fn conversation_records<R: BufRead>(
         }
         if !record.is_empty() {
             let keep = match serde_json::from_slice::<Head<'_>>(record) {
-                Ok(head) => Some(is_read(
-                    head.kind.as_deref(),
-                    head.payload
-                        .as_ref()
-                        .and_then(|payload| payload.kind.as_deref()),
-                )),
+                Ok(head) => {
+                    let keep = is_read(
+                        head.kind.as_deref(),
+                        head.payload
+                            .as_ref()
+                            .and_then(|payload| payload.kind.as_deref()),
+                    );
+                    // `Head` skips every other field without decoding it,
+                    // so a record it classifies can still be one `parse`
+                    // refuses (invalid UTF-8 or an unpaired surrogate in a
+                    // skipped field). Judge each record as `parse` judges it.
+                    if serde_json::from_slice::<Value>(record).is_err() {
+                        None
+                    } else {
+                        Some(keep)
+                    }
+                }
                 // A shape the head does not take (a duplicate key, a
                 // non-string type) is judged as `parse` judges it.
                 Err(_) => serde_json::from_slice::<Value>(record)

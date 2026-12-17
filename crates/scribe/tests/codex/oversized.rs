@@ -197,6 +197,7 @@ fn an_oversized_codex_session_resumes_from_its_cursor_once_and_waits_for_a_parti
     // A complete record that is not JSON is refused, never stepped over.
     codex.typed("after", "after", &marker("after"));
     let after = codex.rows.pop().unwrap();
+    let clean = done.clone();
     done.extend_from_slice(format!("{{\"type\":\n{after}\n").as_bytes());
     std::fs::write(&codex.path, &done).unwrap();
     let out = stop(&fixture, &codex, "after");
@@ -206,4 +207,39 @@ fn an_oversized_codex_session_resumes_from_its_cursor_once_and_waits_for_a_parti
     );
     assert_eq!(cursor(&fixture), "partial");
     assert_eq!(marked(&fixture), ["missed-1", "missed-2", "partial"]);
+
+    // A newline-terminated discarded tool-output record the whole-file
+    // parser refuses also refuses the streamed read: the projection must
+    // not step over it to a later turn. Both rows are ones `Head` skips
+    // without decoding: raw invalid UTF-8, and an unpaired surrogate
+    // escape, in the skipped `output` string.
+    let line = filler(codex.rows.len(), 64).to_string();
+    let mut raw = line.clone().into_bytes();
+    let at = raw.iter().position(|byte| *byte == b'x').unwrap();
+    raw[at] = 0xFF;
+    raw.push(b'\n');
+    let surrogate = format!(
+        "{}\n",
+        line.replacen("output\":\"x", "output\":\"\\ud800", 1)
+    );
+    assert!(surrogate.contains("\\ud800"), "escape was spliced in");
+    for (case, bad) in [
+        ("invalid UTF-8", raw),
+        ("unpaired surrogate", surrogate.into_bytes()),
+    ] {
+        let mut bytes = clean.clone();
+        bytes.extend_from_slice(&bad);
+        std::fs::write(&codex.path, &bytes).unwrap();
+        let out = stop(&fixture, &codex, "after");
+        assert!(
+            out.contains("not recorded") && out.contains("malformed JSONL"),
+            "{case}: {out}"
+        );
+        assert_eq!(cursor(&fixture), "partial", "{case}");
+        assert_eq!(
+            marked(&fixture),
+            ["missed-1", "missed-2", "partial"],
+            "{case}"
+        );
+    }
 }
