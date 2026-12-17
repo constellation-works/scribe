@@ -2002,7 +2002,7 @@ search independent. Only `context rebuild --layer anchors` writes the derived in
 with the §6.7 units and weights: no model and no Orbit call. Hidden entries and
 inactive sessions are left out unless `--include-hidden`; forgotten entries never
 match. The default limit is 20. Each hit is `{kind, cite, id, segment, message,
-score, term_coverage, title, snippet, project, topics, author, active, status, updated,
+other_matching_segments, score, term_coverage, title, snippet, project, topics, author, active, status, updated,
 evidence, as_of}`: `cite` is the unit's cite, `segment` the segment number or
 `null`, `message` a stored message's provider id or `null`, `snippet` the text
 around the best-matching terms (below), `author` an entry's author else `null`.
