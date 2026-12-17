@@ -53,6 +53,7 @@ impl<A: Access> Sessions<'_, A> {
             return Ok(LoadedSessions::default());
         }
         let Some(found) = row::read_sessions(read)? else {
+            read.check_stamp()?;
             read.refuse_missing_database()?;
             return Ok(LoadedSessions::default());
         };
@@ -193,6 +194,7 @@ impl<A: Access> Sessions<'_, A> {
         match row::read_control(read)? {
             Some(state) => read.check_stamp().map(|()| state),
             None => {
+                read.check_stamp()?;
                 read.refuse_missing_database()?;
                 Ok(ControlState::default())
             }
