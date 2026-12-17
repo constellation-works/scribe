@@ -150,6 +150,10 @@ enum Rollout {
     Header,
 }
 
+/// A checked read: the bytes with the verified Codex host identity when the
+/// rollout was verified.
+type CheckedRead = Option<(Vec<u8>, Option<SessionId>)>;
+
 /// TranscriptState entries found under a root: regular files, and entries named
 /// like a transcript whose file type is refused (a link, a device, a
 /// directory). A refused entry is present, not absent: it is never read. Every
@@ -339,9 +343,8 @@ pub fn check(
         ));
     }
     if matches!(found, TranscriptState::Present) && scope.provider == Provider::Codex {
-        let bytes = read_for(scope, path).map_err(|error| error.to_string())?;
-        let rollout = codex::parse(&bytes)?;
-        if rollout.session != *session {
+        let (_, verified) = read_for_verified(scope, path).map_err(|error| error.to_string())?;
+        if verified.as_ref() != Some(session) {
             return Err(String::from("Codex session_meta does not match session_id"));
         }
     }
@@ -362,16 +365,13 @@ pub fn read_checked(
     path: &Path,
     session: &SessionId,
 ) -> Result<Option<Vec<u8>>, Unreadable> {
-    let Some(bytes) = read_checked_with(scope, path, session, Rollout::Verify)? else {
+    let Some((bytes, verified)) = read_checked_with(scope, path, session, Rollout::Verify)? else {
         return Ok(None);
     };
-    if scope.provider == Provider::Codex {
-        let rollout = codex::parse(&bytes).map_err(Unreadable::Refused)?;
-        if rollout.session != *session {
-            return Err(Unreadable::Refused(String::from(
-                "Codex session_meta does not match session_id",
-            )));
-        }
+    if scope.provider == Provider::Codex && verified.as_ref() != Some(session) {
+        return Err(Unreadable::Refused(String::from(
+            "Codex session_meta does not match session_id",
+        )));
     }
     Ok(Some(bytes))
 }
@@ -453,6 +453,7 @@ pub fn read_checked_bytes(
     session: &SessionId,
 ) -> Result<Option<Vec<u8>>, Unreadable> {
     read_checked_with(scope, path, session, Rollout::Unparsed)
+        .map(|checked| checked.map(|(bytes, _)| bytes))
 }
 
 /// Read only the transcript prelude, with the same path and open-handle checks.
@@ -462,6 +463,7 @@ pub fn claude_header(
     session: &SessionId,
 ) -> Result<Option<Vec<u8>>, Unreadable> {
     read_checked_with(scope, path, session, Rollout::Header)
+        .map(|checked| checked.map(|(bytes, _)| bytes))
 }
 
 fn read_checked_with(
@@ -469,12 +471,12 @@ fn read_checked_with(
     path: &Path,
     session: &SessionId,
     rollout: Rollout,
-) -> Result<Option<Vec<u8>>, Unreadable> {
+) -> Result<CheckedRead, Unreadable> {
     let Some((file, _)) = open_checked(scope, path, session)? else {
         return Ok(None);
     };
     read_opened(scope, path, file, rollout)
-        .map(Some)
+        .map(|(bytes, verified)| Some((bytes, verified)))
         .map_err(|error| {
             if error.kind() == std::io::ErrorKind::InvalidInput {
                 Unreadable::Refused(error.to_string())
@@ -534,6 +536,13 @@ pub fn open_checked(
 /// file). Prefer [`read_checked`] when the caller has no other use for the
 /// separate check.
 pub fn read_for(scope: &Scope<'_>, path: &Path) -> std::io::Result<Vec<u8>> {
+    read_for_verified(scope, path).map(|(bytes, _)| bytes)
+}
+
+fn read_for_verified(
+    scope: &Scope<'_>,
+    path: &Path,
+) -> std::io::Result<(Vec<u8>, Option<SessionId>)> {
     let file = open_transcript(scope, path)?;
     read_opened(scope, path, file, Rollout::Verify)
 }
@@ -568,7 +577,8 @@ fn open_transcript(scope: &Scope<'_>, path: &Path) -> std::io::Result<File> {
     }
 }
 
-/// Validate the open `file` and read its bytes. The owner and write-bit check
+/// Validate the open `file` and read its bytes, with the verified Codex host
+/// identity when the rollout was verified. The owner and write-bit check
 /// runs on the handle before any byte is read, for every provider. An
 /// Antigravity log is bounded at 64 MiB. A Codex rollout is read through
 /// [`read_codex`] and must name the session its own metadata does.
@@ -577,7 +587,7 @@ fn read_opened(
     path: &Path,
     mut file: File,
     rollout: Rollout,
-) -> std::io::Result<Vec<u8>> {
+) -> std::io::Result<(Vec<u8>, Option<SessionId>)> {
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(invalid(String::from(
@@ -588,12 +598,12 @@ fn read_opened(
     if rollout == Rollout::Header && scope.provider != Provider::Antigravity {
         let mut bytes = Vec::new();
         file.take(64 * 1024).read_to_end(&mut bytes)?;
-        return Ok(bytes);
+        return Ok((bytes, None));
     }
     if scope.provider == Provider::ClaudeCode {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
-        return Ok(bytes);
+        return Ok((bytes, None));
     }
     if scope.provider == Provider::Antigravity {
         let mut bytes = Vec::new();
@@ -604,25 +614,26 @@ fn read_opened(
             return Err(invalid(String::from(ANTIGRAVITY_TOO_LARGE)));
         }
         antigravity::parse(&bytes).map_err(invalid)?;
-        return Ok(bytes);
+        return Ok((bytes, None));
     }
     let bytes = read_codex(&mut file, meta.len())?;
     if rollout == Rollout::Unparsed {
-        return Ok(bytes);
+        return Ok((bytes, None));
     }
-    let rollout = codex::parse(&bytes).map_err(invalid)?;
+    let verified = codex::parse(&bytes).map_err(invalid)?;
     let named = path
         .file_stem()
         .and_then(|text| text.to_str())
         .is_some_and(|text| {
-            text.starts_with("rollout-") && text.ends_with(&format!("-{}", rollout.session))
+            text.starts_with("rollout-") && text.ends_with(&format!("-{}", verified.session))
         });
     if !named {
         return Err(invalid(String::from(
             "Codex transcript name and host session identity disagree",
         )));
     }
-    Ok(bytes)
+    let session = verified.session;
+    Ok((bytes, Some(session)))
 }
 
 /// Read an opened Codex rollout from its start. One up to
