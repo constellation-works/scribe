@@ -2,7 +2,7 @@
 
 npm proxy for the [Scribe](https://github.com/constellation-works/scribe) CLI.
 
-The package holds no native binary. On install, it downloads the `scribe-<target>` binary from the GitHub Release whose tag is `v` plus this package's version, checks it against the release's `scribe-<target>.sha256` sidecar and exposes it as the `scribe` command. A missing asset, an invalid sidecar, a digest mismatch or an unsupported platform fails the install and installs no binary. The sidecar comes from the same release as the binary: it detects corruption but does not independently authenticate a compromised release.
+The package downloads the matching native binary on install or first use. Before downloading it, the installer verifies the release checksum list with the public key shipped in this package and requires exactly one signed tag matching the package version and one matching digest for the platform. It verifies the downloaded bytes before replacing the executable. Missing or invalid verification data stops installation. The package itself must come from a trusted source.
 
 ## Usage
 

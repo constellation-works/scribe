@@ -9,6 +9,13 @@ const http = require('node:http');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 
+const crypto = require('node:crypto');
+const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+function signedAssets(target, contents, marker = '# scribe-release ' + BINARY_VERSION) {
+  const manifest = Buffer.from(sha256(Buffer.from(contents)) + '  scribe-' + target + '\n' + marker + '\n');
+  return [manifest, crypto.sign('sha256', manifest, privateKey)];
+}
+
 const pkg = require('../package.json');
 const {
   BINARY_VERSION,
@@ -55,7 +62,11 @@ function filesUnder(root) {
 // A fetch stand-in serving one release: the raw binary and its bare-digest sidecar.
 function releaseAssets(target, contents = `binary for ${target}`) {
   const { binaryUrl, checksumUrl } = releaseUrls(REPO, BINARY_VERSION, target);
+  const [manifest, signature] = signedAssets(target, contents);
+  const url = new URL('scribe-checksums.txt', binaryUrl).href;
   const assets = new Map([
+    [url, manifest],
+    [url + '.sig', signature],
     [binaryUrl, Buffer.from(contents)],
     [checksumUrl, Buffer.from(`${sha256(Buffer.from(contents))}\n`)],
   ]);
@@ -161,9 +172,10 @@ for (const [platform, arch, target] of PLATFORMS) {
   test(`install fetches the exact ${target} assets and installs an executable`, async (context) => {
     const binDir = path.join(scratch(context), 'binaries');
     const { requested, fetch, binaryUrl, checksumUrl } = releaseAssets(target);
-    const dest = await install({ platform, arch, glibc: true, binDir, fetch });
+    const dest = await install({ publicKey, platform, arch, glibc: true, binDir, fetch });
 
-    assert.deepEqual(requested, [checksumUrl, binaryUrl]);
+    const url = new URL('scribe-checksums.txt', binaryUrl).href;
+    assert.deepEqual(requested, [checksumUrl, url, url + '.sig', binaryUrl]);
     assert.ok(binaryUrl.includes(`/releases/download/v${pkg.version}/`));
     assert.equal(dest, path.join(binDir, 'scribe'));
     assert.equal(fs.readFileSync(dest, 'utf8'), `binary for ${target}`);
@@ -178,7 +190,7 @@ test('install refuses damaged bytes and installs nothing', async (context) => {
   assets.set(binaryUrl, Buffer.from('damaged bytes'));
 
   await assert.rejects(
-    install({ platform: 'linux', arch: 'x64', glibc: true, binDir, fetch }),
+    install({ publicKey, platform: 'linux', arch: 'x64', glibc: true, binDir, fetch }),
     /SHA-256 mismatch for scribe-x86_64-unknown-linux-gnu/
   );
   assert.deepEqual(filesUnder(binDir), []);
@@ -191,7 +203,7 @@ test('a refused reinstall keeps the previous binary', async (context) => {
   const { assets, fetch, binaryUrl } = releaseAssets('x86_64-apple-darwin');
   assets.set(binaryUrl, Buffer.from('damaged bytes'));
 
-  await assert.rejects(install({ platform: 'darwin', arch: 'x64', binDir, fetch }), /mismatch/);
+  await assert.rejects(install({ publicKey, platform: 'darwin', arch: 'x64', binDir, fetch }), /mismatch/);
   assert.equal(fs.readFileSync(path.join(binDir, 'scribe'), 'utf8'), 'previous binary');
   assert.deepEqual(filesUnder(binDir), ['scribe']);
 });
@@ -202,7 +214,7 @@ test('install refuses a malformed sidecar before downloading the binary', async 
   assets.set(checksumUrl, Buffer.from('not a digest\n'));
 
   await assert.rejects(
-    install({ platform: 'darwin', arch: 'arm64', binDir, fetch }),
+    install({ publicKey, platform: 'darwin', arch: 'arm64', binDir, fetch }),
     /invalid SHA-256 sidecar for scribe-aarch64-apple-darwin/
   );
   assert.deepEqual(requested, [checksumUrl]);
@@ -216,7 +228,7 @@ test('install names a missing sidecar or binary with its URL', async (context) =
   noBinary.assets.delete(noBinary.binaryUrl);
 
   await assert.rejects(
-    install({ ...options, fetch: noBinary.fetch }),
+    install({ publicKey, ...options, fetch: noBinary.fetch }),
     new RegExp(`release asset scribe-x86_64-apple-darwin was not found at ${noBinary.binaryUrl}`)
   );
 
@@ -224,7 +236,7 @@ test('install names a missing sidecar or binary with its URL', async (context) =
   noSidecar.assets.delete(noSidecar.checksumUrl);
 
   await assert.rejects(
-    install({ ...options, fetch: noSidecar.fetch }),
+    install({ publicKey, ...options, fetch: noSidecar.fetch }),
     /release asset scribe-x86_64-apple-darwin\.sha256 was not found/
   );
   assert.deepEqual(noSidecar.requested, [noSidecar.checksumUrl]);
@@ -237,7 +249,7 @@ test('install refuses a version that is not a plain release tag', async (context
 
   for (const version of ['0.3.0', 'v0.3', 'v0.3.0-rc.1', 'latest', 'v00.3.0']) {
     await assert.rejects(
-      install({ platform: 'linux', arch: 'x64', glibc: true, version, binDir, fetch }),
+      install({ publicKey, platform: 'linux', arch: 'x64', glibc: true, version, binDir, fetch }),
       /invalid release version/
     );
   }
@@ -249,7 +261,7 @@ test('install refuses an unsupported platform before any request', async (contex
 
   for (const [platform, arch] of UNSUPPORTED) {
     await assert.rejects(
-      install({ platform, arch, glibc: true, binDir, fetch }),
+      install({ publicKey, platform, arch, glibc: true, binDir, fetch }),
       /unsupported platform\/arch/
     );
   }
@@ -296,6 +308,8 @@ for (const operation of ['writeFileSync', 'renameSync']) {
 async function postinstall(context, { platform, arch, glibc = true, handler, env = {}, timeout = 15000 }) {
   const root = scratch(context, 'scribe-npm-postinstall-');
   fs.mkdirSync(path.join(root, 'scripts'));
+  fs.writeFileSync(path.join(root, 'scripts/release-signing.pub'),
+    publicKey.export({ type: 'spki', format: 'pem' }));
   fs.copyFileSync(INSTALLER, path.join(root, 'scripts/install-binary.js'));
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(pkg));
 
@@ -362,7 +376,10 @@ function serveRelease(target, contents, { sidecar, tamper, redirect } = {}) {
   const prefix = `/github.com/${REPO}/releases/download/v${pkg.version}/`;
   const digest = sha256(Buffer.from(contents));
 
+  const [manifest, signature] = signedAssets(target, contents);
   return (request, response) => {
+    if (request.url === prefix + 'scribe-checksums.txt') return response.end(manifest);
+    if (request.url === prefix + 'scribe-checksums.txt.sig') return response.end(signature);
     if (request.url === `${prefix}${asset}.sha256`) {
       return response.end(sidecar ?? `${digest}\n`);
     }
@@ -399,6 +416,8 @@ for (const [platform, arch, target] of PLATFORMS) {
     assert.equal(fs.statSync(installed).mode & 0o777, 0o755);
     assert.deepEqual(requests, [
       `${prefix}.sha256`,
+      prefix.slice(0, -target.length) + 'checksums.txt',
+      prefix.slice(0, -target.length) + 'checksums.txt.sig',
       prefix,
       '/release-assets.githubusercontent.com/blob/1',
     ]);
@@ -428,7 +447,7 @@ test('postinstall follows a redirect with an unfinished response body', async (c
 
   assert.equal(outcome.code, undefined, outcome.stderr || outcome.message);
   assert.equal(fs.readFileSync(installed, 'utf8'), 'binary');
-  assert.deepEqual(requests, [`${prefix}${asset}.sha256`, `${prefix}${asset}`, '/release-assets.githubusercontent.com/blob/1']);
+  assert.deepEqual(requests, [`${prefix}${asset}.sha256`, prefix + 'scribe-checksums.txt', prefix + 'scribe-checksums.txt.sig', `${prefix}${asset}`, '/release-assets.githubusercontent.com/blob/1']);
 });
 
 test('postinstall handles an unfinished permanent error body without retrying', async (context) => {
@@ -454,7 +473,7 @@ test('postinstall handles an unfinished permanent error body without retrying', 
   assert.equal(outcome.code, 1, outcome.stderr || outcome.message);
   assert.equal(outcome.killed, false, 'permanent errors settle before the process timeout');
   assert.match(outcome.stderr, /release asset scribe-x86_64-unknown-linux-gnu was not found/);
-  assert.equal(requests.length, 2, 'a permanent 404 is not retried');
+  assert.equal(requests.length, 4, 'a permanent 404 is not retried');
   assert.deepEqual(filesUnder(binDir), []);
 });
 
@@ -482,7 +501,7 @@ test('postinstall retries an unfinished transient error body', async (context) =
 
   assert.equal(outcome.code, undefined, outcome.stderr || outcome.message);
   assert.equal(fs.readFileSync(installed, 'utf8'), 'binary');
-  assert.equal(requests.length, 3, 'the 503 is retried before installation');
+  assert.equal(requests.length, 5, 'the 503 is retried before installation');
 });
 
 const REFUSED = [
@@ -490,7 +509,7 @@ const REFUSED = [
     name: 'damaged bytes',
     release: { tamper: 'binary-damaged' },
     message: /SHA-256 mismatch for scribe-x86_64-unknown-linux-gnu/,
-    requests: 2,
+    requests: 4,
   },
   {
     name: 'an invalid sidecar',
@@ -508,7 +527,7 @@ const REFUSED = [
     name: 'a redirect away from HTTPS',
     release: { redirect: 'http://release-assets.githubusercontent.com/blob/1' },
     message: /redirected to a non-HTTPS URL/,
-    requests: 2,
+    requests: 4,
   },
   {
     name: 'a redirect loop',
@@ -518,7 +537,7 @@ const REFUSED = [
         'scribe-x86_64-unknown-linux-gnu',
     },
     message: /too many redirects/,
-    requests: 7,
+    requests: 9,
   },
 ];
 
@@ -554,7 +573,7 @@ for (const missing of ['.sha256', '']) {
 
     assert.equal(outcome.code, 1);
     assert.ok(outcome.stderr.includes(`release asset ${name} was not found`), outcome.stderr);
-    assert.equal(requests.length, missing ? 1 : 2, 'a permanent 404 is not retried');
+    assert.equal(requests.length, missing ? 1 : 4, 'a permanent 404 is not retried');
     assert.deepEqual(filesUnder(binDir), []);
   });
 }
@@ -590,7 +609,7 @@ test('postinstall retries transient failures and a cut-off body, then installs',
       if (index === 0) return response.writeHead(503).end('busy');
       if (index === 1) return request.socket.destroy();
 
-      if (index === 3) {
+      if (index === 5) {
         response.writeHead(200, { 'content-length': '6' });
         return response.write('bin', () => request.socket.destroy());
       }
@@ -601,7 +620,7 @@ test('postinstall retries transient failures and a cut-off body, then installs',
 
   assert.equal(outcome.code, undefined, outcome.stderr);
   assert.equal(fs.readFileSync(installed, 'utf8'), 'binary');
-  assert.equal(requests.length, 5);
+  assert.equal(requests.length, 7);
 });
 
 test('postinstall gives up after four attempts and installs nothing', async (context) => {
@@ -630,5 +649,38 @@ for (const env of [{ SCRIBE_SKIP_DOWNLOAD: '1' }, { SCRIBE_BINARY: '/local/scrib
     assert.match(outcome.stderr, /skipping binary download/);
     assert.equal(requests.length, 0);
     assert.deepEqual(filesUnder(binDir), []);
+  });
+}
+
+for (const mode of ['missing', 'invalid', 'different digest', 'older tag', 'no tag', 'duplicate tag', 'duplicate row', 'qualified row']) {
+  test('refuses ' + mode + ' release authentication before binary download', async context => {
+    const binDir = scratch(context, 'scribe-existing-');
+    const dest = path.join(binDir, 'scribe');
+    fs.writeFileSync(dest, 'existing');
+    const { assets, requested, fetch, binaryUrl, checksumUrl } = releaseAssets('x86_64-apple-darwin');
+    const sig = new URL('scribe-checksums.txt.sig', binaryUrl).href;
+    if (mode.endsWith('tag')) {
+      const tag = '# scribe-release ' + BINARY_VERSION;
+      const marker = mode === 'no tag' ? '' : mode === 'older tag' ? '# scribe-release v0.0.1' : tag + '\n' + tag;
+      const [list, signature] = signedAssets('x86_64-apple-darwin', assets.get(binaryUrl), marker);
+      assets.set(new URL('scribe-checksums.txt', binaryUrl).href, list);
+      assets.set(sig, signature);
+    }
+    if (mode.endsWith('row')) {
+      const url = new URL('scribe-checksums.txt', binaryUrl).href;
+      const row = assets.get(url).toString().split('\n')[0];
+      const extra = mode === 'qualified row' ? row.replace('  scribe-', '  dist/scribe-') : row;
+      const list = Buffer.concat([assets.get(url), Buffer.from(extra + '\n')]);
+      assets.set(url, list);
+      assets.set(sig, crypto.sign('sha256', list, privateKey));
+    }
+    if (mode === 'missing') assets.delete(sig);
+    if (mode === 'invalid') assets.set(sig, Buffer.from('invalid'));
+    if (mode === 'different digest') assets.set(checksumUrl, Buffer.from('0'.repeat(64)));
+    await assert.rejects(install({ publicKey, platform: 'darwin', arch: 'x64', binDir, fetch }),
+      mode.endsWith('tag') ? /signed release tag/ : /not found|signature verification failed|signed checksum mismatch|ambiguous signed checksum/);
+    assert.equal(requested.includes(binaryUrl), false);
+    assert.deepEqual(fs.readdirSync(binDir), ['scribe']);
+    assert.equal(fs.readFileSync(dest, 'utf8'), 'existing');
   });
 }

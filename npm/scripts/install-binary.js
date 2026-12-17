@@ -2,7 +2,7 @@
 'use strict';
 
 // Postinstall: downloads the Scribe binary for this platform from the GitHub Release whose tag
-// is `v` plus the package version, checks it against the release's SHA-256 sidecar and only then
+// is `v` plus the package version, checks it against the signed release manifest and only then
 // installs it at `binaries/scribe`. Any failure exits non-zero and installs nothing.
 
 const fs = require('node:fs');
@@ -57,6 +57,7 @@ async function install({
   repo = BINARY_REPO,
   binDir = BIN_DIR,
   fetch = fetchBuffer,
+  publicKey = fs.readFileSync(path.join(__dirname, 'release-signing.pub')),
 } = {}) {
   if (!/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
     throw new Error(`invalid release version: ${version}`);
@@ -68,7 +69,28 @@ async function install({
 
   const checksumText = (await fetchAsset(fetch, checksumUrl, MAX_CHECKSUM_BYTES)).toString('utf8');
   // Refuse a bad sidecar before spending the binary download on it.
-  parseChecksum(checksumText, asset);
+  const digest = parseChecksum(checksumText, asset);
+  const manifestUrl = new URL('scribe-checksums.txt', binaryUrl).href;
+  const manifest = await fetchAsset(fetch, manifestUrl, 64 * 1024);
+  const signature = await fetchAsset(fetch, manifestUrl + '.sig', 1024);
+  if (!crypto.verify('sha256', manifest, publicKey, signature)) {
+    throw new Error('release checksum signature verification failed');
+  }
+  const lines = manifest.toString('utf8').split('\n');
+  const tags = lines.filter(row => row.startsWith('# scribe-release '));
+  if (tags.length !== 1 || tags[0] !== '# scribe-release ' + version) {
+    throw new Error('missing or mismatched signed release tag; nothing was installed');
+  }
+  const entries = new Map();
+  for (const line of lines) {
+    if (line === tags[0] || line === '') continue;
+    const match = /^([a-f0-9]{64})  ([A-Za-z0-9._-]+)$/.exec(line);
+    if (!match || entries.has(match[2])) throw new Error('invalid or ambiguous signed checksum');
+    entries.set(match[2], match[1]);
+  }
+  if (entries.get(asset) !== digest) {
+    throw new Error('signed checksum mismatch for ' + asset);
+  }
 
   const binary = await fetchAsset(fetch, binaryUrl, MAX_BINARY_BYTES);
   verifyBinary(asset, binary, checksumText);
