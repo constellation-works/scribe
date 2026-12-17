@@ -1708,3 +1708,34 @@ the writer transaction compares the current evidence digest and refuses with
 comparison. Both CLI and plugin apply recheck authorization and commit the
 close after admitting its success item in the transaction. Drafting happens between evidence
 read and apply, outside that transaction.
+
+## Provider-bound session crews
+
+The plugin settings `session_provider_only` (boolean; `true` in both shipped
+packages, absent means `false`), `session_claude_code_crew`,
+`session_codex_crew` and `session_antigravity_crew` (crew names) bind each
+session window to the crew for the provider its stored record names
+([2_design.md §8](../2_design.md#8-models), [ORB-37507]). While the switch is
+true:
+
+- `scribe.session-pass-prepare` and `scribe.session-rebuild-prepare` return
+  that crew as `session_distill_crew` and `session_header_crew` (the empty
+  string when `needs_model` is `false`); pass prepare returns
+  `session_distill_alternate_crew` `null`. `session_distill_crew`,
+  `session_distill_crews` and `session_header_crew` are not read.
+- The automatic pass prepare skips sessions whose provider has no crew and
+  counts them in the cursor's `remaining`. A named or catalog window, or a
+  rebuild, whose provider has no crew, or a window that names no provider, is
+  refused as `not_configured` before any model call; so is every session step
+  when one crew is named for two providers or the switch is not a boolean.
+- The pass basis carries `provider_bound: true` (sealed); the window's
+  `candidate_exclusions` and `write_exclusions` hold only entries and
+  candidates recorded through the window's provider.
+- `scribe.session-pass-failover` returns `retry` `false` and `crew` `null`.
+- `scribe.session-pass-apply` refuses as `invalid_input`, before writing, an
+  answered `alternate_answer`, a non-empty `alternate_crew`, a `crew` that is
+  not the window's bound crew (blank or missing included), a `header_crew`
+  other than it, and a basis without `provider_bound`.
+- `scribe.group-close-prepare`, `scribe.portrait-prepare` and
+  `scribe.memory-refresh-prepare` refuse as `not_configured` after checking
+  their input (a malformed input is still `invalid_input`).

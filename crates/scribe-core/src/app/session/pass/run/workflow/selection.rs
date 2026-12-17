@@ -29,6 +29,7 @@ pub(super) fn automatic<E: PortError>(
     ctx: &Ctx<'_, E>,
     max: usize,
     mode: ProbeMode,
+    bound: Option<&[Provider]>,
     cursor: &mut Cursor,
 ) -> crate::Result<()> {
     let loaded = ctx.store.read().sessions().loaded()?;
@@ -54,6 +55,12 @@ pub(super) fn automatic<E: PortError>(
         }
         let record = records.get(id).copied();
         if !switch.due && (switch.final_pass || is_final(record)) {
+            continue;
+        }
+        // Bound to providers: a session whose provider has no crew waits,
+        // counted as remaining, and never holds the others back.
+        if bound.is_some_and(|providers| !providers.contains(&switch.provider)) {
+            cursor.remaining += 1;
             continue;
         }
         if switch.retry_after.is_some_and(|at| now < at) {

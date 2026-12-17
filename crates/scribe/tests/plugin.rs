@@ -311,6 +311,70 @@ fn an_antigravity_only_plugin_call_reads_the_fixture_transcript() {
     let state = support::control(&setup.fx.root());
     assert_eq!(state["sessions"][id]["provider"], "antigravity");
     assert_eq!(state["sessions"][id]["on"], true);
+    // Bound to its provider, the window goes to the Antigravity crew whatever
+    // the other crew settings name, and with no Antigravity crew it stops
+    // before any model call.
+    let mut bound = json!({
+        "root": setup.fx.root(), "transcripts": "", "antigravity_home": home,
+        "session_provider_only": true, "session_claude_code_crew": "haiku",
+        "session_codex_crew": "luna", "session_antigravity_crew": "",
+        "session_distill_crew": "luna", "session_header_crew": "haiku",
+    });
+    let refused = setup.reply(
+        "scribe.session-pass-prepare",
+        json!({"sessions": [id]}),
+        bound.clone(),
+    );
+    assert_eq!(error_code(&refused), "not_configured", "{refused}");
+    bound["session_antigravity_crew"] = json!("hydrogen");
+    let reply = setup.reply(
+        "scribe.session-pass-prepare",
+        json!({"sessions": [id]}),
+        bound,
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let output = &reply["output"];
+    assert_eq!(output["needs_model"], true, "{reply}");
+    assert_eq!(output["session_distill_crew"], "hydrogen");
+    assert_eq!(output["session_header_crew"], "hydrogen");
+    assert!(output["session_distill_alternate_crew"].is_null());
+}
+
+#[test]
+fn bound_mixed_source_prepares_refuse_and_model_free_tools_still_run() {
+    let setup = Setup::new();
+    let mut config = setup.root_config();
+    config["session_provider_only"] = json!(true);
+    let before = support::snapshot(&setup.fx.root());
+    for tool in [
+        "scribe.portrait-prepare",
+        "scribe.memory-refresh-prepare",
+        "scribe.group-close-prepare",
+    ] {
+        let input = if tool == "scribe.group-close-prepare" {
+            json!({"group": "g-1", "session": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+                "provider": "claude-code"})
+        } else {
+            json!({})
+        };
+        let reply = setup.reply(tool, input, config.clone());
+        assert_eq!(error_code(&reply), "not_configured", "{tool}: {reply}");
+        assert!(reply.get("output").is_none(), "{tool}: {reply}");
+        // A malformed input is still invalid input.
+        let reply = setup.reply(tool, json!({"limit": 1}), config.clone());
+        assert_eq!(error_code(&reply), "invalid_input", "{tool}: {reply}");
+    }
+    assert_eq!(support::snapshot(&setup.fx.root()), before);
+    let scan = setup.reply("scribe.consistency-scan", json!({}), config.clone());
+    assert_eq!(scan["ok"], true, "{scan}");
+    let timeout = "cli subprocess exceeded 300s wall-clock timeout";
+    let failover = setup.reply(
+        "scribe.session-pass-failover",
+        json!({"crew": "haiku", "errors": [timeout, null]}),
+        config,
+    );
+    assert_eq!(failover["output"]["retry"], false, "{failover}");
+    assert!(failover["output"]["crew"].is_null(), "{failover}");
 }
 
 #[test]

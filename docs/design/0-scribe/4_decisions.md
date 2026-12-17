@@ -7615,3 +7615,74 @@ timed-out window once on the other model before backing off.
   are operator steps after landing.
 - Cost: a session whose first record never committed has no `session list`
   row; its failure shows in the pass output and the preview notice only.
+
+## Session windows stay with their transcript's provider
+
+**Recorded:** 2026-12-17 · [ORB-37507] · **Overridable by Daniel**
+**Amends:** [Session windows get 300-second attempts and one alternate-crew retry](#session-windows-get-300-second-attempts-and-one-alternate-crew-retry): while bound, a window has one crew and no alternate retry.
+**Code anchors:** `crates/scribe/src/command/plugin.rs::ProviderBinding`; `crates/scribe-core/src/app/session/pass/run/workflow.rs::Basis::provider`; `crates/scribe-core/src/app/session/rebuild.rs::RebuildPrepared`; `plugin/.orbit-plugin/plugin.yaml` (`session_provider_only`)
+**Principles:** a user's transcript goes to the model provider that already holds it, and nowhere else.
+
+### Context
+
+Daniel asked for provider-only Scribe: a Claude Code session's text is read
+by a Claude model, a Codex session's by a Codex model, an Antigravity
+session's by Gemini at its lowest setting. The plugin chose crews from
+settings that ignore where a transcript came from, the [ORB-36443] pool sent
+any window to either crew, and the group close, portrait and memory refresh
+requests carry several sessions' text to one model. A local package on the
+Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
+
+### Decision
+
+- `session_provider_only`, true by default in both packages, binds each
+  session window to `session_claude_code_crew` (`haiku`), `session_codex_crew`
+  (`luna`) or `session_antigravity_crew` (empty), chosen by the provider the
+  store recorded for it: the switch sealed into the pass basis, or the
+  record's provider for a rebuild. The first, header and correction calls use
+  that crew; there is no alternate crew and the failover never retries.
+- Apply refuses a blank, missing or foreign first crew, a foreign header crew,
+  any alternate, and a basis prepared unbound, before writing, because the
+  correction runs on the crew apply reports as `answered_by` and Orbit runs a
+  blank crew as the run's crew.
+- A window's capture exclusions keep only entries and candidates recorded
+  through its own provider, since they quote the user's words.
+- The automatic pass skips sessions whose provider has no crew; they stay due
+  and run once it is set. A named session, catalog or rebuild of such a
+  provider, a window with no provider, one crew named for two providers and a
+  non-boolean switch are refused as `not_configured` before any model call.
+  Steps that need no model run unchanged.
+- The group close, portrait and memory refresh prepares refuse while bound:
+  no per-provider split of their inputs exists yet.
+- An absent setting means off in the binary, so a direct `plugin call` or an
+  older plugin's config routes as before; the manifest default turns it on
+  for every installed package that upgrades.
+
+### Alternatives
+
+- **Keep the local package and its hard-coded crews.** Rejected: it bundled
+  its own binary and could not be upgraded with the release; crew names belong
+  in configuration.
+- **Route the mixed-source jobs to the provider of the session that closes
+  the group.** Rejected for now: the other members' evidence would still reach
+  that provider. Splitting the inputs by provider is a separate design.
+- **Fall back to the unbound crews when a provider has no crew.** Rejected: a
+  fallback is the cross-provider send this prevents.
+
+### Consequences
+
+- Scribe binds crew names; Orbit maps a name to a provider without checking
+  it, so a crew remapped in Orbit to another provider still runs until Orbit
+  checks the provider an activity requires ([ORB-37945]). Keep each crew on
+  its own provider.
+- An older `scribe` binary ignores the setting: upgrade the binary before the
+  plugin. The Mac's local package must be replaced by the released one, with
+  `session_antigravity_crew` set to its Gemini crew.
+- Group summaries, the portrait and the weekly memory refresh do not run while
+  bound; keep the `scribe-memory-refresh` routine disabled.
+- A window's request still carries linked sessions' titles and summaries, the
+  store's topic and term names and the titles of open `now` memory items,
+  which are model-derived and may come from another provider's sessions.
+- Cost: across providers the model no longer sees what is already recorded,
+  so it may propose a reworded duplicate the lexical check does not catch; and
+  an uncrewed provider's sessions wait silently, visible only as `remaining`.
