@@ -2,7 +2,7 @@
 type: guide
 summary: Install the scribe plugin for Codex, and see how scribe reads and verifies Codex transcripts.
 created_date: 2026-12-09
-updated_date: 2026-12-10
+updated_date: 2026-12-16
 reader: someone who uses Codex and wants scribe in it
 question: how do I install the Codex plugin, and what does scribe check in a Codex transcript?
 ---
@@ -10,6 +10,10 @@ question: how do I install the Codex plugin, and what does scribe check in a Cod
 # Codex plugin
 
 Register the repository root as a local Codex marketplace and run `codex plugin add scribe@scribe-local --json` to install the plugin, then review its hooks; scribe verifies Codex rollouts by checking main-thread user provenance and a per-session ingestion cursor.
+
+- [Install](#install)
+- [Transcripts and verification](#transcripts-and-verification)
+- [Session pass](#session-pass)
 
 ## Install
 
