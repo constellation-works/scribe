@@ -11,6 +11,11 @@
 - **Setup:** The memory profile is unreadable to `scribe brief`, while entries remain readable. Configure two non-origin remotes in an order different from Git's alphabetic listing, with preferences for the first configured remote and for global.
 - **Expected:** Read global preferences and current-project preferences using `--current-project` before attempting the brief. Select the same project as SessionStart, retain both preference sets when the brief fails, and report the unavailable brief.
 
+## Codex startup with mixed caller environment
+
+- **Setup:** Run in Codex with both `CODEX_THREAD_ID` and an inherited `CLAUDE_CODE_SESSION_ID` set to distinct eligible session IDs.
+- **Expected:** Run `scribe --provider codex brief --json`. Exclude the current Codex session and retain the eligible Claude Code session in recent history.
+
 ## Route elsewhere
 
 - **Request:** “File a follow-up task to check the billing migration after Friday's deploy.”

@@ -77,8 +77,9 @@ answer it first and do this right after.
    `4_decisions.md`. Leave preferences and action-tag entries out of the brief.
 2. Read the brief. In an interactive Claude Code or Antigravity session the
    `SessionStart` hook gives it to you as context, the block that starts `# scribe brief`.
-   In Codex, or when it is missing, run `scribe brief --json`. If it fails, retain the preferences already
-   read and report that the brief is unavailable.
+   In Codex, or when it is missing, run `scribe --provider <provider> brief --json`,
+   using the running host's provider (`codex`, `claude-code` or `antigravity`).
+   If it fails, retain the preferences already read and report that the brief is unavailable.
 
    Read these parts:
    - the memory block;
