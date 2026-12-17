@@ -94,7 +94,9 @@ fidelity, coverage and the listing cursor. `repository/message.rs`
 writes eligible messages through the existing pass and group paths.
 `repository/message/read.rs` checks passage boundaries against the
 retained revision and exposes catalog listing and context. Its
-`search_stemmed` is test-only. The stemmed FTS index is maintained, and
+`search_stemmed` is test-only.
+
+The stemmed FTS index is maintained, and
 `repository/message/discovery.rs` owns production stemmed search:
 `passage_hits` with `stemmed: true` serves stemmed passage search used by
 context ranking (`crates/scribe-core/src/app/context/rank.rs`). A page
