@@ -418,7 +418,9 @@ impl MemoryVerbs for Store {
                     .filter(|entry| {
                         entry.status == EntryStatus::Active && entry.tag.as_str() == "preferences"
                     })
-                    .map(|entry| (entry.id.to_string(), cut(&one_line(&entry.said), 160)))
+                    // The statement, not `said`: an approved claim's `said`
+                    // is its approval command (ORB-38133).
+                    .map(|entry| (entry.id.to_string(), cut(&one_line(&entry.content), 160)))
                     .collect();
                 let inputs = ProfileInputs {
                     profile: current,
