@@ -227,6 +227,71 @@ fn scribe_controls_terminate_cleanly_once_per_turn() {
 }
 
 #[test]
+fn newline_wrapped_controls_are_processed_by_both_hooks() {
+    for stop in [false, true] {
+        let fixture = support::Fixture::new();
+        let mut agy = Agy::new(&fixture);
+        for line in [
+            "/scribe on",
+            "/scribe status",
+            "/scribe group demo",
+            "/scribe catalog 99999999-2222-4333-8444-555555555555",
+            "/scribe continue h-404",
+            "/scribe link 99999999-2222-4333-8444-555555555555",
+            "@[/scribe] status",
+            "/scribe off",
+        ] {
+            agy.typed(&format!("\n{line}\n"));
+            agy.write();
+            let reply = if stop {
+                Agy::hook(&fixture, "stop", &agy.stop(line, false))
+            } else {
+                Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 1))
+            };
+            if !stop {
+                assert_eq!(reply["terminationBehavior"], "terminate", "{line}: {reply}");
+            }
+            if line == "/scribe on" || line == "/scribe off" {
+                assert_eq!(
+                    support::control(&fixture.root())["sessions"][ID]["on"],
+                    line == "/scribe on",
+                    "stop={stop}, {line}: {reply}"
+                );
+            }
+            // Stop has no user-message channel; a later invocation must not replay the turn.
+            assert_eq!(
+                Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 2)),
+                json!({}),
+                "stop={stop}, {line}"
+            );
+        }
+    }
+}
+
+#[test]
+fn newline_wrapped_multiline_prompts_use_the_first_line() {
+    let fixture = support::Fixture::new();
+    let mut agy = Agy::new(&fixture);
+    for (line, control) in [
+        ("/scribe on\nadditional text", true),
+        ("ordinary text\n/scribe off", false),
+    ] {
+        agy.typed(&format!("\n{line}\n"));
+        agy.write();
+        let reply = Agy::hook(&fixture, "user-prompt-submit", &agy.invocation(line, 1));
+        assert_eq!(
+            reply.get("terminationBehavior").is_some(),
+            control,
+            "{line}: {reply}"
+        );
+        assert_eq!(
+            support::control(&fixture.root())["sessions"][ID]["on"],
+            true
+        );
+    }
+}
+
+#[test]
 fn successful_continue_injects_system_message_without_terminating() {
     let fixture = support::Fixture::new();
     let parent = "11111111-2222-4333-8444-555555555555";
