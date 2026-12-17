@@ -686,6 +686,132 @@ fn supersede_links_agent_entries_and_refuses_bad_replacements() {
 }
 
 #[test]
+fn supersede_user_decision_refuses_agent_replacements_but_allows_user_replacement() {
+    let fx = Fixture::new();
+    let session_id = "8dc9df2b-5808-47cf-8be4-190c9c6e0711";
+    let transcript_dir = fx.home().join(".claude/projects/-work-scribe");
+    fx.create_private_dir_all(&transcript_dir);
+    let transcript_path = transcript_dir.join(format!("{session_id}.jsonl"));
+    let transcript: String = ["Use the stable API", "Use the versioned API"]
+        .iter()
+        .enumerate()
+        .map(|(index, words)| {
+            format!(
+                "{}\n",
+                serde_json::json!({
+                    "type": "user", "uuid": format!("test-{index}"),
+                    "cwd": "/work/scribe", "timestamp": "2026-11-10T01:00:00Z",
+                    "sessionId": session_id, "entrypoint": "cli",
+                    "message": {"role": "user", "content": words}
+                })
+            )
+        })
+        .collect();
+    std::fs::write(&transcript_path, transcript).unwrap();
+    support::make_private(&transcript_path);
+    let session = format!("session:{session_id}");
+    let add_decision = |args: &[&str]| {
+        fx.check(
+            &[
+                &["add", "--tag", "decision", "--author", "opus", "--json"][..],
+                args,
+            ]
+            .concat(),
+            Capture,
+        )
+    };
+    let add_user_decision = |quote: &str, content: &str| {
+        add_decision(&[
+            "--decided-by",
+            "user",
+            "--quote",
+            quote,
+            "--related",
+            &session,
+            "--related",
+            "task:ORB-42",
+            content,
+        ])
+    };
+    let older = add_user_decision("Use the stable API", "Keep the stable API");
+    assert!(older.status.success(), "{older:?}");
+    let older = json(&older.stdout);
+    let older_id = older["id"].as_str().unwrap();
+    assert_eq!(older["author"]["kind"], "agent");
+    assert_eq!(older["decision"]["decided_by"], "user");
+
+    let agent_decision = add_decision(&[
+        "--decided-by",
+        "0-chief",
+        "--rationale",
+        "Preserve compatibility",
+        "--related",
+        "repo:scribe",
+        "Keep the stable API",
+    ]);
+    assert!(agent_decision.status.success(), "{agent_decision:?}");
+    let agent_decision = json(&agent_decision.stdout);
+
+    let assert_refused = |newer_id: &str| {
+        let refused = fx.check(
+            &[
+                "supersede",
+                older_id,
+                "--by",
+                newer_id,
+                "--author",
+                "opus",
+                "--reason",
+                "replace the old decision",
+                "--json",
+            ],
+            Code(1),
+        );
+        assert_eq!(json(&refused.stderr)["code"], "supersede_user_decision");
+    };
+    assert_refused(agent_decision["id"].as_str().unwrap());
+
+    fx.check(
+        &[
+            "add",
+            "--tag",
+            "pref",
+            "--author",
+            "opus",
+            "Use the versioned API",
+        ],
+        Success,
+    );
+    assert_refused("preferences-1");
+    let still_active = json(&fx.check(&["show", older_id, "--json"], Success).stdout);
+    assert_eq!(still_active["status"], "active");
+    assert_eq!(still_active["superseded_by"], serde_json::Value::Null);
+
+    let user_replacement = add_user_decision("Use the versioned API", "Use the versioned API");
+    assert!(user_replacement.status.success(), "{user_replacement:?}");
+    let user_replacement = json(&user_replacement.stdout);
+    let replaced = json(
+        &fx.check(
+            &[
+                "supersede",
+                older_id,
+                "--by",
+                user_replacement["id"].as_str().unwrap(),
+                "--author",
+                "opus",
+                "--reason",
+                "the user chose the replacement",
+                "--json",
+            ],
+            Success,
+        )
+        .stdout,
+    );
+    assert_eq!(replaced["status"], "superseded");
+    assert_eq!(replaced["superseded_by"], user_replacement["id"]);
+}
+
+#[test]
 fn supersede_user_entry_opens_a_proposal() {
     let fx = Fixture::seeded();
     let config = fx.root().join("config.toml");

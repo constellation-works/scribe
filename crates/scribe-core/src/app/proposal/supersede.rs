@@ -9,7 +9,7 @@ use crate::instruction::{Act, Target};
 use crate::runtime::error::WriteError;
 use crate::runtime::{Ctx, PortError};
 use crate::store::refusal;
-use crate::{Author, AuthorKind, AuthorName, EntryStatus, ProposalKind, WriteRefusal};
+use crate::{Author, AuthorKind, AuthorName, Decision, EntryStatus, ProposalKind, WriteRefusal};
 
 pub(super) fn supersede<E: PortError>(
     ctx: &Ctx<'_, E>,
@@ -77,6 +77,16 @@ pub(super) fn supersede<E: PortError>(
             return Err(refusal(
                 WriteRefusal::EntryNotActive,
                 "the older entry must be active or an agent-retired entry",
+            ));
+        }
+        let older_is_user_decision = older.tag.as_str() == crate::entry::DECISION_TAG
+            && older.decision.as_ref().is_none_or(Decision::by_user);
+        let newer_is_user_decision = newer.tag.as_str() == crate::entry::DECISION_TAG
+            && newer.decision.as_ref().is_some_and(Decision::by_user);
+        if older_is_user_decision && !newer_is_user_decision && instructed.is_none() {
+            return Err(refusal(
+                WriteRefusal::SupersedeUserDecision,
+                "only a user decision or the user's instruction may supersede a user decision or a trial decision with no typed decider",
             ));
         }
         let (status, replacement) =
