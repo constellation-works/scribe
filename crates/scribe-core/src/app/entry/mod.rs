@@ -254,6 +254,9 @@ impl From<Error<crate::runtime::error::CommandError>> for crate::runtime::error:
 /// [`Error`]: a refusal, a usage error, a transcript read, the redactor,
 /// or a store error.
 pub fn exec(ctx: &Context, command: Command<'_>) -> Result<Outcome, CommandError> {
+    if matches!(command, Command::List(_)) {
+        ctx.store().preflight()?;
+    }
     let audit = crate::composition::declare_audit(ctx, command.audit(), || command.subject(ctx))?;
     execute(ctx, audit, |handle| {
         Ok(run(&ctx.core_with_notes(handle), command)?)
