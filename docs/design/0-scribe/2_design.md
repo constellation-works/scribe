@@ -5851,7 +5851,9 @@ injected into every interactive session.
 | `## Milestones` | `- <id> · <date> · <title>` | newest first | the last 5 |
 | `## Last group` | `g-<n> · <title>`; its retained close summary follows when present, or `Still open.` for an open group without a summary | most recently opened in this project | one group; the section appears only when this project has a group |
 | `## Recent sessions` | `- <id> · <date> · <project> · <title>` (the date of its last message; titles only; the id is for `scribe session show`) | this project's sessions first, then the others, each group newest first; this session left out | the last 5 |
-| `## Open items` | §18.5's line, ending in ` · Review <p-id>[, <p-id>…] · scribe proposal show <id>` on an open question of this project that links an open proposal (one id: `scribe proposal show <p-id>`) | §18.5 | §18.5's 10 lines |
+| `## Open items` | §18.5's line ends with ` · Review <p-id> · scribe proposal show <p-id>` for one linked proposal, or ` · Review <p-id>[, <p-id>…] · scribe proposal show ID` for several; the literal `ID` stands for one listed proposal identifier | §18.5 | §18.5's 10 lines |
+
+For example, one linked proposal yields `Review p-7 · scribe proposal show p-7`; several yield `Review p-2, p-1 · scribe proposal show ID`. In the multi-proposal cue, replace `ID` with one listed identifier, such as `p-2`, to open that proposal.
 
 - **Ids.** A `now` or milestone id is its file stem, the `<date>-<slug>` of
   §15.5. `scribe memory show <id>` prints that file, and `scribe memory ack
