@@ -30,6 +30,8 @@ pub(crate) struct HitPayload {
     pub(crate) message: Option<String>,
     /// The BM25 score times the unit's weight, to three decimals.
     pub(crate) score: serde_json::Number,
+    /// Share of distinct searchable query tokens covered by this unit.
+    pub(crate) term_coverage: serde_json::Number,
     pub(crate) title: String,
     /// Up to 240 characters around the first matching word, on one line.
     pub(crate) snippet: String,
@@ -60,6 +62,8 @@ impl From<&scribe_core::search::Hit> for HitPayload {
             message: hit.message.clone(),
             score: serde_json::Number::from_f64(hit.score)
                 .unwrap_or_else(|| serde_json::Number::from(0)),
+            term_coverage: serde_json::Number::from_f64(hit.term_coverage)
+                .unwrap_or_else(|| serde_json::Number::from(0)),
             title: hit.title.clone(),
             snippet: hit.snippet.clone(),
             project: hit.project.to_string(),
@@ -86,6 +90,11 @@ pub(crate) fn list<O: Write, E: Write>(
 ) -> Result {
     let json = Envelope {
         message_matches,
+        weak_match: Some(
+            items
+                .iter()
+                .all(|item| item.term_coverage.as_f64().unwrap_or_default() < 0.5),
+        ),
         ..envelope("hits", items, total, warnings)
     };
     let mode = sink.terminal().mode();

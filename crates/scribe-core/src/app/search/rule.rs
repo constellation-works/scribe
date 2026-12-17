@@ -111,6 +111,8 @@ pub struct Hit {
     pub message: Option<String>,
     /// The BM25 score times the unit's weight, to three decimals.
     pub score: f64,
+    /// Share of distinct searchable query tokens present in the ranked unit.
+    pub term_coverage: f64,
     /// The session's title, the segment's heading, or for an entry its id
     /// and tag (`preferences-2 (preferences)`).
     pub title: String,
@@ -338,6 +340,7 @@ pub fn messages(
             segment: None,
             message: Some(matched.message.clone()),
             score: (matched.score * 1000.0).round() / 1000.0,
+            term_coverage: coverage(&wanted, &tokens(&matched.text), true),
             title: format!(
                 "{} ({})",
                 record.map_or(matched.session.as_str(), |record| record.title.as_str()),
@@ -359,6 +362,23 @@ pub fn messages(
         total,
         hidden_matches,
     })
+}
+
+/// Fraction of distinct query tokens covered by the unit's full indexed text.
+fn coverage(wanted: &BTreeSet<String>, document: &[String], prefix: bool) -> f64 {
+    let matched = wanted
+        .iter()
+        .filter(|term| {
+            document.iter().any(|word| {
+                if prefix {
+                    word.starts_with(term.as_str())
+                } else {
+                    word == *term
+                }
+            })
+        })
+        .count();
+    count_f64(matched) / count_f64(wanted.len())
 }
 
 fn keeps_entry(query: &SearchQuery, entry: &Entry) -> bool {
@@ -468,6 +488,7 @@ fn hit(score: f64, doc: &Doc, corpus: Corpus<'_>, wanted: &BTreeSet<String>) -> 
                 segment: None,
                 message: None,
                 score,
+                term_coverage: coverage(wanted, &doc.tokens, false),
                 title: if let Some(decision) = &entry.decision {
                     format!(
                         "{} (decision, by {})",
@@ -506,6 +527,7 @@ fn hit(score: f64, doc: &Doc, corpus: Corpus<'_>, wanted: &BTreeSet<String>) -> 
                 segment: None,
                 message: None,
                 score,
+                term_coverage: coverage(wanted, &doc.tokens, false),
                 title: record.title.clone(),
                 snippet: snippet(&text, wanted),
                 project: record.project.clone(),
@@ -534,6 +556,7 @@ fn hit(score: f64, doc: &Doc, corpus: Corpus<'_>, wanted: &BTreeSet<String>) -> 
                 segment: Some(other_segment.number.get()),
                 message: None,
                 score,
+                term_coverage: coverage(wanted, &doc.tokens, false),
                 title: other_segment.heading.clone(),
                 snippet: snippet(&other_segment.text, wanted),
                 project: record.project.clone(),

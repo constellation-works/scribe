@@ -190,6 +190,25 @@ fn search_ranks_the_store_reads_only_and_calls_nothing() {
 }
 
 #[test]
+fn search_reports_query_coverage_and_weak_matches() {
+    let fx = Fixture::seeded();
+    for (terms, weak, coverage) in [
+        ("merge kubernetes migration threshold", true, 0.25),
+        ("merge agent kubernetes migration", false, 0.5),
+        ("merge merge agent", false, 1.0),
+    ] {
+        let out = fx.check(&["search", terms, "--json"], Success);
+        let found = json(&out.stdout);
+        assert_eq!(found["weak_match"], weak, "{terms}");
+        assert_eq!(found["hits"][0]["term_coverage"], coverage, "{terms}");
+        assert_eq!(text(&out.stderr).contains("weak match:"), weak, "{terms}");
+    }
+    let out = fx.check(&["search", "unfindableword", "--json"], Success);
+    assert_eq!(json(&out.stdout)["weak_match"], true);
+    assert!(text(&out.stderr).contains("weak match:"));
+}
+
+#[test]
 fn hidden_entries_and_inactive_sessions_appear_only_on_request() {
     let fx = Fixture::seeded();
     let out = fx.check(&["search", "merge commit", "--json"], Success);

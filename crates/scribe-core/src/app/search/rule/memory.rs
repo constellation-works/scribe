@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 use time::{Date, OffsetDateTime};
 
-use super::{Found, Hit, RecordKind, SearchError, SearchQuery, bm25_units, snippet};
+use super::{Found, Hit, RecordKind, SearchError, SearchQuery, bm25_units, coverage, snippet};
 use crate::memory::{Milestone, NowItem};
 use crate::record::Project;
 use crate::repository::HistoryRow;
@@ -128,6 +128,7 @@ pub fn memory(query: &SearchQuery, corpus: MemoryCorpus<'_>) -> Result<Found, Se
             segment: None,
             message: None,
             score: (score * 1000.0).round() / 1000.0,
+            term_coverage: coverage(&wanted, &unit.tokens, false),
             title: format!("{} ({}) · {}", unit.id, unit.label, unit.title),
             snippet: snippet(&format!("{}\n{}", unit.title, unit.text), &wanted),
             project: Project::sanitized(Project::GLOBAL),

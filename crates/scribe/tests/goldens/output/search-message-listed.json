@@ -7,6 +7,7 @@
       "segment": null,
       "message": "u-1",
       "score": 0.0,
+      "term_coverage": 1.0,
       "title": "Release note (user)",
       "snippet": "Keep the rollout note out of the release.",
       "project": "scribe",
@@ -21,5 +22,6 @@
   ],
   "total": 1,
   "truncated": false,
-  "warnings": []
+  "warnings": [],
+  "weak_match": false
 }

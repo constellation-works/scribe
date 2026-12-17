@@ -187,6 +187,13 @@ pub(super) fn run(args: SearchArgs, ctx: &Context) -> Result<Output, CliError> {
     };
     let records = Records::Hits(found.hits.iter().map(HitPayload::from).collect());
     let mut output = list_output(records, found.total, &skipped, &notice);
+    if found.hits.iter().all(|hit| hit.term_coverage < 0.5)
+        && let Output::List { notices, .. } = &mut output
+    {
+        notices.push(String::from(
+            "weak match: no returned hit covers at least half of the searchable query terms",
+        ));
+    }
     if found.hidden_matches > 0
         && let Output::List { notices, .. } = &mut output
     {

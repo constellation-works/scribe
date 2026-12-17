@@ -112,6 +112,9 @@ fn memory_search_reads_now_milestones_and_history() {
             "2026-12-12-harbor-festival"
         ]
     );
+    assert!(found.hits.iter().all(|hit| hit.term_coverage == 1.0));
+    let partial = search::memory(&query("harbor absent"), corpus).unwrap();
+    assert!(partial.hits.iter().all(|hit| hit.term_coverage == 0.5));
     assert!(found.hits.iter().all(|hit| hit.kind == RecordKind::Memory));
     assert!(found.hits.iter().all(|hit| hit.kind.as_str() == "memory"));
     let status = |id: &str| found.hits.iter().find(|hit| hit.id == id).unwrap().status;

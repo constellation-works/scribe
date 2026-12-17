@@ -143,18 +143,21 @@ impl From<&Skipped> for WarningPayload {
 /// The `--json` form of a list: always `{"<records>": [...], "total",
 /// "truncated", "warnings"}`, whatever the flags, so its shape never depends
 /// on them (STD-01 R34, R10). Only a search that hints at stored messages
-/// adds `message_matches` after them, so every other list is unchanged.
+/// adds `message_matches` after them; every search also adds `weak_match`.
 pub(crate) struct Envelope<'a, T> {
     pub(crate) key: &'static str,
     pub(crate) items: &'a [T],
     pub(crate) total: usize,
     pub(crate) warnings: &'a [WarningPayload],
     pub(crate) message_matches: Option<usize>,
+    pub(crate) weak_match: Option<bool>,
 }
 
 impl<T: Serialize> Serialize for Envelope<'_, T> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let len = if self.message_matches.is_some() { 5 } else { 4 };
+        let len = 4
+            + usize::from(self.message_matches.is_some())
+            + usize::from(self.weak_match.is_some());
         let mut map = serializer.serialize_map(Some(len))?;
         map.serialize_entry(self.key, self.items)?;
         map.serialize_entry("total", &self.total)?;
@@ -162,6 +165,9 @@ impl<T: Serialize> Serialize for Envelope<'_, T> {
         map.serialize_entry("warnings", self.warnings)?;
         if let Some(count) = self.message_matches {
             map.serialize_entry("message_matches", &count)?;
+        }
+        if let Some(weak) = self.weak_match {
+            map.serialize_entry("weak_match", &weak)?;
         }
         map.end()
     }
@@ -179,6 +185,7 @@ pub(crate) fn envelope<'a, T>(
         total,
         warnings,
         message_matches: None,
+        weak_match: None,
     }
 }
 
