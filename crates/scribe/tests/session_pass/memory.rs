@@ -1272,3 +1272,66 @@ fn memory_apply_masks_credentials_in_malformed_stdin_errors() {
     assert!(support::audit_lines(&setup.fx.root()).is_empty());
     assert!(support::audit_lines(&plain.fx.root()).is_empty());
 }
+
+#[test]
+fn a_line_the_origin_guard_refuses_reaches_no_window_memory_or_candidate() {
+    let preference = "I prefer short progress updates while an agent is working.";
+    for (name, claims, body) in [
+        (
+            "host-synthetic first prompt",
+            json!({"promptSource": "sdk", "turnOrigin": "host_synthetic"}),
+            format!("{WEDDING_QUOTE}. {preference}"),
+        ),
+        (
+            "peer line without isMeta",
+            json!({"promptSource": "sdk", "turnOrigin": "peer"}),
+            format!("{WEDDING_QUOTE}. {preference}"),
+        ),
+        (
+            "compaction summary",
+            json!({"isCompactSummary": true}),
+            format!("{WEDDING_QUOTE}. {preference}"),
+        ),
+        (
+            "compaction summary claimed human",
+            json!({"isCompactSummary": true, "promptSource": "sdk", "turnOrigin": "human"}),
+            format!("{WEDDING_QUOTE}. {preference}"),
+        ),
+        (
+            "agent wrapper",
+            json!({}),
+            format!("<agent-message from=\"lead\">{WEDDING_QUOTE}. {preference}</agent-message>"),
+        ),
+    ] {
+        let setup = Setup::new();
+        let mut refused = line("user", "u-agent", &body);
+        for (key, value) in claims.as_object().unwrap() {
+            refused[key] = value.clone();
+        }
+        setup.append(
+            ON,
+            &[refused, line("user", "u-own", "Let us review the crews.")],
+        );
+        let mut answer = answer();
+        let mut wedding = memory_element("now", "Sister's wedding", WEDDING_QUOTE, "u-agent");
+        wedding["date"] = json!("2026-12-12");
+        wedding["now_kind"] = json!("event");
+        answer["memory"] = json!([wedding]);
+        answer["candidates"] =
+            json!([{"quote": preference, "message": "u-agent", "tag": "preferences"}]);
+        setup.answer(&answer);
+        setup.scribe("/scribe on");
+        let report = pass_on(&setup);
+        assert_eq!(report["passes"][0]["memory_written"], 0, "{name}: {report}");
+        assert_eq!(report["passes"][0]["memory_pending"], 0, "{name}: {report}");
+        for prompt in setup.prompts() {
+            assert!(!prompt.contains("sister's wedding"), "{name}: {prompt}");
+            assert!(!prompt.contains(preference), "{name}: {prompt}");
+        }
+        assert!(
+            !setup.fx.root().join("memory/now").exists() || memory_text(&setup).is_empty(),
+            "{name}"
+        );
+        assert_eq!(proposals(&setup)["proposals"], json!([]), "{name}");
+    }
+}

@@ -858,9 +858,20 @@ is busy is an `attachment` line of type `queued_command` with
 queued line that is `isMeta` or a sidechain line is not his. The origin
 guard above applies to both forms: a cross-session message
 (`<cross-session-…>`), a scheduled, loop or cron prompt, and any non-plain
-origin is refused on every line type. The session pass and rebuild read the
-same refusal, so a refused form is not a turn in them either, and a replay of
-a refused line stays refused.
+origin is refused on every line type. The Claude transcript parse applies
+this guard to every user line, typed form or not, so every reader of it reads
+the same refusal: the quote `entry add --quote` and `--spoken` check, the
+session pass and rebuild windows, memory drafts and proposal candidates. A
+refused line is not a turn in any of them, and a replay of a refused line
+stays refused. A compaction summary (`isCompactSummary: true`) is the
+model's text and is refused whatever its origin fields say. The desktop app
+and IDEs put context blocks before his typed words (`<artifact-view-context>`,
+`<ide_selection>`, `<ide_opened_file>`, `<system-reminder>`): a leading run of
+them is cut before the guard reads the line (before a slash command's args
+are read too), only the words after them are his turn, and a block's own text
+is never quotable as his. Where a cut could end inside another block, or a
+context closing tag is left anywhere in the line, the line has no words of
+his.
 
 Provenance check (an accident guard, not a security boundary — STD-05 R5):
 before writing, the hook confirms `transcript_path` lies under

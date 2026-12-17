@@ -621,8 +621,8 @@ fn a_claude_transcript_marks_his_typed_words_and_its_entry_points() {
         view,
         [
             ("u-1", Some("approve p-4 please"), true),
-            ("u-2", None, true),
-            ("u-3", None, true),
+            // u-2 (bare sdk) and u-3 (an agent wrapper) are refused by the
+            // parse: they are no part of the conversation.
             // Fenced and quoted text is a mention; pasted text is his.
             ("u-4", Some("fine\napprove p-4 pasted"), false),
             ("u-5", Some("approve p-4"), false),
@@ -630,8 +630,8 @@ fn a_claude_transcript_marks_his_typed_words_and_its_entry_points() {
             ("a-1", None, true),
         ]
     );
-    assert_eq!(spoken[3].entrypoint.as_deref(), Some("sdk-cli"));
-    assert_eq!(spoken[4].entrypoint, None);
+    assert_eq!(spoken[1].entrypoint.as_deref(), Some("sdk-cli"));
+    assert_eq!(spoken[2].entrypoint, None);
 }
 
 fn codex_rollout(source: serde_json::Value) -> String {
