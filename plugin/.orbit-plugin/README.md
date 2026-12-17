@@ -101,7 +101,12 @@ session window (distillation, header compression and the one correction)
 runs on the crew named for the provider that wrote the window's transcript,
 as the store records it. There is no alternate crew and no retry on another
 crew, and the window's "already recorded" lists hold only what was recorded
-through the same provider. The automatic pass skips sessions whose provider
+through the same provider, plus eligible `cli` entries. `scribe entry add`
+stamps `cli`, so a `cli` entry reaches the bound window only when it names at
+least one `session:` related reference and every `session:` reference resolves
+to a session of that provider; other related references are ignored. A `cli`
+entry naming no session, or any session of another provider (including an
+unknown or unparseable session id), stays out. The automatic pass skips sessions whose provider
 has no crew until one is set; a named session or catalog of that provider, a
 window naming no provider, and one crew named for two providers are refused
 before any model call. The
