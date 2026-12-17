@@ -51,9 +51,14 @@ names, and an exact-file write has no harmless placeholder. Until all three are
 configured, Orbit lists the package `enabled` but `inactive`, refused with
 `'{{config.codex_home}}' references {{config.codex_home}}, but the plugin
 declares no default for config key 'codex_home'` (or the same for the other
-two keys). To recover, either set the three paths as above, or go back to the
-default package, which loads with nothing configured and keeps routines and
-settings:
+two keys). To recover, either set the three paths as above, or return to the
+default package. Before installing it, edit the workspace's `.orbit/config.toml`
+and remove `codex_runtime_tmp` and `codex_installation_id` from
+`[plugins.scribe]`. The default schema rejects these Codex-only keys, and
+`orbit config` has no `unset` command, so delete the two key/value lines
+manually. You may keep `codex_home` if you still want Codex transcript
+discovery; the default package accepts it. Keep the other Scribe settings and
+then run:
 
 ```sh
 SCRIBE_SRC="$(TMPDIR=/tmp mktemp -d)/.orbit-plugin"   # a copy outside the repository, same name

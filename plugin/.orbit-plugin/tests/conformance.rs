@@ -526,6 +526,43 @@ fn codex_package_keeps_the_tool_boundary_and_only_adds_narrow_runtime_writes() {
     );
 }
 
+#[test]
+fn codex_rollback_steps_remove_only_settings_the_default_schema_rejects() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let default_schema: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("plugin/.orbit-plugin/schemas/config.json")).unwrap(),
+    )
+    .unwrap();
+    let codex_schema: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("plugin/orbit-codex/.orbit-plugin/schemas/config.json"))
+            .unwrap(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        default_schema["additionalProperties"].as_bool(),
+        Some(false)
+    );
+    assert!(default_schema["properties"].get("codex_home").is_some());
+    for key in ["codex_runtime_tmp", "codex_installation_id"] {
+        assert!(default_schema["properties"].get(key).is_none(), "{key}");
+        assert!(codex_schema["properties"].get(key).is_some(), "{key}");
+    }
+
+    let readme = std::fs::read_to_string(root.join("plugin/orbit-codex/README.md")).unwrap();
+    let cleanup = readme.find("Before installing it").unwrap();
+    let upgrade = readme[cleanup..]
+        .find("orbit plugin upgrade scribe \"$SCRIBE_SRC\" --grant fs")
+        .map(|offset| cleanup + offset)
+        .unwrap();
+    let cleanup_steps = &readme[cleanup..upgrade];
+    assert!(cleanup_steps.contains("`.orbit/config.toml`"));
+    assert!(cleanup_steps.contains("`[plugins.scribe]`"));
+    assert!(cleanup_steps.contains("`codex_runtime_tmp`"));
+    assert!(cleanup_steps.contains("`codex_installation_id`"));
+    assert!(cleanup_steps.contains("`codex_home`"));
+}
+
 /// Each `{{config.<key>}}` a manifest's `permissions.fs` lists names, in order.
 fn fs_config_keys(manifest: &Value) -> Vec<String> {
     let fs = &manifest["spec"]["permissions"]["fs"];
