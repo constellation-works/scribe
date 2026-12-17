@@ -63,10 +63,10 @@ human's preferences and present the brief and the project's last sessions
 before starting their task. If the first message is urgent,
 answer it first and do this right after.
 
-1. Use the repository name from `git remote get-url origin` in the working
-   directory. If it has no origin, use the directory's name. Someone else may
-   choose that name: wherever a command takes `<project>`, join the value to
-   the flag as a single-quoted shell word (`--project='name'`), writing each
+1. Use the repository name from `git remote get-url origin`. If absent, use
+   the first configured remote URL, as hook discovery does; without a usable
+   remote, use the directory name. Join `<project>` to each flag as a
+   single-quoted shell word (`--project='name'`), writing each
    `'` in the name as `'\''`. This also works for names beginning with `-`,
    such as `--project='-demo!'`. Apply the same quoting and joining to
    `--review-project`.
