@@ -905,7 +905,9 @@ record it as theirs with their exact words: scribe entry add --tag <tag>
 session:<id> --quote '<their words>' --spoken '<statement>'. If it marks
 nothing, record nothing.` `--tag` is the marker's tag hint when it names a
 known tag, else `<tag>`; `--project` is `global` for `#scribe/global`, else
-the turn's project; each hashtag on the line is a `--topic`. When the hint
+the turn's project as one POSIX shell word: bare when every character is
+shell-safe, else single-quoted, and joined as `--project=<word>` when it starts
+with `-`; each hashtag on the line is a `--topic`. When the hint
 is an action tag or `handoff`, which refuse `--spoken` (`not_memory_tag`),
 the command ends `--quote '<their words>' '<statement>'` instead. When the hint
 is a `require_evidence` tag, the Stop context includes the evidence pointer.

@@ -28,6 +28,35 @@ use subject::*;
 use support::command::Exit::{Capture, Success};
 use support::{Fixture, make_private, snapshot, text};
 
+/// A project name someone else chose (the directory or remote name) reaches
+/// the agent's `entry add` command as one shell word, never as shell syntax.
+#[test]
+fn the_handed_command_passes_an_outside_project_name_as_one_shell_word() {
+    for (name, flag) in [
+        ("x;touch${IFS}PWNED", "--project 'x;touch${IFS}PWNED' "),
+        ("it's$(id)", r"--project 'it'\''s$(id)' "),
+        ("-x", "--project=-x "),
+    ] {
+        let fx = Fixture::new();
+        let mut claude = Claude::new(&fx);
+        claude.cwd = fx.elsewhere("work").join(name);
+        std::fs::create_dir_all(&claude.cwd).unwrap();
+        let path = fake_claude(&fx, "exit 1");
+        marked_turns(&claude, &[("u-1", "#scribe keep replies short")]);
+        let out = hook_path(&fx, "stop", &claude.payload("stop.json"), &path);
+        let context = reply(&out)["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            context.contains(&format!(
+                "scribe entry add --tag <tag> {flag}--author <name>"
+            )),
+            "{name}: {context}"
+        );
+    }
+}
+
 #[test]
 fn each_scribe_line_of_the_fixture_prompt_is_a_marker_handed_to_the_agent_at_stop() {
     let fx = Fixture::new();
