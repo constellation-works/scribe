@@ -334,7 +334,7 @@ Restart each harness afterwards.
 Every release publishes one signed checksum list, as Orbit does: `scribe-checksums.txt` (`sha256sum` lines for `install.sh`, `scribe-npm-<version>.tgz` and the four `scribe-<target>` binaries; the per-file `.sha256` sidecars stay for existing consumers) and `scribe-checksums.txt.sig`, a detached RSA PKCS#1 v1.5 signature over SHA-256 (`openssl dgst -sha256 -sign`). The publish job verifies the signature against the committed public key before creating the release, and `install.sh` and `scribe update` verify it before trusting any digest in the list. A release whose signature does not verify is refused, never installed. Releases before this scheme carry no signed list, so the current installer and updater refuse them; install those by hand only from a tag you have checked yourself.
 
 - **Key ID:** `scribe-release-key-1` (a generation label, following Orbit's `orbit-release-key-N`).
-- **Public key:** [`release-signing.pub`](release-signing.pub) at the repository root. The same PEM is embedded in `install.sh` and compiled into `scribe update` from that file ([release.rs](crates/scribe-core/src/app/update/release.rs)); keep the `install.sh` copy byte-identical.
+- **Public key:** [`release-signing.pub`](release-signing.pub) at the repository root. The same PEM is embedded in `install.sh`, shipped separately as `npm/scripts/release-signing.pub`, and compiled into `scribe update` from the root file ([release.rs](crates/scribe-core/src/app/update/release.rs)). Keep both checked-in copies byte-identical to the root key.
 - **Private key:** Actions secret `SCRIBE_RELEASE_SIGNING_KEY_PEM` on `constellation-works/scribe`, a PEM private key whose public half is `release-signing.pub`. Only the signing step receives it. Bash passes it to OpenSSL on standard input and removes it from the exported environment before running any child process. One key per tool: Scribe's key signs only Scribe's releases, so a leaked secret signs nothing else's.
 - **Test override:** `install.sh` and `scribe update` can use
   `SCRIBE_RELEASE_PUBLIC_KEY_FILE` with
@@ -365,9 +365,17 @@ gh secret set SCRIBE_RELEASE_SIGNING_KEY_PEM --repo constellation-works/scribe <
 Scribe trusts one key at a time, so rotation is a cutover, not an overlap:
 
 1. Generate the successor pair offline as above (`scribe-release-key-2`, and so on) and keep its private half in custody independent from the current key.
-2. Commit the successor as `release-signing.pub`, update the embedded copy in `install.sh` and `RELEASE_KEY_ID` in [release.rs](crates/scribe-core/src/app/update/release.rs), and set `SCRIBE_RELEASE_SIGNING_KEY_PEM` to the successor private key. These three change together: the workflow signs with the secret and verifies against the committed public key, so a mismatch fails the release instead of publishing it.
-3. Cut the first successor-signed release. Installers and updaters shipped before it trust only the old key and refuse that release (fail closed, nothing replaced); affected users reinstall with the new release's `install.sh`, which carries the successor key. Announce that in the release notes.
-4. Revocation is the same cutover done urgently: rotate, publish a patch signed by the successor, and announce the required reinstall. Already-installed binaries keep trusting the revoked key until replaced, which is why the announcement matters.
+2. Commit the successor as `release-signing.pub`, update the embedded copy in `install.sh` and the packaged copy in `npm/scripts/release-signing.pub`, update `RELEASE_KEY_ID` in [release.rs](crates/scribe-core/src/app/update/release.rs), and set `SCRIBE_RELEASE_SIGNING_KEY_PEM` to the successor private key. The workflow signs with the secret and verifies against the committed root key, so a mismatch fails the release instead of publishing it.
+3. Before release, check that the installer and npm copies match the root key, then run the npm package tests (including the packaged-key equality test):
+
+   ```sh
+   sed -n '/^-----BEGIN PUBLIC KEY-----$/,/^-----END PUBLIC KEY-----$/p' install.sh | cmp - release-signing.pub
+   cmp release-signing.pub npm/scripts/release-signing.pub
+   npm test --prefix npm
+   ```
+
+4. Cut the first successor-signed release. Installers and updaters shipped before it trust only the old key and refuse that release (fail closed, nothing replaced); affected users reinstall with the new release's `install.sh`, which carries the successor key. Announce that in the release notes.
+5. Revocation is the same cutover done urgently: rotate, publish a patch signed by the successor, and announce the required reinstall. Already-installed binaries keep trusting the revoked key until replaced, which is why the announcement matters.
 
 ## Publish to npm
 
