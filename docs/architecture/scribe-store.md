@@ -138,7 +138,7 @@ Slices 1–10 migrated the old database directory into `driver/`, `codec/`, `rep
 | Area | How it works |
 |---|---|
 | Schema migrations | `MIGRATIONS` in `driver/sqlite/schema/mod.rs` orders `cw-sqlite` steps across `meta.rs`, `memory.rs`, `session.rs`, `message.rs`, `catalog.rs`, `document.rs`, `group.rs`, and `archive.rs`. Writers apply pending steps on open; readers refuse newer versions. |
-| Legacy detection | `legacy/refuse.rs` (`file_store_items`, `refuse_file_store`) checks for unmigrated file stores at write start (`import_at_write`) and via `Snapshot`'s `NoDatabase` port. |
+| Legacy detection | `legacy/refuse.rs` (`file_store_items`, `refuse_file_store`, `refuse_before_write`) checks for unmigrated file stores before a writer is opened (`refuse_before_write`, via `Store::preflight_write` and `Store::begin`) and at write start (`import_at_write`), and via `Snapshot`'s `NoDatabase` port. |
 | Archive import | `legacy/import.rs` imports `pre-sqlite-*` and `pre-issue-*` directories into `legacy/archive.rs` tables and removes files via `after_commit`. |
 | Forget and core adapter | `Tx` coordinates live repository erasure with `legacy/forget.rs` archive erasure. `crates/scribe-core/src/app/store/migrate.rs` runs `check_migrate` and `Store::import_file_store` under lock; `scribe export` calls `Store::export`. |
 
@@ -179,7 +179,7 @@ The `test-support` feature exposes `fixture`, `Store::seed_records` (`seed.rs`),
 
 | File | `Store` entry points |
 |---|---|
-| `crates/scribe-store/src/store/mod.rs` | `Store::open`, `Store::lock_codex_ingestion`, `Store::audit_root`, `Store::preflight` |
+| `crates/scribe-store/src/store/mod.rs` | `Store::open`, `Store::lock_codex_ingestion`, `Store::audit_root`, `Store::preflight`, `Store::preflight_write` |
 | `crates/scribe-store/src/store/snapshot.rs` | `Store::read` |
 | `crates/scribe-store/src/store/tx.rs` | `Store::write`, `Store::transaction`, `Store::import_file_store` |
 | `crates/scribe-store/src/store/export.rs` | `Store::export` |
