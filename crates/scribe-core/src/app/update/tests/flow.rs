@@ -77,11 +77,17 @@ impl Fake {
             format!("{asset}.sha256"),
             format!("{digest}\n").into_bytes(),
         );
-        let mut manifest = format!("{digest}  {asset}\n");
+        let npm = format!("scribe-npm-{NEWEST}.tgz");
+        self.files.insert(npm.clone(), b"package".to_vec());
+        let mut manifest = format!(
+            "{digest}  {asset}\n{}  {npm}\n",
+            crate::text::bytes_sha256(b"package")
+        );
         for row in &self.extra_rows {
             manifest.push_str(&row.replace("{asset}", &asset));
             manifest.push('\n');
         }
+        manifest.push_str(&format!("# scribe-release v{NEWEST}\n"));
         let manifest = manifest.into_bytes();
         let mut signature = sign_checksums(&manifest);
         if self.sign_bad && !signature.is_empty() {
@@ -114,8 +120,9 @@ impl Children for Fake {
             .ok_or_else(|| ChildError::Failed(String::from("HTTP 404")))
     }
 
-    fn npm_install(&self, package: &str) -> Result<(), ChildError> {
-        self.calls.borrow_mut().push(format!("npm {package}"));
+    fn npm_install(&self, archive: &[u8]) -> Result<(), ChildError> {
+        assert_eq!(archive, b"package");
+        self.calls.borrow_mut().push(String::from("npm verified"));
         if self.npm_missing {
             return Err(ChildError::Missing("npm"));
         }
@@ -487,7 +494,7 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_written() {
     let project = host.project();
     let fake = Fake {
         npm_upgrades: Some(host.path(NPM_PACKAGE_DIR)),
-        ..Fake::default()
+        ..Fake::default().publish(b"binary", None)
     };
 
     let report = run(&host, &fake, &exe, Some(NEWEST), false, &project)
@@ -495,8 +502,8 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_written() {
 
     assert_eq!(report.channel, Channel::Npm);
     assert_eq!(report.binary, BinaryStatus::Upgraded);
-    assert_eq!(fake.calls()[0], format!("npm @orbit-tools/scribe@{NEWEST}"));
-    assert!(fake.calls()[1].starts_with("init "), "{:?}", fake.calls());
+    assert_eq!(fake.calls()[3], "npm verified");
+    assert!(fake.calls()[4].starts_with("init "), "{:?}", fake.calls());
 }
 
 #[test]
@@ -504,7 +511,7 @@ fn an_npm_that_upgrades_another_prefix_is_reported_and_nothing_converges() {
     let host = Host::new();
     let exe = host.npm();
     let project = host.project();
-    let fake = Fake::default();
+    let fake = Fake::default().publish(b"binary", None);
 
     let (text, code) = message(
         run(&host, &fake, &exe, Some(NEWEST), false, &project)
@@ -514,7 +521,9 @@ fn an_npm_that_upgrades_another_prefix_is_reported_and_nothing_converges() {
 
     assert_eq!(code, "npm_not_upgraded");
     assert!(
-        text.contains(&format!("`npm install -g @orbit-tools/scribe@{NEWEST}`")),
+        text.contains(&format!(
+            "`npm install -g --offline ./scribe-npm-{NEWEST}.tgz`"
+        )),
         "{text}"
     );
     assert!(!fake.calls().iter().any(|code| code.starts_with("init")));
@@ -535,7 +544,7 @@ fn assert_npm_block_reports_the_shim_recovery(host: &Host) {
     let project = host.project();
     let fake = Fake {
         npm_blocks_scripts: Some(host.path(NPM_PACKAGE_DIR)),
-        ..Fake::default()
+        ..Fake::default().publish(b"binary", None)
     };
 
     let (text, code) = message(
@@ -576,7 +585,7 @@ fn the_recovery_command_passes_an_awkward_target_as_one_argument() {
         .to_path_buf();
     let fake = Fake {
         npm_blocks_scripts: Some(host.path(package)),
-        ..Fake::default()
+        ..Fake::default().publish(b"binary", None)
     };
 
     let (text, _) = message(
@@ -722,7 +731,7 @@ fn native_recovery_preserves_paths_on_a_non_utf8_filesystem() {
         );
         let fake = Fake {
             npm_blocks_scripts: Some(package),
-            ..Fake::default()
+            ..Fake::default().publish(b"binary", None)
         };
         let (text, code) = message(
             run(&host, &fake, &exe, Some(NEWEST), false, &project)
@@ -743,7 +752,7 @@ fn an_unusable_npm_binary_is_not_reported_as_missing_or_used() {
         let project = host.project();
         let fake = Fake {
             npm_unusable: Some((host.path(NPM_PACKAGE_DIR), symlink)),
-            ..Fake::default()
+            ..Fake::default().publish(b"binary", None)
         };
         let (text, code) = message(
             run(&host, &fake, &exe, Some(NEWEST), false, &project)
@@ -1096,7 +1105,7 @@ fn without_npm_the_exact_commands_are_reported() {
     let project = host.project();
     let fake = Fake {
         npm_missing: true,
-        ..Fake::default()
+        ..Fake::default().publish(b"binary", None)
     };
 
     let (text, code) = message(
@@ -1107,7 +1116,9 @@ fn without_npm_the_exact_commands_are_reported() {
 
     assert_eq!(code, "npm_required");
     assert!(
-        text.contains(&format!("`npm install -g @orbit-tools/scribe@{NEWEST}`")),
+        text.contains(&format!(
+            "`npm install -g --offline ./scribe-npm-{NEWEST}.tgz`"
+        )),
         "{text}"
     );
     assert!(
@@ -1584,7 +1595,7 @@ fn npm_missing_binary_guidance_falls_back_for_control_character_target() {
     std::fs::write(project.join(".claude/scribe-init.json"), b"{}").unwrap();
     let fake = Fake {
         npm_blocks_scripts: Some(host.path(package)),
-        ..Fake::default()
+        ..Fake::default().publish(b"binary", None)
     };
 
     let (text, code) = message(
@@ -1607,4 +1618,48 @@ fn npm_missing_binary_guidance_falls_back_for_control_character_target() {
         "expected safe directory-relative follow-up guidance: {text}"
     );
     assert!(!text.contains("$'"), "non-POSIX quoting leaked: {text}");
+}
+
+#[test]
+fn npm_requires_verified_archive_before_install_or_convergence() {
+    let host = Host::new();
+    let exe = host.npm();
+    let project = host.project();
+    for bad_signature in [true, false] {
+        let mut fake = Fake {
+            sign_bad: bad_signature,
+            ..Fake::default()
+        }
+        .publish(b"binary", None);
+        if !bad_signature {
+            fake.files
+                .insert(format!("scribe-npm-{NEWEST}.tgz"), b"changed".to_vec());
+        }
+        assert!(run(&host, &fake, &exe, Some(NEWEST), false, &project).is_err());
+        assert!(fake.calls().iter().all(|call| call.starts_with("fetch ")));
+    }
+
+    // Keep the requested archive and digest correct. Only the signed tag differs.
+    let mut fake = Fake::default().publish(b"binary", None);
+    let manifest = format!(
+        "{}  scribe-npm-{NEWEST}.tgz\n# scribe-release v9.9.8\n",
+        crate::text::bytes_sha256(b"package")
+    );
+    fake.files.insert(
+        String::from("scribe-checksums.txt.sig"),
+        sign_checksums(manifest.as_bytes()),
+    );
+    fake.files
+        .insert(String::from("scribe-checksums.txt"), manifest.into_bytes());
+    let (text, code) = message(
+        run(&host, &fake, &exe, Some(NEWEST), false, &project)
+            .err()
+            .unwrap_or_else(|| panic!("accepted another release's signed list")),
+    );
+    assert_eq!(code, "update_failed");
+    assert!(text.contains("signed release tag mismatch"), "{text}");
+    let calls = fake.calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert!(calls[0].ends_with("/scribe-checksums.txt"));
+    assert!(calls[1].ends_with("/scribe-checksums.txt.sig"));
 }

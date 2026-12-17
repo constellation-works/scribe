@@ -5034,7 +5034,7 @@ cp "$REPO_ROOT/crates/scribe-store/src/driver/file.rs" "$store_clippy/src/driver
 {
   printf \
     '[workspace]\nresolver = "3"\n\n[package]\nname = "store-files-fixture"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n'
-  grep -E '^cw-(fs|sqlite) = ' "$REPO_ROOT/Cargo.toml"
+  grep -E '^(cw-(fs|sqlite)|tempfile) = ' "$REPO_ROOT/Cargo.toml"
   printf '\n[lints]\nworkspace = true\n\n%s\n' "$clippy_lints"
 } >"$store_clippy/Cargo.toml"
 cp "$REPO_ROOT/Cargo.lock" "$store_clippy/Cargo.lock"

@@ -487,6 +487,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         env.update(
             {
                 "PATH": f"{stub_dir}:{env['PATH']}",
+                "npm_config_cache": str(root.parent / "npm-cache"),
                 "GH_TOKEN": "stub-token",
                 "GITHUB_REPOSITORY": "constellation-works/scribe",
                 "GITHUB_REF_NAME": tag,
@@ -502,6 +503,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         )
         if extra_env:
             env.update(extra_env)
+        env["RUNNER_TEMP"] = str(root.parent)
         result = subprocess.run(
             ["bash", "-c", self.publish_script],
             cwd=root,
@@ -528,8 +530,15 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 self.assertIn(f"dist/scribe-{target} dist/scribe-{target}.sha256", command)
             checksums = (root / "dist/scribe-checksums.txt").read_text(encoding="utf-8")
             self.assertIn("install.sh", checksums)
+            archive = "scribe-npm-0.5.0.tgz"
+            self.assertIn("dist/" + archive, command)
+            self.assertIn(
+                hashlib.sha256((root / "dist" / archive).read_bytes()).hexdigest() + "  " + archive,
+                checksums,
+            )
             for target in EXPECTED_TARGETS:
                 self.assertIn(f"scribe-{target}", checksums)
+            self.assertEqual(checksums.splitlines()[-1], "# scribe-release v0.5.0")
             verified = subprocess.run(
                 [
                     "openssl",

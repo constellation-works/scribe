@@ -127,7 +127,19 @@ fn publish(fx: &Fixture, binary: &[u8], digest: Option<&str>) {
     .unwrap();
     let manifest_path = assets.join("scribe-checksums.txt");
     let sig_path = assets.join("scribe-checksums.txt.sig");
-    std::fs::write(&manifest_path, format!("{digest}  {asset}\n")).unwrap();
+    let archive = format!("scribe-npm-{NEWEST}.tgz");
+    std::fs::write(assets.join(&archive), b"verified package").unwrap();
+    std::fs::write(
+        &manifest_path,
+        format!(
+            "{digest}  {asset}\n{}  {archive}\n",
+            sha256(b"verified package")
+        ),
+    )
+    .unwrap();
+    let mut signed = std::fs::read(&manifest_path).unwrap();
+    signed.extend_from_slice(format!("# scribe-release v{NEWEST}\n").as_bytes());
+    std::fs::write(&manifest_path, signed).unwrap();
     let status = Command::new("openssl")
         .args(["dgst", "-sha256", "-sign"])
         .arg(fx.elsewhere("signing-private.pem"))
@@ -311,6 +323,37 @@ fn a_checksum_mismatch_replaces_nothing() {
 }
 
 #[test]
+fn a_signed_list_for_another_release_is_refused_before_download() {
+    let fx = Fixture::new();
+    let path = fake_github(&fx);
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let target = project(&fx);
+    publish(&fx, b"fixture", None);
+    let out = run(
+        &fx,
+        &exe,
+        &[
+            "update",
+            "--version",
+            "9.9.8",
+            "--target",
+            target.to_str().unwrap(),
+        ],
+        &path,
+    );
+    assert!(!out.status.success());
+    assert!(text(&out.stderr).contains("signed release tag mismatch"));
+    assert_eq!(
+        std::fs::read_to_string(fx.elsewhere("curl.log"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+    assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
+}
+
+#[test]
 fn a_bad_checksum_signature_replaces_nothing() {
     let fx = Fixture::new();
     let path = fake_github(&fx);
@@ -462,6 +505,8 @@ fn check_changes_nothing() {
 #[test]
 fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
     let fx = Fixture::new();
+    fake_github(&fx);
+    publish(&fx, b"binary", None);
     let package = fx.elsewhere("prefix/lib/node_modules/@orbit-tools/scribe");
     let exe = install_copy(&package.join("binaries/scribe"), false);
     std::fs::write(
@@ -478,13 +523,33 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
     let path = fx.fake_program(
         "npm",
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" > '{log}'\nprintf '%s' '{{\"name\":\"@orbit-tools/scribe\",\"version\":\"{NEWEST}\"}}' > '{pkg}/package.json'\nprintf '#!/bin/sh\\necho {{\"changed\":false}}\\n' > '{pkg}/binaries/scribe.new'\nmv '{pkg}/binaries/scribe.new' '{pkg}/binaries/scribe'\n",
+            "#!/bin/sh\ncat \"$5\" > '{log}'\nprintf '%s' '{{\"name\":\"@orbit-tools/scribe\",\"version\":\"{NEWEST}\"}}' > '{pkg}/package.json'\nprintf '#!/bin/sh\\necho {{\"changed\":false}}\\n' > '{pkg}/binaries/scribe.new'\nmv '{pkg}/binaries/scribe.new' '{pkg}/binaries/scribe'\n",
             log = log.display(),
             pkg = package.display()
         ),
     );
 
-    let report = json(&run_with_bad_override(
+    let refused = run_with_bad_override(
+        &fx,
+        &exe,
+        &[
+            "update",
+            "--version",
+            NEWEST,
+            "--target",
+            empty.to_str().unwrap(),
+        ],
+        &path,
+    );
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused.stderr).contains("SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1")
+    );
+    assert!(!log.exists());
+    assert!(!fx.elsewhere("curl.log").exists());
+    assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(BIN).unwrap());
+
+    let report = json(&run(
         &fx,
         &exe,
         &[
@@ -500,10 +565,7 @@ fn an_npm_owned_binary_is_upgraded_through_npm_never_overwritten() {
 
     assert_eq!(report["channel"], "npm");
     assert_eq!(report["binary"], "upgraded");
-    assert_eq!(
-        std::fs::read_to_string(&log).unwrap(),
-        format!("install -g @orbit-tools/scribe@{NEWEST}\n")
-    );
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "verified package");
 }
 
 #[test]
@@ -533,6 +595,8 @@ fn a_current_installer_ignores_an_unused_bad_override() {
 #[test]
 fn an_npm_that_skips_the_postinstall_reports_the_download_and_converges_nothing() {
     let fx = Fixture::new();
+    fake_github(&fx);
+    publish(&fx, b"binary", None);
     let package = fx.elsewhere("prefix/lib/node_modules/@orbit-tools/scribe");
     let exe = install_copy(&package.join("binaries/scribe"), false);
     std::fs::write(
@@ -584,7 +648,7 @@ fn an_npm_that_skips_the_postinstall_reports_the_download_and_converges_nothing(
     // overrides `allow-scripts`, so the approval runs nothing while it is set.
     let approval = stderr
         .find(&format!(
-            "npm install -g --allow-scripts=@orbit-tools/scribe @orbit-tools/scribe@{NEWEST}"
+            "npm install -g --offline --allow-scripts=\"$PWD/scribe-npm-{NEWEST}.tgz\" ./scribe-npm-{NEWEST}.tgz"
         ))
         .unwrap_or_else(|| panic!("the approval command is missing: {stderr}"));
     let condition = stderr
@@ -606,6 +670,8 @@ fn an_npm_that_skips_the_postinstall_reports_the_download_and_converges_nothing(
 #[test]
 fn without_npm_the_npm_command_is_reported_and_nothing_changes() {
     let fx = Fixture::new();
+    fake_github(&fx);
+    publish(&fx, b"binary", None);
     let package = fx.elsewhere("prefix/lib/node_modules/@orbit-tools/scribe");
     let exe = install_copy(&package.join("binaries/scribe"), false);
     std::fs::write(
@@ -616,6 +682,14 @@ fn without_npm_the_npm_command_is_reported_and_nothing_changes() {
     let empty = fx.elsewhere("empty-bin");
     std::fs::create_dir_all(&empty).unwrap();
 
+    for name in ["curl", "env", "cat"] {
+        let source = if name == "curl" {
+            fx.elsewhere("bin/curl")
+        } else {
+            std::path::Path::new(if name == "cat" { "/bin" } else { "/usr/bin" }).join(name)
+        };
+        std::os::unix::fs::symlink(source, empty.join(name)).unwrap();
+    }
     let out = run(
         &fx,
         &exe,
@@ -631,7 +705,9 @@ fn without_npm_the_npm_command_is_reported_and_nothing_changes() {
 
     assert_eq!(out.status.code(), Some(1));
     assert!(
-        text(&out.stderr).contains(&format!("npm install -g @orbit-tools/scribe@{NEWEST}")),
+        text(&out.stderr).contains(&format!(
+            "npm install -g --offline ./scribe-npm-{NEWEST}.tgz"
+        )),
         "{}",
         text(&out.stderr)
     );

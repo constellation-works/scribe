@@ -42,7 +42,7 @@ Each `init` follows the rules in [project init](project-init.md): your edits sto
 | Install channel | How `update` proves ownership | What `update` does |
 | --- | --- | --- |
 | Checksum installer (`install.sh`) | `.scribe-installed.sha256` beside the binary matches its digest | Downloads the signed checksum list, verifies its signature, checks the binary against it, replaces in place, and rewrites the receipt. |
-| npm package (`@orbit-tools/scribe`) | Binary sits inside the package with its manifest | Runs `npm install -g @orbit-tools/scribe@<version>` and checks the package and binary changed. |
+| npm package (`@orbit-tools/scribe`) | Binary sits inside the package with its manifest | Verifies a versioned release archive, runs npm offline on that file and checks the package and binary changed. |
 | Anything else | `make install`, a copy, or a binary modified since install | Never replaces it; prints the manual install commands and changes nothing. |
 
 ### Checksum installer and locks
@@ -59,7 +59,9 @@ If that parent lock is absent and the parent denies creation (by permission or a
 
 ### npm package upgrades
 
-A binary inside `@orbit-tools/scribe` is never written directly: `update` runs `npm install -g @orbit-tools/scribe@<version>`, then verifies that this package now names the release and its binary changed.
+A binary inside `@orbit-tools/scribe` is never written directly: `update` verifies the signed release manifest and the exact `scribe-npm-<version>.tgz` digest, stages those bytes in a private temporary file and runs npm offline on the local archive. Missing archives or failed verification stop the update before npm or project changes. After npm exits, Scribe verifies that this package now names the release and its binary changed.
+
+For manual recovery, obtain the versioned archive, `scribe-checksums.txt` and its detached signature. Verify the list with an independently trusted release public key using the README verification procedure. Require exactly one signed `# scribe-release v<version>` line matching the requested release and one entry for the exact bare archive name. Reject duplicate or path-qualified names. Match the archive SHA-256 to its signed digest before running the printed offline command from that directory. Stop on any missing file or mismatch.
 
 When `npm` on `PATH` belongs to another Node, or a project-local or `npx` copy of scribe ran, npm upgrades another global prefix (install root). `update` reports that with the command and converges nothing.
 

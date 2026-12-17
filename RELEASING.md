@@ -191,7 +191,7 @@ On an upstream `v*` tag push, the workflow runs all gates before publication:
 
 - Checks released Orbit tool contracts (`released_tool_sets_match_tagged_packages`) and version parity (`scripts/check-release-version.py`).
 - Builds locked native binaries for `aarch64-apple-darwin`, `x86_64-apple-darwin`, `aarch64-unknown-linux-gnu` and `x86_64-unknown-linux-gnu`, confirms `scribe --version` matches the tag, and smoke-tests `install.sh` offline against each candidate binary and checksum.
-- Extracts the compiled `## <X.Y.Z>` section from `CHANGELOG.md` (`scripts/extract-release-note.py`), re-verifies all required assets (`install.sh`, `install.sh.sha256`, four binaries and four `.sha256` sidecars), writes `scribe-checksums.txt` (`sha256sum` lines for `install.sh` and the four binaries), signs it and verifies the signature against the committed public key (see [Release signing key](#release-signing-key)), confirms the tag still points to the built commit, and automatically publishes the public GitHub Release with those notes and all twelve assets.
+- Extracts the compiled `## <X.Y.Z>` section from `CHANGELOG.md` (`scripts/extract-release-note.py`), re-verifies all required assets (`install.sh`, `install.sh.sha256`, the versioned npm archive, four binaries and four `.sha256` sidecars), writes `scribe-checksums.txt` (`sha256sum` lines for `install.sh`, `scribe-npm-<version>.tgz` and the four binaries followed by one `# scribe-release <tag>` line), signs it and verifies the signature against the committed public key (see [Release signing key](#release-signing-key)), confirms the tag still points to the built commit, and automatically publishes the public GitHub Release with those notes and all thirteen assets.
 
 A failed build or verification check publishes nothing. A retry refuses if a release already exists for the tag or if the release lookup fails, so published assets are never overwritten. The pull-request trigger in [release.yml](.github/workflows/release.yml) filters for packaging and release inputs and does not include ordinary `crates/**` or `Cargo.lock` changes; those changes may first exercise the four-target build matrix on the release tag. Fix any failure on `agent-main` and cut a new patch tag rather than moving a tag.
 
@@ -201,13 +201,13 @@ After the tag workflow finishes green, verify the public release independently. 
 
 - `install.sh` and `install.sh.sha256`;
 - `scribe-<target>` and `scribe-<target>.sha256` for each of the four targets;
-- `scribe-checksums.txt` and `scribe-checksums.txt.sig`, twelve files in all;
+- `scribe-npm-<version>.tgz`, `scribe-checksums.txt` and `scribe-checksums.txt.sig`, thirteen files in all;
 - compiled release notes matching the `## <X.Y.Z>` section of `CHANGELOG.md`;
-- checksums that match the installer and all four binaries:
+- checksums that match the installer, npm archive and all four binaries:
 
   ```sh
   set -eu
-  tag=v0.5.0 # Replace with the published release tag being checked.
+  tag=vX.Y.Z # Replace with the exact published release tag.
   assets_dir=$(mktemp -d)
   trap 'rm -r "$assets_dir"' EXIT
 
@@ -240,8 +240,32 @@ After the tag workflow finishes green, verify the public release independently. 
   openssl dgst -sha256 -verify "$assets_dir/release-signing.pub" \
     -signature "$assets_dir/scribe-checksums.txt.sig" \
     "$assets_dir/scribe-checksums.txt"
-  (cd "$assets_dir" && \
-    if command -v sha256sum >/dev/null 2>&1; then sha256sum --check --strict scribe-checksums.txt; else shasum -a 256 --check scribe-checksums.txt; fi)
+  # Require exactly one signed release tag. Older lists without a tag cannot
+  # be used by these installers or updaters. Stop if the tag check fails.
+  # Keep the signed original intact. macOS strict mode rejects comments.
+  (
+    cd "$assets_dir"
+    awk -v tag="$tag" -v archive="scribe-npm-${tag#v}.tgz" '
+      BEGIN {
+        need[archive] = need["install.sh"] = 1
+        need["scribe-aarch64-apple-darwin"] = need["scribe-x86_64-apple-darwin"] = 1
+        need["scribe-aarch64-unknown-linux-gnu"] = need["scribe-x86_64-unknown-linux-gnu"] = 1
+      }
+      /^# scribe-release / { count++; valid = ($0 == "# scribe-release " tag); next }
+      NF != 2 || !need[$2] || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ ||
+        $0 != ($1 "  " $2) { bad = 1; next }
+      { need[$2] = 0; checked++; print }
+      END { exit !(count == 1 && valid && !bad && checked == 6) }
+    ' scribe-checksums.txt > payload-checksums.txt || exit 1
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum --check --strict payload-checksums.txt
+    else
+      shasum -a 256 --check payload-checksums.txt
+    fi
+  )
+  archive="scribe-npm-${tag#v}.tgz"
+  test -s "$assets_dir/$archive"
+  awk -v file="$archive" '$2 == file { n++ } END { exit n != 1 }' "$assets_dir/scribe-checksums.txt"
   echo "verified scribe-checksums.txt"
 
   for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
@@ -265,7 +289,7 @@ After the tag workflow finishes green, verify the public release independently. 
 
   Any missing pair, mismatch or difference from the tagged installer stops the check. The README's "Install without npm" block installs from this release; its Quick start installs through npm, which downloads this release's binary.
 
-The release carries only these binaries and the installer. The npm package downloads them from the published release; publish it afterwards, as in [Publish to npm](#publish-to-npm). A Homebrew formula is deferred.
+The release also carries `scribe-npm-<version>.tgz`. Verify its SHA-256 against the signed list before testing npm-owned upgrades. The npm package downloads them from the published release; publish it afterwards, as in [Publish to npm](#publish-to-npm). A Homebrew formula is deferred.
 
 ### 10. Promote to `main` (Daniel only)
 
@@ -307,7 +331,7 @@ Restart each harness afterwards.
 
 ## Release signing key
 
-Every release publishes one signed checksum list, as Orbit does: `scribe-checksums.txt` (`sha256sum` lines for `install.sh` and the four `scribe-<target>` binaries; the per-file `.sha256` sidecars stay for existing consumers) and `scribe-checksums.txt.sig`, a detached RSA PKCS#1 v1.5 signature over SHA-256 (`openssl dgst -sha256 -sign`). The publish job verifies the signature against the committed public key before creating the release, and `install.sh` and `scribe update` verify it before trusting any digest in the list. A release whose signature does not verify is refused, never installed. Releases before this scheme carry no signed list, so the current installer and updater refuse them; install those by hand only from a tag you have checked yourself.
+Every release publishes one signed checksum list, as Orbit does: `scribe-checksums.txt` (`sha256sum` lines for `install.sh`, `scribe-npm-<version>.tgz` and the four `scribe-<target>` binaries; the per-file `.sha256` sidecars stay for existing consumers) and `scribe-checksums.txt.sig`, a detached RSA PKCS#1 v1.5 signature over SHA-256 (`openssl dgst -sha256 -sign`). The publish job verifies the signature against the committed public key before creating the release, and `install.sh` and `scribe update` verify it before trusting any digest in the list. A release whose signature does not verify is refused, never installed. Releases before this scheme carry no signed list, so the current installer and updater refuse them; install those by hand only from a tag you have checked yourself.
 
 - **Key ID:** `scribe-release-key-1` (a generation label, following Orbit's `orbit-release-key-N`).
 - **Public key:** [`release-signing.pub`](release-signing.pub) at the repository root. The same PEM is embedded in `install.sh` and compiled into `scribe update` from that file ([release.rs](crates/scribe-core/src/app/update/release.rs)); keep the `install.sh` copy byte-identical.
@@ -316,11 +340,11 @@ Every release publishes one signed checksum list, as Orbit does: `scribe-checksu
   `SCRIBE_RELEASE_PUBLIC_KEY_FILE` with
   `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1` to replace the
   key that verifies `scribe-checksums.txt.sig` for that run. `scribe update`
-  reads the override only for an installer-owned update that needs to replace
-  the binary. On that path, a missing acknowledgement or unreadable key is
+  reads the override for installer-owned and npm-owned updates that need
+  a new release. On that path, a missing acknowledgement or unreadable key is
   refused before the checksum list or binary is fetched; when `--version` is
   omitted, latest-release metadata may already have been fetched. `--check`,
-  an already-current install, npm-owned updates, and unowned binaries do not
+  an already-current install and unowned binaries do not
   read the override. It exists for the offline installer harness and
   key-transition drills, never for normal installs.
 
@@ -347,7 +371,7 @@ Scribe trusts one key at a time, so rotation is a cutover, not an overlap:
 
 ## Publish to npm
 
-`@orbit-tools/scribe` ([npm/](npm/README.md)) is a proxy: it carries no binary. Its postinstall downloads `scribe-<target>` and `scribe-<target>.sha256` from the GitHub Release whose tag is `v` plus the package version, and installs the binary only when the digest matches. A package version therefore installs that release and no other. Publication is Daniel's; no workflow publishes, and an agent never runs `npm publish`.
+`@orbit-tools/scribe` ([npm/](npm/README.md)) is a proxy: it carries no binary. Publish only with the matching installer that verifies the signed checksum list using the packaged public key. Its postinstall requires a signed tag matching `v` plus the package version and a signed digest matching the platform sidecar. It verifies the downloaded binary against that digest before installation. Publication is Daniel's; no workflow publishes, and an agent never runs `npm publish`.
 
 You need publish rights on the `@orbit-tools` npm scope and its one-time password. The manifest sets `publishConfig.access` to `public`, which a scoped package needs. npm versions are immutable.
 
@@ -364,7 +388,7 @@ python3 scripts/check-release-version.py # includes npm/package.json
 
 ### 2. Verify the published release and its checksums
 
-The release for the package's exact version must be public, not a draft, with all four binaries and their sidecars. npm must never be ahead of its release. From the repository root:
+The release for the package's exact version must be public, not a draft, with the signed list, signature, versioned npm archive, all four binaries and their sidecars. npm must never be ahead of its release. From the repository root:
 
 ```sh
 (

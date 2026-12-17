@@ -102,6 +102,7 @@ pub use contract::tag::{
 };
 pub(crate) use contract::{group, message, proposal, tag};
 pub(crate) use cw_app::audit::FILE as AUDIT_FILE;
+pub use driver::file::with_package_archive;
 pub(crate) use driver::file::{
     CONFIG_FILE, CONTROL_FILE, ENTRIES_DIR, MARKS_FILE, MEMORY_DIR, PICKUPS_FILE, PROPOSALS_FILE,
     RECORD_EXT, SESSIONS_DIR, TAGS_FILE,

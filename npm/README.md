@@ -15,7 +15,7 @@ scribe brief
 
 `scribe init` scaffolds the skill and hooks into an existing project (`--provider codex` for Codex); it grants no hook trust.
 
-To upgrade, run `scribe update`: it runs `npm install -g @orbit-tools/scribe@<version>` for you and then converges the project's skill and hooks. It never overwrites the binary inside this package.
+To upgrade, run `scribe update`: it authenticates the versioned release archive against the signed checksum list, installs the verified local file with npm offline and then converges the project's skill and hooks. It never overwrites the binary inside this package.
 
 All arguments, standard streams, the exit status and a terminating signal pass through to the native binary. The package version always equals the Scribe release it installs, so `npm install -g @orbit-tools/scribe@0.3.0` installs Scribe `v0.3.0`.
 

@@ -67,7 +67,7 @@ pub(super) trait Children {
     fn fetch(&self, fetch: &Fetch<'_>) -> Result<Vec<u8>, ChildError>;
 
     /// Run `npm install -g <package>`.
-    fn npm_install(&self, package: &str) -> Result<(), ChildError>;
+    fn npm_install(&self, archive: &[u8]) -> Result<(), ChildError>;
 
     /// Run `executable`'s `init` for `provider` in `target`, returning its
     /// JSON report.
@@ -188,7 +188,7 @@ pub(super) fn update(
         if !current {
             report.next.push(match &owner {
                 Owner::Npm { .. } => format!(
-                    "Run scribe update to install {release}; it runs {}.",
+                    "Run scribe update to install {release}. It verifies the signed package before running {}.",
                     npm_command(release)
                 ),
                 Owner::Installer { .. } => format!("Run scribe update to install {release}."),
@@ -226,9 +226,16 @@ pub(super) fn update(
                 BinaryStatus::Replaced
             }
             Owner::Npm { manifest, digest } => {
+                let archive = verified_asset(
+                    children,
+                    release,
+                    &format!("npm-{release}.tgz"),
+                    signing_pub()?.as_deref(),
+                )?;
                 admit(release)?;
                 npm_upgrade(
                     children,
+                    &archive,
                     &executable.resolved,
                     Npm {
                         manifest,
@@ -375,6 +382,26 @@ fn download(
             "no scribe release is published for this platform; build from a checkout with make install",
         ))
     })?;
+    verified_asset(children, release, platform, signing_pub).map_err(|mut error| {
+        if let CommandError::Update {
+            code: "update_failed",
+            message,
+        } = &mut error
+        {
+            message.push(' ');
+            message.push_str(&by_hand(release, executable, target));
+        }
+        error
+    })
+}
+
+/// Verify the exact named asset before handing its bytes to an installer.
+fn verified_asset(
+    children: &dyn Children,
+    release: Version,
+    platform: &str,
+    signing_pub: Option<&str>,
+) -> Result<Vec<u8>, CommandError> {
     let (binary_url, _sidecar_url) = release::asset_urls(release, platform);
     let (checksums_url, signature_url) = release::checksums_urls(release);
     let fetch = |url: &str, cap| {
@@ -386,9 +413,8 @@ fn download(
             })
             .map_err(|error| {
                 failed(format!(
-                    "the download of {url} {}; nothing was replaced. {}",
-                    error.said(),
-                    by_hand(release, executable, target)
+                    "the download of {url} {}; nothing was replaced.",
+                    error.said()
                 ))
             })
     };
@@ -404,6 +430,15 @@ fn download(
         code: "checksum_signature_mismatch",
         message: format!("{message}; nothing was replaced"),
     })?;
+    let tag = format!("# scribe-release {}", release.tag());
+    let mut identities = manifest
+        .split(|&byte| byte == b'\n')
+        .filter(|line| line.starts_with(b"# scribe-release "));
+    if identities.next() != Some(tag.as_bytes()) || identities.next().is_some() {
+        return Err(failed(String::from(
+            "signed release tag mismatch or missing tag in an older list. Nothing was replaced.",
+        )));
+    }
     let asset = format!("scribe-{platform}");
     let expected = release::checksum_for_asset(&manifest, &asset).map_err(failed)?;
     let binary = fetch(&binary_url, BINARY_CAP)?;
@@ -574,7 +609,7 @@ fn code_span(command: &str) -> String {
 
 /// The command that upgrades the npm package to `release`.
 fn npm_command(release: Version) -> String {
-    format!("npm install -g {NPM_PACKAGE}@{release}")
+    format!("npm install -g --offline ./scribe-npm-{release}.tgz")
 }
 
 pub(super) fn non_utf8_npm_recovery(
@@ -604,6 +639,7 @@ pub(super) fn non_utf8_npm_recovery(
 /// binary at all; that is reported with the way to download it.
 fn npm_upgrade(
     children: &dyn Children,
+    archive: &[u8],
     executable: &Path,
     package: Npm<'_>,
     release: Version,
@@ -611,21 +647,19 @@ fn npm_upgrade(
 ) -> Result<(), CommandError> {
     let command = npm_command(release);
     let then = rerun_update_step(release, target);
-    children
-        .npm_install(&format!("{NPM_PACKAGE}@{release}"))
-        .map_err(|error| match error {
-            ChildError::Missing(_) => CommandError::Update {
-                code: "npm_required",
-                message: format!(
-                    "npm owns {}, and npm is not executable on PATH; run `{command}`, then {then}",
-                    executable.display()
-                ),
-            },
-            ChildError::Failed(_) => failed(format!(
-                "`{command}` {}; run it yourself, then {then}",
-                error.said()
-            )),
-        })?;
+    children.npm_install(archive).map_err(|error| match error {
+        ChildError::Missing(_) => CommandError::Update {
+            code: "npm_required",
+            message: format!(
+                "npm owns {}, and npm is not executable on PATH. Restore npm and retry the update. For manual installation, verify the signed release archive as documented before running `{command}`, then {then}",
+                executable.display()
+            ),
+        },
+        ChildError::Failed(_) => failed(format!(
+            "`{command}` {}; repair npm and retry the update, then {then}",
+            error.said()
+        )),
+    })?;
     let installed = scribe_tools::fs::read_no_follow(package.manifest, METADATA_CAP as u64)
         .ok()
         .and_then(|document| release::npm_version(&document));
@@ -684,7 +718,7 @@ fn npm_upgrade(
         return Err(CommandError::Update {
             code: "npm_binary_missing",
             message: format!(
-                "`{command}` upgraded the package at {} to {release}, but npm did not run its postinstall (npm 12 blocks install scripts unless approved, and `ignore-scripts` skips them), so there is no native binary at {} and no project hook can run it yet. {via_shim_step}: this package's own `scribe` command downloads and verifies the binary on its first run, then converges the projects, and npm's script policy stays as it is; the `env -u` prefix clears the wrapper's `SCRIBE_BINARY` and `SCRIBE_SKIP_DOWNLOAD` for this command only, since a nonempty `SCRIBE_BINARY` would otherwise run another binary and `SCRIBE_SKIP_DOWNLOAD=1` would otherwise skip the download. Approve the postinstall instead only when `npm config get ignore-scripts` prints `false`: while `ignore-scripts` is set, npm overrides `allow-scripts` and the approval runs nothing, without a warning. Then run `npm install -g --allow-scripts={NPM_PACKAGE} {NPM_PACKAGE}@{release}`, then {then_step}",
+                "`{command}` upgraded the package at {} to {release}, but npm did not run its postinstall (npm 12 blocks install scripts unless approved, and `ignore-scripts` skips them), so there is no native binary at {} and no project hook can run it yet. {via_shim_step}: this package's own `scribe` command downloads and verifies the binary on its first run, then converges the projects, and npm's script policy stays as it is; the `env -u` prefix clears the wrapper's `SCRIBE_BINARY` and `SCRIBE_SKIP_DOWNLOAD` for this command only, since a nonempty `SCRIBE_BINARY` would otherwise run another binary and `SCRIBE_SKIP_DOWNLOAD=1` would otherwise skip the download. Approve the postinstall instead only when `npm config get ignore-scripts` prints `false`: while `ignore-scripts` is set, npm overrides `allow-scripts` and the approval runs nothing, without a warning. Verify the signed {NPM_PACKAGE} release archive as documented, then from its directory run `npm install -g --offline --allow-scripts=\"$PWD/scribe-npm-{release}.tgz\" ./scribe-npm-{release}.tgz`, then {then_step}",
                 package_dir.display(),
                 executable.display()
             ),
@@ -694,7 +728,7 @@ fn npm_upgrade(
         return Err(CommandError::Update {
             code: "npm_not_upgraded",
             message: format!(
-                "`{command}` ran, but the package at {} was not upgraded to {release}: the npm on PATH installs into another prefix (another Node version, or a project-local or npx copy of scribe ran). Run `{command}` with the npm of the Node that installed {}, then {then}",
+                "`{command}` ran, but the package at {} was not upgraded to {release}: the npm on PATH installs into another prefix (another Node version, or a project-local or npx copy of scribe ran). Verify the signed {NPM_PACKAGE} release archive as documented, then from its directory run `{command}` with the npm of the Node that installed {}, then {then}",
                 package
                     .manifest
                     .parent()

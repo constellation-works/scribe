@@ -131,12 +131,17 @@ impl Children for Supervised<'_> {
         supervise(command, DOWNLOAD_DEADLINE, fetch.cap).map(|out| out.stdout.bytes)
     }
 
-    fn npm_install(&self, package: &str) -> Result<(), ChildError> {
+    fn npm_install(&self, archive: &[u8]) -> Result<(), ChildError> {
         let npm = self.program("npm")?;
         let mut command = Command::new(npm);
-        command.args(["install", "-g", package]);
-        self.environment(&mut command, &[BASE_ENV, NETWORK_ENV, NPM_ENV]);
-        supervise(command, NPM_DEADLINE, STDOUT_CAP).map(|_| ())
+        scribe_store::with_package_archive(archive, |path| {
+            command
+                .args(["install", "-g", "--offline", "--no-audit"])
+                .arg(path);
+            self.environment(&mut command, &[BASE_ENV, NETWORK_ENV, NPM_ENV]);
+            supervise(command, NPM_DEADLINE, STDOUT_CAP).map(|_| ())
+        })
+        .map_err(|error| ChildError::Failed(format!("staging the verified package: {error}")))?
     }
 
     fn init(

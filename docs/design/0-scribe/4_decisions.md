@@ -6739,7 +6739,7 @@ exception; the socket ban and the `std::net` lints stay as they are.
 - **One boundary.** The update app owns a port, `flow::Children`, with three
   operations. Its one production adapter, `apps/update/child.rs` in
   scribe-core, runs exactly three fixed argument shapes and never a shell:
-  `curl <fixed flags> <url>`, `npm install -g @orbit-tools/scribe@<version>`,
+  `curl <fixed flags> <url>`, `npm install -g --offline --no-audit <verified-archive.tgz>`,
   and `<new binary> --root <root> --provider <p> --json init --target <dir>`.
   The CLI crate runs nothing (STD-02@11 §§R7, R42). `clippy.toml` bans
   `cw_supervise`'s `Run::run`, and one statement-scoped `#[expect]` in
@@ -6763,19 +6763,20 @@ exception; the socket ban and the `std::net` lints stay as they are.
 - **Explicit only.** Nothing checks for or installs a release unless the user
   runs `scribe update`; `--check` only reports (STD-05@1 §R20).
 - **Signed list decides trust.** Every release publishes `scribe-checksums.txt`
-  (`sha256sum` lines for `install.sh` and each binary) and a detached RSA
+  (`sha256sum` lines for `install.sh`, the versioned npm archive and each
+  binary) and a detached RSA
   PKCS#1 v1.5 signature over it, `scribe-checksums.txt.sig`. `update` fetches
   both and verifies the signature against one trusted key before it reads any
   digest, then takes the binary's digest only from that verified list. A
   signature that does not verify replaces nothing. The trusted key is the
   compiled `scribe-release-key-1` (`release-signing.pub`). With
   `SCRIBE_RELEASE_PUBLIC_KEY_FILE` set, `update` trusts the PEM it names for
-  that run instead, but reads the override only when an installer-owned
-  binary needs replacement. On that path, a missing
+  that run instead, but reads the override when an installer-owned or npm-owned
+  installation needs a new release. On that path, a missing
   `SCRIBE_RELEASE_PUBLIC_KEY_FILE_ACKNOWLEDGE_TRUST_CHANGE=1` or unreadable
   key is refused before the checksum list or binary is fetched; without
   `--version`, latest-release metadata may already have been fetched. `--check`,
-  an already-current install, npm-owned updates, and unowned binaries do not
+  an already-current install and unowned binaries do not
   read the override. That is the override `install.sh` honors too; it exists
   for the offline installer harness and key-transition drills, never a normal
   install. Releases before

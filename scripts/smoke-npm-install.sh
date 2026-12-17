@@ -160,11 +160,15 @@ offline() {
     "$@"
 }
 
-# Install the candidate globally into prefix $1, running its postinstall (npm 12
-# runs it only when allowed by name; older versions run it anyway).
+# Exercise the recovery command with the verified archive's absolute path.
 install_candidate() {
-  offline npm install --global --prefix "$1" --offline --no-audit --no-fund \
-    --foreground-scripts --allow-scripts="$TARBALL" --loglevel=error "$TARBALL"
+  cp "$TARBALL" "$SCRATCH/scribe-npm-$PKG_VERSION.tgz"
+  (
+    cd "$SCRATCH"
+    export npm_config_prefix="$1"
+    offline npm install -g --offline --allow-scripts="$PWD/scribe-npm-$PKG_VERSION.tgz" \
+      "./scribe-npm-$PKG_VERSION.tgz"
+  )
 }
 
 # The installed command and binary of prefix $1.

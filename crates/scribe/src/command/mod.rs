@@ -64,9 +64,9 @@ pub(crate) enum Command {
     /// then reruns the new binary's init for every project directory whose scribe init receipt it
     /// finds.
     ///
-    /// The download is checked against the release's published checksum before anything is
-    /// replaced. Where npm owns the binary, update runs npm install -g
-    /// @orbit-tools/scribe@<version> instead, or names that command when npm is not on PATH.
+    /// Scribe verifies the signed release checksums before replacing the binary. For npm-owned
+    /// installs it verifies the versioned package archive and installs that file offline with npm.
+    /// A missing npm or a failed verification stops the update before project changes.
     /// Projects converge as init converges them: your edits stop it with a conflict, and hooks are
     /// never trusted for you. Rerunning update is idempotent and finishes a run that did not.
     #[command(disable_version_flag = true, after_help = update::EXAMPLES)]

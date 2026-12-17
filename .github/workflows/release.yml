@@ -138,7 +138,9 @@ jobs:
           printf '%s\n' "$install_digest" > dist/install.sh.sha256
           test -s dist/install.sh.sha256
           test "$(checksum_sha256 < install.sh)" = "$(cat dist/install.sh.sha256)"
-          assets=(install.sh dist/install.sh.sha256)
+          package="scribe-npm-$cargo_version.tgz"
+          env -u GH_TOKEN -u SCRIBE_RELEASE_SIGNING_KEY_PEM npm pack ./npm --ignore-scripts --offline --pack-destination dist
+          mv "dist/orbit-tools-scribe-$cargo_version.tgz" "dist/$package"
           targets=(
             aarch64-apple-darwin
             x86_64-apple-darwin
@@ -157,16 +159,16 @@ jobs:
               echo "SHA-256 mismatch for scribe-$target" >&2
               exit 1
             fi
-            assets+=("$binary" "$checksum_file")
           done
-          # One signed checksum list for every payload asset, as Orbit
-          # publishes: sha256sum lines for install.sh and the four binaries.
+          # Sign the archive, installer, four target binaries and exact tag.
           # The per-file .sha256 sidecars above stay for existing consumers.
           {
+            printf '%s  %s\n' "$(checksum_sha256 < "dist/$package")" "$package"
             printf '%s  %s\n' "$(checksum_sha256 < install.sh)" "install.sh"
             for target in "${targets[@]}"; do
               printf '%s  %s\n' "$(checksum_sha256 < "dist/scribe-$target")" "scribe-$target"
             done
+            printf '# scribe-release %s\n' "$GITHUB_REF_NAME"
           } > dist/scribe-checksums.txt
           test -s dist/scribe-checksums.txt
           if [ -z "${SCRIBE_RELEASE_SIGNING_KEY_PEM:-}" ]; then
@@ -182,6 +184,25 @@ jobs:
           openssl dgst -sha256 -verify release-signing.pub -signature dist/scribe-checksums.txt.sig dist/scribe-checksums.txt
           rm -f "$signing_key"
           trap 'rm -f "$notes_file"' EXIT
+          # Rebuild the exact expected list from the files about to be published.
+          package="scribe-npm-${GITHUB_REF_NAME#v}.tgz"
+          assets=(install.sh dist/install.sh.sha256 "dist/$package")
+          expected="$RUNNER_TEMP/expected-checksums.txt"
+          digest() { openssl dgst -sha256 -r < "$1" | cut -d ' ' -f 1; }
+          {
+            printf '%s  %s\n' "$(digest "dist/$package")" "$package"
+            printf '%s  install.sh\n' "$(digest install.sh)"
+            test "$(digest install.sh)" = "$(cat dist/install.sh.sha256)"
+            for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+              binary="dist/scribe-$target"
+              actual=$(digest "$binary")
+              test "$actual" = "$(cat "$binary.sha256")"
+              printf '%s  scribe-%s\n' "$actual" "$target"
+              assets+=("$binary" "$binary.sha256")
+            done
+            printf '# scribe-release %s\n' "$GITHUB_REF_NAME"
+          } > "$expected"
+          cmp "$expected" dist/scribe-checksums.txt
           assets+=(dist/scribe-checksums.txt dist/scribe-checksums.txt.sig)
           # Creation only. Never update a release or replace existing assets.
           tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
