@@ -69,17 +69,17 @@ Scribe tracks the ID of the last typed turn it processed in a per-session ingest
 | Existing ingestion cursor | Resumes only later inputs after the cursor. |
 | Recorded cursor disappeared (transcript rewritten) | Refuses replay; inspect the session before resuming. |
 | Unknown transcript version | Fails closed (refuses to record without blocking the prompt). |
-| Final record still being written (no newline, not yet complete JSON) | Records the turns before it; a later hook records it. |
+| Final record still being written on a streamed rollout past 64 MiB (no newline, not yet complete JSON) | Records the turns before it; a later hook records it. A rollout read whole (up to 64 MiB) instead refuses incomplete JSON as malformed JSONL. |
 | A complete record that is not JSON, or one record over 64 MiB | Refuses with that reason and leaves the cursor where it was. |
 
 ### Long rollouts
 
 Scribe reads a rollout up to 64 MiB whole. It streams a longer one record by record and keeps only the session metadata and messages, so the length of a long session's tool output does not limit recording or the session pass. One record, and the session metadata and messages together, may each take up to 64 MiB. For such a rollout, `transcript list` and `transcript show` count `bytes` and `project_mentions` over the records scribe kept. Antigravity logs are still refused past 64 MiB.
 
-Scribe 0.6.0 and earlier refused a rollout past 64 MiB and replied `scribe: not recorded — Codex transcript exceeds 64 MiB` on every hook. The session's ingestion cursor still names the last turn recorded before that. To recover an affected session after upgrading:
+Scribe 0.6.0 and earlier refused a rollout past 64 MiB and replied `scribe: not recorded — Codex transcript exceeds 64 MiB` on each Codex ingestion hook (`UserPromptSubmit`, `Stop`, and `SessionEnd`); `SessionStart` bypasses Codex ingestion and never ran this check. The session's ingestion cursor still names the last turn recorded before that. To recover an affected session after upgrading:
 
 1. Send any turn in the session, or let its next turn finish. That `Stop` hook resumes after the cursor and records each typed turn written since, once: controls take effect and `#scribe` markers are handed to the agent. Repeating the hook records nothing again. A session with no cursor yet starts from the current turn, as on first activation.
-2. Run `scribe session pass --session <id> --json`, or let the scheduled pass run, to pass the turns the refused hooks missed.
+2. Run `scribe session pass --session <id> --json` to settle what needs no model work, then run `orbit run job scribe-session-pass --input 'sessions=["<id>"]'` to distill the missed windows — or let the enabled `scribe-session-pass` schedule run them. The CLI only settles empty or unchanged windows and prints the Orbit job command when new windows need distillation; it does not run model work.
 
 A session that has ended gets no more hooks, so its missed controls and markers are not replayed. The session pass still reads it.
 
