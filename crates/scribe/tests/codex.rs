@@ -306,6 +306,80 @@ fn a_transcript_outside_the_roots_is_refused_with_its_real_reason() {
 }
 
 #[test]
+fn discovery_falls_back_from_empty_codex_home_for_active_and_archived_rollouts() {
+    const ARCHIVED: &str = "22222222-3333-4444-8555-666666666666";
+    let fixture = Fixture::new();
+    let mut active = Codex::new(&fixture);
+    active.typed("words", "t", "Choose compact widgets.");
+    active.write();
+    let archive = fixture.home().join(".codex/archived_sessions");
+    fixture.create_private_dir_all(&archive);
+    let mut archived = Codex::new(&fixture);
+    archived.rows = active.rows.clone();
+    archived.rows[0]["payload"]["id"] = json!(ARCHIVED);
+    archived.path = archive.join(format!("rollout-2026-11-12T00-00-00-{ARCHIVED}.jsonl"));
+    archived.write();
+
+    let mut list = fixture.cmd(&[
+        "--provider",
+        "codex",
+        "transcript",
+        "list",
+        "--since",
+        "2026-01-01",
+        "--min-turns",
+        "1",
+        "--json",
+    ]);
+    list.env("CODEX_HOME", "");
+    let listed: Value = serde_json::from_slice(&fixture.check(&mut list, Success).stdout).unwrap();
+    assert_eq!(listed["total"], 2, "{listed}");
+    for id in [ID, ARCHIVED] {
+        assert!(
+            listed["transcripts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["session"] == id),
+            "{listed}"
+        );
+        let mut show = fixture.cmd(&["--provider", "codex", "transcript", "show", id, "--json"]);
+        show.env("CODEX_HOME", "");
+        let shown: Value =
+            serde_json::from_slice(&fixture.check(&mut show, Success).stdout).unwrap();
+        assert_eq!(shown["user_turns"], 1, "{shown}");
+    }
+    assert!(!fixture.root().exists(), "discovery must not write");
+}
+
+#[test]
+fn discovery_without_usable_home_has_no_codex_roots() {
+    let fixture = Fixture::new();
+    for (home, codex_home) in [(None, None), (Some(""), None), (Some(""), Some(""))] {
+        let mut show = fixture.cmd(&["--provider", "codex", "transcript", "show", ID, "--json"]);
+        match home {
+            Some(value) => {
+                show.env("HOME", value);
+            }
+            None => {
+                show.env_remove("HOME");
+            }
+        }
+        if let Some(value) = codex_home {
+            show.env("CODEX_HOME", value);
+        }
+        let out = fixture.check(&mut show, Capture);
+        assert!(!out.status.success());
+        let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(error["code"], "transcript_not_found", "{error}");
+        assert!(
+            error.to_string().contains("no transcripts directory"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn discovery_is_read_only_and_archive_final_pass_uses_optional_plugin_codex_root() {
     let fixture = Fixture::new();
     let mut codex = Codex::new(&fixture);

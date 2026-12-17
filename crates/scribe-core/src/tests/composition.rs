@@ -90,41 +90,6 @@ fn codex_home_is_codex_home_else_home_dot_codex() {
 }
 
 #[test]
-fn codex_transcript_roots_ignore_empty_home_and_codex_home() {
-    use crate::Provider;
-    use crate::composition::Context;
-
-    let dir = tempfile::tempdir().unwrap();
-    let fallback = Context::resolve(
-        Some(dir.path()),
-        &AppEnv {
-            home: Some("/home/u".into()),
-            codex_home: Some("".into()),
-            ..Default::default()
-        },
-    )
-    .unwrap()
-    .with_provider(Provider::Codex);
-    assert_eq!(
-        fallback.transcript_roots(),
-        [
-            Path::new("/home/u/.codex/sessions"),
-            Path::new("/home/u/.codex/archived_sessions")
-        ]
-    );
-    let unset = Context::resolve(
-        Some(dir.path()),
-        &AppEnv {
-            home: Some("".into()),
-            ..Default::default()
-        },
-    )
-    .unwrap()
-    .with_provider(Provider::Codex);
-    assert!(unset.transcript_roots().is_empty());
-}
-
-#[test]
 fn antigravity_root_override_replaces_resolved_roots_including_when_unset() {
     use crate::Provider;
     use crate::composition::{Context, caller_env};
