@@ -10,14 +10,17 @@ use super::MatchScope;
 #[cfg(test)]
 use super::read_matches;
 #[cfg(test)]
+use crate::MessageCoverage;
+#[cfg(test)]
 use crate::MessageSearch;
+#[cfg(test)]
+use crate::driver::sqlite::OptionalExtension;
 use crate::driver::sqlite::schema::CATALOG_VERSION;
-use crate::driver::sqlite::{Conn, OptionalExtension, SqlRow, db_error};
+use crate::driver::sqlite::{Conn, SqlRow, db_error};
 use crate::repository::{Access, Messages, ReadContext};
 use crate::{
-    Error, MessageAround, MessageCoverage, MessageFidelity, MessageListFilter, MessagePage,
-    MessagePageCursor, MessageReadScope, MessageRecord, OrderCertainty, PassageSpan, Result,
-    SessionId, Speaker,
+    Error, MessageAround, MessageFidelity, MessageListFilter, MessagePage, MessagePageCursor,
+    MessageReadScope, MessageRecord, OrderCertainty, PassageSpan, Result, SessionId, Speaker,
 };
 
 /// UTC timestamps use a variable-width fractional part, so compare the
@@ -152,6 +155,7 @@ impl<A: Access> Messages<'_, A> {
     /// # Errors
     ///
     /// The store's read errors.
+    #[cfg(test)]
     pub fn message_coverage(
         &self,
         session: &SessionId,
