@@ -30,7 +30,8 @@ cw-sqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-# Only `testing::private_tempdir` uses it, so test-support turns it on.
+# `driver::file::with_package_archive` stages verified npm archives in
+# production, and `testing::private_tempdir` uses it in tests; unconditional.
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
