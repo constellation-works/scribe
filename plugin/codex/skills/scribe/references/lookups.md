@@ -1,9 +1,11 @@
 # Looking up evidence
 
-To look something up, use `scribe search "<words>" --json`,
+To look something up, start with `scribe search "<words>" --json --limit 5`.
+If the top hits do not answer the question, widen `--limit` or read a hit's
+full record with `scribe entry show <id> --json` or
+`scribe session show <id> --log --json`. You can also use
 `scribe entry list --json`, `scribe session list --json`, and
-`scribe proposal list --json`. Read full evidence with
-`scribe entry show <id> --json` or `scribe session show <id> --log --json`.
+`scribe proposal list --json`.
 A citation `session:<id>#<n>` names one segment.
 A session id may also be its short `s-<n>` (`short_id` in JSON); cite with
 the full `id`.
