@@ -612,7 +612,10 @@ pub(crate) fn words(text: &str) -> Vec<String> {
 }
 
 /// Whether `word` names `project`: the whole slug or its last path segment
-/// (`scribe` names `constellation-works/scribe`). `global` names nothing.
+/// (`scribe` names `constellation-works/scribe`). Records in project
+/// `global` are never named, nor by words shorter than three characters;
+/// the caller (`words`) splits the query on `/`, so a full `org/slug`
+/// string is never tried as one word.
 fn project_named(project: &Project, word: &str) -> bool {
     let slug = project.as_str().to_lowercase();
     slug != Project::GLOBAL
@@ -740,7 +743,8 @@ pub(crate) fn hidden_records(ranked: &[(f64, Doc)]) -> usize {
 /// Boost store records of a project or topic the question names (§6.2
 /// step 0), once each however many of its project and topics are named. A
 /// record of any other project or topic stays a candidate; tasks are left
-/// as they are.
+/// as they are. Topic naming is exact equality with no length or `global`
+/// carve-out; project naming carries the `project_named` exceptions.
 fn boost_named(words: &[String], corpus: Corpus<'_>, docs: &mut [Doc]) {
     let mut named_projects: BTreeSet<String> = BTreeSet::new();
     let mut named_topics: BTreeSet<String> = BTreeSet::new();
