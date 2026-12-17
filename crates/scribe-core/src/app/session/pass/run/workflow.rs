@@ -231,6 +231,13 @@ pub struct Basis {
 }
 
 impl Basis {
+    /// The transcript provider of the stored switch this window was prepared
+    /// under; the seal binds it.
+    #[must_use]
+    pub fn provider(&self) -> Provider {
+        self.switch.provider
+    }
+
     /// The catalog job's selection this window was prepared under.
     #[must_use]
     pub fn catalog(&self) -> Option<&CatalogSelection> {
@@ -395,6 +402,13 @@ pub struct ActivityAnswer<T> {
 }
 
 impl<T> ActivityAnswer<T> {
+    /// Whether the first result holds an answer, as [`Self::answered`]
+    /// would return one; a failed or skipped worker holds none.
+    #[must_use]
+    pub fn is_answered(&self) -> bool {
+        self.results.first().is_some_and(Option::is_some)
+    }
+
     /// Every position's record of its invocation, `None` for a failed or
     /// skipped worker; empty for a CLI answer.
     #[cfg(any(test, feature = "test-support"))]

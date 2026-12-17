@@ -18,8 +18,8 @@ use crate::{
 };
 
 pub use workflow::{
-    ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, CatalogSelection, CrewDraw, CrewPool,
-    FailInput, FailReport, FailoverInput, FailoverOutput, Invocation, ModelAttempt,
+    ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, Basis, CatalogSelection, CrewDraw,
+    CrewPool, FailInput, FailReport, FailoverInput, FailoverOutput, Invocation, ModelAttempt,
     PASS_START_BY_SECONDS, PrepareInput, Prepared, SessionPassInput, failover,
 };
 pub(crate) use workflow::{

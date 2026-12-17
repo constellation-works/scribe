@@ -19,7 +19,7 @@ use crate::{
 };
 
 pub use run::{
-    ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, CATALOG_COMMAND, CatalogSelection,
+    ActivityAnswer, ApplyInput, ApplyOutput, ApplyStatus, Basis, CATALOG_COMMAND, CatalogSelection,
     CrewDraw, CrewPool, FailInput, FailReport, FailoverInput, FailoverOutput, Invocation,
     ModelAttempt, PASS_COMMAND, PASS_START_BY_SECONDS, PassError, PassPayload, PassReport,
     PassRunError, PrepareInput, Prepared, SessionPassInput, failover, short_reason,

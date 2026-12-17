@@ -922,3 +922,35 @@ fn apply_reads_the_answer_from_an_orbit_activity_output() {
     assert_eq!(written["status"], "written", "{written}");
     assert_eq!(written["pass"]["windows"], 1, "{written}");
 }
+
+// A bound rebuild window goes to the crew for the provider the stored
+// record names, whatever the other crew settings say, and stops before any
+// model call when that provider has no crew (ORB-37507).
+#[test]
+fn a_bound_rebuild_window_routes_by_the_records_provider() {
+    let setup = Setup::new();
+    setup.scribe("/scribe on");
+    setup.pass();
+    let mut config = pass::claude_config(&setup.fx);
+    config["session_provider_only"] = json!(true);
+    config["session_distill_crew"] = json!("luna");
+    config["session_header_crew"] = json!("luna");
+    config["session_codex_crew"] = json!("luna");
+    let input = json!({"session": ON, "author": "test-agent", "confirm": true});
+    let refused = pass::plugin_tool(
+        &setup.fx,
+        &[],
+        "session-rebuild-prepare",
+        input.clone(),
+        &config,
+    )
+    .unwrap_err();
+    let reply: serde_json::Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(reply["error"]["code"], "not_configured", "{reply}");
+    config["session_claude_code_crew"] = json!("haiku");
+    let prepared =
+        pass::plugin_tool(&setup.fx, &[], "session-rebuild-prepare", input, &config).unwrap();
+    assert_eq!(prepared["needs_model"], true, "{prepared}");
+    assert_eq!(prepared["session_distill_crew"], "haiku");
+    assert_eq!(prepared["session_header_crew"], "haiku");
+}

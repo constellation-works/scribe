@@ -1250,3 +1250,50 @@ fn session_model_budgets_nest_without_truncating_an_attempt() {
         }
     }
 }
+
+// Both packages ship transcripts bound to their provider (ORB-37507): an
+// upgrade that sets nothing turns the binding on, with a crew for Claude
+// Code and Codex and none for Antigravity, and each setting is in the
+// package's config schema.
+#[test]
+fn both_packages_default_to_provider_bound_session_crews() {
+    for package in ["plugin/.orbit-plugin", "plugin/orbit-codex/.orbit-plugin"] {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(package);
+        let manifest: Value =
+            yaml_serde::from_str(&std::fs::read_to_string(dir.join("plugin.yaml")).unwrap())
+                .unwrap();
+        let defaults = &manifest["spec"]["config"]["defaults"];
+        assert_eq!(
+            defaults["session_provider_only"].as_bool(),
+            Some(true),
+            "{package}"
+        );
+        for (key, crew) in [
+            ("session_claude_code_crew", "haiku"),
+            ("session_codex_crew", "luna"),
+            ("session_antigravity_crew", ""),
+        ] {
+            assert_eq!(defaults[key].as_str(), Some(crew), "{package}: {key}");
+        }
+        let schema: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("schemas/config.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            schema["properties"]["session_provider_only"]["type"], "boolean",
+            "{package}"
+        );
+        for key in [
+            "session_claude_code_crew",
+            "session_codex_crew",
+            "session_antigravity_crew",
+        ] {
+            assert_eq!(
+                schema["properties"][key]["type"], "string",
+                "{package}: {key}"
+            );
+        }
+    }
+}

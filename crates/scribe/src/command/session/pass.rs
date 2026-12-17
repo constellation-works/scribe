@@ -1,12 +1,13 @@
 //! Arguments and JSON I/O for the session app's deterministic pass commands.
 
 use clap::Args;
-use scribe_core::SessionId;
 use scribe_core::app::session::{
-    ApplyInput, CatalogBeginInput, Command, FailInput, Outcome, PrepareInput, RebuildApplyInput,
-    RebuildFinishInput, RebuildPrepareInput, SessionPassInput, exec,
+    ActivityAnswer, ApplyInput, Basis, CatalogBeginInput, Command, FailInput, Outcome,
+    PrepareInput, RebuildApplyInput, RebuildFinishInput, RebuildPrepareInput, SessionPassInput,
+    exec,
 };
 use scribe_core::composition::Context;
+use scribe_core::{Provider, SessionId};
 use serde_json::Value;
 
 use super::passed;
@@ -83,7 +84,32 @@ impl Step {
         }
     }
 
-    pub(in crate::command) fn run(self, ctx: &Context) -> Result<Value, CliError> {
+    /// The routing an apply step claims: the sealed basis's transcript
+    /// provider and the crews the job says it ran. `None` for any other step.
+    pub(in crate::command) fn apply_routing(&self) -> Option<ApplyRouting<'_>> {
+        let Self::Apply(input) = self else {
+            return None;
+        };
+        Some(ApplyRouting {
+            provider: input.basis.as_ref().map(Basis::provider),
+            crews: [
+                input.crew.as_deref(),
+                input.header_crew.as_deref(),
+                input.alternate_crew.as_deref(),
+            ],
+            alternate_answer: input
+                .alternate_answer
+                .as_ref()
+                .is_some_and(ActivityAnswer::is_answered),
+        })
+    }
+
+    /// Run the step: its JSON output, and for a prepare step the transcript
+    /// provider of the window it prepared (`None` when it prepared none).
+    pub(in crate::command) fn run(
+        self,
+        ctx: &Context,
+    ) -> Result<(Value, Option<Provider>), CliError> {
         let host = ctx.host();
         let command = match self {
             Self::Prepare(input) => Command::PassPrepare(input, host),
@@ -94,7 +120,21 @@ impl Step {
             Self::RebuildApply(input) => Command::RebuildApply(input),
             Self::RebuildFinish(input) => Command::RebuildFinish(input),
         };
-        let value = match exec(ctx, command)? {
+        let outcome = exec(ctx, command)?;
+        let provider = match &outcome {
+            Outcome::PassPrepared(prepared) => prepared.basis.as_ref().map(Basis::provider),
+            Outcome::RebuildPrepared(prepared) => Some(prepared.provider),
+            Outcome::PassApplied(_)
+            | Outcome::PassFailed(_)
+            | Outcome::CatalogBegun(_)
+            | Outcome::RebuildApplied(_)
+            | Outcome::RebuildFinished(_)
+            | Outcome::Listed(_)
+            | Outcome::Shown(_)
+            | Outcome::Passed(_)
+            | Outcome::Activity(_) => None,
+        };
+        let value = match outcome {
             Outcome::PassPrepared(prepared) => serde_json::to_value(prepared),
             Outcome::PassApplied(applied) => serde_json::to_value(applied),
             Outcome::PassFailed(report) => Ok(serde_json::json!(report)),
@@ -106,8 +146,21 @@ impl Step {
                 unreachable!("a job step returns its corresponding outcome")
             }
         };
-        value.map_err(|err| CliError::Output(err.into()))
+        value
+            .map(|value| (value, provider))
+            .map_err(|err| CliError::Output(err.into()))
     }
+}
+
+/// What [`Step::apply_routing`] reports.
+pub(in crate::command) struct ApplyRouting<'a> {
+    /// The sealed basis's transcript provider; `None` for a model-free step.
+    pub(in crate::command) provider: Option<Provider>,
+    /// The first, header and alternate crews, as the job passed them.
+    pub(in crate::command) crews: [Option<&'a str>; 3],
+    /// Whether the job passed an alternate model's answer (a skipped
+    /// alternate worker is none).
+    pub(in crate::command) alternate_answer: bool,
 }
 
 pub(super) fn run(args: PassArgs, ctx: &Context) -> Result<Output, CliError> {
@@ -135,5 +188,7 @@ pub(super) fn step_stdin(name: &str, ctx: &Context) -> Result<Output, CliError> 
         serde_json::from_slice(&raw)
             .map_err(|err| scribe_core::CommandError::Usage(format!("{name} input: {err}")))?
     };
-    Step::parse(name, input)?.run(ctx).map(Output::PassStep)
+    Step::parse(name, input)?
+        .run(ctx)
+        .map(|(value, _)| Output::PassStep(value))
 }

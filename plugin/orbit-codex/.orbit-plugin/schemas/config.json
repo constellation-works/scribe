@@ -21,6 +21,22 @@
       "type": "string",
       "description": "Optional absolute Antigravity app-data directory (for example ~/.gemini/antigravity-cli) for that install's transcripts. Empty disables Antigravity transcript discovery. One directory only, never ~/.gemini as a whole, and read-only. Orbit's configured crews select the activity models."
     },
+    "session_provider_only": {
+      "type": "boolean",
+      "description": "Default true. Each session window's distillation, header and correction run on the crew named for the provider that wrote its transcript (session_claude_code_crew, session_codex_crew, session_antigravity_crew), with no alternate crew; a window whose provider has no crew, or that names no provider, is refused before any model call, as is one crew named for two providers. scribe.group-close-prepare, scribe.portrait-prepare and scribe.memory-refresh-prepare answer not_configured, since their requests mix sessions. Orbit resolves each crew name: keep every crew on its own provider. false uses session_distill_crew, session_distill_crews and session_header_crew."
+    },
+    "session_claude_code_crew": {
+      "type": "string",
+      "description": "Orbit crew for Claude Code session windows while session_provider_only is true. Defaults to haiku; empty refuses those windows."
+    },
+    "session_codex_crew": {
+      "type": "string",
+      "description": "Orbit crew for Codex session windows while session_provider_only is true. Defaults to luna; empty refuses those windows."
+    },
+    "session_antigravity_crew": {
+      "type": "string",
+      "description": "Orbit crew for Antigravity session windows while session_provider_only is true. Empty by default, which refuses those windows until it is set."
+    },
     "group_summary_crew": {
       "type": "string",
       "minLength": 1,

@@ -2182,6 +2182,48 @@ pass and catalog jobs only; the rebuild job draws its crew from the same pool
 but names no alternate and has no failover step. The window's correction retry
 runs on the crew whose answer apply used (`answered_by`).
 
+**Provider-bound session crews** ([ORB-37507]; [decision](4_decisions.md#session-windows-stay-with-their-transcripts-provider)).
+`session_provider_only`, true by default, binds every model call of a session
+window (distillation, header compression and the correction) to the crew named
+for the provider that wrote its transcript: `session_claude_code_crew`
+(default `haiku`), `session_codex_crew` (default `luna`) or
+`session_antigravity_crew` (empty by default). The provider is the stored one:
+the switch sealed into a pass or catalog window's basis, or the session
+record's provider for a rebuild, never the routine's default provider or the
+caller's input, so a queue holding several providers' sessions routes each
+window apart. While it is on:
+
+- prepare returns the bound crew as both `session_distill_crew` and
+  `session_header_crew`, and `session_distill_alternate_crew` `null`;
+  `session_distill_crew`, `session_distill_crews` and `session_header_crew`
+  are not read;
+- `scribe.session-pass-failover` always returns `retry` `false`, `crew`
+  `null`, so a timed-out window backs off instead of trying another crew;
+- `scribe.session-pass-apply` refuses, as `invalid_input` and before it
+  writes, an alternate answer or crew and a first or header crew other than
+  the window's bound crew, so the correction (which runs on `answered_by`)
+  stays with the provider;
+- a window that needs a model is refused as `not_configured`, before any model
+  call, when its provider's crew is empty or it names no provider; one crew
+  named for two providers, or a non-boolean switch, refuses every session step;
+  a model-free step names the empty crew and is never refused for a missing one;
+- `scribe.group-close-prepare`, `scribe.portrait-prepare` and
+  `scribe.memory-refresh-prepare` answer `not_configured` before reading the
+  store, since each request carries several sessions' verbatim text to one
+  model. Capture, the catalog and rebuild switches, the consistency scan and
+  the apply tools run as before.
+
+Scribe binds crew names only. Orbit resolves an explicit activity crew to a
+provider without checking which provider it is, so a crew remapped in Orbit to
+another provider still runs until Orbit checks it ([ORB-37945]). An older
+`scribe` binary ignores the setting and routes by the unbound crew settings:
+upgrade the binary before the plugin. A window's request still carries the
+titles and summaries of linked sessions and the store's topic and term names,
+which are model-derived and may come from another provider's sessions; no
+transcript text from another session is sent. A pass refused for a missing
+crew stops that job run, which leaves later sessions in the queue for the next
+run once the crew is set. `false` restores the unbound routing below.
+
 | Use | Plugin config key | Default | Job and activity | Activity limit |
 |---|---|---|---|---|
 | Session window distillation (`session pass`, `session catalog`, `session rebuild`) | `session_distill_crew`, or the `session_distill_crews` pool when set | `haiku` (pool `[]`) | `scribe-session-pass`, `scribe-session-catalog`, `scribe-session-rebuild`: `scribe_session_distill` | 300 s wall clock per attempt; the job step allows 360 s |

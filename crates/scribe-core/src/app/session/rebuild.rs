@@ -464,6 +464,11 @@ impl RebuildBasis {
 /// The next window, or that the checkpoint is ready to finish.
 #[derive(Debug, Serialize)]
 pub struct RebuildPrepared {
+    /// The transcript provider the session's stored record names, which
+    /// routes the window's model calls; the plugin backend reads it and it
+    /// is not part of the output.
+    #[serde(skip)]
+    pub provider: Provider,
     /// Exactly one window for distillation when true.
     pub needs_model: bool,
     /// Every message is in the checkpoint: finish runs.
@@ -897,6 +902,7 @@ pub(crate) fn prepare<E: PortError>(
         window_request = Some(masked_input(&window.request, &admitted.redactor));
     }
     Ok(RebuildPrepared {
+        provider: admitted.provider,
         needs_model: !basis.ready,
         ready_to_finish: basis.ready,
         expected_updated: expected,
