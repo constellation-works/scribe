@@ -7,6 +7,7 @@
       "segment": null,
       "message": null,
       "score": 2.929,
+      "term_coverage": 1.0,
       "title": "decisions-2 (decisions)",
       "snippet": "squash-merge agent PRs; keep merge commits for releases",
       "project": "constellation-works/scribe",
@@ -31,6 +32,7 @@
       "segment": 1,
       "message": null,
       "score": 2.548,
+      "term_coverage": 1.0,
       "title": "Merge policy for agent PRs",
       "snippet": "Squash-merge agent PRs; releases keep merge commits.",
       "project": "constellation-works/scribe",
@@ -52,6 +54,7 @@
       "segment": null,
       "message": null,
       "score": 2.254,
+      "term_coverage": 1.0,
       "title": "Merge policy for agent PRs",
       "snippet": "Discussed how agent PRs are merged and recorded the decision. Agree a merge policy. - update the contributing guide - tell the release crew",
       "project": "constellation-works/scribe",
@@ -73,6 +76,7 @@
       "segment": 2,
       "message": null,
       "score": 0.541,
+      "term_coverage": 0.3333333333333333,
       "title": "Telling the release crew",
       "snippet": "Drafted the note to the release crew about the new merge policy.",
       "project": "constellation-works/scribe",
@@ -90,5 +94,6 @@
   ],
   "total": 4,
   "truncated": false,
-  "warnings": []
+  "warnings": [],
+  "weak_match": false
 }

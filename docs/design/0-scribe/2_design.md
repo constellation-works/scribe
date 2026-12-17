@@ -1997,12 +1997,22 @@ search independent. Only `context rebuild --layer anchors` writes the derived in
 with the §6.7 units and weights: no model and no Orbit call. Hidden entries and
 inactive sessions are left out unless `--include-hidden`; forgotten entries never
 match. The default limit is 20. Each hit is `{kind, cite, id, segment, message,
-score, title, snippet, project, topics, author, active, status, updated,
+score, term_coverage, title, snippet, project, topics, author, active, status, updated,
 evidence, as_of}`: `cite` is the unit's cite, `segment` the segment number or
 `null`, `message` a stored message's provider id or `null`, `snippet` the text
 around the best-matching terms (below), `author` an entry's author else `null`.
 The `--json` envelope is the list envelope with the key `hits`, best first. It
 reads only and writes no audit line.
+
+`term_coverage` is the fraction of distinct searchable query tokens present in
+the full ranked unit, not just its snippet. Tokens use the same normalization,
+stopword removal and stemming as ranking. Message coverage compares token
+prefixes in the full turn, approximating FTS5 matching. The search envelope
+always includes boolean `weak_match`: true when no returned hit covers at least
+half of the query tokens, including when there are no hits; stderr also says
+`weak match` in every output mode. The floor is inclusive and applies to the
+returned hits after filters, visibility and limit, not hidden or truncated
+results. Coverage is a heuristic, not proof that a hit answers the query.
 
 As built (S11): `scribe_core::search` (`app/search/rule.rs`) builds the units with
 `store_docs` and ranks them with `rank` (the named-tag boost and the §6.2

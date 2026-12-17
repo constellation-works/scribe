@@ -136,6 +136,9 @@ records come from, or `no <noun> match <filters>` naming the flags) or cut
 `scribe search --kind memory` may append the completeness notices its
 section names, so an empty or cut memory search can carry several notices
 on stderr in every mode.
+(S11) Search adds boolean `weak_match` to its JSON envelope and reports a
+weak match on stderr when no returned hit covers at least half of the distinct
+searchable query tokens, including an empty result (§6.8).
 (S11) `scribe search` names its terms first among the filters (`no records
 match "<terms>" --kind session`; with `--tag` the tag follows the kind, as
 `no records match "<terms>" --tag <tag>`), and when hidden records also
@@ -432,7 +435,9 @@ header or a message, `session:<id>#<n>` for a segment; *(S7)* a discussion
 slug), `id` (the entry's or session's id), `segment` (integer or `null`),
 (phase 4) `message` (a stored message's provider id, `null` for any other
 kind), `score` (a
-number, three decimals), `title` (a session's title, a segment's heading,
+number, three decimals), `term_coverage` (number from 0 to 1, the fraction of
+distinct searchable query tokens present in the full ranked unit; message
+prefix coverage approximates FTS5), `title` (a session's title, a segment's heading,
 or for an entry `<id> (<tag>)`), `snippet` (see below: one fragment of up to 240 characters on one
 line, starting a little before the first matching word, with `…` where it
 was cut, plus, for an entry, attribution and metadata; format 14: for an entry with `stated_by`, `scribe's statement of
@@ -470,14 +475,14 @@ suffix is metadata, not a third fragment):
 
 ```json
 {"hits": [{"kind": "entry", "cite": "preferences-2", "id": "preferences-2",
-  "segment": null, "message": null, "score": 8.216,
+  "segment": null, "message": null, "score": 8.216, "term_coverage": 1.0,
   "title": "preferences-2 (preferences)",
   "snippet": "scribe's statement of the user's turn: The user prefers that session records keep the whole session's history in an append-only log rather than one rewritten outcome. | The user's words: \"ok that makes sense. then let's keep the whole history in an append-only log, not one rewritten outcome.\" | approved by opus on your instruction \"approve p-5, that is how session records should work\" (9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c03, 2026-11-15)",
   "project": "constellation-works/scribe", "topics": [],
   "author": {"kind": "user", "name": "user"}, "active": null,
   "updated": "2026-11-15T00:05:00Z", "status": "active",
   "evidence": null, "as_of": null}],
- "total": 1, "truncated": false, "warnings": []}
+ "total": 1, "truncated": false, "warnings": [], "weak_match": false}
 ```
 
 `--kind` takes `entry`, `session`, `message` and `memory`. `--group <id>`

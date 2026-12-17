@@ -60,6 +60,9 @@ fn message_hits_filter_through_their_session_and_hide_an_inactive_one() {
     assert_eq!(all.hidden_matches, 1);
     assert_eq!(all.hits[0].cite, "session:s-1");
     assert_eq!(all.hits[0].kind.as_str(), "message");
+    let partial =
+        search::messages(&query("merg queue absent missing"), &stored, &sessions).unwrap();
+    assert_eq!(partial.hits[0].term_coverage, 0.5);
 
     let mut scoped = query("merge");
     scoped.project = Some(Project::sanitized("orbit"));

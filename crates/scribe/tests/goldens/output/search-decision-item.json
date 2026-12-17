@@ -7,6 +7,7 @@
       "segment": null,
       "message": null,
       "score": 0.94,
+      "term_coverage": 1.0,
       "title": "open-item-1 (open-item, open)",
       "snippet": "Which API should the release use?",
       "project": "scribe",
@@ -28,6 +29,7 @@
       "segment": null,
       "message": null,
       "score": 0.869,
+      "term_coverage": 1.0,
       "title": "decision-1 (decision, by 0-chief)",
       "snippet": "Keep the stable API for this release series.",
       "project": "scribe",
@@ -45,5 +47,6 @@
   ],
   "total": 2,
   "truncated": false,
-  "warnings": []
+  "warnings": [],
+  "weak_match": false
 }

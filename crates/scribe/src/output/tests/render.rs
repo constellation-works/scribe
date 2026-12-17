@@ -844,6 +844,7 @@ fn hit(kind: &'static str, cite: &str, title: &str, snippet: &str) -> HitPayload
         segment: None,
         message: None,
         score: serde_json::Number::from_f64(2.548).unwrap(),
+        term_coverage: serde_json::Number::from(1),
         title: title.to_owned(),
         snippet: snippet.to_owned(),
         project: String::from(LONG_PROJECT),
