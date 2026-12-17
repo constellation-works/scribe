@@ -7776,6 +7776,10 @@ Stored as an entry with one new object, `decision` (format bump, §18.7):
   agent cannot supersede a decision Daniel made: superseding a `user`
   decision requires `decided_by: user` (`supersede_user_decision`). A
   trial decision with no typed decider also requires a user reversal. The
+  `entry supersede` command follows the same rule: it refuses an agent
+  decision or non-decision replacement for either kind of decision unless
+  Daniel's instruction is supplied; a replacement that is itself a user
+  decision is compatible. The
   older entry stays readable (`entry show`), and `ask` stops quoting it, as
   for every superseded entry ([4_decisions.md](./4_decisions.md#superseded-and-stale-entries-are-hidden-not-removed)).
 - **Size.** At most 3,000 characters across content, options, rationale and
