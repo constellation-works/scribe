@@ -1253,10 +1253,11 @@ fn a_codex_marker_is_echoed_once_verified_and_handed_to_the_agent_at_stop() {
         .unwrap();
     assert!(
         context.contains(&format!(
-            "scribe entry add --tag preferences --project home --author <name> --related session:{ID}"
+            "scribe entry add --tag preferences --project home --author <name> --related session:{ID} --provider codex"
         )),
         "{context}"
     );
+    assert!(context.contains("--provider codex"), "{context}");
     assert_eq!(model_calls(&fixture), 0, "no model call at Stop");
     assert!(entries(&fixture).is_empty());
     let marks = marks_json(&fixture);
@@ -1269,6 +1270,41 @@ fn a_codex_marker_is_echoed_once_verified_and_handed_to_the_agent_at_stop() {
     let again = codex.hook_with(&fixture, "Stop", "t-1", "", &path);
     assert!(again.stdout.is_empty(), "{}", text(&again.stdout));
     assert_eq!(support::snapshot(&fixture.root()), before);
+
+    // Execute the handed-off command verbatim: it must verify the quote
+    // against the Codex rollout and record the marked preference.
+    let command = context
+        .split("scribe entry add ")
+        .nth(1)
+        .and_then(|command| command.split(". If it marks nothing").next())
+        .unwrap()
+        .replace("<name>", "codex-test")
+        .replace("<their words>", "I always want short status updates")
+        .replace("<statement>", "The user prefers short status updates.");
+    let command = format!("{} entry add {command}", support::BIN);
+    let mut shell = std::process::Command::new("/bin/sh");
+    shell
+        .arg("-c")
+        .arg(command)
+        .env_clear()
+        .env("HOME", fixture.home())
+        .env("SCRIBE_ROOT", fixture.root());
+    let out = fixture.check(&mut shell, Success);
+    assert!(
+        text(&out.stdout).contains("preferences-1"),
+        "{}",
+        text(&out.stdout)
+    );
+    let entry = support::exported(&fixture.root(), "entries/preferences/preferences-1.md")
+        .expect("the emitted command records the preference");
+    assert!(
+        entry.contains("I always want short status updates"),
+        "{entry}"
+    );
+    assert!(
+        entry.contains("The user prefers short status updates."),
+        "{entry}"
+    );
 }
 
 #[test]
