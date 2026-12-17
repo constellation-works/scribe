@@ -7647,9 +7647,14 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
   correction runs on the crew apply reports as `answered_by` and Orbit runs a
   blank crew as the run's crew.
 - A window's capture exclusions keep only entries and candidates recorded
-  through its own provider, since they quote the user's words.
+  through its own provider, since they quote the user's words. `scribe entry
+  add` stamps `cli`, so a `cli` entry counts as its own provider's when it has
+  `session:` references and every one names a session of that provider; one
+  that names no session, or a session of another provider, is left out.
 - The automatic pass skips sessions whose provider has no crew; they stay due
-  and run once it is set. A named session, catalog or rebuild of such a
+  and run once it is set. `remaining` counts only the due ones, found by the
+  same tail probe as any other session, apart from the crewed sessions' probe
+  budget. A named session, catalog or rebuild of such a
   provider, a window with no provider, one crew named for two providers and a
   non-boolean switch are refused as `not_configured` before any model call.
   Steps that need no model run unchanged.
