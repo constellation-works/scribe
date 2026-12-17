@@ -1939,7 +1939,8 @@ Removed with `ask`.
    text ([§6.7](#67-segments-authors-and-inactive-sessions)); a stored
    message by SQLite FTS5's `bm25()` over its turn text
    ([§15.7](#157-storage-one-sqlite-database)), never mixed with the other
-   scores. Daniel's entries get a 1.5× weight because they are his explicit
+   scores. Session units receive a 0.5× weight relative to agent entries;
+   Daniel's entries get a 1.5× weight because they are his explicit
    words (agent entries do not). Ties go to entries first, then the newest.
 
 ### 6.3 Answering
@@ -1975,11 +1976,15 @@ are built in S12.
   (title, summary, goals, next), cited `session:<id>`, and each segment
   (heading and text), cited `session:<id>#<n>`. Each unit carries the
   record's frontmatter for §6.2 step 0, and a segment its own topics and
-  `from`/`to` dates as well.
+  `from`/`to` dates as well. After filtering and ranking, search retains
+  only the highest-scoring unit per session before applying the limit. Its
+  `other_matching_segments` count excludes the selected segment, if any,
+  and includes all other matching segments, including when the header wins.
+  The total counts collapsed hits. Message search remains per message.
 - **Inactive sessions** are left out unless asked for, and counted like
   hidden entries.
 - **Authors.** Daniel's entries keep the 1.5× weight; agent entries get
-  1.0×, like session units. A hit labels an agent entry `agent note
+  1.0×; session units get 0.5×. A hit labels an agent entry `agent note
   (<name>)`, never `Daniel`.
 
 ### Retained evidence and context

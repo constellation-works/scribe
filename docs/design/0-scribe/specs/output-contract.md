@@ -105,7 +105,7 @@ proposal's quote line).
 
 Decision hit titles identify the decider (`decision, by the user` or `decision, by <agent>`); legacy decisions without a decider say `decision, decider unknown`. Open-item titles include their state (`open-item, <state>`). Hidden records retain the existing visibility rules.
 
-Search hits are best first; on a tie entries come before sessions, then
+A session hit appends `(+N matching segments)` to its title in plain and table output. JSON hits include `other_matching_segments` (zero for other kinds), counting matching segments other than the selected unit. Search hits are best first; on a tie entries come before sessions, then
 the newest first; transcripts newest first by
 `started`. Entry lists are newest first by `created`, proposal lists by
 `opened_at`, and mark lists by `at`; ties use ascending identity (entry or

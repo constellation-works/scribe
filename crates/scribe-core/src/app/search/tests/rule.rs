@@ -64,7 +64,7 @@ fn daniel_entries_weigh_half_again_as_much_as_agent_notes() {
 }
 
 #[test]
-fn sessions_rank_as_a_header_and_one_unit_per_segment() {
+fn sessions_collapse_matching_units_to_the_best_segment() {
     let mut record = session("s-1", T0);
     record.title = String::from("release planning");
     record.log = vec![
@@ -77,11 +77,33 @@ fn sessions_rank_as_a_header_and_one_unit_per_segment() {
         ),
     ];
     let found = run(&query("release train"), &[], &[record]);
-    assert_eq!(cites(&found), ["session:s-1#2", "session:s-1"]);
+    assert_eq!(cites(&found), ["session:s-1#2"]);
     assert_eq!(found.hits[0].segment, Some(2));
     assert_eq!(found.hits[0].title, "part 2");
-    assert_eq!(found.hits[1].title, "release planning");
+    assert_eq!(found.hits[0].other_matching_segments, 0);
     assert!(found.hits.iter().all(|hit| hit.kind == RecordKind::Session));
+    let mut header = session("s-2", T0);
+    header.title = "release train".into();
+    header.log = vec![segment(1, SegmentState::Open, T0, "release")];
+    let found = run(&query("release train"), &[], &[header]);
+    assert_eq!(found.hits[0].segment, None);
+    assert_eq!(found.hits[0].other_matching_segments, 1);
+}
+
+#[test]
+fn matching_agent_entry_outweighs_a_dense_session_and_counts_its_segments() {
+    let mut agent = noted("preferences-1", "quartz");
+    agent.author = Author::agent("opus".parse().unwrap());
+    let mut record = session("s-1", T0);
+    record.title = "quartz".into();
+    record.log = vec![
+        segment(1, SegmentState::Sealed, T0, &"quartz ".repeat(100)),
+        segment(2, SegmentState::Open, T0, "quartz"),
+    ];
+    let found = run(&query("quartz"), &[agent], &[record]);
+    assert_eq!(found.hits.len(), 2);
+    assert_eq!(found.hits[0].kind, RecordKind::Entry);
+    assert_eq!(found.hits[1].other_matching_segments, 1);
 }
 
 #[test]
@@ -152,14 +174,14 @@ fn filters_narrow_by_kind_project_topics_and_dates() {
         operation(&mut search_query);
         cites(&run(&search_query, &entries, &sessions))
     };
-    assert_eq!(with(&|_| {}).len(), 3);
+    assert_eq!(with(&|_| {}).len(), 2);
     assert_eq!(
         with(&|other_search_query| other_search_query.kind = Some(RecordKind::Entry)),
         ["preferences-1"]
     );
     assert_eq!(
         with(&|each_query| each_query.kind = Some(RecordKind::Session)).len(),
-        2
+        1
     );
     assert!(with(&|inner_query| inner_query.project = Some("orbit".parse().unwrap())).is_empty());
     // A segment carries its own topics as well as its session's.
@@ -168,7 +190,7 @@ fn filters_narrow_by_kind_project_topics_and_dates() {
     assert_eq!(ci, ["preferences-1", "session:s-1#1"]);
     let later =
         with(&|search_query| search_query.dates.since = Some((T0 + Duration::days(5)).date()));
-    assert_eq!(later.len(), 2);
+    assert_eq!(later.len(), 1);
     assert!(!later.contains(&String::from("preferences-1")));
     let earlier = with(&|query| query.dates.until = Some((T0 + Duration::days(5)).date()));
     assert_eq!(earlier, ["preferences-1"]);

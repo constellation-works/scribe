@@ -127,6 +127,7 @@ pub fn memory(query: &SearchQuery, corpus: MemoryCorpus<'_>) -> Result<Found, Se
             id: unit.id.clone(),
             segment: None,
             message: None,
+            other_matching_segments: 0,
             score: (score * 1000.0).round() / 1000.0,
             term_coverage: coverage(&wanted, &unit.tokens, false),
             title: format!("{} ({}) · {}", unit.id, unit.label, unit.title),
