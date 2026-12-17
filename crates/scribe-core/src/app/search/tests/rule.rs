@@ -175,6 +175,37 @@ fn filters_narrow_by_kind_project_topics_and_dates() {
 }
 
 #[test]
+fn a_project_or_topic_word_boosts_its_records_and_drops_none() {
+    // The only record that answers the question is under another project and
+    // has none of the topics the question's words name.
+    let mut answer = noted("decisions-1", "never share transcripts with vendors");
+    answer.project = "constellation".parse().unwrap();
+    let mut orbit = noted("decisions-2", "orbit shares transcripts with vendors");
+    orbit.project = "orbit".parse().unwrap();
+    let mut topical = noted("decisions-3", "providers share transcripts with vendors");
+    topical.topics = vec!["providers".parse().unwrap()].try_into().unwrap();
+    let entries = [answer, orbit, topical];
+    let found = run(&query("orbit providers share transcripts"), &entries, &[]);
+    let kept = cites(&found);
+    assert!(kept.contains(&String::from("decisions-1")), "{kept:?}");
+    assert_eq!(kept.len(), 3, "{kept:?}");
+    // A named project or topic only raises its records above the same text.
+    let unnamed = run(&query("share transcripts"), &entries, &[]);
+    let score = |found: &search::Found, id: &str| {
+        found.hits.iter().find(|hit| hit.cite == id).unwrap().score
+    };
+    assert!(score(&found, "decisions-2") > score(&unnamed, "decisions-2"));
+    assert!(score(&found, "decisions-3") > score(&unnamed, "decisions-3"));
+    // Explicit filters still filter.
+    let mut filtered = query("orbit providers share transcripts");
+    filtered.project = Some("orbit".parse().unwrap());
+    assert_eq!(cites(&run(&filtered, &entries, &[])), ["decisions-2"]);
+    let mut by_topic = query("orbit share transcripts");
+    by_topic.topics = vec!["providers".parse().unwrap()];
+    assert_eq!(cites(&run(&by_topic, &entries, &[])), ["decisions-3"]);
+}
+
+#[test]
 fn the_limit_cuts_after_counting_every_hit() {
     let entries: Vec<Entry> = (1..=5)
         .map(|count| noted(&format!("preferences-{count}"), "rotate the keys"))

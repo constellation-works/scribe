@@ -50,6 +50,10 @@ const ENTRY_WEIGHT: f64 = 1.5;
 /// An entry in a tag the question names ranks higher again.
 const TAG_BOOST: f64 = 1.5;
 
+/// A record of a project or topic the question names ranks higher; it never
+/// drops the records of others (§6.2 step 0).
+const NAMED_BOOST: f64 = 1.5;
+
 /// BM25's term-frequency saturation.
 const BM25_K1: f64 = 1.2;
 
@@ -698,8 +702,8 @@ pub(crate) fn store_docs(
     docs
 }
 
-/// Rank `docs` for `query` (§6.2 steps 0 and 3): narrow to a project or
-/// topic the `words` name, score with BM25 times each unit's weight, keep
+/// Rank `docs` for `query` (§6.2 steps 0 and 3): boost a project or topic
+/// the `words` name, score with BM25 times each unit's weight, keep
 /// what scores above zero, best first (entries before sessions before
 /// tasks on a tie, then newest).
 pub(crate) fn rank(
@@ -708,7 +712,7 @@ pub(crate) fn rank(
     mut docs: Vec<Doc>,
     query: &BTreeSet<String>,
 ) -> Vec<(f64, Doc)> {
-    narrow_docs(words, corpus, &mut docs, query);
+    boost_named(words, corpus, &mut docs);
     let scores = bm25(&docs, query);
     let mut ranked: Vec<(f64, Doc)> = scores
         .into_iter()
@@ -733,14 +737,11 @@ pub(crate) fn hidden_records(ranked: &[(f64, Doc)]) -> usize {
         .len()
 }
 
-/// Narrow store records to a project or topic the question names (§6.2
-/// step 0), unless that leaves nothing that matches; tasks are kept.
-fn narrow_docs(
-    words: &[String],
-    corpus: Corpus<'_>,
-    docs: &mut Vec<Doc>,
-    query: &BTreeSet<String>,
-) {
+/// Boost store records of a project or topic the question names (§6.2
+/// step 0), once each however many of its project and topics are named. A
+/// record of any other project or topic stays a candidate; tasks are left
+/// as they are.
+fn boost_named(words: &[String], corpus: Corpus<'_>, docs: &mut [Doc]) {
     let mut named_projects: BTreeSet<String> = BTreeSet::new();
     let mut named_topics: BTreeSet<String> = BTreeSet::new();
     let no_topics: &[Topic] = &[];
@@ -789,23 +790,15 @@ fn narrow_docs(
     if named_projects.is_empty() && named_topics.is_empty() {
         return;
     }
-    let keep = |doc: &Doc| -> bool {
-        if doc.order == 2 {
-            return true;
-        }
+    for doc in docs.iter_mut().filter(|doc| doc.order != 2) {
         let (project, topics) = record_meta(corpus, &doc.item.cite);
-        project.is_some_and(|project| named_projects.contains(project))
+        if project.is_some_and(|project| named_projects.contains(project))
             || topics
                 .iter()
                 .any(|topic| named_topics.contains(topic.as_str()))
-    };
-    let narrowed: Vec<bool> = docs.iter().map(keep).collect();
-    let any_match = docs.iter().zip(&narrowed).any(|(doc, kept)| {
-        *kept && doc.order != 2 && doc.tokens.iter().any(|token| query.contains(token))
-    });
-    if any_match {
-        let mut keep_iter = narrowed.into_iter();
-        docs.retain(|_| keep_iter.next().unwrap_or(true));
+        {
+            doc.weight *= NAMED_BOOST;
+        }
     }
 }
 
