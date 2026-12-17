@@ -1909,11 +1909,25 @@ Removed with `ask`.
 
 0. Filter by frontmatter first: the search's filters (`--kind`, `--tag`,
    `--project`, `--topic`, `--since`, `--until`) restrict the candidate
-   units before ranking. Only these explicit filters remove records. A
-   project or topic a query word equals (a project's slug or its last path
-   segment) is a ranking signal: records of that project or carrying that
-   topic get a 1.5× weight, once however many match, and no record of another
-   project or topic leaves the results.
+   units before ranking. Only these explicit filters remove records: a
+   project or topic the query text names only boosts, never filters.
+   A query word (lowercased, split on anything but letters, digits and
+   `-`) names a project when it equals that project's lowercased slug or
+   its last `/` segment, and names a topic on exact equality with the
+   topic string (`-` is kept, so `my-topic` matches as one word). Records
+   of a named project or carrying a named topic get a 1.5× weight, once
+   however many match, and no record of another project or topic leaves
+   the results. Project naming has three exceptions. Records in project
+   `global` are never boosted, even by the word `global`. Words shorter
+   than three characters never name a project, so `ci` never boosts
+   `org/ci` records — while a `ci` topic still boosts on exact match,
+   since topic naming has no length or `global` carve-out. And a full
+   `org/slug` string never matches as one word: the query is split on `/`
+   before matching, so only its pieces are tried (`org/ci` tries `org`
+   and `ci`, neither of which names `org/ci`). Querying `global
+   transcripts` or `org/ci ...` therefore gives those records no project
+   boost (a topic match can still boost them), and keeps every other
+   match.
 1. Load every entry (never a forgotten one) and every session record.
 2. Tokenize: lowercase, split on non-alphanumerics, drop stopwords and
    tokens under three characters, light suffix stripping: `-ing`, `-ed`,

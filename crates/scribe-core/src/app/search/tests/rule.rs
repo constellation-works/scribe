@@ -176,26 +176,49 @@ fn filters_narrow_by_kind_project_topics_and_dates() {
 
 #[test]
 fn a_project_or_topic_word_boosts_its_records_and_drops_none() {
-    // The only record that answers the question is under another project and
-    // has none of the topics the question's words name.
-    let mut answer = noted("decisions-1", "never share transcripts with vendors");
+    // Equal text everywhere: only project and topics differ, so any score
+    // gap is the 1.5× named boost, not BM25. The naming words (`orbit`,
+    // `providers`) appear in no body, so they add no BM25 weight anywhere.
+    let body = "share transcripts with vendors";
+    let mut answer = noted("decisions-1", body);
     answer.project = "constellation".parse().unwrap();
-    let mut orbit = noted("decisions-2", "orbit shares transcripts with vendors");
+    let mut orbit = noted("decisions-2", body);
     orbit.project = "orbit".parse().unwrap();
-    let mut topical = noted("decisions-3", "providers share transcripts with vendors");
+    let mut topical = noted("decisions-3", body);
+    topical.project = "constellation".parse().unwrap();
     topical.topics = vec!["providers".parse().unwrap()].try_into().unwrap();
     let entries = [answer, orbit, topical];
     let found = run(&query("orbit providers share transcripts"), &entries, &[]);
     let kept = cites(&found);
-    assert!(kept.contains(&String::from("decisions-1")), "{kept:?}");
     assert_eq!(kept.len(), 3, "{kept:?}");
-    // A named project or topic only raises its records above the same text.
+    assert!(kept.contains(&String::from("decisions-1")), "{kept:?}");
+    // The unnamed record ranks last: both named records outrank the same text.
+    assert_eq!(kept[2], "decisions-1", "{kept:?}");
+    // A named project or topic multiplies the same text by exactly 1.5×
+    // (scores are rounded to three decimals, hence the tolerance), while
+    // the unnamed record scores the same with and without the naming words.
     let unnamed = run(&query("share transcripts"), &entries, &[]);
     let score = |found: &search::Found, id: &str| {
         found.hits.iter().find(|hit| hit.cite == id).unwrap().score
     };
-    assert!(score(&found, "decisions-2") > score(&unnamed, "decisions-2"));
-    assert!(score(&found, "decisions-3") > score(&unnamed, "decisions-3"));
+    assert!(
+        (score(&found, "decisions-2") - 1.5 * score(&unnamed, "decisions-2")).abs() < 0.002,
+        "project boost: {} vs {}",
+        score(&found, "decisions-2"),
+        score(&unnamed, "decisions-2")
+    );
+    assert!(
+        (score(&found, "decisions-3") - 1.5 * score(&unnamed, "decisions-3")).abs() < 0.002,
+        "topic boost: {} vs {}",
+        score(&found, "decisions-3"),
+        score(&unnamed, "decisions-3")
+    );
+    assert!(
+        (score(&found, "decisions-1") - score(&unnamed, "decisions-1")).abs() < 1e-9,
+        "unnamed record: {} vs {}",
+        score(&found, "decisions-1"),
+        score(&unnamed, "decisions-1")
+    );
     // Explicit filters still filter.
     let mut filtered = query("orbit providers share transcripts");
     filtered.project = Some("orbit".parse().unwrap());
@@ -203,6 +226,66 @@ fn a_project_or_topic_word_boosts_its_records_and_drops_none() {
     let mut by_topic = query("orbit share transcripts");
     by_topic.topics = vec!["providers".parse().unwrap()];
     assert_eq!(cites(&run(&by_topic, &entries, &[])), ["decisions-3"]);
+}
+
+#[test]
+fn project_boost_exceptions_drop_nothing() {
+    // Equal text everywhere again: any score gap would be a project boost,
+    // and every record must stay a candidate either way.
+    let body = "share transcripts with vendors";
+    let score = |found: &search::Found, id: &str| {
+        found.hits.iter().find(|hit| hit.cite == id).unwrap().score
+    };
+    // `global` records are never boosted, even by the word `global`.
+    let mut global = noted("decisions-1", body);
+    global.project = "global".parse().unwrap();
+    let mut orbit = noted("decisions-2", body);
+    orbit.project = "orbit".parse().unwrap();
+    let entries = [global, orbit];
+    let found = run(&query("global share transcripts"), &entries, &[]);
+    let kept = cites(&found);
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    assert!(
+        (score(&found, "decisions-1") - score(&found, "decisions-2")).abs() < 1e-9,
+        "global must not boost: {} vs {}",
+        score(&found, "decisions-1"),
+        score(&found, "decisions-2")
+    );
+    // Words under three characters never name a project, and a full
+    // `org/ci` slug never matches as one word (the query splits on `/`).
+    let mut scoped = noted("decisions-1", body);
+    scoped.project = "org/ci".parse().unwrap();
+    let mut other = noted("decisions-2", body);
+    other.project = "constellation".parse().unwrap();
+    let entries = [scoped, other];
+    for terms in ["ci share transcripts", "org/ci share transcripts"] {
+        let found = run(&query(terms), &entries, &[]);
+        let kept = cites(&found);
+        assert_eq!(kept.len(), 2, "{terms}: {kept:?}");
+        assert!(
+            (score(&found, "decisions-1") - score(&found, "decisions-2")).abs() < 1e-9,
+            "{terms}: scoped must not boost: {} vs {}",
+            score(&found, "decisions-1"),
+            score(&found, "decisions-2")
+        );
+    }
+    // Topic naming has neither carve-out: the short word `ci` still boosts
+    // a `ci` topic while leaving the `org/ci` project flat.
+    let mut scoped = noted("decisions-1", body);
+    scoped.project = "org/ci".parse().unwrap();
+    let mut topical = noted("decisions-2", body);
+    topical.project = "constellation".parse().unwrap();
+    topical.topics = vec!["ci".parse().unwrap()].try_into().unwrap();
+    let entries = [scoped, topical];
+    let found = run(&query("ci share transcripts"), &entries, &[]);
+    let kept = cites(&found);
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    assert!(
+        (score(&found, "decisions-2") - 1.5 * score(&found, "decisions-1")).abs() < 0.002,
+        "short topic word must boost: {} vs {}",
+        score(&found, "decisions-2"),
+        score(&found, "decisions-1")
+    );
 }
 
 #[test]
