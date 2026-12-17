@@ -10,6 +10,7 @@ mod add;
 mod list;
 pub mod rule;
 mod settle;
+mod supersede;
 #[cfg(test)]
 mod tests;
 mod update;
@@ -45,6 +46,19 @@ pub enum Command<'i> {
     Show(String),
     /// `proposal add`.
     Add(ProposalAddInput<'i>),
+    /// `entry supersede`.
+    Supersede {
+        /// Older entry.
+        id: String,
+        /// Replacement entry.
+        by: String,
+        /// Reason.
+        reason: String,
+        /// Acting agent.
+        author: AuthorName,
+        /// User instruction, if supplied.
+        instruction: crate::app::entry::Instruction<'i>,
+    },
     /// `proposal update`.
     Update {
         /// The proposal: an id or unique prefix.
@@ -71,6 +85,10 @@ impl Command<'_> {
                 command: "proposal add",
                 mode: crate::runtime::audit::Mode::Items,
             }),
+            Self::Supersede { .. } => Some(AuditMeta {
+                command: "entry supersede",
+                mode: crate::runtime::audit::Mode::Items,
+            }),
             Self::Update { .. } => Some(AuditMeta {
                 command: "proposal update",
                 mode: crate::runtime::audit::Mode::Items,
@@ -92,6 +110,10 @@ impl Command<'_> {
                 target: None,
                 author: Some(input.author.as_str().to_owned()),
             },
+            Self::Supersede { id, author, .. } => AuditSubject {
+                target: crate::app::entry::resolved_id(ctx, id),
+                author: Some(author.as_str().to_owned()),
+            },
             Self::Update { id, author, .. } => AuditSubject {
                 target: resolved_id(ctx, id),
                 author: Some(author.as_str().to_owned()),
@@ -106,6 +128,8 @@ impl Command<'_> {
 
 /// What a `proposal` command returns.
 pub enum Outcome {
+    /// An entry changed directly by supersession.
+    EntryWritten(Box<crate::app::entry::EntryWritten>),
     /// The filter as applied, and the proposals `list` found.
     Listed {
         /// The filter as applied.
@@ -124,6 +148,9 @@ pub enum Outcome {
 impl Audited for Outcome {
     fn lines(&self) -> Vec<Line> {
         match self {
+            Self::EntryWritten(written) => {
+                Line::written(Some(written.entry.id.to_string()), written.changed)
+            }
             Self::Written(proposal, changed) => {
                 Line::written(Some(proposal.id.to_string()), *changed)
             }
@@ -205,6 +232,16 @@ pub(crate) fn run<E: PortError>(
             )));
         }
         Command::Add(input) => add::add(ctx, input)?,
+        Command::Supersede {
+            id,
+            by,
+            reason,
+            author,
+            instruction,
+        } => {
+            return supersede::supersede(ctx, &id, &by, &reason, author, &instruction)
+                .map_err(Error::Write);
+        }
         Command::Update { id, reason, author } => update::update(ctx, &id, &reason, author)?,
         Command::Settle(input) => settle::settle(ctx, input)?,
     };

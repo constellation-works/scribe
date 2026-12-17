@@ -5,11 +5,21 @@ at a time and keep the work moving.
 
 ## Contents
 
+- [Supersede entries](#supersede-entries)
 - [Pending memory claims](#pending-memory-claims)
 - [Explicit spoken instructions to record an entry](#explicit-spoken-instructions-to-record-an-entry)
 - [Tags and capture rules](#tags-and-capture-rules)
 - [Model settings and redaction](#model-settings-and-redaction)
 - [Stale sessions](#stale-sessions)
+
+## Supersede entries
+
+Link an obsolete agent entry to an existing active replacement with
+`scribe entry supersede <older> --by <newer> --author <name> --reason <text>`.
+This also corrects an agent-retired entry. For a user entry the command opens
+a proposal for the user to settle; on their explicit instruction, pass
+`--session <id> --instruction '<their words>'` naming both entries and
+the replacement action. The replacement must be active and distinct.
 
 ## Pending memory claims
 
