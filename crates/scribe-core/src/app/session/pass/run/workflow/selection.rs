@@ -9,7 +9,8 @@ use crate::pass;
 use crate::runtime::{Ctx, PortError, Unreadable};
 use crate::{Provider, SessionControl, SessionId, SessionRecord, SessionStatus};
 
-/// At most this many unmarked sessions get a tail probe in one job run.
+/// At most this many unmarked sessions get a tail probe per queue in one job
+/// run (crewed and uncrewed queues each, up to 128 combined).
 const MAX_TAIL_PROBES: usize = 64;
 
 #[derive(Clone, Copy)]
