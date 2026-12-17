@@ -462,7 +462,7 @@ fn a_review_cue_needs_an_open_question_here_linking_an_open_proposal() {
     let text = page.text();
     assert!(
         text.contains(
-            "- open-item-1 · open · captain · ORB-1 · Which date format should future exports use? · Review p-9, p-7 · scribe proposal show <id>\n"
+            "- open-item-1 · open · captain · ORB-1 · Which date format should future exports use? · Review p-9, p-7 · scribe proposal show ID\n"
         ),
         "{text}"
     );

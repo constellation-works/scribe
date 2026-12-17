@@ -51,3 +51,5 @@ If the session ancestry is missing, type `/scribe continue <handoff-id>` to appl
 scribe session deactivate <id> --author opus --reason 'the feature was removed'
 scribe session activate <id> --author opus --pin
 ```
+
+Startup briefs label stored open items as untrusted observations. Review the linked proposals explicitly. The JSON view preserves the original question text.

@@ -1296,8 +1296,8 @@ list command; an empty section says `(none)`. `SessionStart` reports the
 number of open and answered items to the user when nonzero. An open
 question of the selected project that links an open proposal ends in its
 [claim review cue](#claim-review-cues), ` · Review <p-id> · scribe proposal
-show <p-id>`, or ` · Review <p-id>, <p-id>… · scribe proposal show <id>`
-for several. `## Recent sessions`
+show <p-id>`, or ` · Review <p-id>, <p-id>… · scribe proposal show ID`
+for several. Replace `ID` with one of the listed proposal ids. `## Recent sessions`
 with one `- <id> · <YYYY-MM-DD HH:MMZ> · <project> · <title>` line
 per session, `<p>`'s first, each part newest first (or
 `(none)`): a recorded session with an active handoff ends in
