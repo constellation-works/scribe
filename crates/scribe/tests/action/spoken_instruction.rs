@@ -804,6 +804,129 @@ fn a_spoken_quote_cannot_cross_a_removed_pasted_block_blockquote_or_fence() {
 }
 
 #[test]
+fn spoken_quotes_exclude_markup_and_nonhuman_turns() {
+    let quote = "these words must never verify here";
+    let session = format!("session:{SESSION}");
+    for (claims, body) in [
+        (json!({}), format!("Before\n```\n{quote}\n```\nAfter")),
+        (json!({}), format!("Before\n~~~\n{quote}\n~~~\nAfter")),
+        (json!({}), format!("Before\n> {quote}\nAfter")),
+        (json!({"entrypoint": "sdk-cli"}), quote.to_owned()),
+        (json!({"origin": {"kind": "agent"}}), quote.to_owned()),
+    ] {
+        let fx = Fixture::new();
+        write_claimed_turn(&fx, &claims, &body);
+        for tag in ["preferences", "standard"] {
+            let mut args = vec![
+                "entry",
+                "add",
+                "--tag",
+                tag,
+                "--author",
+                "opus",
+                "--related",
+                &session,
+                "--quote",
+                quote,
+            ];
+            if tag == "preferences" {
+                args.push("--spoken");
+            }
+            args.push("A recorded statement.");
+            assert_eq!(refused(&fx, &args), "quote_not_found", "{claims}: {body}");
+            assert!(!entries_of_tag(&fx, tag));
+        }
+    }
+}
+
+#[test]
+fn other_providers_exclude_quoted_markup() {
+    let quote = "these words must never verify here";
+    for provider in ["codex", "antigravity"] {
+        for body in [
+            format!("Before\n```\n{quote}\n```\nAfter"),
+            format!("Before\n~~~\n{quote}\n~~~\nAfter"),
+            format!("Before\n> {quote}\nAfter"),
+        ] {
+            let fx = Fixture::new();
+            let id = SESSION;
+            let (path, rows) = if provider == "codex" {
+                let dir = fx.home().join(".codex/sessions/2026/11/12");
+                fx.create_private_dir_all(&dir);
+                (
+                    dir.join(format!("rollout-2026-11-12T00-00-00-{id}.jsonl")),
+                    vec![
+                        json!({
+                            "type": "session_meta",
+                            "payload": {"id": id, "source": "vscode", "thread_source": "user",
+                                "cwd": fx.home()}
+                        }),
+                        json!({
+                            "type": "response_item", "timestamp": "2026-11-12T00:00:00Z",
+                            "payload": {"type": "message", "id": "u1", "role": "user",
+                                "content": [{"type": "input_text", "text": body}],
+                                "internal_chat_message_metadata_passthrough": {
+                                    "turn_id": "t1", "content_item_kinds": ["user.text"],
+                                    "content_item_metadata": [{"provenance": {"type": "user"}}]
+                                }}
+                        }),
+                    ],
+                )
+            } else {
+                let dir = fx
+                    .home()
+                    .join(".gemini/antigravity/brain")
+                    .join(id)
+                    .join(".system_generated/logs");
+                fx.create_private_dir_all(&dir);
+                (
+                    dir.join("transcript_full.jsonl"),
+                    vec![json!({
+                        "step_index": 1, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                        "status": "DONE", "created_at": "2026-11-28T10:00:00Z",
+                        "content": format!("<USER_REQUEST>{body}</USER_REQUEST>")
+                    })],
+                )
+            };
+            std::fs::write(
+                &path,
+                rows.iter()
+                    .map(|row| format!("{row}\n"))
+                    .collect::<String>(),
+            )
+            .unwrap();
+            make_private(&path);
+            let session = format!("session:{id}");
+            let args = [
+                "entry",
+                "add",
+                "--tag",
+                "preferences",
+                "--author",
+                "opus",
+                "--related",
+                &session,
+                "--quote",
+                quote,
+                "--spoken",
+                "A recorded statement.",
+                "--json",
+            ];
+            let out = Cli(&args).run(&fx, &["--provider", provider], Capture);
+            assert_eq!(
+                out.status.code(),
+                Some(1),
+                "{provider}: {}",
+                text(&out.stdout)
+            );
+            let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+            assert_eq!(error["code"], "quote_not_found", "{provider}: {body}");
+            assert!(!entries_of_tag(&fx, "preferences"));
+        }
+    }
+}
+
+#[test]
 fn spoken_instruction_entry_remains_editable_for_content_and_metadata() {
     let fx = Fixture::new();
     let claude = Claude::new(&fx);
