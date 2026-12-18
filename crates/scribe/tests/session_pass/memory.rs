@@ -1463,3 +1463,112 @@ fn a_line_the_origin_guard_refuses_reaches_no_window_memory_or_candidate() {
         assert_eq!(proposals(&setup)["proposals"], json!([]), "{name}");
     }
 }
+
+#[test]
+fn missing_profile_revisions_name_the_empty_store() {
+    let setup = Setup::new();
+    let block = memory_json(&setup, &["show"]);
+    assert_eq!(block["profile"], Value::Null, "{block}");
+
+    for args in [&["restore", "1"][..], &["show", "--revision", "1"][..]] {
+        let mut plain = vec!["memory"];
+        plain.extend_from_slice(args);
+        let out = setup.run_any(&plain, b"");
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{args:?}: {}",
+            text(&out.stderr)
+        );
+        let stderr = text(&out.stderr);
+        assert!(
+            stderr.contains("no profile revision 1"),
+            "{args:?}: {stderr}"
+        );
+        assert!(
+            stderr.contains("no profile revision has been stored yet"),
+            "{args:?}: {stderr}"
+        );
+        assert!(!stderr.contains("the first is 1"), "{args:?}: {stderr}");
+
+        let mut jsoned = plain.clone();
+        jsoned.push("--json");
+        let out = setup.run_any(&jsoned, b"");
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{jsoned:?}: {}",
+            text(&out.stderr)
+        );
+        let stderr = text(&out.stderr);
+        assert!(
+            stderr.contains("revision_not_found"),
+            "{jsoned:?}: {stderr}"
+        );
+        assert!(
+            stderr.contains("no profile revision has been stored yet"),
+            "{jsoned:?}: {stderr}"
+        );
+        assert!(!stderr.contains("the first is 1"), "{jsoned:?}: {stderr}");
+    }
+    // The refusals write nothing: the profile stays unset.
+    let block = memory_json(&setup, &["show"]);
+    assert_eq!(block["profile"], Value::Null, "{block}");
+
+    // With stored revisions, a missing number names the latest stored one,
+    // and the stored revisions still restore and show as before.
+    let setup = memory_setup();
+    setup.scribe("/scribe on");
+    pass_on(&setup);
+    let apply = |prepared: &Value| {
+        setup.run(
+            &["memory", "apply", "--json"],
+            json!({
+                "basis": prepared["basis"],
+                "cursor_to": prepared["cursor_to"],
+                "session_ids": prepared["session_ids"],
+                "backlog": prepared["backlog"],
+                "passed_stems": prepared["passed_stems"],
+                "answer": prepared["answer"],
+                "allow_retry": false,
+            })
+            .to_string()
+            .as_bytes(),
+        )
+    };
+    let mut prepared = memory_json(&setup, &["prepare"]);
+    prepared["answer"] = profile_answer("scribe, a memory store.");
+    let first: Value = serde_json::from_slice(&apply(&prepared).stdout).unwrap();
+    assert_eq!(first["revision"], 1, "{first}");
+    let profile = std::fs::read_to_string(setup.fx.root().join("memory/profile.md")).unwrap();
+
+    for args in [&["restore", "2"][..], &["show", "--revision", "2"][..]] {
+        let mut jsoned = vec!["memory"];
+        jsoned.extend_from_slice(args);
+        jsoned.push("--json");
+        let out = setup.run_any(&jsoned, b"");
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{jsoned:?}: {}",
+            text(&out.stderr)
+        );
+        let stderr = text(&out.stderr);
+        assert!(
+            stderr.contains("revision_not_found"),
+            "{jsoned:?}: {stderr}"
+        );
+        assert!(
+            stderr.contains("no profile revision 2"),
+            "{jsoned:?}: {stderr}"
+        );
+        assert!(stderr.contains("the latest is 1"), "{jsoned:?}: {stderr}");
+        assert!(!stderr.contains("the first is 1"), "{jsoned:?}: {stderr}");
+    }
+    // The stored revision still restores and shows as before.
+    setup.run(&["memory", "restore", "1", "--json"], b"");
+    assert_eq!(
+        memory_json(&setup, &["show", "--revision", "1"])["text"],
+        json!(profile)
+    );
+}
