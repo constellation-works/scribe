@@ -2,7 +2,7 @@
 title: scribe — Design
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-14
+updated_date: 2026-12-18
 last_validated: 2026-11-24
 status: Draft
 feature: 0-scribe
