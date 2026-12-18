@@ -27,7 +27,7 @@ const GAP: usize = 2;
 pub(crate) const ROOT_GROUPS: &[Group] = &[
     Group {
         heading: "Setup",
-        commands: &["init", "update"],
+        commands: &["init", "update", "completions"],
     },
     Group {
         heading: "Records",

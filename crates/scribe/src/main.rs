@@ -33,7 +33,24 @@ fn run() -> ExitCode {
     // environment snapshot for help width and the post-parse console decision.
     let env = scribe_core::composition::Env::from_process();
     // Clap needs the captured terminal width before it can parse --help.
-    let cli = match cli::Cli::parse_args(&args, output::help_width(&env.terminal)) {
+    // Handle `completions` before any context or store resolution: it needs
+    // no scribe root, store, provider or network, writes nothing, and is not
+    // audited. The check parses with the same root command `parse_args`
+    // uses, then `parse_args` parses again for the normal path.
+    let help_width = output::help_width(&env.terminal);
+    let root = cli::Cli::root_command(help_width);
+    let root_for_handle = root.clone();
+    match root.try_get_matches_from(&args) {
+        Ok(matches) => {
+            if let Some(code) =
+                output::try_handle_completions(&matches, &root_for_handle, &env.terminal)
+            {
+                return code;
+            }
+        }
+        Err(err) => return output::finish_parse_error(&err, &args, &env.terminal),
+    }
+    let cli = match cli::Cli::parse_args(&args, help_width) {
         Ok(cli) => cli,
         Err(err) => return output::finish_parse_error(&err, &args, &env.terminal),
     };

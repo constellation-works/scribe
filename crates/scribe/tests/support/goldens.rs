@@ -12,6 +12,7 @@ pub(super) const HELP: &[(&str, &[&str])] = &[
     ("root", &["--help"]),
     ("init", &["init", "--help"]),
     ("update", &["update", "--help"]),
+    ("completions", &["completions", "--help"]),
     ("entry", &["entry", "--help"]),
     ("entry-add", &["entry", "add", "--help"]),
     ("entry-update", &["entry", "update", "--help"]),

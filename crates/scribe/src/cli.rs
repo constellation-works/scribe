@@ -6,7 +6,7 @@
 //! lists those nouns under headings (`help`).
 
 use clap::error::ErrorKind;
-use clap::{Args, CommandFactory, FromArgMatches, Parser};
+use clap::{ArgMatches, Args, CommandFactory, FromArgMatches, Parser};
 use cw_cli::Format;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -62,9 +62,17 @@ impl Cli {
         args: &[OsString],
         help_width: Option<usize>,
     ) -> Result<Self, clap::Error> {
-        let cmd = crate::help::install_root_help(Self::command(), help_width);
+        let cmd = Self::root_command(help_width);
         let matches = cmd.try_get_matches_from(args)?;
-        let cli = Self::from_arg_matches(&matches)?;
+        Self::from_matches(&matches)
+    }
+
+    /// Convert parsed matches, including the checks clap cannot express.
+    /// `main` parses once with [`Cli::root_command`] so it can handle
+    /// `completions` before resolving any context; this shares that
+    /// conversion with `parse_args`.
+    pub(crate) fn from_matches(matches: &ArgMatches) -> Result<Self, clap::Error> {
+        let cli = Self::from_arg_matches(matches)?;
         if cli.global.json
             && cli
                 .global
@@ -101,6 +109,19 @@ impl Cli {
             ));
         }
         Ok(cli)
+    }
+
+    /// The root command scribe parses with: its own command tree with the
+    /// grouped root help, plus the shared `completions <shell>` command from
+    /// `cw-cli`. The same command is passed to
+    /// `cw_cli::completion::handle` after parsing.
+    ///
+    /// The shared command is mounted before installing the grouped help so
+    /// the Setup group lists its summary; the shipped command still carries
+    /// both the grouped template and the mounted subcommand.
+    pub(crate) fn root_command(help_width: Option<usize>) -> clap::Command {
+        let cmd = Self::command().subcommand(cw_cli::completion::command());
+        crate::help::install_root_help(cmd, help_width)
     }
 }
 

@@ -9,6 +9,7 @@ use crate::command::{Command, EntryCommand};
 fn the_command_tree_is_internally_consistent() {
     // Catches colliding long flags and other declaration errors (STD-01 R3).
     Cli::command().debug_assert();
+    Cli::root_command(None).debug_assert();
 }
 
 #[test]

@@ -179,6 +179,41 @@ pub(crate) fn finish<T: RenderOutput>(
     }
 }
 
+/// Handle `completions <shell>` before any context or store resolution:
+/// printing completions needs no scribe root, store, provider or network,
+/// writes nothing, and is not audited. Returns the exit code when handled.
+pub(crate) fn try_handle_completions(
+    matches: &clap::ArgMatches,
+    root: &clap::Command,
+    terminal_env: &Env,
+) -> Option<ExitCode> {
+    let terminal = Terminal::detect(terminal_env, APP, None);
+    let mut sink = Sink::stdio(terminal);
+    // cw-cli 0.1.1's `visible_tree` copies the `version` flag without its
+    // `Command::version`, so a versioned binary panics in debug builds when
+    // `clap_complete` builds the visible tree (release builds skip the
+    // debug assert and succeed). Drop `version` for generation in debug
+    // only: the parsing command still shows `-V/--version`, and the script
+    // still covers every subcommand and global option. Release keeps the
+    // full tree, including `-V/--version`. Remove this once the kit
+    // propagates the version.
+    #[cfg(debug_assertions)]
+    let for_generation = root.clone().disable_version_flag(true);
+    #[cfg(not(debug_assertions))]
+    let for_generation = root.clone();
+    if !cw_cli::completion::handle(matches, &for_generation, &mut sink) {
+        return None;
+    }
+    match sink.finish() {
+        Ok(()) => Some(ExitCode::SUCCESS),
+        Err(error) => {
+            let err = CliError::Output(io_error(error));
+            report_error(terminal.mode() == Mode::Json, &err);
+            Some(ExitCode::from(err.exit_code()))
+        }
+    }
+}
+
 /// Handle an argument-parsing outcome that is not a parsed command line:
 /// `--help` and `--version` (stdout, exit 0) or a usage error (stderr, exit 2).
 pub(crate) fn finish_parse_error(err: &clap::Error, args: &[OsString], terminal: &Env) -> ExitCode {
