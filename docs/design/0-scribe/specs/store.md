@@ -452,8 +452,11 @@ repository document. It is stored and filtered as a reference string.
   `scribe.db`. A post-commit `TRUNCATE` checkpoint removes the old main-file
   page and prior WAL frames when it succeeds. If a pinned reader makes the
   checkpoint return `Locked`, the forget remains committed and physical
-  cleanup waits for a later checkpoint. A forget on a store without a
-  database creates none. `#scribe forget s-<n>` erases a whole session; see
+  cleanup waits for a later checkpoint. Standalone message deletion against
+  an absent database is a no-op and does not create one. This guarantee does
+  not apply to `memory forget`: forgetting a current `now` file writes its
+  memory journal through SQLite, which can initialize `scribe.db`.
+  `#scribe forget s-<n>` erases a whole session; see
   [Forgetting a session](#forgetting-a-session).
 - **Search.** `scribe search --kind message` matches each search token as
   a word prefix (`"<token>"*`, any of them) and orders by `bm25()`, then
