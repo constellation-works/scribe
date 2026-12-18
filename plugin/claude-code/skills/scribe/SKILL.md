@@ -95,7 +95,7 @@ answer it first and do this right after.
      - if the text brief shows an overflow line, run it with `--json`. For a
        JSON brief, when `open_item_count` exceeds the length of `open_items`,
        run `scribe entry list --tag open-item --state open --state answered
-       --review-project='<project>' --json` using the brief's selected project;
+       --json --review-project='<project>'` using the brief's selected project;
        omit `--review-project` if the brief's `project` is null and use the
        same working directory. For text, preserve the listed project argument;
      - reorder the list open first, then oldest by `created` within each state,
