@@ -32,20 +32,19 @@ fn global_flags_parse_before_and_after_the_subcommand() {
 
 #[test]
 fn json_is_shorthand_for_format_json_and_conflicts_with_format() {
+    // STD-04 R23: this guards the shared GlobalArgs validator through one
+    // representative subcommand. The completions conflict, redundant and
+    // output-error cases live at the public boundary in
+    // crates/scribe/tests/cli.rs
+    // (completions_enforces_the_json_and_format_conflict_and_allows_redundant_json
+    // and completions_output_error_respects_json_and_format_selection),
+    // which additionally prove exit codes, stderr text, the JSON envelope
+    // and no store.
     let cli = Cli::try_parse_from(["scribe", "entry", "list", "--json"]).unwrap();
     assert_eq!(cli.global.requested_format(), Some(Format::Json));
     for conflicting in [
         &["scribe", "--json", "entry", "list", "--format", "table"][..],
         &["scribe", "entry", "list", "--json", "--format", "auto"][..],
-        &[
-            "scribe",
-            "--json",
-            "completions",
-            "zsh",
-            "--format",
-            "table",
-        ][..],
-        &["scribe", "completions", "zsh", "--json", "--format", "auto"][..],
     ] {
         let args: Vec<OsString> = conflicting.iter().map(OsString::from).collect();
         let err = Cli::parse_args(&args, None).unwrap_err();
@@ -55,13 +54,11 @@ fn json_is_shorthand_for_format_json_and_conflicts_with_format() {
             "{conflicting:?} should be a usage error"
         );
     }
-    for allowed in [
-        &["scribe", "--json", "entry", "list", "--format", "json"][..],
-        &["scribe", "--json", "completions", "zsh", "--format", "json"][..],
-    ] {
-        let args: Vec<OsString> = allowed.iter().map(OsString::from).collect();
-        assert!(Cli::parse_args(&args, None).is_ok(), "{allowed:?}");
-    }
+    let redundant: Vec<OsString> = ["scribe", "--json", "entry", "list", "--format", "json"]
+        .iter()
+        .map(OsString::from)
+        .collect();
+    assert!(Cli::parse_args(&redundant, None).is_ok());
 }
 
 /// Every subcommand path in the tree, including the root.
