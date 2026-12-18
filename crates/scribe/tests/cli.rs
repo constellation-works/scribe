@@ -781,6 +781,72 @@ fn search_lexical_contract_and_hidden_bm25_statistics_are_pinned() {
             .any(|hit| hit["id"] == INACTIVE_SESSION),
         "{after_forget_all}"
     );
+
+    // Forgotten tombstones stay out of BM25 statistics: the same corpus
+    // with the tombstone present and with its row deleted yields identical
+    // visible scores. Admitting the tombstone to `bm25_units` changes N
+    // and avgdl without changing hits, so only this comparison fails.
+    let scores_of = |doc: &serde_json::Value| -> Vec<(String, f64)> {
+        doc["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|hit| {
+                (
+                    hit["cite"].as_str().unwrap().to_owned(),
+                    hit["score"].as_f64().unwrap(),
+                )
+            })
+            .collect()
+    };
+    let after_doc = json(&after_forget.stdout);
+    let after_scores = scores_of(&after_doc);
+    let after_all_scores = scores_of(&after_forget_all);
+    support::sql(&fx.root(), "DELETE FROM entries WHERE id = 'decisions-1';");
+    let deleted_out = fx.check(&["search", "merge commit", "--json"], Success);
+    assert!(
+        text(&deleted_out.stderr).contains("1 hidden record(s) also match"),
+        "{}",
+        text(&deleted_out.stderr)
+    );
+    let deleted_doc = json(&deleted_out.stdout);
+    let deleted_scores = scores_of(&deleted_doc);
+    assert_eq!(
+        after_scores.len(),
+        deleted_scores.len(),
+        "{after_scores:?} vs {deleted_scores:?}"
+    );
+    for ((after_cite, after_score), (deleted_cite, deleted_score)) in
+        after_scores.iter().zip(deleted_scores.iter())
+    {
+        assert_eq!(after_cite, deleted_cite);
+        assert!(
+            (after_score - deleted_score).abs() < 1e-12,
+            "{after_cite}: {after_score} vs {deleted_score}"
+        );
+    }
+    let deleted_all_doc = json(
+        &fx.check(
+            &["search", "merge commit", "--include-hidden", "--json"],
+            Success,
+        )
+        .stdout,
+    );
+    let deleted_all_scores = scores_of(&deleted_all_doc);
+    assert_eq!(
+        after_all_scores.len(),
+        deleted_all_scores.len(),
+        "{after_all_scores:?} vs {deleted_all_scores:?}"
+    );
+    for ((after_cite, after_score), (deleted_cite, deleted_score)) in
+        after_all_scores.iter().zip(deleted_all_scores.iter())
+    {
+        assert_eq!(after_cite, deleted_cite);
+        assert!(
+            (after_score - deleted_score).abs() < 1e-12,
+            "{after_cite}: {after_score} vs {deleted_score}"
+        );
+    }
 }
 
 #[test]
