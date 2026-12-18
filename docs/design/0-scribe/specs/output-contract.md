@@ -1254,11 +1254,15 @@ prints a stored profile revision: plain and table its text, JSON
 
 `memory ack <stem> --session <id> --author <name>` marks a `now` item
 raised in that session (`memory_not_now` for a milestone); the same
-session again changes nothing. `memory forget <stem> --author <name>
---confirm` removes a `now` item or milestone for good with its history
-and the messages it cites, which `scribe search --kind message` then no
-longer finds (without `--confirm`, `confirm_required`; `profile` is `usage_error`, as
-the profile is corrected by editing it). `memory restore <n>` writes
+session again changes nothing. The reserved ids `profile` and `portrait`
+are `usage_error` for `memory ack`: only `now` items can be acknowledged.
+`memory forget <stem> --author <name> --confirm` removes a `now` item or
+milestone for good with its history and the messages it cites, which
+`scribe search --kind message` then no longer finds (without `--confirm`,
+`confirm_required`; `profile` is `usage_error`, as the profile is corrected
+by editing it; `portrait` is `usage_error`, as forgetting it is unsupported
+(`memory/portrait.md` can be deleted directly, or rerun
+`orbit run job scribe-portrait` to replace it). `memory restore <n>` writes
 revision `n` back as a new revision. Each prints the item and writes one
 audit line.
 

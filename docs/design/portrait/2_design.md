@@ -291,7 +291,9 @@ No routine is seeded. Stage 1 is run by hand with `orbit run job scribe-portrait
   nothing here removes or rebuilds it. Stage 1 did not settle how a forgotten
   session's claims leave the portrait: they stay until the next accepted run, which
   draws nothing from that session, or until the user deletes the file. This is open
-  for the owner to decide.
+  for the owner to decide. `scribe memory forget portrait` is refused because it
+  does not remove the computed file; delete `memory/portrait.md` directly to remove
+  it, or rerun `orbit run job scribe-portrait` to replace it.
 - **Third parties and unlisted details are not caught.** The model-free checks match only
   what the redactor masks and what the word lists hold. A third party's identifying
   details, and a health or money detail outside the lists, pass them and rest on the

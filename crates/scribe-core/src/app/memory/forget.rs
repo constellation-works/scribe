@@ -1,7 +1,7 @@
 //! `scribe memory forget` (2_design.md §15.5): an audited write.
 
 use super::Error;
-use super::verb::MemoryVerbs;
+use super::verb::{MemoryVerbs, reject_portrait_forget};
 use crate::runtime::Ctx;
 use crate::{AuthorName, MemoryShown};
 
@@ -17,6 +17,9 @@ pub fn forget<E>(
     author: AuthorName,
     confirm: bool,
 ) -> Result<MemoryShown, Error<E>> {
+    // Reject the reserved file before the confirmation probe so both forms
+    // give the same actionable explanation without reading or changing it.
+    reject_portrait_forget(id)?;
     if !confirm {
         // Names the file, or refuses one that does not exist.
         let memory = ctx.store.read().memory();
