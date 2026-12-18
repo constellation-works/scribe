@@ -89,34 +89,44 @@ Phase 1 embeds the exact units ranked by default `scribe search` (`crates/scribe
 
 ### 2.4 Ranking and weighted RRF fusion
 
-Hybrid ranking preserves every existing filter, visibility rule, weight, and session-collapse invariant:
+Hybrid and forced/fallback lexical ranking share one structural pre-filter and visibility model, and apply Scribe's weighting multipliers in exactly one phase per mode:
 
-1. **Pre-filter first (`STD-01 §R33`):** Apply `--kind`, `--tag`, `--project`, `--topic`, `--since`, `--until`, `--group`, and hidden/forgotten exclusions identically before either scorer ranks candidates.
-2. **Lexical rank list ($L_{\text{lex}}$):** Run existing BM25 with existing author/kind/tag/project/topic weights (`1.5×` user entry, `1.0×` agent entry, `0.5×` session unit, `1.5×` named tag, `1.5×` named project/topic). Keep units with BM25 $> 0$. Collapse each session to its best lexical unit before assigning 1-based rank $r_{\text{lex}}(u)$.
-3. **Semantic rank list ($L_{\text{sem}}$):** Compute exact cosine similarity $s_{\text{sem}}(u) = \mathbf{q} \cdot \mathbf{d}_u$ over filtered units with a current embedding in the active generation (§5.1–5.4; both vectors L2-normalized). Drop any unit with $s_{\text{sem}}(u) < \tau_{\min}$ (model-calibrated noise floor; §7.4). Collapse each session to its best semantic unit before assigning 1-based rank $r_{\text{sem}}(u)$ (capped at top $M = 100$ semantic units).
-4. **Weighted RRF score:** For every unit $u \in L_{\text{lex}} \cup L_{\text{sem}}$ (merging session winners by keeping the higher fused unit and counting all other matching segments across both modalities in `other_matching_segments`):
+1. **Structural pre-filter and forgotten exclusion (`STD-01 §R33`):** Build the filtered unit corpus $U_{\text{filt}}$ by applying explicit filters (`--kind`, `--tag`, `--project`, `--topic`, `--since`, `--until`, `--group`) and excluding all **forgotten** records (`EntryStatus::Forgotten` entries and sessions with `forgotten IS NOT NULL`) before either scorer runs. Forgotten records never enter BM25 corpus statistics, never enter semantic scoring, never count toward `hidden_matches` (even with `--include-hidden`), and never appear in results.
+2. **Hidden entries, inactive sessions, BM25 statistics, and `hidden_matches`:** Hidden entries (`superseded`, `retired`) and inactive sessions (`!active`) that match the explicit filters **remain in $U_{\text{filt}}$ during scoring** in both hybrid and forced/fallback lexical search, matching pinned `app/search/rule.rs::search`:
+   - **BM25 statistics ($N$, $\text{df}$, $\text{avgdl}$):** Computed over all units in $U_{\text{filt}}$ (visible and hidden/inactive alike, never forgotten), so `--include-hidden` never alters BM25 statistics or per-unit lexical scores.
+   - **Visibility gating and `hidden_matches` notice:** After scoring $U_{\text{filt}}$, when `--include-hidden` is false, `hidden_matches` counts distinct hidden records (`superseded`/`retired` entries and inactive sessions) that matched in the lexical scorer ($\text{BM25} > 0$) in `lexical` mode, or in **at least one** modality ($\text{BM25} > 0$ or $s_{\text{sem}}(u) \ge \tau_{\min}$) in `hybrid` mode; stderr emits `<n> hidden record(s) also match: superseded or retired entries, or inactive sessions; --include-hidden shows them` when `hidden_matches > 0`. When `--include-hidden` is true, `hidden_matches = 0` and no notice is emitted. Hidden/inactive units are then removed when `!include_hidden` **before** per-modality session collapse, the semantic top-$M$ cap, 1-based rank assignment, fusion, and `--limit` truncation—so hidden records never leak into hits, shift visible ranks, or consume top-$M$ slots.
+3. **Lexical rank list ($L_{\text{lex}}$, unweighted in hybrid mode):** Compute raw unweighted BM25 over $U_{\text{filt}}$ (no `w_unit` multipliers). Keep units with raw $\text{BM25} > 0$, apply visibility retention (`include_hidden || !hidden`), collapse each session to its highest raw-BM25 unit, and assign 1-based rank $r_{\text{lex}}(u)$.
+4. **Semantic rank list ($L_{\text{sem}}$, unweighted):** Compute exact unweighted cosine similarity $s_{\text{sem}}(u) = \mathbf{q} \cdot \mathbf{d}_u$ over units in $U_{\text{filt}}$ that have a current embedding in the active generation (§5.1–5.4; both vectors L2-normalized). Keep units with $s_{\text{sem}}(u) \ge \tau_{\min}$ (model-calibrated noise floor; §7.4), apply visibility retention (`include_hidden || !hidden`), collapse each session to its highest cosine-similarity unit, cap at top $M = 100$ semantic units, and assign 1-based rank $r_{\text{sem}}(u)$.
+5. **Weighted RRF score and single-phase weighting rule:** For every visible/included unit $u \in L_{\text{lex}} \cup L_{\text{sem}}$ (merging session winners by keeping the higher fused unit and counting all other matching segments across both modalities in `other_matching_segments`):
 
    $$\text{score}(u) = w_{\text{unit}}(u) \cdot \left(\frac{\alpha_{\text{lex}}}{k + r_{\text{lex}}(u)} + \frac{\alpha_{\text{sem}}}{k + r_{\text{sem}}(u)}\right)$$
 
-   with $k = 60$, initial defaults $\alpha_{\text{lex}} = 1.0$, $\alpha_{\text{sem}} = 1.0$ (validated in Stage 0), missing rank contributing $0$, and $w_{\text{unit}}(u)$ carrying the existing Scribe multipliers (`1.5×` user entry, `1.0×` agent entry, `0.5×` session unit, times `1.5×` for named tag and `1.5×` for named project/topic).
-5. **Tie-breaking:** Score descending → entries before sessions → newest `updated` descending → identifier ascending.
+   with $k = 60$, initial defaults $\alpha_{\text{lex}} = 1.0$, $\alpha_{\text{sem}} = 1.0$ (validated in Stage 0), missing rank contributing $0$, and $w_{\text{unit}}(u) = w_{\text{author}}(u) \cdot w_{\text{tag}}(u) \cdot w_{\text{named}}(u)$, where:
+   - $w_{\text{author}}(u)$: `1.5×` user entry, `1.0×` agent entry, `0.5×` session unit (header or segment);
+   - $w_{\text{tag}}(u)$: `1.5×` when query words resolve to the entry's tag, else `1.0×` (sessions carry no tag);
+   - $w_{\text{named}}(u)$: `1.5×` once when query words name the unit's project or any of its topics, else `1.0×`.
 
-**Why per-modality session collapse + $w_{\text{unit}}$ matter:** Without collapsing sessions inside $L_{\text{sem}}$, a 15-segment session can occupy ranks 1–15 and push a 1-sentence preference out of the top 5. Multiplying RRF by $w_{\text{unit}}(u)$ preserves the [ORB-38137] invariant: an active entry matching as well as a session segment still outranks it (`1.5 / 61` vs `0.5 / 61`), while a dual lexical+semantic match outranks a single-modality match.
+   **Per-phase multiplier assignment (zero double influence):**
+   - **Hybrid mode (`search_mode == "hybrid"`):** Phase 1 ($L_{\text{lex}}$ and $L_{\text{sem}}$ scoring, visibility retention, and per-modality session collapse) uses **none** of $w_{\text{author}}$, $w_{\text{tag}}$, or $w_{\text{named}}$ (`1.0×` everywhere so both modalities rank symmetrically on raw relevance). Phase 2 (RRF fusion above) applies all three multipliers **once** via $w_{\text{unit}}(u)$.
+   - **Forced/fallback lexical mode (`search_mode == "lexical"`):** Has no RRF fusion phase; pinned `app/search/rule.rs::search` applies $w_{\text{unit}}(u)$ (`w_author * w_tag * w_named`) **once** directly to raw BM25 (`raw_bm25(u) * w_unit(u)`), then collapses sessions and truncates identically to today.
+6. **Tie-breaking:** Score descending → entries before sessions → newest `updated` descending → identifier ascending.
 
-**Graceful degradation:** If no embedding model is configured, compatible verified weights are absent, or the active generation has no current rows for the filtered candidates, `scribe search` runs pure lexical BM25 with zero behavior change. Passing `--lexical` forces pure BM25 on any call (useful for debugging and exact-match scripts).
+**Why per-modality session collapse + $w_{\text{unit}}$ matter:** Without collapsing sessions inside $L_{\text{sem}}$, a 15-segment session can occupy ranks 1–15 and push a 1-sentence preference out of the top 5. Applying $w_{\text{unit}}(u)$ once in RRF fusion (rather than inside $L_{\text{lex}}$ and again in RRF) avoids double-boosting lexical matches while preserving the [ORB-38137] invariant: an active entry matching as well as a session segment still outranks it (`1.5 / 61` vs `0.5 / 61`), and a dual lexical+semantic match outranks a single-modality match.
+
+**Graceful degradation and `--lexical`:** If `--lexical` is passed, `--kind message` or `--kind memory` is used, no embedding model is configured, weights are absent, or `unit_embeddings` has zero current rows for the active generation, `scribe search` runs in `lexical` mode using the pinned lexical/FTS5 ranking pipeline (`app/search/rule.rs::search`, `messages`, or `memory`) with identical ranking, scores, `term_coverage`, `weak_match`, `hidden_matches` counts, and plain/table formatting; once Stage 2 lands, `--json` emits the additive `lexical`-mode fields specified in §2.5.
 
 ### 2.5 Output contract, `weak_match`, and readers (`STD-01 §R10`, `STD-06 §R17`)
 
-All JSON changes are strictly **additive** (`STD-01 §R10`): existing field names, types, and plain/table column layouts stay intact.
+All Stage 2 JSON changes are strictly **additive** (`STD-01 §R10`) and emitted on every `scribe search --json` response once Stage 2 lands—including `hybrid`, `--lexical`, unindexed/unconfigured fallback `lexical`, and `--kind message` / `--kind memory` (`STD-01 §R11`: absent values are `null`, never omitted). Existing field names, types, and plain/table column layouts stay intact. *(At this Draft revision before Stage 2 lands, the pinned JSON envelope and hits emit none of these four Stage 2 fields, and `--lexical` does not exist yet.)*
 
 - **On each `Hit`:**
   - Keep `score`, `term_coverage`, `other_matching_segments`, and all existing fields.
-  - Add `semantic_score` (`number | null`, cosine similarity rounded to three decimals when embedded, else `null`).
-  - Add `match_kind` (`"lexical" | "semantic" | "hybrid"`).
+  - Add `semantic_score` (`number | null`, cosine similarity rounded to three decimals in `hybrid` mode when the unit was embedded and scored, else `null` in `lexical` mode or for un-embedded lexical-only hits).
+  - Add `match_kind` (`"lexical" | "semantic" | "hybrid"`, always `"lexical"` in `lexical` mode).
 - **On the search envelope:**
   - Keep `hits`, `total`, `truncated`, `warnings`, `weak_match`, and conditional `message_matches`.
   - Add `search_mode` (`"hybrid" | "lexical"`).
-  - Add `semantic_coverage` (`number | null`, fraction of filtered candidate units with a current embedding in the active generation; `null` in lexical mode).
+  - Add `semantic_coverage` (`number | null`, fraction of visibility-eligible candidate units `{u ∈ U_filt : include_hidden || !u.hidden}` with a current embedding in `hybrid` mode; `null` in `lexical` mode).
 - **Updated `weak_match` verdict:**
   - In `lexical` mode: unchanged (`true` iff no returned hit has `term_coverage >= 0.5`).
   - In `hybrid` mode: `true` iff no returned hit has `term_coverage >= 0.5` **and** no returned hit has `semantic_score >= τ_strong`, where `τ_strong > τ_min` is calibrated only on the calibration negative queries (§7.4). This stops true zero-overlap paraphrase hits (`term_coverage == 0.0`) from firing spurious `weak match` notices while preserving the guard against absent topics ([ORB-38136]).
@@ -384,7 +394,7 @@ A build passes **only if every row below holds simultaneously**:
 | **Synthetic Stratum 4 — Absent-topic negatives (6)** | `weak_match: true` on `6/6` | **`6/6 (100%)` `weak_match: true`**; zero absent query reaches $\tau_{\text{strong}}$ |
 | **Fresh live 29-query acceptance — Zero-overlap (8) / all paraphrases (9)** | Measured on the fresh set | **Recall@5 ≥ `5/8 (62.5%)`** zero-overlap and **≥ `6/9 (66.7%)`** all paraphrases; no lexical regression |
 | **Cold CLI latency (~2,300 units, 50 runs, warm OS cache)** | Median `60 ms` | **`p50 ≤ 150 ms`**, **`p95 ≤ 300 ms`** |
-| **Invariants** | Read-only, forget-safe | Passes on `0555` read-only root (`STD-01 §R31`); forgotten record returns 0 hits in hybrid mode; `--lexical` matches BM25 byte-for-byte |
+| **Invariants** | Read-only, forget-safe | Passes on `0555` read-only root (`STD-01 §R31`); hidden/inactive units stay in BM25 statistics (`--include-hidden` never alters BM25 scores) and trigger `hidden_matches` notices without leaking when `--include-hidden` is false; forgotten entries/sessions return 0 hits and 0 `hidden_matches` in both lexical and hybrid modes; `--lexical` and fallback lexical match pre-Stage-2 plain/table stdout+stderr byte-for-byte and pre-Stage-2 JSON field values identically while emitting additive `search_mode: "lexical"`, `semantic_coverage: null`, `semantic_score: null`, and `match_kind: "lexical"` |
 
 ## 8. Staged Delivery Plan
 
