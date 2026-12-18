@@ -209,18 +209,19 @@ impl<'s, A: Access> Memory<'s, A> {
     ///
     /// `revision_not_found`, and store failures.
     pub fn profile_revision(&self, count: i64) -> Result<ProfileRevision> {
-        row::revision_at(self.read_context().root, count)?
-            .map(|revision| ProfileRevision {
+        if let Some(revision) = row::revision_at(self.read_context().root, count)? {
+            return Ok(ProfileRevision {
                 number: revision.number,
                 created: revision.created,
                 content: revision.content,
-            })
-            .ok_or_else(|| {
-                refusal(
-                    WriteRefusal::RevisionNotFound,
-                    format!("no profile revision {count}; the first is 1"),
-                )
-            })
+            });
+        }
+        let latest = row::memory_view(self.read_context().root)?.latest;
+        let message = match latest.map(|latest| latest.number) {
+            Some(number) => format!("no profile revision {count}; the latest is {number}"),
+            None => format!("no profile revision {count}; no profile revision has been stored yet"),
+        };
+        Err(refusal(WriteRefusal::RevisionNotFound, message))
     }
 
     /// What the session pass reads before its model call: the `now` items

@@ -294,13 +294,18 @@ impl MemoryVerbs for Store {
     fn restore_profile(&self, revision: i64, now: OffsetDateTime) -> Result<Option<i64>> {
         self.write(|tx| {
             let (_, journal) = tx.memory().commit(now, |rows, files| {
-                let revision = rows.revision(revision)?.ok_or_else(|| {
-                    refusal(
-                        WriteRefusal::RevisionNotFound,
-                        format!("no profile revision {revision}; the first is 1"),
-                    )
-                })?;
                 let (latest, closed) = rows.revisions()?;
+                let stored = rows.revision(revision)?.ok_or_else(|| {
+                    let message = match latest.as_ref().map(|latest| latest.number) {
+                        Some(number) => {
+                            format!("no profile revision {revision}; the latest is {number}")
+                        }
+                        None => format!(
+                            "no profile revision {revision}; no profile revision has been stored yet"
+                        ),
+                    };
+                    refusal(WriteRefusal::RevisionNotFound, message)
+                })?;
                 if let (Some(file), Some(closed)) = (&files.profile, &closed)
                     && closed.file_sha256.as_deref() != Some(rows.digest(file).as_str())
                 {
@@ -309,14 +314,14 @@ impl MemoryVerbs for Store {
                         "profile has pending hand edits; refresh first to preserve them".to_owned(),
                     ));
                 }
-                let same = latest.is_some_and(|latest| latest.content == revision.content)
-                    && files.profile.as_deref() == Some(revision.content.as_str());
+                let same = latest.is_some_and(|latest| latest.content == stored.content)
+                    && files.profile.as_deref() == Some(stored.content.as_str());
                 if same {
                     return Ok((MemoryCommit::default(), ()));
                 }
                 let commit = MemoryCommit {
-                    ops: vec![rows.profile_op(&revision.content)],
-                    revision: Some(revision.content),
+                    ops: vec![rows.profile_op(&stored.content)],
+                    revision: Some(stored.content),
                     ..MemoryCommit::default()
                 };
                 Ok((commit, ()))
