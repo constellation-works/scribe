@@ -6373,8 +6373,11 @@ a `now` file (`raised: {at, session}`), set by `scribe memory ack <id>`.
 - `scribe memory show|ack|forget` take a file stem (`now/2026-12-01-…`),
   or `profile`; `show` also accepts `portrait`. `ack` accepts only `now`
   items, so `profile` and `portrait` return `usage_error`. `forget profile`
-  returns `usage_error`: edit outside Pinned to correct the profile.
-  `forget portrait` also returns `usage_error`; forgetting it is unsupported,
+  with `--confirm` returns `usage_error`: edit outside Pinned to correct
+  the profile; without `--confirm` it looks the readable profile up and
+  refuses `confirm_required` (`memory_not_found` when no profile file and
+  no history covers it), changing nothing. `forget portrait` returns
+  `usage_error` with and without `--confirm`; forgetting it is unsupported,
   so delete `memory/portrait.md` to remove it or rerun
   `orbit run job scribe-portrait` to replace it. `retire` goes:
   a `now` item removed by hand is forgotten.
