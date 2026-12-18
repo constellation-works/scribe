@@ -380,7 +380,7 @@ Every acceptance query is evaluated at `--limit 5` (matching the skill default f
 | `x05` | `"preferences stdout"` | `preferences-1` | Named tag boost + lexical |
 | `x06` | `"sqlite transaction busy wait"` | `decision-2` | Technical phrase |
 | `x07` | `"redactor Bearer tokens"` | `standard-3` | Technical phrase |
-| `x08` | `"crew memory experiment result"` | `decision-8` | Entry outranking 5 dense distractor segments in `session:s-11` ([ORB-38137]) |
+| `x08` | `"crew memory experiment result"` | `decision-8` | Entry outranking all ten matching distractor segments in `session:s-11` (197 matching segments corpus-wide) ([ORB-38137]) |
 
 #### Stratum 4: Absent-topic negative queries (6 queries — false-positive / `weak_match` guard)
 
