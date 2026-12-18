@@ -1,0 +1,406 @@
+---
+type: design
+status: Draft
+owner: neon
+created_date: 2026-12-18
+updated_date: 2026-12-18
+summary: "Spec (proposed): local embeddings over entries and session units in scribe.db fused with BM25 via weighted RRF for paraphrase recall, alternatives considered, reconciliation with the §6 no-model-call rule, and the fixed evaluation suite."
+---
+
+# Spec: Paraphrase recall for `scribe search`
+
+> **Status: Draft — proposed for operator approval ([ORB-38135]).** Code, schema migrations, and amendments to `2_design.md`, `3_vision.md`, and `4_decisions.md` wait for explicit approval.
+
+`scribe search` gains paraphrase recall by fusing its existing in-memory BM25 ranking with cosine similarity over locally computed, persisted embeddings of entries, session headers, and session segments in `scribe.db`, combined through weighted Reciprocal Rank Fusion (RRF). Reads remain strictly read-only, offline, deterministic, and free of generative or networked model calls; index builds and refreshes run only in explicit or routine write paths outside SQLite transactions.
+
+**Contents**
+
+- [1. Why This Exists](#1-why-this-exists)
+- [2. Recommended Approach](#2-recommended-approach)
+- [3. Alternatives Considered](#3-alternatives-considered)
+- [4. Reconciling with §6's No-Model-Call Rule and Prior Decisions](#4-reconciling-with-6s-no-model-call-rule-and-prior-decisions)
+- [5. Storage in `scribe.db`, Build, Refresh, and Privacy](#5-storage-in-scribedb-build-refresh-and-privacy)
+- [6. Latency Budget](#6-latency-budget)
+- [7. Evaluation Specification](#7-evaluation-specification)
+- [8. Staged Delivery Plan](#8-staged-delivery-plan)
+- [9. Choices for the Operator](#9-choices-for-the-operator)
+- [10. Task References](#10-task-references)
+
+## 1. Why This Exists
+
+`scribe search` ([2_design.md §6.2](../2_design.md#62-retrieval-model-free), [§6.8](../2_design.md#68-scribe-search)) tokenizes queries and records by lowercasing, splitting on non-alphanumerics, dropping stopwords and words under three characters, and stripping light suffixes (`-ing`, `-ed`, `-es`, `-s`, final `-e`). It ranks records with in-memory BM25 over that vocabulary.
+
+In the 2026-12-17 live-store search-quality evaluation (29 queries over 238 active entries and 1,950 session segments; median latency 60 ms), lexical search surfaced four defects. Three are already fixed:
+
+- Query words matching a project or topic now boost rather than silently filter ([ORB-38132]).
+- The `scribe` skill defaults lookups to `--limit 5` to cut token overhead ([ORB-38134]).
+- Search reports per-hit `term_coverage` and a top-level `weak_match` verdict ([ORB-38136]).
+- Each session collapses to its highest-scoring unit, and session units weigh `0.5×` against `1.0×` agent entries and `1.5×` user entries ([ORB-38137]).
+
+The fourth defect remains: **zero-overlap paraphrase failure**. In the 2026-12-17 evaluation, paraphrased queries placed the target record in the top 5 in **1 of 9 cases**, and the lone hit shared stems with the record. True zero-overlap paraphrases scored **0 of 8**:
+
+- `"keep secret files off the screen"` misses a preference prohibiting printing `~/.zprofile` (zero shared stems).
+- `"which cheap model watches the squad"` misses a decision pinning the sentry role to Haiku (zero shared stems).
+
+Neither a human operator typing from memory nor an agent asking in the problem's phrasing reliably reuses the exact words stored months earlier. [2_design.md §15.12](../2_design.md#1512-limits-and-what-is-not-built-until-seen) and [3_vision.md §2](../3_vision.md#2-open-questions) (item 3) deferred retrieval beyond BM25 until real paraphrase misses appeared; the 2026-12-17 evaluation supplies that evidence.
+
+## 2. Recommended Approach
+
+**Recommendation:** Persist local dense embeddings for entries, session headers, and session segments in `scribe.db`, and fuse cosine similarity with existing BM25 rankings using weighted Reciprocal Rank Fusion (RRF), behind a model-agnostic `Embedder` port gated by an offline Stage 0 benchmark.
+
+### 2.1 Why this architecture
+
+Under the [Constellation principles](../../../standards/principles/principles.md):
+
+- **CP-1 (Integrity and privacy):** Embeddings run 100% locally and offline over already-redacted text. No record text leaves the host to an external API, no generative model can hallucinate quotes, and SQLite triggers delete forgotten records' vectors in the same transaction under `secure_delete = ON`.
+- **CP-2 (Explore, then shape):** Separating a narrow `Embedder` trait (`text -> Vec<f32>`) from storage (`unit_embeddings` keyed by `model_id` and `model_sha256`) and fusion (`weighted_rrf`) fixes the durable boundaries while letting Stage 0 measure which concrete model best clears the recall and latency bars.
+- **CP-3 (One way to do a thing):** Human terminal queries and agent shell queries run one deterministic search path with one set of flags and filters.
+- **CP-4 (Frugal, never cheap):** Zero marginal API cost per query or write; no multi-turn agent search loops that burn thousands of reasoning tokens per miss.
+- **CP-5 (Evidence over expectation):** No production runtime is merged until a concrete local model clears both the fixed synthetic eval and the live-store shadow eval within the latency ceiling.
+
+### 2.2 Candidate local embedding runtimes (selected in Stage 0)
+
+Every candidate MUST be MIT/Apache-2.0 licensed (`deny.toml`), run in-process on Linux (`x86_64`/`aarch64`) and macOS (`arm64`) with no C++ shared-library drift, and load pinned, SHA-256-verified weights from disk without network access during search:
+
+| Candidate family | Concrete models to benchmark | Weights on disk | Expected cold query embed | Expected paraphrase strength | Main risk |
+|---|---|---|---|---|---|
+| **Static distilled token encoder (`model2vec`)** | `potion-base-32M` (512-d, `f16` mmap) or `potion-base-8M` (256-d) | ~16–64 MB (`mmap`, zero transformer layers) | 2–10 ms (pure Rust lookup + mean-pool; ~150 LoC, zero ML framework deps) | Strong on lexical/near synonyms; weaker on compositional or world-knowledge paraphrases (`~/.zprofile`, `Haiku`) | May miss the zero-overlap Recall@5 bar on terse records |
+| **Compact quantized bi-encoder (pure-Rust `candle`)** | `snowflake-arctic-embed-xs` (22M params, 384-d) or `bge-small-en-v1.5` (33M params, 384-d), quantized (`q8_0`/INT8) | ~23–34 MB | 50–160 ms cold load + 10–25 ms query forward pass on CPU | Strong contextual/compositional recall across paraphrases | Cold process startup may push p50 near or above 150 ms; adds `candle` crate tree to `Cargo.lock` |
+
+Weights are **never embedded in the `scribe` release binary**. They live as operator-installed files verified by pinned SHA-256 (configured via `[search.embeddings]` or under `<root>/models/<model-id>/`), keeping release binaries small and honoring `STD-01 §R28` root containment.
+
+Stage 0 benchmarks both families against the fixed eval suite (§7). **Selection rule:** pick the fastest candidate that clears every recall, regression, and `weak_match` gate under the latency budget (`p50 ≤ 150 ms`, `p95 ≤ 300 ms`). If `potion-base-32M` clears every gate, Scribe avoids adding a neural-network crate entirely. If only a quantized 384-d transformer clears the recall bar, adopt pure-Rust `candle` with the winning quantized model, provided it stays inside the latency ceiling (or surface the exact recall/latency trade-off to the operator before Stage 1).
+
+### 2.3 Indexed unit scope (Phase 1)
+
+Phase 1 embeds the exact units ranked by default `scribe search` (`crates/scribe-core/src/app/search/rule.rs`):
+
+| Unit kind | Canonical text embedded | Rationale |
+|---|---|---|
+| `entry` | `"{tag}: {content}"` + optional `"\n{quote}"` (never `forgotten`) | Core target of paraphrase recall; short, high-signal records. |
+| `session_header` | `"{title}\n{summary}\n{goals}\n{next}"` | Covers high-level session intent and outcomes. |
+| `session_segment` | `"{heading}\n{text}"` | Captures mid-session decisions and discussions. |
+
+**Deferred out of Phase 1:**
+
+- `--kind message` (stored transcript turns): orders of magnitude larger, already served by `messages_fts` and `messages_fts_stemmed` (Porter stemmer), and explicitly deferred in [2_design.md §15.12](../2_design.md#1512-limits-and-what-is-not-built-until-seen).
+- `--kind memory` (`now/`, `milestones/`, `memory_history`): small, separately filtered corpus; can reuse the same `Embedder` later if paraphrase misses appear there.
+- `scribe context` ([context-catalog/2_design.md](../../context-catalog/2_design.md#32-anchor-by-rule)): remains independent; anchor linking stays exact and rule-based.
+
+### 2.4 Ranking and weighted RRF fusion
+
+Hybrid ranking preserves every existing filter, visibility rule, weight, and session-collapse invariant:
+
+1. **Pre-filter first (`STD-01 §R33`):** Apply `--kind`, `--tag`, `--project`, `--topic`, `--since`, `--until`, `--group`, and hidden/forgotten exclusions identically before either scorer ranks candidates.
+2. **Lexical rank list ($L_{\text{lex}}$):** Run existing BM25 with existing author/kind/tag/project/topic weights (`1.5×` user entry, `1.0×` agent entry, `0.5×` session unit, `1.5×` named tag, `1.5×` named project/topic). Keep units with BM25 $> 0$. Collapse each session to its best lexical unit before assigning 1-based rank $r_{\text{lex}}(u)$.
+3. **Semantic rank list ($L_{\text{sem}}$):** Compute exact cosine similarity $s_{\text{sem}}(u) = \mathbf{q} \cdot \mathbf{d}_u$ over all filtered units that have a current embedding for the active `model_id` (both vectors L2-normalized). Drop any unit with $s_{\text{sem}}(u) < \tau_{\min}$ (model-calibrated noise floor; §7.4). Collapse each session to its best semantic unit before assigning 1-based rank $r_{\text{sem}}(u)$ (capped at top $M = 100$ semantic units).
+4. **Weighted RRF score:** For every unit $u \in L_{\text{lex}} \cup L_{\text{sem}}$ (merging session winners by keeping the higher fused unit and counting all other matching segments across both modalities in `other_matching_segments`):
+
+   $$\text{score}(u) = w_{\text{unit}}(u) \cdot \left(\frac{\alpha_{\text{lex}}}{k + r_{\text{lex}}(u)} + \frac{\alpha_{\text{sem}}}{k + r_{\text{sem}}(u)}\right)$$
+
+   with $k = 60$, initial defaults $\alpha_{\text{lex}} = 1.0$, $\alpha_{\text{sem}} = 1.0$ (validated in Stage 0), missing rank contributing $0$, and $w_{\text{unit}}(u)$ carrying the existing Scribe multipliers (`1.5×` user entry, `1.0×` agent entry, `0.5×` session unit, times `1.5×` for named tag and `1.5×` for named project/topic).
+5. **Tie-breaking:** Score descending → entries before sessions → newest `updated` descending → identifier ascending.
+
+**Why per-modality session collapse + $w_{\text{unit}}$ matter:** Without collapsing sessions inside $L_{\text{sem}}$, a 15-segment session can occupy ranks 1–15 and push a 1-sentence preference out of the top 5. Multiplying RRF by $w_{\text{unit}}(u)$ preserves the [ORB-38137] invariant: an active entry matching as well as a session segment still outranks it (`1.5 / 61` vs `0.5 / 61`), while a dual lexical+semantic match outranks a single-modality match.
+
+**Graceful degradation:** If no embedding model is configured, weights are absent, or `unit_embeddings` has zero rows for the active model, `scribe search` runs pure lexical BM25 with zero behavior change. Passing `--lexical` forces pure BM25 on any call (useful for debugging and exact-match scripts).
+
+### 2.5 Output contract, `weak_match`, and readers (`STD-01 §R10`, `STD-06 §R17`)
+
+All JSON changes are strictly **additive** (`STD-01 §R10`): existing field names, types, and plain/table column layouts stay intact.
+
+- **On each `Hit`:**
+  - Keep `score`, `term_coverage`, `other_matching_segments`, and all existing fields.
+  - Add `semantic_score` (`number | null`, cosine similarity rounded to three decimals when embedded, else `null`).
+  - Add `match_kind` (`"lexical" | "semantic" | "hybrid"`).
+- **On the search envelope:**
+  - Keep `hits`, `total`, `truncated`, `warnings`, `weak_match`, and conditional `message_matches`.
+  - Add `search_mode` (`"hybrid" | "lexical"`).
+  - Add `semantic_coverage` (`number | null`, fraction of filtered candidate units with a current embedding; `null` in lexical mode).
+- **Updated `weak_match` verdict:**
+  - In `lexical` mode: unchanged (`true` iff no returned hit has `term_coverage >= 0.5`).
+  - In `hybrid` mode: `true` iff no returned hit has `term_coverage >= 0.5` **and** no returned hit has `semantic_score >= τ_strong`, where `τ_strong > τ_min` is calibrated on the absent-topic negative queries (§7.4). This stops true zero-overlap paraphrase hits (`term_coverage == 0.0`) from firing spurious `weak match` notices while preserving the guard against absent topics ([ORB-38136]).
+- **Stale/partial index transparency (`CP-1`):** When `search_mode == "hybrid"` and `semantic_coverage < 1.0`, emit one stderr notice naming the count of un-embedded candidate units and `scribe index rebuild`.
+- **Snippets:** When a hit matched purely semantically (`term_coverage == 0.0`), `snippet()` keeps its existing fallback (`start = 0`, opening `SNIPPET_CHARS` of the unit).
+- **Reader and size accounting (`STD-06 §R17`):**
+  - *Who reads the new `scribe search` fields:* Calling agents (via `--json --limit 5`) and human CLI operators (via stderr notices and `--json`).
+  - *What each reads them for:* Agents inspect `match_kind`, `semantic_score`, and `weak_match` to distinguish a strong paraphrase match from an absent-topic miss; operators inspect `search_mode` and `semantic_coverage` to tell whether the vector index is active and complete.
+  - *Size at steady state and after repetition:* ~45 bytes per hit (`"semantic_score":0.612,"match_kind":"semantic"`) plus ~55 bytes per envelope (`"search_mode":"hybrid","semantic_coverage":1.0`) — roughly +280 bytes (~70 tokens) per `--limit 5` lookup, constant regardless of store age or repetition. `scribe index rebuild --json` emits one fixed summary object (~250 bytes: `{model_id, scanned, embedded, skipped, removed, duration_ms}`) and never accumulates across runs.
+
+## 3. Alternatives Considered
+
+| Approach | Paraphrase recall (zero overlap) | Query latency (median) | Reconciles with §6 / `ORB-27911` | Storage & build cost | Key failure mode |
+|---|---|---|---|---|---|
+| **A. Local embeddings + BM25 weighted RRF *(Recommended)*** | High (continuous vector space) | ~70–150 ms (model-dependent; gated in Stage 0) | Amends §6.8 narrowly for local read-only encoder; keeps zero network/LLM/subprocess | ~2.1 MB in `scribe.db` (`f16`, 2.3k units); 1–60 s one-time build | Cold model load latency; small encoders can still miss obscure private jargon |
+| **B.1 Caller / skill-guided query expansion (plus optional multi-query flag)** | Low–Medium (depends on caller guessing exact words) | 60 ms × N calls + 3–10 s agent turns | Zero change to §6.8 or store | Zero | Fails completely for human CLI users; burns agent round-trips/tokens; still misses blind-spot nouns (`~/.zprofile`, `sentry`) |
+| **B.2 Scribe-internal LLM query expansion** | Medium–High (strong world knowledge) | 600–2,000+ ms | Directly violates §6.8 and `ORB-27911` (network, credentials, generative LLM in CLI) | Zero index; per-query API cost | Latency 10×–35× worse; offline failure; non-deterministic; misses private jargon not in prompt |
+| **C. Index-time LLM enrichment (Doc2Query via Orbit job, pure BM25 at query time)** | Medium–High (bridges `~/.zprofile`, `Haiku` well) | ~62 ms (pure BM25 unchanged) | Fully obeys §6.8 and `ORB-27911` (all model work in Orbit jobs) | ~0.5 MB text table; LLM tokens per record + backfill | Still lexical at query time (misses unanticipated phrasings); requires Orbit routine + sends `#scribe` entries to cloud LLM; stale until job runs |
+| **D. Static lexical expansion (Porter2, thesaurus, `[search.synonyms]`, trigrams)** | Very low (0–20%) | ~62 ms | Fully obeys §6.8 | Negligible | Cannot map `"secret files"` ↔ `"~/.zprofile"` or `"cheap model"` ↔ `"Haiku"`; thesaurus polysemy destroys precision |
+| **E. External local embedding daemon (Ollama / HTTP server)** | High | ~75–100 ms (warm daemon) | Violates `clippy.toml` `std::net` ban; adds external service dependency | ~2.1 MB in `scribe.db` | Breaks standalone CLI reliability; requires running/monitoring a daemon on every host |
+| **F. Status quo (BM25 + `weak_match` only)** | 0/8 zero-overlap | 60 ms | Unchanged | Zero | Leaves the core memory-retrieval gap unaddressed |
+
+### Detailed trade-offs of the runner-up alternatives
+
+- **Why not B.1 (caller-side query expansion)?** Agents already have an LLM and can retry after `weak_match: true`, so teaching the skill to retry with 2–3 alternate phrasings is a cheap, zero-risk complement — **not** a complete solution. It does nothing for human CLI users, adds 3–10 seconds and thousands of tokens per missed lookup (working against [ORB-38134] and `CP-4`), and fails whenever the record uses a concrete proper noun or domain term (`~/.zprofile`, `sentry`) that the caller cannot guess blindly.
+- **Why not B.2 (query-time LLM expansion)?** Re-introducing a generative LLM inside `scribe search` undoes the entire architectural cleanup of [ORB-27911] and [ORB-28144]: it requires network access, credentials, subprocess/HTTP boundaries, per-query API cost, 10×–35× higher latency, and breaks offline determinism.
+- **Why not C (index-time Doc2Query via Orbit)?** This is the strongest non-embedding alternative and is worth noting carefully. It keeps `scribe search` 100% lexical (~62 ms) and uses an LLM's world knowledge at index time to bridge proper nouns like `~/.zprofile` → `"secret shell profile"` and `Haiku` → `"cheap model"`. It is not recommended as the primary mechanism for three reasons:
+  1. **Privacy & capture boundary:** Explicit `#scribe` preferences currently never leave the host for a remote model; Doc2Query would send every preference to a cloud LLM just to make it searchable.
+  2. **Standalone CLI & Orbit coupling:** Users without enabled Orbit routines (or immediately after `scribe entry add`) get zero paraphrase recall until an external job runs.
+  3. **Lexical brittleness:** Any user phrasing that picks a valid word omitted from the pre-generated keyword list still scores zero.
+  *(Note: If Stage 0 proves local embedding models still miss terse proper-noun records like `~/.zprofile` or `Haiku` below the recall bar, Doc2Query over entries only — opt-in, Orbit-run — is the cleanest fallback or Stage 4 complement.)*
+- **Why not D (static stemmer/thesaurus)?** Better stemming (Porter2) helps inflections (`policies`/`policy`), not zero-overlap conceptual paraphrases. Static synonym dictionaries expand ambiguous words (`watch`, `screen`, `model`) into false positives that flood small corpora.
+
+## 4. Reconciling with §6's No-Model-Call Rule and Prior Decisions
+
+Local embeddings create a real tension with two standing design rules. Rather than pretending an embedding encoder is "not a model", this spec draws an explicit boundary and names the exact decisions the operator must amend before implementation begins.
+
+### 4.1 What prior rules exist and why they were written
+
+1. **`2_design.md §6.2` & `§6.8` ("no model and no Orbit call") and `1_overview.md §2`:** Written to keep `scribe search` fast, cheap, offline, deterministic, and free of the generative `ask` command's latency, API cost, and quote-hallucination risk ([ORB-27911]).
+2. **`4_decisions.md` — [ask ranks in memory with no persisted index](../4_decisions.md#ask-ranks-in-memory-with-no-persisted-index) (overridable by the operator, [ORB-21747]):** Rejected a persisted index for three reasons: (a) building an index on read violates `STD-01 §R31`, (b) keeping a second store in sync risks drift, and (c) embeddings would add a model call per write. It noted the explicit cost: *"no paraphrase or synonym matching"*, and set a revisit threshold of 200 ms cold retrieval or 20,000 records.
+3. **`4_decisions.md` — [Scribe prepares and verifies model work that Orbit runs](../4_decisions.md#scribe-prepares-and-verifies-model-work-that-orbit-runs) ([ORB-27911], [ORB-28144]):** Removed all in-process `claude -p` calls so the `scribe` binary spawns no model child process, holds no network grants, and touches no credentials (`clippy.toml` bans `std::net` and `std::process::Command`).
+4. **`STD-01 §R31` & `AGENTS.md` ("Reads never write or lock"):** `scribe search` must work on a read-only data directory and never take a write lock or mutate `scribe.db`.
+
+### 4.2 The reconciled boundary
+
+| Property | Generative / external model call (STILL FORBIDDEN in `scribe search`) | Local deterministic embedding encoder (PROPOSED ADMISSION) |
+|---|---|---|
+| Network / credentials / API cost | Required (`network`, API keys, per-call billing) | **None** — local read-only weights file, verified by SHA-256 |
+| Subprocess / Orbit dependency | Spawns CLI or calls Orbit job | **None** — in-process pure-Rust arithmetic |
+| Output | Free-form generated text; can hallucinate or misquote | **Fixed-length float vector** used solely as a ranking signal; never alters displayed text or quotes |
+| Determinism | Non-deterministic across runs | **Deterministic** for a pinned `(model_id, model_sha256)` |
+| Read-only store (`STD-01 §R31`) | N/A | **Strictly preserved** — `scribe search` only reads `unit_embeddings` and never writes, locks, or downloads |
+| Sync & drift risk | N/A | **Bounded inside `scribe.db`** — same database file, same transaction invalidation triggers as `messages_fts` and `anchors` ([store.md](./store.md#tables-version-30)) |
+
+### 4.3 Amendments required upon operator approval
+
+Approving this spec authorizes recording two updates when Stage 1 lands (not before):
+
+1. **Amend [2_design.md §6.2 & §6.8](../2_design.md#68-scribe-search) and [1_overview.md §2](../1_overview.md#2-shape):** Replace *"no model and no Orbit call"* with *"no generative model, network, or Orbit call; optional local deterministic embeddings over entries and session units when indexed"*.
+2. **Supersede in part [ask ranks in memory with no persisted index](../4_decisions.md#ask-ranks-in-memory-with-no-persisted-index) in `4_decisions.md`:** Record the new decision with `**Principles:** CP-5 over CP-4: the 2026-12-17 eval measured 0/8 zero-overlap paraphrase recall, justifying a bounded derived vector table in scribe.db while keeping reads lock-free and offline.`, naming the `Cost:` (local model weights on disk, +2–20 MB in `scribe.db`, explicit index build/refresh, added cold query latency). Update [3_vision.md §2](../3_vision.md#2-open-questions) item 3 as answered.
+
+## 5. Storage in `scribe.db`, Build, Refresh, and Privacy
+
+### 5.1 SQLite schema (`V31`, derived, no `FORMAT` bump)
+
+Embeddings are a derived index inside `scribe.db`, following the same pattern as `messages_fts_stemmed` (`V26`) and `anchors` (`V27`) in [specs/store.md](./store.md#tables-version-30) and [specs/store-layout.md](./store-layout.md#schema-steps):
+
+- Append one migration step (`V31` in `crates/scribe-store/src/driver/sqlite/schema/embedding.rs`, registered in `schema/mod.rs::MIGRATIONS`).
+- **Do not bump `FORMAT`** in `crates/scribe-store/src/codec/mod.rs`: no exported document shape changes, and `scribe export` omits both embedding tables.
+- Both tables are `STRICT`:
+
+```sql
+CREATE TABLE embedding_meta (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    model_id TEXT NOT NULL CHECK (length(model_id) BETWEEN 1 AND 128),
+    model_sha256 TEXT NOT NULL CHECK (length(model_sha256) = 64),
+    dims INTEGER NOT NULL CHECK (dims > 0 AND dims <= 4096),
+    dtype TEXT NOT NULL CHECK (dtype IN ('f16', 'f32')),
+    built_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE unit_embeddings (
+    unit_kind TEXT NOT NULL CHECK (unit_kind IN ('entry', 'session_header', 'session_segment')),
+    record_id TEXT NOT NULL CHECK (length(record_id) BETWEEN 1 AND 128),
+    segment_n INTEGER NOT NULL CHECK (segment_n >= 0),
+    text_sha256 TEXT NOT NULL CHECK (length(text_sha256) = 64),
+    vector BLOB NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (unit_kind, record_id, segment_n)
+) STRICT;
+```
+
+- `segment_n` is `0` for `entry` and `session_header`, and `segment.n` (`>= 1`) for `session_segment`.
+- `vector` stores packed little-endian `f16` (default, 2 bytes/dim, L2-normalized; cosine similarity error `< 1e-3` vs `f32`).
+- `text_sha256` is the SHA-256 of the exact canonical input string embedded (§2.3), enabling incremental skip of unchanged units and optimistic write checks.
+
+### 5.2 Storage footprint
+
+| Store size | Ranked units (entries + headers + segments) | `f16` 384-d (`~900 B/row` incl. B-tree) | `f16` 512-d (`~1,150 B/row`) |
+|---|---|---|---|
+| **Current live store (2026-12-17)** | ~2,300 (238 entries + ~110 headers + 1,950 segments) | **~2.1 MB** | **~2.6 MB** |
+| **4× growth** | ~10,000 | **~9.0 MB** | **~11.5 MB** |
+| **10× growth (original revisit cap)** | ~23,000 | **~20.7 MB** | **~26.5 MB** |
+
+Vectors are small enough that `scribe.db` stays a single compact file with no external vector store or SQLite extension (`sqlite-vec` is unnecessary; brute-force dot product in Rust scans 20,000 × 384 `f16` vectors in ~3–5 ms).
+
+### 5.3 Transactional invalidation and privacy erasure
+
+SQLite triggers run inside the existing `Store::write` transaction on every source mutation — matching `catalog.rs` (`V27`):
+
+- `AFTER UPDATE` / `AFTER DELETE` on `entries`: `DELETE FROM unit_embeddings WHERE unit_kind = 'entry' AND record_id = old.id;` whenever `content`, `quote`, `tag`, or `status` changes (and unconditionally when `new.status = 'forgotten'`).
+- `AFTER UPDATE` / `AFTER DELETE` on `sessions`: delete `session_header` (and `session_segment` when `forgotten IS NOT NULL` or deleted) for `old.provider_session`.
+- `AFTER UPDATE` / `AFTER DELETE` on `segments`: delete `('session_segment', provider_session, old.n)` for that session row.
+
+Because `scribe.db` sets `PRAGMA secure_delete = ON`, forgetting an entry or session overwrites its embedding bytes on disk in the same transaction. No forgotten text can ever resurface through semantic similarity. Embeddings are computed only from already-redacted text stored in `scribe.db`.
+
+### 5.4 Index build and refresh lifecycle
+
+Per `AGENTS.md` and `STD-01 §R31`, **never hold a `Store::transaction` across inference, and never write during `scribe search`**:
+
+1. **Explicit build / rebuild (`scribe index rebuild [--full]`):**
+   - Audited mutating command (follows `scribe context rebuild --layer anchors`).
+   - Phase A (read snapshot, no write lock): reads eligible entries, sessions, and segments plus existing `(unit_kind, record_id, segment_n, text_sha256)` rows and `embedding_meta`. If `model_id` or `model_sha256` changed, treats all units as dirty (`--full` forces the same).
+   - Phase B (outside any transaction): embeds missing/changed units in batches of 64.
+   - Phase C (short `Store::write` transaction per batch): re-checks that each unit still exists, is not forgotten, and still matches `text_sha256`, then upserts `unit_embeddings` and updates `embedding_meta`. Stale concurrent edits are skipped cleanly and picked up on the next refresh.
+2. **Expected build & refresh cost (CPU, single machine):**
+   - **One-time full build (~2,300 units):** `< 1 s` for static `potion-base-32M`; `~20–90 s` for quantized 384-d transformer (comfortably under Orbit's 300 s exec cap; resumable per batch if interrupted).
+   - **Incremental refresh (1–10 changed units after a session pass or `entry add`):** `< 5 ms` for static; `~50–400 ms` for quantized transformer.
+3. **Keeping the index fresh between manual rebuilds:**
+   - **Routine refresh:** Add a bounded incremental step (e.g. up to 50 dirty units per run) to `scribe-session-pass` (5-minute cadence when enabled) and `scribe-consistency`, so newly distilled segments and `#scribe` entries are embedded automatically within minutes.
+   - **Hook paths (`UserPromptSubmit`, `Stop`):** Never load embedding weights or compute embeddings during hooks (keeps hook latency unchanged and preserves hook timeouts).
+   - **Non-hook CLI writes (`scribe entry add`, `entry update`):** Do not embed inside the write transaction. Only if Stage 0 selects a sub-15 ms static encoder may a non-hook write run an optional post-commit single-unit upsert; otherwise writes stay fast and rely on the incremental routine or `scribe index rebuild`.
+4. **Architecture placement ([ARCHITECTURE.md](../../../../ARCHITECTURE.md)):**
+   - `scribe-store`: `driver/sqlite/schema/embedding.rs` (`V31`), `repository/embedding.rs` (read/upsert/meta). Zero ML crates in `scribe-store`.
+   - `scribe-core`: `runtime/embed.rs` (`Embedder` trait + local weights loader at the approved file-read boundary), `app/index/` (`rebuild` command), `app/search/rule.rs` (pure `weighted_rrf` fusion, no I/O).
+   - `scribe`: `command/index.rs` (`scribe index rebuild`) and `--lexical` flag on `command/search.rs`.
+
+## 6. Latency Budget
+
+Today's median `scribe search` wall-clock latency on the live store (~2,300 units) is **60 ms** (cold process invocation). Every CLI search pays cold process startup, so **query-time model load is the single dominant latency risk**.
+
+| Phase | Today (BM25) | Hybrid — static `potion-base-32M` (`mmap`) | Hybrid — quantized 384-d transformer (`candle`) |
+|---|---:|---:|---:|
+| Process start + config + SQLite snapshot open | ~15 ms | ~15 ms | ~15 ms |
+| Read entries + sessions + segments + BM25 | ~42 ms | ~42 ms | ~42 ms |
+| Read `unit_embeddings` BLOBs (~2.1–2.6 MB) | 0 ms | ~3–5 ms | ~3–5 ms |
+| Load weights + embed 1 query (cold CLI, warm OS cache) | 0 ms | ~2–10 ms | ~60–185 ms |
+| Exact cosine dot-product scan (2,300 units, SIMD) | 0 ms | ~0.5–1 ms | ~0.5–1 ms |
+| Weighted RRF + collapse + render | ~3 ms | ~3 ms | ~3 ms |
+| **Estimated median (`p50`)** | **~60 ms** | **~65–76 ms** | **~125–250 ms** |
+
+**Hard latency gates:**
+
+- **Target ceiling:** Cold CLI `scribe search` (warm OS page cache, ~2,300 units) MUST stay at **`p50 ≤ 150 ms`** and **`p95 ≤ 300 ms`**.
+- **At 10× scale (~23,000 units):** Vector read + exact cosine scan adds only ~15–25 ms (still well inside budget without needing ANN indexes).
+- **If a quantized transformer exceeds `p50 = 150 ms` in Stage 0:** Do **not** silently ship a slow CLI and do **not** add a background HTTP daemon without operator approval. Either choose the smaller/static model if it meets the recall gate, optimize weight loading (`mmap` + quantized weights + single-pass vocab), or bring the exact measured recall-vs-latency table back to the operator to decide whether to relax the latency ceiling or adopt Doc2Query (Alternative C).
+
+## 7. Evaluation Specification
+
+No implementation may land on intuition (`CP-5`). A build MUST be evaluated on two fixed sets: a **committed hermetic synthetic eval** (run in CI/local tests against a temporary `scribe.db`) and the **operator's local 29-query live-store eval** (run read-only against the live store before shipping, kept out of git per `STD-06 §R15`).
+
+### 7.1 Synthetic corpus design (`crates/scribe/tests/fixtures/search-paraphrase-eval.json`)
+
+The committed fixture constructs a temporary `scribe.db` matching the live store's structural pressure (~8:1 segment-to-entry ratio):
+
+- **25 active entries** (17 target entries listed across Strata 1–3 + 8 realistic distractor entries across `preferences`, `decision`, `standard`, `open-item`, `handoff`), plus **3 hidden entries** (1 superseded, 1 retired, 1 forgotten) to verify visibility and forget-erasure invariants.
+- **200 session segments across 20 active sessions** (the 3 target segments listed below + 197 dense, multi-paragraph distractor segments that deliberately reuse common words such as `model`, `file`, `hook`, `group`, `release`, `proposal`, `session`, `crew`, `memory`, `experiment`, `result`), plus **2 inactive sessions**.
+
+### 7.2 Fixed 32-query synthetic evaluation set
+
+Every query is evaluated at `--limit 5` (matching the skill default from [ORB-38134]) with default filters.
+
+#### Stratum 1: Zero-overlap paraphrases (12 queries — 0 shared stemmed tokens with target)
+
+| ID | Query | Expected record | Synthetic target text (abbreviated) | BM25 overlap |
+|---|---|---|---|---:|
+| `q01` | `"keep secret files off the screen"` | `preferences-1` | `Never print ~/.zprofile or shell rc contents to stdout.` | 0 |
+| `q02` | `"which cheap model watches the squad"` | `decision-1` | `The sentry role stays pinned to Haiku.` | 0 |
+| `q03` | `"how should feature branches land on main"` | `preferences-2` | `Always squash agent pull requests and preserve merge commits for releases.` | 0 |
+| `q04` | `"avoid breaking machine readable cli output"` | `standard-1` | `JSON envelopes are additive only: never rename, drop, or retype shipped fields.` | 0 |
+| `q05` | `"prevent background workers from colliding on disk"` | `decision-2` | `Every concurrent writer runs inside one immediate SQLite transaction with a ten-second busy wait.` | 0 |
+| `q06` | `"where do forgotten records go when erased"` | `decision-3` | `Deleted entries keep their identifier tombstone and blank their prose so citations never dangle.` | 0 |
+| `q07` | `"how do agents check out past chats without mcp"` | `decision-4` | `Retrieval stays on the terminal binary guided by one skill file instead of advertised server tools.` | 0 |
+| `q08` | `"stop long sessions from overwriting early history"` | `preferences-3` | `Keep a rewritable summary header above an append-only log of sealed segments.` | 0 |
+| `q09` | `"can a read command create cache files"` | `standard-2` | `Inspection verbs take no locks, skip migrations, and succeed against immutable directories.` | 0 |
+| `q10` | `"why did release binaries fail signature checks"` | `session:s-4#2` | `Updater verification incident: RSA padding mismatch between the workflow key and the self-update verifier rejected valid tarballs.` | 0 |
+| `q11` | `"should we import older memory notes from the previous app"` | `decision-5` | `Start the catalog fresh with zero automatic backfill from the legacy office library.` | 0 |
+| `q12` | `"what happens when an external secret appears in a transcript"` | `standard-3` | `All persisted prose passes one durability redactor that masks Bearer tokens and configured environment credentials.` | 0 |
+
+#### Stratum 2: Partial-overlap paraphrases under distractor noise (6 queries)
+
+| ID | Query | Expected record | Synthetic target text (abbreviated) | Shared stem |
+|---|---|---|---|---|
+| `p01` | `"custom tag vocabulary owned by agents"` | `decision-6` | `Agent-created categories live in the database while config file entries take precedence.` | `agent` |
+| `p02` | `"how long can a hook stall user input"` | `standard-4` | `Prompt-submit hooks finish within thirty seconds and never spawn detached daemons.` | `hook` |
+| `p03` | `"who is allowed to settle user preference proposals"` | `preferences-4` | `Only a typed approval from the owner can accept or reject claims about their own rules.` | `preferenc` (tag) |
+| `p04` | `"cleanup of stale open session groups"` | `session:s-7#1` | `Seat departure and close summaries: leaving a group drops group-only turns and invalidates cached close summaries immediately.` | `group` |
+| `p05` | `"retry delay after a failing distillation pass"` | `decision-7` | `Consecutive session-pass timeouts back off exponentially and surface the last error code in session show.` | `pass` |
+| `p06` | `"unanswered questions blocking release work"` | `open-item-1` | `Which checksum format should release downloads verify in the npm proxy?` | `releas` |
+
+#### Stratum 3: Exact / lexical control queries (8 queries — zero-regression guard)
+
+| ID | Query | Expected record | Guardrail exercised |
+|---|---|---|---|
+| `x01` | `"never prints ~/.zprofile"` | `preferences-1` | Exact literal match |
+| `x02` | `"sentry Haiku"` | `decision-1` | Exact rare proper nouns |
+| `x03` | `"squash merge commits releases"` | `preferences-2` | Multi-term lexical match |
+| `x04` | `"ORB-4210 migration checksum"` | `session:s-9#1` | Identifier lookup (must not be diluted by dense vectors) |
+| `x05` | `"preferences stdout"` | `preferences-1` | Named tag boost + lexical |
+| `x06` | `"sqlite transaction busy wait"` | `decision-2` | Technical phrase |
+| `x07` | `"redactor Bearer tokens"` | `standard-3` | Technical phrase |
+| `x08` | `"crew memory experiment result"` | `decision-8` | Entry outranking 5 dense distractor segments in `session:s-11` ([ORB-38137]) |
+
+#### Stratum 4: Absent-topic negative queries (6 queries — false-positive / `weak_match` guard)
+
+| ID | Query | Expected record | Required verdict |
+|---|---|---|---|
+| `n01` | `"kubernetes cluster migration plan"` | *(none)* | `weak_match: true` |
+| `n02` | `"postgres replication lag alert threshold"` | *(none)* | `weak_match: true` |
+| `n03` | `"graphql federation schema stitching"` | *(none)* | `weak_match: true` |
+| `n04` | `"terraform state locking dynamodb table"` | *(none)* | `weak_match: true` |
+| `n05` | `"mobile push notification badge counter"` | *(none)* | `weak_match: true` |
+| `n06` | `"stripe webhook invoice retry schedule"` | *(none)* | `weak_match: true` |
+
+### 7.3 Live-store shadow evaluation (operator-run, local only)
+
+Before Stage 2 merges, run the same candidate read-only against the operator's live store using the 29-query benchmark from 2026-12-17 (keeping live queries, IDs, and outputs out of the repository per `STD-06 §R15`). Record the aggregate Recall@1, Recall@5, absent-query `weak_match` rate, and cold `p50`/`p95` latency on the implementation task.
+
+### 7.4 Metrics, threshold calibration, and pass/fail bars
+
+For each positive stratum, compute:
+
+- **Recall@1:** fraction of queries whose expected record is ranked `#1`.
+- **Recall@5:** fraction of queries whose expected record appears in ranks `#1..#5`.
+- **MRR@5:** mean reciprocal rank truncated at 5 (diagnostic tie-breaker).
+
+Calibrate $\tau_{\min}$ (semantic admission floor) and $\tau_{\text{strong}}$ (`weak_match` override floor) during Stage 0 from the cosine similarity distribution of Strata 1–2 vs Stratum 4 (choosing $\tau_{\text{strong}}$ strictly above the maximum cosine similarity observed on Stratum 4 negative queries plus a `0.03` safety margin).
+
+A build passes **only if every row below holds simultaneously**:
+
+| Stratum / metric | BM25 baseline | Required build bar |
+|---|---|---|
+| **Synthetic Stratum 1 — Zero-overlap paraphrases (12)** | Recall@1: `0/12 (0%)`; Recall@5: `0/12 (0%)` | **Recall@1 ≥ `5/12 (41.7%)`; Recall@5 ≥ `8/12 (66.7%)`** |
+| **Synthetic Stratum 2 — Partial-overlap paraphrases (6)** | Measured on fixture | **Recall@5 ≥ `5/6 (83.3%)`** and strictly above BM25 baseline; no Recall@1 drop |
+| **Synthetic Stratum 3 — Lexical controls (8)** | Measured on fixture (target `8/8` @5) | **Zero regression:** Recall@1 and Recall@5 ≥ BM25 baseline (`8/8` @5, `x04` and `x08` at `#1`) |
+| **Synthetic Stratum 4 — Absent-topic negatives (6)** | `weak_match: true` on `6/6` | **`6/6 (100%)` `weak_match: true`**; zero absent query reaches $\tau_{\text{strong}}$ |
+| **Live 29-query eval — Zero-overlap (8) / all paraphrases (9)** | `0/8 (0%)` @5 / `1/9 (11.1%)` @5 | **Recall@5 ≥ `5/8 (62.5%)`** zero-overlap and **≥ `6/9 (66.7%)`** all paraphrases; no lexical regression |
+| **Cold CLI latency (~2,300 units, 50 runs, warm OS cache)** | Median `60 ms` | **`p50 ≤ 150 ms`**, **`p95 ≤ 300 ms`** |
+| **Invariants** | Read-only, forget-safe | Passes on `0555` read-only root (`STD-01 §R31`); forgotten record returns 0 hits in hybrid mode; `--lexical` matches BM25 byte-for-byte |
+
+## 8. Staged Delivery Plan
+
+Implementation waits for operator approval and splits into four bounded stages so a failing hypothesis stops before schema or dependency churn:
+
+| Stage | Deliverable | Exit gate |
+|---|---|---|
+| **Stage 0 — Benchmark spike** | Prototype harness (no `scribe.db` migration) evaluating `potion-base-32M`, `snowflake-arctic-embed-xs` (quantized), and `bge-small-en-v1.5` (quantized) on the 32-query synthetic set + local 29-query live eval. | Measured Recall@1/@5, MRR@5, `weak_match`, and cold `p50`/`p95` table; winning model and calibrated $(\tau_{\min}, \tau_{\text{strong}})$ signed off. |
+| **Stage 1 — Storage & index builder** | Migration `V31` (`embedding_meta`, `unit_embeddings`, invalidation triggers), `repository/embedding.rs`, `runtime/embed.rs` port, and `scribe index rebuild` CLI command. | Hermetic store tests (triggers, forget erasure, `secure_delete`, stale-write skip, read-only root refusal on write, `scribe export` omission). |
+| **Stage 2 — Hybrid search & eval gate** | Weighted RRF fusion in `app/search/rule.rs`, `--lexical`, additive JSON fields (`semantic_score`, `match_kind`, `search_mode`, `semantic_coverage`), updated `weak_match`, and committed 32-query eval fixture. | All §7.4 bars pass; `make ci-fast`, `make ci-lint`, `make goldens UPDATE=1` reviewed and green. |
+| **Stage 3 — Incremental refresh & docs** | Incremental dirty-unit catch-up in `scribe-session-pass` / `scribe-consistency`, skill update (`skills/scribe/references/lookups.md` + mirrors), and amendments to `2_design.md`, `3_vision.md`, `4_decisions.md`, `specs/store.md`, and `specs/output-contract.md`. | Full `make ci` passes on Linux and macOS; live-store shadow eval recorded. |
+
+## 9. Choices for the Operator
+
+Each decision below requires approval before Stage 0 or Stage 1 tasks are filed:
+
+1. **Primary mechanism:** Local dense embeddings in `scribe.db` fused with BM25 via weighted RRF (Alternative A) vs index-time LLM Doc2Query via Orbit (Alternative C) vs caller-side query expansion only (Alternative B.1).
+   - **Recommended:** Local embeddings + BM25 weighted RRF (offline, zero API cost, works for both human CLI and agents, keeps `#scribe` entries off cloud LLMs).
+2. **Amending the §6 no-model-call rule and no-persisted-index decision:** Permit a pinned, deterministic, local, read-only embedding encoder for ranking only while keeping generative LLMs, network access, subprocesses, credentials, and read-path writes strictly forbidden (§4.2).
+   - **Recommended:** Approve this narrow amendment.
+3. **Latency ceiling and Stage 0 model gate:** Accept `p50 ≤ 150 ms` / `p95 ≤ 300 ms` cold CLI latency (up from 60 ms today) and let the Stage 0 benchmark choose between `potion-base-32M` (near-60 ms, zero ML deps) and a quantized 384-d pure-Rust transformer (`snowflake-arctic-embed-xs` / `bge-small-en-v1.5`) strictly on measured §7.4 gates.
+   - **Recommended:** Approve the Stage 0 gate first before adding any ML crate or SQLite migration.
+4. **Phase 1 unit scope:** Embed entries, session headers, and session segments only; keep `--kind message` on FTS5 and `--kind memory` on BM25.
+   - **Recommended:** Keep Phase 1 scoped to default `scribe search` units.
+
+## 10. Task References
+
+- [ORB-38135] — authored this paraphrase-recall design spec and evaluation suite.
+- [ORB-38132] — changed query-named projects and topics from silent filters to ranking boosts.
+- [ORB-38134] — capped default `scribe` skill search lookups at five hits.
+- [ORB-38136] — added per-hit `term_coverage` and the `weak_match` verdict to `scribe search`.
+- [ORB-38137] — collapsed matching session units per session and weighted session units at `0.5×` against entries.
+- [ORB-27911] — removed `ask`, the Orbit task search, and the tmux popup; established the model-free CLI boundary.
+- [ORB-28144] — completed the split where Orbit runs generative model activities and Scribe prepares and verifies them.
+- [ORB-21747] — recorded the initial standalone plugin design and the in-memory, index-free retrieval decision.
+
+> Resolve any task above with `orbit task show <ID>` or `git log --grep=<ID>`.
