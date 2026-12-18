@@ -1259,8 +1259,12 @@ are `usage_error` for `memory ack`: only `now` items can be acknowledged.
 `memory forget <stem> --author <name> --confirm` removes a `now` item or
 milestone for good with its history and the messages it cites, which
 `scribe search --kind message` then no longer finds (without `--confirm`,
-`confirm_required`; `profile` is `usage_error`, as the profile is corrected
-by editing it; `portrait` is `usage_error`, as forgetting it is unsupported
+`confirm_required` once the id resolves, else `memory_not_found`; `profile`
+without `--confirm` looks the readable profile up and refuses
+`confirm_required` (`memory_not_found` when no profile file and no history
+covers it); `profile` with `--confirm` is `usage_error`, as the profile is
+corrected by editing it; `portrait` is `usage_error` with and without
+`--confirm`, as forgetting it is unsupported
 (`memory/portrait.md` can be deleted directly, or rerun
 `orbit run job scribe-portrait` to replace it). `memory restore <n>` writes
 revision `n` back as a new revision. Each prints the item and writes one
