@@ -1343,6 +1343,7 @@ open` and `scribe proposal show <id>` give the queue. JSON:
  "last_group": {"id", "title", "closed", "summary"} or omitted,
  "sessions": [{"id", "project", "title", "at", "has_record", "handoff", "handoffs", "handoff_mode"}],
  "claim_count": 1,
+ "open_item_count": 1,
  "open_items": [{"id", "state", "asked_by", "task", "answer_in", "question", "review_proposals": ["p-<n>"]}],
  "claims": [{"tag": "<tag>", "claims": [{"id": "p-<n>", "kind": "candidate|supersedes|stale",
    "quote", "statement", "subject", "older", "newer", "opened_at"}]}]}
@@ -1350,6 +1351,15 @@ open` and `scribe proposal show <id>` give the queue. JSON:
 
 `last_group` is omitted when the project has no group. When present, its
 `closed` and `summary` fields are strings or `null`.
+
+`open_item_count` counts all active open and answered items across projects;
+`open_items` contains at most the first ten, open first and oldest first.
+When the count exceeds the array length, use `entry list --tag open-item
+--state open --state answered --review-project='<project>' --json` to retrieve
+the full list, omitting `--review-project` when no project is selected. Sort
+the list open first and then by `created` ascending within each state. The
+list's `item.asked_by` gives the asker, falling back to `author.name` when
+`item` is null.
 
 (Format 25) `memory` is the memory block's JSON (above); `warnings` holds
 the memory block's warnings.

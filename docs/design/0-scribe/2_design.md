@@ -5935,7 +5935,7 @@ The hook uses its session-start payload's id for the same exclusion.
 - A Codex session runs `scribe brief` through the skill until its hook adds
   it.
 - `--json` gives `{memory: {profile, now, milestones}, last_group?: {id,
-  title, closed, summary}, sessions, claim_count, open_items, claims,
+  title, closed, summary}, sessions, claim_count, open_item_count, open_items, claims,
   warnings}`; each `open_items[]` object carries `review_proposals`, and
   `claims` and `claim_count` keep the full open queue for consumers
   ([output contract](./specs/output-contract.md#brief)). The
@@ -7930,7 +7930,10 @@ It lists open and answered items of every project, because what waits for him
 does not depend on the session's checkout; there are few. An empty part prints
 `(none)`. The overflow command shell-quotes the selected project when needed
 and attaches a dash-leading value with `=` so it can be replayed in a POSIX
-shell. `--json` adds `open_items: [{id, state, asked_by, task, answer_in,
+shell. `--json` adds `open_item_count` for the total and caps `open_items` at
+ten; when the total exceeds the array length, expand through the same list
+command with `--json` and the selected review project, then order open first
+and oldest first. It adds `open_items: [{id, state, asked_by, task, answer_in,
 question, review_proposals}]`; `review_proposals` lists the open proposals
 an open question of the selected project links (§15.4, **Claim review at
 startup**), `[]` otherwise. Decisions are not on the page: they remain

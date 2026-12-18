@@ -937,6 +937,18 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
     assert!(!brief_out.contains("Review p-2"), "{brief_out}");
     assert!(!brief_out.contains("Review past ten?"), "{brief_out}");
 
+    let mut brief_json_cmd = fx.cmd(&["brief", "--project", "review-project", "--json"]);
+    brief_json_cmd.current_dir(&other_dir);
+    let brief_json = parsed(
+        &fx.check(
+            support::command::Input::Prepared(&mut brief_json_cmd),
+            Success,
+        )
+        .stdout,
+    );
+    assert_eq!(brief_json["open_item_count"], 12);
+    assert_eq!(brief_json["open_items"].as_array().unwrap().len(), 10);
+
     // SessionStart in `review-project` advertises the exact same overflow route.
     let hook_reply = start_from(&fx, "cli", &start_payload(Some(&review_dir), CURRENT));
     let hook_context = hook_reply["hookSpecificOutput"]["additionalContext"]
@@ -986,6 +998,38 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
     assert_eq!(by_id["open-item-12"]["project"], "other-project");
     assert_eq!(by_id["open-item-12"]["state"], "answered");
     assert_eq!(by_id["open-item-12"]["review_proposals"], json!([]));
+    assert_eq!(by_id["open-item-11"]["item"]["asked_by"], "0-chief");
+    assert_eq!(by_id["open-item-11"]["author"]["name"], "opus");
+
+    // The JSON startup route expands and orders the complete list like the brief.
+    let mut ordered = entries.clone();
+    ordered.sort_by(|left, right| {
+        let key = |entry: &Value| {
+            (
+                entry["state"] == "answered",
+                entry["created"].as_str().unwrap().to_owned(),
+                entry["id"]
+                    .as_str()
+                    .unwrap()
+                    .strip_prefix("open-item-")
+                    .unwrap()
+                    .parse::<u64>()
+                    .unwrap(),
+            )
+        };
+        key(left).cmp(&key(right))
+    });
+    assert_eq!(ordered.last().unwrap()["id"], "open-item-12");
+    assert_eq!(ordered[10]["id"], "open-item-11");
+    for (brief_item, entry) in brief_json["open_items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(&ordered)
+    {
+        assert_eq!(brief_item["id"], entry["id"]);
+        assert_eq!(brief_item["asked_by"], entry["item"]["asked_by"]);
+    }
 
     let mut list_plain_cmd = fx.cmd(&advertised_args);
     list_plain_cmd.current_dir(&other_dir);
