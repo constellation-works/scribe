@@ -115,7 +115,10 @@ impl Cli {
     /// the Setup group lists its summary; the shipped command still carries
     /// both the grouped template and the mounted subcommand.
     pub(crate) fn root_command(help_width: Option<usize>) -> clap::Command {
-        let cmd = Self::command().subcommand(cw_cli::completion::command());
+        let completions = cw_cli::completion::command().mut_arg("shell", |arg| {
+            arg.help("The shell to generate completions for")
+        });
+        let cmd = Self::command().subcommand(completions);
         crate::help::install_root_help(cmd, help_width)
     }
 }
