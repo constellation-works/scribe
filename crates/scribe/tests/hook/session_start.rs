@@ -902,6 +902,7 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
     }
     add_question(&fx, "review-project", &["proposal:p-1"], "Review past ten?");
     add_question(&fx, "other-project", &["proposal:p-2"], "Answered other?");
+    stage_overflow_created_times(&fx.root(), true);
     let session = format!("session:{SESSION}");
     fx.check(
         Cli(&[
@@ -1003,24 +1004,19 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
 
     // The JSON startup route expands and orders the complete list like the brief.
     let mut ordered = entries.clone();
-    ordered.sort_by(|left, right| {
-        let key = |entry: &Value| {
-            (
-                entry["state"] == "answered",
-                entry["created"].as_str().unwrap().to_owned(),
-                entry["id"]
-                    .as_str()
-                    .unwrap()
-                    .strip_prefix("open-item-")
-                    .unwrap()
-                    .parse::<u64>()
-                    .unwrap(),
-            )
-        };
-        key(left).cmp(&key(right))
-    });
-    assert_eq!(ordered.last().unwrap()["id"], "open-item-12");
+    sort_overflow_open_items(&mut ordered);
+    assert_eq!(ordered[0]["id"], "open-item-2");
+    assert_eq!(ordered[1]["id"], "open-item-1");
+    assert!(
+        ordered[1]["created"].as_str().unwrap() < ordered[0]["created"].as_str().unwrap(),
+        "raw RFC 3339 string order reverses the actual instant order: {:?} vs {:?}",
+        ordered[0]["created"],
+        ordered[1]["created"],
+    );
+    assert_eq!(ordered[8]["id"], "open-item-9");
+    assert_eq!(ordered[9]["id"], "open-item-10");
     assert_eq!(ordered[10]["id"], "open-item-11");
+    assert_eq!(ordered.last().unwrap()["id"], "open-item-12");
     for (brief_item, entry) in brief_json["open_items"]
         .as_array()
         .unwrap()
@@ -1029,6 +1025,7 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
     {
         assert_eq!(brief_item["id"], entry["id"]);
         assert_eq!(brief_item["asked_by"], entry["item"]["asked_by"]);
+        assert_eq!(brief_item["review_proposals"], entry["review_proposals"]);
     }
 
     let mut list_plain_cmd = fx.cmd(&advertised_args);
@@ -1067,10 +1064,72 @@ fn brief_overflow_route_keeps_selected_project_cues_across_projects() {
     );
 }
 
+/// Stage mixed fractional RFC 3339 timestamps (`00:00:00.1Z` vs `00:00:00Z`)
+/// and equal-instant ties across the 10-item cap (`open-item-9..=11`), plus
+/// an optional answered item (`open-item-12`), without altering total counts.
+fn stage_overflow_created_times(root: &std::path::Path, with_answered: bool) {
+    let mut statements = vec![
+        "UPDATE entries SET created = '2026-11-01T00:00:00.1Z' WHERE id = 'open-item-1';"
+            .to_owned(),
+        "UPDATE entries SET created = '2026-11-01T00:00:00Z' WHERE id = 'open-item-2';".to_owned(),
+    ];
+    for id_num in 3..=8 {
+        statements.push(format!(
+            "UPDATE entries SET created = '2026-11-01T00:00:0{}Z' WHERE id = 'open-item-{id_num}';",
+            id_num - 2
+        ));
+    }
+    statements.push(
+        "UPDATE entries SET created = '2026-11-01T00:00:07Z' WHERE id = 'open-item-9';".to_owned(),
+    );
+    statements.push(
+        "UPDATE entries SET created = '2026-11-01T00:00:07.0Z' WHERE id = 'open-item-10';"
+            .to_owned(),
+    );
+    statements.push(
+        "UPDATE entries SET created = '2026-11-01T00:00:07.00Z' WHERE id = 'open-item-11';"
+            .to_owned(),
+    );
+    if with_answered {
+        statements.push(
+            "UPDATE entries SET created = '2026-11-01T00:00:00Z' WHERE id = 'open-item-12';"
+                .to_owned(),
+        );
+    }
+    support::sql(root, &statements.join("\n"));
+}
+
+/// Order `entry list --json` open items to match `scribe_core::brief::open_items`:
+/// `open` before `answered`, parsed `created` instant ascending, then `EntryId`
+/// ascending on equal instants.
+fn sort_overflow_open_items(entries: &mut [Value]) {
+    entries.sort_by_key(|entry| {
+        (
+            entry["state"] == "answered",
+            time::OffsetDateTime::parse(
+                entry["created"].as_str().unwrap(),
+                &time::format_description::well_known::Rfc3339,
+            )
+            .unwrap(),
+            entry["id"]
+                .as_str()
+                .unwrap()
+                .parse::<scribe_core::EntryId>()
+                .unwrap(),
+        )
+    });
+}
+
 #[cfg(unix)]
 #[test]
 fn brief_overflow_command_replays_shell_special_projects() {
-    for project in ["editor's-project", "a;echo_pwned", "-work"] {
+    for project in [
+        "editor's-project",
+        "a;echo_pwned",
+        "-work",
+        "-a;echo_pwned",
+        "$(touch-pwned)",
+    ] {
         let fx = Fixture::new();
         support::seed_open_claims(&fx.root(), 1, 1, "preferences");
         let other_dir = fx.elsewhere("other-project");
@@ -1079,6 +1138,7 @@ fn brief_overflow_command_replays_shell_special_projects() {
             add_question(&fx, "other-project", &[], &format!("Other {count}?"));
         }
         add_question(&fx, project, &["proposal:p-1"], "Selected?");
+        stage_overflow_created_times(&fx.root(), false);
         let project_arg = format!("--project={project}");
         let mut brief = fx.cmd(&["brief", &project_arg]);
         brief.current_dir(&other_dir);
@@ -1090,32 +1150,101 @@ fn brief_overflow_command_replays_shell_special_projects() {
             .lines()
             .find_map(|line| line.strip_prefix("(+1 more: ")?.strip_suffix(')'))
             .unwrap_or_else(|| panic!("missing overflow: {output}"));
-        let script = format!("scribe() {{ \"$SCRIBE_BIN\" \"$@\"; }}\n{advertised} --json");
-        let mut shell = std::process::Command::new("sh");
-        shell
-            .args(["-c", &script])
-            .env_clear()
-            .env("HOME", fx.home())
-            .env("SCRIBE_ROOT", fx.root())
-            .env("SCRIBE_BIN", support::BIN)
-            .current_dir(&other_dir);
-        let list = parsed(
-            &fx.check(support::command::Input::Prepared(&mut shell), Success)
-                .stdout,
-        );
-        let entries = list["entries"].as_array().unwrap();
-        assert_eq!(entries.len(), 11, "{project}: {list}");
-        let selected = entries
-            .iter()
-            .find(|entry| entry["project"] == project)
-            .unwrap();
-        assert_eq!(selected["review_proposals"], json!(["p-1"]));
-        assert!(
-            entries
+        let run_in_shell = |command: &str| {
+            let script = format!("scribe() {{ \"$SCRIBE_BIN\" \"$@\"; }}\n{command}");
+            let mut shell = std::process::Command::new("sh");
+            shell
+                .args(["-c", &script])
+                .env_clear()
+                .env("HOME", fx.home())
+                .env("SCRIBE_ROOT", fx.root())
+                .env("SCRIBE_BIN", support::BIN)
+                .current_dir(&other_dir);
+            parsed(
+                &fx.check(support::command::Input::Prepared(&mut shell), Success)
+                    .stdout,
+            )
+        };
+        let assert_review_cues = |list: &Value| {
+            let entries = list["entries"].as_array().unwrap();
+            assert_eq!(entries.len(), 11, "{project}: {list}");
+            let selected = entries
                 .iter()
-                .filter(|entry| entry["project"] == "other-project")
-                .all(|entry| entry["review_proposals"] == json!([]))
+                .find(|entry| entry["project"] == project)
+                .unwrap();
+            assert_eq!(selected["review_proposals"], json!(["p-1"]));
+            assert!(
+                entries
+                    .iter()
+                    .filter(|entry| entry["project"] == "other-project")
+                    .all(|entry| entry["review_proposals"] == json!([]))
+            );
+        };
+        let list = run_in_shell(&format!("{advertised} --json"));
+        assert_review_cues(&list);
+
+        let mut brief_json_cmd = fx.cmd(&["brief", &project_arg, "--json"]);
+        brief_json_cmd.current_dir(&other_dir);
+        let brief_json = parsed(
+            &fx.check(
+                support::command::Input::Prepared(&mut brief_json_cmd),
+                Success,
+            )
+            .stdout,
         );
+        assert_eq!(brief_json["project"], project);
+        assert_eq!(brief_json["open_item_count"], 11);
+        assert_eq!(brief_json["open_items"].as_array().unwrap().len(), 10);
+
+        let selected_project = brief_json["project"].as_str().unwrap();
+        if selected_project.contains('\'') {
+            let naive_cmd = format!(
+                "scribe entry list --tag open-item --state open --state answered \
+                 --json --review-project='{selected_project}'"
+            );
+            let naive_status = std::process::Command::new("sh")
+                .args(["-n", "-c", &naive_cmd])
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert_eq!(
+                naive_status.code(),
+                Some(2),
+                "unescaped apostrophe in template must fail sh -n: {naive_cmd}"
+            );
+        }
+        let quoted_project = selected_project.replace('\'', r"'\''");
+        let json_replay_cmd = format!(
+            "scribe entry list --tag open-item --state open --state answered \
+             --json --review-project='{quoted_project}'"
+        );
+        let valid_status = std::process::Command::new("sh")
+            .args(["-n", "-c", &json_replay_cmd])
+            .status()
+            .unwrap();
+        assert!(
+            valid_status.success(),
+            "documented JSON replay command failed sh -n: {json_replay_cmd}"
+        );
+        let json_list = run_in_shell(&json_replay_cmd);
+        assert_review_cues(&json_list);
+        let mut ordered = json_list["entries"].as_array().unwrap().clone();
+        sort_overflow_open_items(&mut ordered);
+        assert_eq!(ordered[0]["id"], "open-item-2");
+        assert_eq!(ordered[1]["id"], "open-item-1");
+        assert_eq!(ordered[8]["id"], "open-item-9");
+        assert_eq!(ordered[9]["id"], "open-item-10");
+        assert_eq!(ordered[10]["id"], "open-item-11");
+        for (brief_item, entry) in brief_json["open_items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(&ordered)
+        {
+            assert_eq!(brief_item["id"], entry["id"]);
+            assert_eq!(brief_item["asked_by"], entry["item"]["asked_by"]);
+            assert_eq!(brief_item["review_proposals"], entry["review_proposals"]);
+        }
     }
 }
 

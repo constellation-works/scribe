@@ -615,6 +615,175 @@ fn json_list_and_show_are_typed_documents() {
 }
 
 #[test]
+fn search_lexical_contract_and_hidden_bm25_statistics_are_pinned() {
+    // Pinned pre-paraphrase lexical contract (STD-01 R10, paraphrase-recall.md §2.4, §2.5, §7.4):
+    // exact envelope and hit keys, plain/table columns, hidden-unit BM25 statistics invariance
+    // across `--include-hidden`, and forgotten exclusion.
+    use std::collections::BTreeSet;
+
+    let fx = Fixture::seeded();
+    let doc = json(
+        &fx.check(&["search", "merge agent PRs", "--json"], Success)
+            .stdout,
+    );
+    let envelope_keys: BTreeSet<&str> = doc
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let expected_envelope: BTreeSet<&str> =
+        ["hits", "total", "truncated", "warnings", "weak_match"]
+            .into_iter()
+            .collect();
+    assert_eq!(envelope_keys, expected_envelope);
+
+    let hits = doc["hits"].as_array().unwrap();
+    assert!(!hits.is_empty());
+    let expected_hit: BTreeSet<&str> = [
+        "kind",
+        "cite",
+        "id",
+        "segment",
+        "message",
+        "other_matching_segments",
+        "score",
+        "term_coverage",
+        "title",
+        "snippet",
+        "project",
+        "topics",
+        "author",
+        "active",
+        "updated",
+        "status",
+        "evidence",
+        "as_of",
+    ]
+    .into_iter()
+    .collect();
+    for hit in hits {
+        let hit_keys: BTreeSet<&str> = hit
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(hit_keys, expected_hit);
+    }
+
+    let plain = text(&fx.check(&["search", "merge agent PRs"], Success).stdout);
+    assert!(
+        plain.lines().all(|line| line.split('\t').count() == 6),
+        "{plain}"
+    );
+    let table = text(
+        &fx.check(&["search", "merge agent PRs", "--format", "table"], Success)
+            .stdout,
+    );
+    let header = table.lines().next().unwrap_or("");
+    for column in ["CITE", "KIND", "SCORE", "UPDATED", "TITLE", "SNIPPET"] {
+        assert!(header.contains(column), "missing {column} in {header:?}");
+    }
+
+    // Hidden units (`decisions-1` superseded, INACTIVE_SESSION) stay in BM25 statistics regardless
+    // of `--include-hidden`, so `--include-hidden` reveals them without changing visible scores.
+    let visible_out = fx.check(&["search", "merge commit", "--json"], Success);
+    let visible_doc = json(&visible_out.stdout);
+    let visible_cites: Vec<&str> = visible_doc["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["cite"].as_str().unwrap())
+        .collect();
+    assert!(!visible_cites.contains(&"decisions-1"), "{visible_cites:?}");
+    assert!(
+        !visible_cites
+            .iter()
+            .any(|cite| cite.contains(INACTIVE_SESSION)),
+        "{visible_cites:?}"
+    );
+    assert!(
+        text(&visible_out.stderr).contains("2 hidden record(s) also match"),
+        "{}",
+        text(&visible_out.stderr)
+    );
+    let visible_score = visible_doc["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|hit| hit["cite"] == "decisions-2")
+        .unwrap()["score"]
+        .as_f64()
+        .unwrap();
+
+    let all_out = fx.check(
+        &["search", "merge commit", "--include-hidden", "--json"],
+        Success,
+    );
+    let all_doc = json(&all_out.stdout);
+    let all_hits = all_doc["hits"].as_array().unwrap();
+    assert!(
+        all_hits.iter().any(|hit| hit["cite"] == "decisions-1"),
+        "{all_doc}"
+    );
+    assert!(
+        all_hits.iter().any(|hit| hit["id"] == INACTIVE_SESSION),
+        "{all_doc}"
+    );
+    assert!(
+        !text(&all_out.stderr).contains("hidden record(s) also match"),
+        "{}",
+        text(&all_out.stderr)
+    );
+    let all_score = all_hits
+        .iter()
+        .find(|hit| hit["cite"] == "decisions-2")
+        .unwrap()["score"]
+        .as_f64()
+        .unwrap();
+    assert!(
+        (visible_score - all_score).abs() < 1e-12,
+        "{visible_score} vs {all_score}"
+    );
+
+    // Forgotten entries are excluded before scoring and never appear or count as hidden_matches.
+    support::sql(
+        &fx.root(),
+        "UPDATE entries SET status = 'forgotten', content = '', said = '', quote = NULL \
+         WHERE id = 'decisions-1';",
+    );
+    let after_forget = fx.check(&["search", "merge commit", "--json"], Success);
+    assert!(
+        text(&after_forget.stderr).contains("1 hidden record(s) also match"),
+        "{}",
+        text(&after_forget.stderr)
+    );
+    let after_forget_all = json(
+        &fx.check(
+            &["search", "merge commit", "--include-hidden", "--json"],
+            Success,
+        )
+        .stdout,
+    );
+    let after_cites: Vec<&str> = after_forget_all["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["cite"].as_str().unwrap())
+        .collect();
+    assert!(!after_cites.contains(&"decisions-1"), "{after_cites:?}");
+    assert!(
+        after_forget_all["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|hit| hit["id"] == INACTIVE_SESSION),
+        "{after_forget_all}"
+    );
+}
+
+#[test]
 fn the_format_environment_variable_applies_and_a_bad_value_falls_back() {
     // STD-01 R8.
     let fx = Fixture::seeded();
