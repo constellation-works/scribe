@@ -488,8 +488,10 @@ verified typed hook is the deletion route.
   source-free history is removed. A format-24 `m-<n>` item is not read
   (phase 8); the archive erasure below covers it once archived. The memory journal
   applies file changes after commit and drops old copies of those files.
-- The hook's single audit line commits with the changes and uses `s-<n>`
-  as its target. After commit, a `TRUNCATE` checkpoint is requested. A pinned
+- The hook admits its single audit start before the session transaction
+  commits and uses `s-<n>` as its target. The session erasure commits in
+  SQLite, and the CLI settles the outcome in the root `audit.jsonl` after
+  rendering. After commit, a `TRUNCATE` checkpoint is requested. A pinned
   reader can defer physical cleanup without failing the forget, leaving old
   page images in the main file or WAL until a later checkpoint succeeds.
 - In the same transaction the session is erased from the archive tables
