@@ -2,7 +2,7 @@
 type: design
 summary: "Spec: store — layout, scribe.db (phase 4: messages with FTS5, WAL, read-only copies; phase 5: the memory journal and pass signals; phase 6: sessions, switches, Codex cursors and rebuild checkpoints as rows, s-<n> ids, store migrate and export; phase 8: the file store's archives imported into archive tables, no file decoder), memory files (profile, now items, milestones), record files with YAML frontmatter (format 31: decisions and open items; format 30: withdrawn claims and deleted source markers; format 25: memory files migrated from memory items; format 24: a claim's context paragraph; format 23: the user author channel; format 22: marks.json and the annotation entry; format 21: a working item's preference_proposal; format 20: memory consolidation and promotion; format 19: memory items; format 18: entry removal_instruction apart from the approval instruction; format 17: issue records; format 16: entry outcome on a pass-written idea; format 15: instructed approval said and closed_reason covered; format 14: candidate statement and subject, entry stated_by; format 13: entry approved_by and instruction, proposal instruction, closed_reason instructed; format 12: entry inactive_since; format 11: proposal admitted and closed_reason; format 10: entry evidence and as_of, candidate role; format 9: proposal candidate; format 8: action entries' quote and transcript window, pickups.json; format 7: agent provenance, write metadata and the rebuilding author; session header and append-only log, active flag, authors), JSON documents, the tags store, config, private modes, links, format versioning, corrupt records, redaction, locking and the audit log"
 created_date: 2026-11-02
-updated_date: 2026-12-14
+updated_date: 2026-12-17
 last_validated: 2026-11-26
 ---
 
@@ -445,10 +445,15 @@ repository document. It is stored and filtered as a reference string.
   deletes those its item cites (`memory_messages`: the turn each element
   quoted, a completed candidate's turn, a migrated item's occurrences),
   in the same transaction as the item's history and links. The rows go before
-  the files are written; `secure_delete` overwrites their pages, an FTS5
-  `optimize` rebuilds the index without their terms, and a `TRUNCATE`
-  checkpoint empties the WAL. A forget on a store without a database
-  creates none. `#scribe forget s-<n>` erases a whole session; see
+  the files are written; `secure_delete` clears their contents in the SQLite
+  page images, and an FTS5 `optimize` rebuilds the index without their terms.
+  In WAL mode, commit writes secured page images to the WAL, so new readers no
+  longer see the deleted rows even if the older page image remains in
+  `scribe.db`. A post-commit `TRUNCATE` checkpoint removes the old main-file
+  page and prior WAL frames when it succeeds. If a pinned reader makes the
+  checkpoint return `Locked`, the forget remains committed and physical
+  cleanup waits for a later checkpoint. A forget on a store without a
+  database creates none. `#scribe forget s-<n>` erases a whole session; see
   [Forgetting a session](#forgetting-a-session).
 - **Search.** `scribe search --kind message` matches each search token as
   a word prefix (`"<token>"*`, any of them) and orders by `bm25()`, then
@@ -484,7 +489,9 @@ verified typed hook is the deletion route.
   (phase 8); the archive erasure below covers it once archived. The memory journal
   applies file changes after commit and drops old copies of those files.
 - The hook's single audit line commits with the changes and uses `s-<n>`
-  as its target. The WAL is truncated after the change.
+  as its target. After commit, a `TRUNCATE` checkpoint is requested. A pinned
+  reader can defer physical cleanup without failing the forget, leaving old
+  page images in the main file or WAL until a later checkpoint succeeds.
 - In the same transaction the session is erased from the archive tables
   (phase 8), matched by field name on its provider id or `s-<n>`: its
   archived record and checkpoints are deleted; archived switches, Codex
@@ -1121,9 +1128,13 @@ write archives each as kind `other` and removes it
 the journal's transaction, deletes the item's `memory_history` rows, the
 messages it cites and its `memory_messages` rows, and clears older open
 and closed journal operations for that file. An FTS5 `optimize` runs in the
-transaction if messages were deleted. A `TRUNCATE` checkpoint follows even
-when the item had no cited messages, so old history and journal pages are
-cleared from the WAL. The profile is corrected by editing it outside Pinned.
+transaction if messages were deleted. A post-commit `TRUNCATE` checkpoint is
+requested even when the item had no cited messages, so old history and
+journal pages can be physically cleared from the main file and WAL. If a
+pinned reader makes the checkpoint return `Locked`, the forget stays
+committed and that cleanup is deferred until a later checkpoint; another
+checkpoint error can surface after commit. The profile is corrected by
+editing it outside Pinned.
 
 ## JSON documents
 
