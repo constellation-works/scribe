@@ -265,6 +265,7 @@ fn retry_correction(err: &crate::Error) -> Option<(&'static str, String)> {
         | WriteRefusal::MemoryNotFound
         | WriteRefusal::MemoryNotNow
         | WriteRefusal::MemoryChanged
+        | WriteRefusal::ProfileEdited
         | WriteRefusal::RevisionNotFound
         | WriteRefusal::MigrateBlocked
         | WriteRefusal::ExportTargetExists

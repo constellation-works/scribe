@@ -730,7 +730,7 @@ the message lists up to ten candidates, sorted, and how many more), `user_only`,
 `instruction_mismatch` (including negation or exception markers in the instruction or answered reply), `not_interactive`, `already_covered`,
 `proposal_invalid`, `proposal_not_agent`,
 `session_cataloged`, `transcript_not_found`, (format 19) `memory_not_found`,
-`memory_not_now`, (format 25) `memory_changed`, `revision_not_found`,
+`memory_not_now`, (format 25) `memory_changed`, `revision_not_found`, `profile_edited`,
 `profile_shape`, `profile_pinned`, `profile_too_long`,
 `profile_unknown_link`, `profile_sensitive`, `profile_named`, `profile_milestone`,
 (portrait, from `scribe.portrait-apply`) `portrait_unknown_cite`,
@@ -1770,3 +1770,5 @@ true:
 - `scribe.group-close-prepare`, `scribe.portrait-prepare` and
   `scribe.memory-refresh-prepare` refuse as `not_configured` after checking
   their input (a malformed input is still `invalid_input`).
+
+`memory restore <n>` refuses with `profile_edited` when the profile has pending hand edits; refresh first to preserve them. Without pending edits, it writes the selected revision as a new revision when it differs.

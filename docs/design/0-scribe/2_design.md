@@ -6351,7 +6351,8 @@ headings are fixed in code, in this order:
   later session contradicts it.
 - **Revisions.** Each rebuild is a revision in `profile_revisions` (§15.7).
   `scribe memory show --revision <n>` prints one, and `scribe memory
-  restore <n>` writes it back.
+  restore <n>` writes it back as a new revision. Restore refuses with
+  `profile_edited` when a hand edit is pending; refresh first to preserve it.
 
 **Reading it.** Memory is printed by `scribe memory show` with no id
 (Profile, Now, Milestones), the block that `scribe brief` embeds, with the
@@ -6528,7 +6529,8 @@ from its last closed revision's `file_sha256` in two cases:
 - **With an open journal**, the file is a crash leftover. The replay
   overwrites it.
 - **With no open journal**, the file is a hand edit. The next refresh
-  takes the diff as the user's corrections (§15.5).
+  takes the diff as the user's corrections (§15.5). Restore refuses with
+  `profile_edited` until a refresh preserves those corrections.
 
 The database is the source of truth for the profile, and the file is its
 rendering.
