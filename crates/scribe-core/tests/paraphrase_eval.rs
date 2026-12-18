@@ -158,6 +158,43 @@ fn fixed_benchmark_has_complete_targets_and_isolated_queries() {
         }
         if id.starts_with('x') {
             assert_eq!(rank, Some(0), "{id}: lexical target not first");
+            if id == "x08" {
+                // Keep the acceptance ranking at limit 5; inspect all collapsed hits
+                // separately so the s-11 matching-segment count is observable.
+                let expanded = search::search(
+                    &SearchQuery {
+                        terms: query.into(),
+                        kind: None,
+                        tag: None,
+                        project: None,
+                        topics: Vec::new(),
+                        dates: DateRange::default(),
+                        include_hidden: false,
+                        limit: NonZeroUsize::new(search_entries.len() + search_sessions.len())
+                            .unwrap(),
+                    },
+                    Corpus {
+                        entries: &search_entries,
+                        sessions: &search_sessions,
+                        messages: &[],
+                        tags: &tags,
+                        user: &user,
+                    },
+                )
+                .unwrap();
+                let s11_hits = expanded
+                    .hits
+                    .iter()
+                    .filter(|hit| hit.id == "s-11")
+                    .collect::<Vec<_>>();
+                assert_eq!(s11_hits.len(), 1, "x08: s-11 should collapse to one hit");
+                let s11 = s11_hits[0];
+                assert_eq!(
+                    usize::from(s11.segment.is_some()) + s11.other_matching_segments,
+                    10,
+                    "x08: s-11 matching-segment count should be preserved"
+                );
+            }
         }
     }
     assert_eq!(
