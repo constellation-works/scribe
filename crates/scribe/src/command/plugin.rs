@@ -829,11 +829,29 @@ fn memory_refresh_apply(input: &Value, config: &Value) -> PluginReply {
     use scribe_core::app::memory::{
         self, ApplyRefreshOutcome, ApplyRefreshRequest, Command, Outcome, masked_parse_error,
     };
+    // Classify the input before refusing an unset store root, so a malformed
+    // input is `invalid_input` whether or not the root is set. Masking needs
+    // the routine context, so fall back to line and column only when the
+    // context itself is refused.
+    let parsed = serde_json::from_value::<ApplyRefreshRequest>(input.clone());
     let routine = match routine_context(config, Transcripts::Fixed(None)) {
         Ok(routine) => routine,
-        Err(reply) => return reply,
+        Err(reply) => {
+            return match parsed {
+                Ok(_) => reply,
+                Err(err) => failure(
+                    "invalid_input",
+                    format!(
+                        "scribe.memory-refresh-apply input: invalid JSON at line {} column {}",
+                        err.line(),
+                        err.column()
+                    ),
+                    false,
+                ),
+            };
+        }
     };
-    let request: ApplyRefreshRequest = match serde_json::from_value(input.clone()) {
+    let request: ApplyRefreshRequest = match parsed {
         Ok(value) => value,
         Err(err) => {
             return failure(
