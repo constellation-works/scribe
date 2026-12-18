@@ -2,6 +2,7 @@
 //! preserve unrelated hook groups and configuration, and reconcile only artifacts
 //! whose content still matches the previous installation receipt.
 
+use scribe_store::digest::prompt_sha256;
 use scribe_tools::fs::{self as host_fs, Owned};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -9,7 +10,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::capture::prompt_sha256;
 use crate::{Error, Provider, Result};
 
 /// Receipt format this binary writes. Format 2 adds `skill_files`.

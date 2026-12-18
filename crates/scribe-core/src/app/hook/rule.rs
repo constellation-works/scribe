@@ -4,10 +4,10 @@
 
 use time::OffsetDateTime;
 
+use crate::SessionId;
 use crate::entry::Cite;
-use crate::record::{Label, Project};
-use crate::session::SessionId;
 use crate::text::prompt_sha256;
+use crate::{Label, Project};
 
 /// Where and when a prompt was typed: everything an entry records about its
 /// turn besides what it says.

@@ -10,9 +10,9 @@
 use scribe_store::handoff::{HANDOFF_TAG, HEADINGS, MAX_CHARS};
 use std::collections::BTreeSet;
 
+use crate::SessionId;
 use crate::entry::{Entry, EntryStatus};
-use crate::record::{Related, RelatedKind};
-use crate::session::SessionId;
+use crate::{Related, RelatedKind};
 
 /// Why a handoff body was refused. Each variant names the exact fault.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

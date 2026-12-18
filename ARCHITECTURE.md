@@ -2,8 +2,8 @@
 type: architecture
 summary: Slim architecture overview holding scribe's layering rules, component dependency table, cross-crate guard rules, and links to per-component pages.
 created_date: 2026-11-02
-updated_date: 2026-12-10
-last_validated: 2026-12-13
+updated_date: 2026-12-18
+last_validated: 2026-12-18
 ---
 
 # Architecture
@@ -21,7 +21,7 @@ scribe  ->  scribe-core  ->  scribe-store
 ```
 
 - **`scribe` (binary):** Parses CLI arguments, renders help and command output, and settles audit outcomes through `scribe-core` only; it never opens the store, reads environment variables directly, or names `scribe_store`, `scribe_tools`, or `scribe_core::runtime`, keeping terminal code out of the core.
-- **`scribe-core`:** Owns subject apps (`app/<app>/`), shared runtime ports (traits abstracting host effects in `runtime/`), host composition (wiring host inputs in `composition.rs`), and `config.rs`; apps call lower apps only through `mod.rs` in declared order, and `runtime` never imports `composition` outside tests.
+- **`scribe-core`:** Owns subject apps (`app/<app>/`), shared runtime ports (traits abstracting host effects in `runtime/`), host composition (wiring host inputs in `composition.rs`), and `config.rs`; apps call lower apps only through their `mod.rs` exports in declared order. Root facades preserve compatibility for the binary. The `runtime` module never imports `composition` outside tests.
 - **`scribe-store`:** Sole owner of the data root and `scribe.db`, isolating storage behind the internal order `contract < error < digest, redact < driver < codec < repository < legacy < store`, where a driver wraps SQLite or filesystem mechanisms.
 - **`scribe-tools`:** Holds stateless utilities for host files, transcripts, `#scribe` markers, pass windows, hook payloads, project lookup, Orbit activity shapes, and text; it never names `scribe_core`, calls `Store::write`, reads env/clock/randomness, or spawns processes.
 
@@ -43,7 +43,7 @@ Automated checks keep these crate boundaries and lints from eroding over time.
 | Mechanism | What it enforces | Why |
 |---|---|---|
 | `clippy.toml` and `Cargo.toml` | Denies `disallowed_methods`, `disallowed_types`, `clippy::exit`, and `clippy::dbg_macro` workspace-wide; caps parameters at seven including receiver (STD-02 R51); all four crate roots deny `clippy::print_stdout` and `clippy::print_stderr`. | Confines I/O, environment reads, processes, and stream writes to approved boundary items. |
-| `scripts/check-dependency-direction.sh` | Enforces crate allowlists and banlists, acyclic module graphs, and declared in-layer orders across `command/`, `output/`, `app/`, `store/`, `contract/`, `repository/`, and `scribe-tools` (STD-02 R1–R6, R39). | Prevents upward imports, import cycles, and undeclared module dependencies. |
+| `scripts/check-dependency-direction.sh` | Enforces crate allowlists and banlists, acyclic module graphs, and declared in-layer orders across `command/`, `output/`, `app/`, `store/`, `contract/`, `repository/`, and `scribe-tools` (STD-02 R1–R6, R39). | Prevents upward imports, import cycles, and undeclared module dependencies. Checks root facades and re-exports for paths into another app’s rules or flows. |
 | `scripts/check-terminal-guard.sh` | Confines `std::io::{stdout,stderr}` public re-exports and terminal/probe calls to `output/`, and terminal/log env variable names to `composition.rs`. | Ensures only one layer decides terminal format, color, and width. |
 | `scripts/check-architecture-map.sh` | Checks every crate has a linked page in `docs/architecture/`, every top-level module is named, every path span exists, and crate roots and top-level modules open with `//!` (STD-02 R43). | Stops architecture docs from drifting behind the source tree. |
 | `scripts/tests/check-gate.sh` | Runs fixture cases against the structure, Clippy, and terminal guards. | Proves boundary leaks actually fail the gates. |

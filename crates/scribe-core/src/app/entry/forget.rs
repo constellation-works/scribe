@@ -1,10 +1,11 @@
 //! Forgets an entry only after its instruction is verified and confirmed.
 
 use super::instruction::{self as instruction_check, Instruction};
+use super::rule::instruction::{Act, Target};
 use super::verb::EntryVerbs;
 use super::written::{EntryWritten, written};
 use crate::AuthorName;
-use crate::instruction::{Act, Target};
+use crate::app::tag::check_agent_author;
 use crate::runtime::error::WriteError;
 use crate::runtime::{Ctx, PortError};
 
@@ -25,7 +26,7 @@ pub fn forget<E: PortError>(
     instruction: &Instruction<'_>,
 ) -> Result<EntryWritten, WriteError<E>> {
     instruction_check::note(ctx, instruction);
-    crate::check_agent_author(author)?;
+    check_agent_author(author)?;
     let target = ctx.store.resolve_entry(id)?;
     let uninstructed = || {
         WriteError::Usage(String::from(

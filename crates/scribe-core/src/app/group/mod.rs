@@ -23,19 +23,20 @@ use time::OffsetDateTime;
 use self::Error as GroupError;
 use crate::app::tag::ConfigReads;
 use crate::composition::{Context, execute};
-use crate::group::{GroupAdded, GroupAddition, SeatStart};
-use crate::message::NewMessage;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::error::CommandError;
 use crate::runtime::{Ctx, PortError, Unreadable, resolve};
+use crate::store::NewMessage;
 use crate::{Project, Provider, Redactor, Related, SessionId, Store, transcript};
+use rule::GroupAdded;
 use turn as group_turns;
 
 pub use backfill::{BackfilledMember, GroupBackfilled};
 pub use close::{CLOSE_COMMAND, GroupCloseInput, GroupClosed};
 pub use join::{GroupJoinInput, GroupJoined};
 pub use open::{GroupOpenInput, GroupOpened};
+pub(crate) use rule::{Added, GroupAddition, SeatStart};
 pub use turn::{
     claude as claude_turns, codex as codex_turns, messages as message_turns, past as past_turns,
 };
@@ -141,9 +142,9 @@ pub enum Outcome {
     /// Bounded group close evidence.
     Evidence(serde_json::Value),
     /// The group `show` read.
-    Shown(Box<crate::group::Group>),
+    Shown(Box<crate::store::Group>),
     /// Every group, newest first.
-    Listed(Vec<crate::group::Group>),
+    Listed(Vec<crate::store::Group>),
 }
 
 /// A write names its group when it changed it; a backfill names it when it
@@ -166,7 +167,7 @@ impl Audited for Outcome {
 /// The group a write left, as read after it.
 pub struct Written {
     /// The group.
-    pub group: crate::group::Group,
+    pub group: crate::store::Group,
     /// Whether the command changed the store.
     pub changed: bool,
     /// Notices for the user.

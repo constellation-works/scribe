@@ -15,10 +15,10 @@
 use std::num::NonZeroU32;
 use time::{Duration, OffsetDateTime};
 
-use crate::record::Author;
-use crate::session::SessionRecord;
+use crate::Author;
+use crate::SessionRecord;
 
-pub use crate::session::{ActiveChange, ActiveRoute, CatalogedBy, REASON_CHARS};
+pub use scribe_store::session::{ActiveChange, ActiveRoute, CatalogedBy, REASON_CHARS};
 
 /// A change of a session's `active` or `keep_active`, before it is applied
 /// (§5.7).

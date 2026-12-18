@@ -2,8 +2,9 @@
 //! the plan the store runs inside the window's transaction
 //! ([`crate::repository::Sessions::commit_window`]).
 
-use crate::memory::{Draft, Guard, PassChange, Refusal, plan};
+use super::rule::{Draft, Guard, PassChange, plan};
 use crate::repository::{MemoryCommit, MemoryFiles, MemoryRows, PendingRow};
+use crate::store::Refusal;
 use crate::{MILESTONES_DIR, MemoryStep, MemoryWritten, NOW_DIR, Result, SessionId, SessionRecord};
 
 /// The memory a pass window writes with its record.

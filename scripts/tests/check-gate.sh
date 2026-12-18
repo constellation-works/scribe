@@ -1356,6 +1356,43 @@ for spec in \
     "a downward import in ${spec%%|*}: $(echo "${spec#*|}" | tr -s '\n ' ' ')"
 done
 
+# The binary's compatibility paths cannot bypass an app's mod.rs. Keep the
+# facade and its two glob sources in the fixture to exercise name resolution.
+for spec in \
+  'fail|consistency/scan.rs|use crate::consistency::Draft;' \
+  'fail|session/x.rs|use crate::check_agent_author;' \
+  'fail|session/x.rs|use crate::{consistency as legacy};' \
+  'fail|session/x.rs|fn f() { crate::legacy_flow::step(); }' \
+  'fail|session/x.rs|use crate::LegacyDraft;' \
+  'pass|hook/x.rs|use crate::text::bytes_sha256;' \
+  'pass|consistency/scan.rs|use crate::app::proposal::Draft;' \
+  'pass|consistency/scan.rs|use crate::consistency::stale;' \
+  'pass|session/x.rs|use crate::consistency::StoreItem;'; do
+  fixture=$(tree "app-facade-$case_count")
+  core="$fixture/crates/scribe-core/src"
+  path=${spec#*|}
+  mkdir -p "$core/app/"{proposal,consistency,session,tag,hook}
+  cat >>"$core/lib.rs" <<'RS'
+pub mod consistency {
+    pub use crate::app::consistency::rule::*;
+    pub use crate::app::proposal::rule::*;
+    pub use scribe_store::StoreItem;
+}
+pub mod text { pub use scribe_store::digest::bytes_sha256; }
+pub use consistency::Draft as LegacyDraft;
+pub use app::tag::rule::check_agent_author;
+pub use app::proposal::flow as legacy_flow;
+RS
+  printf 'pub struct Draft;\n' >"$core/app/proposal/rule.rs"
+  printf 'pub fn stale() {}\n' >"$core/app/consistency/rule.rs"
+  printf '%s\n' "${spec##*|}" >"$core/app/${path%%|*}"
+  expect "${spec%%|*}" check-dependency-direction.sh "$fixture" "app import $path"
+  if [[ $spec == fail* ]] && ! grep -Fq 'reaches into' "$work/out"; then
+    echo "check-gate: FAIL: missing app reach-in diagnostic for $path" >&2
+    fail=1
+  fi
+done
+
 for decl in 'mod extra;' 'pub mod extra;' 'mod r#extra;' 'pub mod r#extra;'; do
   bad=$(tree "root-$case_count")
   printf '//! core\npub mod app;\n%s\n' "$decl" >"$bad/crates/scribe-core/src/lib.rs"

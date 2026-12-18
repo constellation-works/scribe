@@ -15,6 +15,7 @@
 //! new. No lock is held across steps: the job's `max_active_runs: 1` and
 //! these optimistic checks replace the old `rebuild-<id>.lock` (§19.6).
 
+use scribe_tools::window;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -25,16 +26,16 @@ use super::pass::{
     ActivityAnswer, PassError, PassPayload, PassReport, RetryDecision, RetryRequest, masked_input,
     model_code, retry_decision, retry_request, seal, short_reason, window_warnings,
 };
-use super::rule::pass::window_digest;
+use super::rule::pass::{self, window_digest};
 use super::rule::refuse_busy;
-use crate::app::tag::ConfigReads;
+use crate::app::tag::{ConfigReads, check_agent_author};
 use crate::models::{SessionAnswer, SessionHeader, SessionWindowInput};
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState, Unreadable};
 use crate::store::forgotten_refusal;
 use crate::{
     Author, AuthorName, Config, Provider, SegmentOrigin, SegmentState, SessionId, SessionStatus,
-    check_agent_author, pass, transcript,
+    transcript,
 };
 use crate::{Error, Redactor, Result, SessionRecord, Store};
 
@@ -626,7 +627,7 @@ impl Admitted {
             }
         };
         let messages = transcript::parse(&bytes);
-        let conversation = pass::conversation(&messages);
+        let conversation = window::conversation(&messages);
         if conversation.is_empty() {
             return Err(RebuildError::TranscriptMissing(self.id.clone()));
         }
@@ -646,7 +647,7 @@ impl Admitted {
     ) -> std::result::Result<(Option<Mark>, Option<SessionRecord>, usize), RebuildError<E>> {
         let stored = ctx.store.rebuild_checkpoint(&self.original)?;
         let mark = stored.as_ref().map(Mark::of);
-        let offset = pass::start_after(
+        let offset = window::start_after(
             &data.conversation,
             stored
                 .as_ref()
@@ -687,7 +688,7 @@ impl Admitted {
             },
             None => data.conversation.len(),
         };
-        let window = pass::window_with_limits(
+        let window = window::window_with_limits(
             &data.conversation[offset..limit],
             None,
             self.config.catalog_window,
@@ -721,7 +722,7 @@ impl Admitted {
             topics: topics.into_iter().take(MAX_LISTED).collect(),
             terms: terms.into_iter().take(MAX_LISTED).collect(),
             final_pass: final_window,
-            voice: self.config.voice(crate::voice::ModelUse::Session),
+            voice: self.config.voice(crate::config::voice::ModelUse::Session),
         });
         let digest = window_digest(&data.messages, &request.messages, &data.cwd, &through);
         Ok(Some(Window {
@@ -1016,7 +1017,11 @@ pub(crate) fn apply<E: PortError>(
         )));
     };
     let conversation = &data.conversation[..window.end];
-    let voice = || admitted.config.voice(crate::voice::ModelUse::SessionHeader);
+    let voice = || {
+        admitted
+            .config
+            .voice(crate::config::voice::ModelUse::SessionHeader)
+    };
     // The final attempt recomputes the first apply's status from the first
     // answer, so a forwarded status cannot skip the check or the retry.
     if let Some(status) = previous_status {

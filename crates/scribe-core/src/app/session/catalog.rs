@@ -6,15 +6,12 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 use super::pass::{CatalogSelection, PassPayload, PassReport};
+use super::rule::control::{self, CatalogGate};
 use super::rule::shell_word;
-use crate::app::tag::ConfigReads;
-use crate::control::{self, CatalogGate};
+use crate::app::tag::{ConfigReads, check_agent_author};
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, Unreadable};
-use crate::{
-    Author, AuthorName, Project, Provider, SessionControl, SessionFilter, SessionId,
-    check_agent_author,
-};
+use crate::{Author, AuthorName, Project, Provider, SessionControl, SessionFilter, SessionId};
 
 /// What `session catalog` runs.
 pub struct CatalogInput<'i> {

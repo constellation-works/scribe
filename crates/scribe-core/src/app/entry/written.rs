@@ -3,10 +3,11 @@
 
 use time::OffsetDateTime;
 
-use crate::action::{self, ActionState, Pickup};
+use super::rule::{self, ActionState};
 use crate::app::tag::ConfigReads;
 use crate::runtime::Ctx;
 use crate::runtime::error::WriteError;
+use crate::store::Pickup;
 use crate::{Entry, TagTable};
 
 /// What an entry command needs to report action state: the tag table, the
@@ -36,7 +37,7 @@ impl Actions {
     pub fn state(&self, entry: &Entry) -> Option<ActionState> {
         self.tags
             .action(&entry.tag)
-            .map(|_| action::state(entry, &self.pickups, self.now))
+            .map(|_| rule::state(entry, &self.pickups, self.now))
     }
 }
 

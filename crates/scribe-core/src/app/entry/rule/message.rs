@@ -8,8 +8,8 @@
 //!   fenced code. An assistant turn is kept only when a claim or collected
 //!   entry of the window cites it.
 //! - **Not kept: sensitive turns.** A turn holding one of the memory gate's
-//!   finance words or sensitive-event words ([`crate::memory::finance_word`],
-//!   [`crate::memory::sensitive_word`]) is not stored, as no memory item may
+//!   finance words or sensitive-event words ([`finance_word`],
+//!   [`sensitive_word`]) is not stored, as no memory item may
 //!   hold one outside `now` and `milestones`. A credential is masked by the
 //!   store's redactor instead.
 //! - **Forget.** Forgetting an entry or a memory item deletes the messages it
@@ -20,8 +20,10 @@
 //! No I/O (STD-02 R5): the store redacts and writes what the session app's
 //! `window` selects.
 
+use scribe_tools::text::{finance_word, sensitive_word};
+
+use crate::SessionId;
 use crate::entry::Speaker;
-use crate::session::SessionId;
 use crate::store::NewMessage;
 use crate::transcript;
 
@@ -48,9 +50,7 @@ pub fn typed_turn(
 /// sensitive-event word.
 #[must_use]
 pub fn keeps(text: &str) -> bool {
-    !text.is_empty()
-        && !crate::memory::finance_word(text)
-        && crate::memory::sensitive_word(text).is_none()
+    !text.is_empty() && !finance_word(text) && sensitive_word(text).is_none()
 }
 
 /// `text` without its fenced code blocks (a line opening with three or more

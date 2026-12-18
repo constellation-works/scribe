@@ -2,8 +2,8 @@
 type: design
 summary: "Spec: architecture — four crates (scribe, scribe-core, scribe-store, scribe-tools), apps with one exec each, runtime and composition in core, repositories per record, record shapes as store contracts, tools that keep each subject whole (transcript finding, reading and parsing), and the migration from the domain/store/core/CLI split"
 created_date: 2026-11-24
-updated_date: 2026-12-14
-last_validated: 2026-12-09
+updated_date: 2026-12-18
+last_validated: 2026-12-18
 ---
 
 # Spec: Architecture
@@ -209,9 +209,11 @@ config/voice.rs      the prompt half of voice
   `SessionVerbs`, …) are private to their app (`app/<app>/verb.rs`). They
   are exported only under `test-support`, for tests. No production code
   outside `app/<app>/` calls them.
-- **An app may call another app only through that app's `run` or a function
-  its `mod.rs` re-exports.** It never imports another app's `rule` or a flow
-  file. App imports form a directed acyclic order, held in the guard script.
+- **Apps import other apps only through their `mod.rs` exports.** An app
+  calls a lower app's `run` or a function its `mod.rs` re-exports. It never
+  imports another app's `rule` or a flow file. Root facades preserve the
+  binary's compatibility paths. Apps take store and tools items directly
+  or through crate-root shapes. The guard enforces an acyclic app order.
   The order the imports confirmed, lowest first, as `ARCHITECTURE.md` and
   the guard record it:
 
@@ -606,8 +608,9 @@ unrelated disallowed method and a direct exit to fail. The boundaries:
 - the store follows the unit order above, resolving crate-root re-exports
   to their owning units. The repository and legacy units never name `Store`;
 - the app order: an app imports only apps below it, and only through
-  `app::<app>::` paths that `mod.rs` exports; a relative `super::` path
-  counts as the `crate::` path it names;
+  `app::<app>::` paths that `mod.rs` exports. The guard resolves relative
+  `super::` paths and expands root re-exports and facades, including whole
+  facade imports, to detect paths into another app's rules or flows;
 - the core's root modules are `app`, `composition`, `config` and `runtime`: `lib.rs` declares a file module only for one of them;
 - no `app/common`, `app/shared` or `app/util`;
 - `composition.rs` imports no app;

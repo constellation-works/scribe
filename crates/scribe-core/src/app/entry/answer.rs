@@ -3,6 +3,7 @@
 use super::verb::EntryVerbs;
 use super::verify as entry_verify;
 use super::written::{EntryWritten, written};
+use crate::app::tag::check_agent_author;
 use crate::app::tag::redactor;
 use crate::runtime::error::WriteError;
 use crate::runtime::{Ctx, PortError, resolve};
@@ -25,7 +26,7 @@ pub fn answer<E: PortError>(
     related: &[Related],
     provider: Provider,
 ) -> Result<EntryWritten, WriteError<E>> {
-    crate::check_agent_author(author)?;
+    check_agent_author(author)?;
     let target = ctx.store.resolve_entry(id)?;
     crate::check_unsettled_item(&target)?;
     let related = resolve::relateds(ctx, provider, related)?;

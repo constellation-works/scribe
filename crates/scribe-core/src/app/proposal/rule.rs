@@ -34,14 +34,14 @@ pub mod proposal;
 
 use time::OffsetDateTime;
 
+use crate::Author;
 use crate::app::entry::{SettleRefusal, Settled, forget};
+use crate::claim::{PassClaim, own_span};
 use crate::entry::{Cite, Entry, EntryId, EntryStatus};
-use crate::pass::{PassClaim, own_span};
-use crate::proposal::{Proposal, ProposalId, ProposalKind, ProposalState, Quote};
-use crate::record::Author;
 use crate::{ContentFrom, EntryCandidate, Outcome, OutcomeState, Topics};
+use crate::{Proposal, ProposalId, ProposalKind, ProposalState, Quote};
 
-pub use crate::capture::Settle;
+pub use scribe_tools::marker::Settle;
 
 /// The longest reason a proposal keeps, in characters (§3).
 pub const REASON_CHARS: usize = 300;

@@ -3,10 +3,11 @@
 
 use std::num::NonZeroU32;
 
+use super::rule::activity::{self, ActiveOutcome, ActiveRoute, SetActive};
 use super::verb::SessionVerbs;
 use crate::SessionView;
-use crate::activity::{self, ActiveOutcome, ActiveRoute, SetActive};
 use crate::app::entry;
+use crate::app::tag::check_agent_author;
 use crate::app::tag::redactor;
 use crate::runtime::Ctx;
 use crate::runtime::error::WriteError;
@@ -92,7 +93,7 @@ pub fn deactivate<E>(
     ctx: &Ctx<'_, E>,
     input: DeactivateInput<'_>,
 ) -> Result<ActivityWritten, WriteError<E>> {
-    crate::check_agent_author(&input.author)?;
+    check_agent_author(&input.author)?;
     let id = ctx
         .store
         .read()
@@ -121,7 +122,7 @@ pub fn activate<E>(
     ctx: &Ctx<'_, E>,
     input: ActivateInput<'_>,
 ) -> Result<ActivityWritten, WriteError<E>> {
-    crate::check_agent_author(&input.author)?;
+    check_agent_author(&input.author)?;
     let id = ctx
         .store
         .read()

@@ -4,8 +4,8 @@ summary: Component architecture for scribe-core, covering subject apps, runtime 
 reader: a contributor adding or changing a subject app, runtime port, host setting, or config rule
 question: what does scribe-core own, how are apps and ports laid out, and which imports are allowed?
 created_date: 2026-12-09
-updated_date: 2026-12-13
-last_validated: 2026-12-13
+updated_date: 2026-12-18
+last_validated: 2026-12-18
 ---
 
 # `scribe-core`
@@ -27,7 +27,7 @@ An **app** is a folder under `app/` that owns one user-facing subject (`entry`, 
 - **Shared runtime context and ports (`runtime/`):** Holds `Ctx`, port traits (`Clock`, `Transcripts`, `Redaction`, `Locale`, `AuditNotes`), id/session resolution, `CommandError`, and audit declarations.
 - **Host composition (`composition.rs`, `composition/`):** Owns `Env::from_process()`, `Context::resolve`, `Context::at`, `Context::redactor`, `cw_app::exec` dispatch (`composition/execute.rs`), and port implementations (`composition/host/`).
 - **Configuration (`config.rs`, `config/`):** Store configuration shapes and parsing, shipped-tag/capture merge, and voice prompt configuration.
-- **Crate-root re-exports (`lib.rs`):** Re-exports `scribe-store` contracts and moved compatibility modules so `scribe` needs no direct lower-crate dependency.
+- **Crate-root re-exports (`lib.rs`):** Re-exports `scribe-store` contracts and keeps the binary’s compatibility paths. Apps use the lower app’s `mod.rs` exports for cross-app imports. They never use root facades or root re-exports to reach another app.
 
 ## Main modules
 
@@ -76,7 +76,7 @@ Audited `exec` calls pass metadata and subject to `Audit::declared` and dispatch
 
 ### App import order
 
-Apps import each other in one strict order, lowest first, and only through the lower app's `mod.rs` (never its flow files). There is no `common`, `shared`, or `util` app, preventing hidden cycles.
+Apps import each other in one strict order, lowest first, and only through the lower app's `mod.rs` exports. Import store and tools items directly or through crate-root shapes. There is no `common`, `shared`, or `util` app, preventing hidden cycles.
 
 ```text
 tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < consistency < hook < init < update < store
@@ -96,7 +96,7 @@ tag < mark < memory < entry < proposal < session < transcript < group < search <
 | `consistency` | `proposal`, `session`, `tag` |
 | `hook` | `brief`, `entry`, `group`, `mark`, `proposal`, `session`, `tag` |
 
-Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit), or to `scribe-tools` (transcripts, windows, markers, payloads). `scripts/check-dependency-direction.sh` resolves relative `super::` and grouped `use` imports against this same order.
+Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit), or to `scribe-tools` (transcripts, windows, markers, payloads). `scripts/check-dependency-direction.sh` checks relative `super::` paths and grouped `use` imports against this order. It expands root facades and re-exports to catch imports of another app’s `rule` module or flow files.
 
 ### Runtime and composition
 

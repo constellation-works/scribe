@@ -2,8 +2,8 @@
 
 use super::Error;
 use super::verb::MemoryVerbs;
-use crate::memory::NowItem;
 use crate::runtime::{Ctx, PortError, resolve};
+use crate::store::NowItem;
 use crate::{AuthorName, Provider, SessionId};
 
 /// `memory ack`: mark the `now` item `id` raised in `session` (an id or

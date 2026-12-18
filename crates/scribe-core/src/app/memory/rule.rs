@@ -37,9 +37,9 @@ mod when;
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
 
 use crate::Redactor;
+use crate::SessionId;
 use crate::entry::Speaker;
 use crate::models::{MemoryAnswer, PassMessage};
-use crate::session::SessionId;
 use crate::store::{
     CloseOutcome, Milestone, NowClosed, NowItem, NowKind, Pending, ProfileView, Refusal, Stem,
     TEXT_CHARS, TITLE_CHARS,
@@ -692,9 +692,7 @@ fn check_one(
         .map(str::trim)
         .filter(|date| !date.is_empty())
         .map(str::to_owned);
-    let day = date
-        .as_deref()
-        .and_then(|text| crate::record::parse_day(text).ok());
+    let day = date.as_deref().and_then(|text| crate::parse_day(text).ok());
     let turn = sent(&answer.message).map(|at| guard.local_date(at));
     let plan = (kind == ElementKind::Now && now_kind == NowKind::Plan)
         .then_some(())
@@ -748,7 +746,7 @@ pub fn drafts(checked: Vec<Checked>, messages: &[transcript::Message], guard: &G
         let said = element
             .date
             .as_deref()
-            .and_then(|text| crate::record::parse_day(text).ok());
+            .and_then(|text| crate::parse_day(text).ok());
         if let Err(refusal) = screen_draft(&element, said, message.at, guard) {
             if refusal.routes_to_next() {
                 out.routed.push(element.title.clone());
@@ -1124,7 +1122,7 @@ pub fn now_line(item: &NowItem, today: Date) -> String {
         "- {} · {} {} · {}",
         item.stem,
         if item.date < today { "passed" } else { "due" },
-        crate::record::nullable_date::format(item.date),
+        scribe_store::record::nullable_date::format(item.date),
         item.title
     )
 }
@@ -1146,7 +1144,7 @@ pub fn block(
             match view.as_of {
                 Some(date) => out.push_str(&format!(
                     "## Profile (as of {})\n",
-                    crate::record::nullable_date::format(date)
+                    scribe_store::record::nullable_date::format(date)
                 )),
                 None => out.push_str("## Profile\n"),
             }
@@ -1173,7 +1171,7 @@ pub fn block(
         out.push_str(&format!(
             "- {} · {} · {}\n",
             milestone.stem,
-            crate::record::nullable_date::format(milestone.date),
+            scribe_store::record::nullable_date::format(milestone.date),
             milestone.title
         ));
     }

@@ -16,13 +16,14 @@ mod tests;
 mod update;
 mod verb;
 
+use crate::app::entry::Settled;
 use crate::composition::{Context, execute};
-use crate::consistency::{Draft, ReapplyReport, Settle, Settled};
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::error::CommandError;
 use crate::runtime::error::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
 use crate::{AuthorName, Cite, Proposal, ProposalFilter, Redactor, Store};
+use rule::Settle;
 
 pub use list::ListInput;
 pub use rule::candidate;
@@ -31,6 +32,8 @@ pub use rule::candidate::{
     MAX_CANDIDATES, MAX_COLLECTED, admission, candidate_drafts, candidate_exclusions,
     capture_request, write_exclusions,
 };
+pub(crate) use rule::proposal::close_retired_tag_candidates;
+pub(crate) use rule::{Draft, ReapplyReport};
 pub use rule::{checked_outcome, has_context_and_subject, open_under, pass_entry, written_from};
 pub use settle::ProposalSettleInput;
 pub use verb::ProposalAddInput;

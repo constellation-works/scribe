@@ -53,7 +53,7 @@ pub fn erase_session_documents(tx: &Tx<'_>, id: &SessionId, now: OffsetDateTime)
 }
 
 fn handoff_names(entry: &Entry, matches: impl Fn(&str) -> bool) -> bool {
-    entry.tag.as_str() == crate::handoff::HANDOFF_TAG
+    entry.tag.as_str() == crate::HANDOFF_TAG
         && entry.related.iter().any(|related| {
             related.kind() == crate::RelatedKind::Session && matches(related.target())
         })
@@ -68,7 +68,7 @@ fn detach_entry(entry: &mut Entry, matches: impl Fn(&str) -> bool, now: OffsetDa
     {
         if entry.author.kind == crate::AuthorKind::Scribe {
             let id = entry.id.clone();
-            crate::consistency::forget(&id, &mut [], std::slice::from_mut(entry), now);
+            super::rule::forget(&id, &mut [], std::slice::from_mut(entry), now);
         }
         if let Some(cite) = &mut entry.cite {
             cite.mark_deleted();

@@ -59,7 +59,7 @@ pub fn words_label(user: &UserName, speaker: Speaker) -> String {
 
 /// The calendar day of `at`, as a record writes a date.
 pub fn day(at: OffsetDateTime) -> String {
-    crate::record::nullable_date::format(at.date())
+    scribe_store::record::nullable_date::format(at.date())
 }
 
 /// Whose words `entry`'s content is when `stated_quote` returned its quote.

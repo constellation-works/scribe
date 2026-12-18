@@ -2,6 +2,7 @@
 
 use super::verb::EntryVerbs;
 use super::written::{EntryWritten, written};
+use crate::app::tag::check_agent_author;
 use crate::app::tag::redactor;
 use crate::runtime::error::WriteError;
 use crate::runtime::{Ctx, PortError, resolve};
@@ -20,7 +21,7 @@ pub fn update<E: PortError>(
     author: AuthorName,
     provider: Provider,
 ) -> Result<EntryWritten, WriteError<E>> {
-    crate::check_agent_author(&author)?;
+    check_agent_author(&author)?;
     patch.add_related = resolve::relateds(ctx, provider, &patch.add_related)?;
     patch.remove_related =
         resolve::relateds_preserving_input(ctx, provider, &patch.remove_related)?;

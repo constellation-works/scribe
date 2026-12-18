@@ -3,11 +3,12 @@
 //! documents the steps; this is their order. It calls no model (ORB-27911 step
 //! 2a).
 
-use crate::activity::{self, ActiveRoute, SetActive};
-use crate::app::proposal;
-use crate::app::session;
+use scribe_store::session::ActiveRoute;
+
+use super::rule;
+use crate::app::proposal::{self, ReapplyReport};
+use crate::app::session::{self, SetActive};
 use crate::app::tag::ConfigReads;
-use crate::consistency::{self, ReapplyReport};
 use crate::runtime::{Ctx, PortError};
 use crate::{Config, EntryFilter, Proposal, Redactor, SessionFilter, SessionId, Store};
 
@@ -101,7 +102,7 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>) -> Result<ScanOutcome, ScanError<E>> 
         .listing
         .items;
     let proposals = store.read().proposals().all()?;
-    let stale = consistency::stale_candidates(&entries, &proposals, now.date());
+    let stale = rule::stale_candidates(&entries, &proposals, now.date());
     let mut report = ScanOutcome {
         reapplied: repaired,
         opened: Vec::new(),
@@ -111,7 +112,7 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>) -> Result<ScanOutcome, ScanError<E>> 
         failed_deactivations: Vec::new(),
         notices: Vec::new(),
     };
-    let drafts: Vec<_> = stale.iter().map(consistency::stale).collect();
+    let drafts: Vec<_> = stale.iter().map(rule::stale).collect();
     if !drafts.is_empty() {
         report.opened = proposal::open_proposals(store, drafts, now, &redactor)?;
     }
@@ -150,8 +151,8 @@ fn deactivate_aged(
     let limit = config.sessions.inactive_after_days;
     let aged: Vec<(SessionId, SetActive)> = sessions
         .iter()
-        .filter(|session| activity::past_age(session, limit, now))
-        .map(|session| (session.id.clone(), activity::age_change(session, limit)))
+        .filter(|session| session::past_age(session, limit, now))
+        .map(|session| (session.id.clone(), session::age_change(session, limit)))
         .collect();
     let outcomes = session::set_active_many(store, &aged, now, redactor)?;
     for ((id, change), outcome) in aged.iter().zip(outcomes) {

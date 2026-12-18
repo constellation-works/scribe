@@ -1,8 +1,9 @@
 //! The mark app's rules: a marker refused before it is handed to the agent
 //! (docs/design/0-scribe/2_design.md §14.3). Pure: no I/O (STD-02 R5).
 
-use crate::capture::Mark;
-use crate::tag::TagTable;
+use scribe_tools::marker::Mark;
+
+use crate::TagTable;
 
 /// Why a marker is refused before it is handed over (§14.3). It is recorded
 /// `refused` with its code.

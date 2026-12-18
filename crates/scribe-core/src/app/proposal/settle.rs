@@ -3,8 +3,9 @@
 
 use super::verb::{ProposalChangeInput, ProposalVerbs};
 use crate::app::entry::{self, Instruction};
+use crate::app::entry::{Act, Target};
+use crate::app::tag::check_agent_author;
 use crate::app::tag::redactor;
-use crate::instruction::{Act, Target};
 use crate::runtime::error::WriteError;
 use crate::runtime::{Ctx, PortError};
 use crate::{AuthorName, Proposal, ProposalChange};
@@ -39,9 +40,9 @@ pub fn settle<E: PortError>(
     input: ProposalSettleInput<'_>,
 ) -> Result<(Proposal, bool), WriteError<E>> {
     entry::note_instruction(ctx, &input.instruction);
-    crate::check_agent_author(&input.author)?;
+    check_agent_author(&input.author)?;
     if let Some(reason) = input.reason {
-        crate::check_reason(reason)?;
+        crate::app::entry::check_reason(reason)?;
     }
     let target = ctx.store.resolve_proposal(input.id)?;
     let instructed = entry::check_instruction(

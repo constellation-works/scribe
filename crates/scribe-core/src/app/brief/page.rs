@@ -10,8 +10,8 @@
 use std::path::Path;
 use time::Date;
 
+use super::rule::{self as brief, Brief, DEFAULT_SESSIONS};
 use crate::app::memory as memory_app;
-use crate::brief::{self, Brief, DEFAULT_SESSIONS};
 use crate::runtime::{Ctx, PortError};
 use crate::{
     EntryFilter, EntryStatus, MemoryView, Project, Provider, SessionFilter, SessionId, ShortIds,

@@ -26,7 +26,7 @@ pub struct Listed {
     /// The filter as applied.
     pub filter: crate::EntryFilter,
     /// The group it was scoped to.
-    pub group: Option<crate::group::Group>,
+    pub group: Option<crate::store::Group>,
     /// The action state of each entry.
     pub actions: super::written::Actions,
     /// The selected project for review cues.
@@ -63,7 +63,7 @@ pub fn list<E: crate::runtime::PortError>(
         .as_deref()
         .map(|id| ctx.store.read().groups().get(id))
         .transpose()?;
-    let members = group.as_ref().map(crate::group::Group::members);
+    let members = group.as_ref().map(crate::store::Group::members);
     let mut unlimited = filter.clone();
     unlimited.limit = None;
     let mut found = ctx
@@ -87,7 +87,7 @@ pub fn list<E: crate::runtime::PortError>(
         .iter()
         .filter(|entry| input.cue_project.as_ref() == Some(&entry.project) && links_proposal(entry))
         .flat_map(|entry| &entry.related)
-        .filter(|related| related.kind() == crate::record::RelatedKind::Proposal)
+        .filter(|related| related.kind() == crate::RelatedKind::Proposal)
         .filter_map(|related| related.target().parse().ok())
         .collect();
     let mut open_proposals = std::collections::BTreeSet::new();
@@ -115,5 +115,5 @@ fn links_proposal(entry: &crate::Entry) -> bool {
         && entry
             .related
             .iter()
-            .any(|related| related.kind() == crate::record::RelatedKind::Proposal)
+            .any(|related| related.kind() == crate::RelatedKind::Proposal)
 }

@@ -3,8 +3,8 @@
 
 use time::OffsetDateTime;
 
-use crate::annotation::{MarkRecord, MarkState};
 use crate::runtime::resolve::refuse_forgotten;
+use crate::store::{MarkRecord, MarkState};
 use crate::{Result, SessionId, Store};
 
 /// The mark verbs, implemented for [`Store`].

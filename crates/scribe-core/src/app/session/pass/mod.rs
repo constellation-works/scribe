@@ -3,19 +3,22 @@
 
 mod run;
 
+use scribe_tools::marker::control::Switch;
+
+use super::rule::pass::{
+    MAX_CANDIDATES, MAX_COLLECTED, MAX_OPEN_CANDIDATES, admission, candidate_says, claim_covers,
+    covering_claim, entry_says, own_span,
+};
+use super::rule::{control, pass};
 use crate::app::memory::check_sensitive_drafts;
 use crate::app::memory::{WindowMemory, plan_window};
 use crate::app::proposal::{
     checked_outcome, has_context_and_subject, open_under, pass_entry, written_from,
 };
 use crate::app::tag::ConfigReads;
-use crate::pass::{
-    MAX_CANDIDATES, MAX_COLLECTED, MAX_OPEN_CANDIDATES, admission, candidate_says, claim_covers,
-    covering_claim, entry_says, own_span,
-};
 use crate::{
     Author, EntryId, Error, MemoryWritten, Proposal, ProposalId, ProposalKind, ProposalState,
-    Redactor, Result, SessionId, SessionLink, SessionRecord, Store, Tx, control,
+    Redactor, Result, SessionId, SessionLink, SessionRecord, Store, Tx,
 };
 
 pub use run::{
@@ -122,7 +125,7 @@ pub trait PassVerbs {
     fn open_pass_candidates(
         &self,
         record: &SessionRecord,
-        drafts: &[crate::pass::PassClaim],
+        drafts: &[pass::PassClaim],
         redactor: &Redactor,
     ) -> Result<ClaimsWritten>;
 }
@@ -219,7 +222,7 @@ impl PassVerbs for Store {
     fn open_pass_candidates(
         &self,
         record: &SessionRecord,
-        drafts: &[crate::pass::PassClaim],
+        drafts: &[pass::PassClaim],
         redactor: &Redactor,
     ) -> Result<ClaimsWritten> {
         self.write(|tx| open_candidates(tx, record, drafts, redactor))
@@ -229,11 +232,11 @@ impl PassVerbs for Store {
 /// The contents committed alongside a pass window's record.
 pub struct PassWindow<'a> {
     /// Claims to open.
-    pub candidates: &'a [crate::pass::PassClaim],
+    pub candidates: &'a [pass::PassClaim],
     /// The window's memory, planned and committed with the record.
     pub memory: Option<&'a WindowMemory>,
     /// The window's messages, upserted with the record.
-    pub messages: &'a [crate::message::NewMessage],
+    pub messages: &'a [crate::store::NewMessage],
     /// The provider window processed in the same write, when known.
     pub coverage: Option<&'a crate::store::MessageCoverage>,
 }
@@ -467,7 +470,7 @@ fn write_pass_candidates(
                         let _ = control::switch(
                             state,
                             session,
-                            &control::Switch::Off,
+                            &Switch::Off,
                             time::OffsetDateTime::UNIX_EPOCH,
                         );
                     }
@@ -500,7 +503,7 @@ fn write_pass_candidates(
 fn open_candidates(
     tx: &Tx<'_>,
     record: &SessionRecord,
-    drafts: &[crate::pass::PassClaim],
+    drafts: &[pass::PassClaim],
     redactor: &Redactor,
 ) -> Result<ClaimsWritten> {
     if !tx
@@ -513,8 +516,11 @@ fn open_candidates(
     }
     let config = tx.tags().config()?;
     let mut proposals = tx.proposals().all()?;
-    let closed =
-        crate::proposal::close_retired_tag_candidates(&mut proposals, &config.tags, record.updated);
+    let closed = crate::app::proposal::close_retired_tag_candidates(
+        &mut proposals,
+        &config.tags,
+        record.updated,
+    );
     if drafts.is_empty() {
         if !closed.is_empty() {
             tx.proposals().put_all(&proposals)?;
@@ -656,7 +662,7 @@ fn open_candidates(
         }
         if entries
             .iter()
-            .filter(|entry| entry.tag.as_str() != crate::handoff::HANDOFF_TAG)
+            .filter(|entry| entry.tag.as_str() != crate::HANDOFF_TAG)
             .any(|entry| claim_covers(&entry_says(entry), &says))
         {
             continue;

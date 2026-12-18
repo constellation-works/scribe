@@ -2,7 +2,8 @@
 
 use time::OffsetDateTime;
 
-use crate::group::{CloseEvidence, GroupCloser};
+use crate::app::group::rule::GroupCloser;
+use crate::models::CloseEvidence;
 use crate::repository::ReadGroupRows;
 use crate::store::refusal;
 use crate::{Redactor, Related, Result, Store, WriteRefusal};

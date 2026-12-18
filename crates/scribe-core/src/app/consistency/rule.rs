@@ -4,10 +4,10 @@
 
 use time::Date;
 
-use crate::consistency::Draft;
+use crate::app::proposal::Draft;
 use crate::entry::{Entry, EntryStatus};
-use crate::proposal::{Proposal, ProposalKind, Quote};
 use crate::verbatim;
+use crate::{Proposal, ProposalKind, Quote};
 
 /// The longest quote of a stale entry a proposal keeps, in characters.
 pub const STALE_QUOTE_CHARS: usize = 200;

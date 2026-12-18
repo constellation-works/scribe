@@ -2,11 +2,11 @@
 //! each typed user turn, and each assistant turn a claim cites. Which turns
 //! are kept at all is the entry app's (`app/entry/rule/message.rs`).
 
+use crate::SessionId;
 use crate::app::entry::{keeps, typed_turn};
 use crate::claim::PassClaim;
 use crate::entry::Speaker;
 use crate::models::PassMessage;
-use crate::session::SessionId;
 use crate::store::NewMessage;
 use crate::transcript;
 

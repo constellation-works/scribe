@@ -2,12 +2,13 @@
 
 use time::OffsetDateTime;
 
+use super::rule;
 use super::written::{EntryWritten, written};
-use crate::action::{self, Pickup};
 use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
 use crate::runtime::error::WriteError;
 use crate::runtime::{Ctx, PortError, resolve};
+use crate::store::Pickup;
 use crate::store::refusal;
 use crate::{Author, EntryStatus, Result, Store};
 use crate::{AuthorName, Provider, Related, WriteRefusal};
@@ -59,7 +60,7 @@ impl PickupVerbs for Store {
                 ));
             }
             let mut pickups = tx.pickups().all()?;
-            let state = action::state(&entry, &pickups, now);
+            let state = rule::state(&entry, &pickups, now);
             if !state.past_cancel_window {
                 return Err(refusal(
                     WriteRefusal::CancelWindow,
@@ -130,7 +131,7 @@ pub fn pickup<E: PortError>(
     ctx: &Ctx<'_, E>,
     input: PickupInput<'_>,
 ) -> Result<EntryWritten, WriteError<E>> {
-    crate::check_agent_author(&input.author)?;
+    check_agent_author(&input.author)?;
     let result = input
         .result
         .map(|related| resolve::related(ctx, input.provider, related))

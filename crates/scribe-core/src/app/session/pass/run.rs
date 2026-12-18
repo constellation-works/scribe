@@ -3,18 +3,20 @@
 
 mod workflow;
 
+use scribe_tools::window;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::control;
+use crate::app::memory;
+use crate::app::session::rule::{control, pass};
 use crate::models::PassMessage;
 use crate::models::SessionWindowInput;
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState};
 use crate::{
     Config, Entry, Label, Project, Provider, Redactor, RelatedKind, SessionControl, SessionId,
-    SessionRecord, Speaker, memory, pass, transcript,
+    SessionRecord, Speaker, transcript,
 };
 
 pub use workflow::{
@@ -292,7 +294,7 @@ impl<E: PortError> Job<'_, E> {
         prepared_end: Option<(&str, bool)>,
     ) -> Result<Option<Window>, PassError> {
         let conversation = &data.conversation;
-        let offset = pass::start_after(
+        let offset = window::start_after(
             conversation,
             previous.and_then(|record| record.scribed_through.as_deref()),
         );
@@ -306,7 +308,7 @@ impl<E: PortError> Job<'_, E> {
                 })?,
             None => conversation.len(),
         };
-        let window = pass::window_with_limits(
+        let window = window::window_with_limits(
             &conversation[offset..limit],
             None,
             self.config.catalog_window,
@@ -340,7 +342,7 @@ impl<E: PortError> Job<'_, E> {
             topics: topics.into_iter().take(MAX_LISTED).collect(),
             terms: terms.into_iter().take(MAX_LISTED).collect(),
             final_pass,
-            voice: self.config.voice(crate::voice::ModelUse::Session),
+            voice: self.config.voice(crate::config::voice::ModelUse::Session),
         });
         // The trigger gate (2_design.md §11.2): no Daniel turn in the
         // window fires a capture tag's trigger, no claim is requested.
@@ -644,7 +646,7 @@ impl<E: PortError> Job<'_, E> {
             });
         }
         let messages = transcript::parse(&bytes);
-        let conversation = pass::conversation(&messages);
+        let conversation = window::conversation(&messages);
         Ok((!conversation.is_empty()).then(|| Conversation {
             messages,
             conversation,
@@ -714,7 +716,7 @@ impl<E: PortError> Job<'_, E> {
                         .is_some_and(|stem| stem.as_str() == item.stem)
                 })
             {
-                checked.refused.push(memory::Refusal::Unknown);
+                checked.refused.push(scribe_store::Refusal::Unknown);
                 false
             } else {
                 true
@@ -838,7 +840,12 @@ impl<E: PortError> Job<'_, E> {
         // The window's messages commit in the transaction that
         // advances the record's cursor (2_design.md §15.7, phase 6).
         let processed = &conversation[offset..end];
-        let kept = crate::message::window(&record.id, processed, messages, &candidates);
+        let kept = crate::app::session::rule::message::window(
+            &record.id,
+            processed,
+            messages,
+            &candidates,
+        );
         let position = |uuid: &str| {
             messages
                 .iter()
@@ -977,7 +984,7 @@ struct MemoryTally {
 }
 
 impl MemoryTally {
-    fn refuse(&mut self, refusals: impl IntoIterator<Item = memory::Refusal>) {
+    fn refuse(&mut self, refusals: impl IntoIterator<Item = scribe_store::Refusal>) {
         for refusal in refusals {
             *self.refused.entry(refusal.code()).or_default() += 1;
         }

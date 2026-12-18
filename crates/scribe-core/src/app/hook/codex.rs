@@ -12,6 +12,9 @@
 //! `SessionEnd` and `Stop` payloads are decoded up front, and a decode error
 //! is raised where the old adapter decoded them.
 
+use scribe_tools::marker::control::{command_text, is_control};
+use scribe_tools::marker::{self, control};
+use scribe_tools::origin::{PromptClaims, prompt_agent_originated};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -21,13 +24,11 @@ use super::stop::{self, StopInput};
 use super::user_prompt_submit::{self, EVENT, PromptInput, mark_echoes};
 use crate::app::group;
 use crate::app::group::HookError;
-use crate::capture::{PromptClaims, prompt_agent_originated};
 use crate::codex::TypedTurn;
-use crate::control::{command_text, is_control};
-use crate::message::NewMessage;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, Unreadable};
-use crate::{Label, Provider, SessionId, annotation, capture, control};
+use crate::store::NewMessage;
+use crate::{Label, Provider, SessionId};
 
 /// The fields of a `Stop` payload the Stop hook runs on.
 pub struct CodexStop {
@@ -60,12 +61,12 @@ pub struct CodexInput<'i, E, R> {
 /// Whether `prompt` holds a `#scribe` annotation marker, cataloged at Stop.
 #[must_use]
 pub fn has_marks(prompt: &str) -> bool {
-    !is_control(prompt) && !annotation::marks(prompt).is_empty()
+    !is_control(prompt) && !marker::marks(prompt).is_empty()
 }
 
 fn relevant(turn: &TypedTurn) -> bool {
     let text = command_text(&turn.message.text());
-    control::parse(&text).is_some() || !capture::lines(&text).is_empty()
+    control::parse(&text).is_some() || !marker::lines(&text).is_empty()
 }
 
 /// A refusal: nothing recorded, `reason` told to the user and the agent.
@@ -251,7 +252,7 @@ where
             .any(|turn| turn.turn_id == turn_id && turn.message.text() == prompt)
         {
             if control::parse(&command_text(prompt)).is_none()
-                && capture::lines(prompt).is_empty()
+                && marker::lines(prompt).is_empty()
                 && !has_marks(prompt)
             {
                 return Ok(silent(event));
