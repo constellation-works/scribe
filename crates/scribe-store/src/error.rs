@@ -469,6 +469,8 @@ pub enum WriteRefusal {
     /// `memory_changed`: the profile, its cursor or the memory files changed
     /// while `memory refresh` asked the model; nothing was written.
     MemoryChanged,
+    /// `profile_edited`: restore would overwrite pending hand edits.
+    ProfileEdited,
     /// `revision_not_found`: no profile revision has this number.
     RevisionNotFound,
     /// `profile_shape`: the rebuilt profile is not the seven headings in
@@ -611,6 +613,7 @@ impl WriteRefusal {
             Self::MemoryNotFound => "memory_not_found",
             Self::MemoryNotNow => "memory_not_now",
             Self::MemoryChanged => "memory_changed",
+            Self::ProfileEdited => "profile_edited",
             Self::RevisionNotFound => "revision_not_found",
             Self::ProfileShape => "profile_shape",
             Self::ProfilePinned => "profile_pinned",

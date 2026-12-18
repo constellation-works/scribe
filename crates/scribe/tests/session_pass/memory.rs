@@ -572,6 +572,41 @@ fn memory_refresh_writes_a_revision_and_has_nothing_new_on_a_second_run() {
     let revision = memory_json(&setup, &["show", "--revision", "1"]);
     assert_eq!(revision["text"], profile);
 
+    // A correction makes a second refresh necessary.
+    let path = setup.fx.root().join("memory/profile.md");
+    std::fs::write(
+        &path,
+        profile.replacen("scribe, a memory store.", "corrected memory store.", 1),
+    )
+    .unwrap();
+    // A different stored profile restores as a new revision when unedited.
+    let second = setup.run(
+        &["memory", "apply", "--json"],
+        apply_req(
+            &memory_json(&setup, &["prepare"]),
+            profile_answer("orbit."),
+            false,
+        )
+        .to_string()
+        .as_bytes(),
+    );
+    let second: Value = serde_json::from_slice(&second.stdout).unwrap();
+    assert_eq!(second["revision"], 2, "{second}");
+    setup.run(&["memory", "restore", "1", "--json"], b"");
+    assert_eq!(
+        memory_json(&setup, &["show", "--revision", "3"])["text"],
+        profile
+    );
+
+    // A pending edit must survive restore, even when restoring the current revision.
+    let edited_bytes = format!("{profile}hand edit\n");
+    std::fs::write(&path, &edited_bytes).unwrap();
+    let refused = setup.run_any(&["memory", "restore", "1", "--json"], b"");
+    assert_ne!(refused.status.code(), Some(0));
+    assert!(text(&refused.stderr).contains("profile_edited"));
+    assert_eq!(std::fs::read(&path).unwrap(), edited_bytes.as_bytes());
+    std::fs::write(&path, &profile).unwrap();
+
     // Nothing new on a second run: both `memory refresh` and `memory prepare` short-circuit.
     let again = memory_json(&setup, &["refresh"]);
     assert_eq!(again["result"], "nothing_new", "{again}");

@@ -300,7 +300,15 @@ impl MemoryVerbs for Store {
                         format!("no profile revision {revision}; the first is 1"),
                     )
                 })?;
-                let (latest, _) = rows.revisions()?;
+                let (latest, closed) = rows.revisions()?;
+                if let (Some(file), Some(closed)) = (&files.profile, &closed)
+                    && closed.file_sha256.as_deref() != Some(rows.digest(file).as_str())
+                {
+                    return Err(refusal(
+                        WriteRefusal::ProfileEdited,
+                        "profile has pending hand edits; refresh first to preserve them".to_owned(),
+                    ));
+                }
                 let same = latest.is_some_and(|latest| latest.content == revision.content)
                     && files.profile.as_deref() == Some(revision.content.as_str());
                 if same {
