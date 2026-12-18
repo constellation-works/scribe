@@ -181,13 +181,16 @@ pub(crate) fn finish<T: RenderOutput>(
 
 /// Handle `completions <shell>` before any context or store resolution:
 /// printing completions needs no scribe root, store, provider or network,
-/// writes nothing, and is not audited. Returns the exit code when handled.
+/// writes nothing, and is not audited. `requested` carries the caller's
+/// `--json`/`--format` selection so output errors honor it. Returns the
+/// exit code when handled.
 pub(crate) fn try_handle_completions(
     matches: &clap::ArgMatches,
     root: &clap::Command,
     terminal_env: &Env,
+    requested: Option<Format>,
 ) -> Option<ExitCode> {
-    let terminal = Terminal::detect(terminal_env, APP, None);
+    let terminal = Terminal::detect(terminal_env, APP, requested);
     let mut sink = Sink::stdio(terminal);
     // cw-cli 0.1.1's `visible_tree` copies the `version` flag without its
     // `Command::version`, so a versioned binary panics in debug builds when

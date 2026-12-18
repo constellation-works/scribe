@@ -8,7 +8,6 @@
 use clap::error::ErrorKind;
 use clap::{ArgMatches, Args, CommandFactory, FromArgMatches, Parser};
 use cw_cli::Format;
-use std::ffi::OsString;
 use std::path::PathBuf;
 
 use crate::command::Command;
@@ -58,10 +57,11 @@ impl Cli {
     /// subcommand level (`--json entry list --format table`), so the
     /// `--json`/`--format` conflict is checked here and reported as the same
     /// usage error (exit 2) clap would have produced.
+    #[cfg(test)]
     pub(crate) fn parse_args(
-        args: &[OsString],
+        args: &[std::ffi::OsString],
         help_width: Option<usize>,
-    ) -> Result<Self, clap::Error> {
+    ) -> Result<Parsed, clap::Error> {
         let cmd = Self::root_command(help_width);
         let matches = cmd.try_get_matches_from(args)?;
         Self::from_matches(&matches)
@@ -71,19 +71,14 @@ impl Cli {
     /// `main` parses once with [`Cli::root_command`] so it can handle
     /// `completions` before resolving any context; this shares that
     /// conversion with `parse_args`.
-    pub(crate) fn from_matches(matches: &ArgMatches) -> Result<Self, clap::Error> {
-        let cli = Self::from_arg_matches(matches)?;
-        if cli.global.json
-            && cli
-                .global
-                .format
-                .is_some_and(|format| format != Format::Json)
-        {
-            return Err(Self::command().error(
-                ErrorKind::ArgumentConflict,
-                "--json cannot be used with a --format other than json",
-            ));
+    pub(crate) fn from_matches(matches: &ArgMatches) -> Result<Parsed, clap::Error> {
+        if matches.subcommand_name() == Some("completions") {
+            let global = GlobalArgs::from_arg_matches(matches)?;
+            global.validate()?;
+            return Ok(Parsed::Completions(global));
         }
+        let cli = Self::from_arg_matches(matches)?;
+        cli.global.validate()?;
         if let Command::Group(group) = &cli.command
             && group.lacks_close_summary()
         {
@@ -108,7 +103,7 @@ impl Cli {
                 "scribe init requires --provider codex or --provider claude-code",
             ));
         }
-        Ok(cli)
+        Ok(Parsed::Command(Box::new(cli)))
     }
 
     /// The root command scribe parses with: its own command tree with the
@@ -123,6 +118,16 @@ impl Cli {
         let cmd = Self::command().subcommand(cw_cli::completion::command());
         crate::help::install_root_help(cmd, help_width)
     }
+}
+
+/// What a parsed command line resolved to: either a command in [`Command`]
+/// or the mounted `completions` subcommand.
+#[derive(Debug)]
+pub(crate) enum Parsed {
+    /// A normal command with its parsed global and subcommand arguments.
+    Command(Box<Cli>),
+    /// The `completions <shell>` subcommand with its parsed global flags.
+    Completions(GlobalArgs),
 }
 
 /// Flags accepted before or after any subcommand (STD-01 R4).
@@ -147,6 +152,18 @@ pub(crate) struct GlobalArgs {
 }
 
 impl GlobalArgs {
+    /// Enforce global-flag invariants clap cannot express across subcommand
+    /// boundaries (`--json entry list --format table`).
+    pub(crate) fn validate(&self) -> Result<(), clap::Error> {
+        if self.json && self.format.is_some_and(|format| format != Format::Json) {
+            return Err(Cli::command().error(
+                ErrorKind::ArgumentConflict,
+                "--json cannot be used with a --format other than json",
+            ));
+        }
+        Ok(())
+    }
+
     /// The output format the flags ask for, or `None` to defer to the
     /// environment and then `auto`.
     pub(crate) fn requested_format(&self) -> Option<Format> {

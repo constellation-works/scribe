@@ -802,4 +802,88 @@ fn completions_prints_a_script_for_each_shell_without_a_store() {
     assert!(!fx.root().exists(), "completions creates no store");
 }
 
+#[test]
+fn completions_enforces_the_json_and_format_conflict_and_allows_redundant_json() {
+    let fx = Fixture::new();
+    for conflicting in [
+        &["completions", "zsh", "--json", "--format", "table"][..],
+        &["completions", "bash", "--json", "--format", "auto"][..],
+        &["--json", "completions", "fish", "--format", "table"][..],
+    ] {
+        let out = fx.check(conflicting, Code(2));
+        assert!(out.stdout.is_empty(), "{conflicting:?}");
+        let stderr = text(&out.stderr);
+        assert!(
+            stderr.contains("--json cannot be used with a --format other than json"),
+            "{conflicting:?}: {stderr}"
+        );
+    }
+    let out = fx.check(
+        &["--format", "table", "completions", "zsh", "--json"],
+        Code(2),
+    );
+    assert!(out.stdout.is_empty());
+    let error = json(&out.stderr);
+    assert_eq!(error["code"], "usage_error");
+    assert!(
+        error["error"]
+            .as_str()
+            .unwrap()
+            .contains("--json cannot be used with a --format other than json"),
+        "{error}"
+    );
+    for allowed in [
+        &["completions", "zsh", "--json", "--format", "json"][..],
+        &["completions", "zsh", "--json"][..],
+    ] {
+        let out = fx.check(allowed, Success);
+        assert!(text(&out.stdout).contains("scribe"), "{allowed:?}");
+        assert!(out.stderr.is_empty(), "{allowed:?}: {}", text(&out.stderr));
+    }
+    assert!(!fx.root().exists(), "completions creates no store");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn completions_output_error_respects_json_and_format_selection() {
+    use std::fs::OpenOptions;
+    use std::process::Stdio;
+
+    let fx = Fixture::new();
+    let run_with_full_stdout = |args: &[&str], env_format: Option<&str>| {
+        let full = OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .expect("open /dev/full");
+        let mut cmd = fx.cmd(args);
+        if let Some(format) = env_format {
+            cmd.env("SCRIBE_FORMAT", format);
+        }
+        let child = support::ChildGuard::new(
+            cmd.stdout(Stdio::from(full))
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("spawn completions with /dev/full stdout"),
+        );
+        child.finish()
+    };
+
+    let out = run_with_full_stdout(&["completions", "zsh", "--json"], None);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let error = json(&out.stderr);
+    assert_eq!(error["code"], "output_error");
+    assert!(
+        error["error"]
+            .as_str()
+            .unwrap()
+            .contains("cannot write output"),
+        "{error}"
+    );
+
+    let out = run_with_full_stdout(&["completions", "zsh", "--format", "table"], Some("json"));
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let stderr = text(&out.stderr);
+    assert!(stderr.starts_with("error: cannot write output"), "{stderr}");
+}
+
 include!("cli/store_access.rs");
