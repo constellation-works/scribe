@@ -6,9 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use time::{Duration, OffsetDateTime};
 
-use crate::session::{
-    Cadence, LinkError, LinkType, SessionControl, SessionId, SessionLink, SessionRecord,
-};
+use crate::{Cadence, LinkError, LinkType, SessionControl, SessionId, SessionLink, SessionRecord};
 
 impl Cadence {
     /// The due rule the `Stop` hook applies after each reply: a session that

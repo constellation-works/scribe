@@ -24,13 +24,14 @@ mod view;
 use std::num::NonZeroU32;
 use time::OffsetDateTime;
 
-use crate::activity::{ActiveOutcome, SetActive};
 use crate::composition::{Context, execute};
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::error::CommandError;
 use crate::runtime::error::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
-use crate::{Author, AuthorName, Provider, Redactor, SessionId, SessionLink, Store, control};
+use crate::{Author, AuthorName, Provider, Redactor, SessionId, SessionLink, Store};
+use rule::activity::ActiveOutcome;
+use rule::control;
 
 pub use activity::{
     ActivateInput, ActivityWritten, DeactivateInput, SessionRef, parse_session_ref,
@@ -51,6 +52,10 @@ pub use rebuild::{
     REBUILD_COMMAND, RebuildApplied, RebuildApplyInput, RebuildBasis, RebuildCursor, RebuildError,
     RebuildFinishInput, RebuildFinished, RebuildInput, RebuildPrepareInput, RebuildPrepared,
     RebuildStatus,
+};
+pub(crate) use rule::activity::{SetActive, age_change, past_age};
+pub(crate) use rule::control::{
+    Change, Since, mark_due, mark_final, needs_cadence, switch_for_provider,
 };
 pub(crate) use rule::shell_word;
 pub use show::Shown;

@@ -8,10 +8,11 @@
 //! itself runs later from `scribe session pass`. It prints nothing.
 
 use super::reply::HookReply;
+use crate::SessionId;
 use crate::app::group::HookError;
+use crate::app::session;
 use crate::runtime::Ctx;
 use crate::runtime::audit::HookOutcome;
-use crate::{SessionId, control};
 
 /// The hook event this runs for.
 const EVENT: &str = "SessionEnd";
@@ -32,7 +33,7 @@ pub fn run<E>(ctx: &Ctx<'_, E>, session: &SessionId) -> Result<HookReply, HookEr
     let marked = on
         && ctx.store.write(|tx| {
             tx.sessions()
-                .change_control(|state| control::mark_final(state, session))
+                .change_control(|state| session::mark_final(state, session))
         })?;
     let outcomes = if marked {
         vec![HookOutcome {

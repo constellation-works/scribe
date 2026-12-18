@@ -6,8 +6,8 @@ use std::num::NonZeroUsize;
 
 use super::evidence::{Discovery, Dossier, WORD_BUDGET, word_end};
 use super::index::Index;
+use crate::app::search::{self, Corpus, SearchQuery};
 use crate::app::tag::ConfigReads;
-use crate::search::{self, Corpus, SearchQuery};
 use crate::{CommandError, Project, Snapshot};
 
 const ROUTE_LIMIT: usize = 20;

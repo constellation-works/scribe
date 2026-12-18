@@ -11,9 +11,9 @@ use super::Error;
 use super::verb::MemoryVerbs;
 use crate::WriteRefusal;
 use crate::app::tag::ConfigReads;
-use crate::memory::Stem;
 use crate::models::MemoryContext;
 use crate::runtime::{Ctx, PortError};
+use crate::store::Stem;
 
 pub use super::verb::{
     ProfileInputs, REFRESH_SESSIONS, REFRESH_SUMMARY_CHARS, REFRESH_VERBATIM_CHARS,
@@ -53,7 +53,7 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
     let config = ctx.store.read().tags().config()?;
     let item_ctx = |stem: &Stem, date: Date, title: &str| MemoryContext {
         stem: stem.to_string(),
-        date: crate::record::nullable_date::format(date),
+        date: scribe_store::record::nullable_date::format(date),
         title: title.to_owned(),
     };
     let session_ids = inputs
@@ -86,7 +86,7 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
             .iter()
             .map(|item| PassedItem {
                 stem: item.stem.to_string(),
-                date: crate::record::nullable_date::format(item.date),
+                date: scribe_store::record::nullable_date::format(item.date),
                 title: item.title.clone(),
                 outcome: item.closed.as_ref().map(|closed| closed.outcome),
             })
@@ -100,7 +100,7 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedRefresh, Error<
         user_noun: config.user.noun().to_owned(),
         instructions: config
             .instructions
-            .get(crate::voice::ModelUse::Profile)
+            .get(crate::config::voice::ModelUse::Profile)
             .map(|text| config.user.fill(text)),
     };
     Ok(PreparedRefresh {
@@ -154,7 +154,7 @@ pub fn apply<E: PortError>(
     let config = ctx.store.read().tags().config()?;
     let redactor = ctx.redaction.redactor(&config).map_err(Error::Port)?;
     let now = ctx.clock.now();
-    let guard = crate::memory::Guard::new(
+    let guard = super::rule::Guard::new(
         ctx.locale.user_names(&config, None),
         ctx.locale.local_offset(now),
     );
@@ -229,8 +229,8 @@ fn retry_correction(err: &crate::Error) -> Option<(&'static str, String)> {
         ),
         WriteRefusal::ProfileMilestone => format!(
             "Your previous answer was refused (profile_milestone): every milestone must have a valid YYYY-MM-DD date within bounds, a non-empty title (<= {} chars), non-empty text (<= {} chars), and any non-null `now` must match a stem in passed_now.",
-            crate::memory::TITLE_CHARS,
-            crate::memory::TEXT_CHARS,
+            crate::store::TITLE_CHARS,
+            crate::store::TEXT_CHARS,
         ),
         WriteRefusal::GroupNotFound
         | WriteRefusal::GroupMembership

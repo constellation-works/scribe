@@ -9,16 +9,17 @@ pub(super) mod close;
 
 use time::OffsetDateTime;
 
-use super::rule::{check_additions, check_join, check_new_group, check_project_slug};
-use crate::group::{
-    Added, GroupAdded, GroupAddition, GroupCloser, GroupConsent, JoinGroup, NewGroup, OpenedGroup,
-    SeatHold, SeatStart, automatic_seat,
+use super::rule::{
+    Added, GroupAdded, GroupAddition, GroupCloser, GroupConsent, JoinGroup, OpenedGroup, SeatStart,
+    automatic_seat,
 };
-use crate::instruction::ClaudeGroupTurns;
-use crate::message::NewMessage;
+use super::rule::{check_additions, check_join, check_new_group, check_project_slug};
+use crate::app::entry::ClaudeGroupTurns;
 use crate::repository::{GroupRows, RowError};
 use crate::runtime::resolve::refuse_forgotten;
+use crate::store::NewMessage;
 use crate::store::refusal;
+use crate::store::{NewGroup, SeatHold};
 use crate::{
     ClaudeCapturePosition, ClaudeGroupCapture, Project, Redactor, Result, SessionId, Store,
     WriteRefusal,

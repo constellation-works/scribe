@@ -1,11 +1,12 @@
 //! `scribe entry retire` (ORB-27707 step 3d).
 
 use super::instruction::{self as instruction_check, Instruction};
+use super::rule::instruction::{Act, Target};
 use super::verb::EntryVerbs;
 use super::written::{EntryWritten, written};
 use crate::AuthorName;
+use crate::app::tag::check_agent_author;
 use crate::app::tag::redactor;
-use crate::instruction::{Act, Target};
 use crate::runtime::error::WriteError;
 use crate::runtime::{Ctx, PortError};
 
@@ -26,7 +27,7 @@ pub fn retire<E: PortError>(
     instruction: &Instruction<'_>,
 ) -> Result<EntryWritten, WriteError<E>> {
     instruction_check::note(ctx, instruction);
-    crate::check_agent_author(&author)?;
+    check_agent_author(&author)?;
     crate::check_reason(reason)?;
     let target = ctx.store.resolve_entry(id)?;
     let instructed = instruction_check::check(

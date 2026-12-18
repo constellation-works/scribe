@@ -469,30 +469,18 @@ if os.path.isdir(apps_dir):
         if os.path.isdir(full) and entry not in app_rank:
             app_hits.append(f"{CORE}/app/{entry}: app {entry} has no place in the app order")
 
+
+# Called after the shared resolver is defined in section 3b.
+def check_app_imports(facades):
     for fp in iter_rs_files(apps_dir):
         rel = os.path.relpath(fp, apps_dir)
         parts = rel.split(os.sep)
         if len(parts) < 2 or parts[0] not in app_rank:
             continue
         src = parts[0]
-        mod_parts = file_mod_parts(CORE, fp)
-        scanned = read_scanned(fp, mod_parts)
-        refs = []
-        for stmt in scanned.use_stmts:
-            if stmt.is_test_only:
-                continue
-            for segs, _alias in stmt.paths_keep_self:
-                res = lex.resolve_path(segs, stmt.mod_path)
-                if res:
-                    refs.append((res, stmt.line))
-        for ip in scanned.inline_paths:
-            if ip.is_test_only:
-                continue
-            res = lex.resolve_path(ip.segments, ip.mod_path)
-            if res:
-                refs.append((res, ip.line))
+        refs, _ = extract_resolved_refs(fp, CORE, facades.aliases, facades, keep_self=True)
         seen_app_refs = set()
-        for res, line in refs:
+        for _, res, line in refs:
             if len(res) < 2 or res[0] != "app":
                 continue
             target = res[1]
@@ -512,7 +500,7 @@ if os.path.isdir(apps_dir):
                     app_hits.append(
                         f"{fp}:{line}: {src} imports {target}, which is not lower in the app order"
                     )
-            if len(rest) >= 2 and re.match(r"^[a-z_]", rest[0]):
+            if rest == ["rule"] or (len(rest) >= 2 and re.match(r"^[a-z_]", rest[0])):
                 rest_s = "::" + "::".join(rest)
                 key = ("reach", line, target, rest_s)
                 if key not in seen_app_refs:
@@ -521,11 +509,6 @@ if os.path.isdir(apps_dir):
                         f"{fp}:{line}: {src} reaches into {target}{rest_s}: import what its mod.rs exports"
                     )
 
-if app_hits:
-    print("\n".join(app_hits), file=sys.stderr)
-    err(
-        "scribe-core's app order: an app imports only lower apps, through their mod.rs (ARCHITECTURE.md)"
-    )
 
 # cases/ is retired.
 ban_crate(
@@ -834,8 +817,7 @@ def resolve_to_crate(segs, mod_parts, aliases, facades=None):
     res = lex.resolve_path(segs, mod_parts)
     if res is None:
         return []
-    if res and res[0] in aliases:
-        return [aliases[res[0]] + res[1:]]
+    res = expand_alias(res, aliases)
     if res and facades is not None and res[0] in facades.table:
         return facades.expand(res)
     return [res]
@@ -1031,14 +1013,15 @@ class RootFacades:
         return self.locate(res + tail, depth + 1)[1]
 
 
-def extract_resolved_refs(fp, src_dir, aliases, facades=None):
+def extract_resolved_refs(fp, src_dir, aliases, facades=None, *, keep_self=False):
     mod_parts = file_mod_parts(src_dir, fp)
     scanned = read_scanned(fp, mod_parts)
     refs = []
     for stmt in scanned.use_stmts:
         if stmt.is_test_only:
             continue
-        for segs, _binding in stmt.paths:
+        paths = stmt.paths_keep_self if keep_self else stmt.paths
+        for segs, _binding in paths:
             for res in resolve_to_crate(segs, stmt.mod_path, aliases, facades):
                 refs.append((list(stmt.mod_path), res, stmt.line))
     for ip in scanned.inline_paths:
@@ -1047,6 +1030,31 @@ def extract_resolved_refs(fp, src_dir, aliases, facades=None):
         for res in resolve_to_crate(ip.segments, ip.mod_path, aliases, facades):
             refs.append((list(ip.mod_path), res, ip.line))
     return refs, scanned
+
+
+class AppFacades(RootFacades):
+    """A whole compatibility module also exposes its app internals to the importer."""
+
+    def expand(self, res, depth=0):
+        if len(res) == 1 or res[1] in ("self", "*"):
+            named, globs = self.table[res[0]]
+            paths = [target for target in named.values() if target]
+            paths.extend(glob + ["*"] for glob in globs if glob)
+            return paths
+        return super().expand(res, depth)
+
+
+# Include aliases of facade items (e.g. pub use proposal::close_retired_tag_candidates).
+app_facades = AppFacades(CORE, {})
+app_facades.aliases = collect_root_aliases(
+    CORE, list_units(CORE, is_crate_root=True) | set(app_facades.table)
+)
+check_app_imports(app_facades)
+if app_hits:
+    print("\n".join(app_hits), file=sys.stderr)
+    err(
+        "scribe-core's app order: an app imports only lower apps, through their mod.rs (ARCHITECTURE.md)"
+    )
 
 
 def resolve_impl_target(imp, scanned, file_mod, aliases, facades=None):

@@ -16,15 +16,16 @@
 //! running as Daniel can write a transcript file, and the word lists do not
 //! understand meaning.
 
+use scribe_store::digest::prompt_sha256;
+use scribe_tools::{marker, origin};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
 use time::OffsetDateTime;
 
-use crate::capture;
+use crate::SessionId;
 use crate::entry::Speaker;
 use crate::error::{Error, WriteRefusal};
-use crate::session::SessionId;
 use crate::store::ClaudeSeen;
 use crate::transcript::{self, Message};
 use crate::verbatim;
@@ -264,7 +265,7 @@ impl ClaudeGroupTurns {
         let mut turns = Vec::new();
         let mut seen = Vec::new();
         for message in self.messages {
-            let id = capture::prompt_sha256(&message.uuid);
+            let id = prompt_sha256(&message.uuid);
             let previous = lookup(&id)?;
             let permitted = previous.permitted.or(self.claims.remove(&message.uuid));
             let current = ClaudeSeen {
@@ -276,7 +277,7 @@ impl ClaudeGroupTurns {
             }
             if !previous.message
                 && let Some(typed) = verified_turn(&message, permitted == Some(true))
-                && let Some(turn) = crate::message::typed_turn(&self.session, &message, &typed.own)
+                && let Some(turn) = super::message::typed_turn(&self.session, &message, &typed.own)
             {
                 turns.push(turn);
             }
@@ -284,7 +285,7 @@ impl ClaudeGroupTurns {
         // A refused typed form is no turn, but its first copy has been seen:
         // a later copy with the same uuid stays refused, as a full replay does.
         for uuid in self.refused {
-            let id = capture::prompt_sha256(&uuid);
+            let id = prompt_sha256(&uuid);
             let previous = lookup(&id)?;
             let current = ClaudeSeen {
                 permitted: previous.permitted.or(self.claims.remove(&uuid)),
@@ -295,7 +296,7 @@ impl ClaudeGroupTurns {
             }
         }
         for (uuid, permitted) in self.claims {
-            let id = capture::prompt_sha256(&uuid);
+            let id = prompt_sha256(&uuid);
             let mut previous = lookup(&id)?;
             if previous.permitted.is_none() {
                 previous.permitted = Some(permitted);
@@ -309,7 +310,7 @@ impl ClaudeGroupTurns {
 /// A batch of Claude typed turns resolved against the origin claims already stored.
 pub struct ResolvedClaudeTurns {
     /// The typed turns to store.
-    pub turns: Vec<crate::message::NewMessage>,
+    pub turns: Vec<crate::store::NewMessage>,
     /// The ids whose first claim this batch settled, with what was seen.
     pub seen: Vec<(String, ClaudeSeen)>,
 }
@@ -463,7 +464,7 @@ pub fn check(spoken: &[Spoken], request: &Request<'_>) -> Result<Instructed, Err
         message: turn.message.uuid.clone(),
         at: turn.message.at,
         quote: request.quote.to_owned(),
-        prompt_sha256: capture::prompt_sha256(&text),
+        prompt_sha256: prompt_sha256(&text),
         line: quote_line(&text, request.quote),
     })
 }
@@ -566,7 +567,7 @@ fn has_phrase(tokens: &[String], phrase: &str) -> bool {
 /// pasted text kept as his, lines joined by `\n`.
 #[must_use]
 pub fn own_words(text: &str) -> String {
-    capture::plain_lines(text)
+    marker::plain_lines(text)
         .into_iter()
         .map(|(_, line)| line)
         .collect::<Vec<_>>()
@@ -580,11 +581,11 @@ pub fn own_words(text: &str) -> String {
 #[must_use]
 pub fn own_word_segments(text: &str) -> Vec<String> {
     let paste_only: std::collections::HashSet<u32> =
-        capture::paste_tag_only_lines(text).into_iter().collect();
+        marker::paste_tag_only_lines(text).into_iter().collect();
     let mut segments = Vec::new();
     let mut current = String::new();
     let mut prev_line: Option<u32> = None;
-    for (line_no, line) in capture::plain_lines(text) {
+    for (line_no, line) in marker::plain_lines(text) {
         let continues = prev_line.is_some_and(|prev| {
             let next = prev.saturating_add(1);
             line_no == next || (next..line_no).all(|skipped| paste_only.contains(&skipped))
@@ -623,7 +624,7 @@ pub fn claude_session_conversation_raw_typed(bytes: &[u8], session: &SessionId) 
 
 /// Verified Claude turns with the same text selection as the session pass.
 #[must_use]
-pub fn claude_group_turns(bytes: &[u8], session: &SessionId) -> Vec<crate::message::NewMessage> {
+pub fn claude_group_turns(bytes: &[u8], session: &SessionId) -> Vec<crate::store::NewMessage> {
     // The session record keeps his pasted blocks apart, as the session pass does.
     read_claude_turns(
         &claude_session_lines(bytes, session),
@@ -632,7 +633,7 @@ pub fn claude_group_turns(bytes: &[u8], session: &SessionId) -> Vec<crate::messa
     )
     .into_iter()
     .filter(|turn| turn.entrypoint.is_none() || turn.interactive)
-    .filter_map(|turn| crate::message::typed_turn(session, &turn.message, turn.typed.as_deref()?))
+    .filter_map(|turn| super::message::typed_turn(session, &turn.message, turn.typed.as_deref()?))
     .collect()
 }
 
@@ -657,7 +658,7 @@ fn claude_session_lines(bytes: &[u8], session: &SessionId) -> Vec<u8> {
 /// A Claude Code transcript as the check reads it: the conversation
 /// ([`transcript::parse`]), each user turn marked as Daniel's when
 /// [`transcript::user_turn`] keeps it and §4.1's origin guard
-/// ([`capture::OriginClaims`]) passes its line's origin fields and
+/// ([`origin::OriginClaims`]) passes its line's origin fields and
 /// text, and each message's `entrypoint` checked against
 /// [`INTERACTIVE_ENTRYPOINTS`]. A replayed line keeps its first copy's
 /// fields, as the conversation keeps its first copy.
@@ -710,7 +711,7 @@ fn verified_turn(message: &Message, permitted: bool) -> Option<transcript::UserT
     let text = message.text();
     // The guard reads his words: a slash command's args, not its harness tags.
     let checked = transcript::slash_command_args(&text).unwrap_or(&text);
-    (permitted && !capture::agent_originated(&[], checked)).then_some(turn)
+    (permitted && !origin::agent_originated(&[], checked)).then_some(turn)
 }
 
 fn claude_claims(bytes: &[u8]) -> BTreeMap<String, Claims> {

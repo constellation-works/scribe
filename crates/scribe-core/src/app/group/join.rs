@@ -1,10 +1,10 @@
 //! `scribe group join` (ORB-27707 step 3c): seat the calling session in a
 //! group under its own author name.
 
+use super::rule::{JoinGroup, automatic_seat};
 use super::verb::GroupVerbs;
 use super::{Error as GroupError, earlier_turns, ended, redactor};
 use crate::app::session::{self, ClearedPredecessor};
-use crate::group::{JoinGroup, automatic_seat};
 use crate::runtime::{Ctx, PortError};
 use crate::{AuthorName, Label, Provider, SessionId};
 

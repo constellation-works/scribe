@@ -1,8 +1,8 @@
 //! `scribe mark list`: the markers scribe wrote no entry for. Read-only: no
 //! lock, no audit, no write.
 
-use crate::annotation::MarkRecord;
 use crate::runtime::{Ctx, PortError, resolve};
+use crate::store::MarkRecord;
 use crate::{Provider, Result, SessionId};
 
 /// `mark list`: the markers scribe wrote no entry for (pending, given up

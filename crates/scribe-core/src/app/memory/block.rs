@@ -5,8 +5,8 @@
 use std::path::Path;
 use time::Date;
 
+use super::rule as memory;
 use crate::MemoryView;
-use crate::memory;
 
 /// The warnings a read of `view` from the store at `root` carries.
 #[must_use]

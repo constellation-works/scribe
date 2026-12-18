@@ -3,20 +3,19 @@
 //! [`ControlState`] in memory ([`switch`], [`mark_due`], [`mark_final`],
 //! [`settle`]); the store persists the result under its lock and the hook
 //! words the reply. The domain's `control` recognises the line
-//! ([`crate::control::parse`]).
+//! ([`scribe_tools::marker::control::parse`]).
 //!
 //! Every session starts off. Restoring a handoff can leave an off switch
 //! holding a pending link. Only an on switch schedules a pass.
 
+use scribe_tools::marker::control::Switch;
 use std::collections::{BTreeMap, BTreeSet};
 use time::OffsetDateTime;
 
 use super::activity::CatalogedBy;
-use crate::control::Switch;
-use crate::record::Author;
-use crate::session::{
-    Cadence, ControlState, LinkError, SessionControl, SessionId, SessionLink, check_link,
-};
+use super::session::check_link;
+use crate::Author;
+use crate::{Cadence, ControlState, LinkError, SessionControl, SessionId, SessionLink};
 
 /// What [`switch`] did.
 #[derive(Clone, Debug, PartialEq, Eq)]

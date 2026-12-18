@@ -1,11 +1,12 @@
 //! Link an existing entry to its replacement.
 
 use super::Outcome;
+use crate::app::entry::{Act, Target};
 use crate::app::entry::{
     Instruction, check_instruction, note_instruction, required_message, resolve_entry, written,
 };
+use crate::app::tag::check_agent_author;
 use crate::app::tag::redactor;
-use crate::instruction::{Act, Target};
 use crate::runtime::error::WriteError;
 use crate::runtime::{Ctx, PortError};
 use crate::store::refusal;
@@ -20,8 +21,8 @@ pub(super) fn supersede<E: PortError>(
     instruction: &Instruction<'_>,
 ) -> Result<Outcome, WriteError<E>> {
     note_instruction(ctx, instruction);
-    crate::check_agent_author(&author)?;
-    crate::check_reason(reason)?;
+    check_agent_author(&author)?;
+    crate::app::entry::check_reason(reason)?;
     let older = resolve_entry(ctx.store, id)?;
     let newer = resolve_entry(ctx.store, by)?;
     let instructed = check_instruction(

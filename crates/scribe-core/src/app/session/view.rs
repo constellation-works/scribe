@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 
-use crate::record::Listing;
-use crate::session::{self as session_mod, Child};
+use super::rule::session::{self as session_mod, Child};
+use crate::Listing;
 use crate::store::SessionRow;
 use crate::{ControlState, Result, SessionFilter, SessionId, SessionRecord, Skipped, Snapshot};
 
@@ -34,7 +34,7 @@ pub struct SessionList {
     /// When each forgotten session was forgotten.
     pub forgotten: BTreeMap<SessionId, time::OffsetDateTime>,
     /// Each session's latest failed pass: its code and time.
-    pub pass_failures: BTreeMap<SessionId, session_mod::PassFailure>,
+    pub pass_failures: BTreeMap<SessionId, crate::PassFailure>,
 }
 
 /// One session record with its switch.
@@ -43,7 +43,7 @@ pub struct SessionView {
     /// The record.
     pub record: SessionRecord,
     /// Its switch in `control.json`, if it has one.
-    pub control: Option<crate::session::SessionControl>,
+    pub control: Option<crate::SessionControl>,
     /// The sessions that link to it, derived from their records.
     pub children: Vec<Child>,
     /// The titles of the sessions its links point at that have a record.
@@ -53,7 +53,7 @@ pub struct SessionView {
     /// When `#scribe forget` erased it, if it did.
     pub forgotten: Option<time::OffsetDateTime>,
     /// Its latest failed pass, if any.
-    pub pass_failure: Option<session_mod::PassFailure>,
+    pub pass_failure: Option<crate::PassFailure>,
 }
 
 /// Session records matching `filter`, oldest first, with the on/off state

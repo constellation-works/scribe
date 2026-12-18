@@ -6,9 +6,10 @@
 use std::path::PathBuf;
 use time::OffsetDateTime;
 
+use super::rule::instruction;
 use crate::runtime::error::WriteError;
 use crate::runtime::{Ctx, PortError, TranscriptState, Unreadable};
-use crate::{Provider, Related, RelatedKind, SessionId, WriteRefusal, instruction};
+use crate::{Provider, Related, RelatedKind, SessionId, WriteRefusal};
 
 /// A user's typed turns in one session: each turn's time and words.
 pub type TypedTurns = Vec<(OffsetDateTime, String)>;
@@ -137,7 +138,7 @@ pub(crate) fn self_refresh<E: PortError>(
     ctx: &Ctx<'_, E>,
     provider: Provider,
     related: &[Related],
-    mode: Option<crate::handoff::Mode>,
+    mode: Option<scribe_store::handoff::Mode>,
     current: Option<&str>,
 ) -> Result<(), WriteError<E>> {
     let refuse = |kind, message: &str| -> WriteError<E> { refusal(kind, message.to_owned()) };

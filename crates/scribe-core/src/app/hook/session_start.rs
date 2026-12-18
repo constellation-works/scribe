@@ -13,9 +13,9 @@ use super::continuation;
 use super::reply::HookReply;
 use crate::app::brief;
 use crate::app::group;
+use crate::app::group::SeatStart;
 use crate::app::session::{self, ClearedPredecessor};
 use crate::app::tag::ConfigReads;
-use crate::group::SeatStart;
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::{Ctx, PortError, TranscriptState};
 use crate::{ProposalState, Provider, SessionFilter, SessionId, TagName};
@@ -119,8 +119,7 @@ pub fn run<E: PortError>(ctx: &Ctx<'_, E>, input: &SessionStartInput<'_>) -> Hoo
         ..crate::EntryFilter::default()
     }) {
         Ok(listed) => {
-            let count =
-                crate::brief::open_items(&listed.listing.items, None, &Default::default()).len();
+            let count = brief::open_items(&listed.listing.items, None, &Default::default()).len();
             (count > 0).then(|| {
                 format!(
                     "scribe: {count} open {} for you",
@@ -616,7 +615,7 @@ fn recent(now: OffsetDateTime, updated: OffsetDateTime) -> bool {
 }
 
 /// The stuck-entries line, or `None` when there are none.
-/// Active action entries older than [`crate::action::STUCK_AFTER`] at
+/// Active action entries older than [`crate::app::entry::STUCK_AFTER`] at
 /// `now` with no pickup, counted per tag. Reads only.
 fn stuck_actions(
     read: &crate::Snapshot<'_>,
@@ -627,7 +626,7 @@ fn stuck_actions(
     }
     let config = read.tags().config()?;
     let (entries, _) = read.entries().all()?;
-    Ok(crate::action::stuck(
+    Ok(crate::app::entry::stuck(
         &entries,
         &config.tags,
         &read.pickups().all()?,
@@ -640,7 +639,7 @@ fn stuck_line(counts: &BTreeMap<TagName, usize>) -> Option<String> {
     if total == 0 {
         return None;
     }
-    let hours = crate::action::STUCK_AFTER.whole_hours();
+    let hours = crate::app::entry::STUCK_AFTER.whole_hours();
     let age = if hours == 1 {
         String::from("1 hour")
     } else {

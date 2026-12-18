@@ -45,8 +45,8 @@ use crate::app::proposal::candidate;
 use crate::models::{
     LinkedRecord, PassMessage, PreviousRecord, SegmentHeading, SessionAnswer, SessionWindowInput,
 };
-use crate::record::{Label, Project};
-use crate::session::{
+use crate::{Label, Project};
+use crate::{
     Segment, SegmentOrigin, SegmentState, SessionId, SessionLink, SessionRecord, SessionStatus,
 };
 
@@ -122,7 +122,7 @@ pub struct RequestInput<'a> {
     /// Whether this window closes the session.
     pub final_pass: bool,
     /// The user's name and `[instructions] session`.
-    pub voice: crate::voice::Voice,
+    pub voice: crate::config::voice::Voice,
 }
 
 /// The latest records of the sessions `links` point at, as pass context,

@@ -12,8 +12,8 @@ use super::rule::{
 };
 use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
+use crate::app::tag::patch;
 use crate::entry::{AgentEntry, Cite, DECISION_TAG, EntryPatch, OPEN_ITEM_TAG};
-use crate::record::patch;
 use crate::runtime::resolve::refuse_forgotten;
 use crate::store::refusal;
 use crate::{
@@ -84,7 +84,7 @@ pub trait EntryVerbs {
         &self,
         id: &str,
         reason: &str,
-        instruction: Option<&crate::instruction::Instructed>,
+        instruction: Option<&super::rule::instruction::Instructed>,
         author: AuthorName,
         now: OffsetDateTime,
         redactor: &Redactor,
@@ -93,7 +93,7 @@ pub trait EntryVerbs {
     /// Forget an entry for good on Daniel's checked `instruction`
     /// (docs/design/0-scribe/2_design.md §12.4): its text and evidence are
     /// blanked with every proposal quote, candidate quote and reason about it
-    /// ([`crate::consistency::forget`]). The entry keeps its id, tag, dates
+    /// ([`super::rule::forget`]). The entry keeps its id, tag, dates
     /// and author, records the agent in `updated_by` and the instruction's
     /// session and message ids in `removal_instruction`, apart from any
     /// approval's `instruction`, but not its quote, which may repeat the words
@@ -103,7 +103,7 @@ pub trait EntryVerbs {
     fn forget_entry(
         &self,
         id: &str,
-        instruction: &crate::instruction::Instructed,
+        instruction: &super::rule::instruction::Instructed,
         author: AuthorName,
         now: OffsetDateTime,
     ) -> Result<(Entry, bool)>;
@@ -189,7 +189,7 @@ impl EntryVerbs for Store {
             check_spoken_tag(&def)?;
             check_spoken_quote(quote)?;
         } else if def.name.as_str() != DECISION_TAG
-            && (def.name.as_str() != crate::handoff::HANDOFF_TAG || quote.is_some())
+            && (def.name.as_str() != crate::HANDOFF_TAG || quote.is_some())
         {
             check_quote(&def, quote)?;
         }
@@ -282,7 +282,7 @@ impl EntryVerbs for Store {
                 ));
             }
         } else {
-            if tag.name.as_str() == crate::handoff::HANDOFF_TAG && draft.quote.is_none() {
+            if tag.name.as_str() == crate::HANDOFF_TAG && draft.quote.is_none() {
                 if !draft.self_refresh_verified {
                     return Err(refusal(
                         WriteRefusal::QuoteRequired,
@@ -293,7 +293,7 @@ impl EntryVerbs for Store {
                 check_quote(tag, draft.quote.as_deref())?;
             }
             check_handoff_related(&tag.name, &draft.related)?;
-            if tag.name.as_str() == crate::handoff::HANDOFF_TAG
+            if tag.name.as_str() == crate::HANDOFF_TAG
                 && let Some(id) = draft_session(&draft.related)
                 && let Ok(id) = id.parse::<crate::SessionId>()
             {
@@ -305,7 +305,7 @@ impl EntryVerbs for Store {
                 refuse_forgotten(self, &resolved)?;
             }
         }
-        if draft.handoff_mode.is_some() && tag.name.as_str() != crate::handoff::HANDOFF_TAG {
+        if draft.handoff_mode.is_some() && tag.name.as_str() != crate::HANDOFF_TAG {
             return Err(refusal(WriteRefusal::InvalidText, "--mode applies only to handoffs"));
         }
         check_evidence(tag, draft.evidence.as_deref())?;
@@ -386,7 +386,7 @@ impl EntryVerbs for Store {
         }
         if !entry.tag.is_decision_or_item()
             && let Some(cover) =
-                crate::pass::covering_entry(&entries, &entry.content, &entry.tag, &entry.project)
+                crate::claim::covering_entry(&entries, &entry.content, &entry.tag, &entry.project)
         {
             return Err(refusal(
                 WriteRefusal::AlreadyCovered,
@@ -395,7 +395,7 @@ impl EntryVerbs for Store {
         }
         // Follow only recorded continuation edges, never caller-chosen seat labels.
         // Include pending links for sessions whose first catalog pass has not run.
-        let ancestors = if entry.tag.as_str() == crate::handoff::HANDOFF_TAG {
+        let ancestors = if entry.tag.as_str() == crate::HANDOFF_TAG {
             let loaded = tx.sessions().loaded()?;
             let mut ancestors = std::collections::BTreeSet::new();
             let mut pending = entry.session_ids();
@@ -421,7 +421,7 @@ impl EntryVerbs for Store {
         tx.entries().put(&entry, true)?;
         for mut older in entries.into_iter().filter(|older| {
             older.status == EntryStatus::Active
-                && older.tag.as_str() == crate::handoff::HANDOFF_TAG
+                && older.tag.as_str() == crate::HANDOFF_TAG
                 && older.project == entry.project
                 && matches!(older.session_ids().as_slice(), [id] if ancestors.contains(id))
         }) {
@@ -518,7 +518,7 @@ impl EntryVerbs for Store {
         &self,
         id: &str,
         reason: &str,
-        instruction: Option<&crate::instruction::Instructed>,
+        instruction: Option<&super::rule::instruction::Instructed>,
         author: AuthorName,
         now: OffsetDateTime,
         redactor: &Redactor,
@@ -566,7 +566,7 @@ impl EntryVerbs for Store {
     fn forget_entry(
         &self,
         id: &str,
-        instruction: &crate::instruction::Instructed,
+        instruction: &super::rule::instruction::Instructed,
         author: AuthorName,
         now: OffsetDateTime,
     ) -> Result<(Entry, bool)> {
@@ -580,11 +580,9 @@ impl EntryVerbs for Store {
             let mut proposals = tx.proposals().all()?;
             let (mut entries, _) = tx.entries().all()?;
             let before = proposals.clone();
-            let forgotten =
-                crate::consistency::forget(&target.id, &mut proposals, &mut entries, now);
+            let forgotten = super::rule::forget(&target.id, &mut proposals, &mut entries, now);
             let entry = entries.into_iter().find(|entry| entry.id == target.id);
-            let (crate::consistency::Settled::Forgotten(_), Some(mut entry)) = (forgotten, entry)
-            else {
+            let (super::Settled::Forgotten(_), Some(mut entry)) = (forgotten, entry) else {
                 // Resolved above and not forgotten, but not in the listing: a
                 // file that does not parse is never rewritten.
                 return Err(refusal(

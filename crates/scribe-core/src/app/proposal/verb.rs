@@ -6,14 +6,13 @@ use std::num::NonZeroU64;
 use time::OffsetDateTime;
 
 use super::rule::proposal::{CandidateEntry, is_approved_candidate};
+use super::rule::{self, CoveredCandidate, Draft, Reapplied, ReapplyReport, Settle};
+use crate::app::entry::Settled;
 use crate::app::entry::{required_message, required_reason};
 use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
-use crate::consistency::{
-    self, CoveredCandidate, Draft, Reapplied, ReapplyReport, Settle, Settled,
-};
+use crate::claim::covering_claim;
 use crate::entry::Cite;
-use crate::pass::covering_claim;
 use crate::store::refusal;
 use crate::{
     Author, AuthorKind, AuthorName, EntryId, EntryStatus, Error, Proposal, ProposalId,
@@ -44,7 +43,7 @@ pub struct ProposalChangeInput<'i> {
     /// A replacement reason, when supplied.
     pub reason: Option<&'i str>,
     /// The user's checked instruction, when supplied.
-    pub instruction: Option<&'i crate::instruction::Instructed>,
+    pub instruction: Option<&'i crate::app::entry::Instructed>,
     /// The acting agent.
     pub author: AuthorName,
 }
@@ -76,7 +75,7 @@ pub trait ProposalVerbs {
     ) -> Result<(Proposal, bool)>;
 
     /// Apply one settling instruction typed in the turn `cite`, under the
-    /// store lock ([`consistency::settle`]). `proposals.json` is written
+    /// store lock ([`rule::settle`]). `proposals.json` is written
     /// first and then the entry, so a crash between them leaves an approved
     /// proposal the next scan re-applies; only what changed is written.
     fn settle(&self, action: &Settle, cite: &Cite, now: time::OffsetDateTime) -> Result<Settled>;
@@ -84,7 +83,7 @@ pub trait ProposalVerbs {
     /// Open one proposal per draft, under the store lock: a draft whose
     /// pair (or stale entry) already has a proposal in any state, or whose
     /// entries are no longer all `active`, is skipped
-    /// ([`consistency::is_settled_or_gone`], checked again here because a
+    /// ([`rule::is_settled_or_gone`], checked again here because a
     /// settle may have run since the drafts were made). The rest are
     /// numbered `p-<n>` past the highest id, their free text masked by
     /// `redactor`, and `proposals.json` is replaced whole. Returns the
@@ -97,7 +96,7 @@ pub trait ProposalVerbs {
     ) -> Result<Vec<Proposal>>;
 
     /// Re-apply, under the store lock, every approved proposal whose older
-    /// entry is still `active` ([`consistency::reapply`]), and create any
+    /// entry is still `active` ([`rule::reapply`]), and create any
     /// missing entry from an approved candidate. An approval
     /// writes `proposals.json` and then the entry, and this repairs a crash
     /// between the two. Writes only the entries it changes. An approved
@@ -318,7 +317,7 @@ impl ProposalVerbs for Store {
                     proposal.updated_by = Some(Author::agent(author.clone()));
                 }
                 proposal.settled_author = Some(Author::agent(author.clone()));
-                crate::consistency::apply_approval(proposal, &mut older, now);
+                rule::apply_approval(proposal, &mut older, now);
                 changed_entry = Some(older);
             } else if reason_changed {
                 proposal.updated_by = Some(Author::agent(author.clone()));
@@ -400,7 +399,7 @@ impl ProposalVerbs for Store {
             let (mut entries, _) = tx.entries().all()?;
             let before_proposals = proposals.clone();
             let before_entries = entries.clone();
-            let mut settled = consistency::settle(action, &mut proposals, &mut entries, cite, now);
+            let mut settled = rule::settle(action, &mut proposals, &mut entries, cite, now);
             if let (Settle::Forget(id) | Settle::ForgetEntryDotted(_, id), Settled::Forgotten(_)) =
                 (action, &settled)
                 && let Some(entry) = before_entries.iter().find(|entry| &entry.id == id)
@@ -469,7 +468,7 @@ impl ProposalVerbs for Store {
                 .unwrap_or(0);
             let mut opened = Vec::new();
             for draft in drafts {
-                if consistency::is_settled_or_gone(&draft, &proposals, &entries) {
+                if rule::is_settled_or_gone(&draft, &proposals, &entries) {
                     continue;
                 }
                 next = next.saturating_add(1);
@@ -496,13 +495,13 @@ impl ProposalVerbs for Store {
         let proposals = self.read().proposals().all()?;
         let (entries, _) = self.read().entries().all()?;
         let mut probe = entries;
-        if consistency::reapply(&proposals, &mut probe, now).is_empty() {
+        if rule::reapply(&proposals, &mut probe, now).is_empty() {
             return Ok(report);
         }
         self.write(|tx| {
             let proposals = tx.proposals().all()?;
             let (mut entries, _) = tx.entries().all()?;
-            let done = consistency::reapply(&proposals, &mut entries, now);
+            let done = rule::reapply(&proposals, &mut entries, now);
             for change in &done {
                 if let Some(entry) = entries.iter().find(|entry| entry.id == change.entry) {
                     tx.entries().put(entry, false)?;
@@ -519,14 +518,13 @@ impl ProposalVerbs for Store {
         }
         let config = self.read().tags().config()?;
         let mut probe = self.read().proposals().all()?;
-        if crate::proposal::close_retired_tag_candidates(&mut probe, &config.tags, now).is_empty() {
+        if super::close_retired_tag_candidates(&mut probe, &config.tags, now).is_empty() {
             return Ok(Vec::new());
         }
         self.write(|tx| {
             let config = tx.tags().config()?;
             let mut proposals = tx.proposals().all()?;
-            let closed =
-                crate::proposal::close_retired_tag_candidates(&mut proposals, &config.tags, now);
+            let closed = super::close_retired_tag_candidates(&mut proposals, &config.tags, now);
             if !closed.is_empty() {
                 tx.proposals().put_all(&proposals)?;
             }
@@ -538,7 +536,7 @@ impl ProposalVerbs for Store {
 struct CandidateSettlement<'a> {
     approve: bool,
     reason: Option<&'a str>,
-    instructed: &'a crate::instruction::Instructed,
+    instructed: &'a crate::app::entry::Instructed,
 }
 
 /// What [`write_candidate_entry`] did with a reserved candidate entry.

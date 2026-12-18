@@ -25,10 +25,9 @@ use crate::{Error, Result, WriteRefusal};
 
 /// The routine's own routes carry a scribe author; an agent author here
 /// is a CLI write verb, which may not use a reserved name.
-pub fn check_active_author(request: &crate::activity::SetActive) -> Result<()> {
+pub fn check_active_author(request: &activity::SetActive) -> Result<()> {
     let by = match request {
-        crate::activity::SetActive::Deactivate { by, .. }
-        | crate::activity::SetActive::Activate { by, .. } => by,
+        activity::SetActive::Deactivate { by, .. } | activity::SetActive::Activate { by, .. } => by,
     };
     if by.kind == crate::AuthorKind::Agent {
         check_agent_author(&by.name)?;
@@ -49,20 +48,23 @@ pub fn refuse_busy(control: &crate::ControlState, id: &crate::SessionId) -> Resu
 
 /// A hand-set session field: content, and either a valid project or a
 /// one-line title. `value` is already trimmed.
-pub fn check_session_field(field: &str, value: &str) -> Result<crate::session::SessionField> {
+pub fn check_session_field(
+    field: &str,
+    value: &str,
+) -> Result<scribe_store::session::SessionField> {
     check_content(value)?;
     if field == "project" {
         value
             .parse::<crate::Project>()
             .map_err(|_| refusal(WriteRefusal::InvalidText, "invalid project"))?;
-        return Ok(crate::session::SessionField::Project);
+        return Ok(scribe_store::session::SessionField::Project);
     } else if field != "title" || value.contains(['\n', '\r']) {
         return Err(refusal(
             WriteRefusal::InvalidText,
             "invalid session field or title",
         ));
     }
-    Ok(crate::session::SessionField::Title)
+    Ok(scribe_store::session::SessionField::Title)
 }
 
 /// `value` as one POSIX shell word, retaining a bare form for shell-safe

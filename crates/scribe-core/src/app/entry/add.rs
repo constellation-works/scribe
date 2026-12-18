@@ -1,11 +1,13 @@
 //! `scribe entry add` (ORB-27707 step 3d), checked before the store lock
 //! where it can be, and again by the store under it.
 
+use scribe_store::handoff::Mode as HandoffMode;
+
 use super::verb::EntryVerbs;
 use super::verify as entry_verify;
 use super::written::{EntryWritten, written};
+use crate::app::tag::check_agent_author;
 use crate::app::tag::redactor;
-use crate::handoff::Mode as HandoffMode;
 use crate::runtime::error::WriteError;
 use crate::runtime::{Ctx, PortError, resolve};
 use crate::{
@@ -161,7 +163,7 @@ pub struct AddInput {
 /// [`WriteError`]: a refusal, a transcript read, the redactor, or a store
 /// error.
 pub fn add<E: PortError>(ctx: &Ctx<'_, E>, input: AddInput) -> Result<EntryWritten, WriteError<E>> {
-    crate::check_agent_author(&input.author)?;
+    check_agent_author(&input.author)?;
     let topics = crate::Topics::try_from(input.topics)
         .map_err(|error| WriteError::Usage(error.to_string()))?;
     let provider = input.provider;

@@ -29,6 +29,7 @@
 //! refusal is audited with its code; a no-op or a status writes nothing, except
 //! that an explicit off during deferred ancestry records and audits the opt-out.
 
+use scribe_tools::marker::control::Switch;
 use std::path::Path;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -37,7 +38,7 @@ use super::continuation;
 use super::reply::{HookPortError, HookReply, PROVENANCE_FAILED, chain};
 use crate::app::group;
 use crate::app::session;
-use crate::control::{self, Change, Switch};
+use crate::app::session::Change;
 use crate::runtime::Ctx;
 use crate::runtime::audit::HookOutcome;
 use crate::{Author, Provider, SessionControl, SessionId, SessionLink, SessionRecord};
@@ -134,7 +135,7 @@ pub fn run<E: HookPortError>(ctx: &Ctx<'_, E>, input: &ScribeCommandInput<'_>) -
             group::has_deferred_ancestry(store, session).and_then(|pending| {
                 store.write(|tx| {
                     tx.sessions().change_control(|state| {
-                        let change = control::switch_for_provider(
+                        let change = session::switch_for_provider(
                             state,
                             session,
                             switch,

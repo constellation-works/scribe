@@ -26,12 +26,14 @@
 //! settle: no CLI verb and no Orbit tool reaches this code (4_decisions.md,
 //! "Proposals are settled only by #scribe in a typed turn").
 
+use scribe_tools::marker::Settling;
+
 use super::reply::{chain, quote};
+use super::rule::Turn;
 use crate::EntryStatus;
+use crate::app::entry::Settled;
 use crate::app::group::refusal;
 use crate::app::proposal;
-use crate::capture::{Settling, Turn};
-use crate::consistency::Settled;
 use crate::runtime::Ctx;
 use crate::runtime::audit::HookOutcome;
 

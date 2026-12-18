@@ -8,12 +8,13 @@ use scribe_tools::memory_refresh::{ApplyRefreshRequest, Basis};
 use std::collections::BTreeSet;
 use time::OffsetDateTime;
 
+use super::rule::{self as memory, profile};
 use crate::app::tag::ConfigReads;
 use crate::app::tag::check_agent_author;
 use crate::entry::EntryStatus;
-use crate::memory::{self, CloseOutcome, Milestone, NowItem, Stem, profile};
 use crate::repository::{ARCHIVED_KINDS, HistoryRow, MemoryCommit};
 use crate::store::refusal;
+use crate::store::{CloseOutcome, Milestone, NowItem, Stem};
 use crate::store::{bare, not_found};
 use crate::{AuthorName, MemoryShown, Redactor, Result, SessionId, Store, WriteRefusal};
 
@@ -211,7 +212,7 @@ impl MemoryVerbs for Store {
                 {
                     return Ok((MemoryCommit::default(), (item, false)));
                 }
-                item.raised = Some(memory::Raised {
+                item.raised = Some(crate::store::Raised {
                     at: now,
                     session: session.clone(),
                 });
@@ -411,7 +412,7 @@ impl MemoryVerbs for Store {
                     .map(|(index, record)| ProfileSession {
                         id: record.id.to_string(),
                         project: record.project.to_string(),
-                        date: crate::record::nullable_date::format(record.updated.date()),
+                        date: scribe_store::record::nullable_date::format(record.updated.date()),
                         title: record.title.clone(),
                         summary: cut(
                             &format!("{}\nGoals: {}", record.summary.trim(), record.goals.trim()),
@@ -759,20 +760,19 @@ fn plan_refresh_commit(
         };
         let title = one_line(&profile_milestone_answer.title);
         let body = one_line(&profile_milestone_answer.text);
-        let date =
-            crate::record::parse_day(profile_milestone_answer.date.trim()).map_err(|_| bad())?;
+        let date = crate::parse_day(profile_milestone_answer.date.trim()).map_err(|_| bad())?;
         if title.is_empty()
-            || title.chars().count() > memory::TITLE_CHARS
+            || title.chars().count() > crate::store::TITLE_CHARS
             || body.is_empty()
-            || body.chars().count() > memory::TEXT_CHARS
+            || body.chars().count() > crate::store::TEXT_CHARS
             || !memory::plausible_date(date, now.date())
         {
             return Err(bad());
         }
         if masks(&title)
             || masks(&body)
-            || memory::finance_word(&title)
-            || memory::finance_word(&body)
+            || scribe_tools::text::finance_word(&title)
+            || scribe_tools::text::finance_word(&body)
         {
             return Err(refusal(
                 WriteRefusal::ProfileSensitive,

@@ -109,8 +109,8 @@ pub fn prepare<E: PortError>(ctx: &Ctx<'_, E>) -> Result<PreparedPortrait, Error
 /// finance or sensitive-event word, the check a stored message passes.
 fn usable(tail: &str) -> bool {
     !tail.trim().is_empty()
-        && !crate::memory::finance_word(tail)
-        && crate::memory::sensitive_word(tail).is_none()
+        && !scribe_tools::text::finance_word(tail)
+        && scribe_tools::text::sensitive_word(tail).is_none()
 }
 
 /// `session`'s transcript, parsed as the session pass parses it, when it is

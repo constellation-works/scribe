@@ -4,6 +4,7 @@ mod crew;
 mod selection;
 
 use scribe_tools::activity_output;
+use scribe_tools::window;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -16,6 +17,7 @@ use crate::Provider;
 use crate::app::session::pass::PassWrite;
 use crate::app::session::rule::pass::window_digest;
 use crate::app::tag::ConfigReads;
+use crate::app::tag::check_agent_author;
 use crate::models::{PassMessage, SessionAnswer, SessionHeader, SessionWindowInput};
 use selection::ProbeMode;
 
@@ -926,7 +928,7 @@ fn check_catalog<E: PortError>(
     named: &[SessionId],
     state: &crate::ControlState,
 ) -> Result<(), PassRunError<E>> {
-    crate::check_agent_author(&catalog.author)?;
+    check_agent_author(&catalog.author)?;
     let [id] = named else {
         return Err(PassRunError::Input(
             "a catalog run names exactly one session",
@@ -1224,7 +1226,7 @@ fn prepare_one<E: PortError>(
     }
     .map(|data| {
         data.map(|data| {
-            let offset = pass::start_after(
+            let offset = window::start_after(
                 &data.conversation,
                 previous.and_then(|record| record.scribed_through.as_deref()),
             );
@@ -1665,7 +1667,7 @@ fn apply_routed<E: PortError>(
         .memory_now
         .retain(|item| basis.memory_stems.contains(&item.stem));
     let conversation = &data.conversation[..window.end];
-    let voice = || config.voice(crate::voice::ModelUse::SessionHeader);
+    let voice = || config.voice(crate::config::voice::ModelUse::SessionHeader);
     // The final attempt recomputes the first apply's status from the first
     // answer, so a forwarded status cannot skip the check or the retry.
     if let Some(status) = previous_status {
@@ -1812,7 +1814,7 @@ pub(crate) fn retry_decision(
     answer: &SessionAnswer,
     conversation: &[PassMessage],
     request: &SessionWindowInput,
-    voice: crate::voice::Voice,
+    voice: crate::config::voice::Voice,
 ) -> RetryDecision {
     if pass::check(answer.clone(), conversation, request).is_ok() {
         RetryDecision::Written
@@ -1831,7 +1833,7 @@ pub(crate) fn retry_request(
     answer: &SessionAnswer,
     conversation: &[PassMessage],
     request: &SessionWindowInput,
-    voice: crate::voice::Voice,
+    voice: crate::config::voice::Voice,
     refusal: &str,
     redactor: &Redactor,
 ) -> RetryRequest {

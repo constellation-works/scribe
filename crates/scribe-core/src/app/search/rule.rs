@@ -22,16 +22,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 use time::OffsetDateTime;
 
-use crate::entry::{ContentFrom, Entry, EntryStatus, Speaker, TagName};
-use crate::message::MessageSearch;
-use crate::record::{Author, DateRange, Project, Topic};
-use crate::session::{Segment, SessionRecord};
-use crate::tag::TagTable;
-use crate::text::tokens;
-use crate::voice::{
-    INSTRUCTION_YOURS, UserName, approved_line, captured_whose, day, instruction_theirs,
-    outcome_text, speaker_of, stated_quote, stated_whose_of, words_label,
+use crate::TagTable;
+use crate::app::entry::{
+    INSTRUCTION_YOURS, approved_line, captured_whose, day, instruction_theirs, outcome_text,
+    speaker_of, stated_quote, stated_whose_of, words_label,
 };
+use crate::config::voice::UserName;
+use crate::entry::{ContentFrom, Entry, EntryStatus, Speaker, TagName};
+use crate::store::MessageSearch;
+use crate::text::tokens;
+use crate::{Author, DateRange, Project, Topic};
+use crate::{Segment, SessionRecord};
 
 pub use memory::{MemoryCorpus, memory};
 
@@ -189,7 +190,7 @@ pub struct Corpus<'a> {
     /// Every session record.
     pub sessions: &'a [SessionRecord],
     /// Stored message matches supplied for a group-scoped question.
-    pub messages: &'a [crate::message::MessageMatch],
+    pub messages: &'a [crate::store::MessageMatch],
     /// The configured tags, for tag words in the question.
     pub tags: &'a TagTable,
     /// How evidence labels and answers name the user (`[user] name`).
@@ -464,8 +465,8 @@ fn hit(score: f64, doc: &Doc, corpus: Corpus<'_>, wanted: &BTreeSet<String>) -> 
                     snippet(text, wanted),
                     entry.author.name,
                     entry.as_of.map_or_else(
-                        || crate::record::DateRange::day(entry.created.date()),
-                        crate::record::DateRange::day
+                        || crate::DateRange::day(entry.created.date()),
+                        crate::DateRange::day
                     ),
                     entry.evidence.as_deref().unwrap_or_default()
                 )
@@ -987,7 +988,7 @@ fn entry_item(entry: &Entry, user: &UserName) -> EvidenceItem {
                 entry.author.name,
                 entry
                     .as_of
-                    .map_or_else(|| day(entry.created), crate::record::DateRange::day),
+                    .map_or_else(|| day(entry.created), crate::DateRange::day),
                 evidence
             ),
             format!("{}\nEvidence: {}", entry.content, evidence),

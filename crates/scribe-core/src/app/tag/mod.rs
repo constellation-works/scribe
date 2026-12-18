@@ -25,6 +25,7 @@ pub use config::ConfigReads;
 pub(crate) use config::redactor;
 pub use list::{TagList, list_tags};
 pub use rule::check_agent_author;
+pub(crate) use rule::patch;
 pub use show::Shown;
 
 #[cfg(any(test, feature = "test-support"))]

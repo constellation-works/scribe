@@ -1,10 +1,11 @@
 //! `scribe group open` (ORB-27707 step 3c): open a group on a verbatim quote
 //! the user typed in the calling session.
 
+use super::rule::GroupConsent;
 use super::verb::GroupVerbs;
 use super::{Error as GroupError, locate, redactor, resolve_relateds, typed_turns};
-use crate::group::{GroupConsent, NewGroup};
 use crate::runtime::{Ctx, PortError};
+use crate::store::NewGroup;
 use crate::{Project, Provider, Related, SessionId, WriteRefusal};
 
 /// What `group open` runs.

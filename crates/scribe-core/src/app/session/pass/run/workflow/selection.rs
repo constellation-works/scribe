@@ -1,11 +1,11 @@
 //! The first prepare's automatic selection and model-free transcript probes.
 
 use scribe_tools::transcript::Message;
+use scribe_tools::window;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroI64;
 
 use super::Cursor;
-use crate::pass;
 use crate::runtime::{Ctx, PortError, Unreadable};
 use crate::{Provider, SessionControl, SessionId, SessionRecord, SessionStatus};
 
@@ -222,7 +222,7 @@ fn has_unscribed_tail(mut messages: Vec<Message>, record: Option<&SessionRecord>
             .map(|through| (record, through))
     }) {
         if let Some(at) = messages.iter().position(|message| &message.uuid == through) {
-            return !pass::conversation(&messages[at + 1..]).is_empty();
+            return !window::conversation(&messages[at + 1..]).is_empty();
         }
         let through_at = record
             .log
@@ -230,7 +230,7 @@ fn has_unscribed_tail(mut messages: Vec<Message>, record: Option<&SessionRecord>
             .map_or(record.updated, |segment| segment.to);
         messages.retain(|message| message.at > through_at);
     }
-    !pass::conversation(&messages).is_empty()
+    !window::conversation(&messages).is_empty()
 }
 
 pub(super) fn report_probe_skip(id: &SessionId, error_code: &str) {

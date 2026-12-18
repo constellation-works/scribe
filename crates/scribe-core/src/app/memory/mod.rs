@@ -19,10 +19,10 @@ mod verb;
 mod window;
 
 use crate::composition::{Context, execute};
-use crate::memory::NowItem;
 use crate::runtime::audit::{AuditMeta, AuditSubject, Audited, Line};
 use crate::runtime::error::CommandError;
 use crate::runtime::{Ctx, PortError};
+use crate::store::NowItem;
 use crate::{AuthorName, MemoryShown, Provider, SessionId};
 
 pub use block::{is_empty, text, warnings};
@@ -33,6 +33,9 @@ pub use refresh::{
     REFRESH_VERBATIM_SESSIONS, RefreshCursor, RefreshWritten, masked_parse_error,
 };
 pub use rule::check_sensitive_drafts;
+#[cfg(test)]
+pub(crate) use rule::named;
+pub(crate) use rule::{ElementKind, Guard, MAX_PER_PASS, check, drafts, route_next};
 pub use show::Shown;
 pub use window::{WindowMemory, plan_window};
 

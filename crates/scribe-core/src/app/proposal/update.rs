@@ -3,6 +3,7 @@
 //! reported.
 
 use super::verb::{ProposalChangeInput, ProposalVerbs};
+use crate::app::tag::check_agent_author;
 use crate::app::tag::redactor;
 use crate::runtime::Ctx;
 use crate::runtime::error::WriteError;
@@ -19,8 +20,8 @@ pub fn update<E>(
     reason: &str,
     author: AuthorName,
 ) -> Result<(Proposal, bool), WriteError<E>> {
-    crate::check_agent_author(&author)?;
-    crate::check_reason(reason)?;
+    check_agent_author(&author)?;
+    crate::app::entry::check_reason(reason)?;
     ctx.store.resolve_proposal(id)?;
     let redactor = redactor(ctx)?;
     Ok(ctx.store.change_agent_proposal(

@@ -36,15 +36,16 @@ use std::collections::BTreeSet;
 use std::fmt;
 use time::{Duration, OffsetDateTime};
 
+use crate::AuthorKind;
+use crate::TagTable;
+use crate::app::tag::patch;
 use crate::entry::{Entry, EntryId, EntryStatus, TagName};
-use crate::proposal::{Proposal, ProposalId, ProposalState};
-use crate::record::{AuthorKind, patch};
 use crate::store::Pickup;
 use crate::store::refusal;
-use crate::tag::TagTable;
 use crate::transcript::{Message, user_turns};
 use crate::verbatim;
 use crate::{AuthorName, Error, RelatedKind, Result, SessionId, WriteRefusal};
+use crate::{Proposal, ProposalId, ProposalState};
 
 pub use record::{
     check_decision, check_decision_redaction, check_decision_size, check_decision_update,
@@ -115,7 +116,7 @@ impl fmt::Display for SettleRefusal {
     }
 }
 
-/// What [`settle`](crate::consistency::settle) did.
+/// The result of settling a proposal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Settled {
     /// An approved candidate creates a new entry: Daniel-authored for a
@@ -160,7 +161,7 @@ pub enum Settled {
         by: EntryId,
     },
     /// A session's stored data was erased, leaving its id as a tombstone.
-    SessionForgotten(crate::session::SessionForget),
+    SessionForgotten(crate::SessionForget),
     /// The session was already forgotten and the store had residue to erase.
     SessionForgetRepaired {
         /// The provider session id.
@@ -318,7 +319,7 @@ pub fn stuck(
     for entry in entries {
         if entry.status == EntryStatus::Active
             && tags.action(&entry.tag).is_some()
-            && !crate::voice::is_pass_captured(entry)
+            && !voice::is_pass_captured(entry)
             && now - entry.created >= STUCK_AFTER
             && !pickups.iter().any(|pickup| pickup.entry == entry.id)
         {
@@ -394,7 +395,7 @@ pub fn required_reason(reason: &str) -> Result<()> {
 /// Refuse an instruction without the message id of the turn that backs
 /// it: every record of it names that turn, and a store with a blank one
 /// does not read.
-pub fn required_message(instructed: &crate::instruction::Instructed) -> Result<()> {
+pub fn required_message(instructed: &instruction::Instructed) -> Result<()> {
     if instructed.message.trim().is_empty() {
         return Err(refusal(
             WriteRefusal::InstructionNotFound,
@@ -414,7 +415,7 @@ pub fn check_quote(def: &crate::TagDef, quote: Option<&str>) -> Result<()> {
         match quote {
             None => Err(refusal(
                 WriteRefusal::QuoteRequired,
-                if def.name.as_str() == crate::handoff::HANDOFF_TAG {
+                if def.name.as_str() == crate::HANDOFF_TAG {
                     format!(
                         "{} requires the user's request: pass --quote with their words and --related session:<id>",
                         def.name
@@ -452,7 +453,7 @@ pub fn check_quote(def: &crate::TagDef, quote: Option<&str>) -> Result<()> {
 
 /// Refuse `--spoken` under a tag that has its own entry fields.
 pub fn check_spoken_tag(def: &crate::TagDef) -> Result<()> {
-    if def.name.as_str() == crate::handoff::HANDOFF_TAG || def.name.is_decision_or_item() {
+    if def.name.as_str() == crate::HANDOFF_TAG || def.name.is_decision_or_item() {
         return Err(refusal(
             WriteRefusal::NotMemoryTag,
             format!("{} has its own entry fields; omit --spoken", def.name),
@@ -495,12 +496,12 @@ pub fn check_spoken_quote(quote: Option<&str>) -> Result<()> {
 }
 
 /// A handoff entry's body must carry the six fixed headings in order and fit
-/// within [`crate::handoff::MAX_CHARS`] (2_design.md §16).
+/// within [`scribe_store::handoff::MAX_CHARS`] (2_design.md §16).
 pub fn check_handoff(tag: &TagName, content: &str) -> Result<()> {
-    if tag.as_str() != crate::handoff::HANDOFF_TAG {
+    if tag.as_str() != crate::HANDOFF_TAG {
         return Ok(());
     }
-    crate::handoff::check(content).map(|_| ()).map_err(|err| {
+    handoff::check(content).map(|_| ()).map_err(|err| {
         let kind = match err {
             crate::HandoffError::TooLong { .. } => WriteRefusal::HandoffTooLong,
             crate::HandoffError::Preamble
@@ -522,19 +523,17 @@ pub fn check_handoff(tag: &TagName, content: &str) -> Result<()> {
 /// [`WriteRefusal::HandoffSession`] when a `session:` target is invalid or
 /// more than one distinct session is named.
 pub fn check_handoff_related(tag: &TagName, related: &[crate::Related]) -> Result<()> {
-    if tag.as_str() != crate::handoff::HANDOFF_TAG {
+    if tag.as_str() != crate::HANDOFF_TAG {
         return Ok(());
     }
-    crate::handoff::check_related(related)
-        .map(|_| ())
-        .map_err(|err| {
-            let kind = match err {
-                crate::HandoffSessionError::Missing => WriteRefusal::QuoteRequired,
-                crate::HandoffSessionError::Invalid { .. }
-                | crate::HandoffSessionError::Multiple { .. } => WriteRefusal::HandoffSession,
-            };
-            refusal(kind, err.to_string())
-        })
+    handoff::check_related(related).map(|_| ()).map_err(|err| {
+        let kind = match err {
+            crate::HandoffSessionError::Missing => WriteRefusal::QuoteRequired,
+            crate::HandoffSessionError::Invalid { .. }
+            | crate::HandoffSessionError::Multiple { .. } => WriteRefusal::HandoffSession,
+        };
+        refusal(kind, err.to_string())
+    })
 }
 
 /// Refuse an `entry update` patch that would add, remove, or replace a
@@ -545,12 +544,12 @@ pub fn check_handoff_related_update(
     add_related: &[crate::Related],
     remove_related: &[crate::Related],
 ) -> Result<()> {
-    if entry.tag.as_str() != crate::handoff::HANDOFF_TAG {
+    if entry.tag.as_str() != crate::HANDOFF_TAG {
         return Ok(());
     }
     let mut patched = entry.related.clone();
     patch(&mut patched, add_related, remove_related);
-    if crate::handoff::session_refs_changed(&entry.related, &patched) {
+    if handoff::session_refs_changed(&entry.related, &patched) {
         return Err(refusal(
             WriteRefusal::HandoffSession,
             "a handoff's session reference cannot be added, removed or replaced; retire this handoff and add a new one for the target session instead",

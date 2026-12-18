@@ -26,6 +26,7 @@
 //! only to count turns for cadence. Markers are cataloged also for a session
 //! that is off or was never switched on.
 
+use scribe_tools::window;
 use std::path::Path;
 
 use super::annotation::{self, AnnotationInput};
@@ -33,13 +34,13 @@ use super::reply::{HookReply, PROVENANCE_FAILED};
 use crate::app::entry;
 use crate::app::group;
 use crate::app::group::HookError;
+use crate::app::session::{self, Since};
 use crate::app::tag::ConfigReads;
-use crate::control::{self, Since};
 use crate::runtime::audit::HookOutcome;
 use crate::runtime::resolve::refuse_forgotten;
 use crate::runtime::{Ctx, PortError, TranscriptState};
 use crate::transcript::{self, Message};
-use crate::{Cite, Label, Provider, SessionId, Speaker, pass};
+use crate::{Cite, Label, Provider, SessionId, Speaker};
 
 /// What `hook stop` runs on: its parsed payload.
 pub struct StopInput<'i> {
@@ -67,7 +68,7 @@ struct Hashed {
 
 impl Hashed {
     fn new(message: Message) -> Self {
-        let hashes = crate::capture::prompt_hashes(&message);
+        let hashes = super::rule::prompt_hashes(&message);
         Self { message, hashes }
     }
 }
@@ -172,7 +173,7 @@ fn mark_due<E: PortError>(
     let state = store.read().sessions().control()?;
     let Some(switch) = state
         .get(session)
-        .filter(|_| control::needs_cadence(&state, session))
+        .filter(|_| session::needs_cadence(&state, session))
     else {
         return Ok(Vec::new());
     };
@@ -212,8 +213,8 @@ fn mark_due<E: PortError>(
             }
         }
         let bytes = read_transcript(ctx, provider, transcript_path)?;
-        let conversation = pass::conversation(&transcript::parse(&bytes));
-        since.turns = pass::user_turns_after(
+        let conversation = window::conversation(&transcript::parse(&bytes));
+        since.turns = window::user_turns_after(
             &conversation,
             record
                 .as_ref()
@@ -225,7 +226,7 @@ fn mark_due<E: PortError>(
     }
     let marked = store.write(|tx| {
         tx.sessions()
-            .change_control(|state| control::mark_due(state, session, &cadence, since, now))
+            .change_control(|state| session::mark_due(state, session, &cadence, since, now))
     })?;
     Ok(if marked {
         vec![HookOutcome {
