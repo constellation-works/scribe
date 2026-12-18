@@ -37,6 +37,15 @@ fn json_is_shorthand_for_format_json_and_conflicts_with_format() {
     for conflicting in [
         &["scribe", "--json", "entry", "list", "--format", "table"][..],
         &["scribe", "entry", "list", "--json", "--format", "auto"][..],
+        &[
+            "scribe",
+            "--json",
+            "completions",
+            "zsh",
+            "--format",
+            "table",
+        ][..],
+        &["scribe", "completions", "zsh", "--json", "--format", "auto"][..],
     ] {
         let args: Vec<OsString> = conflicting.iter().map(OsString::from).collect();
         let err = Cli::parse_args(&args, None).unwrap_err();
@@ -46,11 +55,13 @@ fn json_is_shorthand_for_format_json_and_conflicts_with_format() {
             "{conflicting:?} should be a usage error"
         );
     }
-    let redundant: Vec<OsString> = ["scribe", "--json", "entry", "list", "--format", "json"]
-        .iter()
-        .map(OsString::from)
-        .collect();
-    assert!(Cli::parse_args(&redundant, None).is_ok());
+    for allowed in [
+        &["scribe", "--json", "entry", "list", "--format", "json"][..],
+        &["scribe", "--json", "completions", "zsh", "--format", "json"][..],
+    ] {
+        let args: Vec<OsString> = allowed.iter().map(OsString::from).collect();
+        assert!(Cli::parse_args(&args, None).is_ok(), "{allowed:?}");
+    }
 }
 
 /// Every subcommand path in the tree, including the root.
