@@ -589,11 +589,14 @@ pub(crate) fn put_claims(
     Ok(())
 }
 
-/// After a row's text changed: ask the write's commit to empty the WAL,
-/// whose frames still hold the old page. `secure_delete` already zeroes
-/// freed space in the database file, so a forgotten or redacted text
-/// leaves no copy on disk, as a whole-file rewrite of an entry or of
-/// `proposals.json` left none.
+/// After a row's text changed: ask the write's commit to attempt a WAL
+/// `TRUNCATE` checkpoint, whose frames still hold the old page.
+/// `secure_delete` scrubs the committed page image, which WAL mode writes
+/// to `scribe.db-wal`. Commit makes the erasure visible to new readers; a
+/// successful checkpoint removes the older page image from the main file
+/// and prior WAL frames, as a whole-file rewrite of an entry or of
+/// `proposals.json` left none. A pinned reader can defer that physical
+/// cleanup until a later checkpoint without failing the committed write.
 fn leave_no_old_page(db: &Path) {
     if let Some(root) = db.parent() {
         Scope::truncate_later(root);

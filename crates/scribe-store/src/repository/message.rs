@@ -371,10 +371,13 @@ fn write_messages<'a>(
     Ok(changed)
 }
 
-/// Delete the messages keyed by `keys` (session, message id) for a forget,
-/// and leave no trace of their text: `secure_delete` overwrites the freed
-/// pages, an FTS5 `optimize` rewrites the index without their terms, and a
-/// `TRUNCATE` checkpoint empties the WAL that held the old pages. A missing
+/// Delete the messages keyed by `keys` (session, message id) for a forget.
+/// Commit makes the deletion visible to new readers: `secure_delete`
+/// scrubs the committed page image, and an FTS5 `optimize` rewrites the
+/// index without their terms. After commit a `TRUNCATE` checkpoint is
+/// requested to empty the WAL that held the old pages; if a pinned reader
+/// makes the checkpoint return `Locked`, the forget stays committed and
+/// physical cleanup waits for a later checkpoint. A missing
 /// database deletes nothing. Returns how many rows were deleted.
 pub(crate) fn delete_messages(
     root: &Path,

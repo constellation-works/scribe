@@ -6383,8 +6383,11 @@ a `now` file (`raised: {at, session}`), set by `scribe memory ack <id>`.
   `orbit run job scribe-portrait` to replace it. `retire` goes:
   a `now` item removed by hand is forgotten.
 - `memory forget` clears the item's history, cited turns and older file
-  copies from the memory journal. It truncates the WAL after committing
-  the deletion.
+  copies from the memory journal. Commit makes the deletion visible to
+  new readers; after commit a `TRUNCATE` checkpoint is requested to
+  physically clear the old pages. If a pinned reader makes the
+  checkpoint return `Locked`, the forget stays committed and physical
+  cleanup waits for a later checkpoint.
 - The `now` amendment (approved and built, above) adds its own changes,
   listed under "What the amendment changes".
 

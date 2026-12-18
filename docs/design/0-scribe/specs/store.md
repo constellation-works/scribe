@@ -639,8 +639,13 @@ steps (ORB-28143).
   file the database does not record. A later step of the same command
   reads the memory files with the open journals laid over them.
 - **Forget and redaction.** A write that changes or deletes an entry or a
-  claim row ends with a `TRUNCATE` checkpoint, so with `secure_delete` no
-  old text is left in the WAL or a free page. Forgetting an entry also
+  claim row requests a post-commit `TRUNCATE` checkpoint; with
+  `secure_delete` the committed page image is scrubbed, and a successful
+  checkpoint leaves no old text in the WAL or a free page. Commit makes
+  the erasure visible to new readers even when the older page image
+  remains in `scribe.db`; if a pinned reader makes the checkpoint
+  return `Locked`, the write stays committed and physical cleanup waits
+  for a later checkpoint. Forgetting an entry also
   erases it from the archive tables in the forget's own transaction
   (phase 8): its archived copies are deleted; for an imported `issue`
   entry, every archived `pre-issue-*` record whose body holds the entry's
