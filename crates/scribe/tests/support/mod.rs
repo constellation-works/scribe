@@ -65,6 +65,7 @@ pub struct Fixture {
 impl Fixture {
     pub fn new() -> Self {
         let dir = tempfile::tempdir().expect("create temp dir");
+        make_private(dir.path());
         std::fs::create_dir(dir.path().join("home")).expect("create fake home");
         Self { dir }
     }
@@ -84,6 +85,7 @@ impl Fixture {
             .prefix(prefix)
             .tempdir()
             .expect("create temp dir");
+        make_private(dir.path());
         std::fs::create_dir(dir.path().join("home")).expect("create fake home");
         Self { dir }
     }

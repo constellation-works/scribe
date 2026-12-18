@@ -20,11 +20,76 @@ mod unix {
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::Path;
 
-    use super::Capture;
     use super::support::{Fixture, make_private, snapshot, text};
+    use super::{Capture, Success};
 
     fn chmod(path: &Path, mode: u32) {
         fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+    }
+
+    fn assert_private_fixture_write(fx: Fixture, prefix: Option<&str>) {
+        let marker = fx.elsewhere("fixture-parent-marker");
+        let parent = marker.parent().unwrap();
+        let parent_name = parent.file_name().unwrap().to_str().unwrap();
+        if let Some(prefix) = prefix {
+            assert!(parent_name.starts_with(prefix), "{parent_name}");
+        }
+        assert_eq!(
+            fs::metadata(parent).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+
+        let added = fx.check(
+            &[
+                "entry",
+                "add",
+                "--tag",
+                "preferences",
+                "--author",
+                "agent",
+                "private fixture write",
+                "--json",
+            ],
+            Success,
+        );
+        assert!(super::json(&added.stdout)["id"].is_string());
+
+        chmod(parent, 0o775);
+        let before = snapshot(parent);
+        let refused = fx.check(
+            &[
+                "entry",
+                "add",
+                "--tag",
+                "preferences",
+                "--author",
+                "agent",
+                "must not be written",
+                "--json",
+            ],
+            Capture,
+        );
+        assert!(!refused.status.success(), "{refused:?}");
+        assert!(
+            text(&refused.stderr).contains("cannot trust private root ancestor"),
+            "{}",
+            text(&refused.stderr)
+        );
+        assert_eq!(
+            snapshot(parent),
+            before,
+            "refused write mutated the fixture"
+        );
+        chmod(parent, 0o700);
+    }
+
+    #[test]
+    fn fixtures_are_private_and_guard_audited_writes() {
+        assert_private_fixture_write(Fixture::new(), None);
+        assert_private_fixture_write(
+            Fixture::with_dir_prefix("scribe-fixture-"),
+            Some("scribe-fixture-"),
+        );
     }
 
     /// Make every directory under `dir` read-only (0500) and every file
@@ -52,6 +117,7 @@ mod unix {
         // STD-05 R9, and STD-02 R26: the message carries a runnable remedy.
         let fx = Fixture::seeded();
         let root = fx.root();
+        assert!(fx.check(&["entry", "list"], Success).status.success());
         for (path, loose, fix) in [
             (root.clone(), 0o770, "chmod 700"),
             (root.join("scribe.db"), 0o660, "chmod 600"),
