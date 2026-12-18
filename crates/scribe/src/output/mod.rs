@@ -39,7 +39,7 @@ use session::ActiveColumn;
 
 pub(crate) use brief::BriefPayload;
 pub(crate) use common::console::{
-    Console, Sink, finish, finish_parse_error, help_width, init_logging,
+    Console, Sink, finish, finish_parse_error, help_width, init_logging, try_handle_completions,
 };
 pub(crate) use common::record::WarningPayload;
 pub(crate) use consistency::{

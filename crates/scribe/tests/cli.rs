@@ -782,4 +782,24 @@ fn a_closed_stdout_ends_the_process_quietly_with_exit_zero() {
     assert!(out.stderr.is_empty(), "stderr: {}", text(&out.stderr));
 }
 
+#[test]
+fn completions_prints_a_script_for_each_shell_without_a_store() {
+    // `scribe completions <shell>` prints a script from scribe's own clap
+    // tree, needs no store or root, and is not audited. The scripts are
+    // checked, never golden (ORB-38090).
+    let fx = Fixture::new();
+    for shell in ["bash", "zsh", "fish"] {
+        let out = fx.check(&["completions", shell], Success);
+        let script = text(&out.stdout);
+        assert!(!script.is_empty(), "{shell}: empty script");
+        assert!(script.contains("scribe"), "{shell}: names scribe");
+        assert!(
+            out.stderr.is_empty(),
+            "{shell}: stderr: {}",
+            text(&out.stderr)
+        );
+    }
+    assert!(!fx.root().exists(), "completions creates no store");
+}
+
 include!("cli/store_access.rs");

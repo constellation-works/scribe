@@ -52,6 +52,14 @@ scribe entry list --tag preferences --status active
 4. Read `scribe entry list`. It prints a table on a terminal and tab-separated lines in a pipe.
 5. Look something up with `scribe search "<words>"`. It ranks entries and sessions with BM25 and calls no model.
 
+Shell completions come from scribe itself. To load them in zsh, add this line to your `.zshrc`:
+
+```sh
+eval "$(scribe completions zsh)"
+```
+
+The other shells print with `scribe completions bash` and `scribe completions fish`.
+
 To mark a sentence or catalog a session in chat, install the Claude Code, Codex or Antigravity package from the [documentation](docs/README.md). Antigravity uses a [native plugin](docs/guide/antigravity.md#antigravity-package) instead of `scribe init`.
 
 <details>

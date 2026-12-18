@@ -8,10 +8,11 @@ use crate::help::{self, ROOT_GROUPS};
 
 /// Every declared root command is in one group, and every grouped name is a
 /// command. Clap adds its `help` subcommand only while building, so it is not
-/// part of this set; the rendered page leaves it off too.
+/// part of this set; the rendered page leaves it off too. The shipped root
+/// includes the shared `completions` command, so check the mounted command.
 #[test]
 fn root_commands_belong_to_exactly_one_group() {
-    let cmd = Cli::command();
+    let cmd = Cli::root_command(None);
     let declared: BTreeSet<&str> = cmd
         .get_subcommands()
         .filter(|sub| !sub.is_hide_set())
@@ -43,11 +44,11 @@ fn root_commands_belong_to_exactly_one_group() {
 
 #[test]
 fn piped_root_help_uses_one_column_and_the_declaration() {
-    let source = Cli::command();
+    let source = Cli::root_command(None);
     let mut bare = Cli::command();
     // The shipped root page uses the short flag layout for both `-h` and `--help`.
     let bare_help = bare.render_help().to_string();
-    let mut grouped = help::install_root_help(Cli::command(), None);
+    let mut grouped = Cli::root_command(None);
     let help = grouped.render_long_help().to_string();
     let short = grouped.render_help().to_string();
     assert_eq!(short, help, "-h and --help diverged");
