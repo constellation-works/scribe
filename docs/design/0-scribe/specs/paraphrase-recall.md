@@ -53,7 +53,7 @@ Neither a human operator typing from memory nor an agent asking in the problem's
 Under the [Constellation principles](../../../standards/principles/principles.md):
 
 - **CP-1 (Integrity and privacy):** Embeddings run 100% locally and offline over already-redacted text. No record text leaves the host to an external API, no generative model can hallucinate quotes, and SQLite triggers delete forgotten records' vectors in the same transaction under `secure_delete = ON`.
-- **CP-2 (Explore, then shape):** Separating a narrow `Embedder` trait (`text -> Vec<f32>`) from storage (`unit_embeddings` keyed by `model_id` and `model_sha256`) and fusion (`weighted_rrf`) fixes the durable boundaries while letting Stage 0 measure which concrete model best clears the recall and latency bars.
+- **CP-2 (Explore, then shape):** Separating a narrow `Embedder` trait (`text -> Vec<f32>`) from generation-tagged `unit_embeddings` and fusion (`weighted_rrf`) fixes the durable boundaries while letting Stage 0 measure which concrete model best clears the recall and latency bars.
 - **CP-3 (One way to do a thing):** Human terminal queries and agent shell queries run one deterministic search path with one set of flags and filters.
 - **CP-4 (Frugal, never cheap):** Zero marginal API cost per query or write; no multi-turn agent search loops that burn thousands of reasoning tokens per miss.
 - **CP-5 (Evidence over expectation):** No production runtime is merged until a concrete local model clears both the fixed synthetic eval and the live-store shadow eval within the latency ceiling.
@@ -93,7 +93,7 @@ Hybrid ranking preserves every existing filter, visibility rule, weight, and ses
 
 1. **Pre-filter first (`STD-01 §R33`):** Apply `--kind`, `--tag`, `--project`, `--topic`, `--since`, `--until`, `--group`, and hidden/forgotten exclusions identically before either scorer ranks candidates.
 2. **Lexical rank list ($L_{\text{lex}}$):** Run existing BM25 with existing author/kind/tag/project/topic weights (`1.5×` user entry, `1.0×` agent entry, `0.5×` session unit, `1.5×` named tag, `1.5×` named project/topic). Keep units with BM25 $> 0$. Collapse each session to its best lexical unit before assigning 1-based rank $r_{\text{lex}}(u)$.
-3. **Semantic rank list ($L_{\text{sem}}$):** Compute exact cosine similarity $s_{\text{sem}}(u) = \mathbf{q} \cdot \mathbf{d}_u$ over all filtered units that have a current embedding for the active `model_id` (both vectors L2-normalized). Drop any unit with $s_{\text{sem}}(u) < \tau_{\min}$ (model-calibrated noise floor; §7.4). Collapse each session to its best semantic unit before assigning 1-based rank $r_{\text{sem}}(u)$ (capped at top $M = 100$ semantic units).
+3. **Semantic rank list ($L_{\text{sem}}$):** Compute exact cosine similarity $s_{\text{sem}}(u) = \mathbf{q} \cdot \mathbf{d}_u$ over filtered units with a current embedding in the active generation (§5.1–5.4; both vectors L2-normalized). Drop any unit with $s_{\text{sem}}(u) < \tau_{\min}$ (model-calibrated noise floor; §7.4). Collapse each session to its best semantic unit before assigning 1-based rank $r_{\text{sem}}(u)$ (capped at top $M = 100$ semantic units).
 4. **Weighted RRF score:** For every unit $u \in L_{\text{lex}} \cup L_{\text{sem}}$ (merging session winners by keeping the higher fused unit and counting all other matching segments across both modalities in `other_matching_segments`):
 
    $$\text{score}(u) = w_{\text{unit}}(u) \cdot \left(\frac{\alpha_{\text{lex}}}{k + r_{\text{lex}}(u)} + \frac{\alpha_{\text{sem}}}{k + r_{\text{sem}}(u)}\right)$$
@@ -103,7 +103,7 @@ Hybrid ranking preserves every existing filter, visibility rule, weight, and ses
 
 **Why per-modality session collapse + $w_{\text{unit}}$ matter:** Without collapsing sessions inside $L_{\text{sem}}$, a 15-segment session can occupy ranks 1–15 and push a 1-sentence preference out of the top 5. Multiplying RRF by $w_{\text{unit}}(u)$ preserves the [ORB-38137] invariant: an active entry matching as well as a session segment still outranks it (`1.5 / 61` vs `0.5 / 61`), while a dual lexical+semantic match outranks a single-modality match.
 
-**Graceful degradation:** If no embedding model is configured, weights are absent, or `unit_embeddings` has zero rows for the active model, `scribe search` runs pure lexical BM25 with zero behavior change. Passing `--lexical` forces pure BM25 on any call (useful for debugging and exact-match scripts).
+**Graceful degradation:** If no embedding model is configured, compatible verified weights are absent, or the active generation has no current rows for the filtered candidates, `scribe search` runs pure lexical BM25 with zero behavior change. Passing `--lexical` forces pure BM25 on any call (useful for debugging and exact-match scripts).
 
 ### 2.5 Output contract, `weak_match`, and readers (`STD-01 §R10`, `STD-06 §R17`)
 
@@ -116,7 +116,7 @@ All JSON changes are strictly **additive** (`STD-01 §R10`): existing field name
 - **On the search envelope:**
   - Keep `hits`, `total`, `truncated`, `warnings`, `weak_match`, and conditional `message_matches`.
   - Add `search_mode` (`"hybrid" | "lexical"`).
-  - Add `semantic_coverage` (`number | null`, fraction of filtered candidate units with a current embedding; `null` in lexical mode).
+  - Add `semantic_coverage` (`number | null`, fraction of filtered candidate units with a current embedding in the active generation; `null` in lexical mode).
 - **Updated `weak_match` verdict:**
   - In `lexical` mode: unchanged (`true` iff no returned hit has `term_coverage >= 0.5`).
   - In `hybrid` mode: `true` iff no returned hit has `term_coverage >= 0.5` **and** no returned hit has `semantic_score >= τ_strong`, where `τ_strong > τ_min` is calibrated on the absent-topic negative queries (§7.4). This stops true zero-overlap paraphrase hits (`term_coverage == 0.0`) from firing spurious `weak match` notices while preserving the guard against absent topics ([ORB-38136]).
@@ -192,10 +192,12 @@ Embeddings are a derived index inside `scribe.db`, following the same pattern as
 ```sql
 CREATE TABLE embedding_meta (
     id INTEGER PRIMARY KEY CHECK (id = 1),
+    generation_id INTEGER NOT NULL CHECK (generation_id > 0),
     model_id TEXT NOT NULL CHECK (length(model_id) BETWEEN 1 AND 128),
     model_sha256 TEXT NOT NULL CHECK (length(model_sha256) = 64),
     dims INTEGER NOT NULL CHECK (dims > 0 AND dims <= 4096),
     dtype TEXT NOT NULL CHECK (dtype IN ('f16', 'f32')),
+    encoding_id TEXT NOT NULL CHECK (length(encoding_id) BETWEEN 1 AND 128),
     built_at TEXT NOT NULL
 ) STRICT;
 
@@ -203,6 +205,7 @@ CREATE TABLE unit_embeddings (
     unit_kind TEXT NOT NULL CHECK (unit_kind IN ('entry', 'session_header', 'session_segment')),
     record_id TEXT NOT NULL CHECK (length(record_id) BETWEEN 1 AND 128),
     segment_n INTEGER NOT NULL CHECK (segment_n >= 0),
+    generation_id INTEGER NOT NULL CHECK (generation_id > 0),
     text_sha256 TEXT NOT NULL CHECK (length(text_sha256) = 64),
     vector BLOB NOT NULL,
     updated_at TEXT NOT NULL,
@@ -211,8 +214,12 @@ CREATE TABLE unit_embeddings (
 ```
 
 - `segment_n` is `0` for `entry` and `session_header`, and `segment.n` (`>= 1`) for `session_segment`.
-- `vector` stores packed little-endian `f16` (default, 2 bytes/dim, L2-normalized; cosine similarity error `< 1e-3` vs `f32`).
-- `text_sha256` is the SHA-256 of the exact canonical input string embedded (§2.3), enabling incremental skip of unchanged units and optimistic write checks.
+- `generation_id` fences each vector to the active metadata at the time it was written. The singleton is initialized at 1 and incremented atomically on each model switch; it is never deleted, reset, or reused, even when switching back to an earlier model. Refuse a switch on integer exhaustion. Rows from prior generations may remain, but are never searchable or considered current. The unit primary key permits at most one vector per unit, so a new-generation upsert replaces its old vector.
+- A generation's immutable identity is `(model_id, model_sha256, dims, dtype, encoding_id)`. `model_sha256` pins the weights; `encoding_id` versions all other embedding-space inputs, including tokenizer, preprocessing, canonical text construction and encoder behavior. Changes to any component require a new generation. `built_at` records activation, not completion.
+- `vector` stores packed little-endian `f16` (default, 2 bytes/dim, L2-normalized; cosine similarity error `< 1e-3` vs `f32`) or `f32` according to the generation. Validate dimension, byte length, finite values and normalization before storing or scoring; invalid vectors are not scored.
+- `text_sha256` is the SHA-256 of the exact canonical input string embedded (§2.3). A row is current only if it passes vector validation and both its generation and text hash match; a matching text hash alone never permits an incremental skip.
+
+Search reads source units, active metadata and vectors from one consistent SQLite read snapshot without an application or write lock. It uses only current rows whose `generation_id` equals that snapshot's active generation and embeds the query with verified local weights and encoder settings matching the entire active identity. A mismatch or unavailable encoder falls back to lexical search. Search may consume a partially populated active generation immediately; missing or stale rows contribute only lexical matches, and coverage counts only current active-generation rows. It never compares vectors across generations, even if their dimensions happen to match.
 
 ### 5.2 Storage footprint
 
@@ -222,11 +229,11 @@ CREATE TABLE unit_embeddings (
 | **4× growth** | ~10,000 | **~9.0 MB** | **~11.5 MB** |
 | **10× growth (original revisit cap)** | ~23,000 | **~20.7 MB** | **~26.5 MB** |
 
-Vectors are small enough that `scribe.db` stays a single compact file with no external vector store or SQLite extension (`sqlite-vec` is unnecessary; brute-force dot product in Rust scans 20,000 × 384 `f16` vectors in ~3–5 ms).
+Vectors are small enough that `scribe.db` stays a single compact file with no external vector store or SQLite extension (`sqlite-vec` is unnecessary; brute-force dot product in Rust scans 20,000 × 384 `f16` vectors in ~3–5 ms). A switch replaces rows in place, so these are single-vector-per-unit estimates; stale old-generation rows still occupy space until replaced or removed.
 
 ### 5.3 Transactional invalidation and privacy erasure
 
-SQLite triggers run inside the existing `Store::write` transaction on every source mutation — matching `catalog.rs` (`V27`):
+SQLite triggers run inside the existing `Store::write` transaction on every source mutation — matching `catalog.rs` (`V27`). Deletion is independent of generation, including stale rows:
 
 - `AFTER UPDATE` / `AFTER DELETE` on `entries`: `DELETE FROM unit_embeddings WHERE unit_kind = 'entry' AND record_id = old.id;` whenever `content`, `quote`, `tag`, or `status` changes (and unconditionally when `new.status = 'forgotten'`).
 - `AFTER UPDATE` / `AFTER DELETE` on `sessions`: delete `session_header` (and `session_segment` when `forgotten IS NOT NULL` or deleted) for `old.provider_session`.
@@ -240,20 +247,28 @@ Per `AGENTS.md` and `STD-01 §R31`, **never hold a `Store::transaction` across i
 
 1. **Explicit build / rebuild (`scribe index rebuild [--full]`):**
    - Audited mutating command (follows `scribe context rebuild --layer anchors`).
-   - Phase A (read snapshot, no write lock): reads eligible entries, sessions, and segments plus existing `(unit_kind, record_id, segment_n, text_sha256)` rows and `embedding_meta`. If `model_id` or `model_sha256` changed, treats all units as dirty (`--full` forces the same).
-   - Phase B (outside any transaction): embeds missing/changed units in batches of 64.
-   - Phase C (short `Store::write` transaction per batch): re-checks that each unit still exists, is not forgotten, and still matches `text_sha256`, then upserts `unit_embeddings` and updates `embedding_meta`. Stale concurrent edits are skipped cleanly and picked up on the next refresh.
+   - Only an explicit rebuild may activate a different identity. In a short `Store::write`, compare the observed active generation (or absence on first build) with the current singleton; if it changed, abort the rebuild and require a fresh invocation. Otherwise, if the requested identity differs, atomically increment the generation and install its metadata before inference. First build installs generation 1. An unchanged identity keeps its generation; `--full` re-embeds all units without changing identity. A competing switch cannot silently undo the winner.
+   - Phase A (read snapshot, no write lock): capture the active generation and identity, eligible entries, sessions, segments and existing `(unit_kind, record_id, segment_n, generation_id, text_sha256)` rows. Verify the generation still equals the activation or observed token and its identity equals the requested encoder; otherwise abort. Only a valid row with matching generation and hash is clean; `--full` forces all units dirty.
+   - Phase B (outside any transaction): embed missing/changed units in batches of 64 using the captured identity.
+   - Phase C (short `Store::write` transaction per batch): first compare the captured generation and identity with the current singleton. If either differs, discard the entire batch and stop that invocation; do not update metadata or retry under a different identity. Otherwise re-check each unit still exists, is eligible, is not forgotten, and matches its captured `text_sha256`, then upsert validated vectors tagged with the captured generation. Stale concurrent edits are skipped and picked up on the next refresh. Check and upserts occur in the same transaction, serializing them with switches and source invalidations.
+   - Activation is immediate, not contingent on a complete backfill. If interrupted after the first B batch, only committed current B rows are searchable; untouched A rows are ignored, and a later B refresh treats them as dirty even when text hashes match. Before B has any current rows, search is lexical. A search already holding an A snapshot finishes against A; a later snapshot observes B. A batch captured under A that reaches Phase C after B activates is discarded; one committed before activation is valid only for A and becomes ineligible at activation.
 2. **Expected build & refresh cost (CPU, single machine):**
    - **One-time full build (~2,300 units):** `< 1 s` for static `potion-base-32M`; `~20–90 s` for quantized 384-d transformer (comfortably under Orbit's 300 s exec cap; resumable per batch if interrupted).
    - **Incremental refresh (1–10 changed units after a session pass or `entry add`):** `< 5 ms` for static; `~50–400 ms` for quantized transformer.
 3. **Keeping the index fresh between manual rebuilds:**
-   - **Routine refresh:** Add a bounded incremental step (e.g. up to 50 dirty units per run) to `scribe-session-pass` (5-minute cadence when enabled) and `scribe-consistency`, so newly distilled segments and `#scribe` entries are embedded automatically within minutes.
+   - **Routine refresh:** Add a bounded incremental step (e.g. up to 50 dirty units per run) to `scribe-session-pass` (5-minute cadence when enabled) and `scribe-consistency`, so newly distilled segments and `#scribe` entries are embedded automatically within minutes. Routine and optional post-commit refreshes use the same generation fence and may not activate a model; if their configured identity differs from the active one, they stop and require an explicit rebuild.
    - **Hook paths (`UserPromptSubmit`, `Stop`):** Never load embedding weights or compute embeddings during hooks (keeps hook latency unchanged and preserves hook timeouts).
    - **Non-hook CLI writes (`scribe entry add`, `entry update`):** Do not embed inside the write transaction. Only if Stage 0 selects a sub-15 ms static encoder may a non-hook write run an optional post-commit single-unit upsert; otherwise writes stay fast and rely on the incremental routine or `scribe index rebuild`.
 4. **Architecture placement ([ARCHITECTURE.md](../../../../ARCHITECTURE.md)):**
    - `scribe-store`: `driver/sqlite/schema/embedding.rs` (`V31`), `repository/embedding.rs` (read/upsert/meta). Zero ML crates in `scribe-store`.
    - `scribe-core`: `runtime/embed.rs` (`Embedder` trait + local weights loader at the approved file-read boundary), `app/index/` (`rebuild` command), `app/search/rule.rs` (pure `weighted_rrf` fusion, no I/O).
    - `scribe`: `command/index.rs` (`scribe index rebuild`) and `--lexical` flag on `command/search.rs`.
+
+**Hermetic regression cases for Stage 1/2:** Use temporary stores, deterministic fake encoders A (512 dimensions) and B (384 dimensions), and barriers at the transaction boundaries; no downloads, timing races or live model weights.
+
+- Build a multi-batch A index, activate B, commit exactly its first 64-row batch, then interrupt. A fresh search must score only B rows and report partial coverage; unchanged A rows must remain dirty on a subsequent B refresh, which completes coverage without a dimension mismatch. Also check the zero-B-row lexical fallback.
+- Pause an A writer after inference, activate B and commit B rows, then release A. Its Phase C must discard the whole batch and leave B metadata and vectors intact. Reverse the ordering so A commits first and verify its rows become ineligible at B activation. Pause competing switches from the same observed generation and verify only one activates; the loser aborts. Switch A → B → A and verify an old A batch is still rejected by its generation fence.
+- Mutate or forget a source during inference and verify Phase C skips it and invalidation erases its vector regardless of generation. Verify mismatched query identity and malformed or wrong-sized vectors are never scored, including when dimensions coincide.
 
 ## 6. Latency Budget
 
@@ -375,7 +390,7 @@ Implementation waits for operator approval and splits into four bounded stages s
 | Stage | Deliverable | Exit gate |
 |---|---|---|
 | **Stage 0 — Benchmark spike** | Prototype harness (no `scribe.db` migration) evaluating `potion-base-32M`, `snowflake-arctic-embed-xs` (quantized), and `bge-small-en-v1.5` (quantized) on the 32-query synthetic set + local 29-query live eval. | Measured Recall@1/@5, MRR@5, `weak_match`, and cold `p50`/`p95` table; winning model and calibrated $(\tau_{\min}, \tau_{\text{strong}})$ signed off. |
-| **Stage 1 — Storage & index builder** | Migration `V31` (`embedding_meta`, `unit_embeddings`, invalidation triggers), `repository/embedding.rs`, `runtime/embed.rs` port, and `scribe index rebuild` CLI command. | Hermetic store tests (triggers, forget erasure, `secure_delete`, stale-write skip, read-only root refusal on write, `scribe export` omission). |
+| **Stage 1 — Storage & index builder** | Migration `V31` (`embedding_meta`, `unit_embeddings`, invalidation triggers), `repository/embedding.rs`, `runtime/embed.rs` port, and `scribe index rebuild` CLI command. | Hermetic store tests (triggers, forget erasure, `secure_delete`, stale-write skip, generation switches and interleaved writers in §5.4, read-only root refusal on write, `scribe export` omission). |
 | **Stage 2 — Hybrid search & eval gate** | Weighted RRF fusion in `app/search/rule.rs`, `--lexical`, additive JSON fields (`semantic_score`, `match_kind`, `search_mode`, `semantic_coverage`), updated `weak_match`, and committed 32-query eval fixture. | All §7.4 bars pass; `make ci-fast`, `make ci-lint`, `make goldens UPDATE=1` reviewed and green. |
 | **Stage 3 — Incremental refresh & docs** | Incremental dirty-unit catch-up in `scribe-session-pass` / `scribe-consistency`, skill update (`skills/scribe/references/lookups.md` + mirrors), and amendments to `2_design.md`, `3_vision.md`, `4_decisions.md`, `specs/store.md`, and `specs/output-contract.md`. | Full `make ci` passes on Linux and macOS; live-store shadow eval recorded. |
 
@@ -395,6 +410,7 @@ Each decision below requires approval before Stage 0 or Stage 1 tasks are filed:
 ## 10. Task References
 
 - [ORB-38135] — authored this paraphrase-recall design spec and evaluation suite.
+- [ORB-38552] — specifies generation fencing and model-switch recovery in the draft index design.
 - [ORB-38132] — changed query-named projects and topics from silent filters to ranking boosts.
 - [ORB-38134] — capped default `scribe` skill search lookups at five hits.
 - [ORB-38136] — added per-hit `term_coverage` and the `weak_match` verdict to `scribe search`.
