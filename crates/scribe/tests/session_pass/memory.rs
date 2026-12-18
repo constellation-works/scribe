@@ -224,6 +224,99 @@ fn ack_marks_a_now_item_raised_once_per_session_and_forget_removes_it() {
 }
 
 #[test]
+fn reserved_memory_files_are_rejected_by_ack_and_forget_without_changes() {
+    let setup = Setup::new();
+    let memory_dir = setup.fx.root().join("memory");
+    setup.fx.create_private_dir_all(&memory_dir);
+    let profile_path = memory_dir.join("profile.md");
+    let portrait_path = memory_dir.join("portrait.md");
+    std::fs::write(&profile_path, "profile reserved-file fixture\n").unwrap();
+    std::fs::write(&portrait_path, "portrait reserved-file fixture\n").unwrap();
+    make_private(&profile_path);
+    make_private(&portrait_path);
+
+    for (id, marker) in [
+        ("profile", "profile reserved-file fixture"),
+        ("portrait", "portrait reserved-file fixture"),
+    ] {
+        let shown = setup.run(&["memory", "show", id, "--json"], b"");
+        assert!(
+            text(&shown.stdout).contains(marker),
+            "{}",
+            text(&shown.stdout)
+        );
+    }
+
+    let assert_reserved_refusal = |args: &[&str], id: &str, fix: &str| {
+        let before = support::snapshot(&memory_dir);
+        let out = setup.run_any(args, b"");
+        assert_ne!(
+            out.status.code(),
+            Some(0),
+            "{args:?} unexpectedly succeeded"
+        );
+        let stderr = text(&out.stderr);
+        assert!(stderr.contains("usage_error"), "{stderr}");
+        assert!(stderr.contains(id), "{stderr}");
+        assert!(stderr.contains("reserved memory file"), "{stderr}");
+        assert!(stderr.contains(fix), "{stderr}");
+        assert!(!stderr.contains("memory_not_found"), "{stderr}");
+        assert_eq!(
+            support::snapshot(&memory_dir),
+            before,
+            "{args:?} changed memory files"
+        );
+    };
+
+    assert_reserved_refusal(
+        &[
+            "memory",
+            "ack",
+            "profile",
+            "--session",
+            ON,
+            "--author",
+            "opus",
+            "--json",
+        ],
+        "profile",
+        "only now items can be acknowledged",
+    );
+    assert_reserved_refusal(
+        &[
+            "memory",
+            "ack",
+            "portrait",
+            "--session",
+            ON,
+            "--author",
+            "opus",
+            "--json",
+        ],
+        "portrait",
+        "only now items can be acknowledged",
+    );
+    assert_reserved_refusal(
+        &["memory", "forget", "portrait", "--author", "opus", "--json"],
+        "portrait",
+        "delete memory/portrait.md to remove it",
+    );
+    assert_reserved_refusal(
+        &[
+            "memory",
+            "forget",
+            "portrait",
+            "--author",
+            "opus",
+            "--confirm",
+            "--json",
+        ],
+        "portrait",
+        "delete memory/portrait.md to remove it",
+    );
+}
+
+#[test]
 fn the_session_start_page_carries_the_memory_block_in_interactive_sessions_only() {
     // The block shows a `now` item from two days before today onward, and the
     // binary reads the real UTC clock, so the item is dated tomorrow: due on

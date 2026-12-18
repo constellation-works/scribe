@@ -6370,9 +6370,14 @@ a `now` file (`raised: {at, session}`), set by `scribe memory ack <id>`.
 - The sensitive-content gate (§13.8) and the mood rule (§13.4) stay, fixed
   in code. A `now` statement that infers a mood its quote does not hold is
   still refused.
-- `scribe memory show|ack|forget` take a file stem (`now/2026-12-01-…`) or
-  `profile`. `retire` goes: a `now` item removed by hand is forgotten, and
-  the profile is corrected by editing it.
+- `scribe memory show|ack|forget` take a file stem (`now/2026-12-01-…`),
+  or `profile`; `show` also accepts `portrait`. `ack` accepts only `now`
+  items, so `profile` and `portrait` return `usage_error`. `forget profile`
+  returns `usage_error`: edit outside Pinned to correct the profile.
+  `forget portrait` also returns `usage_error`; forgetting it is unsupported,
+  so delete `memory/portrait.md` to remove it or rerun
+  `orbit run job scribe-portrait` to replace it. `retire` goes:
+  a `now` item removed by hand is forgotten.
 - `memory forget` clears the item's history, cited turns and older file
   copies from the memory journal. It truncates the WAL after committing
   the deletion.

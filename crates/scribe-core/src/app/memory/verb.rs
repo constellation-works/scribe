@@ -108,8 +108,8 @@ pub trait MemoryVerbs {
     ///
     /// # Errors
     ///
-    /// `reserved_author`, `memory_not_found`, `memory_not_now` (a
-    /// milestone), and store failures.
+    /// `reserved_author`, `usage_error` for `profile` or `portrait`,
+    /// `memory_not_found`, `memory_not_now` (a milestone), and store failures.
     fn ack_memory(
         &self,
         id: &str,
@@ -124,8 +124,8 @@ pub trait MemoryVerbs {
     ///
     /// # Errors
     ///
-    /// `reserved_author`, `usage_error` for `profile`, `memory_not_found`,
-    /// and store failures.
+    /// `reserved_author`, `usage_error` for `profile` or `portrait`,
+    /// `memory_not_found`, and store failures.
     fn forget_memory(
         &self,
         id: &str,
@@ -177,6 +177,12 @@ impl MemoryVerbs for Store {
         now: OffsetDateTime,
     ) -> Result<(NowItem, bool)> {
         check_agent_author(&author)?;
+        if matches!(id.trim(), "profile" | "portrait") {
+            return Err(refusal(
+                WriteRefusal::InvalidId,
+                format!("{id} is a reserved memory file; only now items can be acknowledged"),
+            ));
+        }
         self.write(|tx| {
             let stem = bare(id).to_owned();
             let ((item, changed), _) = tx.memory().commit(now, |rows, files| {
@@ -226,6 +232,7 @@ impl MemoryVerbs for Store {
         now: OffsetDateTime,
     ) -> Result<MemoryShown> {
         check_agent_author(&author)?;
+        reject_portrait_forget(id)?;
         if id.trim() == "profile" {
             return Err(refusal(
                 WriteRefusal::InvalidId,
@@ -561,6 +568,17 @@ impl MemoryVerbs for Store {
             Ok(written)
         })
     }
+}
+
+/// Refuse to treat the computed portrait file as a forgettable memory item.
+pub(super) fn reject_portrait_forget(id: &str) -> Result<()> {
+    if id.trim() == "portrait" {
+        return Err(refusal(
+            WriteRefusal::InvalidId,
+            "portrait is a reserved memory file and cannot be forgotten with this command; delete memory/portrait.md to remove it, or run `orbit run job scribe-portrait` to replace it",
+        ));
+    }
+    Ok(())
 }
 
 /// The refusal for an apply request whose derived fields fall outside what
