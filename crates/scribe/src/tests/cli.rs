@@ -79,7 +79,7 @@ fn all_commands(
 }
 
 fn every_command() -> Vec<(String, clap::Command)> {
-    let mut root = Cli::command();
+    let mut root = Cli::root_command(None);
     root.build();
     let mut out = Vec::new();
     all_commands(&root, &mut vec![String::from("scribe")], &mut out);
@@ -150,7 +150,7 @@ fn no_subcommand_argument_shares_an_id_with_a_global_one() {
     // STD-01 R26: clap merges arguments that share an id, so a subcommand
     // field named like a global flag would silently feed the global. Walk the
     // tree before `build()` propagates the globals into every subcommand.
-    let root = Cli::command();
+    let root = Cli::root_command(None);
     let globals: Vec<String> = root
         .get_arguments()
         .filter(|arg| arg.is_global_set())

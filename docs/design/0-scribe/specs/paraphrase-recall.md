@@ -69,7 +69,7 @@ Every candidate MUST be MIT/Apache-2.0 licensed (`deny.toml`), run in-process on
 
 Weights are **never embedded in the `scribe` release binary**. They live as operator-installed files verified by pinned SHA-256 (configured via `[search.embeddings]` or under `<root>/models/<model-id>/`), keeping release binaries small and honoring `STD-01 §R28` root containment.
 
-Stage 0 benchmarks both families against the fixed eval suite (§7). **Selection rule:** pick the fastest candidate that clears every recall, regression, and `weak_match` gate under the latency budget (`p50 ≤ 150 ms`, `p95 ≤ 300 ms`). If `potion-base-32M` clears every gate, Scribe avoids adding a neural-network crate entirely. If only a quantized 384-d transformer clears the recall bar, adopt pure-Rust `candle` with the winning quantized model, provided it stays inside the latency ceiling (or surface the exact recall/latency trade-off to the operator before Stage 1).
+Stage 0 benchmarks both families against the fixed eval suite (§7). **Selection rule:** choose the fastest promising candidate using only the calibration split and latency budget (§7.4), then freeze its model, ranking and thresholds before one acceptance evaluation. The held-out bars decide whether that frozen candidate may ship; they do not choose between candidates. If it fails, a changed candidate requires a newly fixed, independent acceptance set. Surface a recall/latency trade-off to the operator before Stage 1.
 
 ### 2.3 Indexed unit scope (Phase 1)
 
@@ -129,8 +129,8 @@ All Stage 2 JSON changes are strictly **additive** (`STD-01 §R10`) and emitted 
   - Add `semantic_coverage` (`number | null`, fraction of visibility-eligible candidate units `{u ∈ U_filt : include_hidden || !u.hidden}` with a current embedding in `hybrid` mode; `null` in `lexical` mode).
 - **Updated `weak_match` verdict:**
   - In `lexical` mode: unchanged (`true` iff no returned hit has `term_coverage >= 0.5`).
-  - In `hybrid` mode: `true` iff no returned hit has `term_coverage >= 0.5` **and** no returned hit has `semantic_score >= τ_strong`, where `τ_strong > τ_min` is calibrated on the absent-topic negative queries (§7.4). This stops true zero-overlap paraphrase hits (`term_coverage == 0.0`) from firing spurious `weak match` notices while preserving the guard against absent topics ([ORB-38136]).
-- **Stale/partial index transparency (`CP-1`):** When `search_mode == "hybrid"` and `semantic_coverage < 1.0`, emit one stderr notice naming the count of un-embedded visibility-eligible candidate units and `scribe index rebuild`. Plain, table, and `lexical`-mode stderr outputs emit no new notices.
+  - In `hybrid` mode: `true` iff no returned hit has `term_coverage >= 0.5` **and** no returned hit has `semantic_score >= τ_strong`, where `τ_strong > τ_min` is calibrated only on the calibration negative queries (§7.4). This stops true zero-overlap paraphrase hits (`term_coverage == 0.0`) from firing spurious `weak match` notices while preserving the guard against absent topics ([ORB-38136]).
+- **Stale/partial index transparency (`CP-1`):** When `search_mode == "hybrid"` and `semantic_coverage < 1.0`, emit one stderr notice naming the count of un-embedded candidate units and `scribe index rebuild`.
 - **Snippets:** When a hit matched purely semantically (`term_coverage == 0.0`), `snippet()` keeps its existing fallback (`start = 0`, opening `SNIPPET_CHARS` of the unit).
 - **Reader and size accounting (`STD-06 §R17`):**
   - *Who reads the new `scribe search` fields:* Calling agents (via `--json --limit 5`) and human CLI operators (via stderr notices and `--json`).
@@ -302,22 +302,23 @@ Today's median `scribe search` wall-clock latency on the live store (~2,300 unit
 
 ## 7. Evaluation Specification
 
-No implementation may land on intuition (`CP-5`). A build MUST be evaluated on two fixed sets: a **committed hermetic synthetic eval** (run in CI/local tests against a temporary `scribe.db`) and the **operator's local 29-query live-store eval** (run read-only against the live store before shipping, kept out of git per `STD-06 §R15`).
+No implementation may land on intuition (`CP-5`). The fixed synthetic corpus and its disjoint calibration and acceptance queries are committed; Stage 0 must materialize them in a temporary `scribe.db`, and Stage 2 must run the acceptance set against that store. A separate operator-run live acceptance set is kept out of git (`STD-06 §R15`). The existing 2026-12-17 live benchmark is exploratory evidence, not an independent release set.
 
 ### 7.1 Synthetic corpus design (`crates/scribe/tests/fixtures/search-paraphrase-eval.json`)
 
-The committed fixture constructs a temporary `scribe.db` matching the live store's structural pressure (~8:1 segment-to-entry ratio):
+The version-1 JSON is the complete source of text, identifiers, status, and query membership, not an example. It contains 25 active and three hidden entries; 20 active sessions with ten segments each and two inactive sessions without segments. Entries have no quote, `said` text or topics; all are user authored in project `scribe`. Hidden entries are superseded, retired and forgotten respectively; forgotten content is empty. Every session has the exact title, header fields, segment headings and text in the fixture, and no topics. No other records are present. All timestamps are `2026-11-01T10:00:00Z`, except segment end times, which are one hour later. Use default tag definitions and default filters. Populate all other metadata exactly as `scribe_store::fixture::{entry, session, segment}` at the tested commit does, with all segments sealed; preserve the fixture IDs, status and active flags. This also fixes tie-break fields and the searchable `said` field. The positive targets include the full text for `session:s-9#1` and `decision-8`; the latter competes with the five matching segments in `session:s-11` (and other dense distractors). The fixture supplies every distractor byte, including paragraph breaks.
 
-- **25 active entries** (17 target entries listed across Strata 1–3 + 8 realistic distractor entries across `preferences`, `decision`, `standard`, `open-item`, `handoff`), plus **3 hidden entries** (1 superseded, 1 retired, 1 forgotten) to verify visibility and forget-erasure invariants.
-- **200 session segments across 20 active sessions** (the 3 target segments listed below + 197 dense, multi-paragraph distractor segments that deliberately reuse common words such as `model`, `file`, `hook`, `group`, `release`, `proposal`, `session`, `crew`, `memory`, `experiment`, `result`), plus **2 inactive sessions**.
+The public lexical-ranking test `crates/scribe-core/tests/paraphrase_eval.rs` constructs those records and checks completeness, split isolation, zero-overlap retrieval, and the lexical controls. It does not run a semantic model or prove the future database materializer. Stage 0 must build a temporary store from the same values, confirm its lexical results agree with this boundary, and record the tested commit, fixture SHA-256, full ranked cites and scores for all queries, and computed baselines. At base `6df39c2d2c5098934ea757b4ebea10deacd9307b`, this corpus yields Stratum 1 `0/12` @1 and @5, Stratum 2 `2/6` @1 and `6/6` @5, and Stratum 3 `8/8` @1 and @5. Recompute and record these rather than inferring them from labels. Use the same fixture revision and store for baseline and candidate, pinning the implementation commit and tokenizer; no generated prose, timestamps, defaults from a different revision, or private data may enter the corpus.
+
+The fixture contains ten **calibration** inputs (`c01`–`c10`): four positive queries targeting distractor entries and six absent-topic negatives. The 32 queries below are **acceptance** only. Their query strings and positive target IDs do not overlap the calibration inputs or their targets; the shared corpus is intentional. The boundary test checks that separation. Do not use acceptance rankings, scores, labels or live results to tune a model, rank weights, thresholds, or select a candidate. This small public set is a reproducible regression gate, not a statistical estimate of real-world false positives.
 
 ### 7.2 Fixed 32-query synthetic evaluation set
 
-Every query is evaluated at `--limit 5` (matching the skill default from [ORB-38134]) with default filters.
+Every acceptance query is evaluated at `--limit 5` (matching the skill default from [ORB-38134]) with default filters. The fixture is authoritative for full target text; the following tables show the query labels and target texts for readability.
 
 #### Stratum 1: Zero-overlap paraphrases (12 queries — 0 shared stemmed tokens with target)
 
-| ID | Query | Expected record | Synthetic target text (abbreviated) | BM25 overlap |
+| ID | Query | Expected record | Synthetic target text | BM25 overlap |
 |---|---|---|---|---:|
 | `q01` | `"keep secret files off the screen"` | `preferences-1` | `Never print ~/.zprofile or shell rc contents to stdout.` | 0 |
 | `q02` | `"which cheap model watches the squad"` | `decision-1` | `The sentry role stays pinned to Haiku.` | 0 |
@@ -334,7 +335,7 @@ Every query is evaluated at `--limit 5` (matching the skill default from [ORB-38
 
 #### Stratum 2: Partial-overlap paraphrases under distractor noise (6 queries)
 
-| ID | Query | Expected record | Synthetic target text (abbreviated) | Shared stem |
+| ID | Query | Expected record | Synthetic target text | Shared stem |
 |---|---|---|---|---|
 | `p01` | `"custom tag vocabulary owned by agents"` | `decision-6` | `Agent-created categories live in the database while config file entries take precedence.` | `agent` |
 | `p02` | `"how long can a hook stall user input"` | `standard-4` | `Prompt-submit hooks finish within thirty seconds and never spawn detached daemons.` | `hook` |
@@ -369,7 +370,9 @@ Every query is evaluated at `--limit 5` (matching the skill default from [ORB-38
 
 ### 7.3 Live-store shadow evaluation (operator-run, local only)
 
-Before Stage 2 merges, run the same candidate read-only against the operator's live store using the 29-query benchmark from 2026-12-17 (keeping live queries, IDs, and outputs out of the repository per `STD-06 §R15`). Record the aggregate Recall@1, Recall@5, absent-query `weak_match` rate, and cold `p50`/`p95` latency on the implementation task.
+Before candidate selection, the operator privately fixes a fresh 29-query live acceptance set, disjoint in query text and intended target from the historical 2026-12-17 set and all calibration inputs. It must include eight zero-overlap paraphrases, one further paraphrase, lexical controls and absent-topic negatives, with their expected targets or absence fixed before the candidate is frozen. Record its private composition and lexical baseline locally. The historical set and its `0/8` and `1/9` figures remain exploratory; they cannot certify a held-out result. The operator evaluates the frozen candidate read-only once against the fresh set before Stage 2 merges, without using its results for model selection or tuning.
+
+On the implementation task record only aggregates and provenance: benchmark revision and selection/freeze dates, split counts and stratum definitions, tested commit and binary version, fixture digest, model identifier and verified weights digest, frozen thresholds and ranking parameters, platform and timing protocol, aggregate baseline and candidate Recall@1/@5, absent-query `weak_match` rate and cold p50/p95. Keep live query strings, record IDs, per-query outputs, store content, and any digest of low-entropy private queries or IDs local and out of task artifacts and git. Give the private manifest an opaque operator-assigned revision, not a content hash; preserve it locally for authorized audit. Aggregate counts are published only when they do not reveal private content. If the operator cannot establish a fresh disjoint set or safely record aggregates, release acceptance is not met.
 
 ### 7.4 Metrics, threshold calibration, and pass/fail bars
 
@@ -379,17 +382,17 @@ For each positive stratum, compute:
 - **Recall@5:** fraction of queries whose expected record appears in ranks `#1..#5`.
 - **MRR@5:** mean reciprocal rank truncated at 5 (diagnostic tie-breaker).
 
-Calibrate $\tau_{\min}$ (semantic admission floor) and $\tau_{\text{strong}}$ (`weak_match` override floor) during Stage 0 from the cosine similarity distribution of Strata 1–2 vs Stratum 4 (choosing $\tau_{\text{strong}}$ strictly above the maximum cosine similarity observed on Stratum 4 negative queries plus a `0.03` safety margin).
+Calibrate $\tau_{\min}$ (semantic admission floor) and $\tau_{\text{strong}}$ (`weak_match` override floor) during Stage 0 using only `c01`–`c10`. Choose $\tau_{\text{strong}}$ strictly above the maximum cosine similarity of any eligible corpus unit for `c05`–`c10` plus `0.03`, with $\tau_{\text{strong}} > \tau_{\min}$. Use the positive calibration queries to choose the admission floor and rank parameters. If no valid thresholds exist within the cosine range, the candidate fails calibration. Freeze the candidate, weights, thresholds and corpus revision before evaluating the acceptance queries. Apply both the cosine and actual `weak_match` gates to held-out `n01`–`n06` with those unchanged values. If acceptance fails, do not tune against it: report the failure and pre-register a new non-overlapping acceptance set before evaluating a revised candidate.
 
 A build passes **only if every row below holds simultaneously**:
 
 | Stratum / metric | BM25 baseline | Required build bar |
 |---|---|---|
 | **Synthetic Stratum 1 — Zero-overlap paraphrases (12)** | Recall@1: `0/12 (0%)`; Recall@5: `0/12 (0%)` | **Recall@1 ≥ `5/12 (41.7%)`; Recall@5 ≥ `8/12 (66.7%)`** |
-| **Synthetic Stratum 2 — Partial-overlap paraphrases (6)** | Measured on fixture | **Recall@5 ≥ `5/6 (83.3%)`** and strictly above BM25 baseline; no Recall@1 drop |
+| **Synthetic Stratum 2 — Partial-overlap paraphrases (6)** | Measured on fixture | **Recall@5 ≥ BM25 baseline** and ≥ `5/6 (83.3%)`; **Recall@1 strictly above BM25 baseline** (the `6/6` @5 baseline leaves no room for strict @5 improvement) |
 | **Synthetic Stratum 3 — Lexical controls (8)** | Measured on fixture (target `8/8` @5) | **Zero regression:** Recall@1 and Recall@5 ≥ BM25 baseline (`8/8` @5, `x04` and `x08` at `#1`) |
 | **Synthetic Stratum 4 — Absent-topic negatives (6)** | `weak_match: true` on `6/6` | **`6/6 (100%)` `weak_match: true`**; zero absent query reaches $\tau_{\text{strong}}$ |
-| **Live 29-query eval — Zero-overlap (8) / all paraphrases (9)** | `0/8 (0%)` @5 / `1/9 (11.1%)` @5 | **Recall@5 ≥ `5/8 (62.5%)`** zero-overlap and **≥ `6/9 (66.7%)`** all paraphrases; no lexical regression |
+| **Fresh live 29-query acceptance — Zero-overlap (8) / all paraphrases (9)** | Measured on the fresh set | **Recall@5 ≥ `5/8 (62.5%)`** zero-overlap and **≥ `6/9 (66.7%)`** all paraphrases; no lexical regression |
 | **Cold CLI latency (~2,300 units, 50 runs, warm OS cache)** | Median `60 ms` | **`p50 ≤ 150 ms`**, **`p95 ≤ 300 ms`** |
 | **Invariants** | Read-only, forget-safe | Passes on `0555` read-only root (`STD-01 §R31`); hidden/inactive units stay in BM25 statistics (`--include-hidden` never alters BM25 scores) and trigger `hidden_matches` notices without leaking when `--include-hidden` is false; forgotten entries/sessions return 0 hits and 0 `hidden_matches` in both lexical and hybrid modes; `--lexical` and fallback lexical match pre-Stage-2 plain/table stdout+stderr byte-for-byte and pre-Stage-2 JSON field values identically while emitting additive `search_mode: "lexical"`, `semantic_coverage: null`, `semantic_score: null`, and `match_kind: "lexical"` |
 
@@ -399,9 +402,9 @@ Implementation waits for operator approval and splits into four bounded stages s
 
 | Stage | Deliverable | Exit gate |
 |---|---|---|
-| **Stage 0 — Benchmark spike** | Prototype harness (no `scribe.db` migration) evaluating `potion-base-32M`, `snowflake-arctic-embed-xs` (quantized), and `bge-small-en-v1.5` (quantized) on the 32-query synthetic set + local 29-query live eval. | Measured Recall@1/@5, MRR@5, `weak_match`, and cold `p50`/`p95` table; winning model and calibrated $(\tau_{\min}, \tau_{\text{strong}})$ signed off. |
+| **Stage 0 — Benchmark spike** | Prototype harness (no `scribe.db` migration) calibrating `potion-base-32M`, `snowflake-arctic-embed-xs` (quantized), and `bge-small-en-v1.5` (quantized) on `c01`–`c10`, then evaluating the frozen choice on the 32-query synthetic acceptance set and fresh local live acceptance set. | Measured Recall@1/@5, MRR@5, `weak_match`, and cold `p50`/`p95` table; candidate and calibrated $(\tau_{\min}, \tau_{\text{strong}})$ frozen before acceptance and signed off; failures require fresh acceptance inputs. |
 | **Stage 1 — Storage & index builder** | Migration `V31` (`embedding_meta`, `unit_embeddings`, invalidation triggers), `repository/embedding.rs`, `runtime/embed.rs` port, and `scribe index rebuild` CLI command. | Hermetic store tests (triggers, forget erasure, `secure_delete`, stale-write skip, generation switches and interleaved writers in §5.4, read-only root refusal on write, `scribe export` omission). |
-| **Stage 2 — Hybrid search & eval gate** | Weighted RRF fusion in `app/search/rule.rs`, `--lexical`, additive JSON fields (`semantic_score`, `match_kind`, `search_mode`, `semantic_coverage`), updated `weak_match`, and committed 32-query eval fixture. | All §7.4 bars pass; `make ci-fast`, `make ci-lint`, `make goldens UPDATE=1`, and the `crates/scribe/tests/cli.rs` lexical compatibility gate updated, reviewed, and green. |
+| **Stage 2 — Hybrid search & eval gate** | Weighted RRF fusion in `app/search/rule.rs`, `--lexical`, additive JSON fields (`semantic_score`, `match_kind`, `search_mode`, `semantic_coverage`), updated `weak_match`, and committed corpus and split-query fixture. | All §7.4 bars pass; `make ci-fast`, `make ci-lint`, `make goldens UPDATE=1` reviewed and green. |
 | **Stage 3 — Incremental refresh & docs** | Incremental dirty-unit catch-up in `scribe-session-pass` / `scribe-consistency`, skill update (`skills/scribe/references/lookups.md` + mirrors), and amendments to `2_design.md`, `3_vision.md`, `4_decisions.md`, `specs/store.md`, and `specs/output-contract.md`. | Full `make ci` passes on Linux and macOS; live-store shadow eval recorded. |
 
 ## 9. Choices for the Operator

@@ -7932,8 +7932,11 @@ does not depend on the session's checkout; there are few. An empty part prints
 and attaches a dash-leading value with `=` so it can be replayed in a POSIX
 shell. `--json` adds `open_item_count` for the total and caps `open_items` at
 ten; when the total exceeds the array length, expand through the same list
-command with `--json` and the selected review project, then order open first
-and oldest first. It adds `open_items: [{id, state, asked_by, task, answer_in,
+command with `--json` and pass the non-null selected project literally as one
+`--review-project=<project>` argument (when shell-quoting, escape each
+embedded `'` as `'\''` inside single quotes and keep `=` for dash-leading
+labels), then order `open` first, by parsed `created` instant ascending within
+each state, and by `EntryId` ascending on equal instants. It adds `open_items: [{id, state, asked_by, task, answer_in,
 question, review_proposals}]`; `review_proposals` lists the open proposals
 an open question of the selected project links (§15.4, **Claim review at
 startup**), `[]` otherwise. Decisions are not on the page: they remain

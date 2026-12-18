@@ -1,0 +1,1621 @@
+{
+  "version": 1,
+  "timestamp": "2026-11-01T10:00:00Z",
+  "project": "scribe",
+  "entries": [
+    {
+      "id": "preferences-1",
+      "status": "active",
+      "content": "Never print ~/.zprofile or shell rc contents to stdout."
+    },
+    {
+      "id": "decision-1",
+      "status": "active",
+      "content": "The sentry role stays pinned to Haiku."
+    },
+    {
+      "id": "preferences-2",
+      "status": "active",
+      "content": "Always squash agent pull requests and preserve merge commits for releases."
+    },
+    {
+      "id": "standard-1",
+      "status": "active",
+      "content": "JSON envelopes are additive only: never rename, drop, or retype shipped fields."
+    },
+    {
+      "id": "decision-2",
+      "status": "active",
+      "content": "Every concurrent writer runs inside one immediate SQLite transaction with a ten-second busy wait."
+    },
+    {
+      "id": "decision-3",
+      "status": "active",
+      "content": "Deleted entries keep their identifier tombstone and blank their prose so citations never dangle."
+    },
+    {
+      "id": "decision-4",
+      "status": "active",
+      "content": "Retrieval stays on the terminal binary guided by one skill file instead of advertised server tools."
+    },
+    {
+      "id": "preferences-3",
+      "status": "active",
+      "content": "Keep a rewritable summary header above an append-only log of sealed segments."
+    },
+    {
+      "id": "standard-2",
+      "status": "active",
+      "content": "Inspection verbs take no locks, skip migrations, and succeed against immutable directories."
+    },
+    {
+      "id": "decision-5",
+      "status": "active",
+      "content": "Start the catalog fresh with zero automatic backfill from the legacy office library."
+    },
+    {
+      "id": "standard-3",
+      "status": "active",
+      "content": "All persisted prose passes one durability redactor that masks Bearer tokens and configured environment credentials."
+    },
+    {
+      "id": "decision-6",
+      "status": "active",
+      "content": "Agent-created categories live in the database while config file entries take precedence."
+    },
+    {
+      "id": "standard-4",
+      "status": "active",
+      "content": "Prompt-submit hooks finish within thirty seconds and never spawn detached daemons."
+    },
+    {
+      "id": "preferences-4",
+      "status": "active",
+      "content": "Only a typed approval from the owner can accept or reject claims about their own rules."
+    },
+    {
+      "id": "decision-7",
+      "status": "active",
+      "content": "Consecutive session-pass timeouts back off exponentially and surface the last error code in session show."
+    },
+    {
+      "id": "open-item-1",
+      "status": "active",
+      "content": "Which checksum format should release downloads verify in the npm proxy?"
+    },
+    {
+      "id": "decision-8",
+      "status": "active",
+      "content": "Crew memory experiment result: retain the result of the crew memory experiment for review."
+    },
+    {
+      "id": "preferences-5",
+      "status": "active",
+      "content": "Keep meeting notes concise and retain decisions."
+    },
+    {
+      "id": "preferences-6",
+      "status": "active",
+      "content": "Use a quiet theme for the editor."
+    },
+    {
+      "id": "decision-9",
+      "status": "active",
+      "content": "The archive uses weekly snapshots for recovery."
+    },
+    {
+      "id": "decision-10",
+      "status": "active",
+      "content": "The build fleet rotates its credentials monthly."
+    },
+    {
+      "id": "standard-5",
+      "status": "active",
+      "content": "Documentation links must resolve before publication."
+    },
+    {
+      "id": "open-item-2",
+      "status": "active",
+      "content": "Which maintainer owns the handbook revision?"
+    },
+    {
+      "id": "handoff-1",
+      "status": "active",
+      "content": "Transfer the deployment checklist to the next shift."
+    },
+    {
+      "id": "handoff-2",
+      "status": "active",
+      "content": "Pass the meeting agenda to the chair."
+    },
+    {
+      "id": "preferences-7",
+      "status": "superseded",
+      "content": "Obsolete visibility sentinel."
+    },
+    {
+      "id": "decision-11",
+      "status": "retired",
+      "content": "Retired visibility sentinel."
+    },
+    {
+      "id": "standard-6",
+      "status": "forgotten",
+      "content": ""
+    }
+  ],
+  "sessions": [
+    {
+      "id": "s-1",
+      "active": true,
+      "title": "catalog session 1",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-2",
+      "active": true,
+      "title": "catalog session 2",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-3",
+      "active": true,
+      "title": "catalog session 3",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-4",
+      "active": true,
+      "title": "catalog session 4",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "Updater verification incident: RSA padding mismatch between the workflow key and the self-update verifier rejected valid tarballs."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-5",
+      "active": true,
+      "title": "catalog session 5",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-6",
+      "active": true,
+      "title": "catalog session 6",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-7",
+      "active": true,
+      "title": "catalog session 7",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "Seat departure and close summaries: leaving a group drops group-only turns and invalidates cached close summaries immediately."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-8",
+      "active": true,
+      "title": "catalog session 8",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-9",
+      "active": true,
+      "title": "catalog session 9",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "ORB-4210 migration checksum: verify the migration checksum before promotion."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-10",
+      "active": true,
+      "title": "catalog session 10",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-11",
+      "active": true,
+      "title": "catalog session 11",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-12",
+      "active": true,
+      "title": "catalog session 12",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-13",
+      "active": true,
+      "title": "catalog session 13",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-14",
+      "active": true,
+      "title": "catalog session 14",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-15",
+      "active": true,
+      "title": "catalog session 15",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-16",
+      "active": true,
+      "title": "catalog session 16",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-17",
+      "active": true,
+      "title": "catalog session 17",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-18",
+      "active": true,
+      "title": "catalog session 18",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-19",
+      "active": true,
+      "title": "catalog session 19",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-20",
+      "active": true,
+      "title": "catalog session 20",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": [
+        {
+          "number": 1,
+          "heading": "part 1",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 2,
+          "heading": "part 2",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 3,
+          "heading": "part 3",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 4,
+          "heading": "part 4",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 5,
+          "heading": "part 5",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 6,
+          "heading": "part 6",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 7,
+          "heading": "part 7",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 8,
+          "heading": "part 8",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 9,
+          "heading": "part 9",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        },
+        {
+          "number": 10,
+          "heading": "part 10",
+          "text": "The model file and hook group reviewed the release proposal. The session crew recorded memory experiment result and discussed followup.\n\nThe team kept notes about routine changes and reviewed the outcome."
+        }
+      ]
+    },
+    {
+      "id": "s-21",
+      "active": false,
+      "title": "catalog session 21",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": []
+    },
+    {
+      "id": "s-22",
+      "active": false,
+      "title": "catalog session 22",
+      "summary": "",
+      "goals": "",
+      "next": "",
+      "segments": []
+    }
+  ],
+  "queries": [
+    {
+      "id": "q01",
+      "split": "acceptance",
+      "query": "keep secret files off the screen",
+      "target": "preferences-1"
+    },
+    {
+      "id": "q02",
+      "split": "acceptance",
+      "query": "which cheap model watches the squad",
+      "target": "decision-1"
+    },
+    {
+      "id": "q03",
+      "split": "acceptance",
+      "query": "how should feature branches land on main",
+      "target": "preferences-2"
+    },
+    {
+      "id": "q04",
+      "split": "acceptance",
+      "query": "avoid breaking machine readable cli output",
+      "target": "standard-1"
+    },
+    {
+      "id": "q05",
+      "split": "acceptance",
+      "query": "prevent background workers from colliding on disk",
+      "target": "decision-2"
+    },
+    {
+      "id": "q06",
+      "split": "acceptance",
+      "query": "where do forgotten records go when erased",
+      "target": "decision-3"
+    },
+    {
+      "id": "q07",
+      "split": "acceptance",
+      "query": "how do agents check out past chats without mcp",
+      "target": "decision-4"
+    },
+    {
+      "id": "q08",
+      "split": "acceptance",
+      "query": "stop long sessions from overwriting early history",
+      "target": "preferences-3"
+    },
+    {
+      "id": "q09",
+      "split": "acceptance",
+      "query": "can a read command create cache files",
+      "target": "standard-2"
+    },
+    {
+      "id": "q10",
+      "split": "acceptance",
+      "query": "why did release binaries fail signature checks",
+      "target": "session:s-4#2"
+    },
+    {
+      "id": "q11",
+      "split": "acceptance",
+      "query": "should we import older memory notes from the previous app",
+      "target": "decision-5"
+    },
+    {
+      "id": "q12",
+      "split": "acceptance",
+      "query": "what happens when an external secret appears in a transcript",
+      "target": "standard-3"
+    },
+    {
+      "id": "p01",
+      "split": "acceptance",
+      "query": "custom tag vocabulary owned by agents",
+      "target": "decision-6"
+    },
+    {
+      "id": "p02",
+      "split": "acceptance",
+      "query": "how long can a hook stall user input",
+      "target": "standard-4"
+    },
+    {
+      "id": "p03",
+      "split": "acceptance",
+      "query": "who is allowed to settle user preference proposals",
+      "target": "preferences-4"
+    },
+    {
+      "id": "p04",
+      "split": "acceptance",
+      "query": "cleanup of stale open session groups",
+      "target": "session:s-7#1"
+    },
+    {
+      "id": "p05",
+      "split": "acceptance",
+      "query": "retry delay after a failing distillation pass",
+      "target": "decision-7"
+    },
+    {
+      "id": "p06",
+      "split": "acceptance",
+      "query": "unanswered questions blocking release work",
+      "target": "open-item-1"
+    },
+    {
+      "id": "x01",
+      "split": "acceptance",
+      "query": "never prints ~/.zprofile",
+      "target": "preferences-1"
+    },
+    {
+      "id": "x02",
+      "split": "acceptance",
+      "query": "sentry Haiku",
+      "target": "decision-1"
+    },
+    {
+      "id": "x03",
+      "split": "acceptance",
+      "query": "squash merge commits releases",
+      "target": "preferences-2"
+    },
+    {
+      "id": "x04",
+      "split": "acceptance",
+      "query": "ORB-4210 migration checksum",
+      "target": "session:s-9#1"
+    },
+    {
+      "id": "x05",
+      "split": "acceptance",
+      "query": "preferences stdout",
+      "target": "preferences-1"
+    },
+    {
+      "id": "x06",
+      "split": "acceptance",
+      "query": "sqlite transaction busy wait",
+      "target": "decision-2"
+    },
+    {
+      "id": "x07",
+      "split": "acceptance",
+      "query": "redactor Bearer tokens",
+      "target": "standard-3"
+    },
+    {
+      "id": "x08",
+      "split": "acceptance",
+      "query": "crew memory experiment result",
+      "target": "decision-8"
+    },
+    {
+      "id": "n01",
+      "split": "acceptance",
+      "query": "kubernetes cluster migration plan",
+      "target": null
+    },
+    {
+      "id": "n02",
+      "split": "acceptance",
+      "query": "postgres replication lag alert threshold",
+      "target": null
+    },
+    {
+      "id": "n03",
+      "split": "acceptance",
+      "query": "graphql federation schema stitching",
+      "target": null
+    },
+    {
+      "id": "n04",
+      "split": "acceptance",
+      "query": "terraform state locking dynamodb table",
+      "target": null
+    },
+    {
+      "id": "n05",
+      "split": "acceptance",
+      "query": "mobile push notification badge counter",
+      "target": null
+    },
+    {
+      "id": "n06",
+      "split": "acceptance",
+      "query": "stripe webhook invoice retry schedule",
+      "target": null
+    },
+    {
+      "id": "c01",
+      "split": "calibration",
+      "query": "brief meeting decisions",
+      "target": "preferences-5"
+    },
+    {
+      "id": "c02",
+      "split": "calibration",
+      "query": "editor quiet theme",
+      "target": "preferences-6"
+    },
+    {
+      "id": "c03",
+      "split": "calibration",
+      "query": "archive weekly recovery",
+      "target": "decision-9"
+    },
+    {
+      "id": "c04",
+      "split": "calibration",
+      "query": "maintainer handbook ownership",
+      "target": "open-item-2"
+    },
+    {
+      "id": "c05",
+      "split": "calibration",
+      "query": "satellite orbital telemetry",
+      "target": null
+    },
+    {
+      "id": "c06",
+      "split": "calibration",
+      "query": "marine coral reef census",
+      "target": null
+    },
+    {
+      "id": "c07",
+      "split": "calibration",
+      "query": "aircraft runway icing forecast",
+      "target": null
+    },
+    {
+      "id": "c08",
+      "split": "calibration",
+      "query": "volcano magma pressure sensor",
+      "target": null
+    },
+    {
+      "id": "c09",
+      "split": "calibration",
+      "query": "orchard pear harvest yield",
+      "target": null
+    },
+    {
+      "id": "c10",
+      "split": "calibration",
+      "query": "railway locomotive brake inspection",
+      "target": null
+    }
+  ]
+}

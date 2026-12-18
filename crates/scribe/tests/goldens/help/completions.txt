@@ -3,7 +3,7 @@ Print shell completions
 Usage: scribe completions [OPTIONS] <shell>
 
 Arguments:
-  <shell>  [possible values: bash, zsh, fish]
+  <shell>  The shell to generate completions for [possible values: bash, zsh, fish]
 
 Options:
   -h, --help     Print help
