@@ -428,7 +428,8 @@ impl From<Label> for String {
 ///
 /// A SessionStart hook states the role inside a context line, so a role
 /// stays one line: its only whitespace is the ASCII space, and it has no
-/// control characters. Unlike a [`Label`] it may hold spaces between words.
+/// control characters. Unlike a [`Label`] it may hold spaces between words,
+/// but not before or after them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Role(String);
 
@@ -448,7 +449,7 @@ impl TryFrom<String> for Role {
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
         let valid = (1..=Self::MAX_CHARS).contains(&value.chars().count())
-            && !value.trim().is_empty()
+            && value.trim() == value
             && value
                 .chars()
                 .all(|ch| ch == ' ' || !(ch.is_whitespace() || ch.is_control()));

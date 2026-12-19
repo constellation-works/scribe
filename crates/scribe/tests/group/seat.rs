@@ -640,6 +640,8 @@ fn join_takes_a_role_only_as_one_bounded_line() {
     for role in [
         "",
         "   ",
+        " reviewer",
+        "reviewer ",
         "reviewer\nsecond line",
         "reviewer\r\nsecond line",
         "copy\teditor",
