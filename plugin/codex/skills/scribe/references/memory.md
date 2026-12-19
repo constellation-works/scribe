@@ -32,23 +32,6 @@ for `scribe memory show`.
   When the human says something in it is wrong,
   tell them to edit `memory/profile.md`: the next refresh takes the edit as
   their correction.
-- **The portrait** is `memory/portrait.md`: one model's cold read of a
-  random sample of the human's typed messages from the last 180 days. Each
-  claim cites its messages as `session:<id> message:<id>`, and it ends in at
-  most seven lines on what an agent should do differently for them. It
-  describes: a preference entry or an instruction wins over it.
-- **Reading it.** `scribe memory show portrait --json`; with none yet it fails
-  with `memory_not_found`. The human does not edit it; what they want kept
-  goes in the profile's `## Pinned`.
-- **Making it.** No routine runs `scribe-portrait`. Its Orbit job refuses with
-  `not_configured` under the shipped provider binding because it samples across
-  sessions; there is no corresponding portrait prepare/apply CLI path. When
-  binding is disabled, `orbit run job scribe-portrait` uses `portrait_crew`
-  (default `sonnet`) to read the sample with no tools. With fewer than 200
-  messages of 20 to 500 characters it writes nothing.
-- **Its checks.** The job replaces the file only when every citation is a
-  sampled message and every line cites at least three. It retries a refusal
-  once with the reason; a second refusal changes nothing.
 - **Pinned.** Lines under `## Pinned` keep their body apart from trailing
   whitespace (newline, carriage return, space, tab): the rebuild may
   normalize that trailing whitespace and ensures a final newline.
@@ -60,8 +43,7 @@ for `scribe memory show`.
   --confirm`; it cannot be undone.
 - Never write memory yourself: only the session pass writes `now` items
   and milestones, only from sessions switched on with `/scribe on` or named
-  with `session catalog`, only the refresh writes the profile, and only the
-  portrait job writes the portrait. A session that is off gets no memory
-  pass. Memory evidence is the human's own typed
+  with `session catalog`, and only the refresh writes the profile. A session
+  that is off gets no memory pass. Memory evidence is the human's own typed
   words; the assistant's turns are context only. `scribe memory rules`
   prints the fixed rules.

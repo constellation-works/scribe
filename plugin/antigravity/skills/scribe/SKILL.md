@@ -44,8 +44,7 @@ transcript-only.
 
 Scribe itself starts no model. Orbit runs session pass and catalog
 activities on the transcript provider's configured crew by default. That
-provider binding leaves memory refresh running either way; the mixed-session
-portrait job is refused.
+provider binding leaves memory refresh running either way.
 
 See [capture controls](references/capture-controls.md#hook-status-and-model-work)
 for the Orbit jobs. List, show and search share the same store without a model
@@ -192,7 +191,7 @@ Don't act on an item unless the human asks.
 - Read [handoffs](references/handoffs.md) before writing a requested handoff.
 - Read [session refresh](references/session-refresh.md) before replacing the current context or resuming after a clear.
 - Read [session groups](references/session-groups.md) before managing groups, seats or group-scoped reads.
-- Read [memory](references/memory.md) to use the profile or the portrait, raise dated items or milestones, or handle a request to correct or forget memory.
+- Read [memory](references/memory.md) to use the profile, raise dated items or milestones, or handle a request to correct or forget memory.
 - Read [store maintenance](references/store-maintenance.md) to suggest entries, tags or stale-session deactivations, or record a spoken instruction.
 - Read [action tags](references/action-tags.md) before looking up or writing work items under an action tag.
 - Read [decisions](references/decisions.md) when managing open items or decisions that outlive their task.

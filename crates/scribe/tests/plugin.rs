@@ -189,7 +189,7 @@ fn every_tool_a_job_calls_is_a_tool_the_binary_serves() {
     let served = served_tools(&setup);
     let calls = conformance::definition_tool_calls();
     assert!(
-        calls.len() >= 6,
+        calls.len() >= 5,
         "the jobs and activities were not scanned: {calls:?}"
     );
     for (path, tools) in &calls {
@@ -341,11 +341,11 @@ fn an_antigravity_only_plugin_call_reads_the_fixture_transcript() {
 }
 
 #[test]
-fn the_provider_binding_refuses_only_the_portrait_prepare() {
-    // The binding gates session distillation (ORB-39042): under each shipped
-    // package's defaults, which turn it on, memory refresh prepares on its
-    // own crew exactly as with the binding off, while the portrait, which
-    // sends several sessions' text to one model, is refused.
+fn memory_refresh_prepares_under_the_provider_binding() {
+    // The binding gates session distillation only (ORB-39042): under each
+    // shipped package's defaults, which turn it on, memory refresh prepares
+    // on its own crew exactly as with the binding off, and the model-free
+    // tools still run.
     let setup = Setup::new();
     let root = setup.fx.root();
     for (package, defaults) in conformance::shipped_config_defaults() {
@@ -354,35 +354,16 @@ fn the_provider_binding_refuses_only_the_portrait_prepare() {
         config["root"] = json!(root.to_str().unwrap());
         let mut unbound = config.clone();
         unbound["session_provider_only"] = json!(false);
-        for (tool, refused) in [
-            ("scribe.portrait-prepare", true),
-            ("scribe.memory-refresh-prepare", false),
-        ] {
-            let before = support::snapshot(&root);
-            let reply = setup.reply(tool, json!({}), config.clone());
-            if refused {
-                assert_eq!(
-                    error_code(&reply),
-                    "not_configured",
-                    "{package} {tool}: {reply}"
-                );
-                assert!(reply.get("output").is_none(), "{package} {tool}: {reply}");
-                assert_eq!(support::snapshot(&root), before, "{package} {tool}");
-            } else {
-                assert_eq!(reply["ok"], true, "{package} {tool}: {reply}");
-                assert_eq!(reply["output"]["nothing_new"], false, "{package} {tool}");
-                assert_eq!(reply["output"]["crew"], "haiku", "{package} {tool}");
-                let off = setup.reply(tool, json!({}), unbound.clone());
-                assert_eq!(reply, off, "{package} {tool}");
-            }
-            // A malformed input is still invalid input.
-            let reply = setup.reply(tool, json!({"limit": 1}), config.clone());
-            assert_eq!(
-                error_code(&reply),
-                "invalid_input",
-                "{package} {tool}: {reply}"
-            );
-        }
+        let tool = "scribe.memory-refresh-prepare";
+        let reply = setup.reply(tool, json!({}), config.clone());
+        assert_eq!(reply["ok"], true, "{package}: {reply}");
+        assert_eq!(reply["output"]["nothing_new"], false, "{package}");
+        assert_eq!(reply["output"]["crew"], "haiku", "{package}");
+        let off = setup.reply(tool, json!({}), unbound);
+        assert_eq!(reply, off, "{package}");
+        // A malformed input is still invalid input.
+        let reply = setup.reply(tool, json!({"limit": 1}), config.clone());
+        assert_eq!(error_code(&reply), "invalid_input", "{package}: {reply}");
         let scan = setup.reply("scribe.consistency-scan", json!({}), config.clone());
         assert_eq!(scan["ok"], true, "{package}: {scan}");
         let timeout = "cli subprocess exceeded 300s wall-clock timeout";
@@ -397,8 +378,8 @@ fn the_provider_binding_refuses_only_the_portrait_prepare() {
             "{package}: {failover}"
         );
     }
-    // The prepare the binding now lets through still masks a configured
-    // secret: here the user's name is the fixture's redacted token.
+    // The prepare the binding lets through still masks a configured secret:
+    // here the user's name is the fixture's redacted token.
     let token = "ghp_testtoken1234567890";
     let seeded = std::fs::read_to_string(root.join("config.toml")).unwrap();
     setup
@@ -455,5 +436,3 @@ fn an_envelope_over_one_mib_is_refused_not_truncated() {
     );
     assert_eq!(over["error"]["retryable"], false, "{over}");
 }
-
-include!("plugin/portrait.rs");

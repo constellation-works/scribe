@@ -4,7 +4,7 @@ summary: Component architecture for scribe-core, covering subject apps, runtime 
 reader: a contributor adding or changing a subject app, runtime port, host setting, or config rule
 question: what does scribe-core own, how are apps and ports laid out, and which imports are allowed?
 created_date: 2026-12-09
-updated_date: 2026-12-18
+updated_date: 2026-12-19
 last_validated: 2026-12-18
 ---
 
@@ -122,7 +122,7 @@ Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit
 |---|---|---|
 | Scaffold and updater locks | `app/init/install.rs`, `app/update/flow.rs` | Use `cw-fs` for project scaffold writes, init locking, and the updater installation lock. |
 | Supervised child runs | `app/update/child.rs` | Sole child-process spawner (`curl`, `npm`, new-binary `init`), running each through `cw-supervise`. |
-| Orbit activities | `session`, `group`, `memory`, `scribe-tools` | Session pass, catalog, group close, memory refresh, and the portrait use deterministic prepare/apply shapes in `scribe-tools` while Orbit runs model calls. The portrait's prepare (`app/memory/portrait.rs`) only reads; its seeded draw takes its seed from `Clock::seed`, so tests fix it. Group close checks `--if-evidence` when supplied (always required by the plugin). |
+| Orbit activities | `session`, `group`, `memory`, `scribe-tools` | Session pass, catalog, group close, and memory refresh use deterministic prepare/apply shapes in `scribe-tools` while Orbit runs model calls. Group close checks `--if-evidence` when supplied (always required by the plugin). |
 
 ## Dependencies
 

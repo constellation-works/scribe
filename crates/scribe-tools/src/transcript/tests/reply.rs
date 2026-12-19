@@ -1,8 +1,6 @@
-//! The reply a typed turn answers, read from a transcript's own order
-//! (docs/design/portrait/2_design.md §1): the message just before the turn,
-//! and no earlier one when that message is missing. The portrait's reply
-//! comes from here because the store holds no order and only cited assistant
-//! messages.
+//! The reply a typed turn answers, read from a transcript's own order: the
+//! message just before the turn, and no earlier one when that message is
+//! missing. The store holds no order and only cited assistant messages.
 
 use serde_json::{Value, json};
 

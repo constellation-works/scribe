@@ -23,9 +23,11 @@ thread_local! {
 }
 
 impl Memory<'_, ReadWrite> {
-    /// Replace `memory/portrait.md` with `text` in the write under way
-    /// (docs/design/portrait/2_design.md §4). The file is written whole, at
-    /// once after commit, using the memory journal for recovery.
+    /// Replace `memory/portrait.md` with `text` in the write under way.
+    /// The file is written whole, at once after commit, using the memory
+    /// journal for recovery. The product no longer calls this; it remains
+    /// so a pre-trim journal still recovers and closed journals still drop
+    /// the file's text.
     ///
     /// # Errors
     ///

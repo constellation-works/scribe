@@ -113,8 +113,7 @@ Only when `session_provider_only` is false or absent does legacy routing use
 those settings.
 
 Provider binding does not affect the memory refresh Orbit job, which runs as
-it does with binding off. It still refuses the mixed-session
-portrait job with `not_configured`; see [memory](memory.md).
+it does with binding off; see [memory](memory.md).
 `scribe session show <id> --json` reports a failing session's `last_error` and `retry_after` (both `null` when the session has no failures).
 `[instructions] session` and `session_header` supply local guidance.
 

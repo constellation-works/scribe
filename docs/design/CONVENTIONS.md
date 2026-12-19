@@ -4,7 +4,7 @@ type: design
 summary: How feature design folders, frontmatter, decision entries, and task links are laid out under docs/design/.
 owner: claude
 created_date: 2026-11-02
-updated_date: 2026-12-13
+updated_date: 2026-12-19
 last_validated: 2026-12-13
 status: Accepted
 ---
@@ -15,8 +15,11 @@ How design docs under `docs/design/<feature>/` are laid out, condensed from
 Orbit's `docs/design/CONVENTIONS.md` (the source this template follows) and bound by
 [STD-06](../standards/STD-06-design-docs-and-feature-tracking/STD-06.md). Orbit's copy
 is not in this checkout, so a change to its conventions reaches this file only when
-someone syncs it by hand. Orbit's sections on archiving (`_archived/`), rollup decisions
-and the not-yet-built lints are not carried over: scribe has no `_archived/` tree.
+someone syncs it by hand. Orbit's sections on rollup decisions and the
+not-yet-built lints are not carried over. A feature that is gone for good is
+archived under `docs/design/_archived/<feature>/` with `status: Deprecated`
+and a one-line reason at the top of its entry doc (STD-06 R14). The feature
+board generator skips a directory whose name starts with `_`.
 
 ## 1. Folder layout
 
@@ -73,7 +76,8 @@ placeholders:
   content edit, and `last_validated` is the date the doc was last checked against the
   code.
 - `status` is `Draft` until the feature lead approves the doc, then `Accepted`. It records
-  approval only, never delivery.
+  approval only, never delivery. An archived feature's numbered docs are `Deprecated`
+  (STD-06 R14).
 - `feature` is the folder slug and `doc_role` matches the `1_`–`4_` prefix.
 - `summary` is a one-line hook for agent retrieval.
 - The entry doc, `1_overview.md`, also carries `stage` (`idea`, `designing`, `building`,

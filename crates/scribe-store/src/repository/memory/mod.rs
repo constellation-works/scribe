@@ -54,8 +54,9 @@ pub const ARCHIVED_KINDS: &[&str] = &["now", "milestones"];
 /// The profile's file under `MEMORY_DIR`.
 pub const PROFILE_FILE: &str = "profile.md";
 
-/// The portrait's file under `MEMORY_DIR` (docs/design/portrait/2_design.md
-/// §4): written whole after commit through the memory journal.
+/// `memory/portrait.md`, kept as a journal path so a store written before
+/// the portrait job was removed still replays. Closed journals drop its
+/// content. Nothing in the product writes or shows the file.
 pub const PORTRAIT_FILE: &str = "portrait.md";
 
 /// The descriptive memory. Its reads take any [`Access`]; only the handle
@@ -188,7 +189,9 @@ impl<'s, A: Access> Memory<'s, A> {
     }
 
     /// `memory/portrait.md`'s text, or `None` when there is none. Reads
-    /// only.
+    /// only. The product no longer shows this file; the read remains so a
+    /// journaled copy from before the portrait job was removed can be
+    /// recovered in tests.
     ///
     /// # Errors
     ///

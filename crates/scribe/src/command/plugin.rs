@@ -8,8 +8,8 @@
 //! `{"ok": false, "error": {"code", "message", "retryable"}}`, exiting 0
 //! either way (a non-zero exit is an execution error to the host).
 //!
-//! The session-pass, memory-refresh and portrait tools prepare
-//! and apply Orbit activities. The consistency scan runs deterministically.
+//! The session-pass and memory-refresh tools prepare and apply Orbit
+//! activities. The consistency scan runs deterministically.
 //!
 //! The store root comes from `[plugins.scribe] root`, and the transcripts
 //! directory from `[plugins.scribe] transcripts`, never from `SCRIBE_ROOT`
@@ -56,7 +56,7 @@ const MAX_ENVELOPE: u64 = 1024 * 1024;
 /// The verbs `call` serves, in the manifest's order. Keep it in step with the
 /// `match` in [`call`]; a test calls each one and the plugin tests compare it
 /// with `plugin.yaml` and every job's tool names.
-const SERVED_VERBS: [&str; 10] = [
+const SERVED_VERBS: [&str; 8] = [
     "session-pass-prepare",
     "session-pass-apply",
     "session-pass-fail",
@@ -65,8 +65,6 @@ const SERVED_VERBS: [&str; 10] = [
     "consistency-scan",
     "memory-refresh-prepare",
     "memory-refresh-apply",
-    "portrait-prepare",
-    "portrait-apply",
 ];
 
 /// The envelope version this backend speaks.
@@ -81,11 +79,6 @@ const ROOT_UNSET: &str = "/var/tmp";
 /// The `transcripts` default: empty (a read grant may name the install
 /// tree).
 const TRANSCRIPTS_UNSET: &str = "";
-
-/// The prepare tools refused while transcripts are bound to their provider:
-/// the portrait's request mixes several sessions' text. Memory refresh runs
-/// either way: the binding gates session distillation only (ORB-39042).
-const MIXED_SOURCE_PREPARES: [&str; 1] = ["portrait-prepare"];
 
 /// Verbs on the `plugin` noun.
 #[derive(Debug, Subcommand)]
@@ -332,20 +325,6 @@ fn call(raw: &[u8]) -> PluginReply {
         Ok(binding) => binding,
         Err(reply) => return reply,
     };
-    if binding.is_some() && MIXED_SOURCE_PREPARES.contains(&verb) {
-        // A malformed input is still answered as one.
-        if let Err(reply) = routine_input(&envelope.tool, &envelope.input) {
-            return reply;
-        }
-        return failure(
-            "not_configured",
-            format!(
-                "scribe.{verb} sends several sessions' text to one model; \
-                 [plugins.scribe] session_provider_only is true, which refuses it"
-            ),
-            false,
-        );
-    }
     match verb {
         "session-pass-prepare"
         | "session-pass-apply"
@@ -362,8 +341,6 @@ fn call(raw: &[u8]) -> PluginReply {
             memory_refresh_prepare(&envelope.input, &envelope.context.config)
         }
         "memory-refresh-apply" => memory_refresh_apply(&envelope.input, &envelope.context.config),
-        "portrait-prepare" => portrait_prepare(&envelope.input, &envelope.context.config),
-        "portrait-apply" => portrait_apply(&envelope.input, &envelope.context.config),
         _ => failure("unknown_tool", unknown_tool_message(&envelope.tool), false),
     }
 }
@@ -866,69 +843,6 @@ fn memory_refresh_apply(input: &Value, config: &Value) -> PluginReply {
             "unexpected memory refresh apply result",
             false,
         ),
-        Err(err) => routine_error(&CliError::from(err)),
-    }
-}
-
-/// The portrait reader's crew: `portrait_crew`, `sonnet` when unset
-/// (docs/design/portrait/2_design.md §2).
-fn portrait_crew(config: &Value) -> &str {
-    crew_or(config, "portrait_crew", "sonnet")
-}
-
-/// Draw the portrait's sample. It reads every provider's transcripts the
-/// settings name, since a sampled turn's reply comes from its own session's
-/// transcript.
-fn portrait_prepare(input: &Value, config: &Value) -> PluginReply {
-    use scribe_core::app::memory::{self, Command, Outcome};
-    if let Err(reply) = routine_input("scribe.portrait-prepare", input) {
-        return reply;
-    }
-    let routine = match routine_context(config, Transcripts::CodexFallback) {
-        Ok(routine) => routine,
-        Err(reply) => return reply,
-    };
-    match memory::exec(&routine, Command::PortraitPrepare) {
-        Ok(Outcome::PortraitPrepared(prepared)) => {
-            let mut value = crate::output::portrait_prepared(&prepared);
-            value["crew"] = Value::String(portrait_crew(config).to_owned());
-            PluginReply::Data(value)
-        }
-        Ok(_) => failure(
-            "internal_error",
-            "unexpected portrait prepare result",
-            false,
-        ),
-        Err(err) => routine_error(&CliError::from(err)),
-    }
-}
-
-/// Check the reader's answer and replace `memory/portrait.md`, or return the
-/// first refusal's correction.
-fn portrait_apply(input: &Value, config: &Value) -> PluginReply {
-    use scribe_core::app::memory::{self, Command, Outcome, PortraitApplyRequest};
-    let request: PortraitApplyRequest = match serde_json::from_value(input.clone()) {
-        Ok(value) => value,
-        Err(err) => {
-            return failure(
-                "invalid_input",
-                format!("scribe.portrait-apply input: {err}"),
-                false,
-            );
-        }
-    };
-    let routine = match routine_context(config, Transcripts::Fixed(None)) {
-        Ok(routine) => routine,
-        Err(reply) => return reply,
-    };
-    let command = Command::PortraitApply {
-        request: Box::new(request),
-    };
-    match memory::exec(&routine, command) {
-        Ok(Outcome::PortraitApplied(applied)) => {
-            PluginReply::Data(crate::output::portrait_applied(&applied))
-        }
-        Ok(_) => failure("internal_error", "unexpected portrait apply result", false),
         Err(err) => routine_error(&CliError::from(err)),
     }
 }

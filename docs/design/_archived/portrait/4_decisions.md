@@ -2,22 +2,22 @@
 title: Portrait — Decisions
 owner: claude
 created_date: 2026-12-08
-updated_date: 2026-12-12
+updated_date: 2026-12-19
 last_validated: 2026-12-10
-status: Accepted
+status: Deprecated
 feature: portrait
 doc_role: decisions
 type: design
 summary: The portrait's standing rules: a cold read, checked citations, manual-only Stage 1, and the model-free guarantee limited to the redactor and word lists.
 tags: [portrait]
-paths: ["docs/design/portrait/**"]
+paths: ["docs/design/_archived/portrait/**"]
 related_features: [0-scribe]
 related_artifacts: [ORB-34427, ORB-34327, ORB-34455, ORB-34456, ORB-34628, ORB-35959]
 ---
 
 # Portrait — Decisions
 
-Record non-obvious decisions here by title. Task references carry provenance; superseded decisions remain in place so their original reasoning stays legible. See [CONVENTIONS.md §3](../CONVENTIONS.md#3-what-earns-a-decision-entry) for the admission rule and required `Cost:` line.
+Record non-obvious decisions here by title. Task references carry provenance; superseded decisions remain in place so their original reasoning stays legible. See [CONVENTIONS.md §3](../../CONVENTIONS.md#3-what-earns-a-decision-entry) for the admission rule and required `Cost:` line.
 
 The first entry is the owner's decision of 2026-12-08. The owner approved the next
 four with the design the same day, and set the fifth after it. The sixth, on where a

@@ -933,8 +933,8 @@ pub fn user_turns(messages: &[Message]) -> Vec<UserTurn> {
 }
 
 /// The reply a typed turn answers: the message just before `uuid` in
-/// `messages`, when that message is the assistant's and has text
-/// (docs/design/portrait/2_design.md §1). `messages` is in the order
+/// `messages`, when that message is the assistant's and has text.
+/// `messages` is in the order
 /// [`parse`] returns, which keeps the lines that are neither sidechain nor
 /// meta, so a tool call and a tool result are not in it. A line whose text
 /// is empty or only whitespace (`parse` keeps it, since it has a text block)

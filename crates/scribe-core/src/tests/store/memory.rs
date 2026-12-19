@@ -41,10 +41,6 @@ impl Clock for FixedClock {
     fn now_precise(&self) -> OffsetDateTime {
         self.0
     }
-
-    fn seed(&self) -> u64 {
-        0
-    }
 }
 
 fn id(count: u32) -> SessionId {

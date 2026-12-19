@@ -7716,6 +7716,10 @@ Mac (`0.6.0+provider.1`) enforced this by hand while the release was frozen.
   `profile_refresh_crew`, so the `scribe-memory-refresh` routine may run with
   the binding on. Session windows stay bound to their transcript's provider
   as decided above. The portrait prepare is unchanged.
+- Amended 2026-12-19 ([ORB-38977]): the portrait was removed in maintenance
+  mode, so no prepare is refused while bound and the mixed-source refusal is
+  gone. `portrait_crew` stays in the config schema and is ignored, so a
+  config written while the job existed still validates.
 
 ## Agents follow only user-backed preferences, checked at the read
 

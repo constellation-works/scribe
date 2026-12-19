@@ -10,7 +10,6 @@ mod anchor;
 mod claim;
 mod control;
 mod marker;
-mod portrait;
 mod project;
 mod transcript;
 mod trigger;
