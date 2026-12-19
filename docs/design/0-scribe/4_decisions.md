@@ -6763,6 +6763,13 @@ exception; the socket ban and the `std::net` lints stay as they are.
 - **One release.** Without `--version`, the newest release is resolved once
   to an exact tag, and every download, npm spec and reported command uses
   that tag (STD-03@2 §R27).
+- **Forward only without `--version`** (ORB-37963). When the newest release
+  resolved that way is older than the running binary, `update` refuses with
+  `update_downgrade_refused` before any download, replacement or convergence,
+  and names `--version <release>` as the way to install it anyway; `--check`
+  reports the binary as `newer` (an added `binary` value) with that command.
+  An equal release is current as before, and an explicit `--version` installs
+  the named release whether it is older or not.
 - **Explicit only.** Nothing checks for or installs a release unless the user
   runs `scribe update`; `--check` only reports (STD-05@1 §R20).
 - **Signed list decides trust.** Every release publishes `scribe-checksums.txt`

@@ -62,7 +62,8 @@ pub(crate) enum Command {
     ///
     /// Installs the newest published release, or the one --version names, over the running scribe,
     /// then reruns the new binary's init for every project directory whose scribe init receipt it
-    /// finds.
+    /// finds. Without --version it refuses a newest release older than the running scribe; name
+    /// that release with --version to install it.
     ///
     /// Scribe verifies the signed release checksums before replacing the binary. For npm-owned
     /// installs it verifies the versioned package archive and installs that file offline with npm.

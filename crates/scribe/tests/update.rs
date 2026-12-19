@@ -26,6 +26,10 @@ use support::{BIN, Fixture, text};
 /// The release the fake GitHub serves as the newest.
 const NEWEST: &str = "9.9.9";
 
+/// A release older than the running scribe, which the fake GitHub can serve
+/// as the newest.
+const OLDER: &str = "0.1.0";
+
 /// A throwaway 2048-bit RSA keypair for release-signing integration tests only.
 /// Signs nothing real: `publish` signs the fake checksum list with the private
 /// half and `run` tells the test binary to trust the public half via the
@@ -116,6 +120,20 @@ fn fake_github(fx: &Fixture) -> OsString {
 /// signed `scribe-checksums.txt` + `scribe-checksums.txt.sig` holding `digest`
 /// (or its real SHA-256).
 fn publish(fx: &Fixture, binary: &[u8], digest: Option<&str>) {
+    publish_release(fx, NEWEST, binary, digest);
+}
+
+/// Make `version` the release the fake GitHub serves as the newest.
+fn serve_latest(fx: &Fixture, version: &str) {
+    std::fs::write(
+        fx.elsewhere("assets/latest.json"),
+        format!(r#"{{"tag_name":"v{version}"}}"#),
+    )
+    .unwrap();
+}
+
+/// Publish `binary` as release `version`'s asset, as [`publish`] does.
+fn publish_release(fx: &Fixture, version: &str, binary: &[u8], digest: Option<&str>) {
     let assets = fx.elsewhere("assets");
     let asset = format!("scribe-{}", target());
     std::fs::write(assets.join(&asset), binary).unwrap();
@@ -127,7 +145,7 @@ fn publish(fx: &Fixture, binary: &[u8], digest: Option<&str>) {
     .unwrap();
     let manifest_path = assets.join("scribe-checksums.txt");
     let sig_path = assets.join("scribe-checksums.txt.sig");
-    let archive = format!("scribe-npm-{NEWEST}.tgz");
+    let archive = format!("scribe-npm-{version}.tgz");
     std::fs::write(assets.join(&archive), b"verified package").unwrap();
     std::fs::write(
         &manifest_path,
@@ -138,7 +156,7 @@ fn publish(fx: &Fixture, binary: &[u8], digest: Option<&str>) {
     )
     .unwrap();
     let mut signed = std::fs::read(&manifest_path).unwrap();
-    signed.extend_from_slice(format!("# scribe-release v{NEWEST}\n").as_bytes());
+    signed.extend_from_slice(format!("# scribe-release v{version}\n").as_bytes());
     std::fs::write(&manifest_path, signed).unwrap();
     let status = Command::new("openssl")
         .args(["dgst", "-sha256", "-sign"])
@@ -501,6 +519,94 @@ fn check_changes_nothing() {
         1,
         "check only looks up the newest release"
     );
+}
+
+#[test]
+fn an_older_newest_release_is_refused_without_version_and_reported_by_check() {
+    // (owner has an install receipt, check)
+    for (receipt, check) in [(true, false), (false, false), (true, true), (false, true)] {
+        let fx = Fixture::new();
+        let path = fake_github(&fx);
+        serve_latest(&fx, OLDER);
+        let exe = install_copy(&fx.elsewhere("install/scribe"), receipt);
+        let project = project(&fx);
+        let ran = fx.elsewhere("new-binary.log");
+        publish_release(
+            &fx,
+            OLDER,
+            format!("#!/bin/sh\ntouch '{}'\n", ran.display()).as_bytes(),
+            None,
+        );
+        let mut args = vec!["--json", "update", "--target", project.to_str().unwrap()];
+        if check {
+            args.push("--check");
+        }
+
+        let out = run(&fx, &exe, &args, &path);
+
+        let case = format!("receipt={receipt} check={check}");
+        if check {
+            let report = json(&out);
+            assert_eq!(report["release"], OLDER, "{case}");
+            assert_eq!(report["binary"], "newer", "{case}");
+            assert_eq!(report["changed"], false, "{case}");
+            assert_eq!(report["projects"][0]["status"], "found", "{case}");
+            let next = report["next"][0].as_str().unwrap();
+            assert!(
+                next.contains(&format!("scribe update --version {OLDER}")),
+                "{case}: {next}"
+            );
+        } else {
+            assert_eq!(out.status.code(), Some(1), "{case}: {}", text(&out.stderr));
+            let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+            assert_eq!(error["code"], "update_downgrade_refused", "{case}");
+            assert!(
+                text(&out.stderr).contains(&format!("scribe update --version {OLDER}")),
+                "{case}: {error}"
+            );
+        }
+        assert_eq!(
+            std::fs::read(&exe).unwrap(),
+            std::fs::read(BIN).unwrap(),
+            "{case}: the running binary is kept"
+        );
+        assert!(!ran.exists(), "{case}: no release binary ran");
+        let log = std::fs::read_to_string(fx.elsewhere("curl.log")).unwrap();
+        assert_eq!(
+            log.lines().count(),
+            1,
+            "{case}: only the newest-release lookup is downloaded:\n{log}"
+        );
+    }
+}
+
+#[test]
+fn an_explicit_older_version_is_installed_as_asked() {
+    let fx = Fixture::new();
+    let path = fake_github(&fx);
+    let exe = install_copy(&fx.elsewhere("install/scribe"), true);
+    let empty = fx.elsewhere("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let release = "#!/bin/sh\necho '{\"changed\":false}'\n";
+    publish_release(&fx, OLDER, release.as_bytes(), None);
+
+    let report = json(&run(
+        &fx,
+        &exe,
+        &[
+            "--json",
+            "update",
+            "--version",
+            OLDER,
+            "--target",
+            empty.to_str().unwrap(),
+        ],
+        &path,
+    ));
+
+    assert_eq!(report["release"], OLDER);
+    assert_eq!(report["binary"], "replaced");
+    assert_eq!(std::fs::read(&exe).unwrap(), release.as_bytes());
 }
 
 #[test]

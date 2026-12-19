@@ -84,6 +84,9 @@ pub enum BinaryStatus {
     Current,
     /// `--check`: the release differs from the running executable.
     Available,
+    /// `--check` without `--version`: the newest published release is older
+    /// than the running executable, which `update` keeps.
+    Newer,
     /// The verified release replaced the executable.
     Replaced,
     /// `npm install -g` upgraded the package.

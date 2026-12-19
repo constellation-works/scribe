@@ -168,6 +168,9 @@ pub(super) fn update(
         Some(version) => version,
         None => newest(children)?,
     };
+    // Without `--version`, `update` only moves forward: a newest release
+    // older than the running executable is reported, never installed.
+    let older = request.version.is_none() && release < running;
     let mut projects = receipts(&target);
     let current = release == running;
     let mut report = UpdateReport {
@@ -177,6 +180,8 @@ pub(super) fn update(
         executable: executable.resolved.clone(),
         binary: if current {
             BinaryStatus::Current
+        } else if older {
+            BinaryStatus::Newer
         } else {
             BinaryStatus::Available
         },
@@ -185,7 +190,11 @@ pub(super) fn update(
         next: Vec::new(),
     };
     if request.check {
-        if !current {
+        if older {
+            report.next.push(format!(
+                "The newest published release, {release}, is older than the running scribe {running}, so scribe update keeps {running}. Run scribe update --version {release} to install {release} anyway."
+            ));
+        } else if !current {
             report.next.push(match &owner {
                 Owner::Npm { .. } => format!(
                     "Run scribe update to install {release}. It verifies the signed package before running {}.",
@@ -202,6 +211,14 @@ pub(super) fn update(
         report.next.extend(project_steps(&projects, &target, true));
         report.projects = projects;
         return Ok(report);
+    }
+    if older {
+        return Err(CommandError::Update {
+            code: "update_downgrade_refused",
+            message: format!(
+                "the newest published release, {release}, is older than the running scribe {running}, so scribe update does not install it; nothing changed. To install {release} anyway, run scribe update --version {release}."
+            ),
+        });
     }
     if !current {
         report.binary = match &owner {

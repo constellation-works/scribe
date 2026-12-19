@@ -21,6 +21,8 @@ scribe update --version 0.3.0 --target /absolute/path/to/project
 
 With no `--version`, `scribe update` looks up the newest release once on the GitHub API, and every later step uses that exact tag.
 
+`scribe update` with no `--version` never moves the binary to an older release. If the newest published release is older than the running scribe, it stops with `update_downgrade_refused` before downloading anything and changes nothing; `--check` reports the binary as `newer` with the command to run. To install that older release anyway, name it: `scribe update --version <version>`. An explicit `--version` installs the release you name, older or not.
+
 `scribe update` never runs on its own and never checks for a release unless you run it. Rerunning it changes nothing once everything is current, and finishes a run that stopped part way.
 
 ## How projects are updated
