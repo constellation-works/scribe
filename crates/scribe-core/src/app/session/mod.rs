@@ -29,7 +29,6 @@ use crate::runtime::error::CommandError;
 use crate::runtime::error::{ReadError, WriteError};
 use crate::runtime::{Ctx, PortError};
 use crate::{Author, AuthorName, Provider, Redactor, SessionId, SessionLink, Store};
-use rule::activity::ActiveOutcome;
 use rule::control;
 
 pub use activity::{
@@ -47,7 +46,6 @@ pub use pass::{
     ModelAttempt, PASS_COMMAND, PASS_START_BY_SECONDS, PassPayload, PassReport, PassRunError,
     PrepareInput, Prepared, SessionPassInput, failover,
 };
-pub(crate) use rule::activity::{SetActive, age_change, past_age};
 pub(crate) use rule::control::{
     Change, Since, mark_due, mark_final, needs_cadence, switch_for_provider,
 };
@@ -462,21 +460,6 @@ pub(crate) fn link_session_for_provider(
     provider: Provider,
 ) -> crate::Result<control::Linked> {
     verb::SessionVerbs::link_session_for_provider(store, session, link, on, now, provider)
-}
-
-/// Change many sessions' `active` or `keep_active` in one write, for the
-/// consistency scan.
-///
-/// # Errors
-///
-/// A store error.
-pub(crate) fn set_active_many(
-    store: &Store,
-    requests: &[(SessionId, SetActive)],
-    now: OffsetDateTime,
-    redactor: &Redactor,
-) -> crate::Result<Vec<crate::Result<ActiveOutcome>>> {
-    verb::SessionVerbs::set_active_many(store, requests, now, redactor)
 }
 
 /// Continue the handoff `selection` names into `child`: its body and

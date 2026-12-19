@@ -26,7 +26,7 @@ Three details sit beside that main path:
 
 - **Context construction:** CLI and hook runs build `Context` with `Context::resolve` (`--root` > `SCRIBE_ROOT` > `$HOME/.scribe`). `plugin call` builds its own `Context::at` from the Orbit envelope's root and transcript settings.
 - **Audit admission:** Mutating apps declare `Command::audit` and `Command::subject` (`hook` declares on `Event`; read-only `brief`, `mark`, and `search` declare neither). Itemized commands admit kit audit start records inside the transaction before commit.
-- **Served plugin tools:** `scribe plugin call` handles `session-pass-*`, `session-catalog-begin`, `consistency-scan`, and `memory-refresh-*`.
+- **Served plugin tools:** `scribe plugin call` handles `session-pass-*`, `session-catalog-begin`, and `memory-refresh-*`.
 
 ## Components
 

@@ -74,8 +74,6 @@ pub(super) const HELP: &[(&str, &[&str])] = &[
     ("transcript", &["transcript", "--help"]),
     ("transcript-list", &["transcript", "list", "--help"]),
     ("transcript-show", &["transcript", "show", "--help"]),
-    ("consistency", &["consistency", "--help"]),
-    ("consistency-scan", &["consistency", "scan", "--help"]),
     ("mark", &["mark", "--help"]),
     ("mark-list", &["mark", "list", "--help"]),
     ("store", &["store", "--help"]),

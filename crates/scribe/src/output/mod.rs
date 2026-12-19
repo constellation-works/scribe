@@ -10,7 +10,6 @@
 
 mod brief;
 mod common;
-mod consistency;
 mod context;
 mod entry;
 mod export;
@@ -42,10 +41,6 @@ pub(crate) use common::console::{
     Console, Sink, finish, finish_parse_error, help_width, init_logging, try_handle_completions,
 };
 pub(crate) use common::record::WarningPayload;
-pub(crate) use consistency::{
-    CoveredPayload, DeactivatedPayload, DeactivationFailure, MemoryScanPayload, ReappliedPayload,
-    ScanReport,
-};
 pub(crate) use entry::EntryPayload;
 pub(crate) use export::ExportPayload;
 pub(crate) use hook::HookReply;
@@ -195,8 +190,6 @@ pub(crate) enum Output {
     Pass(PassReport),
     /// A session pass prepare or apply result.
     PassStep(serde_json::Value),
-    /// A consistency scan's report.
-    Scan(Box<ScanReport>),
     /// A plugin tool call's envelope.
     Plugin(PluginReply),
 }
@@ -232,8 +225,7 @@ impl RenderOutput for Output {
             | Self::List { .. }
             | Self::Show { .. }
             | Self::Written { .. }
-            | Self::Pass(_)
-            | Self::Scan(_) => SinkStyle::Pretty,
+            | Self::Pass(_) => SinkStyle::Pretty,
         }
     }
 
@@ -280,7 +272,6 @@ impl RenderOutput for Output {
             Self::AntigravityHook(reply) => hook::emit_antigravity(sink, reply),
             Self::Pass(report) => session::emit_pass(sink, shorts, report),
             Self::PassStep(value) => session::emit_pass_step(sink, value),
-            Self::Scan(report) => consistency::emit_scan(sink, shorts, report),
             Self::Plugin(reply) => plugin::emit(sink, reply),
         }
     }
@@ -299,7 +290,6 @@ impl RenderOutput for Output {
             | Self::GroupEvidence(_)
             | Self::Hook(_)
             | Self::AntigravityHook(_)
-            | Self::Scan(_)
             | Self::Plugin(_) => Ok(()),
         }
     }

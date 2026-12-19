@@ -8,10 +8,8 @@
 //!
 //! 1. [`reapply`]: an approved proposal whose older entry is still `active`
 //!    (a crash between the two writes of an approval) is applied again;
-//! 2. [`stale_candidates`](crate::app::consistency::rule::stale_candidates): the
-//!    active entries past `review_after` with no stale proposal in any
-//!    state, each a `stale` [`Draft`] ([`stale`](crate::app::consistency::rule::stale)).
-//!    The store numbers and writes them; nothing changes on an entry yet.
+//! 2. stale entries past `review_after` with no stale proposal in any state
+//!    (formerly proposed by `scribe consistency scan`).
 //!
 //! After the entry steps a scan deactivates sessions by age
 //! ([`crate::activity::past_age`]).

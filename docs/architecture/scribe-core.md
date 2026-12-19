@@ -66,7 +66,7 @@ The core's four root modules are its places: `app`, `composition`, `config`, and
 
 Each app's public surface is `Command`, `Outcome`, `Error`, and `pub fn exec(ctx: &Context, command: Command) -> Result<Outcome, CommandError>` (`hook::exec` takes `Event` instead of `Command`).
 
-- **Load, plan, commit:** A write flow reads through `store.read()` snapshots, plans with pure rules and `scribe-tools`, and commits through `store.write(|tx| ...)` or `store.transaction`. A flow may take several snapshots, so checks requiring atomicity re-run inside the write closure. The `consistency` app writes while scanning: it reapplies approved proposals, closes retired candidates, opens proposals for stale entries, and deactivates aged sessions. Read-only command paths are `brief`, `search`, `message`, context inventory, discovery and expansion, `transcript`, and `mark::Command::List`. The `mark` app also exposes `mark::record_marks`, a write helper used by `hook` to persist marker outcomes.
+- **Load, plan, commit:** A write flow reads through `store.read()` snapshots, plans with pure rules and `scribe-tools`, and commits through `store.write(|tx| ...)` or `store.transaction`. A flow may take several snapshots, so checks requiring atomicity re-run inside the write closure. Read-only command paths are `brief`, `search`, `message`, context inventory, discovery and expansion, `transcript`, and `mark::Command::List`. The `mark` app also exposes `mark::record_marks`, a write helper used by `hook` to persist marker outcomes.
 - **Context and `run`:** `composition::Context` holds the opened `Store`, Claude Code / Codex / Antigravity transcript roots, provider, caller session state, interactivity flag, and invocation surface. `exec` lends ports to the app's `run` as `Ctx<'_, CommandError>` via `ctx.core()` (implemented in `composition/host/`).
 - **`*Verbs` traits.** `EntryVerbs`, `PickupVerbs`, `GroupVerbs`, `MarkVerbs`, `MemoryVerbs`, `ProposalVerbs`, `RebuildVerbs`, `SessionVerbs`, `PassVerbs`, and `TagVerbs` are internal app traits with [test-gated crate-root re-exports](#crate-root-re-exports).
 
@@ -88,7 +88,7 @@ Audited `exec` calls pass metadata and subject to `Audit::declared` and dispatch
 Apps import each other in one strict order, lowest first, and only through the lower app's `mod.rs` exports. Import store and tools items directly or through crate-root shapes. There is no `common`, `shared`, or `util` app, preventing hidden cycles.
 
 ```text
-tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < consistency < hook < init < update < store
+tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < hook < init < update < store
 ```
 
 | App | Lower apps it calls |
@@ -102,7 +102,6 @@ tag < mark < memory < entry < proposal < session < transcript < group < search <
 | `message` | `session`, `tag` |
 | `context` | `message`, `search`, `session`, `tag` |
 | `brief` | `memory`, `session` |
-| `consistency` | `proposal`, `session`, `tag` |
 | `hook` | `brief`, `entry`, `group`, `mark`, `proposal`, `session`, `tag` |
 
 Code shared by two apps moves to the lower app, to `runtime` (ids, errors, audit), or to `scribe-tools` (transcripts, windows, markers, payloads). `scripts/check-dependency-direction.sh` checks relative `super::` paths and grouped `use` imports against this order. It expands root facades and re-exports to catch imports of another app’s `rule` module or flow files.

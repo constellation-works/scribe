@@ -1386,8 +1386,10 @@ message is the brief alone.
 
 ## Consistency scan report
 
+Removed with `scribe consistency`, `scribe.consistency-scan`, and the
+`scribe-consistency` job and routine ([ORB-38979]). Previously,
 `scribe consistency scan --json` and the Orbit tool
-`scribe.consistency-scan` print `{"reapplied": [{"proposal", "entry",
+`scribe.consistency-scan` printed `{"reapplied": [{"proposal", "entry",
 "status"}], "opened": [<proposal>, ...], "closed": [<proposal>, ...],
 "covered": [{"proposal", "by"}], "judged_pairs", "pairs_left",
 "unrelated_pairs", "dropped_labels", "stale_entries", "failed_batches",
@@ -1478,13 +1480,12 @@ false}}` and exit 0; unlike `memory apply`, this is not a usage error. Exactly
 1 MiB is read in full. The plugin tools are
 `scribe.session-pass-prepare`, `scribe.session-pass-apply`,
 `scribe.session-pass-fail`, `scribe.session-pass-failover`, `scribe.session-catalog-begin`,
-`scribe.consistency-scan`,
 `scribe.memory-refresh-prepare` and `scribe.memory-refresh-apply`,
 the tools of `plugin/.orbit-plugin/plugin.yaml` ([2_design.md §1](../2_design.md#1-boundary-and-surfaces), [§19](../2_design.md#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved)).
 `portrait_crew` may still appear in `context.config` from an older install and is ignored.
 A success is `{"ok": true, "output": <output>}`, where `<output>` is the
 prepare, apply or failure payload for the respective session-pass tool,
-the consistency scan report for `scribe.consistency-scan`, the prepared refresh payload plus `crew` for
+the prepared refresh payload plus `crew` for
 `scribe.memory-refresh-prepare`, and `{"status": "written"|"retry", "result",
 "revision", "sessions", "backlog", "milestones", "removed", "code",
 "correction"}` for `scribe.memory-refresh-apply`. A failure is `{"ok": false, "error": {"code",
@@ -1510,8 +1511,7 @@ transcripts directory, reading the Codex rollouts under `codex_home` (its
 the default provider is Codex; an explicit `provider` of `antigravity` still
 reads the Antigravity root. A relative `transcripts` is
 `not_configured` even with either home set.
-`scribe.consistency-scan`, `scribe.memory-refresh-prepare` and
-`scribe.memory-refresh-apply` read no
+`scribe.memory-refresh-prepare` and `scribe.memory-refresh-apply` read no
 transcripts and do not check `transcripts`. They still reject a non-empty `codex_home` or
 `antigravity_home` that fails the checks above. The Codex-enabled package
 (`plugin/orbit-codex/.orbit-plugin/`)

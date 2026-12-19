@@ -1359,32 +1359,32 @@ done
 # The binary's compatibility paths cannot bypass an app's mod.rs. Keep the
 # facade and its two glob sources in the fixture to exercise name resolution.
 for spec in \
-  'fail|consistency/scan.rs|use crate::consistency::Draft;' \
+  'fail|brief/scan.rs|use crate::legacy::Draft;' \
   'fail|session/x.rs|use crate::check_agent_author;' \
-  'fail|session/x.rs|use crate::{consistency as legacy};' \
+  'fail|session/x.rs|use crate::{legacy as alias};' \
   'fail|session/x.rs|fn f() { crate::legacy_flow::step(); }' \
   'fail|session/x.rs|use crate::LegacyDraft;' \
   'pass|hook/x.rs|use crate::text::bytes_sha256;' \
-  'pass|consistency/scan.rs|use crate::app::proposal::Draft;' \
-  'pass|consistency/scan.rs|use crate::consistency::stale;' \
-  'pass|session/x.rs|use crate::consistency::StoreItem;'; do
+  'pass|brief/scan.rs|use crate::app::proposal::Draft;' \
+  'pass|brief/scan.rs|use crate::legacy::stale;' \
+  'pass|session/x.rs|use crate::legacy::StoreItem;'; do
   fixture=$(tree "app-facade-$case_count")
   core="$fixture/crates/scribe-core/src"
   path=${spec#*|}
-  mkdir -p "$core/app/"{proposal,consistency,session,tag,hook}
+  mkdir -p "$core/app/"{proposal,brief,session,tag,hook}
   cat >>"$core/lib.rs" <<'RS'
-pub mod consistency {
-    pub use crate::app::consistency::rule::*;
+pub mod legacy {
+    pub use crate::app::brief::rule::*;
     pub use crate::app::proposal::rule::*;
     pub use scribe_store::StoreItem;
 }
 pub mod text { pub use scribe_store::digest::bytes_sha256; }
-pub use consistency::Draft as LegacyDraft;
+pub use legacy::Draft as LegacyDraft;
 pub use app::tag::rule::check_agent_author;
 pub use app::proposal::flow as legacy_flow;
 RS
   printf 'pub struct Draft;\n' >"$core/app/proposal/rule.rs"
-  printf 'pub fn stale() {}\n' >"$core/app/consistency/rule.rs"
+  printf 'pub fn stale() {}\n' >"$core/app/brief/rule.rs"
   printf '%s\n' "${spec##*|}" >"$core/app/${path%%|*}"
   expect "${spec%%|*}" check-dependency-direction.sh "$fixture" "app import $path"
   if [[ $spec == fail* ]] && ! grep -Fq 'reaches into' "$work/out"; then

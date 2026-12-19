@@ -138,7 +138,6 @@ Invariants:
 | `message` | `message` |
 | `context` | `context` |
 | `brief` | `brief` |
-| `consistency` | `consistency` |
 | `hook` | `hook` |
 | `init` | `init` |
 | `update` | `update` |
@@ -148,7 +147,7 @@ Every top-level command except `plugin` maps to exactly one app.
 
 A `plugin` routine or workflow tool (`session-pass-prepare`, `session-pass-apply`,
 `session-pass-fail`, `session-pass-failover`, `session-catalog-begin`,
-`consistency-scan`, `memory-refresh-prepare` and `memory-refresh-apply`) has no flow of its own. The binary's `plugin` handler
+`memory-refresh-prepare` and `memory-refresh-apply`) has no flow of its own. The binary's `plugin` handler
 resolves the envelope's root (`Context::at`) and calls the app's `exec` (or
 command handler that owns the work). `plugin` is the Orbit backend's transport,
 not a subject, so it has no app and no row in the table; each of its tools calls
@@ -230,7 +229,7 @@ config/voice.rs      the prompt half of voice
   the guard record it:
 
   ```
-  tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < consistency < hook < init < update < store
+  tag < mark < memory < entry < proposal < session < transcript < group < search < message < context < brief < hook < init < update < store
   ```
 - There is no `app/common`, `app/shared` or `app/util`. Code two apps need
   goes to the lower of the two in the order above, to `runtime` if it is about

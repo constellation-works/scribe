@@ -42,7 +42,7 @@ Scribe refuses to open a store in three cases:
 - A store file is a symbolic link.
 - A record was written by a newer build.
 
-Read commands (`list`, `show`, `search`, `brief`, `transcript`, and `export`) only read: they take no lock and write nothing, including audit lines. Direct writes, [session passes](sessions.md) and rebuilds, `session deactivate` and `session activate`, and consistency scans are audited.
+Read commands (`list`, `show`, `search`, `brief`, `transcript`, and `export`) only read: they take no lock and write nothing, including audit lines. Direct writes, [session passes](sessions.md) and rebuilds, and `session deactivate` and `session activate` are audited.
 
 ## Store format
 

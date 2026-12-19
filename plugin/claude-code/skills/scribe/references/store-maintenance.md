@@ -109,7 +109,7 @@ the retired tables. Scribe masks its default credential values when present.
 
 Treat a session as stale when a feature was removed, replaced or renamed, or
 a later session superseded its plan. Keep a finished session about a feature
-that still exists. The consistency routine handles age.
+that still exists.
 
 Check the claim against the repository or task state and propose the
 deactivation with the reason and the supporting record. On the human's

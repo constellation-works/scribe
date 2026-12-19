@@ -9,15 +9,15 @@
 //! either way (a non-zero exit is an execution error to the host).
 //!
 //! The session-pass and memory-refresh tools prepare and apply Orbit
-//! activities. The consistency scan runs deterministically.
+//! activities.
 //!
 //! The store root comes from `[plugins.scribe] root`, and the transcripts
 //! directory from `[plugins.scribe] transcripts`, never from `SCRIBE_ROOT`
 //! or `HOME`: the plugin's sandbox grants access to those paths.
 //! The routine tools write,
 //! and are audited inside the call (each app's exec runs the core's audit
-//! guard with the routine's audit declared here), under the same command names as
-//! the CLI verbs (`session pass`, `consistency scan`) and in the store they
+//! guard with the routine's audit declared here), under the same command name as
+//! the CLI verb (`session pass`) and in the store they
 //! change — `plugin call` itself has no audit entry, because which store a
 //! call writes is known only once the envelope is read (4_decisions.md).
 
@@ -28,7 +28,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::path::PathBuf;
 
-use super::{StdinError, consistency, read_stdin_bounded, session};
+use super::{StdinError, read_stdin_bounded, session};
 use crate::error::CliError;
 use crate::output::{Output, PluginError, PluginReply};
 
@@ -56,13 +56,12 @@ const MAX_ENVELOPE: u64 = 1024 * 1024;
 /// The verbs `call` serves, in the manifest's order. Keep it in step with the
 /// `match` in [`call`]; a test calls each one and the plugin tests compare it
 /// with `plugin.yaml` and every job's tool names.
-const SERVED_VERBS: [&str; 8] = [
+const SERVED_VERBS: [&str; 7] = [
     "session-pass-prepare",
     "session-pass-apply",
     "session-pass-fail",
     "session-pass-failover",
     "session-catalog-begin",
-    "consistency-scan",
     "memory-refresh-prepare",
     "memory-refresh-apply",
 ];
@@ -348,7 +347,6 @@ fn call(raw: &[u8]) -> PluginReply {
             binding.as_ref(),
         ),
         "session-pass-failover" => session_pass_failover(envelope.input, binding.is_some()),
-        "consistency-scan" => consistency_scan(&envelope.input, &envelope.context.config),
         "memory-refresh-prepare" => {
             memory_refresh_prepare(&envelope.input, &envelope.context.config)
         }
@@ -434,19 +432,6 @@ fn transcripts_dir(config: &Value) -> Result<PathBuf, PluginReply> {
         TRANSCRIPTS_UNSET,
         "Claude Code's projects directory, an absolute path such as /home/<user>/.claude/projects",
     )
-}
-
-/// The reply for a routine command's result.
-fn routine_reply(command: &'static str, result: Result<Output, CliError>) -> PluginReply {
-    match result {
-        Ok(Output::Scan(report)) => PluginReply::Scan(report),
-        Ok(_) => failure(
-            "internal_error",
-            format!("{command} returned no report"),
-            false,
-        ),
-        Err(err) => routine_error(&err),
-    }
 }
 
 /// The routine's [`Context`] over the plugin's `root`, `codex_home` and
@@ -741,18 +726,6 @@ fn optional_root(
         }
         None => Ok(None),
     }
-}
-
-fn consistency_scan(input: &Value, config: &Value) -> PluginReply {
-    if let Err(reply) = routine_input("scribe.consistency-scan", input) {
-        return reply;
-    }
-    let routine = match routine_context(config, Transcripts::Fixed(None)) {
-        Ok(routine) => routine,
-        Err(reply) => return reply,
-    };
-    let result = consistency::scan(&routine);
-    routine_reply(consistency::COMMAND, result)
 }
 
 fn memory_refresh_prepare(input: &Value, config: &Value) -> PluginReply {

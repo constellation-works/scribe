@@ -135,12 +135,11 @@ scribe memory refresh
 scribe memory prepare --json
 ```
 
-Search records by keyword and run the consistency scan:
+Search records by keyword:
 
 ```sh
 scribe search "merge policy" --kind session --since 2026-11-01
 scribe search "merge queue" --kind message
-scribe consistency scan --json
 ```
 
 `scribe search` finds records by their words with no model call. The Orbit plugin runs the background routines ([install](../../plugin/.orbit-plugin/README.md)).

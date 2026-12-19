@@ -221,7 +221,6 @@ fn forgetting_an_assistant_derived_entry_keeps_it_readable_with_blank_content() 
         "{}",
         text(&replay.stdout)
     );
-    setup.run(&["consistency", "scan", "--json"], b"");
 }
 
 #[test]

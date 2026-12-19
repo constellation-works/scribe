@@ -2,16 +2,15 @@
 # scribe's Orbit plugin (docs/design/0-scribe/2_design.md §1). The backend is
 # the installed `scribe` binary, run as `scribe plugin call`; this tree holds
 # no code of its own. Tools have `agent_callable: false` and
-# `mcp_scope: none`. The three routines ship disabled.
+# `mcp_scope: none`. The two routines ship disabled.
 schemaVersion: 2
 kind: Plugin
 metadata:
   name: scribe
-  version: 0.10.0
+  version: 0.11.0
   description: >-
     The routine jobs that keep the user's scribe store current: session
-    passes, the consistency scan and the memory refresh; and the session
-    catalog job.
+    passes and the memory refresh; and the session catalog job.
   homepage: https://github.com/constellation-works/scribe
 spec:
   requires:
@@ -123,19 +122,6 @@ spec:
       input_schema: { $ref: schemas/session-catalog-begin.input.json }
       output_schema: { $ref: schemas/session-catalog-begin.output.json }
 
-    - name: consistency-scan
-      description: >-
-        The scribe-consistency routine's job: re-apply interrupted approvals,
-        then open a proposal for each entry due for review and deactivate
-        sessions past the age limit, as `scribe consistency scan --json` does,
-        with no model call. Changes no entry otherwise; the user settles proposals with #scribe approve or
-        #scribe reject. Needs [plugins.scribe] root.
-      execution_kind: mutating
-      agent_callable: false
-      mcp_scope: none
-      input_schema: { $ref: schemas/empty.input.json }
-      output_schema: { $ref: schemas/routine.output.json }
-
     - name: memory-refresh-prepare
       description: >-
         Prepare bounded memory refresh inputs and optimistic basis for
@@ -164,13 +150,12 @@ spec:
     jobs:
       - jobs/session_pass.yaml
       - jobs/session_catalog.yaml
-      - jobs/consistency.yaml
       - jobs/memory_refresh.yaml
     activities:
       - activities/profile_refresh.yaml
       - activities/session_distill.yaml
       - activities/session_header_compress.yaml
       - activities/session_pass_fail.yaml
-    routines: [routines/session_pass.yaml, routines/consistency.yaml, routines/memory_refresh.yaml]
+    routines: [routines/session_pass.yaml, routines/memory_refresh.yaml]
 
   tests: [tests/conformance/*.yaml]

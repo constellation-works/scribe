@@ -32,8 +32,6 @@ A **proposal** is a candidate record scribe suggests from a session or review, w
 - `#scribe approve <id>` creates the entry as yours, citing the original turn.
 - `#scribe reject <id>` closes the proposal for good.
 
-`scribe consistency scan` (a model-free review check) also proposes retiring any entry due for review. Settle those proposals the same way, with `#scribe approve <id>` or `#scribe reject <id>`.
-
 ## Retire and forget
 
 - `#scribe retire <id>` hides an entry while keeping its text.
