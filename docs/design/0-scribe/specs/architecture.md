@@ -296,8 +296,9 @@ sees it.
 
 Scribe's deterministic commands prepare bounded inputs and apply verified
 answers. The request and answer shapes live in `scribe-tools`. Orbit owns
-model execution and crew selection for session pass, catalog, group close
-and memory refresh. See [design §19](../2_design.md#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved).
+model execution and crew selection for session pass, catalog, and memory
+refresh. Group close is a CLI command; its optional `--if-evidence` flag
+checks the evidence digest only when supplied. See [design §19](../2_design.md#19-replacing-the-five-model-callers-with-orbit-jobs-and-cli-primitives-approved).
 
 ## `scribe-store`
 
