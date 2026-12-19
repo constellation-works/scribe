@@ -337,7 +337,7 @@ table detail prints `failures  <n>, last <code> at <time>` and `retry after
 <time>` lines only for a failing session.
 
 Store format 6 adds `rebuilt_by` (`null` or `{kind, name}`): the agent whose
-`--author` ran the `session rebuild` that wrote the record. It is in `--json`
+`--author` ran the former `session rebuild` that wrote the record (command removed in ORB-38973; field retained for compatibility). It is in `--json`
 only; the table view does not print it.
 
 Store format 4 adds `active`, `keep_active`, `active_change` (`null` or
@@ -590,12 +590,11 @@ record object). `entry supersede` prints the superseded entry in its `show`
 shape when it applies directly, and a `proposal` in the proposal-list item
 shape when it opens a `supersedes` proposal instead. A
 write that changed nothing prints the record unchanged and `nothing
-changed` on stderr. `session rebuild` and `session catalog` are preflights;
-neither runs a window or calls a model. A successful catalog preflight
-reports one `waiting` pass with `error_code: null` and `remaining: 1`;
-rebuild reports `passes: []` and `remaining: 1`. Each prints the `orbit run
-job` command that runs its windows on stderr. `switch_written` is internal,
-not an output field. See [design §19.3.3 and §19.3.4](../2_design.md#1933-session-catalog-scribe-session-catalog-job-and-cli-switch)
+changed` on stderr. `session catalog` is a preflight; it runs no window and
+calls no model. A successful catalog preflight reports one `waiting` pass with
+`error_code: null` and `remaining: 1`, and prints the `orbit run job` command
+that runs its windows on stderr. `switch_written` is internal, not an output
+field. See [design §19.3.3](../2_design.md#1933-session-catalog-scribe-session-catalog-job-and-cli-switch)
 for job behavior. *(S10, as built)* `session deactivate` and `session
 activate` print the session in `session show`'s shape (`--json`: the
 object with every segment); a change writes one audit line (`session
@@ -1117,26 +1116,8 @@ unknown or future, or whose lengths were invalid; `gave_up` is always
 `false` (a failed pass is never given up; the field is kept for the
 shape). A pass also carries `segments_sealed` (segments sealed in this
 invocation) and `segments` (the latest persisted record/checkpoint's segment
-count, or `null`). A rebuild job's completed pass payload includes
-`author: {kind: agent, name: <name>}`; ordinary passes have `author: null`.
-On the supported direct CLI path (Claude Code or Codex), the
-`scribe session rebuild` preflight instead returns `passes: []` and
-`remaining: 1`, then names the job on stderr. The job runs model windows,
-keeps its private checkpoint after a failure, and resumes it on another job
-run; it does not change the control switch (see [design §19.3.4](../2_design.md#1934-session-rebuild-scribe-session-rebuild-job)).
-On that path, missing `--confirm` refuses with `confirm_required`, naming
-the current segment and pass counts; `transcript_missing` and `session_busy`
-also refuse before model calls. An id that resolves to no record refuses with
-`session_not_found` before model calls. After the compatibility preflight admits
-the command, the rebuild preflight writes one failure audit line on refusal
-and no audit line on success: its `target` is `session:<id>` when the id
-resolves, and `null` when resolution fails. A `store_too_new` refusal at the
-compatibility preflight happens before admission and has no audit effect.
-Antigravity direct CLI calls are refused after audit admission and before
-these shared rebuild checks, and do not print a job command. Use the
-`scribe-session-rebuild` Orbit job directly; its prepare step runs the shared
-checks. The job writes one success audit line from its `finish` step when the
-rebuilt record replaces the visible one. (Format 19) A
+count, or `null`). Ordinary passes have `author: null` (`session rebuild` was
+removed in ORB-38973). (Format 19) A
 pass also carries `memory_written` (format 25: `now` and milestone files
 written across persisted windows), (format 25) `memory_pending` (undated
 `now` candidates kept), `memory_promoted` and `memory_proposed` (both
@@ -1503,8 +1484,7 @@ false}}` and exit 0; unlike `memory apply`, this is not a usage error. Exactly
 1 MiB is read in full. The plugin tools are
 `scribe.session-pass-prepare`, `scribe.session-pass-apply`,
 `scribe.session-pass-fail`, `scribe.session-pass-failover`, `scribe.session-catalog-begin`,
-`scribe.session-rebuild-prepare`, `scribe.session-rebuild-apply`,
-`scribe.session-rebuild-finish`, `scribe.consistency-scan`,
+`scribe.consistency-scan`,
 `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply`,
 `scribe.portrait-prepare`, `scribe.portrait-apply`,
 `scribe.group-close-prepare` and `scribe.group-close-apply`,
@@ -1544,11 +1524,11 @@ is `not_configured`. A non-empty `codex_home` must be absolute, or the call is
 `antigravity_home` must be an absolute existing directory this process can
 read and must not be a symbolic link, or the call is `not_configured`; every
 tool checks it the same way. `transcripts`, Claude
-Code's projects directory, must be absolute for the session-pass,
-session-catalog-begin and session-rebuild tools unless
+Code's projects directory, must be absolute for the session-pass and
+session-catalog-begin tools unless
 `codex_home` or `antigravity_home` is set and `transcripts` is empty or absent.
 A Codex-only
-configuration runs the pass, catalog-begin and rebuild steps with no Claude
+configuration runs the pass and catalog-begin steps with no Claude
 transcripts directory, reading the Codex rollouts under `codex_home` (its
 `sessions` and `archived_sessions`). Antigravity-only (`antigravity_home` set,
 `transcripts` and `codex_home` empty or absent) runs those steps against
@@ -1595,8 +1575,6 @@ a positive weight from the pool, or `null` when the pool leaves a single
 eligible crew, as with `["haiku:1", "luna:0"]` whose zero weight is never
 drawn). A `session_distill_crews` value that is not
 an array of strings or not a valid pool is refused as `not_configured`.
-`session-rebuild-prepare` draws `session_distill_crew` from the same pool but
-names no alternate: the rebuild job has no failover step.
 `scribe.session-pass-failover` takes `errors` (the first attempt's fan-in
 errors) and `crew` (the alternate) and returns `{retry, crew, error_code}`:
 `retry` is `true`, with `error_code` `model_timeout`, only when the first
@@ -1661,22 +1639,6 @@ switch, or resumes one a failed or interrupted catalog left, and returns
 `session`, `sessions` (the same id, as the pass selection's one session),
 `wrote_switch` and `catalog` (the pass selection's catalog mode for the
 window loop).
-
-**Session-rebuild steps.** `scribe.session-rebuild-prepare` takes `session`,
-`author`, `confirm` and optional `progress`, and returns `needs_model`,
-`ready_to_finish`, `expected_updated`, `basis`, `cursor`, `window_request`
-and `session_distill_crew` (drawn from `session_distill_crews` when that pool
-is set) and `session_header_crew`. It names no
-`session_distill_alternate_crew`: the rebuild job has no failover step.
-`scribe.session-rebuild-apply` takes `basis` and `cursor`, with optional
-`answer`, `errors`, `header`, `header_errors`, `retry_answer`,
-`retry_errors`, `repair`, `previous_status` and `correction`, and returns
-`status` (`idle`, `written`, `stale`, `retry_header` or `retry_window`),
-`cursor`, `correction`, `header_request` and `window_request`.
-`scribe.session-rebuild-finish` takes `basis` and `progress` and returns
-`done`, `finished`, `next_expected` and `pass`. The rebuild cursor and basis
-are sealed like the pass's: forward them unchanged, or the steps refuse them
-as `invalid_input`.
 
 **Retry.** A propagated `store_locked` can be retryable. A refused final
 session answer returns `status: "failed"` after recording backoff. Provider
@@ -1763,15 +1725,15 @@ session window to the crew for the provider its stored record names
 ([2_design.md §8](../2_design.md#8-models), [ORB-37507]). While the switch is
 true:
 
-- `scribe.session-pass-prepare` and `scribe.session-rebuild-prepare` return
+- `scribe.session-pass-prepare` returns
   that crew as `session_distill_crew` and `session_header_crew` (the empty
-  string when `needs_model` is `false`); pass prepare returns
+  string when `needs_model` is `false`), and
   `session_distill_alternate_crew` `null`. `session_distill_crew`,
   `session_distill_crews` and `session_header_crew` are not read.
 - The automatic pass prepare skips sessions whose provider has no crew and
   counts the due ones (a switch marked due, or an unscribed transcript tail)
-  in the cursor's `remaining`; one that is caught up is not counted. A named or catalog window, or a
-  rebuild, whose provider has no crew, or a window that names no provider, is
+  in the cursor's `remaining`; one that is caught up is not counted. A named or catalog window
+  whose provider has no crew, or a window that names no provider, is
   refused as `not_configured` before any model call; so is every session step
   when one crew is named for two providers or the switch is not a boolean.
 - The pass basis carries `provider_bound: true` (sealed); the window's

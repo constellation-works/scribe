@@ -42,7 +42,7 @@ requires an explicit provider. Set `--provider codex` for Codex transcripts or
 `--provider antigravity` for Antigravity transcripts. Antigravity is
 transcript-only.
 
-Scribe itself starts no model. Orbit runs session pass, catalog and rebuild
+Scribe itself starts no model. Orbit runs session pass and catalog
 activities on the transcript provider's configured crew by default. The
 default provider binding refuses the mixed-session group close, memory refresh
 and portrait jobs; their availability and manual paths differ.

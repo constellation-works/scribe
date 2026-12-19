@@ -53,7 +53,7 @@ pub fn check_migrate_no_checkpoint(first: Option<(&SessionId, &Path)>) -> Result
         return Err(refusal(
             WriteRefusal::MigrateBlocked,
             format!(
-                "session {id} has a rebuild checkpoint at {}; finish it with `scribe session rebuild {id}` or delete the file, then migrate",
+                "session {id} has a rebuild checkpoint at {}; delete the file, then migrate",
                 path.display()
             ),
         ));

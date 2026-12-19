@@ -233,7 +233,7 @@ Feature folders:
 | Orbit plugin tree | `plugin/.orbit-plugin/` | S5 |
 | Claude Code hooks package | `plugin/claude-code/` | S2 |
 | Store format 4: session header and log, `active`, authors (the tags store is S12) | `crates/scribe-store/src/contract/{session,record}.rs`, `app/session/rule/activity.rs`, `crates/scribe-store/` | S8 |
-| Segment-writing passes, `session rebuild` | `crates/scribe-core/src/app/session/rule/pass.rs`, `command/session/rebuild.rs` | S9 |
+| Segment-writing passes (`session rebuild` removed) | `crates/scribe-core/src/app/session/rule/pass.rs` | S9 |
 | Deactivation routes | `crates/scribe-core/src/app/session/activity.rs`, `app/consistency/`, `command/session/activity.rs` | S10 |
 | `scribe search`, filters and id prefixes | `crates/scribe-core/src/app/search/`, `crates/scribe-store/src/repository/id.rs`, `crates/scribe/src/command/search.rs` | S11 |
 | Agent write verbs, groups and authorship | `crates/scribe-core/src/app/{entry,tag,proposal,group}/`, `crates/scribe/src/command/` | S12, later slices |

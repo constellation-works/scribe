@@ -73,7 +73,6 @@ Every user-facing CLI command maps to one `scribe-core` app (`store` and `export
 |---|---|
 | Session pass | `session-pass-prepare`, `session-pass-apply`, `session-pass-fail`, `session-pass-failover` |
 | Session catalog | `session-catalog-begin` |
-| Session rebuild | `session-rebuild-prepare`, `session-rebuild-apply`, `session-rebuild-finish` |
 | Consistency | `consistency-scan` |
 | Memory refresh | `memory-refresh-prepare`, `memory-refresh-apply` |
 | Portrait job | `portrait-prepare`, `portrait-apply` |

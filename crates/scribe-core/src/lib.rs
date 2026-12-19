@@ -384,8 +384,6 @@ pub use app::memory::MemoryVerbs;
 #[cfg(any(test, feature = "test-support"))]
 pub use app::proposal::ProposalVerbs;
 #[cfg(any(test, feature = "test-support"))]
-pub use app::session::RebuildVerbs;
-#[cfg(any(test, feature = "test-support"))]
 pub use app::session::SessionVerbs;
 #[cfg(any(test, feature = "test-support"))]
 pub use app::session::{ClaimsWritten, PassVerbs};

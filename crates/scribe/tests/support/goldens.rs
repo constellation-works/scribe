@@ -33,7 +33,6 @@ pub(super) const HELP: &[(&str, &[&str])] = &[
         &["session", "pass-prepare", "--help"],
     ),
     ("session-pass-apply", &["session", "pass-apply", "--help"]),
-    ("session-rebuild", &["session", "rebuild", "--help"]),
     ("session-deactivate", &["session", "deactivate", "--help"]),
     ("session-activate", &["session", "activate", "--help"]),
     ("session-catalog", &["session", "catalog", "--help"]),

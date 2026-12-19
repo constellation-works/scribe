@@ -488,13 +488,6 @@ impl PassFailure for PassReport {
                     failed.join(", ")
                 ));
             }
-            if self.passes.iter().any(|pass| pass.author.is_some()) {
-                return crate::error::CliError::PassFailed(format!(
-                    "{} session rebuild(s) failed: {}; checkpoint kept; run 'orbit run job scribe-session-rebuild' for the session again to resume",
-                    failed.len(),
-                    failed.join(", ")
-                ));
-            }
             crate::error::CliError::PassFailed(format!(
                 "{} session pass(es) failed: {}; automatic retries use backoff; use 'orbit run job scribe-session-pass' with explicit sessions to retry now",
                 failed.len(),

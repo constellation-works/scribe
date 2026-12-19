@@ -479,9 +479,6 @@ fn no_tool_settles_a_proposal_or_changes_an_entry_by_id() {
             "session-pass-fail",
             "session-pass-failover",
             "session-catalog-begin",
-            "session-rebuild-prepare",
-            "session-rebuild-apply",
-            "session-rebuild-finish",
             "consistency-scan",
             "memory-refresh-prepare",
             "memory-refresh-apply",
@@ -1371,11 +1368,7 @@ fn session_model_budgets_nest_without_truncating_an_attempt() {
     ];
     assert_eq!(model[0].1, 300);
     assert_eq!(model[1].1, 300);
-    for job in [
-        "jobs/session_pass.yaml",
-        "jobs/session_catalog.yaml",
-        "jobs/session_rebuild.yaml",
-    ] {
+    for job in ["jobs/session_pass.yaml", "jobs/session_catalog.yaml"] {
         let definition = yaml(job);
         let windows = definition["spec"]["steps"]
             .as_sequence()
@@ -1404,12 +1397,7 @@ fn session_model_budgets_nest_without_truncating_an_attempt() {
             }
             iteration += timeout;
         }
-        let expected = if job == "jobs/session_rebuild.yaml" {
-            3
-        } else {
-            4
-        };
-        assert_eq!(attempts, expected, "{job}: model steps");
+        assert_eq!(attempts, 4, "{job}: model steps");
         if job == "jobs/session_pass.yaml" {
             let gate: u64 = windows["loop"]["timeout_seconds"]
                 .as_str()

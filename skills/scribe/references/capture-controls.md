@@ -24,10 +24,10 @@ The human types these lines (in Codex, `$scribe` in place of `/scribe`):
 - `/scribe catalog <id>` to catalog a past session as theirs. Its windows run
   on the next `scribe-session-pass` Orbit job run.
 
-In Antigravity, direct CLI calls for `session catalog` and `session rebuild`
-are refused before the catalog switch or rebuild begins. They report
+In Antigravity, direct CLI calls for `session catalog` are refused before the
+catalog switch begins. They report
 `antigravity is a transcript-only provider; run model work through the Orbit jobs
-scribe-session-pass, scribe-session-catalog, scribe-session-rebuild or scribe-memory-refresh`,
+scribe-session-pass, scribe-session-catalog or scribe-memory-refresh`,
 and do not print a job command. Use the Orbit jobs directly instead. For a catalog,
 the job checks and writes the switch, then runs its windows:
 
@@ -35,21 +35,10 @@ the job checks and writes the switch, then runs its windows:
 orbit run job scribe-session-catalog --input session=<id> --input author=<name> --input provider=antigravity
 ```
 
-For a rebuild, the job performs the rebuild checks and processes the transcript:
-
-```sh
-orbit run job scribe-session-rebuild --input session=<id> --input author=<name> --input confirm=true
-```
-
 For Claude Code or Codex transcripts, run
 `scribe --provider <provider> session catalog <id> --author <name>` under your
 own author. It writes the switch but runs no window; run the job command it
 prints, or let the next session pass pick it up.
-
-For Claude Code or Codex, `scribe session rebuild <id> --author <name>
---confirm` checks the rebuild refusals (`confirm_required`, `session_busy`,
-`session_forgotten`, `transcript_missing`) and prints the job command. A failed
-job keeps its checkpoint, and running it again resumes the rebuild.
 
 A catalog switch is an on switch: its passes write memory the same way
 `/scribe on` passes do. A session that is off gets no pass and no memory. Its
@@ -110,7 +99,7 @@ Stop verifies it. Relay the hook's actual status. These checks prevent
 accidents. They do not authenticate a process running as the same OS user.
 
 Both shipped Orbit plugin manifests default to `[plugins.scribe]
-session_provider_only = true`. Each session-pass, catalog or rebuild window
+session_provider_only = true`. Each session-pass or catalog window
 uses the crew for its stored transcript provider for distillation, header and
 correction, with no alternate: `session_claude_code_crew` defaults to `haiku`,
 `session_codex_crew` to `luna`, and `session_antigravity_crew` is empty.

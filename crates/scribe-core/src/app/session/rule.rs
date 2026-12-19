@@ -9,8 +9,8 @@
 //!   its distilled record;
 //! - [`session`]: the session records' rules: a new link's check, the
 //!   children and tree derived from links, and the cadence's due rule;
-//! - here: the checks of a session write, a hand-set field, an activity
-//!   change by an agent, and a rebuild while a pass owns the session.
+//! - here: the checks of a session write, a hand-set field, and an activity
+//!   change by an agent.
 
 pub mod activity;
 pub mod control;
@@ -21,7 +21,7 @@ pub mod session;
 use crate::app::entry::check_content;
 use crate::app::tag::check_agent_author;
 use crate::store::refusal;
-use crate::{Error, Result, WriteRefusal};
+use crate::{Result, WriteRefusal};
 
 /// The routine's own routes carry a scribe author; an agent author here
 /// is a CLI write verb, which may not use a reserved name.
@@ -31,17 +31,6 @@ pub fn check_active_author(request: &activity::SetActive) -> Result<()> {
     };
     if by.kind == crate::AuthorKind::Agent {
         check_agent_author(&by.name)?;
-    }
-    Ok(())
-}
-
-/// Refuse a rebuild write while `id` is on and due: a pass owns it.
-pub fn refuse_busy(control: &crate::ControlState, id: &crate::SessionId) -> Result<()> {
-    if control
-        .get(id)
-        .is_some_and(|control| control.on && control.due)
-    {
-        return Err(Error::SessionBusy(id.clone()));
     }
     Ok(())
 }

@@ -50,7 +50,7 @@ STD-01 grammar:
 |---|---|---|
 | `scribe hook <event>` | Claude Code, Codex and Antigravity hooks (the `plugin/claude-code/`, `plugin/codex/` and `plugin/antigravity/` packages) | Reads the hook's JSON on stdin. Captures `#scribe` instructions, switches cataloging on and off, marks session passes due, and handles the user's typed settlement lines. User-authored entries carry `author.kind: user`. |
 | `scribe plugin call` | Orbit's exec backend (`plugin/.orbit-plugin/`) | Reads the Orbit tool request on stdin, writes the `{"ok", …}` envelope on stdout. Serves the routines' tools. |
-| `scribe <noun> <verb>` and top-level commands | Daniel at a terminal, scripts, and agents through a shell (from S11) | Includes `entry list/show`, `session list/show`, `proposal list`, `tag list`, `session pass`, `consistency scan`, `scribe search`, and the agent write verbs ([§1.1](#11-the-cli-agent-surface)), including `session rebuild`, `session activate/deactivate` and `session catalog`. `transcript list/show` reads transcripts. |
+| `scribe <noun> <verb>` and top-level commands | Daniel at a terminal, scripts, and agents through a shell (from S11) | Includes `entry list/show`, `session list/show`, `proposal list`, `tag list`, `session pass`, `consistency scan`, `scribe search`, and the agent write verbs ([§1.1](#11-the-cli-agent-surface)), including `session activate/deactivate` and `session catalog`. `transcript list/show` reads transcripts. |
 
 **The Orbit plugin tree** is `plugin/.orbit-plugin/`: `plugin.yaml`
 (`schemaVersion: 2`, `kind: Plugin`, `metadata.name: scribe`), `bin/scribe-plugin`
@@ -101,9 +101,6 @@ upgrade step ([output contract](./specs/output-contract.md)).
 | `scribe.session-pass-fail` | `mutating` | `false` | `none` | activity failure backoff |
 | `scribe.session-pass-failover` | `read_only` | `false` | `none` | alternate-crew decision: `retry`, `crew`, `error_code` |
 | `scribe.session-catalog-begin` | `mutating` | `false` | `none` | catalog switch write or resume plus catalog selection |
-| `scribe.session-rebuild-prepare` | `mutating` | `false` | `none` | rebuild window or checkpoint ready to finish |
-| `scribe.session-rebuild-apply` | `mutating` | `false` | `none` | checkpoint write, retry or stale status |
-| `scribe.session-rebuild-finish` | `mutating` | `false` | `none` | record replacement or rebase status |
 | `scribe.consistency-scan` | `mutating` | `false` | `none` | consistency scan report |
 | `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply` | `mutating` | `false` | `none` | refresh inputs and result |
 | `scribe.portrait-prepare` | `read_only` | `false` | `none` | the portrait's sample and numbering, or `too_little` ([portrait design](../portrait/2_design.md)) |
@@ -1659,6 +1656,12 @@ same as `--segment <n>`, so a citation can be pasted as is.
 
 ### 5.6 Rebuilding a record
 
+*Removed in [ORB-38973].* `scribe session rebuild`, `scribe-session-rebuild`,
+the `session-rebuild-{prepare,apply,finish}` plugin tools and the
+`synthetic-rebuild` replay fixtures were removed in maintenance mode (zero
+recorded uses). `rebuild_checkpoints`, `rebuilt_by` and `origin: rebuild`
+remain in the store schema for compatibility with existing records.
+
 Designed for S9. `scribe session rebuild <id> --author <name> --confirm`
 rebuilds a record from its transcript, from the first message, with the
 format-4 pass ([§5.5](#55-the-log-segments-and-sealing)) and no prior
@@ -2234,8 +2237,8 @@ recorded statement is sent. `false` restores the unbound routing below.
 
 | Use | Plugin config key | Default | Job and activity | Activity limit |
 |---|---|---|---|---|
-| Session window distillation (`session pass`, `session catalog`, `session rebuild`) | `session_distill_crew`, or the `session_distill_crews` pool when set | `haiku` (pool `[]`) | `scribe-session-pass`, `scribe-session-catalog`, `scribe-session-rebuild`: `scribe_session_distill` | 300 s wall clock per attempt; the job step allows 360 s |
-| Session header compression (the same three jobs) | `session_header_crew` | `haiku` | `scribe_session_header_compress` | 300 s wall clock; step 360 s |
+| Session window distillation (`session pass`, `session catalog`) | `session_distill_crew`, or the `session_distill_crews` pool when set | `haiku` (pool `[]`) | `scribe-session-pass`, `scribe-session-catalog`: `scribe_session_distill` | 300 s wall clock per attempt; the job step allows 360 s |
+| Session header compression (the same two jobs) | `session_header_crew` | `haiku` | `scribe_session_header_compress` | 300 s wall clock; step 360 s |
 | Memory profile refresh (`memory refresh`) | `profile_refresh_crew` | `haiku` | `scribe-memory-refresh`: `scribe_profile_refresh` (and `refresh_retry`) | 120 s wall clock; step 300 s |
 | Group close summary | `group_summary_crew` | `haiku` | `scribe-group-close`: `scribe_group_summarize` | 120 s wall clock; step 300 s |
 | Portrait read ([portrait design](../portrait/2_design.md)) | `portrait_crew` | `sonnet` | `scribe-portrait`: `scribe_portrait_read` (and `read_retry`) | 600 s wall clock; step 600 s |
@@ -8092,9 +8095,9 @@ This boundary preserves every security and correctness guarantee of the former i
 
 ### 19.3 Replacing each of the five callers
 
-#### 19.3.1 Shared session distillation (`session pass`, `session catalog`, `session rebuild`)
+#### 19.3.1 Shared session distillation (`session pass`, `session catalog`)
 
-`session pass`, `session catalog`, and `session rebuild` share the same per-window schema and validation pipeline (`pass::request`, `pass::check`, `pass::compression_request`, `pass::repair`, `pass::record`), differing only in session selection, whether claims/memory are requested, and where the window commits.
+`session pass` and `session catalog` share the same per-window schema and validation pipeline (`pass::request`, `pass::check`, `pass::compression_request`, `pass::repair`, `pass::record`), differing only in session selection, whether claims/memory are requested, and where the window commits.
 
 Accordingly, `plugin/.orbit-plugin/` defines two shared `agent_loop` activities:
 
@@ -8116,7 +8119,7 @@ The `scribe-session-pass` routine (`*/5 * * * *`, seeded `enabled: false`, `poli
      - When either queue has more than 64 candidates, prepare saves its last checked short session number independently and the next run continues after it, wrapping around. A missing or unreadable transcript produces a warning with its session id and code and does not qualify. Each Claude or Codex batch lists the transcripts in one walk: a session id named by several transcripts is skipped as ambiguous without blocking the others, and a listing failure (a read error or the 100,000-entry cap) skips that provider with one warning instead of repeating the walk for each candidate. Across hook-marked and discovered sessions, the least recently recorded goes first, using switch-on time before the first record and the session id to break ties. A growing live session moves back after making progress. The model-free `session pass` CLI previews this selection without advancing the scan position. [Decision](4_decisions.md#session-passes-catch-up-after-hooks-miss-turns).
      - **Model-free short-circuits**: a hook-marked or named session with no transcript or messages yet can still return `waiting`, and one with nothing after `scribed_through` can settle as `unchanged` or finalize. A catch-up hit must still contain new conversation on the normal full read before it starts an `agent_loop`. The probe does not set the due flag.
      - Otherwise returns `{done: false, needs_model: true, basis, window_request, cursor}`. The basis records the session id, control switch, record revision, window endpoint, transcript digest and the stems of the `now` items the request listed (§15.5): apply keeps only those, so a close may name only an item the model was shown, and an item another session added since prepare is not closable by that answer. The cursor carries admission, remaining claim and memory slots, and a catalog run's selection (author and project). Both are sealed: prepare refuses a continuation whose cursor no longer matches its seal, names more sessions than the selection admits, or is paired with a `catalog` selection other than the one the cursor carries (and re-checks a catalog run's author, single named session and catalog switch on every continuation). The failure tool refuses a changed basis. When apply proceeds with a basis, it refuses a changed basis and checks that the basis matches its cursor. When apply reaches basis validation, it and the failure tool refuse a basis an earlier scribe sealed before listing the `now` items as `invalid_input` with `the prepared basis came from an earlier scribe version; run prepare again for this session`; such a basis carries no list a close could be checked against, so it is never accepted. On a final retry with `previous_status` of `retry_header` or `retry_window`, it recomputes the first answer's result and refuses a status mismatch as `invalid_input`. A repair carry with `previous_status` of `idle`, `written` or `failed` returns `idle` with the checked cursor before matching the basis to that cursor; it can carry an advanced cursor and does not require the first answer. The failure tool takes neither a cursor nor a previous status, so it checks the basis alone.
-   - **`distill`** dispatches `scribe_session_distill` on prepare's `session_distill_crew` only when `needs_model` is true and collects its `SessionAnswer`. The job uses fan-in to carry structured outputs and to reach the failure tool when a provider step fails. A fan-in holds the activity's step output, which is the answer beside Orbit's own record of the invocation (`provider`, `argv_redacted`, `exit_code`, `final_message` and the like); `response_result_fields` names the keys that are the model's. Every apply tool that takes an activity output (`session-pass-apply`, `session-rebuild-apply`, `memory-refresh-apply`) keeps those keys and parses only them, so `SessionAnswer`, `SessionHeader` and `ProfileAnswer` still refuse a field the model itself adds. An output without the list is the answer as it stands (the CLI's `pass-apply`).
+   - **`distill`** dispatches `scribe_session_distill` on prepare's `session_distill_crew` only when `needs_model` is true and collects its `SessionAnswer`. The job uses fan-in to carry structured outputs and to reach the failure tool when a provider step fails. A fan-in holds the activity's step output, which is the answer beside Orbit's own record of the invocation (`provider`, `argv_redacted`, `exit_code`, `final_message` and the like); `response_result_fields` names the keys that are the model's. Every apply tool that takes an activity output (`session-pass-apply`, `memory-refresh-apply`) keeps those keys and parses only them, so `SessionAnswer`, `SessionHeader` and `ProfileAnswer` still refuse a field the model itself adds. An output without the list is the answer as it stands (the CLI's `pass-apply`).
    - **`failover` (`plugin.tool_call`: `scribe.session-pass-failover`, read-only)** always runs and decides from `distill`'s worker errors and prepare's `session_distill_alternate_crew` whether to try the window once more: `{retry: true, crew, error_code: "model_timeout"}` only when the first attempt failed with a wall-clock timeout and the pool named an alternate crew. Any other failure, or no alternate, returns `retry: false`.
    - **`distill_alternate`** dispatches `scribe_session_distill` on that alternate crew with the same window (same `window_request`, same sealed basis) when `failover` says retry. The alternate answer can commit the window only through the same apply and the same basis check, so a late duplicate of either attempt is refused as `record_changed` and a window commits at most once.
    - **`apply` (`plugin.tool_call`: `scribe.session-pass-apply`)**: a model-free iteration carries its cursor forward. It takes `answer`, `alternate_answer`, `crew`, `alternate_crew` and, on the carry, `header_crew` (the configured `session_header_crew`, which the `header` attempt reports), checks the first answer when there is one and the alternate otherwise, and returns `answered_by` (the crew whose answer it checked) and `attempts`: one `{stage, crew, provider, duration_ms, outcome}` per model attempt (`first`, `alternate`, `correction` or `header`), so each crew's latency and completion are separate in the run record. With an answer:
@@ -8143,24 +8146,7 @@ As built ([ORB-28143]): `scribe session catalog` keeps its checks (author, trans
 
 #### 19.3.4 `session rebuild` (`scribe-session-rebuild` job)
 
-`scribe-session-rebuild` (`input: {session, author, confirm}`, `max_active_runs: 1`) runs as an Orbit job using the same `scribe_session_distill` and `scribe_session_header_compress` activities:
-
-1. **`prepare` loop (`plugin.tool_call`: `scribe.session-rebuild-prepare`)**:
-   - Enforces `confirm: true` (`confirm_required`) and `!session_busy` (`on && due`), checks transcript provenance, reads or resumes the private rebuild checkpoint (`rebuild_checkpoint` in `scribe.db`), captures `expected_updated` from the visible record, and emits the next window (`memory: false`, `candidate_limit: 0`, `write_limit: 0`, `origin: rebuild`) — or `{ready_to_finish: true, expected_updated}` once `offset == conversation.len()`.
-2. **`distill` -> `apply` (`plugin.tool_call`: `scribe.session-rebuild-apply`)**:
-   - Runs `scribe_session_distill` on the crew prepare draws (plus optional 1-round retry and `pass::repair`; no alternate-crew failover) and commits each window to the rebuild checkpoint without touching the visible record or control switch.
-3. **`finish` (`plugin.tool_call`: `scribe.session-rebuild-finish`)**:
-   - Under one `scribe.db` write transaction, checks `current.updated == expected_updated` and `!session_busy`, preserves `started`, `created`, `links`, `active`, `keep_active`, `active_change`, and `cataloged_by`, stamps `rebuilt_by`, promotes the checkpoint (`put_from_checkpoint`), and audits `session rebuild`.
-   - If `current.updated` advanced while the job was running, `finish` returns `{finished: false, next_expected}` so the outer loop folds in the newer messages and tries `finish` again — preserving the current `rebuild.rs` race guarantee without holding an OS file lock across subprocesses.
-
-As built ([ORB-28143]):
-
-- On the supported direct CLI path (Claude Code or Codex), `scribe session rebuild <id> --author <name> --confirm` first passes the store compatibility preflight; a `store_too_new` refusal there has no audit effect. Once admitted, it runs prepare's refusals in source order (author, resolution, `session_forgotten`, provider, `confirm_required` with the segment and pass counts, `session_busy`, `transcript_missing` for the transcript path lookup, configuration and redactor setup, then transcript provenance), audited as `session rebuild`, then prints the `orbit run job scribe-session-rebuild` command; it starts no model and takes no lock. `rebuild-<id>.lock` is gone: `max_active_runs: 1` and the checks below replace it.
-- Antigravity direct CLI dispatch is refused after audit admission and before the shared rebuild checks run. It reports the transcript-only provider refusal and prints no job command; use the `scribe-session-rebuild` Orbit job directly, whose prepare step runs those checks.
-- Every step admits the rebuild again with the same checks, so a session forgotten or switched on after prepare is refused at apply or finish, before any write.
-- The cursor (windows, sealed segments, dropped terms, warnings) and the basis (session, author, the checkpoint's mark `{through, updated}`, `expected_updated`, the window end, `final_window` and a digest of the request and the transcript through the window end) are sealed. Apply refuses a basis paired with another cursor, except the final attempt that carries a written window and finish, which require the cursor to name the basis's session and author.
-- Apply recomputes the window under the write: the stored checkpoint must still be the mark prepare read, and the window's digest and `final_window` must match; otherwise it returns `stale` and the loop prepares again. It recomputes the first answer's status before a targeted retry, as the pass apply does. A window whose answer fails its check after repair, or whose activity failed, fails the run with its code; the checkpoint keeps every window written, and the next run resumes it.
-- The checkpoint carries the visible revision it was cut from. Finish, in one write, refuses a forgotten or busy session, returns not done while the checkpoint is not the one prepare read or messages remain, and when the visible record has moved rebases the checkpoint onto it (`next_expected`) so the next iteration folds in newer messages. Otherwise it preserves `started`, `created`, `links`, `active`, `keep_active`, `active_change` and `cataloged_by`, stamps `rebuilt_by`, and writes the one `session rebuild` audit line; prepare and apply write none.
+*Removed in [ORB-38973].* The `scribe session rebuild` command, `app/session/rebuild.rs`, the `scribe-session-rebuild` job and the `scribe.session-rebuild-{prepare,apply,finish}` tools were removed. See [§5.6](#56-rebuilding-a-record).
 
 #### 19.3.5 `memory refresh` (`scribe-memory-refresh` job and routine)
 
@@ -8205,13 +8191,12 @@ Current surfaces:
     - `scribe.consistency-scan` (unchanged)
     - `scribe.session-pass-prepare`, `scribe.session-pass-apply`, `scribe.session-pass-fail`, `scribe.session-pass-failover`
     - `scribe.session-catalog-begin`
-    - `scribe.session-rebuild-prepare`, `scribe.session-rebuild-apply`, `scribe.session-rebuild-finish`
     - `scribe.memory-refresh-prepare`, `scribe.memory-refresh-apply`
     - `scribe.portrait-prepare`, `scribe.portrait-apply` (added later; [portrait design](../portrait/2_design.md))
     - `scribe.group-close-prepare`, `scribe.group-close-apply`
   - `agent_loop` activities (`fsProfile: reviewer`, `require_response_envelope: true`, `tools: []`):
     - `scribe_session_distill`, `scribe_session_header_compress`, `scribe_profile_refresh`, `scribe_group_summarize`, `scribe_portrait_read`
-  - Jobs: `scribe-consistency` (unchanged), `scribe-session-pass`, `scribe-session-catalog`, `scribe-session-rebuild`, `scribe-memory-refresh`, `scribe-group-close`, `scribe-portrait`.
+  - Jobs: `scribe-consistency` (unchanged), `scribe-session-pass`, `scribe-session-catalog`, `scribe-memory-refresh`, `scribe-group-close`, `scribe-portrait`.
   - Routines (seeded `enabled: false`): `consistency`, `session-pass`, `memory-refresh`.
 - **CLI (`scribe`)**:
   - `group evidence <id> [--quote '<span>'] [--json]` and `group close <id> [--quote '<span>'] (--summary <text> | --summary - | --no-summary) [--if-evidence <sha256>]`
@@ -8241,7 +8226,7 @@ overrides still reach Orbit activities.
 
 - **No OS lock held across Orbit steps.** Unlike the in-process `rebuild-<id>.lock`, Orbit runs separate `plugin.tool_call` -> `agent_loop` -> `plugin.tool_call` steps in distinct subprocesses. Correctness relies on `max_active_runs: 1` per job and optimistic concurrency inside `scribe.db` (`expected_updated` and sealed-segment equality for passes/rebuilds, `Basis` for memory refresh, `evidence_sha256` for group close), which may reject and retry a window if a concurrent writer modifies the same record mid-call.
 - **Step checkpoint payload size in Orbit.** Orbit's `PipelineState` persists every top-level step output in `job_run_states`. Bounding `scribe-session-pass` to `max_iterations: 25` windows per run (leaving extra windows in `remaining` for the next 5-minute routine run) and keeping `prepare` JSON free of redundant prompt prose bounds checkpoint growth.
-- **Standalone hosts without Orbit.** Because `scribe` itself calls no model, `scribe session rebuild`, `scribe memory refresh`, and automated `scribe session pass` require either Orbit (`orbit run job` / routines) or an interactive agent driving the `prepare`/`apply` CLI verbs.
+- **Standalone hosts without Orbit.** Because `scribe` itself calls no model, `scribe memory refresh` and automated `scribe session pass` require either Orbit (`orbit run job` / routines) or an interactive agent driving the `prepare`/`apply` CLI verbs.
 - **Job schema validation against installed Orbit.** The exact `loop` + `when` + `plugin.tool_call` + `agent_loop` YAML shapes must be validated with `orbit plugin validate` and `orbit plugin test` against the host Orbit version during implementation.
 
 ### 19.7 Decisions on the open questions
@@ -8424,7 +8409,7 @@ and IDE roots under `$HOME/.gemini`. Sandbox callers supply their own root
 through `Context::with_antigravity_home`. The override replaces discovery
 roots, including when the caller supplies `None`. The Orbit plugin's
 optional `antigravity_home` (default empty, read-only) is that root for
-`scribe-session-pass`, `scribe-session-catalog` and `scribe-session-rebuild`.
+`scribe-session-pass` and `scribe-session-catalog`.
 It names one app-data directory, such as
 `~/.gemini/antigravity-cli`, never `~/.gemini` as a whole. A non-empty
 value must be an absolute existing directory this process can read and

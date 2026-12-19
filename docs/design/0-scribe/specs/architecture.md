@@ -148,7 +148,6 @@ Every top-level command except `plugin` maps to exactly one app.
 
 A `plugin` routine or workflow tool (`session-pass-prepare`, `session-pass-apply`,
 `session-pass-fail`, `session-pass-failover`, `session-catalog-begin`,
-`session-rebuild-prepare`, `session-rebuild-apply`, `session-rebuild-finish`,
 `consistency-scan`, `memory-refresh-prepare`, `memory-refresh-apply`, `portrait-prepare`,
 `portrait-apply`, `group-close-prepare`, `group-close-apply`) has no flow of its own. The binary's `plugin` handler
 resolves the envelope's root (`Context::at`) and calls the app's `exec` (or

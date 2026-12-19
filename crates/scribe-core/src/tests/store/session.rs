@@ -7,6 +7,7 @@ use std::path::Path;
 use time::macros::date;
 
 use super::{SESSION_BODY, Seed, on_disk, private_tempdir, seed, session_text};
+use crate::PassVerbs;
 use crate::SessionVerbs;
 use crate::app::memory::WindowMemory as PassMemory;
 use crate::app::session::PassWindow;
@@ -24,7 +25,6 @@ use crate::store::{ExportFormat, PassWrite, Redactor, Store, codec, db};
 use crate::testing::StoreTestInternals;
 use crate::testing::ViewTestReads;
 use crate::{EntryVerbs, ProposalVerbs};
-use crate::{PassVerbs, RebuildVerbs};
 
 const WEDDING: &str = "memory/now/2026-12-12-sister-s-wedding.md";
 
@@ -562,7 +562,9 @@ fn forgotten_pair() -> ForgottenPair {
         .unwrap();
     let mut rebuilt = live.clone();
     rebuilt.summary = LIVE_CHECKPOINT.to_owned();
-    store.checkpoint_rebuild(rebuilt, None, &redactor).unwrap();
+    let encoded = codec::encode_session(Path::new("record"), &rebuilt).unwrap();
+    let text = std::str::from_utf8(&encoded).unwrap();
+    stage_legacy_checkpoint(store.root(), "s-2", text, None);
     ForgottenPair {
         dir,
         store,
@@ -663,11 +665,6 @@ fn jsonl_export_omits_a_preexisting_forgotten_checkpoint_until_upgrade_erases_it
         checkpoint_record(&root, "s-1")
             .unwrap()
             .contains(STALE_CHECKPOINT)
-    );
-    assert_eq!(
-        pair.store.rebuild_checkpoint(&pair.forgotten).unwrap(),
-        None,
-        "a forgotten session's checkpoint is not readable"
     );
 
     pair.store
